@@ -801,6 +801,15 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
     note: 'the task delete door: a member removes a task they own (owner_id), and only theirs, with no object delete grant; the assignee is refused 403. Forwarded with its body UNREAD to the REQUEST kernel\'s task-notes slot (ITaskNoteDoorsService.handleTaskNoteDoor; plugin-auth registers it in init). Same credential, preamble-gate, absence and body notes as the personal-view row. NOT JS-SDK surface here: the mount\'s own ledger rows (plugin-auth task-note-route-ledger.ts) carry the disposition. Pinned in `domains/own-door-bridge.test.ts`' },
   { route: 'DELETE /work/notes/:id', domain: '/work', disposition: 'server-only',
     note: 'the note delete door: a member removes a note they own (owner_id), and only theirs, with no object delete grant. Same forwarding, credential, absence and door notes as the task row' },
+  // [#39920] The calendar subscription doors (plugin-auth's calendar-feed-routes.ts).
+  { route: 'POST /calendar-feeds', domain: '/calendar-feeds', disposition: 'server-only',
+    note: 'make the caller\'s private calendar subscription link for one calendar view (interactive session only; the raw link answered once). Forwarded with its body UNREAD to the REQUEST kernel\'s calendar-feeds slot (ICalendarFeedDoorsService.handleCalendarFeedDoor; plugin-auth registers it in init). Same credential, preamble-gate, absence and body notes as the personal-view row. NOT JS-SDK surface here: the mount\'s own ledger rows (plugin-auth calendar-feed-route-ledger.ts) carry the disposition' },
+  { route: 'POST /calendar-feeds/:id/reset', domain: '/calendar-feeds', disposition: 'server-only',
+    note: 'replace the secret of the caller\'s own link, so the old link answers 404 at once. Same forwarding, credential, absence and door notes as the create row' },
+  { route: 'DELETE /calendar-feeds/:id', domain: '/calendar-feeds', disposition: 'server-only',
+    note: 'delete the caller\'s own link with no object delete grant (the own-row delete door). Same forwarding, credential, absence and door notes as the create row' },
+  { route: 'GET /calendar-feeds/:token/calendar.ics', domain: '/calendar-feeds', disposition: 'public',
+    note: 'the iCal feed a calendar app polls: no session and no key, the token in the path is the whole credential, judged by the member; the membership gate skips exactly this GET path (as the share-link resolve). Every link that does not serve answers the same 404. Same forwarding and absence notes as the create row' },
 
   // ── print door (the hosted door) ──────────────────────────────────────────
   { route: 'POST /print/records', domain: '/print', disposition: 'server-only',

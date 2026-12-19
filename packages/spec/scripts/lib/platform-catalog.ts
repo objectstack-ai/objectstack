@@ -151,6 +151,7 @@ export const APP_FACING_OBJECT_GROUPS: readonly { readonly title: string; readon
       { name: 'sys_webhook', builds: 'an outbound-webhook table', reach: '`webhooks` on the stack; data API' },
       { name: 'sys_setting', builds: 'a key-value settings table', reach: 'declare a settings manifest (objectstack-platform); data API read' },
       { name: 'sys_personal_view', builds: 'a saved-filters table', reach: 'the Console saves a user\'s own list views here; data API' },
+      { name: 'sys_calendar_feed', builds: 'a calendar-subscription-link table', reach: 'the Console\'s Subscribe to calendar dialog makes a user\'s own iCal links here; the calendar feed doors' },
     ],
   },
 ];

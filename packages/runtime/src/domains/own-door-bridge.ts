@@ -86,7 +86,7 @@ import type { DomainHandlerDeps, DomainRequest, DomainRoute } from '../domain-ha
 
 /** One door's method and route pattern, as a dispatcher path (API prefix stripped). */
 export interface OwnDoorShape {
-    readonly method: 'DELETE' | 'PATCH' | 'PUT' | 'POST';
+    readonly method: 'DELETE' | 'PATCH' | 'PUT' | 'POST' | 'GET';
     readonly pattern: string;
 }
 

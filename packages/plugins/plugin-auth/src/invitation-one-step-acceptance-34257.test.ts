@@ -779,6 +779,9 @@ describe('#34257 — the door sets a password on an existing account only where 
     },
     // A standing grant counts as a claim, a revoked or expired one included.
     api_key: { enter: async ({ engine }, email) => holdGrant(engine, 'sys_api_key', email, { revoked: true }) },
+    calendar_feed: {
+      enter: async ({ engine }, email) => holdGrant(engine, 'sys_calendar_feed', email, { token_hash: 'h_34257', token_prefix: 'osc_34257', label: 'Calendar', object_name: 'task', view_source: 'package', view_name: 'calendar' }),
+    },
     oauth_consent: {
       enter: async ({ engine }, email) => holdGrant(engine, 'sys_oauth_consent', email, { client_id: 'client_34257', scopes: '["openid"]' }),
     },
@@ -901,6 +904,7 @@ describe('#34257 — the door sets a password on an existing account only where 
   // claims turns its cases below red.
   const CLAIM_STORES: ReadonlyArray<readonly [StandingGrantObject, OneStepSignInState]> = [
     ['sys_api_key', 'api_key'],
+    ['sys_calendar_feed', 'calendar_feed'],
     ['sys_oauth_consent', 'oauth_consent'],
     ['sys_oauth_access_token', 'oauth_token'],
     ['sys_oauth_refresh_token', 'oauth_token'],

@@ -419,6 +419,17 @@ export const fr: PlatformTranslationData = {
         },
       },
     },
+    calendar_feeds: {
+      title: 'Abonnements d\'agenda',
+      description: 'Indique si les membres de cette organisation peuvent s\'abonner à des vues d\'agenda depuis Apple Calendar, Google Agenda ou Outlook au moyen d\'un lien privé.',
+      keys: {
+        enabled: {
+          label: 'Autoriser les abonnements d\'agenda',
+          help: 'Activé, un membre peut créer un lien privé vers une vue d\'agenda et l\'ajouter à sa propre application d\'agenda ; l\'application ne lit que ce que ce membre peut voir. Désactivé, tous les liens de cette organisation cessent aussitôt de fonctionner et aucun nouveau lien ne peut être créé. Réactivé, les liens qui n\'ont pas été supprimés fonctionnent de nouveau.',
+        },
+      },
+    },
+
     access_policy: {
       title: 'Politique d’accès',
       description: 'Les restrictions de connexion de cette organisation. Les paramètres d’authentification du déploiement s’appliquent toujours ; ceux-ci ne peuvent qu’y ajouter.',

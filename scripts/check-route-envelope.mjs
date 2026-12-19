@@ -1198,6 +1198,8 @@ const DISPATCHER_DOMAINS = {
   'personal-views.ts': { handBuilt: 0 },
   // [#40893] The `/work` bridge (task and note delete doors), as `attachments.ts`.
   'task-notes.ts': { handBuilt: 0 },
+  // [#39920] The `/calendar-feeds` bridge (calendar subscription doors), as `attachments.ts`.
+  'calendar-feeds.ts': { handBuilt: 0 },
   // [#36840] The `/print` bridge, as `attachments.ts`.
   'print.ts': { handBuilt: 0 },
   'security.ts': { handBuilt: 0 },

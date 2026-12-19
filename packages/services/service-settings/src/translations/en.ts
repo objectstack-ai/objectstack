@@ -238,6 +238,17 @@ export const en: PlatformTranslationData = {
       },
     },
 
+    calendar_feeds: {
+      title: 'Calendar subscriptions',
+      description: 'Whether members of this organization may subscribe to calendar views from Apple Calendar, Google Calendar or Outlook through a private link.',
+      keys: {
+        enabled: {
+          label: 'Allow calendar subscriptions',
+          help: 'When on, a member can make a private link to a calendar view and add it to their own calendar app; the app reads only what that member can see. Turning it off stops every link of this organization at once, and no new link can be made. Turning it back on restores the links that were not deleted.',
+        },
+      },
+    },
+
     access_policy: {
       title: 'Access policy',
       description: 'This organization\'s sign-in restrictions. The deployment\'s authentication settings always apply; these can only add to them.',

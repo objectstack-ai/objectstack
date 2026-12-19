@@ -100,6 +100,9 @@ import { registerServiceAccountRowGuard } from './service-account-identity.js';
 import { personalViewCallerResolver, registerPersonalViewRoutes, PERSONAL_VIEW_REMOVE_ROUTE, type PersonalViewEngine, type PersonalViewRoutesDeps } from './personal-view-routes.js';
 import { createPersonalViewDoorsService } from './personal-view-door-member.js';
 import { createTaskNoteDoorsService, mountTaskNoteDoors } from './task-note-door-member.js';
+import { createCalendarFeedDoorsService } from './calendar-feed-door-member.js';
+import { registerCalendarFeedRoutes, type CalendarFeedDoorEngine, type CalendarFeedRoutesDeps, type CalendarFeedSettings } from './calendar-feed-routes.js';
+import type { CalendarFeedMetadata } from './calendar-feed-source.js';
 import { registerMembershipEndedSessionTrigger } from './membership-ended-session.js';
 import {
   IDP_GROUP_MAPPING_MATCH_PACKAGE_ID,
@@ -1153,6 +1156,10 @@ export class AuthPlugin implements Plugin {
     // deps (an own-row delete door's deps name no object): the dispatcher's
     // `/work` domain forwards to this slot. See task-note-routes.ts.
     ctx.registerService('task-notes', createTaskNoteDoorsService(() => this.personalViewDoorDeps()));
+    // [#39920] The calendar subscription doors, the same shape: the
+    // dispatcher's `/calendar-feeds` domain forwards to this slot. See
+    // calendar-feed-routes.ts.
+    ctx.registerService('calendar-feeds', createCalendarFeedDoorsService(() => this.calendarFeedDoorDeps(ctx)));
 
     // The stack's `demoStaff` — decided here, from configuration alone, so the
     // application's seed (which starts before `kernel:ready`) can wait for the
@@ -1853,6 +1860,9 @@ export class AuthPlugin implements Plugin {
           // [#40893] A member deletes the tasks and notes they own, with no
           // object-level `delete` grant. See task-note-routes.ts.
           mountTaskNoteDoors(httpServer, this.personalViewDoorDeps(), ctx.logger);
+          // [#39920] A member's private calendar subscription links, and the
+          // iCal feed each one reads. See calendar-feed-routes.ts.
+          registerCalendarFeedRoutes(httpServer, this.calendarFeedDoorDeps(ctx));
         } else {
           ctx.logger.warn(
             'No HTTP server available — auth routes not registered. ' +
@@ -4075,6 +4085,28 @@ export class AuthPlugin implements Plugin {
         getAuth: () => (this.authManager ?? undefined) as unknown as RequestAuthService | undefined,
         tenancy: () => this.tenancy ?? undefined,
       }),
+    };
+  }
+
+  /**
+   * [#39920] What the calendar subscription doors are composed over, on both
+   * faces: the self-hosted mount and the `calendar-feeds` slot's member. Every
+   * service is read per request, so a provider that settles later is seen.
+   */
+  private calendarFeedDoorDeps(ctx: PluginContext): CalendarFeedRoutesDeps {
+    const optional = <T>(name: string): T | undefined => {
+      try { return (ctx.getService<T>(name) ?? undefined) as T | undefined; } catch { return undefined; }
+    };
+    return {
+      getEngine: () => this.authManager?.getDataEngine() as unknown as CalendarFeedDoorEngine | undefined,
+      getMetadata: () => optional<CalendarFeedMetadata>('metadata'),
+      getSettings: () => optional<CalendarFeedSettings>('settings'),
+      // A configured base URL is the public origin; a host-filled loopback
+      // default is not, and the request's own origin is used instead.
+      getPublicOrigin: () => (this.options.baseUrl && this.options.baseUrlDefaulted !== true ? this.options.baseUrl : undefined),
+      getAuth: () => (this.authManager ?? undefined) as unknown as RequestAuthService | undefined,
+      tenancy: () => this.tenancy ?? undefined,
+      resolveDeleteCaller: this.personalViewDoorDeps().resolveCaller,
     };
   }
 

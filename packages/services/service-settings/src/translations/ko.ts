@@ -322,6 +322,17 @@ export const ko: PlatformTranslationData = {
         google_client_secret: { label: 'Google 클라이언트 보안 비밀', help: '암호화해 저장합니다. 서버 설정에서도 지정할 수 있습니다.' },
       },
     },
+    calendar_feeds: {
+      title: '캘린더 구독',
+      description: '이 조직의 구성원이 비공개 링크로 캘린더 보기를 Apple 캘린더, Google 캘린더 또는 Outlook에 구독할 수 있는지 여부입니다.',
+      keys: {
+        enabled: {
+          label: '캘린더 구독 허용',
+          help: '켜면 구성원이 캘린더 보기의 비공개 링크를 만들어 자신의 캘린더 앱에 추가할 수 있으며, 앱은 그 구성원이 볼 수 있는 내용만 읽습니다. 끄면 이 조직의 모든 링크가 즉시 중지되고 새 링크도 만들 수 없습니다. 다시 켜면 삭제되지 않은 링크가 다시 작동합니다.',
+        },
+      },
+    },
+
     access_policy: {
       title: '액세스 정책',
       description: '이 조직의 로그인 제한입니다. 배포의 인증 설정은 항상 적용되며, 여기서는 제한을 추가하기만 할 수 있습니다.',

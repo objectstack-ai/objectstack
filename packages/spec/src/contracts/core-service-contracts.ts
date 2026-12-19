@@ -46,6 +46,7 @@ import type { ITriggerApiService } from './trigger-api-service';
 import type { ICommentDoorsService } from './comment-doors-service';
 import type { IPersonalViewDoorsService } from './personal-view-doors-service';
 import type { ITaskNoteDoorsService } from './task-note-doors-service';
+import type { ICalendarFeedDoorsService } from './calendar-feed-doors-service';
 import type { ISegmenterService } from './segmenter-service';
 
 /**
@@ -232,6 +233,17 @@ export interface ServiceSlotContracts extends CoreServiceContracts {
      * (`handleTaskNoteDoor`).
      */
     'task-notes': ITaskNoteDoorsService;
+    /**
+     * {@link ICalendarFeedDoorsService}, registered by `@objectstack/plugin-auth`:
+     * `AuthPlugin` registers the calendar subscription doors under
+     * `calendar-feeds`, typed as this contract, so the runtime dispatcher's
+     * `/calendar-feeds` domain reaches them on a kernel with no `http.server`
+     * (#39920).
+     *
+     * Every member is optional, so a reader still probes for the one it calls
+     * (`handleCalendarFeedDoor`).
+     */
+    'calendar-feeds': ICalendarFeedDoorsService;
     /**
      * {@link ISegmenterService}, registered by `@objectstack/service-segmenter`:
      * `SegmenterServicePlugin` registers it under `segmenter`

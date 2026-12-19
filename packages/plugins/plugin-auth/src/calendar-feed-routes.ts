@@ -46,6 +46,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 
 import {
+  evaluateAuthGate,
   isAuthzStoreUnavailableError,
   isUserBanInForce,
   registerOwnRowDeleteRoute,
@@ -62,7 +63,6 @@ import {
   type RequestAuthService,
   type TenancyServiceResolver,
 } from '@objectstack/core';
-import { evaluateAuthGate } from '@objectstack/core';
 import type { ErrorCode } from '@objectstack/spec/api';
 import type { IHttpRequest, IHttpResponse, IHttpServer } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';

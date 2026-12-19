@@ -456,6 +456,15 @@ const baseDefaultPermissionSets: PermissionSet[] = [
       // nothing, and an admin-only delete would be the admin management the
       // ruling leaves out.
       sys_personal_view: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
+      // [#39920] A member's own calendar subscription links, READ-ONLY. The
+      // object's owner-only default row scope (`sys_calendar_feed_self`)
+      // decides which rows, so the grant reaches the holder's own links only;
+      // the object is `private` posture, so this line is the only way a member
+      // reaches it. Making, resetting and deleting a link go through
+      // plugin-auth's doors (`/api/v1/calendar-feeds`), whose authorization is
+      // structural (owner == caller), never a bit this set carries; ⛔ no
+      // create or edit bit, or the secret's hash could be written by hand.
+      sys_calendar_feed: { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false },
       // [ADR-0158 Open items 2 and 11] The organization's units of measure:
       // created, relabelled, re-rated and retired here, never deleted.
       // Retiring is the delete, and a removed row would free its code to be
@@ -825,6 +834,15 @@ const baseDefaultPermissionSets: PermissionSet[] = [
       // #29443), whose authorization is structural (owner == caller), not a
       // bit this set carries.
       sys_personal_view: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
+      // [#39920] A member's own calendar subscription links, READ-ONLY. The
+      // object's owner-only default row scope (`sys_calendar_feed_self`)
+      // decides which rows, so the grant reaches the holder's own links only;
+      // the object is `private` posture, so this line is the only way a member
+      // reaches it. Making, resetting and deleting a link go through
+      // plugin-auth's doors (`/api/v1/calendar-feeds`), whose authorization is
+      // structural (owner == caller), never a bit this set carries; ⛔ no
+      // create or edit bit, or the secret's hash could be written by hand.
+      sys_calendar_feed: { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false },
       // [#7344] The personal inbox, READ-ONLY. Same reasoning as the line above,
       // applied to the other pair of platform objects a platform app points every
       // authenticated member at: the Account app's `Inbox` group declares a

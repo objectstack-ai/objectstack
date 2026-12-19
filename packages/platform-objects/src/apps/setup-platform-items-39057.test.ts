@@ -105,7 +105,7 @@ const TABLE: ReadonlyArray<readonly [string, readonly string[], readonly string[
   ['group_company', ['nav_settings_localization', 'nav_work_calendars', 'nav_work_calendar_exceptions'], ['语言与区域', '工作日历', '节假日与调休']],
   ['group_currency_units', ['nav_exchange_rates', 'nav_units_of_measure', 'nav_standard_unit_settings'], ['汇率', '计量单位', '标准单位小数位']],
   ['group_notifications', ['nav_settings_mail', 'nav_settings_sms', 'nav_notifications', 'nav_notification_events'], ['邮件通道', '短信通道', '发送记录', '通知事件']],
-  ['group_login_security', ['nav_settings_auth', 'nav_settings_access_policy', 'nav_sessions'], ['登录方式', '访问策略', '在线会话']],
+  ['group_login_security', ['nav_settings_auth', 'nav_settings_access_policy', 'nav_settings_calendar_feeds', 'nav_sessions'], ['登录方式', '访问策略', '日历订阅', '在线会话']],
   ['group_integrations_dev', ['nav_api_keys', 'nav_oauth_apps', 'nav_public_forms'], ['API 密钥', 'OAuth 应用', '对外表单']],
 ];
 
