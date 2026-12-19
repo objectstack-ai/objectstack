@@ -647,6 +647,7 @@ export type Iso_api_protocol__AiModelsResponseSchema = Assert<Eq< z.input< typeo
 export type Iso_api_protocol__AiPendingActionSchema = Assert<Eq< z.input< typeof M28.AiPendingActionSchema >, z.infer< typeof M28.AiPendingActionSchema > >>;
 export type Iso_api_protocol__AiPendingActionStatusSchema = Assert<Eq< z.input< typeof M28.AiPendingActionStatusSchema >, z.infer< typeof M28.AiPendingActionStatusSchema > >>;
 export type Iso_api_protocol__AiStreamChunkSchema = Assert<Eq< z.input< typeof M28.AiStreamChunkSchema >, z.infer< typeof M28.AiStreamChunkSchema > >>;
+export type Iso_api_protocol__ApproveAiPendingActionFailureDetailsSchema = Assert<Eq< z.input< typeof M28.ApproveAiPendingActionFailureDetailsSchema >, z.infer< typeof M28.ApproveAiPendingActionFailureDetailsSchema > >>;
 export type Iso_api_protocol__ApproveAiPendingActionResponseSchema = Assert<Eq< z.input< typeof M28.ApproveAiPendingActionResponseSchema >, z.infer< typeof M28.ApproveAiPendingActionResponseSchema > >>;
 export type Iso_api_protocol__AuditMetaItemRequestSchema = Assert<Eq< z.input< typeof M28.AuditMetaItemRequestSchema >, z.infer< typeof M28.AuditMetaItemRequestSchema > >>;
 export type Iso_api_protocol__AuditMetaItemResponseSchema = Assert<Eq< z.input< typeof M28.AuditMetaItemResponseSchema >, z.infer< typeof M28.AuditMetaItemResponseSchema > >>;
