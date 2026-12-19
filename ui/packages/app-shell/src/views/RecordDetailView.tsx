@@ -92,7 +92,7 @@ import { launchConsoleFlow, withAnnouncedUpdateDroppedFields } from '../utils/fl
 import type { TranslateFn } from '@object-ui/i18n';
 import { apiActionRefusalResult } from '../utils/flowResponse.js';
 import { invitationVerifyEmailPromptPath, isAcceptNeedsVerifiedEmail } from '../console/organizations/orgErrorMessage.js';
-import { findDeclaredApiAction, isSameOriginApiTarget, readApiActionDoorSuccess, sendApiActionThroughDoor } from '../utils/apiActionDoor.js';
+import { findDeclaredApiAction, isAttachmentAnswer, isSameOriginApiTarget, readApiActionDoorSuccess, saveAttachmentAnswer, sendApiActionThroughDoor } from '../utils/apiActionDoor.js';
 import { useNavigationContext, useRecordBreadcrumbTitle } from '../context/NavigationContext.js';
 // Audit provenance renders as the one-line <RecordMetaFooter>; the other
 // framework-injected bookkeeping columns are hidden from the body outright.
@@ -1869,6 +1869,14 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           let errBody: any = null;
           try { errBody = await res.json(); } catch { /* response body not JSON */ }
           return refused(res, errBody);
+        }
+        // A file (a print PDF, an export) is saved as a download, never read
+        // as an empty JSON success (objectstack#39179 item 8): the same guard
+        // the shared runtime's direct fetch runs.
+        if (isAttachmentAnswer(res)) {
+          await saveAttachmentAnswer(res);
+          if (action.refreshAfter === true) notifyViewChanged();
+          return { success: true, reload: action.refreshAfter === true };
         }
         const data = await res.json().catch(() => ({}));
         if (action.refreshAfter === true) notifyViewChanged();

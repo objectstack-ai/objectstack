@@ -937,6 +937,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol.dashboard-duplicate-widget-id-refusal.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.dashboard-duplicate-widget-id-refusal.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.dashboard-duplicate-widget-id-refusal.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol.data-door-internal-field-delegation.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -3984,6 +3999,16 @@
     {
       "file": "packages/plugins/plugin-approvals/src/admin-exemption-retired.test.ts",
       "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-approvals/src/approval-decision-clears-bell-40977.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-approvals/src/approval-decision-clears-bell-40977.test.ts",
+      "verb": "update",
       "pinned": 1
     },
     {

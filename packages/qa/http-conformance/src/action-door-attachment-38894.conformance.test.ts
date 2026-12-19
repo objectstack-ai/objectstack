@@ -27,10 +27,10 @@
  * The print action end to end: the real `PrintServicePlugin` mounts its door
  * (`POST /api/v1/print/records`, `service-print`'s own route), and a declared
  * print action shaped as an app declares one (`recordIdParam` plus
- * `bodyExtra`) reaches it through the REST action door. Only the renderer is
- * replaced (`printRecordToPdf` on the composed service, since no browser runs
- * here): the route's own answer, `Content-Type` and `Content-Disposition`
- * included, is what arrives.
+ * `bodyExtra`) reaches it through the REST action door. The composed
+ * service's whole `printRecordToPdf` verb is replaced by a stub (no browser
+ * runs here), so its own checks and rendering do not run: the route's own
+ * answer, `Content-Type` and `Content-Disposition` included, is what arrives.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -200,8 +200,9 @@ async function boot(shape: 'self-hosted' | 'catch-all'): Promise<Door> {
     kernel.use(new PrintServicePlugin());
     await kernel.bootstrap();
 
-    // No browser runs here: the composed service's renderer is replaced, and
-    // everything around it (the print route, its answer and headers) is real.
+    // No browser runs here: the composed service's whole `printRecordToPdf`
+    // verb is a stub, and everything around it (the print route, its answer
+    // and headers) is real.
     const print = kernel.getService<IPrintService>('print');
     print.printRecordToPdf = async (request, context) => {
         prints.push({ request, userId: context.userId });
