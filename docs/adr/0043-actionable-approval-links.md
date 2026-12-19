@@ -80,9 +80,9 @@ GET-executes design gets requests approved by robots.
   `OS_AUTH_URL` / `BETTER_AUTH_URL` / `OS_BASE_URL` fails the boot the
   same way, naming both settings and both addresses, so plugin-auth's
   configured `baseUrl` (a registrant) and the e-mail template's
-  `{{baseUrl}}` (a reader) name the same origin as these links. A notification's own `actionUrl` stays relative:
-  a channel outside the Console makes it absolute under this origin and
-  the Console's mount.)
+  `{{baseUrl}}` (a reader) name the same origin as these links. A
+  notification's own `actionUrl` stays relative: a channel outside the
+  Console makes it absolute under this origin and the Console's mount.)
 
 ## Non-goals (v1)
 
