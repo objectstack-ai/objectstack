@@ -108,7 +108,8 @@ export const DASHBOARD_FILTER_FIELD_UNKNOWN_EXPLANATION: RuleExplanation = {
       'other than `date` or `datetime`: publish answers `422 INVALID_METADATA`, while a draft still ' +
       'saves and its `_diagnostics` report the same verdict. The fix: point the binding (or ' +
       '`dateRange.field`) at a `date` or `datetime` field; or, for a `text` field holding ISO date ' +
-      'text, re-type it to `date` (or `datetime`), whose column change `os migrate plan` reports; or ' +
+      'text, re-type it to `date` (or `datetime`; saving the object answers 409 `destructive_change` until the ' +
+      'save is forced, and `os migrate plan` lists no column change for it); or ' +
       'opt the widget out. A field with no declared type is not judged.',
   ],
 };

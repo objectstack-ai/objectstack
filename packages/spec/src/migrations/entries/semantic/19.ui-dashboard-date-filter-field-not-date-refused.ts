@@ -14,8 +14,8 @@ export const entry: SemanticMigration = {
   replacement:
     'one of three edits, each accepted by the rule: the binding (or `dateRange.field` / the global filter\'s '
     + '`field`) pointed at a `date` or `datetime` field of the widget\'s dataset object; or, when the bound field '
-    + 'is a `text` field that already holds ISO date text, that field re-typed to `date` (or `datetime`), whose '
-    + 'physical column change `os migrate plan` reports; or the widget opted out with '
+    + 'is a `text` field that already holds ISO date text, that field re-typed to `date` (or `datetime`), the object '
+    + 'save then answering 409 `destructive_change` until forced (`os migrate plan` lists no column change for it); or the widget opted out with '
     + '`filterBindings: { NAME: false }`.',
   reason:
     'A date filter lowers to a `{ $gte, $lte }` window over ISO dates. Bound to a field that exists but holds no '
