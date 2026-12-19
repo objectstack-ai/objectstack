@@ -22,6 +22,15 @@ import { enMessages } from './translations/messages.js';
 /** The `sys_approval_request.cancel_reason` this note explains. */
 export const RECORD_DELETED_CANCEL_REASON = 'record_deleted';
 
+/**
+ * [ADR-0162 D5 "the hold"] The reason the abandoned mark of an approval
+ * carries (`__abandoned.reason` on the config snapshot of its latest request)
+ * when its record was deleted between two of its steps
+ * (`ApprovalService.endApprovalOfDeletedRecord`). The recycle bin's restore
+ * judge reads it (`restore-judge-producer.ts`).
+ */
+export const RECORD_DELETED_ABANDON_REASON = 'the record was deleted.';
+
 /** What the sentence names: the object (a name, or a reader's label for it) and the record's id. */
 export interface RecordDeletedCancelNote {
   readonly object: string;

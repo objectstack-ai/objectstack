@@ -1461,7 +1461,12 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Largura (px)"
       },
       "columns.align": {
-        label: "Alinhamento"
+        label: "Alinhamento",
+        options: {
+          left: "Esquerda",
+          center: "Centro",
+          right: "Direita"
+        }
       },
       "columns.hidden": {
         label: "Oculta"
@@ -1479,10 +1484,29 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Tipo de renderizador"
       },
       "columns.pinned": {
-        label: "Fixada"
+        label: "Fixada",
+        options: {
+          left: "Esquerda",
+          right: "Direita"
+        }
       },
       "columns.summary": {
-        label: "Resumo"
+        label: "Resumo",
+        options: {
+          none: "Nenhum",
+          count: "Contagem",
+          count_empty: "Contagem de vazios",
+          count_filled: "Contagem de preenchidos",
+          count_unique: "Contagem de únicos",
+          percent_empty: "Percentual vazio",
+          percent_filled: "Percentual preenchido",
+          count_true: "Quantidade de Sim",
+          count_false: "Quantidade de Não",
+          sum: "Soma",
+          avg: "Média",
+          min: "Mín.",
+          max: "Máx."
+        }
       },
       "columns.prefix": {
         label: "Prefixo"

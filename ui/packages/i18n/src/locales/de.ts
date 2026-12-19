@@ -4387,6 +4387,7 @@ const de = {
       parentPurged: "Wiederherstellen nicht möglich: Der übergeordnete Datensatz ({{parent}}) wurde endgültig gelöscht.",
       packageUninstalled: "Wiederherstellen nicht möglich: Das Paket, das {{object}} bereitgestellt hat, wurde deinstalliert.",
       parentInRecycleBin: "Noch nicht wiederherstellbar: Der übergeordnete Datensatz ({{parent}}) liegt ebenfalls im Papierkorb. Stellen Sie zuerst diesen wieder her.",
+      approvalCancelled: 'Wiederherstellung nicht möglich: Der {{object}}-Datensatz, den sie zurückbringen würde, wurde während einer laufenden Genehmigung gelöscht, und diese Genehmigung wurde abgebrochen. Legen Sie diesen {{object}}-Datensatz neu an und reichen Sie ihn zur Genehmigung ein.',
       notFound: "Dieser Datensatz ist nicht mehr im Papierkorb. Möglicherweise wurde er endgültig gelöscht.",
       permissionDenied: "Sie haben keine Berechtigung, diesen Datensatz wiederherzustellen.",
       notAvailable: "Der Papierkorb ist in dieser Bereitstellung nicht verfügbar.",

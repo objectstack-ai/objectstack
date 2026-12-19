@@ -1,0 +1,384 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * objectstack#41788 — a record route starts its page's first request (the
+ * record, its field projection and its data lock) before the route's page
+ * list has landed.
+ *
+ * The route's slot waits for its `object` and `page` buckets and its object
+ * scope before `RecordDetailView` mounts, and the page used to send its first
+ * request only once mounted: measured under 600 ms of latency it left about
+ * 720 ms after the click, behind `GET /meta/page`. `AppContent` now asks the
+ * same request through the adapter's `prefetchRecordPage` once the route
+ * object's definition is in hand (`useRecordRouteFirstPaint`), and the page's
+ * `getRecordPage` takes it when it mounts.
+ *
+ * The harness is the one `AppContent.packagelessRecordRelated-29552` uses: the
+ * REAL `MetadataProvider` under the real `AppContent`, with a client double
+ * that records each read, here with the page list held until released. The
+ * record view stands in for `RecordDetailView` and draws a marker.
+ *
+ * Pins:
+ *   (a) opened from the object's list, the request goes out while the page
+ *       list is still held, before the record view mounts, off the definition
+ *       the list held: the page's first request, byte for byte;
+ *   (b) opened directly, with the app's bundle in hand: the same, off the
+ *       definition the scope's read beside the page list holds;
+ *   (c) once per open: re-renders, the page list landing and the view
+ *       mounting ask nothing again; a second open of the record asks again;
+ *   (d) with no definition in hand, it waits for the definition, and asks
+ *       once it lands;
+ *   CONTROLs: an approval request's record route, a list route and an
+ *   adapter without `prefetchRecordPage` ask nothing.
+ */
+
+import '@testing-library/jest-dom/vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import React, { useEffect } from 'react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Routes, Route, useNavigate, type NavigateFunction } from 'react-router-dom';
+import { AuthProvider, ActiveOrganizationStorage } from '@object-ui/auth';
+import type { AuthClient, AuthOrganization } from '@object-ui/auth';
+// The console's draft bar loads the linter lazily: pay that load while the file
+// is collected, never inside a case's timeout (`check:test-source-alias`).
+import '@objectstack/lint';
+// The metadata admin's tool-binding fields load it lazily too: same reason.
+import '@objectstack/metadata-core';
+// The expression scope and the metadata admin's CEL authoring load these lazily: same reason.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+
+vi.mock('@object-ui/plugin-designer', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@object-ui/plugin-designer')>()),
+  CreateAppPage: () => null,
+  EditAppPage: () => null,
+  DashboardDesignPage: () => null,
+}));
+vi.mock('../../layout/ConsoleLayout', () => ({
+  ConsoleLayout: ({ children }: { children?: React.ReactNode }) => <div data-testid="console-layout">{children}</div>,
+}));
+vi.mock('../../chrome/CommandPalette', () => ({ CommandPalette: () => null }));
+vi.mock('../../chrome/KeyboardShortcutsDialog', () => ({ KeyboardShortcutsDialog: () => null }));
+vi.mock('../../chrome/OnboardingWalkthrough', () => ({ OnboardingWalkthrough: () => null }));
+vi.mock('../../views/ObjectView', () => ({
+  ObjectView: ({ objects }: { objects: Array<{ name: string }> }) => (
+    <div data-testid="object-view">{objects.map((o) => o.name).join(',')}</div>
+  ),
+}));
+vi.mock('../../views/RecordDetailView', async () => {
+  const { useParams } = await import('react-router-dom');
+  function RecordDetailView() {
+    const params = useParams();
+    return <div data-testid="record-view">{`${params.objectName}/${params.recordId}`}</div>;
+  }
+  return { RecordDetailView };
+});
+vi.mock('@object-ui/i18n', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useObjectTranslation: () => ({
+    t: (key: string, options?: Record<string, unknown>) => String(options?.defaultValue ?? key),
+  }),
+  useObjectLabel: () => ({ objectLabel: ({ label }: { label?: string }) => label, objectPluralLabel: () => '' }),
+}));
+
+/** The adapter the route hands its views: the record page's two doors, recorded. */
+const dataSourceStub = vi.hoisted(() => ({
+  onConnectionStateChange: () => () => {},
+  getConnectionState: () => 'connected',
+  getRecordPage: async () => null,
+  getRecordFieldAccess: async () => null,
+  prefetchRecordPage: (() => undefined) as unknown,
+}));
+vi.mock('../../providers/AdapterProvider', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useAdapter: () => dataSourceStub,
+}));
+
+const actionRunnerStub = { registerHandler: vi.fn(), getContext: () => ({}) };
+vi.mock('@object-ui/react', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useActionRunner: () => ({ execute: vi.fn(), runner: actionRunnerStub }),
+  useGlobalUndo: () => {},
+  useMutationInvalidationBridge: () => {},
+}));
+
+import { AppContent } from '../AppContent';
+import { MetadataProvider } from '../../providers/MetadataProvider';
+
+type Doc = { name: string; [key: string]: unknown };
+
+const OBJECTS: Doc[] = [
+  {
+    name: 'crm_account',
+    fields: {
+      name: { type: 'text' },
+      owner: { type: 'lookup', reference: 'sys_user' },
+      parent: { type: 'lookup', reference: 'crm_account' },
+    },
+  },
+  { name: 'crm_contact', fields: { account: { type: 'lookup', reference: 'crm_account' } } },
+  { name: 'sys_approval_request', fields: { submitter: { type: 'lookup', reference: 'sys_user' } } },
+  { name: 'sys_user', fields: {} },
+];
+const objectEntry = (name: string) => ({ id: `nav_${name}`, type: 'object', label: name, objectName: name });
+/** A console-created app: no `_packageId`. */
+const OPS_APP = {
+  name: 'ops',
+  label: 'Ops',
+  navigation: [objectEntry('crm_account'), objectEntry('crm_contact'), objectEntry('sys_approval_request')],
+};
+
+/** The record page's first request for `crm_account` under this harness: the page's own bytes. */
+const ACCOUNT_FIRST_PAINT = { expand: ['owner', 'parent'], related: [], fieldAccess: true, dataLock: true };
+
+/** What the server's bundle holds for the app: its navigation's objects and every object pointing at one. */
+function serverBundle() {
+  const items = new Map<string, Map<string, { item: unknown; envelope: Record<string, unknown> }>>();
+  const put = (type: string, docs: Doc[]) => {
+    const byName = new Map();
+    for (const doc of docs) byName.set(doc.name, { item: structuredClone(doc), envelope: { type, name: doc.name, item: doc } });
+    items.set(type, byName);
+  };
+  put('app', [OPS_APP]);
+  put('object', OBJECTS.filter((o) => o.name !== 'sys_user'));
+  put('view', []);
+  put('page', []);
+  put('dashboard', []);
+  return items;
+}
+
+type Peek = { status: 'ready'; items: ReturnType<typeof serverBundle> };
+const server = {
+  calls: [] as string[],
+  peek: null as Peek | null,
+  /** While set, the page list answers once it resolves. */
+  holdPages: null as Promise<void> | null,
+  /** While set, the object registry answers once it resolves. */
+  holdRegistry: null as Promise<void> | null,
+};
+
+function makeAdapter() {
+  const host: Record<string, unknown> = {
+    clearCache: vi.fn(),
+    invalidateCache: vi.fn(),
+    getObjectSchema(this: { getClient(): any }, name: string) {
+      return this.getClient()
+        .meta.getItem('object', name)
+        .then((res: any) => (res && typeof res === 'object' && 'item' in res ? res.item : res));
+    },
+    getClient: () => ({
+      meta: {
+        getItems: (type: string, options?: { packageId?: string; names?: readonly string[] }) => {
+          if (options?.names) {
+            server.calls.push(`${type}?names=${options.names.join(',')}`);
+            const named: any[] = type === 'object' ? OBJECTS.filter((o) => options.names!.includes(o.name)) : [];
+            return Promise.resolve({ type, items: structuredClone(named) });
+          }
+          server.calls.push(options?.packageId ? `${type}?package=${options.packageId}` : type);
+          const all: Doc[] = type === 'object' ? OBJECTS : type === 'app' ? [OPS_APP] : [];
+          const hold = type === 'page' ? server.holdPages : type === 'object' ? server.holdRegistry : null;
+          return (hold ?? Promise.resolve()).then(() => ({ type, items: structuredClone(all) }));
+        },
+        getItem: (type: string, name: string) => {
+          const peek = server.peek;
+          const bundled = peek?.status === 'ready' ? peek.items.get(type)?.get(name) : undefined;
+          if (bundled) return Promise.resolve(structuredClone(bundled.envelope));
+          server.calls.push(`${type}/${name}`);
+          const item = (type === 'object' ? OBJECTS : []).find((o) => o.name === name);
+          return item
+            ? Promise.resolve({ type, name, item: structuredClone(item) })
+            : Promise.reject(Object.assign(new Error('not found'), { httpStatus: 404, code: 'RESOURCE_NOT_FOUND' }));
+        },
+      },
+    }),
+  };
+  if (server.peek) host.peekAppBundle = () => server.peek;
+  return host as unknown as Parameters<typeof MetadataProvider>[0]['adapter'];
+}
+
+const USER = 'u_41788';
+const ORG: AuthOrganization = { id: 'org_a', name: 'Org A', slug: 'a' };
+
+function authClient(): AuthClient {
+  return {
+    getSession: vi.fn(async () => ({
+      user: { id: USER, name: 'Ada', email: 'ada@test.com', role: 'admin', positions: ['admin'] },
+      session: { token: 'tok-41788', activeOrganizationId: ORG.id },
+    })),
+    signOut: vi.fn(async () => undefined),
+    getConfig: vi.fn(async () => ({ features: {} })),
+    listOrganizations: vi.fn(async () => [ORG]),
+    getActiveOrganization: vi.fn(async () => ORG),
+    setActiveOrganization: vi.fn(async () => ORG),
+    getActiveMember: vi.fn(async () => ({ id: 'm1', organizationId: ORG.id, userId: USER, role: 'owner' })),
+  } as unknown as AuthClient;
+}
+
+const nav: { current: NavigateFunction | null } = { current: null };
+function Navigator() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    nav.current = navigate;
+  });
+  return null;
+}
+
+function boot(url: string) {
+  render(
+    <AuthProvider authUrl="/api/auth" client={authClient()}>
+      <MetadataProvider adapter={makeAdapter()}>
+        <MemoryRouter initialEntries={[url]}>
+          <Navigator />
+          <Routes>
+            <Route path="/apps/:appName/*" element={<AppContent />} />
+          </Routes>
+        </MemoryRouter>
+      </MetadataProvider>
+    </AuthProvider>,
+  );
+}
+
+/** A gate a read waits on, and its release. */
+function gate() {
+  let open!: () => void;
+  const promise = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { promise, open };
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+const prefetch = vi.fn();
+
+beforeEach(() => {
+  server.calls = [];
+  server.peek = null;
+  server.holdPages = null;
+  server.holdRegistry = null;
+  prefetch.mockReset();
+  dataSourceStub.prefetchRecordPage = prefetch;
+  localStorage.clear();
+  sessionStorage.clear();
+  ActiveOrganizationStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  ActiveOrganizationStorage.clear();
+});
+
+describe('objectstack#41788 — the record route starts the page’s first request before the page list lands', () => {
+  it('(a) opened from the list: on the wire while the page list is held, off the definition the list held', async () => {
+    boot('/apps/ops/crm_account');
+    await waitFor(() => expect(screen.getByTestId('object-view')).toHaveTextContent('crm_account'));
+    await settle();
+    expect(prefetch).not.toHaveBeenCalled();
+
+    const pages = gate();
+    server.holdPages = pages.promise;
+    await act(async () => {
+      nav.current!('/apps/ops/crm_account/record/r1');
+    });
+    await settle();
+
+    // The page list is still on the wire and the record view is not mounted…
+    expect(server.calls).toContain('page');
+    expect(screen.queryByTestId('record-view')).toBeNull();
+    // …and the page's first request is already out, as the page sends it.
+    expect(prefetch).toHaveBeenCalledTimes(1);
+    expect(prefetch).toHaveBeenCalledWith('crm_account', 'r1', ACCOUNT_FIRST_PAINT);
+
+    pages.open();
+    await waitFor(() => expect(screen.getByTestId('record-view')).toHaveTextContent('crm_account/r1'));
+    await settle();
+    // (c) the page list landing and the view mounting ask nothing again.
+    expect(prefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('(b) opened directly with the app’s bundle in hand: on the wire while the page list is held', async () => {
+    server.peek = { status: 'ready', items: serverBundle() };
+    const pages = gate();
+    server.holdPages = pages.promise;
+    boot('/apps/ops/crm_account/record/r1');
+    await waitFor(() => expect(prefetch).toHaveBeenCalledTimes(1));
+    await settle();
+
+    expect(screen.queryByTestId('record-view')).toBeNull();
+    expect(prefetch).toHaveBeenCalledWith('crm_account', 'r1', ACCOUNT_FIRST_PAINT);
+
+    pages.open();
+    await waitFor(() => expect(screen.getByTestId('record-view')).toBeInTheDocument());
+    await settle();
+    expect(prefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('(c) once per open: a second open of the record asks again, a re-render does not', async () => {
+    boot('/apps/ops/crm_account');
+    await waitFor(() => expect(screen.getByTestId('object-view')).toBeInTheDocument());
+    await act(async () => {
+      nav.current!('/apps/ops/crm_account/record/r1');
+    });
+    await waitFor(() => expect(screen.getByTestId('record-view')).toBeInTheDocument());
+    await settle();
+    expect(prefetch).toHaveBeenCalledTimes(1);
+
+    // A query change on the same record re-renders the route, and asks nothing.
+    await act(async () => {
+      nav.current!('/apps/ops/crm_account/record/r1?tab=details');
+    });
+    await settle();
+    expect(prefetch).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      nav.current!('/apps/ops/crm_account');
+    });
+    await settle();
+    await act(async () => {
+      nav.current!('/apps/ops/crm_account/record/r1');
+    });
+    await settle();
+    expect(prefetch).toHaveBeenCalledTimes(2);
+    expect(prefetch).toHaveBeenLastCalledWith('crm_account', 'r1', ACCOUNT_FIRST_PAINT);
+  });
+
+  it('(d) with no definition in hand, it waits for the definition and asks once it lands', async () => {
+    const registry = gate();
+    server.holdRegistry = registry.promise;
+    boot('/apps/ops/crm_account/record/r1');
+    await waitFor(() => expect(server.calls).toContain('object'));
+    await settle();
+    expect(prefetch).not.toHaveBeenCalled();
+
+    registry.open();
+    await waitFor(() => expect(prefetch).toHaveBeenCalledTimes(1));
+    expect(prefetch).toHaveBeenCalledWith('crm_account', 'r1', ACCOUNT_FIRST_PAINT);
+    await waitFor(() => expect(screen.getByTestId('record-view')).toBeInTheDocument());
+    await settle();
+    expect(prefetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('objectstack#41788 — CONTROLs: what the route does not start', () => {
+  it('an approval request’s record route asks nothing: its page asks each part through the approvals service', async () => {
+    server.peek = { status: 'ready', items: serverBundle() };
+    boot('/apps/ops/sys_approval_request/record/q1');
+    await waitFor(() => expect(screen.getByTestId('record-view')).toBeInTheDocument());
+    await settle();
+    expect(prefetch).not.toHaveBeenCalled();
+  });
+
+  it('a list route asks nothing', async () => {
+    boot('/apps/ops/crm_account');
+    await waitFor(() => expect(screen.getByTestId('object-view')).toBeInTheDocument());
+    await settle();
+    expect(prefetch).not.toHaveBeenCalled();
+  });
+
+  it('an adapter without `prefetchRecordPage` is asked nothing, and the route renders as before', async () => {
+    dataSourceStub.prefetchRecordPage = undefined;
+    boot('/apps/ops/crm_account/record/r1');
+    await waitFor(() => expect(screen.getByTestId('record-view')).toBeInTheDocument());
+    await settle();
+    expect(prefetch).not.toHaveBeenCalled();
+  });
+});

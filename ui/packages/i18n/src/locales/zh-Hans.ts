@@ -4745,6 +4745,7 @@ const zh = {
       parentPurged: '无法恢复：它所属的{{parent}}记录已被永久删除。',
       packageUninstalled: '无法恢复：提供「{{object}}」的软件包已被卸载。',
       parentInRecycleBin: '暂时无法恢复：它所属的{{parent}}记录也在回收站中。请先恢复那条记录。',
+      approvalCancelled: '无法恢复：要恢复的内容中有一条{{object}}记录是在审批进行中被删除的，那次审批已随之取消。请重新创建这条{{object}}记录并提交审批。',
       notFound: '这条记录已不在回收站中，可能已被清除。',
       permissionDenied: '您没有恢复这条记录的权限。',
       notAvailable: '此部署未启用回收站。',

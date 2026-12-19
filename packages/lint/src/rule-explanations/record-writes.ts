@@ -332,8 +332,36 @@ export const SEED_RECORD_KEY_REPEATED_EXPLANATION: RuleExplanation = {
       '`\'1\'` are one key. A record that leaves a key field blank, or whose key holds an expression or a file ' +
       'reference, is left to the load, which judges it once the value is known. An `ignore` dataset (the ' +
       'default mode) is not judged: it never writes a row it matched, so its records keep loading as before.',
+    'Two datasets of one object in one package can do the same across datasets. When both write (`upsert` or ' +
+      '`update`), name the same key and set a column both name to different values, every load wrote the row ' +
+      'once per dataset, the later value won, and the row was rewritten on every boot, install, upgrade and ' +
+      'publish. The load now refuses the later record, naming both datasets, both record indexes, the key and the ' +
+      'column. This rule judges the datasets of one package at `os validate`, `os build`, `os verify` and ' +
+      '`os lint`, alike: on a stack composed of several packages it judges each package on its own, naming the ' +
+      "dataset by its index in that package's `data`, and never two package bodies against each other. Where " +
+      'the stack also carries `data` at its top level beside `packages[]` (the additive shape), a top-level ' +
+      "dataset that is a copy of a package's dataset is judged with that package only, and the top-level " +
+      'datasets no package carries are judged together, named by their index in the top-level `data`. ' +
+      'Publishing one seed item at the runtime door cannot see the other dataset, so there the load is what ' +
+      'refuses it. The load judges datasets of one source: two config apps, and the packages of a ' +
+      "`manifest: 'preserve'` composition, each arrive stamped with their own package, so a clash between them " +
+      'is not refused and their row is still rewritten on every load. A boot of a built additive artifact seeds ' +
+      'every package from its flattened top level, unstamped, so that load refuses a clash between its ' +
+      'packages, which author time leaves alone; booted from source, the same composition arrives stamped. ' +
+      'Datasets that set ' +
+      'different columns, or values the load stores as one, settle after the first load and stay legal, as does ' +
+      'any pair with an `ignore` side or with `env` or `locale` lists that never load together. Only fields the ' +
+      'object declares are compared, only where the two values are of one type or one is null, and never ' +
+      '`id`, a ' +
+      'reference or pointer (a text field with `referenceVia`) column, a roll-up, ' +
+      'a masked field (`secret`, `password`) or a date or time field (the load compares those in stored form); ' +
+      'on a number or boolean field a whitespace-only value is a blank, as the write door stores it. Never ' +
+      'compared is not settled: two datasets naming two different targets in one reference or pointer column, ' +
+      'or setting a ' +
+      'masked field to two values or blanking it in one, still rewrite the row on every load.',
     'To fix it, remove one of the two records, or give the later one a key value of its own. When the records ' +
-      'are meant to be different rows, key the dataset on a field, or a list of fields, whose values differ.',
+      'are meant to be different rows, key the dataset on a field, or a list of fields, whose values differ. ' +
+      'When two datasets clash, keep the column in one of them only, or give it the same value in both.',
   ],
 };
 

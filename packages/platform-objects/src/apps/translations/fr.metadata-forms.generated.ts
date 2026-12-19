@@ -1461,7 +1461,12 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Largeur (px)"
       },
       "columns.align": {
-        label: "Alignement"
+        label: "Alignement",
+        options: {
+          left: "Gauche",
+          center: "Centre",
+          right: "Droite"
+        }
       },
       "columns.hidden": {
         label: "Masquée"
@@ -1479,10 +1484,29 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Type de rendu"
       },
       "columns.pinned": {
-        label: "Épinglée"
+        label: "Épinglée",
+        options: {
+          left: "Gauche",
+          right: "Droite"
+        }
       },
       "columns.summary": {
-        label: "Résumé"
+        label: "Résumé",
+        options: {
+          none: "Aucun",
+          count: "Nombre",
+          count_empty: "Nombre de vides",
+          count_filled: "Nombre de remplis",
+          count_unique: "Nombre de valeurs uniques",
+          percent_empty: "Pourcentage vide",
+          percent_filled: "Pourcentage rempli",
+          count_true: "Nombre de Oui",
+          count_false: "Nombre de Non",
+          sum: "Somme",
+          avg: "Moyenne",
+          min: "Minimum",
+          max: "Maximum"
+        }
       },
       "columns.prefix": {
         label: "Préfixe"

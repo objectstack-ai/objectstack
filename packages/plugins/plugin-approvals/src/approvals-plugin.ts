@@ -37,6 +37,7 @@ import {
   unbindAllHooks,
 } from './lifecycle-hooks.js';
 import { bindRecordLockProducer, unbindRecordLockProducer } from './record-lock-producer.js';
+import { bindRestoreJudge, unbindRestoreJudge } from './restore-judge-producer.js';
 import { bindSnapshotRedactionMiddleware } from './payload-redaction-middleware.js';
 import { bindSnapshotPredicateGuard } from './payload-predicate-guard.js';
 import { bindRequestChildReadGates, bindRequestReadGate } from './request-read-gate.js';
@@ -514,6 +515,7 @@ export class ApprovalsServicePlugin implements Plugin {
       try {
         unbindAllHooks(engine);
         unbindRecordLockProducer(engine);
+        unbindRestoreJudge(engine);
         // [#23618] The refusal's title is narrowed by the writer's served fields,
         // through the same lazily-resolved authority the snapshot redaction reads.
         // …and it is worded in the writer's locale, with the object's label in
@@ -527,6 +529,11 @@ export class ApprovalsServicePlugin implements Plugin {
         // slot: bound beside the two locks it describes, cleared with them.
         bindRecordLockProducer(engine);
         bindRecordDeleteCancelHook(engine, this.service, ctx.logger);
+        // [ADR-0148 D2 risk list] The recycle bin's restore asks this plugin
+        // whether a row would come back reading the pending status of an
+        // approval its delete cancelled, through the engine's internal judge
+        // slot: bound beside the delete-cancel hook whose cancels it judges.
+        bindRestoreJudge(engine);
         bindDelegationWriteGuard(engine, ctx.logger);
         // [#10749] Generic-door snapshot redaction. Registered here so the
         // service door and the generic data door narrow together — see
@@ -895,6 +902,7 @@ export class ApprovalsServicePlugin implements Plugin {
     if (this.engine) {
       try { unbindAllHooks(this.engine); } catch { /* ignore */ }
       try { unbindRecordLockProducer(this.engine); } catch { /* ignore */ }
+      try { unbindRestoreJudge(this.engine); } catch { /* ignore */ }
     }
   }
 

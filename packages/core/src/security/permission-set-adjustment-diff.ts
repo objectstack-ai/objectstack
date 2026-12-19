@@ -31,21 +31,46 @@
  * the app sets and the edit leaves out (a scope can be changed, not taken
  * off).
  *
+ * An entry the CUSTOMER added (the app's set carries none) is the row's, and
+ * the edit may leave it out: the entry leaves the row, and what the set says
+ * without it is judged like any other change — restoring the app's set is a
+ * save too, and widens what it lifts.
+ *
  * ## Widening is judged against the set in force
  *
  * A change widens when it gives the holders more than the set grants NOW —
  * the composed set the catalog serves, not the app's: restoring an app value
  * the customer had narrowed widens, and keeping a widening the customer
  * already confirmed does not. Per cell: a bit turned on; a record scope
- * deeper than the one in force, or set where none is; a field made readable
- * or editable; a feature permission held that was not; a tab ranked higher
- * (`hidden` < `default_off` < `visible` < `default_on`, the merge rank).
+ * deeper than the one in force under either of its two readings (below); a
+ * field made readable or editable; a feature permission held that was not; a
+ * tab ranked higher (`hidden` < `default_off` < `visible` < `default_on`, the
+ * merge rank).
+ *
+ * What the edit leaves out of the set in force widens too:
+ *
+ *  - a customer-added object entry dropped: the object falls back to the
+ *    set's `'*'` entry, when it has one — each bit or scope that gives more;
+ *  - a customer-added field entry dropped: the field follows the object grant
+ *    again, so each of its cells the set in force holds `false` is lifted
+ *    (`to` absent: no such cell);
+ *  - a record scope dropped from an entry (`to` absent);
+ *  - a customer-added tab dropped while it hides the app: an app no set names
+ *    is shown (`/me/apps` hides only `hidden`).
+ *
+ * A record scope has two readings of "unset", and a change widens when it
+ * gives more under either: a member's own reads take an unset scope as the
+ * owner-only baseline (`getEffectiveScope`), and a delegated read takes a set
+ * silent about depth as no ceiling at all (`intersectDelegatedScope`). So
+ * `own` set where none was widens nothing, `unit` set where none was widens
+ * the member's reads, and any scope taken off widens a delegated read.
  *
  * ## Refused here (ADR-0168 D3.3 rules 3–5, D5)
  *
  *  - an entry for a platform object (`sys_`, `cloud_`, `ai_`) the app's set
  *    does not carry, with cells to store — one the app's set ships may be
- *    adjusted;
+ *    adjusted; a `'*'` entry the app's set does not carry likewise, since the
+ *    evaluator applies `'*'` to every object, platform objects included;
  *  - a field key that is not `object.field`;
  *  - an entry the set's own shape check refuses once composed: edit or
  *    delete without read, a record scope beside a super-user bit.
@@ -141,6 +166,35 @@ const strings = (value: unknown): string[] =>
 
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+const has = (map: Readonly<Definition>, key: string): boolean => Object.prototype.hasOwnProperty.call(map, key);
+
+/** A record scope's rank under each reading of unset (module doc): the owner-only baseline, and no ceiling. */
+const scopeRank = (scope: string | undefined, unset: 'own' | 'org'): number => SCOPE_ORDER.indexOf(scope ?? unset);
+
+/** Does a record scope going from `from` to `to` give more, under either reading of unset? */
+const scopeWidens = (from: string | undefined, to: string | undefined): boolean =>
+  from !== to && (scopeRank(to, 'own') > scopeRank(from, 'own') || scopeRank(to, 'org') > scopeRank(from, 'org'));
+
+/**
+ * The object cells that give more going from `now` to `after`, both read as
+ * the permission set reads an entry. `after` undefined: the set grants
+ * nothing on the object afterwards, so nothing widens.
+ */
+function objectWidenings(object: string, now: Definition, after: Definition | undefined): PermissionSetAdjustmentChangeParsed[] {
+  if (after === undefined) return [];
+  const out: PermissionSetAdjustmentChangeParsed[] = [];
+  for (const cell of PERMISSION_EXTENSION_OBJECT_CELLS) {
+    if (SCOPE_CELLS.has(cell)) {
+      const from = scopeOf(now, cell);
+      const to = scopeOf(after, cell);
+      if (scopeWidens(from, to)) out.push({ kind: 'object', target: object, cell, from, to });
+      continue;
+    }
+    if (after[cell] === true && now[cell] !== true) out.push({ kind: 'object', target: object, cell, from: false, to: true });
+  }
+  return out;
+}
+
 /** The shape check's refusal, in the words the administrator acts on. */
 function shapeRefusal(object: string, issue: { path: readonly PropertyKey[]; message: string } | undefined) {
   const at = issue?.path.map(String).filter((p) => p !== '') ?? [];
@@ -205,18 +259,18 @@ export function derivePermissionSetAdjustment(input: {
             + `scope can be changed, not taken off: send the scope you want ('${appScope}' keeps the app's). Nothing was saved.`);
         }
         if (wantScope !== appScope) changed[cell] = wantScope;
-        const nowScope = scopeOf(nowValues, cell);
-        if (wantScope !== undefined && wantScope !== nowScope
-          && (nowScope === undefined || SCOPE_ORDER.indexOf(wantScope) > SCOPE_ORDER.indexOf(nowScope))) {
-          widened.push({ kind: 'object', target: object, cell, from: nowScope, to: wantScope });
-        }
         continue;
       }
       const wantBit = want[cell] === true;
       if (wantBit !== (appValues[cell] === true)) changed[cell] = wantBit;
-      if (wantBit && nowValues[cell] !== true) widened.push({ kind: 'object', target: object, cell, from: false, to: true });
     }
+    widened.push(...objectWidenings(object, nowValues, want));
     if (Object.keys(changed).length === 0) continue;
+    if (!inApp && object === '*') {
+      return refusal('platform_object', 'objects.*',
+        'The app\'s set carries no \'*\' entry, and \'*\' applies to every object, platform objects included: an adjustment '
+        + 'may change a \'*\' entry the app ships, never add one. Grant broad access through a set you create. Nothing was saved.');
+    }
     if (!inApp && hasPlatformObjectPrefix(object)) {
       return refusal('platform_object', `objects.${object}`,
         `'${object}' is a platform object, and the app's set carries no entry for it: an adjustment may change a platform `
@@ -321,18 +375,45 @@ export function derivePermissionSetAdjustment(input: {
   // ── the row, judged as the item doors judge it ───────────────────────────
   const empty = cells.objects === undefined && cells.fields === undefined
     && cells.systemPermissions === undefined && cells.tabPermissions === undefined;
-  if (empty) return { ok: true, derivation: { cells: {}, empty: true, composed: { ...app }, widened } };
-  const extension = PermissionExtensionSchema.safeParse({ extend: input.name, package: '(app)', ...cells });
-  if (!extension.success) {
-    const issue = extension.error.issues[0];
-    return refusal('shape', issue?.path.map(String).join('.') ?? '', `${issue?.message ?? 'The adjustment does not parse.'} Nothing was saved.`);
+  let composedDefinition: Definition = { ...app };
+  if (!empty) {
+    const extension = PermissionExtensionSchema.safeParse({ extend: input.name, package: '(app)', ...cells });
+    if (!extension.success) {
+      const issue = extension.error.issues[0];
+      return refusal('shape', issue?.path.map(String).join('.') ?? '', `${issue?.message ?? 'The adjustment does not parse.'} Nothing was saved.`);
+    }
+    const composed = composePermissionSetDefinition(app, extension.data);
+    if (!composed.ok) {
+      const at = composed.reason.indexOf(': ');
+      return refusal('shape', at > 0 ? composed.reason.slice(0, at) : '', `${composed.reason}. Nothing was saved.`);
+    }
+    composedDefinition = composed.definition;
   }
-  const composed = composePermissionSetDefinition(app, extension.data);
-  if (!composed.ok) {
-    const at = composed.reason.indexOf(': ');
-    return refusal('shape', at > 0 ? composed.reason.slice(0, at) : '', `${composed.reason}. Nothing was saved.`);
+
+  // ── what the edit leaves out of the set in force (module doc) ────────────
+  // Only an entry the customer added gets here: one the app's set carries and
+  // the edit leaves out was refused above.
+  const afterObjects = isRecord(composedDefinition.objects) ? composedDefinition.objects : {};
+  for (const [object, raw] of Object.entries(inForceObjects)) {
+    if (has(editedObjects, object) || has(appObjects, object)) continue;
+    const fallback = object !== '*' && isRecord(afterObjects['*']) ? objectEntryValues(afterObjects['*']) : undefined;
+    widened.push(...objectWidenings(object, objectEntryValues(raw), fallback));
   }
-  return { ok: true, derivation: { cells: cells as PermissionExtensionCells, empty: false, composed: composed.definition, widened } };
+  for (const [key, raw] of Object.entries(inForceFields)) {
+    if (has(editedFields, key) || has(appFields, key)) continue;
+    const now = fieldEntryValues(raw);
+    for (const cell of FIELD_CELLS as ('readable' | 'editable')[]) {
+      if (!now[cell]) widened.push({ kind: 'field', target: key, cell, from: false, to: undefined });
+    }
+  }
+  for (const [tab, now] of Object.entries(nowTabs)) {
+    if (has(wantTabs, tab) || has(appTabs, tab)) continue;
+    if (now === 'hidden') widened.push({ kind: 'tab', target: tab, from: now, to: undefined });
+  }
+
+  return empty
+    ? { ok: true, derivation: { cells: {}, empty: true, composed: composedDefinition, widened } }
+    : { ok: true, derivation: { cells: cells as PermissionExtensionCells, empty: false, composed: composedDefinition, widened } };
 }
 
 /** The address of a permission set: the package that holds it (`null`: the environment's own) and its name. */

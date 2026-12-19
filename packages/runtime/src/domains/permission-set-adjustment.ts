@@ -50,8 +50,17 @@
  * `recorded_by`); the item doors judge the row as they judge any save
  * (`permissionExtensionItemRefusal`). An emptied row is deleted through the
  * delete door. A pending draft of the row the door did not write is never
- * published over: the request is refused `409` until it is published or
- * discarded.
+ * published over nor left behind a deletion: the request is refused `409`
+ * until it is published or discarded.
+ *
+ * Every write is pinned (ADR-0008) to the row the difference was worked out
+ * against: the pair's active row is read back and must carry the cells the
+ * catalog composed, the draft save asserts no draft is pending
+ * (`parentVersion: null`), and the publish names both the draft it wrote
+ * (`draftVersion`) and the active row it replaces (`parentVersion`), as the
+ * deletion names the row it removes. Another writer in between answers `409`
+ * and nothing of this request stays: a publish that fails discards the
+ * door's own draft, so the next request is not refused over it.
  *
  * ## The answer (save and dry run)
  *
@@ -165,6 +174,54 @@ function describeCells(cells: PermissionSetAdjustmentAnswerParsed['widened']): s
     return shown.join(', ') + (cells.length > shown.length ? `, and ${cells.length - shown.length} more` : '');
 }
 
+/** JSON with every object's keys sorted: two spellings of the same cells compare equal. */
+function canonicalJson(value: unknown): string {
+    const sort = (v: unknown): unknown => Array.isArray(v)
+        ? v.map(sort)
+        : isRecord(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sort(v[k])])) : v;
+    return JSON.stringify(sort(value) ?? null);
+}
+
+/** Do two rows carry the same cells? (`null`: no row.) */
+function sameCells(a: unknown, b: unknown): boolean {
+    const cellsOf = (x: unknown) => {
+        if (!isRecord(x)) return null;
+        return canonicalJson([x.objects ?? null, x.fields ?? null, x.systemPermissions ?? null, x.tabPermissions ?? null]);
+    };
+    return cellsOf(a) === cellsOf(b);
+}
+
+const isNotFound = (err: any): boolean =>
+    err?.status === 404 || err?.statusCode === 404 || err?.code === 'NO_DRAFT' || err?.code === 'RESOURCE_NOT_FOUND' || err?.code === 'NOT_FOUND';
+
+/**
+ * The pair's active row as stored: its body and its version token, the pin
+ * the publish and the deletion name. `{ item: null, version: null }`: none.
+ */
+async function readActiveRow(protocol: AdjustmentProtocol, name: string, packageId: string): Promise<{ item: unknown; version: string | null }> {
+    if (typeof protocol.getMetaItem !== 'function') return { item: null, version: null };
+    try {
+        const read = await protocol.getMetaItem({ type: PERMISSION_EXTENSION_TYPE, name, packageId }) as AnyRecord | null | undefined;
+        const item = isRecord(read) ? read.item ?? null : null;
+        return { item, version: item !== null && isRecord(read) && typeof read.version === 'string' ? read.version : null };
+    } catch (err: any) {
+        if (isNotFound(err)) return { item: null, version: null };
+        throw err;
+    }
+}
+
+/** The `409` of a row another writer changed after the door read it. */
+function changedMeanwhile(deps: DomainHandlerDeps, name: string, pair: string): HttpDispatcherResult {
+    return {
+        handled: true,
+        response: deps.error(
+            `The adjustment of permission set '${name}' in '${pair}' changed after this request read it, so the difference `
+            + 'was worked out against a row that is no longer stored. Read the set again and send the edit again. Nothing was saved.',
+            409, { code: 'RESOURCE_CONFLICT' },
+        ),
+    };
+}
+
 /** A pending draft of the row is stored (`getMetaItem` with `state: 'draft'` answers one). */
 async function pendingDraftExists(protocol: AdjustmentProtocol, name: string, packageId: string): Promise<boolean> {
     if (typeof protocol.getMetaItem !== 'function') return false;
@@ -172,7 +229,7 @@ async function pendingDraftExists(protocol: AdjustmentProtocol, name: string, pa
         const read = await protocol.getMetaItem({ type: PERMISSION_EXTENSION_TYPE, name, packageId, state: 'draft' }) as AnyRecord | null | undefined;
         return isRecord(read) && read.item !== undefined && read.item !== null;
     } catch (err: any) {
-        if (err?.status === 404 || err?.statusCode === 404 || err?.code === 'NO_DRAFT' || err?.code === 'RESOURCE_NOT_FOUND') return false;
+        if (isNotFound(err)) return false;
         throw err;
     }
 }
@@ -337,13 +394,6 @@ export async function handlePermissionSetAdjustmentWrite(
             ...(typeof basedOn === 'string' && basedOn !== '' ? { basedOn } : {}),
             ...derivation.cells,
         } as PermissionExtensionParsed;
-        const sameCells = (a: unknown, b: unknown) => {
-            const cellsOf = (x: unknown) => {
-                const r = isRecord(x) ? x : {};
-                return JSON.stringify([r.objects ?? null, r.fields ?? null, r.systemPermissions ?? null, r.tabPermissions ?? null]);
-            };
-            return cellsOf(a) === cellsOf(b);
-        };
         const outcome: PermissionSetAdjustmentAnswerParsed['outcome'] = row === null
             ? (stored ? 'deleted' : 'unchanged')
             : (stored?.status === 'adjusted' && sameCells(stored.extension, row) ? 'unchanged' : 'saved');
@@ -390,11 +440,8 @@ export async function handlePermissionSetAdjustmentWrite(
             return { handled: true, response: deps.error('The metadata protocol is not available, so nothing can be saved.', 503, { code: 'SERVICE_UNAVAILABLE' }) };
         }
         const actor = typeof ec?.userId === 'string' && ec.userId !== '' ? { actor: ec.userId as string } : {};
-        if (outcome === 'deleted') {
-            await protocol.deleteMetaItem({ type: PERMISSION_EXTENSION_TYPE, name, packageId: pair, ...actor });
-            return { handled: true, response: deps.success(answer) };
-        }
-        if (registry.getPackage?.(pair) === undefined) {
+        const pairInstalled = registry.getPackage?.(pair) !== undefined;
+        if (!pairInstalled && outcome !== 'deleted') {
             if (typeof protocol.ensureCustomizationPackage !== 'function') {
                 return catalogNotImplemented(deps, context, PAIR_UNSUPPORTED_KEY, { name, packageId: owner });
             }
@@ -412,11 +459,36 @@ export async function handlePermissionSetAdjustmentWrite(
                 ),
             };
         }
+        // The pin: the stored row is the one the difference was worked out against.
+        const live = pairInstalled ? await readActiveRow(protocol, name, pair) : { item: null, version: null };
+        if (stored?.status !== 'unreadable' && !sameCells(live.item, stored?.status === 'adjusted' ? stored.extension : null)) {
+            return changedMeanwhile(deps, name, pair);
+        }
+        if (outcome === 'deleted') {
+            await protocol.deleteMetaItem({
+                type: PERMISSION_EXTENSION_TYPE, name, packageId: pair, ...(live.version !== null ? { parentVersion: live.version } : {}), ...actor,
+            });
+            return { handled: true, response: deps.success(answer) };
+        }
         const note = request.note?.trim() || `Permission set '${name}' adjusted: ${describeCells(
             summary.cells.filter((c) => c.source !== 'app').map((c) => ({ kind: c.kind, target: c.target, ...(c.cell ? { cell: c.cell } : {}), from: undefined, to: c.value })),
         )}.`;
-        await protocol.saveMetaItem({ type: PERMISSION_EXTENSION_TYPE, name, item: row, packageId: pair, mode: 'draft', ...actor });
-        await protocol.publishMetaItem({ type: PERMISSION_EXTENSION_TYPE, name, packageId: pair, message: note, ...actor });
+        const draft = await protocol.saveMetaItem({
+            type: PERMISSION_EXTENSION_TYPE, name, item: row, packageId: pair, mode: 'draft', parentVersion: null, ...actor,
+        }) as AnyRecord | null | undefined;
+        const draftVersion = isRecord(draft) && typeof draft.version === 'string' ? draft.version : undefined;
+        try {
+            await protocol.publishMetaItem({
+                type: PERMISSION_EXTENSION_TYPE, name, packageId: pair, message: note, parentVersion: live.version,
+                ...(draftVersion !== undefined ? { draftVersion } : {}), ...actor,
+            });
+        } catch (err) {
+            // The door's own draft does not outlive its failed publish (module doc).
+            try {
+                await protocol.deleteMetaItem({ type: PERMISSION_EXTENSION_TYPE, name, packageId: pair, state: 'draft', ...actor });
+            } catch { /* the publish's failure is the answer */ }
+            throw err;
+        }
         return { handled: true, response: deps.success(answer) };
     } catch (err: any) {
         return { handled: true, response: deps.errorFromThrown(err, 500) };

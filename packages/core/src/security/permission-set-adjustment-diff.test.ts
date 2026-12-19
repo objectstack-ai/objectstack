@@ -125,7 +125,84 @@ describe('widening is judged against the set in force, not the app\'s', () => {
   });
 });
 
+describe('what the edit leaves out of the set in force is judged too', () => {
+  /** The pair's row hides a field the app names nothing about (S16). */
+  const budgetHidden = () => ({ ...APP, fields: { ...APP.fields, 'crm_account.budget': { readable: false } } });
+
+  it('restore all over a customer-hidden field: the row empties, and the field showing again is a widening', () => {
+    const out = derive(asEdited(), budgetHidden());
+    expect(out.ok && out.derivation.empty).toBe(true);
+    expect(out.ok && out.derivation.widened).toEqual([
+      { kind: 'field', target: 'crm_account.budget', cell: 'readable', from: false, to: undefined },
+      { kind: 'field', target: 'crm_account.budget', cell: 'editable', from: false, to: undefined },
+    ]);
+  });
+
+  it('restore one: the hidden field left out beside a kept narrowing lists only the field', () => {
+    const inForce = { ...budgetHidden(), objects: { ...APP.objects, crm_account: { ...APP.objects.crm_account, allowExport: false } } };
+    const edited = asEdited();
+    edited.objects.crm_account.allowExport = false;
+    const out = derive(edited, inForce);
+    expect(out.ok && out.derivation.cells).toEqual({ objects: { crm_account: { allowExport: false } } });
+    expect(out.ok && out.derivation.widened.map((c) => `${c.target}.${c.cell}`)).toEqual(['crm_account.budget.readable', 'crm_account.budget.editable']);
+  });
+
+  it('a field the customer made editable, left out, widens nothing (control)', () => {
+    const inForce = { ...APP, fields: { ...APP.fields, 'crm_account.notes': { readable: true, editable: true } } };
+    expect(derive(asEdited(), inForce)).toMatchObject({ ok: true, derivation: { empty: true, widened: [] } });
+  });
+
+  it('a customer-added object entry left out falls back to the set\'s \'*\' entry, and what that gives more is a widening', () => {
+    const app = { name: 'crm_ops', objects: { '*': { allowRead: true, allowEdit: true } } };
+    const inForce = { ...app, objects: { ...app.objects, crm_lead: { allowRead: true } } };
+    const out = derivePermissionSetAdjustment({ name: app.name, app, inForce, edited: { objects: { '*': { allowRead: true, allowEdit: true } } } });
+    expect(out.ok && out.derivation).toMatchObject({
+      empty: true,
+      widened: [{ kind: 'object', target: 'crm_lead', cell: 'allowEdit', from: false, to: true }],
+    });
+    // Without a `'*'` entry the object is granted nothing afterwards: no widening.
+    const added = { ...APP, objects: { ...APP.objects, crm_case: { allowRead: true } } };
+    expect(derive(asEdited(), added)).toMatchObject({ ok: true, derivation: { empty: true, widened: [] } });
+  });
+
+  it('a record scope: taken off widens, `unit` set where none was widens, `own` set where none was does not', () => {
+    const scoped = { ...APP, objects: { ...APP.objects, crm_account: { ...APP.objects.crm_account, readScope: 'own' } } };
+    expect(derive(asEdited(), scoped)).toMatchObject({
+      ok: true,
+      derivation: { empty: true, widened: [{ kind: 'object', target: 'crm_account', cell: 'readScope', from: 'own', to: undefined }] },
+    });
+    const own = asEdited();
+    own.objects.crm_account.readScope = 'own';
+    expect(derive(own)).toMatchObject({ ok: true, derivation: { cells: { objects: { crm_account: { readScope: 'own' } } }, widened: [] } });
+    const unit = asEdited();
+    unit.objects.crm_account.readScope = 'unit';
+    expect(derive(unit)).toMatchObject({
+      ok: true, derivation: { widened: [{ kind: 'object', target: 'crm_account', cell: 'readScope', from: undefined, to: 'unit' }] },
+    });
+  });
+
+  it('a customer-added tab left out widens only while it hides the app', () => {
+    const hidden = { ...APP, tabPermissions: { ...APP.tabPermissions, crm_admin: 'hidden' } };
+    expect(derive(asEdited(), hidden)).toMatchObject({
+      ok: true, derivation: { empty: true, widened: [{ kind: 'tab', target: 'crm_admin', from: 'hidden', to: undefined }] },
+    });
+    const landing = { ...APP, tabPermissions: { ...APP.tabPermissions, crm_admin: 'default_on' } };
+    expect(derive(asEdited(), landing)).toMatchObject({ ok: true, derivation: { empty: true, widened: [] } });
+  });
+});
+
 describe('refused, with the reason', () => {
+  it('a \'*\' entry the app\'s set does not carry is refused; one the app ships is adjusted', () => {
+    const edited = asEdited();
+    edited.objects['*'] = { allowRead: true };
+    const out = derive(edited);
+    expect(out).toMatchObject({ ok: false, refusal: { reason: 'platform_object', path: 'objects.*' } });
+    expect(!out.ok && out.refusal.message).toContain('platform objects included');
+    const app = { name: 'crm_ops', objects: { '*': { allowRead: true, allowEdit: true } } };
+    const adjusted = derivePermissionSetAdjustment({ name: app.name, app, inForce: app, edited: { objects: { '*': { allowRead: true } } } });
+    expect(adjusted.ok && adjusted.derivation.cells).toEqual({ objects: { '*': { allowEdit: false } } });
+  });
+
   it('read unticked while edit stays ticked: "untick edit as well"', () => {
     const edited = asEdited();
     edited.objects.crm_account.allowRead = false;
