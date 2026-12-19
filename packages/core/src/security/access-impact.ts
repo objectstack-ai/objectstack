@@ -471,11 +471,37 @@ interface Shared {
   readonly added: readonly Definition[];
   readonly positionInForce: boolean;
   readonly touched: Touched;
+  /** One judgement per distinct resolution ({@link grantsSignature}). */
+  readonly memo: Map<string, Promise<PersonOutcome>>;
+}
+
+/**
+ * What a person's answer is a function of, once resolved: the sets the
+ * resolution named, their addresses and origins, the positions, the
+ * population. People whose resolutions agree on all of it share one set
+ * resolution and one fold (`Shared.memo`) — most holders of a position do.
+ */
+function grantsSignature(grants: UserAuthzGrants): string {
+  return JSON.stringify([
+    grants.permissions, grants.permissionSetAddresses ?? null, grants.permissionOrigins ?? null, grants.positions,
+    grants.systemPermissions, grants.tabPermissions ?? null, grants.audience ?? null, grants.principalKind ?? null, grants.posture ?? null,
+  ]);
 }
 
 async function judgePerson(input: AccessImpactInput, shared: Shared, userId: string): Promise<PersonOutcome> {
-  const { ql, tenantId, plan } = input;
-  const grants = await resolveUserAuthzGrants(ql, userId, { tenantId, nowMs: input.nowMs, withPermissionOrigins: true });
+  const grants = await resolveUserAuthzGrants(input.ql, userId, { tenantId: input.tenantId, nowMs: input.nowMs, withPermissionOrigins: true });
+  const key = grantsSignature(grants);
+  let judged = shared.memo.get(key);
+  if (!judged) {
+    judged = judgeResolution(input, shared, userId, grants);
+    shared.memo.set(key, judged);
+  }
+  const outcome = await judged;
+  return { ...outcome, userId, person: { ...outcome.person, userId } };
+}
+
+async function judgeResolution(input: AccessImpactInput, shared: Shared, userId: string, grants: UserAuthzGrants): Promise<PersonOutcome> {
+  const { tenantId, plan } = input;
   const context = { ...contextOfUserGrants(userId, grants), ...(tenantId ? { tenantId } : {}) };
   const held = (await input.resolveSets(context)).filter(isRecord) as Definition[];
   const sources = sourcesOf(grants, held);
@@ -634,7 +660,7 @@ export async function computeAccessImpact(input: AccessImpactInput): Promise<Acc
   } else {
     change = { kind: 'sharing_model', target: plan.object, ...(plan.package ? { package: plan.package } : {}) };
   }
-  const shared: Shared = { plan, source, removed, added, positionInForce, touched: touchedBy(changedSets) };
+  const shared: Shared = { plan, source, removed, added, positionInForce, touched: touchedBy(changedSets), memo: new Map() };
 
   // ── the people ──────────────────────────────────────────────────────────
   if (!tenantId) {

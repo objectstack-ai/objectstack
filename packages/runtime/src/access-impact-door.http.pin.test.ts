@@ -381,3 +381,33 @@ describe('[ADR-0168] the access-impact door over HTTP', () => {
     expect(res.body?.error?.code).toBe('PERMISSION_DENIED');
   });
 });
+
+/**
+ * The card's measurement: 1,000 seeded holders, the first page and the total.
+ * Opt-in (`OS_TEST_ACCESS_IMPACT_SCALE=1`): seeding a thousand people through
+ * the engine costs tens of seconds of wall on its own, far over a test file's
+ * line, and the reading it prints is the one the PR records. Every behaviour
+ * it reads is pinned above at a handful of holders.
+ */
+describe.runIf(process.env.OS_TEST_ACCESS_IMPACT_SCALE === '1')('[ADR-0168] the access-impact door at 1,000 holders', () => {
+  const HOLDERS = 1000;
+  it('answers the first page and the total for 1,000 seeded holders of one position', async () => {
+    const seedStart = Date.now();
+    for (let i = 0; i < HOLDERS; i++) {
+      const id = `usr_scale_${String(i).padStart(4, '0')}`;
+      await engine.insert('sys_user', { id, name: `Scale ${i}`, email: `${id}@example.com` }, sys);
+      await engine.insert('sys_member', { organization_id: org, user_id: id, role: 'member' }, sys);
+      await engine.insert('sys_user_position', { user_id: id, position: 'pin_contributor_role', organization_id: org }, sys);
+    }
+    const seeded = Date.now() - seedStart;
+    const start = Date.now();
+    const res = await impact({ positionExtension: { extend: 'pin_contributor_role', removeSets: ['pin_contributor'] } });
+    const answered = Date.now() - start;
+    console.log(`[access-impact scale] seeded ${HOLDERS} holders in ${seeded} ms; first page + total answered in ${answered} ms`);
+    expect(res.status, JSON.stringify(res.body).slice(0, 500)).toBe(200);
+    // The 1,000 seeded holders and the three contributors seeded above.
+    expect(res.body.data.counts.holders).toBe(HOLDERS + 3);
+    expect(res.body.data.people).toHaveLength(50);
+    expect(res.body.data).toMatchObject({ truncated: true, holdersComplete: true });
+  }, 300_000);
+});
