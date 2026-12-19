@@ -190,6 +190,17 @@ const SITES: ReadonlyArray<Site & {
         viewOnlyBy: 'if (row.canonicalType !== \'view\') return;',
     },
     {
+        file: 'protocol-lent-envelope-heal.ts', member: 'layHandedBackExpansions',
+        args: 'row.type, stateTenantAuthorship(withRowBinding(stripDerivedProvenance(sitting), row.options.packageId)), \'name\'',
+        disposition: 'yes, view only: skips a name another package ships',
+        path: '[#42032, contract review 7866670986 M1] the same pre-lay, for each name the handed-back view container row expanded to when its record was made (while the uninstalled package was installed) that its expansion no longer yields',
+        why: 'the entry the row\'s old expansion registered, with no envelope (stripDerivedProvenance), the row\'s own binding '
+            + '(withRowBinding) and tenant-authored, under the same three guards as the row above (the guards are one '
+            + 'closure), so the reconcile\'s walk can retire it; the row never registers there again, as a restart '
+            + 'registers nothing there',
+        viewOnlyBy: 'if (row.canonicalType !== \'view\') return;',
+    },
+    {
         // [#23198] Moved from hydrateExpandedViewItems into the one reconcile, which that hydration calls.
         // [#30147] The reconcile's body moved to its facet module by the codemod's members pass; the disposition is unchanged.
         file: 'protocol-registry-hydration.ts', member: 'reconcileViewExpansions', args: 'type, item, \'name\' as any',

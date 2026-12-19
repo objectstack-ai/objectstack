@@ -45,7 +45,7 @@
  * it and owns the slot.
  */
 
-import { boundPackageOf, BORROWED_ENVELOPE_DECLINED_TYPES, stateTenantAuthorship, withRowBinding } from './protocol-package-bindings.js';
+import { boundPackageOf, BORROWED_ENVELOPE_DECLINED_TYPES, stateTenantAuthorship, stripDerivedProvenance, withRowBinding } from './protocol-package-bindings.js';
 import type { HydrationOptions } from './protocol-package-bindings.js';
 import type { ProtocolHost } from './protocol-host.js';
 
@@ -96,6 +96,17 @@ export interface LentEnvelopeRow {
      * envelope under the names it ships.
      */
     readonly declined?: true;
+    /**
+     * [#42032, contract review 7866670986 M1] A view container row's: the
+     * names its expansion yielded when the record was made (or rebuilt), so
+     * while the package whose envelope it wears was installed. An uninstall
+     * can move the row to another arm of the expansion (a copy of the gone
+     * package's own container on an object another installed package owns
+     * expands under its own name once the copy's original is gone), and the
+     * names it registered before are then no longer yielded. Read by
+     * {@link layHandedBackExpansions} only.
+     */
+    readonly expanded?: readonly string[];
 }
 
 interface Records {
@@ -106,6 +117,29 @@ interface Records {
 const lentEnvelopes = new WeakMap<object, Records>();
 
 const slotKey = (type: string, name: string, member: string | undefined) => `${type}\u0000${name}\u0000${member ?? ''}`;
+
+/**
+ * [#42032, contract review 7866670986 S2] The key of a record the hydrator
+ * made for a view row it declined ({@link recordDeclinedViewRow}): the slot's
+ * key and the row's own binding. Such a row holds no entry of the slot, and
+ * the store keeps one row per package for a name, so a row saved without a
+ * package can hold the slot beside it. Keyed apart, neither record replaces
+ * the other.
+ */
+const declinedKey = (type: string, name: string, member: string | undefined, packageId: unknown) =>
+    `${slotKey(type, name, member)}\u0000declined\u0000${boundPackageOf(packageId) ?? ''}`;
+
+/**
+ * [#42032, contract review 7866670986 M1] The names a view container row
+ * expands to now, as the hydrator's reconcile expands it
+ * ({@link LentEnvelopeRow.expanded}); `undefined` for any other row.
+ */
+function expansionNamesOf(row: Omit<LentEnvelopeRow, 'lender' | 'registered' | 'declined' | 'expanded'>): readonly string[] | undefined {
+    if (row.canonicalType !== 'view') return undefined;
+    const names = row.host.expandRuntimeViewContainer(row.type, withRowBinding(row.data, row.options.packageId), row.options)
+        .map((item) => String(item.name));
+    return names.length > 0 ? names : undefined;
+}
 
 /**
  * Record (or, with no `row`, forget) the bare-slot registration the hydrator
@@ -142,7 +176,11 @@ export function recordLentEnvelope(
     member: string | undefined,
     row: LentEnvelopeRow | undefined,
 ): void {
-    const key = slotKey(type, name, member);
+    keepLentEnvelope(registry, slotKey(type, name, member), name, row);
+}
+
+/** {@link recordLentEnvelope} under `key`: the slot's own key, or a declined row's ({@link declinedKey}). */
+function keepLentEnvelope(registry: LentEnvelopeRegistry, key: string, name: string, row: LentEnvelopeRow | undefined): void {
     let records = lentEnvelopes.get(registry);
     if (row === undefined) {
         records?.rows.delete(key);
@@ -160,7 +198,7 @@ export function recordLentEnvelope(
         registry.onPackageInstalled?.(serve);
         registry.onPackageEnabled?.(serve);
     }
-    records.rows.set(key, row);
+    records.rows.set(key, { ...row, expanded: expansionNamesOf(row) });
 }
 
 /**
@@ -181,12 +219,18 @@ export function recordLentEnvelope(
  * it is laid as a restart lays it. No record is made where the bare read
  * answers no package's entry ({@link recordLentEnvelope}'s S1 rule): the arm
  * then stays as `main` left it, laid at the next list read of views.
+ *
+ * [contract review 7866670986] The record is kept under the row's own key
+ * ({@link declinedKey}, S2), so it never takes the place of the record of a
+ * row that holds the slot, and a hand-back on the declined arm lifts nothing
+ * for it (S1): it holds no entry of its own row.
  */
-export function recordDeclinedViewRow(registry: LentEnvelopeRegistry, row: Omit<LentEnvelopeRow, 'lender' | 'registered' | 'declined'>): void {
+export function recordDeclinedViewRow(registry: LentEnvelopeRegistry, row: Omit<LentEnvelopeRow, 'lender' | 'registered' | 'declined' | 'expanded'>): void {
     const registered = typeof registry.getItem === 'function' ? registry.getItem(row.type, row.name, undefined, row.member) : undefined;
     const entry = registered as { _packageId?: unknown; _provenance?: unknown } | undefined;
     const lender = entry?._provenance === 'package' && typeof entry._packageId === 'string' ? entry._packageId : undefined;
-    recordLentEnvelope(registry, row.type, row.name, row.member, { ...row, lender, registered, declined: true });
+    keepLentEnvelope(registry, declinedKey(row.type, row.name, row.member, row.options.packageId), row.name,
+        { ...row, lender, registered, declined: true });
 }
 
 /**
@@ -306,8 +350,17 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
         // gives way to the served package's artifact as a boot with it would
         // (record 7638356194, S6); where the hydrator then does not decline
         // (the row's own package is back), it lays the row again at once.
-        if (declined) registry.removeRuntimeShadow?.(row.type, row.name, row.member);
-        else if (left !== undefined) {
+        // ⛔ Only the entry the record itself laid, while the slot still
+        // answers it (contract review 7866670986, S1). A declined record
+        // holds no entry of its own row, and an entry an earlier hand-back of
+        // this walk laid (a kept container's list, under the served
+        // package's envelope) is another row's: the slot's entry is then the
+        // one a restart with the same packages answers there.
+        if (declined) {
+            if (row.declined !== true && registry.getItem?.(row.type, row.name, undefined, row.member) === row.registered) {
+                registry.removeRuntimeShadow?.(row.type, row.name, row.member);
+            }
+        } else if (left !== undefined) {
             registry.registerItem(row.type, stateTenantAuthorship(withRowBinding(row.data, row.options.packageId)), 'name');
         }
         // [#41033] …and so is each expansion of a view container that the
@@ -358,9 +411,12 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
             // the row back (record 7638356194, S6).
             const entry = rebuilt as { _packageId?: unknown; _provenance?: unknown };
             const lentBy = entry._provenance === 'package' && typeof entry._packageId === 'string' ? entry._packageId : undefined;
+            // [#42032, contract review 7866670986 M1] …with the names the row
+            // expands to now, which the next uninstall's pre-lay reads.
+            const expanded = expansionNamesOf(row);
             records.rows.set(key, lentBy !== undefined
-                ? { ...row, lender: lentBy, registered: rebuilt, declined: declined ? true : undefined }
-                : { ...row, lender: undefined, registered: rebuilt, declined: undefined });
+                ? { ...row, lender: lentBy, registered: rebuilt, declined: declined ? true : undefined, expanded }
+                : { ...row, lender: undefined, registered: rebuilt, declined: undefined, expanded });
         }
     }
 }
@@ -400,14 +456,38 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
  */
 function layHandedBackExpansions(registry: LentEnvelopeRegistry, records: Records, row: LentEnvelopeRow, left: string): void {
     if (row.canonicalType !== 'view') return;
+    // The guards, for one expanded `name`: its bare entry wears `left`'s
+    // envelope, no other installed package ships it, and no other record
+    // still holds its slot.
+    const wearsLeftEnvelope = (name: string): boolean => {
+        const sitting = registry.getItem?.(row.type, name) as { _packageId?: unknown; _provenance?: unknown } | undefined;
+        if (sitting?._provenance !== 'package' || sitting._packageId !== left) return false;
+        if (row.host.anotherPackageShips(row.type, name, left)) return false;
+        return !anotherRecordHolds(registry, records, row, name);
+    };
     const container = withRowBinding(row.data, row.options.packageId);
+    const laid = new Set<string>();
     for (const item of row.host.expandRuntimeViewContainer(row.type, container, { ...row.options, tenantAuthored: true })) {
         const name = String(item.name);
-        const sitting = registry.getItem?.(row.type, name) as { _packageId?: unknown; _provenance?: unknown } | undefined;
-        if (sitting?._provenance !== 'package' || sitting._packageId !== left) continue;
-        if (row.host.anotherPackageShips(row.type, name, left)) continue;
-        if (anotherRecordHolds(registry, records, row, name)) continue;
+        laid.add(name);
+        if (!wearsLeftEnvelope(name)) continue;
         registry.registerItem(row.type, stateTenantAuthorship(item), 'name');
+    }
+    // [#42032, contract review 7866670986 M1] …and each name the row expanded
+    // to while `left` was installed that it does not expand to now. A copy of
+    // `left`'s own container on an object another installed package owns
+    // took the loaders' names (`<object>.<key>`); with `left` gone the lookup
+    // of its container answers the other package's, or none, and the row
+    // expands under its own name, as after a restart, which registers nothing
+    // at the old names. The reconcile heals each of them through the delete's
+    // walk, which retires no entry that reads as code: wearing `left`'s
+    // envelope, the old names kept it until the next restart. Each is stated
+    // as the row's own, tenant-authored and with no envelope, so the walk
+    // retires it once its reads return.
+    for (const name of row.expanded ?? []) {
+        if (laid.has(name) || !wearsLeftEnvelope(name)) continue;
+        const sitting = registry.getItem?.(row.type, name);
+        registry.registerItem(row.type, stateTenantAuthorship(withRowBinding(stripDerivedProvenance(sitting), row.options.packageId)), 'name');
     }
 }
 
