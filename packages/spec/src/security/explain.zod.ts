@@ -199,6 +199,32 @@ const ExplainFieldEditChannelSchema = lazySchema(() => z.object({
     .describe('The permission sets that cast the vote through this channel, in resolution order; absent for default.'),
 }));
 
+/**
+ * [ADR-0168, epic phase 2] Read-only OUTPUT (maintainer ruling 「允许加只读字段」):
+ * where an answer comes from the organization's own adjustment of an installed
+ * app's access, beside the value the app ships. Read from the composed catalog
+ * the enforcement reads (the per-cell source of a permission set's
+ * adjustment, and a position's customer-composed set list); it decides
+ * nothing.
+ *
+ *  - `cell_adjusted` — the deciding cell of `permissionSet` is the
+ *    organization's value; `appValue` is the app's;
+ *  - `row_added` — the organization added the entry the cell sits in (the app
+ *    has no such cell);
+ *  - `set_added_to_position` — `position` distributes `permissionSet` because
+ *    the organization added it;
+ *  - `set_removed_from_position` — the organization took `permissionSet` off
+ *    `position`, so holding the position no longer gives it.
+ */
+export const ExplainAdjustmentSchema = lazySchema(() => z.object({
+  kind: z.enum(['cell_adjusted', 'row_added', 'set_added_to_position', 'set_removed_from_position']),
+  permissionSet: z.string().optional().describe('The permission set whose cell or distribution is adjusted'),
+  position: z.string().optional().describe('set_added_to_position / set_removed_from_position: the position'),
+  cell: z.string().optional().describe('cell_adjusted / row_added: the deciding cell, e.g. `allowExport` or `readable`'),
+  appValue: z.unknown().optional().describe('cell_adjusted: the app\'s value of the deciding cell'),
+}).describe('Where an answer comes from this organization\'s adjustment of an installed app\'s access, and the app\'s value'));
+export type ExplainAdjustment = z.input<typeof ExplainAdjustmentSchema>;
+
 /** One evaluation-pipeline layer's contribution to the decision. */
 export const ExplainLayerSchema = lazySchema(() => z.object({
   /** Pipeline layer id, in evaluation order. */
@@ -252,12 +278,15 @@ export const ExplainLayerSchema = lazySchema(() => z.object({
      *  - `deactivated` — [ADR-0049 / #8613] the catalogue row itself
      *    (`sys_permission_set.active` / `sys_position.active`) is switched
      *    off, so the grant stopped resolving for EVERYONE holding it.
+     *  - `removed` — [ADR-0168 D3.2] the organization's adjustment of a held
+     *    position takes the set off it, so the position no longer gives it
+     *    (`adjustment.kind` is `set_removed_from_position`).
      *
      * This is a CLOSED enumeration of reasons, extended only deliberately
      * (maintainer ruling 2026-08-18) — a new lifecycle control joins this
      * enum rather than growing a second per-cause shape or a sibling array.
      */
-    state: z.enum(['active', 'expired', 'deactivated']).optional(),
+    state: z.enum(['active', 'expired', 'deactivated', 'removed']).optional(),
     /**
      * Read-only OUTPUT (maintainer ruling 「允许加只读字段」): the channel
      * `via` names, as structure, for a `permission_set` contributor of the
@@ -305,6 +334,16 @@ export const ExplainLayerSchema = lazySchema(() => z.object({
         .describe('direct only: the exclusive end (ADR-0091 valid_until, as an ISO-8601 instant) of the user\'s own grant window for the set in the organization explained, over the rows that confer it; null = no end date (a conferring row is open-ended); the latest end when several rows confer it. Omitted when the rows were not read (a principal explaining itself), no bound could be read, or no row of that organization confers it (the platform-standing anchor), and on every other kind.'),
     }).optional()
       .describe('permission_set contributors of the object_crud and vama_bypass layers only: where the granting set came from, as structure beside the `via` prose — position (a held position\'s definition names it; `position` names that position), direct (the user\'s own grant row; `position` set when a held position\'s definition also names it), baseline (the member baseline) or external_baseline. Present only where the channel was established: omitted when the user\'s direct grants were not read (unreadable, or a context with no split such as an agent, guest or system caller), when the position definitions could not be read, and when no channel the engine reads names the set (via is the bare resolved, or the set was conferred another way). For direct, `until` says when the user\'s own grant ends (null = no end date).'),
+    /**
+     * [ADR-0168, epic phase 2] Read-only OUTPUT: on a `permission_set`
+     * contributor of the `object_crud` layer, where the deciding cell or the
+     * set's distribution comes from this organization's adjustment
+     * ({@link ExplainAdjustmentSchema}); on the `principal` layer, the set an
+     * adjustment took off a held position (`state: 'removed'`). Omitted where
+     * the answer is the app's own, and by engines that predate it.
+     */
+    adjustment: ExplainAdjustmentSchema.optional()
+      .describe('Where the deciding cell or the set\'s distribution comes from this organization\'s adjustment, with the app\'s value; omitted where the answer is the app\'s own.'),
   })).default([]),
   /**
    * Read-only OUTPUT (maintainer ruling 「允许加只读字段」), `depth` layer
@@ -330,6 +369,10 @@ export const ExplainLayerSchema = lazySchema(() => z.object({
   owd: z.object({
     model: z.enum(['private', 'public_read', 'public_read_write', 'controlled_by_parent']).nullable(),
     effect: z.enum(['private', 'read', 'public']),
+    adjusted: z.literal(true).optional()
+      .describe('Present when the declared default visibility is this organization\'s adjustment of the installed app\'s object.'),
+    appDefault: z.enum(['private', 'public_read', 'public_read_write', 'controlled_by_parent']).optional()
+      .describe('With adjusted: the default visibility the app ships.'),
   }).optional()
     .describe('owd_baseline layer only: the declared org-wide default (null when none of the canonical four is declared) and the baseline effect this principal meets for this operation — private, read or public.'),
   /**
@@ -372,6 +415,8 @@ export const ExplainLayerSchema = lazySchema(() => z.object({
       .describe('The channel that cast the winning read vote; present when the field merge kept the read vote open and the value is served whole, absent otherwise. The object grant is the object_crud layer\'s answer.'),
     edit: ExplainFieldEditChannelSchema.optional()
       .describe('The channel that cast the winning edit vote; present when the field merge kept the edit vote open, absent otherwise. The object grant is the object_crud layer\'s answer.'),
+    adjustment: ExplainAdjustmentSchema.optional()
+      .describe('Present when a held set\'s entry for the field is this organization\'s adjustment (cell_adjusted, with the app\'s value) or addition (row_added).'),
   })).optional()
     .describe('fls layer only: per field, the channel that cast the winning read and edit vote — own_row, other_set_row (re-opens a field another held set hides), view_all_fields (read axis only) or default (no held set names the field) — with the voting set names.'),
   /**
