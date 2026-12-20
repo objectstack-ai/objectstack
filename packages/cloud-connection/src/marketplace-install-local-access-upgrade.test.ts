@@ -434,8 +434,10 @@ describe('[ADR-0126 §6 wall 3] what the door refuses on, and what it does not',
 /**
  * [ADR-0168 D2, D4] The door lists the customer's access adjustments the
  * upgrade meets — what the plan lists, from the real check — every standing
- * one, the fail-open classes first. Listed, never confirmed: no adjustment
- * refuses the upgrade, and none is part of the finding set's token.
+ * one, the fail-open classes first. Here version 1 already held the app value
+ * the customer's adjustment is wider than, so it is unchanged by the upgrade:
+ * listed, never asked, and not part of the finding set's token (the gate on a
+ * changed one is the next describe).
  */
 describe('[ADR-0168 D2] install-local lists the access adjustments an upgrade meets', () => {
     /** Version 1 with acme_deal readable by everyone; version 2 tightens it and adds a set to the position. */
@@ -465,7 +467,7 @@ describe('[ADR-0168 D2] install-local lists the access adjustments an upgrade me
         const h = await mountWithV1(state);
         // Version 1 as the ledger holds it, with its sharing model.
         const entry = new LocalManifestSource(dir).read(VENDOR).entry!;
-        new LocalManifestSource(dir).write({ ...entry, manifest: withAccess(entry.manifest, 'public_read_write') });
+        new LocalManifestSource(dir).write({ ...entry, manifest: withAccess(entry.manifest, 'private') });
         return h;
     }
 
@@ -477,12 +479,14 @@ describe('[ADR-0168 D2] install-local lists the access adjustments an upgrade me
         const listed = res.payload.data.accessAdjustments as Row[];
         expect(classes(listed)).toEqual(EXPECTED);
         expect(listed.map((f) => f.requiresAcknowledgement)).toEqual([true, false, false]);
-        expect(listed[0]).toMatchObject({ appValue: 'private', value: 'public_read', appValueBefore: 'public_read_write' });
+        expect(listed.map((f) => (f.acknowledgement as Row | undefined)?.required)).toEqual([false, undefined, undefined]);
+        expect(listed[0]).toMatchObject({ appValue: 'private', value: 'public_read' });
+        expect(listed[0]).not.toHaveProperty('appValueBefore');
         expect(listed[0].describe).toContain('is still in force and is wider than the app\'s');
         expect(listed[2].describe).toContain('adds the permission set acme_quote_user');
     });
 
-    it('a refusal lists them in details.adjustments, beside the findings, and they are not part of its token', async () => {
+    it('a refusal lists them in details.adjustments, beside the findings, and the unchanged ones are not part of its token', async () => {
         const capability = TYPES[3];
         const upgrade = withAccess(vendorBody('2.0.0', capability.upgrade), 'private', 'acme_quote_user');
         const without = await mountV1(capability.state());
@@ -495,6 +499,9 @@ describe('[ADR-0168 D2] install-local lists the access adjustments an upgrade me
         expect(res.payload.error.details.findings).toHaveLength(1);
         expect(classes(res.payload.error.details.adjustments)).toEqual(EXPECTED);
         expect(res.payload.error.message).toContain('3 access adjustment(s) made in this system stand beside the upgrade');
+        expect(res.payload.error.message).toContain('None of them is part of this confirmation.');
+        expect(res.payload.error.message).toContain(
+            "Unchanged from the installed version, so needing no acknowledgement: object_extension 'acme_deal', sharingModel.");
         expect(res.payload.error.details.findingSet).toBe(plain.payload.error.details.findingSet);
         expect(plain.payload.error.details).not.toHaveProperty('adjustments');
         expect(register).not.toHaveBeenCalled();
@@ -566,5 +573,137 @@ describe('[ADR-0168 D2] install-local lists the access adjustments an upgrade me
         expect((await install(makeC({ manifest: { ...v3, version: '3.1.0' } }))).status).toBe(200);
         expect(recorded()).toBeUndefined();
         expect((await recordService(plugin)).vendorAddedSets(VENDOR)).toEqual([]);
+    });
+});
+
+/**
+ * [ruling 7882563871, option A 「全部列出,只确认有变化的」] The door lists every
+ * standing adjustment, and asks an acknowledgement only for a fail-open one
+ * (`orphan_tightening_lost`, `in_force_wider_than_app`) this upgrade CHANGES
+ * against the installed version (the ledger entry): new at its cell, or with
+ * another class or app value. That subset is a finding: it refuses the upgrade
+ * `409 ACCESS_UPGRADE_CONFIRMATION_REQUIRED` and is in the finding set's token.
+ * The real check, through the door's real refusal.
+ */
+describe('[ADR-0168 D2] install-local asks an acknowledgement only for the fail-open adjustments the upgrade changes', () => {
+    const withModel = (body: Row, sharingModel: string): Row => ({
+        ...body, objects: (body.objects as Row[]).map((o) => ({ ...o, sharingModel })),
+    });
+    /** Mount with version 1 installed, and the ledger's version 1 given `sharingModel`. */
+    async function mountV1(state: AccessState, sharingModel = 'private') {
+        const h = await mountWithV1(state);
+        const entry = new LocalManifestSource(dir).read(VENDOR).entry!;
+        new LocalManifestSource(dir).write({ ...entry, manifest: withModel(entry.manifest, sharingModel) });
+        return h;
+    }
+    const asked = (res: any): Row[] => (res.payload.error.details.findings as Row[]).filter((f) => f.kind === 'access-adjustment');
+    const ident = (f: Row) => [f.class, f.type, f.name, f.cell ?? null];
+    const ledgerEntry = () => new LocalManifestSource(dir).read(VENDOR).entry;
+    // Shipped by no version: the customer's removal of it is a tightening a rename left behind, before and after.
+    const RETIRED = { extend: V1.position, removeSets: ['acme_retired_set'] };
+
+    it('a NEW orphan_tightening_lost needs the acknowledgement: refused 409 naming it; its token installs', async () => {
+        // Version 2 renames the position the customer took the sales set off.
+        const state: AccessState = { ledger: [], customerSets: [], pair: { positionExtensions: [{ extend: V1.position, removeSets: [V1.set] }] } };
+        const { install, register } = await mountV1(state);
+        const v2 = withModel(vendorBody('2.0.0', V1), 'private');
+        v2.positions = [{ name: 'acme_team_lead', label: 'Team lead', renamedFrom: [V1.position], permissionSets: [V1.set] }];
+        const res = await install(makeC({ manifest: v2 }));
+        expect(res.status).toBe(409);
+        expect(res.payload.error.code).toBe('ACCESS_UPGRADE_CONFIRMATION_REQUIRED');
+        expect(asked(res).map(ident)).toEqual([['orphan_tightening_lost', 'position_extension', V1.position, null]]);
+        expect(asked(res)[0]).toMatchObject({ renamedTo: 'acme_team_lead', acknowledgement: { required: true } });
+        expect(asked(res)[0].describe).toMatch(/needs your acknowledgement of it\.$/);
+        expect(res.payload.error.details.findings).toHaveLength(1); // nothing else: the subset alone refuses
+        expect(res.payload.error.message).toContain(String(asked(res)[0].describe));
+        expect(res.payload.error.message).toContain('1 of them this upgrade changes compared with the installed version');
+        expect(register).not.toHaveBeenCalled();
+        expect(ledgerEntry()?.version).toBe('1.0.0');
+
+        const findingSet = res.payload.error.details.findingSet;
+        const ok = await install(makeC({ manifest: v2, confirmAccessUpgrade: findingSet }));
+        expect(ok.status).toBe(200);
+        expect(register).toHaveBeenCalledTimes(1);
+        expect(ledgerEntry()?.accessUpgradeConfirmation).toMatchObject({ findingSet, confirmedBy: INSTALLER });
+        expect((ok.payload.data.accessAdjustments as Row[]).map(ident)).toEqual(asked(res).map(ident));
+    });
+
+    it('an UNCHANGED orphan_tightening_lost needs none: it stays listed, and the upgrade installs with no acknowledgement', async () => {
+        const state: AccessState = { ledger: [], customerSets: [], pair: { positionExtensions: [RETIRED] } };
+        const { install, register } = await mountV1(state);
+        const res = await install(makeC({ manifest: withModel(vendorBody('2.0.0', V1), 'private') }));
+        expect(res.status).toBe(200);
+        expect(register).toHaveBeenCalledTimes(1);
+        const listed = res.payload.data.accessAdjustments as Row[];
+        expect(listed.map(ident)).toEqual([['orphan_tightening_lost', 'position_extension', V1.position, 'removeSets.acme_retired_set']]);
+        expect(listed[0].acknowledgement).toEqual({
+            required: false,
+            key: 'messages.securityAccessUpgradeAdjustmentAcknowledgeUnchanged',
+            describe: 'It is unchanged from the installed version, so it needs no acknowledgement.',
+        });
+        expect(ledgerEntry()?.accessUpgradeConfirmation).toBeUndefined();
+    });
+
+    it('a CHANGED in_force_wider_than_app needs it — the app value moved under it; the refusal names the unchanged one as needing none', async () => {
+        // Version 1 shares the deal public_read, version 2 private; the customer's public_read_write is wider than both.
+        const state: AccessState = {
+            ledger: [], customerSets: [],
+            pair: { objectExtensions: [{ extend: 'acme_deal', sharingModel: 'public_read_write' }], positionExtensions: [RETIRED] },
+        };
+        const { install, register } = await mountV1(state, 'public_read');
+        const res = await install(makeC({ manifest: withModel(vendorBody('2.0.0', V1), 'private') }));
+        expect(res.status).toBe(409);
+        expect(asked(res).map(ident)).toEqual([['in_force_wider_than_app', 'object_extension', 'acme_deal', 'sharingModel']]);
+        expect(asked(res)[0]).toMatchObject({ value: 'public_read_write', appValue: 'private', appValueBefore: 'public_read' });
+        const listed = res.payload.error.details.adjustments as Row[];
+        expect(listed.map((f) => [...ident(f), (f.acknowledgement as Row).required])).toEqual([
+            ['orphan_tightening_lost', 'position_extension', V1.position, 'removeSets.acme_retired_set', false],
+            ['in_force_wider_than_app', 'object_extension', 'acme_deal', 'sharingModel', true],
+        ]);
+        expect(res.payload.error.message).toContain(
+            `Unchanged from the installed version, so needing no acknowledgement: position_extension '${V1.position}', removeSets.acme_retired_set.`);
+        expect(register).not.toHaveBeenCalled();
+    });
+
+    it('a stale acknowledgement is refused once the subset changes, and the fresh token installs', async () => {
+        const state: AccessState = { ledger: [], customerSets: [], pair: { objectExtensions: [{ extend: 'acme_deal', sharingModel: 'public_read_write' }] } };
+        const { install, register } = await mountV1(state, 'public_read');
+        const v2 = withModel(vendorBody('2.0.0', V1), 'private');
+        const first = await install(makeC({ manifest: v2 }));
+        expect(first.status).toBe(409);
+        const stale = first.payload.error.details.findingSet;
+        // The customer's adjustment changes after the token was issued: the same upgrade asks about another value.
+        state.pair!.objectExtensions![0].sharingModel = 'public_read';
+        const again = await install(makeC({ manifest: v2, confirmAccessUpgrade: stale }));
+        expect(again.status).toBe(409);
+        expect(again.payload.error.details.findingSet).not.toBe(stale);
+        expect(asked(again).map((f) => [f.class, f.value])).toEqual([['in_force_wider_than_app', 'public_read']]);
+        expect(again.payload.error.message).toContain('does not confirm these findings');
+        expect(register).not.toHaveBeenCalled();
+
+        const ok = await install(makeC({ manifest: v2, confirmAccessUpgrade: again.payload.error.details.findingSet }));
+        expect(ok.status).toBe(200);
+        expect(register).toHaveBeenCalledTimes(1);
+    });
+
+    it('an upgrade whose subset is empty installs with no acknowledgement — a new information line and an unchanged wider value are listed only', async () => {
+        const state: AccessState = {
+            ledger: [], customerSets: [],
+            pair: { objectExtensions: [{ extend: 'acme_deal', sharingModel: 'public_read' }], positionExtensions: [{ extend: V1.position, removeSets: [V1.set] }] },
+        };
+        const { install, register } = await mountV1(state, 'private');
+        const v2 = withModel(vendorBody('2.0.0', V1), 'private');
+        v2.permissions = [...(v2.permissions as Row[]), { name: 'acme_quote_user', label: 'Quote user', objects: { acme_deal: { allowRead: true } } }];
+        v2.positions = [{ name: V1.position, label: 'Lead', permissionSets: [V1.set, 'acme_quote_user'] }];
+        const res = await install(makeC({ manifest: v2 }));
+        expect(res.status).toBe(200);
+        expect(register).toHaveBeenCalledTimes(1);
+        const listed = res.payload.data.accessAdjustments as Row[];
+        expect(listed.map((f) => [f.class, (f.acknowledgement as Row | undefined)?.required])).toEqual([
+            ['in_force_wider_than_app', false],
+            ['in_force_narrower_than_app', undefined],
+            ['vendor_added_set', undefined],
+        ]);
+        expect(ledgerEntry()?.accessUpgradeConfirmation).toBeUndefined();
     });
 });
