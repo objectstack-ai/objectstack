@@ -434,6 +434,7 @@ export function embeddedItemSchemaFromParent(
     node = deref(asNode(node?.properties)?.[seg]);
     if (!node) return undefined;
   }
+  if (!node) return undefined;
   const member = asNode(node.items) ?? asNode(node.additionalProperties);
   if (!member) return undefined;
   return defs ? { ...member, [defsKey]: defs } : member;
