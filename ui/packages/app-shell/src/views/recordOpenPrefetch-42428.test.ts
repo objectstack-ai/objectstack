@@ -14,6 +14,10 @@
  *   (c) a sweep over many rows keeps at most one hover read on the wire; the
  *       newest row the mouse rests on waits, replacing older waiting rows, and
  *       is asked when the one out answers — not if the mouse left it;
+ *   (e) the route's presence read the press starts names what the record
+ *       route asks while its page list is pending (lookup targets, stream
+ *       objects, the reaction object), and nothing before the definition is
+ *       held;
  *   (d) the list's host value tells the prefetcher only of its own object's
  *       records it opens, and a list that opens nothing publishes no member.
  */
@@ -27,6 +31,7 @@ import {
 } from './recordOpenPrefetch.js';
 import { recordRouteFirstPaintRequestOf, recordPageFirstPaintRequestOf } from './recordPagePayload.js';
 import { listRecordActionsValue } from './objectViewRecordLinks.js';
+import { warmRecordRouteObjects } from '../console/appObjectScope.js';
 
 const BASE = 'http://test.local';
 const OBJECT = 'os_42428_account';
@@ -281,5 +286,34 @@ describe('[#42428] the list host value', () => {
   it('(d) a list that opens nothing publishes no member', () => {
     const value = listRecordActionsValue(OBJECT, vi.fn(), pathname);
     expect(value.anticipateRecordOpen).toBeUndefined();
+  });
+});
+
+describe('[#42428] the record route\'s presence read, started by the list', () => {
+  const scopeDouble = (held: unknown[]) => {
+    const calls: unknown[] = [];
+    const read = (scope: unknown) => {
+      calls.push(scope);
+      return { objects: held, served: held, settled: true } as any;
+    };
+    return { read, calls };
+  };
+
+  it('(e) asks lookup targets, the audit log of a tracked object and the reaction object in one batched read', () => {
+    const def = { name: OBJECT, enable: { trackHistory: true }, fields: { owner: { type: 'lookup', reference: 'sys_user' } } };
+    const { read, calls } = scopeDouble([def]);
+    warmRecordRouteObjects(read as any, OBJECT);
+    expect(calls).toEqual([
+      { names: [OBJECT] },
+      { names: ['sys_user', 'sys_audit_log', 'sys_comment_reaction'], views: false, batch: true },
+    ]);
+  });
+
+  it('(e) asks nothing more while the scope does not hold the definition', () => {
+    const { read, calls } = scopeDouble([]);
+    warmRecordRouteObjects(read as any, OBJECT);
+    expect(calls).toEqual([{ names: [OBJECT] }]);
+    warmRecordRouteObjects(undefined, OBJECT);
+    expect(calls).toHaveLength(1);
   });
 });
