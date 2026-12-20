@@ -112,6 +112,7 @@ import { BatchRowHealError, canJudgeBatchObjects, isBatchObjectType, readActiveB
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { isObjectDefaultVisibilityWrite, objectDefaultVisibilityDoorRefusal } from './protocol-object-default-visibility-judge.js';
 import { isPermissionSetAdjustmentWrite, permissionSetAdjustmentDoorRefusal } from './protocol-permission-set-adjustment-judge.js';
+import { isPositionAdjustmentWrite, positionAdjustmentDoorRefusal } from './protocol-position-adjustment-judge.js';
 import { CreateOnlyTaken, createOnlyConflict, createOnlyGuardedPut, createOnlyTaken } from './protocol-save-conflict.js';
 // [cloud ADR-0118 D5] The app skill text cap's save-door read; the measure is the spec's.
 import { packageSkillTextCapRefusal } from './protocol-skill-text-cap.js';
@@ -365,6 +366,8 @@ export class ProtocolSaveFacet {
         const visibilityPass = isObjectDefaultVisibilityWrite(request);
         // [ADR-0168 D3.3] …and the permission-set adjustment door's, the same way.
         const adjustmentPass = isPermissionSetAdjustmentWrite(request);
+        // [ADR-0168 D3.2] …and the position adjustment door's, the same way.
+        const positionAdjustmentPass = isPositionAdjustmentWrite(request);
         // [ADR-0131 D6] FIRST, before every other gate and every read: an
         // organization-scoped write is refused for every type, draft or
         // publish. See {@link organizationScopedWriteRefusal}.
@@ -1548,6 +1551,17 @@ export class ProtocolSaveFacet {
             // and an empty body is a delete. Draft and publish alike. See
             // {@link positionExtensionItemRefusal}.
             if (singularType === POSITION_EXTENSION_TYPE) {
+                // [ADR-0168 D3.2] FIRST, against the published row's, any change
+                // at all: only the Setup door writes an app position's
+                // adjustment, so a generic write hears that before any other
+                // remedy (one of which, for an empty body, names a delete this
+                // rule refuses). The Setup door's own write passes here and is
+                // judged below. See {@link positionAdjustmentDoorRefusal}.
+                const adjustmentRefusal = await positionAdjustmentDoorRefusal(host, {
+                    type: singularType, name: request.name, binding: await host.saveWriteBinding(singularType, request, mode),
+                    next: request.item, door: mode === 'draft' ? 'draft' : 'save', pass: positionAdjustmentPass,
+                });
+                if (adjustmentRefusal) throw adjustmentRefusal;
                 const positionRefusal = positionExtensionItemRefusal(singularType, {
                     item: request.item,
                     name: request.name,
