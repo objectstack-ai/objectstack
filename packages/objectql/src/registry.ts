@@ -181,7 +181,7 @@ import { PackagesFacet } from './registry-packages.js';
 import { AppsFacet } from './registry-apps.js';
 // [#33949 codemod] Plugins, kinds, shared picklists and reset: the methods of the same names below hand the bodies what they read (`PicklistsHost`).
 import { PicklistsFacet, type StoredPicklistExtensionAnswer, type StoredPicklistExtensionRequest } from './registry-picklists.js';
-import { installSchemaRegistryRevision, schemaRegistryRevisionOf } from './registry-revision.js';
+import { installSchemaRegistryRevision, isUnchangedItemRegistration, markWriteUnchanged, schemaRegistryRevisionOf } from './registry-revision.js';
 // [#33949 codemod] The facets' hosts, one per registry, which the static block at the end of the class builds.
 import {
   appsHost, bareNamesHost, itemsHost, namespacesAndClaimsHost, objectRegistrationHost, packageAddressingHost,
@@ -4339,6 +4339,18 @@ export class SchemaRegistry {
       const ownKey = rowPackage !== undefined ? withDisc(`${rowPackage}:${baseName}`) : undefined;
       const shadowed = shadowedCodeArtifact(collection, bareKey, ownKey);
       if (shadowed) console.warn(storedRowCollisionWarning(type, baseName, shadowed, ownKey !== undefined && shadowed === collection.get(ownKey) ? rowPackage : undefined));
+    }
+
+    // [ADR-0156 D2] A registration of the body the slot already holds changes
+    // nothing, so it leaves `revision` where it was (`registry-revision.ts`):
+    // the list read's overlay hydration registers every stored row again.
+    if (isUnchangedItemRegistration(collection, storageKey, item, {
+      packagelessActionName: type === 'action' && !packageId && rowPackage === undefined ? bareKey : undefined,
+      recordsPackageBody: packageId !== undefined && this.openPackageBody?.packageId === packageId,
+    })) {
+      markWriteUnchanged(this);
+      this.log(`[Registry] Unchanged ${type}: ${storageKey}`);
+      return;
     }
 
     // [ADR-0150 D4] A package-less action never erases a package-less action
