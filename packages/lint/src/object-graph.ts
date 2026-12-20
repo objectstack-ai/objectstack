@@ -419,6 +419,12 @@ export interface VisibleObjectExtension {
    */
   placedGroups: AnyRec[];
   /**
+   * [#42283] The field placements of its `place` entries (`[]` when none):
+   * each `{ field, group }` pair, the group the registry files that field
+   * under on the served copy (`applyExtensionPlacements`, step 2).
+   */
+  placedFields: Array<{ field: string; group: string }>;
+  /**
    * The record entries of its `relatedLists` (the `.custom` arrangement,
    * ADR-0146 D10; a bare name carries no title and is left out) and of its
    * `place` (`[]` when none). The ones naming a `list` are the child-list
@@ -531,6 +537,7 @@ export function objectExtensionsByTarget(
         fieldGroups: Array.isArray(ext.fieldGroups) ? ext.fieldGroups.filter(isRec) : [],
         ...(Array.isArray(ext.fieldGroups) ? { fieldGroupArrangement: ext.fieldGroups.filter(isRec) } : {}),
         placedGroups: groupsPlacedBy(ext.place),
+        placedFields: fieldsPlacedBy(ext.place),
         relatedListEntries: [
           ...(Array.isArray(ext.relatedLists) ? ext.relatedLists : []),
           ...(Array.isArray(ext.place) ? ext.place : []),
@@ -965,6 +972,13 @@ export function indexServedObjectGraph(stack: unknown, options: { tied?: 'keep' 
 function groupsPlacedBy(place: unknown): AnyRec[] {
   if (!Array.isArray(place)) return [];
   return place.filter(isRec).map((entry) => entry.group).filter(isRec);
+}
+
+/** [#42283] The `{ field, group }` pairs an extension's `place` entries file ({@link VisibleObjectExtension.placedFields}). */
+function fieldsPlacedBy(place: unknown): Array<{ field: string; group: string }> {
+  if (!Array.isArray(place)) return [];
+  return place.filter(isRec).flatMap((entry) =>
+    typeof entry.field === 'string' && typeof entry.group === 'string' ? [{ field: entry.field, group: entry.group }] : []);
 }
 
 /** [#41714] The child object a group's `relatedList` names (`child` or `child.field`), or `undefined`. */

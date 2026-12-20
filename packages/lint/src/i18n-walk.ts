@@ -206,7 +206,7 @@ import { APPROVAL_NODE_TYPE, flowDecisionEdgeBranch, isFlowTechnicalNodeType } f
 import { expandViewContainer, InlineLocaleMapSchema } from '@objectstack/spec/ui';
 import { authorWarnedProperties } from './lint-liveness-properties.js';
 import { walkPageComponents } from './page-walk.js';
-import { objectExtensionsByTarget } from './object-graph.js';
+import { objectExtensionsByTarget, recordsOf, servedFieldGroupsByObject, type VisibleObjectExtension } from './object-graph.js';
 import { addOwnerRelatedLists, emptyRelatedListTitles, foldRelatedListExtensions } from './related-list-titles.js';
 import { actionNoticeTranslationSlots } from './i18n-walk-action-notices.js';
 
@@ -1201,6 +1201,39 @@ function addSectionEntries(index: SectionEntryIndex, sections: unknown, objectNa
 }
 
 /**
+ * [#42283] The parts of an object {@link deriveFieldGroupLayout} reads, as the
+ * registry serves them once its extensions fold in: the served field groups
+ * (the owner's, the groups extensions place, or a `.custom` arrangement), the
+ * fields extensions add (a later writer replacing the whole field), and the
+ * `group` a field placement files an extension's own field under. An object
+ * nothing extends is returned as authored.
+ */
+function sectionSourceAsServed(
+  obj: any,
+  groups: readonly Record<string, unknown>[] | undefined,
+  exts: readonly VisibleObjectExtension[],
+): any {
+  if (exts.length === 0) return obj;
+  const fields: Record<string, Record<string, unknown>> = {};
+  for (const field of recordsOf(obj.fields)) {
+    if (typeof field.name === 'string') fields[field.name] = field;
+  }
+  for (const ext of exts) {
+    for (const field of ext.fields) {
+      if (typeof field.name === 'string') fields[field.name] = field;
+    }
+  }
+  // The registry moves only a field the extension itself adds.
+  for (const ext of exts) {
+    const adds = new Set(ext.fields.map((field) => field.name));
+    for (const { field, group } of ext.placedFields) {
+      if (adds.has(field) && fields[field]) fields[field] = { ...fields[field], group };
+    }
+  }
+  return { ...obj, fields, fieldGroups: groups ?? obj.fieldGroups };
+}
+
+/**
  * Emit `objects.<object>._sections.<section>.label` for every section the
  * stack renders, from both authoring surfaces, and
  * `objects.<object>._sections.<section>.fields.<field>.{label,placeholder,helpText}`
@@ -1215,15 +1248,25 @@ function walkObjectSections(config: any, out: ExpectedEntry[]): void {
   //     groups become sections" is decided in exactly one place: a group no
   //     visible field references, or one that is referenced but never
   //     declared, produces no heading and therefore no expected key.
+  //
+  //     [#42283] Derived from the object AS SERVED: a group another package's
+  //     `objectExtensions[].place` adds is a section the record page renders
+  //     under the target's `_sections` key (`os validate` accepts that key
+  //     since #40925), so the walk reads the same projection the lint rungs
+  //     read ({@link servedFieldGroupsByObject}) — top-level and `packages[]`
+  //     carriers alike, only the placements the registry applies.
   const objects: any[] = Array.isArray(config?.objects) ? config.objects : [];
+  const servedGroups = servedFieldGroupsByObject(config);
+  const extensionsByTarget = objectExtensionsByTarget(config);
   for (const obj of objects) {
     if (!obj?.name) continue;
-    const derived = deriveFieldGroupLayout(obj);
+    const served = sectionSourceAsServed(obj, servedGroups.get(obj.name), extensionsByTarget.get(obj.name) ?? []);
+    const derived = deriveFieldGroupLayout(served);
     if (!derived) continue;
     // The derivation substitutes the key for a missing label; read the
     // declared label back so `inline` stays honest about what was authored.
     const declaredLabels = new Map<string, unknown>();
-    for (const group of Array.isArray(obj.fieldGroups) ? obj.fieldGroups : []) {
+    for (const group of Array.isArray(served.fieldGroups) ? served.fieldGroups : []) {
       if (group && typeof group === 'object' && typeof group.key === 'string') {
         declaredLabels.set(group.key, group.label);
       }

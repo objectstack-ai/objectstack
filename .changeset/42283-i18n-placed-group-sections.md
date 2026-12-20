@@ -1,0 +1,16 @@
+---
+'@objectstack/lint': patch
+---
+
+fix(lint): os i18n extract and os i18n check propose the heading of a field group an extension places on another package's object
+
+Clause-②: yes (narrowing)
+Metadata-protocol: none
+
+<!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes; what narrows is the coverage report, which now expects the _sections key os validate already accepts for a placed group, and a translator fills it by adding one bundle entry, which no metadata migration writes -->
+
+A package can place a field group on another package's object (`objectExtensions[].place[].group`), and since #40925 `os validate` accepts a translation for its heading under `objects.<object>._sections.<key>.label`. `os i18n extract` and `os i18n check` read only the object's own `fieldGroups`, so they never proposed that key and never reported it missing: the heading stayed in the source language unless the author already knew the key.
+
+Both commands now read the object's sections as the registry serves them: the owner's groups, then the groups extensions place (top-level `objectExtensions` and `packages[]` alike), or a `.custom` arrangement that replaces them. A placement the registry does not apply (the target declares no `fieldGroups`, or the owner already declares the key) adds no key. A field placement into a placed group (`{ field, group }`) counts toward that group, as at runtime.
+
+A project that runs `os i18n check --strict` may newly see a missing `_sections` key for a placed group's heading. Add the translation to clear it.
