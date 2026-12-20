@@ -53,7 +53,7 @@ import {
 } from './positionsUi.js';
 import { tabsFor } from './positionTabs.js';
 import { PositionFormDialog } from './PositionFormDialog.js';
-import { ConfirmWriteDialog } from './ConfirmWriteDialog.js';
+import { ConfirmWriteDialog, positionImpactLabels } from './ConfirmWriteDialog.js';
 import { deletePosition, draftUnreadableSentence, refusalSentence, restoreAppDefault } from './positionWrites.js';
 import { overviewReturnOf } from './overviewReturn.js';
 import { useShellSidebarExpandSlot } from '../../../layout/shellPageActionsSlot.js';
@@ -289,6 +289,8 @@ export function PositionPage(): React.ReactElement {
             added: adjustment.removedSets.map((s) => setLabelOf(data.setsByName, s)),
             removed: adjustment.addedSets.map((s) => setLabelOf(data.setsByName, s.name)),
           }}
+          impactChange={{ positionExtension: { extend: position.name } }}
+          impactLabels={positionImpactLabels(data)}
           onClose={() => setRestoring(false)}
           onConfirm={async () => {
             const outcome = await restoreAppDefault(client, ADJUST_IO, {

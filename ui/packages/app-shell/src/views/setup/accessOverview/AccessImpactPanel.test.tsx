@@ -61,6 +61,8 @@ const LABELS: Record<string, string> = {
   showcase_client_portal_user: '客户门户用户',
   showcase_app: 'Showcase',
   showcase_field_delegate: '外勤委派管理员',
+  showcase_project_finance: '项目财务',
+  showcase_client_liaison: 'Showcase Client Liaison',
 };
 const label = (n: string) => LABELS[n] ?? n;
 const labels = { object: label, set: label, position: label, app: label };
@@ -161,12 +163,27 @@ describe('[#41802] S23: who really loses what', () => {
     expect(screen.queryByTestId('access-impact-truncated')).toBeNull();
   });
 
-  it('S24, both directions: a field one person loses, and a field another set hides that a person gains', async () => {
+  it('S24, both directions: a field one person loses, one keeps through the other set, and one gains over the set that hides it', async () => {
     await draw(
       answer({
         change: { kind: 'permission_set', target: 'showcase_contributor' },
         people: [
           person({ userId: 'u1', name: '甲', lost: { ...empty, fields: [{ field: 'showcase_project.budget', cells: ['readable'] }] } }),
+          person({
+            userId: 'u3',
+            name: '丙',
+            changed: false,
+            remaining: [
+              {
+                permissionSet: 'showcase_project_finance',
+                source: { kind: 'position', position: 'showcase_manager' },
+                objects: [],
+                fields: [{ field: 'showcase_project.budget', cells: ['readable'] }],
+                apps: [],
+                systemPermissions: [],
+              },
+            ],
+          }),
           person({
             userId: 'u2',
             name: '乙',
@@ -176,7 +193,11 @@ describe('[#41802] S23: who really loses what', () => {
       }),
       { labels: { ...labels, field: (key) => (key === 'showcase_project.budget' ? '预算' : key) } },
     );
-    expect(lines()).toEqual(['甲 —— 将不能看到字段「预算」。', '乙 —— 将能看到字段「预算」。']);
+    expect(lines()).toEqual([
+      '甲 —— 将不能看到字段「预算」。',
+      '丙 —— 没有变化。仍能看到字段「预算」，来自岗位「项目经理」的「项目财务」。',
+      '乙 —— 将能看到字段「预算」，尽管「Showcase Client Liaison」隐藏了「预算」。',
+    ]);
   });
 });
 

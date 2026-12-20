@@ -212,7 +212,13 @@ export function personImpactDetail(
   const lost = whatParts(person.lost, c, l);
   if (lost.length > 0) clauses.push(c('impact.lose', { what: lost.join(c('impact.sep')) }));
   const gained = whatParts(person.gained, c, l);
-  if (gained.length > 0) clauses.push(c('impact.gain', { what: gained.join(c('impact.sep')) }));
+  if (gained.length > 0) {
+    // S24, the reveal direction: a gained field another held set hides names that set.
+    const overriding = person.gained.fields
+      .filter((f) => (f.overriding ?? []).length > 0)
+      .map((f) => c('impact.overriding', { sets: quoted((f.overriding ?? []).map(l.set), c), fields: quoted([l.field(f.field)], c) }));
+    clauses.push(c('impact.gain', { what: gained.join(c('impact.sep')) }) + overriding.join(''));
+  }
   for (const r of [...person.lost.records, ...person.gained.records]) {
     clauses.push(
       c('impact.records', {
