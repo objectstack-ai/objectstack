@@ -2244,18 +2244,18 @@ export const CEILINGS = new Map([
   // FIRST: the boot-log parenthetical (the re-point list beside it) and "sharing recipients".
   // 21634 -> 21647 bytes -> 5412 tokens, the measured remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(21647 / 4)
-  // 5412 -> 5769 (#41987): § An installed app's access is adjusted in Setup, in place. The three
+  // 5412 -> 5844 (#41987): § An installed app's access is adjusted in Setup, in place. The three
   // stored differences (default visibility, a set's cells, a position's sets) as shapes to read,
   // the Setup page and door of each, the read that shows who gains or loses, and what an agent
   // never does: write the row, clone or copy for the same effect, send a confirmation the person
-  // did not give. The text is ordered into this skill by rulings of record on #41987: comment
+  // did not give; a position's request carries its whole difference each time. The text is ordered into this skill by rulings of record on #41987: comment
   // 7867516071 (option 0, "This card is re-scoped") and 7885649651 (the default-visibility
   // teaching of #41993 folded in). Raise path the standing ruling 「A:先削重复,余额按实测提高」
   // (ruling record 6513306068, letter B). PAID DOWN FIRST: the RLS sentence saying `using` /
   // `check` is a string predicate (the example and "Predicates are canonical CEL" say it).
-  // 21648 -> 23075 bytes -> 5769 tokens, the measured remainder, pinned AT the measurement.
-  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(23075 / 4)
-  ['skills/objectstack-data/rules/security.md', 5769],
+  // 21648 -> 23374 bytes -> 5844 tokens, the measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(23374 / 4)
+  ['skills/objectstack-data/rules/security.md', 5844],
   // 3024 -> 3109 (2026-08-31 app-repo-principles raise, see the block above).
   // Severity Levels listed the three values and left the CHOICE unstated: a
   // block rests on a judgement a person made, so a machine-inferred signal — a

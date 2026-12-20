@@ -363,12 +363,14 @@ requiredPermissions: ['manage_platform_settings'], // capability AND-gate → me
 
 ## An installed app's access is adjusted in Setup, in place
 
-What an administrator changes of an installed app's access is stored as a
-difference in the app's `.custom` pair, and upgrades keep reaching the rest.
-Read and explain the three; ⛔ never save, draft, delete or package one (every
-metadata door refuses, naming Setup), never clone a set or copy a position or
-object instead. Each has a Setup → Access & Sharing page, and that page's door
-under `/api/v1/security`:
+An administrator changes three things an installed app ships without copying
+them: an object's default visibility, a permission set's cells, the sets a
+position gives. Each is stored as a difference in the app's `.custom` pair, and
+upgrades keep reaching the rest. Explain a stored one when asked; ⛔ never
+save, draft, delete or package one (the metadata requests and the pair's
+install refuse, naming Setup), never clone a set or copy a position or object
+instead. Each is changed on its Setup → Access & Sharing page, or by that
+page's request under `/api/v1/security`:
 
 - **Default visibility** (Access Overview; `sharingModel` on the pair's
   `object_extension`): `PUT object-default-visibility/OBJECT` `{ sharingModel }`,
@@ -379,14 +381,16 @@ under `/api/v1/security`:
   adjusted: clone for those.
 - **A position's sets** (Positions; `position_extension`):
   `PUT positions/NAME/adjustment` `{ addSets: [{ name }], removeSets: [name] }`,
-  both empty restoring.
+  the whole difference each time: read the stored one first and resend what
+  stays. Both empty restores the app's.
 
 First show who gains or loses: `POST access-impact` with one of
 `{ positionExtension: { extend, addSets, removeSets } }`,
 `{ permissionSet: { name, content } }`, `{ sharingModel: { object, sharingModel } }`
-writes nothing, like the set door's `?dryRun=true`. A widened set or default
-visibility needs `confirmWidening: true` (the latter a `changeNote` too):
-⛔ send it only once the person has confirmed.
+writes nothing, like `?dryRun=true` on the set's request. A set giving its
+holders more, or a default visibility wider than the app's, needs
+`confirmWidening: true` (the latter a `changeNote` too): ⛔ send it only once
+the person has confirmed.
 
 ## Renaming or removing a shipped access item
 
