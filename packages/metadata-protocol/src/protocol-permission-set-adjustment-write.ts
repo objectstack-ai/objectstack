@@ -83,6 +83,9 @@ export async function writePermissionSetAdjustment(
     // One active save: the row and its history version, with the actor and
     // the note, in one write, judged by every gate the save asks. Pinned to
     // the active row the door read (`null`: none may exist).
-    await this.saveMetaItem(asPermissionSetAdjustmentWrite({ ...address, item, mode: 'publish' as const, parentVersion, ...noted }));
+    // A named request: the registry-question census (`REGISTRY_QUESTION_PRODUCERS`)
+    // counts a save whose argument is a request literal or variable.
+    const write = asPermissionSetAdjustmentWrite({ ...address, item, mode: 'publish' as const, parentVersion, ...noted });
+    await this.saveMetaItem(write);
     return { published: 'written' };
 }
