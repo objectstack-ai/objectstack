@@ -153,6 +153,17 @@ const zhHant = {
         // objectstack#41380 — the open install's elapsed time, and another environment's served reading after it.
         progressElapsed: '已用時 {{time}}',
         progressSlow: '安裝可能需要一些時間。請保持此頁面開啟，安裝完成後會自動更新。',
+        // objectstack#40908 — the phase a running local install has reached, read from the runtime while it runs.
+        progressStep: '第 {{step}}/{{total}} 步：{{phase}}',
+        progressPhase: {
+          fetch: '獲取軟體包',
+          check: '檢查軟體包',
+          register: '註冊軟體包',
+          copy: '複製軟體包',
+          migrate: '更新資料庫',
+          seed: '載入示例資料',
+          finish: '收尾',
+        },
         servedPending: '已安裝，正在生效…',
         servedLive: '已生效。開啟該環境即可看到新應用。',
         servedFailed: '已安裝，但該環境未能載入它。',

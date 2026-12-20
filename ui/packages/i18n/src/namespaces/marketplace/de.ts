@@ -194,6 +194,16 @@ const de = {
       // objectstack#41380 — the open install's elapsed time, and another environment's served reading after it.
       progressElapsed: "Verstrichen: {{time}}",
       progressSlow: "Die Installation kann eine Weile dauern. Lassen Sie diese Seite geöffnet; sie aktualisiert sich, wenn die Installation abgeschlossen ist.",
+      progressStep: "Schritt {{step}} von {{total}}: {{phase}}",
+      progressPhase: {
+        fetch: "Paket wird abgerufen",
+        check: "Paket wird geprüft",
+        register: "Paket wird registriert",
+        copy: "Paket wird kopiert",
+        migrate: "Datenbank wird aktualisiert",
+        seed: "Beispieldaten werden geladen",
+        finish: "Abschluss",
+      },
       servedPending: "Installiert. Warten, bis die Umgebung es lädt…",
       servedLive: "Aktiv. Öffnen Sie die Umgebung, um die neue App zu sehen.",
       servedFailed: "Installiert, aber die Umgebung konnte es nicht laden.",

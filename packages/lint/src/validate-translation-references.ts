@@ -197,6 +197,8 @@
  * id, one group keyed `all`) is what the tree serves where a package authors
  * no book of that name, so its keys resolve too.
  *
+ * `packages.<manifest id>` (#37993) is judged in `validate-translation-package-keys.ts`, at `warning`.
+ *
  * ── Import mappings ──────────────────────────────────────────────────────
  *
  * `mappings.<name>` resolves against `Mapping.name`, the name
@@ -338,6 +340,7 @@ import {
   type RelatedListTitles,
 } from './related-list-titles.js';
 import { walkPageComponents } from './page-walk.js';
+import { checkTranslationPackageKeys, declaredPackageIds } from './validate-translation-package-keys.js';
 import { SYSTEM_FIELDS } from './system-fields.js';
 import { viewObjectName } from './view-walk.js';
 
@@ -2045,6 +2048,7 @@ export function validateTranslationReferences(
   if (bundles.length === 0) return findings;
 
   const universe = buildUniverse(stack);
+  const packageIds = declaredPackageIds(stack);
 
   // [#22161] Every `translation-target-unknown` message below is one verdict
   // sentence (plus the nearest declared name, when there is one), and every
@@ -2718,6 +2722,9 @@ export function validateTranslationReferences(
           );
         }
       }
+
+      // ── packages.<manifest id> (#37993): a warning, in its own module ──
+      if (!atSaveDoor) checkTranslationPackageKeys(findings, { packages: rawData.packages, known: packageIds, base, inLocale });
 
       // ── flows.<name>[.screens.<node_id>[.fields.<field_name>]] ────────
       for (const [flowName, rawFlow] of Object.entries(asRecord(rawData.flows))) {

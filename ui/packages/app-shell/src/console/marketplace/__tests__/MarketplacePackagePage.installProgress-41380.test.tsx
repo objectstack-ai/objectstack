@@ -21,6 +21,8 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The permission loader's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 
@@ -44,7 +46,11 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useObjectTranslation: () => ({ t: (key: string) => `«${key}»`, language: 'en' }),
+  useObjectTranslation: () => ({
+    t: (key: string, opts?: { step?: number; total?: number; phase?: string }) =>
+      (opts?.step !== undefined ? `«${key}|${opts.step}/${opts.total}|${opts.phase}»` : `«${key}»`),
+    language: 'en',
+  }),
 }));
 
 vi.mock('../marketplaceApi', async (importOriginal) => ({
@@ -271,5 +277,86 @@ describe('picking another environment drops the reading of the one installed int
     await pickEnvironment(dialog, /Production/);
     await waitFor(() => expect(within(dialog).queryByTestId('install-served-status')).toBeNull());
     expect(install).toBeEnabled();
+  });
+});
+
+/**
+ * objectstack#40908 — a LOCAL install (install-local, `features.installLocal`)
+ * sends a fresh `progressId` with its POST and, while that request is open,
+ * reads the phase from `GET …/install-local/progress/:progressId` and names it.
+ * The real `installLocal` and `getInstallLocalProgress` go through `fetch`.
+ */
+describe('a local install names the phase it has reached (objectstack#40908)', () => {
+  const LOCAL_INSTALL = '/api/v1/marketplace/install-local';
+  let progressAnswer: { status: number; body: unknown };
+  let installPosts: Array<Record<string, unknown>>;
+  let progressReads: string[];
+
+  async function bootLocal() {
+    resetRuntimeConfigForTesting();
+    installPosts = [];
+    progressReads = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: { method?: string; body?: string }) => {
+      const path = new URL(String(input), 'http://console.test').pathname;
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (path === '/api/v1/runtime/config') {
+        return json({
+          features: { installLocal: true, marketplace: true, aiStudio: true, autoPublishAiBuilds: true },
+          branding: { productName: 'ObjectOS', productShortName: 'ObjectOS' },
+        });
+      }
+      if (path === LOCAL_INSTALL && method === 'POST') {
+        installPosts.push(JSON.parse(init?.body ?? '{}'));
+        await new Promise<void>((resolve) => { releaseInstall = resolve; });
+        return json({ success: true, data: { manifestId: 'com.hotcrm.app', version: '7.0.1', versionId: 'v701', hotLoaded: true, upgradedFrom: null } });
+      }
+      if (path.startsWith(`${LOCAL_INSTALL}/progress/`) && method === 'GET') {
+        progressReads.push(decodeURIComponent(path.slice(`${LOCAL_INSTALL}/progress/`.length)));
+        return json(progressAnswer.body, progressAnswer.status);
+      }
+      return json({ success: false, error: { code: 'NOT_FOUND', message: 'not stubbed' } }, 404);
+    }));
+    await initRuntimeConfig();
+  }
+
+  async function startLocalInstall() {
+    await bootLocal();
+    render(<MarketplacePackagePage />);
+    await screen.findByText('HotCRM');
+    fireEvent.click(await screen.findByRole('button', { name: '«marketplace.action.install»' }));
+    fireEvent.click(await screen.findByTestId('install-preview-confirm'));
+    await waitFor(() => expect(installPosts).toHaveLength(1));
+  }
+
+  it('while the request is open the phase is drawn, read under the id the POST sent; it goes once the install answers', async () => {
+    progressAnswer = { status: 200, body: { success: true, data: { progressId: 'x', phase: 'migrate', step: 4, total: 6 } } };
+    await startLocalInstall();
+    const sent = installPosts[0].progressId;
+    expect(typeof sent).toBe('string');
+    expect(sent as string).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+
+    const line = await screen.findByText('«marketplace.install.progressStep|4/6|«marketplace.install.progressPhase.migrate»»');
+    expect(line).toHaveAttribute('data-testid', 'install-phase');
+    expect(new Set(progressReads)).toEqual(new Set([sent]));
+    // The busy button names the phase too.
+    expect(screen.getByRole('button', { name: '«marketplace.install.progressPhase.migrate»' })).toBeDisabled();
+
+    await waitFor(() => expect(releaseInstall).not.toBeNull());
+    releaseInstall!();
+    await waitFor(() => expect(screen.queryByTestId('install-elapsed')).toBeNull());
+    expect(screen.queryByTestId('install-phase')).toBeNull();
+  });
+
+  it('CONTROL: a runtime with no progress route (404) keeps the elapsed time and the busy label it always had', async () => {
+    progressAnswer = { status: 404, body: { success: false, error: { code: 'NOT_FOUND', message: 'no route' } } };
+    await startLocalInstall();
+    expect(await screen.findByTestId('install-elapsed')).toHaveTextContent('«marketplace.install.progressElapsed»');
+    await waitFor(() => expect(progressReads.length).toBeGreaterThan(0));
+    expect(screen.getByTestId('install-phase')).toBeEmptyDOMElement();
+    expect(screen.getByRole('button', { name: '«marketplace.action.working»' })).toBeDisabled();
+
+    await waitFor(() => expect(releaseInstall).not.toBeNull());
+    releaseInstall!();
+    await waitFor(() => expect(screen.queryByTestId('install-elapsed')).toBeNull());
   });
 });

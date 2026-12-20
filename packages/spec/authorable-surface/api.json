@@ -2285,6 +2285,7 @@
     "api/WellKnownCapabilities:cron",
     "api/WellKnownCapabilities:export",
     "api/WellKnownCapabilities:files",
+    "api/WellKnownCapabilities:hierarchyScopes",
     "api/WellKnownCapabilities:i18n",
     "api/WellKnownCapabilities:notifications",
     "api/WellKnownCapabilities:search",

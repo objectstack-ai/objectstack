@@ -2252,8 +2252,15 @@ export class ObjectStackProtocolImplementation implements
      * write; nothing is recorded. `undefined` — the CLI's reading, under which
      * nothing is judged — when this host has no service registry or the lookup
      * throws.
+     *
+     * Public, so every other reader of the same question asks THIS predicate
+     * rather than re-deriving it: discovery's `capabilities.hierarchyScopes`
+     * (both producers; `undefined` reads as `false` there) and the
+     * permission-set adjustment door, which refuses a hierarchy depth unless
+     * this answers `true` (ADR-0168 R12). The publish gate, discovery and the
+     * door therefore cannot disagree about one runtime.
      */
-    private hierarchyResolverMounted(): boolean | undefined {
+    hierarchyResolverMounted(): boolean | undefined {
         // [#25467 cut 26] The body moved to `protocol-authoring-posture-probes.ts` (see `AuthoringPostureProbesHost`).
         const readGetServicesRegistry = () => this.getServicesRegistry;
         const host: ThisParameterType<typeof hierarchyResolverMounted> = {
@@ -2668,7 +2675,7 @@ export class ObjectStackProtocolImplementation implements
                 retryAfterMs?: number | undefined;
             } | undefined;
         }>;
-        capabilities: Record<"ai" | "automation" | "cron" | "analytics" | "files" | "search" | "export" | "i18n" | "notifications" | "comments" | "chunkedUpload" | "transactionalBatch" | "websockets", {
+        capabilities: Record<"ai" | "automation" | "cron" | "analytics" | "files" | "search" | "export" | "i18n" | "notifications" | "comments" | "chunkedUpload" | "transactionalBatch" | "websockets" | "hierarchyScopes", {
             enabled: boolean;
             features?: Record<string, boolean> | undefined;
             description?: string | undefined;
