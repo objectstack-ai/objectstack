@@ -43,6 +43,7 @@ import { toast } from 'sonner';
 // first load is paid here, at collection, never inside a case's clock
 // (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@object-ui/i18n/namespaces/studio';
 import { usePublishAllDrafts } from '../usePublishAllDrafts';
 
 const PKG_ID = 'com.acme.crm';

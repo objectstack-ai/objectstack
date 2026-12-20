@@ -33,13 +33,12 @@ import { emitMetadataRefresh, emitPublishReceipt } from '../assistant/assistantB
 import { lintDraftCapabilityReferences } from './capabilityLint.js';
 import { appDraftPackages } from './usePendingDrafts.js';
 import { refusedItemsText } from './publishRefusal.js';
-import { agentSaveRefusalSentence } from '../views/metadata-admin/agentSaveRefusal.js';
-import { useMetadataLocale } from '../views/metadata-admin/i18n.js';
+import { agentSaveRefusalSentenceLazy } from './agentSaveRefusalLazy.js';
 import { isNavigationTargetType, useNavigationWrites } from '../hooks/useNavigationSync.js';
 // The one authority for the narrowed `t` (objectui#8261) — imported, not
 // re-declared. The local copy this replaces differed only in its parameter's
 // NAME (`opts`), which TypeScript does not compare, so no caller's contract moves.
-import type { TranslateFn } from '@object-ui/i18n';
+import { useObjectTranslation, type TranslateFn } from '@object-ui/i18n';
 
 export interface PublishAllResult {
   ok: boolean;
@@ -60,8 +59,8 @@ export interface PublishAllOptions {
 export function usePublishAllDrafts(t: TranslateFn) {
   const client = useMetadataClient();
   const navigationWrites = useNavigationWrites();
-  // The studio catalogue's language, which words a host's named plan refusal.
-  const locale = useMetadataLocale();
+  // The console's language, which words a host's named plan refusal.
+  const { language } = useObjectTranslation();
   const [publishing, setPublishing] = useState(false);
 
   const publishAll = useCallback(async (opts: PublishAllOptions = {}): Promise<PublishAllResult> => {
@@ -223,14 +222,15 @@ export function usePublishAllDrafts(t: TranslateFn) {
     } catch (e) {
       // A host that refused the batch for its plan (an agent among the
       // drafts) names the reason; it is said in the user's language.
+      const planRefusal = await agentSaveRefusalSentenceLazy(e, language);
       toast.error(
-        `${t('home.pendingDrafts.publishFailed', { defaultValue: 'Publish failed' })}: ${agentSaveRefusalSentence(e, locale) ?? (e as Error).message}`,
+        `${t('home.pendingDrafts.publishFailed', { defaultValue: 'Publish failed' })}: ${planRefusal ?? (e as Error).message}`,
       );
       return { ok: false, attempted: 0 };
     } finally {
       setPublishing(false);
     }
-  }, [client, navigationWrites, t, locale]);
+  }, [client, navigationWrites, t, language]);
 
   return { publishAll, publishing };
 }
