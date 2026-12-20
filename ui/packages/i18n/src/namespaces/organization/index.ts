@@ -21,9 +21,10 @@
  *     (`/accept-invitation/:invitationId`).
  *
  * All of them are read only in app-shell's `console/organizations/manage/`,
- * whose pages render their bodies under `OrganizationNamespaceGate`, which
- * waits for {@link useOrganizationNamespace}. Call sites do not change: they
- * still ask `t('organization.…')` of the default `translation` namespace.
+ * whose pages render their bodies under app-shell's generic
+ * `I18nNamespaceGate`, which waits for {@link useOrganizationNamespace}.
+ * Call sites do not change: they still ask `t('organization.…')` of the
+ * default `translation` namespace.
  *
  * ## What stayed in the packs, and why
  *
@@ -148,7 +149,7 @@ export type OrganizationNamespaceState = PackNamespaceState;
 /**
  * React hook: whether the page's i18next instance can render the organization
  * management pages' strings in its current language, starting the fetch when
- * it cannot. App-shell's `OrganizationNamespaceGate` is the frame that waits
- * on it.
+ * it cannot. App-shell's `I18nNamespaceGate`, handed this hook's answer by
+ * each organization management page, is the frame that waits on it.
  */
 export const useOrganizationNamespace: () => OrganizationNamespaceState = organization.useNamespace;

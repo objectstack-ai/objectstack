@@ -17,22 +17,32 @@ import { AppHeader } from '../../../layout/AppHeader.js';
 import { CONSOLE_TOP_BAR } from '../../../layout/consoleTopBar.js';
 import { CONSOLE_FULL_HEIGHT } from '../../../layout/chromeBannerHost.js';
 import { HostOrganizationsGate } from '../../hostMenuTarget.js';
-import { OrganizationNamespaceGate } from './OrganizationNamespaceGate.js';
+import { useOrganizationNamespace } from '@object-ui/i18n/namespaces/organization';
+import { I18nNamespaceGate } from '../../../components/I18nNamespaceGate.js';
 
 /**
  * Where the host serves its own organization entries, none of this is drawn
  * and the slug is never made active: the gate sends the person to the host's
  * organizations page (objectstack#40181). Otherwise its strings are the lazy
  * `organization` i18n namespace's, so the layout renders under
- * `OrganizationNamespaceGate` (objectstack#42238).
+ * `I18nNamespaceGate`, waiting on
+ * `useOrganizationNamespace()` (objectstack#42238).
  */
 export function OrganizationLayout() {
   return (
     <HostOrganizationsGate>
-      <OrganizationNamespaceGate>
-        <LegacyOrganizationLayout />
-      </OrganizationNamespaceGate>
+      <OrganizationLayoutFrame />
     </HostOrganizationsGate>
+  );
+}
+
+/** Below the host gate, so a host that serves its own entries never fetches the namespace. */
+function OrganizationLayoutFrame() {
+  const organizationNamespace = useOrganizationNamespace();
+  return (
+    <I18nNamespaceGate name="organization" namespace={organizationNamespace} className="mx-auto max-w-5xl">
+      <LegacyOrganizationLayout />
+    </I18nNamespaceGate>
   );
 }
 

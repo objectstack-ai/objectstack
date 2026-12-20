@@ -30,7 +30,8 @@ import { canCancelInvitations, canInviteMembers, canListInvitations } from './or
 import { resolveConsoleUrl } from '../resolveHomeUrl.js';
 import { resolveOrgRoleLabel } from '../orgRoleLabel.js';
 import { resolveOrgErrorMessage } from '../orgErrorMessage.js';
-import { OrganizationNamespaceGate } from './OrganizationNamespaceGate.js';
+import { useOrganizationNamespace } from '@object-ui/i18n/namespaces/organization';
+import { I18nNamespaceGate } from '../../../components/I18nNamespaceGate.js';
 
 type StatusFilter = 'all' | 'pending' | 'accepted' | 'rejected' | 'canceled';
 
@@ -75,13 +76,15 @@ function isListInvitationsRefusal(err: unknown): boolean {
 
 /**
  * Its strings are the lazy `organization` i18n namespace's, so the page body
- * renders under `OrganizationNamespaceGate` (objectstack#42238).
+ * renders under `I18nNamespaceGate`, waiting on
+ * `useOrganizationNamespace()` (objectstack#42238).
  */
 export function InvitationsPage() {
+  const organizationNamespace = useOrganizationNamespace();
   return (
-    <OrganizationNamespaceGate>
+    <I18nNamespaceGate name="organization" namespace={organizationNamespace} className="mx-auto max-w-5xl">
       <InvitationsPageBody />
-    </OrganizationNamespaceGate>
+    </I18nNamespaceGate>
   );
 }
 

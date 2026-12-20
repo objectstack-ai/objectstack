@@ -2594,7 +2594,7 @@ export const PER_CHUNK_GZIP_CEILINGS = Object.freeze({
   // 4 -> 1,479. The eager closure read 1,392,727 -> 1,391,711 (-1,016), with
   // no chunk added: besides this one, `i18n-runtime` +258 (the `organization`
   // loader, eager because the console's routes import the frame statically)
-  // and `index` +258 (that frame, app-shell's `OrganizationNamespaceGate`),
+  // and `index` +258 (that frame, which the organization pages render under),
   // none other moving by more than 40 bytes. ⛔ Not moved: this ceiling and
   // its baseline. Lowering both by the measured 1,475 would hand the next
   // author the same 4-byte line this card was filed to clear; the bytes are

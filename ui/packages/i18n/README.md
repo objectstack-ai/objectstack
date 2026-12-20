@@ -499,7 +499,7 @@ The keys only the organization management pages read — `organization.tabs.*`,
 live in [`src/namespaces/organization/`](./src/namespaces/organization/index.ts),
 reached through the `@object-ui/i18n/namespaces/organization` subpath, shaped
 and gated like `developer`: `useOrganizationNamespace()`, and app-shell's
-`OrganizationNamespaceGate` as the frame every page in
+generic `I18nNamespaceGate` as the frame every page in
 `console/organizations/manage/` renders under. The rest of `organization.*`
 (roles, the create dialog's errors, the organizations list's pending
 invitations, the workspace switcher) is read outside those pages and stays in

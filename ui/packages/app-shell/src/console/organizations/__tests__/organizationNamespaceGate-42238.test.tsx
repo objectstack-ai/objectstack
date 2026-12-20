@@ -7,9 +7,10 @@
  *
  * The keys only `console/organizations/manage/` reads left the language packs
  * for `@object-ui/i18n/namespaces/organization`. Every page there renders its
- * body under `OrganizationNamespaceGate`, which shows a copy-free skeleton
- * (`organization-namespace-loading`) until the namespace is in, then the page,
- * in the console's language from the first frame that has text. A catalogue
+ * body under the generic `I18nNamespaceGate`, fed `useOrganizationNamespace()`,
+ * which shows a copy-free skeleton (`organization-namespace-loading`) until
+ * the namespace is in, then the page, in the console's language from the
+ * first frame that has text. A catalogue
  * that cannot be fetched is said in the console's own resident error words,
  * with Try again.
  *

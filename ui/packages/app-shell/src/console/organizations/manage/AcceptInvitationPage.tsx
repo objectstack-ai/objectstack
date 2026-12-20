@@ -36,7 +36,8 @@ import {
 import { resolveRootUrl } from '../resolveHomeUrl.js';
 import { passwordLengthRefusalMessages } from '../../auth/signInRefusalMessages.js';
 import { servedAuthBrandPrimaryProps } from '../../auth/authBrandPrimary.js';
-import { OrganizationNamespaceGate } from './OrganizationNamespaceGate.js';
+import { useOrganizationNamespace } from '@object-ui/i18n/namespaces/organization';
+import { I18nNamespaceGate } from '../../../components/I18nNamespaceGate.js';
 
 type InvitationWithOrg = AuthInvitation & {
   organizationName?: string;
@@ -101,13 +102,15 @@ const readCode = (err: unknown): string | undefined => {
 
 /**
  * Its strings are the lazy `organization` i18n namespace's, so the page body
- * renders under `OrganizationNamespaceGate` (objectstack#42238).
+ * renders under `I18nNamespaceGate`, waiting on
+ * `useOrganizationNamespace()` (objectstack#42238).
  */
 export function AcceptInvitationPage() {
+  const organizationNamespace = useOrganizationNamespace();
   return (
-    <OrganizationNamespaceGate>
+    <I18nNamespaceGate name="organization" namespace={organizationNamespace} className="mx-auto max-w-5xl">
       <AcceptInvitationPageBody />
-    </OrganizationNamespaceGate>
+    </I18nNamespaceGate>
   );
 }
 

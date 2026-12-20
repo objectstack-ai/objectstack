@@ -35,7 +35,8 @@ import { InviteMemberDialog } from './InviteMemberDialog.js';
 import { canInviteMembers, canRemoveMembers } from './orgCapabilities.js';
 import { resolveOrgRoleLabel } from '../orgRoleLabel.js';
 import { resolveOrgErrorMessage } from '../orgErrorMessage.js';
-import { OrganizationNamespaceGate } from './OrganizationNamespaceGate.js';
+import { useOrganizationNamespace } from '@object-ui/i18n/namespaces/organization';
+import { I18nNamespaceGate } from '../../../components/I18nNamespaceGate.js';
 
 function getMemberInitials(name?: string): string {
   if (!name) return '?';
@@ -49,13 +50,15 @@ function getMemberInitials(name?: string): string {
 
 /**
  * Its strings are the lazy `organization` i18n namespace's, so the page body
- * renders under `OrganizationNamespaceGate` (objectstack#42238).
+ * renders under `I18nNamespaceGate`, waiting on
+ * `useOrganizationNamespace()` (objectstack#42238).
  */
 export function MembersPage() {
+  const organizationNamespace = useOrganizationNamespace();
   return (
-    <OrganizationNamespaceGate>
+    <I18nNamespaceGate name="organization" namespace={organizationNamespace} className="mx-auto max-w-5xl">
       <MembersPageBody />
-    </OrganizationNamespaceGate>
+    </I18nNamespaceGate>
   );
 }
 

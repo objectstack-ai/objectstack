@@ -1324,7 +1324,7 @@ export default defineConfig({
             // `packages/i18n/src/namespaces/organization/index.ts` when one of those
             // pages mounts, so one group per catalogue for the rule above. The
             // loader module takes no group of its own, as `developer`'s does not:
-            // its one importer is app-shell's `OrganizationNamespaceGate`, which the
+            // its importers are app-shell's organization management pages, which the
             // console's routes import statically, so the loader is eager and sits
             // in `i18n-runtime` below; only the catalogues are lazy.
             { name: 'i18n-ns-organization-en', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]organization[\\/]en\.ts$/, priority: 84 },
