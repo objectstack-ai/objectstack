@@ -105,6 +105,9 @@ vi.mock('./MetadataInspector', () => ({
 }));
 
 import { RecordDetailView } from './RecordDetailView';
+// Paid at collection, not inside a clocked case: the page reaches this module lazily
+// (check:test-source-alias, the source reach).
+import '@objectstack/formula/eval-permissions';
 
 const PARENT = 'task_version';
 const CHILD = 'check_item';

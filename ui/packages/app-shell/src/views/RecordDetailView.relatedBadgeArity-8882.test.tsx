@@ -82,6 +82,9 @@ vi.mock('./MetadataInspector', () => ({
 }));
 
 import { RecordDetailView } from './RecordDetailView';
+// Paid at collection, not inside a clocked case: the page reaches this module lazily
+// (check:test-source-alias, the source reach).
+import '@objectstack/formula/eval-permissions';
 // The list's tab face draws its rows in the object grid (objectstack#35595).
 import '@object-ui/plugin-grid';
 
