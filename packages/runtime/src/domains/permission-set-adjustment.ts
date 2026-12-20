@@ -50,7 +50,9 @@
  *    confirmation and before the pair, on a save and a dry run alike, so the
  *    save's own asking of it never meets a body it refuses here. Only a row
  *    the request would store is judged: an unchanged one and restoring every
- *    cell are never refused.
+ *    cell are never refused. A protocol that does not answer the judge-only
+ *    ask with `published: 'judged'` (one that does not support it) gets
+ *    `503 SERVICE_UNAVAILABLE`, and the door goes no further.
  *
  * ## Every other widening is confirmed, never refused
  *
@@ -514,9 +516,22 @@ export async function handlePermissionSetAdjustmentWrite(
         if (outcome === 'saved') {
             const judging = await protocolOf();
             if (typeof judging?.writePermissionSetAdjustment !== 'function') return noProtocol();
-            await judging.writePermissionSetAdjustment({
+            const judged = await judging.writePermissionSetAdjustment({
                 name, packageId: pair, item: row as unknown as AnyRecord, parentVersion: null, judgeOnly: true, userTextLocales,
             });
+            // Only an answer of `judged` says nothing was written: a protocol
+            // that does not support judge-only gives no verdict this door can
+            // rely on, so the door stops here, before the confirmation and the pair.
+            if ((judged as { published?: unknown } | null | undefined)?.published !== 'judged') {
+                return {
+                    handled: true,
+                    response: deps.error(
+                        'The metadata protocol does not support judging an adjustment before it is saved, so this door cannot '
+                        + 'save it. Nothing further was done.',
+                        503, { code: 'SERVICE_UNAVAILABLE' },
+                    ),
+                };
+            }
         }
 
         if (dryRun || outcome === 'unchanged') return { handled: true, response: deps.success(answer) };

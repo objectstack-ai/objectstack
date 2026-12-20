@@ -445,8 +445,54 @@ describe('[ADR-0151 D3, ADR-0168 D3.3] the type\'s authoring gate is asked befor
         expect(saved.response?.body?.data).toMatchObject({ dryRun: false, outcome: 'saved' });
         expect(pairInstalled()).toBe(true);
         expect((await rig.rows()).map((r) => r.body.objects)).toEqual([{ crm_account: { viewAllRecords: true } }]);
-        // The gate was asked on every answer that would store a row: both refusals, the dry run, the
+        // The gate was asked on every answer that would store a row: the refusal, the dry run, the
         // unconfirmed save, and the confirmed save twice (the door's judge, then the save's own).
         expect(gate.asked).toBe(5);
+    }, 60_000);
+
+    /** The door's asks of a stand-in protocol write; `shape` says how it answers a judge-only ask. */
+    const unsupportingWrite = (rig: Awaited<ReturnType<typeof bootAdjustmentRig>>, shape: 'writes' | 'silent') => {
+        const real = rig.protocol.writePermissionSetAdjustment.bind(rig.protocol);
+        const asked: Array<Record<string, unknown>> = [];
+        rig.protocol.writePermissionSetAdjustment = async (request: Record<string, unknown>) => {
+            asked.push(request);
+            if (shape === 'silent') return undefined;
+            const { judgeOnly: _ignored, ...rest } = request;
+            return real(rest);
+        };
+        return asked;
+    };
+
+    it('a protocol that does not support judge-only and writes instead: the door answers 503 and asks nothing further', async () => {
+        const rig = await bootAdjustmentRig();
+        const asked = unsupportingWrite(rig, 'writes');
+        const res = await rig.put(SALES_USER, { permissionSet: viewAll(), confirmWidening: true });
+        expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(503);
+        expect(res.response?.body?.error?.code).toBe('SERVICE_UNAVAILABLE');
+        // One ask, the judge-only one: the door's own write never follows it.
+        expect(asked.map((r) => r.judgeOnly)).toEqual([true]);
+        expect(await rig.history(), 'only the stand-in\'s own write is recorded').toHaveLength(1);
+    }, 60_000);
+
+    it('a protocol that answers a judge-only ask with nothing: 503 on a dry run and a save, no confirmation asked, no pair ensured', async () => {
+        const rig = await bootAdjustmentRig({ pairs: false });
+        const asked = unsupportingWrite(rig, 'silent');
+        const ensured: unknown[] = [];
+        const ensure = rig.protocol.ensureCustomizationPackage.bind(rig.protocol);
+        rig.protocol.ensureCustomizationPackage = async (request: unknown) => { ensured.push(request); return ensure(request); };
+        for (const [body, query] of [
+            [{ permissionSet: viewAll() }, { dryRun: 'true' }],
+            [{ permissionSet: viewAll() }, {}],
+            [{ permissionSet: viewAll(), confirmWidening: true }, {}],
+        ] as const) {
+            asked.length = 0;
+            const res = await rig.put(SALES_USER, body, ADMIN(), query);
+            expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(503);
+            expect(res.response?.body?.error?.code).toBe('SERVICE_UNAVAILABLE');
+            expect(asked.map((r) => r.judgeOnly)).toEqual([true]);
+        }
+        expect(ensured, 'the pair is never ensured').toEqual([]);
+        expect(rig.engine.registry.getPackage?.(CRM_PAIR)).toBeUndefined();
+        expect(await rig.rows()).toEqual([]);
     }, 60_000);
 });
