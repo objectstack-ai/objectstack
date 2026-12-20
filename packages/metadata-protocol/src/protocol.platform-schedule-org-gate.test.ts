@@ -286,7 +286,7 @@ describe('findPlatformScheduleOrgGaps — the refusal combination (#6285)', () =
     // ── Trigger precedence, copied from the engine rather than guessed ───
 
     it('leaves a time-relative sweep alone even though it also carries a schedule', () => {
-        // `AutomationEngine.resolveTriggerBinding` checks `timeRelative` BEFORE
+        // `ExtensionsModule.resolveTriggerBinding` checks `timeRelative` BEFORE
         // `schedule`, so such a flow binds to the time-relative trigger — which
         // launches once per matched RECORD and therefore has an org to resolve.
         // Judging it here would refuse a flow that never reaches ScheduleTrigger.
