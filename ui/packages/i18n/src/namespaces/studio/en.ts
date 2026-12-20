@@ -3284,7 +3284,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.screenPreview.hiddenOther': '{count} fields hidden by their “visible when” conditions.',
   'engine.screenPreview.defaultTemplate': 'Default template for “{field}”, shown as written — the run fills it in:',
   // objectui#10862 (slice 1: the flow / automation previews) — the designer's
-  // own words in `ActionPreview`, `AgentPreview`, `SkillPreview`,
+  // own words in `ActionPreview`, `AgentPreview` (retired by objectstack#41899), `SkillPreview`,
   // `ToolPreview` and `JobPreview`, read in the `locale` each preview is
   // handed. Each en row is the literal it replaced. Author data (labels,
   // names, instructions, descriptions), identifiers (enum tokens, object and

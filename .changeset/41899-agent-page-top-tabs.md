@@ -5,10 +5,12 @@
 '@objectstack/platform-objects': patch
 ---
 
-feat(studio): an agent's test run, runs and background runs are tabs at the top of its page; the design canvas is gone
+feat(studio)!: an agent's test run, runs and background runs are tabs at the top of its page; the design canvas is gone
 
 Clause-②: no (narrowing)
 Metadata-protocol: none
+
+**BREAKING** narrowing of `@object-ui/i18n`'s `studio` namespace: the catalogue keys only the retired agent summary read are removed (`engine.agentPreview.*` other than `tryInChat` and `tryInChatTitle`, `engine.agentRun.tab.overview`, `engine.agentRun.tabsLabel`, `engine.agentRun.writeBackPill`). A host that overrides or reads one of them gets nothing back for it. No switch restores them.
 
 A customer agent's page in Studio, for a person who holds `manage_metadata`, now has these tabs at the top: Details, Test run, Runs, Background, Referenced by, History and Source. Details is the full-width form, with the agent's on/off switch above it. Test run, Runs and Background are the panels that used to sit inside the Preview tab's canvas, each with its own `?tab=` address (`test`, `runs`, `background`), so a refresh or a shared link reopens it; the Background tab's label carries the 「未运行」 / "Not running" mark. A run is still a deliberate button press, and a draft still runs only as saved and only as a preview.
 
