@@ -236,6 +236,15 @@ interface CachedSubscription {
      */
     deploymentWide?: boolean;
     /**
+     * [#40712] The `sys_webhook` row this subscription was read from, set on
+     * the row-refresh path only, and written to every delivery it produces
+     * (`EnqueueHttpInput.webhookId` → `sys_http_delivery.webhook_id`, the
+     * lookup the webhook's record page lists its deliveries through). Absent
+     * on a declared webhook, which has no row: its `id` is the `declared:…`
+     * slot, and its deliveries carry no link.
+     */
+    webhookId?: string;
+    /**
      * [#8069] Set when a credential this subscription needs could not be
      * recovered, or [#34098] when the stored `sys_webhook` row carries the
      * retired HTTP method GET (`retiredMethodParkReason`); the text names which.
@@ -586,6 +595,8 @@ export class AutoEnqueuer {
         for (const row of rows) {
             const sub = this.parseRow(row);
             if (!sub) continue;
+            // [#40712] A stored row: its deliveries link back to it.
+            sub.webhookId = sub.id;
             // A row parked for its retired method (see `parseRow`) is never
             // sent, so neither credential is resolved for it: a parked row
             // carries no secret and no header map (the #8069 park rule), and a
@@ -1390,6 +1401,8 @@ export class AutoEnqueuer {
             void this.enqueue({
                 source: 'webhook',
                 refId: sub.id,
+                // [#40712] The stored webhook's lookup; absent for a declared one.
+                webhookId: sub.webhookId,
                 dedupKey: webhookDedupKey(sub.id, eventId),
                 label: event.type,
                 url: sub.url,
@@ -1547,6 +1560,8 @@ export class AutoEnqueuer {
             void this.enqueue({
                 source: 'webhook',
                 refId: sub.id,
+                // [#40712] The stored webhook's lookup; absent for a declared one.
+                webhookId: sub.webhookId,
                 dedupKey: webhookDedupKey(sub.id, eventId),
                 label: event.type,
                 url: sub.url,

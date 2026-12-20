@@ -31,6 +31,7 @@ import {
     resolveOverlayLockLayer,
 } from './item-lock.js';
 import { decorateMetadataItem } from './metadata-diagnostics.js';
+import { isUnreadablePairRowItem, serveUnreadablePairRowClosed, unreadablePairRowReason, type UnreadablePairRowRegistry } from './protocol-unreadable-pair-row.js';
 import {
     isActionWithheldByDisabledPackage,
     isItemOfDisabledPackage,
@@ -716,6 +717,14 @@ export async function readFlattenedMetaItems(host: Pick<ProtocolHost, 'artifactL
             if (host.environmentId === undefined) {
                 for (const { name, data, packageId: recPkg, organizationId: recOrg } of overlays) {
                     if (request.type === 'object' && host.isUnservedSealedOverlay(request.type, name)) continue;
+                    // [ADR-0168 D4.7] An unreadable pair row is registered as
+                    // the boot registers it: closed, never the app's value.
+                    if (isUnreadablePairRowItem(data)) {
+                        const reason = unreadablePairRowReason(data);
+                        serveUnreadablePairRowClosed((host.engine as { registry?: UnreadablePairRowRegistry } | undefined)?.registry,
+                            pluralToSingular(request.type), name, recPkg, reason);
+                        continue;
+                    }
                     await host.hydrateOverlayIntoRegistry(request.type, data, {
                         packageId: recPkg,
                         organizationId: recOrg,

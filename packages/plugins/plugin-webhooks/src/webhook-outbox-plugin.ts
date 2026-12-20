@@ -27,7 +27,7 @@ import { WEBHOOK_TEST_INTERNAL_ERROR_MESSAGE, sendWebhookTest } from './webhook-
 
 /** What the auth service's in-process session read answers, as `AuthSessionApi` declares it. */
 type SessionRead = Awaited<ReturnType<NonNullable<AuthSessionApi['getSession']>>>;
-import { SysWebhook } from './sys-webhook.object.js';
+import { SysWebhook, SysHttpDeliveryWebhookLink } from './sys-webhook.object.js';
 import {
     DeclaredWebhookSource,
     DECLARED_WEBHOOK_NAME_GUARD_PACKAGE,
@@ -316,6 +316,8 @@ export class WebhookOutboxPlugin implements Plugin {
                 name: 'Webhook Schemas',
                 description: 'Registers sys_webhook (configuration). Deliveries use messaging\'s sys_http_delivery outbox.',
                 objects: [SysWebhook],
+                // [#40712] The delivery → webhook lookup, contributed here: `sys_webhook` exists only where this plugin is loaded.
+                objectExtensions: [SysHttpDeliveryWebhookLink],
                 navigationContributions: [
                     {
                         // [#39058] Integrations & Developer, named directly

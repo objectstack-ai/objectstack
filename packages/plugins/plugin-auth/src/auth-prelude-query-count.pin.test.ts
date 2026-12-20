@@ -95,6 +95,9 @@ import { makeExecutionContextResolver } from '@objectstack/plugin-hono-server';
 import { AuthManager } from './auth-manager.js';
 import { authIdentityObjects } from './manifest.js';
 import { createMemoryEngine } from './impersonation-bearer-rotation.test';
+import { getAuthTables } from '@better-auth/core/db';
+import { resolveProtocolName } from './objectql-adapter.js';
+import { readProjectionWithoutFormulas } from './adapter-read-projection.js';
 import { bootMintFixture, MINT_BASE, type MintFixture } from './principal-session-mint-test-support';
 
 const BASE = 'http://localhost:3000';
@@ -809,4 +812,114 @@ describe('[#39981] a warm get-session: the activation ledger read joins the gran
       }
     });
   }
+});
+
+/**
+ * [objectstack#42399] `GET /auth/organization/list` after identity: the
+ * membership read, then the organizations it names. better-auth asks the
+ * adapter for the members with `join: { organization: true }` and fills the
+ * join with its own fallback, one `sys_organization` read per member issued
+ * together (`@better-auth/core` `db/adapter/factory.mjs`), so the organizations
+ * are one round however many there are.
+ *
+ * Before, the membership read computed `sys_member`'s record title, which reads
+ * the person one hop through `user_id`: a `sys_user` read between the two, and
+ * a fourth round. The adapter's `findMany` now projects every declared column
+ * but the formula fields (`adapter-read-projection.ts`), which better-auth never
+ * reads.
+ *
+ * The organizations cannot join the membership's round: each read is keyed by
+ * an `organization_id` the membership read returns, and no engine verb answers
+ * the organizations a user is a member of in the membership's own statement (a
+ * relation condition is served forward only, `relation-filter-lowering.ts`;
+ * `expand` runs after the read, `engine-find.ts`).
+ */
+describe('[objectstack#42399] the organization list after identity', () => {
+  /** Three memberships for the signed-in user, one organization it is not a member of. */
+  async function listRig() {
+    const rig = await signedInRig();
+    const { engine, userId } = rig;
+    const at = '2026-12-20T00:00:00.000Z';
+    for (const [id, name, slug] of [['org_b', 'Beta', 'beta'], ['org_c', 'Gamma', 'gamma'], ['org_x', 'Outside', 'outside']]) {
+      await engine.insert('sys_organization', { id, name, slug, created_at: at }, SYS);
+    }
+    await engine.insert('sys_member', { id: 'mem_b', organization_id: 'org_b', user_id: userId, role: 'member', created_at: at }, SYS);
+    await engine.insert('sys_member', { id: 'mem_c', organization_id: 'org_c', user_id: userId, role: 'admin', created_at: at }, SYS);
+    // Another person's membership of `org_x`: not the caller's, never listed.
+    await engine.insert('sys_user', { id: 'usr_other', name: 'Other', email: 'other@example.com', email_verified: false, created_at: at, updated_at: at }, SYS);
+    await engine.insert('sys_member', { id: 'mem_x', organization_id: 'org_x', user_id: 'usr_other', role: 'owner', created_at: at }, SYS);
+    const list = () => rig.manager.handleRequest(new Request(`${AUTH}/organization/list`, { headers: { cookie: rig.cookie } }));
+    await list(); // warm, as every count in this file is
+    return { ...rig, list };
+  }
+
+  it('identity, then the memberships, then the organizations: 3 rounds, no sys_user read for the title', async () => {
+    const { probe, list } = await listRig();
+
+    const run = await probe.measure(list);
+
+    expect(run.result.status).toBe(200);
+    expect(tally(run.objects)).toEqual({ sys_session: 1, sys_user: 1, sys_member: 1, sys_organization: 3 });
+    expect(run.legs).toBe(3);
+  }, 60_000);
+
+  it('answers the organizations it answered before: the same ones, fields and order', async () => {
+    const { engine, list } = await listRig();
+    const prelude = (await engine.findOne('sys_organization', { where: { id: 'org_prelude' }, ...SYS })) as any;
+
+    const response = await list();
+
+    expect(response.status).toBe(200);
+    // Byte for byte what the list answered before the projection, with the one
+    // created_at the rig stamps at sign-up read back from the row.
+    expect(await response.text()).toBe(JSON.stringify([
+      { name: 'Beta', slug: 'beta', logo: null, createdAt: '2026-12-20T00:00:00.000Z', id: 'org_b' },
+      { name: 'Gamma', slug: 'gamma', logo: null, createdAt: '2026-12-20T00:00:00.000Z', id: 'org_c' },
+      { name: 'Prelude', slug: 'prelude', logo: null, createdAt: new Date(prelude.created_at).toISOString(), id: 'org_prelude' },
+    ]));
+  }, 60_000);
+
+  it('the membership read is the same read as before, less the title: same rows, same scope', async () => {
+    const { engine, userId, probe, list, driver } = await listRig();
+    const asked: Array<{ object: string; query: any }> = [];
+    const find = (driver as any).find.bind(driver);
+    (driver as any).find = async (object: string, query: any, ...rest: unknown[]) => {
+      asked.push({ object, query });
+      return find(object, query, ...rest);
+    };
+
+    await probe.measure(list);
+
+    const memberRead = asked.filter((a) => a.object === 'sys_member');
+    expect(memberRead).toHaveLength(1);
+    // Keyed by the caller alone, as better-auth asked; the title is not named.
+    expect(JSON.stringify(memberRead[0]!.query.where)).toContain(userId);
+    expect(memberRead[0]!.query.fields).not.toContain('display_title');
+    // The unprojected engine read of the same memberships (title computed) is
+    // the same rows: the projection takes the title, and the audit timestamp
+    // `sys_member` does not declare, which better-auth's `member` has no field for.
+    const full = (await engine.find('sys_member', { where: { user_id: userId }, ...SYS })) as any[];
+    const projected = (await engine.find('sys_member', { where: { user_id: userId }, fields: memberRead[0]!.query.fields, ...SYS })) as any[];
+    expect(full.map((r) => r.display_title).sort()).toEqual(['Prelude (admin)', 'Prelude (member)', 'Prelude (owner)']);
+    expect(projected).toEqual(full.map(({ display_title: _t, updated_at: _u, ...rest }) => rest));
+  }, 60_000);
+
+  it('every column better-auth reads off an object with a formula field is in that object\'s projection', async () => {
+    const { engine, manager } = await listRig();
+    const auth: any = await manager.getAuthInstance();
+    const tables = getAuthTables(auth.options) as Record<string, { modelName: string; fields: Record<string, { fieldName?: string }> }>;
+    const camelToSnake = (f: string) => f.replace(/[A-Z]/g, (c) => '_' + c.toLowerCase());
+    const checked: string[] = [];
+    for (const [model, table] of Object.entries(tables)) {
+      const object = resolveProtocolName(table.modelName ?? model);
+      const projection = readProjectionWithoutFormulas(engine, object);
+      if (!projection) continue; // no formula: the read is unprojected, as before
+      const bridged = object !== (table.modelName ?? model);
+      const read = ['id', ...Object.entries(table.fields).map(([k, f]) => f.fieldName ?? k)].map((c) => (bridged ? camelToSnake(c) : c));
+      expect(read.filter((c) => !projection.includes(c)), `${model} → ${object}`).toEqual([]);
+      checked.push(object);
+    }
+    // The objects this composition reads through the adapter that carry a formula.
+    expect(checked.sort()).toEqual(expect.arrayContaining(['sys_account', 'sys_invitation', 'sys_member', 'sys_session', 'sys_verification']));
+  }, 60_000);
 });

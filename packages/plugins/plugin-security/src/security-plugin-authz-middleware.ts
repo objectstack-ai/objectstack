@@ -1053,6 +1053,9 @@ export function registerAuthzMiddleware(
         : undefined,
       opCtx.operation,
       opCtx.context,
+      // [#40712] The engine's own referential clear (ruling record 7879607008),
+      // read off the operation, never off the inheritable context.
+      { referentialClear: opCtx.referentialClear, data: opCtx.data },
     );
 
     // [ADR-0090 D12] Delegated-administration gate. Writes to the RBAC

@@ -3,8 +3,9 @@
 /**
  * objectstack#35416 — the app bar's package list read leaves after the page's.
  *
- * `fetchSessionPackages` (the read behind the app → Studio entries) reads
- * `GET /api/v1/packages`, the largest response an app page reads. Started in
+ * `fetchSessionPackages` (the read behind the app → Studio entries) read
+ * `GET /api/v1/packages`, the largest response an app page read (since
+ * objectstack#42129 it reads the slim `GET /api/v1/packages/summary`). Started in
  * the commit that drew the app bar, it shared the link with the record or list
  * the page was opening. It now waits until the page's counted requests
  * (`settleSignal`, the data layer's in-flight count) have stayed at zero for
@@ -42,7 +43,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const packagesReads = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/api/v1/packages')).length;
+/** The session reads: the slim summary (objectstack#42129). */
+const packagesReads = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/api/v1/packages/summary')).length;
+/** Studio's own full-list reads. */
+const fullReads = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/api/v1/packages')).length;
 
 describe('objectstack#35416 — the session package list waits for the page to go quiet', () => {
   it('waits while a page request is in flight, then for the quiet window, then reads once', async () => {
@@ -105,16 +109,32 @@ describe('objectstack#35416 — the session package list waits for the page to g
         answerWire = () => resolve(new Response(JSON.stringify(PAYLOAD), { status: 200 }));
       }),
     );
-    settle.beginRequest(); // the page is still loading, and never goes quiet here
-    const listed = io.fetchListedPackageIds(); // a Studio-side read, which does not wait
+    const first = io.fetchSessionPackages('s1', 'app.crm'); // nothing counted yet: reads at once
     await vi.advanceTimersByTimeAsync(0);
     expect(packagesReads()).toBe(1);
+    settle.beginRequest(); // the page is loading now, and never goes quiet here
     const answer = io.fetchSessionPackages('s1', 'app.crm');
     answerWire();
     await vi.advanceTimersByTimeAsync(0);
     await expect(answer).resolves.toEqual([expect.objectContaining({ id: 'app.crm' })]);
+    await first;
+    expect(packagesReads()).toBe(1);
+  });
+
+  it('objectstack#42129: a Studio full-list read on the wire is not the session read, which waits and reads the summary', async () => {
+    settle.beginRequest(); // the page is still loading
+    const listed = io.fetchListedPackageIds(); // a Studio-side read, which does not wait
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fullReads()).toBe(1);
+    const answer = io.fetchSessionPackages('s1', 'app.crm');
+    await vi.advanceTimersByTimeAsync(io.SESSION_PACKAGE_READ_QUIET_MS);
+    expect(packagesReads()).toBe(0);
+    settle.endRequest();
+    await vi.advanceTimersByTimeAsync(io.SESSION_PACKAGE_READ_QUIET_MS);
+    await expect(answer).resolves.toEqual([expect.objectContaining({ id: 'app.crm' })]);
     await listed;
     expect(packagesReads()).toBe(1);
+    expect(fullReads()).toBe(1);
   });
 
   it('CONTROL: a held list answers with no read and no wait', async () => {

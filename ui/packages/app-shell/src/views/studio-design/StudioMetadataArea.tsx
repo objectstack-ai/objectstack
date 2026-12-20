@@ -61,6 +61,7 @@ import { holdsSetupAccess, studioAddressAfterSetupMove, studioAllLegSetupRedirec
 import { useStudioEntryPermissions } from './studioEntryPermissions.js';
 import { isStudioSetupWrittenType, studioSetupWrittenTypePath } from './studioMenuData.js';
 import { StudioBundleItemEditor } from './StudioBundleItemEditor.js';
+import { AiServiceTypeGate } from '../metadata-admin/AiServiceTypeGate.js';
 import { AutomationsPillar } from './AutomationsPillar.js';
 import { DataPillar } from './DataPillar.js';
 import { StudioPermissionSetPage } from './StudioPermissionSetPage.js';
@@ -539,6 +540,8 @@ export function StudioMetadataArea({
           )}
           <div className="min-h-0 flex-1 overflow-hidden">
           <React.Suspense fallback={<AreaLoading locale={locale} />}>
+            {/* objectstack#42404 — an AI-service type's address on a deployment with no AI service. */}
+            <AiServiceTypeGate type={routeType}>
             <Routes>
               <Route index element={<MetadataDirectoryPage />} />
               <Route path="_diagnostics" element={<MetadataDiagnosticsPage />} />
@@ -548,6 +551,7 @@ export function StudioMetadataArea({
               <Route path=":type/:name" element={<AreaItem editor={editor} />} />
               <Route path=":type/:name/history" element={<AreaHistoryRedirect />} />
             </Routes>
+            </AiServiceTypeGate>
           </React.Suspense>
           </div>
         </div>

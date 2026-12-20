@@ -122,6 +122,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           sending: "テストを送信しましたが、受信側からまだ応答がありません。結果は「HTTP 配信」で確認できます。"
         }
       }
+    },
+    _relatedLists: {
+      "sys_http_delivery.webhook_id": {
+        label: "最近の配信"
+      }
     }
   }
 };

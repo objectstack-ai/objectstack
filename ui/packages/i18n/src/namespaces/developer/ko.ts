@@ -197,6 +197,10 @@ const ko = {
     footer: {
       scripts: '스크립트 또는 CI 연결:',
     },
+    upgrade: {
+      text: '레코드를 스스로 처리하는 AI 에이전트, AI 서비스 계정, 감사가 필요하신가요?',
+      link: 'ObjectOS Cloud와 엔터프라이즈 에디션 알아보기',
+    },
     disabled: {
       title: '이 배포에서는 AI 어시스턴트 연결이 꺼져 있습니다',
       body: '이 배포에서는 AI 어시스턴트 연결이 꺼져 있어(OS_MCP_SERVER_ENABLED=false) 연결할 대상이 없습니다. 운영자에게 다시 켜 달라고 요청하세요.',

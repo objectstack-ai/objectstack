@@ -6,9 +6,10 @@
 // the cards with no checkout (`src/runner/library.ts` reads it back):
 //
 //   docs/qa/scenarios/*.json                  → dist/library/docs/qa/scenarios/
+//   docs/qa/scenarios/background/*.json       → dist/library/docs/qa/scenarios/background/
 //   docs/qa/platform-checklist/areas/*.json   → dist/library/docs/qa/platform-checklist/areas/
 //
-// ⛔ Only these two directories of THIS repository, one level deep, regular
+// ⛔ Only these three directories of THIS repository, one level deep, regular
 // `.json` files only. The private overlay (held-out and customer-derived
 // cards, objectstack-ai/cloud#3603) lives outside this repository and has no
 // path in here; `test/build/packed-tarball.test.ts` packs the package and
@@ -25,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 const PKG = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = resolve(PKG, '../../..');
 const OUT = join(PKG, 'dist/library');
-const DIRS = ['docs/qa/scenarios', 'docs/qa/platform-checklist/areas'];
+const DIRS = ['docs/qa/scenarios', 'docs/qa/scenarios/background', 'docs/qa/platform-checklist/areas'];
 
 rmSync(OUT, { recursive: true, force: true });
 const counts = [];

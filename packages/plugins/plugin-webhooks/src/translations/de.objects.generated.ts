@@ -122,6 +122,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           sending: "Test gesendet, aber das empfangende System hat noch nicht geantwortet. Das Ergebnis finden Sie unter HTTP-Zustellungen."
         }
       }
+    },
+    _relatedLists: {
+      "sys_http_delivery.webhook_id": {
+        label: "Letzte Zustellungen"
+      }
     }
   }
 };

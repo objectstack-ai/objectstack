@@ -1527,9 +1527,15 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
     // test/verified-builds.test.ts pins each verified build under
     // docs/qa/scenarios/builds/ to its provenance and to its card's sha256
     // (#34920), so a build, provenance or card edit moves its verdict.
+    //
+    // test/runner/background.test.ts loads every background card under
+    // docs/qa/scenarios/background/ and pins its hand-worked gold answers
+    // (#40918), and test/build/packed-tarball.test.ts holds the shipped copy
+    // byte for byte to it, so a background card edit moves both verdicts.
     globs: [
       'docs/qa/scenarios/*.json',
       'docs/qa/scenarios/builds/*.json',
+      'docs/qa/scenarios/background/*.json',
       'docs/qa/platform-checklist/areas/*.json',
       'packages/cli/src/lint/corpus.ts',
       'docs/adr/0150-behavioural-metadata-addressed-by-package-objects-keep-the-literal-prefix.md',
@@ -1544,6 +1550,8 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       ],
       // The builds directory is listed the same way, to pair each build with its card.
       'docs/qa/scenarios/builds/*.json': ['packages/qa/scenarios/test/verified-builds.test.ts'],
+      // The background directory is listed the same way, to load every background card.
+      'docs/qa/scenarios/background/*.json': ['packages/qa/scenarios/test/runner/background.test.ts'],
     },
   },
   '@objectstack/formula': {

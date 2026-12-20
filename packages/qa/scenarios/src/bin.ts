@@ -39,6 +39,12 @@ Commands:
                 read run records (a directory at every depth) and print one markdown
                 table per card and mode: rows the author model, columns the ask model;
                 reads files only (no model, no network)
+  background [--cards DIR] [--only ID[,ID]] [--repeats N] [--timeout SEC] [--wire recorded:F] [flags]
+                grade the agents an existing environment runs in the background: create
+                each case's record, wait for the run, grade the field it wrote; the target
+                is read from OS_SCENARIOS_TARGET_URL with OS_SCENARIOS_TARGET_EMAIL and
+                OS_SCENARIOS_TARGET_PASSWORD (or OS_SCENARIOS_TARGET_API_KEY); spends the
+                target's AI allowance, not yours
   export-gallery --check DIR
                 check a gallery tree (index.json, apps/) as a PR on objectstack-ai/gallery
                 must pass: one line per finding, exit 1 on any
@@ -70,6 +76,8 @@ export async function runCli(argv: readonly string[], io: CliIo = consoleIo): Pr
   if (command === 'run') return (await import('./runner/cli.js')).main(rest);
   // `summary` (`runner/summary.ts`) through the same built runner entry, which re-exports it.
   if (command === 'summary') return (await import('./runner/cli.js')).summaryMain(rest, io);
+  // `background` (`runner/background.ts`) through the same built runner entry.
+  if (command === 'background') return (await import('./runner/cli.js')).runBackground(rest, io);
   if (command === 'export-gallery') return (await import('./export/check-cli.js')).mainCheck(rest, { io });
   if (command === 'gallery-publish') return (await import('./export/check-cli.js')).mainPublish(rest, { io });
   if (command === 'help' || command === '--help' || command === '-h') {

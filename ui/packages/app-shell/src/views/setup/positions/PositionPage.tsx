@@ -54,7 +54,7 @@ import {
 } from './positionsUi.js';
 import { tabsFor } from './positionTabs.js';
 import { PositionFormDialog } from './PositionFormDialog.js';
-import { ConfirmWriteDialog } from './ConfirmWriteDialog.js';
+import { ConfirmWriteDialog, usePositionImpactLabels } from './ConfirmWriteDialog.js';
 import { deletePosition, draftUnreadableSentence, refusalSentence, restoreAppDefault } from './positionWrites.js';
 import { overviewReturnOf } from './overviewReturn.js';
 import { useShellSidebarExpandSlot } from '../../../layout/shellPageActionsSlot.js';
@@ -128,6 +128,7 @@ export function PositionPage(): React.ReactElement {
   const overviewReturn = overviewReturnOf(routerState);
   const { data, canWrite } = usePositionsContext();
   const { c, locale } = usePositionsCopy();
+  const impactLabels = usePositionImpactLabels(data);
   const navigate = useNavigate();
   const client = useMetadataClient();
   const sourceOf = usePositionSourceOf();
@@ -314,6 +315,8 @@ export function PositionPage(): React.ReactElement {
             added: adjustment.removedSets.map((s) => setLabelOf(data.setsByName, s)),
             removed: adjustment.addedSets.map((s) => setLabelOf(data.setsByName, s.name)),
           }}
+          impactChange={{ positionExtension: { extend: position.name } }}
+          impactLabels={impactLabels}
           onClose={() => setRestoring(false)}
           onConfirm={async () => {
             const outcome = await restoreAppDefault(client, ADJUST_IO, {
