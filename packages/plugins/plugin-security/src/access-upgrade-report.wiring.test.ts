@@ -27,6 +27,12 @@
  *
  * [#39646] Each variable the access upgrade topic declares renders against
  * the payload this report really emitted.
+ *
+ * [#42306] Item 7: an upgrade whose incoming version of a package-shipped set
+ * carries what the AI ceiling clears, while an AI service account holds the
+ * set (directly or through a position), completes and is reported, naming the
+ * account, the clamped items and the remedy; a set no AI account holds, or
+ * one within the ceiling, reports nothing.
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -44,6 +50,7 @@ import { SysMetadataActivation } from '@objectstack/platform-objects/system';
 
 import { SecurityPlugin } from './security-plugin.js';
 import { SysUserPermissionSet } from './objects/sys-user-permission-set.object.js';
+import { SysUserPosition } from './objects/sys-user-position.object.js';
 import { ACCESS_UPGRADE_TOPIC } from './access-upgrade-report.js';
 import { SecurityTranslations } from './translations/index.js';
 import { UPGRADE_IMPACT_TOPIC } from './upgrade-impact-report.js';
@@ -72,11 +79,22 @@ afterEach(async () => {
   }
 });
 
+/** [#42306] A vendor set an AI service account may hold, before and after the upgrade. */
+interface AiHolding {
+  /** Does the incoming version carry View All on an object? */
+  breach: boolean;
+  holds: 'direct' | 'position' | 'none';
+}
+const AI_SET = 'u1_ai_reader';
+const AI_POSITION = 'u1_ai_desk';
+const AI_ACCOUNT = { id: 'usr_u1_bot', name: 'Field Assistant', email: 'bot@u1.example', principal_kind: 'agent' };
+
 async function boot(
   posture: 'single' | 'isolated' | 'group',
   renamed: boolean,
   ownerOrganization?: string,
   messagingMembers: Record<string, unknown> = {},
+  ai?: AiHolding,
 ) {
   const walled = posture !== 'single';
   if (walled) process.env[POSTURE_ENV] = posture;
@@ -94,7 +112,7 @@ async function boot(
     id: 'com.objectstack.qa.access-upgrade-report', name: 'Access upgrade report', version: '1.0.0',
     type: 'plugin', scope: 'system',
     objects: [
-      SysOrganization, SysUser, SysMember, SysUserPermissionSet, SysMetadataActivation,
+      SysOrganization, SysUser, SysMember, SysUserPermissionSet, SysUserPosition, SysMetadataActivation,
       SysMetadataObject, SysMetadataHistoryObject, SysMetadataCommitObject, SysMetadataAuditObject,
     ],
   } as any);
@@ -106,6 +124,11 @@ async function boot(
   const registry = (engine as any).registry;
   registry.registerItem('permission', { name: setName, label: 'Sales', objects: {} }, 'name', VENDOR);
   registry.registerItem('position', { name: 'u1_sales_lead', label: 'Lead', permissionSets: [setName] }, 'name', VENDOR);
+  if (ai) {
+    // The installed version: within the ceiling, so the AI account's assignment below is admitted.
+    registry.registerItem('permission', { name: AI_SET, label: 'AI reader', objects: { u1_case: { allowRead: true } } }, 'name', VENDOR);
+    registry.registerItem('position', { name: AI_POSITION, label: 'AI desk', permissionSets: [AI_SET] }, 'name', VENDOR);
+  }
 
   const metadata = { get: async () => null, list: async () => [] };
   const protocol = new ObjectStackProtocolImplementation(engine as never, () => new Map(), undefined);
@@ -166,6 +189,23 @@ async function boot(
   await engine.insert('sys_user_permission_set', {
     id: 'g_u1_admin', user_id: 'usr_u1_admin', permission_set: 'admin_full_access', organization_id: DEFAULT_ORG,
   }, { context: { isSystem: true, tenantId: DEFAULT_ORG } } as any);
+
+  if (ai) {
+    await engine.insert('sys_user', AI_ACCOUNT, { context: SYS } as any);
+    if (ai.holds === 'direct') {
+      await engine.insert('sys_user_permission_set', {
+        id: 'g_u1_bot', user_id: AI_ACCOUNT.id, permission_set: AI_SET, organization_id: DEFAULT_ORG,
+      }, { context: { isSystem: true, tenantId: DEFAULT_ORG } } as any);
+    } else if (ai.holds === 'position') {
+      await engine.insert('sys_user_position', {
+        id: 'p_u1_bot', user_id: AI_ACCOUNT.id, position: AI_POSITION, organization_id: DEFAULT_ORG,
+      }, { context: { isSystem: true, tenantId: DEFAULT_ORG } } as any);
+    }
+    // The upgrade: the incoming version of the vendor's set replaces the installed one.
+    registry.registerItem('permission', {
+      name: AI_SET, label: 'AI reader', objects: { u1_case: { allowRead: true, viewAllRecords: ai.breach } },
+    }, 'name', VENDOR);
+  }
 
   for (const handler of hooks.get('kernel:bootstrapped') ?? []) await handler();
   return { emit, logger, hooks };
@@ -234,7 +274,9 @@ describe('[ADR-0126 §6 wall 3] the access upgrade report, wired at kernel:boots
       + 'u1_sales_representative，这些都没有停用记录；其中之一可能就是同一项，以新名称重新生效了。请逐一查看，并停用改名后的那一项。');
     expect(zh.body.split('\n')[2]).toBe('完整的发现见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。');
     // The data a template or the Setup page reads is unchanged.
-    expect(input.payload.counts).toEqual({ reEnablements: 1, orphans: 1, collisions: 0, brokenReferences: 0, uncoveredDenies: 0 });
+    expect(input.payload.counts).toEqual({
+      reEnablements: 1, orphans: 1, collisions: 0, brokenReferences: 0, uncoveredDenies: 0, agentCeilingClamps: 0,
+    });
   });
 
   for (const posture of ['isolated', 'group'] as const) {
@@ -285,6 +327,69 @@ describe('[ADR-0126 §6 wall 3] the access upgrade report, wired at kernel:boots
       expect(logger.info.mock.calls.some(([m]: any[]) => String(m).includes('access upgrade report: every activation ledger row'))).toBe(true);
     });
   }
+});
+
+describe('[#42306] an upgrade that brings a set an AI account holds over the AI ceiling', () => {
+  for (const holds of ['direct', 'position'] as const) {
+    it(`completes, and the boot report, the notice and its Setup event name the account, the items and the remedy (${holds})`, async () => {
+      const { emit, logger } = await boot('single', false, undefined, {}, { breach: true, holds });
+      expect(emit).toHaveBeenCalledTimes(1);
+      const input = (emit.mock.calls[0] as any[])[0];
+      expect(input.topic).toBe(ACCESS_UPGRADE_TOPIC);
+      // The finding class, as the Setup event's payload carries it.
+      expect(input.payload.findings.agentCeilingClamps).toEqual([{
+        set: AI_SET,
+        packageId: VENDOR,
+        items: ['objects.u1_case.viewAllRecords'],
+        accounts: [{
+          id: AI_ACCOUNT.id, displayName: AI_ACCOUNT.name,
+          direct: holds === 'direct', positions: holds === 'position' ? [AI_POSITION] : [],
+        }],
+        remedy: { readScope: 'org' },
+      }]);
+      expect(input.payload.counts.agentCeilingClamps).toBe(1);
+      // The administrator's notice: the account, the item and the remedy, asking for action.
+      expect(input.keyedText.bodyKey).toBe('messages.securityAccessUpgradeNoticeBody');
+      const item = input.payload.body.split('\n')[1];
+      expect(item).toContain(`Permission set '${AI_SET}' of package ${VENDOR}`);
+      expect(item).toContain(`${AI_ACCOUNT.name} (${AI_ACCOUNT.id})`);
+      expect(item).toContain('objects.u1_case.viewAllRecords');
+      expect(item).toContain('read scope to Entire organization');
+      // The boot log carries the class once, at error, with the remedy.
+      const line = logger.error.mock.calls.find(([m]: any[]) => String(m).includes('package-shipped permission set(s) carry'));
+      expect(String(line?.[0])).toContain("readScope to 'org'");
+      expect((line?.[2] as any)?.count).toBe(1);
+      expectDeclaredVariablesRender(UPGRADE_REPORT_NOTIFICATION_TOPICS.find((d) => d.topic === ACCESS_UPGRADE_TOPIC)!, input.payload, interpolate);
+    });
+  }
+
+  it('the notice renders the finding in each console locale', async () => {
+    const { emit } = await boot('single', false, undefined, {}, { breach: true, holds: 'direct' });
+    const input = (emit.mock.calls[0] as any[])[0];
+    const i18n = new FileI18nAdapter({ defaultLocale: 'en' });
+    for (const [locale, data] of Object.entries(SecurityTranslations)) i18n.loadTranslations(locale, data as Record<string, unknown>);
+    const renderer = new NotificationTextRenderer({ getData: () => undefined, getI18n: () => i18n as never });
+    const literal = { title: input.payload.title, body: input.payload.body };
+    expect(renderer.render(input.keyedText, literal, 'en')).toEqual(literal);
+    for (const locale of ['zh-CN', 'ja-JP', 'es-ES']) {
+      const item = renderer.render(input.keyedText, literal, locale).body.split('\n')[1];
+      expect(item, locale).toContain(AI_SET);
+      expect(item, locale).toContain(AI_ACCOUNT.id);
+      expect(item, locale).not.toContain('AI service accounts hold it');
+    }
+  });
+
+  it('CONTROL: the same upgrade with no AI account holding the set reports nothing', async () => {
+    const { emit, logger } = await boot('single', false, undefined, {}, { breach: true, holds: 'none' });
+    expect(emit).not.toHaveBeenCalled();
+    expect(logger.error.mock.calls.some(([m]: any[]) => String(m).includes('package-shipped permission set(s) carry'))).toBe(false);
+  });
+
+  it('CONTROL: an upgrade that keeps the held set within the ceiling reports nothing', async () => {
+    const { emit, logger } = await boot('single', false, undefined, {}, { breach: false, holds: 'direct' });
+    expect(emit).not.toHaveBeenCalled();
+    expect(logger.error.mock.calls.some(([m]: any[]) => String(m).includes('package-shipped permission set(s) carry'))).toBe(false);
+  });
 });
 
 describe('the upgrade reports describe their topics to the messaging service at kernel:ready', () => {

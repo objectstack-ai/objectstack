@@ -605,8 +605,10 @@ export async function collectAccessUpgradeFindings(
     if (deps.accessAdjustments !== false) report.adjustments = readBootAdjustments(engine, report);
 
     // ── 7. Package-shipped sets above the agent ceiling an AI service account holds.
-    if (deps.agentCeiling !== false && has(AGENT_HOLDER_OBJECT)) {
-      report.agentCeilingClamps = await readAgentCeilingClamps(engine, deps.catalog, managedSets);
+    // Only a set above the ceiling needs its holders read, so only then is an absent `sys_user` named.
+    const aboveCeiling = managedSets.filter((set) => agentCeilingBreaches(set.definition).length > 0);
+    if (deps.agentCeiling !== false && aboveCeiling.length > 0 && has(AGENT_HOLDER_OBJECT)) {
+      report.agentCeilingClamps = await readAgentCeilingClamps(engine, deps.catalog, aboveCeiling);
     }
   } catch (e) {
     if (!(e instanceof ReportStop)) throw e;
