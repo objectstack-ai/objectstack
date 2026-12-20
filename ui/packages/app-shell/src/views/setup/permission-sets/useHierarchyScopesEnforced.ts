@@ -39,28 +39,26 @@ export function hierarchyScopesEnforcedOf(discovery: unknown): boolean {
 
 /**
  * The served answer while `asked` holds, `false` otherwise and until the
- * discovery read answers.
+ * discovery read answers. An answer is kept with the adapter that gave it, so
+ * a different adapter (or none) never inherits it.
  */
 export function useHierarchyScopesEnforced(asked: boolean): boolean {
   const adapter = useAdapter();
-  const [enforced, setEnforced] = React.useState(false);
+  const [answer, setAnswer] = React.useState<{ from: unknown; enforced: boolean } | null>(null);
   React.useEffect(() => {
-    if (!asked || !adapter || typeof adapter.getDiscovery !== 'function') {
-      setEnforced(false);
-      return;
-    }
+    if (!asked || !adapter || typeof adapter.getDiscovery !== 'function') return;
     let cancelled = false;
     adapter.getDiscovery().then(
       (discovery) => {
-        if (!cancelled) setEnforced(hierarchyScopesEnforcedOf(discovery));
+        if (!cancelled) setAnswer({ from: adapter, enforced: hierarchyScopesEnforcedOf(discovery) });
       },
       () => {
-        if (!cancelled) setEnforced(false);
+        if (!cancelled) setAnswer({ from: adapter, enforced: false });
       },
     );
     return () => {
       cancelled = true;
     };
   }, [asked, adapter]);
-  return asked && enforced;
+  return asked && adapter !== null && answer?.from === adapter && answer.enforced;
 }
