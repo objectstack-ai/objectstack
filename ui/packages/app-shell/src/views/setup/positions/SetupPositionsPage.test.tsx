@@ -740,12 +740,15 @@ describe('the read-only admin', () => {
 });
 
 describe('the writer\'s intro (the control for the read-only cases above)', () => {
-  it.each([
-    ['/sales_rep/sets', '谁担任由你决定'],
-    ['/org_admin/sets', '谁担任由你决定'],
-  ])('%s says they decide who holds it', async (path, clause) => {
+  it.each([['/sales_rep/sets', '谁担任由你决定']])('%s says they decide who holds it', async (path, clause) => {
     await mount(path);
     expect(screen.getByTestId('position-page-intro')).toHaveTextContent(clause);
+  });
+
+  it('/org_admin/sets names where a member\'s role changes instead (objectstack#42263)', async () => {
+    await mount('/org_admin/sets');
+    expect(screen.getByTestId('position-page-intro')).toHaveTextContent(ZH['page.intro.orgIdentity']);
+    expect(screen.getByTestId('position-page-intro')).not.toHaveTextContent('谁担任由你决定');
   });
 });
 
@@ -885,7 +888,7 @@ describe('[#42203] the tab set and the intro by position kind', () => {
       ['guest', ['sets', 'what'], (text) => expect(text).toBe(copy['page.intro.guest'])],
       ['everyone', ['sets', 'what'], (text) => expect(text).toBe(copy['page.intro.everyone'])],
       ['region_mgr', ['sets', 'members', 'what'], (text) => expect(text).toContain(copy['page.intro.own'])],
-      ['org_admin', ['sets', 'what'], (text) => expect(text).toBe(copy['page.intro.platform'])],
+      ['org_admin', ['sets', 'what'], (text) => expect(text).toBe(copy['page.intro.orgIdentity'])],
     ];
     it.each(cases)(`%s: its tabs and its intro (${locale})`, async (name, tabs, introIs) => {
       held.locale = locale;
@@ -971,7 +974,8 @@ describe('[#42249] the organization identities have no Members tab', () => {
  * objectstack#42248 — the Permission sets tab's empty line, by the position's
  * kind. The platform administrator can always access everything, so with no
  * set named its line says that, never that its holders only have what
- * everyone has; an ordinary position with no sets keeps that line.
+ * everyone has; an ordinary position with no sets keeps that line. (The
+ * organization administrator's own line is objectstack#42263's, below.)
  */
 describe('[#42248] the empty Permission sets line by position kind', () => {
   const PLATFORM_ADMIN: ServedPosition = {
@@ -995,11 +999,84 @@ describe('[#42248] the empty Permission sets line by position kind', () => {
       expect(screen.queryByText(copy['sets.empty'])).toBeNull();
       view.unmount();
 
-      for (const name of ['org_admin', 'support_lead']) {
-        const ordinary = await mount(`/${name}/sets`);
-        expect(empty(), name).toBe(copy['sets.empty']);
-        ordinary.unmount();
+      const ordinary = await mount('/support_lead/sets');
+      expect(empty()).toBe(copy['sets.empty']);
+      ordinary.unmount();
+    });
+  }
+});
+
+/**
+ * objectstack#42263 — the organization identities' Permission sets tab and
+ * intro, by identity, read off the server's resolver (ADR-0095 D2/D3):
+ *  - `org_owner` / `org_admin`: a member whose role is `owner` or `admin` is
+ *    granted an organization administrator set by that role
+ *    (`auto-org-admin-grant.ts`), and the resolver derives the `TENANT_ADMIN`
+ *    rung from that grant (`resolve-authz-context.ts`, `derivePosture`). The
+ *    position names no set, so its empty line says where the access comes
+ *    from, never that its holders only have what everyone has.
+ *  - `org_member`: `MEMBER`, holds the `everyone` anchor; the position names no
+ *    set, so the generic line is true and stays.
+ *  - `org_external`: `EXTERNAL`, the `everyone` anchor withheld; its identity
+ *    names `external_default` (`builtin-positions.ts`), so its tab lists that
+ *    set and draws no empty line.
+ * Every one of the four is held through the member's role, so a writer's
+ * intro names where that role changes, never that they decide who holds it.
+ * The controls: an admin-created position with no sets keeps the generic line
+ * and its intro; the platform administrator keeps its own line.
+ */
+describe('[#42263] the organization identities say nothing false about access', () => {
+  const PLATFORM_ADMIN: ServedPosition = {
+    name: 'platform_admin',
+    label: '平台管理员',
+    _packageId: 'com.objectstack.identity',
+    _holderCount: null,
+  };
+  const ORG_IDENTITIES: ServedPosition[] = [
+    { name: 'org_owner', label: '组织所有者', _packageId: 'com.objectstack.identity', _holderCount: 1 },
+    { name: 'org_member', label: '组织成员', _packageId: 'com.objectstack.identity', _holderCount: 4 },
+    {
+      name: 'org_external',
+      label: '外部成员',
+      _packageId: 'com.objectstack.identity',
+      _holderCount: 0,
+      permissionSets: ['external_default'],
+    },
+  ];
+  const OWN_EMPTY: ServedPosition = { name: 'support_lead', label: '客服主管', _packageId: CUSTOM, _holderCount: 0 };
+  const empty = () => screen.queryByTestId('position-sets-empty')?.textContent ?? null;
+  const intro = () => screen.getByTestId('position-page-intro').textContent;
+
+  for (const locale of ['zh-CN', 'en-US']) {
+    const copy = positionsCopy(locale);
+    const decides = locale === 'zh-CN' ? '谁担任由你决定' : 'you decide who holds it';
+    const everyonesOnly = locale === 'zh-CN' ? '只有全体成员的权限' : 'only have what everyone has';
+
+    const cases: Array<[string, string | null, string]> = [
+      ['org_owner', copy['sets.emptyOrgAdmin'], copy['page.intro.orgIdentity']],
+      ['org_admin', copy['sets.emptyOrgAdmin'], copy['page.intro.orgIdentity']],
+      ['org_member', copy['sets.empty'], copy['page.intro.orgIdentity']],
+      ['org_external', null, copy['page.intro.orgIdentity']],
+      ['platform_admin', copy['sets.emptyPlatformAdmin'], copy['page.intro.platformAdmin']],
+      ['support_lead', copy['sets.empty'], copy['page.intro.own']],
+    ];
+    it.each(cases)(`%s: its empty line and its intro (${locale})`, async (name, line, introText) => {
+      held.locale = locale;
+      catalog.positions = [...POSITIONS, ...ORG_IDENTITIES, PLATFORM_ADMIN, OWN_EMPTY];
+      await mount(`/${name}/sets`);
+      expect(empty()).toBe(line);
+      expect(intro()).toContain(introText);
+      if (name.startsWith('org_')) expect(intro()).not.toContain(decides);
+      if (name === 'org_owner' || name === 'org_admin') expect(empty()).not.toContain(everyonesOnly);
+      if (name === 'org_external') {
+        expect(screen.getAllByTestId('position-set-card').map((el) => el.getAttribute('data-set'))).toEqual(['external_default']);
       }
+    });
+
+    it(`the organization administrator's line is its own, not the platform administrator's nor the generic one (${locale})`, () => {
+      const lines = new Set([copy['sets.empty'], copy['sets.emptyPlatformAdmin'], copy['sets.emptyOrgAdmin']]);
+      expect(lines.size).toBe(3);
+      expect(copy['page.intro.orgIdentity']).not.toContain(decides);
     });
   }
 });
