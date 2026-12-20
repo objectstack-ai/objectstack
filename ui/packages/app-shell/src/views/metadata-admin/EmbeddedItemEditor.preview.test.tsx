@@ -37,23 +37,28 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
+import { z } from 'zod';
+import { ObjectSchema } from '@objectstack/spec/data';
 
 /**
- * Deliberately WITHOUT a `condition` property. `SchemaForm` routes that name
- * (`CONDITION_FIELD_NAMES`) to the CEL `ConditionWidget`, whose formula loader
- * is a dynamic import — an unbounded module load inside a bounded test window,
- * the trap AGENTS.md §测试纪律 describes (measured here: the file never
- * settles). The rule's `condition` is still asserted below, where it belongs:
- * on the PREVIEW, which reads it straight off the draft.
+ * What the server actually serves for this path (objectstack#42365): there is
+ * NO `validation` type on `/meta/types` (ADR-0088 retired the kind, and its
+ * hand-crafted schema with it), only the parent `object`, whose schema is the
+ * derivation of `ObjectSchema` and therefore carries `ValidationRuleSchema` at
+ * `properties.validations.items`. The served entry here is the spec's own
+ * conversion, `z.toJSONSchema(ObjectSchema, { unrepresentable: 'any' })`, as
+ * `SchemaForm.topLevelUnion-11251.test.tsx` does for `view`; the server's two
+ * post-passes (erased-arm annotation, `stripUnauthorableProperties`) do not
+ * touch the `validations` row.
+ *
+ * This file used to serve a hand-made `validation` entry, which is exactly the
+ * door the platform does not have: every assertion below went green while the
+ * real drawer drew the raw-JSON fallback and never mounted the preview.
  */
-const VALIDATION_SCHEMA = {
-  type: 'object',
-  properties: {
-    name: { type: 'string', title: 'Name' },
-    label: { type: 'string', title: 'Label' },
-    message: { type: 'string', title: 'Error message' },
-  },
-} satisfies Record<string, unknown>;
+const OBJECT_SCHEMA = z.toJSONSchema(ObjectSchema, { unrepresentable: 'any' }) as Record<
+  string,
+  unknown
+>;
 
 vi.mock('./useMetadata', () => ({
   useMetadataClient: () => ({
@@ -65,10 +70,11 @@ vi.mock('./useMetadata', () => ({
     error: null,
     entries: [
       {
-        type: 'validation',
-        label: 'Validation Rule',
+        type: 'object',
+        label: 'Object',
         allowEnvironmentOverlay: true,
-        schema: VALIDATION_SCHEMA,
+        allowRuntimeCreate: true,
+        schema: OBJECT_SCHEMA,
       },
     ],
   }),
