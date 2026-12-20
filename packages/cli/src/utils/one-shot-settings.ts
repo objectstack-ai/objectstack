@@ -204,7 +204,11 @@ export async function oneShotCrypto(
   const { createHostCryptoProvider, HostCryptoProviderRefusal } = await import('../commands/serve.js');
   const declared = await readDeclaredCryptoProvider(cwd);
   const { SettingsServicePlugin } = await import('@objectstack/service-settings');
-  const settingsOver = (provider: ICryptoProvider) => new SettingsServicePlugin({ registerRoutes: false, cryptoProvider: provider });
+  // `runPlatformMigrations: false`: the declaration `bootSchemaStack` makes on
+  // the engine plugin, made here too, so the settings service's boot writes
+  // (the home-currency record) stay with the serving boots.
+  const settingsOver = (provider: ICryptoProvider) =>
+    new SettingsServicePlugin({ registerRoutes: false, cryptoProvider: provider, runPlatformMigrations: false });
 
   if (declared) {
     // The local fallback of a deployment that declares its provider is a
