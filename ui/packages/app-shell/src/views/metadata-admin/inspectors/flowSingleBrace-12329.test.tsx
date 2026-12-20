@@ -146,7 +146,7 @@ describe('objectui#12329 — a body-less loop reads collection as a bare variabl
   it('a stored {leadList} is flagged, with the bare name as the fix', () => {
     renderField(collection(), { type: 'loop', config: {} }, '{leadList}');
     const alert = screen.getByRole('alert').textContent ?? '';
-    expect(alert).toContain('`leadList`');
+    expect(alert).toContain('“leadList”');
   });
 
   it('control: the bare name is clean', () => {

@@ -51,7 +51,7 @@ describe('FlowNodeConfigField — expression validation gating', () => {
         scopeGroups={scope(['leadList'])}
       />,
     );
-    expect(screen.getByRole('alert').textContent).toContain('`leadList`');
+    expect(screen.getByRole('alert').textContent).toContain('“leadList”');
   });
 
   it('control: the bare name in scope is clean', () => {

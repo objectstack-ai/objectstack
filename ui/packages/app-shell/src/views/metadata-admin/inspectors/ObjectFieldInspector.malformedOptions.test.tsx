@@ -203,10 +203,10 @@ describe('ObjectFieldInspector · the invisibility half — the row says what is
 
   it('names the RIGHT reason per shape — a class report, not one message for everything', () => {
     const cases: Array<[unknown, string]> = [
-      [{ label: 'Draft' }, 'Its `value` is missing or is not text.'],
-      [{ value: '', label: 'Draft' }, 'Its `value` is empty.'],
-      [{ value: 'draft', label: 5 }, 'Its `label` is not text.'],
-      [{ value: 'draft', label: 'Draft', color: 16711680 }, 'Its `color` is not text.'],
+      [{ label: 'Draft' }, 'Its “value” is missing or is not text.'],
+      [{ value: '', label: 'Draft' }, 'Its “value” is empty.'],
+      [{ value: 'draft', label: 5 }, 'Its “label” is not text.'],
+      [{ value: 'draft', label: 'Draft', color: 16711680 }, 'Its “color” is not text.'],
     ];
     for (const [authored, expected] of cases) {
       cleanup();
