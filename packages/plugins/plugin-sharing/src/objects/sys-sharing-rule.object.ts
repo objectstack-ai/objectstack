@@ -114,6 +114,8 @@ export const SysSharingRule = ObjectSchema.create({
       // above, where it already is.
       description: 'Identifies the rule. Lowercase letters, digits and underscores only.',
       group: 'Identity',
+      // Suggested from the display label on a create form until the admin edits it (ruling A on #39156).
+      suggestFrom: { field: 'label', transform: 'slugify' },
     }),
 
     label: Field.text({
