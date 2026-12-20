@@ -46,7 +46,7 @@ const FIELD_READER = 'usr_lna_field_reader';
 const POLICY_READER = 'usr_lna_policy_reader';
 /** Holds a set whose `'*'` entry opens every write, and whose explicit entry for each of the two objects opens reads only. */
 const ENTRY_READER = 'usr_lna_entry_reader';
-/** Holds a set that opens the two objects and keeps one field of each from being edited. */
+/** Holds a set that opens every object and keeps one field of each of the two from being edited. */
 const LOCK_EDITOR = 'usr_lna_lock_editor';
 const PEOPLE = [READER, STRANGER, FIELD_READER, POLICY_READER, ENTRY_READER, LOCK_EDITOR];
 
@@ -63,7 +63,7 @@ const FIELD_RULE_SET = 'qa_lna_memo_hidden';
 const ROW_POLICY_SET = 'qa_lna_tagged_rows';
 /** `'*'` opens every write; the explicit entries of the two objects, keyed by their names, open reads only. */
 const ENTRY_OVER_WILDCARD_SET = 'qa_lna_entry_over_wildcard';
-/** The two objects opened, and the `memo` field of each not editable, keyed by their names. */
+/** Every object opened by `'*'`, and the `memo` field of the two objects not editable, keyed by their names. */
 const EDIT_LOCK_SET = 'qa_lna_memo_locked';
 
 const SYSTEM = { isSystem: true, tenantId: ORG } as const;
@@ -110,7 +110,7 @@ const permissionSets = [
   {
     name: EDIT_LOCK_SET,
     label: 'Memo locked',
-    objects: { [LEGACY]: FULL, [PLAIN]: FULL },
+    objects: { '*': FULL },
     fields: { [`${LEGACY}.memo`]: { readable: true, editable: false }, [`${PLAIN}.memo`]: { readable: true, editable: false } },
   },
 ];
@@ -294,7 +294,8 @@ describe('ADR-0129 D1: a legacy namespace__name object is judged by its own name
   /**
    * A field edit lock keyed by the registered name holds: an update or insert
    * naming the locked field is refused and the stored value stays, while an
-   * update that leaves the field alone goes through (the object itself is open).
+   * update that leaves the field alone goes through: the object itself is
+   * open, by the `'*'` entry, which reads the same under either name.
    */
   const editLockHolds = async (object: string, p: string) => {
     await expect(ql.update(object, { id: `${p}_locked`, memo: 'edited memo' }, { context: lockEditor() } as never))
