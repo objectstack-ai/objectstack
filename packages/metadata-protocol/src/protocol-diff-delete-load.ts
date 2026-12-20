@@ -1486,7 +1486,11 @@ export class ProtocolDiffDeleteLoadFacet {
                 state: 'active',
             };
             const records = await host.findEnvironmentRows('sys_metadata', { where });
-            const objectBatch = storedObjectRowsBatch(records); // [#41414] child FK grid keys land on the parent row's group
+            // [#41414] child FK grid keys land on the parent row's group; [#41948]
+            // a page reads no object row this loop skips (`isUnservedSealedOverlay`).
+            const objectBatch = storedObjectRowsBatch(records, undefined, {
+                declinesObjectRow: (name) => host.isUnservedSealedOverlay('object', name),
+            });
             // Asked even when no row came back: the verdict on a migrated or
             // fresh store ("no column") is remembered for the process, so the
             // reads and writes after boot — some inside a transaction — never

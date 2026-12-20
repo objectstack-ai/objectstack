@@ -234,6 +234,18 @@ describe('DatabaseLoader — a stored page row\'s detail entry reads the stored 
     expect(detailsOf(page)).toEqual([ENTRY]);
   });
 
+  it('two stored object rows of the child\'s name in the page row\'s state: the entry is served as stored', async () => {
+    const bare = { ...LINE_CHILD, fields: { ...LINE_CHILD.fields, order: { type: 'master_detail', reference: 'bl_order' }, amount: { type: 'currency' } } };
+    await seed('r_child', 'object', 'bl_order_line', LINE_CHILD);
+    await driver.create('sys_metadata', {
+      id: 'r_child_2', type: 'object', name: 'bl_order_line', state: 'active', version: 1, checksum: 'seed_r_child_2',
+      source: 'database', package_id: 'com.vendor.other', metadata: JSON.stringify(bare),
+    });
+    await seed('r_desk', 'page', 'bl_order_desk', DESK);
+    const [page] = (await loader.loadMany('page')) as Array<Record<string, any>>;
+    expect(detailsOf(page)).toEqual([ENTRY]);
+  });
+
   it('a stored object_extension row that replaces the child FK: the entry is served as stored', async () => {
     await seed('r_child', 'object', 'bl_order_line', LINE_CHILD);
     await seed('r_ext', 'object_extension', 'bl_order_line.ext', {

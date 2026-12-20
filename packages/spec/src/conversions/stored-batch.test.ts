@@ -297,6 +297,55 @@ describe('applyConversionsToStoredItems — a stored page row\'s detail entry be
     expect(todos.map((t) => t.index)).toEqual([0]);
   });
 
+  it('two rows of the child\'s name beside the page: TODO, whichever comes first', () => {
+    const served = lineChild({ type: 'master_detail', reference: 'sb_order', inlineAmountField: 'line_total' });
+    const stale = child({ order: { type: 'master_detail', reference: 'sb_order' }, amount: { type: 'currency' }, line_total: { type: 'currency' } });
+    const entry = { childObject: 'sb_order_line', totalField: 'total_amount' };
+    for (const objects of [[stale, served], [served, stale]]) {
+      const { out, todos } = runPages([page([entry])], { objects });
+      expect(detailsOf(out[0])).toEqual([entry]);
+      expect(todos.map((t) => [t.conversionId, t.index])).toEqual([['master-detail-amount-field-defaulted', 0]]);
+    }
+    // The other way: either row alone proves its own column.
+    expect(detailsOf(runPages([page([entry])], { objects: [served] }).out[0])).toEqual([{ ...entry, amountField: 'line_total' }]);
+    expect(detailsOf(runPages([page([entry])], { objects: [stale] }).out[0])).toEqual([{ ...entry, amountField: 'amount' }]);
+  });
+
+  it('two rows of the parent\'s name beside the page: TODO', () => {
+    const fk = { type: 'master_detail', reference: 'sb_order', inlineAmountField: 'line_total' };
+    const entry = { childObject: 'sb_order_line', totalField: 'total_amount' };
+    const { out, todos } = runPages([page([entry])], {
+      objects: [parent([placing]), parent([{ ...placing, amountField: 'amount' }]), lineChild(fk)],
+    });
+    expect(detailsOf(out[0])).toEqual([entry]);
+    expect(todos.map((t) => t.index)).toEqual([0]);
+    // The other way: one parent row, the same child.
+    expect(detailsOf(runPages([page([entry])], { objects: [parent([placing]), lineChild(fk)] }).out[0]))
+      .toEqual([{ ...entry, amountField: 'line_total' }]);
+  });
+
+  it('the FK and the placing group both declare a column: the group\'s, before and after the object rows convert', () => {
+    const fk = { type: 'master_detail', reference: 'sb_order', inlineAmountField: 'line_total' };
+    const entry = { childObject: 'sb_order_line', totalField: 'total_amount' };
+    const objects = [parent([{ ...placing, amountField: 'amount' }]), child({ order: fk, amount: { type: 'currency' }, line_total: { type: 'currency' } })];
+    expect(detailsOf(runPages([page([entry])], { objects }).out[0])).toEqual([{ ...entry, amountField: 'amount' }]);
+    const converted = applyConversionsToStoredItems('object', objects);
+    expect(detailsOf(runPages([page([entry])], { objects: converted }).out[0])).toEqual([{ ...entry, amountField: 'amount' }]);
+  });
+
+  it('a lone empty `amountField` whose placing group declares one: TODO, not deleted', () => {
+    const fk = { type: 'master_detail', reference: 'sb_order' };
+    const entry = { childObject: 'sb_order_line', amountField: '' };
+    const { out, todos } = runPages([page([entry])], { objects: [parent([{ ...placing, amountField: 'line_total' }]), lineChild(fk)] });
+    expect(detailsOf(out[0])).toEqual([entry]);
+    expect(todos.map((t) => [t.conversionId, t.path])).toEqual([[
+      'master-detail-amount-field-defaulted', 'pages[0].regions[0].components[0].properties.details[0].amountField',
+    ]]);
+    // The other way: the group declares none, so the empty string is deleted.
+    expect(detailsOf(runPages([page([entry])], { objects: [parent([placing]), lineChild(fk)] }).out[0]))
+      .toEqual([{ childObject: 'sb_order_line' }]);
+  });
+
   it('answers the context rows nowhere: the object rows beside are not returned', () => {
     const fk = { type: 'master_detail', reference: 'sb_order', inlineAmountField: 'line_total' };
     const { out } = runPages([page([{ childObject: 'sb_order_line', totalField: 't' }])], { objects: [parent([placing]), lineChild(fk)] });

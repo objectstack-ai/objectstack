@@ -194,6 +194,25 @@ describe('storedObjectRowsBatch — stored page rows beside the object rows (#41
     expect(storedObjectRowsBatch([legacy, row(LINE_CHILD)], (r) => (r as { id?: string }).id !== 'legacy').has(legacy)).toBe(false);
   });
 
+  it('reads no object row the door declines beside a page: the entry keeps its TODO', () => {
+    const pg = pRow(desk([ENTRY]));
+    const declined = new Set(['sb_order_line']);
+    const batch = storedObjectRowsBatch([pg, row(LINE_CHILD)], undefined, { declinesObjectRow: (name) => declined.has(name) });
+    expect(batch.has(pg)).toBe(false);
+    // The other way: the door declines another name, so the child row is read.
+    const read = storedObjectRowsBatch([pg, row(LINE_CHILD)], undefined, { declinesObjectRow: (name) => name === 'sb_other' });
+    expect(detailsOf(servedFromStoredBatch(read, pg))).toEqual([{ ...ENTRY, amountField: 'line_total' }]);
+  });
+
+  it('two object rows of the child\'s name in the page row\'s state: the entry keeps its TODO', () => {
+    const bare = { ...LINE_CHILD, fields: { ...LINE_CHILD.fields, order: { type: 'master_detail', reference: 'sb_order' }, amount: { type: 'currency' } } };
+    const pg = pRow(desk([ENTRY]));
+    expect(storedObjectRowsBatch([pg, row(bare, { package_id: 'com.vendor' }), row(LINE_CHILD)]).has(pg)).toBe(false);
+    expect(storedObjectRowsBatch([pg, row(LINE_CHILD), row(bare, { package_id: 'com.vendor' })]).has(pg)).toBe(false);
+    // The other way: the second row is of another state, so one row of the name is read.
+    expect(storedObjectRowsBatch([pg, row(bare, { state: 'draft' }), row(LINE_CHILD)]).has(pg)).toBe(true);
+  });
+
   it('a stored object_extension row of the child that replaces the FK keeps the entry a TODO', () => {
     const pg = pRow(desk([ENTRY]));
     const ext = {

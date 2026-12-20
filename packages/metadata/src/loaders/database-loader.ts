@@ -1096,6 +1096,11 @@ export class DatabaseLoader implements MetadataLoader {
    * `object-master-detail-form` `details[]` entry whose child object is a
    * stored row that proves the column it summed is served with that column as
    * its `amountField`, where the one-row read leaves a TODO and no parent total.
+   * Two object rows of the child's or the parent's name in the state prove
+   * nothing (the entry stays a TODO). This loader holds no package registry, so
+   * unlike the protocol's doors (`isUnservedSealedOverlay`) it cannot tell a
+   * stored row the runtime declines, a code package shipping the name, from a
+   * served one: every object row it reads is one its own object reads serve.
    */
   private rowsToData(
     rows: readonly Record<string, unknown>[],
