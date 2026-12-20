@@ -1,0 +1,305 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+import { describe, it, expect } from 'vitest';
+import {
+  ACCESS_ADJUSTMENT_CLASSES,
+  appAccessSideOf,
+  classifyAccessAdjustments,
+  readAccessAdjustmentRows,
+  type AccessAdjustmentRegistry,
+  type AccessAdjustmentRow,
+} from './access-adjustment-findings.js';
+
+/**
+ * [ADR-0168 D2, D4] The one classification of the customer's access
+ * adjustments the upgrade plan and the boot report read: one pin per class,
+ * every cell kind, the design's scenarios S8, S9, S32, the five S34 orphans,
+ * the three S35 cases and S36, the rename-evidence rule, and the registry
+ * read (only the pair's rows; a disabled pair adjusts nothing).
+ */
+
+type Def = Record<string, unknown>;
+
+const CRM = 'com.example.crm';
+const PAIR = 'com.example.crm.custom';
+
+/** The app 4.0.0: what the customer adjusted against. */
+const V400: Def = {
+  id: CRM,
+  version: '4.0.0',
+  objects: [
+    { name: 'crm_account', sharingModel: 'public_read_write', fields: { name: { type: 'text' }, credit_limit: { type: 'number' }, phone: { type: 'phone' }, fax: { type: 'phone' } } },
+    { name: 'crm_opportunity', sharingModel: 'private', fields: { name: { type: 'text' } } },
+    { name: 'crm_lead', fields: { name: { type: 'text' } } },
+  ],
+  positions: [
+    { name: 'crm_sales_rep', permissionSets: ['crm_sales_user'] },
+    { name: 'sales_manager', permissionSets: ['crm_sales_user', 'crm_manager'] },
+  ],
+  permissions: [
+    {
+      name: 'crm_sales_user',
+      objects: {
+        crm_account: { allowRead: true, allowEdit: true, allowExport: true },
+        crm_lead: { allowRead: true, allowDelete: false },
+      },
+      systemPermissions: ['export_reports'],
+      tabPermissions: { crm: 'visible' },
+    },
+    { name: 'crm_manager', objects: { crm_account: { allowRead: true } } },
+    { name: 'crm_legacy', objects: { crm_account: { allowRead: true } } },
+    { name: 'crm_quote_user', objects: { crm_account: { allowRead: true } } },
+  ],
+};
+
+/** The app 4.1.0: the vendor's changes the scenarios name. */
+const V410: Def = {
+  id: CRM,
+  version: '4.1.0',
+  objects: [
+    // S8: tightened to owner-only; S34 field cases: `phone` renamed to `mobile`, `fax` deleted.
+    { name: 'crm_account', sharingModel: 'private', fields: { name: { type: 'text' }, credit_limit: { type: 'number' }, mobile: { type: 'phone', renamedFrom: ['phone'] } } },
+    // S9: widened to everyone-reads.
+    { name: 'crm_opportunity', sharingModel: 'public_read', fields: { name: { type: 'text' } } },
+    { name: 'crm_lead', fields: { name: { type: 'text' } } },
+  ],
+  positions: [
+    // S32: the app adds crm_quote_user; S34: sales_manager renamed (renamedFrom).
+    { name: 'crm_sales_rep', permissionSets: ['crm_sales_user', 'crm_quote_user'] },
+    { name: 'crm_sales_manager', renamedFrom: ['sales_manager'], permissionSets: ['crm_sales_user', 'crm_manager'] },
+  ],
+  permissions: [
+    {
+      name: 'crm_sales_user',
+      // S35 case 3: the whole crm_lead row is gone. S36: export now off by the app too.
+      objects: { crm_account: { allowRead: true, allowEdit: true, allowExport: false } },
+      systemPermissions: ['export_reports', 'mass_email'],
+      tabPermissions: { crm: 'visible' },
+    },
+    { name: 'crm_manager', objects: { crm_account: { allowRead: true } } },
+    { name: 'crm_quote_user', objects: { crm_account: { allowRead: true } } },
+    // crm_legacy is gone (deleted or renamed: nothing records which).
+  ],
+};
+
+const row = (type: AccessAdjustmentRow['type'], name: string, body: Def | undefined): AccessAdjustmentRow => ({ type, name, base: CRM, pair: PAIR, body });
+const sides = (current: Def, previous?: Def) => ({
+  current: (base: string) => (base === CRM ? appAccessSideOf(current) : undefined),
+  ...(previous ? { previous: (base: string) => (base === CRM ? appAccessSideOf(previous) : undefined) } : {}),
+});
+
+describe('classifyAccessAdjustments — one pin per class', () => {
+  it('in_force_wider_than_app — S8: the customer reads everyone, the app tightens to owner-only; acknowledgement required', () => {
+    const [f] = classifyAccessAdjustments([row('object_extension', 'crm_account', { extend: 'crm_account', sharingModel: 'public_read' })], sides(V410, V400));
+    expect(f).toMatchObject({
+      class: 'in_force_wider_than_app', type: 'object_extension', name: 'crm_account', cell: 'sharingModel',
+      value: 'public_read', appValue: 'private', appValueBefore: 'public_read_write', requiresAcknowledgement: true,
+    });
+  });
+
+  it('in_force_narrower_than_app — S9: the customer keeps owner-only, the app widens to everyone-reads; no acknowledgement', () => {
+    const [f] = classifyAccessAdjustments([row('object_extension', 'crm_opportunity', { extend: 'crm_opportunity', sharingModel: 'private' })], sides(V410, V400));
+    expect(f).toMatchObject({ class: 'in_force_narrower_than_app', value: 'private', appValue: 'public_read', appValueBefore: 'private', requiresAcknowledgement: false });
+  });
+
+  it('equal_to_app — S36 second version: the app turns export off too; cleanable, never cleaned', () => {
+    const body = { extend: 'crm_sales_user', package: CRM, objects: { crm_account: { allowExport: false } } };
+    const [f] = classifyAccessAdjustments([row('permission_extension', 'crm_sales_user', body)], sides(V410, V400));
+    expect(f).toMatchObject({ class: 'equal_to_app', cell: 'objects.crm_account.allowExport', value: false, appValue: false, appValueBefore: true });
+    // S36 third version: the app turns export back on, the customer's "off" is narrower again.
+    const v420 = { ...V410, permissions: [{ name: 'crm_sales_user', objects: { crm_account: { allowRead: true, allowExport: true } } }] };
+    expect(classifyAccessAdjustments([row('permission_extension', 'crm_sales_user', body)], sides(v420, V410))[0])
+      .toMatchObject({ class: 'in_force_narrower_than_app', appValue: true, appValueBefore: false });
+  });
+
+  it('orphan_tightening_lost — S34: a field the customer hid is renamed (renamedFrom declares it)', () => {
+    const body = { extend: 'crm_sales_user', package: CRM, fields: { 'crm_account.phone': { readable: false } } };
+    const [f] = classifyAccessAdjustments([row('permission_extension', 'crm_sales_user', body)], sides(V410, V400));
+    expect(f).toMatchObject({
+      class: 'orphan_tightening_lost', cell: 'fields.crm_account.phone.readable', missing: 'crm_account.phone',
+      renamedTo: 'crm_account.mobile', requiresAcknowledgement: true,
+    });
+  });
+
+  it('orphan_harmless — S34: a field the customer hid is deleted (no renamedFrom names it)', () => {
+    const body = { extend: 'crm_sales_user', package: CRM, fields: { 'crm_account.fax': { readable: false } } };
+    const [f] = classifyAccessAdjustments([row('permission_extension', 'crm_sales_user', body)], sides(V410, V400));
+    expect(f).toMatchObject({ class: 'orphan_harmless', missing: 'crm_account.fax', requiresAcknowledgement: false });
+    expect(f.renamedTo).toBeUndefined();
+  });
+
+  it('unreadable — S35 case 3: the app drops the crm_lead row; delete-without-read closes the WHOLE set (D4.7)', () => {
+    const body = { extend: 'crm_sales_user', package: CRM, objects: { crm_lead: { allowDelete: true } } };
+    const findings = classifyAccessAdjustments([row('permission_extension', 'crm_sales_user', body)], sides(V410, V400));
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({ class: 'unreadable', type: 'permission_extension', name: 'crm_sales_user', requiresAcknowledgement: false });
+    expect(findings[0].cell).toBeUndefined();
+    expect(findings[0].reason).toMatch(/^objects\.crm_lead/);
+    // Against 4.0.0, which still carries the row's read, the same patch composes and is wider.
+    expect(classifyAccessAdjustments([row('permission_extension', 'crm_sales_user', body)], sides(V400))[0])
+      .toMatchObject({ class: 'in_force_wider_than_app', cell: 'objects.crm_lead.allowDelete' });
+  });
+
+  it('vendor_added_set — S32: the app adds a set to a position the customer adjusted; information, in force', () => {
+    const body = { extend: 'crm_sales_rep', addSets: [{ name: 'showcase_contributor', package: 'com.example.showcase' }] };
+    const findings = classifyAccessAdjustments([row('position_extension', 'crm_sales_rep', body)], sides(V410, V400));
+    expect(findings.map((f) => [f.class, f.cell ?? f.set])).toEqual([
+      ['in_force_wider_than_app', 'addSets.showcase_contributor'],
+      ['vendor_added_set', 'crm_quote_user'],
+    ]);
+    expect(findings[1].requiresAcknowledgement).toBe(false);
+    // The boot report has no previous version: no information class there.
+    expect(classifyAccessAdjustments([row('position_extension', 'crm_sales_rep', body)], sides(V410)).map((f) => f.class))
+      .toEqual(['in_force_wider_than_app']);
+  });
+
+  it('lists the classes in the declared order, the two fail-open classes first', () => {
+    expect(ACCESS_ADJUSTMENT_CLASSES.slice(0, 2)).toEqual(['orphan_tightening_lost', 'in_force_wider_than_app']);
+    const rows = [
+      row('object_extension', 'crm_opportunity', { extend: 'crm_opportunity', sharingModel: 'private' }),
+      row('permission_extension', 'crm_sales_user', { extend: 'crm_sales_user', package: CRM, fields: { 'crm_account.fax': { readable: false }, 'crm_account.phone': { readable: false } } }),
+      row('object_extension', 'crm_account', { extend: 'crm_account', sharingModel: 'public_read' }),
+    ];
+    expect(classifyAccessAdjustments(rows, sides(V410, V400)).map((f) => f.class))
+      .toEqual(['orphan_tightening_lost', 'in_force_wider_than_app', 'in_force_narrower_than_app', 'orphan_harmless']);
+  });
+});
+
+describe('the rename evidence (S34, five cases)', () => {
+  it('a deleted permission set: a patch that withholds nothing is harmless', () => {
+    const [f] = classifyAccessAdjustments(
+      [row('permission_extension', 'crm_legacy', { extend: 'crm_legacy', package: CRM, objects: { crm_account: { allowEdit: true } } })], sides(V410, V400));
+    expect(f).toMatchObject({ class: 'orphan_harmless', missing: 'crm_legacy' });
+  });
+
+  it('a set gone under its name with a withholding patch: tightening lost (no set records a rename)', () => {
+    for (const cells of [
+      { objects: { crm_account: { allowExport: false } } },
+      { objects: { crm_account: { readScope: 'own' } } },
+      { fields: { 'crm_account.name': { editable: false } } },
+      { systemPermissions: { remove: ['export_reports'] } },
+      { tabPermissions: { crm: 'hidden' } },
+    ]) {
+      const [f] = classifyAccessAdjustments([row('permission_extension', 'crm_legacy', { extend: 'crm_legacy', package: CRM, ...cells })], sides(V410, V400));
+      expect(f, JSON.stringify(cells)).toMatchObject({ class: 'orphan_tightening_lost', missing: 'crm_legacy', requiresAcknowledgement: true });
+    }
+  });
+
+  it('a renamed position (renamedFrom): a row that removed a set loses its tightening, and names the new position', () => {
+    const [f] = classifyAccessAdjustments([row('position_extension', 'sales_manager', { extend: 'sales_manager', removeSets: ['crm_manager'] })], sides(V410, V400));
+    expect(f).toMatchObject({ class: 'orphan_tightening_lost', missing: 'sales_manager', renamedTo: 'crm_sales_manager' });
+    const [added] = classifyAccessAdjustments([row('position_extension', 'sales_manager', { extend: 'sales_manager', addSets: [{ name: 'crm_quote_user' }] })], sides(V410, V400));
+    expect(added).toMatchObject({ class: 'orphan_harmless', renamedTo: 'crm_sales_manager' });
+  });
+
+  it('a deleted position (no renamedFrom names it) is harmless, removals included', () => {
+    const app = { ...V410, positions: [{ name: 'crm_sales_rep', permissionSets: ['crm_sales_user'] }] };
+    const [f] = classifyAccessAdjustments([row('position_extension', 'sales_manager', { extend: 'sales_manager', removeSets: ['crm_manager'] })], sides(app, V400));
+    expect(f).toMatchObject({ class: 'orphan_harmless', missing: 'sales_manager' });
+  });
+
+  it('a removeSets name: still declared ⇒ narrower; the app dropped it from the position ⇒ harmless; no set of that name ⇒ lost', () => {
+    const app = { ...V410, positions: [{ name: 'crm_sales_rep', permissionSets: ['crm_quote_user'] }] };
+    const body = { extend: 'crm_sales_rep', removeSets: ['crm_quote_user', 'crm_sales_user', 'crm_legacy'] };
+    const byCell = new Map(classifyAccessAdjustments([row('position_extension', 'crm_sales_rep', body)], sides(app)).map((f) => [f.cell, f.class]));
+    expect(byCell.get('removeSets.crm_quote_user')).toBe('in_force_narrower_than_app');
+    expect(byCell.get('removeSets.crm_sales_user')).toBe('orphan_harmless');
+    expect(byCell.get('removeSets.crm_legacy')).toBe('orphan_tightening_lost');
+  });
+});
+
+describe('every cell kind', () => {
+  const classOf = (cells: Def, app = V410) => classifyAccessAdjustments(
+    [row('permission_extension', 'crm_sales_user', { extend: 'crm_sales_user', package: CRM, ...cells })], sides(app)).map((f) => [f.cell, f.class, f.appValue]);
+
+  it('object bits: unset bits grant nothing, so a granted one is wider (S35 case 1: the app turns delete off)', () => {
+    expect(classOf({ objects: { crm_account: { allowDelete: true, allowEdit: false } } })).toEqual([
+      ['objects.crm_account.allowDelete', 'in_force_wider_than_app', false],
+      ['objects.crm_account.allowEdit', 'in_force_narrower_than_app', true],
+    ]);
+  });
+
+  it('record scopes, by depth (an unset scope reads as own)', () => {
+    expect(classOf({ objects: { crm_account: { readScope: 'unit' } } })).toEqual([['objects.crm_account.readScope', 'in_force_wider_than_app', 'own']]);
+    const app = { ...V410, permissions: [{ name: 'crm_sales_user', objects: { crm_account: { allowRead: true, readScope: 'org' } } }] };
+    expect(classOf({ objects: { crm_account: { readScope: 'unit' } } }, app)).toEqual([['objects.crm_account.readScope', 'in_force_narrower_than_app', 'org']]);
+  });
+
+  it('field cells: an unlisted field reads, and edits where the object does', () => {
+    expect(classOf({ fields: { 'crm_account.name': { readable: false, editable: true } } })).toEqual([
+      ['fields.crm_account.name.readable', 'in_force_narrower_than_app', true],
+      ['fields.crm_account.name.editable', 'equal_to_app', true],
+    ]);
+  });
+
+  it('feature permissions: an add the app now ships is equal, a removal of what it ships is narrower', () => {
+    expect(classOf({ systemPermissions: { add: ['mass_email', 'manage_users'], remove: ['export_reports', 'gone_bit'] } })).toEqual([
+      ['systemPermissions.manage_users', 'in_force_wider_than_app', false],
+      ['systemPermissions.export_reports', 'in_force_narrower_than_app', true],
+      ['systemPermissions.gone_bit', 'equal_to_app', false],
+      ['systemPermissions.mass_email', 'equal_to_app', true],
+    ]);
+  });
+
+  it('tabs, by the merge rank (hidden < default_off < visible < default_on)', () => {
+    expect(classOf({ tabPermissions: { crm: 'hidden', sales: 'default_on' } })).toEqual([
+      ['tabPermissions.sales', 'in_force_wider_than_app', 'visible'],
+      ['tabPermissions.crm', 'in_force_narrower_than_app', 'visible'],
+    ]);
+  });
+
+  it('a position: an added set the app now distributes itself is equal', () => {
+    const findings = classifyAccessAdjustments([row('position_extension', 'crm_sales_rep', { extend: 'crm_sales_rep', addSets: [{ name: 'crm_quote_user' }] })], sides(V410, V400));
+    expect(findings.map((f) => [f.class, f.cell, f.appValueBefore])).toEqual([['equal_to_app', 'addSets.crm_quote_user', false]]);
+  });
+
+  it('the object default visibility: an unreadable value, a removed object, an object that no longer takes the key', () => {
+    const app = { ...V410, objects: [...(V410.objects as Def[]), { name: 'crm_note', sharingModel: 'controlled_by_parent', fields: { account: { type: 'master_detail', reference: 'crm_account' } } }] };
+    const findings = classifyAccessAdjustments([
+      row('object_extension', 'crm_account', { extend: 'crm_account', sharingModel: 'everyone' }),
+      row('object_extension', 'crm_gone', { extend: 'crm_gone', sharingModel: 'private' }),
+      row('object_extension', 'crm_note', { extend: 'crm_note', sharingModel: 'private' }),
+    ], sides(app));
+    expect(findings.map((f) => [f.name, f.class, f.missing ?? f.reason])).toEqual([
+      ['crm_note', 'orphan_tightening_lost', 'controlled_by_parent'],
+      ['crm_account', 'unreadable', "sharingModel \"everyone\" is not one of private, public_read, public_read_write"],
+      ['crm_gone', 'orphan_harmless', 'crm_gone'],
+    ]);
+  });
+
+  it('an unreadable row: a body that is no object, a key the shape does not carry, a row filed under another name', () => {
+    const findings = classifyAccessAdjustments([
+      row('permission_extension', 'crm_sales_user', undefined),
+      row('position_extension', 'crm_sales_rep', { extend: 'crm_sales_rep', label: 'x' }),
+      row('permission_extension', 'crm_manager', { extend: 'crm_sales_user', package: CRM }),
+    ], sides(V410));
+    expect(findings.map((f) => f.class)).toEqual(['unreadable', 'unreadable', 'unreadable']);
+  });
+});
+
+describe('readAccessAdjustmentRows', () => {
+  const registry = (disabled: string[] = []): AccessAdjustmentRegistry => ({
+    // As the engine registry: a disabled package's items are not listed.
+    listItems: (type) => (disabled.includes(PAIR) ? [] : type === 'position_extension'
+      ? [{ name: 'crm_sales_rep', _packageId: PAIR, extend: 'crm_sales_rep', removeSets: ['crm_sales_user'] }, { name: 'crm_sales_rep', _packageId: 'com.example.other', extend: 'crm_sales_rep' }]
+      : type === 'permission_extension' ? [{ name: 'crm_sales_user', _packageId: PAIR, _unreadableBody: true }] : []),
+    getObjectExtensionsOf: (id) => (id === PAIR
+      ? [{ extend: 'crm_account', sharingModel: 'public_read' }, { extend: 'crm_lead', fields: { note__c: { type: 'text' } } }]
+      : []),
+    getAllPackages: () => [{ manifest: { id: CRM } }, { manifest: { id: PAIR } }],
+    isPackageDisabled: (id) => disabled.includes(id ?? ''),
+  });
+
+  it('reads only the pair\'s rows, peels the envelope, and keeps an object extension only when it writes sharingModel', () => {
+    expect(readAccessAdjustmentRows(registry())).toEqual([
+      { type: 'position_extension', name: 'crm_sales_rep', base: CRM, pair: PAIR, body: { extend: 'crm_sales_rep', removeSets: ['crm_sales_user'] } },
+      { type: 'permission_extension', name: 'crm_sales_user', base: CRM, pair: PAIR, body: undefined },
+      { type: 'object_extension', name: 'crm_account', base: CRM, pair: PAIR, body: { extend: 'crm_account', sharingModel: 'public_read' } },
+    ]);
+  });
+
+  it('a disabled pair adjusts nothing; a base filter reads only those apps', () => {
+    expect(readAccessAdjustmentRows(registry([PAIR]))).toEqual([]);
+    expect(readAccessAdjustmentRows(registry(), ['com.example.other'])).toEqual([]);
+  });
+});

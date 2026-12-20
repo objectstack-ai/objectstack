@@ -75,6 +75,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'a context-pack name the installed packages hold, read and written by name at run time',
   },
+  '19:ai-pending-action-approve-failure-answers-http': {
+    class: 'code',
+    why: 'a route answer, a service outcome a host returns and an SDK method a caller reads',
+  },
   '19:ai-pending-action-queue-merged-into-confirmation-service': {
     class: 'code',
     why: 'service interface members a host implements or calls',

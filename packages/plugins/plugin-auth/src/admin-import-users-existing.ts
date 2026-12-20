@@ -34,9 +34,12 @@ const VENDOR_DUPLICATE_CODES: ReadonlySet<string> = new Set([
 /** The match field of an identity import, as `runAdminImportUsers` names it. */
 export type IdentityMatchField = 'email' | 'phone_number';
 
+/** The row error of an inserted row whose phone number another user already holds. */
+export const PHONE_HELD_MESSAGE = 'A user with this phone number already exists';
+
 const ROW_MESSAGE: Readonly<Record<IdentityMatchField, string>> = {
   email: 'A user with this email already exists',
-  phone_number: 'A user with this phone number already exists',
+  phone_number: PHONE_HELD_MESSAGE,
 };
 
 /** Values per `$in` read: one import holds at most 500 rows. */
