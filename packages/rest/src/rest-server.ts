@@ -6796,9 +6796,11 @@ export class RestServer {
             config: this.config,
             routeManager: this.routeManager,
             get sharingServiceProvider() { return readSharingServiceProvider(); },
+            resolveProtocol: (...a) => this.resolveProtocol(...a),
             resolveRequestEnvironmentId: (...a) => this.resolveRequestEnvironmentId(...a),
             resolveExecCtx: (...a) => this.resolveExecCtx(...a),
             enforceAuth: (...a) => this.enforceAuth(...a),
+            enforceApiAccess: (...a) => this.enforceApiAccess(...a),
         };
         registerSharingEndpoints.call(host, basePath);
     }
