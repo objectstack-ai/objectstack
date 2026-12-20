@@ -1075,22 +1075,28 @@ describe.each([
 });
 
 /**
- * [#40496, contract review 7881683198 M1] A declined package-less row the
- * operator removes (the delete naming no package, which the boot report
- * prescribes for these merge-at-read sibling types) leaves the holder-set heal
- * nothing to lay back: after a later uninstall of the one shipper, every read
- * naming no package answers as a fresh hydration does (nothing), not the
- * deleted row's body.
+ * [#40496, contract review 7881683198 M1] A declined package-less row that
+ * leaves the store leaves the holder-set heal nothing to lay back: after a
+ * later uninstall of the one shipper, every read naming no package answers as
+ * a fresh hydration does (nothing), not the removed row's body. For app, page,
+ * dataset and book the row leaves through the delete naming no package, which
+ * the boot report prescribes for them. A doc or mapping row is sealed against
+ * that delete while a package ships the name (403 NOT_OVERRIDABLE, asserted),
+ * so it leaves the way a peer replica's removal reaches this one: the row is
+ * gone from the shared store and the convergence signal names no package
+ * (`applyRemoteMetadataMutation`, the unknown-binding heal).
  *
  * FROM (59560d53, measured): after the uninstall, the registry's `getItem`
  * and both doors answered the deleted row's body until the next hydration.
  */
 describe.each([
-    { type: 'app', name: 'gone_app', row: { name: 'gone_app', label: 'environment app' }, shipped: { apps: [{ name: 'gone_app', label: 'alpha app' }] } },
-    { type: 'page', name: 'gone_page', row: { name: 'gone_page', label: 'environment page', type: 'app', regions: [] }, shipped: { pages: [{ name: 'gone_page', label: 'alpha page', type: 'app', regions: [] }] } },
-    { type: 'dataset', name: 'gone_dataset', row: { name: 'gone_dataset', label: 'environment dataset', object: 'sys_metadata', dimensions: [{ name: 'kind', label: 'Kind', field: 'type', type: 'string' }], measures: [] }, shipped: { datasets: [{ name: 'gone_dataset', label: 'alpha dataset', object: 'sys_metadata', dimensions: [{ name: 'kind', label: 'Kind', field: 'type', type: 'string' }], measures: [] }] } },
-    { type: 'book', name: 'gone_book', row: { name: 'gone_book', label: 'environment book', groups: [] }, shipped: { books: [{ name: 'gone_book', label: 'alpha book', groups: [] }] } },
-])('[#40496] a declined package-less $type row removed, then its one shipper uninstalled', ({ type, name, row, shipped }) => {
+    { type: 'doc', removal: 'peer', name: 'gone_doc', row: { name: 'gone_doc', label: 'environment doc', content: '# environment' }, shipped: { docs: [{ name: 'gone_doc', label: 'alpha doc', content: '# alpha' }] } },
+    { type: 'mapping', removal: 'peer', name: 'gone_mapping', row: { name: 'gone_mapping', label: 'environment mapping', sourceFormat: 'csv', targetObject: 'sys_metadata', fieldMapping: [] }, shipped: { mappings: [{ name: 'gone_mapping', label: 'alpha mapping', sourceFormat: 'csv', targetObject: 'sys_metadata', fieldMapping: [] }] } },
+    { type: 'app', removal: 'delete', name: 'gone_app', row: { name: 'gone_app', label: 'environment app' }, shipped: { apps: [{ name: 'gone_app', label: 'alpha app' }] } },
+    { type: 'page', removal: 'delete', name: 'gone_page', row: { name: 'gone_page', label: 'environment page', type: 'app', regions: [] }, shipped: { pages: [{ name: 'gone_page', label: 'alpha page', type: 'app', regions: [] }] } },
+    { type: 'dataset', removal: 'delete', name: 'gone_dataset', row: { name: 'gone_dataset', label: 'environment dataset', object: 'sys_metadata', dimensions: [{ name: 'kind', label: 'Kind', field: 'type', type: 'string' }], measures: [] }, shipped: { datasets: [{ name: 'gone_dataset', label: 'alpha dataset', object: 'sys_metadata', dimensions: [{ name: 'kind', label: 'Kind', field: 'type', type: 'string' }], measures: [] }] } },
+    { type: 'book', removal: 'delete', name: 'gone_book', row: { name: 'gone_book', label: 'environment book', groups: [] }, shipped: { books: [{ name: 'gone_book', label: 'alpha book', groups: [] }] } },
+])('[#40496] a declined package-less $type row removed ($removal), then its one shipper uninstalled', ({ type, removal, name, row, shipped }) => {
     let booted: Booted | undefined;
 
     afterAll(async () => {
@@ -1123,7 +1129,14 @@ describe.each([
         // Precondition: the hydration declined the row beside its one shipper.
         expect((await answersOf(booted)).getItem, 'precondition: the shipper\'s item').toBe(`alpha ${type}`);
         const protocol = booted.kernel.getService<any>('protocol');
-        expect(await settle(protocol.deleteMetaItem({ type, name })), 'the delete naming no package').toEqual({ ok: true });
+        if (removal === 'delete') {
+            expect(await settle(protocol.deleteMetaItem({ type, name })), 'the delete naming no package').toEqual({ ok: true });
+        } else {
+            expect(await settle(protocol.deleteMetaItem({ type, name })), 'the delete naming no package is sealed').toEqual({ ok: false, code: 'NOT_OVERRIDABLE', status: 403 });
+            const stored: any[] = await booted.engine.find('sys_metadata', { where: { type, name }, context: { isSystem: true } });
+            for (const r of stored) await booted.engine.delete('sys_metadata', { where: { id: r.id }, context: { isSystem: true } } as any);
+            await protocol.applyRemoteMetadataMutation({ type, name, state: 'deleted', organizationId: null });
+        }
         const rows: any[] = await booted.engine.find('sys_metadata', { where: { type, name }, context: { isSystem: true } });
         expect(rows.filter((r) => r.state === 'active'), 'the row is removed').toEqual([]);
         booted.engine.registry.uninstallPackage(ALPHA);
