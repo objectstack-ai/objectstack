@@ -72,6 +72,9 @@ import { toast } from 'sonner';
 // first load is paid here, at collection, never inside a case's clock
 // (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@object-ui/plugin-detail';
 import { StudioDesignSurface } from './StudioDesignSurface';
 import { StudioPillarRedirect } from './StudioPillarRedirect';
@@ -113,13 +116,15 @@ const published = (...names: string[]) =>
   names.map((name, i) => ({ type: 'object', name, version: `sha256:${i}` }));
 
 let batchBody: unknown;
+/** The batch door's HTTP status: a host's plan refusal answers 403 (objectstack#42136). */
+let batchStatus = 200;
 let orgDrafts: Array<{ type: string; name: string; packageId: null; label?: string }> = [];
 /** Every publish request the surface sent: the batch door and the by-reference one. */
 const posts: string[] = [];
 
-function json(body: unknown) {
+function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
-    status: 200,
+    status,
     headers: { 'content-type': 'application/json' },
   });
 }
@@ -128,12 +133,13 @@ beforeEach(() => {
   vi.clearAllMocks();
   posts.length = 0;
   orgDrafts = [];
+  batchStatus = 200;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: unknown) => {
       const url = String(input);
       if (/\/publish(-drafts)?$/.test(url)) posts.push(url);
-      if (url.includes('/publish-drafts')) return json(batchBody);
+      if (url.includes('/publish-drafts')) return json(batchBody, batchStatus);
       if (/\/meta\/flow\/[^/]+\/publish$/.test(url)) return json({ success: true });
       if (url === '/api/v1/meta/_drafts') return json({ drafts: orgDrafts });
       // Every other read (the package's drafts count, the type registry, the
@@ -208,5 +214,37 @@ describe.each(PACKAGE_DOORS)('Studio\'s package publish sends the metadata-refre
     await publishAt(path, 1, button);
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     await waitFor(() => expect(pulses).toBe(1));
+  });
+});
+
+/**
+ * objectstack#42136 — a host that refuses the batch for its plan (an agent
+ * among the drafts) answers 403 naming `details.reason`; Studio's publish
+ * words that reason in the console's language instead of toasting the host's
+ * English sentence. The control: a 403 naming no reason keeps the host's text.
+ */
+describe('Studio\'s package publish words a plan refusal (objectstack#42136)', () => {
+  const HOST = 'Customer agents are not available on the Free plan.';
+  const refused = (details?: Record<string, unknown>) => ({
+    success: false,
+    error: { code: 'PERMISSION_DENIED', httpStatus: 403, message: HOST, ...(details ? { details } : {}) },
+  });
+
+  it('a 403 naming free_plan toasts the localized sentence, not the host\'s', async () => {
+    batchStatus = 403;
+    batchBody = refused({ reason: 'free_plan' });
+    await publishAt(PACKAGE_DOORS[0].path, 1, PACKAGE_DOORS[0].button);
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    const said = String(vi.mocked(toast.error).mock.calls[0]?.[0]);
+    expect(said).toContain('The Free plan does not include AI agents');
+    expect(said).not.toContain(HOST);
+  });
+
+  it('CONTROL: a 403 naming no reason toasts the host\'s message', async () => {
+    batchStatus = 403;
+    batchBody = refused();
+    await publishAt(PACKAGE_DOORS[0].path, 1, PACKAGE_DOORS[0].button);
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(String(vi.mocked(toast.error).mock.calls[0]?.[0])).toContain(HOST);
   });
 });

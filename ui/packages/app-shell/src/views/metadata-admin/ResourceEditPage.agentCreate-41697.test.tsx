@@ -119,7 +119,19 @@ const server = {
   puts: [] as Array<{ type: string; name: string; body: Record<string, unknown> }>,
   /** Every object definition the page read, by name. */
   objectReads: [] as string[],
+  /** A host's plan refusal of the agent's save or publish, and the reason it names (`null`: none). */
+  refuse: null as null | { at: 'save' | 'publish'; reason: string | null },
 };
+
+/** The host's own sentence on a plan refusal: English, whatever the reader's language. */
+const PLAN_MESSAGE = 'Customer agents are not available on the Free plan.';
+
+/** The dispatcher's 403 envelope of a plan refusal. */
+const planRefusal = (reason: string | null) =>
+  json(403, {
+    success: false,
+    error: { code: 'PERMISSION_DENIED', message: PLAN_MESSAGE, httpStatus: 403, ...(reason ? { details: { reason } } : {}) },
+  });
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -132,6 +144,8 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   const seg = meta[1]!.split('/').map(decodeURIComponent);
   if (seg[0] === '_drafts') return json(200, { drafts: [] });
   if (seg.length === 1) return json(200, { items: seg[0] === 'object' ? OBJECT_LIST : seg[0] === 'skill' ? SKILL_LIST : [] });
+  if (method === 'PUT' && server.refuse?.at === 'save') return planRefusal(server.refuse.reason);
+  if (method === 'POST' && seg[2] === 'publish' && server.refuse?.at === 'publish') return planRefusal(server.refuse.reason);
   if (method === 'PUT') {
     server.puts.push({ type: seg[0]!, name: seg[1]!, body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown> });
     return json(200, { success: true, version: 'hmac-sha256:v1', seq: 1, state: 'draft', message: `Saved ${seg[0]}/${seg[1]}` });
@@ -196,6 +210,7 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/?package=app.test');
   server.puts = [];
   server.objectReads = [];
+  server.refuse = null;
   window.localStorage.setItem('metadata-admin:autosave', '0');
 });
 afterEach(() => {
@@ -350,5 +365,40 @@ describe('New AI Agent: one sitting, no stand-in instructions (objectstack#41697
     // Give any stray save a chance to land before reading the server's log.
     await new Promise((r) => setTimeout(r, 50));
     expect(server.puts).toEqual([]);
+  });
+});
+
+describe("New AI Agent: a host's plan refusal is said in the reader's language", () => {
+  /** Fill the required rows and press Save. */
+  async function saveNewAgent(locale: Locale) {
+    openNewAgent(locale);
+    fireEvent.change(await control('label'), { target: { value: 'Ticket Triage' } });
+    fireEvent.change(await control('name'), { target: { value: 'ticket_triage' } });
+    fireEvent.change(await control('instructions'), { target: { value: 'Summarise the ticket.' } });
+    // Past the live pass's debounce, so it cannot land after the Save.
+    await new Promise((r) => setTimeout(r, 400));
+    fireEvent.click(screen.getByTestId('resource-save'));
+  }
+
+  const ZH_SENTENCE = '免费版不含 AI 员工，升级套餐前不能保存或发布。';
+
+  it('zh-CN: a save refused with details.reason free_plan shows the Chinese sentence, not the host\'s English', async () => {
+    server.refuse = { at: 'save', reason: 'free_plan' };
+    await saveNewAgent('zh-CN');
+    expect(await screen.findByText(ZH_SENTENCE, {}, { timeout: 8000 })).toBeInTheDocument();
+    expect(screen.queryByText(PLAN_MESSAGE)).toBeNull();
+  });
+
+  it('zh-CN: a publish refused with details.reason free_plan shows the Chinese sentence', async () => {
+    server.refuse = { at: 'publish', reason: 'free_plan' };
+    await saveNewAgent('zh-CN');
+    expect(await screen.findByText(ZH_SENTENCE, {}, { timeout: 8000 })).toBeInTheDocument();
+  });
+
+  it('CONTROL: a refusal that names no reason shows the host\'s own message', async () => {
+    server.refuse = { at: 'save', reason: null };
+    await saveNewAgent('zh-CN');
+    expect(await screen.findByText(PLAN_MESSAGE, {}, { timeout: 8000 })).toBeInTheDocument();
+    expect(screen.queryByText(ZH_SENTENCE)).toBeNull();
   });
 });
