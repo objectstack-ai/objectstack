@@ -86,13 +86,23 @@ import { ObjectSchemaMaskEvaluationError } from '@objectstack/metadata-core';
 import type { GetMetaItemRequest, GetMetaItemsRequest } from '@objectstack/spec/api';
 import { deriveViewContainerObject } from '@objectstack/spec/ui';
 import { measureServerTiming } from '@objectstack/observability';
-import { ifNoneMatchHits, REVALIDATE_PRIVATE_CACHE_CONTROL } from '@objectstack/types';
 import { handleRouteError, sendFieldVisibilityFault, thrownAnswerIsBareNotFound } from './error-response.js';
 import type { MetaRouteScope } from './meta-collection-routes.js';
 import * as metaReadGate from './meta-item-read-gate.js';
-import type { MetaItemAnswer, MetaItemAnswerSources, MetaReadGateCaller, MetaReadGatePolicy } from './meta-item-read-gate.js';
+import type { MetaItemAnswer, MetaItemAnswerSources, MetaReadGatePolicy } from './meta-item-read-gate.js';
 import { metaRepresentationCaching, sendMetaRepresentation } from './meta-representation-validator.js';
-import { callerMemoKey, MetaValidatorMemo, sameReadings } from './meta-validator-memo.js';
+import { MetaValidatorMemo } from './meta-validator-memo.js';
+import {
+    consultedSchemaReadDelegate,
+    memoHit,
+    readMetaMemoState,
+    recordingProbe,
+    rememberBuild,
+    sendMemoHit,
+    type MetaMemoHost,
+    type MetaMemoPort,
+    type MetaMemoPortKind,
+} from './meta-validator-memo-state.js';
 import { refuseUnknownQueryParams } from './query-allowlist.js';
 import { sendMetaItemAbsent, type RestServer } from './rest-server.js';
 
@@ -122,16 +132,11 @@ export interface MetaAppBundleBuildHost {
 
 /**
  * [#42127] The `RestServer` members the validator memo reads to take its key
- * and readings ({@link readBundleMemoState}) that no build port hands over:
- * the request's environment, its translation service and its data engine —
- * the ones the build's ports resolve. The caller, the `security` service and
- * the service probe are read through the build's own ports.
+ * and readings ({@link readMetaMemoState}) that no build port hands over. The
+ * caller, the `security` service and the service probe are read through the
+ * build's own ports.
  */
-export interface MetaAppBundleMemoHost {
-    resolveRequestEnvironmentId: RestServer['resolveRequestEnvironmentId'];
-    resolveI18nService: RestServer['resolveI18nService'];
-    objectQLProvider: RestServer['objectQLProvider'];
-}
+export type MetaAppBundleMemoHost = MetaMemoHost;
 
 /** Every member the route reads: the build's, and the memo's. */
 export interface MetaAppBundleRouteHost extends MetaAppBundleBuildHost, MetaAppBundleMemoHost {}
@@ -237,25 +242,11 @@ class BundleMemberFault extends Error {
     }
 }
 
-/** How the validator memo holds one input of the bundle build. */
-export type BundleMemoPortKind =
-    /** Part of the memo key: a different value is a different entry. */
-    | 'key'
-    /** Covered by a change reading: a moved reading is a build. */
-    | 'stamp'
-    /** No counter; its answer is recorded during the build and read again on a hit. */
-    | 'witness'
-    /** No counter and not cheap to read again: when the build reaches it, nothing is remembered. */
-    | 'declines'
-    /** Read by no served answer: refusal text, log de-duplication, or the constructor of the ports above. */
-    | 'not-read';
+/** How the validator memo holds one input of the bundle build ({@link MetaMemoPortKind}). */
+export type BundleMemoPortKind = MetaMemoPortKind;
 
 /** One row of {@link BUNDLE_MEMO_PORTS}. */
-export interface BundleMemoPort {
-    readonly kinds: readonly BundleMemoPortKind[];
-    /** Which reading covers it, or why it needs none. */
-    readonly by: string;
-}
+export type BundleMemoPort = MetaMemoPort;
 
 /**
  * [#42127, ADR-0156 D3 as amended] EVERY input the bundle build reads, and how
@@ -264,7 +255,7 @@ export interface BundleMemoPort {
  * compile error here until it is classified, and a row naming no port is an
  * excess property. The request's own facts (route environment, `:appId`, the
  * `Accept-Language` header; the query set is empty) are key members in
- * {@link readBundleMemoState}.
+ * {@link readMetaMemoState}.
  */
 export const BUNDLE_MEMO_PORTS: {
     readonly [K in keyof MetaItemAnswerSources | keyof MetaAppBundleBuildHost]-?: BundleMemoPort;
@@ -293,140 +284,6 @@ export const BUNDLE_MEMO_PORTS: {
     translateEnvelope: { kinds: ['stamp'], by: 'the i18n service identity and its revision, and the protocol readings' },
 };
 
-/** The protocol face {@link readBundleMemoState} feature-detects (`@objectstack/metadata-protocol`). */
-interface ServedAnswerStampReader {
-    readServedAnswerStamp?(): { readonly readings: readonly unknown[]; readonly boundMs: number } | undefined;
-}
-
-/** The key and readings one bundle request's memo entry is held under. */
-export interface BundleMemoState {
-    readonly key: string;
-    readonly readings: readonly unknown[];
-    readonly boundMs: number;
-    readonly caller: MetaReadGateCaller;
-    readonly security: unknown;
-    readonly engine: unknown;
-}
-
-/**
- * [#42127] The memo key and readings for one bundle request, or `undefined`
- * when the memo declines: no protocol readings (a source with no counter, or
- * a bound of `0`), no resolved user, a security service whose permission
- * answers have no epoch to read, a translation service with no `revision`, or
- * a port {@link BUNDLE_MEMO_PORTS} classifies as declining. The caller is
- * resolved here as the build resolves it (memoised per request), on every
- * request: ⛔ nothing here caches it.
- */
-export async function readBundleMemoState(
-    host: MetaAppBundleMemoHost,
-    sources: MetaItemAnswerSources,
-    p: unknown,
-    request: { environmentId: string | undefined; appId: string; req: any },
-): Promise<BundleMemoState | undefined> {
-    try {
-        const stamp = (p as ServedAnswerStampReader | null)?.readServedAnswerStamp?.();
-        if (stamp === undefined || !(stamp.boundMs > 0)) return undefined;
-        if (typeof sources.resolveAudienceSystemPermissions === 'function') return undefined;
-        const caller = await sources.resolveCaller();
-        const callerKey = callerMemoKey(caller);
-        if (caller === undefined || callerKey === undefined) return undefined;
-        const { environmentId, appId, req } = request;
-        const envId = await host.resolveRequestEnvironmentId(environmentId, req);
-        const engine = await host.objectQLProvider?.(envId);
-        const security = await sources.resolveSecurityService();
-        let writeEpoch: unknown;
-        if (security !== undefined && security !== null) {
-            writeEpoch = (engine as { writeEpoch?: { current?: unknown } } | null | undefined)?.writeEpoch?.current;
-            if (typeof writeEpoch !== 'number') return undefined;
-        }
-        const i18n = await host.resolveI18nService(environmentId, req);
-        let i18nRevision: unknown;
-        if (i18n !== undefined && i18n !== null) {
-            i18nRevision = (i18n as { revision?: unknown }).revision;
-            if (typeof i18nRevision !== 'number') return undefined;
-        }
-        const acceptLanguage = req?.headers?.['accept-language'];
-        const key = JSON.stringify([
-            'bundle', environmentId ?? null, envId ?? null, appId,
-            typeof acceptLanguage === 'string' ? acceptLanguage : null,
-            sources.requestLocale(i18n) ?? null,
-            callerKey,
-        ]);
-        return {
-            key,
-            readings: [p, ...stamp.readings, engine, security, writeEpoch, i18n, i18nRevision],
-            boundMs: stamp.boundMs,
-            caller,
-            security,
-            engine,
-        };
-    } catch {
-        // Any reading that cannot be taken is a decline: the build answers,
-        // and answers whatever fault there is, as it always has.
-        return undefined;
-    }
-}
-
-/** A service probe that records every answer it gives (name → answer). */
-function recordingProbe(
-    probe: ((name: string) => Promise<boolean>) | null,
-    witnesses: Map<string, unknown>,
-): ((name: string) => Promise<boolean>) | null {
-    if (probe === null) return null;
-    return async (name) => {
-        const answer = await probe(name);
-        const key = `probe:${name}`;
-        // Two different answers within one build: nothing can be remembered.
-        if (witnesses.has(key) && witnesses.get(key) !== answer) witnesses.set(key, Symbol('unsettled'));
-        else witnesses.set(key, answer);
-        return answer;
-    };
-}
-
-/** Whether every witness of `entry` answers now as it did during its build. */
-async function witnessesHold(
-    witnesses: ReadonlyMap<string, unknown>,
-    sources: MetaItemAnswerSources,
-    caller: MetaReadGateCaller,
-): Promise<boolean> {
-    if (witnesses.size === 0) return true;
-    const probe = sources.serviceProbe(caller);
-    for (const [key, answer] of witnesses) {
-        if (!key.startsWith('probe:') || probe === null) return false;
-        if (await probe(key.slice('probe:'.length)) !== answer) return false;
-    }
-    return true;
-}
-
-/**
- * [decision 6840464379] Whether the masker consulted an object's
- * `schemaReadDelegate` for this caller: the object declares one and the
- * caller's own read check refuses it. That answer has no counter, so such a
- * build is not remembered.
- */
-async function consultedSchemaReadDelegate(
-    engine: unknown,
-    security: unknown,
-    caller: MetaReadGateCaller,
-    objects: Iterable<string>,
-): Promise<boolean> {
-    const registry = engine as { getSchema?: (name: string) => unknown } | null | undefined;
-    const canRead = (security as { canReadObject?: (name: string, context: unknown) => unknown } | null | undefined)?.canReadObject;
-    for (const name of objects) {
-        const declared = typeof registry?.getSchema === 'function'
-            ? (registry.getSchema(name) as { schemaReadDelegate?: unknown } | null | undefined)?.schemaReadDelegate
-            : undefined;
-        if (typeof declared !== 'string' || declared === '') continue;
-        if (typeof canRead !== 'function') continue;
-        try {
-            if (await canRead.call(security, name, caller) !== true) return true;
-        } catch {
-            return true;
-        }
-    }
-    return false;
-}
-
 /**
  * Register the app metadata bundle route — called by
  * `RestServer#registerMetadataEndpointsInner` with a
@@ -453,18 +310,12 @@ export function registerMetaAppBundleRoute(this: MetaAppBundleRouteHost, scope: 
                 // nothing. Read only where a validator can be sent at all.
                 const sourcesFor = (type: string) => this.metaItemAnswerSources(environmentId, req, p, RENDERED_READ_POLICY, type);
                 const memoState = metadata.enableCache !== false
-                    ? await readBundleMemoState(this, sourcesFor('app'), p, { environmentId, appId, req })
+                    ? await readMetaMemoState(this, sourcesFor('app'), p, { environmentId, req, door: ['bundle', appId] })
                     : undefined;
                 if (memoState !== undefined) {
-                    const entry = memo.get(memoState.key, memoState.boundMs, Date.now());
-                    if (entry !== undefined
-                        && sameReadings(entry.readings, memoState.readings)
-                        && ifNoneMatchHits(req.headers?.['if-none-match'], entry.etag)
-                        && await witnessesHold(entry.witnesses, sourcesFor('app'), memoState.caller)) {
-                        res.header('Vary', 'Accept-Language');
-                        res.header('Cache-Control', REVALIDATE_PRIVATE_CACHE_CONTROL);
-                        res.header('ETag', entry.etag);
-                        res.status(304).send();
+                    const entry = await memoHit(memo, memoState, req, sourcesFor('app'));
+                    if (entry !== undefined) {
+                        sendMemoHit(res, entry.etag);
                         return;
                     }
                 }
@@ -595,15 +446,13 @@ export function registerMetaAppBundleRoute(this: MetaAppBundleRouteHost, scope: 
                     // same key and every reading as it was before, a validator
                     // issued, no witness unsettled, and no answer without a
                     // counter reached.
-                    const after = await readBundleMemoState(this, sourcesFor('app'), p, { environmentId, appId, req });
-                    const remember = caching.etag !== undefined
-                        && after !== undefined
-                        && after.key === memoState.key
-                        && sameReadings(after.readings, memoState.readings)
-                        && ![...witnesses.values()].some((v) => typeof v === 'symbol')
-                        && !await consultedSchemaReadDelegate(memoState.engine, memoState.security, memoState.caller, maskedObjects);
-                    if (remember) memo.set(memoState.key, { etag: caching.etag!, readings: memoState.readings, witnesses, builtAt });
-                    else memo.delete(memoState.key);
+                    const after = await readMetaMemoState(this, sourcesFor('app'), p, { environmentId, req, door: ['bundle', appId] });
+                    rememberBuild(memo, memoState, after, {
+                        etag: caching.etag,
+                        witnesses,
+                        builtAt,
+                        declined: await consultedSchemaReadDelegate(memoState.engine, memoState.security, memoState.caller, maskedObjects),
+                    });
                 }
                 sendMetaRepresentation(req, res, body, caching, metadata.enableCache !== false);
             } catch (error: any) {

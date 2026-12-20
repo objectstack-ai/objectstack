@@ -5784,6 +5784,11 @@ export class RestServer {
             refuseUnknownMetaListType: (...a) => this.refuseUnknownMetaListType(...a),
             metaListAnswerSources: (...a) => this.metaListAnswerSources(...a),
             metaTypeSingular: (...a) => RestServer.metaTypeSingular(...a),
+            // [#42127] What the per-type list's validator memo reads beside
+            // the build's ports, as the app bundle's does.
+            resolveRequestEnvironmentId: (...a) => this.resolveRequestEnvironmentId(...a),
+            resolveI18nService: (...a) => this.resolveI18nService(...a),
+            objectQLProvider: async (environmentId) => this.objectQLProvider?.(environmentId),
         };
         registerMetaCollectionRoutes.call(collectionHost, scope);
 
