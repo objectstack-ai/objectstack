@@ -279,6 +279,12 @@ describe('[#42434] security/explainOperations answers what one explain per opera
     expect(answers.map((a) => a.status === 'fulfilled' && a.value.operation)).toEqual(['update', 'read', 'update']);
     expect(answers[0]).toEqual(answers[2]);
   });
+
+  it('refuses a request that carries recordIds, loudly, rather than answering records × operations', async () => {
+    // `ExplainOperationsRequest` drops `recordIds`; an untyped caller that sends it anyway is refused.
+    const request = { object: LINE, operations: ['read', 'update'], recordIds: ['l_mine'] } as unknown as Parameters<typeof security.explainOperations>[0];
+    await expect(security.explainOperations(request, { ...SELF })).rejects.toThrow(/recordIds is not accepted/);
+  });
 });
 
 describe('[#42434] security/explainOperations reads the caller and the principal once, not once per operation', () => {

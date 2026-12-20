@@ -684,9 +684,10 @@ export interface ExplainAccessRequest {
  * The principal is settled ONCE for the call: the caller's admission to
  * explain, and the explained context, are resolved one time and every
  * operation is evaluated against them, as the `recordIds` batch settles them
- * once for its ids. That resolution is as fresh as the singular call's — read
- * during this call, never served from a grants cache — so a revocation that
- * landed before the call is never explained away.
+ * once for its ids. That resolution is as fresh as the singular call's: the
+ * same reads one `explain` makes, made once — including the self form, where
+ * the caller explains itself and the grants are the request's own context
+ * (#25799) — so this member is never staler than asking per operation.
  */
 export interface ExplainOperationsRequest extends Omit<ExplainAccessRequest, 'operation' | 'recordIds'> {
   /**

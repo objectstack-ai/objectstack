@@ -171,13 +171,13 @@ export async function mayDescribeAnotherUser(
     : false);
 }
 
-/** The body of `SecurityPlugin#explainAccessForCaller`; the method's docblock there is its contract. */
 /** The members of the security plugin the explain answer reads. */
 type ExplainCallerHost = Pick<ExplainAccessHost, 'baselinePermissionSets' | 'canReadObject' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeQueryGuardFieldPerms' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>;
 
 /**
- * The `security/explain` answer for a caller: {@link explainOperationsForCaller}
- * asked for the one operation the request names, its answer or its refusal.
+ * The `security/explain` answer for a caller: the body both explain doors
+ * share ({@link explainForCallerSettledOnce}) asked for the one operation the
+ * request names, its answer or its refusal.
  */
 export async function explainAccessForCaller(
   this: ExplainCallerHost,
@@ -207,6 +207,11 @@ export async function explainOperationsForCaller(
   const operations = request?.operations;
   if (!Array.isArray(operations) || operations.length === 0) {
     throw new Error('[Security] explainOperations: request.operations must name at least one operation.');
+  }
+  // One record or none: the many-records form (`recordIds`) is `explain`'s
+  // alone, and an untyped caller that sends it is refused, not answered in it.
+  if ((request as { recordIds?: unknown }).recordIds !== undefined) {
+    throw new Error('[Security] explainOperations: recordIds is not accepted — explain one record as recordId, or many records of one operation through explain with recordIds.');
   }
   const { operations: _operations, ...singular } = request;
   return explainForCallerSettledOnce.call(this, { ...singular, operation: String(operations[0]) }, callerContext, operations);
