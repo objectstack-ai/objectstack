@@ -427,7 +427,9 @@ describe('the merged Setup and Account apps are booted whole', () => {
     // objectstack#39886 took Account's Notifications entry out (the bell and
     // the workbench own that page), so no merged entry names the inbox object
     // any more and the set is one object, not two.
-    expect(ONLY_CALLER_SCOPED).toEqual(['sys_member']);
+    // objectstack#39920 added sys_calendar_feed: a personal object (each
+    // member's own calendar links) whose one list view is `mine`.
+    expect(ONLY_CALLER_SCOPED).toEqual(['sys_calendar_feed', 'sys_member']);
   });
 });
 
