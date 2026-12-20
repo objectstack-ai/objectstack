@@ -828,4 +828,48 @@ describe('[ADR-0150 D4] a name two packages hold: each holder asks its own switc
     r.trigger.stopAll();
     expect(r.trigger.boundAgents()).toEqual([]);
   });
+
+  /** A body of the same name that names no package. */
+  const packageLess = () => {
+    const { _packageId: _dropped, ...body } = holderOf(PKG_A);
+    return body;
+  };
+  const handedOver = async (r: Awaited<ReturnType<typeof rig>>, id: string) => {
+    await r.engine.insert('ticket', { id, title: 'A' }, { context: r.ctx } as any);
+    await settle();
+    return r.sent.filter((m) => m.recordId === id).length;
+  };
+
+  it("unbind naming no package still reaches the name's sole holder, as when the bound set was keyed by name", async () => {
+    const r = await rig({ agents: [holderOf(PKG_A)] });
+    r.trigger.unbind('ticket_summary');
+    expect(r.trigger.boundAgents()).toEqual([]);
+    expect(await handedOver(r, 't1'), "A's hooks are gone").toBe(0);
+  });
+
+  it('unbind naming no package takes the package-less holder when one is bound, and no guess between two packaged holders', async () => {
+    const mixed = await rig({ agents: [holderOf(PKG_A), packageLess()] });
+    mixed.trigger.unbind('ticket_summary');
+    expect(mixed.trigger.boundAgents()).toEqual(['ticket_summary']);
+    expect(await handedOver(mixed, 't1'), "A's hooks stay").toBe(1);
+    const two = await rig({ agents: [holderOf(PKG_A), holderOf(PKG_B)] });
+    two.trigger.unbind('ticket_summary');
+    expect(two.trigger.boundAgents()).toEqual(['ticket_summary', 'ticket_summary']);
+  });
+
+  it("bind naming no package replaces the name's sole packaged holder rather than binding a second", async () => {
+    const r = await rig({ agents: [holderOf(PKG_A)] });
+    const { binding } = agentTriggerBindingOf(packageLess());
+    r.trigger.bind(binding!);
+    expect(r.trigger.boundAgents()).toEqual(['ticket_summary']);
+    expect(await handedOver(r, 't1'), 'one save, one hand-over').toBe(1);
+  });
+
+  it('sync binds a package-less body and a packaged body of one name side by side, whatever their order', async () => {
+    for (const agents of [[holderOf(PKG_A), packageLess()], [packageLess(), holderOf(PKG_A)]]) {
+      const r = await rig({ agents });
+      expect(r.trigger.boundAgents()).toEqual(['ticket_summary', 'ticket_summary']);
+      expect(await handedOver(r, 't1')).toBe(2);
+    }
+  });
 });

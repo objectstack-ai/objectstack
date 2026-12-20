@@ -420,10 +420,11 @@ export class AgentRecordTrigger {
             }
             if (binding !== undefined) wanted.set(holderKey(binding.agent, binding.packageId), binding);
         }
-        for (const [key, held] of [...this.bound.entries()]) {
-            if (!wanted.has(key)) this.unbind(held.binding.agent, held.binding.packageId);
+        for (const key of [...this.bound.keys()]) {
+            if (!wanted.has(key)) this.release(key);
         }
-        for (const binding of wanted.values()) this.bind(binding);
+        // Each holder exactly: a body naming no package never stands in for a packaged one here.
+        for (const binding of wanted.values()) this.place(binding);
     }
 
     /**
@@ -431,12 +432,53 @@ export class AgentRecordTrigger {
      * that one is identical. A holder is the agent's name under its package
      * ({@link AgentTriggerBinding}'s `packageId`), so two packages' agents of
      * one name are bound side by side.
+     *
+     * A binding that names no package reaches as before, when the bound set
+     * was keyed by name: if no holder naming no package is bound but exactly
+     * one holder of the name is, this binding replaces that one rather than
+     * binding a second beside it. {@link sync} binds each holder exactly and
+     * never takes this path.
      */
     bind(binding: AgentTriggerBinding): void {
+        const reached = this.reach(binding.agent, binding.packageId);
+        if (reached !== holderKey(binding.agent, binding.packageId)) this.release(reached);
+        this.place(binding);
+    }
+
+    /**
+     * Unbind one agent's trigger, if it is bound: the holder `packageId`'s, or,
+     * with the package left out, the holder naming no package, and when none
+     * is bound, the name's sole bound holder (the reach this call had when the
+     * bound set was keyed by name). With two or more packaged holders and none
+     * naming no package, a call naming no package unbinds nothing.
+     */
+    unbind(agent: string, packageId?: string): void {
+        this.release(this.reach(agent, packageId));
+    }
+
+    /** Unbind every agent's trigger. */
+    stopAll(): void {
+        for (const key of [...this.bound.keys()]) this.release(key);
+    }
+
+    /**
+     * The holder key a public call reaches: the exact holder, except that a
+     * call naming no package with no package-less holder bound falls back to
+     * the name's sole bound holder, if there is exactly one.
+     */
+    private reach(agent: string, packageId: string | undefined): string {
+        const exact = holderKey(agent, packageId);
+        if (packageId !== undefined || this.bound.has(exact)) return exact;
+        const holders = [...this.bound.entries()].filter(([, held]) => held.binding.agent === agent);
+        return holders.length === 1 ? holders[0][0] : exact;
+    }
+
+    /** Bind `binding` under its own holder key exactly, replacing that holder's binding unless identical. */
+    private place(binding: AgentTriggerBinding): void {
         const key = holderKey(binding.agent, binding.packageId);
         const signature = JSON.stringify([binding.on, binding.condition ?? null, binding.object, binding.field]);
         if (this.bound.get(key)?.signature === signature) return;
-        this.unbind(binding.agent, binding.packageId);
+        this.release(key);
         const hookOwner = binding.packageId === undefined
             ? `${AGENT_TRIGGER_PREFIX}:${binding.agent}`
             : `${AGENT_TRIGGER_PREFIX}:${binding.packageId}:${binding.agent}`;
@@ -449,9 +491,8 @@ export class AgentRecordTrigger {
         this.logger.info(`[agent-trigger] bound agent ${agentLabel(binding)} → ${events.join(' + ')} on '${binding.object}'`);
     }
 
-    /** Unbind one agent's trigger — the holder `packageId`'s, or the one naming no package — if it is bound. */
-    unbind(agent: string, packageId?: string): void {
-        const key = holderKey(agent, packageId);
+    /** Unbind the holder under `key` exactly, if it is bound. */
+    private release(key: string): void {
         const held = this.bound.get(key);
         if (!held) return;
         try {
@@ -461,11 +502,6 @@ export class AgentRecordTrigger {
         }
         this.bound.delete(key);
         this.logger.debug?.(`[agent-trigger] unbound agent ${agentLabel(held.binding)}`);
-    }
-
-    /** Unbind every agent's trigger. */
-    stopAll(): void {
-        for (const held of [...this.bound.values()]) this.unbind(held.binding.agent, held.binding.packageId);
     }
 
     /**
