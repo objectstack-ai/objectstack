@@ -81,7 +81,8 @@
  * installed here does not have: a permission set or position, a cell's object
  * or field, the object an extension extends. It is refused as before, never
  * held dormant: a permission set's or position's adjustment by the planner
- * here, an extension of an absent object by the save door. The refusal also
+ * here, a field patch on an absent field at step 2e, an extension of an absent
+ * object by the save door. The refusal also
  * says why ({@link pairVersionGapNoticeOf}): the installed version, the
  * version the row was made on when it records one (`basedOn`), what is
  * missing, and to upgrade the app first. The sentence is the catalog's
@@ -382,7 +383,15 @@ const ADJUSTMENT_COLLECTIONS: ReadonlyArray<readonly [string, PairVersionGap['ty
 function missingOf(type: PairVersionGap['type'], row: Record<string, unknown>, target: string, app: PairInstalledApp): string[] {
     const missing: string[] = [];
     if (type === PAIR_OBJECT_EXTENSION_TYPE) {
-        if (!app.hasObject(target)) missing.push(target);
+        if (!app.hasObject(target)) {
+            missing.push(target);
+            return missing;
+        }
+        // A field patch on a field the object here lacks (refused at step 2e,
+        // ADR-0146 D10): the field is what a newer version ships.
+        for (const field of isPlainRecord(row.fieldPatches) ? Object.keys(row.fieldPatches) : []) {
+            if (field !== '' && !app.hasField(target, field)) missing.push(`${target}.${field}`);
+        }
         return missing;
     }
     if (type === PAIR_POSITION_EXTENSION_TYPE) {

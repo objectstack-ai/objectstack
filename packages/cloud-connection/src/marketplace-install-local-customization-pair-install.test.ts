@@ -757,6 +757,41 @@ describe('[S43] install-local — an adjustment naming content the installed app
         expect(h.deletePackage).toHaveBeenCalledTimes(1);
     });
 
+    it('a patch on a field only 4.1.0 ships: refused at step 2e before any write, naming both versions, the field and "upgrade first"', async () => {
+        const h = await mountReal();
+        const res = await h.install(pair({
+            objectExtensions: [{ extend: 'showcase_task', basedOn: '4.1.0', fieldPatches: { priority: { label: 'Urgency' } } }],
+        }));
+        expect(res.status).toBe(422);
+        expect(res.payload.error.code).toBe('VALIDATION_ERROR');
+        expect(res.payload.error.message).toContain('ADR-0146 D10');
+        expect(res.payload.error.message).toContain('This customization was made on version 4.1.0 of the app; version 4.0.0 '
+            + "is installed here and does not have 'showcase_task.priority'. Upgrade the app first, to 4.1.0 or later.");
+        expect(res.payload.error.details.refusals).toHaveLength(1);
+        expect(res.payload.error.details.versionGap).toEqual({
+            installedVersion: '4.0.0',
+            madeOnVersion: '4.1.0',
+            gaps: [{ type: 'object_extension', name: 'showcase_task', path: 'objectExtensions[0]', missing: ['showcase_task.priority'], basedOn: '4.1.0' }],
+            key: 'messages.securityPairInstallVersionGapNewer',
+            params: { installed: '4.0.0', missing: "'showcase_task.priority'", madeOn: '4.1.0' },
+            describe: 'This customization was made on version 4.1.0 of the app; version 4.0.0 is installed here and '
+                + "does not have 'showcase_task.priority'. Upgrade the app first, to 4.1.0 or later.",
+        });
+        expect(h.saved).toEqual([]);
+        expect(h.deletePackage).not.toHaveBeenCalled();
+    });
+
+    it('CONTROL: a patch on a field the installed app ships passes step 2e and is written, with no gap', async () => {
+        const h = await mountReal();
+        const res = await h.install(pair({
+            objectExtensions: [{ extend: 'showcase_task', basedOn: '4.1.0', fieldPatches: { title: { label: 'Subject' } } }],
+        }));
+        expect(res.status, JSON.stringify(res.payload)).toBe(200);
+        expect(h.saved).toEqual([['object_extension', 'showcase_task']]);
+        expect(JSON.stringify(res.payload)).not.toContain('Upgrade the app first');
+        expect(JSON.stringify(res.payload)).not.toContain('versionGap');
+    });
+
     it('CONTROL: an extension of an object the installed app ships is written, with no gap', async () => {
         const h = await mountReal();
         const res = await h.install(pair({ objectExtensions: [{ extend: 'showcase_task', fields: { region__c: { type: 'text', label: 'Region' } } }] }));

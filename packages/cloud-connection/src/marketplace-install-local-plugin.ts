@@ -6797,7 +6797,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *
      * [S43, ruling A] An adjustment that names content the app installed here
      * lacks (a pair made on a newer version) is refused as before, never held
-     * dormant; the refusal of step 1, or of step 4 for that item, also names the
+     * dormant; the refusal of step 1 or 2e, or of step 4 for that item, also names the
      * version gap and says to upgrade the app first (`details.versionGap`,
      * `pairVersionGapNoticeOf`).
      *
@@ -6857,8 +6857,12 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         if (overrideGate.refusals.length > 0) return c.json(overrideGateRefusalBody(manifestId, overrideGate.refusals), 403);
         const patchTargetRefusals = this.fieldPatchTargetRefusalsOf(ctx, converted);
         if (patchTargetRefusals.length > 0) {
+            // [S43, ruling A] A patch on a field the installed app lacks: the
+            // refusal also names the version gap, as step 1's does.
             return refuse(UNRUNNABLE_REFUSAL_STATUS, UNRUNNABLE_REFUSAL_CODE,
-                fieldPatchTargetRefusalMessage(manifestId, patchTargetRefusals), { refusals: patchTargetRefusals });
+                fieldPatchTargetRefusalMessage(manifestId, patchTargetRefusals)
+                + (versionGap ? ` ${versionGap.describe}` : ''),
+                { refusals: patchTargetRefusals, ...(versionGap ? { versionGap } : {}) });
         }
         const redeclaredRefusals = this.redeclaredOwnerFieldRefusalsOf(ctx, converted, manifestId);
         if (redeclaredRefusals.length > 0) {

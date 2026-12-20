@@ -231,6 +231,19 @@ describe('pairVersionGaps / pairVersionGapNotice — what the installed app lack
         ]);
     });
 
+    it('a field patch on a field the extended object lacks names `object.field`; one on a field it has, or on an absent object, adds none', () => {
+        expect(pairVersionGaps({
+            objectExtensions: [
+                { extend: 'crm_account', basedOn: '4.1.0', fieldPatches: { tier: { label: 'Tier' }, name: { label: 'Account name' } } },
+                { extend: 'crm_forecast', fieldPatches: { amount: { label: 'Amount' } } },
+            ],
+        }, app)).toEqual([
+            { type: 'object_extension', name: 'crm_account', path: 'objectExtensions[0]', missing: ['crm_account.tier'], basedOn: '4.1.0' },
+            { type: 'object_extension', name: 'crm_forecast', path: 'objectExtensions[1]', missing: ['crm_forecast'] },
+        ]);
+        expect(pairVersionGaps({ objectExtensions: [{ extend: 'crm_account', fieldPatches: { name: { label: 'Account name' } } }] }, app)).toEqual([]);
+    });
+
     it('CONTROL: rows naming only what the app has are no gap', () => {
         expect(pairVersionGaps({
             permissionExtensions: [{ extend: 'crm_sales_user', package: 'com.example.crm', basedOn: '4.1.0', objects: { crm_account: { allowExport: false } }, fields: { 'crm_account.name': { editable: false } } }],
