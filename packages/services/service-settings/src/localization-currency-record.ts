@@ -22,8 +22,13 @@
  *    boot ({@link HomeCurrencyChangedError}). No pin: nothing to compare.
  *  - **The lift.** A record is dropped when the change that ends its use is
  *    made: the organization's last exchange rate deleted with nothing else
- *    using the currency, or a change of `localization.currency` the lock
- *    (`localization-currency-lock.ts`) admits because nothing uses it.
+ *    using the currency, a change of `localization.currency` the lock
+ *    (`localization-currency-lock.ts`) admits because nothing uses it, or an
+ *    uninstall that withdraws objects declaring a home amount and leaves no
+ *    row in their tables, with nothing else using the currency
+ *    ({@link HomeCurrencyRecord.afterUninstall}). The record follows the data:
+ *    an uninstall that keeps those tables with their rows keeps the record,
+ *    and a pin that differs is still refused at the next boot.
  *
  * Each key's record is read once per process and remembered; this process's
  * own writes and drops keep that memory. A record written or dropped by
@@ -49,6 +54,8 @@ export const HOME_CURRENCY_RECORD_NAMESPACE = 'internal:home-currency';
 export const HOME_CURRENCY_ENV = envKeyOf('localization', 'currency');
 /** The hook registry's package id for the first-use and lift hooks. */
 export const HOME_CURRENCY_RECORD_HOOK_PACKAGE = 'service-settings:home-currency-record';
+/** The name of the uninstall cleanup that lifts a record whose use the uninstall ended. */
+export const HOME_CURRENCY_UNINSTALL_CLEANUP = 'settings.home-currency-record';
 
 const PLATFORM_SETTING_OBJECT = 'sys_platform_setting';
 const SETTINGS_TABLES = [PLATFORM_SETTING_OBJECT, 'sys_setting'];
@@ -63,6 +70,11 @@ export function homeCurrencyRecordKey(organizationId: string | null): string {
   return organizationId === null ? 'deployment' : `organization:${organizationId}`;
 }
 
+/** The organization a record's key names: an id, `null` for the deployment, `undefined` for no record key. */
+function organizationOfKey(key: string): string | null | undefined {
+  return key === 'deployment' ? null : key.startsWith('organization:') ? key.slice(13) : undefined;
+}
+
 /** The engine surface the record reads and writes. */
 export interface HomeCurrencyRecordEngine extends CurrencyUsageEngine {
   find(objectName: string, query?: Record<string, unknown>): Promise<unknown[]>;
@@ -71,6 +83,21 @@ export interface HomeCurrencyRecordEngine extends CurrencyUsageEngine {
   registerHook?(event: string, handler: (context: unknown) => Promise<void> | void, options?: { object?: string; packageId?: string }): void;
   unregisterHooksByPackage?(packageId: string): number;
   runAfterOpenUnitsCommit?(body: () => void): void;
+  /** The datasource an object is bound to, read while it is registered. */
+  resolveEffectiveDatasource?(objectName: string): string | undefined;
+  /** A datasource's driver: the table of an object no longer registered is read through it. */
+  getDriverByName?(name: string): HomeCurrencyTableReader | undefined;
+  getDriverForObject?(objectName: string): HomeCurrencyTableReader | undefined;
+}
+
+/** The driver surface that counts the rows left in a table no registered object names any more. */
+export interface HomeCurrencyTableReader {
+  count(objectName: string, query?: Record<string, unknown>): Promise<number>;
+}
+
+/** The protocol surface that runs a cleanup at the end of every uninstall. */
+export interface HomeCurrencyUninstallRegistry {
+  registerUninstallCleanup?(name: string, cleanup: (args: { packageId: string }) => Promise<{ success: boolean; removed: number }>): void;
 }
 
 /** The settings service surface the record uses. */
@@ -142,6 +169,12 @@ export class HomeCurrencyRecord {
   private readonly known = new Map<string, string | null>();
   /** A key being recorded: uses that land meanwhile share it. */
   private readonly recording = new Map<string, Promise<string | undefined>>();
+  /**
+   * The objects declaring a home amount seen registered here, each with the
+   * datasource it was bound to: once an uninstall withdraws one, its table is
+   * read through that datasource's driver, since the engine no longer serves it.
+   */
+  private readonly declaringTables = new Map<string, string | undefined>();
   private hooked: HomeCurrencyRecordEngine | undefined;
 
   constructor(
@@ -209,7 +242,7 @@ export class HomeCurrencyRecord {
     const mismatches: HomeCurrencyMismatch[] = [];
     for (const row of rows) {
       if (!isRecord(row) || typeof row.key !== 'string' || isUnset(row.value)) continue;
-      const organizationId = row.key === 'deployment' ? null : row.key.startsWith('organization:') ? row.key.slice(13) : undefined;
+      const organizationId = organizationOfKey(row.key);
       if (organizationId === undefined) continue;
       this.known.set(row.key, String(row.value));
       if (pin !== null && String(row.value) !== pin) mismatches.push({ organizationId, recorded: String(row.value), inForce: pin });
@@ -260,6 +293,63 @@ export class HomeCurrencyRecord {
     await engine.delete(PLATFORM_SETTING_OBJECT, { where: { id: row.id }, context: SYSTEM_CONTEXT });
     this.opts.logger?.info?.(`SettingsServicePlugin: dropped the home-currency record (${row.value}) of ` +
       `${whoOf(organizationId).toLowerCase()}: ${why}; its next use records the currency in force then.`);
+  }
+
+  /**
+   * The end of an uninstall (the protocol's uninstall cleanup, which every
+   * uninstall door runs after the package's tables are dropped or kept and
+   * its objects withdrawn): drop each record nothing uses any more, judged
+   * as the rate lift judges it, once the objects declaring a home amount
+   * that the uninstall withdrew hold no row. A withdrawn table that still
+   * holds rows (an uninstall that kept its data) keeps every record, and
+   * stays remembered, so a later uninstall judges it again. An uninstall
+   * that withdrew no such object lifts nothing. Answers how many records
+   * were dropped; a boot that does not write (no hooks bound) drops none.
+   */
+  async afterUninstall(packageId: string): Promise<number> {
+    const engine = this.hooked;
+    if (!engine) return 0;
+    const withdrawn = [...this.declaringTables].filter(([name]) => !engine.registry?.getObject?.(name));
+    if (withdrawn.length === 0) return 0;
+    const kept: string[] = [];
+    for (const [name, datasource] of withdrawn) {
+      if (await this.holdsRows(engine, name, datasource)) kept.push(name);
+      else this.declaringTables.delete(name);
+    }
+    if (kept.length > 0) {
+      this.opts.logger?.info?.(`SettingsServicePlugin: kept the home-currency records after package ${packageId} was ` +
+        `uninstalled: the table${kept.length === 1 ? '' : 's'} of ${kept.slice(0, LISTED).join(', ')} still ` +
+        `${kept.length === 1 ? 'holds' : 'hold'} rows whose amounts were converted into the recorded currency.`);
+      return 0;
+    }
+    const rows = await absentReadsAs([PLATFORM_SETTING_OBJECT], [] as unknown[], () => engine.find(PLATFORM_SETTING_OBJECT, {
+      where: { namespace: HOME_CURRENCY_RECORD_NAMESPACE }, fields: ['key', 'value'], context: SYSTEM_CONTEXT,
+    }));
+    let dropped = 0;
+    for (const row of rows) {
+      if (!isRecord(row) || typeof row.key !== 'string' || isUnset(row.value)) continue;
+      const organizationId = organizationOfKey(row.key);
+      if (organizationId === undefined || (await this.isKeyUsed(engine, organizationId))) continue;
+      await this.lift(organizationId, `package ${packageId} was uninstalled and no stored amount uses the currency any more`);
+      dropped += 1;
+    }
+    return dropped;
+  }
+
+  /** Remember an object declaring a home amount, with the datasource it is bound to now. */
+  private rememberDeclaring(engine: HomeCurrencyRecordEngine, name: string): void {
+    if (!this.declaringTables.has(name)) this.declaringTables.set(name, engine.resolveEffectiveDatasource?.(name));
+  }
+
+  /**
+   * Does the table of a withdrawn object still hold rows? Read through the
+   * driver it was bound to; a dropped table holds none. No driver to read it
+   * with answers yes: the record is kept where the data cannot be judged.
+   */
+  private async holdsRows(engine: HomeCurrencyRecordEngine, name: string, datasource: string | undefined): Promise<boolean> {
+    const driver = (datasource !== undefined ? engine.getDriverByName?.(datasource) : undefined) ?? engine.getDriverForObject?.(name);
+    if (!driver || typeof driver.count !== 'function') return true;
+    return (await absentReadsAs([name], 0, () => driver.count(name, { object: name }))) > 0;
   }
 
   /** The keys whose currency is used now, `null` for the rows of no organization. */
@@ -323,6 +413,7 @@ export class HomeCurrencyRecord {
     if (typeof engine.registerHook !== 'function') return;
     engine.unregisterHooksByPackage?.(HOME_CURRENCY_RECORD_HOOK_PACKAGE);
     this.hooked = engine;
+    for (const schema of this.declaring(engine)) this.rememberDeclaring(engine, String(schema.name));
     const later = (work: () => Promise<void>, failed: string) => {
       const run = () => work().catch((err: any) => (this.opts.logger?.error ?? this.opts.logger?.warn)?.call(this.opts.logger,
         `SettingsServicePlugin: ${failed} (${err?.message ?? err}); the next boot records or drops it.`));
@@ -337,6 +428,7 @@ export class HomeCurrencyRecord {
       const object = ctx.object;
       const schema = typeof object === 'string' ? engine.registry?.getObject?.(object) : undefined;
       if (object !== EXCHANGE_RATE_OBJECT && !(isRecord(schema) && declaresHomeAmount(schema))) return;
+      if (object !== EXCHANGE_RATE_OBJECT) this.rememberDeclaring(engine, object as string);
       const organizationId = organizationOf(ctx.result) ?? organizationOf(isRecord(ctx.input) ? ctx.input.data : undefined) ?? null;
       if (this.known.get(homeCurrencyRecordKey(organizationId))) return;
       await later(async () => void (await this.recordFirstUse(organizationId)), `the home currency of ${whoOf(organizationId).toLowerCase()} was not recorded at its first use`);
@@ -351,8 +443,23 @@ export class HomeCurrencyRecord {
     }, { object: EXCHANGE_RATE_OBJECT, packageId: HOME_CURRENCY_RECORD_HOOK_PACKAGE });
   }
 
-  /** Teardown: take the hooks this boot bound. */
+  /** Teardown: take the hooks this boot bound; an uninstall after it lifts nothing. */
   dispose(): void {
     this.hooked?.unregisterHooksByPackage?.(HOME_CURRENCY_RECORD_HOOK_PACKAGE);
+    this.hooked = undefined;
   }
+}
+
+/**
+ * Register the record's lift on the protocol's uninstall-cleanup registry: the
+ * step every uninstall door (`deletePackage`, install-local's `DELETE`) runs
+ * last, after the package's tables are dropped or kept and its objects
+ * withdrawn, so the record is judged on the data the uninstall left. Not the
+ * general `metadata:reloaded` signal: a reload says nothing about the rows.
+ * A kernel with no protocol, or one without the registry, registers nothing.
+ */
+export function offerHomeCurrencyUninstallCleanup(protocol: HomeCurrencyUninstallRegistry | undefined, record: () => HomeCurrencyRecord | null): void {
+  if (typeof protocol?.registerUninstallCleanup !== 'function') return;
+  protocol.registerUninstallCleanup(HOME_CURRENCY_UNINSTALL_CLEANUP, async ({ packageId }) =>
+    ({ success: true, removed: (await record()?.afterUninstall(packageId)) ?? 0 }));
 }
