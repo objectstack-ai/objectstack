@@ -36,7 +36,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { z } from 'zod';
 import { ObjectSchema } from '@objectstack/spec/data';
 // The served rule form mounts the CEL condition widget, whose authoring helpers
@@ -66,10 +66,30 @@ const OBJECT_SCHEMA = z.toJSONSchema(ObjectSchema, { unrepresentable: 'any' }) a
   unknown
 >;
 
+/**
+ * The parent's layered read, per test (objectstack#42402 row 3): the drawer
+ * reads the parent object's served write verdict (`editable`) off it, and the
+ * save re-reads it as its base. Reset to an unlocked parent before each test.
+ */
+const served = vi.hoisted(() => ({
+  parentLayered: {} as Record<string, unknown>,
+  saves: [] as Array<Record<string, unknown>>,
+}));
+
 vi.mock('./useMetadata', () => ({
   useMetadataClient: () => ({
-    layered: async () => ({ effective: {}, code: null, overlay: null, overlayScope: null }),
-    save: async (_t: string, _n: string, payload: Record<string, unknown>) => payload,
+    getDraft: async () => null,
+    layered: async () => ({
+      effective: {},
+      code: null,
+      overlay: null,
+      overlayScope: null,
+      ...served.parentLayered,
+    }),
+    save: async (_t: string, _n: string, payload: Record<string, unknown>) => {
+      served.saves.push(payload);
+      return payload;
+    },
   }),
   useMetadataTypes: () => ({
     loading: false,
@@ -86,8 +106,9 @@ vi.mock('./useMetadata', () => ({
   }),
 }));
 
-import { EmbeddedItemEditor, embeddedItemSchemaFromParent } from './EmbeddedItemEditor';
+import { EmbeddedItemEditor, FALLBACK_SCHEMAS, embeddedItemSchemaFromParent } from './EmbeddedItemEditor';
 import { getMetadataPreview, registerMetadataPreview } from './preview-registry';
+import { MetadataAreaHostContext } from './metadataAreaHost';
 import { ValidationPreview } from './previews/ValidationPreview';
 
 // Registered directly rather than via `registerBuiltinPreviews()`: the barrel
@@ -97,7 +118,11 @@ import { ValidationPreview } from './previews/ValidationPreview';
 // `anchors.validation-retired.test.ts`.
 registerMetadataPreview('validation', ValidationPreview);
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  served.parentLayered = {};
+  served.saves = [];
+});
 
 /** A spec-shaped script rule as it lives inside `object.validations`. */
 const RULE: Record<string, unknown> = {
@@ -279,5 +304,138 @@ describe('sub-types without a registered preview are unchanged (control)', () =>
     // …and nothing preview-shaped is drawn for a type that has no preview.
     expect(screen.queryByText('Amount Must Be Positive')).toBeNull();
     expect(screen.queryByText(/no preview available/i)).toBeNull();
+  });
+});
+
+/* ----- objectstack#42402 — the drawer's three author-facing rows ---------- */
+
+/** The served rule members, as the drawer's form reads them off the parent. */
+function servedRuleMembers(): Array<Record<string, any>> {
+  const defs = OBJECT_SCHEMA.$defs as Record<string, any>;
+  let node: Record<string, any> | undefined = embeddedItemSchemaFromParent(OBJECT_SCHEMA, 'validations');
+  const seen = new Set<string>();
+  while (node && typeof node.$ref === 'string' && !seen.has(node.$ref)) {
+    seen.add(node.$ref);
+    node = defs[node.$ref.split('/').pop() as string];
+  }
+  return ((node?.oneOf ?? node?.anyOf) as Array<Record<string, any>>).map((m) =>
+    typeof m.$ref === 'string' ? defs[m.$ref.split('/').pop() as string] : m,
+  );
+}
+
+function saveButton(): HTMLButtonElement {
+  return screen.getByRole('button', { name: /save into object/i }) as HTMLButtonElement;
+}
+
+/** Let the drawer's mount-time read of the parent settle. */
+async function settle() {
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 0));
+  });
+}
+
+describe('row 1: the rule form shows no spec prose as help (objectstack#42402)', () => {
+  it('draws none of the served member\'s `.describe()` texts under its rows', () => {
+    const script = servedRuleMembers().find((m) => m.properties?.type?.const === 'script')!;
+    const prose = Object.values(script.properties as Record<string, any>)
+      .map((p) => p?.description)
+      .filter((d): d is string => typeof d === 'string' && d.length > 0);
+    // The premise: the served member does carry developer prose to leak.
+    expect(prose.length).toBeGreaterThan(0);
+    openValidation();
+    const text = document.body.textContent ?? '';
+    for (const d of prose) expect(text, d).not.toContain(d);
+  });
+
+  it('control: the inline `index` copy keeps its own authored help', () => {
+    render(
+      <EmbeddedItemEditor
+        parentType="object"
+        parentName="sales_order"
+        embeddedPath="indexes"
+        itemName="idx_email"
+        editAs="index"
+        initialRaw={{ name: 'idx_email', fields: ['email'] }}
+      />,
+    );
+    const help = (FALLBACK_SCHEMAS.index.schema.properties as Record<string, any>).fields.description;
+    expect(screen.getByText(help)).toBeInTheDocument();
+  });
+});
+
+describe('row 2: the rule kind is a select of the served kinds (objectstack#42402)', () => {
+  function kindControl(): HTMLElement {
+    return screen.getByRole('combobox', { name: /^Type\b/ });
+  }
+
+  it('offers every served rule kind, never a free-text box', () => {
+    openValidation();
+    const box = control('type');
+    expect(box?.tagName).not.toBe('INPUT');
+    const trigger = kindControl();
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    const options = within(screen.getByRole('listbox')).getAllByRole('option');
+    expect(options).toHaveLength(servedRuleMembers().length);
+  });
+
+  it('moving the rule to another kind draws that kind\'s rows and saves only its keys', async () => {
+    served.parentLayered = { effective: { name: 'sales_order', validations: [RULE] } };
+    openValidation();
+    const stateMachine = servedRuleMembers().find((m) => m.properties?.type?.const === 'state_machine')!;
+    fireEvent.keyDown(kindControl(), { key: 'ArrowDown' });
+    const listbox = screen.getByRole('listbox');
+    const options = within(listbox).getAllByRole('option');
+    const idx = servedRuleMembers().indexOf(stateMachine);
+    fireEvent.click(options[idx]);
+    // The new member's own row is drawn, the old member's is gone.
+    expect(control('transitions')).not.toBeNull();
+    expect(control('condition')).toBeNull();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(served.saves).toHaveLength(1));
+    const saved = (served.saves[0].validations as Array<Record<string, unknown>>)[0];
+    expect(saved.type).toBe('state_machine');
+    // Every key the rule keeps is one the closed member declares.
+    const declared = Object.keys(stateMachine.properties);
+    expect(Object.keys(saved).filter((k) => !declared.includes(k))).toEqual([]);
+    expect(saved.message).toBe(RULE.message);
+  });
+});
+
+describe('row 3: a locked parent object is read-only in the drawer (objectstack#42402)', () => {
+  it('the parent\'s served write verdict `editable: false` shows the lock and withholds the save', async () => {
+    served.parentLayered = { editable: false, lock: 'no-overlay', lockReason: 'Shipped by a code package.' };
+    openValidation();
+    expect(await screen.findByTestId('embedded-parent-lock-banner')).toBeInTheDocument();
+    expect(screen.getByText('Shipped by a code package.')).toBeInTheDocument();
+    expect(saveButton()).toBeDisabled();
+    expect(control('message')).toBeDisabled();
+  });
+
+  it('a read-only package in the Studio area shows the package notice and withholds the save', async () => {
+    render(
+      <MetadataAreaHostContext.Provider value={{ packageId: 'com.example.sales', readOnly: true, basePath: '/studio/com.example.sales/metadata' }}>
+        <EmbeddedItemEditor
+          parentType="object"
+          parentName="sales_order"
+          embeddedPath="validations"
+          itemName="amount_positive"
+          editAs="validation"
+          initialRaw={RULE}
+        />
+      </MetadataAreaHostContext.Provider>,
+    );
+    await settle();
+    expect(screen.getByTestId('embedded-package-readonly-banner')).toBeInTheDocument();
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it('control: an editable parent outside a read-only area keeps the save', async () => {
+    served.parentLayered = { editable: true, lock: 'none' };
+    openValidation();
+    await settle();
+    expect(screen.queryByTestId('embedded-parent-lock-banner')).toBeNull();
+    expect(screen.queryByTestId('embedded-package-readonly-banner')).toBeNull();
+    expect(saveButton()).toBeEnabled();
+    expect(control('message')).toBeEnabled();
   });
 });
