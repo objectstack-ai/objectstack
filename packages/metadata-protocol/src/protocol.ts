@@ -354,6 +354,7 @@ import { hierarchyResolverMounted, orgWallEnforced, rlsMembershipResolverKeys, t
 // [#25467 cut 27] The automation service's flow reads: the stored-flow canonicalizer and the engine's registrations.
 import { flowRegistrationsOf, resolveFlowCanonicalizer, resolveFlowRegistrationReader } from './protocol-automation-flow-reads.js';
 import { disabledActionsOf, resolveDisabledActionsReader } from './protocol-action-activation-reads.js';
+import { readServedAnswerStamp, type ServedAnswerStamp } from './meta-compile-cache.js';
 // [#25467 cut 28] The code-datasource predicates: declared by an installed package, or registered by the host.
 import { isDeclaredCodeDatasource, isHostCodeDatasource } from './protocol-code-datasource-predicates.js';
 // [#25467 cut 29] The legacy-organization row filters: which rows a not-yet-migrated database still holds.
@@ -3501,6 +3502,18 @@ export class ObjectStackProtocolImplementation implements
     async getMetaItemsForExecution(request: { type: string; packageId?: string; previewDrafts?: boolean }) {
         // [#25467 E1] The body moved to `protocol-meta-list-reads.ts`; it reaches this class through `protocol-host.ts`.
         return getMetaItemsForExecution(protocolHost(this), request);
+    }
+
+    /**
+     * [#42127, ADR-0156 D3 as amended] The change readings of every source
+     * this protocol's served item and list reads read — the readings a door's
+     * validator memo stamps (`readServedAnswerStamp`, `meta-compile-cache.ts`,
+     * whose docblock is its contract). `undefined` when a source exposes no
+     * counter, or the bound is `0`: the memo declines. In process only;
+     * never on the wire.
+     */
+    readServedAnswerStamp(): ServedAnswerStamp | undefined {
+        return readServedAnswerStamp({ engine: this.engine, getServicesRegistry: this.getServicesRegistry });
     }
 
     /**
