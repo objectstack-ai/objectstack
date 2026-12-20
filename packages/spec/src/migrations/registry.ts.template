@@ -3765,7 +3765,19 @@ const step19: MigrationStep = {
     + 'the prescription. The D2 conversion `field-related-list-placement-removed` deletes `true`, and deletes '
     + '`\'primary\'` while adding a group naming the list to a parent in the same stack that has none; a '
     + 'parent outside the stack is a TODO in sources. Its D3 record is the semantic entry '
-    + '`field-related-list-placement-retired`.',
+    + '`field-related-list-placement-retired`. '
+    + 'A relationship field\'s `inlineEdit`, `inlineColumns` and `inlineAmountField` leave the shape '
+    + '(ADR-0049 enforce-or-remove; the same layout ruling): how the parent\'s form edits a placed child is '
+    + 'the parent\'s layout, written on the field group that places it as `inlineEdit`, `formColumns` and '
+    + '`amountField`. The D2 conversion `field-inline-grid-keys-to-placing-group` moves each value unchanged '
+    + 'onto that group where the parent is in the stack, deletes it where the group already declares the key '
+    + 'or no group places the child, and leaves a TODO in sources where the parent is not in the stack. Its D3 '
+    + 'record is the semantic entry `field-inline-grid-keys-to-placing-group-retired`. '
+    + 'A relationship field\'s `relatedListTitle` and `inlineTitle` leave the shape too, with their bundle '
+    + 'strings (the same layout ruling): a related list\'s title is the label of the parent\'s `relatedLists` '
+    + 'entry, and a placed table\'s heading is the label of the field group that places it. The D2 conversion '
+    + '`field-title-keys-to-parent` moves each title and its translations there where the parent is in the '
+    + 'stack. Its D3 record is the semantic entry `field-title-keys-to-parent-retired`.',
   // Derived, not listed, as step 18's are: every major-19 conversion graduates
   // into this step in the order `CONVERSIONS_BY_MAJOR[19]` applies them. Add a
   // conversion there, never here.

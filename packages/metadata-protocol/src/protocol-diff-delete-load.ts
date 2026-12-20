@@ -23,6 +23,7 @@
  * not move.
  */
 
+import { servedFromStoredBatch, storedObjectRowsBatch } from './stored-object-rows-batch.js';
 import { applyOldShapeFormRowRemovals, healOldShapeFormRowRemovals, type OldShapeFormRowRemoval } from './protocol-form-writes.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import {
@@ -78,8 +79,9 @@ import { PACKAGE_SLOTTED_STORE_TYPES, isPlatformRecordRow } from '@objectstack/m
 import { sealedOverlayRowOf, type SealedOverlayRow } from './protocol-sealed-overlay-report.js';
 import { deleteTakesRepositoryPath, runsPackagedBaseRemovalDoor } from './protocol-packageless-removal-verdict.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
-import { isObjectDefaultVisibilityWrite, objectDefaultVisibilityChange, objectDefaultVisibilityChangeRefusal } from './protocol-object-default-visibility-judge.js';
+import { isObjectDefaultVisibilityWrite, objectDefaultVisibilityAppDefault, objectDefaultVisibilityChange, objectDefaultVisibilityChangeRefusal } from './protocol-object-default-visibility-judge.js';
 import { isPermissionSetAdjustmentWrite, permissionSetAdjustmentChanges, permissionSetAdjustmentDoorRefusalError } from './protocol-permission-set-adjustment-judge.js';
+import { isPositionAdjustmentWrite, positionAdjustmentChanges, positionAdjustmentDoorRefusalError } from './protocol-position-adjustment-judge.js';
 
 /**
  * [#33308] The row slot a `sys_metadata` row is: its bound package, or `null`
@@ -504,6 +506,8 @@ export class ProtocolDiffDeleteLoadFacet {
         const visibilityPass = isObjectDefaultVisibilityWrite(request);
         // [ADR-0168 D3.3] …and the permission-set adjustment door's, the same way.
         const adjustmentPass = isPermissionSetAdjustmentWrite(request);
+        // [ADR-0168 D3.2] …and the position adjustment door's, the same way.
+        const positionAdjustmentPass = isPositionAdjustmentWrite(request);
         // [ADR-0131 D6] FIRST: an organization-scoped delete is refused.
         // See {@link organizationScopedWriteRefusal}.
         host.refuseOrganizationScopedWrite(
@@ -922,7 +926,8 @@ export class ProtocolDiffDeleteLoadFacet {
                 const visibilityChange = targetState === 'active' && current && singularTypeForRepo === 'object_extension' && !visibilityPass
                     ? objectDefaultVisibilityChange(undefined, current.body) : undefined;
                 if (visibilityChange) {
-                    throw (visibilityRefusal = objectDefaultVisibilityChangeRefusal('delete', request.name, packageId ?? '', visibilityChange));
+                    throw (visibilityRefusal = objectDefaultVisibilityChangeRefusal('delete', request.name, packageId ?? '', visibilityChange,
+                        objectDefaultVisibilityAppDefault((host.engine as { registry?: unknown } | undefined)?.registry, request.name)));
                 }
                 // [ADR-0168 D3.3] Removing the published row of a permission
                 // extension removes the adjustment of an app's permission set:
@@ -933,6 +938,14 @@ export class ProtocolDiffDeleteLoadFacet {
                 if (targetState === 'active' && current && singularTypeForRepo === 'permission_extension' && !adjustmentPass
                     && !artifactBacked && permissionSetAdjustmentChanges(undefined, current.body)) {
                     throw (adjustmentRefusal = permissionSetAdjustmentDoorRefusalError('delete', request.name, packageId ?? ''));
+                }
+                // [ADR-0168 D3.2] …and removing the published row of a position
+                // extension removes the adjustment of an app's position: only
+                // the Setup door does that, the same way and with the same
+                // exceptions.
+                if (targetState === 'active' && current && singularTypeForRepo === 'position_extension' && !positionAdjustmentPass
+                    && !artifactBacked && positionAdjustmentChanges(undefined, current.body)) {
+                    throw (adjustmentRefusal = positionAdjustmentDoorRefusalError('delete', request.name, packageId ?? ''));
                 }
                 // [#21899] An origin-gated code-defined item with NO stored row:
                 // the delete would remove nothing, and the item itself is not
@@ -1078,6 +1091,9 @@ export class ProtocolDiffDeleteLoadFacet {
                     parentVersion,
                     // #4556 — NULL, not 'system', for an actor-less delete.
                     actor: request.actor ?? null,
+                    // The change note the tombstone records
+                    // (`DeleteMetaItemRequestSchema.message`); absent, none.
+                    ...(request.message !== undefined ? { message: request.message } : {}),
                     source: 'protocol.deleteMetaItem',
                     // #5927 — was an inline `this.isArtifactBacked(...)` call
                     // with these exact arguments; now reads the method-scoped
@@ -1473,6 +1489,7 @@ export class ProtocolDiffDeleteLoadFacet {
                 state: 'active',
             };
             const records = await host.findEnvironmentRows('sys_metadata', { where });
+            const objectBatch = storedObjectRowsBatch(records); // [#41414] child FK grid keys land on the parent row's group
             // Asked even when no row came back: the verdict on a migrated or
             // fresh store ("no column") is remembered for the process, so the
             // reads and writes after boot — some inside a transaction — never
@@ -1572,7 +1589,7 @@ export class ProtocolDiffDeleteLoadFacet {
                     let parseError: unknown;
                     let data: ReturnType<typeof host.convertStoredItem> | undefined;
                     try {
-                        data = host.convertStoredItem(
+                        data = servedFromStoredBatch(objectBatch, record) ?? host.convertStoredItem(
                             String(record.type),
                             typeof record.metadata === 'string'
                                 ? JSON.parse(record.metadata)

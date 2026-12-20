@@ -90,7 +90,7 @@
  *    and it belongs here — in one place, for both doors — if it is ever made.
  */
 
-import { ErrorCode, standardErrorCodeForHttpStatus } from '@objectstack/spec/api';
+import { AiAgentSaveRefusalReasonSchema, ErrorCode, standardErrorCodeForHttpStatus, type AiAgentSaveRefusalReason } from '@objectstack/spec/api';
 import { declaresServerFault, looksLikeInternalErrorLeak } from './error-leak.js';
 import { validationFailureDetails, VALIDATION_FAILED_STATUS } from './validation-failure.js';
 import { unevaluableHookConditionRefusal } from './hook-condition-refusal.js';
@@ -311,6 +311,29 @@ export function formAddressRefusalHolder(error: unknown): FormAddressRefusalHold
   return { name: holder.name, packageId: holder.packageId };
 }
 
+/**
+ * The reason a host named when it refused to save or publish an agent for its
+ * plan, as every door answers it in `details.reason`, or `undefined` for any
+ * other thrown value.
+ *
+ * The metadata write doors take no locale, so the host names a reason from
+ * `AiAgentSaveRefusalReasonSchema` (`@objectstack/spec`) and the client words
+ * it in the user's language. Recognised by SHAPE, the
+ * {@link formAddressRefusalHolder} precedent: code `PERMISSION_DENIED`, a
+ * declared `403`, and a `reason` the list holds. A reason outside the list
+ * stays off the wire. Read by {@link resolveThrownHttpError} and by the REST
+ * door's declared-status arm, so no door carries a second recogniser.
+ */
+export function agentSaveRefusalReason(error: unknown): AiAgentSaveRefusalReason | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const e = error as { code?: unknown; status?: unknown; statusCode?: unknown; reason?: unknown };
+  if (e.code !== 'PERMISSION_DENIED') return undefined;
+  const declared = typeof e.status === 'number' ? e.status : typeof e.statusCode === 'number' ? e.statusCode : undefined;
+  if (declared !== 403) return undefined;
+  const parsed = AiAgentSaveRefusalReasonSchema.safeParse(e.reason);
+  return parsed.success ? parsed.data : undefined;
+}
+
 /** [#36877] One sentence of a declared refusal thrown as a list: the reason and its rendered sentence. */
 export interface DeclaredRefusalLine {
   readonly reason: string;
@@ -365,7 +388,7 @@ export function declaredRefusalLines(error: unknown): readonly DeclaredRefusalLi
  * | declaredCode | `VALIDATION_FAILED` if it is one → any non-empty string `.code` → the derived code if it is an unevaluable hook condition → absent |
  * | message | `.message` when it is a string → `String(error)` |
  * | userMessage | a non-empty string `.userMessage` → absent (see {@link declaredUserMessage}) |
- * | details | a non-string `.code`, `.issues`, a validation failure's `fields`, a package-scoped refusal's `candidates`, a declared refusal list's `refusals` ({@link declaredRefusalLines}), an address refusal's `holder` ({@link formAddressRefusalHolder}) → absent |
+ * | details | a non-string `.code`, `.issues`, a validation failure's `fields`, a package-scoped refusal's `candidates`, a declared refusal list's `refusals` ({@link declaredRefusalLines}), an address refusal's `holder` ({@link formAddressRefusalHolder}), an agent plan refusal's `reason` ({@link agentSaveRefusalReason}) → absent |
  *
  * Both status spellings are read because both are produced in this repo:
  * `plugin-approvals`' lifecycle hooks and `metadata-protocol` throw
@@ -431,6 +454,8 @@ export function resolveThrownHttpError(error: unknown, fallbackStatus = 500): Th
   const refusals = declaredRefusalLines(e);
   // [#38626] The form a `409 FORM_ADDRESS_TAKEN` names as holding the address.
   const holder = formAddressRefusalHolder(e);
+  // The reason a host refused an agent save or publish for its plan.
+  const reason = agentSaveRefusalReason(e);
   const details: Record<string, unknown> = {
     // A truthy NON-string `code` (a driver errno, say) is context and stays
     // context — promoting it would put a number in the field callers branch on,
@@ -441,6 +466,7 @@ export function resolveThrownHttpError(error: unknown, fallbackStatus = 500): Th
     ...(candidates ? { candidates } : {}),
     ...(refusals ? { refusals } : {}),
     ...(holder ? { holder } : {}),
+    ...(reason ? { reason } : {}),
   };
 
   const userMessage = declaredUserMessage(error);

@@ -104,7 +104,7 @@
  *     ({@link fieldPermissionGrantOf}).
  *   - **A derived inline grid** ({@link creditDerivedInlineGrid},
  *     `deriveInlineGridColumns`). A relationship field a parent field group places (objectstack#35889)
- *     with no `inlineColumns`, and a `subforms` entry with no `columns`, both
+ *     with no `formColumns` on that group, and a `subforms` entry with no `columns`, both
  *     draw a grid of the child object whose columns are derived from the
  *     child's fields. The derivation is the spec's, and it is the renderer's
  *     rule reproduced exactly, so the rule credits exactly the columns it
@@ -118,12 +118,12 @@
  *     under are the spec's; the hidden, system and computed fields stay
  *     uncredited. An authored `formFields` list is read against the child
  *     under the same condition ({@link creditAuthoredRowForm}). [#41581] A
- *     placed relationship's AUTHORED `inlineColumns` in the `grid` factor
+ *     placed relationship's AUTHORED `formColumns` in the `grid` factor
  *     (declared, or the default for anything but `form`) is offered the same
  *     derived form, decided against the authored columns by name.
  *
  *     NOT credited: a row form opened with NO field list — an authored grid
- *     (`inlineColumns`, or an entry's authored `columns` and
+ *     (a placing group's `formColumns`, or an entry's authored `columns` and
  *     `relationshipField`) in the `form` factor, with no `formFields`. The
  *     renderer then opens the child's default object form, which draws every
  *     visible field the way the child's own create and edit forms do. No
@@ -553,7 +553,7 @@ const WRITE_KEYS: ReadonlySet<string> = new Set([
  * item) and, since #20928, an
  * `object-master-detail-form` page block's `details`
  * (`ComponentPropsMap['object-master-detail-form']`). On both, `columns` is the
- * same `InlineGridColumnSchema` a relationship field's `inlineColumns` takes,
+ * same `InlineGridColumnSchema` a placing field group's `formColumns` takes,
  * and `amountField` / `relationshipField` / `totalField` mean the same thing.
  *
  * A page's slot map also has a `details` key, whose value is one page
@@ -714,6 +714,11 @@ class ConsumerLedger {
    * `.custom` arrangement count ({@link servedFieldGroupsByObject}).
    */
   fieldGroupsByObject: ReadonlyMap<string, unknown> = new Map();
+  /**
+   * [#41414] object → its own entry (record and config path), so a child's
+   * relationship can name the site of the parent group that places it.
+   */
+  readonly objectEntryByName = new Map<string, { rec: AnyRec; path: string }>();
   /** `object.field` → sites */
   readonly sites = new Map<string, Site[]>();
   /**
@@ -850,11 +855,12 @@ function scanText(
  * field a grid draws read as inert. This is the one position where `name` is
  * read as a reference, and only against the child object its carrier resolves:
  *
- *   - a relationship field's `inlineColumns`: the field sits ON the child and
- *     its `reference` names the PARENT, whose form draws the grid. So the child
- *     is the object that DECLARES the field, not the related one. objectui's
- *     `attachInlineSubforms` builds `{ childObject: <declaring object>,
- *     columns: inlineColumns }`, and `collectHydratedInlineColumnErrors` in
+ *   - a placing field group's `formColumns` (#41414; the child FK's
+ *     `inlineColumns` until spec 19.1.0): the group sits on the PARENT, whose
+ *     form draws the grid, and names the child relationship. So the child is
+ *     the object that declares the relationship the group places. objectui's
+ *     `attachInlineSubforms` builds `{ childObject: <that object>, columns:
+ *     formColumns }`, and `collectHydratedInlineColumnErrors` in
  *     `stack.zod.ts` resolves the carrier the same way.
  *   - a child collection's `columns` ({@link CHILD_COLLECTION_KEYS}): the child
  *     is the entry's `childObject`. The object the enclosing view is bound to
@@ -959,7 +965,8 @@ function creditInlineGridSortField(
 
 /**
  * [#21091] An inline collection's form factor when it is DECLARED — `grid` or
- * `form`, the values `inlineEdit` and a detail entry's `inlineMode` both name.
+ * `form`, the values a placing group's `inlineEdit` and a detail entry's `inlineMode`
+ * both name.
  * Anything else (absent; a boolean, which the spec refuses since #35926 and
  * the renderer reads as absent) is the renderer's default, `'grid'` (#41410);
  * this rule still answers `undefined` for it, which credits conservatively.
@@ -983,11 +990,11 @@ function formFactorOf(v: unknown): 'grid' | 'form' | undefined {
  * are a subset of the derived form's fields, so the condition decides nothing
  * the columns had not already credited: a form that is not offered has no
  * field the grid does not draw. That is why an
- * undeclared `inlineMode` (the renderer's `'grid'` default for an absent
- * `inlineEdit`) is passed as `undefined` without changing the verdict.
+ * undeclared `inlineMode` (the renderer's `'grid'` default for a placing
+ * group with no `inlineEdit`) is passed as `undefined` without changing the verdict.
  *
  * [#41581] The columns may also be AUTHORED: a placed relationship's
- * `inlineColumns` in the `'grid'` factor, which objectui's
+ * `formColumns` in the `'grid'` factor, which objectui's
  * `attachInlineSubforms` pairs with this same derived form list. There the
  * predicate does decide — the form is offered exactly when a derived form
  * field is missing from the authored columns by name — so that caller passes
@@ -1029,7 +1036,7 @@ function creditDerivedRowForm(
  *     columns. So the predicate decides exactly, and an omitted mode offers
  *     the form only when the list names a field the grid does not draw.
  *   - **Derived** — anything else. A declared `inlineMode` is kept, and an
- *     omitted one is resolved from the relationship's `inlineEdit`, else
+ *     omitted one is resolved from the placing group's `inlineEdit`, else
  *     `'grid'` (#41410) — this rule does not follow that resolution, so
  *     with an omitted mode the list is credited as drawn. With a declared
  *     mode the predicate decides whenever the grid's columns are known: authored
@@ -1040,7 +1047,7 @@ function creditDerivedRowForm(
  *
  * A list the form is never offered for names only fields the grid already
  * draws, and draws none of them itself: a carrier a removal must clean, as
- * `inlineColumns` is on a field that does not set `inlineEdit`. A name the child does not declare is counted
+ * a placing group's `formColumns` is where no group may place the child. A name the child does not declare is counted
  * unresolved.
  */
 function creditAuthoredRowForm(
@@ -1282,6 +1289,42 @@ function walk(
 /** The keys of a FIELD declaration that describe the field itself, never a reference to another. */
 const FIELD_SELF_KEYS: ReadonlySet<string> = new Set(['name', 'label', 'type', 'reference']);
 
+/** [#41414] The keys of a placing group that name fields of the child it places. */
+const PLACED_GRID_CHILD_KEYS = ['formColumns', 'amountField'] as const;
+
+/** [#41414] A field group with its child-naming grid keys left out (see {@link walkObject}). */
+function withoutPlacedGridKeys(group: unknown): unknown {
+  if (!isRec(group) || typeof group.relatedList !== 'string') return group;
+  const rest: AnyRec = { ...group };
+  for (const key of PLACED_GRID_CHILD_KEYS) delete rest[key];
+  return rest;
+}
+
+/**
+ * [#41414] The first of `parent`'s served field groups that names the
+ * relationship `child.field` (a bare child name names every FK of that child,
+ * `object.field` one), with its config path: the parent's own group at its
+ * index, else a group an extension places, addressed by its key.
+ */
+function placingGroupSite(
+  ledger: ConsumerLedger,
+  parent: string,
+  child: string,
+  field: string,
+): { group: AnyRec; path: string } | undefined {
+  const served = ledger.fieldGroupsByObject.get(parent);
+  if (!Array.isArray(served)) return undefined;
+  const group = served.find((g) => isRec(g) && fieldGroupsPlaceRelationship([g], child, field));
+  if (!isRec(group)) return undefined;
+  const owner = ledger.objectEntryByName.get(parent);
+  const own = owner && Array.isArray(owner.rec.fieldGroups) ? owner.rec.fieldGroups.indexOf(group) : -1;
+  const key = strName(group.key) ?? '?';
+  const path = owner && own !== -1
+    ? `${owner.path}.fieldGroups[${own}]`
+    : `objectExtensions(${parent}).fieldGroups(${key})`;
+  return { group, path };
+}
+
 /**
  * Walk one object's declaration with the object as context: everything it
  * carries besides its field map, then each field's own body (a formula reads
@@ -1291,7 +1334,28 @@ const FIELD_SELF_KEYS: ReadonlySet<string> = new Set(['name', 'label', 'type', '
 function walkObject(ledger: ConsumerLedger, obj: AnyRec, objectName: string, objPath: string, fieldsPath: string): void {
   for (const [key, value] of Object.entries(obj)) {
     if (key === 'fields' || key === 'name') continue;
-    walk(ledger, value, objectName, 'objects', `${objPath}.${key}`, [key], key);
+    // [#41414] A placing group's `formColumns` and `amountField` name fields
+    // of the CHILD, not of this object: the child's relationship credits them
+    // (below), so the general walk of this object leaves them out.
+    const read = key === 'fieldGroups' && Array.isArray(value) ? value.map(withoutPlacedGridKeys) : value;
+    walk(ledger, read, objectName, 'objects', `${objPath}.${key}`, [key], key);
+  }
+  // [#41414] An own placing group the served arrangement leaves out (a
+  // `.custom` extension's `fieldGroups` replaces the parent's) draws no grid:
+  // its child-naming keys are a carrier a removal must clean.
+  const served = ledger.fieldGroupsByObject.get(objectName);
+  if (Array.isArray(obj.fieldGroups)) {
+    obj.fieldGroups.forEach((group: unknown, i: number) => {
+      if (!isRec(group) || typeof group.relatedList !== 'string') return;
+      if (Array.isArray(served) && served.includes(group)) return;
+      const child = group.relatedList.split('.')[0];
+      const at = `${objPath}.fieldGroups[${i}]`;
+      creditInlineGridColumns(ledger, group.formColumns, child, 'carrier', 'objects', `${at}.formColumns`);
+      const amountField = strName(group.amountField);
+      if (amountField && ledger.declares(child, amountField)) {
+        ledger.record(child, amountField, { root: 'objects', path: `${at}.amountField`, kind: 'carrier' });
+      }
+    });
   }
   for (const { rec: field, path: fieldPath } of collectionEntries(obj.fields, fieldsPath)) {
     // [#18550] The target through the ONE arbiter: `strName` answered
@@ -1321,7 +1385,7 @@ function walkObject(ledger: ConsumerLedger, obj: AnyRec, objectName: string, obj
     // [#20929] The grid's columns name fields of THIS object, the child. The
     // grid exists only where a field group of the PARENT places this
     // relationship (objectstack#35889: `fieldGroups[].relatedList`, no longer
-    // the FK's own `inlineEdit`), which is what objectui's
+    // the FK's retired `inlineEdit`), which is what objectui's
     // `attachInlineSubforms` reads. Without it the columns name the field and
     // draw nothing, so they are a carrier a removal must clean, not a consumer.
     const fieldName = strName(field.name);
@@ -1331,15 +1395,36 @@ function walkObject(ledger: ConsumerLedger, obj: AnyRec, objectName: string, obj
       !!reference &&
       isGroupPlaceableRelationship(field) &&
       fieldGroupsPlaceRelationship(ledger.fieldGroupsByObject.get(reference), objectName, fieldName);
-    creditInlineGridColumns(
-      ledger,
-      field.inlineColumns,
-      objectName,
-      formInlined ? 'display' : 'carrier',
-      'objects',
-      `${fieldPath}.inlineColumns`,
-    );
-    // [#20951] With no authored `inlineColumns`, the parent's form still draws
+    // [#41414] The grid's layout is the placing group's: `formColumns`,
+    // `inlineEdit` and `amountField` on the PARENT's group that names this
+    // relationship (the FK's `inlineColumns` / `inlineEdit` /
+    // `inlineAmountField` were retired in spec 19.1.0). A group that names a
+    // relationship no group may place draws nothing, so its columns are a
+    // carrier.
+    const placing = fieldName !== undefined && reference
+      ? placingGroupSite(ledger, reference, objectName, fieldName)
+      : undefined;
+    const formColumns = placing?.group.formColumns;
+    const formFactor = formFactorOf(placing?.group.inlineEdit);
+    if (placing) {
+      creditInlineGridColumns(
+        ledger,
+        formColumns,
+        objectName,
+        formInlined ? 'display' : 'carrier',
+        'objects',
+        `${placing.path}.formColumns`,
+      );
+      const amountField = strName(placing.group.amountField);
+      if (amountField && ledger.declares(objectName, amountField)) {
+        ledger.record(objectName, amountField, {
+          root: 'objects',
+          path: `${placing.path}.amountField`,
+          kind: formInlined ? 'display' : 'carrier',
+        });
+      }
+    }
+    // [#20951] With no authored `formColumns`, the parent's form still draws
     // a grid of THIS object: the derived columns.
     if (formInlined) {
       // [#21091] The relationship itself is the grid's join key: the renderer
@@ -1350,13 +1435,13 @@ function walkObject(ledger: ConsumerLedger, obj: AnyRec, objectName: string, obj
       // [#32256] So is the grid's line-position field on THIS object, authored
       // columns or derived.
       creditInlineGridSortField(ledger, objectName, 'objects', fieldPath);
-      if (!hasAuthoredColumns(field.inlineColumns)) {
+      if (!hasAuthoredColumns(formColumns)) {
         // [#21091] The derived grid's per-row expand form draws more of THIS
         // object. An explicit `grid` / `form` is the form factor; anything
         // else is the renderer's `'grid'` default, passed here as undefined.
-        const rowForm = { inlineMode: formFactorOf(field.inlineEdit) };
+        const rowForm = { inlineMode: formFactor };
         creditDerivedInlineGrid(ledger, objectName, fieldName, rowForm, 'objects', fieldPath);
-      } else if (formFactorOf(field.inlineEdit) !== 'form') {
+      } else if (formFactor !== 'form') {
         // [#41581] An authored grid in the `'grid'` factor (declared, or the
         // renderer's default for anything but `'form'`) still offers each row
         // the DERIVED row form: objectui's `attachInlineSubforms` attaches
@@ -1367,7 +1452,7 @@ function walkObject(ledger: ConsumerLedger, obj: AnyRec, objectName: string, obj
         // form opens with no field list, the boundary this rule leaves open.
         const childFields = ledger.fieldMapByObject.get(objectName);
         if (childFields !== undefined) {
-          const columns = field.inlineColumns as unknown[];
+          const columns = formColumns as unknown[];
           creditDerivedRowForm(ledger, objectName, childFields, fieldName, 'grid', columns, 'objects', fieldPath);
         }
       }
@@ -1469,8 +1554,8 @@ const ROW_WILDCARD = '*';
  *     join (`compileDataset` refuses the dataset, `dataset-field-not-included`
  *     reports it). The door reads nothing, so each field the path does name
  *     is a carrier a removal must clean — the rule's word for a site that
- *     names a field and reads it nowhere, as an `inlineColumns` entry with no
- *     `inlineEdit` is — and none is credited as read.
+ *     names a field and reads it nowhere, as a `formColumns` entry of a group
+ *     that may not place its child is — and none is credited as read.
  *   - **Not judgeable** — the graph cannot answer for some prefix (an object
  *     this stack does not define, a hop through an injected column, a
  *     relationship with no target), and none is refused. The fields it does
@@ -1587,6 +1672,10 @@ export function validateFieldConsumers(stack: AnyRec): FieldConsumerFinding[] {
   const declared: Declared[] = [];
 
   const objectEntries = collectionEntries(stack.objects, 'objects');
+  for (const entry of objectEntries) {
+    const name = strName(entry.rec.name);
+    if (name && !ledger.objectEntryByName.has(name)) ledger.objectEntryByName.set(name, entry);
+  }
   for (const { rec: obj, path: objPath } of objectEntries) {
     const objectName = strName(obj.name);
     if (!objectName || !obj.fields || typeof obj.fields !== 'object') continue;

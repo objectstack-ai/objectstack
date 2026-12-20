@@ -146,7 +146,17 @@ export const ExpenseReport = ObjectSchema.create({
   // its totals on the record page, and inlines it in the New / Edit form.
   fieldGroups: [
     { key: 'report', label: 'Report' },
-    { key: 'lines', label: 'Expense Lines', relatedList: 'showcase_expense_line' },
+    {
+      key: 'lines',
+      label: 'Expense Lines',
+      relatedList: 'showcase_expense_line',
+      // Thin, high-volume line items → the editable grid form factor. The
+      // report's filtered summaries recompute as rows are saved in this grid.
+      inlineEdit: 'grid',
+      // The grid's totals line sums this column; a total is drawn only where
+      // it is declared (ruling 7720512413).
+      amountField: 'amount',
+    },
     { key: 'totals', label: 'Totals' },
   ],
 });
@@ -170,13 +180,6 @@ export const ExpenseLine = ObjectSchema.create({
       label: 'Report',
       required: true,
       deleteBehavior: 'cascade',
-      // Thin, high-volume line items → the editable grid form factor. The
-      // report's filtered summaries recompute as rows are saved in this grid.
-      inlineEdit: 'grid',
-      inlineTitle: 'Expense Lines',
-      // The grid's totals line sums this column; a total is drawn only where
-      // it is declared (ruling 7720512413).
-      inlineAmountField: 'amount',
     }),
     merchant: Field.text({ label: 'Merchant', required: true, maxLength: 120 }),
     category: Field.select({

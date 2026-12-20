@@ -31,7 +31,17 @@
  *    (`isGuestDoorRequestedPermissionSet`), whose composed content carries a
  *    bit that audience may not hold (`describeAnchorForbiddenBits`);
  *  - `400 VALIDATION_ERROR`: a set no adjustment targets — a platform set, a
- *    set the environment or the customer authored (edited directly).
+ *    set the environment or the customer authored (edited directly);
+ *  - `400 VALIDATION_ERROR` (`reason: 'hierarchy_scope_unenforced'`): a cell
+ *    the request changes to a hierarchy depth (`readScope` / `writeScope` of
+ *    `unit`, `unit_and_below`, `own_and_reports`, ADR-0057 D1) on a runtime
+ *    that cannot enforce one — the protocol's `hierarchyResolverMounted()`
+ *    does not answer `true`, so discovery's `capabilities.hierarchyScopes`
+ *    reads `false` (ADR-0168 R12). The sentence is the publish gate's
+ *    (`hierarchyScopeUnenforcedSentence`), on a save and a dry run alike.
+ *    Only the derived difference is judged: a depth the app's own set ships
+ *    and the request leaves as it is stays out of the row, so it is not
+ *    refused, and restoring every cell is never refused.
  *
  * ## Every other widening is confirmed, never refused
  *
@@ -48,24 +58,31 @@
  * (`@objectstack/metadata-protocol`), the only write of the row the generic
  * item doors let through: any other save, publish, restore, delete or commit
  * revert of a changed row is refused there and pointed here (ADR-0168 D3.3).
- * A row to store is saved as a draft of the pair and published with the
- * request's `note` and the caller as actor, so the version the publish
- * writes to `sys_metadata_history` carries both (`change_note`,
- * `recorded_by`); the item doors judge the row as they judge any save
- * (`permissionExtensionItemRefusal`). An emptied row is deleted through the
- * delete door. A pending draft of the row the door did not write is never
- * published over nor left behind a deletion: the request is refused `409`
- * until it is discarded (a generic publish of it is refused unless it changes
- * nothing).
+ * A row to store is saved `active` in one write carrying the request's
+ * `note` and the caller as actor, so the one version the save writes to
+ * `sys_metadata_history` carries both (`change_note`, `recorded_by`); the
+ * item doors judge the row as they judge any save
+ * (`permissionExtensionItemRefusal`), and the door asks that gate first,
+ * before it ensures the app's pair, so a refused first adjustment installs no
+ * pair either. An emptied row (restoring every cell)
+ * is deleted through the delete door, and the deletion's history row carries
+ * the note too: the request's, or a sentence saying the set is the app's
+ * again. A pending draft of the row the door did not write is not left
+ * beside the door's write: the request is refused `409` until it is
+ * discarded (a generic publish of it is refused unless it changes nothing).
+ * The one exception is a race: a draft stored between the door's
+ * pending-draft check and its write stays pending, since an active save does
+ * not touch a draft. A generic door stores only a draft equal to the
+ * then-published row, so once the door's write lands that draft differs from
+ * the published row: its generic publish is refused by the Setup-only judge,
+ * and the next Setup save answers `409` until it is discarded.
  *
  * Every write is pinned (ADR-0008) to the row the difference was worked out
  * against: the pair's active row is read back and must carry the cells the
- * catalog composed, the draft save asserts no draft is pending
- * (`parentVersion: null`), and the publish names both the draft it wrote
- * (`draftVersion`) and the active row it replaces (`parentVersion`), as the
- * deletion names the row it removes. Another writer in between answers `409`
- * and nothing of this request stays: a publish that fails discards the
- * door's own draft, so the next request is not refused over it.
+ * catalog composed, and the save names the active row it replaces
+ * (`parentVersion`; `null` when there is none), as the deletion names the
+ * row it removes. Another writer in between answers `409` and nothing of
+ * this request is written.
  *
  * ## The answer (save and dry run)
  *
@@ -85,12 +102,16 @@
 import {
     PermissionSetAdjustmentRequestSchema,
     describeAnchorForbiddenBits,
+    findHierarchyScopeGrants,
     type PermissionExtensionParsed,
     type PermissionSetAdjustmentAnswerParsed,
     type PermissionSetAdjustmentHoldersParsed,
 } from '@objectstack/spec/security';
 import { customizationPackageId } from '@objectstack/spec/kernel';
 import { metaWriteCapabilityVerdict, walledCatalogWriteVerdict } from '@objectstack/metadata-core';
+import {
+    HIERARCHY_SCOPE_CAPABILITY_REQUIRED, hierarchyScopeUnenforcedSentence, permissionExtensionItemRefusal,
+} from '@objectstack/metadata-protocol';
 import {
     PERMISSION_EXTENSION_TYPE,
     adjustablePermissionSetOwner,
@@ -164,6 +185,47 @@ interface AdjustmentProtocol {
     }): Promise<unknown>;
     getMetaItem?(request: AnyRecord): Promise<unknown>;
     ensureCustomizationPackage?(request: { basePackageId: string }): Promise<{ packageId: string; created: boolean }>;
+    /** Is a hierarchy resolver mounted? The publish gate's predicate, which discovery's `hierarchyScopes` reads too. */
+    hierarchyResolverMounted?(): boolean | undefined;
+}
+
+/**
+ * [ADR-0057 D1, ADR-0168 R12] The refusal of a changed hierarchy depth on a
+ * runtime that cannot enforce one, or `undefined` when nothing refuses.
+ * `cells` is the derived difference (the row's object cells): a scope cell is
+ * there only when it differs from the app's, so a depth the app ships and the
+ * request leaves untouched is never judged. Enforced only when the protocol
+ * answers `true`: no protocol, or a predicate that cannot answer, refuses —
+ * the reading discovery gives the same runtime (`hierarchyScopes: false`).
+ * The protocol is resolved only when a changed cell names a depth, so a
+ * request without one asks nothing more than it did.
+ */
+async function hierarchyScopeRefusal(
+    deps: DomainHandlerDeps,
+    name: string,
+    cells: Record<string, unknown> | undefined,
+    resolveProtocol: () => Promise<AdjustmentProtocol | undefined>,
+): Promise<HttpDispatcherResult | undefined> {
+    const grants = findHierarchyScopeGrants([{ name, objects: cells ?? {} }]);
+    if (grants.length === 0) return undefined;
+    const protocol = await resolveProtocol();
+    if (protocol?.hierarchyResolverMounted?.() === true) return undefined;
+    const first = grants[0]!;
+    const sentences = grants.map((g) => hierarchyScopeUnenforcedSentence(g.finding)).join(' ');
+    return {
+        handled: true,
+        response: deps.error(
+            `${sentences} Set ${grants.length === 1 ? `${first.key} on '${first.object}'` : 'each of these cells'} to 'own' or 'org', `
+            + 'or adjust this set on a runtime that mounts the enterprise hierarchy resolver (`hierarchy-security`). Nothing was saved.',
+            400,
+            {
+                code: 'VALIDATION_ERROR',
+                reason: 'hierarchy_scope_unenforced',
+                rule: HIERARCHY_SCOPE_CAPABILITY_REQUIRED,
+                path: `objects.${first.object}.${first.key}`,
+            },
+        ),
+    };
 }
 
 /** Who holds the set, in a sentence for the floor's refusal. */
@@ -354,6 +416,11 @@ export async function handlePermissionSetAdjustmentWrite(
         }
         const derivation = derived.derivation;
 
+        // ── a hierarchy depth this runtime cannot enforce (save and dry run) ─
+        const unenforced = await hierarchyScopeRefusal(deps, name, derivation.cells.objects,
+            () => deps.resolveServiceOrLoud(context, 'protocol'));
+        if (unenforced) return unenforced;
+
         // ── who holds the set: the floor and the confirmation's notes ──────
         let holders: PermissionSetAdjustmentHoldersParsed;
         try {
@@ -444,6 +511,13 @@ export async function handlePermissionSetAdjustmentWrite(
         if (typeof protocol?.writePermissionSetAdjustment !== 'function') {
             return { handled: true, response: deps.error('The metadata protocol is not available, so nothing can be saved.', 503, { code: 'SERVICE_UNAVAILABLE' }) };
         }
+        // The row's own gate, before the pair is ensured: the save judges the
+        // row again, and a difference it refuses leaves nothing behind — not
+        // even the empty pair a first adjustment would otherwise install.
+        if (outcome !== 'deleted' && row !== null) {
+            const refused = permissionExtensionItemRefusal(PERMISSION_EXTENSION_TYPE, { item: row, name, binding: pair, registry });
+            if (refused) throw refused;
+        }
         const actorId = typeof ec?.userId === 'string' && ec.userId !== '' ? ec.userId as string : undefined;
         const pairInstalled = registry.getPackage?.(pair) !== undefined;
         if (!pairInstalled && outcome !== 'deleted') {
@@ -469,9 +543,9 @@ export async function handlePermissionSetAdjustmentWrite(
         if (stored?.status !== 'unreadable' && !sameCells(live.item, stored?.status === 'adjusted' ? stored.extension : null)) {
             return changedMeanwhile(deps, name, pair);
         }
-        const note = outcome === 'deleted' ? undefined : request.note?.trim() || `Permission set '${name}' adjusted: ${describeCells(
+        const note = request.note?.trim() || (outcome === 'deleted' ? `Permission set '${name}' restored to the app's own.` : `Permission set '${name}' adjusted: ${describeCells(
             summary.cells.filter((c) => c.source !== 'app').map((c) => ({ kind: c.kind, target: c.target, ...(c.cell ? { cell: c.cell } : {}), from: undefined, to: c.value })),
-        )}.`;
+        )}.`);
         // The protocol's one write of the row: the generic item doors refuse
         // any other write of it (ADR-0168 D3.3), so this is the only one.
         await protocol.writePermissionSetAdjustment({

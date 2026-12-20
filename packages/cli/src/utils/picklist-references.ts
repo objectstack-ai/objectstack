@@ -522,8 +522,10 @@ export function judgePicklistReferences(parsed: AnyRec): PicklistReferenceJudgem
  * list's top-level index. ⛔ Never re-derived or re-worded here.
  *
  * A residual picklist that a field DOES name is not this judge's: a residual
- * object's field makes that object listed and not served at boot, and a
- * body's field is {@link PICKLIST_REFERENCE_UNKNOWN} above.
+ * object's field makes that object listed and not served at boot, a residual
+ * `objectExtensions` entry's field makes the boot skip that entry with a
+ * warning naming the list, and a body's field is
+ * {@link PICKLIST_REFERENCE_UNKNOWN} above.
  */
 function findUnreferencedResidualPicklists(parsed: AnyRec): AuthoringFinding[] {
   if (parsed.packages === undefined) return [];

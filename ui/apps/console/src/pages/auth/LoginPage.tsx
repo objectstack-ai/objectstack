@@ -102,7 +102,13 @@ import {
   ssoCallbackTechnicalDetail,
   type AccessDeniedExits,
 } from './ssoCallbackRefusal';
-import { decideDirectSignIn, directSignInStartUrl } from './directSignIn';
+import {
+  decideDirectSignIn,
+  directSignInStartUrl,
+  isWrongAccountRefusal,
+  notePromptLoginStart,
+  readPromptLoginRestart,
+} from './directSignIn';
 import { useHandoffClientName } from './handoffClientName';
 // Was module-private here; lifted to a shared module so `SetupPage` (whose
 // first-run exits went without it) and `RegisterPage` (which had copied it)
@@ -316,26 +322,34 @@ export function LoginPage() {
   // signed-out visitor straight to the identity provider; `hold`,
   // `incomplete` and `signedOut` (an explicit sign-out in this tab) draw the
   // page with a sign-in button instead (the loop guard); `off`, `local` and
-  // `handoff` draw today's page.
-  const directSignIn =
+  // `handoff` draw today's page. `restart` starts again with `prompt=login`
+  // after the provider refused the account, once (the tab's note, read on
+  // arrival); a note that cannot be kept holds instead.
+  const [promptLoginRestarted] = useState(readPromptLoginRestart);
+  const [restartUnnoted, setRestartUnnoted] = useState(false);
+  const directSignInDecision =
     configRead === 'known' && typeof window !== 'undefined'
       ? decideDirectSignIn({
           features: authConfig?.features,
           search: window.location.search,
           signedOut: sessionEndedBySignOut,
+          promptLoginRestarted,
         })
       : 'off';
+  const directSignIn = directSignInDecision === 'restart' && restartUnnoted ? 'hold' : directSignInDecision;
   const directSignInStartedRef = useRef(false);
-  const startDirectSignIn = () => {
+  const startDirectSignIn = (promptLogin = false): boolean => {
+    if (!notePromptLoginStart(promptLogin) && promptLogin && directSignIn === 'restart') return false;
     directSignInStartedRef.current = true;
     window.location.replace(
-      directSignInStartUrl(AUTH_URL, window.location.pathname, window.location.search),
+      directSignInStartUrl(AUTH_URL, window.location.pathname, window.location.search, { promptLogin }),
     );
+    return true;
   };
   useEffect(() => {
-    if (directSignIn !== 'start' || !hasBootstrapped || !signInNeeded) return;
+    if ((directSignIn !== 'start' && directSignIn !== 'restart') || !hasBootstrapped || !signInNeeded) return;
     if (directSignInStartedRef.current) return;
-    startDirectSignIn();
+    if (!startDirectSignIn(directSignIn === 'restart')) setRestartUnnoted(true);
   }, [directSignIn, hasBootstrapped, signInNeeded]);
   const directSignInRetry =
     directSignIn === 'hold' || directSignIn === 'incomplete' || directSignIn === 'signedOut';
@@ -455,7 +469,7 @@ export function LoginPage() {
     formSignInStep,
   ]);
 
-  if ((isLoading && !hasBootstrapped) || !signInNeeded || directSignIn === 'start') {
+  if ((isLoading && !hasBootstrapped) || !signInNeeded || directSignIn === 'start' || directSignIn === 'restart') {
     return (
       <AuthLayout>
         <div className="flex flex-col items-center gap-3 py-10 text-sm text-muted-foreground">
@@ -565,7 +579,9 @@ export function LoginPage() {
               onRetry={retryConfigRead}
             />
           ) : directSignInRetry ? (
-            <DirectSignInRetry onRetry={startDirectSignIn} />
+            <DirectSignInRetry
+              onRetry={() => startDirectSignIn(isWrongAccountRefusal(authConfig?.features, window.location.search))}
+            />
           ) : invitationGone ? (
             <InvitationGoneNotice />
           ) : (

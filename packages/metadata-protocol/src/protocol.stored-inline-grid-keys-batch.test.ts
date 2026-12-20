@@ -1,0 +1,247 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * #41414 (contract L2 S1 on PR #42201): the two doors that read every stored
+ * object row together hand a stored child row's `inlineEdit` /
+ * `inlineColumns` / `inlineAmountField` to the parent row's placing field
+ * group, instead of deleting them as a one-row read must.
+ *
+ *   - the boot hydration (`loadMetaFromDb`) registers the parent with the
+ *     values on its group, and the child without them; nothing is written;
+ *   - the stored pass (`migrateStoredMetadata`) previews both rows as pending,
+ *     the parent's notices naming the child's values, and `--apply` re-saves
+ *     both rows through the save door.
+ *
+ * Each over the three cases the review named: parent in the same package,
+ * parent stored elsewhere (another package of the environment), and no
+ * placing group (nothing moves; the child's keys are deleted).
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// The protocol's diagnostics load `@objectstack/lint` with a dynamic
+// `import()` (`metadata-diagnostics.ts`). Paid here, at collection, so no
+// case's `testTimeout` window pays that first load
+// (`scripts/check-test-source-alias.mjs`, "The source reach").
+import '@objectstack/lint';
+import { assertEngineDeleteDispatch, assertEngineFindOnePredicate, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
+import { ObjectStackProtocolImplementation } from './protocol.js';
+
+const LINES = { key: 'lines', label: 'Lines', relatedList: 'bp_order_line' };
+const MOVED = { inlineEdit: 'form', formColumns: [{ name: 'product' }, { name: 'qty' }], amountField: 'amount' };
+
+const parentBody = (fieldGroups: unknown[]) => ({
+    name: 'bp_order',
+    label: 'Order',
+    fields: { name: { type: 'text', label: 'Name' } },
+    fieldGroups,
+});
+
+const CHILD_BODY = {
+    name: 'bp_order_line',
+    label: 'Order Line',
+    fields: {
+        product: { type: 'text', label: 'Product' },
+        qty: { type: 'number', label: 'Qty' },
+        amount: { type: 'number', label: 'Amount' },
+        order: {
+            type: 'master_detail',
+            label: 'Order',
+            reference: 'bp_order',
+            inlineEdit: 'form',
+            inlineColumns: [{ name: 'product' }, { name: 'qty' }],
+            inlineAmountField: 'amount',
+        },
+    },
+};
+
+const BARE_FK = { type: 'master_detail', label: 'Order', reference: 'bp_order' };
+
+function matches(r: Record<string, any>, where: Record<string, unknown>): boolean {
+    for (const [k, v] of Object.entries(where)) {
+        if (v === undefined) continue;
+        if (k.startsWith('$')) throw new Error(`fake driver: unsupported operator ${k}`);
+        if ((r[k] ?? null) !== v) return false;
+    }
+    return true;
+}
+
+function makeEngine(seed: Array<{ name: string; body: Record<string, unknown>; packageId: string | null; type?: string }>) {
+    let nextId = 0;
+    const tables = new Map<string, Record<string, any>[]>();
+    tables.set('sys_metadata', seed.map(({ name, body, packageId, type }) => ({
+        id: `r_${++nextId}`,
+        type: type ?? 'object',
+        name,
+        package_id: packageId,
+        state: 'active',
+        checksum: `sha256:seed_${nextId}`,
+        metadata: JSON.stringify(body),
+    })));
+    const rowsOf = (t: string) => {
+        let rows = tables.get(t);
+        if (!rows) tables.set(t, (rows = []));
+        return rows;
+    };
+    const registered = new Map<string, any>();
+    const engine: any = {
+        async find(t: string, opts?: { where?: Record<string, unknown>; limit?: number }) {
+            const rows = rowsOf(t).filter((r) => matches(r, opts?.where ?? {}));
+            return typeof opts?.limit === 'number' ? rows.slice(0, opts.limit) : rows;
+        },
+        async findOne(t: string, opts?: { where?: Record<string, unknown> }) {
+            assertEngineFindOnePredicate(t, opts);
+            return rowsOf(t).find((r) => matches(r, opts?.where ?? {})) ?? null;
+        },
+        async insert(t: string, row: Record<string, any>) {
+            const withId = { id: row.id ?? `r_${++nextId}`, ...row };
+            rowsOf(t).push(withId);
+            return withId;
+        },
+        async update(t: string, patch: Record<string, any>, opts: { where: Record<string, unknown> }) {
+            assertEngineUpdateDispatch(patch, opts);
+            const target = rowsOf(t).find((r) => matches(r, opts.where));
+            if (target) Object.assign(target, patch);
+            return target ?? { id: 'x' };
+        },
+        async delete(_t: string, opts?: Record<string, unknown>) {
+            assertEngineDeleteDispatch(opts);
+            return { deleted: 0 };
+        },
+        registry: {
+            listItems: () => [],
+            isPackageDisabled: () => false,
+            registerItem: () => { /* no-op */ },
+            registerObject: (schema: any) => {
+                registered.set(schema.name, schema);
+                return schema.name;
+            },
+            getItem: () => undefined,
+            getArtifactItem: () => undefined,
+        },
+    };
+    const stored = () => new Map(rowsOf('sys_metadata').map((r) => [r.name as string, JSON.parse(r.metadata)]));
+    return { engine, registered, stored };
+}
+
+const CASES = [
+    { label: 'parent in the same package', child: 'com.acme.sales', parent: 'com.acme.sales' },
+    { label: 'parent stored elsewhere (another package)', child: 'com.acme.sales', parent: 'com.acme.core' },
+] as const;
+
+describe('loadMetaFromDb — stored object rows hydrate as one batch (#41414)', () => {
+    beforeEach(() => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    for (const c of CASES) {
+        it(`${c.label}: the parent registers with the values on its group, the child without them; nothing is written`, async () => {
+            const { engine, registered, stored } = makeEngine([
+                { name: 'bp_order_line', body: CHILD_BODY, packageId: c.child },
+                { name: 'bp_order', body: parentBody([LINES]), packageId: c.parent },
+            ]);
+            const before = stored();
+            const result = await new ObjectStackProtocolImplementation(engine).loadMetaFromDb();
+            expect(result.errors).toBe(0);
+            expect(registered.get('bp_order')?.fieldGroups?.[0]).toMatchObject({ ...LINES, ...MOVED });
+            expect(registered.get('bp_order_line')?.fields?.order).toMatchObject(BARE_FK);
+            expect(registered.get('bp_order_line')?.fields?.order).not.toHaveProperty('inlineEdit');
+            expect(stored()).toEqual(before);
+        });
+    }
+
+    it('no placing group: the child registers without the keys, the parent as stored', async () => {
+        const plain = parentBody([{ key: 'info', label: 'Info' }]);
+        const { engine, registered } = makeEngine([
+            { name: 'bp_order_line', body: CHILD_BODY, packageId: null },
+            { name: 'bp_order', body: plain, packageId: null },
+        ]);
+        await new ObjectStackProtocolImplementation(engine).loadMetaFromDb();
+        expect(registered.get('bp_order')?.fieldGroups).toEqual(plain.fieldGroups);
+        expect(registered.get('bp_order_line')?.fields?.order).not.toHaveProperty('inlineColumns');
+    });
+});
+
+describe('migrateStoredMetadata — the parent row is rewritten with the moved values (#41414)', () => {
+    for (const c of CASES) {
+        it(`${c.label}: preview names the move on both rows; --apply re-saves both`, async () => {
+            const { engine, stored } = makeEngine([
+                { name: 'bp_order_line', body: CHILD_BODY, packageId: c.child },
+                { name: 'bp_order', body: parentBody([LINES]), packageId: c.parent },
+            ]);
+            const protocol = new ObjectStackProtocolImplementation(engine);
+
+            const preview = await protocol.migrateStoredMetadata();
+            const parentRow = preview.rows.find((r) => r.name === 'bp_order');
+            expect(parentRow?.outcome).toBe('pending');
+            expect(parentRow?.notices.map((n) => n.to)).toEqual([
+                "inlineEdit on the field group 'lines'",
+                "formColumns on the field group 'lines'",
+                "amountField on the field group 'lines'",
+            ]);
+            expect(preview.rows.find((r) => r.name === 'bp_order_line')?.outcome).toBe('pending');
+
+            const applied = await protocol.migrateStoredMetadata({ apply: true });
+            expect(applied.failed).toBe(0);
+            expect(applied.rewritten).toBe(2);
+            const rows = stored();
+            expect(rows.get('bp_order').fieldGroups[0]).toEqual({ ...LINES, ...MOVED });
+            expect(rows.get('bp_order_line').fields.order).toEqual(BARE_FK);
+
+            const again = await protocol.migrateStoredMetadata();
+            expect(again.pending).toBe(0);
+        });
+    }
+
+    it('no placing group: the parent stays canonical, the child drops the keys with the add-a-group notice', async () => {
+        const plain = parentBody([{ key: 'info', label: 'Info' }]);
+        const { engine, stored } = makeEngine([
+            { name: 'bp_order_line', body: CHILD_BODY, packageId: null },
+            { name: 'bp_order', body: plain, packageId: null },
+        ]);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        const preview = await protocol.migrateStoredMetadata();
+        expect(preview.rows.find((r) => r.name === 'bp_order')).toBeUndefined();
+        const childRow = preview.rows.find((r) => r.name === 'bp_order_line');
+        expect(childRow?.outcome).toBe('pending');
+        expect(childRow?.notices.map((n) => n.to).join('\n')).toContain('(removed: write');
+
+        await protocol.migrateStoredMetadata({ apply: true });
+        expect(stored().get('bp_order')).toEqual(plain);
+        expect(stored().get('bp_order_line').fields.order).toEqual(BARE_FK);
+    });
+});
+
+describe('migrateStoredMetadata — a stored translation row\'s FK title string moves onto the parent\'s key (#41414 PR 2b)', () => {
+    beforeEach(() => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    const TITLED_CHILD = {
+        name: 'bp_order_line',
+        label: 'Order Line',
+        fields: { order: { type: 'master_detail', label: 'Order', reference: 'bp_order', inlineTitle: 'Line Items' } },
+    };
+    const ZH = { name: 'zh', locale: 'zh-CN', objects: { bp_order_line: { fields: { order: { label: '订单', inlineTitle: '明细' } } } } };
+
+    it('reads the object rows beside it: preview names the move, --apply re-saves the row with the string on the section key', async () => {
+        const { engine, stored } = makeEngine([
+            { name: 'bp_order_line', body: TITLED_CHILD, packageId: 'com.acme.sales' },
+            { name: 'bp_order', body: parentBody([LINES]), packageId: 'com.acme.core' },
+            { name: 'zh', body: ZH, packageId: 'com.acme.sales', type: 'translation' },
+        ]);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        const preview = await protocol.migrateStoredMetadata();
+        const row = preview.rows.find((r) => r.name === 'zh');
+        expect(row?.outcome).toBe('pending');
+        expect(row?.notices.map((n) => n.path)).toContain('translations[0].objects.bp_order._sections.lines.label');
+
+        const applied = await protocol.migrateStoredMetadata({ apply: true });
+        expect(applied.rows.filter((r) => r.outcome === 'failed'), JSON.stringify(applied.rows.filter((r) => r.outcome === 'failed'))).toEqual([]);
+        const bundle = stored().get('zh');
+        expect(bundle.objects.bp_order._sections.lines.label).toBe('明细');
+        expect(bundle.objects.bp_order_line.fields.order).toEqual({ label: '订单' });
+        expect(stored().get('bp_order').fieldGroups[0].label).toBe('Line Items');
+    });
+});

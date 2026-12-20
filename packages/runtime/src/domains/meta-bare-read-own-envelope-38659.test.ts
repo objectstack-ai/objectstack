@@ -840,3 +840,310 @@ describe('[#40387] a package-less stored doc row is taken down when a late insta
         expect(direct?.label, 'registry.getItem').toBe('bare entry');
     }, 120_000);
 });
+
+/**
+ * [#40496] Every holder-set change after the hydration, the ones #40387 left
+ * out included: a disable that leaves one of two holders, and the reverse
+ * transitions, which put a declined row back (a second holder installed or
+ * enabled beside it, its one holder uninstalled or disabled). Right after the
+ * registry verb, with no hydration between, every read naming no package
+ * answers as a fresh hydration would: the answers are read, the boot
+ * hydration is run again, and the two readings are equal, besides the doc
+ * each names. The row stays at rest.
+ *
+ * Beside a sole holder that is disabled, the registry holds the row as the
+ * environment's entry (as the hydration lays it), and the read doors withhold
+ * it with that holder (seat ruling 6882483833: the holder's customization,
+ * withheld with it): both HTTP doors answer 404, and the in-process read
+ * answers the withheld envelope those doors map to 404, as before this card
+ * and after a fresh hydration alike.
+ *
+ * FROM (origin/main 13a9a5f8, this rig, measured): after the disable of one
+ * of two holders the registry's getItem and resolveItem answered the row
+ * (`environment doc`, `_provenance` `org`) while the doors answered the other
+ * holder's doc; after a second holder's install beside a declined row the
+ * doors answered 409 RESOURCE_CONFLICT; after the one holder's uninstall the
+ * registry's two reads answered nothing; after its disable the registry
+ * answered the disabled holder's doc. A hydration changed each answer.
+ */
+describe('[#40496] every holder-set change after the hydration answers as a fresh hydration would', () => {
+    const live: Booted[] = [];
+    const bootCell = async (order: readonly string[], ships: readonly string[]) => {
+        const booted = await bootArtifactKernel(order, ships);
+        live.push(booted);
+        return booted;
+    };
+
+    afterAll(async () => {
+        for (const booted of live) {
+            if (booted.kernel.getState() === 'running') await booted.kernel.shutdown();
+            rmSync(booted.root, { recursive: true, force: true });
+        }
+    });
+
+    /** A package body shipping the doc, as a late install door hands it to the engine. */
+    const bodyOf = (id: string) => docBodyOf([id])(id).manifest;
+
+    const registryRead = (read: () => unknown) => {
+        try {
+            const item = read() as { label?: unknown; _packageId?: unknown; _provenance?: unknown } | undefined;
+            return { label: item?.label, packageId: item?._packageId, provenance: item?._provenance };
+        } catch (e) {
+            return { code: resolveThrownHttpError(e).code };
+        }
+    };
+
+    /** What every read naming no package answers: the doors on the three transports, and the registry's two reads. */
+    async function answersOf(booted: Booted) {
+        const doors = (await plainReads(booted)).map((answer) => {
+            const seen = envelopeOf(answer);
+            return [answer.door, seen.status, seen.status === 200 ? seen.label : errorCodeOf(answer.body), seen.packageId];
+        });
+        return {
+            doors,
+            getItem: registryRead(() => booted.engine.registry.getItem('doc', NAME)),
+            resolveItem: registryRead(() => booted.engine.registry.resolveItem('doc', NAME)),
+        };
+    }
+
+    type Expected = { registry: { label: string; packageId: string | undefined }; doors: ReadonlyArray<readonly [number, string | undefined, string | undefined]> };
+    const ENVIRONMENT_ROW = { label: 'environment doc', packageId: undefined };
+    const ENVIRONMENT: Expected = { registry: ENVIRONMENT_ROW, doors: [[200, 'environment doc', undefined], [200, 'environment doc', undefined], [200, 'environment doc', undefined]] };
+    const HOLDER = (id: string): Expected => ({ registry: { label: labelOf(id), packageId: id }, doors: [[200, labelOf(id), id], [200, labelOf(id), id], [200, labelOf(id), id]] });
+    /** The sole holder is disabled: the registry holds the row as the environment's entry, and the doors withhold it with the holder. */
+    const WITHHELD_WITH = (id: string): Expected => ({ registry: ENVIRONMENT_ROW, doors: [[404, 'RESOURCE_NOT_FOUND', undefined], [404, 'RESOURCE_NOT_FOUND', undefined], [200, undefined, id]] });
+
+    /** Right after `transition`, every read answers `expected`, and a fresh hydration changes none of them. The row stays at rest. */
+    async function expectAsFreshHydration(booted: Booted, transition: string, expected: Expected): Promise<void> {
+        const after = await answersOf(booted);
+        expect([transition, after.doors.map(([, ...answer]) => answer)]).toEqual([transition, expected.doors]);
+        expect([transition, 'registry.getItem', after.getItem]).toEqual([transition, 'registry.getItem', expect.objectContaining(expected.registry)]);
+        expect([transition, 'registry.resolveItem', after.resolveItem]).toEqual([transition, 'registry.resolveItem', expect.objectContaining(expected.registry)]);
+        await hydrate(booted);
+        expect(await answersOf(booted), `${transition}: a fresh hydration answers the same`).toEqual(after);
+        const rows: any[] = await booted.engine.find('sys_metadata', { where: { type: 'doc', name: NAME }, context: { isSystem: true } });
+        expect(rows.map((r) => [r.package_id ?? null, r.state, JSON.parse(String(r.metadata)).label]), `${transition}: the stored row`).toEqual([[null, 'active', 'environment doc']]);
+    }
+
+    it('the disable of one of two holders takes the entry down, and the enable that serves both again puts it back', async () => {
+        const booted = await bootCell([ALPHA, BETA], [ALPHA, BETA]);
+        await storeEnvironmentRow(booted);
+        await hydrate(booted);
+        booted.engine.registry.disablePackage(BETA);
+        await expectAsFreshHydration(booted, 'after the disable of beta', HOLDER(ALPHA));
+        booted.engine.registry.enablePackage(BETA);
+        await expectAsFreshHydration(booted, 'after the enable of beta', ENVIRONMENT);
+    }, 120_000);
+
+    it('a second holder installed beside a declined row puts it back as the environment\'s entry, and its uninstall takes it down again', async () => {
+        const booted = await bootCell([ALPHA, BETA], [ALPHA]);
+        await storeEnvironmentRow(booted);
+        await hydrate(booted);
+        booted.engine.registerApp(bodyOf('com.qa.gamma'));
+        await expectAsFreshHydration(booted, 'after the install of gamma', ENVIRONMENT);
+        booted.engine.registry.uninstallPackage('com.qa.gamma');
+        await expectAsFreshHydration(booted, 'after the uninstall of gamma', HOLDER(ALPHA));
+    }, 120_000);
+
+    it('the one holder uninstalled beside a declined row puts it back as the environment\'s entry', async () => {
+        const booted = await bootCell([ALPHA, BETA], [ALPHA]);
+        await storeEnvironmentRow(booted);
+        await hydrate(booted);
+        booted.engine.registry.uninstallPackage(ALPHA);
+        await expectAsFreshHydration(booted, 'after the uninstall of alpha', ENVIRONMENT);
+    }, 120_000);
+
+    it('the one holder disabled beside a declined row: the registry holds the row as the environment\'s entry, never the disabled holder\'s doc; the enable takes it down again', async () => {
+        const booted = await bootCell([ALPHA, BETA], [ALPHA]);
+        await storeEnvironmentRow(booted);
+        await hydrate(booted);
+        booted.engine.registry.disablePackage(ALPHA);
+        await expectAsFreshHydration(booted, 'after the disable of alpha', WITHHELD_WITH(ALPHA));
+        booted.engine.registry.enablePackage(ALPHA);
+        await expectAsFreshHydration(booted, 'after the enable of alpha', HOLDER(ALPHA));
+    }, 120_000);
+
+    it('a second holder\'s install refused by a later member of its artifact leaves the row declined; installed again, the row is put back', async () => {
+        const booted = await bootCell([ALPHA, BETA], [ALPHA]);
+        await storeEnvironmentRow(booted);
+        await hydrate(booted);
+        const manifests = booted.kernel.getService<{ register(artifact: unknown): unknown }>('manifest');
+        const gammaWithObject = () => ({ ...bodyOf('com.qa.gamma'), objects: [{ name: 'qa_gamma_thing', label: 'Thing', fields: { title: { name: 'title', label: 'Title', type: 'text' } } }] });
+        const colliding = { id: 'com.qa.gamma.extra', name: 'gamma_extra', namespace: 'gamma', version: '1.0.0', type: 'app',
+            objects: [{ name: 'qa_gamma_thing', label: 'Thing (extra)', fields: { size: { name: 'size', label: 'Size', type: 'number' } } }] };
+        const refused = await settle(Promise.resolve().then(() => manifests.register({ packages: [{ manifest: gammaWithObject() }, { manifest: colliding }] })));
+        expect(refused, 'the later member is refused, and the run with it').toEqual({ ok: false, code: 'DUPLICATE_ARTIFACT_OBJECT_NAME', status: 422 });
+        expect(booted.engine.registry.getPackage('com.qa.gamma'), 'gamma after the refused run').toBeUndefined();
+        await expectAsFreshHydration(booted, 'after the refused run', HOLDER(ALPHA));
+        await manifests.register({ packages: [{ manifest: gammaWithObject() }] });
+        await expectAsFreshHydration(booted, 'after the retried install', ENVIRONMENT);
+    }, 120_000);
+
+    it('CONTROL: the heal leaves a stamp-less registration (no stored row) in the bare slot across a disable and an enable', async () => {
+        // The registry's own read only: no stored row, so nothing is recorded
+        // and nothing here is the heal's. (The doors beside one enabled holder
+        // and one disabled answer the enabled holder's doc for such an entry,
+        // before this card and after it; that is no holder-set heal's.)
+        const booted = await bootCell([ALPHA, BETA], [ALPHA, BETA]);
+        booted.engine.registry.registerItem('doc', { name: NAME, label: 'bare entry', content: '# bare' } as never, 'name' as never);
+        booted.engine.registry.disablePackage(BETA);
+        expect((booted.engine.registry.getItem('doc', NAME) as { label?: unknown } | undefined)?.label, 'after the disable: registry.getItem').toBe('bare entry');
+        booted.engine.registry.enablePackage(BETA);
+        expect((booted.engine.registry.getItem('doc', NAME) as { label?: unknown } | undefined)?.label, 'after the enable: registry.getItem').toBe('bare entry');
+    }, 120_000);
+});
+
+/**
+ * [#40496] The sealed sibling types of `doc` (ADR-0131 D6): a package-less
+ * stored `app`, `page`, `dataset`, `book` or `mapping` row hydrated while no package shipped its name is
+ * declined by the reads' own judgment once a package that ships the name is
+ * installed, and served again once that package is uninstalled. Right after
+ * each registry verb, every read naming no package (the plain read on the
+ * dispatcher and in process, and the registry's `getItem`) answers as a fresh
+ * hydration would, and the row stays at rest.
+ *
+ * FROM (origin/main 13a9a5f8, this rig, measured): after the late install,
+ * both doors served the row's body (`environment app`) under the package's
+ * envelope (`packageId` `com.qa.alpha`, `_provenance` `package`), and the
+ * registry's `getItem` the row; after the uninstall, `getItem` answered
+ * nothing while the doors answered the row. A hydration changed each answer.
+ */
+describe.each([
+    { type: 'app', name: 'shared_app', row: { name: 'shared_app', label: 'environment app' }, shipped: { apps: [{ name: 'shared_app', label: 'alpha app' }] } },
+    { type: 'page', name: 'shared_page', row: { name: 'shared_page', label: 'environment page', type: 'app', regions: [] }, shipped: { pages: [{ name: 'shared_page', label: 'alpha page', type: 'app', regions: [] }] } },
+    { type: 'book', name: 'shared_book', row: { name: 'shared_book', label: 'environment book', groups: [] }, shipped: { books: [{ name: 'shared_book', label: 'alpha book', groups: [] }] } },
+    { type: 'dataset', name: 'shared_dataset', row: { name: 'shared_dataset', label: 'environment dataset', object: 'sys_metadata', dimensions: [{ name: 'kind', label: 'Kind', field: 'type', type: 'string' }], measures: [] }, shipped: { datasets: [{ name: 'shared_dataset', label: 'alpha dataset', object: 'sys_metadata', dimensions: [{ name: 'kind', label: 'Kind', field: 'type', type: 'string' }], measures: [] }] } },
+    { type: 'mapping', name: 'shared_mapping', row: { name: 'shared_mapping', label: 'environment mapping', sourceFormat: 'csv', targetObject: 'sys_metadata', fieldMapping: [] }, shipped: { mappings: [{ name: 'shared_mapping', label: 'alpha mapping', sourceFormat: 'csv', targetObject: 'sys_metadata', fieldMapping: [] }] } },
+])('[#40496] a package-less stored $type row across a late install, a disable, an enable and an uninstall of a package that ships its name', ({ type, name, row, shipped }) => {
+    let booted: Booted | undefined;
+
+    afterAll(async () => {
+        if (!booted) return;
+        if (booted.kernel.getState() === 'running') await booted.kernel.shutdown();
+        rmSync(booted.root, { recursive: true, force: true });
+    });
+
+    async function answersOf(at: Booted) {
+        const protocol = at.kernel.getService<any>('protocol');
+        const inProcessAnswer = await protocol.getMetaItem({ type, name }).then((out: any) => [200, out?.item?.label, out?.packageId], (e: unknown) => [resolveThrownHttpError(e).status]);
+        const path = `/meta/${type}/${name}`;
+        const dispatcher = new HttpDispatcher(at.kernel as any, undefined, { enforceProjectMembership: false });
+        (dispatcher as any).timedResolveExecutionContext = async () => ({ ...CALLER });
+        const out: any = await dispatcher.dispatch('GET', path, {}, {}, { request: new Request(`http://localhost/api/v1${path}`) } as any, '/api/v1')
+            .catch((e: unknown) => ({ response: { status: resolveThrownHttpError(e).status } }));
+        const body = out.response?.body?.data ?? out.response?.body;
+        const registryItem = at.engine.registry.getItem(type, name) as { label?: unknown; _packageId?: unknown } | undefined;
+        return {
+            dispatcher: [out.response?.status, body?.item?.label, body?.packageId],
+            inProcess: inProcessAnswer,
+            getItem: [registryItem?.label, registryItem?._packageId],
+        };
+    }
+
+    async function expectAsFreshHydration(transition: string, expected: Awaited<ReturnType<typeof answersOf>>): Promise<void> {
+        const after = await answersOf(booted!);
+        expect([transition, after]).toEqual([transition, expected]);
+        await hydrate(booted!);
+        expect(await answersOf(booted!), `${transition}: a fresh hydration answers the same`).toEqual(after);
+        const rows: any[] = await booted!.engine.find('sys_metadata', { where: { type, name }, context: { isSystem: true } });
+        expect(rows.map((r) => [r.package_id ?? null, r.state, JSON.parse(String(r.metadata)).label]), `${transition}: the stored row`).toEqual([[null, 'active', row.label]]);
+    }
+
+    it('each transition answers as a fresh hydration would', async () => {
+        booted = await bootArtifactKernel([BETA], []);
+        await booted.engine.insert('sys_metadata', {
+            type, name, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge', state: 'active', version: 1,
+            metadata: JSON.stringify(row),
+        }, { context: { isSystem: true } } as any);
+        await hydrate(booted);
+        const environment = { dispatcher: [200, row.label, undefined], inProcess: [200, row.label, undefined], getItem: [row.label, undefined] };
+        const alpha = `alpha ${type}`;
+        const holder = { dispatcher: [200, alpha, ALPHA], inProcess: [200, alpha, ALPHA], getItem: [alpha, ALPHA] };
+        // Precondition: no package ships the name, the environment's own item.
+        expect(await answersOf(booted)).toEqual(environment);
+        booted.engine.registerApp({ id: ALPHA, name: 'alpha', namespace: 'alpha', version: '1.0.0', type: 'app', ...shipped } as any);
+        await expectAsFreshHydration('after the install of alpha', holder);
+        // The one shipper disabled: the doors withhold its item (404, and the
+        // withheld envelope in process), and the registry keeps its artifact.
+        booted.engine.registry.disablePackage(ALPHA);
+        await expectAsFreshHydration('after the disable of alpha', { dispatcher: [404, undefined, undefined], inProcess: [200, undefined, ALPHA], getItem: [alpha, ALPHA] });
+        booted.engine.registry.enablePackage(ALPHA);
+        await expectAsFreshHydration('after the enable of alpha', holder);
+        booted.engine.registry.uninstallPackage(ALPHA);
+        await expectAsFreshHydration('after the uninstall of alpha', environment);
+    }, 120_000);
+});
+
+/**
+ * [#40496, contract review 7881683198 M1] A declined package-less row that
+ * leaves the store leaves the holder-set heal nothing to lay back: after a
+ * later uninstall of the one shipper, every read naming no package answers as
+ * a fresh hydration does (nothing), not the removed row's body. For app, page,
+ * dataset and book the row leaves through the delete naming no package, which
+ * the boot report prescribes for them. A doc or mapping row is sealed against
+ * that delete while a package ships the name (403 NOT_OVERRIDABLE, asserted),
+ * so it leaves the way a peer replica's removal reaches this one: the row is
+ * gone from the shared store and the convergence signal names no package
+ * (`applyRemoteMetadataMutation`, the unknown-binding heal).
+ *
+ * FROM (59560d53, measured): after the uninstall, the registry's `getItem`
+ * and both doors answered the deleted row's body until the next hydration.
+ */
+describe.each([
+    { type: 'doc', removal: 'peer', name: 'gone_doc', row: { name: 'gone_doc', label: 'environment doc', content: '# environment' }, shipped: { docs: [{ name: 'gone_doc', label: 'alpha doc', content: '# alpha' }] } },
+    { type: 'mapping', removal: 'peer', name: 'gone_mapping', row: { name: 'gone_mapping', label: 'environment mapping', sourceFormat: 'csv', targetObject: 'sys_metadata', fieldMapping: [] }, shipped: { mappings: [{ name: 'gone_mapping', label: 'alpha mapping', sourceFormat: 'csv', targetObject: 'sys_metadata', fieldMapping: [] }] } },
+    { type: 'app', removal: 'delete', name: 'gone_app', row: { name: 'gone_app', label: 'environment app' }, shipped: { apps: [{ name: 'gone_app', label: 'alpha app' }] } },
+    { type: 'page', removal: 'delete', name: 'gone_page', row: { name: 'gone_page', label: 'environment page', type: 'app', regions: [] }, shipped: { pages: [{ name: 'gone_page', label: 'alpha page', type: 'app', regions: [] }] } },
+    { type: 'dataset', removal: 'delete', name: 'gone_dataset', row: { name: 'gone_dataset', label: 'environment dataset', object: 'sys_metadata', dimensions: [{ name: 'kind', label: 'Kind', field: 'type', type: 'string' }], measures: [] }, shipped: { datasets: [{ name: 'gone_dataset', label: 'alpha dataset', object: 'sys_metadata', dimensions: [{ name: 'kind', label: 'Kind', field: 'type', type: 'string' }], measures: [] }] } },
+    { type: 'book', removal: 'delete', name: 'gone_book', row: { name: 'gone_book', label: 'environment book', groups: [] }, shipped: { books: [{ name: 'gone_book', label: 'alpha book', groups: [] }] } },
+])('[#40496] a declined package-less $type row removed ($removal), then its one shipper uninstalled', ({ type, removal, name, row, shipped }) => {
+    let booted: Booted | undefined;
+
+    afterAll(async () => {
+        if (!booted) return;
+        if (booted.kernel.getState() === 'running') await booted.kernel.shutdown();
+        rmSync(booted.root, { recursive: true, force: true });
+    });
+
+    async function answersOf(at: Booted) {
+        const protocol = at.kernel.getService<any>('protocol');
+        const inProcess = await protocol.getMetaItem({ type, name }).then((out: any) => [200, out?.item?.label], (e: unknown) => [resolveThrownHttpError(e).status]);
+        const path = `/meta/${type}/${name}`;
+        const dispatcher = new HttpDispatcher(at.kernel as any, undefined, { enforceProjectMembership: false });
+        (dispatcher as any).timedResolveExecutionContext = async () => ({ ...CALLER });
+        const out: any = await dispatcher.dispatch('GET', path, {}, {}, { request: new Request(`http://localhost/api/v1${path}`) } as any, '/api/v1')
+            .catch((e: unknown) => ({ response: { status: resolveThrownHttpError(e).status } }));
+        const body = out.response?.body?.data ?? out.response?.body;
+        const registryItem = at.engine.registry.getItem(type, name) as { label?: unknown } | undefined;
+        return { dispatcher: [out.response?.status, body?.item?.label], inProcess, getItem: registryItem?.label };
+    }
+
+    it('the uninstall answers as a fresh hydration would: no item, not the removed row', async () => {
+        booted = await bootArtifactKernel([BETA], []);
+        await booted.engine.insert('sys_metadata', {
+            type, name, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge', state: 'active', version: 1,
+            metadata: JSON.stringify(row),
+        }, { context: { isSystem: true } } as any);
+        booted.engine.registerApp({ id: ALPHA, name: 'alpha', namespace: 'alpha', version: '1.0.0', type: 'app', ...shipped } as any);
+        await hydrate(booted);
+        // Precondition: the hydration declined the row beside its one shipper.
+        expect((await answersOf(booted)).getItem, 'precondition: the shipper\'s item').toBe(`alpha ${type}`);
+        const protocol = booted.kernel.getService<any>('protocol');
+        if (removal === 'delete') {
+            expect(await settle(protocol.deleteMetaItem({ type, name })), 'the delete naming no package').toEqual({ ok: true });
+        } else {
+            expect(await settle(protocol.deleteMetaItem({ type, name })), 'the delete naming no package is sealed').toEqual({ ok: false, code: 'NOT_OVERRIDABLE', status: 403 });
+            const stored: any[] = await booted.engine.find('sys_metadata', { where: { type, name }, context: { isSystem: true } });
+            for (const r of stored) await booted.engine.delete('sys_metadata', { where: { id: r.id }, context: { isSystem: true } } as any);
+            await protocol.applyRemoteMetadataMutation({ type, name, state: 'deleted', organizationId: null });
+        }
+        const rows: any[] = await booted.engine.find('sys_metadata', { where: { type, name }, context: { isSystem: true } });
+        expect(rows.filter((r) => r.state === 'active'), 'the row is removed').toEqual([]);
+        booted.engine.registry.uninstallPackage(ALPHA);
+        const after = await answersOf(booted);
+        expect(after.getItem, 'after the uninstall: registry.getItem').toBeUndefined();
+        expect(after.dispatcher[0], 'after the uninstall: the dispatcher').toBe(404);
+        await hydrate(booted);
+        expect(await answersOf(booted), 'a fresh hydration answers the same').toEqual(after);
+    }, 120_000);
+});

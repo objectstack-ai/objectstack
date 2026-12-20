@@ -32,6 +32,10 @@
  *  5. A send-back is asked as what it records: `revise`, or `reject` once
  *     the step's revision budget is spent (that arm records a reject and
  *     resumes the reject edge). The SLA sweep's auto-decision is asked too.
+ *  6. A recall is asked too, as `recall` (ruling record 7447207335, letter A):
+ *     for the submitter, the override and a system context, on `pending` and
+ *     on `returned`. A refusal is the same 403 with nothing written; an
+ *     admission and a flow with no check recall as before.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -536,5 +540,99 @@ describe('decision admission — the owning service refuses before the decision 
     // Removed: the decision is recorded, and the owning node refuses AFTER it — the CONTROL shape again.
     await expect(env.service.decide(req.id, { decision: 'approve', actorId: REVIEWER }, asUser(REVIEWER)))
       .rejects.toThrow(/^RESUME_FAILED/);
+  });
+  describe('[ruling 7447207335, letter A] a recall is asked as `recall`, whoever recalls', () => {
+    /** A recall reaches the review step's open request: the submitter, the override, a system context. */
+    const SYSTEM = { isSystem: true } as any;
+
+    /** The owner's rule: only the platform administrator decides, and no one withdraws. */
+    const noWithdrawal = (seen: ApprovalDecisionAdmissionInput[]) => ({
+      flow: REVIEW_FLOW.name,
+      check(input: ApprovalDecisionAdmissionInput): ApprovalDecisionRefusal | undefined {
+        seen.push(input);
+        return input.decision === 'recall' ? { userMessage: USER_TEXT, message: RULE } : undefined;
+      },
+    });
+
+    const recallers = [
+      { who: 'the submitter', actorId: 'u_submitter', ctx: asUser('u_submitter'), actor: 'u_submitter', viaOverride: false },
+      { who: 'an organization administrator by the override', actorId: ORG_ADMIN.userId, ctx: ORG_ADMIN, actor: ORG_ADMIN.userId, viaOverride: true },
+      { who: 'a system context', actorId: 'system', ctx: SYSTEM, actor: null, viaOverride: true },
+    ] as const;
+
+    for (const r of recallers) {
+      it(`${r.who}: refused 403 FORBIDDEN with the userMessage, nothing written, still pending, the run parked`, async () => {
+        const env = boot();
+        const seen: ApprovalDecisionAdmissionInput[] = [];
+        env.service.registerDecisionAdmission(noWithdrawal(seen));
+        const req = await park(env);
+        const before = snapshot(env);
+
+        const err = await refusalOf(env.service.recall(req.id, { actorId: r.actorId, comment: 'withdrawn' }, r.ctx));
+        expect(err).toMatchObject({ code: 'FORBIDDEN', status: 403, userMessage: USER_TEXT });
+        expect(String(err.message)).toMatch(/^FORBIDDEN: /);
+        expect(String(err.message)).toContain(RULE);
+        await expectNothingRecorded(env, req, before);
+
+        expect(seen).toHaveLength(1);
+        expect(seen[0]).toMatchObject({
+          requestId: req.id, flow: REVIEW_FLOW.name, nodeId: 'review', runId: req.flow_run_id,
+          object: 'listing', recordId: 'l1', organizationId: 'org1', submitterId: 'u_submitter',
+          decision: 'recall', actorId: r.actor, viaOverride: r.viaOverride, comment: 'withdrawn',
+        });
+        expect(seen[0]!.context).toBe(r.ctx);
+      });
+    }
+
+    it('a recall the check admits is unchanged: recalled, the reject edge resumed, asked once as `recall`', async () => {
+      const env = boot({}, { ownerAppliesAny: true });
+      const seen: ApprovalDecisionAdmissionInput[] = [];
+      env.service.registerDecisionAdmission({ flow: REVIEW_FLOW.name, check(input) { seen.push(input); return undefined; } });
+      const req = await park(env);
+
+      const out = await env.service.recall(req.id, { actorId: 'u_submitter' }, asUser('u_submitter'));
+      expect(out).toMatchObject({ resumed: true });
+      expect(out.request.status).toBe('recalled');
+      expect(env.finalized, 'the owning node ran on the reject edge').toEqual(['reject']);
+      expect(seen.map(i => i.decision)).toEqual(['recall']);
+      const actions = await env.data.find('sys_approval_action', { where: { request_id: req.id } });
+      expect(actions.map((a: any) => a.action)).toContain('recall');
+    });
+
+    it('CONTROL — a flow with no check: the recall is recorded and resumed as before', async () => {
+      const env = boot({}, { ownerAppliesAny: true });
+      const seen: ApprovalDecisionAdmissionInput[] = [];
+      env.service.registerDecisionAdmission(noWithdrawal(seen));
+      const req = await park(env, OTHER_FLOW.name);
+
+      const out = await env.service.recall(req.id, { actorId: 'u_submitter' }, asUser('u_submitter'));
+      expect(out).toMatchObject({ resumed: true });
+      expect(out.request.status).toBe('recalled');
+      expect(env.finalized).toEqual(['reject']);
+      expect(seen, 'another flow\'s check is not asked').toEqual([]);
+    });
+
+    it('a recall from the revision window is asked too: refused, the request stays returned and the run parked', async () => {
+      const env = boot();
+      const seen: ApprovalDecisionAdmissionInput[] = [];
+      env.service.registerDecisionAdmission(noWithdrawal(seen));
+      const req = await park(env);
+      const sent = await env.service.sendBack(req.id, { actorId: REVIEWER, comment: 'fix the icon' }, asUser(REVIEWER));
+      expect(sent.request.status).toBe('returned');
+      const parked = env.automation.listSuspendedRuns().map((x: any) => x.runId);
+      expect(parked).toContain(req.flow_run_id);
+      env.emits.length = 0;
+      const before = snapshot(env);
+
+      const err = await refusalOf(env.service.recall(req.id, { actorId: 'u_submitter' }, asUser('u_submitter')));
+      expect(err).toMatchObject({ code: 'FORBIDDEN', status: 403, userMessage: USER_TEXT });
+      expect(JSON.parse(snapshot(env)), 'every stored row is unchanged').toEqual(JSON.parse(before));
+      const now = (await env.data.find('sys_approval_request', { where: { id: req.id } }))[0];
+      expect(now.status, 'still in its revision window').toBe('returned');
+      expect(env.automation.listSuspendedRuns().map((x: any) => x.runId), 'the run is not cancelled').toEqual(parked);
+      expect(env.emits).toEqual([]);
+      expect(seen.map(i => i.decision)).toEqual(['revise', 'recall']);
+      expect(seen[1]).toMatchObject({ actorId: 'u_submitter', viaOverride: false });
+    });
   });
 });

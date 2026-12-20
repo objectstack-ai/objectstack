@@ -234,13 +234,12 @@ project: Field.masterDetail('project', {
 }),
 
 // Inline line items on the parent form (the parent names the child in a
-// field group: fieldGroups: [{ key: 'lines', relatedList: 'order_line' }])
+// field group, whose label heads the grid and which also picks the form
+// factor and the totals column:
+// fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'order_line', inlineEdit: 'grid', amountField: 'line_total' }])
 order: Field.masterDetail('order', {
   label: 'Order',
   required: true,
-  inlineEdit: 'grid',
-  inlineTitle: 'Lines',
-  inlineAmountField: 'line_total',
 }),
 ```
 
@@ -250,9 +249,7 @@ order: Field.masterDetail('order', {
 | `lookupFilters` | `{ field, operator, value, orEmpty? }[]` | Base filters restricting which records are selectable (structured, picker-honored). `value` is a literal or a `{ $record }` reference — see below |
 | `dependsOn` | `(string \| { field, param? })[]` | Sibling fields that scope the candidates by equality; the picker is gated until they are set |
 | `deleteBehavior` | `enum` | `'set_null'`, `'cascade'`, `'restrict'` |
-| `inlineEdit` | `'grid' \| 'form'` | Form factor of the child rows on the parent create/edit form: `'grid'` or `'form'`; left out, it is `'grid'`, whatever the child's fields (a boolean is refused at parse). The form inlines the child only where a field group of the parent names it (`fieldGroups[].relatedList`); `inlineEdit` alone inlines nothing |
-| `inlineColumns` | `array` | Optional explicit columns for the inline grid |
-| `inlineAmountField` | `string` | Optional numeric child field for the inline running total |
+| `inlineEdit` / `inlineColumns` / `inlineAmountField` | — | **Removed** in 19.1.0 (#41414): written on the parent's field group that places the child (`fieldGroups[].relatedList`) as `inlineEdit`, `formColumns` and `amountField`. The parse refuses the three keys with that prescription, and `os migrate meta --from 18` moves each value onto the placing group |
 | `lookupAutofill` | `{ target, source, overwrite? }[]` | Fields of this object a pick fills from the picked record (single-value `lookup` / `master_detail` only) — see below |
 
 #### Lookup filters that read the record being edited

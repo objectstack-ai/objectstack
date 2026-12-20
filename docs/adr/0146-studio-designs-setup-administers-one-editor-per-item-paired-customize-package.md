@@ -36,6 +36,8 @@ It lands by the maintainer's hand-merge of the PR cut from #30881.
 · **Amended in place** (2026-12-13, card [#41133](https://github.com/objectstack-ai/objectstack/issues/41133) of epic [#37424](https://github.com/objectstack-ai/objectstack/issues/37424), on the maintainer's re-ruling of question 1 on that epic, verbatim, as the card records it: 「按收窄版重裁」): one clarifying sentence is added to [D1](#d1)'s amendment of 2026-11-26 — lifecycle actions on a self-authored package are authoring actions, gated on `manage_metadata`, so they sit on Studio's side of the Studio/Setup split — with a note beside it on how that bullet's own "Disabling, enabling and deleting a package stay Setup's" and the sentence's "self-authored package" are read. D1's ruling itself is unchanged, and no other sentence of this record changes; which rows Studio's ⋯ menu gains and what stays in Setup → Packages are [ADR-0084](./0084-application-builder-information-architecture.md)'s, amended the same day. It lands by the hand-merge or authorized approval of the PR cut from #41133.
 · **Amended by note** (2026-12-16, card [#41584](https://github.com/objectstack-ai/objectstack/issues/41584), on the maintainer's phase-1 console acceptance, recorded in hand-over comment [`7765975662`](https://github.com/objectstack-ai/objectstack/issues/34584#issuecomment-7765975662) on [#34584](https://github.com/objectstack-ai/objectstack/issues/34584), verbatim: 「对所有人都收掉」): the old Permission Set Grants entry and its page are retired from Setup for everyone, which overrides [D7](#d7)'s placement of the two assignment pages in the scope of `setup.access`; the note of this date under D7 says what is retired, what replaces it and what stays as written. It is an add-only note: no sentence of this record is rewritten. The note describes the navigation PR [#41659](https://github.com/objectstack-ai/objectstack/pull/41659) ships and lands after it. It lands by the hand-merge or authorized approval of the PR that carries it, Part of #41584.
 · **Superseded in part by [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md)** (2026-12-17, card [#41793](https://github.com/objectstack-ai/objectstack/issues/41793), maintainer, verbatim: 「对于客户安装的软件包，其中的对象权限客户应该有完全的控制全」 and 「包括岗位和权限集的自定义」): [D6](#d6)'s second rule no longer means that an installed app's permission sets and positions cannot be customized. They are adjusted in place, under their own names, through a difference item of the app's paired `.custom` package; what the rule refuses, a same-name whole item of `permission`, `position` or `capability`, stands. [D10](#d10)'s object extension gains one key that reaches access, `sharingModel`, written by the pair alone. The notes of this date under D6 and D10 say what is superseded and what stays, and "Which types" in [D2](#d2) points at the D6 note; no sentence of this record is rewritten. It lands by the maintainer's merge of the PR cut from #41793.
+· **Amended by note** (2026-12-19, card [#41899](https://github.com/objectstack-ai/objectstack/issues/41899), on the maintainer's words of 2026-12-18 on the agent page's screenshots of PR [#41779](https://github.com/objectstack-ai/objectstack/pull/41779), verbatim as that card records them: 「截图同意，但是我的问题是这个预览本身有价值吗」 and 「试运行等也应该拆到顶部tab吧，这里的设计预览很奇怪」, and on the maintainer's ruling of 2026-12-20 on the mockup, verbatim as card comment 7878152045 records it: 「认可,开关放「详情」顶部」): a type may contribute tabs of its own to the item page, and the agent is the first — a customer agent's test run, runs and background runs become top tabs of its page, and the agent loses its Preview tab and its canvas. The note of this date under [D1](#d1) says what changes and what stays. It is an add-only note: no sentence of this record is rewritten. It lands by the hand-merge or authorized approval of the PR that carries it, Part of #41899, ahead of the code PR.
+· **Amended by note** (2026-12-20, card [#41414](https://github.com/objectstack-ai/objectstack/issues/41414), PR [#42340](https://github.com/objectstack-ai/objectstack/pull/42340), on the seat's ruling in claim amendment 1, record [`7882584918`](https://github.com/objectstack-ai/objectstack/issues/41414#issuecomment-7882584918) on that card): the pair's `relatedLists` has one exception to "Nothing is merged entry by entry" in [D10](#d10)'s note of 2026-11-24. An entry that shows a list and authors no `label` keeps the `label` of the replaced entry of that exact list, and nothing else of it, so the title that protocol 19.1 moves from a relationship field onto the owner's entry is not lost under a paired arrangement. The note of this date under [D10](#d10) states the exception and its bounds; a pointer to it is added in the 2026-11-24 note, and no sentence of this record is otherwise rewritten. It lands by the hand-merge or authorized approval of PR #42340, Part of #41414.
 **Decided by**: the maintainer, 2026-10-30, in the desktop session that re-planned the epic, verbatim and
 untranslated as epic #28236 records them — the direction 「方向定为包级覆盖：代码和 Studio 用同一机制，定制都进 .custom。」; the suffix 「同意 后缀改成 .custom」; the eight questions 「等我拍板的 8 个问题，全部同意」; the extension
 fields 「扩展字段用 __c 后缀，只有 .custom 包能用。」; the item toolbar 「同意新增 2h「Studio 项工具栏」并放在 2a 之前」;
@@ -408,6 +410,33 @@ touched in two places, and the rest of it stands. **The amendment declares; the 
 > [#36411](https://github.com/objectstack-ai/objectstack/pull/36411) (the kanban's view settings) and
 > [#36848](https://github.com/objectstack-ai/objectstack/pull/36848) (the two editors apart from the mode). D1 and the
 > amendment above are left as written; read "Studio owns all metadata" with this note.
+
+> **Note (2026-12-19, card [#41899](https://github.com/objectstack-ai/objectstack/issues/41899)).** The amendment of
+> 2026-11-24 names the item tools as tabs (decision 8) and says that a type with an editing canvas keeps its Preview tab,
+> which is that canvas (decision 4). Read both with this note; no sentence above is rewritten.
+>
+> - **A type may contribute tabs of its own.** They sit after Details and before References, in the order the type
+>   gives, after Preview and Related where the type has them. Each has its own `?tab=` address, is offered only to the callers its gate admits, and may carry a mark on
+>   its label. The item page's one tab strip (`ui/packages/app-shell/src/views/item-tools/ItemToolTabs.tsx`) draws
+>   them as it draws the others; the type draws their bodies. References, History and Source stay as decision 8 has
+>   them.
+> - **The agent is the first.** A customer agent, for a caller the run routes admit (`manage_metadata`), gets three:
+>   Test run, Runs and Background, the run surfaces ADR-0164 (test run, runs) and ADR-0165 (background) give it.
+>   Their rules are unchanged: a draft runs only as saved and only as a preview, nothing calls a model until the
+>   person presses Run, and the Background tab's status read calls no model.
+> - **The agent has no canvas.** Its Preview tab held a summary that repeated the form, beside the run surfaces; it
+>   was not an editing canvas in decision 4's sense. The tab and the canvas retire: Details is the full-width form,
+>   and what only the summary carried moves onto the form or the page (the tools note under the skills picker, the
+>   background tab's idle mark on that tab's label). The activation switch (card #41034), which only the summary drew,
+>   sits at the top of the Details tab, for the agents and callers it shows for today, with its gate and its logic
+>   unchanged; the maintainer ruled that place on 2026-12-20, 「认可,开关放「详情」顶部」 (card comment 7878152045).
+>   A platform agent, a create draft, or a caller the run routes do
+>   not admit gets Details, References, History and Source; a platform agent's "Try in chat" moves to the page header.
+> - **Old addresses keep working.** `?tab=preview` on an agent opens Test run where it is offered, and Details
+>   otherwise.
+> - **Every other type is unchanged.** A type whose canvas is where it is edited keeps its Preview tab as decision 4
+>   says. The flow designer's own tabs stay on their own path; moving them onto the shared one is not part of this
+>   note.
 
 ### D2 — One mechanism: a customization of an installed package is an item of its paired `.custom` package, and overriding an existing item is a declaration in that item's body {#d2}
 
@@ -1090,7 +1119,8 @@ second rule above has it.
 > 「软件包字段、子表自定义分三种，原始软件包，继承软件包和环境管理员覆盖，继承软件包 我记得已经有一套标准，只能申明插入位置，原始软件包、环境管理员
 > 应该可以申明完整的配置」. The pair's object extension may declare `fieldGroups` and `relatedLists`, in the shape an
 > object declares them in. Each key it writes replaces, whole, the result of the base's arrangement and every
-> extension's placements; a key it does not write keeps that result. Nothing is merged entry by entry. A field no
+> extension's placements; a key it does not write keeps that result. Nothing is merged entry by entry (one exception,
+> a shown tab's `label` in `relatedLists`: the note of 2026-12-20 below). A field no
 > group lists still shows, after the last group. A tab no entry names still shows, after the listed ones: only
 > `{ list, hidden: true }` hides it. The registry fold applies the pair's keys last, after the placements
 > (`packages/objectql/src/registry-custom-arrangement.ts#applyCustomArrangement`).
@@ -1153,6 +1183,38 @@ second rule above has it.
 > the display-property whitelist stand as written: the whitelist's "no permission" speaks of what a patch of a
 > base field may alter, and the new key is the object's, not a field's. The key is declared here and exists from
 > the card that enforces it (#41794), not before.
+
+> **Note (2026-12-20, card [#41414](https://github.com/objectstack-ai/objectstack/issues/41414), PR
+> [#42340](https://github.com/objectstack-ai/objectstack/pull/42340); the seat's ruling in claim amendment 1, record
+> [`7882584918`](https://github.com/objectstack-ai/objectstack/issues/41414#issuecomment-7882584918)).** The note of
+> 2026-11-24 on [#36498](https://github.com/objectstack-ai/objectstack/issues/36498) says of the pair's arrangement
+> keys, "Nothing is merged entry by entry." For `relatedLists` that sentence has one exception, and it carries one
+> field, `label`. An entry of the pair's `relatedLists` that shows a list (it is not `{ list, hidden: true }`) and
+> authors no `label` of its own keeps the `label` of the entry that the base's arrangement and the extensions'
+> placements gave for the same `list` name: the owner's entry, or a placement spliced into the owner's list. Nothing
+> else of that entry is carried: its `columns` and every other key are replaced whole, as the 2026-11-24 note says.
+>
+> The reason is protocol 19.1. `@objectstack/spec` 19.1.0 retires a relationship field's `relatedListTitle`, and the
+> conversion `field-title-keys-to-parent`
+> (`packages/spec/src/conversions/entries/19/field-title-keys-to-parent.ts#fieldTitleKeysToParent`) moves that title
+> onto the owner's `relatedLists` entry `{ list, label }`. Before 19.1 a paired arrangement still showed the title,
+> because the page read it from the child's field. After the move, a bare `child` or a `{ list: 'child' }` with no
+> `label` in the pair's arrangement replaced the owner's entry, and the title was lost; the contract review of PR
+> #42340 found it (finding S1). The bounds:
+>
+> - The match is by the exact `list` name. A bare child name over an owner entry `child.field` carries nothing:
+>   the title's translation key is `_relatedLists.<list>`, keyed by the owner's literal `list`, and the served name
+>   would differ.
+> - A hidden entry carries nothing.
+> - A `label` the pair's entry authors always wins.
+>
+> The exception also widens what an owner `label` authored before 19.1 does: a bare arrangement entry used to drop
+> it, and now keeps it. The registry fold applies it
+> (`packages/objectql/src/registry-custom-arrangement.ts#applyCustomArrangement`), and the lint fold that decides
+> which `_relatedLists.<list>.label` keys a translation may address mirrors it
+> (`packages/lint/src/related-list-titles.ts#foldRelatedListExtensions`). The
+> 2026-11-24 note is left as written apart from a pointer to this note; read its "Nothing is merged entry by entry"
+> with this note.
 
 ### D11 — Migration, then closure: package-less overlay rows become declared overrides, the package-less write closes, and the stopgaps retire {#d11}
 

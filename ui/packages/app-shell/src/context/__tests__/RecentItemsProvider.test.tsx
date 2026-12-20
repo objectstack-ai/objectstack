@@ -643,3 +643,129 @@ describe('RecentItemsProvider — kept per organization (objectstack#36244)', ()
     expect(localStorage.getItem('objectui-recent-items:u:user-1')).toBeNull();
   });
 });
+
+/**
+ * objectstack#42241 — an auditor and a department administrator land on the
+ * same Setup Users list; the administrator's landing was listed in Recent and
+ * the auditor's was not. The tracker recorded both. What differed was the
+ * order of two things that race on every sign-in: the landing's visit, and
+ * the saved list's answer (`adapter.load()`). Installing that answer as it
+ * came wiped a visit recorded before it, from the screen and the browser copy.
+ * Both orders are driven here, with the adapter attached and before it is.
+ */
+describe('RecentItemsProvider — a visit before the saved list arrives (objectstack#42241)', () => {
+  const KEY = 'objectui-recent-items:u:user-1';
+  const USERS_LIST = {
+    id: recentViewId('sys_user', 'all_users'),
+    type: 'view' as const,
+    object: 'sys_user',
+    name: 'all_users',
+    href: '/apps/setup/sys_user/view/all_users',
+  };
+  const SAVED: RecentItem[] = [
+    { id: 'dashboard:ops', type: 'dashboard', name: 'ops', href: '/apps/setup/dashboard/ops', visitedAt: '2026-01-01T00:00:00.000Z' },
+    { id: 'record:sys_user:u1', type: 'record', label: 'Ada', href: '/apps/setup/sys_user/record/u1', visitedAt: '2025-12-31T00:00:00.000Z' },
+  ];
+
+  /** An adapter whose load answers only when the test says so. */
+  function makeDeferredAdapter() {
+    let answer: (items: RecentItem[]) => void = () => {};
+    const load = vi.fn(() => new Promise<RecentItem[]>(resolve => { answer = resolve; }));
+    const save = vi.fn().mockResolvedValue(undefined);
+    return { adapter: { load, save } as UserDataAdapter<RecentItem>, answer: (items: RecentItem[]) => answer(items), load, save };
+  }
+
+  const ids = (items: RecentItem[]) => items.map(r => r.id);
+  const stored = () => ids(JSON.parse(localStorage.getItem(KEY) || '[]'));
+
+  beforeEach(() => {
+    localStorage.clear();
+    mockUser.current = { id: 'user-1', name: 'Alice', email: 'a@x' } as any;
+  });
+
+  it('the auditor\'s order: the landing is recorded, THEN the saved list answers; the landing stays listed, and is saved', async () => {
+    const deferred = makeDeferredAdapter();
+    const { result } = renderHook(() => useHarness(), { wrapper });
+    act(() => result.current.attach('recent', deferred.adapter));
+    await waitFor(() => expect(deferred.load).toHaveBeenCalled());
+
+    act(() => result.current.recent.addRecentItem(USERS_LIST));
+    await act(async () => {
+      deferred.answer(SAVED);
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(ids(result.current.recent.recentItems)).toEqual([USERS_LIST.id, ...ids(SAVED)]));
+    expect(stored()).toEqual([USERS_LIST.id, ...ids(SAVED)]);
+    await waitFor(() => expect(deferred.save).toHaveBeenCalled(), { timeout: 1500 });
+    expect(ids(deferred.save.mock.lastCall![0] as RecentItem[])).toEqual([USERS_LIST.id, ...ids(SAVED)]);
+  });
+
+  it('the department administrator\'s order: the saved list answers, THEN the landing is recorded; the same list', async () => {
+    const deferred = makeDeferredAdapter();
+    const { result } = renderHook(() => useHarness(), { wrapper });
+    act(() => result.current.attach('recent', deferred.adapter));
+    await waitFor(() => expect(deferred.load).toHaveBeenCalled());
+
+    await act(async () => {
+      deferred.answer(SAVED);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(ids(result.current.recent.recentItems)).toEqual(ids(SAVED)));
+    act(() => result.current.recent.addRecentItem(USERS_LIST));
+
+    expect(ids(result.current.recent.recentItems)).toEqual([USERS_LIST.id, ...ids(SAVED)]);
+    expect(stored()).toEqual([USERS_LIST.id, ...ids(SAVED)]);
+  });
+
+  it('a landing recorded before the adapter is attached survives the saved list, and is saved', async () => {
+    const deferred = makeDeferredAdapter();
+    const { result } = renderHook(() => useHarness(), { wrapper });
+    act(() => result.current.recent.addRecentItem(USERS_LIST));
+
+    act(() => result.current.attach('recent', deferred.adapter));
+    await waitFor(() => expect(deferred.load).toHaveBeenCalled());
+    await act(async () => {
+      deferred.answer([]);
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(ids(result.current.recent.recentItems)).toEqual([USERS_LIST.id]));
+    expect(stored()).toEqual([USERS_LIST.id]);
+    await waitFor(() => expect(deferred.save).toHaveBeenCalledTimes(1), { timeout: 1500 });
+  });
+
+  it('a record removed before the saved list answers is not brought back by it', async () => {
+    const deferred = makeDeferredAdapter();
+    const { result } = renderHook(() => useHarness(), { wrapper });
+    act(() => result.current.attach('recent', deferred.adapter));
+    await waitFor(() => expect(deferred.load).toHaveBeenCalled());
+
+    act(() => result.current.recent.removeRecentItem('record:sys_user:u1'));
+    await act(async () => {
+      deferred.answer(SAVED);
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(ids(result.current.recent.recentItems)).toEqual(['dashboard:ops']));
+  });
+
+  it('control: revisiting the saved head before it answers changes nothing, and writes nothing back', async () => {
+    const deferred = makeDeferredAdapter();
+    // The browser copy already holds the saved head, so the visit is a no-op locally.
+    localStorage.setItem(KEY, JSON.stringify([SAVED[0]]));
+    const { result } = renderHook(() => useHarness(), { wrapper });
+    act(() => result.current.attach('recent', deferred.adapter));
+    await waitFor(() => expect(deferred.load).toHaveBeenCalled());
+
+    act(() => result.current.recent.addRecentItem({ id: 'dashboard:ops', type: 'dashboard', name: 'ops', href: '/apps/setup/dashboard/ops' }));
+    await act(async () => {
+      deferred.answer(SAVED);
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(result.current.recent.recentItems).toEqual(SAVED));
+    await new Promise(r => setTimeout(r, 700));
+    expect(deferred.save).not.toHaveBeenCalled();
+  });
+});

@@ -235,5 +235,5 @@ export function describeUnknownRefs(unknown: ReadonlyArray<UnknownRef>, locale?:
       ? tFormat('engine.flowRef.unknownWithSuggestion', locale, { token: u.token, suggestion: u.suggestion })
       : tFormat('engine.flowRef.notInScope', locale, { token: u.token });
   }
-  return tFormat('engine.flowRef.notInScopeMulti', locale, { tokens: unknown.map((u) => `\`${u.token}\``).join(', ') });
+  return tFormat('engine.flowRef.notInScopeMulti', locale, { tokens: unknown.map((u) => `“${u.token}”`).join(', ') });
 }

@@ -1359,8 +1359,9 @@ function relatedListNameError(message: string) {
  * list's own title and columns, declared on the PARENT so an author arranging
  * the account page need not edit the task object.
  *
- *  - `label` — the tab's title and the table's heading. Wins over the child
- *    FK's `relatedListTitle`, which wins over the child object's plural label.
+ *  - `label` — the tab's title and the table's heading; absent, the child
+ *    object's plural label. (The child FK's `relatedListTitle` retired in
+ *    19.1 and converts to this key.)
  *  - `columns` — child FIELD NAMES, as the FK's `relatedListColumns` spells
  *    them. Win over that key, which wins over the child object's derived
  *    columns (`highlightFields`, then the field walk). They serve every
@@ -1412,7 +1413,7 @@ export const RelatedListEntryObjectSchema = lazySchema(() => strictObject({
     })
     .describe('The relationship this entry names: a child object name (e.g. "quote_line"), or object.field when that child has more than one relationship to this object.'),
   label: z.string().min(1).optional()
-    .describe("This list's title on the record page (its tab and its table heading). Wins over the child FK's relatedListTitle; absent = that key, else the child object's plural label."),
+    .describe("This list's title on the record page (its tab and its table heading). Absent = the child object's plural label (the child FK's relatedListTitle retired in 19.1 and converts to this key)."),
   columns: z.array(z.string({
     error: (issue) => issue.code === 'invalid_type'
       ? "A relatedLists entry's columns are child FIELD-NAME strings (e.g. ['product', 'amount']): labels, cell types and formatting come from the child object's field definitions."
@@ -1681,14 +1682,16 @@ export const ObjectFieldGroupSchema = lazySchema(() => strictObject({
    * [#41414] The ENTRY columns of the grid the parent's create and edit forms
    * draw for the child this group places: strict, name-keyed grid columns
    * ({@link InlineGridColumnSchema}, the shape the child FK's `inlineColumns`
-   * takes), so an order, quote or invoice line can be entered with other
+   * took until #41414 retired it), so an order, quote or invoice line can be entered with other
    * columns than it is read with (ruling 7732150933, Q4: two sets).
    *
-   * Wins over the child FK's `inlineColumns`; absent, the grid reads that key,
-   * else derives its columns from the child's fields, as before. A group
+   * The only place the entry columns are written (the child FK's
+   * `inlineColumns` was retired in 19.1.0 and the ADR-0087 conversion
+   * `field-inline-grid-keys-to-placing-group` moves it here); absent, the grid
+   * derives its columns from the child's fields. A group
    * without `relatedList` places no grid, so it may not write `formColumns`.
    */
-  formColumns: z.array(InlineGridColumnSchema).min(1).optional().describe("The entry grid's columns for the child this group places (relatedList), on the parent's create and edit forms. Each entry is a strict, name-keyed column ({ name, label?, type?, … }); an identity-only entry ({ name }) takes everything else from the child's field. Wins over the child FK's inlineColumns; absent: that key, else columns derived from the child's fields. Refused on a group without relatedList.").meta({ title: 'Form Columns' }),
+  formColumns: z.array(InlineGridColumnSchema).min(1).optional().describe("The entry grid's columns for the child this group places (relatedList), on the parent's create and edit forms. Each entry is a strict, name-keyed column ({ name, label?, type?, … }); an identity-only entry ({ name }) takes everything else from the child's field. Absent: columns derived from the child's fields. Refused on a group without relatedList.").meta({ title: 'Form Columns' }),
 
   /**
    * [#41414] The FORM FACTOR of the child this group places, on the parent's
@@ -1696,12 +1699,13 @@ export const ObjectFieldGroupSchema = lazySchema(() => strictObject({
    * open the child's full form. The form factor is form layout and sits with
    * the placement (ruling 7732150933, Q5), as `initialRows` does.
    *
-   * Wins over the child FK's `inlineEdit`; absent, that key decides, and with
-   * neither the grid is drawn (#41410, Q2): the form factor is never picked
-   * from the child's shape. A group without `relatedList` places nothing to
+   * The only place the form factor is written (the child FK's `inlineEdit`
+   * was retired in 19.1.0 and moved here by the same conversion); absent, the
+   * grid is drawn (#41410, Q2): the form factor is never picked from the
+   * child's shape. A group without `relatedList` places nothing to
    * edit, so it may not write `inlineEdit`.
    */
-  inlineEdit: z.enum(['grid', 'form']).optional().describe("How the parent's forms edit the child this group places (relatedList): 'grid' = an editable line grid, 'form' = a list whose rows open the child's full form. Wins over the child FK's inlineEdit; absent: that key, else 'grid'. Refused on a group without relatedList.").meta({ title: 'Inline Edit' }),
+  inlineEdit: z.enum(['grid', 'form']).optional().describe("How the parent's forms edit the child this group places (relatedList): 'grid' = an editable line grid, 'form' = a list whose rows open the child's full form. Absent: 'grid'. Refused on a group without relatedList.").meta({ title: 'Inline Edit' }),
 
   /**
    * [#41414] The child column the grid of this group's child totals: the
@@ -1709,11 +1713,12 @@ export const ObjectFieldGroupSchema = lazySchema(() => strictObject({
    * state, drawn only where declared (ruling 7720512413). The totals column
    * is the placement's, beside its columns (ruling 7732150933, Q5).
    *
-   * Wins over the child FK's `inlineAmountField`; absent, that key, else no
-   * total. A group without `relatedList` places no grid, so it may not write
+   * The only place the totals column is written (the child FK's
+   * `inlineAmountField` was retired in 19.1.0 and moved here by the same
+   * conversion); absent, no total. A group without `relatedList` places no grid, so it may not write
    * `amountField`.
    */
-  amountField: z.string().min(1).optional().describe("The child field (a number or currency field) the grid of the child this group places (relatedList) totals, on the parent's forms and the record page's edit state. Wins over the child FK's inlineAmountField; absent: that key, else no total. Refused on a group without relatedList.").meta({ title: 'Amount Field' }),
+  amountField: z.string().min(1).optional().describe("The child field (a number or currency field) the grid of the child this group places (relatedList) totals, on the parent's forms and the record page's edit state. Absent: no total. Refused on a group without relatedList.").meta({ title: 'Amount Field' }),
 
   /**
    * [ADR-0085 §5] Section visibility predicate — CEL, the ADR-0089 canonical
@@ -5330,7 +5335,7 @@ const ObjectSchemaBase = strictObject(
    * (`ui/packages/app-shell/src/utils/deriveRelatedLists.ts`) and the
    * synthesized page's tab list (`buildDefaultTabs`).
    */
-  relatedLists: z.array(RelatedListEntrySchema).optional().describe('The record page\'s tabs beside the overview, in order. Absent: every related list shows in registration order (the child objects in stack package order, then each package\'s objects order, an object created at runtime after the packaged ones; then each child\'s lookup / master_detail fields in field order, whatever their type), then attachments, approvals and the activity stream. Declared: only the lists named here show, in this order; leaving one out hides its tab, unless the list holds the bare entry "*" (written once): every list the absent key would show that no other entry names is drawn at "*", in registration order and as it is drawn with the key absent, and an unnamed built-in tab keeps its absent-key place, so ["*"] draws the page an absent key draws (except a list another package places with its object extension place entry: placement applies only to a declared relatedLists, so under ["*"] that list is placed, before "*" when it has no anchor, with the entry label and columns) and [{ list: "a", label: "X" }, "*"] puts a first, titled X, without hiding any other list (a record pointer list still needs its own entry). A child list another package brings is not hidden by it: that package places the list with its object extension\'s place entry (an { list, after | before } entry), and an unplaced one shows at "*" when the list holds it, else at the end of the tabs, before approvals and the activity stream; this object may also name it, which a build accepts only when that package is in the stack, and then its own position wins, as do its own label and columns: where its entry names that list by the same name, a label or columns the entry leaves out come from that package\'s place entry (an entry that only covers it, the bare child for child.field or one relationship for the bare child, keeps its display as written). Each entry is a child object name (e.g. "task"), object.field when that child has more than one relationship to this object (e.g. "event.related_to"), or a built-in tab: "sys_attachment" (attachments, still only when enable.files is on; not shown when unlisted), "sys_approval_request" (approvals, still only when the record has requests; when unlisted it follows the listed tabs), "sys_activity" (the activity stream of activities, discussion and changes; when unlisted it comes last). An entry may instead be { list, label?, columns? } to give that list its own title and child-field columns (wins over the child FK\'s relatedListTitle / relatedListColumns, used wherever the list is drawn); a built-in tab is written only as its bare name. A child\'s record pointer (a text field declaring referenceVia, as on sys_task and sys_note) is an inbound relationship of every object: naming the child (or child.field) lists its rows whose pointer names this record, with the child\'s own columns and default sort, and New prefills the pointer to this record; such a list shows only where an entry names it, never when relatedLists is absent; a bare name of a child that also has a lookup / master_detail field to this object still names only those FK lists, so name its pointer as child.field. relatedList: false on the FK still hides a list; body tables placed by fieldGroups are not hidden by this list. A name whose child is in the stack but has no inbound lookup / master_detail field to this object and no record pointer is refused everywhere; one whose child exists nowhere is refused by os validate / os build (which leave a sys_ / cloud_ / ai_ name to the runtime) and by a metadata write that names no package; a write into a package stores it and the record page places nothing for it. A columns name that resolves to no field of the child (a dotted name is walked through the child\'s relationships, as relatedListColumns is) is refused.'),
+  relatedLists: z.array(RelatedListEntrySchema).optional().describe('The record page\'s tabs beside the overview, in order. Absent: every related list shows in registration order (the child objects in stack package order, then each package\'s objects order, an object created at runtime after the packaged ones; then each child\'s lookup / master_detail fields in field order, whatever their type), then attachments, approvals and the activity stream. Declared: only the lists named here show, in this order; leaving one out hides its tab, unless the list holds the bare entry "*" (written once): every list the absent key would show that no other entry names is drawn at "*", in registration order and as it is drawn with the key absent, and an unnamed built-in tab keeps its absent-key place, so ["*"] draws the page an absent key draws (except a list another package places with its object extension place entry: placement applies only to a declared relatedLists, so under ["*"] that list is placed, before "*" when it has no anchor, with the entry label and columns) and [{ list: "a", label: "X" }, "*"] puts a first, titled X, without hiding any other list (a record pointer list still needs its own entry). A child list another package brings is not hidden by it: that package places the list with its object extension\'s place entry (an { list, after | before } entry), and an unplaced one shows at "*" when the list holds it, else at the end of the tabs, before approvals and the activity stream; this object may also name it, which a build accepts only when that package is in the stack, and then its own position wins, as do its own label and columns: where its entry names that list by the same name, a label or columns the entry leaves out come from that package\'s place entry (an entry that only covers it, the bare child for child.field or one relationship for the bare child, keeps its display as written). Each entry is a child object name (e.g. "task"), object.field when that child has more than one relationship to this object (e.g. "event.related_to"), or a built-in tab: "sys_attachment" (attachments, still only when enable.files is on; not shown when unlisted), "sys_approval_request" (approvals, still only when the record has requests; when unlisted it follows the listed tabs), "sys_activity" (the activity stream of activities, discussion and changes; when unlisted it comes last). An entry may instead be { list, label?, columns? } to give that list its own title and child-field columns (the title is the list\'s only authored title; the columns win over the child FK\'s relatedListColumns; used wherever the list is drawn); a built-in tab is written only as its bare name. A child\'s record pointer (a text field declaring referenceVia, as on sys_task and sys_note) is an inbound relationship of every object: naming the child (or child.field) lists its rows whose pointer names this record, with the child\'s own columns and default sort, and New prefills the pointer to this record; such a list shows only where an entry names it, never when relatedLists is absent; a bare name of a child that also has a lookup / master_detail field to this object still names only those FK lists, so name its pointer as child.field. relatedList: false on the FK still hides a list; body tables placed by fieldGroups are not hidden by this list. A name whose child is in the stack but has no inbound lookup / master_detail field to this object and no record pointer is refused everywhere; one whose child exists nowhere is refused by os validate / os build (which leave a sys_ / cloud_ / ai_ name to the runtime) and by a metadata write that names no package; a write into a package stores it and the record page places nothing for it. A columns name that resolves to no field of the child (a dotted name is walked through the child\'s relationships, as relatedListColumns is) is refused.'),
   /**
    * [ADR-0085, Note of 2026-11-27, a ruled exception] Whether the desktop
    * full standard record page pins the overview (the 概览 tab: the record's
@@ -7300,7 +7305,8 @@ function objectExtensionRelatedListsDescription(): string {
     'the object has, whoever brings it (a child object, object.field, or a built-in tab; `{ list, label?, ' +
     'columns?, hidden? }` gives the list its own title and columns, or hides it). Written, it replaces the tab ' +
     'list the owner declares and the other extensions\' `place` entries add to, whole, and nothing is merged ' +
-    'entry by entry. A tab this list does not name is not hidden, the reverse of an object\'s own `relatedLists`: ' +
+    'entry by entry but one field: an entry that shows a list and has no `label` of its own keeps the label the ' +
+    'replaced entry for that exact list had. A tab this list does not name is not hidden, the reverse of an object\'s own `relatedLists`: ' +
     'where the object had a declared tab list, each of its tabs not named here follows the listed ones (before ' +
     'a trailing approvals / activity-stream run), with the title and columns it had; where the object declared ' +
     'none (every list shows), every list not named here follows the listed ones, and so does the attachments ' +

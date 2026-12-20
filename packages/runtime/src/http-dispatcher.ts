@@ -2493,6 +2493,20 @@ export class HttpDispatcher {
                 // gets the honest `true` from the REST producer, which ANDs the
                 // runtime verdict with its own `api.enableBatch`.
                 transactionalBatch: { enabled: false },
+                // DERIVED, from the metadata protocol's own predicate
+                // (`hierarchyResolverMounted`: a service under
+                // `hierarchy-scope-resolver`, ADR-0057 D1) — the one the
+                // publish gate refuses an unenforceable hierarchy scope with
+                // and the permission-set adjustment door refuses one with
+                // (ADR-0168 R12), so this document and those doors cannot
+                // answer one runtime differently. Asked of the `protocol`
+                // resolved above, which reads its own kernel's registry, as
+                // the `getDiscovery()` producer does. No protocol, or one that
+                // cannot answer (`undefined`): `false`.
+                hierarchyScopes: {
+                    enabled: (protocolSvc as { hierarchyResolverMounted?: () => boolean | undefined } | null | undefined)
+                        ?.hierarchyResolverMounted?.() === true,
+                },
             },
             services: {
                 // Kernel-provided (always served by the protocol implementation)

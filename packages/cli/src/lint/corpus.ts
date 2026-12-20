@@ -63,7 +63,7 @@ export const DEFAULT_METADATA_EVAL_CORPUS: MetadataEvalCase[] = [
           sharingModel: 'private',
           // The lines are entered with the invoice: a field group of the
           // parent naming the child is what inlines it in the invoice's form.
-          fieldGroups: [{ key: 'lines', label: 'Line Items', relatedList: 'invoice_line' }],
+          fieldGroups: [{ key: 'lines', label: 'Line Items', relatedList: 'invoice_line', inlineEdit: 'grid' }],
           fields: {
             name: { type: 'text', label: 'Invoice Number', required: true },
             account: { type: 'lookup', label: 'Account', reference: 'account' },
@@ -94,9 +94,6 @@ export const DEFAULT_METADATA_EVAL_CORPUS: MetadataEvalCase[] = [
               reference: 'invoice',
               required: true,
               deleteBehavior: 'cascade',
-              // The form factor of the lines the invoice's field group places.
-              inlineEdit: 'grid',
-              relatedListTitle: 'Line Items',
             },
             product: { type: 'text', label: 'Product', required: true },
             quantity: { type: 'number', label: 'Quantity', required: true },
@@ -126,7 +123,7 @@ export const DEFAULT_METADATA_EVAL_CORPUS: MetadataEvalCase[] = [
           name: 'project',
           label: 'Project',
           sharingModel: 'private',
-          fieldGroups: [{ key: 'tasks', label: 'Tasks', relatedList: 'task' }],
+          fieldGroups: [{ key: 'tasks', label: 'Tasks', relatedList: 'task', inlineEdit: 'grid' }],
           fields: {
             name: { type: 'text', label: 'Project Name', required: true },
             status: {
@@ -162,8 +159,6 @@ export const DEFAULT_METADATA_EVAL_CORPUS: MetadataEvalCase[] = [
               reference: 'project',
               required: true,
               deleteBehavior: 'cascade',
-              // The form factor of the tasks the project's field group places.
-              inlineEdit: 'grid',
             },
             status: {
               type: 'select',
@@ -233,7 +228,7 @@ export const DEFAULT_METADATA_EVAL_CORPUS: MetadataEvalCase[] = [
           name: 'expense_report',
           label: 'Expense Report',
           sharingModel: 'private',
-          fieldGroups: [{ key: 'lines', label: 'Expense Lines', relatedList: 'expense_line' }],
+          fieldGroups: [{ key: 'lines', label: 'Expense Lines', relatedList: 'expense_line', inlineEdit: 'grid' }],
           fields: {
             name: { type: 'text', label: 'Title', required: true },
             submitter: { type: 'text', label: 'Submitter', required: true },
@@ -255,8 +250,6 @@ export const DEFAULT_METADATA_EVAL_CORPUS: MetadataEvalCase[] = [
               reference: 'expense_report',
               required: true,
               deleteBehavior: 'cascade',
-              // The form factor of the lines the report's field group places.
-              inlineEdit: 'grid',
             },
             category: {
               type: 'select',

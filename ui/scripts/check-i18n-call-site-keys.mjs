@@ -1137,6 +1137,11 @@ export const DYNAMIC_KEY_FAMILIES = [
     vocabulary: { module: 'packages/app-shell/src/console/marketplace/PluginDisclosure.tsx', name: 'RUNTIME_FALLBACK', kind: 'objectKeys' },
   },
   {
+    // objectstack#40908 — the phase a running local install has reached, as the runtime names it.
+    head: 'marketplace.install.progressPhase.',
+    vocabulary: { module: 'packages/app-shell/src/console/marketplace/installLocalProgress.ts', name: 'INSTALL_LOCAL_PHASES', kind: 'array' },
+  },
+  {
     head: 'marketplace.industry.',
     enumerable: false,
     why: 'external-vocabulary',

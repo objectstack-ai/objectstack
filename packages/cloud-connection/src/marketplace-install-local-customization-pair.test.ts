@@ -152,26 +152,25 @@ describe('planCustomizationPairInstall — the items of an exported pair', () =>
         expect(plan.problems).toEqual(['`picklistExtensions[0]` has no name']);
     });
 
-    // [#41796] …and its `position_extension` items travel as its
-    // `positionExtensions` (ADR-0168 D3.2), each written back as that item,
-    // named by the position it adjusts. The save door judges each one.
-    it('reads a position extension as a `position_extension` item named by its position', () => {
+    // [#41796, ADR-0168 D3.2] …and its `position_extension` items travel as
+    // its `positionExtensions`, but an app's position is adjusted only in
+    // Setup: a body carrying any is refused whole, naming each position, before
+    // anything is written (the save door would refuse each item).
+    it('refuses a body carrying position extensions, naming each position and Setup', () => {
         const entry = { extend: 'crm_sales_rep', addSets: [{ name: 'showcase_contributor', package: 'com.example.showcase' }], removeSets: ['crm_quote_user'] };
-        const plan = planCustomizationPairInstall(exportedPair({ positionExtensions: [entry] }));
-        expect(plan.ok, JSON.stringify(plan)).toBe(true);
-        if (!plan.ok) return;
-        const items = plan.items.filter((i) => i.type === 'position_extension');
-        expect(items.map((i) => [i.type, i.name, i.path])).toEqual([
-            ['position_extension', 'crm_sales_rep', 'positionExtensions[0]'],
-        ]);
-        expect(items[0]!.item).toEqual(entry);
-    });
-
-    it('refuses a position extension that names no position', () => {
-        const plan = planCustomizationPairInstall(exportedPair({ positionExtensions: [{ removeSets: ['crm_quote_user'] }] }));
+        const plan = planCustomizationPairInstall(exportedPair({ positionExtensions: [entry, { removeSets: ['crm_quote_user'] }] }));
         expect(plan.ok).toBe(false);
         if (plan.ok) return;
-        expect(plan.problems).toEqual(['`positionExtensions[0]` has no name']);
+        expect(plan.problems).toHaveLength(1);
+        expect(plan.problems[0]).toContain("`positionExtensions` carries adjustments of the app's positions ('crm_sales_rep', ?)");
+        expect(plan.problems[0]).toContain('Setup → Positions');
+    });
+
+    it('CONTROL: an empty `positionExtensions` carries nothing and installs the rest', () => {
+        const plan = planCustomizationPairInstall(exportedPair({ positionExtensions: [] }));
+        expect(plan.ok, JSON.stringify(plan)).toBe(true);
+        if (!plan.ok) return;
+        expect(plan.items.filter((i) => i.type === 'position_extension')).toEqual([]);
     });
 
     // [#41797, ADR-0168 D3.3] …and its `permission_extension` items travel as

@@ -30,7 +30,6 @@
           "unique": false,
           "reference": "demotravel_expense_claim",
           "deleteBehavior": "cascade",
-          "relatedListTitle": "Approval Steps",
           "group": "step",
           "hidden": false,
           "readonly": false,
@@ -259,8 +258,6 @@
           "unique": false,
           "reference": "demotravel_expense_claim",
           "deleteBehavior": "cascade",
-          "inlineEdit": "grid",
-          "inlineTitle": "Expense Lines",
           "group": "line",
           "hidden": false,
           "readonly": false,
@@ -812,7 +809,8 @@
           "key": "lines",
           "label": "Expense Lines",
           "collapse": "none",
-          "relatedList": "demotravel_claim_line"
+          "relatedList": "demotravel_claim_line",
+          "inlineEdit": "grid"
         },
         {
           "key": "status",

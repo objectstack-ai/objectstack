@@ -1337,3 +1337,26 @@ describe('#33456 — the bare action read grafts a holder\'s envelope only at it
         });
     });
 });
+
+describe('[#42057] a draft switch value the item read does not understand is refused on the qualified route', () => {
+    for (const query of [{ state: 'drafts' }, { preview: 'drafts' }, { preview: '' }]) {
+        it(`\`_env\` and a namespace, ${JSON.stringify(query)}: the located 400, never the admission's answer or a plain read`, async () => {
+            ship('page', 'solo', A);
+            // `_env` of a name only a package holds was this admission's 409, before the value was judged.
+            const env = await drive(QUALIFIED, { type: 'page', ns: '_env', name: 'solo' }, query);
+            expect([env.status, codeOf(env)], JSON.stringify(env.body)).toEqual([400, 'VALIDATION_ERROR']);
+            expect(messageOf(env)).toContain('is not a value this endpoint understands');
+            const ns = await drive(QUALIFIED, { type: 'page', ns: 'alpha', name: 'solo' }, query);
+            expect([ns.status, codeOf(ns)], JSON.stringify(ns.body)).toEqual([400, 'VALIDATION_ERROR']);
+        });
+    }
+
+    it('CONTROL — `?preview=draft` and `?preview=DRAFT` still read the namespace\'s item', async () => {
+        ship('page', 'solo', A);
+        for (const preview of ['draft', 'DRAFT']) {
+            const ns = await drive(QUALIFIED, { type: 'page', ns: 'alpha', name: 'solo' }, { preview });
+            expect(ns.status, `${preview}: ${JSON.stringify(ns.body)}`).toBe(200);
+            expect(labelOf(ns)).toBe('alpha page');
+        }
+    });
+});

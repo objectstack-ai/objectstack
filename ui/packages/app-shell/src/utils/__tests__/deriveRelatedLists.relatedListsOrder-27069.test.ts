@@ -209,7 +209,7 @@ describe('relatedLists — which lists show, and an entry\'s title and columns (
     expect(lists.find((r) => r.childObject === 'task')?.isUnlisted).toBeUndefined();
   });
 
-  it("the object form's label and columns win over the FK's; the bare form keeps the FK's (control)", () => {
+  it("the object form's label titles the list and its columns win over the FK's; the bare form keeps the FK's columns (control)", () => {
     const quoteLine = {
       name: 'quote_line',
       label: 'Quote Line',
@@ -217,6 +217,7 @@ describe('relatedLists — which lists show, and an entry\'s title and columns (
         lead: {
           type: 'lookup',
           reference: 'lead',
+          // objectstack#41414 — a stored FK `relatedListTitle` (retired in 19.1) is not read.
           relatedListTitle: 'FK title',
           relatedListColumns: ['product', 'quantity', 'unit_price', 'amount'],
         },
@@ -226,7 +227,8 @@ describe('relatedLists — which lists show, and an entry\'s title and columns (
     const [entry] = deriveRelatedLists({ ...lead, relatedLists: [{ list: 'quote_line', label: 'Line items', columns: ['product', 'amount'] }] }, reg);
     expect(entry).toMatchObject({ childObject: 'quote_line', title: 'Line items', columns: ['product', 'amount'] });
     const [bare] = deriveRelatedLists({ ...lead, relatedLists: ['quote_line'] }, reg);
-    expect(bare).toMatchObject({ childObject: 'quote_line', title: 'FK title', columns: ['product', 'quantity', 'unit_price', 'amount'] });
+    expect(bare).toMatchObject({ childObject: 'quote_line', columns: ['product', 'quantity', 'unit_price', 'amount'] });
+    expect(bare.title).not.toBe('FK title');
     const [labelOnly] = deriveRelatedLists({ ...lead, relatedLists: [{ list: 'quote_line', label: 'Line items' }] }, reg);
     expect(labelOnly.columns).toEqual(['product', 'quantity', 'unit_price', 'amount']);
   });

@@ -56,7 +56,14 @@ import { CONVERSION_NOTICE_CODE, type ConversionNotice } from './types.js';
  *
  * ⛔ Not a way out of a same-major collision: an entry here must be from an
  * EARLIER major than the one that retires its surface (asserted below), and a
- * same-major pair is absorbed instead (`spec-property-retirement` §0).
+ * same-major pair is absorbed instead (`spec-property-retirement` §0) — with
+ * the one exception {@link LATER_MINOR_RETIREMENTS} names: an entry that
+ * retires, in a later MINOR of a major that has already been published, a key
+ * the major's own released entries still read or write. The major's released
+ * entries cannot be absorbed (their ids and steps are published), and the
+ * retiring entry cannot move to a later major (the release line carries it in
+ * this one), so the same two legs hold it, and the retiring entry must apply
+ * later in the table (asserted below).
  */
 const SUPERSEDED_FIXTURES: Readonly<Record<string, { by: string | readonly string[] }>> = {
   // [ADR-0159 D7, #37112] Each of these released fixtures authors its form in
@@ -78,6 +85,35 @@ const SUPERSEDED_FIXTURES: Readonly<Record<string, { by: string | readonly strin
   'form-view-presentation-types-removed': { by: 'view-forms-to-form-items' },
   'form-view-buttons-reset-removed': { by: 'view-forms-to-form-items' },
   'form-view-drawer-keys-removed': { by: 'view-forms-to-form-items' },
+  // [#41414] A relationship field's `inlineColumns`, `inlineEdit` and
+  // `inlineAmountField` move to the parent's placing field group in 19.1. Each
+  // of these fixtures carries one of them on a relationship field: as the
+  // canonical spelling it respells (18), as the surviving enum value its
+  // boolean strip keeps (19.0.0), or as the declared column a detail entry's
+  // default reads (19, applied first on purpose so the read still sees it).
+  'field-column-lists-canonicalized': { by: 'field-inline-grid-keys-to-placing-group' },
+  'field-inline-edit-boolean-removed': { by: 'field-inline-grid-keys-to-placing-group' },
+  'master-detail-amount-field-defaulted': { by: 'field-inline-grid-keys-to-placing-group' },
+  // [#41414 PR 2b] A relationship field's `relatedListTitle` and `inlineTitle`
+  // move to the parent in 19.1. This fixture's `after` keeps a
+  // `relatedListTitle` on a lookup whose former `'primary'` it reads (19, so
+  // the read still sees the title, applied first on purpose).
+  'field-related-list-placement-removed': { by: 'field-title-keys-to-parent' },
+};
+
+/**
+ * Retiring entries that may supersede a fixture of their OWN major (see the
+ * ⛔ note above), each with the release line that puts it there. Listed here
+ * by id, so a same-major supersession is never implied by an accident of
+ * ordering.
+ */
+const LATER_MINOR_RETIREMENTS: Readonly<Record<string, string>> = {
+  'field-inline-grid-keys-to-placing-group':
+    '19.1 (#41414, seat ruling 7866412301): the relationship-field form-grid keys retire in a minor of the '
+    + 'published protocol 19, after the 19 entries that read or write them.',
+  'field-title-keys-to-parent':
+    '19.1 (#41414 PR 2b, claim 7880598399): the relationship-field layout titles retire in a minor of the '
+    + 'published protocol 19, after `field-related-list-placement-removed`, which reads `relatedListTitle`.',
 };
 
 /** The entries that retire a superseded fixture's surface, in the order listed. */
@@ -118,9 +154,16 @@ describe('conversion layer (ADR-0087 D2)', () => {
           for (const id of retiringIds) {
             const retiring = ALL_CONVERSIONS.find((c) => c.id === id);
             expect(retiring, `${id} must be registered`).toBeDefined();
-            expect(retiring!.toMajor, `${id}: a superseding entry must come from a LATER major`).toBeGreaterThan(conversion.toMajor);
+            if (retiring!.toMajor === conversion.toMajor) {
+              expect(LATER_MINOR_RETIREMENTS[id], `${id}: a same-major superseding entry must be a listed later-minor retirement`).toBeDefined();
+              expect(ALL_CONVERSIONS.indexOf(retiring!), `${id}: a same-major superseding entry must apply later`).toBeGreaterThan(ALL_CONVERSIONS.indexOf(conversion));
+            } else {
+              expect(retiring!.toMajor, `${id}: a superseding entry must come from a LATER major`).toBeGreaterThan(conversion.toMajor);
+            }
             let onTop = 0;
-            expected = retiring!.apply(expected, () => { onTop += 1; });
+            // The full leg replays with `includeRetired`, which is the data-at-rest
+            // context, so the retiring entry is asked in that context too.
+            expected = retiring!.apply(expected, () => { onTop += 1; }, { atRest: true });
             expect(onTop, `${id} must change what it is handed of this fixture's \`after\``).toBeGreaterThan(0);
             expect(extra.some((n) => n.conversionId === id), `${id} must actually fire on this fixture`).toBe(true);
           }
@@ -151,13 +194,16 @@ describe('conversion layer (ADR-0087 D2)', () => {
   // copies are held to this one derivation from the registry, so a fixture
   // change that moves a row turns both red at once.
   it('every fixture\'s row lists exactly the later entries that change its `after`, in registry order', () => {
+    // Later majors, plus a listed later-minor retirement of the fixture's own major.
     for (const conversion of ALL_CONVERSIONS) {
       const derived: string[] = [];
       let stack: Record<string, unknown> = structuredClone(conversion.fixture.after);
-      for (const later of ALL_CONVERSIONS) {
-        if (later.toMajor <= conversion.toMajor) continue;
+      const at = ALL_CONVERSIONS.indexOf(conversion);
+      for (const [index, later] of ALL_CONVERSIONS.entries()) {
+        const laterMinor = later.toMajor === conversion.toMajor && index > at && LATER_MINOR_RETIREMENTS[later.id] !== undefined;
+        if (later.toMajor <= conversion.toMajor && !laterMinor) continue;
         let fired = false;
-        const next = later.apply(structuredClone(stack), () => { fired = true; });
+        const next = later.apply(structuredClone(stack), () => { fired = true; }, { atRest: true });
         if (!fired) continue;
         derived.push(later.id);
         stack = next;

@@ -173,6 +173,7 @@ import { isUniqueViolationError } from '@objectstack/types';
 import type { Knex } from 'knex';
 import { StorageNameMapping } from '@objectstack/spec/system';
 import { readMysqlColumnCatalog, restatedMysqlColumnSql, type MysqlColumnCatalog } from './mysql-column-restatement.js';
+import { detectTextCollationDriftEntries } from './mysql-text-collation-drift.js';
 import { carriesNullSafeTenantKeyPart, ceremonyOwnedDropFinding, describeMissingIndexColumns, diffManagedIndexes, diffManagedTable, diffUnbuildableIndexes, driftKey, expectedIndexes, fieldHasColumn, GLOBAL_TENANT, hashShadowColumnFor, indexedKeyColumns, isCeremonyOwnedColumnDrop, isIndexDriftOp, isManagedIndexName, isTextFamilyColumn, legacyUniqueReplacements, normalizeDeclaredIndex, type DeclaredIndexInput, type DriftOp, type ManagedDriftEntry, type PendingSchemaWork, type PhysicalColumn } from './schema-drift.js';
 import { activeConcurrentIndexDeferral, attachUniqueConstraintSql, clearConcurrentIndexDeferral, concurrentIndexSql, type ConcurrentIndexSpec, dropInvalidIndexSql, invalidIndexNames, isPostgresLockTimeout, openConcurrentIndexDeferral, withAutocommitSession, withLockTimeout } from './pg-concurrent-index.js';
 import { applyTextToVarcharPreflight, convertMysqlTextColumnToVarchar } from './mysql-text-to-varchar.js';
@@ -542,6 +543,12 @@ export async function applyDriftOpInPlace(this: Pick<SchemaSyncHost, 'applyIndex
   // Index ops need no dialect-specific ALTER — route them to the portable path.
   if (isIndexDriftOp(op)) return this.applyIndexDriftOp(op);
   const { table, column } = op;
+  // [#41874] Report-only on every dialect (rulings 7854025657, 7868849106):
+  // the operator runs the statement the finding shows; nothing here runs it.
+  if (op.type === 'convert_text_collation') {
+    this.logger.warn(`[schema-drift] ${op.type} on ${table} is report-only — not applied; the finding shows the statement to run`);
+    return false;
+  }
   if (op.type === 'widen_date_to_datetime' && (this.isPostgres || this.isMysql)) {
     return widenDateColumnToDatetime.call(this, table, column);
   }
@@ -724,9 +731,19 @@ function declaredDefaultLiteral(
   table: string,
   column: string,
 ): string | undefined {
-  const dv = this.managedObjectFields.get(table)?.[column]?.defaultValue;
+  const field = this.managedObjectFields.get(table)?.[column];
+  const dv = field?.defaultValue;
   if (typeof dv !== 'string' && typeof dv !== 'number' && typeof dv !== 'boolean') return undefined;
+  // Read before the token guard, whose negative branch narrows the strings away.
+  const truth = dv === 'false' ? false : !!dv;
   if (isRuntimeDefaultToken(dv)) return undefined;
+  // [#41905] A boolean column takes the truth the declaration spells, as
+  // `createColumn` gives it (knex's boolean DEFAULT; `sqliteDeclaredColumnDefaultSql`
+  // the same rule): the string `'false'` is false. Inlined as the string, MySQL
+  // refuses it on a `tinyint(1)` (measured on 8.0.46: "Invalid default value").
+  if (KNEX_BOOLEAN_COLUMN_TYPES.has(String(field?.type ?? ''))) {
+    return this.knex.raw('?', [truth]).toQuery();
+  }
   return this.knex.raw('?', [dv]).toQuery();
 }
 
@@ -1533,6 +1550,7 @@ export async function detectManagedDrift(this: Pick<SchemaSyncHost, 'detectTable
   }
 
   const out: ManagedDriftEntry[] = [];
+  const present: string[] = [];
   for (const [tableName, meta] of tables) {
     if (!(await this.knex.schema.hasTable(tableName))) continue;
     const entries = await this.detectTableDrift(tableName, meta.fields, meta.indexes);
@@ -1540,7 +1558,11 @@ export async function detectManagedDrift(this: Pick<SchemaSyncHost, 'detectTable
     // decide, so its probe runs here, on the plan's own read of the data.
     await applyTextToVarcharPreflight(this.knex, entries);
     out.push(...entries);
+    present.push(tableName);
   }
+  // [#41874] A MySQL-family table created before the exact text collation:
+  // one report-only finding per table, with the statement the operator runs.
+  out.push(...(await detectTextCollationDriftEntries(this.knex, present)));
   out.sort((a, b) => (a.table === b.table ? (a.column ?? '').localeCompare(b.column ?? '') : a.table.localeCompare(b.table)));
   return out;
 }

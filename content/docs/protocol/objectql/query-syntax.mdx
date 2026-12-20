@@ -340,14 +340,44 @@ before `a`).
   database that is not `utf8mb4`, a connection configured with another character
   set, a MySQL older than 8.0.17 and a server that does not list the collation keep
   their default, and the driver logs a warning the first time it creates a table
-  there; `sys_packages`, which the package service creates
-  with its own DDL, keeps the database default on its payload columns; an [external
+  there; an [external
   datasource](/docs/data-modeling/external-datasources) follows the remote
   database's collation. On a database that holds both old and new tables, a
   relation filter from an old table into a new one still answers the right rows but
   cannot use the index of the old table's column, so it is slower until the old
   table is converted.
 </Callout>
+
+**Converting an existing MySQL or MariaDB table.** ObjectStack reports such a table
+and never converts it: not at boot and not through `os migrate apply`. You run the
+conversion yourself, table by table:
+
+1. Run `os migrate plan`. Each table still on the old collation (the object tables and
+   `sys_packages`) is listed as a `convert_text_collation` change, with the one
+   `ALTER TABLE` statement that converts it. The statement sets the table default and
+   restates each text column with the exact collation, keeping its `NOT NULL`,
+   `DEFAULT` and `COMMENT`. It does not use `CONVERT TO CHARACTER SET`, which on MariaDB
+   would also rewrite JSON columns. An artifact-pinned boot lists the same tables as
+   "schema change not applied" and still starts, and a `pnpm dev` / `os serve` boot logs
+   each such object table once as a `[schema-drift]` warning with the same statement.
+2. Take a backup, then run the statement shown for each table against the database.
+   The stored values do not change and every index is kept. A unique index can only
+   become less strict: values that differ only in case, accents or trailing spaces
+   become distinct values. The statement rewrites the table, so run it when the
+   table can be locked.
+3. Run `os migrate plan` again. A converted table is no longer listed.
+
+A table listed as **BLOCKED** names the reason. A foreign key that joins one of its text
+columns to another table (the driver creates none, so it was added by hand) blocks it
+because both sides of a key must share a collation, and the server refuses the
+statement while the key exists. Drop the key, convert both tables, then add the key
+back. A text column in a character set other than `utf8mb4` blocks the table too: the
+statement would also change that column's character set.
+
+Tables the SQL data driver creates from this release on are created exact, so they
+are never listed. The package registry's `sys_packages`, which the package service
+creates with its own DDL, takes the same collation the driver names, so a new one is
+never listed either; one created before is listed like any other old table.
 
 The comparand is always matched **literally**. `%` and `_` are ordinary characters,
 not `LIKE` wildcards, and `.` / `*` / `+` are ordinary characters, not regex
@@ -673,6 +703,15 @@ every column. A filter handed directly to a driver past those seams —
 compared as written: a bare-day `$lte` on a `datetime` column compares against
 that day's midnight. A full ISO timestamp keeps exact-instant semantics on every
 operator.
+
+Ordering filters on a `datetime` column (`$gt`, `$gte`, `$lt`, `$lte`,
+`$between`) compare at the **millisecond a read presents**, on every dialect, so
+a value PostgreSQL stored with finer precision counts as its millisecond
+([#41733](https://github.com/objectstack-ai/objectstack/issues/41733),
+[#41995](https://github.com/objectstack-ai/objectstack/issues/41995)). An
+incremental reader, such as a sync job paging on `updated_at`, should therefore
+page with `$gte` on its cursor and drop the ids it has already seen: `$gt` would
+skip rows that share the cursor's millisecond.
 
 ### Null Checks
 

@@ -32,9 +32,13 @@
  * `displayField`, `summaryOperations`, …) is kept as is: those names are
  * governed by that object's own projection, and filtering them against THIS
  * object's denied set would delete unrelated columns that merely share a name.
- * The inline master-detail grid (`inlineColumns`, `inlineAmountField`) is NOT
- * such a position: it is declared on the child's own `master_detail` field and
- * names the child's own columns, so it is scrubbed against this object.
+ * The child FK's inline master-detail grid keys (`inlineColumns`,
+ * `inlineAmountField`) are NOT such a position: declared on the child's own
+ * `master_detail` field, they name the child's own columns, so they are
+ * scrubbed against this object. @objectstack/spec 19.1.0 retired both (#41414:
+ * the placing group's `formColumns` / `amountField` below carry them now, and
+ * the ADR-0087 conversion moves a stored value there); they stay classified so
+ * a body that still carries one is scrubbed, not dropped whole.
  *
  * An action param's `field` under `objectOverride` is the one such position
  * that is still JUDGED rather than kept: it is a field of the object the
@@ -908,6 +912,8 @@ export const FIELD_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
     // denied, as the predicate above is: the caller's form is not served the
     // value it would be computed from.
     suggestFrom: deletedWhen,
+    // Retired in @objectstack/spec 19.1.0 (#41414), classified for a body that
+    // still carries one: the child's own columns, scrubbed against this object.
     inlineAmountField: pointer,
     inlineColumns: arrayOf(inlineColumn),
     // A lookup's pick autofill pairs (#27945): each `target` is a field of this

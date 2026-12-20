@@ -10,7 +10,8 @@
  *   node scripts/qa/qa-fixture.mjs broken-upstream-app [--variant missing-script|config-fault] [--dir DIR]
  *   node scripts/qa/qa-fixture.mjs restore-upstream --dir DIR
  *   node scripts/qa/qa-fixture.mjs oidc-stub [--port N] [--dir DIR] [--register [--base-url URL] [--provider-id ID] [--domain DOMAIN] [--groups-claim CLAIM]]
- *   node scripts/qa/qa-fixture.mjs teardown --dir DIR
+ *   node scripts/qa/qa-fixture.mjs package-pair [--base-url URL] [--dir DIR]
+ *   node scripts/qa/qa-fixture.mjs teardown --dir DIR [--base-url URL]
  *   node scripts/qa/qa-fixture.mjs --help          (also FIXTURE --help, -h, help: this usage, exit 0, nothing run)
  *
  * Common flags: `--base-url` (default `http://localhost:$OS_PORT`, else :3000),
@@ -88,12 +89,24 @@
  *   default) — and the `POST /api/v1/auth/admin/sso/register` body. `--register` sends
  *   that body as the admin to the boot at `--base-url` and proves the provider
  *   landed by reading it back through `POST /api/v1/auth/admin/sso/get-groups-claim`.
+ * - `package-pair` — the scratch package pair the three ADR-0150 addressing
+ *   items of `areas/api-backend.json` share (`meta-qualified-item-read`,
+ *   `actions-namespace-address`, `client-sdk-namespace-address`): qa_a
+ *   (com.qa.addr-a) and qa_b (com.qa.addr-b), each written as its own scratch
+ *   app under the run directory, compiled with `objectstack build` and
+ *   installed into the RUNNING boot at `--base-url` with `objectstack package
+ *   install`, plus one qa_a_ticket record (the items' RID). It proves each
+ *   package installed and each qualified page read, and re-runs safely. What
+ *   the pair holds, and the environment items it cannot stage, live in the
+ *   header of `qa-fixture-package-pair.mjs`, which it runs.
  *
  * Every fixture that leaves a process or a directory behind writes
  * `fixture.json` into its directory, and `teardown --dir DIR` undoes exactly
  * that: it stops only the process groups and the cluster that file recorded
  * (never a process found by name — AGENTS.md, multi-agent discipline §8) and
- * deletes the directory, refusing one that holds no `fixture.json`.
+ * deletes the directory, refusing one that holds no `fixture.json`. For a
+ * `package-pair` directory it first uninstalls both packages from the boot that
+ * file recorded (`--base-url` names another).
  *
  * ## Output and exit codes
  *
@@ -115,6 +128,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { packagePair, packagePairTeardown } from './qa-fixture-package-pair.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '../..');
@@ -867,6 +881,7 @@ async function teardown(flags) {
   const dir = resolve(String(flags.dir));
   const state = readState(dir);
   const stopped = [];
+  if (state.kind === 'package-pair') stopped.push(...(await packagePairTeardown(state, flags, pairHelpers())));
   for (const pid of state.pids ?? []) {
     if (!alive(pid)) continue;
     try { process.kill(-pid, 'SIGTERM'); } catch { process.kill(pid, 'SIGTERM'); }
@@ -883,6 +898,16 @@ async function teardown(flags) {
   return { fixture: state.kind, stopped, removed: dir };
 }
 
+// ── package-pair (qa-fixture-package-pair.mjs) ──────────────────────────────
+
+/** The helpers the package-pair module borrows, so it shares this file's HTTP and exit-code conventions. */
+function pairHelpers() {
+  return {
+    log, call, signIn, expectStatus, rowsOf, recordOf, newRunDir, writeState, baseUrlOf, adminOf,
+    Refusal, StepFailure, REPO, SHOWCASE,
+  };
+}
+
 // ── dispatch ─────────────────────────────────────────────────────────────────
 
 const COMMANDS = {
@@ -892,6 +917,7 @@ const COMMANDS = {
   'broken-upstream-app': brokenUpstreamApp,
   'restore-upstream': restoreUpstream,
   'oidc-stub': oidcStub,
+  'package-pair': (flags) => packagePair(flags, pairHelpers()),
   teardown,
 };
 

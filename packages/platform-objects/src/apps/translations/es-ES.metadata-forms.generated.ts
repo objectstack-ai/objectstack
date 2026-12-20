@@ -142,7 +142,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fieldGroups.formColumns": {
         label: "Columnas del formulario",
-        helpText: "Las columnas de la cuadrícula que los formularios de creación y edición del padre dibujan para el hijo, en orden de visualización. Una entrada que solo nombra un campo toma de él el tipo, las opciones y las reglas; las demás claves de columna se escriben en el código fuente. Sin definir: las columnas del campo de relación del hijo, si no las derivadas de sus campos. Solo se permite con Lista relacionada."
+        helpText: "Las columnas de la cuadrícula que los formularios de creación y edición del padre dibujan para el hijo, en orden de visualización. Una entrada que solo nombra un campo toma de él el tipo, las opciones y las reglas; las demás claves de columna se escriben en el código fuente. Sin definir: las derivadas de los campos del hijo. Solo se permite con Lista relacionada."
       },
       "fieldGroups.formColumns.name": {
         label: "Nombre",
@@ -162,7 +162,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fieldGroups.inlineEdit": {
         label: "Edición en línea",
-        helpText: "Cómo editan al hijo los formularios del padre: una cuadrícula editable, o una lista cuyas filas abren el formulario completo del hijo. Sin definir: lo que indique el campo de relación del hijo, si no la cuadrícula. Solo se permite con Lista relacionada.",
+        helpText: "Cómo editan al hijo los formularios del padre: una cuadrícula editable, o una lista cuyas filas abren el formulario completo del hijo. Sin definir: la cuadrícula. Solo se permite con Lista relacionada.",
         options: {
           grid: "Cuadrícula — editar las filas en la tabla",
           form: "Formulario — abrir cada fila en el formulario del hijo"
@@ -170,7 +170,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fieldGroups.amountField": {
         label: "Campo de importe",
-        helpText: "El campo del hijo (numérico o de moneda) que la tabla totaliza bajo sus filas, en los formularios del padre y en el estado de edición de la página del registro. Sin definir: lo que indique el campo de relación del hijo, si no ningún total. Solo se permite con Lista relacionada."
+        helpText: "El campo del hijo (numérico o de moneda) que la tabla totaliza bajo sus filas, en los formularios del padre y en el estado de edición de la página del registro. Sin definir: ningún total. Solo se permite con Lista relacionada."
       },
       "fieldGroups.collapse": {
         label: "Contraer",
@@ -972,13 +972,16 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Color de opción"
       },
       "options.default": {
-        label: "Opción predeterminada"
+        label: "Opción predeterminada",
+        helpText: "Selecciona esta opción en los registros nuevos."
       },
       "options.visibleWhen": {
-        label: "Condición de visibilidad"
+        label: "Condición de visibilidad",
+        helpText: "Ofrece esta opción solo mientras la condición es verdadera; si no, un guardado que la elija se rechaza."
       },
       "options.kind": {
-        label: "Tipo"
+        label: "Tipo",
+        helpText: "Categoría del ciclo de vida (solo selección / radio de un único valor): un paso intermedio, el final con éxito o el final sin éxito. Obligatoria en cada opción del campo de etapa."
       },
       reference: {
         label: "Referencia",
@@ -1036,49 +1039,9 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Depende de",
         helpText: "Campos del mismo registro de los que dependen las opciones de este campo: el formulario retiene este campo hasta que cada uno tenga valor y lo reevalúa cuando alguno cambia. Un lookup filtra sus candidatos por ellos: un nombre filtra el campo homónimo del objeto referenciado; {field, param} nombra otro distinto. En un campo de opciones, enumera los nombres de los campos padre; la regla por opción va en el visibleWhen de cada opción."
       },
-      relatedListTitle: {
-        label: "Título de la lista relacionada",
-        helpText: "Título de la lista relacionada de esta relación en la página de detalle del registro padre."
-      },
       relatedListColumns: {
         label: "Columnas de la lista relacionada",
         helpText: "Columnas de la lista relacionada de esta relación en la página de detalle del registro padre, como nombres de campo de este objeto (el hijo), p. ej., name, status. Sin definir: se derivan del objeto hijo. Solo nombres: etiquetas, tipos de celda y formato vienen de las definiciones de campo del hijo."
-      },
-      inlineEdit: {
-        label: "Forma de edición en línea",
-        helpText: "Cómo edita el formulario del padre las filas de este hijo cuando un grupo de campos del padre lo nombra (fieldGroups[].relatedList). Sin definir: cuadrícula, sean cuales sean los campos de este objeto.",
-        options: {
-          grid: "Cuadrícula (editar filas en una tabla)",
-          form: "Formulario (abrir cada fila en su formulario completo)"
-        }
-      },
-      inlineTitle: {
-        label: "Título en línea",
-        helpText: "Título de la cuadrícula maestro-detalle incrustada en el registro padre."
-      },
-      inlineColumns: {
-        label: "Columnas en línea",
-        helpText: "Columnas de la cuadrícula en línea del formulario del registro padre, en orden de visualización; solo se usan cuando un grupo de campos del objeto padre indica este objeto hijo (fieldGroups[].relatedList). Sin definir: se derivan de los campos editables de este objeto y, a partir de seis, el resto empieza en el selector de columnas de la cuadrícula. Una entrada que solo nombra un campo toma de ese campo su tipo, opciones y reglas; las demás claves de columna, empezando por type, se escriben en el código fuente."
-      },
-      "inlineColumns.name": {
-        label: "Nombre",
-        helpText: "Campo de este objeto (el hijo) que la columna muestra y edita (p. ej., quantity). No se comprueba al guardar ni al publicar: un nombre que no es un campo de este objeto se muestra como una columna de texto simple."
-      },
-      "inlineColumns.label": {
-        label: "Etiqueta",
-        helpText: "Encabezado de la columna. Sin definir: la propia etiqueta del campo."
-      },
-      "inlineColumns.width": {
-        label: "Ancho",
-        helpText: "Ancho fijo de la columna en píxeles. Sin definir: según el tipo de celda; las columnas de texto se expanden y las de número, fecha y selección se mantienen estrechas."
-      },
-      "inlineColumns.defaultHidden": {
-        label: "Oculta por defecto",
-        helpText: "Empieza la columna en el selector de columnas de la cuadrícula en lugar de en pantalla; el usuario puede mostrarla. Una columna cuyo campo es obligatorio siempre se muestra."
-      },
-      inlineAmountField: {
-        label: "Campo de importe en línea",
-        helpText: "Campo numérico del objeto hijo que se suma para el total de la cuadrícula en línea."
       },
       expression: {
         label: "Expresión",
@@ -1517,7 +1480,8 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Ajustar texto"
       },
       "columns.type": {
-        label: "Tipo de renderizador"
+        label: "Tipo de renderizador",
+        helpText: "Muestra el valor como otro tipo, como moneda o fecha."
       },
       "columns.pinned": {
         label: "Fijada",
@@ -1528,6 +1492,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "columns.summary": {
         label: "Resumen",
+        helpText: "Un total que se muestra bajo la columna, como una suma o un promedio.",
         options: {
           none: "Ninguno",
           count: "Recuento",
@@ -1545,7 +1510,8 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         }
       },
       "columns.prefix": {
-        label: "Prefijo"
+        label: "Prefijo",
+        helpText: "Otro campo que se muestra antes del valor en esta celda."
       },
       "columns.prefix.field": {
         label: "Campo",
@@ -1560,10 +1526,12 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         }
       },
       "columns.link": {
-        label: "Enlace principal"
+        label: "Enlace principal",
+        helpText: "Convierte esta columna en el enlace que abre el registro."
       },
       "columns.action": {
-        label: "Acción al hacer clic"
+        label: "Acción al hacer clic",
+        helpText: "Una acción que se ejecuta al hacer clic en una celda de esta columna."
       },
       filter: {
         label: "Filtro",
@@ -1658,7 +1626,8 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Opciones"
       },
       "userFilters.fields.showCount": {
-        label: "Mostrar recuento"
+        label: "Mostrar recuento",
+        helpText: "Muestra cuántos registros coinciden con cada opción."
       },
       "userFilters.fields.defaultValues": {
         label: "Valores predeterminados"
@@ -1875,7 +1844,8 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Región"
       },
       "regions.width": {
-        label: "Ancho"
+        label: "Ancho",
+        helpText: "El ancho de la región. La región principal solo admite ancho completo."
       },
       "regions.components": {
         label: "Componentes"
@@ -2043,7 +2013,8 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Etiqueta"
       },
       "header.actions.actionUrl": {
-        label: "URL de la acción"
+        label: "URL de la acción",
+        helpText: "La dirección web, o la ruta de la aplicación que empieza por /, que abre el botón."
       },
       "header.actions.actionType": {
         label: "Tipo de acción"
@@ -2074,16 +2045,20 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Variante de color"
       },
       "widgets.requiresObject": {
-        label: "Requiere objeto"
+        label: "Requiere objeto",
+        helpText: "Oculta este widget cuando el objeto indicado no está instalado. No comprueba si quien lo ve puede leerlo."
       },
       "widgets.requiresService": {
-        label: "Requiere servicio"
+        label: "Requiere servicio",
+        helpText: "Oculta este widget cuando el servicio de la plataforma indicado no está en ejecución."
       },
       "widgets.filter": {
-        label: "Filtro"
+        label: "Filtro",
+        helpText: "Acota los registros que muestra este widget, además de su conjunto de datos."
       },
       "widgets.compareTo": {
-        label: "Comparar con"
+        label: "Comparar con",
+        helpText: "Compara cada valor con un periodo anterior, como el mes anterior."
       },
       "widgets.dataset": {
         label: "Conjunto de datos"
@@ -2101,10 +2076,12 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Opciones"
       },
       "widgets.filterBindings": {
-        label: "Vínculos de filtro"
+        label: "Vínculos de filtro",
+        helpText: "Para cada filtro del panel, el campo de este widget que filtra, o desactivado para ignorar ese filtro."
       },
       "widgets.suppressWarnings": {
-        label: "Advertencias suprimidas"
+        label: "Advertencias suprimidas",
+        helpText: "Resultados de comprobación, por ID de regla, que no se informan para este widget."
       },
       dateRange: {
         label: "Rango de fechas",
@@ -2146,13 +2123,15 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "Filtros que los usuarios pueden usar para acotar todos los widgets a la vez, o solo los que elijas."
       },
       "globalFilters.name": {
-        label: "Nombre"
+        label: "Nombre",
+        helpText: "El nombre con que los widgets se vinculan a este filtro. Déjalo vacío para usar el nombre del campo."
       },
       "globalFilters.field": {
         label: "Campo"
       },
       "globalFilters.object": {
-        label: "Objeto"
+        label: "Objeto",
+        helpText: "El objeto cuyas traducciones nombran el campo de este filtro y sus opciones."
       },
       "globalFilters.label": {
         label: "Etiqueta"
@@ -2164,16 +2143,19 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Opciones"
       },
       "globalFilters.optionsFrom": {
-        label: "Origen de las opciones"
+        label: "Origen de las opciones",
+        helpText: "Carga las opciones desde registros de un objeto en lugar de una lista fija."
       },
       "globalFilters.defaultValue": {
         label: "Valor predeterminado"
       },
       "globalFilters.scope": {
-        label: "Ámbito"
+        label: "Ámbito",
+        helpText: "Aplica el filtro a todos los widgets del panel o solo a los que indiques."
       },
       "globalFilters.targetWidgets": {
-        label: "Widgets de destino"
+        label: "Widgets de destino",
+        helpText: "Los widgets a los que se aplica este filtro, por ID de widget, cuando el ámbito es widget."
       },
       requiredPermissions: {
         label: "Permisos requeridos",
@@ -2718,10 +2700,12 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Nombre"
       },
       "params.field": {
-        label: "Campo"
+        label: "Campo",
+        helpText: "Toma esta entrada de un campo del objeto: su etiqueta, tipo y opciones vienen de ese campo."
       },
       "params.objectOverride": {
-        label: "Sobrescritura de objeto"
+        label: "Sobrescritura de objeto",
+        helpText: "El objeto que contiene el campo anterior, cuando no es el objeto de la propia acción."
       },
       "params.label": {
         label: "Etiqueta"
@@ -2730,7 +2714,8 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Tipo"
       },
       "params.widget": {
-        label: "Control del campo"
+        label: "Control del campo",
+        helpText: "Muestra esta entrada con otro control registrado, p. ej. un selector de conjunto de permisos en un parámetro de texto. Su tipo no cambia."
       },
       "params.required": {
         label: "Obligatorio"
@@ -2751,25 +2736,31 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Selección múltiple"
       },
       "params.accept": {
-        label: "Tipos aceptados"
+        label: "Tipos aceptados",
+        helpText: "Tipos de archivo que acepta la carga, como tipos MIME o extensiones (p. ej. image/png, .pdf). Solo parámetros de archivo e imagen."
       },
       "params.maxSize": {
-        label: "Tamaño máximo (bytes)"
+        label: "Tamaño máximo (bytes)",
+        helpText: "El archivo más grande que acepta la carga, en bytes. Solo parámetros de archivo e imagen."
       },
       "params.reference": {
-        label: "Objeto de referencia"
+        label: "Objeto de referencia",
+        helpText: "El objeto del que un parámetro de búsqueda elige su registro."
       },
       "params.defaultFromRow": {
-        label: "Predeterminado desde la fila"
+        label: "Predeterminado desde la fila",
+        helpText: "Rellena esta entrada con el mismo campo del registro sobre el que se ejecuta la acción."
       },
       "params.carryOver": {
-        label: "Heredar de la fila"
+        label: "Heredar de la fila",
+        helpText: "Envía el valor del registro tal cual: se muestra de solo lectura, no se edita y siempre se envía. Requiere Predeterminado desde la fila."
       },
       "params.visible": {
         label: "Condición de visibilidad"
       },
       "params.requiresFeature": {
-        label: "Requiere función"
+        label: "Requiere función",
+        helpText: "Muestra esta entrada solo cuando la función de inicio de sesión indicada está activada."
       },
       operation: {
         label: "Operación",
@@ -3003,7 +2994,8 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Métricas"
       },
       "blocks.runtimeFilter": {
-        label: "Filtro en tiempo de ejecución"
+        label: "Filtro en tiempo de ejecución",
+        helpText: "Acota las filas que muestra este bloque, además de su origen de datos."
       },
       "blocks.order": {
         label: "Orden"
@@ -3132,10 +3124,12 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Tipo"
       },
       "dimensions.dateGranularity": {
-        label: "Granularidad de fecha"
+        label: "Granularidad de fecha",
+        helpText: "Para un campo de fecha: el periodo por el que se agrupan las filas, como día, mes o año."
       },
       "dimensions.nullLabel": {
-        label: "Etiqueta de nulos"
+        label: "Etiqueta de nulos",
+        helpText: "El nombre que se muestra para el grupo de registros sin valor aquí."
       },
       "dimensions.synonyms": {
         label: "Sinónimos",
@@ -3162,22 +3156,27 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Campo"
       },
       "measures.filter": {
-        label: "Filtro"
+        label: "Filtro",
+        helpText: "Cuenta solo los registros que cumplen este filtro."
       },
       "measures.format": {
-        label: "Formato"
+        label: "Formato",
+        helpText: "Formato numérico, p. ej. 0,0.00 o 0.0%. Un importe toma su símbolo de Moneda."
       },
       "measures.currency": {
         label: "Moneda"
       },
       "measures.polarity": {
-        label: "Polaridad"
+        label: "Polaridad",
+        helpText: "Si una subida es buena noticia (verde), mala noticia (rojo) o ninguna."
       },
       "measures.derived": {
-        label: "Derivada de"
+        label: "Derivada de",
+        helpText: "Combina otras medidas de este conjunto de datos, como la proporción entre dos, en lugar de agregar un campo."
       },
       "measures.duration": {
-        label: "Duración"
+        label: "Duración",
+        helpText: "Mide el tiempo entre dos campos de fecha y hora de cada registro."
       },
       "measures.synonyms": {
         label: "Sinónimos",
@@ -3245,16 +3244,19 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Posición en el lienzo"
       },
       "nodes.timeoutMs": {
-        label: "Tiempo de espera (ms)"
+        label: "Tiempo de espera (ms)",
+        helpText: "Detiene este paso si dura más de estos milisegundos."
       },
       "nodes.inputSchema": {
         label: "Esquema de entrada"
       },
       "nodes.waitEventConfig": {
-        label: "Evento de espera"
+        label: "Evento de espera",
+        helpText: "Qué reanuda un paso de espera: un evento o un temporizador. Obligatorio en un paso de espera."
       },
       "nodes.boundaryConfig": {
-        label: "Evento de límite"
+        label: "Evento de límite",
+        helpText: "El paso que vigila este evento y qué lo dispara. Obligatorio en un evento de límite."
       },
       edges: {
         label: "Conexiones",
@@ -3270,16 +3272,19 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Nodo de destino"
       },
       "edges.condition": {
-        label: "Condición"
+        label: "Condición",
+        helpText: "Sigue esta ruta solo cuando la condición es verdadera."
       },
       "edges.type": {
-        label: "Tipo de conexión"
+        label: "Tipo de conexión",
+        helpText: "Una ruta normal, una ruta de error, una ruta condicional o un bucle de vuelta a un paso anterior."
       },
       "edges.label": {
         label: "Etiqueta"
       },
       "edges.isDefault": {
-        label: "Ruta predeterminada"
+        label: "Ruta predeterminada",
+        helpText: "Sigue esta ruta solo cuando ninguna ruta condicional del mismo paso coincide."
       },
       variables: {
         label: "Variables de flujo",
@@ -3292,16 +3297,20 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Tipo"
       },
       "variables.isInput": {
-        label: "Entrada"
+        label: "Entrada",
+        helpText: "Quien inicia el flujo puede pasar un valor para esta variable."
       },
       "variables.isOutput": {
-        label: "Salida"
+        label: "Salida",
+        helpText: "El flujo devuelve el valor de esta variable al terminar."
       },
       "variables.defaultValue": {
-        label: "Valor predeterminado"
+        label: "Valor predeterminado",
+        helpText: "El valor que se usa cuando el flujo empieza sin uno para esta variable."
       },
       "variables.objectName": {
-        label: "Objeto de registro"
+        label: "Objeto de registro",
+        helpText: "Hace de esta entrada un registro: su valor es el ID de un registro de este objeto. Solo entradas."
       },
       status: {
         label: "Estado",
@@ -3759,7 +3768,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       skills: {
         label: "Habilidades",
-        helpText: "Skills que usa este agente. Solo se ofrecen las que su app puede usar; una skill marcada con un motivo haría fallar sus ejecuciones."
+        helpText: "Skills que usa este agente. Solo se ofrecen las que su app puede usar; una skill marcada con un motivo haría fallar sus ejecuciones. Las herramientas vienen de las skills asociadas; las fuentes de conocimiento se describen en las instrucciones."
       },
       webSearch: {
         label: "Búsqueda web",

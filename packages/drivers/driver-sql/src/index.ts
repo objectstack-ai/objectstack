@@ -197,6 +197,11 @@ export type {
   MediaColumnMoveScan,
 } from './media-column-move.js';
 
+// [#41874] The text-collation drift read, for the one table outside every
+// driver's object set (`sys_packages`), which the CLI's migrate stack reads on
+// the primary. One read of the gate, never a second copy in the CLI.
+export { detectTextCollationDriftEntries } from './mysql-text-collation-drift.js';
+
 export default {
   id: 'com.objectstack.driver.sql',
   version: '1.0.0',

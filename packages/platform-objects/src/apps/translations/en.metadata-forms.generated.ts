@@ -142,7 +142,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fieldGroups.formColumns": {
         label: "Form Columns",
-        helpText: "Columns of the grid the parent's create and edit forms draw for the child, in display order. An entry that names only a field takes its type, options and rules from that field; the other column keys are written in source. Unset: the columns the child's relationship field sets, else ones derived from the child's fields. Only allowed with Related List."
+        helpText: "Columns of the grid the parent's create and edit forms draw for the child, in display order. An entry that names only a field takes its type, options and rules from that field; the other column keys are written in source. Unset: derived from the child's editable fields, and past six the rest start in the grid's column chooser. Only allowed with Related List."
       },
       "fieldGroups.formColumns.name": {
         label: "Name",
@@ -162,7 +162,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fieldGroups.inlineEdit": {
         label: "Inline Edit",
-        helpText: "How the parent's forms edit the child: an editable grid, or a list whose rows open the child's full form. Unset: what the child's relationship field sets, else the grid. Only allowed with Related List.",
+        helpText: "How the parent's forms edit the child: an editable grid, or a list whose rows open the child's full form. Unset: the grid. Only allowed with Related List.",
         options: {
           grid: "Grid — edit the lines in the table",
           form: "Form — open each line in the child's form"
@@ -170,7 +170,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fieldGroups.amountField": {
         label: "Amount Field",
-        helpText: "The child field (a number or currency field) the table totals under its lines, on the parent's forms and the record page's edit state. Unset: what the child's relationship field sets, else no total. Only allowed with Related List."
+        helpText: "The child field (a number or currency field) the table totals under its lines, on the parent's forms and the record page's edit state. Unset: no total. Only allowed with Related List."
       },
       "fieldGroups.collapse": {
         label: "Collapse",
@@ -972,13 +972,16 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Color"
       },
       "options.default": {
-        label: "Default"
+        label: "Default",
+        helpText: "Select this option on new records."
       },
       "options.visibleWhen": {
-        label: "Visible When"
+        label: "Visible When",
+        helpText: "Offer this option only while the condition is true; a save that picks it otherwise is refused."
       },
       "options.kind": {
-        label: "Kind"
+        label: "Kind",
+        helpText: "Lifecycle category (single-value select / radio only): a step on the way, the successful end, or the unsuccessful end. Required on every option of the stage field."
       },
       reference: {
         label: "Reference",
@@ -1036,49 +1039,9 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Depends On",
         helpText: "Fields on the same record this field's choices depend on: the form holds this field until each is set, and re-evaluates it when one changes. A lookup filters its candidates by them — a name filters the same-named field of the referenced object, {field, param} names a different one. On an option field list the parent field names; the per-option rule lives in each option's visibleWhen."
       },
-      relatedListTitle: {
-        label: "Related List Title",
-        helpText: "Title for this relationship's related list on the parent's detail page."
-      },
       relatedListColumns: {
         label: "Related List Columns",
         helpText: "Columns of this relationship's related list on the parent's detail page, as field names of this (the child) object, e.g. name, status. Unset: derived from the child object. Names only — labels, cell types and formatting come from the child's field definitions."
-      },
-      inlineEdit: {
-        label: "Inline Edit",
-        helpText: "How the parent's form edits this child's rows when a field group of the parent names this child (fieldGroups[].relatedList). Unset: Grid, whatever this object's fields.",
-        options: {
-          grid: "Grid (edit rows in a table)",
-          form: "Form (open each row in its full form)"
-        }
-      },
-      inlineTitle: {
-        label: "Inline Title",
-        helpText: "Title for the inline master-detail grid on the parent record."
-      },
-      inlineColumns: {
-        label: "Inline Columns",
-        helpText: "Columns of the inline grid on the parent's form, in display order; used only when a field group of the parent names this child (fieldGroups[].relatedList). Unset: derived from this object's editable fields, and past six the rest start in the grid's column chooser. An entry that names only a field takes its type, options and rules from that field; the other column keys, type first, are written in source."
-      },
-      "inlineColumns.name": {
-        label: "Name",
-        helpText: "Field of this (the child) object that the column shows and edits (e.g. quantity). Nothing checks it when you save or publish: a name that is not a field of this object renders a plain text column."
-      },
-      "inlineColumns.label": {
-        label: "Label",
-        helpText: "Column header. Unset: the field's own label."
-      },
-      "inlineColumns.width": {
-        label: "Width",
-        helpText: "Fixed column width in pixels. Unset: sized by the cell type, with text columns flexing and number, date and select columns staying narrow."
-      },
-      "inlineColumns.defaultHidden": {
-        label: "Default Hidden",
-        helpText: "Start the column in the grid's column chooser instead of on screen; the user can show it. A column whose field is required is always shown."
-      },
-      inlineAmountField: {
-        label: "Inline Amount Field",
-        helpText: "Numeric child field summed for the inline grid total."
       },
       expression: {
         label: "Expression",
@@ -1517,7 +1480,8 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Wrap Text"
       },
       "columns.type": {
-        label: "Renderer Type"
+        label: "Renderer Type",
+        helpText: "Show the value as another type, such as currency or date."
       },
       "columns.pinned": {
         label: "Pinned",
@@ -1528,6 +1492,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "columns.summary": {
         label: "Summary",
+        helpText: "A total shown under the column, such as a sum or an average.",
         options: {
           none: "None",
           count: "Count",
@@ -1545,7 +1510,8 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "columns.prefix": {
-        label: "Prefix"
+        label: "Prefix",
+        helpText: "Another field shown before the value in this cell."
       },
       "columns.prefix.field": {
         label: "Field",
@@ -1560,10 +1526,12 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "columns.link": {
-        label: "Primary Link"
+        label: "Primary Link",
+        helpText: "Make this column the link that opens the record."
       },
       "columns.action": {
-        label: "Click Action"
+        label: "Click Action",
+        helpText: "An action to run when a cell in this column is clicked."
       },
       filter: {
         label: "Filter",
@@ -1658,7 +1626,8 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Options"
       },
       "userFilters.fields.showCount": {
-        label: "Show Count"
+        label: "Show Count",
+        helpText: "Show how many records match each choice."
       },
       "userFilters.fields.defaultValues": {
         label: "Default Values"
@@ -1875,7 +1844,8 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Region"
       },
       "regions.width": {
-        label: "Width"
+        label: "Width",
+        helpText: "How wide the region is. The main region takes only full width."
       },
       "regions.components": {
         label: "Components"
@@ -2043,7 +2013,8 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Label"
       },
       "header.actions.actionUrl": {
-        label: "Action URL"
+        label: "Action URL",
+        helpText: "The web address, or the in-app path starting with /, the button opens."
       },
       "header.actions.actionType": {
         label: "Action Type"
@@ -2074,16 +2045,20 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Color Variant"
       },
       "widgets.requiresObject": {
-        label: "Requires Object"
+        label: "Requires Object",
+        helpText: "Hide this widget when the named object is not installed. It does not check whether the viewer may read it."
       },
       "widgets.requiresService": {
-        label: "Requires Service"
+        label: "Requires Service",
+        helpText: "Hide this widget when the named platform service is not running."
       },
       "widgets.filter": {
-        label: "Filter"
+        label: "Filter",
+        helpText: "Narrow the records this widget shows, on top of its dataset."
       },
       "widgets.compareTo": {
-        label: "Compare To"
+        label: "Compare To",
+        helpText: "Compare each value with an earlier period, such as the previous month."
       },
       "widgets.dataset": {
         label: "Dataset"
@@ -2101,10 +2076,12 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Options"
       },
       "widgets.filterBindings": {
-        label: "Filter Bindings"
+        label: "Filter Bindings",
+        helpText: "For each dashboard filter, the field of this widget it filters, or off to ignore that filter."
       },
       "widgets.suppressWarnings": {
-        label: "Suppress Warnings"
+        label: "Suppress Warnings",
+        helpText: "Check results, by rule ID, not to report for this widget."
       },
       dateRange: {
         label: "Date Range",
@@ -2146,13 +2123,15 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Filters viewers can use to narrow every widget at once, or only the widgets you choose."
       },
       "globalFilters.name": {
-        label: "Name"
+        label: "Name",
+        helpText: "The name widgets use to bind to this filter. Leave it empty to use the field name."
       },
       "globalFilters.field": {
         label: "Field"
       },
       "globalFilters.object": {
-        label: "Object"
+        label: "Object",
+        helpText: "The object whose translations name this filter's field and its options."
       },
       "globalFilters.label": {
         label: "Label"
@@ -2164,16 +2143,19 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Options"
       },
       "globalFilters.optionsFrom": {
-        label: "Options From"
+        label: "Options From",
+        helpText: "Load the choices from records of an object instead of a fixed list."
       },
       "globalFilters.defaultValue": {
         label: "Default Value"
       },
       "globalFilters.scope": {
-        label: "Scope"
+        label: "Scope",
+        helpText: "Apply the filter to every widget on the dashboard, or only to the widgets you list."
       },
       "globalFilters.targetWidgets": {
-        label: "Target Widgets"
+        label: "Target Widgets",
+        helpText: "The widgets this filter applies to, by widget ID, when Scope is widget."
       },
       requiredPermissions: {
         label: "Required Permissions",
@@ -2718,10 +2700,12 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Name"
       },
       "params.field": {
-        label: "Field"
+        label: "Field",
+        helpText: "Take this input from a field of the object: its label, type and options come from that field."
       },
       "params.objectOverride": {
-        label: "Object Override"
+        label: "Object Override",
+        helpText: "The object that holds the field above, when it is not the action's own object."
       },
       "params.label": {
         label: "Label"
@@ -2730,7 +2714,8 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Type"
       },
       "params.widget": {
-        label: "Widget"
+        label: "Widget",
+        helpText: "Show this input with another registered input, e.g. a permission set picker on a text param. Its type stays the same."
       },
       "params.required": {
         label: "Required"
@@ -2751,25 +2736,31 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Multiple"
       },
       "params.accept": {
-        label: "Accepted Types"
+        label: "Accepted Types",
+        helpText: "File types an upload accepts, as MIME types or extensions (e.g. image/png, .pdf). File and image params only."
       },
       "params.maxSize": {
-        label: "Max Size (bytes)"
+        label: "Max Size (bytes)",
+        helpText: "The largest file an upload accepts, in bytes. File and image params only."
       },
       "params.reference": {
-        label: "Reference Object"
+        label: "Reference Object",
+        helpText: "The object a lookup param picks its record from."
       },
       "params.defaultFromRow": {
-        label: "Default From Row"
+        label: "Default From Row",
+        helpText: "Prefill this input from the same field of the record the action runs on."
       },
       "params.carryOver": {
-        label: "Carry Over"
+        label: "Carry Over",
+        helpText: "Send the record's value as it is: shown read-only, never edited, always sent. Needs Default From Row."
       },
       "params.visible": {
         label: "Visible When"
       },
       "params.requiresFeature": {
-        label: "Requires Feature"
+        label: "Requires Feature",
+        helpText: "Show this input only when the named sign-in feature is turned on."
       },
       operation: {
         label: "Operation",
@@ -3003,7 +2994,8 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Metrics"
       },
       "blocks.runtimeFilter": {
-        label: "Runtime Filter"
+        label: "Runtime Filter",
+        helpText: "Narrow the rows this block shows, on top of its data source."
       },
       "blocks.order": {
         label: "Sort Order"
@@ -3132,10 +3124,12 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Type"
       },
       "dimensions.dateGranularity": {
-        label: "Date Granularity"
+        label: "Date Granularity",
+        helpText: "For a date field: the period rows are grouped by, such as day, month or year."
       },
       "dimensions.nullLabel": {
-        label: "Null Label"
+        label: "Null Label",
+        helpText: "The name shown for the group of records with no value here."
       },
       "dimensions.synonyms": {
         label: "Synonyms",
@@ -3162,22 +3156,27 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Field"
       },
       "measures.filter": {
-        label: "Filter"
+        label: "Filter",
+        helpText: "Count only the records that match this filter."
       },
       "measures.format": {
-        label: "Format"
+        label: "Format",
+        helpText: "Number format, e.g. 0,0.00 or 0.0%. An amount takes its symbol from Currency."
       },
       "measures.currency": {
         label: "Currency"
       },
       "measures.polarity": {
-        label: "Polarity"
+        label: "Polarity",
+        helpText: "Whether a rise is good news (green), bad news (red) or neither."
       },
       "measures.derived": {
-        label: "Derived From"
+        label: "Derived From",
+        helpText: "Combine other measures of this dataset, such as the ratio of two, instead of aggregating a field."
       },
       "measures.duration": {
-        label: "Duration"
+        label: "Duration",
+        helpText: "Measure the time between two date-time fields of each record."
       },
       "measures.synonyms": {
         label: "Synonyms",
@@ -3245,16 +3244,19 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Canvas Position"
       },
       "nodes.timeoutMs": {
-        label: "Timeout (ms)"
+        label: "Timeout (ms)",
+        helpText: "Stop this step if it runs longer than this many milliseconds."
       },
       "nodes.inputSchema": {
         label: "Input Schema"
       },
       "nodes.waitEventConfig": {
-        label: "Wait Event"
+        label: "Wait Event",
+        helpText: "What resumes a wait step: an event or a timer. Required on a wait step."
       },
       "nodes.boundaryConfig": {
-        label: "Boundary Event"
+        label: "Boundary Event",
+        helpText: "The step this event watches and what fires it. Required on a boundary event."
       },
       edges: {
         label: "Edges",
@@ -3270,16 +3272,19 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "To Node"
       },
       "edges.condition": {
-        label: "Condition"
+        label: "Condition",
+        helpText: "Take this path only when the condition is true."
       },
       "edges.type": {
-        label: "Connection Type"
+        label: "Connection Type",
+        helpText: "A normal path, an error path, a conditional path, or a loop back to an earlier step."
       },
       "edges.label": {
         label: "Label"
       },
       "edges.isDefault": {
-        label: "Default Path"
+        label: "Default Path",
+        helpText: "Take this path only when no conditional path from the same step matches."
       },
       variables: {
         label: "Variables",
@@ -3292,16 +3297,20 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Type"
       },
       "variables.isInput": {
-        label: "Input"
+        label: "Input",
+        helpText: "Callers can pass a value for this variable when they start the flow."
       },
       "variables.isOutput": {
-        label: "Output"
+        label: "Output",
+        helpText: "The flow hands this variable's value back when it ends."
       },
       "variables.defaultValue": {
-        label: "Default Value"
+        label: "Default Value",
+        helpText: "The value used when the flow starts without one for this variable."
       },
       "variables.objectName": {
-        label: "Record Object"
+        label: "Record Object",
+        helpText: "Makes this input a record: its value is the ID of one record of this object. Inputs only."
       },
       status: {
         label: "Status",
@@ -3759,7 +3768,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       skills: {
         label: "Skills",
-        helpText: "Skills this agent uses. Only skills its app can use are offered; a skill flagged with a reason would fail its runs."
+        helpText: "Skills this agent uses. Only skills its app can use are offered; a skill flagged with a reason would fail its runs. Tools come from the attached skills; grounding is described in the instructions."
       },
       webSearch: {
         label: "Web Search",

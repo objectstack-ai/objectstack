@@ -46,7 +46,7 @@ export const Product = ObjectSchema.create({
  * invoice is meaningless without its lines: you enter the header AND its lines
  * together, in one atomic transaction. So the invoice's `lines` field group
  * names `showcase_invoice_line` — every standard New/Edit Invoice form renders
- * an editable line-item grid (`invoice_line.invoice` picks the grid form
+ * an editable line-item grid (the `lines` group picks the grid form
  * factor with `inlineEdit: 'grid'`), and the invoice `total` rolls the line
  * amounts up server-side. This is where inline master-detail entry belongs.
  */
@@ -98,7 +98,58 @@ export const Invoice = ObjectSchema.create({
   // child no group names is only a tab of the record page.
   fieldGroups: [
     { key: 'invoice', label: 'Invoice' },
-    { key: 'lines', label: 'Lines', relatedList: 'showcase_invoice_line' },
+    {
+      key: 'lines',
+      // The table's heading, on the form and the record page (#41414: the
+      // placement's, not the line's master-detail field).
+      label: 'Line Items',
+      relatedList: 'showcase_invoice_line',
+      // Thin, high-volume line items → the editable grid form factor. The
+      // grid's layout is this placement's (#41414): its form factor, totals
+      // column and entry columns sit here, on the group that places it.
+      inlineEdit: 'grid',
+      // The grid's totals line and the tax stack under it sum this column. A
+      // total is drawn only where it is declared, never derived from the
+      // columns (ruling 7720512413).
+      amountField: 'amount',
+      /**
+       * The entry grid's columns, declared EXPLICITLY rather than auto-derived
+       * — and the declaration is load-bearing, not decoration.
+       *
+       * Auto-derivation curates: past `DEFAULT_MAX_INLINE_COLUMNS` (6) it keeps
+       * the primary + every required column, fills the rest by type usefulness,
+       * and marks the overflow `defaultHidden` (the column chooser reveals it).
+       * This line had exactly 6 editable fields, so nothing was curated. Adding
+       * `service_start` below makes 7, and the one that loses the tie-break is
+       * `receipt` — a `file` column, which the fill-priority table does not
+       * rank, so it sorts last. That column is objectui#2360's upload-in-grid
+       * fixture: demoting it out of the default view is precisely the cost that
+       * kept `time` out of objectui#3569, and it is not a cost worth paying.
+       *
+       * Declaring the set opts out of curation entirely (`deriveDetail` routes
+       * an author-supplied set through `hydrateColumns`, which never sets
+       * `defaultHidden`), so all seven stay default-visible and `receipt`'s
+       * visibility stops depending on a tie-break it happens to be losing.
+       *
+       * Identity-only `{ name }` entries on purpose: `hydrateColumns` fills
+       * label, type, options, lookup target, `readonlyWhen`/`requiredWhen` and
+       * the computed `expression` from the schema, so labels stay translatable
+       * and the columns cannot drift from the invoice line's field definitions.
+       * (`name` is the grid's column identity since objectui#3951 — the
+       * retired `field` spelling this block originally used is now refused at
+       * parse, #9227.) `position` is absent because it is the grid's
+       * drag-reorder sort field, never a cell.
+       */
+      formColumns: [
+        { name: 'product' },
+        { name: 'description' },
+        { name: 'service_start' },
+        { name: 'quantity' },
+        { name: 'unit_price' },
+        { name: 'receipt' },
+        { name: 'amount' },
+      ],
+    },
   ],
 
   fields: {
@@ -114,9 +165,8 @@ export const Invoice = ObjectSchema.create({
       descriptionField: 'industry',
       // Read side: an "Invoices" list on the Account detail page, derived from
       // this lookup with NO hand-built page; the Account's field group
-      // `invoices` places it as a table in the details. Title/columns declared
-      // here on the relationship.
-      relatedListTitle: 'Invoices',
+      // `invoices` places it as a table in the details and titles it. Columns
+      // declared here on the relationship.
       relatedListColumns: ['name', 'status', 'total', 'issued_on'],
       lookupColumns: [
         'name',
@@ -353,50 +403,6 @@ export const InvoiceLine = ObjectSchema.create({
       label: 'Invoice',
       required: true,
       deleteBehavior: 'cascade',
-      // Thin, high-volume line items → the editable grid form factor.
-      inlineEdit: 'grid',
-      inlineTitle: 'Line Items',
-      // The grid's totals line and the tax stack under it sum this column. A
-      // total is drawn only where it is declared, never derived from the
-      // columns (ruling 7720512413).
-      inlineAmountField: 'amount',
-      /**
-       * The inline grid's columns, declared EXPLICITLY rather than auto-derived
-       * — and the declaration is load-bearing, not decoration.
-       *
-       * Auto-derivation curates: past `DEFAULT_MAX_INLINE_COLUMNS` (6) it keeps
-       * the primary + every required column, fills the rest by type usefulness,
-       * and marks the overflow `defaultHidden` (the column chooser reveals it).
-       * This line had exactly 6 editable fields, so nothing was curated. Adding
-       * `service_start` below makes 7, and the one that loses the tie-break is
-       * `receipt` — a `file` column, which the fill-priority table does not
-       * rank, so it sorts last. That column is objectui#2360's upload-in-grid
-       * fixture: demoting it out of the default view is precisely the cost that
-       * kept `time` out of objectui#3569, and it is not a cost worth paying.
-       *
-       * Declaring the set opts out of curation entirely (`deriveDetail` routes
-       * an author-supplied set through `hydrateColumns`, which never sets
-       * `defaultHidden`), so all seven stay default-visible and `receipt`'s
-       * visibility stops depending on a tie-break it happens to be losing.
-       *
-       * Identity-only `{ name }` entries on purpose: `hydrateColumns` fills
-       * label, type, options, lookup target, `readonlyWhen`/`requiredWhen` and
-       * the computed `expression` from the schema, so labels stay translatable
-       * and the columns cannot drift from the field definitions above.
-       * (`name` is the grid's column identity since objectui#3951 — the
-       * retired `field` spelling this block originally used is now refused at
-       * parse, #9227.) `position` is absent because it is the grid's
-       * drag-reorder sort field, never a cell.
-       */
-      inlineColumns: [
-        { name: 'product' },
-        { name: 'description' },
-        { name: 'service_start' },
-        { name: 'quantity' },
-        { name: 'unit_price' },
-        { name: 'receipt' },
-        { name: 'amount' },
-      ],
     }),
     // Catalog lookup. Picking a product auto-fills `description`, and
     // `unit_price` when the currencies match (the grid copies same-named

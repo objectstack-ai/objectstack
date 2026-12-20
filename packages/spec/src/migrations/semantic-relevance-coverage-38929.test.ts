@@ -186,6 +186,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'a request body sent to a deployment\'s package edit door, never stored in a stack',
   },
+  '19:packageless-row-holder-set-change-answers-as-hydration': {
+    class: 'deployment',
+    why: 'a read right after an install, enable, disable or uninstall, beside the environment\'s own stored row of the name',
+  },
   '19:packages-adopt-orphans-door-retired': { class: 'code', why: 'a REST door and the client method that calls it' },
   '19:pair-validation-rule-suffix': {
     class: 'deployment',
@@ -345,6 +349,8 @@ const FORM_VIEW = [
 ];
 const FIELD = [
   'field-inline-edit-boolean-retired',
+  'field-inline-grid-keys-to-placing-group-retired',
+  'field-title-keys-to-parent-retired',
   'field-related-list-placement-retired',
   'field-rule-option-label-refused',
   'display-rule-option-label-refused',
@@ -364,6 +370,7 @@ const ARRANGEMENT = [
   'field-group-shadowed-six-highlights',
   'related-lists-declared-is-tab-list',
   'object-extension-place-and-cross-package-lists',
+  'placing-group-entry-and-total-columns-plain-child-field',
 ];
 const VALIDATION = [
   'validation-condition-option-label-refused',
@@ -397,7 +404,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
   {
     site: 'objects[].actions (an action an object carries inline)',
     stack: { objects: [{ name: 'site_thing', actions: [{ name: 'run', type: 'script' }] }] },
-    entries: [...ACTION_BODY, ...ACTION_TYPE],
+    entries: [...ACTION_BODY, ...ACTION_TYPE, 'action-param-lookup-filter-ref-unknown-refused'],
   },
   {
     site: 'objects[].listViews',
@@ -424,7 +431,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     stack: { objectExtensions: [{ extend: 'site_thing', validations: [{ name: 'v' }] }] },
     entries: VALIDATION,
   },
-  { site: 'actions[] (a standalone action)', stack: { actions: [{ name: 'run', type: 'script' }] }, entries: [...ACTION_BODY, ...ACTION_TYPE, 'publish-refuses-metadata-the-runtime-ignores'] },
+  { site: 'actions[] (a standalone action)', stack: { actions: [{ name: 'run', type: 'script' }] }, entries: [...ACTION_BODY, ...ACTION_TYPE, 'publish-refuses-metadata-the-runtime-ignores', 'action-param-lookup-filter-ref-unknown-refused'] },
   { site: 'views[] (a list view, a form view)', stack: { views: [{ name: 'v' }] }, entries: [...LIST_VIEW, ...FORM_VIEW, 'view-conditional-formatting-option-label-refused'] },
   { site: 'viewItems[]', stack: { viewItems: [{ name: 'v' }] }, entries: [...LIST_VIEW.slice(0, 4), 'list-view-export-on-by-default', ...FORM_VIEW] },
   { site: 'forms[]', stack: { forms: [{ name: 'site_thing.form' }] }, entries: [...FORM_VIEW, 'form-required-in-gated-section', 'form-required-hidden-by-identity-visible-when', 'form-page-predicates-option-label-refused'] },
@@ -511,6 +518,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     stack: { agents: [{ name: 'a' }] },
     entries: ['agent-access-permissions-retired', 'agent-model-provider-retired', 'customer-agent-bounds-refused', 'customer-agent-skill-unresolved-refused'],
   },
+  { site: 'analyticsCubes[]', stack: { analyticsCubes: [{ name: 'c' }] }, entries: ['cube-member-key-identifier-required'] },
   { site: 'datasets[]', stack: { datasets: [{ name: 'ds' }] }, entries: ['dataset-record-mode-measure-ungrouped-refused'] },
   {
     site: 'skills[]',

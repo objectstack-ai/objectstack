@@ -385,8 +385,8 @@ To enter a record **with its child line items** and save them
    there and save them in one `/api/v1/batch`. A parent or child declaring
    `enable.apiMethods` must list `'bulk'`, or that save is refused; a child
    without it also gets no Add and no bulk delete on its related tab, batch
-   writes too. `inlineEdit` only picks how rows are edited, `'grid'` / `'form'`
-   or left out:
+   writes too. The group's `inlineEdit` (`'grid'`, the default, or `'form'`), `formColumns`
+   and `tableColumns`:
    **objectstack-data → Relationships → Inline Editing**.
 
 2. **`object-master-detail-form` page block.** Only for
@@ -395,8 +395,8 @@ To enter a record **with its child line items** and save them
 **Line-item grid behaviors (`grid` mode).** Computed columns, catalog
 typeahead auto-fill and persisted drag-reorder are derived from the DATA
 MODEL (Inline Editing, above). A totals line and the Subtotal → Tax → Total
-stack are drawn only where declared, never derived: the child's relationship
-field's `inlineAmountField`, or that page block entry's `amountField`. Authored
+stack are drawn only where declared, never derived: the placing group's
+`amountField`, or that page block entry's `amountField`. Authored
 on this side: a trailing **ghost** row always exists, so never add an
 "Add line" button (typing in the ghost materialises a row; an
 untouched one is never persisted; a record-header action that inserts a priced

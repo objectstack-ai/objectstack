@@ -10,14 +10,16 @@
  * (the page sends the edited set whole; ⛔ nothing here computes a row).
  * Decided here, as presentation: which cells of an UNSAVED edit differ from
  * the app's set (read as a permission set reads: a missing bit is `false`, a
- * missing field entry readable and not editable — the door's reading), what a
- * 「恢复」 puts back, and which choices a select offers.
+ * field the set does not name follows its object's grant — the door's
+ * reading), what a 「恢复」 puts back, and which choices a select offers.
  */
 
 import {
   PERMISSION_EXTENSION_FIELD_CELLS,
   PERMISSION_EXTENSION_OBJECT_CELLS,
 } from '@objectstack/spec/security';
+import type { EffectiveObjectPermission } from '@objectstack/spec/security';
+import { objectPermissionGrants } from '@objectstack/spec/browser-safe';
 import { definitionOf } from '../positions/positionsModel.js';
 import { RECORD_SCOPES } from './permissionSetsModel.js';
 import type { ObjectGrant, RecordScope, ServedPermissionSetUsage, SetDefinition, TabVisibility } from './permissionSetsModel.js';
@@ -58,6 +60,9 @@ const SOURCES = new Set(['app', 'adjusted', 'added']);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const recordOf = (value: unknown): Record<string, Record<string, unknown>> =>
+  isRecord(value) ? (value as Record<string, Record<string, unknown>>) : {};
 
 /** The served `_adjustment`, or `null` when the server described none (an older server, or no include). */
 export function adjustmentOf(set: ServedPermissionSetUsage): SetAdjustment | null {
@@ -182,10 +187,34 @@ function objectCellValue(entry: Record<string, unknown> | undefined, cell: strin
   return v === true;
 }
 
-/** A field cell read the way a permission set reads it: readable unless `false`, editable only when `true`. */
-function fieldCellValue(entry: Record<string, unknown> | undefined, cell: string): boolean {
-  if (cell === 'readable') return entry?.readable !== false;
-  return entry?.editable === true;
+/** A field entry's cell read the way a permission set reads it: readable unless `false`, editable only when `true`. */
+function fieldCellValue(entry: Record<string, unknown>, cell: string): boolean {
+  if (cell === 'readable') return entry.readable !== false;
+  return entry.editable === true;
+}
+
+/** The object entry a set answers `object` with: its own entry, otherwise its `'*'` entry. */
+function objectEntryIn(objects: Record<string, unknown>, object: string): Record<string, unknown> | undefined {
+  const own = objects[object];
+  if (isRecord(own)) return own;
+  const wild = objects['*'];
+  return isRecord(wild) ? wild : undefined;
+}
+
+/**
+ * A field cell of a set, read the way the door reads it: a field the set
+ * names reads its entry ({@link fieldCellValue}); a field it does not name
+ * follows its object — readable where the set's entry for the object (else
+ * its `'*'` entry) grants read, editable where it grants edit, through the
+ * spec's `objectPermissionGrants`. Its absent bits read `false`, as the
+ * object entry's defaults do, so the raw entry needs no schema.
+ */
+function fieldValueIn(def: Pick<SetDefinition, 'objects' | 'fields'>, key: string, cell: string): boolean {
+  const entry = recordOf(def.fields)[key];
+  if (isRecord(entry)) return fieldCellValue(entry, cell);
+  const dot = key.indexOf('.');
+  const object = objectEntryIn(recordOf(def.objects), dot < 0 ? key : key.slice(0, dot));
+  return objectPermissionGrants(object as EffectiveObjectPermission | undefined, cell === 'readable' ? 'allowRead' : 'allowEdit');
 }
 
 function systemPermissionsIn(def: SetDefinition): Set<string> {
@@ -220,8 +249,8 @@ export function marksFromEdit(app: SetDefinition, edited: SetDefinition): CellMa
     if (!isRecord(raw)) continue;
     const appEntry = isRecord(appFields[key]) ? (appFields[key] as Record<string, unknown>) : undefined;
     for (const cell of PERMISSION_EXTENSION_FIELD_CELLS) {
-      // A field the app's set does not name reads as readable and not editable.
-      if (fieldCellValue(raw, cell) === fieldCellValue(appEntry, cell)) continue;
+      // A field the app's set does not name follows its object's grant in the app's set.
+      if (fieldCellValue(raw, cell) === fieldValueIn(app, key, cell)) continue;
       if (!appEntry) {
         out.set(cellKey('field', key, cell), { source: 'added', appValue: undefined });
         continue;
@@ -264,8 +293,10 @@ function withoutKey<T extends Record<string, unknown>>(record: T, key: string): 
 
 /**
  * One cell put back to the app's value in an edit: the app's own value when
- * it carries the cell, otherwise the cell taken out (an object or field entry
- * the app does not carry goes with its last cell).
+ * it carries the cell, otherwise the cell taken out (an object entry the app
+ * does not carry goes with its last cell). A field the app's set does not
+ * name has a value there all the same, its object's grant ({@link fieldValueIn}):
+ * the cell takes that value, and the entry goes once neither cell differs.
  */
 export function withCellRestored(
   def: SetDefinition,
@@ -291,6 +322,17 @@ export function withCellRestored(
   const map = { ...((def[mapKey] as Record<string, Record<string, unknown>> | undefined) ?? {}) };
   const appEntry = (app[mapKey] as Record<string, Record<string, unknown>> | undefined)?.[target];
   const entry = { ...(map[target] ?? {}) };
+  if (kind === 'field' && !isRecord(appEntry)) {
+    entry[cell] = fieldValueIn(app, target, cell);
+    const differs = PERMISSION_EXTENSION_FIELD_CELLS.some((c) => fieldCellValue(entry, c) !== fieldValueIn(app, target, c));
+    if (differs) return { ...def, fields: { ...map, [target]: entry } };
+    // The last entry gone: no `fields` map at all, as a set that never named one reads.
+    const rest = withoutKey(map, target);
+    if (Object.keys(rest).length > 0) return { ...def, fields: rest };
+    const out = { ...def };
+    delete out.fields;
+    return out;
+  }
   if (appEntry && appEntry[cell] !== undefined) entry[cell] = appEntry[cell];
   else delete entry[cell];
   const keepsSomething = appEntry !== undefined || Object.values(entry).some((v) => v === true || typeof v === 'string' || v === false);
@@ -355,14 +397,14 @@ export function appNamesTab(app: SetDefinition, tab: string): boolean {
 /**
  * The record depths a scope select offers in an adjustment (risk R12). Without
  * the enterprise hierarchy resolver the hierarchy depths (本人及下属 / 本部门 /
- * 本部门及下级) are evaluated as owner-only, and no served read says yet
- * whether this deployment mounts it (the discovery key is its own server
- * card, ruled 2026-12-19, released with this page). Until the page is handed
- * that answer, the select offers only the two depths every build enforces,
- * and keeps the depth already in force so a save never rewrites it silently.
- * `hierarchyEnforced: true` — the server says the resolver is mounted — lists
- * every depth. ⛔ Never offer a hierarchy depth the server has not said is
- * enforced, unless it is already the cell's value.
+ * 本部门及下级) are evaluated as owner-only, and the adjustment door refuses
+ * them. Discovery's `capabilities.hierarchyScopes` says whether this
+ * deployment mounts it (`useHierarchyScopesEnforced`, the object tab's read).
+ * `hierarchyEnforced: true` lists every depth. Otherwise — the key `false`,
+ * absent or unreadable, or not yet answered — the select offers only the two
+ * depths every build enforces, and keeps the depth already in force so a
+ * save never rewrites it silently. ⛔ Never offer a hierarchy depth the
+ * server has not said is enforced, unless it is already the cell's value.
  */
 export const ENFORCED_SCOPES: readonly RecordScope[] = ['own', 'org'];
 
@@ -428,9 +470,6 @@ function widens(kind: AdjustmentCellKind, cell: string | undefined, from: unknow
   return from !== true && to === true;
 }
 
-const recordOf = (value: unknown): Record<string, Record<string, unknown>> =>
-  isRecord(value) ? (value as Record<string, Record<string, unknown>>) : {};
-
 /**
  * The cells one saved version changed, from the two stored rows beside it
  * (the version before, `null` when the set was the app's). A cell a row does
@@ -455,13 +494,12 @@ export function loggedCellChanges(before: ExtensionCells | null, after: Extensio
       push('object', object, cell, at(beforeObjects), at(afterObjects));
     }
   }
-  const appFields = recordOf(app.fields);
   const beforeFields = recordOf(before?.fields);
   const afterFields = recordOf(after?.fields);
   for (const key of new Set([...Object.keys(beforeFields), ...Object.keys(afterFields)])) {
     const cells = new Set([...Object.keys(beforeFields[key] ?? {}), ...Object.keys(afterFields[key] ?? {})]);
     for (const cell of cells) {
-      const appValue = fieldCellValue(appFields[key], cell);
+      const appValue = fieldValueIn(app, key, cell);
       const at = (row: Record<string, Record<string, unknown>>) =>
         row[key] && row[key][cell] !== undefined ? fieldCellValue(row[key], cell) : appValue;
       push('field', key, cell, at(beforeFields), at(afterFields));
@@ -515,7 +553,7 @@ export function rowsOfDiff(diff: unknown): { before: ExtensionCells; after: Exte
 export function cellValueIn(def: SetDefinition, kind: AdjustmentCellKind, target: string, cell?: string): unknown {
   if (kind === 'systemPermission') return systemPermissionsIn(def).has(target);
   if (kind === 'tab') return isRecord(def.tabPermissions) ? def.tabPermissions[target] : undefined;
-  if (kind === 'field') return fieldCellValue(recordOf(def.fields)[target], cell ?? 'readable');
+  if (kind === 'field') return fieldValueIn(def, target, cell ?? 'readable');
   return objectCellValue(recordOf(def.objects)[target], cell ?? 'allowRead');
 }
 

@@ -23,6 +23,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import { HttpDispatcher } from '../http-dispatcher.js';
 
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/metadata';
+
 const DISABLED = 'demo_widget';
 const HEALTHY = 'healthy_widget';
 
@@ -74,7 +77,7 @@ const SESSION = (): any => ({ request: { headers: {} }, environmentId: 'platform
 
 describe('#24097 — the dispatcher\'s /meta object door and a disabled package', () => {
     for (const scoped of [false, true]) {
-        const kernel = scoped ? 'scoped kernel (protocol first)' : 'unscoped kernel (registry first)';
+        const kernel = scoped ? 'scoped kernel (protocol first)' : 'unscoped kernel (protocol first)';
 
         it(`${kernel}: refuses 404 OBJECT_PACKAGE_DISABLED, never the registry's copy`, async () => {
             const stack = boot({ scoped });

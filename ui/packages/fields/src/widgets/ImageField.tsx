@@ -387,7 +387,8 @@ export function ImageField({ value, onChange, field, readonly, onUploadingChange
           {uploading
             ? t('fields.image.uploading')
             : images.length > 0
-              ? t('fields.image.addMore')
+              ? // A one-image field's re-pick REPLACES the image (objectstack#41496).
+                t(multiple ? 'fields.image.addMore' : 'fields.image.replace')
               : t('fields.image.upload')}
         </Button>
 

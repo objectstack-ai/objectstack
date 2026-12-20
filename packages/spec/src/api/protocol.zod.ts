@@ -511,16 +511,17 @@ export const GetMetaItemRequestSchema = lazySchema(() => z.object({
     + 'upstream, not by this schema.',
   ),
   userTextLocales: z.array(z.string()).max(2).optional().describe(
-    'The locales the user-facing sentences of a served DRAFT\'s check findings are composed in, in ladder '
-    + 'order: the locale the request names, then the workspace default — the save request\'s member of the '
-    + 'same name, read the same way (each value against the platform locale table, whole and then one '
-    + 'subtag shorter at a time; a value that names no table language is passed over; `en` is the last '
-    + 'rung). Read only by the `state: \'draft\'` read, which folds what publishing the draft would say '
-    + 'into its `_diagnostics`: an advisory finding that carries a user sentence becomes a '
-    + '`_diagnostics.warnings[]` entry in that sentence. Stated by the door that holds the request (the '
-    + 'REST door and the dispatcher state `[ExecutionContext.locale, ExecutionContext.workspaceLocale]`), '
-    + 'never read from a query string. ABSENT ⇒ the sentences are composed in `en`. It selects a language '
-    + 'only: which row is read, and what the verdict is, do not depend on it.',
+    'The locales the user-facing sentences this read folds into `_diagnostics.warnings[]` are composed in, '
+    + 'in ladder order: the locale the request names, then the workspace default — the save request\'s '
+    + 'member of the same name, read the same way (each value against the platform locale table, whole and '
+    + 'then one subtag shorter at a time; a value that names no table language is passed over; `en` is the '
+    + 'last rung). Two readers: the `state: \'draft\'` read, which folds what publishing the draft would '
+    + 'say into its `_diagnostics` (an advisory finding that carries a user sentence becomes a warning in '
+    + 'that sentence; ABSENT ⇒ `en`), and a host\'s read advisor (`IMetadataReadAdvisor`), handed it on '
+    + 'the active read and the draft read alike (ABSENT ⇒ the advisor\'s own default language). Stated by '
+    + 'the door that holds the request (the REST door and the dispatcher state '
+    + '`[ExecutionContext.locale, ExecutionContext.workspaceLocale]`), never read from a query string. It '
+    + 'selects a language only: which row is read, and what the verdict is, do not depend on it.',
   ),
 }));
 
@@ -974,6 +975,15 @@ export const GetMetaItemLayeredRequestSchema = lazySchema(() => z.object({
     + 'layer to that package\'s pending draft row.',
   ),
   member: z.string().optional().describe(BUNDLE_MEMBER_SELECTOR_DESCRIPTION),
+  userTextLocales: z.array(z.string()).max(2).optional().describe(
+    'The locales a host\'s read advisor (`IMetadataReadAdvisor`) composes the advisories it adds to '
+    + '`_diagnostics.warnings[]` in, in ladder order: the locale the request names, then the workspace '
+    + 'default (`GetMetaItemRequestSchema.userTextLocales`, read the same way). Stated by the door that '
+    + 'holds the request (the REST door and the dispatcher state '
+    + '`[ExecutionContext.locale, ExecutionContext.workspaceLocale]`), never read from a query string. '
+    + 'ABSENT ⇒ the advisor answers in its own default language. It selects a language only: no layer '
+    + 'depends on it.',
+  ),
 }));
 
 /**
@@ -1274,6 +1284,17 @@ export const SaveMetaItemRequestSchema = lazySchema(() => z.object({
     + 'request\'s authenticated identity (one producer) — never a '
     + 'caller-supplied header. Absent, the event is recorded actor-less '
     + '(null), deliberately not attributed to "system".',
+  ),
+  message: z.string().optional().describe(
+    'The change note recorded on the write\'s history event '
+    + '(`sys_metadata_history.change_note`, read back as the event\'s '
+    + '`message`), as the publish and rollback requests name theirs. Stated '
+    + 'in-process by a door that keeps its own record of why a change was '
+    + 'made: the Setup adjustment doors save the row `active` in one write '
+    + 'carrying it, so one change leaves one history event with its actor and '
+    + 'its note. The `PUT /meta/:type/:name` door builds this request member '
+    + 'by member and reads no note. Absent, the event records none, exactly '
+    + 'as before; every gate judges the save the same either way.',
   ),
   force: z.boolean().optional().describe(
     'Destructive-change acknowledgement (`?force=true` on the REST door): '
@@ -2573,6 +2594,15 @@ export const DeleteMetaItemRequestSchema = lazySchema(() => z.object({
     + '— never a caller-supplied header. Absent, the event is recorded '
     + 'actor-less (null), deliberately not attributed to "system".',
   ),
+  message: z.string().optional().describe(
+    'The change note recorded on the delete\'s history tombstone row '
+    + '(`sys_metadata_history.change_note`, read back as the event\'s '
+    + '`message`), as a save names its own. Stated in-process by a door that '
+    + 'keeps its own record of why a change was made: the Setup adjustment '
+    + 'doors pass it when restoring every cell removes the row. The `DELETE '
+    + '/meta/:type/:name` door reads no note. Absent, the tombstone records '
+    + 'none, exactly as before.',
+  ),
   state: z.enum(['active', 'draft']).optional().describe(
     'Which lifecycle row to discard: `draft` discards the pending draft '
     + 'overlay only (the still-active overlay, if any, keeps serving); '
@@ -3267,6 +3297,13 @@ export const GetMetaItemCachedRequestSchema = lazySchema(() => z.object({
     'Resolved response locale. Folded into the ETag so a language switch '
     + 'never returns a stale-locale 304 — metadata is translated *after* the '
     + 'cache validator check (issue).',
+  ),
+  userTextLocales: z.array(z.string()).max(2).optional().describe(
+    'The locales a host\'s read advisor (`IMetadataReadAdvisor`) composes the advisories it adds to '
+    + '`_diagnostics.warnings[]` in (`GetMetaItemRequestSchema.userTextLocales`, read the same way; the '
+    + 'cached read delegates to the by-name read). The advisories are part of the hashed item, so a '
+    + 'body composed in another language answers another `etag`. ABSENT ⇒ the advisor answers in its '
+    + 'own default language.',
   ),
 }));
 

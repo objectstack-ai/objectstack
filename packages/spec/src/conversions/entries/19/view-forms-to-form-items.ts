@@ -293,8 +293,8 @@ function formSectionBucket(form: Dict): unknown {
 /**
  * The section names of `object` something in the moved stack still declares:
  * its field group keys, those of this stack's `objectExtensions` entries that
- * extend it (`os validate` registers an extension's groups as section anchors
- * of its target), a section of anything in its object definition, of a
+ * extend it, in `fieldGroups` or added by a `place` entry (`os validate`
+ * registers an extension's groups as section anchors of its target), a section of anything in its object definition, of a
  * `forms[]` item or a view form bound to it (read through
  * {@link formSectionBucket}), and any section of any page (a record page's
  * sections bind through the page's object, which this does not resolve: an
@@ -313,7 +313,10 @@ function declaredSections(stack: Dict, object: string): Set<string> {
     sectionNamesUnder(o, out);
   }
   for (const e of Array.isArray(stack.objectExtensions) ? stack.objectExtensions : []) {
-    if (isDict(e) && e.extend === object) addGroupKeys(e.fieldGroups);
+    if (!isDict(e) || e.extend !== object) continue;
+    addGroupKeys(e.fieldGroups);
+    // [#40925] A group a `place` entry adds is a section anchor of the target too.
+    addGroupKeys((Array.isArray(e.place) ? e.place : []).map((p) => (isDict(p) ? p.group : undefined)));
   }
   for (const f of Array.isArray(stack.forms) ? stack.forms : []) {
     if (isDict(f) && f.object === object) sectionNamesUnder({ sections: formSectionBucket(f) }, out);

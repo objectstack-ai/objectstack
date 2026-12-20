@@ -10,34 +10,20 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 import type { CreateDeriveRule } from './registry.js';
-import { romanizeHan, romanizerPending, useHanRomanizer } from './romanizeHan.js';
+import { romanizeHan, romanizerPending, slugify, useHanRomanizer } from '@object-ui/react';
 
 // ── Pure transforms ───────────────────────────────────────────────────
 
 /**
- * Convert a human label into a snake_case identifier.
- *
- * Strategy: NFKD-normalise, lowercase, replace runs of non-alphanum
- * with `_`, trim, strip leading digit, clamp to 64 chars.
- *
- * Non-Latin scripts (CJK, Arabic, …) leave the result empty rather than
- * silently writing garbage; {@link underivableTargets} is how the create
- * form detects that and prompts the user to enter `name` manually. A create
- * door that derives a name from a label romanises Chinese first
- * (`slugify(romanizeHan(label))`, as the `slugify` transform below does), so
- * only a script with no romanisation reaches that prompt.
+ * `slugify` — a human label as a snake_case identifier. It lives in
+ * `@object-ui/react` (`slugHan.ts`) beside the Han romaniser, so the record
+ * create forms' `suggestFrom` and this create form derive one name from one
+ * label (ruling Q1 = A on objectstack#39156); re-exported here so every import
+ * site keeps its path. A create door romanises Chinese first
+ * (`slugify(romanizeHan(label))`, as the `slugify` transform below does), and
+ * {@link underivableTargets} reports a label whose slug stays empty.
  */
-export function slugify(input: string): string {
-  if (typeof input !== 'string') return '';
-  const normalised = input.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
-  let out = normalised
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '');
-  if (/^\d/.test(out)) out = `n_${out}`;
-  if (out.length > 64) out = out.slice(0, 64).replace(/_+$/g, '');
-  return out;
-}
+export { slugify };
 
 /**
  * Naive English pluraliser. Handles -y → -ies, sibilants → -es, else

@@ -4413,10 +4413,6 @@ export interface ObjectFieldLike {
   description?: string;
   /** `FieldSchema.inlineHelpText` — the help line the console draws first; `''` reads as absent. */
   inlineHelpText?: string;
-  /** `FieldSchema.inlineTitle` — the inline child grid's heading on the parent's form. */
-  inlineTitle?: string;
-  /** `FieldSchema.relatedListTitle` — the related list's title on the parent's record page. */
-  relatedListTitle?: string;
   options?: Array<{ label?: string; value: string | number | boolean }>;
   [key: string]: any;
 }
@@ -4440,7 +4436,7 @@ function lookupObjectFieldAttr(
   bundle: TranslationBundle | undefined,
   objectName: string,
   fieldName: string,
-  attr: 'label' | 'help' | 'description' | 'inlineTitle' | 'relatedListTitle',
+  attr: 'label' | 'help' | 'description',
   opts?: ResolveOptions,
 ): string | undefined {
   if (!bundle) return undefined;
@@ -5460,11 +5456,10 @@ function lookupRelatedListLabel(
  *
  * Only an entry that AUTHORS a non-empty `label` is translated. A bare-string
  * entry, a built-in tab and an object entry with no `label` keep exactly what
- * they serve without a bundle: the console then titles the list from the child
- * FK's `relatedListTitle` (translated on the child, see {@link translateObject})
- * or the child object's plural label. A bundle translates an attribute and
- * never swaps another in, the rule the field-level `inlineTitle` and
- * `relatedListTitle` overlays follow.
+ * they serve without a bundle: the console then titles the list from the
+ * child object's plural label. A bundle translates an attribute and never
+ * swaps another in. (The child FK's `relatedListTitle` and its field-level
+ * overlay retired in 19.1; `field-title-keys-to-parent` moves both here.)
  *
  * The address is keyed by the PARENT (the object that declares the entry) and
  * the entry's literal `list` value, `object.field` included as one key. Each
@@ -5662,30 +5657,20 @@ function packagedRulesByName(packagedBase: unknown): Map<string, Record<string, 
  * count as diverged; no base supplied means nothing is inferred and the
  * catalog applies.
  *
- * ## A field's `inlineTitle` — the inline child grid's heading
+ * ## The FK layout titles (retired in 19.1)
  *
- * `objects.<child>.fields.<field>.inlineTitle` overlays the field's own
- * `inlineTitle` under that same rule. The field sits on the CHILD object, but
- * its heading is drawn on the PARENT's form: the console's inline-subform pass
- * copies the served child field's `inlineTitle` as is, so serving it
- * translated here is the whole wiring. An authored heading with no entry keeps
- * its text; the child's plural label is never swapped in for it.
- *
- * ## A field's `relatedListTitle` — the related list's title
- *
- * `objects.<child>.fields.<field>.relatedListTitle` overlays the field's own
- * `relatedListTitle` under the same rule, for the same reason: the field sits
- * on the CHILD object, and the console derives the parent record page's
- * related list (side card or full-width table) from the served child field.
- * An authored title with no entry keeps its text; the child's label is never
- * swapped in for it.
+ * A child FK's `inlineTitle` and `relatedListTitle`, and their overlays at
+ * `objects.<child>.fields.<field>.inlineTitle` / `.relatedListTitle`, retired
+ * with the layout ruling: the placed table's heading is the placing field
+ * group's label (translated at `_sections.<group>.label`), and the related
+ * list's title is the parent's `relatedLists` entry label (below). Nothing
+ * here reads them.
  *
  * ## A `relatedLists` entry's `label` — the title the parent declares
  *
  * `objects.<object>._relatedLists.<list>.label` overlays the `label` of the
  * object-form `relatedLists` entry naming `<list>` on THIS object, the parent:
- * that label wins over the child FK's `relatedListTitle` on the record page,
- * and the console reads it off the served parent. Only an authored label is
+ * the console reads it off the served parent. Only an authored label is
  * translated — see {@link translateObjectRelatedLists}.
  */
 export function translateObject<T extends ObjectLike>(
@@ -5772,22 +5757,6 @@ export function translateObject<T extends ObjectLike>(
       );
       if (translatedHelp) next.description = translatedHelp;
     }
-    // The inline child grid's heading, under the same rule. The console's
-    // inline-subform pass copies the served value onto the parent's form, so
-    // this is the one place it is localized. An untranslated heading keeps its
-    // authored text — never the child's plural label in its place.
-    const translatedInlineTitle = lookupObjectFieldAttr(
-      slotCatalog('inlineTitle', def.inlineTitle), objectName, name, 'inlineTitle', opts,
-    );
-    if (translatedInlineTitle) next.inlineTitle = translatedInlineTitle;
-    // The related list's title on the parent's record page, under the same
-    // rule: the console derives the list from the served child field, so this
-    // is the one place it is localized, and an untranslated title keeps its
-    // authored text.
-    const translatedRelatedListTitle = lookupObjectFieldAttr(
-      slotCatalog('relatedListTitle', def.relatedListTitle), objectName, name, 'relatedListTitle', opts,
-    );
-    if (translatedRelatedListTitle) next.relatedListTitle = translatedRelatedListTitle;
     if (Array.isArray(def.options)) {
       // A picklist-bound field is served with its list's options resolved
       // onto it (`PicklistServedFieldSchema`), and INHERITS the list's option

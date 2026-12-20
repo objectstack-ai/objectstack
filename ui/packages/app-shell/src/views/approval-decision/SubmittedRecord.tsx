@@ -23,13 +23,22 @@
  *
  * ## The values are the submitted ones
  *
- * The values are the request's snapshot: the row's `payload`, the record as it
- * was SUBMITTED, kept at rest as the request's evidence (objectstack#10749) and
- * served redacted per reader. So the card stays headed "As submitted"
+ * The values are the record as it was SUBMITTED for THIS request, served
+ * redacted per reader. The row's `payload` is the run's start copy, kept at
+ * rest as the evidence of the first submission (objectstack#10749) and the
+ * same on every request of the run; its `opening_reading` is the stored record
+ * as this request opened (ADR-0019 R3). At a later step, or at a later round
+ * after a send-back and a resubmission, only the opening reading holds what
+ * was submitted then (objectstack#40819). So each field the opening reading
+ * holds is drawn from it and every other field from the snapshot
+ * (`submittedValues` in `./submittedRecordPlan`), and a display name the
+ * service resolved from the snapshot is dropped where the drawn value differs
+ * from it (`submittedDisplay`). The card stays headed "As submitted"
  * (`approvalsInbox.snapshotAsSubmitted`, ruling record 6499914328 on
- * objectstack#27502): a snapshot value never reads as the record's current one.
+ * objectstack#27502): a submitted value never reads as the record's current
+ * one.
  *
- * A field changed after submission is marked "Changed", with its current value
+ * A field changed after this request opened is marked "Changed", with its current value
  * beside it. The current values come from ONE read of the record
  * (`findOne`, no params, the read the record page sends), re-read when the
  * record is invalidated on the data bus. A read that is refused, fails or finds
@@ -150,9 +159,8 @@
 
 import * as React from 'react';
 import { Badge, EmptyValue, LazyIcon, cn, type FormSectionNavItem } from '@object-ui/components';
-import { isDeadlineSettled, withoutDeniedFields } from '@object-ui/core';
+import { withoutDeniedFields } from '@object-ui/core';
 import { isSystemManagedField } from '@object-ui/types';
-import { getCellRenderer, resolveCellRendererType } from '@object-ui/fields';
 import { useSafeFieldLabel } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { deriveFieldGroupDetailSections, isWideFieldType } from '@object-ui/plugin-detail/core';
@@ -162,10 +170,8 @@ import {
   useMetadata,
   useMetadataItem,
   useObjectTranslation,
-  usePredicateScope,
   useRelatedRecordActions,
 } from '@object-ui/react';
-import type { FieldMetadata } from '@object-ui/types';
 import { ExternalLink, Paperclip } from 'lucide-react';
 import { deriveRecordDetailSections } from '../recordDetailSections.js';
 import { deriveRelatedLists } from '../../utils/deriveRelatedLists.js';
@@ -175,11 +181,14 @@ import { LazyRelatedList } from '../lazyDetailSurfaces.js';
 import {
   distinctLabels,
   planSubmittedRecord,
+  submittedDisplay,
+  submittedValues,
   type FieldDef,
   type SubmittedField,
   type SubmittedRecordPlan,
   type SubmittedSectionInput,
 } from './submittedRecordPlan.js';
+import { FieldFace, isBlank, servedValueText } from './submittedFieldFace.js';
 
 /** Rows each child table shows per page. */
 const CHILD_TABLE_PAGE_SIZE = 10;
@@ -216,24 +225,6 @@ export interface SubmittedRecordModel {
 /** The snapshot keys that are fields the service served: not the row id, not framework bookkeeping. */
 function servedFieldKeys(payload: Record<string, unknown>): string[] {
   return Object.keys(payload).filter((key) => key !== 'id' && key !== '_id' && !isSystemManagedField(key));
-}
-
-/**
- * A served value as text, for the face drawn without a definition: no field
- * type is known there, so no typed cell can be chosen.
- */
-function servedValueText(value: unknown): string {
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  if (Array.isArray(value)) return value.map(servedValueText).filter((v) => v !== '').join(', ');
-  if (value && typeof value === 'object') {
-    const named = value as Record<string, unknown>;
-    for (const key of ['name', 'label', 'title']) {
-      if (typeof named[key] === 'string' && named[key] !== '') return named[key] as string;
-    }
-    return JSON.stringify(value);
-  }
-  return '';
 }
 
 /**
@@ -342,6 +333,8 @@ export function useSubmittedRecord(request: {
   object_name?: string | null;
   record_id?: string | null;
   payload?: unknown;
+  /** The stored record as this request opened (ADR-0019 R3), served beside `payload`. */
+  opening_reading?: unknown;
   payload_display?: Record<string, string> | null;
   payload_labels?: Record<string, string> | null;
   object_label?: string | null;
@@ -358,7 +351,8 @@ export function useSubmittedRecord(request: {
   const { sectionLabel } = useSafeFieldLabel();
 
   const objectDef = target === null ? null : definitionOf(item, target);
-  const display = request.payload_display ?? undefined;
+  const openingReading = request.opening_reading;
+  const servedDisplay = request.payload_display ?? undefined;
   const labels = request.payload_labels ?? undefined;
   const objectLabel = typeof request.object_label === 'string' && request.object_label !== '' ? request.object_label : undefined;
 
@@ -372,11 +366,15 @@ export function useSubmittedRecord(request: {
 
   return React.useMemo(() => {
     if (target === null || !hasSnapshot) return null;
+    // The values this request was submitted with: its opening reading over the run's start copy.
+    const snapshotRow = payload as Record<string, unknown>;
+    const served = submittedValues(snapshotRow, openingReading);
     if (objectDef === null) {
       if (!definitionWithheld) return null;
-      return servedModel(target, recordId, payload as Record<string, unknown>, labels, objectLabel, display, current);
+      const display = submittedDisplay(servedDisplay, snapshotRow, served);
+      return servedModel(target, recordId, served, labels, objectLabel, display, current);
     }
-    const served = payload as Record<string, unknown>;
+    const display = submittedDisplay(servedDisplay, snapshotRow, served, objectDef.fields);
     const asServed = <T,>(row: T): T => (readThroughApproval ? row : withoutDeniedFields(row, perms, target));
     const snapshot = asServed(served);
     const currentRow = current.status === 'readable' ? asServed(current.row) : null;
@@ -387,7 +385,7 @@ export function useSubmittedRecord(request: {
     const drawsNothing = plan.sections.length === 0 && plan.attachments.length === 0;
     const noFieldAccess = left.length === 0 || (withheld && drawsNothing);
     return { objectName: target, recordId, objectDef, snapshot, display, plan, current, noFieldAccess, face: 'declared' };
-  }, [target, recordId, objectDef, definitionWithheld, readThroughApproval, hasSnapshot, payload, perms, current, sectionLabel, t, display, labels, objectLabel]);
+  }, [target, recordId, objectDef, definitionWithheld, readThroughApproval, hasSnapshot, payload, openingReading, perms, current, sectionLabel, t, servedDisplay, labels, objectLabel]);
 }
 
 /**
@@ -433,37 +431,6 @@ function resolveSections(
       fields: names(section.fields),
     };
   });
-}
-
-/**
- * A declared field's value, through the record page's own cell. A declared
- * deadline's `settledWhen` is judged against `record`, the row the value comes from
- * (objectui#11815): the snapshot's date against the snapshot's own state, the
- * current date against the current row's.
- */
-function FieldFace({ objectName, def, value, record, fields }: {
-  objectName: string;
-  def: FieldDef;
-  value: unknown;
-  record: Record<string, unknown>;
-  fields: Record<string, FieldDef | undefined>;
-}) {
-  const { translateOptions } = useSafeFieldLabel();
-  const predicateScope = usePredicateScope();
-  const options = def.options;
-  const field = Array.isArray(options) && options.length > 0
-    ? { ...def, options: translateOptions(objectName, def.name as string, options) }
-    : def;
-  const Cell = getCellRenderer(resolveCellRendererType(field as { type?: string; format?: string }));
-  const deadlineSettled = isDeadlineSettled(def, record, { scope: predicateScope, fields });
-  // eslint-disable-next-line react-hooks/static-components -- getCellRenderer returns the registry's module-level renderer for the type, not a component created during render
-  return <Cell value={value} field={field as unknown as FieldMetadata} deadlineSettled={deadlineSettled} />;
-}
-
-function isBlank(value: unknown): boolean {
-  if (value === undefined || value === null) return true;
-  if (typeof value === 'string') return value.trim() === '';
-  return Array.isArray(value) && value.length === 0;
 }
 
 /** The labels every drawn field is shown under, told apart where they collide. */

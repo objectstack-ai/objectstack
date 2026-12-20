@@ -73,3 +73,60 @@ describe('findStoredSecurityCatalogRowHolders answers the cold boot\'s per-row v
     expect(findStoredSecurityCatalogRowHolders(offline, { catalogType: 'permission', name: X, packageId: null }, [CRM])).toEqual([CRM]);
   });
 });
+
+/**
+ * [#42047, ADR-0146] Two packages of different namespaces ship one permission
+ * set; the stored row is bound to one shipper's customization pair. The cold
+ * boot's hydration grafts the envelope the lookup scoped to the pair answers,
+ * which falls back to the shipper registered FIRST, and keeps it only when the
+ * pair is that shipper's: the row wears its base's stamp where the base
+ * registered first, its own where the base registered second. The step answers
+ * the boot's verdict in all four cells (the boot's own verdict is measured on a
+ * real hydrating boot in `@objectstack/cli`'s
+ * `security-catalog-overlays-42047.test.ts`).
+ */
+describe('findStoredSecurityCatalogRowHolders: a customization pair\'s set of a name two namespaces ship (#42047)', () => {
+  const ALPHA = 'com.qa.alpha';
+  const BETA = 'com.qa.beta';
+  const NS: Record<string, string> = { [ALPHA]: 'alpha', [BETA]: 'beta' };
+
+  function twoShippers(order: readonly string[]): SchemaRegistry {
+    const registry = new SchemaRegistry({ multiTenant: false });
+    for (const base of order) {
+      registry.installPackage({ id: base, name: NS[base], namespace: NS[base], version: '1.0.0', type: 'app', dependencies: {} } as never, 'code' as never);
+    }
+    for (const base of order) {
+      registry.installPackage({
+        id: `${base}.custom`, name: `${NS[base]}_custom`, namespace: `${NS[base]}_custom`, version: '1.0.0', type: 'module', dependencies: { [base]: '^1' },
+      } as never, 'code' as never);
+    }
+    for (const base of order) registry.registerItem('permission', { name: X, label: `Shipped by ${base}`, objects: {} } as never, 'name' as never, base);
+    return registry;
+  }
+
+  const CELLS: ReadonlyArray<readonly [string, readonly [string, string], string, readonly string[]]> = [
+    // label, registration order, customized base, the boot's refusal
+    ['alpha, beta; the pair of beta (registered second)', [ALPHA, BETA], BETA, []],
+    ['beta, alpha; the pair of alpha (registered second)', [BETA, ALPHA], ALPHA, []],
+    ['CONTROL alpha, beta; the pair of alpha (registered first)', [ALPHA, BETA], ALPHA, [ALPHA]],
+    ['CONTROL beta, alpha; the pair of beta (registered first)', [BETA, ALPHA], BETA, [BETA]],
+  ];
+
+  it.each(CELLS)('%s', (_label, order, customized, refused) => {
+    const pair = `${customized}.custom`;
+    const offline = twoShippers(order);
+    const held = findPackageHeldSecurityCatalogNames(offline).find((e) => e.catalogType === 'permission' && e.name === X);
+    expect([...held!.packageIds].sort()).toEqual([ALPHA, BETA]);
+    const answer = findStoredSecurityCatalogRowHolders(offline, { catalogType: 'permission', name: X, packageId: pair }, held!.packageIds);
+    expect(answer).toEqual(refused);
+
+    // The boot's registry, the row wearing the stamp hydration grafts: its
+    // base's where the base registered first, its own otherwise.
+    const booted = twoShippers(order);
+    booted.registerItem('permission', { name: X, label: 'stored', _provenance: 'org', objects: {}, _packageId: customized === order[0] ? customized : pair } as never,
+      'name' as never, undefined, { storedRowPackage: pair });
+    expect(findEnvironmentHeldSecurityCatalogNames(booted)
+      .filter((c) => c.catalogType === 'permission' && c.name === X)
+      .map((c) => c.incomingPackageId)).toEqual(refused);
+  });
+});

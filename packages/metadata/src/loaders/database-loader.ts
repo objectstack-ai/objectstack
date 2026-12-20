@@ -20,7 +20,7 @@ import type {
   MetadataHistoryRecord,
 } from '@objectstack/spec/system';
 import { SysMetadataObject, SysMetadataHistoryObject, hashSpec, readLegacyOrganizationRows } from '@objectstack/metadata-core';
-import { applyConversionsToStoredItem } from '@objectstack/spec';
+import { applyConversionsToStoredItem, applyConversionsToStoredItems } from '@objectstack/spec';
 import { lowerFilterCondition, type FilterLoweringOptions } from '@objectstack/spec/data';
 import { pluralToSingular } from '@objectstack/spec/shared';
 import { historySnapshotBody } from '../utils/history-snapshot-body.js';
@@ -1076,6 +1076,78 @@ export class DatabaseLoader implements MetadataLoader {
   }
 
   /**
+   * {@link rowToData} over every row a type read returns, as ONE batch where
+   * the rows of the type are served together (#41414): a stored child object
+   * row's `inlineEdit` / `inlineColumns` / `inlineAmountField` land on its
+   * parent row's placing field group instead of being deleted, as the one-row
+   * read must (`applyConversionsToStoredItems`). Rows are batched by `state`:
+   * a draft parent does not receive an active child's values. Nothing is
+   * written; `os migrate meta --stored --apply` persists the move.
+   *
+   * Translation rows (#41414 PR 2b) batch the same way, with the stored
+   * object rows of their `state` BESIDE them (`besideObjectRows`, read as
+   * context and never served here): a bundle's FK title string
+   * (`objects.<child>.fields.<fk>.relatedListTitle` / `.inlineTitle`) moves to
+   * the parent's `_relatedLists.<list>.label` / `_sections.<group>.label`,
+   * which only the object rows can tell.
+   */
+  private rowsToData(
+    rows: readonly Record<string, unknown>[],
+    besideObjectRows: readonly Record<string, unknown>[] = [],
+  ): Array<Record<string, unknown> | null> {
+    const out: Array<Record<string, unknown> | null> = rows.map(() => null);
+    const batches = new Map<string, number[]>();
+    let batchType: 'object' | 'translation' | undefined;
+    rows.forEach((row, index) => {
+      const singular = row && row.metadata ? pluralToSingular(row.type as string) : '';
+      if (singular !== 'object' && singular !== 'translation') {
+        out[index] = this.rowToData(row);
+        return;
+      }
+      batchType = singular;
+      const state = String(row.state ?? 'active');
+      const batch = batches.get(state);
+      if (batch) batch.push(index);
+      else batches.set(state, [index]);
+    });
+    const bodyOf = (row: Record<string, unknown>): Record<string, unknown> => {
+      const metadata = row.metadata;
+      return (typeof metadata === 'string' ? JSON.parse(metadata) : metadata) as Record<string, unknown>;
+    };
+    for (const [state, indexes] of batches) {
+      const type = batchType ?? 'object';
+      const payloads = indexes.map((i) => bodyOf(rows[i]));
+      const objects = type === 'translation'
+        ? besideObjectRows.filter((r) => r && r.metadata && String(r.state ?? 'active') === state).flatMap((r) => {
+          try {
+            return [bodyOf(r)];
+          } catch {
+            return []; // An unreadable object row is reported by its own read.
+          }
+        })
+        : undefined;
+      const converted = applyConversionsToStoredItems(type, payloads, {
+        ...(objects ? { beside: { objects } } : {}),
+        onNotice: (n, itemIndexes) => {
+          for (const at of itemIndexes) {
+            const name = String(rows[indexes[at]]?.name ?? '');
+            const key = `${n.conversionId}|${type}|${name}|${n.path}`;
+            if (this.storedConversionWarned.has(key)) continue;
+            this.storedConversionWarned.add(key);
+            console.warn(
+              `[DatabaseLoader] stored ${type}/${name || '<unnamed>'} carries a pre-protocol shape; ${n.message}`,
+            );
+          }
+        },
+      });
+      indexes.forEach((rowIndex, i) => {
+        out[rowIndex] = (converted[i] as Record<string, unknown> | undefined) ?? null;
+      });
+    }
+    return out;
+  }
+
+  /**
    * Convert a database row to a MetadataRecord-like object.
    */
   private rowToRecord(row: Record<string, unknown>): MetadataRecord {
@@ -1270,8 +1342,13 @@ export class DatabaseLoader implements MetadataLoader {
       });
 
       const result: StoredTypeRow[] = [];
-      for (const row of rows) {
-        const data = this.rowToData(row);
+      // [#41414] A translation row converts with the stored object rows beside it.
+      const besideObjectRows = pluralToSingular(type) === 'translation'
+        ? await this._find(this.tableName, { where: this.baseFilter('object') })
+        : [];
+      const datas = this.rowsToData(rows, besideObjectRows);
+      for (const [rowIndex, row] of rows.entries()) {
+        const data = datas[rowIndex];
         if (data === null) continue;
         this.recordRowColumn(data, storedRowColumnPackageId(row));
         const name = row.name;

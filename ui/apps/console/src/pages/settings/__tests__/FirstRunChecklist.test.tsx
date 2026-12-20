@@ -1828,3 +1828,41 @@ describe('objectstack#42130 — a checklist that stands aside reads nothing on a
     expect(reads(adapter)).toEqual(NONE);
   });
 });
+
+describe('objectstack#42194 — on a phone the dialog header keeps the progress clear of the close button', () => {
+  // happy-dom lays nothing out, so the pin reads the two class lists that
+  // decide the geometry: the dialog's own X below `sm` (its inset, its size
+  // and its focus ring) and the header row's right padding inside the
+  // section. The 390 px before/after capture on the PR is the measurement.
+  const px = (n: string) => Number(n) * 4;
+  const phoneToken = (classes: string[], name: string, prefix = 'max-sm:') => {
+    const hit = classes.find((c) => c.startsWith(`${prefix}${name}-`));
+    return hit ? hit.slice(prefix.length + name.length + 1) : undefined;
+  };
+
+  it('the row reserves more than the focused X reaches, so "N of M done" stays readable', async () => {
+    localStorage.setItem('os:first-run-checklist:org_1:u_admin', '2026-12-01T00:00:00.000Z');
+    renderAccountMenu(ADMIN);
+    fireEvent.click(await within(openAccountMenu()).findByTestId('first-run-checklist-menu-item'));
+    const dialog = await screen.findByTestId('first-run-checklist-dialog');
+    const progress = within(dialog).getByTestId('first-run-checklist-progress');
+    expect(progress.textContent).toMatch(/^\d+ of \d+ done$/);
+
+    const close = within(dialog)
+      .getAllByRole('button')
+      .find((b) => b.parentElement === dialog && b.className.includes('absolute')) as HTMLElement;
+    expect(close).toBeTruthy();
+    const x = close.className.split(/\s+/);
+    const inset = px(phoneToken(x, 'right')!);
+    const size = px(phoneToken(x, 'size')!);
+    const ring = Number(phoneToken(x, 'ring', 'focus:')) + Number(phoneToken(x, 'ring-offset', 'focus:'));
+    const reach = inset + size + ring;
+
+    const card = within(dialog).getByTestId('first-run-checklist');
+    const header = card.firstElementChild as HTMLElement;
+    expect(header.contains(progress)).toBe(true);
+    const cardPad = px(card.className.split(/\s+/).find((c) => /^px-\d+$/.test(c))!.slice(3));
+    const headerPad = px(phoneToken(header.className.split(/\s+/), 'pr')!);
+    expect(cardPad + headerPad).toBeGreaterThan(reach);
+  });
+});

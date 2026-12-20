@@ -1069,7 +1069,7 @@ export type {
 // rule (`requiredWhen`, `readonlyWhen`, `visibleWhen`, an option's
 // `visibleWhen`), reported under its own id by the same rule. #39792 — the
 // same comparand in a display rule (`uiReadonlyWhen`, `settledWhen`,
-// `fieldGroups[].visibleWhen`, `inlineColumns[]` predicates), under its own id.
+// `fieldGroups[].visibleWhen`, `formColumns[]` predicates), under its own id.
 // #40293 — the same comparand in a list view's `conditionalFormatting[].condition`
 // (views and the `object-grid` / `object-kanban` / `list-view` page blocks),
 // judged against the bound object's options, under its own id, by the same rule.
@@ -1132,6 +1132,7 @@ export {
   TRANSLATION_TARGET_UNKNOWN,
   TRANSLATION_OPTION_KEY_UNKNOWN,
 } from './validate-translation-references.js';
+export { TRANSLATION_PACKAGE_KEY_UNKNOWN } from './validate-translation-package-keys.js';
 export type {
   TranslationRefFinding,
   TranslationRefSeverity,

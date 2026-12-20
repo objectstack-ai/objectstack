@@ -54,6 +54,8 @@ import {
 import { bindSecurityCatalogReader, createSecurityCatalogReader, resolveUserAuthzGrants } from '@objectstack/core';
 import { SchemaRegistry } from '@objectstack/objectql';
 import { registerPackagedPermissionSetLockGate } from './packaged-permission-set-lock-gate.js';
+import { registerPermissionSetSaveGates } from './agent-held-permission-set-edit-gate.js';
+import { resolveThrownHttpError } from '@objectstack/types';
 import {
   PackagedPermissionSetLockedError,
   PackagedPermissionSetProvenanceUnknownError,
@@ -685,4 +687,48 @@ describe('[#34401] restoring or deleting a package\'s own set N beside another n
       expect(res.message).toContain('reset to artifact default');
     }, 30_000);
   }
+});
+
+// [ADR-0151 D3, #42134] The composed `permission` registration — the lock,
+// then the agent-held gate — through the real protocol's three doors. hr's
+// own set N, which an AI service account holds through a grant addressed to
+// hr, is refused above the agent ceiling at a draft save, an active save and
+// a restore, and nothing is written; a save within the ceiling lands. The
+// gate's own arms (holders, fault arms, envelope) are pinned against doubles
+// in `agent-held-permission-set-edit-gate.test.ts`; this pins only that the
+// doors reach it.
+describe('[#42134] the composed permission gates refuse an AI-held set above the ceiling at every save door', () => {
+  type Proto = {
+    saveMetaItem(req: Record<string, unknown>): Promise<unknown>;
+    rollbackMetaItem(req: Record<string, unknown>): Promise<unknown>;
+  };
+  const within = { name: N, label: 'Within', objects: {} };
+  const rowsOfN = (engine: Awaited<ReturnType<typeof composition>>['engine']) => metaRowsOf(engine)
+    .map((r) => ({ state: r.state, caps: (JSON.parse(String(r.metadata)) as { systemPermissions?: string[] }).systemPermissions }));
+  const refusedForTheAgent = (err: unknown) => {
+    // The envelope every HTTP door resolves the throw to (ADR-0112).
+    const env = resolveThrownHttpError(err);
+    expect(env).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
+    expect(env.message).toContain("'Field Assistant' (usr_bot) directly");
+  };
+
+  it('draft save, active save and restore of a breaching body are refused once an AI account holds the set; a within-ceiling save lands', async () => {
+    const { engine, protocol, registry } = await composition('shipped first');
+    bindSecurityCatalogReader(engine, createSecurityCatalogReader({ registry: registry as never, metadata: { get: () => undefined, list: () => [] } as never }));
+    expect(registerPermissionSetSaveGates(protocol, engine)).toBe(true);
+    const p = protocol as unknown as Proto;
+
+    // CONTROL: before any AI account holds it, the breaching v1 lands.
+    expect(await save(p, { type: 'permission', name: N, item: setOf('cap_hr_v1'), packageId: HR })).toBeNull();
+    await engine.insert('sys_user', { id: 'usr_bot', name: 'Field Assistant', principal_kind: 'agent' });
+    await engine.insert('sys_user_permission_set', { id: 'g1', user_id: 'usr_bot', permission_set: N, permission_set_package: HR });
+    expect(await save(p, { type: 'permission', name: N, item: within, packageId: HR })).toBeNull();
+    expect(rowsOfN(engine)).toEqual([{ state: 'active', caps: undefined }]);
+
+    refusedForTheAgent(await save(p, { type: 'permission', name: N, item: setOf('cap_hr_v3'), packageId: HR }));
+    refusedForTheAgent(await save(p, { type: 'permission', name: N, item: setOf('cap_hr_v3'), packageId: HR, mode: 'draft' }));
+    refusedForTheAgent(await p.rollbackMetaItem({ type: 'permission', name: N, toVersion: 1, packageId: HR }).then(() => null, (e: unknown) => e));
+    // Nothing written by any of the three: the active row is still the within-ceiling v2, and no draft.
+    expect(rowsOfN(engine)).toEqual([{ state: 'active', caps: undefined }]);
+  }, 30_000);
 });

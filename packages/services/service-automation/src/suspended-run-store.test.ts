@@ -507,6 +507,37 @@ describe('ObjectStoreSuspendedRunStore — run-history retention + durable detai
         expect((await seed.listHistory('busy_flow', 10)).map((r) => r.runId)).toEqual(['r6', 'r5', 'r4']);
     });
 
+    it('[#38303] terminal writes of one flow that finish together run one prune, not one per write over the same overflow', async () => {
+        const engine = createFakeEngine();
+        const seed = new ObjectStoreSuspendedRunStore(engine, createTestLogger(), { maxTerminalRunsPerFlow: 0 });
+        for (let n = 1; n <= 10; n++) await seed.recordTerminal(terminalRecord(n));
+
+        let deletes = 0;
+        let notFound = 0;
+        const fakeDelete = engine.delete!.bind(engine);
+        engine.delete = async (object, options) => {
+            deletes += 1;
+            const id = (options as any)?.where?.id;
+            if (typeof id === 'string' && !engine.rows.has(id)) {
+                notFound += 1;
+                throw Object.assign(new Error(`Record ${id} not found in ${object}`), { code: 'RECORD_NOT_FOUND', status: 404 });
+            }
+            return fakeDelete(object, options);
+        };
+        const logger = createTestLogger();
+        const warn = vi.fn();
+        logger.warn = warn;
+        const store = new ObjectStoreSuspendedRunStore(engine, logger, { maxTerminalRunsPerFlow: 3 });
+        // Twenty runs of one flow finish together, as a bulk import's do.
+        await Promise.all(Array.from({ length: 20 }, (_, i) => store.recordTerminal(terminalRecord(11 + i))));
+
+        expect((await seed.listHistory('busy_flow', 100)).map((r) => r.runId)).toEqual(['r30', 'r29', 'r28']);
+        // 27 rows over the cap, each deleted once: no write repeats a sibling's delete.
+        expect(notFound).toBe(0);
+        expect(deletes).toBe(27);
+        expect(warn).not.toHaveBeenCalled();
+    });
+
     it('[#38303] a prune delete failing for any other reason still reaches the warn', async () => {
         const engine = createFakeEngine();
         const seed = new ObjectStoreSuspendedRunStore(engine, createTestLogger(), { maxTerminalRunsPerFlow: 0 });

@@ -190,7 +190,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_user: {
         label: "사용자 차단",
-        description: "이 사용자를 차단하시겠습니까? 차단이 해제될 때까지 로그아웃되고 로그인할 수 없으며, API 키와 OAuth 액세스 토큰 및 토큰 갱신도 거부됩니다. 차단을 해제하면 키가 다시 작동합니다. 차단하면 이 사용자가 책임자인 AI 서비스 계정도 일시 중지되고, 등록한 OAuth 애플리케이션은 비활성화되며, 발급한 SCIM 자격 증명은 폐기됩니다. 차단을 해제해도 이들은 복원되지 않습니다.",
+        description: "이 사용자를 차단하시겠습니까? 로그아웃되어 로그인할 수 없게 되며, 차단 기간 동안 API 키와 OAuth 액세스 토큰 및 토큰 갱신이 거부됩니다. 차단하면 이 사용자가 책임자인 AI 서비스 계정도 일시 중지되고, 등록한 OAuth 애플리케이션은 비활성화되며, 발급한 SCIM 자격 증명은 폐기됩니다. 차단이 끝나도 이들은 복원되지 않습니다.",
         successMessage: "사용자 차단됨",
         outcomeMessages: {
           host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
@@ -4895,7 +4895,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "전체",
         emptyState: {
           title: "아직 공휴일 및 대체 근무일 없음",
-          message: "공휴일이나 대체 근무일마다 한 행을 추가하거나, 파일에서 1년 치를 가져오세요."
+          message: "각 행은 근무 캘린더 하나에 속합니다. 아직 캘린더가 없으면 먼저 '근무 캘린더'에서 만들거나, 행을 추가할 때 '캘린더' 선택 상자에서 바로 만드세요. 그런 다음 공휴일이나 대체 근무일마다 한 행을 추가하거나, 파일에서 1년 치를 가져오세요."
         }
       }
     }

@@ -84,19 +84,21 @@
 // classified verdicts and never widens into a blanket throw.
 
 import { describe, it, expect, vi } from 'vitest';
+// The source under test reaches a dynamic `@objectstack/lint` import; its first
+// load is paid here, at collection (`check:test-source-alias`).
+import '@objectstack/lint';
 import { ErrorCode } from '@objectstack/spec/api';
-import { DEFAULT_METADATA_TYPE_REGISTRY, getMetadataTypeSchema } from '@objectstack/spec/kernel';
+import { DEFAULT_METADATA_TYPE_REGISTRY } from '@objectstack/spec/kernel';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 import { assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/metadata-core';
 
 /**
- * The set the sweep walks — derived from the same two spec symbols the
+ * The set the sweep walks — derived from the same spec symbol the
  * implementation derives `targetTypes` from, so this pin does not rot into a
- * hardcoded 26 the day the registry grows.
+ * hardcoded 26 the day the registry grows. [#42003] Every registered type,
+ * schema or not.
  */
-const SWEPT_TYPES: string[] = DEFAULT_METADATA_TYPE_REGISTRY
-    .filter((e) => getMetadataTypeSchema(e.type))
-    .map((e) => e.type);
+const SWEPT_TYPES: string[] = DEFAULT_METADATA_TYPE_REGISTRY.map((e) => e.type);
 
 /** A registry with nothing in it — the overlay read is the only source. */
 function emptyRegistry(overrides: Record<string, unknown> = {}) {

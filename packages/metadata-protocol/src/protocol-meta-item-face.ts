@@ -53,7 +53,7 @@ import type { MetadataReadDecoration } from '@objectstack/spec/kernel';
 import { overlayMemberValue, overlayMemberWhere } from './migrations/overlay-index.js';
 import { isServedOverrideRowOf } from './served-override.js';
 import { servesEnvironmentRowBesideShippers } from './protocol-environment-row-beside-shippers.js';
-import { isOwnPackageItemRow, isOwnPackageItemType, ownItemShippersOf } from './protocol-own-package-item.js';
+import { isNameHolderRow, isNameHolderType, ownItemShippersOf } from './protocol-own-package-item.js';
 import {
     isActionWithheldByDisabledPackage,
     isItemOfDisabledPackage,
@@ -553,7 +553,7 @@ async function storedRowHoldersRefusal(
 /**
  * [#34402 ruling A 7666203447, ADR-0150 D3/D10, ADR-0146 D2] The read naming
  * no package of a name an enabled package ships, beside a stored row that is
- * ANOTHER package's own item of the name ({@link isOwnPackageItemRow}: bound to
+ * ANOTHER package's own item of the name ({@link isNameHolderRow}: bound to
  * a package that is no shipper, no shipper's pair, meets no shipper, depends on
  * no shipper of an overridable type, and declares no `overrides`): the name
  * has two holders, so the read is refused naming each
@@ -574,7 +574,11 @@ export async function ownItemHoldersRefusal(
     type: string, name: string, member?: string,
 ): Promise<PackageScopedNameRefusedError | undefined> {
     // [#34402 R2, seat N2] Only a type whose items the verdict judges reads rows here.
-    if (!isOwnPackageItemType(type)) return undefined;
+    // [#42012] …and the package-scoped types that open an environment overlay
+    // (`dashboard`, `report`, `email_template`): their items are `(package,
+    // name)` too, and the registry counted another package's own row of one
+    // only when it was laid before the shipper registered.
+    if (!isNameHolderType(type)) return undefined;
     const registry: any = host.engine?.registry;
     const disabled = (id: string): boolean => typeof registry?.isPackageDisabled === 'function' && registry.isPackageDisabled(id) === true;
     const shippers = [...shippingPackageIds(host.shippedArtifactsOf(type, name, undefined, member))].filter((id) => !disabled(id));
@@ -594,7 +598,7 @@ export async function ownItemHoldersRefusal(
     for (const row of activeRows) {
         if (!rowMatchesOverlayWhere(row, memberWhere)) continue;
         verdictShippers ??= ownItemShippersOf(host.engine, type, name);
-        if (!isOwnPackageItemRow(host.engine, type, name, row, verdictShippers)) continue;
+        if (!isNameHolderRow(host.engine, type, name, row, verdictShippers)) continue;
         const packageId = (row as { package_id?: unknown }).package_id as string;
         if (!disabled(packageId)) owners.add(packageId);
     }

@@ -260,8 +260,8 @@ export function flowCallsAnotherFlow(body: unknown, ownName: string): boolean {
 /**
  * Does this flow bind to the SCHEDULE trigger?
  *
- * Mirrors `AutomationEngine.resolveTriggerBinding`
- * (`packages/services/service-automation/src/engine.ts`) branch for branch,
+ * Mirrors `ExtensionsModule.resolveTriggerBinding`
+ * (`packages/services/service-automation/src/engine-extensions.ts`) branch for branch,
  * INCLUDING its precedence — a start node carrying `timeRelative` binds to the
  * `time_relative` trigger even though it also carries a `schedule` cadence, and
  * a `record-*` `triggerType` binds to record-change whatever else it declares.
@@ -663,6 +663,20 @@ export const HIERARCHY_SCOPE_CAPABILITY_REQUIRED = 'hierarchy-scope-capability-r
 export const HIERARCHY_SCOPE_RESOLVER_SERVICE = 'hierarchy-scope-resolver' as const;
 
 /**
+ * The sentence a door refuses (or warns on) an unenforceable hierarchy scope
+ * with: `finding` is {@link findHierarchyScopeGrants}'s, and what follows says
+ * why the runtime cannot enforce it. One text for every door that judges the
+ * rule — this gate on a permission set's save and publish, and the
+ * permission-set adjustment door (`@objectstack/runtime`) on a changed cell —
+ * each appending its own remedy.
+ */
+export function hierarchyScopeUnenforcedSentence(finding: string): string {
+    return `${finding}. No hierarchy resolver is mounted on this runtime: hierarchy scopes require the ` +
+        `enterprise capability \`hierarchy-security\` (@objectstack/security-enterprise), so this grant ` +
+        `would be enforced as 'own' (owner-only).`;
+}
+
+/**
  * Judge one permission-set body: one finding per grant whose `readScope` or
  * `writeScope` is a hierarchy depth, when `hierarchyResolverMounted` is
  * `false`. `error` on an `active` write, `warning` on a draft; the message and
@@ -690,10 +704,7 @@ export function findHierarchyScopeCapabilityGaps(args: {
         rule: HIERARCHY_SCOPE_CAPABILITY_REQUIRED,
         where: `permission set "${setName}" · object "${g.object}"`,
         path: `permissions.${setName}.objects.${g.object}.${g.key}`,
-        message:
-            `${g.finding}. No hierarchy resolver is mounted on this runtime: hierarchy scopes require the ` +
-            `enterprise capability \`hierarchy-security\` (@objectstack/security-enterprise), so this grant ` +
-            `would be enforced as 'own' (owner-only).`,
+        message: hierarchyScopeUnenforcedSentence(g.finding),
         hint:
             `Set ${g.key} to 'own' or 'org', or publish this permission set on a runtime that mounts the ` +
             `enterprise hierarchy resolver (\`hierarchy-security\`).`,

@@ -434,7 +434,7 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
       + 'declared assignment rule (`:type` = `assignment_rule`, resolved in the engine\'s metadata registry, which the insert-time '
       + 'evaluator reads) or customer agent (`:type` = `agent`, ADR-0164 point 4: resolved in the engine\'s metadata registry, '
       + 'packaged or authored; the platform\'s own `ask` / `build` and their retired spellings are refused 400 '
-      + '`PLATFORM_AGENT_NOT_SWITCHABLE` in either direction; a name two packages hold is refused 409 with no package address yet, '
+      + '`PLATFORM_AGENT_NOT_SWITCHABLE` in either direction; a name two packages hold is refused 409 by its bare name and addressed `?package=PKG`, one `(package, name)` row per holder, '
       + 'and the run route consults the switch through `agentSwitchedOff` once it is wired) on/off for this deployment. Writes one `sys_metadata_activation` row through the engine and '
       + 'nothing else (⛔ no definition write, ⛔ no catalog row `active`: ADR-0131 D3 moved the switch into the ledger, and '
       + '`resolveUserAuthzGrants` reads only the ledger for these two types). Body `ActivationRequestSchema` (`{ enabled: boolean }`, closed, `enabled` required: a body without it is refused 400 `VALIDATION_FAILED` on `enabled`), the same reader as '
@@ -522,6 +522,21 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
       + '`manage_metadata` (`metaWriteCapabilityVerdict`; a delegated administrator is refused 403) and the walled catalog '
       + 'refusal; the anonymous floor answers 401 first. NOT JS-SDK surface: its caller is Setup\'s permission-set editor. Pinned in '
       + '`domains/permission-set-adjustment*.test.ts`' },
+  // [ADR-0168 D3.2] The position adjustment door, beside the permission-set adjustment door.
+  { route: 'PUT /security/positions/:name/adjustment', domain: '/security', disposition: 'server-only',
+    note: 'ADR-0168 D3.2 — an installed app\'s position as the administrator adjusted it. Body `{ addSets?, removeSets?, '
+      + 'parentVersion?, note? }`: the permission sets added to the app\'s position (each `{ name, package? }`) and the app\'s own '
+      + 'sets left out, WHOLE; any other key is 400 `VALIDATION_FAILED`; the query set is closed and empty. The server finds the app '
+      + 'that ships the position (`adjustablePositionOwner`) and stores the difference as the position\'s `position_extension` row in '
+      + 'the app\'s paired `.custom` package through the protocol\'s `writePositionAdjustment` (saved active in one write carrying '
+      + '`note` and the caller), the ONLY write of the row: the generic item doors refuse any change of it. Both lists empty deletes '
+      + 'the row; a difference equal to the stored row writes nothing (`outcome: \'unchanged\'`). 400 `VALIDATION_ERROR` for what the '
+      + 'row\'s save gate refuses (asked before the pair is ensured, so a refused first adjustment installs no pair), and with `reason: \'not_adjustable\'` for an audience, built-in, platform or environment-authored '
+      + 'position; 404 for no position of the name; 409 `RESOURCE_CONFLICT` (`reason: \'changed_meanwhile\'`) when `parentVersion` (`null`: no row) is not the stored '
+      + 'row\'s version; 409 `RESOURCE_CONFLICT` over a pending draft the door did not write. Answer `{ position, package, '
+      + 'customizationPackage, outcome, extension }`. ⚑ `manage_metadata` (`metaWriteCapabilityVerdict`) and the walled catalog '
+      + 'refusal; the anonymous floor answers 401 first. NOT JS-SDK surface: its caller is Setup\'s position page. Pinned in '
+      + '`domains/position-adjustment.test.ts` and over HTTP in `position-extension-generic-doors.http.pin.test.ts`' },
   // [ADR-0168, epic phase 2] The access-impact door, beside the adjustment door.
   { route: 'POST /security/access-impact', domain: '/security', disposition: 'server-only',
     note: 'ADR-0168 epic phase 2 — who a proposed access change takes something from or gives something to, per person, before it '

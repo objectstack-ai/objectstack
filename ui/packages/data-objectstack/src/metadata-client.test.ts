@@ -162,6 +162,27 @@ describe('MetadataClient', () => {
     });
   });
 
+  it("carries a refusal's named reason (details.reason) from both door shapes, and none when it named none", async () => {
+    const refusing = (body: unknown) => new MetadataClient({
+      baseUrl: 'http://localhost:3000',
+      fetch: mockFetch(async () =>
+        new Response(JSON.stringify(body), { status: 403, headers: { 'content-type': 'application/json' } })),
+    });
+    const message = 'Customer agents are not available on the Free plan.';
+    // The dispatcher's nested envelope.
+    await expect(refusing({
+      success: false,
+      error: { message, code: 'PERMISSION_DENIED', httpStatus: 403, details: { reason: 'free_plan' } },
+    }).save('agent', 'triage', {})).rejects.toMatchObject({ status: 403, code: 'PERMISSION_DENIED', message, reason: 'free_plan' });
+    // The REST door's flat body.
+    await expect(refusing({ error: message, code: 'PERMISSION_DENIED', details: { reason: 'free_plan' } })
+      .save('agent', 'triage', {})).rejects.toMatchObject({ status: 403, message, reason: 'free_plan' });
+    // CONTROL: no reason named.
+    const plain = (await refusing({ success: false, error: { message, code: 'PERMISSION_DENIED' } })
+      .save('agent', 'triage', {}).catch((e: unknown) => e)) as { reason?: string };
+    expect(plain.reason).toBeUndefined();
+  });
+
   it('listDrafts requests /meta/_drafts with packageId + type and parses {drafts}', async () => {
     const seen: string[] = [];
     const c = new MetadataClient({

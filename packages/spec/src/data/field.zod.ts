@@ -50,6 +50,7 @@ const USER_FIELD_TARGET: string = SystemObjectName.USER;
  * Field Type Enum
  */
 import { lazySchema } from '../shared/lazy-schema';
+import { retiredKey } from '../shared/retired-key';
 // The values, declared zod-free so `@objectstack/spec/browser-safe` can serve them
 // (#40029); re-exported here so `./data` serves the same array.
 import { FIELD_TYPES } from './field-types';
@@ -1587,7 +1588,7 @@ export const LookupFilterRecordReferenceSchema = lazySchema(() => strictObject({
   + 'A path whose first field, or whose leaf behind the hop, holds a list or an object rather than one value has no '
   + 'single value: a multi-valued field (one flagged `multiple: true`, or a multiselect, checkboxes or tags field) '
   + 'or a structured one (json, address, location, repeater and the like). It is not resolved; in a field\'s own '
-  + 'lookupFilters lint refuses it (`object-field-ref-unknown`), while no lint reads an action param\'s entries yet.',
+  + 'lookupFilters, and in an action param\'s, lint refuses it (`object-field-ref-unknown`).',
 );
 
 export type LookupFilterRecordReference = z.input<typeof LookupFilterRecordReferenceSchema>;
@@ -1684,8 +1685,8 @@ export const LookupFilterEntrySchema = lazySchema(() => strictObject({
     + '{ $record } path whose first field, or whose leaf behind the hop, holds a list or an object rather than one '
     + 'value has no single value: a multi-valued field (one flagged `multiple: true`, or a multiselect, checkboxes '
     + 'or tags field) or a structured one (json, address, location, repeater and the like). It is not resolved; in a '
-    + 'field\'s own lookupFilters lint refuses it (`object-field-ref-unknown`), while no lint reads an action '
-    + 'param\'s entries yet. A { $record } that '
+    + 'field\'s own lookupFilters, and in an action param\'s, lint refuses it (`object-field-ref-unknown`). '
+    + 'A { $record } that '
     + 'reaches a server unresolved is refused (INVALID_FILTER), never read as null.',
   ),
   orEmpty: z.boolean().optional().describe(
@@ -1700,38 +1701,65 @@ export type LookupFilterEntry = z.input<typeof LookupFilterEntrySchema>;
 export type LookupFilterEntryParsed = z.infer<typeof LookupFilterEntrySchema>;
 
 /**
- * The prescription a boolean `inlineEdit` meets (protocol 19, ADR-0049
- * enforce-or-remove; the field-group ruling of #35889, 「一律只看分组」).
+ * The prescriptions the relationship field's three form-grid keys meet
+ * (protocol 19.1, ADR-0049 enforce-or-remove; the layout ruling of #41407,
+ * 「子表放在哪里属于布局，不应该定义在字段上」, Q4/Q5 of ruling 7732150933).
  *
- * Since a field group of the PARENT decides whether the parent's form inlines
- * a child (`ObjectFieldGroupSchema.relatedList`), the relationship's
- * `inlineEdit` only picks the form factor of a placed child. Measured on every
- * reader of the key — the console's `attachInlineSubforms`
- * (`ui/packages/app-shell/src/providers/MetadataProvider.tsx`), the form
- * plugin's `resolveInlineMode` and the `field-no-consumers` lint's
- * `formFactorOf` — `true` and `false` both read exactly as an absent key. A
- * boolean therefore declared something nothing did, and the arm leaves the
- * vocabulary; `'grid'` and `'form'` stay, and an absent key is `'grid'`
- * whatever the child's fields (ruling Q2 on the placed-child form factor).
+ * Where a child's table sits, and how the parent's form edits it, is the
+ * PARENT's layout: the field group that places the child
+ * (`fieldGroups[].relatedList`) carries its form factor (`inlineEdit`), its
+ * entry columns (`formColumns`) and its totals column (`amountField`), #41414.
+ * A child no group places is not inlined in the parent's form, so these keys on
+ * the relationship had nothing to act on there.
  *
- * Stored and built metadata never meets this refusal: the protocol-19
- * ADR-0087 conversion `field-inline-edit-boolean-removed` deletes a boolean
- * `inlineEdit` (lossless — absent is what it read as) on every data-at-rest
- * seam, and is retired from the authoring funnel, so a live author is refused
- * here and told what decides the placement instead.
+ * Stored and built metadata never meets these refusals: the protocol-19
+ * ADR-0087 conversion `field-inline-grid-keys-to-placing-group` moves each value
+ * onto the parent's placing group where the stack carries it, and deletes it
+ * where no group places the child; it is retired from the authoring funnel, so
+ * a live author is refused here and told where the key lives now. Before it,
+ * `field-inline-edit-boolean-removed` deleted a boolean `inlineEdit` (19.0.0).
  *
  * ⛔ Runtime text — no tracker numbers (`check:doc-authoring`).
  */
-const INLINE_EDIT_BOOLEAN_RETIRED =
-  '`field.inlineEdit: true` and `field.inlineEdit: false` were removed in @objectstack/spec 19.0.0 '
-  + '(ADR-0049 enforce-or-remove) — neither boolean had an effect: a field group of the parent '
-  + '(`fieldGroups[].relatedList`) decides whether the parent\'s form inlines this child, and both '
-  + '`true` and `false` read as an absent key. '
-  + 'Delete the key for an editable line-item grid (absent is `\'grid\'`, whatever the child\'s fields), '
-  + 'or write `\'form\'` (a list whose rows open the child\'s full form) to choose that form factor; '
-  + 'to inline the child in the parent\'s form, '
-  + 'name it in a field group of the parent (`fieldGroups[].relatedList`). '
-  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+const MIGRATE_18_SENTENCE =
+  'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+
+const FIELD_INLINE_EDIT_RETIRED =
+  '`field.inlineEdit` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — how the parent\'s '
+  + 'form edits a child is the parent\'s layout, not the relationship\'s: it is written on the field group of the '
+  + 'parent that places the child. Use `inlineEdit` (`\'grid\'` or `\'form\'`) on that group '
+  + '(`fieldGroups[].relatedList` names the child); absent is `\'grid\'`. Move the value; it is unchanged. '
+  + MIGRATE_18_SENTENCE;
+
+const FIELD_INLINE_COLUMNS_RETIRED =
+  '`field.inlineColumns` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — the columns '
+  + 'of the grid the parent\'s forms draw for a child are the parent\'s layout, not the relationship\'s. '
+  + 'Use `formColumns` on the field group of the parent that places the child (`fieldGroups[].relatedList` '
+  + 'names it). Move the value; the column entries are unchanged. '
+  + MIGRATE_18_SENTENCE;
+
+const FIELD_INLINE_AMOUNT_FIELD_RETIRED =
+  '`field.inlineAmountField` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — the '
+  + 'column a placed child\'s grid totals is the parent\'s layout, not the relationship\'s. Use `amountField` '
+  + 'on the field group of the parent that places the child (`fieldGroups[].relatedList` names it). Move the '
+  + 'value; the column name is unchanged. '
+  + MIGRATE_18_SENTENCE;
+
+const FIELD_INLINE_TITLE_RETIRED =
+  '`field.inlineTitle` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — the heading of '
+  + 'the table the parent\'s form draws for a child is the parent\'s layout, not the relationship\'s. Use the '
+  + '`label` of the field group of the parent that places the child (`fieldGroups[].relatedList` names it); a '
+  + 'group that holds other fields keeps its own label. Translations move to '
+  + '`objects.<parent>._sections.<group>.label`. '
+  + MIGRATE_18_SENTENCE;
+
+const FIELD_RELATED_LIST_TITLE_RETIRED =
+  '`field.relatedListTitle` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — the title '
+  + 'of the parent\'s related list is the parent\'s layout, not the relationship\'s. Use `label` on the '
+  + 'parent\'s `relatedLists` entry `{ list, label }` (`list` is the child object, or `<child>.<field>` when the '
+  + 'child has several relationships to the parent); add `\'*\'` after it to keep the other lists. Translations '
+  + 'move to `objects.<parent>._relatedLists.<list>.label`. '
+  + MIGRATE_18_SENTENCE;
 
 /**
  * The prescription a layout value of a relationship's `relatedList` meets
@@ -1959,13 +1987,16 @@ export const FieldSchema = lazySchema(() => {
    * Create-time suggestion: the value a record create form suggests for THIS
    * field, computed from another field of the same object through a closed
    * transform, until the person edits it (ruling A on objectstack#39156).
-   * Shape, refusals and the ruled terms live in `./field-suggest-from.ts`.
+   * Shape, refusals and the ruled terms live in `./field-suggest-from.ts`;
+   * the form renderer honours it (renderer fork ruled B, record 7878869573),
+   * and the describe names only the create surfaces a test pins (ruled term 4).
    */
   suggestFrom: SuggestFromSchema.optional().describe(
     "Suggests this field's value on a record create form from another field of the same object, through a closed transform — e.g. `suggestFrom: { field: 'label', transform: 'slugify' }` on a `name` field, so typing the label fills the machine name. "
     + 'A suggestion, not a rule: the form stops suggesting once the person edits this field, it never runs when a record is edited, and no server door reads it — an import, an API write or a flow that omits the field gets nothing, and the object\'s own validations still judge the value saved. '
     + 'Valid only on a `text` field a person writes: not `readonly`, not `uiReadonly`, not computed (`formula`, `summary`, `autonumber`, or an `expression`). `field` must name another declared field of the same object. '
-    + 'Not yet honoured by any create surface: declaring it today changes nothing a person sees until the record create form reads it.',
+    + 'Honoured by the record create form in a page, a dialog or a drawer, in its simple, tabbed or wizard layout (in a wizard the source may be answered on an earlier step than the target). '
+    + 'Not honoured by a board (kanban) quick-add, a calendar quick create or a line-item row, which create a record without that form: there the person types the value.',
   ),
   /** Text/String Constraints */
   // #11566 — a character length is a positive integer, so `0`, `-5` and `12.5`
@@ -2488,48 +2519,31 @@ export const FieldSchema = lazySchema(() => {
     default: 'none',
   }),
   /**
-   * Master-detail INLINE EDITING — the FORM FACTOR of the child's rows in the
-   * parent's form. WHETHER the parent's form inlines this child is no longer
-   * this key's to say (#35889, maintainer ruling B: 「明细表应该改成指看分组的定义了」):
-   * the parent's create/edit form inlines a child exactly where one of the
-   * PARENT's field groups names it (`ObjectFieldGroupSchema.relatedList`), the
-   * same test that draws its table in the record page's body, and saves parent
-   * + children in ONE atomic transaction. A child no group names is a tab of
-   * the record page and stays out of the form, whatever this key says.
-   *
-   * The value selects the EDITING FORM FACTOR of a placed child:
-   *   - absent → `'grid'`. The form factor is never picked from the child's
-   *                shape (#41410, ruling Q2 on #41407): only a declared
-   *                `'form'` draws the per-row form, and `os lint` asks the
-   *                author of a placed child with long-text or JSON fields to
-   *                declare one.
-   *   - `'grid'` → an editable line-item grid (fast bulk entry; thin children
-   *                like invoice lines / order items).
-   *   - `'form'` → a compact read-only list; "Add" / per-row edit opens the
-   *                child's FULL form (fat children with rich types, e.g. long
-   *                text, attachments, many fields).
-   * Place true line-item/composition children with a group; leave
-   * associations (comments, attachments) as tabs.
-   *
-   * The boolean arm is retired (#35926, ADR-0049): `true` and `false` both
-   * read as absent once the group decides the placement, so each is refused
-   * with {@link INLINE_EDIT_BOOLEAN_RETIRED}.
+   * Retired (protocol 19.1, ADR-0049 enforce-or-remove; the layout ruling of
+   * #41407, 「子表放在哪里属于布局，不应该定义在字段上」, Q4/Q5 of ruling
+   * 7732150933): how a placed child is edited is the PARENT's layout, written
+   * on the field group that places it (`ObjectFieldGroupSchema.inlineEdit`,
+   * #41414). Refused with {@link FIELD_INLINE_EDIT_RETIRED}.
    */
-  inlineEdit: z.enum(['grid', 'form'], {
-    error: (issue) => (typeof issue.input === 'boolean' ? INLINE_EDIT_BOOLEAN_RETIRED : undefined),
-  }).optional().describe('How the parent\'s form edits these child records inline (atomic master-detail) when a field group of the parent names this child (fieldGroups[].relatedList); a child no group names is not inlined, whatever this says. Absent = \'grid\', whatever the child\'s fields; \'grid\' = editable line-item grid; \'form\' = list + per-row full form, drawn only where written. A boolean is refused: true and false both read as absent.'),
-  /** Optional section title for the inline grid (defaults to the child object label). */
-  inlineTitle: z.string().optional().describe('Title for the inline master-detail grid'),
+  inlineEdit: retiredKey(FIELD_INLINE_EDIT_RETIRED),
   /**
-   * Optional explicit grid columns for the inline editor (derived from the
-   * child object when omitted). Strict `name`-keyed element schema
-   * ({@link InlineGridColumnSchema}, #9227) mirroring the objectui grid
-   * renderer's measured reads — an unknown or retired key (`field`) is a
-   * named rejection at publish time, never a blank cell at render time.
+   * Retired (protocol 19.1, as {@link inlineEdit}): the heading of the placed
+   * child's table is the placing group's `label`. Refused with
+   * {@link FIELD_INLINE_TITLE_RETIRED}.
    */
-  inlineColumns: z.array(InlineGridColumnSchema).optional().describe("Explicit columns for the inline grid (derived from the child object when omitted). Each entry is a strict, name-keyed column ({ name, label?, type?, … } — objectui GridColumn); identity-only entries ({ name }) hydrate everything else from the child object's fields. Unknown keys and the retired `field` spelling are refused at parse."),
-  /** Optional numeric child field summed for the inline grid running total. */
-  inlineAmountField: z.string().optional().describe('Numeric child field summed for the inline grid total'),
+  inlineTitle: retiredKey(FIELD_INLINE_TITLE_RETIRED),
+  /**
+   * Retired (protocol 19.1, as {@link inlineEdit}): the parent's form grid
+   * columns are the placing group's `formColumns`. Refused with
+   * {@link FIELD_INLINE_COLUMNS_RETIRED}.
+   */
+  inlineColumns: retiredKey(FIELD_INLINE_COLUMNS_RETIRED),
+  /**
+   * Retired (protocol 19.1, as {@link inlineEdit}): the column the grid totals
+   * is the placing group's `amountField`. Refused with
+   * {@link FIELD_INLINE_AMOUNT_FIELD_RETIRED}.
+   */
+  inlineAmountField: retiredKey(FIELD_INLINE_AMOUNT_FIELD_RETIRED),
 
   /**
    * Detail-page RELATED LIST — whether this relationship derives a related
@@ -2568,8 +2582,12 @@ export const FieldSchema = lazySchema(() => {
   relatedList: z.literal(false, {
     error: (issue) => (issue.input === true || issue.input === 'primary' ? RELATED_LIST_PLACEMENT_RETIRED : undefined),
   }).optional().describe('false = this relationship derives no related list on the parent\'s record page (not a permission switch: the read gate is the child\'s canRead). Absent = a related list: an auxiliary panel of the parent\'s record page, or a body table (a full-width table in the record\'s detail body) where a field group of the parent names this child (fieldGroups[].relatedList); where the list sits is the parent\'s layout, never this key\'s. \'primary\' and true are refused: name the child in a field group of the parent for a body table. The page layout is defined by ADR-0085. A derived related list inherits its row order from the child object\'s DEFAULT list view sort — the isDefault view, or the first declared list item when none is marked default; wire spelling is sort=<field> / sort=-<field>, never $orderby. A child object with no list-view sort emits no ordering parameter, and rows fall back to record-id order.'),
-  /** Optional section title for the detail-page related list (defaults to the child object label). */
-  relatedListTitle: z.string().optional().describe('Title for the detail-page related list'),
+  /**
+   * Retired (protocol 19.1, as {@link inlineEdit}): a related list's title is
+   * the `label` of the parent's `relatedLists` entry `{ list, label }`.
+   * Refused with {@link FIELD_RELATED_LIST_TITLE_RETIRED}.
+   */
+  relatedListTitle: retiredKey(FIELD_RELATED_LIST_TITLE_RETIRED),
   /**
    * Optional explicit columns for the detail-page related list (derived from
    * the child object when omitted). Child FIELD-NAME STRINGS only (#9227) —

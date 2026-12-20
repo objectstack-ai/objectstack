@@ -50,6 +50,7 @@ import { usePatchingUpdateActions } from './actionRequirements';
 import { declaresFieldRule, useObjectFormulaPlan, withoutUnservableVisibleWhen } from './objectFormulas';
 import { SuggestedFieldChangesContext, SuggestedFieldsContext } from './suggested-fields-context';
 import { FormSectionNavContext, type FormSectionNavItem, type FormSectionNavSink } from './section-nav-context';
+import { useSuggestFrom } from './suggestFrom';
 
 /**
  * A submit refusal as the banner and the toast draw it: one string as itself,
@@ -3409,6 +3410,12 @@ ComponentRegistry.register('form',
       });
       return () => subscription.unsubscribe();
     }, [form, dependentLookupsKey]);
+
+    // A field's declared `suggestFrom` (ruling B on objectstack#39156, record
+    // 7878869573): on a create form, its value is suggested from its source
+    // field until the person edits it, written here as an edit. Below the
+    // `defaultValues` reset, so it re-reads the form after each reset.
+    useSuggestFrom({ form, fields, isCreateForm, defaultValues, resetInFlightRef, openingFillInFlightRef });
 
     /**
      * Scroll a field into view and focus a control inside it. The field wrapper

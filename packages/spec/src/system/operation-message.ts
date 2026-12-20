@@ -353,7 +353,7 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * cases (a master named by something other than one id, the per-row ceiling)
  * answer the same on every retry.
  *
- * Besides `record_closed_unjudged` above, three keys are the `userMessage` of
+ * Besides `record_closed_unjudged` above, these keys are the `userMessage` of
  * refusals whose `message` stays the developer sentence (code, status and
  * `message` unchanged). None takes a placeholder, re-derived per site:
  *
@@ -364,9 +364,13 @@ export function operationMessageTranslationKey(messageKey: string): string {
  *     facts at the throw site are the object's API name and the row's id,
  *     the #7414 vocabulary that must not reach a toast.
  *   - `query_field_not_readable` — plugin-security's `403 PERMISSION_DENIED`
- *     for a query that filters, sorts, groups or aggregates by a field the
- *     caller may not read (the filter-oracle guard). The fields are the ones
- *     the caller may not see, so the sentence names none of them.
+ *     for a query that filters, sorts or groups by a field the caller may not
+ *     read (the filter-oracle guard). The fields are the ones the caller may
+ *     not see, so the sentence names none of them.
+ *   - `aggregate_field_not_readable` — the same code and status for an
+ *     aggregate whose measure or group names a field the caller may not read
+ *     (the aggregate input gate, "Field read denied: not permitted to
+ *     aggregate"). It names no field, for the same reason.
  *   - `delegation_scope_violation` — `403 DELEGATION_SCOPE_VIOLATION`, a
  *     delegated administrator's write outside their own `adminScope`. The
  *     reason in `message` names business units and permission sets by their
@@ -557,6 +561,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_not_found: 'This record does not exist, or you do not have access to it.',
     query_field_not_readable:
       'This request filters, sorts or groups by a field you do not have access to. Remove that condition and try again, or contact your administrator if you need access.',
+    aggregate_field_not_readable:
+      'This request totals, counts or groups a field you do not have access to. Remove that field and try again, or contact your administrator if you need access.',
     delegation_scope_violation:
       'This change is outside the scope you were delegated to administer. Contact your administrator if it needs to be made.',
     print_engine_unavailable:
@@ -708,6 +714,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_closed_unjudged: '无法确认该记录当前是否仍允许此操作，本次操作未执行。如反复出现，请联系管理员。',
     record_not_found: '该记录不存在，或您无权访问它。',
     query_field_not_readable: '当前请求按您无权查看的字段筛选、排序或分组，请去掉该条件后重试，或联系管理员。',
+    aggregate_field_not_readable: '当前请求对您无权查看的字段进行汇总、计数或分组，请去掉该字段后重试，或联系管理员。',
     delegation_scope_violation: '此更改超出了您被委派管理的范围，如需更改请联系管理员。',
     print_engine_unavailable: '暂时无法将记录打印为文件：打印引擎尚未就绪，原因已记录在服务器日志中。',
     print_timed_out: '打印超时：记录未能在允许的时间内打印为文件。',
@@ -857,6 +864,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_not_found: 'このレコードは存在しないか、アクセスする権限がありません。',
     query_field_not_readable:
       'この要求は、閲覧権限のない項目で絞り込み、並べ替え、またはグループ化しています。その条件を削除して再試行するか、アクセスが必要な場合は管理者にお問い合わせください。',
+    aggregate_field_not_readable:
+      'この要求は、閲覧権限のない項目を集計、カウント、またはグループ化しています。その項目を削除して再試行するか、アクセスが必要な場合は管理者にお問い合わせください。',
     delegation_scope_violation:
       'この変更は、管理を委任された範囲を超えています。変更が必要な場合は管理者にお問い合わせください。',
     print_engine_unavailable:
@@ -1036,6 +1045,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_not_found: 'Este registro no existe o no tiene acceso a él.',
     query_field_not_readable:
       'Esta solicitud filtra, ordena o agrupa por un campo al que no tiene acceso. Quite esa condición e inténtelo de nuevo, o póngase en contacto con su administrador si necesita acceso.',
+    aggregate_field_not_readable:
+      'Esta solicitud totaliza, cuenta o agrupa un campo al que no tiene acceso. Quite ese campo e inténtelo de nuevo, o póngase en contacto con su administrador si necesita acceso.',
     delegation_scope_violation:
       'Este cambio está fuera del ámbito que se le ha delegado para administrar. Póngase en contacto con su administrador si es necesario realizarlo.',
     print_engine_unavailable:

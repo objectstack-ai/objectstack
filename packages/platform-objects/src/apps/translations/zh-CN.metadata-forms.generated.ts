@@ -142,7 +142,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fieldGroups.formColumns": {
         label: "表单列",
-        helpText: "父记录的新建和编辑表单为子对象绘制的表格列，按显示顺序排列。只写字段名的列，其类型、选项和规则取自该字段；其他列属性在源码中填写。未设置：用子对象关联字段设置的列，否则从子对象的字段推导。只能与「相关列表」一起使用。"
+        helpText: "父记录的新建和编辑表单为子对象绘制的表格列，按显示顺序排列。只写字段名的列，其类型、选项和规则取自该字段；其他列属性在源码中填写。未设置：从子对象的字段推导。只能与「相关列表」一起使用。"
       },
       "fieldGroups.formColumns.name": {
         label: "名称",
@@ -162,7 +162,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fieldGroups.inlineEdit": {
         label: "行内编辑",
-        helpText: "父记录的表单如何编辑子对象：可编辑的表格，或每行打开子对象完整表单的列表。未设置：用子对象关联字段的设置，否则用表格。只能与「相关列表」一起使用。",
+        helpText: "父记录的表单如何编辑子对象：可编辑的表格，或每行打开子对象完整表单的列表。未设置：用表格。只能与「相关列表」一起使用。",
         options: {
           grid: "表格 — 在表格里直接编辑各行",
           form: "表单 — 每行在子对象的表单中打开"
@@ -170,7 +170,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fieldGroups.amountField": {
         label: "金额字段",
-        helpText: "这张表在各行下方合计的子对象字段（数字或货币字段），用于父记录的表单和记录页的编辑状态。未设置：用子对象关联字段的设置，否则不显示合计。只能与「相关列表」一起使用。"
+        helpText: "这张表在各行下方合计的子对象字段（数字或货币字段），用于父记录的表单和记录页的编辑状态。未设置：不显示合计。只能与「相关列表」一起使用。"
       },
       "fieldGroups.collapse": {
         label: "折叠",
@@ -972,13 +972,16 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "颜色"
       },
       "options.default": {
-        label: "默认选项"
+        label: "默认选项",
+        helpText: "新记录默认选中此选项。"
       },
       "options.visibleWhen": {
-        label: "可见条件"
+        label: "可见条件",
+        helpText: "仅在条件为真时提供此选项；否则选中它的保存会被拒绝。"
       },
       "options.kind": {
-        label: "类型"
+        label: "类型",
+        helpText: "生命周期类别(仅限单值下拉 / 单选):进行中的一步、成功的终点或失败的终点。阶段字段的每个选项都必须声明。"
       },
       reference: {
         label: "引用对象",
@@ -1036,49 +1039,9 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "依赖字段",
         helpText: "此字段的可选项所依赖的同一记录上的字段：在它们都有值之前，表单会暂缓此字段，任一变化时重新计算。lookup 用它们筛选候选记录——写字段名时筛选被引用对象上同名的字段，{field, param} 则指定另一个字段。选项类字段在此列出父字段名；逐项规则写在各选项的 visibleWhen 中。"
       },
-      relatedListTitle: {
-        label: "关联列表标题",
-        helpText: "该关系在父记录详情页上关联列表的标题。"
-      },
       relatedListColumns: {
         label: "相关列表列",
         helpText: "父记录详情页上此关系的相关列表的列，写作本对象（即子对象）的字段名，例如 name、status。未设置：从子对象推导。只写名称——标签、单元格类型和格式都来自子对象的字段定义。"
-      },
-      inlineEdit: {
-        label: "内嵌编辑方式",
-        helpText: "父对象的字段分组指向此子对象（fieldGroups[].relatedList）时，父对象表单编辑此子对象各行的方式。未设置：表格，与本对象的字段无关。",
-        options: {
-          grid: "表格（在表格中编辑各行）",
-          form: "表单（在完整表单中打开每行）"
-        }
-      },
-      inlineTitle: {
-        label: "内嵌表格标题",
-        helpText: "父记录上内嵌主从表格的标题。"
-      },
-      inlineColumns: {
-        label: "内嵌表格列",
-        helpText: "父记录表单上内嵌表格的列，按显示顺序排列；仅当父对象的某个字段分组指向这张子表（fieldGroups[].relatedList）时才使用。未设置：从本对象的可编辑字段推导，超过六列时其余列起初收在表格的列选择器中。只写字段名的条目会从该字段获取类型、选项和规则；其他列设置（首先是 type）在源码中编写。"
-      },
-      "inlineColumns.name": {
-        label: "名称",
-        helpText: "该列显示和编辑的本（子）对象字段（例如 quantity）。保存或发布时不会检查它：不是本对象字段的名称会显示为普通文本列。"
-      },
-      "inlineColumns.label": {
-        label: "标签",
-        helpText: "列标题。未设置：使用该字段自身的标签。"
-      },
-      "inlineColumns.width": {
-        label: "宽度",
-        helpText: "固定列宽，单位为像素。未设置：按单元格类型确定宽度，文本列自适应伸展，数字、日期和选择列保持较窄。"
-      },
-      "inlineColumns.defaultHidden": {
-        label: "默认隐藏",
-        helpText: "让该列起初收在表格的列选择器中，而不是显示在屏幕上；用户可以将其显示出来。字段为必填的列始终显示。"
-      },
-      inlineAmountField: {
-        label: "内嵌合计字段",
-        helpText: "用于内嵌表格合计行求和的子对象数值字段。"
       },
       expression: {
         label: "表达式",
@@ -1517,7 +1480,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "自动换行"
       },
       "columns.type": {
-        label: "渲染器类型"
+        label: "渲染器类型",
+        helpText: "将值显示为另一种类型，例如货币或日期。"
       },
       "columns.pinned": {
         label: "固定",
@@ -1528,6 +1492,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "columns.summary": {
         label: "汇总",
+        helpText: "显示在列底部的汇总，例如合计或平均值。",
         options: {
           none: "无",
           count: "计数",
@@ -1545,7 +1510,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         }
       },
       "columns.prefix": {
-        label: "前缀"
+        label: "前缀",
+        helpText: "显示在此单元格值前面的另一个字段。"
       },
       "columns.prefix.field": {
         label: "字段",
@@ -1560,10 +1526,12 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         }
       },
       "columns.link": {
-        label: "主链接"
+        label: "主链接",
+        helpText: "让此列成为打开记录的链接。"
       },
       "columns.action": {
-        label: "点击操作"
+        label: "点击操作",
+        helpText: "点击此列的单元格时要运行的动作。"
       },
       filter: {
         label: "筛选",
@@ -1658,7 +1626,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "选项"
       },
       "userFilters.fields.showCount": {
-        label: "显示计数"
+        label: "显示计数",
+        helpText: "显示每个选项匹配的记录数。"
       },
       "userFilters.fields.defaultValues": {
         label: "默认值"
@@ -1875,7 +1844,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "区域"
       },
       "regions.width": {
-        label: "宽度"
+        label: "宽度",
+        helpText: "区域的宽度。主区域只能为全宽。"
       },
       "regions.components": {
         label: "组件"
@@ -2043,7 +2013,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "标签"
       },
       "header.actions.actionUrl": {
-        label: "操作地址"
+        label: "操作地址",
+        helpText: "按钮打开的网址，或以 / 开头的应用内路径。"
       },
       "header.actions.actionType": {
         label: "操作类型"
@@ -2074,16 +2045,20 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "配色"
       },
       "widgets.requiresObject": {
-        label: "所需对象"
+        label: "所需对象",
+        helpText: "当指定对象未安装时隐藏此组件。它不检查查看者能否读取该对象。"
       },
       "widgets.requiresService": {
-        label: "所需服务"
+        label: "所需服务",
+        helpText: "当指定的平台服务未运行时隐藏此组件。"
       },
       "widgets.filter": {
-        label: "筛选"
+        label: "筛选",
+        helpText: "在数据集之上进一步缩小此组件显示的记录。"
       },
       "widgets.compareTo": {
-        label: "对比区间"
+        label: "对比区间",
+        helpText: "将每个值与之前的时段比较，例如上个月。"
       },
       "widgets.dataset": {
         label: "数据集"
@@ -2101,10 +2076,12 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "选项"
       },
       "widgets.filterBindings": {
-        label: "筛选绑定"
+        label: "筛选绑定",
+        helpText: "为每个仪表盘筛选器指定它筛选此组件的哪个字段，或关闭以忽略该筛选器。"
       },
       "widgets.suppressWarnings": {
-        label: "抑制的告警"
+        label: "抑制的告警",
+        helpText: "不为此组件报告的检查结果，按规则 ID 填写。"
       },
       dateRange: {
         label: "日期范围",
@@ -2146,13 +2123,15 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "查看者可用来一次筛选全部组件，或只筛选你指定组件的筛选条件。"
       },
       "globalFilters.name": {
-        label: "名称"
+        label: "名称",
+        helpText: "组件绑定此筛选器时使用的名称。留空则使用字段名。"
       },
       "globalFilters.field": {
         label: "字段"
       },
       "globalFilters.object": {
-        label: "对象"
+        label: "对象",
+        helpText: "用哪个对象的翻译来命名此筛选器的字段及其选项。"
       },
       "globalFilters.label": {
         label: "显示名称"
@@ -2164,16 +2143,19 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "选项"
       },
       "globalFilters.optionsFrom": {
-        label: "选项来源"
+        label: "选项来源",
+        helpText: "从某个对象的记录加载选项，而不是使用固定列表。"
       },
       "globalFilters.defaultValue": {
         label: "默认值"
       },
       "globalFilters.scope": {
-        label: "范围"
+        label: "范围",
+        helpText: "将筛选器应用于仪表盘上的所有组件，或只应用于你列出的组件。"
       },
       "globalFilters.targetWidgets": {
-        label: "目标组件"
+        label: "目标组件",
+        helpText: "当范围为“组件”时，此筛选器作用的组件，按组件 ID 填写。"
       },
       requiredPermissions: {
         label: "所需权限",
@@ -2718,10 +2700,12 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "名称"
       },
       "params.field": {
-        label: "字段"
+        label: "字段",
+        helpText: "从对象的某个字段取得此输入：其名称、类型和选项都来自该字段。"
       },
       "params.objectOverride": {
-        label: "对象覆盖"
+        label: "对象覆盖",
+        helpText: "上述字段所属的对象（当它不是本动作自己的对象时）。"
       },
       "params.label": {
         label: "显示名称"
@@ -2730,7 +2714,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "类型"
       },
       "params.widget": {
-        label: "控件覆盖"
+        label: "控件覆盖",
+        helpText: "用另一个已注册的输入控件显示此输入，例如在文本参数上使用权限集选择器。类型不变。"
       },
       "params.required": {
         label: "必填"
@@ -2751,25 +2736,31 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "多选"
       },
       "params.accept": {
-        label: "允许的类型"
+        label: "允许的类型",
+        helpText: "上传接受的文件类型，写成 MIME 类型或扩展名（如 image/png、.pdf）。仅用于文件和图片参数。"
       },
       "params.maxSize": {
-        label: "最大大小（字节）"
+        label: "最大大小（字节）",
+        helpText: "上传接受的最大文件大小，单位为字节。仅用于文件和图片参数。"
       },
       "params.reference": {
-        label: "引用对象"
+        label: "引用对象",
+        helpText: "查找类参数从哪个对象中选取记录。"
       },
       "params.defaultFromRow": {
-        label: "默认取自当前行"
+        label: "默认取自当前行",
+        helpText: "用动作所作用记录上的同名字段预填此输入。"
       },
       "params.carryOver": {
-        label: "沿用行值"
+        label: "沿用行值",
+        helpText: "原样发送记录中的值：只读显示、不可编辑、始终发送。需要同时开启“默认取自当前行”。"
       },
       "params.visible": {
         label: "可见条件"
       },
       "params.requiresFeature": {
-        label: "所需功能"
+        label: "所需功能",
+        helpText: "仅当指定的登录功能开启时才显示此输入。"
       },
       operation: {
         label: "声明式写入",
@@ -3003,7 +2994,8 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "指标"
       },
       "blocks.runtimeFilter": {
-        label: "运行时筛选"
+        label: "运行时筛选",
+        helpText: "在数据来源之上进一步缩小此分块显示的行。"
       },
       "blocks.order": {
         label: "排序"
@@ -3132,10 +3124,12 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "类型"
       },
       "dimensions.dateGranularity": {
-        label: "日期粒度"
+        label: "日期粒度",
+        helpText: "用于日期字段：按什么时段分组，例如日、月或年。"
       },
       "dimensions.nullLabel": {
-        label: "空值标签"
+        label: "空值标签",
+        helpText: "在此处没有值的记录分组所显示的名称。"
       },
       "dimensions.synonyms": {
         label: "同义词",
@@ -3162,22 +3156,27 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "字段"
       },
       "measures.filter": {
-        label: "筛选"
+        label: "筛选",
+        helpText: "只统计符合此筛选条件的记录。"
       },
       "measures.format": {
-        label: "格式"
+        label: "格式",
+        helpText: "数字格式，例如 0,0.00 或 0.0%。金额的符号取自“货币”。"
       },
       "measures.currency": {
         label: "货币"
       },
       "measures.polarity": {
-        label: "极性"
+        label: "极性",
+        helpText: "上升是好消息（绿色）、坏消息（红色）还是都不是。"
       },
       "measures.derived": {
-        label: "派生自"
+        label: "派生自",
+        helpText: "组合本数据集的其他度量（例如两者之比），而不是汇总某个字段。"
       },
       "measures.duration": {
-        label: "时长"
+        label: "时长",
+        helpText: "度量每条记录两个日期时间字段之间的时长。"
       },
       "measures.synonyms": {
         label: "同义词",
@@ -3245,16 +3244,19 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "画布位置"
       },
       "nodes.timeoutMs": {
-        label: "超时（毫秒）"
+        label: "超时（毫秒）",
+        helpText: "此步骤运行超过这么多毫秒时将被停止。"
       },
       "nodes.inputSchema": {
         label: "输入 Schema"
       },
       "nodes.waitEventConfig": {
-        label: "等待事件"
+        label: "等待事件",
+        helpText: "等待步骤由什么恢复：事件或计时器。等待步骤必须填写。"
       },
       "nodes.boundaryConfig": {
-        label: "边界事件"
+        label: "边界事件",
+        helpText: "此事件监视哪个步骤，以及由什么触发。边界事件必须填写。"
       },
       edges: {
         label: "连线",
@@ -3270,16 +3272,19 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "目标节点"
       },
       "edges.condition": {
-        label: "条件"
+        label: "条件",
+        helpText: "仅当条件为真时才走这条路径。"
       },
       "edges.type": {
-        label: "连接类型"
+        label: "连接类型",
+        helpText: "普通路径、错误路径、条件路径，或返回之前步骤的循环。"
       },
       "edges.label": {
         label: "显示名称"
       },
       "edges.isDefault": {
-        label: "默认路径"
+        label: "默认路径",
+        helpText: "仅当同一步骤的条件路径都不满足时才走这条路径。"
       },
       variables: {
         label: "变量",
@@ -3292,16 +3297,20 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "类型"
       },
       "variables.isInput": {
-        label: "输入"
+        label: "输入",
+        helpText: "启动流程时，调用方可以为此变量传入值。"
       },
       "variables.isOutput": {
-        label: "输出"
+        label: "输出",
+        helpText: "流程结束时返回此变量的值。"
       },
       "variables.defaultValue": {
-        label: "默认值"
+        label: "默认值",
+        helpText: "流程启动时未提供此变量的值时使用的值。"
       },
       "variables.objectName": {
-        label: "记录对象"
+        label: "记录对象",
+        helpText: "将此输入设为记录：其值是该对象一条记录的 ID。仅用于输入。"
       },
       status: {
         label: "状态",
@@ -3759,7 +3768,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       skills: {
         label: "技能",
-        helpText: "这个 AI 智能体使用的技能。只列出它所在应用能用的技能；标出原因的技能会让它运行失败。"
+        helpText: "这个 AI 智能体使用的技能。只列出它所在应用能用的技能；标出原因的技能会让它运行失败。工具来自所关联的技能；知识依据在指令中描述。"
       },
       webSearch: {
         label: "联网搜索",

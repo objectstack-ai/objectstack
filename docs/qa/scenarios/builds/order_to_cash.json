@@ -1054,8 +1054,6 @@
           "unique": false,
           "reference": "demoorder_sales_order",
           "deleteBehavior": "cascade",
-          "inlineEdit": "grid",
-          "inlineTitle": "Order Lines",
           "hidden": false,
           "readonly": false,
           "sortable": true,
@@ -1772,6 +1770,7 @@
           "key": "lines",
           "label": "Order Lines",
           "relatedList": "demoorder_order_line",
+          "inlineEdit": "grid",
           "collapse": "none"
         },
         {

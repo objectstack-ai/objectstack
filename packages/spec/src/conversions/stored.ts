@@ -46,6 +46,8 @@
  */
 
 import { applyConversions, type ApplyConversionsOptions } from './apply.js';
+import { ALL_CONVERSIONS } from './registry.js';
+import type { ConversionNotice, ConversionTodoNotice } from './types.js';
 import { pluralToSingular, singularToPlural } from '../shared/metadata-collection.zod.js';
 
 /**
@@ -153,6 +155,15 @@ const STORED_ROWS_NOT_REWRITTEN: readonly string[] = [
  */
 export type StoredConversionOptions = Omit<ApplyConversionsOptions, 'includeRetired'>;
 
+/** The stack collection a stored row of `type` is wrapped in, or `undefined`. */
+function storedCollectionOf(type: string): string | undefined {
+  const singular = pluralToSingular(type);
+  const plural = singularToPlural(singular);
+  return plural !== singular
+    ? plural
+    : Object.prototype.hasOwnProperty.call(STORED_ONLY_COLLECTIONS, singular) ? STORED_ONLY_COLLECTIONS[singular] : undefined;
+}
+
 /**
  * Canonicalize a single stored metadata item of the given type by replaying
  * the **full** ADR-0087 conversion chain (retired entries included) over it.
@@ -182,11 +193,7 @@ export function applyConversionsToStoredItem<T>(
   options: StoredConversionOptions = {},
 ): T | undefined {
   if (item == null || typeof item !== 'object' || Array.isArray(item)) return item;
-  const singular = pluralToSingular(type);
-  const plural = singularToPlural(singular);
-  const collection = plural !== singular
-    ? plural
-    : Object.prototype.hasOwnProperty.call(STORED_ONLY_COLLECTIONS, singular) ? STORED_ONLY_COLLECTIONS[singular] : undefined;
+  const collection = storedCollectionOf(type);
   if (!collection) return item;
   const converted = applyConversions(
     { [collection]: [item as Record<string, unknown>] },
@@ -205,4 +212,147 @@ export function applyConversionsToStoredItem<T>(
   // chain that never touched the collection hands it back as it was.
   if (!Array.isArray(items)) return item;
   return items.length > 0 ? (items[0] as T) : undefined;
+}
+
+/**
+ * ADR-0087 entries that need the WHOLE stored collection, not one row: a
+ * one-row seam ({@link applyConversionsToStoredItem}) can only delete what
+ * they move, so {@link applyConversionsToStoredItems} replays them once over
+ * the batch, after every other entry has run row by row. Each id owes its
+ * reason beside it, and its place AFTER the rest of the chain is pinned
+ * (`stored-batch.test.ts`: no entry ordered after it touches its keys).
+ *
+ * - `field-inline-grid-keys-to-placing-group` (protocol 19.1, #41414, ruling
+ *   7732150933 Q4/Q5): moves a child FK's `inlineEdit` / `inlineColumns` /
+ *   `inlineAmountField` onto the PARENT object's placing field group. The
+ *   value lives on the child's row and lands on the parent's, so only a pass
+ *   holding both rows can move it; alone, the child row's keys are deleted
+ *   with a notice (the parent is not in its one-row stack).
+ * - `field-title-keys-to-parent` (protocol 19.1, #41414 PR 2b): moves a child
+ *   FK's `relatedListTitle` onto the parent row's `relatedLists` and its
+ *   `inlineTitle` onto the parent's placing group label, and a translation
+ *   row's strings for them under the parent; the same two-row reason. A
+ *   translation row converts with the object rows `beside` it.
+ */
+const STORED_BATCH_CONVERSIONS: readonly string[] = [
+  'field-inline-grid-keys-to-placing-group',
+  'field-title-keys-to-parent',
+];
+
+const ALL_CONVERSION_IDS: readonly string[] = ALL_CONVERSIONS.map((c) => c.id);
+
+/** The ids {@link applyConversionsToStoredItems} replays over the whole batch. */
+export function storedBatchConversionIds(): readonly string[] {
+  return STORED_BATCH_CONVERSIONS;
+}
+
+/**
+ * Options for {@link applyConversionsToStoredItems}: the one-row options, with
+ * the sinks told which item of the batch a notice or TODO belongs to.
+ */
+export interface StoredBatchConversionOptions extends Omit<StoredConversionOptions, 'onNotice' | 'onTodo'> {
+  /**
+   * Each notice, with the index of every item of the batch it is about. A move
+   * between two rows (a child's key landing on its parent's group) is reported
+   * once, to both: the parent row receives the value, the child row loses it.
+   */
+  onNotice?: (notice: ConversionNotice, itemIndexes: readonly number[]) => void;
+  /** Each TODO, with the index of the item it is about. */
+  onTodo?: (todo: ConversionTodoNotice, itemIndex: number) => void;
+  /**
+   * Stored object rows read beside a batch of ANOTHER type, as context: a
+   * batch entry that moves a translation row's strings under the parent reads
+   * the child's relationship and the parent's layout off them. Converted like
+   * the batch's own rows; never answered.
+   */
+  beside?: { readonly objects?: readonly unknown[] };
+}
+
+/** The `<collection>[N]` indexes a batch notice names, in order, deduplicated. */
+function batchIndexesOf(collection: string, ...texts: unknown[]): number[] {
+  const out: number[] = [];
+  const pattern = new RegExp(`(?:^|[^\\w.])${collection}\\[(\\d+)\\]`, 'g');
+  for (const text of texts) {
+    if (typeof text !== 'string') continue;
+    for (const match of text.matchAll(pattern)) {
+      const index = Number(match[1]);
+      if (!out.includes(index)) out.push(index);
+    }
+  }
+  return out;
+}
+
+/**
+ * Canonicalize a BATCH of stored items of one type: every row of the type a
+ * door reads together (one environment's active object rows, say). Each item
+ * runs the {@link applyConversionsToStoredItem} chain on its own, minus
+ * {@link STORED_BATCH_CONVERSIONS}; those then run once over all of them as one
+ * stack, so a value that moves from one row onto another lands there instead
+ * of being deleted.
+ *
+ * Answers the items in input order (`undefined` where the chain yields no item
+ * of a row, as the one-row seam does). Pure: no row is written. A batch of one
+ * answers what the one-row seam answers.
+ *
+ * The caller decides what a batch is: rows that are served together. Rows in
+ * different states (active and draft) are different batches; so are rows of
+ * different environments.
+ */
+export function applyConversionsToStoredItems<T>(
+  type: string,
+  items: readonly T[],
+  options: StoredBatchConversionOptions = {},
+): Array<T | undefined> {
+  const { onNotice, onTodo, beside, ...rest } = options;
+  const exclude = [...STORED_BATCH_CONVERSIONS, ...(rest.excludeConversionIds ?? [])];
+  const perRow = items.map((item, index) => applyConversionsToStoredItem(type, item, {
+    ...rest,
+    excludeConversionIds: exclude,
+    ...(onNotice ? { onNotice: (n: ConversionNotice) => onNotice(n, [index]) } : {}),
+    ...(onTodo ? { onTodo: (t: ConversionTodoNotice) => onTodo(t, index) } : {}),
+  }));
+  const collection = storedCollectionOf(type);
+  // Every batch entry walks `objects` (and a translation entry walks `translations` beside them).
+  if (collection !== 'objects' && collection !== 'translations') return perRow;
+  const batchIds = STORED_BATCH_CONVERSIONS.filter((id) => !(rest.excludeConversionIds ?? []).includes(id));
+  if (batchIds.length === 0) return perRow;
+  // The stack holds only the rows that yielded an item of a dictionary shape; `at` maps back.
+  const isBody = (item: unknown): item is Record<string, unknown> =>
+    item != null && typeof item === 'object' && !Array.isArray(item);
+  const at: number[] = [];
+  const own: Record<string, unknown>[] = [];
+  perRow.forEach((item, index) => {
+    if (!isBody(item)) return;
+    at.push(index);
+    own.push(item);
+  });
+  if (own.length === 0) return perRow;
+  const besideObjects = collection === 'translations'
+    ? (beside?.objects ?? [])
+      .map((o) => applyConversionsToStoredItem('object', o, { ...rest, excludeConversionIds: exclude }))
+      .filter(isBody)
+    : [];
+  const only = new Set(batchIds);
+  const converted = applyConversions(
+    collection === 'objects' ? { objects: own } : { objects: besideObjects, translations: own },
+    {
+      includeRetired: true,
+      excludeConversionIds: ALL_CONVERSION_IDS.filter((id) => !only.has(id)),
+      ...(onNotice
+        ? {
+            onNotice: (n: ConversionNotice) => {
+              const indexes = batchIndexesOf(collection, n.path, n.from, n.to)
+                .map((i) => at[i]).filter((i): i is number => i !== undefined);
+              if (indexes.length > 0) onNotice(n, indexes);
+            },
+          }
+        : {}),
+    },
+  );
+  const out = [...perRow];
+  const next = Array.isArray(converted[collection]) ? converted[collection] as unknown[] : own;
+  at.forEach((index, i) => {
+    out[index] = next[i] as T;
+  });
+  return out;
 }

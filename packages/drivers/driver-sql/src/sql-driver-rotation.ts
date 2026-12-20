@@ -39,6 +39,7 @@ import { StorageNameMapping, SystemObjectName } from '@objectstack/spec/system';
 import { ExistingTableAdoptionRefusal } from './existing-table-refusal.js';
 import { implicitReferenceIndexes, indexedKeyColumns, isUniqueScopeDeclared } from './schema-drift.js';
 import { applyExactTextCollation, resolveExactTextCollation } from './mysql-text-collation.js';
+import { warnTextCollationDriftAtBoot } from './mysql-text-collation-drift.js';
 import {
   AUDIT_TIMESTAMP_COLUMNS, MYSQL_DATETIME_PRECISION, NUMERIC_SCALAR_TYPES, declaredValueShapes,
   declaresColumnNotNull, isDeferredDdlLockWaitRefusal, isMultiValuedColumn, isNowDefaultValue,
@@ -178,6 +179,18 @@ export interface RotationHost {
 
 /** The bodies of the "Data-lifecycle rotation (ADR-0057 P2)" section of `SqlDriver`: a stateless facet, called by the class's stubs. */
 export class RotationFacet {
+  /**
+   * [#41874] The body of `SqlDriver#textCollationForNewTables`: the exact text
+   * collation a table this driver creates now names (the gate in
+   * `mysql-text-collation.ts`, read per call and never cached; its fallback is
+   * warned once), or `null` off the MySQL family. Public so `service-package`,
+   * which creates `sys_packages` with its own DDL and depends on no driver,
+   * reads the one verdict structurally, as it reads `dialectName`.
+   */
+  static textCollationForNewTables(this: Pick<RotationHost, 'isMysql' | 'knex' | 'logger'>): Promise<string | null> {
+    return this.isMysql ? resolveExactTextCollation(this.knex, this.logger) : Promise.resolve(null);
+  }
+
   /** The body of `SqlDriver#rotationShardsOf`; the method's docblock there is its contract. */
   static rotationShardsOf(this: Pick<RotationHost, 'rotationStateByTable'>, object: string): string[] | undefined {
     return this.rotationStateByTable.get(object)?.shards;
@@ -731,6 +744,9 @@ export class RotationFacet {
       // a redefined or orphaned index).
       if (exists) {
         await this.reconcileAndWarnDrift(tableName, obj.fields ?? {}, declaredIndexes);
+        // [#41874] And, on MySQL, a table still on a folding text collation:
+        // the finding `os migrate plan` shows, warned once, never converted.
+        await warnTextCollationDriftAtBoot(this.knex, this.logger, tableName);
       }
 
       // #3912: converge this table's `Field.datetime` columns on the canonical

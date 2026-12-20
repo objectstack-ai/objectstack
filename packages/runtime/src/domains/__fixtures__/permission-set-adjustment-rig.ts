@@ -129,7 +129,22 @@ export async function destroyRigs(): Promise<void> {
     }
 }
 
-export async function bootAdjustmentRig(options: { pairs?: boolean } = {}) {
+/** A CRM set that ships a hierarchy depth (ADR-0057 D1), registered only when a suite asks for it. */
+export const TERRITORY_REP = 'crm_territory_rep';
+export const TERRITORY_REP_OBJECTS = {
+    crm_account: { allowRead: true, allowEdit: true, readScope: 'unit', writeScope: 'own' },
+};
+
+/** The stand-in a suite registers under `hierarchy-scope-resolver`: present is all the predicate asks. */
+export const STAND_IN_HIERARCHY_RESOLVER = Object.freeze({ resolve: async () => ({ ownerIds: [] as string[] }) });
+
+/**
+ * `hierarchyResolver`: register {@link STAND_IN_HIERARCHY_RESOLVER} under
+ * `hierarchy-scope-resolver` on the protocol's service registry (the
+ * enterprise capability's mount). `territorySet`: the CRM app also ships
+ * {@link TERRITORY_REP}.
+ */
+export async function bootAdjustmentRig(options: { pairs?: boolean; hierarchyResolver?: boolean; territorySet?: boolean } = {}) {
     const engine = new ObjectQL();
     liveEngines.push(engine);
     engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }), true);
@@ -138,7 +153,9 @@ export async function bootAdjustmentRig(options: { pairs?: boolean } = {}) {
         engine.registry.registerObject(o as any, TEST_PACKAGE_ID);
     }
     (engine.registry as unknown as { logLevel: string }).logLevel = 'silent';
-    engine.registerApp(crmManifest() as any);
+    const crm = crmManifest();
+    if (options.territorySet) crm.permissions.push({ name: TERRITORY_REP, label: 'CRM Territory Rep', objects: TERRITORY_REP_OBJECTS } as any);
+    engine.registerApp(crm as any);
     engine.registerApp(showcaseManifest() as any);
     // The `everyone` audience anchor, granting `crm_member` (as an accepted suggestion would).
     engine.registry.registerItem('position', { name: 'everyone', label: 'Everyone', permissionSets: ['crm_member'], _packageId: CRM }, 'name', CRM);
@@ -147,7 +164,8 @@ export async function bootAdjustmentRig(options: { pairs?: boolean } = {}) {
         registry: engine.registry as any,
         metadata: { get: () => undefined, list: () => [] },
     }));
-    const protocol = new ObjectStackProtocolImplementation(engine as any, () => new Map());
+    const services = new Map<string, unknown>(options.hierarchyResolver ? [['hierarchy-scope-resolver', STAND_IN_HIERARCHY_RESOLVER]] : []);
+    const protocol = new ObjectStackProtocolImplementation(engine as any, () => services);
     const p = protocol as any;
     if (options.pairs !== false) {
         for (const [base, ns] of [[CRM, 'crm_custom'], [SHOWCASE, 'showcase_custom']] as const) {

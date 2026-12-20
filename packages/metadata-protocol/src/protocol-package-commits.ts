@@ -107,8 +107,9 @@ import type { ProtocolHost } from './protocol-host.js';
 import type { ImportUnmanagedPackageAnswer, InstallPackageStoredRowHook, StoredPackageRow } from './protocol-package-install.js';
 import { refuseAmbiguousExtensionRollback } from './protocol-extension-rollback-refusal.js';
 import { claimUnmanagedImportBase } from './unmanaged-import-base-claim.js';
-import { objectDefaultVisibilityChange, objectDefaultVisibilityChangeRefusal } from './protocol-object-default-visibility-judge.js';
+import { objectDefaultVisibilityAppDefault, objectDefaultVisibilityChange, objectDefaultVisibilityChangeRefusal } from './protocol-object-default-visibility-judge.js';
 import { permissionSetAdjustmentChanges, permissionSetAdjustmentDoorRefusalError } from './protocol-permission-set-adjustment-judge.js';
+import { positionAdjustmentChanges, positionAdjustmentDoorRefusalError } from './protocol-position-adjustment-judge.js';
 
 /**
  * [#30319] The grant keys of a stored permission set's `objects` map: what a
@@ -1595,7 +1596,8 @@ export class ProtocolPackageCommitsFacet {
                     const visibilityChange = current && singularPlanType(it) === 'object_extension'
                         ? objectDefaultVisibilityChange(undefined, current.body) : undefined;
                     if (visibilityChange) {
-                        const refusal = objectDefaultVisibilityChangeRefusal('revert', it.name, commitPackageId, visibilityChange);
+                        const refusal = objectDefaultVisibilityChangeRefusal('revert', it.name, commitPackageId, visibilityChange,
+                            objectDefaultVisibilityAppDefault((host.engine as { registry?: unknown } | undefined)?.registry, it.name));
                         failed.push({ type: it.type, name: it.name, error: refusal.message, code: refusal.code });
                         continue;
                     }
@@ -1604,6 +1606,14 @@ export class ProtocolPackageCommitsFacet {
                     // Setup door writes: refused the same way.
                     if (current && singularPlanType(it) === 'permission_extension' && permissionSetAdjustmentChanges(undefined, current.body)) {
                         const refusal = permissionSetAdjustmentDoorRefusalError('revert', it.name, commitPackageId);
+                        failed.push({ type: it.type, name: it.name, error: refusal.message, code: refusal.code });
+                        continue;
+                    }
+                    // [ADR-0168 D3.2] …and so is removing a position
+                    // extension's row: only the Setup door writes an app
+                    // position's adjustment.
+                    if (current && singularPlanType(it) === 'position_extension' && positionAdjustmentChanges(undefined, current.body)) {
+                        const refusal = positionAdjustmentDoorRefusalError('revert', it.name, commitPackageId);
                         failed.push({ type: it.type, name: it.name, error: refusal.message, code: refusal.code });
                         continue;
                     }

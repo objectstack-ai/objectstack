@@ -255,6 +255,13 @@ export type SettingsTenancyPostureSource = () =>
 export type SettingsOrganizationSource = () => Promise<SystemWriteOrganizationDecision>;
 
 /**
+ * A value recorded in the database for one key, answered above its cascade
+ * ({@link SettingsService.registerRecordedValue}); `undefined` where nothing
+ * is recorded for the caller, so the cascade answers.
+ */
+export type SettingsRecordedValue = (ctx: SettingsContext) => Promise<ResolvedSettingValue | undefined>;
+
+/**
  * The capability a namespace's read requires when its manifest declares no
  * `readPermission` — and therefore the one a row of a namespace with NO
  * registered manifest requires at the generic read door. One constant, read by
@@ -1027,6 +1034,8 @@ export class SettingsService {
   private readonly heldOptionSourceVerdicts = new Map<string, [string, string]>();
   /** Declared defaults by namespace, then key — see {@link registerDeclaredDefault}. */
   private readonly declaredDefaults = new Map<string, Map<string, SettingsDeclaredDefault>>();
+  /** The values recorded in the database that answer a key above its cascade ({@link registerRecordedValue}). */
+  private readonly recordedValues = new Map<string, SettingsRecordedValue>();
   /** Declared-default failures already said, `namespace.key` — see {@link defaultOf}. */
   private readonly reportedDeclaredDefaultFaults = new Set<string>();
   /** Write predicates by namespace, then key — see {@link registerWritePredicate}. */
@@ -2226,6 +2235,23 @@ export class SettingsService {
   }
 
   /**
+   * [ADR-0144 D4, ruling record 7878579097] Register a value recorded in the
+   * database that answers one key ABOVE its cascade, `OS_*` override
+   * included: {@link get}, {@link getMany} and the inspection read answer it
+   * where the provider answers one, and {@link getCascade} reads beneath it.
+   * Today only the home currency (`localization-currency-record.ts`).
+   */
+  registerRecordedValue(namespace: string, key: string, provider: SettingsRecordedValue): void {
+    this.recordedValues.set(`${namespace}.${key}`, provider);
+  }
+
+  /** The recorded answer for one key, where one is registered and answers. */
+  private recordedValueOf(namespace: string, key: string, ctx: SettingsContext): Promise<ResolvedSettingValue | undefined> {
+    const provider = this.recordedValues.get(`${namespace}.${key}`);
+    return provider ? provider(ctx) : Promise.resolve(undefined);
+  }
+
+  /**
    * Register (or replace) what the running deployment declares for one
    * manifest key — the value the key takes in the running system while nothing
    * is stored and no `OS_*` override is in force. See
@@ -2547,8 +2573,21 @@ export class SettingsService {
   // Resolver
   // ---------------------------------------------------------------------
 
-  /** Resolve a single key. */
+  /** Resolve a single key: a value recorded in the database ({@link registerRecordedValue}), else its cascade. */
   async get<T = unknown>(
+    namespace: string,
+    key: string,
+    ctx: SettingsContext = {},
+  ): Promise<ResolvedSettingValue<T>> {
+    const reg = this.registry.get(namespace);
+    if (!reg) throw new UnknownNamespaceError(namespace);
+    if (!reg.scopes.has(key)) throw new UnknownKeyError(namespace, key);
+    const recorded = await this.recordedValueOf(namespace, key, ctx);
+    return recorded ? (recorded as ResolvedSettingValue<T>) : this.getCascade<T>(namespace, key, ctx);
+  }
+
+  /** {@link get} beneath a recorded value: the cascade alone, `OS_*` override first. */
+  async getCascade<T = unknown>(
     namespace: string,
     key: string,
     ctx: SettingsContext = {},
@@ -2611,7 +2650,9 @@ export class SettingsService {
     const reg = this.registry.get(namespace);
     if (!reg) throw new UnknownNamespaceError(namespace);
     if (!reg.scopes.has(key)) throw new UnknownKeyError(namespace, key);
-    if (this.effectiveEnvOverride(reg, namespace, key)) return { resolved: await this.get<T>(namespace, key, ctx) };
+    const recorded = await this.recordedValueOf(namespace, key, ctx);
+    if (recorded) return { resolved: recorded as ResolvedSettingValue<T> };
+    if (this.effectiveEnvOverride(reg, namespace, key)) return { resolved: await this.getCascade<T>(namespace, key, ctx) };
     // The cascade materialises its rungs' rows in chain order, so the
     // effective entry's index names the row it came from; the default rung
     // materialises none.
@@ -2747,6 +2788,11 @@ export class SettingsService {
     const out: Record<string, ResolvedSettingValue> = {};
     const pending: Array<{ key: string; scope: SpecifierScope; pinned?: true }> = [];
     for (const key of keys) {
+      const recorded = await this.recordedValueOf(namespace, key, ctx);
+      if (recorded) {
+        out[key] = recorded;
+        continue;
+      }
       const envOverride = this.effectiveEnvOverride(reg, namespace, key);
       if (envOverride) {
         const { envName, value } = envOverride;
@@ -3754,8 +3800,11 @@ export class SettingsService {
    * - `options` (`select`/`radio`/`multiselect`) + non-empty value outside
    *   the declared table → rejected (`invalid_option`) — unless the specifier
    *   declares a `valueDomain`, which moves the boundary (next bullet).
-   * - `valueDomain` (#5712) + non-empty value that is not a member of the
-   *   declared standard → rejected (`value_domain`). The domain REPLACES the
+   * - `valueDomain` (#5712) + a value that is not a member of the declared
+   *   standard → rejected (`value_domain`). Unlike every other family here, a
+   *   blank STRING (`""`, whitespace) is judged too and refused: it is no
+   *   member, and stored it would read as the effective value while the
+   *   runtime reads it as unset. `null` stays the clear. The domain REPLACES the
    *   option table as the membership boundary: `options` degrades to a UI
    *   convenience list, so a value outside `options` but inside the domain is
    *   accepted. Judged AFTER `pattern` — shape and membership narrow
@@ -4024,7 +4073,19 @@ export class SettingsService {
       // `invalid_option` would still be a lie about which set was consulted:
       // the declared options are exactly the list a domain-bearing value may
       // legitimately be outside of.
-      if (!empty && domain) {
+      //
+      // A blank STRING is judged here too, unlike every other family below:
+      // `""` (or whitespace) is not a member of any declared standard, so it
+      // takes the refusal a non-member takes. Left unjudged it was stored as
+      // the effective override at its scope while every runtime reader of the
+      // key (the localization context, for one) reads a blank zone or country
+      // as unset and serves the default, so the settings read and the runtime
+      // disagreed about the effective value. The clear is `null` (or an absent
+      // key): the console maps an emptied box to `null`, and the env door
+      // already refuses a blank `OS_*` override for such a key. `null` and
+      // `undefined` stay out of this arm — `empty` without being a string.
+      const blank = typeof value === 'string' && value.trim() === '';
+      if (domain && (!empty || blank)) {
         const rejected = firstRejectedDomainMember(domain, value);
         if (rejected) {
           const offending = rejected.value;

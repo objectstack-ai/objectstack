@@ -6,7 +6,9 @@
  * marks and header from the served cells (R1); who gets 「调整」 (S37); each
  * tab in 「调整」 mode (R12 scopes, 添加对象 and S17, read-only rules); the save
  * (dry run, S15 dialog, widening confirm S18/S39, a missed confirm, a refusal
- * at its cell); 全部恢复 and the change log (S42).
+ * at its cell); 全部恢复 and the change log (S42). objectstack#42274 — the
+ * scope selects read discovery's `capabilities.hierarchyScopes` through the
+ * shell's adapter (R12, fail-closed).
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -19,6 +21,7 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { AdapterCtx } from '@object-ui/react';
 import type { SetupPermissionSetsData } from './useSetupPermissionSets.js';
 import type { ServedPermissionSetUsage } from './permissionSetsModel.js';
 import type { PackageFacts, ServedPosition } from '../positions/positionsModel.js';
@@ -37,7 +40,7 @@ vi.mock('../../../providers/MetadataProvider.js', () => ({
       type === 'object'
         ? [
             { name: 'crm_account', label: '客户', fields: { name: { label: '名称' }, region: { label: '区域' } } },
-            { name: 'crm_lead', label: '线索' },
+            { name: 'crm_lead', label: '线索', fields: { source: { label: '来源' } } },
             { name: 'showcase_project', label: '项目' },
             { name: 'sys_user', label: '用户' },
           ]
@@ -274,6 +277,40 @@ describe('[#41801] each tab in 「调整」 mode', () => {
     expect(within(rows).getByText(ZH['obj.fieldRemove'])).toBeInTheDocument();
   });
 
+  it.each([['zh-CN'], ['en']])('fields (%s): read-only on a field the app\'s set does not name, on an object it lets holders edit, is marked before save', (locale) => {
+    held.locale = locale;
+    const copy = permissionSetsCopy(locale);
+    adjust('/crm_sales_user/objects');
+    fireEvent.click(within(rowOf('crm_account')).getByTestId('permission-set-fields-toggle'));
+    fireEvent.click(screen.getByText(copy['obj.restrictField']));
+    fireEvent.change(screen.getByTestId('permission-set-field-pick'), { target: { value: 'region' } });
+    const rows = screen.getByTestId('permission-set-field-rows');
+    expect(within(rows).getByLabelText(`区域 ${copy['obj.fieldEditable']}`)).not.toBeChecked();
+    const marked = rows.querySelector('[data-cell="field:crm_account.region:editable"]')!;
+    expect(marked).toHaveAttribute('data-testid', 'permission-set-marked-cell');
+    expect(marked).toHaveAttribute('data-adjusted', 'added');
+    expect(marked).toHaveAttribute('title', copy['adj.mark.added']);
+    expect(rows.querySelector('[data-cell="field:crm_account.region:readable"]')).toHaveAttribute('data-testid', 'permission-set-cell');
+    expect(within(rows).getByTestId('permission-set-row-mark')).toHaveTextContent(copy['adj.row.added']);
+    // 恢复 on the cell puts the object's access back: the entry goes, and its mark with it.
+    fireEvent.click(within(marked as HTMLElement).getByTestId('permission-set-cell-restore'));
+    expect(screen.getByTestId('permission-set-field-rows').querySelector('[data-testid="permission-set-marked-cell"]')).toBeNull();
+    expect(screen.getByTestId('permission-set-field-rows').querySelector('[data-cell^="field:crm_account.region"]')).toBeNull();
+    // Nothing differs from the set in force any more: no save bar.
+    expect(screen.queryByTestId('permission-set-save-bar')).toBeNull();
+  });
+
+  it('fields: read-only on a field of an object the app\'s set only lets holders read marks nothing', () => {
+    adjust('/crm_sales_user/objects');
+    fireEvent.click(within(rowOf('crm_lead')).getByTestId('permission-set-fields-toggle'));
+    fireEvent.click(screen.getByText(ZH['obj.restrictField']));
+    fireEvent.change(screen.getByTestId('permission-set-field-pick'), { target: { value: 'source' } });
+    const rows = screen.getByTestId('permission-set-field-rows');
+    expect(within(rows).getByLabelText(`来源 ${ZH['obj.fieldReadable']}`)).toBeChecked();
+    expect(rows.querySelector('[data-testid="permission-set-marked-cell"]')).toBeNull();
+    expect(within(rows).queryByTestId('permission-set-row-mark')).toBeNull();
+  });
+
   it('system functions: turning off the app\'s function is marked and restores', () => {
     adjust('/crm_sales_user/system');
     const row = screen.getAllByTestId('permission-set-capability-switch').find((s) => s.closest('[data-capability="crm.forecast"]'))!;
@@ -297,6 +334,88 @@ describe('[#41801] each tab in 「调整」 mode', () => {
     expect(screen.getByTestId('permission-set-rules-read-only')).toHaveTextContent(ZH['adj.rulesReadOnly']);
     expect(screen.queryByTestId('permission-set-rule-add')).toBeNull();
     expect(screen.queryByText(ZH['rules.remove'])).toBeNull();
+  });
+});
+
+describe('[#42274 · R12] the scope selects offer the hierarchy depths once discovery says they are enforced', () => {
+  const ALL = ['own', 'own_and_reports', 'unit', 'unit_and_below', 'org'];
+  const enforced = (enabled: boolean) => async () => ({ capabilities: { hierarchyScopes: { enabled } } });
+
+  /** The page over an adapter whose discovery answers `discovery`; `adjust` enters 「调整」. */
+  function mountWith(discovery: () => Promise<unknown>, adjust = true) {
+    const getDiscovery = vi.fn(discovery);
+    render(
+      <AdapterCtx.Provider value={{ getDiscovery } as never}>
+        <MemoryRouter initialEntries={[`${BASE}/crm_sales_user/objects`]}>
+          <Routes>
+            <Route path={`${BASE}/*`} element={<SetupPermissionSetsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </AdapterCtx.Provider>,
+    );
+    if (adjust) fireEvent.click(screen.getByTestId('permission-set-adjust'));
+    return getDiscovery;
+  }
+  const choicesOf = (object: string, testId = 'permission-set-read-scope') =>
+    [...(within(rowOf(object)).getByTestId(testId) as HTMLSelectElement).options].map((o) => o.value);
+  /** Lets the discovery read's promise settle. */
+  const settled = async (getDiscovery: ReturnType<typeof vi.fn>) => {
+    await waitFor(() => expect(getDiscovery).toHaveBeenCalled());
+    await getDiscovery.mock.results[0]?.value?.catch?.(() => {});
+    await new Promise((r) => setTimeout(r, 0));
+  };
+
+  it('`{ enabled: true }`: every depth, on both scope selects; a cell the app leaves unset keeps 「按对象默认」', async () => {
+    mountWith(enforced(true));
+    await waitFor(() => expect(choicesOf('crm_account')).toEqual(ALL));
+    expect(choicesOf('crm_account', 'permission-set-write-scope')).toEqual(['', ...ALL]);
+    expect(choicesOf('crm_lead')).toEqual(['', ...ALL]);
+  });
+
+  it('`{ enabled: true }`: a hierarchy depth is sent to the door, confirmed as a widening', async () => {
+    door.submitAdjustment.mockImplementation(async (_t: unknown, _d: unknown, opts: { dryRun?: boolean }) =>
+      opts.dryRun
+        ? savedAnswer({ widened: [{ kind: 'object', target: 'crm_account', cell: 'readScope', from: 'own', to: 'unit' }] })
+        : savedAnswer({ dryRun: false }),
+    );
+    mountWith(enforced(true));
+    await waitFor(() => expect(choicesOf('crm_account')).toEqual(ALL));
+    fireEvent.change(within(rowOf('crm_account')).getByTestId('permission-set-read-scope'), { target: { value: 'unit' } });
+    fireEvent.click(screen.getByTestId('permission-set-save'));
+    const dialog = await screen.findByTestId('permission-set-adjust-save');
+    expect(door.submitAdjustment.mock.calls[0][1].objects.crm_account).toMatchObject({ readScope: 'unit' });
+    fireEvent.click(within(dialog).getByTestId('position-confirm-ok'));
+    await waitFor(() => expect(door.submitAdjustment).toHaveBeenCalledTimes(2));
+    const [, edited, opts] = door.submitAdjustment.mock.calls[1];
+    expect(edited.objects.crm_account).toMatchObject({ readScope: 'unit', allowExport: false });
+    expect(opts).toEqual({ note: '', confirmWidening: true });
+  });
+
+  it('`{ enabled: false }`, the key absent, an off-spec flat `true`, an unreadable discovery: today\'s two depths', async () => {
+    const answers: Array<() => Promise<unknown>> = [
+      enforced(false),
+      async () => ({ capabilities: { ai: { enabled: true } } }),
+      async () => ({ capabilities: { hierarchyScopes: true } }),
+      async () => null,
+      async () => {
+        throw new Error('discovery unreachable');
+      },
+    ];
+    for (const answer of answers) {
+      const getDiscovery = mountWith(answer);
+      await settled(getDiscovery);
+      expect(choicesOf('crm_account')).toEqual(['own', 'org']);
+      expect(choicesOf('crm_lead')).toEqual(['', 'own', 'org']);
+      cleanup();
+    }
+  });
+
+  it('not asked outside 「调整」: viewing the set reads no discovery', async () => {
+    const getDiscovery = mountWith(enforced(true), false);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(getDiscovery).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('permission-set-adjust'));
+    await waitFor(() => expect(getDiscovery).toHaveBeenCalledTimes(1));
   });
 });
 

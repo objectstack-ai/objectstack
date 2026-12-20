@@ -716,6 +716,8 @@ export const REMOTE_DRIFT_OP_ANSWERS = {
   manual_column_type_change: 'report-only',
   manual_widen_varchar_to_text: 'report-only',
   unbuildable_index: 'report-only',
+  // [#41874] MySQL family only, and report-only on every dialect: never emitted here.
+  convert_text_collation: 'report-only',
 } as const satisfies Record<DriftOp['type'], RemoteDriftOpAnswer>;
 
 /**
@@ -1189,6 +1191,9 @@ export const REMOTE_FACE_ANSWERS = {
   // `'sqlite'`: libSQL speaks SQLite, and `execute()` sends what a caller
   // compiles for it to the remote database.
   dialectName: 'inherited',
+  // [#41874] `null`: the inherited body answers a collation only on the MySQL
+  // family and reads no connection anywhere else, so libSQL gets `null`.
+  textCollationForNewTables: 'inherited',
   // Pure functions of the registries the remote arms read themselves.
   temporalFilterValue: 'inherited',
   temporalFilterColumnSql: 'inherited',

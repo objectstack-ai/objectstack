@@ -315,8 +315,8 @@ describe('[#21670] packaged items read locked, org-owned items read editable', (
     }
 });
 
-/** [ADR-0168 D3.3] The types whose rows only the Setup door changes. */
-const SETUP_ONLY_TYPES: ReadonlySet<string> = new Set(['permission_extension']);
+/** [ADR-0168 D3.3, D3.2] The types whose rows only a Setup door changes. */
+const SETUP_ONLY_TYPES: ReadonlySet<string> = new Set(['permission_extension', 'position_extension']);
 
 describe('[#21670] every metadata type: the read envelope agrees with its write doors', () => {
     const table: Row[] = [];

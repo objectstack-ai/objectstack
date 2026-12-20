@@ -43,12 +43,11 @@ export const Project = ObjectSchema.create({
     // record DETAIL page auto-renders a "Projects" list — derived from this
     // lookup relationship, with NO page config. Where it sits is the Account's
     // layout: its field group `projects` places it as a table in the details.
-    // Title and columns are declared here on the relationship (where AI
-    // authors the model), not in a hand-built page.
+    // Its columns are declared here on the relationship (where AI authors the
+    // model), not in a hand-built page; its title is the group's label.
     account: Field.lookup('showcase_account', {
       label: 'Account',
       required: true,
-      relatedListTitle: 'Projects',
       relatedListColumns: ['name', 'status', 'health', 'budget', 'end_date'],
     }),
     status: Field.select({

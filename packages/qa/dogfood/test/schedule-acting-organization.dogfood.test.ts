@@ -11,7 +11,7 @@
 // `ScheduleTrigger` built its `AutomationContext` with no `tenantId`, because a
 // job tick carries no identity. Two consumers read that key and both resolved
 // NULL: `notify-node.ts` threads it onto the notification it emits (#11303),
-// and `AutomationEngine.recordLog` copies it onto the `sys_automation_run`
+// and `RunModule.recordLog` copies it onto the `sys_automation_run`
 // history row (#10101). On an install holding more than one `sys_organization`
 // the #8844 guard then refused every tenant-scoped row beneath the run — the
 // inbox rows and the history row — one layer BELOW anything that summarises the
@@ -357,7 +357,7 @@ for (const databaseDriver of ['sqlite-wasm', 'memory'] as const) {
     // ── CONSEQUENCE (2) — run history ─────────────────────────────────────
     //
     // Its OWN pin, deliberately not folded into (1): the history row is written
-    // by a different producer (`AutomationEngine.recordLog`) through a
+    // by a different producer (`RunModule.recordLog`) through a
     // different consumer of the same key, and the card measured its refusal
     // separately ("Insert on 'sys_automation_run' was REFUSED").
     //

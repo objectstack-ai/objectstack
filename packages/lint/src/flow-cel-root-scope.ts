@@ -6,7 +6,7 @@
  * **The build door's judge of the ROOTS a flow CEL expression reads.** A flow
  * expression whose root identifier the run does not bind fails that run with
  * `Unknown variable: X` — measured on the flow scope the engine builds
- * (`AutomationEngine.celScope` over `seedRunVariables`' map): `user.id == "u1"`,
+ * (`FlowEvaluation.celScope` over `seedRunVariables`' map): `user.id == "u1"`,
  * `ctx.user.id == "u1"`, `os.user.id == "u1"` and `foo.bar == 1` each fault, while
  * `objectstack validate` answered nothing for any of them. The three user
  * spellings are the trap: formulas, row-level security and the client bind the

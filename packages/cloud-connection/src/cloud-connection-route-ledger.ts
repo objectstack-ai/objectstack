@@ -290,6 +290,19 @@ export const CLOUD_CONNECTION_ROUTE_LEDGER: readonly CloudConnectionRouteLedgerE
             + '`manage_metadata`, the install\'s gate, and writes nothing; no `@objectstack/client` method builds it, for the '
             + 'reason the install has none.',
     },
+    {
+        route: 'GET /api/v1/marketplace/install-local/progress/:progressId',
+        family: 'marketplace-install-local',
+        mountedIn: 'marketplace-install-local-plugin.ts',
+        disposition: 'server-only',
+        note:
+            'the phase a running install has reached (`fetch`, `check`, `register` or `copy`, `migrate`, `seed`, '
+            + '`finish`) with its step and total, for the install POST that sent this caller-made `progressId`, so the '
+            + 'Console names the phase while that request is open. In memory on this runtime, bounded and short-lived; '
+            + 'answered only to the user who started the install (any other caller reads the 404 an unknown id does). '
+            + 'Behind `manage_metadata`, the install\'s gate; takes no query parameter and writes nothing. No '
+            + '`@objectstack/client` method builds it, for the reason the install has none.',
+    },
 
     // ── marketplace browse passthrough ─────────────────────────────────
     {

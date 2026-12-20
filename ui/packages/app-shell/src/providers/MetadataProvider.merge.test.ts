@@ -314,7 +314,7 @@ describe('attachInlineSubforms — a parent field group places the child (object
       name: 'invoice_line',
       fields: {
         amount: { type: 'number' },
-        invoice: { type: 'master_detail', reference: 'invoice', inlineEdit: 'grid', inlineTitle: 'Lines' },
+        invoice: { type: 'master_detail', reference: 'invoice', inlineEdit: 'grid' },
       },
     },
     {
@@ -341,9 +341,10 @@ describe('attachInlineSubforms — a parent field group places the child (object
     expect(invoice.groupSubforms?.[0]).toMatchObject({
       childObject: 'invoice_line',
       relationshipField: 'invoice',
-      title: 'Lines',
       inlineMode: 'grid',
     });
+    // objectstack#41414 — the heading is the placing group's label (collectionHeading); no FK title rides the entry.
+    expect(invoice.groupSubforms?.[0]).not.toHaveProperty('title');
     expect(invoice.groupSubforms?.[1]).toMatchObject({ childObject: 'invoice_part', relationshipField: 'invoice' });
     expect(['grid', 'form']).toContain(invoice.groupSubforms?.[1]?.inlineMode);
   });
@@ -437,7 +438,7 @@ describe('attachInlineSubforms — the placing group\'s initialRows (objectstack
   });
 });
 
-describe('attachInlineSubforms — the placing group\'s grid keys win over the FK\'s (objectstack#41414)', () => {
+describe('attachInlineSubforms — the placing group alone carries the grid keys (objectstack#41414)', () => {
   const fk = (extra: Record<string, unknown> = {}) => ({ type: 'master_detail', reference: 'order', ...extra });
   const childWith = (extra: Record<string, unknown> = {}) => ({
     name: 'order_line',
@@ -454,7 +455,7 @@ describe('attachInlineSubforms — the placing group\'s grid keys win over the F
     expect(entry).toMatchObject({ columns: [{ name: 'product' }, { name: 'qty' }], inlineMode: 'form', amountField: 'amount' });
   });
 
-  it('the group wins key by key over the FK\'s inlineColumns, inlineEdit and inlineAmountField', () => {
+  it('a stored FK inlineColumns, inlineEdit and inlineAmountField (retired in spec 19.1.0) are not read beside the group', () => {
     const entry = entryOf([
       parent({ formColumns: [{ name: 'product' }], inlineEdit: 'grid', amountField: 'amount' }),
       childWith({ inlineColumns: [{ name: 'qty' }], inlineEdit: 'form', inlineAmountField: 'qty' }),
@@ -462,12 +463,13 @@ describe('attachInlineSubforms — the placing group\'s grid keys win over the F
     expect(entry).toMatchObject({ columns: [{ name: 'product' }], inlineMode: 'grid', amountField: 'amount' });
   });
 
-  it('a key the group leaves out falls back to the FK\'s, as before', () => {
+  it('a key the group leaves out is absent: a stored FK value does not fill it', () => {
     const entry = entryOf([
       parent({ amountField: 'amount' }),
       childWith({ inlineColumns: [{ name: 'qty' }], inlineEdit: 'form' }),
     ]);
-    expect(entry).toMatchObject({ columns: [{ name: 'qty' }], inlineMode: 'form', amountField: 'amount' });
+    expect(entry).toMatchObject({ inlineMode: 'grid', amountField: 'amount' });
+    expect('columns' in entry).toBe(false);
   });
 
   it('with neither declared: the grid, derived columns and no total', () => {
