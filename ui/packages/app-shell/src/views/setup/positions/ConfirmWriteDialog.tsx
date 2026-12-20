@@ -39,6 +39,37 @@ import {
 import { AlertTriangle } from 'lucide-react';
 import { usePositionsCopy } from './positionsCopy.js';
 import { AccessImpactPanel, type AccessImpactChange, type AccessImpactNoticeCode, type ImpactLabels } from '../accessOverview/AccessImpactPanel.js';
+import type { SetupPositionsData } from './useSetupPositions.js';
+import { useMetadataType } from '../../../providers/MetadataProvider.js';
+
+const servedLabel = (item: { label?: unknown } | undefined, name: string): string =>
+  typeof item?.label === 'string' && item.label ? item.label : name;
+
+/**
+ * The words the positions pages name objects, fields, sets and positions by in
+ * the impact list (objectstack#41802): served labels, else the name.
+ */
+export function usePositionImpactLabels(data: Pick<SetupPositionsData, 'positions' | 'setsByName'>): Partial<ImpactLabels> {
+  const { items } = useMetadataType('object');
+  return React.useMemo(() => {
+    const objects = (Array.isArray(items) ? items : []) as Array<{ name?: unknown; label?: unknown; fields?: unknown }>;
+    const objectOf = (name: string) => objects.find((o) => o?.name === name);
+    return {
+      object: (name) => servedLabel(objectOf(name), name),
+      // `object.field` → the field's label.
+      field: (key) => {
+        const [object, field] = [key.slice(0, key.indexOf('.')), key.slice(key.indexOf('.') + 1)];
+        const raw = objectOf(object)?.fields as unknown;
+        const def = Array.isArray(raw)
+          ? raw.find((f: { name?: unknown }) => f?.name === field)
+          : raw && typeof raw === 'object' ? (raw as Record<string, unknown>)[field] : undefined;
+        return servedLabel(def as { label?: unknown } | undefined, field);
+      },
+      set: (name) => servedLabel(data.setsByName.get(name), name),
+      position: (name) => servedLabel(data.positions.find((p) => p.name === name), name),
+    };
+  }, [items, data.positions, data.setsByName]);
+}
 
 /** One delegate set a change takes out of reach, as the dialog names it. */
 export interface DelegateReachLossShown {

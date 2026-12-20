@@ -36,6 +36,10 @@
  *     a change saved through the save dialog — what it adds and which
  *     delegates lose reach — sent to the server's adjustment door, the
  *     pair's `position_extension` row's one write.
+ *  7. objectstack#41802 — the position save dialog (S23) and 「恢复为应用默认」
+ *     (S14) mount the shared impact panel, fed with the row the write would
+ *     leave, unsaved (the access-impact door a fetch double, down unless a case
+ *     serves it); with the door unavailable each dialog still saves.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -50,24 +54,32 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SidebarProvider } from '@object-ui/components';
 import { toast } from 'sonner';
+import type { AccessImpactAnswer, AccessImpactPerson } from '@objectstack/spec/security';
 import type { ServedPermissionSet, ServedPosition } from './positionsModel.js';
 import type { SuggestedBinding } from '../../../services/suggestedBindingsApi.js';
 import { positionsCopy } from './positionsCopy.js';
 import { draftPublishDoor, type DraftPublishDoor } from '../../__tests__/draftPublishDoor-37440';
 
-const held = vi.hoisted(() => ({ canWrite: true, locale: 'zh-CN' }));
+const held = vi.hoisted(() => ({ canWrite: true, locale: 'zh-CN', fetch: vi.fn(), objects: [] as unknown[] }));
 
 vi.mock('../../../hooks/useCanAuthorMetadata.js', () => ({ useCanAuthorMetadata: () => held.canWrite }));
 vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useMetadataLocale: () => held.locale,
 }));
-vi.mock('../../../providers/MetadataProvider.js', () => ({ useMetadataType: () => ({ items: [] }) }));
+vi.mock('../../../providers/MetadataProvider.js', () => ({
+  useMetadataType: (type: string) => ({ items: type === 'object' ? held.objects : [] }),
+}));
 vi.mock('./members/MembersTab.js', () => ({
   MembersTab: ({ position }: { position: { name: string } }) => <div data-testid="members-tab" data-name={position.name} />,
 }));
 vi.mock('../../metadata-admin/previews/PermissionPreview.js', () => ({ PermissionPreview: () => <div /> }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
+// objectstack#41802 — the save dialogs ask the access-impact door; serve it from a double, never a socket.
+vi.mock('@object-ui/auth', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  createAuthenticatedFetch: () => held.fetch,
+}));
 
 const env = vi.hoisted(() => ({
   client: null as unknown,
@@ -251,6 +263,9 @@ beforeEach(() => {
   catalog.sets = SETS;
   env.packages = PACKAGES;
   vi.clearAllMocks();
+  held.objects = [];
+  held.fetch.mockReset();
+  held.fetch.mockImplementation(async () => new Response(JSON.stringify({ success: false }), { status: 503 }));
   api.listSuggestedBindings.mockResolvedValue([suggestion({})]);
   api.confirmSuggestedBinding.mockResolvedValue({ bindingCreated: true });
   env.ask = vi.fn(async () => CUSTOM);
@@ -1150,5 +1165,128 @@ describe('[#41800] an app position adjusted in place', () => {
     held.canWrite = false;
     await mount('/sales_rep/what');
     expect(screen.queryByTestId('position-single-add')).toBeNull();
+  });
+});
+
+describe('[#41802] the impact panel in the position save and 「恢复为应用默认」 dialogs', () => {
+  const none = { status: 'none', adjusted: false, addedSets: [], removedSets: [], appPermissionSets: ['crm_sales_user'] };
+  const withAdjustment = (adjustment: unknown) =>
+    POSITIONS.map((p) => (p.name === 'sales_rep' ? { ...p, _adjustment: adjustment } : p));
+  const empty = { objects: [], fields: [], apps: [], systemPermissions: [], records: [] };
+  const SALES = ['crm_account', 'crm_lead', 'crm_opportunity'];
+  const person = (over: Partial<AccessImpactPerson> & { userId: string; name: string }): AccessImpactPerson => ({
+    changed: true, lost: empty, gained: empty, remaining: [], ...over,
+  });
+  /** S23: three holders of 销售代表, three outcomes, as the door answers them. */
+  const S23: AccessImpactAnswer = {
+    change: { kind: 'position_extension', target: 'sales_rep', package: CRM, permissionSetsRemoved: ['crm_sales_user'] },
+    total: 2,
+    counts: { holders: 3, unchanged: 1, stillAllowedByAnotherSource: 2 },
+    people: [
+      person({ userId: 'u_li', name: '李娜', lost: { ...empty, objects: SALES.map((object) => ({ object, cells: ['allowCreate', 'allowEdit', 'allowRead'] })) } }),
+      person({
+        userId: 'u_zhang', name: '张伟', changed: false,
+        remaining: [{ permissionSet: 'crm_sales_user', source: { kind: 'position', position: 'region_mgr' },
+          objects: SALES.map((object) => ({ object, cells: ['allowCreate', 'allowEdit', 'allowRead'] })), fields: [], apps: [], systemPermissions: [] }],
+      }),
+      person({
+        userId: 'u_chen', name: '陈静',
+        lost: { ...empty, objects: SALES.map((object) => ({ object, cells: ['allowCreate', 'allowEdit'] })) },
+        remaining: [{ permissionSet: 'member_default', source: { kind: 'baseline' },
+          objects: SALES.map((object) => ({ object, cells: ['allowRead'] })), fields: [], apps: [], systemPermissions: [] }],
+      }),
+    ],
+    limit: 50, offset: 0, truncated: false, holdersComplete: true, notices: [], rowLevelRules: { permissionSets: [] },
+  };
+  const answering = (answer: AccessImpactAnswer) =>
+    held.fetch.mockImplementation(async () => new Response(JSON.stringify({ success: true, data: answer }), { status: 200 }));
+  /** The bodies sent to the access-impact door. */
+  const impactBodies = () =>
+    held.fetch.mock.calls
+      .filter(([url]) => String(url).endsWith('/security/access-impact'))
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+  const lines = (dialog: HTMLElement) => within(dialog).getAllByTestId('access-impact-person').map((li) => li.textContent);
+  const failed = async (dialog: HTMLElement) => {
+    await waitFor(() => expect(within(dialog).getByTestId('access-impact')).toHaveAttribute('data-state', 'failed'));
+    expect(within(dialog).getByTestId('access-impact')).toHaveTextContent('没能算出会影响到谁。仍可以保存');
+  };
+
+  describe('[#41802] S23: the position save dialog lists who really loses what', () => {
+    it('removing the app\'s set asks the door about the row the save would leave, and draws three outcomes', async () => {
+      catalog.positions = withAdjustment(none);
+      held.objects = [{ name: 'crm_account', label: '客户' }, { name: 'crm_lead', label: '线索' }, { name: 'crm_opportunity', label: '商机' }];
+      answering(S23);
+      await mount('/sales_rep/sets');
+      fireEvent.click(screen.getByTestId('position-set-remove'));
+      const dialog = await screen.findByTestId('position-save-confirm');
+      await within(dialog).findByTestId('access-impact-total');
+      expect(impactBodies()).toEqual([
+        { positionExtension: { extend: 'sales_rep', removeSets: ['crm_sales_user'] }, limit: 50, offset: 0 },
+      ]);
+      // Three holders, three outcomes: a loss, no change (another position), a partial loss (the baseline keeps 查看).
+      expect(lines(dialog)).toEqual([
+        '李娜 —— 将不能查看、新建、编辑客户、线索、商机。',
+        '张伟 —— 没有变化。还担任「华东区域经理」，那个岗位也带这份权限集。',
+        '陈静 —— 将不能新建、编辑客户、线索、商机；仍能查看客户、线索、商机，来自全体成员的「成员 — 标准访问」。',
+      ]);
+      // Nothing is written before the save.
+      expect(adjustDoor.sent).toEqual([]);
+    });
+
+    it('an edit of an already-adjusted position asks about the whole row, the saved entries kept', async () => {
+      catalog.positions = withAdjustment({ ...none, status: 'adjusted', adjusted: true, addedSets: [{ name: 'crm_export', package: CRM }] });
+      answering({ ...S23, people: [] });
+      await mount('/sales_rep/sets');
+      fireEvent.click(screen.getAllByTestId('position-set-remove').find((b) => b.closest('[data-set="crm_sales_user"]'))!);
+      await within(await screen.findByTestId('position-save-confirm')).findByTestId('access-impact');
+      await waitFor(() => expect(impactBodies()).toHaveLength(1));
+      expect(impactBodies()[0].positionExtension).toEqual({
+        extend: 'sales_rep',
+        addSets: [{ name: 'crm_export', package: CRM }],
+        removeSets: ['crm_sales_user'],
+      });
+    });
+
+    it('the door unavailable: the dialog says so, and the save still writes', async () => {
+      catalog.positions = withAdjustment(none);
+      await mount('/sales_rep/sets');
+      fireEvent.click(screen.getByTestId('position-set-remove'));
+      const dialog = await screen.findByTestId('position-save-confirm');
+      await failed(dialog);
+      fireEvent.click(within(dialog).getByTestId('position-confirm-ok'));
+      await waitFor(() => expect(screen.queryByTestId('position-save-confirm')).toBeNull());
+      expect(adjustDoor.sent).toEqual([['sales_rep', { removeSets: ['crm_sales_user'], parentVersion: null }]]);
+    });
+  });
+
+  describe('[#41802] S14: 「恢复为应用默认」 lists who the restore reaches', () => {
+    const adjusted = { ...none, status: 'adjusted', adjusted: true, removedSets: ['crm_sales_user'] };
+
+    async function openRestore(): Promise<HTMLElement> {
+      await mount('/sales_rep/sets');
+      fireEvent.keyDown(screen.getByTestId('position-more'), { key: 'Enter' });
+      fireEvent.click(await screen.findByTestId('position-restore'));
+      return screen.findByTestId('position-restore-confirm');
+    }
+
+    it('asks the door about the position with no adjustment', async () => {
+      catalog.positions = withAdjustment(adjusted);
+      answering({ ...S23, people: [] });
+      const dialog = await openRestore();
+      await within(dialog).findByTestId('access-impact-total');
+      expect(impactBodies()).toEqual([{ positionExtension: { extend: 'sales_rep' }, limit: 50, offset: 0 }]);
+    });
+
+    it('the door unavailable: the restore still sends the empty adjustment', async () => {
+      catalog.positions = withAdjustment(adjusted);
+      door.seedLive('position_extension', 'sales_rep', CUSTOM, { extend: 'sales_rep', removeSets: ['crm_sales_user'], basedOn: '4.0.0' });
+      const dialog = await openRestore();
+      await failed(dialog);
+      fireEvent.click(within(dialog).getByTestId('position-confirm-ok'));
+      await waitFor(() => expect(screen.queryByTestId('position-restore-confirm')).toBeNull());
+      expect(adjustDoor.sent).toHaveLength(1);
+      expect(adjustDoor.sent[0][0]).toBe('sales_rep');
+      expect(doorCall('reset').some(([, type]) => type === 'position_extension')).toBe(true);
+    });
   });
 });
