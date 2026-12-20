@@ -52,6 +52,7 @@ import {
   AiAgentRunAllowanceDetailsSchema,
   AiAgentRunErrorCodeSchema,
   AiAgentRunErrorSchema,
+  AiAgentRunFailureReasonSchema,
   AiAgentRunResponseSchema,
   AiAgentRunSkipReasonSchema,
   AiAgentRunsResponseSchema,
@@ -156,31 +157,52 @@ function agentPath(agentName: string): string {
 
 /**
  * A host newer than this bundle can record a skip word the bundle's
- * `AiAgentRunSkipReasonSchema` does not hold yet. The contract's own reading of
- * an unknown `error.code` (its jsdoc on `AiAgentRunErrorCodeSchema`: shown as a
- * generic failure "rather than refusing the body") applies to it the same way:
- * a skipped run whose `skipReason` is a word this bundle does not know reads as
- * a skipped run with no reason, and the rest of the page is shown.
+ * `AiAgentRunSkipReasonSchema` does not hold yet, or a failure word
+ * (`error.reason`) its `AiAgentRunFailureReasonSchema` does not hold yet. The
+ * contract's own reading of an unknown `error.code` (its jsdoc on
+ * `AiAgentRunErrorCodeSchema`: shown as a generic failure "rather than refusing
+ * the body") applies to them the same way: a skipped run whose `skipReason` is
+ * a word this bundle does not know reads as a skipped run with no reason, a
+ * failed run whose `error.reason` is one reads as a failed run with no word
+ * (its `error.message` is shown), and the rest of the page is shown.
  *
  * Narrow on purpose: only a string `skipReason` outside the enum, on a run whose
- * `status` is `skipped`, is dropped. Every other shape — a non-string word, an
- * unknown word on a run that is not skipped, any other field off the contract —
- * is left as it came and still fails the page's parse (`unknown`).
+ * `status` is `skipped`, and only a string `error.reason` outside the enum, on a
+ * run whose `status` is `failed`, is dropped. Every other shape — a non-string
+ * word, an unknown word on a run of another status, any other field off the
+ * contract — is left as it came and still fails the parse (`unknown`).
  */
-function dropUnknownSkipReasons(data: unknown): unknown {
-  if (!data || typeof data !== 'object' || !Array.isArray((data as { runs?: unknown }).runs)) return data;
-  const page = data as { runs: unknown[] };
-  let changed = false;
-  const runs = page.runs.map((run) => {
-    if (!run || typeof run !== 'object') return run;
-    const { skipReason, status } = run as { skipReason?: unknown; status?: unknown };
-    if (status !== 'skipped' || typeof skipReason !== 'string') return run;
-    if (AiAgentRunSkipReasonSchema.safeParse(skipReason).success) return run;
-    changed = true;
+function dropUnknownRunWords(run: unknown): unknown {
+  if (!run || typeof run !== 'object') return run;
+  const { skipReason, status, error } = run as { skipReason?: unknown; status?: unknown; error?: unknown };
+  if (status === 'skipped' && typeof skipReason === 'string' && !AiAgentRunSkipReasonSchema.safeParse(skipReason).success) {
     const { skipReason: _unknown, ...rest } = run as Record<string, unknown>;
     return rest;
-  });
-  return changed ? { ...page, runs } : data;
+  }
+  if (status === 'failed' && error && typeof error === 'object') {
+    const { reason } = error as { reason?: unknown };
+    if (typeof reason === 'string' && !AiAgentRunFailureReasonSchema.safeParse(reason).success) {
+      const { reason: _unknown, ...errorRest } = error as Record<string, unknown>;
+      return { ...(run as Record<string, unknown>), error: errorRest };
+    }
+  }
+  return run;
+}
+
+/** The runs page, with {@link dropUnknownRunWords} applied to each run. */
+function dropUnknownRunsPageWords(data: unknown): unknown {
+  if (!data || typeof data !== 'object' || !Array.isArray((data as { runs?: unknown }).runs)) return data;
+  const page = data as { runs: unknown[] };
+  const runs = page.runs.map(dropUnknownRunWords);
+  return runs.some((run, i) => run !== page.runs[i]) ? { ...page, runs } : data;
+}
+
+/** The run route's answer, with {@link dropUnknownRunWords} applied to its run. */
+function dropUnknownRunResponseWords(data: unknown): unknown {
+  if (!data || typeof data !== 'object' || !('run' in data)) return data;
+  const answer = data as { run: unknown };
+  const run = dropUnknownRunWords(answer.run);
+  return run === answer.run ? data : { ...answer, run };
 }
 
 async function classify<T, E = AiAgentRunError>(
@@ -232,7 +254,7 @@ export async function runAgent(
       res,
       AiAgentRunResponseSchema,
       AiAgentRunErrorSchema,
-      undefined,
+      dropUnknownRunResponseWords,
       readAllowanceRefusal,
     );
   } catch {
@@ -264,7 +286,7 @@ export async function fetchAgentRuns(
       headers: { 'Content-Type': 'application/json' },
       signal,
     });
-    return await classify<AiAgentRunsResponse>(res, AiAgentRunsResponseSchema, AiAgentRunErrorSchema, dropUnknownSkipReasons);
+    return await classify<AiAgentRunsResponse>(res, AiAgentRunsResponseSchema, AiAgentRunErrorSchema, dropUnknownRunsPageWords);
   } catch {
     return { kind: 'offline' };
   }

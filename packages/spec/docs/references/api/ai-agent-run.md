@@ -45,8 +45,8 @@ reason where `AiAgentRunRefusalReasonSchema` names one; it costs nothing.
 ## TypeScript Usage
 
 ```typescript
-import { AiAgentRunSchema, AiAgentRunAllowanceDetailsSchema, AiAgentRunErrorSchema, AiAgentRunErrorCodeSchema, AiAgentRunRefusalReasonSchema, AiAgentRunRequestSchema, AiAgentRunResponseSchema, AiAgentRunSkipReasonSchema, AiAgentRunStatusSchema, AiAgentRunTriggerSchema, AiAgentRunVersionSchema, AiAgentRunWriteOutcomeSchema, AiAgentRunsQuerySchema, AiAgentRunsResponseSchema, AiAgentRunsTriggerFilterSchema, AiAgentWebSearchAvailabilitySchema, AiAgentWebSearchUnavailableCauseSchema } from '@objectstack/spec/api';
-import type { AiAgentRun, AiAgentRunAllowanceDetails, AiAgentRunError, AiAgentRunErrorCode, AiAgentRunRefusalReason, AiAgentRunRequest, AiAgentRunResponse, AiAgentRunSkipReason, AiAgentRunStatus, AiAgentRunTrigger, AiAgentRunVersion, AiAgentRunWriteOutcome, AiAgentRunsQuery, AiAgentRunsResponse, AiAgentRunsTriggerFilter, AiAgentWebSearchAvailability, AiAgentWebSearchUnavailableCause } from '@objectstack/spec/api';
+import { AiAgentRunSchema, AiAgentRunAllowanceDetailsSchema, AiAgentRunErrorSchema, AiAgentRunErrorCodeSchema, AiAgentRunFailureReasonSchema, AiAgentRunRefusalReasonSchema, AiAgentRunRequestSchema, AiAgentRunResponseSchema, AiAgentRunSkipReasonSchema, AiAgentRunStatusSchema, AiAgentRunTriggerSchema, AiAgentRunVersionSchema, AiAgentRunWriteOutcomeSchema, AiAgentRunsQuerySchema, AiAgentRunsResponseSchema, AiAgentRunsTriggerFilterSchema, AiAgentWebSearchAvailabilitySchema, AiAgentWebSearchUnavailableCauseSchema } from '@objectstack/spec/api';
+import type { AiAgentRun, AiAgentRunAllowanceDetails, AiAgentRunError, AiAgentRunErrorCode, AiAgentRunFailureReason, AiAgentRunRefusalReason, AiAgentRunRequest, AiAgentRunResponse, AiAgentRunSkipReason, AiAgentRunStatus, AiAgentRunTrigger, AiAgentRunVersion, AiAgentRunWriteOutcome, AiAgentRunsQuery, AiAgentRunsResponse, AiAgentRunsTriggerFilter, AiAgentWebSearchAvailability, AiAgentWebSearchUnavailableCause } from '@objectstack/spec/api';
 
 // Validate data
 const result = AiAgentRunSchema.parse(data);
@@ -75,7 +75,7 @@ const result = AiAgentRunSchema.parse(data);
 | **status** | `Enum<'running' \| 'succeeded' \| 'failed' \| 'skipped'>` | ✅ | running: not ended yet (a list read while it runs); succeeded: the model answered and, unless preview only, the reply was written; failed: the model call or the write failed, see error; skipped: a background run a check stopped before the model was called, see skipReason |
 | **dryRun** | `boolean` | ✅ | Whether the run was preview only |
 | **writeBack** | `Enum<'written' \| 'preview' \| 'refused' \| 'none'>` | ✅ | What the run did to the record |
-| **error** | `{ code: string; message: string }` | optional | Present when status is failed |
+| **error** | `{ code: string; message: string; reason?: Enum<'limit_exceeded' \| 'rounds_exhausted' \| 'tool_repeat' \| 'no_progress' \| …> }` | optional | Present when status is failed |
 | **skipReason** | `Enum<'no_account' \| 'account_suspended' \| 'account_retired' \| 'agent_disabled' \| 'agent_inactive' \| 'agent_changed' \| 'paused' \| 'record_not_readable' \| … +12 more>` | optional | Why the run was skipped; present when status is skipped |
 | **chainRootRunId** | `string` | optional | Id of the first run of the agent chain this run belongs to (ADR-0165 D6); its own id on a run that started a chain. Absent on a run recorded before chains, and on a test-panel run whose producer does not stamp one |
 | **webSearches** | `integer` | optional | How many web searches the model provider ran for this run (the agent's webSearch). A count only: the queries and the results are never recorded (ADR-0164 point 7). Absent on a run recorded before the count, and on a producer that does not stamp one |
@@ -116,6 +116,7 @@ const result = AiAgentRunSchema.parse(data);
 | :--- | :--- | :--- | :--- |
 | **code** | `string` | ✅ | Error code of the failure, as the failing step answered it |
 | **message** | `string` | ✅ | Why the run failed, in words the panel shows. A sentence that holds no field value and no reply text (ADR-0164 point 7): a failing step's own message can quote record content, so it is never copied here verbatim. At most 500 characters |
+| **reason** | `Enum<'limit_exceeded' \| 'rounds_exhausted' \| 'tool_repeat' \| 'no_progress' \| …>` | optional | Why the run failed, as one closed word a reader shows in its own language. Absent on a run recorded before the word, and on a producer that does not stamp one; a reader shows message then, and also for a word it does not know |
 
 
 ---
@@ -179,6 +180,41 @@ Allowed Values: `UNAUTHENTICATED`, `PERMISSION_DENIED`, `VALIDATION_ERROR`, `RES
 Allowed Values: `ROUTE_NOT_FOUND`
 
 ---
+
+
+---
+
+## AiAgentRunFailureReason
+
+### Allowed Values
+
+* `limit_exceeded`
+* `rounds_exhausted`
+* `tool_repeat`
+* `no_progress`
+* `output_truncated`
+* `guardrail_refused`
+* `credit_exhausted`
+* `stopped`
+* `empty_reply`
+* `not_answered`
+* `skill_unresolved`
+* `allowance_uncounted`
+* `model_failed`
+* `record_changed`
+* `record_gone`
+* `field_read_only`
+* `no_edit_permission`
+* `account_no_edit_permission`
+* `validation_refused`
+* `write_refused`
+* `account_lost`
+* `account_unreadable`
+* `turned_off`
+* `gate_unreadable`
+* `run_unrecorded`
+* `interrupted_twice`
+* `not_resumed`
 
 
 ---
@@ -259,7 +295,7 @@ This schema accepts one of the following structures:
 | **status** | `Enum<'running' \| 'succeeded' \| 'failed' \| 'skipped'>` | ✅ | running: not ended yet (a list read while it runs); succeeded: the model answered and, unless preview only, the reply was written; failed: the model call or the write failed, see error; skipped: a background run a check stopped before the model was called, see skipReason |
 | **dryRun** | `boolean` | ✅ | Whether the run was preview only |
 | **writeBack** | `Enum<'written' \| 'preview' \| 'refused' \| 'none'>` | ✅ | What the run did to the record |
-| **error** | `{ code: string; message: string }` | optional | Present when status is failed |
+| **error** | `{ code: string; message: string; reason?: Enum<'limit_exceeded' \| 'rounds_exhausted' \| 'tool_repeat' \| 'no_progress' \| …> }` | optional | Present when status is failed |
 | **skipReason** | `Enum<'no_account' \| 'account_suspended' \| 'account_retired' \| 'agent_disabled' \| …>` | optional | Why the run was skipped; present when status is skipped |
 | **chainRootRunId** | `string` | optional | Id of the first run of the agent chain this run belongs to (ADR-0165 D6); its own id on a run that started a chain. Absent on a run recorded before chains, and on a test-panel run whose producer does not stamp one |
 | **webSearches** | `integer` | optional | How many web searches the model provider ran for this run (the agent's webSearch). A count only: the queries and the results are never recorded (ADR-0164 point 7). Absent on a run recorded before the count, and on a producer that does not stamp one |
@@ -386,7 +422,7 @@ running: not ended yet (a list read while it runs); succeeded: the model answere
 | **status** | `Enum<'running' \| 'succeeded' \| 'failed' \| 'skipped'>` | ✅ | running: not ended yet (a list read while it runs); succeeded: the model answered and, unless preview only, the reply was written; failed: the model call or the write failed, see error; skipped: a background run a check stopped before the model was called, see skipReason |
 | **dryRun** | `boolean` | ✅ | Whether the run was preview only |
 | **writeBack** | `Enum<'written' \| 'preview' \| 'refused' \| 'none'>` | ✅ | What the run did to the record |
-| **error** | `{ code: string; message: string }` | optional | Present when status is failed |
+| **error** | `{ code: string; message: string; reason?: Enum<'limit_exceeded' \| 'rounds_exhausted' \| 'tool_repeat' \| 'no_progress' \| …> }` | optional | Present when status is failed |
 | **skipReason** | `Enum<'no_account' \| 'account_suspended' \| 'account_retired' \| 'agent_disabled' \| …>` | optional | Why the run was skipped; present when status is skipped |
 | **chainRootRunId** | `string` | optional | Id of the first run of the agent chain this run belongs to (ADR-0165 D6); its own id on a run that started a chain. Absent on a run recorded before chains, and on a test-panel run whose producer does not stamp one |
 | **webSearches** | `integer` | optional | How many web searches the model provider ran for this run (the agent's webSearch). A count only: the queries and the results are never recorded (ADR-0164 point 7). Absent on a run recorded before the count, and on a producer that does not stamp one |
