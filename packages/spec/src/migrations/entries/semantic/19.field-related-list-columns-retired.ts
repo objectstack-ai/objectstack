@@ -1,0 +1,33 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+import type { SemanticMigration } from '../../types.js';
+
+// #41415 (ADR-0049 enforce-or-remove; the layout ruling of #41407) — the D3
+// entry of the `field-related-list-columns-to-parent` family. The key is
+// registered in RETIRED_KEYS_BY_MAJOR as `data/Field:relatedListColumns`.
+export const entry: SemanticMigration = {
+  id: 'field-related-list-columns-retired',
+  surface: 'object.fields.<fk>.relatedListColumns and objectExtensions[].fields.<fk>.relatedListColumns on a lookup '
+    + 'or master_detail field',
+  replacement: 'A related list\'s columns are `columns` on the parent\'s `relatedLists` entry `{ list, columns }` '
+    + '(`list` is the child, or `child.field` when the child has several relationships to the parent; add `\'*\'` '
+    + 'after it to keep the other lists), or `tableColumns` on the field group of the parent that places the child '
+    + 'as a table with no tab. A child another package brings declares them on that package\'s object extension of '
+    + 'the parent: `place: [{ list, columns }]`. Columns equal to the child\'s `highlightFields` need no key.',
+  reason: 'A related list\'s columns are the parent\'s layout, not the relationship\'s. The D2 conversion '
+    + '`field-related-list-columns-to-parent` moves them: onto the parent\'s `relatedLists` entry for the list '
+    + '(a parent with no entry for it gets one, with the lists drawn before it named ahead and `\'*\'` after, so no '
+    + 'tab moves), onto the placing group\'s `tableColumns` where the parent\'s declared `relatedLists` gives the '
+    + 'table no tab, and, for a parent another package defines, onto a list placement on this package\'s '
+    + 'extension of it. What it cannot prove: a list placement\'s columns apply only where the parent declares '
+    + '`relatedLists`, so under a parent that declares none the tab draws the child\'s derived columns until the '
+    + 'parent\'s package declares the list or `\'*\'`; a list of another package\'s child that this stack does not '
+    + 'carry keeps its place at `\'*\'`; and a stored row read alone, whose parent is not beside it, has its columns '
+    + 'deleted with a notice. Code that builds object definitions must stop emitting the key.',
+  acceptanceCriteria: 'No field carries `relatedListColumns`, and the parse refuses it with its prescription. Every '
+    + 'related list and placed table that drew the FK\'s columns draws the same columns, in the same tab order, from '
+    + 'the parent\'s `relatedLists` entry, the placing group\'s `tableColumns` or the bringing package\'s list '
+    + 'placement, and `os validate` reports no new issue.',
+  conversionIds: ['field-related-list-columns-to-parent'],
+  relevantWhen: { kind: 'stack-declares', keys: ['objects', 'objectExtensions'] },
+};

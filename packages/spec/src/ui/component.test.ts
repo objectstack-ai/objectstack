@@ -30,7 +30,7 @@ import {
   GanttConfigSchema, TreeConfigSchema, ListMapConfigSchema, ListColumnSchema, ListViewSchema,
   TimelineConfigSchema,
 } from './view.zod';
-import { FieldSchema } from '../data/field.zod';
+import { ObjectSchema } from '../data/object.zod';
 import { ALL_CONVERSIONS } from '../conversions/registry';
 import { MIGRATIONS_BY_MAJOR } from '../migrations/registry';
 import { strictObjectDeclarations } from '../shared/strict-object';
@@ -1106,7 +1106,7 @@ describe('RecordRelatedListProps.columns — the saved-view ListColumn union', (
       shape: Record<string, { description?: string }>;
     }).shape.columns.description);
     // The override chain the ruling asked the describe to name …
-    expect(text).toContain('Override chain: child highlightFields → field-level relatedListColumns');
+    expect(text).toContain('Override chain: child highlightFields → the parent\'s relatedLists entry columns');
     // … that a view-supplied list may arrive in the ListColumn spelling …
     expect(text).toContain('`ListColumn`');
     expect(text).toContain('listViews[].columns');
@@ -1117,13 +1117,15 @@ describe('RecordRelatedListProps.columns — the saved-view ListColumn union', (
 });
 
 describe('scope fences of the `columns` widening — held by measurement, not by intent', () => {
-  it('`field.relatedListColumns` is still strings-only — a ListColumn entry is refused at the field door', () => {
-    const lookup = { name: 'project', label: 'Project', type: 'lookup', reference: 'showcase_project' };
-    const field = (relatedListColumns: unknown) =>
-      FieldSchema.safeParse({ ...lookup, relatedListColumns });
-    expect(field(['status', 'amount']).success).toBe(true);
-    const refused = field([{ field: 'amount', label: 'Amount', width: 120 }]);
-    expect(refused.success, 'the sibling key stays strings-only by ruling').toBe(false);
+  it('the parent\'s `relatedLists` entry `columns` are strings-only — a ListColumn entry is refused at the object door', () => {
+    const object = (columns: unknown) => ObjectSchema.safeParse({
+      name: 'showcase_account',
+      fields: { name: { type: 'text' } },
+      relatedLists: [{ list: 'showcase_project', columns }, '*'],
+    });
+    expect(object(['status', 'amount']).success).toBe(true);
+    const refused = object([{ field: 'amount', label: 'Amount', width: 120 }]);
+    expect(refused.success, 'the parent\'s list columns stay strings-only').toBe(false);
     expect(JSON.stringify(refused.error?.issues)).toContain('FIELD-NAME strings');
   });
 

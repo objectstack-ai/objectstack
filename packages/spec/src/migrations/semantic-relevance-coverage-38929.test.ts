@@ -351,6 +351,7 @@ const FIELD = [
   'field-inline-edit-boolean-retired',
   'field-inline-grid-keys-to-placing-group-retired',
   'field-title-keys-to-parent-retired',
+  'field-related-list-columns-retired',
   'field-related-list-placement-retired',
   'field-rule-option-label-refused',
   'display-rule-option-label-refused',

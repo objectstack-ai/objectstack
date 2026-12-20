@@ -91,7 +91,9 @@ const SUPERSEDED_FIXTURES: Readonly<Record<string, { by: string | readonly strin
   // canonical spelling it respells (18), as the surviving enum value its
   // boolean strip keeps (19.0.0), or as the declared column a detail entry's
   // default reads (19, applied first on purpose so the read still sees it).
-  'field-column-lists-canonicalized': { by: 'field-inline-grid-keys-to-placing-group' },
+  // [#41415] … and its `relatedListColumns` moves to the parent in 19.1 too:
+  // this fixture's `after` keeps the canonical string list on the FK.
+  'field-column-lists-canonicalized': { by: ['field-inline-grid-keys-to-placing-group', 'field-related-list-columns-to-parent'] },
   'field-inline-edit-boolean-removed': { by: 'field-inline-grid-keys-to-placing-group' },
   'master-detail-amount-field-defaulted': { by: 'field-inline-grid-keys-to-placing-group' },
   // [#41414 PR 2b] A relationship field's `relatedListTitle` and `inlineTitle`
@@ -114,6 +116,9 @@ const LATER_MINOR_RETIREMENTS: Readonly<Record<string, string>> = {
   'field-title-keys-to-parent':
     '19.1 (#41414 PR 2b, claim 7880598399): the relationship-field layout titles retire in a minor of the '
     + 'published protocol 19, after `field-related-list-placement-removed`, which reads `relatedListTitle`.',
+  'field-related-list-columns-to-parent':
+    '19.1 (#41415, claim 7888713137): the relationship-field related-list columns retire in a minor of the '
+    + 'published protocol 19, after `field-column-lists-canonicalized` (18), which respells them.',
 };
 
 /** The entries that retire a superseded fixture's surface, in the order listed. */

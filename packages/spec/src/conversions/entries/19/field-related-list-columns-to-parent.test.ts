@@ -1,0 +1,238 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * `field-related-list-columns-to-parent` (protocol 19.1, #41415) — the paths
+ * the fixture pair (conversions.test.ts, run at rest) does not reach: the
+ * cross-package list placement in sources, a lookup another package's child
+ * gains through this stack's extension, a parent that declares `'*'`, the
+ * order the written entries keep, a malformed `relatedLists`, at-rest
+ * deletion, and idempotence.
+ */
+
+import { describe, expect, it } from 'vitest';
+
+import { ALL_CONVERSIONS } from '../../registry.js';
+import type { ConversionApplication, ConversionTodoDetail } from '../../types.js';
+
+const conversion = () => ALL_CONVERSIONS.find((c) => c.id === 'field-related-list-columns-to-parent')!;
+
+type Stack = { objects?: Array<Record<string, any>>; objectExtensions?: Array<Record<string, any>> };
+
+function run(stack: Record<string, unknown>, context?: { atRest?: boolean }) {
+  const notices: ConversionApplication[] = [];
+  const todos: ConversionTodoDetail[] = [];
+  const out = conversion().apply(structuredClone(stack), (n) => notices.push(n), {
+    ...context,
+    reportTodo: (t) => todos.push(t),
+  });
+  return { out: out as Stack, notices, todos };
+}
+
+const account = (extra: Record<string, unknown> = {}) => ({ name: 'acct', label: 'Account', fields: { name: { type: 'text' } }, ...extra });
+const childOf = (name: string, fk: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+  name,
+  label: name,
+  fields: { name: { type: 'text' }, status: { type: 'text' }, acct: { type: 'lookup', reference: 'acct', ...fk } },
+  ...extra,
+});
+
+describe('field-related-list-columns-to-parent — a parent in the stack', () => {
+  it("writes the lists drawn before it as bare entries, in registration order, then the entry, then '*': no tab moves", () => {
+    const stack = {
+      objects: [
+        account(),
+        childOf('a_note', {}),
+        childOf('b_task', { relatedListColumns: ['status', 'name'] }),
+        childOf('c_case', {}),
+        childOf('d_deal', { relatedListColumns: ['name', 'status'] }),
+        childOf('e_doc', {}),
+      ],
+    };
+    const { out, notices } = run(stack);
+    expect(out.objects![0]!.relatedLists).toEqual([
+      'a_note',
+      { list: 'b_task', columns: ['status', 'name'] },
+      'c_case',
+      { list: 'd_deal', columns: ['name', 'status'] },
+      '*',
+    ]);
+    expect(notices).toHaveLength(2);
+    expect(notices[0]!.to).toContain("'a_note' named ahead of it so no tab moves");
+    for (const child of out.objects!.slice(1)) expect(child.fields.acct).not.toHaveProperty('relatedListColumns');
+  });
+
+  it("inserts before a declared '*' only the lists '*' would draw ahead of it", () => {
+    const stack = {
+      objects: [
+        account({ relatedLists: ['c_case', '*', 'sys_activity'] }),
+        childOf('a_note', {}),
+        childOf('b_task', { relatedListColumns: ['status', 'name'] }),
+        childOf('c_case', {}),
+      ],
+    };
+    const { out } = run(stack);
+    expect(out.objects![0]!.relatedLists).toEqual(['c_case', 'a_note', { list: 'b_task', columns: ['status', 'name'] }, '*', 'sys_activity']);
+  });
+
+  it('names a child with two relationships to the parent as child.field', () => {
+    const child = {
+      name: 'deal',
+      fields: {
+        name: { type: 'text' },
+        acct: { type: 'lookup', reference: 'acct' },
+        partner: { type: 'lookup', reference: 'acct', relatedListColumns: ['name'] },
+      },
+    };
+    const { out } = run({ objects: [account(), child] });
+    expect(out.objects![0]!.relatedLists).toEqual(['deal.acct', { list: 'deal.partner', columns: ['name'] }, '*']);
+  });
+
+  it("an object entry keeps its own columns; two FKs under one bare entry: the first one's stand", () => {
+    const child = {
+      name: 'deal',
+      fields: {
+        name: { type: 'text' },
+        acct: { type: 'lookup', reference: 'acct', relatedListColumns: ['name'] },
+        partner: { type: 'lookup', reference: 'acct', relatedListColumns: ['status'] },
+      },
+    };
+    const bare = run({ objects: [account({ relatedLists: ['deal'] }), child] });
+    expect(bare.out.objects![0]!.relatedLists).toEqual([{ list: 'deal', columns: ['name'] }]);
+    expect(bare.notices[1]!.to).toContain("names both 'deal.acct' and 'deal.partner'");
+
+    const own = run({ objects: [account({ relatedLists: [{ list: 'deal', columns: ['id'] }] }), child] });
+    expect(own.out.objects![0]!.relatedLists).toEqual([{ list: 'deal', columns: ['id'] }]);
+    expect(own.notices.every((n) => n.to.includes('declares its own columns, which stand'))).toBe(true);
+  });
+
+  it("a placed table with no tab takes the group's tableColumns; a group's own tableColumns stand", () => {
+    const parent = account({ relatedLists: ['sys_activity'], fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'line' }] });
+    const { out, notices } = run({ objects: [parent, childOf('line', { type: 'master_detail', relatedListColumns: ['status'] })] });
+    expect(out.objects![0]!.fieldGroups).toEqual([{ key: 'lines', label: 'Lines', relatedList: 'line', tableColumns: ['status'] }]);
+    expect(out.objects![0]!.relatedLists).toEqual(['sys_activity']);
+    expect(notices[0]!.to).toContain('has no tab');
+
+    const own = account({ relatedLists: ['sys_activity'], fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'line', tableColumns: ['name'] }] });
+    const kept = run({ objects: [own, childOf('line', { type: 'master_detail', relatedListColumns: ['status'] })] });
+    expect(kept.out.objects![0]!.fieldGroups[0].tableColumns).toEqual(['name']);
+  });
+
+  it("a placed table that keeps its tab takes the relatedLists entry, which serves the tab and the table", () => {
+    const parent = account({ fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'line' }] });
+    const { out } = run({ objects: [parent, childOf('line', { type: 'master_detail', relatedListColumns: ['status'] })] });
+    expect(out.objects![0]!.relatedLists).toEqual([{ list: 'line', columns: ['status'] }, '*']);
+    expect(out.objects![0]!.fieldGroups[0]).not.toHaveProperty('tableColumns');
+  });
+
+  it("a declared list without '*' and no group: the list is not drawn, so the columns are deleted", () => {
+    const { out, notices } = run({ objects: [account({ relatedLists: ['sys_activity'] }), childOf('memo', { relatedListColumns: ['status'] })] });
+    expect(out.objects![0]!.relatedLists).toEqual(['sys_activity']);
+    expect(out.objects![1]!.fields.acct).toEqual({ type: 'lookup', reference: 'acct' });
+    expect(notices[0]!.to).toContain('the list is not drawn and the columns showed nowhere');
+  });
+
+  it("columns that equal what the list derives are deleted; equal names that the list would lead with a name column are moved", () => {
+    const derived = run({ objects: [account(), childOf('memo', { relatedListColumns: ['name', 'status'] }, { highlightFields: ['name', 'status'] })] });
+    expect(derived.out.objects![0]).not.toHaveProperty('relatedLists');
+    expect(derived.notices[0]!.to).toContain("equal to the highlightFields of 'memo'");
+
+    const unled = run({ objects: [account(), childOf('memo', { relatedListColumns: ['status'] }, { highlightFields: ['status'] })] });
+    expect(unled.out.objects![0]!.relatedLists).toEqual([{ list: 'memo', columns: ['status'] }, '*']);
+  });
+
+  it('a malformed relatedLists is a TODO in sources and a deletion at rest', () => {
+    const stack = { objects: [account({ relatedLists: 'memo' }), childOf('memo', { relatedListColumns: ['status'] })] };
+    const source = run(stack);
+    expect(source.todos).toHaveLength(1);
+    expect(source.out.objects![1]!.fields.acct.relatedListColumns).toEqual(['status']);
+    const rest = run(stack, { atRest: true });
+    expect(rest.out.objects![1]!.fields.acct).not.toHaveProperty('relatedListColumns');
+  });
+
+  it('a lookup this stack adds to another package\'s child: its list leads (that child registers first) and is named child.field', () => {
+    const stack = {
+      objects: [account(), childOf('memo', { relatedListColumns: ['status'] })],
+      objectExtensions: [{ extend: 'expense', fields: { acct: { type: 'lookup', reference: 'acct', relatedListColumns: ['amount'] } } }],
+    };
+    const { out } = run(stack);
+    expect(out.objects![0]!.relatedLists).toEqual([
+      { list: 'expense.acct', columns: ['amount'] },
+      { list: 'memo', columns: ['status'] },
+      '*',
+    ]);
+    expect(out.objectExtensions![0]!.fields.acct).toEqual({ type: 'lookup', reference: 'acct' });
+  });
+
+  it("…and under a declared list without '*', that list still shows after the named tabs, so its entry is appended", () => {
+    const stack = {
+      objects: [account({ relatedLists: ['sys_activity'] })],
+      objectExtensions: [{ extend: 'expense', fields: { acct: { type: 'lookup', reference: 'acct', relatedListColumns: ['amount'] } } }],
+    };
+    const { out } = run(stack);
+    expect(out.objects![0]!.relatedLists).toEqual(['sys_activity', { list: 'expense.acct', columns: ['amount'] }]);
+  });
+});
+
+describe('field-related-list-columns-to-parent — a parent another package defines', () => {
+  it('adds a list placement on a new extension of the parent, in sources, and the notice says when it applies', () => {
+    const { out, notices } = run({ objects: [childOf('memo', { relatedListColumns: ['status'] })] });
+    expect(out.objectExtensions).toEqual([{ extend: 'acct', place: [{ list: 'memo', columns: ['status'] }] }]);
+    expect(out.objects![0]!.fields.acct).toEqual({ type: 'lookup', reference: 'acct' });
+    expect(notices).toHaveLength(1);
+    expect(notices[0]!.to).toContain("applied where 'acct' declares relatedLists");
+  });
+
+  it("joins the stack's existing extension of the parent: a placement naming the list takes the columns, and a group it places the tableColumns", () => {
+    const stack = {
+      objects: [childOf('memo', { relatedListColumns: ['status'] })],
+      objectExtensions: [{
+        extend: 'acct',
+        place: [{ list: 'memo', after: 'contact' }, { group: { key: 'memos', label: 'Memos', relatedList: 'memo' } }],
+      }],
+    };
+    const { out } = run(stack);
+    expect(out.objectExtensions![0]!.place).toEqual([
+      { list: 'memo', after: 'contact', columns: ['status'] },
+      { group: { key: 'memos', label: 'Memos', relatedList: 'memo', tableColumns: ['status'] } },
+    ]);
+  });
+
+  it('a placement with its own columns keeps them', () => {
+    const stack = {
+      objects: [childOf('memo', { relatedListColumns: ['status'] })],
+      objectExtensions: [{ extend: 'acct', place: [{ list: 'memo', columns: ['name'] }] }],
+    };
+    const { out, notices } = run(stack);
+    expect(out.objectExtensions![0]!.place).toEqual([{ list: 'memo', columns: ['name'] }]);
+    expect(notices[0]!.to).toContain('declares its own columns, which stand');
+  });
+
+  it('a lookup this stack adds to a third package\'s child places child.field', () => {
+    const stack = { objectExtensions: [{ extend: 'expense', fields: { acct: { type: 'lookup', reference: 'acct', relatedListColumns: ['amount'] } } }] };
+    const { out } = run(stack);
+    expect(out.objectExtensions).toEqual([
+      { extend: 'expense', fields: { acct: { type: 'lookup', reference: 'acct' } } },
+      { extend: 'acct', place: [{ list: 'expense.acct', columns: ['amount'] }] },
+    ]);
+  });
+
+  it('at rest, deletes the columns with a notice naming what to write (the one-row seam adds no extension)', () => {
+    const { out, notices } = run({ objects: [childOf('memo', { relatedListColumns: ['status'] })] }, { atRest: true });
+    expect(out.objectExtensions).toBeUndefined();
+    expect(out.objects![0]!.fields.acct).toEqual({ type: 'lookup', reference: 'acct' });
+    expect(notices[0]!.to).toContain("{ list: 'memo', columns } on the extension of 'acct'");
+  });
+});
+
+describe('field-related-list-columns-to-parent — idempotent by construction', () => {
+  it('a second pass finds no key and emits nothing', () => {
+    const stack = {
+      objects: [account(), childOf('memo', { relatedListColumns: ['status'] }), childOf('note', { relatedListColumns: ['name'] })],
+      objectExtensions: [{ extend: 'expense', fields: { acct: { type: 'lookup', reference: 'acct', relatedListColumns: ['amount'] } } }],
+    };
+    const first = run(stack);
+    const second = run(first.out as Record<string, unknown>);
+    expect(second.notices).toEqual([]);
+    expect(second.out).toEqual(first.out);
+  });
+});

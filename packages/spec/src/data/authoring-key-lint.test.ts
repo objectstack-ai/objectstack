@@ -205,15 +205,14 @@ describe('a typed list declared on an embedded-JSON field is refused with the ch
     }
   });
 
-  it('`columns` names the two live field column keys, each really declared, and the placing group\'s `formColumns`', () => {
+  it('`columns` names the one live field column key, really declared, and the parent\'s list and group column keys', () => {
     const why = FIELD_KEY_GUIDANCE.columns!.why!;
-    for (const live of ['lookupColumns', 'relatedListColumns']) {
-      expect(why).toContain(`\`${live}\``);
-      expect(shapeKeys(FieldSchema)).toContain(live);
-    }
-    // #41414: the entry grid's columns left the field for the placing group.
-    expect(why).toContain('`formColumns`');
-    expect(why).not.toContain('`inlineColumns`');
+    expect(why).toContain('`lookupColumns`');
+    expect(shapeKeys(FieldSchema)).toContain('lookupColumns');
+    // #41414: the entry grid's columns left the field for the placing group;
+    // #41415: so did the related list's, for the parent's entry and group.
+    for (const parentKey of ['`formColumns`', '`tableColumns`', '`relatedLists`']) expect(why).toContain(parentKey);
+    for (const retired of ['`inlineColumns`', '`relatedListColumns`']) expect(why).not.toContain(retired);
   });
 });
 

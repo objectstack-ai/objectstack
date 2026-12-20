@@ -3777,7 +3777,13 @@ const step19: MigrationStep = {
     + 'strings (the same layout ruling): a related list\'s title is the label of the parent\'s `relatedLists` '
     + 'entry, and a placed table\'s heading is the label of the field group that places it. The D2 conversion '
     + '`field-title-keys-to-parent` moves each title and its translations there where the parent is in the '
-    + 'stack. Its D3 record is the semantic entry `field-title-keys-to-parent-retired`.',
+    + 'stack. Its D3 record is the semantic entry `field-title-keys-to-parent-retired`. '
+    + 'A relationship field\'s `relatedListColumns` leaves the shape too (the same layout ruling): a related '
+    + 'list\'s columns are the `columns` of the parent\'s `relatedLists` entry, the `tableColumns` of the field '
+    + 'group that places a table with no tab, or a list placement\'s `columns` on the extension of a parent another '
+    + 'package defines. The D2 conversion `field-related-list-columns-to-parent` moves them there, naming the lists '
+    + 'drawn before a new entry ahead of it so no tab moves. Its D3 record is the semantic entry '
+    + '`field-related-list-columns-retired`.',
   // Derived, not listed, as step 18's are: every major-19 conversion graduates
   // into this step in the order `CONVERSIONS_BY_MAJOR[19]` applies them. Add a
   // conversion there, never here.
