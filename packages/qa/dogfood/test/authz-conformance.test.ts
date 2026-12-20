@@ -1091,6 +1091,8 @@ describe('the ledger-sourced population and its baseline bite', () => {
       // [#36506] classified by `own-row-doors-session`.
       'dispatcher-domain:route-ledger.ts:/attachments',
       'dispatcher-domain:route-ledger.ts:/automation',
+      // [#39920] classified by `calendar-feed-doors`: it arrived classified.
+      'dispatcher-domain:route-ledger.ts:/calendar-feeds',
       // [#36469] classified by `comment-doors-session`.
       'dispatcher-domain:route-ledger.ts:/comments',
       // [ADR-0138 D2, second slice] classified by `anonymous-deny-data`.
