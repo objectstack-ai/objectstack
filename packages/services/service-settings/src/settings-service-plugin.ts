@@ -40,6 +40,7 @@ import {
 import { buildConfigChangeAuditSink } from './config-change-audit.js';
 import { buildDeploymentNoticeDoor, DEPLOYMENT_NOTICE_SERVICE } from './deployment-notice.js';
 import { registerLocalizationCurrencyLock, type CurrencyUsageEngine } from './localization-currency-lock.js';
+import { HomeCurrencyRecord, type HomeCurrencyRecordEngine } from './localization-currency-record.js';
 import { currencyLockObjectLabels } from './currency-lock-object-labels.js';
 import { registerLocalizationLocaleOptions, type LocaleListService } from './localization-locale-options.js';
 import { USER_OBJECT, assertUserReferenceResolves, registeredLabel } from './actor-reference.js';
@@ -152,6 +153,16 @@ export interface SettingsServicePluginOptions {
   /** Override the env source. Defaults to `process.env`. */
   env?: Record<string, string | undefined>;
   /**
+   * Does this boot repair platform rows behind its operator's back? Default
+   * `true`. The same declaration `ObjectQLPlugin` and the metadata protocol
+   * take (`runPlatformMigrations`), set `false` by the CLI's one-shot boot,
+   * which writes only the change its operator confirmed. `false` here: the
+   * home-currency record (`localization-currency-record.ts`) is still read and
+   * a pin that differs from it still refuses the boot, but nothing is
+   * recorded at boot and its first-use hooks are not bound.
+   */
+  runPlatformMigrations?: boolean;
+  /**
    * Action handlers to register at boot, keyed by namespace and action
    * id. When omitted, the bundled handler of every `action_button` the
    * builtin manifests declare is registered (`mail.test`, `sms.test`,
@@ -200,6 +211,12 @@ export class SettingsServicePlugin implements Plugin {
    * the `kernel:ready` hook knows the posture in force.
    */
   private readonly heldUntilPostureKnown: SettingsManifest[] = [];
+  /**
+   * [ADR-0144 D4, ruling record 7878579097] The home currency recorded in the
+   * database, which `localization.currency` answers above its cascade;
+   * judged at `kernel:bootstrapped` (`localization-currency-record.ts`).
+   */
+  private homeCurrency: HomeCurrencyRecord | null = null;
 
   constructor(opts: SettingsServicePluginOptions = {}) {
     this.opts = {
@@ -273,6 +290,22 @@ export class SettingsServicePlugin implements Plugin {
     }
 
     ctx.registerService('settings', this.service);
+    // [ADR-0144 D4, ruling record 7878579097] From here on, every read of
+    // `localization.currency` answers the recorded home currency where one is
+    // recorded, read off the engine whenever it is up: a boot-window write and
+    // a CLI command that never reaches `kernel:bootstrapped` convert into it.
+    this.homeCurrency = new HomeCurrencyRecord(
+      this.service,
+      () => {
+        try {
+          const engine = ctx.getService<HomeCurrencyRecordEngine>('objectql');
+          return typeof engine?.find === 'function' ? engine : undefined;
+        } catch {
+          return undefined;
+        }
+      },
+      { write: this.opts.runPlatformMigrations !== false, logger: ctx.logger },
+    );
     ctx.logger?.info?.(
       `SettingsServicePlugin: registered (manifests=${this.opts.manifests?.length ?? 0})`,
     );
@@ -316,6 +349,11 @@ export class SettingsServicePlugin implements Plugin {
     // and its readers are told to read again (`sealOptionSources`).
     ctx.hook('kernel:bootstrapped', async () => {
       this.service?.sealOptionSources();
+      // [ADR-0144 D4, ruling record 7878579097] Every `kernel:ready` handler has
+      // run, so the objects declaring a home amount are registered: refuse a
+      // pin that differs from a record, then record the home currency where it
+      // is used and nothing is recorded.
+      await this.homeCurrency?.judgeAtBoot();
     });
 
     ctx.hook('kernel:ready', async () => {
@@ -426,6 +464,12 @@ export class SettingsServicePlugin implements Plugin {
             },
             () => (engine as { registry?: unknown }).registry,
           ),
+          // [ADR-0144 D4, ruling record 7878579097] A change the lock admits,
+          // with nothing using the currency, ends that key's record.
+          {
+            onChangeAdmitted: (organizationId) =>
+              this.homeCurrency?.lift(organizationId ?? null, 'its home currency was changed in Settings'),
+          },
         );
         // Each namespace's `readPermission`, applied at the generic data
         // API's read of the settings stores too (see `settings-read-door.ts`).
@@ -668,6 +712,11 @@ export class SettingsServicePlugin implements Plugin {
       | undefined;
     if (!kernel || typeof kernel.getServiceAsync !== 'function') return undefined;
     return () => kernel.getServiceAsync!<TenancyPostureSource>('tenancy');
+  }
+
+  /** Teardown: every engine hook the home-currency record bound. */
+  async destroy(): Promise<void> {
+    this.homeCurrency?.dispose();
   }
 
   /**

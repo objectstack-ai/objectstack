@@ -584,13 +584,22 @@ function dateNumberFieldOrdering(
   // fields typed: only a date-number ordering is taken from it. No date field
   // is typed there, so it names none (`reference` absent; the sentence says
   // "a date").
+  // [#40820 N2] Where the bare names are shadowed and the ordering still
+  // stands, no bare name decides it (a call answers a Timestamp or faults,
+  // whatever its argument holds): it takes the record-root outcome (#34946),
+  // as `record.picked_up_at > record.amount` does, not the unproven bare
+  // name's.
   if (!mismatch) {
-    const datesDyn = Object.fromEntries(
+    const asked = Object.fromEntries(
       Object.entries(celFieldTypes).map(([name, t]): [string, FieldCelType] => [name, t === 'timestamp' ? 'dyn' : t]),
     );
+    const allBare = scope === 'flattened' ? new Set(Object.keys(celFieldTypes)) : undefined;
     for (const as of ['double', 'int'] as const) {
-      const found = firstTypeMismatch(source, typed(datesDyn, as), scope, shadowed, { dateOrdering: true });
-      if (found?.category === 'date-ordering') return { ordering: found, types: typed(celFieldTypes, as) };
+      const found = firstTypeMismatch(source, typed(asked, as), scope, shadowed, { dateOrdering: true });
+      if (found?.category !== 'date-ordering') continue;
+      const byRoots = allBare
+        && firstTypeMismatch(source, typed(asked, as), scope, allBare, { dateOrdering: true })?.category === 'date-ordering';
+      return { ordering: byRoots && found.root === undefined ? { ...found, root: 'record' } : found, types: typed(celFieldTypes, as) };
     }
   }
   return null;
@@ -924,8 +933,30 @@ function typeSoundnessIssue(
     // all-root and all-bare spellings answer the ordering. Kept only where the
     // record roots, asked with the bare names typed beside them, fault on the
     // text too; the verdict kept is the first ask's, with its arm.
+    // [#40820] The mirror: a record read in the ordering ahead of a bare
+    // date's text arithmetic (`record.due_date > 5 && due_date + 1 > 0`,
+    // `due_date > record.amount && due_date + 1 > 0`). The bare pass leaves
+    // the record read `dyn`, misses the ordering and reaches the arithmetic
+    // behind it, so there the record roots are asked with the bare names
+    // typed beside them, and only their date-text fault keeps its code. Not
+    // where a record read faults on its own on something that is no date
+    // against a number (`record.title > 5 && due_date - borrow_date > 3`):
+    // no date-text fault there says nothing about which fault comes first,
+    // so the bare pass answers as before.
+    const memberRead = RECORD_ROOT_READ_RE.test(source);
+    const rootsOnly = memberRead
+      ? firstTypeMismatch(source, orderingTypes, scope, new Set(Object.keys(orderingTypes)), { dateOrdering: true })
+      : null;
+    const rootsMeetDate = !rootsOnly || rootsOnly.category === 'date-ordering' || rootsOnly.category === 'date-arith';
     const dateText = dateTextVerdict(orderingTypes);
-    if (dateText && dateText.severity === 'error' && (scope !== 'flattened' || dateTextVerdict(orderingTypes, true))) {
+    const behindOrdering = scope !== 'flattened' || (memberRead && rootsMeetDate
+      ? recordRootDateTextIssue(
+        source, fieldTypes, orderingTypes,
+        shadowed ? Object.fromEntries(Object.entries(orderingTypes).filter(([name]) => !shadowed.has(name))) : orderingTypes,
+        role, faultOutcome, bareNamesUnproven, true,
+      )
+      : dateTextVerdict(orderingTypes, true));
+    if (dateText && dateText.severity === 'error' && behindOrdering) {
       return dateText;
     }
     // [#40542] A record-scoped site takes the outcome its date arithmetic

@@ -190,7 +190,12 @@ export async function getMetaItemLayered(host: LayeredReadHost, request: Paramet
     if (!needsView) return form;
     let view: Awaited<ReturnType<typeof getGenericMetaItemLayered>>;
     try {
-        view = await getGenericMetaItemLayered(host, { type: 'view', name: request.name, ...(request.packageId !== undefined ? { packageId: request.packageId } : {}) }, {});
+        view = await getGenericMetaItemLayered(host, {
+            type: 'view',
+            name: request.name,
+            ...(request.packageId !== undefined ? { packageId: request.packageId } : {}),
+            ...(request.userTextLocales !== undefined ? { userTextLocales: request.userTextLocales } : {}),
+        }, {});
     } catch {
         return form;
     }
@@ -203,6 +208,8 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
         packageId?: string;
         /** [#26699] The bundle member whose layers to read — {@link resolveBundleMemberSelector}; omitted, the canonical one. */
         member?: string;
+        /** [#42072] The locales a host's read advisor answers in (`GetMetaItemLayeredRequestSchema.userTextLocales`). */
+        userTextLocales?: readonly string[];
     }, opts: { withDraft?: boolean; withVersion?: boolean } = {}): Promise<{
         type: string;
         name: string;
@@ -1046,7 +1053,8 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
     const servedDraft = draft === undefined ? undefined : redactMetadataItem(request.type, draft);
     // A host's read advisor ({@link withLayeredReadAdvisories}), asked per call
     // on the body served as `effective`, at the package the envelope names:
-    // warnings only, as `getMetaItem` serves them for the same item.
+    // warnings only, as `getMetaItem` serves them for the same item, in the
+    // request's `userTextLocales` when the reader states them (#42072).
     const advisedDiagnostics = await withLayeredReadAdvisories(
         host.getServicesRegistry?.(),
         request,

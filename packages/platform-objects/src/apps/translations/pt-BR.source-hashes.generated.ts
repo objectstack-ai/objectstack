@@ -71,8 +71,6 @@ export const ptBRGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.email_template.fields.fromOverride.helpText": "c5e29fa12ee1525b",
   "metadataForms.email_template.fields.variables.helpText": "27197774c2cda633",
   "metadataForms.email_template.sections.status.label": "64a420165247654b",
-  "metadataForms.field.fields.inlineEdit.helpText": "35c43a5eb63bfedd",
-  "metadataForms.field.fields.inlineEdit.label": "f29ea014320f588e",
   "metadataForms.field.fields.widget.label": "0dd581c951a27892",
   "metadataForms.flow.fields.status.label": "64a420165247654b",
   "metadataForms.hook.fields.handler.label": "97d4c25eaee5ed2a",
@@ -332,7 +330,6 @@ export const ptBRGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_user._actions.remove_sso_user.confirmText": "843b7846781ae0eb",
   "objects.sys_user._actions.remove_sso_user.label": "27e40f055ed9dc98",
   "objects.sys_user._actions.remove_sso_user.successMessage": "45facf16a8b5ebc7",
-  "objects.sys_user.fields.source.options.idp_pending": "3751093c5b65b072",
   "objects.sys_work_calendar.fields.id.label": "00b0385c9c152888",
   "objects.sys_work_calendar_exception.fields.id.label": "00b0385c9c152888",
 };

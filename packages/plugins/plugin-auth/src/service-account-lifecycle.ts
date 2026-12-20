@@ -87,7 +87,7 @@
  * attribution seam), so the CRUD audit records who acted.
  */
 
-import { isUserBanInForce } from '@objectstack/core';
+import { isUserBanInForce, pickSentenceLocale } from '@objectstack/core';
 import type { EndpointResult } from './admin-user-endpoints.js';
 import { ADMINISTRATOR_SUSPENDED_REVOKE_REASON } from './api-key-restore-guard.js';
 import { authSystemWriteContext } from './auth-actor-attribution.js';
@@ -275,6 +275,105 @@ export async function runSuspendServiceAccount(
 
 // ── POST /service-account/resume ───────────────────────────────────────────
 
+/** The resume refusals whose sentence the person who asked reads. */
+type ResumeRefusal = 'retired' | 'no_owner' | 'owner_disabled' | 'platform_stop';
+
+/**
+ * The resume door's refusals in the person's words, one table per language on
+ * the platform locale table, carried as the refusal's `userMessage`
+ * (`ApiErrorSchema.userMessage`): the Console shows it in place of `message`,
+ * which keeps the door's English for logs and developers. A sentence names no
+ * account id and no route: the person is looking at the account's record.
+ */
+const RESUME_REFUSAL_COPY = {
+  en: {
+    retired: 'This AI service account was retired and belongs to no organization, so it cannot be resumed.',
+    no_owner: 'This AI service account has no accountable owner in its organization. Name a new accountable owner before resuming it.',
+    owner_disabled: 'The accountable owner of this AI service account is disabled. Name a new accountable owner, or have the owner\'s account re-activated, before resuming it.',
+    platform_stop: 'A platform administrator stopped this AI service account, so only a platform administrator can resume it.',
+  },
+  'zh-Hans': {
+    retired: '该 AI 服务账号已退役，不再属于任何组织，因此无法恢复。',
+    no_owner: '该 AI 服务账号在其所属组织中没有责任人。请先指定新的责任人，再恢复它。',
+    owner_disabled: '该 AI 服务账号的责任人账号已被停用。请先指定新的责任人，或让责任人的账号重新启用，再恢复它。',
+    platform_stop: '该 AI 服务账号是由平台管理员停用的，只有平台管理员才能恢复它。',
+  },
+  'zh-Hant': {
+    retired: '此 AI 服務帳號已退役，不再屬於任何組織，因此無法恢復。',
+    no_owner: '此 AI 服務帳號在其所屬組織中沒有負責人。請先指定新的負責人，再恢復它。',
+    owner_disabled: '此 AI 服務帳號的負責人帳號已被停用。請先指定新的負責人，或讓負責人的帳號重新啟用，再恢復它。',
+    platform_stop: '此 AI 服務帳號是由平台管理員停用的，只有平台管理員才能恢復它。',
+  },
+  es: {
+    retired: 'Esta cuenta de servicio de IA se retiró y no pertenece a ninguna organización, por lo que no se puede reanudar.',
+    no_owner: 'Esta cuenta de servicio de IA no tiene un responsable en su organización. Designa un nuevo responsable antes de reanudarla.',
+    owner_disabled: 'El responsable de esta cuenta de servicio de IA está deshabilitado. Designa un nuevo responsable, o haz que se reactive la cuenta del responsable, antes de reanudarla.',
+    platform_stop: 'Un administrador de la plataforma detuvo esta cuenta de servicio de IA, así que solo un administrador de la plataforma puede reanudarla.',
+  },
+  ar: {
+    retired: 'تم سحب حساب خدمة الذكاء الاصطناعي هذا نهائيًا ولم يعد ينتمي إلى أي مؤسسة، لذا لا يمكن استئنافه.',
+    no_owner: 'لا يوجد مسؤول عن حساب خدمة الذكاء الاصطناعي هذا في مؤسسته. عيّن مسؤولًا جديدًا قبل استئنافه.',
+    owner_disabled: 'حساب المسؤول عن حساب خدمة الذكاء الاصطناعي هذا معطّل. عيّن مسؤولًا جديدًا، أو اطلب إعادة تفعيل حساب المسؤول، قبل استئنافه.',
+    platform_stop: 'أوقف مسؤول المنصة حساب خدمة الذكاء الاصطناعي هذا، لذا لا يستطيع استئنافه إلا مسؤول المنصة.',
+  },
+  fr: {
+    retired: 'Ce compte de service IA a été retiré et n’appartient à aucune organisation : il ne peut pas être réactivé.',
+    no_owner: 'Ce compte de service IA n’a aucun responsable dans son organisation. Désignez un nouveau responsable avant de le réactiver.',
+    owner_disabled: 'Le responsable de ce compte de service IA est désactivé. Désignez un nouveau responsable, ou faites réactiver le compte du responsable, avant de réactiver ce compte.',
+    platform_stop: 'Un administrateur de la plateforme a arrêté ce compte de service IA : seul un administrateur de la plateforme peut le réactiver.',
+  },
+  'pt-BR': {
+    retired: 'Esta conta de serviço de IA foi aposentada e não pertence a nenhuma organização, por isso não pode ser retomada.',
+    no_owner: 'Esta conta de serviço de IA não tem um responsável na sua organização. Defina um novo responsável antes de retomá-la.',
+    owner_disabled: 'O responsável por esta conta de serviço de IA está desativado. Defina um novo responsável, ou peça a reativação da conta do responsável, antes de retomá-la.',
+    platform_stop: 'Um administrador da plataforma interrompeu esta conta de serviço de IA, então só um administrador da plataforma pode retomá-la.',
+  },
+  ru: {
+    retired: 'Эта сервисная учётная запись ИИ выведена из эксплуатации и не принадлежит ни одной организации, поэтому её нельзя возобновить.',
+    no_owner: 'У этой сервисной учётной записи ИИ нет ответственного лица в её организации. Назначьте новое ответственное лицо, прежде чем возобновлять её.',
+    owner_disabled: 'Учётная запись ответственного лица этой сервисной учётной записи ИИ отключена. Назначьте новое ответственное лицо или попросите снова активировать его учётную запись, прежде чем возобновлять её.',
+    platform_stop: 'Эту сервисную учётную запись ИИ остановил администратор платформы, поэтому возобновить её может только администратор платформы.',
+  },
+  de: {
+    retired: 'Dieses KI-Dienstkonto wurde stillgelegt und gehört keiner Organisation mehr an. Es kann nicht wieder aktiviert werden.',
+    no_owner: 'Dieses KI-Dienstkonto hat in seiner Organisation keine verantwortliche Person. Benennen Sie eine neue verantwortliche Person, bevor Sie es wieder aktivieren.',
+    owner_disabled: 'Das Konto der verantwortlichen Person dieses KI-Dienstkontos ist deaktiviert. Benennen Sie eine neue verantwortliche Person oder lassen Sie deren Konto wieder aktivieren, bevor Sie dieses Konto wieder aktivieren.',
+    platform_stop: 'Ein Plattformadministrator hat dieses KI-Dienstkonto gestoppt, daher kann nur ein Plattformadministrator es wieder aktivieren.',
+  },
+  ja: {
+    retired: 'この AI サービスアカウントは廃止済みで、どの組織にも属していないため、再開できません。',
+    no_owner: 'この AI サービスアカウントには、所属組織内に責任者がいません。再開する前に新しい責任者を指定してください。',
+    owner_disabled: 'この AI サービスアカウントの責任者のアカウントは無効になっています。再開する前に、新しい責任者を指定するか、責任者のアカウントを再度有効にしてください。',
+    platform_stop: 'この AI サービスアカウントはプラットフォーム管理者が停止したため、再開できるのはプラットフォーム管理者だけです。',
+  },
+  ko: {
+    retired: '이 AI 서비스 계정은 폐기되어 어떤 조직에도 속하지 않으므로 재개할 수 없습니다.',
+    no_owner: '이 AI 서비스 계정에는 소속 조직 내 책임자가 없습니다. 재개하기 전에 새 책임자를 지정하세요.',
+    owner_disabled: '이 AI 서비스 계정의 책임자 계정이 비활성화되었습니다. 재개하기 전에 새 책임자를 지정하거나 책임자의 계정을 다시 활성화하세요.',
+    platform_stop: '이 AI 서비스 계정은 플랫폼 관리자가 중지했으므로 플랫폼 관리자만 재개할 수 있습니다.',
+  },
+} as const satisfies Record<string, Record<ResumeRefusal, string>>;
+
+const RESUME_REFUSAL_LOCALES = Object.keys(RESUME_REFUSAL_COPY) as (keyof typeof RESUME_REFUSAL_COPY)[];
+
+/**
+ * The language ladder a request names: its `Accept-Language` tags in the
+ * order sent (the Console sends its in-app language alone), quality weights
+ * dropped. The workspace default (the ladder's second rung) is not read at
+ * this door, so a request naming no language here is answered in English.
+ */
+function requestLocales(request: Request): string[] {
+  const header = request.headers.get('accept-language') ?? '';
+  return header.split(',').map((part) => part.split(';')[0]!.trim()).filter((tag) => tag.length > 0 && tag !== '*');
+}
+
+/** `refusal`, carrying its `userMessage` in the request's language. */
+function resumeRefusal(request: Request, refusal: EndpointResult, which: ResumeRefusal): EndpointResult {
+  const locale = pickSentenceLocale(requestLocales(request), RESUME_REFUSAL_LOCALES);
+  const error = { ...refusal.body.error!, userMessage: RESUME_REFUSAL_COPY[locale][which] };
+  return { status: refusal.status, body: { ...refusal.body, error } };
+}
+
 export async function runResumeServiceAccount(
   deps: ServiceAccountLifecycleDeps,
   caller: ServiceAccountCaller,
@@ -285,7 +384,7 @@ export async function runResumeServiceAccount(
   const found = await locate(deps, caller, read.id);
   if (isResult(found)) return found;
   if (!found.isAdministrator) return administratorOnly('resume it');
-  if (!found.organizationId) return retired(read.id);
+  if (!found.organizationId) return resumeRefusal(request, retired(read.id), 'retired');
 
   // Only this family's suspension is an organization administrator's to
   // lift. A ban written any other way (a platform administrator's) is lifted
@@ -296,36 +395,36 @@ export async function runResumeServiceAccount(
     && !isServiceAccountSuspensionReason(found.account.ban_reason)
     && !caller.isPlatformAdmin
   ) {
-    return fail(
+    return resumeRefusal(request, fail(
       403,
       'PERMISSION_DENIED',
       `The AI service account '${read.id}' was stopped by a platform administrator, so only a platform `
         + 'administrator can resume it.',
-    );
+    ), 'platform_stop');
   }
 
   // No agent is left running with nobody accountable: an owner who has left
   // the organization is replaced first.
   const ownerId = str(found.account.accountable_user_id);
   if (!ownerId || (await activeMemberships(found.engine, ownerId, found.nowMs, found.organizationId)).length === 0) {
-    return fail(
+    return resumeRefusal(request, fail(
       409,
       'RESOURCE_CONFLICT',
       `The AI service account '${read.id}' has no accountable owner in its organization. Name a new owner `
         + '(set-owner) before resuming it.',
-    );
+    ), 'no_owner');
   }
   // ...and an owner whose account is disabled, by any door (an
   // administrator's ban, the directory's deactivation), is not accountable
   // either: the one check register and set-owner ask too.
   if (!(await isAccountableOwnerActive(found.engine, ownerId, found.nowMs))) {
-    return fail(
+    return resumeRefusal(request, fail(
       409,
       'RESOURCE_CONFLICT',
       `The accountable owner of the AI service account '${read.id}' is disabled: banned by an administrator, or `
         + 'deactivated by the organization\'s directory. Name a new owner (set-owner), or have the owner\'s account '
         + 're-activated, before resuming it.',
-    );
+    ), 'owner_disabled');
   }
 
   // The one lift of an AI service account's stop the row guard admits

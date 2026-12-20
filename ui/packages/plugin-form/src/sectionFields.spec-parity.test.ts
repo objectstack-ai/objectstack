@@ -145,6 +145,8 @@ const TABLE: Record<string, (f: (def: Record<string, unknown>) => any) => void> 
  * has no runtime destination — and state WHY there is none, since "no row yet"
  * and "no destination" are the two things this list must keep apart. */
 const EXEMPT: Record<string, string> = {
+  acceptedFieldTypes:
+    "The field types a `field-ref` / `field-multi` picker row offers (objectstack#41517). Only the Studio's metadata-form field pickers (app-shell `SchemaForm`) draw a bound object's field catalog and read it; a record form's section entry IS one object field, so `normalizeSectionField` has nothing to filter and no destination for it.",
   publicPicker:
     "A server-side authorization opt-in, not a presentation delta: it gates objectstack's public-lookup route (`GET /forms/:slug/lookup/:field` answers only for a field whose form declaration carries it, `403 LOOKUP_NOT_PUBLIC` otherwise, objectstack#7467), and the public-form resolve route strips undeclared lookup fields from the rendered sections. `normalizeSectionField` builds the runtime widget config for an in-app authenticated form and has NO destination for it — zero read points repo-wide (`grep -rn publicPicker packages/ apps/` is empty) — so mapping it anywhere would invent a client-side meaning for a capability only the server enforces. Reasoned exemption ruled on objectui#4648 (delegated ruling item 5, 2026-08-15); it becomes an implementation card if objectui ever renders anonymous public forms.",
 };

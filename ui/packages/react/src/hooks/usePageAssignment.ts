@@ -6,8 +6,9 @@
  * LICENSE file in the root directory of this source tree.
  *
  * `usePageAssignment` — resolve the record PageSchema that should be rendered
- * for a given object. Walks the metadata cache exposed by `<MetadataProvider>`,
- * keeps the PageSchemas whose `type === 'record'` and `object` matches the
+ * for a given object. Walks the metadata cache exposed by `<MetadataProvider>`
+ * (the object's own pages through `readRecordPages` when the provider offers
+ * it, else the whole page list), keeps the PageSchemas whose `type === 'record'` and `object` matches the
  * requested name, and returns the object's DEFAULT record page among them
  * (`isDefault: true`), else the first of them that is not a print page
  * (a page that declares `print`).
@@ -134,8 +135,21 @@ export function usePageAssignment(
   const [ensured, setEnsured] = useState(false);
   const [ensureError, setEnsureError] = useState<Error | null>(null);
 
+  // The object's own pages, when the provider can answer them narrower than
+  // the whole page list (`MetadataContextValue.readRecordPages`): the app
+  // bundle answers them for an object it holds, and no `/meta/page` list is
+  // read. While they are not in hand the hook waits; it never starts the list
+  // beside them. The `pageName` override keeps its published meaning (the page
+  // with that name, whatever it is): a name the object's pages do not hold is
+  // answered from the whole page list.
+  const recordPages = objectName && meta.readRecordPages ? meta.readRecordPages(objectName) : null;
+  const readsList =
+    !recordPages ||
+    (!!opts.pageName && recordPages.settled && !recordPages.pages.some(p => p?.name === opts.pageName));
+
   useEffect(() => {
     let cancelled = false;
+    if (!readsList) return;
     if (!meta.ensureType) {
       setEnsured(true);
       return;
@@ -157,11 +171,14 @@ export function usePageAssignment(
     return () => {
       cancelled = true;
     };
-  }, [meta]);
+  }, [meta, readsList]);
+
+  // ⛔ `meta.pages` is read only on the list path: reading it starts the list.
+  const listedPages = readsList ? meta.pages : recordPages!.pages;
 
   const matched = useMemo(() => {
     if (!objectName && !opts.pageName) return null;
-    const pages: any[] = Array.isArray(meta.pages) ? meta.pages : [];
+    const pages: any[] = Array.isArray(listedPages) ? listedPages : [];
     if (!pages.length) return null;
 
     // Explicit page name override wins.
@@ -246,7 +263,7 @@ export function usePageAssignment(
       ?? candidates.find(p => !declaresPrint(p))
       ?? null
     );
-  }, [meta.pages, objectName, opts.pageName, opts.recordType, opts.profile, opts.app, opts.formFactor]);
+  }, [listedPages, objectName, opts.pageName, opts.recordType, opts.profile, opts.app, opts.formFactor]);
 
   // Discriminate by `kind`: full pages populate `page`, slotted pages
   // populate `slots`. Missing `kind` defaults to 'full' for backwards
@@ -262,8 +279,8 @@ export function usePageAssignment(
   return {
     page,
     slots,
-    loading: meta.loading || !ensured,
-    error: ensureError ?? meta.error ?? null,
+    loading: meta.loading || (readsList ? !ensured : !recordPages!.settled),
+    error: (readsList ? ensureError : null) ?? meta.error ?? null,
   };
 }
 

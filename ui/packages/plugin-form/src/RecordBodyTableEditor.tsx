@@ -270,16 +270,24 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
     return () => { cancelled = true; };
   }, [dataSource, objectName]);
 
+  // objectstack#41414 — the table's totals column and form factor are the
+  // placing group's (`fieldGroups[].amountField` / `inlineEdit`), the one
+  // place they are written since spec 19.1.0 retired the FK's keys.
+  const parentFieldGroups = (record?.objectSchema as { fieldGroups?: unknown } | undefined)?.fieldGroups;
   const derived = useMemo(() => {
     if (!childSchema || !parentObject) return null;
     try {
-      return deriveDetail(objectName, childSchema as any, parentObject, { booleanLabel, relationshipField });
+      return deriveDetail(objectName, childSchema as any, parentObject, {
+        booleanLabel,
+        relationshipField,
+        parentFieldGroups,
+      });
     } catch {
       return null;
     }
     // Keyed on the two WORDS, not on `booleanLabel` (a new function each render).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [childSchema, parentObject, objectName, relationshipField, booleanTrue, booleanFalse]);
+  }, [childSchema, parentObject, parentFieldGroups, objectName, relationshipField, booleanTrue, booleanFalse]);
 
   // The lines as stored, read once per edit session (the editor mounts with it).
   useEffect(() => {
@@ -432,8 +440,8 @@ export const RecordBodyTableEditor: React.FC<RecordBodyTableEditorProps> = ({ ob
               parentHandLocked ? lockColumnsByParentHandLock(derived.columns as GridColumn[]) : (derived.columns as GridColumn[]),
               { perms, objectName, mode: 'edit' },
             ),
-            // The FK's declared `inlineAmountField`, never a derived column:
-            // no declaration, no totals line (ruling 7720512413).
+            // The placing group's declared `amountField`, never a derived
+            // column: no declaration, no totals line (ruling 7720512413).
             totalField: derived.amountField,
             sortField: derived.sortField,
             // The record's hand lock withholds add (and Duplicate), remove and

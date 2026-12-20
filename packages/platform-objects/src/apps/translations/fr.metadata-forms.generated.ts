@@ -136,6 +136,42 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Lignes initiales",
         helpText: "Nombre de lignes vides dont le tableau dispose à l’ouverture du formulaire de création de l’enregistrement parent, par exemple 1 pour une commande qui a toujours besoin d’une ligne. Chaque ligne part des valeurs par défaut de l’objet enfant et n’est enregistrée que si quelqu’un la remplit. Le formulaire de modification affiche les lignes enregistrées et n’en ajoute aucune. Autorisé uniquement avec « Liste associée »."
       },
+      "fieldGroups.tableColumns": {
+        label: "Colonnes du tableau",
+        helpText: "Les colonnes du tableau sur la page de détail de l'enregistrement, en noms de champs de l'objet enfant, dans l'ordre (par ex. product, quantity, amount). Les libellés et formats viennent des champs de l'enfant. L'onglet de la liste garde les colonnes définies dans Listes associées. Non défini : ces colonnes, sinon celles de l'enfant. Autorisé uniquement avec Liste associée."
+      },
+      "fieldGroups.formColumns": {
+        label: "Colonnes du formulaire",
+        helpText: "Les colonnes de la grille que les formulaires de création et de modification du parent dessinent pour l'enfant, dans l'ordre d'affichage. Une entrée qui ne nomme qu'un champ en reprend le type, les options et les règles ; les autres clés de colonne s'écrivent dans le code source. Non défini : celles dérivées des champs de l'enfant. Autorisé uniquement avec Liste associée."
+      },
+      "fieldGroups.formColumns.name": {
+        label: "Nom",
+        helpText: "Champ de l'objet enfant que la colonne affiche et modifie (par ex. quantity)."
+      },
+      "fieldGroups.formColumns.label": {
+        label: "Libellé",
+        helpText: "En-tête de colonne. Non défini : le libellé du champ."
+      },
+      "fieldGroups.formColumns.width": {
+        label: "Largeur",
+        helpText: "Largeur fixe de la colonne en pixels. Non défini : selon le type de cellule."
+      },
+      "fieldGroups.formColumns.defaultHidden": {
+        label: "Masqué par défaut",
+        helpText: "La colonne commence dans le sélecteur de colonnes de la grille plutôt qu'à l'écran ; l'utilisateur peut l'afficher. La colonne d'un champ obligatoire est toujours affichée."
+      },
+      "fieldGroups.inlineEdit": {
+        label: "Modification en ligne",
+        helpText: "Comment les formulaires du parent modifient l'enfant : une grille modifiable, ou une liste dont les lignes ouvrent le formulaire complet de l'enfant. Non défini : la grille. Autorisé uniquement avec Liste associée.",
+        options: {
+          grid: "Grille — modifier les lignes dans le tableau",
+          form: "Formulaire — ouvrir chaque ligne dans le formulaire de l'enfant"
+        }
+      },
+      "fieldGroups.amountField": {
+        label: "Champ de montant",
+        helpText: "Le champ de l'enfant (numérique ou devise) que le tableau totalise sous ses lignes, dans les formulaires du parent et l'état de modification de la page d'enregistrement. Non défini : aucun total. Autorisé uniquement avec Liste associée."
+      },
       "fieldGroups.collapse": {
         label: "Réduire",
         helpText: "Indique si la section peut être réduite. Le formulaire de saisie applique le réglage tel quel. Sur la page d’enregistrement par défaut, le lecteur peut réduire chaque groupe titré ; le réglage n’y fixe que l’état initial : Collapsed commence réduit, les autres ouverts. Non défini : non.",
@@ -1008,41 +1044,9 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Colonnes de la liste associée",
         helpText: "Colonnes de la liste associée de cette relation sur la page de détail du parent, sous forme de noms de champs de cet objet (l’enfant), par ex. name, status. Non défini : dérivées de l’objet enfant. Noms uniquement — les libellés, types de cellule et formats proviennent des définitions de champs de l’enfant."
       },
-      inlineEdit: {
-        label: "Inline Edit",
-        helpText: "How the parent's form edits this child's rows when a field group of the parent names this child (fieldGroups[].relatedList). Unset: Grid, whatever this object's fields.",
-        options: {
-          grid: "Grille (modifier les lignes dans un tableau)",
-          form: "Formulaire (ouvrir chaque ligne dans son formulaire complet)"
-        }
-      },
       inlineTitle: {
         label: "Titre en ligne",
         helpText: "Titre de la grille maître-détail en ligne sur l’enregistrement parent."
-      },
-      inlineColumns: {
-        label: "Colonnes en ligne",
-        helpText: "Colonnes de la grille en ligne sur le formulaire du parent, dans l’ordre d’affichage ; utilisées uniquement lorsqu’un groupe de champs du parent désigne cet objet enfant (fieldGroups[].relatedList). Non défini : dérivées des champs modifiables de cet objet, et au-delà de six, les suivantes démarrent dans le sélecteur de colonnes de la grille. Une entrée qui ne désigne qu’un champ reprend le type, les options et les règles de ce champ ; les autres clés de colonne, à commencer par type, s’écrivent dans la source."
-      },
-      "inlineColumns.name": {
-        label: "Nom",
-        helpText: "Champ de cet objet (l’enfant) que la colonne affiche et modifie (par ex. quantity). Rien ne le vérifie lors de l’enregistrement ou de la publication : un nom qui n’est pas un champ de cet objet produit une simple colonne de texte."
-      },
-      "inlineColumns.label": {
-        label: "Libellé",
-        helpText: "En-tête de colonne. Non défini : le libellé propre au champ."
-      },
-      "inlineColumns.width": {
-        label: "Largeur",
-        helpText: "Largeur de colonne fixe en pixels. Non défini : dimensionnée selon le type de cellule, les colonnes de texte s’ajustant et les colonnes numériques, de date et de sélection restant étroites."
-      },
-      "inlineColumns.defaultHidden": {
-        label: "Masquée par défaut",
-        helpText: "Placer la colonne au départ dans le sélecteur de colonnes de la grille plutôt qu’à l’écran ; l’utilisateur peut l’afficher. Une colonne dont le champ est obligatoire est toujours affichée."
-      },
-      inlineAmountField: {
-        label: "Champ de montant en ligne",
-        helpText: "Champ numérique enfant additionné pour le total de la grille en ligne."
       },
       expression: {
         label: "Expression",

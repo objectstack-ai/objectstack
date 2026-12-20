@@ -21,7 +21,7 @@
           "call": "POST /api/v1/packages",
           "body": {
             "manifest": {
-              "id": "com.objectstack.qa.feeds",
+              "id": "com.qa.feeds",
               "name": "QA feeds fixture",
               "version": "1.0.0",
               "type": "app",
@@ -29,12 +29,12 @@
             },
             "enableOnInstall": true
           },
-          "expect": "2xx with the installed package echoed back, manifest.namespace 'qafeeds'. The namespace is DECLARED on purpose: every object a package defines must be named NS_SHORT, and a manifest that declares none gets one derived from the id's last segment ('feeds'), under which step 2 answers 422 NAMESPACE_PREFIX. It is NOT 'qa': attachments-storage's qa-scratch-authz package owns 'qa', and a namespace has one owner per boot, so a second 'qa' install answers NAMESPACE_CONFLICT. With 'qafeeds' this recipe co-installs on one boot with qa-scratch-authz ('qa') and qa-media-constraints ('qamedia'), which is a supported run shape. A re-run against a live DB 409s on the duplicate id — send `overwrite: true` deliberately rather than adding it by reflex (the guard exists so a second install never silently clobbers the first).",
+          "expect": "2xx with the installed package echoed back, manifest.namespace 'qafeeds'. The id is not under com.objectstack.: that prefix is the platform's own, and this door refuses an author's id under it 400 INVALID_REQUEST (packages/metadata-core/src/platform-reserved-markers.ts#PLATFORM_PACKAGE_ID_PREFIX; QA runs #41870 and #41871, at ce0c0e20 met it on the recipe's earlier id com.objectstack.qa.feeds). The namespace is DECLARED on purpose: every object a package defines must be named NS_SHORT, and a manifest that declares none gets one derived from the id's last segment ('feeds'), under which step 2 answers 422 NAMESPACE_PREFIX. It is NOT 'qa': attachments-storage's qa-scratch-authz package owns 'qa', and a namespace has one owner per boot, so a second 'qa' install answers NAMESPACE_CONFLICT. With 'qafeeds' this recipe co-installs on one boot with qa-scratch-authz ('qa') and qa-media-constraints ('qamedia'), which is a supported run shape. A re-run against a live DB 409s on the duplicate id — send `overwrite: true` deliberately rather than adding it by reflex (the guard exists so a second install never silently clobbers the first).",
           "source": "POST /api/v1/packages is the dispatcher install route (packages/rest/src/rest-route-ledger.ts#packages note; client `packages.install`); the body shape { manifest, enableOnInstall?, overwrite? } is URL- and body-pinned in packages/client/src/client.test.ts. Namespace derivation and the prefix judge: packages/spec/src/kernel/namespace-prefix.ts#deriveNamespaceFromPackageId and #validateObjectNamespacePrefix; one owner per namespace: packages/objectql/src/registry.ts#NamespaceConflictError"
         },
         {
           "step": 2,
-          "call": "PUT /api/v1/meta/object/qafeeds_nofeeds?package=com.objectstack.qa.feeds",
+          "call": "PUT /api/v1/meta/object/qafeeds_nofeeds?package=com.qa.feeds",
           "body": {
             "name": "qafeeds_nofeeds",
             "label": "QA No Feeds",
@@ -54,7 +54,7 @@
           "source": "`enable.feeds` is the #2707 opt-out, default true (packages/spec/src/data/object.zod.ts#Record: 'Record comments/collaboration feed. Default on; explicit false hides the feed UI and rejects any write that makes a comment target this object (403 FEEDS_DISABLED) — a new comment and an update that re-threads an existing one alike'). `sharingModel` is a TOP-LEVEL object key, enum ['private','public_read','public_read_write','controlled_by_parent'] (packages/spec/src/data/object.zod.ts#sharingModel; ADR-0090 D4 — re-pointed #18104: query is not a key this schema declares, and sharingModel is the key this sentence is about). `?package=` is read as `query.package` and threaded to saveMetaItem as packageId (packages/runtime/src/domains/meta.ts)"
         }
       ],
-      "teardown": "DELETE /api/v1/packages/com.objectstack.qa.feeds (client `packages.uninstall`, ledgered at rest-route-ledger.ts) — or simply discard the run's own file DB, which is the cheaper path and the one a boot on its own port and DB makes free. Any throwaway qafeeds_nofeeds record and any sys_comment row created against it go with the package.",
+      "teardown": "DELETE /api/v1/packages/com.qa.feeds (client `packages.uninstall`, ledgered at rest-route-ledger.ts) — or simply discard the run's own file DB, which is the cheaper path and the one a boot on its own port and DB makes free. Any throwaway qafeeds_nofeeds record and any sys_comment row created against it go with the package.",
       "knownGaps": [
         "The recipe lands the OBJECT only. Each probe inserts its own throwaway qafeeds_nofeeds record inline (it needs that record's id in the thread_id), exactly as attachments-storage's clause 5 does with qa_nofiles — no standing rows here.",
         "This recipe provisions the SERVER-side probe target. The `feeds:false must HIDE the panel` half of the negative is a console/objectui assertion: to score it, navigate to the qafeeds_nofeeds record detail and confirm no discussion panel mounts and no sys_comment fetch is issued. If the console has no route for a scratch object in the running build, record that half blocked(fixture) and score the two API clauses — do not infer the UI half from the API refusal."
@@ -77,7 +77,7 @@
           "call": "POST /api/v1/marketplace/install-local",
           "body": {
             "manifest": {
-              "id": "com.objectstack.qaact.specimen",
+              "id": "com.qaact.specimen",
               "namespace": "qaact",
               "name": "QA action placement specimen",
               "version": "1.0.0",
@@ -114,7 +114,7 @@
               ]
             }
           },
-          "expect": "200 {success: true, data: {manifestId: 'com.objectstack.qaact.specimen', hotLoaded: true, …}}. The `visible` names a root variable no predicate scope binds, so it parses and then throws `Unknown variable` at evaluation; the install door does not judge it. qaact_control declares the same locations and no predicate, so it is the positive control for both halves: wherever it renders, the package's actions reach that surface. A re-run over a live ledger is a managed RE-install: run the teardown first",
+          "expect": "200 {success: true, data: {manifestId: 'com.qaact.specimen', hotLoaded: true, …}}. The id is not under com.objectstack.: the install-local door refuses an author's manifest under the platform's own prefix (packages/metadata-core/src/platform-reserved-markers.ts#PLATFORM_PACKAGE_ID_PREFIX, read by packages/cloud-connection/src/marketplace-install-local-plugin.ts; the recipe's earlier id was com.objectstack.qaact.specimen). The `visible` names a root variable no predicate scope binds, so it parses and then throws `Unknown variable` at evaluation; the install door does not judge it. qaact_control declares the same locations and no predicate, so it is the positive control for both halves: wherever it renders, the package's actions reach that surface. A re-run over a live ledger is a managed RE-install: run the teardown first",
           "source": "packages/cloud-connection/src/marketplace-install-local-plugin.ts#MarketplaceInstallLocalPlugin (the inline-manifest branch, registered through the kernel's `manifest` service as marketplace code)"
         },
         {
@@ -130,7 +130,7 @@
           "source": "ui/packages/react/src/hooks/useExpression.ts#useCondition (the throwOnError leg every action `visible` takes: a throwing predicate hides and warns once)"
         }
       ],
-      "teardown": "DELETE /api/v1/marketplace/install-local/com.objectstack.qaact.specimen → 200 with a cleanups list; showcase_task serves its stock actions again. Mandatory even on a throwaway DB (requires[3]); then stop the boot and the console dev server by their recorded PIDs",
+      "teardown": "DELETE /api/v1/marketplace/install-local/com.qaact.specimen → 200 with a cleanups list; showcase_task serves its stock actions again. Mandatory even on a throwaway DB (requires[3]); then stop the boot and the console dev server by their recorded PIDs",
       "knownGaps": [
         "Task Detail's page:header, its ⋯ overflow and its quick-actions bar render the action ids the page lists (examples/app-showcase/src/ui/pages/task-detail.page.ts), so no bound action reaches them: QA Control is absent there too (measured, #26625), and those three surfaces are no evidence for either half. The specimen's evidence comes from the list row menu and the Project Detail Related-tab row menus, where QA Control renders. The list toolbar showed none of the three, but the control declares no list location (it declares record: the record page and each list row), so that surface has no positive control in this recipe",
         "Proven by one live run (#26625, main 1708115e2f). The action names carry the namespace prefix (qaact_); an unprefixed name was not measured",
@@ -340,7 +340,7 @@
       "title": "Create → read → update → delete a record through the console UI",
       "since": "v15",
       "status": "active",
-      "revision": 23,
+      "revision": 24,
       "priority": "P0",
       "surface": "browser",
       "personas": [
@@ -361,15 +361,15 @@
         ]
       },
       "steps": [
-        "sign in as seeded admin; open Accounts via its nav entry (/_console/apps/com.example.showcase/showcase_account) — it sits in the Data Model group, which may render collapsed: expand it first",
+        "sign in as seeded admin; open Accounts via its nav entry (/_console/apps/com.example.showcase/showcase_account) — it sits in the Data Model group, which may render collapsed: expand it first. The list reads \"Accounts (Success Overlay)\": the showcase's object extension overlays the label (examples/app-showcase/src/data/extensions/account.extension.ts), so identify the object by its name showcase_account, not by the plain label (QA runs #41870 and #41871, at ce0c0e20)",
         "click New; fill name with a distinctive value (os-qa-<runid>), status=active, and industry: the create form opens with Industry already on Technology (its option is default:true, examples/app-showcase/src/data/objects/account.object.ts), so pick another value if the run wants the field to carry a choice of its own; leave website empty; submit — the create form's button reads 'Create', not 'Save' (ui/packages/plugin-form: form.create / form.update). After the create the console lands on the NEW RECORD's page, not on the list (ui/packages/app-shell/src/console/AppContent.tsx, the objectstack#2604 save invariant: create takes you to the record), so acceptance[3]'s list read at create needs an explicit navigation back to the list and a reload",
-        "capture the create request/response (expect POST /api/v1/data/showcase_account). The payload also carries the select defaults of fields the step leaves untouched — sales_region:'amer' (its AMER option is default:true, examples/app-showcase/src/data/objects/account.object.ts) — so expect that key in the body you diff (QA run #24556)",
+        "capture the create request/response: the account's create form carries its body tables, so the create goes out as one POST /api/v1/batch, one transaction, not as POST /api/v1/data/showcase_account (ui/packages/plugin-form/src/MasterDetailForm.tsx, submitViaBatch; QA runs #41870 and #41871, at ce0c0e20); listen for both and read the account row's write out of the batch. The payload also carries the select defaults of fields the step leaves untouched — sales_region:'amer' (its AMER option is default:true, examples/app-showcase/src/data/objects/account.object.ts) — so expect that key in the body you diff (QA run #24556)",
         "re-read server-side: GET /api/v1/data/showcase_account?$filter=[[\"name\",\"=\",\"os-qa-<runid>\"]] — field-by-field vs the submitted payload",
         "open the record detail; edit exactly one field, annual_revenue, to a new positive number; submit it: the record page's Edit opens the page's edit state, whose button reads 'Save' (sys_record_edit_save in ui/packages/app-shell/src/views/RecordDetailView.tsx; 'Update', form.update, labels a form opened in a modal or drawer, not this page). Capture the save's write: PATCH /api/v1/data/showcase_account/<id> when the edit state carries the record alone, or one POST /api/v1/batch, one transaction, when it carries the page's body tables too (ui/packages/app-shell/src/views/recordEditState.tsx), so listen for both (QA run #38417, at ff69bcab, watched only the data route and caught no write); re-read the full row via GET /api/v1/data/showcase_account/<id>. annual_revenue is the field because showcase_account has no rule-free TEXT field the later steps can spare: `name` is the key steps[3] and steps[8] filter on, and tax_id, billing_email and churn_reason are each judged by a validation rule (account.object.ts: tax_id_format, billing_email_format, churn_reason_consistency); annual_revenue carries none (its only constraint is the field's min 0). ⛔ Not `hq`: it is a location field (Field.location), whose input takes 'latitude, longitude', and text that is not a coordinate pair clears the stored value while the save still reports success (#32139) — a defect of its own, not this clause's subject",
         "read the record's field-change history on the record page's timeline stream, under its Changes chip (变更). Record page v3 draws no tab named History at any width (#27055). The stream's whole face, with its chips, is the Activity (动态) tab of the record's tab row — Details (详情), one tab per related list in its order (an empty one muted, with no number), Attachments, Approvals (while a request exists), then Activity (动态) last with its count, the tabs that do not fit folded into its 'More N' (更多 N) dropdown (ui/packages/plugin-detail/src/RecordPageColumns.tsx, the tab row; ui/packages/plugin-detail/src/RecordTabRow.tsx; #35595). showcase_account's 'primary' Invoices and Projects tables sit among its details, so its full page never pins the details in a left column (ui/packages/plugin-detail/src/synth/recordPageColumns.ts#recordPagePinsDetails, #35890): the tab row, 详情 first, at every width. Open the stream from its Activity tab or by ?related=timeline (#27524); the right rail and its 最近动态 card are retired (#35890). The stream can lag the update line until a fresh read (QA run #28545): read the change lines on the Activity tab after a reload. Screenshot first, then read the change lines",
         "clone the record: POST /api/v1/data/showcase_account/<id>/clone (optionally with {overrides:{name:'os-qa-<runid>-clone'}}); capture the 201 result (new id ≠ source, sourceId, record); re-read the clone via GET /api/v1/data/showcase_account/<new id>",
         "RLS probe on clone: as a persona WITHOUT read on the source row (a permission-zoo persona, or a non-owner under owner-RLS), POST the same clone route and capture the refusal — expect 404 RECORD_NOT_FOUND, never a silent duplicate (record blocked(fixture) if no non-reading persona is bound on this boot)",
-        "delete via the record header's 'More actions' (⋯) menu → Delete (the menu also holds Refresh / Add to favorites / Share; detail.moreActions), or the list row's menu; confirm the dialog; re-read via the filtered GET. ⚠️ If clause 7's recipe gave the member an own-row invoice pointing at THIS account, the delete answers 409 DELETE_RESTRICTED: the invoice's account lookup is required, and the engine turns a required set_null into restrict (packages/objectql/src/engine.ts). Point that invoice at a seeded account instead (the recipe's step 5 says so)",
+        "delete via the record header's 'More actions' (⋯) menu → Delete (the menu holds Refresh / Share / Change Owner / Delete; favoriting is the header's star, not a menu row; detail.moreActions; QA runs #41870 and #41871, at ce0c0e20), or the list row's menu; confirm the dialog; re-read via the filtered GET. ⚠️ If clause 7's recipe gave the member an own-row invoice pointing at THIS account, the delete answers 409 DELETE_RESTRICTED: the invoice's account lookup is required, and the engine turns a required set_null into restrict (packages/objectql/src/engine.ts). Point that invoice at a seeded account instead (the recipe's step 5 says so)",
         "reload the list view and confirm final state"
       ],
       "acceptance": [
@@ -574,6 +574,12 @@
           "date": "2026-11-29",
           "change": "steps[4] re-pointed (stale text, card #38426; QA run #38417, at ff69bcab). The record page's Edit opens the page's edit state, whose button reads 'Save' (RecordDetailView.tsx sys_record_edit_save), not 'Update'; and its write is a PATCH of the record alone or one POST /api/v1/batch when the edit state carries the page's body tables (recordEditState.tsx), so a runner listens for both. No clause changed: acceptance[1] is still scored on the full-row reads. Read from source at base 0c1b2ffe; no product change",
           "ref": "#38426"
+        },
+        {
+          "revision": 24,
+          "date": "2026-12-19",
+          "change": "steps[0] notes the list's overlaid label \"Accounts (Success Overlay)\"; steps[2]: the create goes out as POST /api/v1/batch, not POST /api/v1/data/showcase_account; steps[8]: the header ⋯ menu is Refresh / Share / Change Owner / Delete, and favoriting is the star. QA runs #41870 and #41871, at ce0c0e20; re-read against main at 4cbf301e (account.extension.ts pluralLabel, MasterDetailForm.tsx submitViaBatch). Parked on #41775 by comment 7828266788",
+          "ref": "#41775"
         }
       ]
     },
@@ -1439,7 +1445,7 @@
       "title": "Grid-level conditional rules: row-scoped requiredWhen and parent-scoped readonlyWhen in the inline line-item grid",
       "since": "v16",
       "status": "active",
-      "revision": 11,
+      "revision": 12,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -1456,7 +1462,7 @@
         ]
       },
       "steps": [
-        "open INV-1002 (draft) — the inline Line Items grid renders via inlineEdit: 'grid'",
+        "open INV-1002 (draft) — the inline Line Items grid renders via inlineEdit: 'grid' on the showcase_invoice field group that places the lines",
         "on one line, raise quantity to 120 with description empty; observe the description cell flag required ON THAT ROW; screenshot",
         "confirm a second line with quantity 1 stays unflagged and editable (per-row evaluation). On INV-1002 this is the seeded second line with a distinct stored position (fixtures.requires); if it is not there, add it over the data API with its invoice, product, quantity, unit_price and position 1 — no amount, which the server computes (fixtures.requires[1]) — before opening the invoice",
         "attempt to save the batch with the flagged description still empty; capture the block; then fill it and save; capture the batch request",
@@ -1579,7 +1585,8 @@
           "date": "2026-10-31",
           "change": "fixtures.requires[1], steps[2], steps[5] and acceptance[2] (clause and verify) corrected. From QA run #27438 (W3-C2b, at c4c515ad; wave anchor #27377, wave-3 accuracy slice S1). A line's amount is server-computed: the stored field's expression runs on every insert and update, so a line staged over the data API with no amount stores quantity × unit_price (the run measured 29.99), and the old 'computed in the client and stored as sent' note was wrong. A stored-paid invoice has Edit disabled (userActions.edit.disabledWhen), so 'flip to paid and save, then flip back' cannot be driven: the lock and unlock are now driven on the unsaved header Status in the open edit form. Read at base a0f865491d: invoice.object.ts (the amount expression and its comment, userActions). The clauses' contracts are unchanged, and clause 2 now also rules out a save between the states",
           "ref": "#27438"
-        }
+        },
+        { "revision": 12, "date": "2026-12-19", "change": "steps[0] names the field group that places the lines as the carrier of inlineEdit: a relationship field's inlineEdit, inlineColumns and inlineAmountField retired in spec 19.1.0 (the placing group carries them). The clauses are unchanged", "ref": "#41414" }
       ]
     },
     {
@@ -1720,7 +1727,7 @@
       "title": "Master + line items save as one atomic batch, with server-side roll-up",
       "since": "v16",
       "status": "active",
-      "revision": 11,
+      "revision": 12,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -1729,7 +1736,7 @@
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "showcase_invoice + showcase_invoice_line with inlineEdit: 'grid' on the master_detail field (examples/app-showcase/src/data/objects/invoice.object.ts) — every New/Edit Invoice form renders the editable Line Items grid",
+          "showcase_invoice + showcase_invoice_line with inlineEdit: 'grid' on the showcase_invoice field group that places the lines (examples/app-showcase/src/data/objects/invoice.object.ts) — every New/Edit Invoice form renders the editable Line Items grid",
           "seeded products for the catalog lookup (SKUs incl. SERVICE-HR, WIDGET-A; picking one auto-fills description + unit_price)"
         ],
         "knownGaps": [
@@ -1806,7 +1813,7 @@
       },
       "source": [
         "#3358 §4",
-        "examples/app-showcase/src/data/objects/invoice.object.ts#inlineEdit (inlineEdit grid, amount expression, total summary)",
+        "examples/app-showcase/src/data/objects/invoice.object.ts#inlineEdit (the lines group's inlineEdit grid, amount expression, total summary)",
         "examples/app-showcase/src/data/seed/index.ts (product catalog rows)"
       ],
       "history": [
@@ -1875,7 +1882,8 @@
           "date": "2026-11-20",
           "change": "the record page's edit state (#35599) saves through the same batch door: steps[7] and [8], acceptance[6] and negative[2] added for it, and automated.ref names its two unit pins. The form clauses above are unchanged",
           "ref": "#35599"
-        }
+        },
+        { "revision": 12, "date": "2026-12-19", "change": "fixtures.requires[0] and source[1] name the field group that places the lines as the carrier of inlineEdit: a relationship field's inlineEdit, inlineColumns and inlineAmountField retired in spec 19.1.0 (the placing group carries them). The clauses are unchanged", "ref": "#41414" }
       ]
     },
     {
@@ -3805,7 +3813,7 @@
       "title": "Record discussion: an @mention comment reconciles optimistically, persists to sys_comment, interleaves with activity, pings the mentioned user's bell — and the feed filter shows exactly each mode's subset without dropping author-extended activity",
       "since": "v16",
       "status": "active",
-      "revision": 16,
+      "revision": 17,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -3844,7 +3852,7 @@
         "control for both probes — repeat the same two calls against a feeds-ENABLED parent (the seeded showcase record used above) and confirm they SUCCEED. A 403 that also fires on the enabled parent is measuring access, not the capability gate, and neither clause may be scored from it",
         "FEED FILTER — the four FeedFilterMode values are offered by an authored record:discussion panel, not by the default record page, whose timeline stream has its own chips All / Activity / Discussion / Changes (record page v3, ui/packages/plugin-detail/src/recordTimelineStream.ts TIMELINE_STREAM_FILTERS). Drive it on a showcase_project record, whose Project Detail page ends in a record:discussion panel (examples/app-showcase/src/ui/pages/project-detail.page.ts): post one comment there and make one attributable edit, then cycle the panel's filter control through every value it offers, screenshotting each state before reading the rendered rows. It offers changes_only only on an object with field history (getFilterOptions, ui/packages/plugin-detail/src/RecordActivityTimeline.tsx), and showcase_project has none, so on stock the panel offers three: all, comments_only, tasks_only (see acceptance[7])",
         "OPEN-VOCABULARY probe — plant an author-EXTENDED activity type: sys_activity narrows apiMethods to ['get','list'] (sys-activity.object.ts), so a direct POST is refused BY DESIGN — the sanctioned channel is a scratch object declaring activityMilestones[].type with a custom value (ADR-0052 §5b.2, forwarded verbatim) whose milestone the run then triggers; if that authoring is unavailable on the boot under test, score the clause from the unit pin ui/packages/plugin-detail/src/renderers/__tests__/recordActivityFeed.test.ts and record the substitution",
-        "RECIPIENT READ GATE (acceptance[9]) — on a stock `single` boot with fixtures.requires[2]. The stock boot's audience posture is invite_only, so POST /api/v1/auth/sign-up/email answers 403 SELF_REGISTRATION_CLOSED: the admin mints the member with POST /api/v1/auth/admin/create-user (it lands in the default organization with mustChangePassword true), and the member signs in, calls POST /api/v1/auth/change-password and signs in again. Prove the member reads sys_comment: GET /api/v1/data/sys_comment as the member answers 200 (member_default grants it, fixtures.requires[2]); only if it answers 403, grant it as the walled leg's item (4) below does. Without the read every mention below is withheld, the account comment's included, and the leg measures nothing. sys_comment.mentions is a JSON-STRING field (a textarea, packages/plugins/plugin-audit/src/objects/sys-comment.object.ts): send it as a string such as \"[\\\"USER_ID\\\"]\", since an array body answers 400 'expected a string, received an array'. Create the two records as admin first: POST /api/v1/data/showcase_private_note {title} (its required field is title; it has no name field, examples/app-showcase/src/data/objects/private-note.object.ts) and POST /api/v1/data/showcase_account {name}. First prove the member's access as the member (GET /api/v1/data/showcase_private_note/ID answers 404, GET /api/v1/data/showcase_account/ID answers 200) and read the member's and the admin's GET /api/v1/notifications. As admin, POST /api/v1/data/sys_comment on the note's thread (thread_id 'showcase_private_note:ID') with mentions naming the member by user id, then a second comment there naming the member by email, then one on the account's thread naming the member by user id and the admin itself. Re-read both inboxes and count the rows of type collab.mention per comment (each row's body is the comment's preview). WALLED LEG, on the group-posture boot of fixtures.requires[2] (#26625), as the seeded admin, the platform owner: (1) POST /api/v1/auth/sign-in/email and keep the session's activeOrganizationId, organization A; (2) POST /api/v1/auth/organization/create {name: 'QA Mention Org B', slug: a fresh one per run} → organization B, then POST /api/v1/auth/organization/set-active {organizationId: B}; (3) POST /api/v1/auth/admin/create-user {email, password, name} → the user lands in B as member with mustChangePassword true; (4) prove the user reads sys_comment (member_default grants it; GET /api/v1/data/sys_comment as the user answers 200) and, only on a boot where it answers 403, grant it: POST /api/v1/packages {manifest: {id: 'com.objectstack.qamention.walled', name: 'QA walled mention fixture', version: '1.0.0', type: 'app', namespace: 'qamention'}, enableOnInstall: true} (201), PUT /api/v1/meta/permission/qamention_comment_reader?package=com.objectstack.qamention.walled {name: 'qamention_comment_reader', label: 'QA mention comment reader', objects: {sys_comment: {allowRead: true}}} (200, saved env-wide), POST /api/v1/data/sys_user_permission_set {user_id, permission_set: 'qamention_comment_reader'} (201); (5) the user signs in, calls POST /api/v1/auth/change-password, signs in again, and proves the grant: GET /api/v1/data/sys_comment answers 200; (6) CONTROL in B: as admin, POST /api/v1/data/showcase_account {name} (organization_id B), confirm the user reads it (200), then POST /api/v1/data/sys_comment on its thread with mentions naming the user by id: the user's inbox gains exactly one collab.mention whose actionUrl names that account. A control that gains nothing means the user cannot read comments and the leg below measures nothing; (7) set-active A, POST /api/v1/data/showcase_account {name} (organization_id A), confirm the user's read of it answers 404 RECORD_NOT_FOUND, then post one comment on its thread naming the user by id and one naming them by email; (8) re-read the user's and the admin's inboxes: no new collab.mention for either comment, and the boot log carries '[audit] mention notification withheld' with reason cannot_read_source, the user id and each comment's id. Teardown: stop the boot (--fresh discards its DB; no repo file is touched)"
+        "RECIPIENT READ GATE (acceptance[9]) — on a stock `single` boot with fixtures.requires[2]. The stock boot's audience posture is invite_only, so POST /api/v1/auth/sign-up/email answers 403 SELF_REGISTRATION_CLOSED: the admin mints the member with POST /api/v1/auth/admin/create-user (it lands in the default organization with mustChangePassword true), and the member signs in, calls POST /api/v1/auth/change-password and signs in again. Prove the member reads sys_comment: GET /api/v1/data/sys_comment as the member answers 200 (member_default grants it, fixtures.requires[2]); only if it answers 403, grant it as the walled leg's item (4) below does. Without the read every mention below is withheld, the account comment's included, and the leg measures nothing. sys_comment.mentions is a JSON-STRING field (a textarea, packages/plugins/plugin-audit/src/objects/sys-comment.object.ts): send it as a string such as \"[\\\"USER_ID\\\"]\", since an array body answers 400 'expected a string, received an array'. Create the two records as admin first: POST /api/v1/data/showcase_private_note {title} (its required field is title; it has no name field, examples/app-showcase/src/data/objects/private-note.object.ts) and POST /api/v1/data/showcase_account {name}. First prove the member's access as the member (GET /api/v1/data/showcase_private_note/ID answers 404, GET /api/v1/data/showcase_account/ID answers 200) and read the member's and the admin's GET /api/v1/notifications. As admin, POST /api/v1/data/sys_comment on the note's thread (thread_id 'showcase_private_note:ID') with mentions naming the member by user id, then a second comment there naming the member by email, then one on the account's thread naming the member by user id and the admin itself. Re-read both inboxes and count the rows of type collab.mention per comment (each row's body is the comment's preview). WALLED LEG, on the group-posture boot of fixtures.requires[2] (#26625), as the seeded admin, the platform owner: (1) POST /api/v1/auth/sign-in/email and keep the session's activeOrganizationId, organization A; (2) POST /api/v1/auth/organization/create {name: 'QA Mention Org B', slug: a fresh one per run} → organization B, then POST /api/v1/auth/organization/set-active {organizationId: B}; (3) POST /api/v1/auth/admin/create-user {email, password, name} → the user lands in B as member with mustChangePassword true; (4) prove the user reads sys_comment (member_default grants it; GET /api/v1/data/sys_comment as the user answers 200) and, only on a boot where it answers 403, grant it: POST /api/v1/packages {manifest: {id: 'com.qamention.walled', name: 'QA walled mention fixture', version: '1.0.0', type: 'app', namespace: 'qamention'}, enableOnInstall: true} (201) (not an id under com.objectstack., the platform's own prefix, which POST /api/v1/packages refuses 400 INVALID_REQUEST: packages/metadata-core/src/platform-reserved-markers.ts#PLATFORM_PACKAGE_ID_PREFIX), PUT /api/v1/meta/permission/qamention_comment_reader?package=com.qamention.walled {name: 'qamention_comment_reader', label: 'QA mention comment reader', objects: {sys_comment: {allowRead: true}}} (200, saved env-wide), POST /api/v1/data/sys_user_permission_set {user_id, permission_set: 'qamention_comment_reader'} (201); (5) the user signs in, calls POST /api/v1/auth/change-password, signs in again, and proves the grant: GET /api/v1/data/sys_comment answers 200; (6) CONTROL in B: as admin, POST /api/v1/data/showcase_account {name} (organization_id B), confirm the user reads it (200), then POST /api/v1/data/sys_comment on its thread with mentions naming the user by id: the user's inbox gains exactly one collab.mention whose actionUrl names that account. A control that gains nothing means the user cannot read comments and the leg below measures nothing; (7) set-active A, POST /api/v1/data/showcase_account {name} (organization_id A), confirm the user's read of it answers 404 RECORD_NOT_FOUND, then post one comment on its thread naming the user by id and one naming them by email; (8) re-read the user's and the admin's inboxes: no new collab.mention for either comment, and the boot log carries '[audit] mention notification withheld' with reason cannot_read_source, the user id and each comment's id. Teardown: stop the boot (--fresh discards its DB; no repo file is touched)"
       ],
       "acceptance": [
         {
@@ -4045,6 +4053,12 @@
           "date": "2026-11-19",
           "change": "knownGaps[3] re-read: an assigned page now reads the record's field history while a feed panel is on screen and hands it to record:discussion / record:chatter / record:activity, so the changes_only leg is blocked only by the missing stock carrier (no showcase record:discussion panel sits on an object with enable.trackHistory), no longer by the platform. No clause changed; acceptance[7] still scores the modes offered. Read at base 01889892.",
           "ref": "#33996"
+        },
+        {
+          "revision": 17,
+          "date": "2026-12-19",
+          "change": "the walled-leg grant package id is com.qamention.walled, was com.objectstack.qamention.walled (2 places). The prefix com.objectstack. is the platform's own: a package door refuses an author's id under it 400 INVALID_REQUEST (QA runs #41870 and #41871, at ce0c0e20). The last id segment is kept, so a derived namespace does not move. Re-read against main at 4cbf301e (platform-reserved-markers.ts platformReservedMarkersOf). Parked on #41775 by comment 7828266788",
+          "ref": "#41775"
         }
       ]
     },
@@ -5550,7 +5564,7 @@
       "title": "fieldGroups[].visibleWhen section predicate: both spellings accepted, the parse normalizes to the envelope, retired visibleOn refused with the located prescription, derivation carries it verbatim — the console gates the section on the form AND the detail page (objectui#11630 fixed)",
       "since": "v17",
       "status": "active",
-      "revision": 12,
+      "revision": 13,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -5569,7 +5583,7 @@
       },
       "steps": [
         "boot the showcase on its own port and DB; sign in as the seeded admin; keep an API token",
-        "author the scratch carrier: install a scratch package that DECLARES its namespace — POST /api/v1/packages { manifest: { id: 'com.objectstack.qa.group', name: 'QA field-group fixture', version: '1.0.0', type: 'app', namespace: 'qagroup' }, enableOnInstall: true } (a manifest with no namespace gets one derived from the id's last segment, and the object save then answers 422 NAMESPACE_PREFIX; not 'qa', which attachments-storage's qa-scratch-authz package owns — a second 'qa' install answers 422 NAMESPACE_CONFLICT) — then PUT /api/v1/meta/object/qagroup_group_gate?package=com.objectstack.qa.group with sharingModel declared (e.g. 'public_read_write': an object body without it answers 422 INVALID_METADATA security-owd-unset at objects.qagroup_group_gate.sharingModel), a `kind` select (options basic|pro, basic default), two member fields declaring group: 'pro_details', fieldGroups: [{ key: 'pro_details', label: 'Pro details', visibleWhen: \"record.kind == 'pro'\" }], and highlightFields: ['kind'] — without highlightFields the derived detail page puts every field in its highlight strip and draws no body sections, so step 5's detail half has nothing to observe — the same call sequence the area's qa-feeds-disabled recipe grounds",
+        "author the scratch carrier: install a scratch package that DECLARES its namespace — POST /api/v1/packages { manifest: { id: 'com.qa.group', name: 'QA field-group fixture', version: '1.0.0', type: 'app', namespace: 'qagroup' }, enableOnInstall: true } (not an id under com.objectstack., the platform's own prefix, which POST /api/v1/packages refuses 400 INVALID_REQUEST: packages/metadata-core/src/platform-reserved-markers.ts#PLATFORM_PACKAGE_ID_PREFIX) (a manifest with no namespace gets one derived from the id's last segment, and the object save then answers 422 NAMESPACE_PREFIX; not 'qa', which attachments-storage's qa-scratch-authz package owns — a second 'qa' install answers 422 NAMESPACE_CONFLICT) — then PUT /api/v1/meta/object/qagroup_group_gate?package=com.qa.group with sharingModel declared (e.g. 'public_read_write': an object body without it answers 422 INVALID_METADATA security-owd-unset at objects.qagroup_group_gate.sharingModel), a `kind` select (options basic|pro, basic default), two member fields declaring group: 'pro_details', fieldGroups: [{ key: 'pro_details', label: 'Pro details', visibleWhen: \"record.kind == 'pro'\" }], and highlightFields: ['kind'] — without highlightFields the derived detail page puts every field in its highlight strip and draws no body sections, so step 5's detail half has nothing to observe — the same call sequence the area's qa-feeds-disabled recipe grounds",
         "GET the object back over /api/v1/meta and read fieldGroups[0].visibleWhen — expect the body AS AUTHORED: a bare string comes back a bare string, because runtime-authored object metadata persists verbatim (ADR-0005 appendix (c)). Then PUT the envelope spelling and read it back the same way. The string → envelope normalization belongs to the schema parse and is proven by the batch20 pin (step 5), not by this read",
         "PUT a second draft spelling the key `visibleOn` and capture the refusal body",
         "run the spec pins: vitest run over packages/spec/src/data/object-strictness-batch20.test.ts and field-group-layout.test.ts",
@@ -5698,6 +5712,12 @@
           "date": "2026-11-14",
           "change": "steps[1]'s object body names sharingModel (QA run #33048, comment 6846028996): the runtime publish door enforces security-owd-unset (packages/spec/src/kernel/metadata-create-seeds.ts), so the PUT as written answered 422 INVALID_METADATA at objects.qagroup_group_gate.sharingModel. No clause changed. Read at base 87330e89",
           "ref": "#33329"
+        },
+        {
+          "revision": 13,
+          "date": "2026-12-19",
+          "change": "the scratch package id is com.qa.group, was com.objectstack.qa.group (2 places in the steps). The prefix com.objectstack. is the platform's own: a package door refuses an author's id under it 400 INVALID_REQUEST (QA runs #41870 and #41871, at ce0c0e20). The last id segment is kept, so a derived namespace does not move. Re-read against main at 4cbf301e (platform-reserved-markers.ts platformReservedMarkersOf). Parked on #41775 by comment 7828266788",
+          "ref": "#41775"
         }
       ]
     },
@@ -5706,7 +5726,7 @@
       "title": "Field-level `unique` on the write path: colliding writes refused 409 UNIQUE_VIOLATION on both driver families, NULL-distinct, organization-scoped by default, whole-batch refusal, autonumber resync converges",
       "since": "v17",
       "status": "active",
-      "revision": 15,
+      "revision": 16,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -5726,7 +5746,7 @@
         ]
       },
       "steps": [
-        "boot the showcase on its own port and DB, on the stock SQLite store (the default — do not try to select the in-memory engine, every boot door refuses it); author qauniq_item the way the area's qa-feeds-disabled recipe authors its object: POST /api/v1/packages {manifest: {id: 'com.objectstack.qa.unique', name: 'QA unique fixture', version: '1.0.0', type: 'app', namespace: 'qauniq'}, enableOnInstall: true}, then PUT /api/v1/meta/object/qauniq_item?package=com.objectstack.qa.unique. Every object a package defines must carry the package's namespace prefix: an unprefixed name such as qa_unique answers 422 NAMESPACE_PREFIX (QA run #27438), a manifest with no namespace gets one derived from the id's last segment, and 'qa' belongs to attachments-storage's qa-scratch-authz (packages/spec/src/kernel/namespace-prefix.ts)",
+        "boot the showcase on its own port and DB, on the stock SQLite store (the default — do not try to select the in-memory engine, every boot door refuses it); author qauniq_item the way the area's qa-feeds-disabled recipe authors its object: POST /api/v1/packages {manifest: {id: 'com.qa.unique', name: 'QA unique fixture', version: '1.0.0', type: 'app', namespace: 'qauniq'}, enableOnInstall: true} (not an id under com.objectstack., the platform's own prefix, which POST /api/v1/packages refuses 400 INVALID_REQUEST: packages/metadata-core/src/platform-reserved-markers.ts#PLATFORM_PACKAGE_ID_PREFIX), then PUT /api/v1/meta/object/qauniq_item?package=com.qa.unique. Every object a package defines must carry the package's namespace prefix: an unprefixed name such as qa_unique answers 422 NAMESPACE_PREFIX (QA run #27438), a manifest with no namespace gets one derived from the id's last segment, and 'qa' belongs to attachments-storage's qa-scratch-authz (packages/spec/src/kernel/namespace-prefix.ts)",
         "POST /api/v1/data/qauniq_item {name:'r1', sku:'A-1'} → 2xx; POST {name:'r2', sku:'A-1'} → capture the refusal; count rows",
         "POST two rows with sku absent → both land (NULL-distinct)",
         "PATCH r2 to sku:'A-1' → capture the refusal and re-read r2; PATCH r1 touching only `nick` → 2xx (no self-collision)",
@@ -5882,6 +5902,12 @@
           "date": "2026-11-15",
           "change": "acceptance[0] re-pointed: it still called the user sentence generic for a composite of two authored columns, but since #33348 a declared unique index whose fields all carry labels is named by those labels in the writer's locale (duplicate_record_fields; QA run #33785 finding 4, ledger row 14). No step drives a composite, so no verdict moves; the clause now states the rule the code answers by. Ledger 6896511848 of the v18.5.0 sweep anchor #33761, carried by batch-A card #33963; read at base 895783a1.",
           "ref": "#33990"
+        },
+        {
+          "revision": 16,
+          "date": "2026-12-19",
+          "change": "the scratch package id is com.qa.unique, was com.objectstack.qa.unique (2 places in the steps). The prefix com.objectstack. is the platform's own: a package door refuses an author's id under it 400 INVALID_REQUEST (QA runs #41870 and #41871, at ce0c0e20). The last id segment is kept, so a derived namespace does not move. Re-read against main at 4cbf301e (platform-reserved-markers.ts platformReservedMarkersOf). Parked on #41775 by comment 7828266788",
+          "ref": "#41775"
         }
       ]
     },

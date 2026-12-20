@@ -2,7 +2,8 @@
 
 /**
  * [#41733] An equality-family comparison on a `Field.datetime` column compares
- * at the grain a read PRESENTS: the millisecond.
+ * at the grain a read PRESENTS: the millisecond. [#41995] So does an ordering
+ * one (`$gt` / `$gte` / `$lt` / `$lte` / `$between`), section below.
  *
  * ## Why equality cannot be `=`
  *
@@ -40,10 +41,32 @@
  * ## What is left as it was
  *
  * A comparand that is not an instant — `null`, a value the canonical form does
- * not recognise, a list with such a member — keeps the plain comparison it
- * compiled to before, so its answer (and its refusal, where it has one) does
- * not move. The ordering operators are untouched: this module lowers the
- * equality family only.
+ * not recognise, a list with such a member, a `$between` that is not a pair —
+ * keeps the plain comparison it compiled to before, so its answer (and its
+ * refusal, where it has one) does not move.
+ *
+ * ## [#41995] The ordering family, on the same grain
+ *
+ * Ruling 7838010433 (on #41733): 「都按显示的毫秒比」 — the ordering operators
+ * compare at the presented millisecond too, on every dialect. A stored value
+ * IS the millisecond it presents as, so with `t` the comparand's millisecond:
+ *
+ * | Operator | Lowered to |
+ * |---|---|
+ * | `$gt` | `col >= t + 1 ms` (nothing, on the last representable millisecond) |
+ * | `$gte` | `col >= t` |
+ * | `$lt` | `col < t` |
+ * | `$lte` | `col < t + 1 ms` (`col IS NOT NULL`, on the last representable millisecond) |
+ * | `$between [a, b]` | `col >= a AND col < b + 1 ms` |
+ *
+ * A comparand finer than the millisecond names the millisecond it falls in:
+ * the canonical form reads it as `Date.parse` does, which drops the digits
+ * past the millisecond, so `$gt '…00.123999Z'` is `$gt '…00.123Z'`. The
+ * consequence the ruling accepted: a delta read "later than the last row I
+ * read" no longer re-delivers that row on PostgreSQL, and a row stamped later
+ * within the same millisecond is not delivered either, as on SQLite and MySQL,
+ * which store the millisecond itself. None of the five is a negative, so no
+ * NULL arm is added: a row with no value is neither before nor after one.
  */
 
 import type { Knex } from 'knex';
@@ -151,6 +174,72 @@ export function applyInstantGrainEquality(
   const predicate = negative
     ? { sql: `(${col.sql} is null or ${test.sql})`, bindings: [...col.bindings, ...test.bindings] }
     : test;
+  (builder as any)[logicalOp === 'or' ? 'orWhereRaw' : 'whereRaw'](predicate.sql, predicate.bindings);
+  return true;
+}
+
+/** [#41995] The ordering operators {@link applyInstantGrainOrdering} lowers. */
+export type InstantGrainOrderingOperator = '$gt' | '$gte' | '$lt' | '$lte' | '$between';
+
+const INSTANT_GRAIN_ORDERING_OPERATORS: ReadonlySet<string> = new Set<InstantGrainOrderingOperator>([
+  '$gt', '$gte', '$lt', '$lte', '$between',
+]);
+
+/** Is `op` one of the ordering operators {@link applyInstantGrainOrdering} lowers? */
+export function isInstantGrainOrderingOperator(op: string): op is InstantGrainOrderingOperator {
+  return INSTANT_GRAIN_ORDERING_OPERATORS.has(op);
+}
+
+/** Every stored value at or after the start of `r`'s millisecond. */
+const atOrAfter = (col: Fragment, r: MillisecondRange): Fragment => ({ sql: `${col.sql} >= ?`, bindings: [...col.bindings, r.lo] });
+
+/** Every stored value after `r`'s millisecond; on the last representable one, none. */
+const after = (col: Fragment, r: MillisecondRange): Fragment =>
+  r.hi === null ? { sql: '1 = 0', bindings: [] } : { sql: `${col.sql} >= ?`, bindings: [...col.bindings, r.hi] };
+
+/** Every stored value before `r`'s millisecond. */
+const before = (col: Fragment, r: MillisecondRange): Fragment => ({ sql: `${col.sql} < ?`, bindings: [...col.bindings, r.lo] });
+
+/** Every stored value at or before `r`'s millisecond; on the last representable one, every value. */
+const atOrBefore = (col: Fragment, r: MillisecondRange): Fragment =>
+  r.hi === null ? { sql: `${col.sql} is not null`, bindings: [...col.bindings] } : { sql: `${col.sql} < ?`, bindings: [...col.bindings, r.hi] };
+
+/**
+ * [#41995] Emit the ordering `op` against `comparand` on a `Field.datetime`
+ * column at the millisecond grain (the table in the module head), attached to
+ * `builder` by `logicalOp`. Returns `false` — nothing emitted, the caller
+ * compiles the comparison as it always has — when the column is not a declared
+ * `datetime`, a comparand is not an instant, or a `$between` is not a pair (so
+ * its arity refusal is still the caller's). Arguments as
+ * {@link applyInstantGrainEquality}.
+ */
+export function applyInstantGrainOrdering(
+  host: InstantGrainHost,
+  builder: Knex.QueryBuilder,
+  logicalOp: 'and' | 'or',
+  table: string | null,
+  localField: string,
+  column: string,
+  columnExpr: { sql: string; bindings: unknown[] } | null,
+  op: InstantGrainOrderingOperator,
+  comparand: unknown,
+): boolean {
+  if (host.temporalFieldKind(table, localField) !== 'datetime') return false;
+  const members = op === '$between' ? comparand : [comparand];
+  if (!Array.isArray(members) || members.length !== (op === '$between' ? 2 : 1)) return false;
+  const ranges: MillisecondRange[] = [];
+  for (const member of members) {
+    const range = millisecondRange(host, table, localField, member);
+    if (range === null) return false;
+    ranges.push(range);
+  }
+  const col: Fragment = columnExpr ?? { sql: '??', bindings: [column] };
+  const predicate =
+    op === '$gt' ? after(col, ranges[0])
+      : op === '$gte' ? atOrAfter(col, ranges[0])
+        : op === '$lt' ? before(col, ranges[0])
+          : op === '$lte' ? atOrBefore(col, ranges[0])
+            : joined([atOrAfter(col, ranges[0]), atOrBefore(col, ranges[1])], 'and');
   (builder as any)[logicalOp === 'or' ? 'orWhereRaw' : 'whereRaw'](predicate.sql, predicate.bindings);
   return true;
 }

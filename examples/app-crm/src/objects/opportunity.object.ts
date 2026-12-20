@@ -32,7 +32,15 @@ export const Opportunity = ObjectSchema.create({
   // together. A master-detail child no group names is only a tab.
   fieldGroups: [
     { key: 'opportunity', label: 'Opportunity' },
-    { key: 'lines', label: 'Products', relatedList: 'crm_opportunity_line_item' },
+    {
+      key: 'lines',
+      label: 'Products',
+      relatedList: 'crm_opportunity_line_item',
+      // Thin, high-volume product rows → the editable grid form factor, and
+      // the grid's running total sums `amount` (#41414: the placement's).
+      inlineEdit: 'grid',
+      amountField: 'amount',
+    },
   ],
   // [#41075] On the record page the product lines get a tab of their own,
   // titled by the group, instead of sitting under the fields: the forms still
@@ -127,7 +135,7 @@ export const Opportunity = ObjectSchema.create({
     // Roll-up of the opportunity's product line items — recomputed server-side
     // as lines are inserted/updated/deleted (child FK auto-detected:
     // crm_opportunity_line_item.opportunity). The line-item grid also shows a
-    // live running total during entry (inlineAmountField: 'amount').
+    // live running total during entry (the `lines` group's amountField: 'amount').
     line_total: Field.summary({
       group: 'opportunity',
       label: 'Products Total',

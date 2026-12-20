@@ -17,7 +17,9 @@ import { AI_CONTEXT_BODY_FIELD_TYPES, AI_CONTEXT_MAX_FIELDS, AI_CONTEXT_MAX_RELA
  *   precedent). Under a pack its entries are `{ object, field?, fields? }`,
  *   so the block offers the relationships that point at the root and, for
  *   each entry, that child object's fields as its columns.
- * - `body.field` is a single field picker over the root object's fields.
+ * - `body.field` is a single field picker over the root object's long-text
+ *   fields (`acceptedFieldTypes`, #41517): it offers only the types the body
+ *   takes.
  *
  * The form judges nothing. A name the stack does not define, a related entry
  * with no link to the root, or a body that is not long text is reported when
@@ -51,7 +53,7 @@ export const aiContextForm = defineMetadataForm({
           type: 'composite',
           helpText: 'The one long-text field read as the record\'s body.',
           fields: [
-            { field: 'field', label: 'Body field', widget: 'field-ref', dependsOn: 'object', helpText: `A long-text field of the root object (${AI_CONTEXT_BODY_FIELD_TYPES.join(', ')}). Any other field is reported when the pack is saved, and the pack then carries no body.` },
+            { field: 'field', label: 'Body field', widget: 'field-ref', dependsOn: 'object', acceptedFieldTypes: [...AI_CONTEXT_BODY_FIELD_TYPES], helpText: `A long-text field of the root object (${AI_CONTEXT_BODY_FIELD_TYPES.join(', ')}). Any other field is reported when the pack is saved, and the pack then carries no body.` },
           ],
         },
       ],

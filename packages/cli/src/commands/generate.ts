@@ -581,7 +581,7 @@ ${footer}`;
      * where the trigger had moved to.
      *
      * The binding lives on the START node's `config`, which is where
-     * `AutomationEngine.resolveTriggerBinding` reads it from: `objectName`,
+     * `ExtensionsModule#resolveTriggerBinding` reads it from: `objectName`,
      * one `record-*` `triggerType` token, and an optional bare-CEL
      * `condition`. `triggerType` is NOT judged by the schema — a node `config`
      * is an open slot (ADR-0018) — so the token's grammar is held by

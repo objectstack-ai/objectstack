@@ -121,11 +121,13 @@ describe('sys_approval_request — the served viewer block conforms to attachedO
   let svc: ApprovalService;
   const ids: Record<string, string> = {};
   let now = Date.parse('2026-10-09T09:00:00.000Z');
-  let open: (key: string, submitter?: string, step?: Record<string, unknown>) => Promise<void>;
+  let open: (key: string, submitter?: string, step?: Record<string, unknown>, flowName?: string) => Promise<void>;
 
   const SHAPES: Shape[] = [
     { label: 'the submitter, on a pending request', context: () => asUser('u_sub'), request: () => ids.pending, marks: ['is_submitter'], refused: null },
     { label: 'a current pending approver', context: () => asUser('u_app'), request: () => ids.pending, marks: ['can_act'], refused: null },
+    // [#42272] Send back is offered on a step whose flow has a revise window.
+    { label: 'a current pending approver, on a step that can be sent back', context: () => asUser('u_app'), request: () => ids.revisable, marks: ['can_act', 'can_send_back'], refused: null },
     {
       label: 'a current pending approver, on a step that sets excludeSubmitter',
       context: () => asUser('u_app'),
@@ -182,20 +184,27 @@ describe('sys_approval_request — the served viewer block conforms to attachedO
         resume: async () => ({ status: 'completed' }),
         cancelRun: async () => undefined,
         getRun: async (runId: string) => ({ id: runId, status: 'paused' }),
-        getFlow: async () => ({ name: 'deal_review', nodes: [{ id: 'review', type: 'approval' }], edges: [] }),
+        // [#42272] `deal_revisable` gives its step a revise window; `deal_review` does not.
+        getFlow: async (name: string) => (name === 'deal_revisable'
+          ? {
+            name, nodes: [{ id: 'review', type: 'approval' }, { id: 'rework', type: 'approval_revise' }],
+            edges: [{ id: 'e_revise', source: 'review', target: 'rework', label: 'revise' }],
+          }
+          : { name: 'deal_review', nodes: [{ id: 'review', type: 'approval' }], edges: [] }),
       } as any,
       logger: { warn: () => {}, info: () => {}, error: () => {}, debug: () => {} } as any,
     });
-    open = async (key: string, submitter = 'u_sub', step: Record<string, unknown> = {}) => {
+    open = async (key: string, submitter = 'u_sub', step: Record<string, unknown> = {}, flowName = 'deal_review') => {
       await engine.insert('crm_deal', { id: `D_${key}`, title: key }, { context: SYSTEM } as any);
       const row: any = await svc.openNodeRequest({
-        object: 'crm_deal', recordId: `D_${key}`, runId: `run_${key}`, nodeId: 'review', flowName: 'deal_review',
+        object: 'crm_deal', recordId: `D_${key}`, runId: `run_${key}`, nodeId: 'review', flowName,
         config: { approvers: [{ type: 'user', value: 'u_app' }], behavior: 'first_response', ...step } as any,
         submitterId: submitter, record: { id: `D_${key}`, title: key },
       }, asUser(submitter));
       ids[key] = row.id;
     };
     await open('pending');
+    await open('revisable', 'u_sub', {}, 'deal_revisable');
     await open('decided');
     await open('own', 'u_root');
     await open('excludes', 'u_sub', { excludeSubmitter: true });

@@ -48,6 +48,7 @@
  * enters them, before any step makes a copy of the request.
  */
 
+import { isCustomSharingModel, objectDefaultVisibilityUnavailability } from '@objectstack/spec/data';
 import type { ProtocolHost } from './protocol-host.js';
 import { storedRowDocument } from './item-lock.js';
 
@@ -91,9 +92,36 @@ export function objectDefaultVisibilityChange(next: unknown, stored: unknown): {
     return sameValue(from, to) ? undefined : { from, to };
 }
 
-/** A value as the sentence names it. */
-export function objectDefaultVisibilityWords(value: unknown): string {
-    if (value === undefined) return "the app's default (no value)";
+/** The registry members {@link objectDefaultVisibilityAppDefault} reads. */
+interface AppDefaultRegistry {
+    getObject?(name: string): unknown;
+    getObjectOwner?(name: string): { packageId: string | undefined; definition?: unknown } | undefined;
+}
+
+/**
+ * The app's value of `object`'s default visibility, read as the Setup door
+ * reads its `appDefault` (`objectDefaultVisibilityEntry`,
+ * `packages/runtime/src/domains/object-default-visibility.ts`): the owner's
+ * declaration, else the served object; a declared `controlled_by_parent` or
+ * custom value as declared, an unset one `public_read_write` on a platform
+ * object, any other `private` (the sharing service's fail-closed reading).
+ * `undefined` when the registry names no owning package: the sentence then
+ * names the app's default without a value.
+ */
+export function objectDefaultVisibilityAppDefault(registry: unknown, object: string): string | undefined {
+    const reg = registry as AppDefaultRegistry | undefined;
+    const owner = typeof reg?.getObjectOwner === 'function' ? reg.getObjectOwner(object) : undefined;
+    if (typeof owner?.packageId !== 'string' || owner.packageId === '') return undefined;
+    const declared = owner.definition ?? reg?.getObject?.(object);
+    const value = typeof declared === 'object' && declared !== null ? (declared as { sharingModel?: unknown }).sharingModel : undefined;
+    if (value === 'controlled_by_parent' || isCustomSharingModel(value)) return value;
+    if (value == null && objectDefaultVisibilityUnavailability(declared) === 'platform_object') return 'public_read_write';
+    return 'private';
+}
+
+/** A value as the sentence names it; a missing one is the app's default, named by its value when known. */
+export function objectDefaultVisibilityWords(value: unknown, appDefault?: string): string {
+    if (value === undefined) return appDefault === undefined ? "the app's default" : `the app's default ('${appDefault}')`;
     return typeof value === 'string' ? `'${value}'` : JSON.stringify(value);
 }
 
@@ -130,10 +158,11 @@ export function objectDefaultVisibilityChangeRefusal(
     name: string,
     packageId: string,
     change: { from: unknown; to: unknown },
+    appDefault?: string,
 ): Error & { code: 'VALIDATION_ERROR'; status: 400; issues: Array<{ path: string; message: string; code: 'custom' }> } {
-    const from = objectDefaultVisibilityWords(change.from);
+    const from = objectDefaultVisibilityWords(change.from, appDefault);
     const message = `Object extension '${name}' in package '${packageId}': ${ACT[door]} would change the object's default `
-        + `visibility (\`sharingModel\`) from ${from} to ${objectDefaultVisibilityWords(change.to)}. Nothing was written. `
+        + `visibility (\`sharingModel\`) from ${from} to ${objectDefaultVisibilityWords(change.to, appDefault)}. Nothing was written. `
         + 'Only Setup → Access overview changes it: it confirms a wider value, records the change and reconciles the '
         + `sharing rules. ${remedy(door, from)}`;
     const err = new Error(message) as Error & { code: 'VALIDATION_ERROR'; status: 400; issues: Array<{ path: string; message: string; code: 'custom' }> };
@@ -150,9 +179,11 @@ export function objectDefaultVisibilityChangeRefusal(
  * other type, of a body bound to no package (the extension item's own judge
  * refuses that), or of the Setup door's marked write (`pass`). The published
  * row is read with the item's other active rows; a failed read propagates.
+ * The app's value the sentence names is read from the engine's registry
+ * ({@link objectDefaultVisibilityAppDefault}).
  */
 export async function objectDefaultVisibilityDoorRefusal(
-    host: Pick<ProtocolHost, 'readItemActiveRows'>,
+    host: Pick<ProtocolHost, 'readItemActiveRows'> & { readonly engine?: unknown },
     subject: {
         type: string;
         name: string;
@@ -166,5 +197,7 @@ export async function objectDefaultVisibilityDoorRefusal(
     if (type !== OBJECT_EXTENSION_TYPE || pass || typeof binding !== 'string' || binding === '') return undefined;
     const published = (await host.readItemActiveRows(type, name)).find((row) => row.package_id === binding);
     const change = objectDefaultVisibilityChange(next, published ? storedRowDocument(published) : undefined);
-    return change ? objectDefaultVisibilityChangeRefusal(door, name, binding, change) : undefined;
+    if (!change) return undefined;
+    const appDefault = objectDefaultVisibilityAppDefault((host.engine as { registry?: unknown } | undefined)?.registry, name);
+    return objectDefaultVisibilityChangeRefusal(door, name, binding, change, appDefault);
 }

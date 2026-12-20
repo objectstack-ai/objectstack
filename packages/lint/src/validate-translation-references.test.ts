@@ -1136,12 +1136,69 @@ describe('validateTranslationReferences — objectExtensions-injected surfaces (
   });
 
   /**
+   * [#40925] A group a `place` entry adds is a section anchor too: the
+   * registry splices it into the target's served `fieldGroups` and the console
+   * titles it from `_sections.<key>.label`. Read with `packages[]` (an app
+   * extending another package's object, the case the card names) and at the
+   * stack's top level; a placement on a target that declares no `fieldGroups`
+   * keeps its key accepted, as a list placement's does. The control: a
+   * section neither the target nor any placement declares is still reported.
+   */
+  describe('a group an extension places (`place[].group.key`)', () => {
+    const target = {
+      name: 'crm_lead',
+      label: 'Lead',
+      fields: { name: { type: 'text', label: 'Name' } },
+      fieldGroups: [{ key: 'basics', label: 'Basics' }],
+    };
+    const extension = {
+      extend: 'crm_lead',
+      fields: { sla_tier: { type: 'text', label: 'SLA tier' } },
+      place: [{ group: { key: 'placed_g', label: 'Service level', fields: ['sla_tier'] }, after: 'basics' }],
+    };
+    const sections = (keys: string[]) => Object.fromEntries(keys.map((key) => [key, { label: 'x' }]));
+    const topLevel = (keys: string[], obj: Record<string, unknown> = target) => ({
+      objects: [obj],
+      objectExtensions: [extension],
+      translations: [{ 'zh-CN': { objects: { crm_lead: { _sections: sections(keys) } } } }],
+    });
+    const packaged = (keys: string[]) => ({
+      objects: [target],
+      packages: [
+        { manifest: { id: 'com.acme.crm', objects: [target] } },
+        { manifest: { id: 'com.acme.sla', objectExtensions: [extension] } },
+      ],
+      translations: [{ 'zh-CN': { objects: { crm_lead: { _sections: sections(keys) } } } }],
+    });
+
+    it('accepts it at the stack top level, and still reports a section nobody declares', () => {
+      expect(validateTranslationReferences(topLevel(['basics', 'placed_g']))).toEqual([]);
+      expect(validateTranslationReferences(topLevel(['placed_g', 'zzz_gone'])).map((f) => f.path)).toEqual([
+        'translations[0]["zh-CN"].objects.crm_lead._sections.zzz_gone',
+      ]);
+    });
+
+    it('accepts it when the extension comes from another entry of `packages[]`', () => {
+      expect(validateTranslationReferences(packaged(['placed_g']))).toEqual([]);
+      expect(validateTranslationReferences(packaged(['placed_g', 'zzz_gone'])).map((f) => f.path)).toEqual([
+        'translations[0]["zh-CN"].objects.crm_lead._sections.zzz_gone',
+      ]);
+    });
+
+    it('accepts it on a target that declares no `fieldGroups`, as a list placement\'s key is', () => {
+      const { fieldGroups: _omitted, ...bare } = target;
+      expect(validateTranslationReferences(topLevel(['placed_g'], bare))).toEqual([]);
+    });
+  });
+
+  /**
    * ⛔ The fold reaches `fields.*`, `_validations.*` and the `_sections` of a
-   * `fieldGroups` arrangement, and no other rung, because
-   * `ObjectExtensionSchema` reaches no further: an author cannot contribute a
-   * view, a filter-preset tab or an action through an extension at all, and a
-   * section its `fieldGroups` does not declare is not one either, so a key
-   * for one is an orphan exactly as it was.
+   * `fieldGroups` arrangement or of a group a `place` entry adds (#40925),
+   * and no other rung, because `ObjectExtensionSchema` reaches no further: an
+   * author cannot contribute a view, a filter-preset tab or an action through
+   * an extension at all, and a section that neither its `fieldGroups` nor its
+   * `place` groups declare is not one either, so a key for one is an orphan
+   * exactly as it was.
    */
   it('folds no other rung — an extended object still reports its ghost view, section, tab and action', () => {
     const findings = validateTranslationReferences(

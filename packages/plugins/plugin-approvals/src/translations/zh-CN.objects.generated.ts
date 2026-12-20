@@ -383,7 +383,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Title",
-        help: "Record title: the delegator and the delegate (computed on read)"
+        help: "记录标题：委派人和代理人的姓名（读取时计算）"
       },
       delegator_id: {
         label: "委派人",

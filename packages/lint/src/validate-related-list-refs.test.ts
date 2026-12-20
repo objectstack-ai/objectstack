@@ -343,3 +343,53 @@ describe('validateRelatedListRefs — a child that points here through a record 
     expect(issues).toEqual(messages);
   });
 });
+
+describe('a placing field group names fields of the child it places (tableColumns, formColumns, amountField)', () => {
+  const group = (extra: Record<string, unknown>) => lead({
+    fieldGroups: [{ key: 'tasks', label: 'Tasks', relatedList: 'rlo_task', ...extra }],
+  });
+  const taskWithFields = {
+    name: 'rlo_task',
+    label: 'Task',
+    fields: {
+      lead_id: { type: 'lookup', label: 'Lead', reference: 'rlo_lead' },
+      qty: { type: 'number', label: 'Qty' },
+      price: { type: 'currency', label: 'Price' },
+    },
+  };
+  const run = (parent: Record<string, unknown>) =>
+    validateRelatedListRefs({ objects: [parent, taskWithFields, event, note] }).map((f) => [f.rule, f.path]);
+
+  it('tableColumns: a child field passes; a name that is no field is refused, naming parent, group and name', () => {
+    expect(run(group({ tableColumns: ['qty', 'price'] }))).toEqual([]);
+    expect(run(group({ tableColumns: ['qty', 'nope'] }))).toEqual([
+      [RELATED_LIST_COLUMN_UNKNOWN, 'objects[0].fieldGroups[0].tableColumns[1]'],
+    ]);
+    const [f] = validateRelatedListRefs({ objects: [group({ tableColumns: ['nope'] }), taskWithFields] });
+    expect(f.severity).toBe('error');
+    expect(f.message).toContain("Object 'rlo_lead' fieldGroups[0] 'tasks'.tableColumns[0] 'nope' is not a field of 'rlo_task'");
+  });
+
+  it('formColumns: a child field name passes; a name that is no field is refused', () => {
+    expect(run(group({ formColumns: [{ name: 'qty' }, { name: 'price', label: 'P' }] }))).toEqual([]);
+    expect(run(group({ formColumns: [{ name: 'qty' }, { name: 'nope' }] }))).toEqual([
+      [RELATED_LIST_COLUMN_UNKNOWN, 'objects[0].fieldGroups[0].formColumns[1].name'],
+    ]);
+  });
+
+  it('amountField: a child field passes; a name that is no field is refused', () => {
+    expect(run(group({ amountField: 'price' }))).toEqual([]);
+    expect(run(group({ amountField: 'nope' }))).toEqual([[RELATED_LIST_COLUMN_UNKNOWN, 'objects[0].fieldGroups[0].amountField']]);
+  });
+
+  it('a dotted name passes where its path resolves from the child, and `child.fk` places the same child', () => {
+    expect(run(group({ relatedList: 'rlo_task.lead_id', tableColumns: ['lead_id.name', 'qty'] }))).toEqual([]);
+    expect(run(group({ relatedList: 'rlo_task.lead_id', tableColumns: ['lead_id.nope'] }))).toEqual([
+      [RELATED_LIST_COLUMN_UNKNOWN, 'objects[0].fieldGroups[0].tableColumns[0]'],
+    ]);
+  });
+
+  it('a group naming a child outside the stack leaves its names unjudged (control)', () => {
+    expect(run(group({ relatedList: 'rlo_elsewhere', tableColumns: ['nope'], amountField: 'nope' }))).toEqual([]);
+  });
+});

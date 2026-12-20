@@ -264,6 +264,17 @@ function isChangesetPath(path) {
  * `(narrowed)` into `malformed` exactly so that it cannot read as no narrowing;
  * else the declaration face.
  *
+ * ⭐ EVERY line of every text is read, each alone, by the one reader — the way the
+ * queue guard's `narrowingDeclarationsIn` and the PR readers `owedFace`,
+ * `l1-face` and the changeset gate read a body. A PR body that folds several
+ * cards carries one `Clause-②:` line per card, and `readClause2Line` handed the
+ * whole text stops on the first declaring line: a malformed or narrowing line
+ * BELOW a well-formed one went unread. Read line by line, a text of N lines
+ * answers exactly what N one-line texts answer, so the order above holds across
+ * lines as it holds across texts. A text with one declaring line, or none, reads
+ * as the whole-text call read it: that call skips the same quoting lines and
+ * answers from its one declaring line.
+ *
  * ⛔ A caller that hands NO declaration cannot say which of the two it is on, and
  * gets the reading the committed tree still allows. A tree with a changeset in
  * it carries a declaration carrier nobody read: UNREADABLE, ⛔ never the
@@ -307,7 +318,7 @@ export function reviewFace(paths, repo = SELF_REPO_ID, { declaredOn } = {}) {
         'the narrowing face and the declaration face, but no declaration was handed to read it',
       );
   }
-  const readings = texts.map((text) => readClause2Line(text));
+  const readings = texts.flatMap((text) => text.split(/\r?\n/).map((line) => readClause2Line(line)));
   if (readings.some((r) => r?.kind === 'declared' && r.arm === 'narrowing')) return named('narrowing');
   const malformed = readings.find((r) => r?.kind === 'malformed');
   if (malformed !== undefined) {
@@ -3131,7 +3142,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '⭐ B′ with C: a PROSE-ONLY head move keeps the record, decided on the COMMITTED trees like a regeneration': 6,
   // Raised 22 → 24 with the brief's `Security-touching:` duty: where the record says so, and never on a brief whose record lacks the line.
   '⭐ letter C: the at-tier review of a mixed diff is SCOPED — `hits` plus what they claim, on the `Scope:` line': 24,
-  '⭐ letter B: a declared NARROWING is a face of its own at CONTRACT_REVIEW_TIER — keyed on the `Clause-②:` line, exact': 17,
+  // Raised 17 → 21 with the every-line reading of `reviewFace` (a PR body folding two cards carries a line per card):
+  // malformed below well-formed, narrowing below a bare `no` and the reverse, N lines read as N texts, the control; 21 → 22 with the CRLF twin row.
+  '⭐ letter B: a declared NARROWING is a face of its own at CONTRACT_REVIEW_TIER — keyed on the `Clause-②:` line, exact': 22,
   '⭐ the `Contract-review-handoff:` line — names the current head ⇒ the named review or sibling seat\'s review; head moved ⇒ stale; absent ⇒ the seat\'s own; `triage` unreadable': 19,
   // Raised 27 → 40 with the scenario table's seven admitted keys and the `seat-online` patrol field: one pin
   // per new key reading, the patrol and `patrol none` readings, the both-ways table pin that replaced the
@@ -3510,6 +3523,16 @@ export async function selfTest() {
   t('⛔ …an EMPTY `declaredOn`, or one holding no text, is no declaration either', [[], [null, 7]].every((declaredOn) => reviewFace(NARROW_PATHS, undefined, { declaredOn }).face === null));
   t('⭐ a tree with NO changeset and no declaration keeps the declaration face, exactly as the two-argument call read it', JSON.stringify(reviewFace(DECL_PATHS)) === JSON.stringify({ face: 'declaration', tierName: TIER_DEFAULT_NAME, words: reviewFaceById('declaration').words, hits: { schema: [], rules: [] } }));
   t('⭐ a schema or governed path decides BEFORE the line is read — byte-identical with a narrowing, a malformed line or none', [[SCHEMA_PATH], [RULES_PATH], [...NARROW_PATHS, RULES_PATH]].every((list) => ['Clause-②: no (narrowing)', 'Clause-②: no (narrowed)'].every((line) => JSON.stringify(reviewFace(list, undefined, { declaredOn: [carrier(line)] })) === JSON.stringify(reviewFace(list)))));
+  // EVERY line of a text is read, each alone: a PR body folding two cards carries one `Clause-②:` line per
+  // card, and the whole-text reader stops on the first. A malformed or narrowing line BELOW a well-formed
+  // one decides exactly as it would on a text of its own; one declaring line, or none, reads as before.
+  const bodyOf = (...lines) => `Fixes #1\n\n${lines.join('\n')}\n\n## What changes\n`;
+  const bodyFace = (...lines) => reviewFace(NARROW_PATHS, undefined, { declaredOn: [carrier('Clause-②: no'), bodyOf(...lines)] });
+  t('⛔ a MALFORMED line below a well-formed one reads UNREADABLE — on the PR body and on one changeset alike, never the first line\'s face', [['Clause-②: yes', 'Clause-②: no (widening)'], ['Clause-②: no', 'Clause-②: no (narrowed)']].every((lines) => [bodyFace(...lines), faceOn(lines.join('\n'))].every((f) => f.face === null && f.tierName === null && /malformed/.test(f.reason) && f.reason.includes(lines[1]) && !servedTierStands(AT(TIER_DEFAULT_NAME), f.tierName))));
+  t('⭐ a NARROWING line below a bare `no` reads the narrowing face — the strictest line wins, and the reverse order reads the same', [['Clause-②: no', 'Clause-②: no (narrowing)'], ['Clause-②: no (narrowing)', 'Clause-②: no'], ['Clause-②: yes (widening)', 'Clause-②: yes (narrowing)']].every((lines) => bodyFace(...lines).face === 'narrowing' && faceOn(lines.join('\n')).face === 'narrowing'));
+  t('⭐ one text of N lines reads as N one-line texts — a narrowing line decides before a malformed one, in either order', [['Clause-②: no (widening)', 'Clause-②: no (narrowing)'], ['Clause-②: no (narrowing)', 'Clause-②: no (widening)'], ['Clause-②: yes', 'Clause-②: no (widening)'], ['Clause-②: no', 'Clause-②: yes']].every((lines) => JSON.stringify(faceOn(lines.join('\n'))) === JSON.stringify(reviewFace(NARROW_PATHS, undefined, { declaredOn: lines.map(carrier) }))) && faceOn('Clause-②: no (widening)\nClause-②: no (narrowing)').face === 'narrowing');
+  t('⭐ CONTROL: one declaring line, or none, reads as before — a quoting line above it skipped, prose and a second quoting line no declaration', bodyFace('- `Clause-②: no (narrowing)` is the spelling', 'Clause-②: yes').face === 'declaration' && bodyFace('Clause-②: no (narrowing)', 'Two doors now refuse it.').face === 'narrowing' && bodyFace('Clause-②: no (narrowed)', 'See the `Clause-②: no (narrowing)` spelling.').face === null && bodyFace('No declaration in this body.').face === 'declaration' && bodyFace('Clause-②: no', 'Two doors now refuse it.').face === 'declaration');
+  t('⛔ a CRLF text (a web-edited body) reads as its LF twin — a malformed or narrowing lower line never falls to no declaration, the cheaper face', [['Clause-②: yes', 'Clause-②: no (widening)'], ['Clause-②: no', 'Clause-②: no (narrowing)']].every((lines) => { const crlf = (text) => text.replace(/\r?\n/g, '\r\n'); const lf = [faceOn(lines.join('\n')), bodyFace(...lines)]; const cr = [reviewFace(NARROW_PATHS, undefined, { declaredOn: [crlf(carrier(lines.join('\n')))] }), reviewFace(NARROW_PATHS, undefined, { declaredOn: [carrier('Clause-②: no'), crlf(bodyOf(...lines))] })]; return lf.every((f) => f.face !== 'declaration') && cr.every((f, i) => JSON.stringify(f) === JSON.stringify(lf[i])); }));
   // ⛔ A refusal inside a case is that case's red, never the battery's crash: without the row these
   // calls throw, and the run must still NAME every case that went red (the ablation reads them).
   const safely = (fn) => { try { return fn(); } catch { return false; } };

@@ -716,6 +716,8 @@ export const REMOTE_DRIFT_OP_ANSWERS = {
   manual_column_type_change: 'report-only',
   manual_widen_varchar_to_text: 'report-only',
   unbuildable_index: 'report-only',
+  // [#41874] MySQL family only, and report-only on every dialect: never emitted here.
+  convert_text_collation: 'report-only',
 } as const satisfies Record<DriftOp['type'], RemoteDriftOpAnswer>;
 
 /**
@@ -3574,12 +3576,22 @@ export class TursoDriver extends SqlDriver {
     if (misplacedLeaf) {
       throw refuseFixedReadLeafOnce(this.readableIdsDriverName, misplacedFixedReadLeafMessage(misplacedLeaf), this.logger, this.fixedReadLeafRefusalLog);
     }
-    const resolved = replaceComposedReadableIds(where, (leaf) => remoteReadableIdsSemiJoin({
-      object: leaf.object,
-      table: this.remoteTableFor(leaf.object, 'ReadableIds'),
-      scope: leaf.scope === undefined ? undefined : (this.toRemoteWhere(leaf.object, leaf.scope, options) as FilterCondition),
-      tenant: this.remoteTenantScope(leaf.object, options),
-    }));
+    // The parent is addressed by its STORAGE name, the one the engine hands
+    // this driver for every other read of the object
+    // (`StorageNameMapping.resolveTableName`), as the local face's
+    // `readableIdsSubquery` addresses it: its table, its tenant wall, and the
+    // object its scope compiles against (the per-object column registries the
+    // transport's resolvers read are keyed by it). The leaf carries the
+    // object's name, which for a legacy `namespace__name` object names no table.
+    const resolved = replaceComposedReadableIds(where, (leaf) => {
+      const parent = StorageNameMapping.resolveTableName({ name: leaf.object });
+      return remoteReadableIdsSemiJoin({
+        object: parent,
+        table: this.remoteTableFor(parent, 'ReadableIds'),
+        scope: leaf.scope === undefined ? undefined : (this.toRemoteWhere(parent, leaf.scope, options) as FilterCondition),
+        tenant: this.remoteTenantScope(parent, options),
+      });
+    });
     return this.toRemoteFilter(object, resolved);
   }
 

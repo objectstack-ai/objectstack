@@ -226,6 +226,8 @@ export function AiChatPage({ apiBase: apiBaseProp, defaultAgent: defaultAgentPro
     apiBase,
     activeId: urlConversationId ?? legacyConversationId,
     forceNew: forceNewConversation,
+    // The agent the turns run on (the `chatApi` above), not the scope key.
+    agentId: activeAgent,
   });
 
   // #2450 — feed <ChatPane> ONLY a scope-matched conversation. Right after a

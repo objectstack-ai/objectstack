@@ -77,9 +77,11 @@ export interface SharingRouteHost {
     readonly config: RestServer['config'];
     readonly routeManager: RestServer['routeManager'];
     readonly sharingServiceProvider: RestServer['sharingServiceProvider'];
+    resolveProtocol: RestServer['resolveProtocol'];
     resolveRequestEnvironmentId: RestServer['resolveRequestEnvironmentId'];
     resolveExecCtx: RestServer['resolveExecCtx'];
     enforceAuth: RestServer['enforceAuth'];
+    enforceApiAccess: RestServer['enforceApiAccess'];
 }
 
 /**
@@ -453,6 +455,68 @@ export function registerSharingEndpoints(this: SharingRouteHost, basePath: strin
             : String(error?.message ?? error).slice(0, 500);
     };
 
+    // [#42205] The object's API exposure (`enable.apiEnabled` /
+    // `enable.apiMethods`), asked through the SAME gate every other
+    // `/data/:object…` route asks — `enforceApiAccess`, whose verdict is the
+    // spec's `apiExposureDenialReason` — so an object its author closed to the
+    // API does not keep answering share list / grant / revoke here. It runs
+    // after the authenticated-caller floor and before the service is
+    // resolved, the order the CRUD routes use. Listing a record's grants is a
+    // read of that one record (`get`); granting and revoking change who may
+    // reach it, the same reading the change-owner routes give an ownership
+    // change (`update`). `OBJECT_DATA_ROUTE_API_GATES` (`discovery-routes.ts`)
+    // carries the same three rows, so `openapi.json` leaves out exactly what
+    // these refuse. Answers `true` when it sent the refusal.
+    //
+    // The gate's verdicts — 404 `OBJECT_API_DISABLED`, 405
+    // `OBJECT_API_METHOD_NOT_ALLOWED`, and the 403 `PERMISSION_DENIED` it
+    // gives an API-key caller writing `sys_api_key` — are the gate's own and
+    // are not re-derived here. Only the DIALECT moves: the gate writes the
+    // flat `/data` body, and this family answers every refusal through
+    // `respondError` at the nested ADR-0112 D5 position, so the gate writes
+    // into a capturing response and its status, code and sentence are
+    // re-dressed (the rest of its flat body — `object`, the 405's `allowed`
+    // — rides `error.details`).
+    //
+    // A protocol that cannot be resolved answers 501 here, the status this
+    // family gives a deployment whose service cannot be reached, and nothing
+    // is served ungated: `resolveProtocol`'s acquisition fails closed, and a
+    // second acquisition through `resolveService` could succeed and answer
+    // for a closed object.
+    const refuseUnexposed = async (
+        req: any,
+        res: any,
+        environmentId: string | undefined,
+        context: unknown,
+        operation: 'get' | 'update',
+    ): Promise<boolean> => {
+        let p: Awaited<ReturnType<SharingRouteHost['resolveProtocol']>>;
+        try {
+            p = await this.resolveProtocol(environmentId, req);
+        } catch {
+            respond501(res);
+            return true;
+        }
+        const verdict: { status: number; body: any } = { status: 200, body: undefined };
+        const capture: any = {
+            status(code: number) { verdict.status = code; return capture; },
+            json(body: unknown) { verdict.body = body; return capture; },
+        };
+        if (!(await this.enforceApiAccess(req, capture, p, environmentId, operation, context))) return false;
+        const flat = (verdict.body ?? {}) as Record<string, unknown>;
+        const nested = flat.error && typeof flat.error === 'object' ? flat.error as Record<string, unknown> : undefined;
+        const code = (typeof flat.code === 'string' ? flat.code : nested?.code) as ErrorCode | undefined;
+        const message = typeof flat.error === 'string' ? flat.error
+            : typeof nested?.message === 'string' ? nested.message
+            : typeof flat.message === 'string' ? flat.message : '';
+        const { error: _error, code: _code, message: _message, ...details } = flat;
+        respondError(
+            res, verdict.status, code ?? standardErrorCodeForHttpStatus(verdict.status), message,
+            Object.keys(details).length > 0 ? { details } : undefined,
+        );
+        return true;
+    };
+
     // GET — list shares on a record. [ADR-0111 D5] Management-gated in the
     // service: invisible record → 404, visible-but-not-manager → 403.
     this.routeManager.register({
@@ -463,6 +527,7 @@ export function registerSharingEndpoints(this: SharingRouteHost, basePath: strin
                 const environmentId = isScoped ? req.params?.environmentId : undefined;
                 const context = await this.resolveExecCtx(environmentId, req);
                 if (this.enforceAuth(req, res, context)) return;
+                if (await refuseUnexposed(req, res, environmentId, context, 'get')) return;
                 const svc = await resolveService(environmentId, req);
                 if (!svc) return respond501(res);
                 const rows = await svc.listShares(req.params.object, req.params.id, context ?? {});
@@ -492,6 +557,7 @@ export function registerSharingEndpoints(this: SharingRouteHost, basePath: strin
                 const environmentId = isScoped ? req.params?.environmentId : undefined;
                 const context = await this.resolveExecCtx(environmentId, req);
                 if (this.enforceAuth(req, res, context)) return;
+                if (await refuseUnexposed(req, res, environmentId, context, 'update')) return;
                 const svc = await resolveService(environmentId, req);
                 if (!svc) return respond501(res);
                 const body = req.body ?? {};
@@ -531,6 +597,7 @@ export function registerSharingEndpoints(this: SharingRouteHost, basePath: strin
                 const environmentId = isScoped ? req.params?.environmentId : undefined;
                 const context = await this.resolveExecCtx(environmentId, req);
                 if (this.enforceAuth(req, res, context)) return;
+                if (await refuseUnexposed(req, res, environmentId, context, 'update')) return;
                 const svc = await resolveService(environmentId, req);
                 if (!svc) return respond501(res);
                 await svc.revoke(

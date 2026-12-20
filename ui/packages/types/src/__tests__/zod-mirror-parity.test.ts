@@ -5367,7 +5367,7 @@ const SPEC_DERIVED_PAIRS: readonly string[] = [
   // `max`, `minLength`, `maxLength`), so a spec bump that moves one of those field
   // keys moves ONE side of this pair. The first spec reference in this mirror.
   // Round 3 added `returnType` / `summaryOperations`, and round 7 the `grid`
-  // widget's `columns` (the spec's `inlineColumns` list, so a spec bump that
+  // widget's `columns` (a list of the spec's inline grid column, so a spec bump that
   // moves the inline grid column moves ONE side too). Round 10 added the `grid`
   // widget's eight field-level keys (`minRows` … `sortField` since
   // objectui#11610, whose snake_case spellings stay as alias refusals paired
@@ -5801,7 +5801,9 @@ type SpecOnlyDisposition =
   /** `normalizeSectionField` copies it onto the runtime field and no renderer reads it there. */
   | 'carried, not rendered'
   /** The spec refuses it itself; `normalizeSectionField` has no destination for it. */
-  | 'spec-retired';
+  | 'spec-retired'
+  /** Read by the Studio's metadata-form pickers (app-shell `SchemaForm`) only; a record form has no use for it and `normalizeSectionField` leaves it out. */
+  | 'studio form only';
 
 const SPEC_ONLY_KEY_ROWS: Record<string, { disposition: SpecOnlyDisposition; why: string }> = {
   'FormFieldSchema.field': {
@@ -5827,6 +5829,10 @@ const SPEC_ONLY_KEY_ROWS: Record<string, { disposition: SpecOnlyDisposition; why
   'FormFieldSchema.precision': {
     disposition: 'carried, not rendered',
     why: "`normalizeSectionField` copies it onto the runtime field; the number widgets read `scale` and the object field's own metadata (`FormField.field`), never the runtime field's `precision`",
+  },
+  'FormFieldSchema.acceptedFieldTypes': {
+    disposition: 'studio form only',
+    why: "the field types a `field-ref` / `field-multi` picker row offers (objectstack#41517); only the Studio's metadata-form field pickers draw a bound object's catalog, while a record form's entry IS one object field, so `normalizeSectionField` has nothing to filter and leaves the key out",
   },
   'FormFieldSchema.publicPicker': {
     disposition: 'spec-retired',

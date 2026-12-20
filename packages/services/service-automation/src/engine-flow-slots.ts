@@ -63,6 +63,10 @@ export class FlowSlotsModule {
     private readonly flowSlots = new FlowSlotTable(
         (name) => this.durableFlowHolder(name)?.status === 'refused',
         (name) => this.durableFlowHolder(name)?.status === 'refused' && this.flowHolder(name)?.status !== 'refused',
+        (name) => {
+            const held = this.durableFlowHolder(name);
+            return held?.status === 'resolved' && held.holder.kind === 'package' ? held.holder.packageId : undefined;
+        },
     );
     /** [#31696] Slot keys whose trigger decline (`ExtensionsModule#activateFlowTrigger`) has been said. */
     private readonly sharedSlotTriggerWarned = new Set<string>();

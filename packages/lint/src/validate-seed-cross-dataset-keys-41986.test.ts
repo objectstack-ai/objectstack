@@ -172,9 +172,9 @@ describe('validateSeedRepeatedKeys across datasets of one object (#41986)', () =
  * the body is its own manifest, the artifact's `packages[]` its resolution
  * context). Both views are built here as those two functions build them; the
  * real seams, at every door, are pinned in `packages/cli/test/
- * seed-cross-dataset-doors-41986.test.ts`. Two packages are never judged
- * against each other; one package is judged. Which is which is read from
- * content, never object identity (S9).
+ * seed-cross-dataset-doors-41986.test.ts`. One package is judged by its own
+ * run; two packages are judged once, by the union run, in `packages[]` order
+ * (#42086). Which is which is read from content, never object identity (S9).
  */
 describe('validateSeedRepeatedKeys on a composed multi-package stack (#41986 M2)', () => {
   const BASE = 'com.example.seedbase';
@@ -207,12 +207,12 @@ describe('validateSeedRepeatedKeys on a composed multi-package stack (#41986 M2)
       .filter((f) => f.rule === SEED_RECORD_KEY_REPEATED)
       .map((f) => [f.path, f.where]);
 
-  it('two packages that clash: no finding from the union run nor from either package', () => {
+  it('two packages that clash (#42086): the union run reports it once, naming both packages; neither package run does', () => {
     const composed = compose([seed('upsert', [{ name: 'e', n: 10 }])], [seed('upsert', [{ name: 'e', n: 20 }])]);
     expect(composed.data).toBeUndefined();
     const union = unionOf(composed);
     expect(union.data).toHaveLength(2);
-    expect(seedFindings(union)).toEqual([]);
+    expect(seedFindings(union)).toEqual([['packages[1].manifest.data[0].records[0].n', `seed "pr_task" · package '${ADDON}' data[0].records[0]`]]);
     expect(perPackageOf(composed).map(seedFindings)).toEqual([[], []]);
   });
 
@@ -231,8 +231,9 @@ describe('validateSeedRepeatedKeys on a composed multi-package stack (#41986 M2)
     // The additive shape as `os lint` reads it (the bodies' own objects) and as a parse hands it (copies).
     const shared = { ...unionOf(composed) };
     const parsedCopies = { ...shared, data: JSON.parse(JSON.stringify(shared.data)) };
-    expect(seedFindings(shared)).toEqual([]);
-    expect(seedFindings(parsedCopies)).toEqual([]);
+    // [#42086] Never judged as one package; the two packages' clash is the union run's cross-package finding.
+    expect(seedFindings(shared)).toEqual([['packages[1].manifest.data[0].records[0].n', `seed "pr_task" · package '${ADDON}' data[0].records[0]`]]);
+    expect(seedFindings(parsedCopies)).toEqual([['packages[1].manifest.data[0].records[0].n', `seed "pr_task" · package '${ADDON}' data[0].records[0]`]]);
   });
 
   it('S9: one package\'s run is still one package when its body arrives as a copy', () => {

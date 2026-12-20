@@ -52,7 +52,7 @@ import { datasetInvalidError, invalidMemberError } from '../dataset-refusal.js';
 import { type LikeShape } from '../like-pattern.js';
 import { textMatchPredicateSql, sqlDialectFor, type AnalyticsSqlDialect } from '../text-match-sql.js';
 // [#41875] The statement leaves in the executing dialect's identifier quote.
-import { lowerIdentifierQuotes } from '../sql-identifier-quote.js';
+import { lowerIdentifierQuotes, quoteSqlIdentifier } from '../sql-identifier-quote.js';
 import { whereContainsMembershipSql } from '../contains-membership-sql.js';
 import {
   readScopeJsonColumnClassResolver,
@@ -355,7 +355,7 @@ export function orderClauseSql(
   if (keys.length === 0) return '';
   const nulls = NULLS_LAST_SQL[dialect];
   return ` ORDER BY ${keys
-    .map(([member, dir]) => `"${member}" ${dir.toUpperCase()}${nulls ? ` ${nulls}` : ''}`)
+    .map(([member, dir]) => `${quotedIdentifier(member)} ${dir.toUpperCase()}${nulls ? ` ${nulls}` : ''}`)
     .join(', ')}`;
 }
 
@@ -390,6 +390,26 @@ function withEmptyGroupIdentity(aggregate: string, aggregateSql: string): string
  * expression that merely contains a dot. #4157.
  */
 const IDENTIFIER_PATH = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/;
+
+/**
+ * [#42237] `name` written into the statement as ONE ANSI identifier, `"name"`,
+ * with any `"` inside it doubled — the SQL-standard escape. Every name the
+ * statement carries that is not a fixed constant goes through here: a
+ * dimension's or measure's select alias, an order key, the cube's table, a
+ * join's table and alias, and the columns a relationship path qualifies.
+ * `CubeSchema` admits any string as a member key, and the answer's row keys
+ * are those declared names, so a name with a quote, a space or a keyword in
+ * it must still read as that one name.
+ *
+ * The doubled form is the one every dialect this strategy targets reads:
+ * SQLite, PostgreSQL and SQL Server (`QUOTED_IDENTIFIER ON`) directly, and
+ * MySQL through the statement's exit lowering ({@link lowerIdentifierQuotes}),
+ * which undoes the doubling and writes a backtick identifier, its own quote
+ * doubled. A dialect read as `'unknown'` keeps the ANSI text.
+ */
+function quotedIdentifier(name: string): string {
+  return quoteSqlIdentifier(name, 'unknown');
+}
 
 /**
  * [#21129] The column a measure's `sql` aggregates, located on the object that
@@ -1537,7 +1557,7 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     if (query.dimensions && query.dimensions.length > 0) {
       for (const dim of query.dimensions) {
         const colExpr = this.resolveDimensionSql(cube, dim, tableName, joins);
-        selectClauses.push(`${colExpr} AS "${dim}"`);
+        selectClauses.push(`${colExpr} AS ${quotedIdentifier(dim)}`);
         groupByClauses.push(colExpr);
       }
     }
@@ -1605,7 +1625,7 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
         const aggExpr = duration
           ? this.resolveDurationMeasureSql(cube, measure, duration, tableName, joins, predicate, ctx)
           : this.resolveMeasureSql(cube, measure, tableName, joins, predicate, ctx);
-        selectClauses.push(`${aggExpr} AS "${measure}"`);
+        selectClauses.push(`${aggExpr} AS ${quotedIdentifier(measure)}`);
       }
     }
 
@@ -1784,7 +1804,7 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     // window, so every row answers how many groups formed before the cut. Only
     // on a dialect it parses on, and never under a member's own name.
     const projected = countedGroupsSql(query, dialect, selectClauses);
-    let sql = `SELECT ${windowTopSql(query.limit, query.offset, dialect)}${projected.join(', ')} FROM "${tableName}"`;
+    let sql = `SELECT ${windowTopSql(query.limit, query.offset, dialect)}${projected.join(', ')} FROM ${quotedIdentifier(tableName)}`;
     if (joins.size > 0) {
       sql += ' ' + Array.from(joins.values(), (join) => join.sql).join(' ');
     }
@@ -1803,7 +1823,11 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     // is rendered in the dialect's identifier quote HERE, once, so the
     // statement `execute` runs and the `/analytics/sql` echo stay one string
     // (`sql-identifier-quote.ts`); every other dialect keeps its bytes.
-    return { sql: lowerIdentifierQuotes(sql, dialect), params };
+    const refusalLog = {
+      logger: (ctx as DatasetScopedStrategyContext).fixedReadLeafRefusal?.logger,
+      subject: `the statement for object "${this.extractObjectName(cube)}" (cube "${query.cube}")`,
+    };
+    return { sql: lowerIdentifierQuotes(sql, dialect, refusalLog), params };
   }
 
   // ── Helpers ──────────────────────────────────────────────────────
@@ -1949,7 +1973,9 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
       // Quoting is what the joined form above already does, so a bare name
       // means the same column in both statements.
       if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(rawSql)) {
-        return joins.qualifyBaseColumns ? `"${parentTable}"."${rawSql}"` : `"${rawSql}"`;
+        return joins.qualifyBaseColumns
+          ? `${quotedIdentifier(parentTable)}.${quotedIdentifier(rawSql)}`
+          : quotedIdentifier(rawSql);
       }
       return rawSql;
     }
@@ -1980,15 +2006,18 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
       if (!joins.has(alias)) {
         // Only emit an explicit alias when the table differs from it; when they
         // match, `LEFT JOIN "account" ON …` is cleaner (and back-compat).
-        const tableRef = hop.object === alias ? `"${alias}"` : `"${hop.object}" "${alias}"`;
+        const tableRef =
+          hop.object === alias ? quotedIdentifier(alias) : `${quotedIdentifier(hop.object)} ${quotedIdentifier(alias)}`;
         joins.set(alias, {
-          sql: `LEFT JOIN ${tableRef} ON "${parentAlias}"."${hop.field}" = "${alias}"."id"`,
+          sql:
+            `LEFT JOIN ${tableRef} ON ${quotedIdentifier(parentAlias)}.${quotedIdentifier(hop.field)} = ` +
+            `${quotedIdentifier(alias)}."id"`,
           object: hop.object,
         });
       }
       parentAlias = alias;
     }
-    return `"${parentAlias}"."${column}"`;
+    return `${quotedIdentifier(parentAlias)}.${quotedIdentifier(column)}`;
   }
 
   /**
@@ -2228,7 +2257,7 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
     const hops = rawSql.split('.').slice(0, -1);
     const resolved = resolvePathHops(cube, parentTable, hops, joins.referenceOf);
     const last = resolved[resolved.length - 1];
-    return last && joins.has(last.alias) ? `"${last.alias}"."id"` : null;
+    return last && joins.has(last.alias) ? `${quotedIdentifier(last.alias)}."id"` : null;
   }
 
   /**

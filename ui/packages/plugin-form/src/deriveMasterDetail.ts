@@ -20,6 +20,7 @@ import {
   deriveInlineGridColumns,
   deriveInlineGridSortField,
   deriveInlineRowFormFields,
+  fieldGroupsPlaceRelationship,
 } from '@objectstack/spec/browser-safe';
 import type { Field as SpecField } from '@objectstack/spec/data';
 import { summaryDeclaresCurrency, type BooleanValueLabel, type GridColumn } from '@object-ui/fields';
@@ -219,7 +220,7 @@ function applyPickerColumnProps(col: GridColumn, d: any): void {
  * The child lookup FIELD's picker keys, carried onto its `lookup` column in
  * memory (objectstack#41749): `lookupFilters` and `allowCreate`, read by the
  * grid's lookup cell exactly as the record form's picker reads them off the
- * field. Never authored `inlineColumns` keys: the spec's inline column
+ * field. Never authored `formColumns` keys: the spec's inline column
  * declares neither, so the field's declaration is the only one there is, and
  * an authored column, typed or not, carries it too.
  *
@@ -347,7 +348,7 @@ function deriveColumn(
   if (d?.readonlyWhen) col.readonlyWhen = d.readonlyWhen;
   // The child FIELD's hand-lock predicate (`uiReadonlyWhen`), carried onto its
   // column in memory: the cell folds it into the same per-row read-only verdict
-  // (`resolveFieldRuleState`). Not an `inlineColumns` key an author writes.
+  // (`resolveFieldRuleState`). Not a `formColumns` key an author writes.
   // The EFFECTIVE predicate (objectstack#37402): a child field that declares
   // no hand lock of its own carries the child object's whole-record one.
   const handLockWhen = effectiveUiReadonlyWhen(d, childSchema);
@@ -376,7 +377,7 @@ function deriveColumn(
  * `currencyWidth` takes the resolved currency's CLDR fraction digits and never
  * the column's `scale` (ruling B on objectstack-ai/objectstack#19629, ruling 乙
  * on objectstack-ai/objectstack#19910). `@objectstack/spec` 17.5.0 refuses the
- * key on an `inlineColumns` entry that DECLARES `type: 'currency'`, and its own
+ * key on an inline grid column that DECLARES `type: 'currency'`, and its own
  * docblock says the reach stops there: an identity-only entry
  * (`{ name: 'amount', scale: 2 }`) takes its type from the child field at
  * render time, here, so it still parses. `objectui validate` cannot see it
@@ -384,7 +385,8 @@ function deriveColumn(
  * own `InlineGridColumnSchema` (objectui#11266), and the child object's fields
  * are not in the document it judges. Only `defineStack` refuses it, at
  * publish, by resolving `name` against the child object's fields: on a
- * relationship field's `inlineColumns` (a form view's `subforms[].columns` was
+ * placing field group's `formColumns` (the child FK's `inlineColumns` until
+ * spec 19.1.0; a form view's `subforms[].columns` was
  * the other carrier until protocol 19 retired the form's `subforms`), and only
  * when the stack declares that child object (objectstack-ai/objectstack#20927). Nothing
  * in objectui does that, and this is the first place in objectui the child
@@ -500,7 +502,7 @@ export function hydrateColumns(
 /**
  * The child FIELD's hand lock carried onto an authored line-item column
  * (objectstack#36806): `uiReadonly: true` and `uiReadonlyWhen`, in memory only
- * (never authored `inlineColumns` keys), read by `GridFieldWidget`'s per-row
+ * (never authored `formColumns` keys), read by `GridFieldWidget`'s per-row
  * cell verdict. Derived columns never list a `uiReadonly` child field
  * (`deriveInlineGridColumns` skips it); an AUTHORED column may name one, typed
  * or not, and the lock must hold there too — no server strip stands behind it.
@@ -547,7 +549,7 @@ function withHandLock(
 /**
  * The in-memory mark a derived or hydrated column carries when its child field
  * declares a hand lock of its own, so the parent's lock does not reach it.
- * Never an authored `inlineColumns` key: an authored column with no child
+ * Never an authored `formColumns` key: an authored column with no child
  * schema read carries no mark, and the parent's lock then locks it (the hand
  * lock fails closed).
  */
@@ -675,8 +677,8 @@ export type InlineMode = 'grid' | 'form';
  * Resolve the inline-edit form factor of a child collection: the DECLARED
  * value, else `'grid'`.
  *
- * Only an author's `'grid'` or `'form'` (the relationship's `inlineEdit`, or a
- * `details[]` entry's `inlineMode`) picks the per-row form; anything else —
+ * Only an author's `'grid'` or `'form'` (the placing field group's
+ * `inlineEdit`, or a `details[]` entry's `inlineMode`) picks the per-row form; anything else —
  * absent, or a boolean the spec refuses — is the editable line-item grid. The
  * form factor is never inferred from the child's shape: a smart default that
  * turned the grid into a per-row dialog once a child gained a long-text field
@@ -703,21 +705,35 @@ export function resolveInlineMode(
 }
 
 /**
- * The running-total column the child's relationship field DECLARES —
- * `inlineAmountField` on the FK back to the parent — or `undefined`.
+ * The placing group's own grid keys (objectstack#41414, ruling 7732150933
+ * Q4/Q5): the first of the PARENT's field groups that places `child.field`
+ * (`fieldGroupsPlaceRelationship`: a bare child name names every FK of that
+ * child, `object.field` one), read as {@link deriveDetail}'s overrides. Only a
+ * declared value is returned; a key the group leaves out is absent, and then
+ * nothing else answers for it: the child FK's `inlineEdit` /
+ * `inlineAmountField` were retired in spec 19.1.0 (the ADR-0087 conversion
+ * `field-inline-grid-keys-to-placing-group` moved them onto this group), so an
+ * absent form factor is the grid and an absent totals column is no total.
  *
  * A totals line (and the tax stack under it) is drawn only where the metadata
  * declares one (ruling 7720512413: only a total the metadata states is summed).
  * Nothing is derived: not by a column's name, not by a computed column, not by
- * the last currency or numeric column. A child that declares no amount column
- * draws no total, whatever columns it carries.
+ * the last currency or numeric column.
  */
-function declaredAmountField(
-  childSchema: ChildObjectSchemaLike | undefined,
+export function placingGroupOverrides(
+  parentFieldGroups: unknown,
+  childObject: string,
   relationshipField: string,
-): string | undefined {
-  const declared = (childSchema?.fields as Record<string, any> | undefined)?.[relationshipField]?.inlineAmountField;
-  return typeof declared === 'string' && declared.length > 0 ? declared : undefined;
+): { inlineEdit?: InlineMode; amountField?: string } {
+  if (!Array.isArray(parentFieldGroups)) return {};
+  const group = parentFieldGroups.find((g) => fieldGroupsPlaceRelationship([g], childObject, relationshipField)) as
+    | { inlineEdit?: unknown; amountField?: unknown }
+    | undefined;
+  if (!group) return {};
+  return {
+    ...(group.inlineEdit === 'grid' || group.inlineEdit === 'form' ? { inlineEdit: group.inlineEdit } : {}),
+    ...(typeof group.amountField === 'string' && group.amountField.length > 0 ? { amountField: group.amountField } : {}),
+  };
 }
 
 export interface DerivedDetail {
@@ -730,8 +746,9 @@ export interface DerivedDetail {
   mode: InlineMode;
   /**
    * The child column summed for the running total: the caller's `amountField`
-   * (a page `subforms[].amountField`), else the FK's declared
-   * `inlineAmountField` ({@link declaredAmountField}). Absent = no total.
+   * (a page `subforms[].amountField` or `details[].amountField`), else the
+   * placing group's `amountField` ({@link placingGroupOverrides}). Absent = no
+   * total.
    */
   amountField?: string;
   /** Child field holding the line sort position, if any — the grid stamps it on
@@ -757,6 +774,12 @@ export function deriveDetail(
     columns?: GridColumn[];
     amountField?: string;
     inlineEdit?: boolean | InlineMode;
+    /**
+     * The PARENT's served `fieldGroups` (objectstack#41414): the group that
+     * places this child answers the form factor and the totals column the
+     * caller leaves unset ({@link placingGroupOverrides}).
+     */
+    parentFieldGroups?: unknown;
   },
 ): DerivedDetail {
   const relationshipField = override.relationshipField || findRelationshipField(childSchema, parentObjectName);
@@ -770,11 +793,12 @@ export function deriveDetail(
   const columns = override.columns?.length
     ? hydrateColumns(override.columns, childSchema, { booleanLabel })
     : deriveColumns(childSchema, { relationshipField, booleanLabel });
-  const amountField = override.amountField || declaredAmountField(childSchema, relationshipField);
+  const placed = placingGroupOverrides(override.parentFieldGroups, childObject, relationshipField);
+  const amountField = override.amountField || placed.amountField;
   const formFields = deriveFormFields(childSchema, { relationshipField });
-  // Resolve mode from the explicit override, else the relationship field's
-  // `inlineEdit` value, else the grid (objectstack#41410).
-  const inlineEdit = override.inlineEdit ?? (childSchema?.fields as any)?.[relationshipField]?.inlineEdit;
+  // Resolve mode from the explicit override, else the placing group's
+  // `inlineEdit`, else the grid (objectstack#41410, objectstack#41414).
+  const inlineEdit = override.inlineEdit ?? placed.inlineEdit;
   const mode = resolveInlineMode(childSchema, inlineEdit, { relationshipField });
   // The line-position field is the spec's to name (the names stay private to
   // it), so the grid columns, the row form and this field share one list.

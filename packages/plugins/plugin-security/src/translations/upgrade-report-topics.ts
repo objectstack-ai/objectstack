@@ -149,6 +149,25 @@ export const enUpgradeReportTopicMessages = {
   securityAccessUpgradeItemUncoveredEditDeny:
     "Permission set '{{name}}': it grants editing {{object}}, while set '{{managedSet}}' of package {{package}} makes its fields {{fields}} read-only; this set has no entry for them, so they stay editable through it. If this set was copied from '{{managedSet}}', add entries that make those fields read-only.",
   securityAccessUpgradeItemMore: '{{count}} more item(s) are not listed here.',
+  securityAccessUpgradeKindObject: 'Object',
+  securityAccessUpgradeItemAdjustmentTighteningLost:
+    "{{kind}} '{{name}}': your adjustment of {{missing}} withheld access, and the new version of the app no longer ships {{missing}} under that name. If it was renamed, this tightening no longer takes effect in the new version: set it again in Setup.",
+  securityAccessUpgradeItemAdjustmentTighteningLostRenamed:
+    "{{kind}} '{{name}}': the app renamed {{missing}} to {{renamedTo}}, and your adjustment stays on the old name, so this tightening no longer takes effect in the new version. Set it again on {{renamedTo}} in Setup.",
+  securityAccessUpgradeItemAdjustmentNotApplied:
+    "Object {{name}}: the new version of the app no longer lets a default visibility setting apply to it, so your setting {{value}} no longer takes effect. Review the object's access in Setup.",
+  securityAccessUpgradeItemAdjustmentWider:
+    "{{kind}} '{{name}}', {{cell}}: the app's value is {{appValue}}; your setting {{value}} is still in force and is wider than the app's. Review it in Setup: adopt the app's value, or keep yours.",
+  securityAccessUpgradeItemAdjustmentUnreadable:
+    "{{kind}} '{{name}}': your adjustment cannot be applied ({{reason}}), so it grants nothing at all until you repair or delete the adjustment in Setup.",
+  securityAccessUpgradeItemAdjustmentUnreadableObject:
+    'Object {{name}}: your default visibility setting {{value}} is not a value it takes, so the object is served owner-only until you set it again in Setup.',
+  securityAccessUpgradeItemAdjustmentNarrower:
+    "{{kind}} '{{name}}', {{cell}}: the app's value is {{appValue}}; your setting {{value}} is still in force and is narrower than the app's. No action is needed; to take the app's value, adopt it in Setup.",
+  securityAccessUpgradeItemAdjustmentEqual:
+    "{{kind}} '{{name}}', {{cell}}: your setting {{value}} is now the same as the app's. It can be cleaned up in Setup; nothing changes if it stays.",
+  securityAccessUpgradeItemAdjustmentOrphan:
+    "{{kind}} '{{name}}': your adjustment of {{missing}} no longer has any effect, because the app no longer ships it. It can be cleaned up in Setup.",
 } as const satisfies Messages;
 
 /** One text id of the catalog. */
@@ -242,6 +261,25 @@ export const zhCNUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemUncoveredEditDeny:
     '权限集「{{name}}」：它授予了{{object}}的编辑权限，而软件包 {{package}} 的权限集「{{managedSet}}」将该对象的字段 {{fields}} 设为只读；此权限集没有这些字段的条目，因此通过它仍能编辑这些字段。如果此权限集是从「{{managedSet}}」复制而来，请添加将这些字段设为只读的条目。',
   securityAccessUpgradeItemMore: '另有 {{count}} 项未在此列出。',
+  securityAccessUpgradeKindObject: '对象',
+  securityAccessUpgradeItemAdjustmentTighteningLost:
+    '{{kind}}「{{name}}」：你对 {{missing}} 的调整是一处收紧，而应用的新版本已不再以这个名称提供 {{missing}}。如果它被改了名，这处收紧在新版本里不再生效，请在系统设置中重新设置。',
+  securityAccessUpgradeItemAdjustmentTighteningLostRenamed:
+    '{{kind}}「{{name}}」：应用把 {{missing}} 改名为 {{renamedTo}}，你的调整还留在旧名称上，这处收紧在新版本里不再生效。请在系统设置中对 {{renamedTo}} 重新设置。',
+  securityAccessUpgradeItemAdjustmentNotApplied:
+    '对象 {{name}}：应用的新版本不再允许为它调整默认可见范围，你的设置 {{value}} 已不再生效。请在系统设置中检查这个对象的访问设置。',
+  securityAccessUpgradeItemAdjustmentWider:
+    '{{kind}}「{{name}}」，{{cell}}：应用的值是 {{appValue}}；你的设置 {{value}} 仍在生效，比应用的值更宽。请在系统设置中查看：采用应用的值，或保持你的设置。',
+  securityAccessUpgradeItemAdjustmentUnreadable:
+    '{{kind}}「{{name}}」：你的调整无法应用（{{reason}}），在你于系统设置中修复或删除这处调整之前，它不授予任何权限。',
+  securityAccessUpgradeItemAdjustmentUnreadableObject:
+    '对象 {{name}}：你的默认可见范围设置 {{value}} 不是它能取的值，在你于系统设置中重新设置之前，这个对象按「仅负责人」提供。',
+  securityAccessUpgradeItemAdjustmentNarrower:
+    '{{kind}}「{{name}}」，{{cell}}：应用的值是 {{appValue}}；你的设置 {{value}} 仍在生效，比应用的值更窄。无需处理；如要采用应用的值，请在系统设置中采用。',
+  securityAccessUpgradeItemAdjustmentEqual:
+    '{{kind}}「{{name}}」，{{cell}}：你的设置 {{value}} 现在与应用的值相同。可以在系统设置中清理；保留也不会有任何变化。',
+  securityAccessUpgradeItemAdjustmentOrphan:
+    '{{kind}}「{{name}}」：你对 {{missing}} 的调整不再起作用，因为应用已不再提供它。可以在系统设置中清理。',
 };
 
 export const zhHantUpgradeReportTopicMessages: LocaleMessages = {
@@ -330,6 +368,25 @@ export const zhHantUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemUncoveredEditDeny:
     '權限集「{{name}}」：它授予了{{object}}的編輯權，而套件 {{package}} 的權限集「{{managedSet}}」將該物件的欄位 {{fields}} 設為唯讀；此權限集沒有這些欄位的項目，因此透過它仍能編輯這些欄位。如果此權限集是從「{{managedSet}}」複製而來，請新增將這些欄位設為唯讀的項目。',
   securityAccessUpgradeItemMore: '另有 {{count}} 項未在此列出。',
+  securityAccessUpgradeKindObject: '物件',
+  securityAccessUpgradeItemAdjustmentTighteningLost:
+    '{{kind}}「{{name}}」：你對 {{missing}} 的調整是一處收緊，而應用程式的新版本已不再以這個名稱提供 {{missing}}。如果它被改了名，這處收緊在新版本中不再生效，請在系統設定中重新設定。',
+  securityAccessUpgradeItemAdjustmentTighteningLostRenamed:
+    '{{kind}}「{{name}}」：應用程式把 {{missing}} 改名為 {{renamedTo}}，你的調整還留在舊名稱上，這處收緊在新版本中不再生效。請在系統設定中對 {{renamedTo}} 重新設定。',
+  securityAccessUpgradeItemAdjustmentNotApplied:
+    '物件 {{name}}：應用程式的新版本不再允許為它調整預設可見範圍，你的設定 {{value}} 已不再生效。請在系統設定中檢查這個物件的存取設定。',
+  securityAccessUpgradeItemAdjustmentWider:
+    '{{kind}}「{{name}}」，{{cell}}：應用程式的值是 {{appValue}}；你的設定 {{value}} 仍在生效，比應用程式的值更寬。請在系統設定中檢視：採用應用程式的值，或保留你的設定。',
+  securityAccessUpgradeItemAdjustmentUnreadable:
+    '{{kind}}「{{name}}」：你的調整無法套用（{{reason}}），在你於系統設定中修復或刪除這處調整之前，它不授予任何權限。',
+  securityAccessUpgradeItemAdjustmentUnreadableObject:
+    '物件 {{name}}：你的預設可見範圍設定 {{value}} 不是它能取的值，在你於系統設定中重新設定之前，這個物件按「僅負責人」提供。',
+  securityAccessUpgradeItemAdjustmentNarrower:
+    '{{kind}}「{{name}}」，{{cell}}：應用程式的值是 {{appValue}}；你的設定 {{value}} 仍在生效，比應用程式的值更窄。不需處理；如要採用應用程式的值，請在系統設定中採用。',
+  securityAccessUpgradeItemAdjustmentEqual:
+    '{{kind}}「{{name}}」，{{cell}}：你的設定 {{value}} 現在與應用程式的值相同。可以在系統設定中清理；保留也不會有任何變化。',
+  securityAccessUpgradeItemAdjustmentOrphan:
+    '{{kind}}「{{name}}」：你對 {{missing}} 的調整不再起作用，因為應用程式已不再提供它。可以在系統設定中清理。',
 };
 
 export const jaJPUpgradeReportTopicMessages: LocaleMessages = {
@@ -423,6 +480,25 @@ export const jaJPUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemUncoveredEditDeny:
     '権限セット「{{name}}」：{{object}} の編集を付与していますが、パッケージ {{package}} の権限セット「{{managedSet}}」はその項目 {{fields}} を読み取り専用にしています。この権限セットにはそれらの項目のエントリがないため、この権限セットを通じて編集できるままです。この権限セットを「{{managedSet}}」からコピーした場合は、それらの項目を読み取り専用にするエントリを追加してください。',
   securityAccessUpgradeItemMore: 'ほかに {{count}} 件はここに表示していません。',
+  securityAccessUpgradeKindObject: 'オブジェクト',
+  securityAccessUpgradeItemAdjustmentTighteningLost:
+    '{{kind}}「{{name}}」：{{missing}} に対する調整はアクセスを制限するものでしたが、アプリの新しいバージョンはその名前で {{missing}} を提供しなくなりました。名前が変更された場合、この制限は新しいバージョンでは有効になりません。セットアップで設定し直してください。',
+  securityAccessUpgradeItemAdjustmentTighteningLostRenamed:
+    '{{kind}}「{{name}}」：アプリが {{missing}} の名前を {{renamedTo}} に変更し、調整は古い名前に残っているため、この制限は新しいバージョンでは有効になりません。セットアップで {{renamedTo}} に設定し直してください。',
+  securityAccessUpgradeItemAdjustmentNotApplied:
+    'オブジェクト {{name}}：アプリの新しいバージョンでは既定の公開範囲の調整が適用されなくなったため、設定 {{value}} は有効になりません。セットアップでこのオブジェクトのアクセスを確認してください。',
+  securityAccessUpgradeItemAdjustmentWider:
+    '{{kind}}「{{name}}」、{{cell}}：アプリの値は {{appValue}} です。設定 {{value}} は引き続き有効で、アプリの値より広くなっています。セットアップで確認し、アプリの値を採用するか、設定を維持してください。',
+  securityAccessUpgradeItemAdjustmentUnreadable:
+    '{{kind}}「{{name}}」：調整を適用できません（{{reason}}）。セットアップで調整を修復または削除するまで、何も付与されません。',
+  securityAccessUpgradeItemAdjustmentUnreadableObject:
+    'オブジェクト {{name}}：既定の公開範囲の設定 {{value}} は取り得る値ではないため、セットアップで設定し直すまで、このオブジェクトは所有者のみに提供されます。',
+  securityAccessUpgradeItemAdjustmentNarrower:
+    '{{kind}}「{{name}}」、{{cell}}：アプリの値は {{appValue}} です。設定 {{value}} は引き続き有効で、アプリの値より狭くなっています。対応は不要です。アプリの値を使う場合は、セットアップで採用してください。',
+  securityAccessUpgradeItemAdjustmentEqual:
+    '{{kind}}「{{name}}」、{{cell}}：設定 {{value}} はアプリの値と同じになりました。セットアップで整理できます。そのままでも何も変わりません。',
+  securityAccessUpgradeItemAdjustmentOrphan:
+    '{{kind}}「{{name}}」：アプリが {{missing}} を提供しなくなったため、{{missing}} に対する調整はもう効果がありません。セットアップで整理できます。',
 };
 
 export const esESUpgradeReportTopicMessages: LocaleMessages = {
@@ -519,6 +595,25 @@ export const esESUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemUncoveredEditDeny:
     "Conjunto de permisos '{{name}}': concede la edición de {{object}}, mientras que el conjunto '{{managedSet}}' del paquete {{package}} deja sus campos {{fields}} como de solo lectura; este conjunto no tiene entradas para ellos, así que siguen editables a través de él. Si este conjunto se copió de '{{managedSet}}', añada entradas que dejen esos campos como de solo lectura.",
   securityAccessUpgradeItemMore: 'Hay {{count}} elementos más que no se muestran aquí.',
+  securityAccessUpgradeKindObject: 'Objeto',
+  securityAccessUpgradeItemAdjustmentTighteningLost:
+    '{{kind}} «{{name}}»: su ajuste de {{missing}} restringía el acceso, y la nueva versión de la aplicación ya no incluye {{missing}} con ese nombre. Si se le cambió el nombre, esta restricción deja de aplicarse en la nueva versión: vuelva a configurarla en Configuración.',
+  securityAccessUpgradeItemAdjustmentTighteningLostRenamed:
+    '{{kind}} «{{name}}»: la aplicación cambió el nombre de {{missing}} a {{renamedTo}}, y su ajuste se queda en el nombre anterior, por lo que esta restricción deja de aplicarse en la nueva versión. Vuelva a configurarla en {{renamedTo}} en Configuración.',
+  securityAccessUpgradeItemAdjustmentNotApplied:
+    'Objeto {{name}}: la nueva versión de la aplicación ya no permite ajustar su visibilidad predeterminada, por lo que su configuración {{value}} deja de aplicarse. Revise el acceso del objeto en Configuración.',
+  securityAccessUpgradeItemAdjustmentWider:
+    '{{kind}} «{{name}}», {{cell}}: el valor de la aplicación es {{appValue}}; su configuración {{value}} sigue vigente y es más amplia que la de la aplicación. Revísela en Configuración: adopte el valor de la aplicación o mantenga el suyo.',
+  securityAccessUpgradeItemAdjustmentUnreadable:
+    '{{kind}} «{{name}}»: su ajuste no se puede aplicar ({{reason}}), por lo que no concede nada hasta que repare o elimine el ajuste en Configuración.',
+  securityAccessUpgradeItemAdjustmentUnreadableObject:
+    'Objeto {{name}}: su configuración de visibilidad predeterminada {{value}} no es un valor que admita, por lo que el objeto se sirve solo para el propietario hasta que la vuelva a configurar en Configuración.',
+  securityAccessUpgradeItemAdjustmentNarrower:
+    '{{kind}} «{{name}}», {{cell}}: el valor de la aplicación es {{appValue}}; su configuración {{value}} sigue vigente y es más restrictiva que la de la aplicación. No se requiere ninguna acción; para usar el valor de la aplicación, adóptelo en Configuración.',
+  securityAccessUpgradeItemAdjustmentEqual:
+    '{{kind}} «{{name}}», {{cell}}: su configuración {{value}} ahora es igual a la de la aplicación. Puede limpiarla en Configuración; si se queda, nada cambia.',
+  securityAccessUpgradeItemAdjustmentOrphan:
+    '{{kind}} «{{name}}»: su ajuste de {{missing}} ya no tiene ningún efecto, porque la aplicación ya no lo incluye. Puede limpiarlo en Configuración.',
 };
 
 export const frUpgradeReportTopicMessages: LocaleMessages = {
@@ -615,6 +710,25 @@ export const frUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemUncoveredEditDeny:
     'Ensemble d’autorisations « {{name}} » : il accorde la modification de {{object}}, alors que l’ensemble « {{managedSet}} » du package {{package}} met ses champs {{fields}} en lecture seule ; cet ensemble n’a pas d’entrée pour eux, donc ils restent modifiables à travers lui. Si cet ensemble a été copié de « {{managedSet}} », ajoutez des entrées qui mettent ces champs en lecture seule.',
   securityAccessUpgradeItemMore: '{{count}} autre(s) élément(s) ne sont pas listés ici.',
+  securityAccessUpgradeKindObject: 'Objet',
+  securityAccessUpgradeItemAdjustmentTighteningLost:
+    '{{kind}} « {{name}} » : votre ajustement de {{missing}} restreignait l’accès, et la nouvelle version de l’application ne fournit plus {{missing}} sous ce nom. S’il a été renommé, cette restriction ne s’applique plus dans la nouvelle version : définissez-la à nouveau dans Configuration.',
+  securityAccessUpgradeItemAdjustmentTighteningLostRenamed:
+    '{{kind}} « {{name}} » : l’application a renommé {{missing}} en {{renamedTo}}, et votre ajustement reste sur l’ancien nom, si bien que cette restriction ne s’applique plus dans la nouvelle version. Définissez-la à nouveau sur {{renamedTo}} dans Configuration.',
+  securityAccessUpgradeItemAdjustmentNotApplied:
+    'Objet {{name}} : la nouvelle version de l’application ne permet plus d’ajuster sa visibilité par défaut, si bien que votre paramètre {{value}} ne s’applique plus. Vérifiez l’accès à l’objet dans Configuration.',
+  securityAccessUpgradeItemAdjustmentWider:
+    '{{kind}} « {{name}} », {{cell}} : la valeur de l’application est {{appValue}} ; votre paramètre {{value}} reste en vigueur et est plus large que celui de l’application. Vérifiez-le dans Configuration : adoptez la valeur de l’application ou conservez la vôtre.',
+  securityAccessUpgradeItemAdjustmentUnreadable:
+    '{{kind}} « {{name}} » : votre ajustement ne peut pas être appliqué ({{reason}}), si bien qu’il n’accorde plus rien tant que vous ne l’avez pas réparé ou supprimé dans Configuration.',
+  securityAccessUpgradeItemAdjustmentUnreadableObject:
+    'Objet {{name}} : votre paramètre de visibilité par défaut {{value}} n’est pas une valeur qu’il accepte, si bien que l’objet est servi au seul propriétaire jusqu’à ce que vous le redéfinissiez dans Configuration.',
+  securityAccessUpgradeItemAdjustmentNarrower:
+    '{{kind}} « {{name}} », {{cell}} : la valeur de l’application est {{appValue}} ; votre paramètre {{value}} reste en vigueur et est plus restrictif que celui de l’application. Aucune action n’est requise ; pour prendre la valeur de l’application, adoptez-la dans Configuration.',
+  securityAccessUpgradeItemAdjustmentEqual:
+    '{{kind}} « {{name}} », {{cell}} : votre paramètre {{value}} est désormais identique à celui de l’application. Vous pouvez le nettoyer dans Configuration ; rien ne change s’il reste.',
+  securityAccessUpgradeItemAdjustmentOrphan:
+    '{{kind}} « {{name}} » : votre ajustement de {{missing}} n’a plus aucun effet, car l’application ne le fournit plus. Vous pouvez le nettoyer dans Configuration.',
 };
 
 export const ptBRUpgradeReportTopicMessages: LocaleMessages = {
@@ -711,6 +825,25 @@ export const ptBRUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemUncoveredEditDeny:
     'Conjunto de permissões "{{name}}": ele concede a edição de {{object}}, enquanto o conjunto "{{managedSet}}" do pacote {{package}} torna seus campos {{fields}} somente leitura; este conjunto não tem entradas para eles, então eles continuam editáveis por meio dele. Se este conjunto foi copiado de "{{managedSet}}", adicione entradas que tornem esses campos somente leitura.',
   securityAccessUpgradeItemMore: 'Mais {{count}} item(ns) não estão listados aqui.',
+  securityAccessUpgradeKindObject: 'Objeto',
+  securityAccessUpgradeItemAdjustmentTighteningLost:
+    "{{kind}} '{{name}}': seu ajuste de {{missing}} restringia o acesso, e a nova versão do aplicativo não fornece mais {{missing}} com esse nome. Se ele foi renomeado, essa restrição deixa de valer na nova versão: defina-a novamente em Configuração.",
+  securityAccessUpgradeItemAdjustmentTighteningLostRenamed:
+    "{{kind}} '{{name}}': o aplicativo renomeou {{missing}} para {{renamedTo}}, e seu ajuste ficou no nome antigo, então essa restrição deixa de valer na nova versão. Defina-a novamente em {{renamedTo}} em Configuração.",
+  securityAccessUpgradeItemAdjustmentNotApplied:
+    'Objeto {{name}}: a nova versão do aplicativo não permite mais ajustar sua visibilidade padrão, então sua configuração {{value}} deixa de valer. Revise o acesso ao objeto em Configuração.',
+  securityAccessUpgradeItemAdjustmentWider:
+    "{{kind}} '{{name}}', {{cell}}: o valor do aplicativo é {{appValue}}; sua configuração {{value}} continua em vigor e é mais ampla que a do aplicativo. Revise-a em Configuração: adote o valor do aplicativo ou mantenha o seu.",
+  securityAccessUpgradeItemAdjustmentUnreadable:
+    "{{kind}} '{{name}}': seu ajuste não pode ser aplicado ({{reason}}), então não concede nada até que você repare ou exclua o ajuste em Configuração.",
+  securityAccessUpgradeItemAdjustmentUnreadableObject:
+    'Objeto {{name}}: sua configuração de visibilidade padrão {{value}} não é um valor que ele aceita, então o objeto é servido apenas ao proprietário até que você a defina novamente em Configuração.',
+  securityAccessUpgradeItemAdjustmentNarrower:
+    "{{kind}} '{{name}}', {{cell}}: o valor do aplicativo é {{appValue}}; sua configuração {{value}} continua em vigor e é mais restrita que a do aplicativo. Nenhuma ação é necessária; para usar o valor do aplicativo, adote-o em Configuração.",
+  securityAccessUpgradeItemAdjustmentEqual:
+    "{{kind}} '{{name}}', {{cell}}: sua configuração {{value}} agora é igual à do aplicativo. Ela pode ser limpa em Configuração; nada muda se ela ficar.",
+  securityAccessUpgradeItemAdjustmentOrphan:
+    "{{kind}} '{{name}}': seu ajuste de {{missing}} não tem mais nenhum efeito, porque o aplicativo não o fornece mais. Ele pode ser limpo em Configuração.",
 };
 
 export const deUpgradeReportTopicMessages: LocaleMessages = {
@@ -807,6 +940,25 @@ export const deUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemUncoveredEditDeny:
     'Berechtigungssatz „{{name}}“: Er gewährt das Bearbeiten von {{object}}, während der Satz „{{managedSet}}“ des Pakets {{package}} dessen Felder {{fields}} schreibgeschützt macht; dieser Satz hat keine Einträge für sie, daher bleiben sie über ihn bearbeitbar. Wenn dieser Satz aus „{{managedSet}}“ kopiert wurde, fügen Sie Einträge hinzu, die diese Felder schreibgeschützt machen.',
   securityAccessUpgradeItemMore: '{{count}} weitere Element(e) sind hier nicht aufgeführt.',
+  securityAccessUpgradeKindObject: 'Objekt',
+  securityAccessUpgradeItemAdjustmentTighteningLost:
+    '{{kind}} „{{name}}“: Ihre Anpassung von {{missing}} hat den Zugriff eingeschränkt, und die neue Version der App liefert {{missing}} nicht mehr unter diesem Namen. Wurde es umbenannt, gilt diese Einschränkung in der neuen Version nicht mehr: Legen Sie sie im Setup erneut fest.',
+  securityAccessUpgradeItemAdjustmentTighteningLostRenamed:
+    '{{kind}} „{{name}}“: Die App hat {{missing}} in {{renamedTo}} umbenannt, und Ihre Anpassung bleibt beim alten Namen, sodass diese Einschränkung in der neuen Version nicht mehr gilt. Legen Sie sie im Setup für {{renamedTo}} erneut fest.',
+  securityAccessUpgradeItemAdjustmentNotApplied:
+    'Objekt {{name}}: Die neue Version der App lässt keine Anpassung seiner Standardsichtbarkeit mehr zu, daher gilt Ihre Einstellung {{value}} nicht mehr. Prüfen Sie den Zugriff auf das Objekt im Setup.',
+  securityAccessUpgradeItemAdjustmentWider:
+    '{{kind}} „{{name}}“, {{cell}}: Der Wert der App ist {{appValue}}; Ihre Einstellung {{value}} gilt weiterhin und ist weiter gefasst als die der App. Prüfen Sie sie im Setup: Übernehmen Sie den Wert der App oder behalten Sie Ihren.',
+  securityAccessUpgradeItemAdjustmentUnreadable:
+    '{{kind}} „{{name}}“: Ihre Anpassung kann nicht angewendet werden ({{reason}}), daher gewährt sie nichts mehr, bis Sie die Anpassung im Setup reparieren oder löschen.',
+  securityAccessUpgradeItemAdjustmentUnreadableObject:
+    'Objekt {{name}}: Ihre Einstellung der Standardsichtbarkeit {{value}} ist kein Wert, den es annimmt, daher wird das Objekt nur dem Eigentümer bereitgestellt, bis Sie sie im Setup erneut festlegen.',
+  securityAccessUpgradeItemAdjustmentNarrower:
+    '{{kind}} „{{name}}“, {{cell}}: Der Wert der App ist {{appValue}}; Ihre Einstellung {{value}} gilt weiterhin und ist enger gefasst als die der App. Keine Aktion erforderlich; um den Wert der App zu verwenden, übernehmen Sie ihn im Setup.',
+  securityAccessUpgradeItemAdjustmentEqual:
+    '{{kind}} „{{name}}“, {{cell}}: Ihre Einstellung {{value}} entspricht jetzt der der App. Sie können sie im Setup bereinigen; bleibt sie bestehen, ändert sich nichts.',
+  securityAccessUpgradeItemAdjustmentOrphan:
+    '{{kind}} „{{name}}“: Ihre Anpassung von {{missing}} hat keine Wirkung mehr, weil die App es nicht mehr liefert. Sie können sie im Setup bereinigen.',
 };
 
 export const ruUpgradeReportTopicMessages: LocaleMessages = {
@@ -903,6 +1055,25 @@ export const ruUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemUncoveredEditDeny:
     'Набор разрешений «{{name}}»: он даёт право изменять {{object}}, а набор «{{managedSet}}» пакета {{package}} делает его поля {{fields}} доступными только для чтения; в этом наборе нет записей для них, поэтому через него они остаются изменяемыми. Если этот набор скопирован из «{{managedSet}}», добавьте записи, делающие эти поля доступными только для чтения.',
   securityAccessUpgradeItemMore: 'Ещё {{count}} элемент(ов) здесь не показаны.',
+  securityAccessUpgradeKindObject: 'Объект',
+  securityAccessUpgradeItemAdjustmentTighteningLost:
+    '{{kind}} «{{name}}»: ваша настройка для {{missing}} ограничивала доступ, а новая версия приложения больше не поставляет {{missing}} под этим именем. Если его переименовали, это ограничение в новой версии больше не действует: задайте его заново в разделе «Настройка».',
+  securityAccessUpgradeItemAdjustmentTighteningLostRenamed:
+    '{{kind}} «{{name}}»: приложение переименовало {{missing}} в {{renamedTo}}, а ваша настройка осталась на старом имени, поэтому это ограничение в новой версии больше не действует. Задайте его заново для {{renamedTo}} в разделе «Настройка».',
+  securityAccessUpgradeItemAdjustmentNotApplied:
+    'Объект {{name}}: новая версия приложения больше не позволяет настраивать для него видимость по умолчанию, поэтому ваша настройка {{value}} больше не действует. Проверьте доступ к объекту в разделе «Настройка».',
+  securityAccessUpgradeItemAdjustmentWider:
+    '{{kind}} «{{name}}», {{cell}}: значение приложения — {{appValue}}; ваша настройка {{value}} по-прежнему действует и шире, чем у приложения. Проверьте её в разделе «Настройка»: примите значение приложения или сохраните своё.',
+  securityAccessUpgradeItemAdjustmentUnreadable:
+    '{{kind}} «{{name}}»: вашу настройку нельзя применить ({{reason}}), поэтому она ничего не предоставляет, пока вы не исправите или не удалите её в разделе «Настройка».',
+  securityAccessUpgradeItemAdjustmentUnreadableObject:
+    'Объект {{name}}: ваша настройка видимости по умолчанию {{value}} не является допустимым значением, поэтому объект доступен только владельцу, пока вы не зададите её заново в разделе «Настройка».',
+  securityAccessUpgradeItemAdjustmentNarrower:
+    '{{kind}} «{{name}}», {{cell}}: значение приложения — {{appValue}}; ваша настройка {{value}} по-прежнему действует и уже, чем у приложения. Действий не требуется; чтобы использовать значение приложения, примите его в разделе «Настройка».',
+  securityAccessUpgradeItemAdjustmentEqual:
+    '{{kind}} «{{name}}», {{cell}}: ваша настройка {{value}} теперь совпадает со значением приложения. Её можно очистить в разделе «Настройка»; если она останется, ничего не изменится.',
+  securityAccessUpgradeItemAdjustmentOrphan:
+    '{{kind}} «{{name}}»: ваша настройка для {{missing}} больше не действует, потому что приложение его больше не поставляет. Её можно очистить в разделе «Настройка».',
 };
 
 export const koUpgradeReportTopicMessages: LocaleMessages = {
@@ -997,6 +1168,25 @@ export const koUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemUncoveredEditDeny:
     "권한 집합 '{{name}}': {{object}} 편집을 부여하지만, 패키지 {{package}}의 집합 '{{managedSet}}'은(는) 그 필드 {{fields}}을(를) 읽기 전용으로 만듭니다. 이 집합에는 해당 필드 항목이 없어 이 집합을 통해서는 계속 편집할 수 있습니다. 이 집합을 '{{managedSet}}'에서 복사했다면 해당 필드를 읽기 전용으로 만드는 항목을 추가하세요.",
   securityAccessUpgradeItemMore: '{{count}}개 항목은 여기에 표시되지 않았습니다.',
+  securityAccessUpgradeKindObject: '개체',
+  securityAccessUpgradeItemAdjustmentTighteningLost:
+    "{{kind}} '{{name}}': {{missing}}에 대한 조정은 액세스를 제한했는데, 앱의 새 버전은 더 이상 그 이름으로 {{missing}}을(를) 제공하지 않습니다. 이름이 바뀐 경우 이 제한은 새 버전에서 더 이상 적용되지 않습니다. 설정에서 다시 지정하세요.",
+  securityAccessUpgradeItemAdjustmentTighteningLostRenamed:
+    "{{kind}} '{{name}}': 앱이 {{missing}}의 이름을 {{renamedTo}}(으)로 바꿨고 조정은 이전 이름에 남아 있어, 이 제한은 새 버전에서 더 이상 적용되지 않습니다. 설정에서 {{renamedTo}}에 다시 지정하세요.",
+  securityAccessUpgradeItemAdjustmentNotApplied:
+    '개체 {{name}}: 앱의 새 버전에서는 이 개체의 기본 공개 범위를 조정할 수 없으므로 설정 {{value}}은(는) 더 이상 적용되지 않습니다. 설정에서 이 개체의 액세스를 확인하세요.',
+  securityAccessUpgradeItemAdjustmentWider:
+    "{{kind}} '{{name}}', {{cell}}: 앱의 값은 {{appValue}}입니다. 설정 {{value}}은(는) 여전히 적용 중이며 앱의 값보다 넓습니다. 설정에서 확인하고 앱의 값을 채택하거나 현재 설정을 유지하세요.",
+  securityAccessUpgradeItemAdjustmentUnreadable:
+    "{{kind}} '{{name}}': 조정을 적용할 수 없으므로({{reason}}), 설정에서 조정을 복구하거나 삭제할 때까지 아무것도 부여하지 않습니다.",
+  securityAccessUpgradeItemAdjustmentUnreadableObject:
+    '개체 {{name}}: 기본 공개 범위 설정 {{value}}은(는) 이 개체가 받는 값이 아니므로, 설정에서 다시 지정할 때까지 이 개체는 소유자에게만 제공됩니다.',
+  securityAccessUpgradeItemAdjustmentNarrower:
+    "{{kind}} '{{name}}', {{cell}}: 앱의 값은 {{appValue}}입니다. 설정 {{value}}은(는) 여전히 적용 중이며 앱의 값보다 좁습니다. 조치는 필요하지 않습니다. 앱의 값을 사용하려면 설정에서 채택하세요.",
+  securityAccessUpgradeItemAdjustmentEqual:
+    "{{kind}} '{{name}}', {{cell}}: 설정 {{value}}이(가) 이제 앱의 값과 같습니다. 설정에서 정리할 수 있으며, 그대로 두어도 바뀌는 것은 없습니다.",
+  securityAccessUpgradeItemAdjustmentOrphan:
+    "{{kind}} '{{name}}': 앱이 더 이상 {{missing}}을(를) 제공하지 않으므로 이에 대한 조정은 더 이상 효과가 없습니다. 설정에서 정리할 수 있습니다.",
 };
 
 export const arUpgradeReportTopicMessages: LocaleMessages = {
@@ -1092,4 +1282,23 @@ export const arUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemUncoveredEditDeny:
     'مجموعة الأذونات «{{name}}»: تمنح تعديل {{object}}، بينما تجعل المجموعة «{{managedSet}}» من الحزمة {{package}} حقوله {{fields}} للقراءة فقط؛ وليس لهذه المجموعة إدخالات لها، لذا تبقى قابلة للتعديل من خلالها. إن نُسخت هذه المجموعة من «{{managedSet}}» فأضف إدخالات تجعل هذه الحقول للقراءة فقط.',
   securityAccessUpgradeItemMore: 'هناك {{count}} عنصرًا آخر غير مدرج هنا.',
+  securityAccessUpgradeKindObject: 'الكائن',
+  securityAccessUpgradeItemAdjustmentTighteningLost:
+    '{{kind}} «{{name}}»: كان تعديلك على {{missing}} يقيّد الوصول، ولم يعد الإصدار الجديد من التطبيق يوفّر {{missing}} بهذا الاسم. إن أُعيدت تسميته فلم يعد هذا التقييد ساريًا في الإصدار الجديد: اضبطه من جديد في الإعداد.',
+  securityAccessUpgradeItemAdjustmentTighteningLostRenamed:
+    '{{kind}} «{{name}}»: أعاد التطبيق تسمية {{missing}} إلى {{renamedTo}}، وبقي تعديلك على الاسم القديم، لذا لم يعد هذا التقييد ساريًا في الإصدار الجديد. اضبطه من جديد على {{renamedTo}} في الإعداد.',
+  securityAccessUpgradeItemAdjustmentNotApplied:
+    'الكائن {{name}}: لم يعد الإصدار الجديد من التطبيق يسمح بتعديل مستوى الظهور الافتراضي له، لذا لم يعد إعدادك {{value}} ساريًا. راجع الوصول إلى الكائن في الإعداد.',
+  securityAccessUpgradeItemAdjustmentWider:
+    '{{kind}} «{{name}}»، {{cell}}: قيمة التطبيق هي {{appValue}}؛ وإعدادك {{value}} لا يزال ساريًا وهو أوسع من قيمة التطبيق. راجعه في الإعداد: اعتمد قيمة التطبيق أو أبقِ على قيمتك.',
+  securityAccessUpgradeItemAdjustmentUnreadable:
+    '{{kind}} «{{name}}»: لا يمكن تطبيق تعديلك ({{reason}})، لذا لا يمنح أي شيء إلى أن تصلح التعديل أو تحذفه في الإعداد.',
+  securityAccessUpgradeItemAdjustmentUnreadableObject:
+    'الكائن {{name}}: إعداد مستوى الظهور الافتراضي {{value}} ليس قيمة يقبلها، لذا يُقدَّم الكائن لمالكه فقط إلى أن تضبطه من جديد في الإعداد.',
+  securityAccessUpgradeItemAdjustmentNarrower:
+    '{{kind}} «{{name}}»، {{cell}}: قيمة التطبيق هي {{appValue}}؛ وإعدادك {{value}} لا يزال ساريًا وهو أضيق من قيمة التطبيق. لا حاجة إلى أي إجراء؛ لاستخدام قيمة التطبيق اعتمدها في الإعداد.',
+  securityAccessUpgradeItemAdjustmentEqual:
+    '{{kind}} «{{name}}»، {{cell}}: أصبح إعدادك {{value}} مطابقًا لقيمة التطبيق. يمكن تنظيفه في الإعداد؛ ولا يتغيّر شيء إن بقي.',
+  securityAccessUpgradeItemAdjustmentOrphan:
+    '{{kind}} «{{name}}»: لم يعد لتعديلك على {{missing}} أي أثر، لأن التطبيق لم يعد يوفّره. يمكن تنظيفه في الإعداد.',
 };

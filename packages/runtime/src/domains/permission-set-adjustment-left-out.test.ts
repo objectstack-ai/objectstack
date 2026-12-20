@@ -30,7 +30,11 @@ afterEach(destroyRigs);
 
 const BUDGET = 'crm_account.budget';
 
-/** The app's set with the budget column hidden — the customer's S16 row. */
+/**
+ * The app's set with the budget column hidden — the customer's S16 row. The
+ * app's set does not name the field, so it follows the account, which the set
+ * lets its holders edit: hidden, both of its cells differ and both are stored.
+ */
 const budgetHidden = () => ({ ...salesUserAsShipped(), fields: { [BUDGET]: { readable: false } } });
 
 /** The draft row of the pair, if one is pending. */
@@ -42,7 +46,7 @@ describe('[ADR-0168 D3.3] a widening by omission needs confirmation', () => {
         const rig = await bootAdjustmentRig();
         const hide = await rig.put(SALES_USER, { permissionSet: budgetHidden(), note: 'budget is finance-only' });
         expect(hide.response?.status, JSON.stringify(hide.response?.body)).toBe(200);
-        expect((await rig.rows())[0]!.body.fields).toEqual({ [BUDGET]: { readable: false } });
+        expect((await rig.rows())[0]!.body.fields).toEqual({ [BUDGET]: { readable: false, editable: false } });
         const versions = (await rig.history()).length;
 
         const ask = await rig.put(SALES_USER, { permissionSet: salesUserAsShipped() });
@@ -53,7 +57,7 @@ describe('[ADR-0168 D3.3] a widening by omission needs confirmation', () => {
             expect.objectContaining({ kind: 'field', target: BUDGET, cell: 'readable', from: false }),
         );
         expect(ask.response?.body?.error?.message).toContain(`${BUDGET}.readable`);
-        expect((await rig.rows())[0]!.body.fields).toEqual({ [BUDGET]: { readable: false } });
+        expect((await rig.rows())[0]!.body.fields).toEqual({ [BUDGET]: { readable: false, editable: false } });
         expect((await rig.history()).length).toBe(versions);
 
         const all = await rig.put(SALES_USER, { permissionSet: salesUserAsShipped(), confirmWidening: true, note: 'budget shown again' });
@@ -90,10 +94,9 @@ describe('[ADR-0168 D3.3] the door writes only over the row it read', () => {
     it('a draft another writer left is not deleted under: restore all is 409 and the row stays', async () => {
         const rig = await bootAdjustmentRig();
         expect((await rig.put(SALES_USER, { permissionSet: budgetHidden() })).response?.status).toBe(200);
-        await rig.protocol.saveMetaItem({
-            type: TYPE, name: SALES_USER, packageId: CRM_PAIR, mode: 'draft',
-            item: { extend: SALES_USER, package: CRM, fields: { [BUDGET]: { readable: false, editable: false } } },
-        });
+        // Another writer's draft: one that changes nothing, the only draft the item doors still store.
+        const published = (await rig.rows()).find((r) => r.state === 'active')!.body;
+        await rig.protocol.saveMetaItem({ type: TYPE, name: SALES_USER, packageId: CRM_PAIR, mode: 'draft', item: published });
         const res = await rig.put(SALES_USER, { permissionSet: salesUserAsShipped(), confirmWidening: true });
         expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(409);
         expect(res.response?.body?.error?.code).toBe('RESOURCE_CONFLICT');
@@ -103,13 +106,14 @@ describe('[ADR-0168 D3.3] the door writes only over the row it read', () => {
 
     it('a publish that fails leaves no draft of the door\'s, so the next request saves', async () => {
         const rig = await bootAdjustmentRig();
-        const publish = rig.protocol.publishMetaItem.bind(rig.protocol);
-        rig.protocol.publishMetaItem = async () => { throw Object.assign(new Error('the store went away'), { status: 503, code: 'SERVICE_UNAVAILABLE' }); };
+        // The publish the protocol's write makes, failed at its body (the facade forwards to it at call time).
+        const publish = rig.protocol.publishMetaItemUnaudited;
+        rig.protocol.publishMetaItemUnaudited = async () => { throw Object.assign(new Error('the store went away'), { status: 503, code: 'SERVICE_UNAVAILABLE' }); };
         const failed = await rig.put(SALES_USER, { permissionSet: budgetHidden() });
         expect(failed.response?.status).toBe(503);
         expect(await rig.rows()).toEqual([]);
 
-        rig.protocol.publishMetaItem = publish;
+        rig.protocol.publishMetaItemUnaudited = publish;
         const next = await rig.put(SALES_USER, { permissionSet: budgetHidden() });
         expect(next.response?.status, JSON.stringify(next.response?.body)).toBe(200);
         expect((await rig.rows()).map((r) => r.state)).toEqual(['active']);
@@ -119,14 +123,17 @@ describe('[ADR-0168 D3.3] the door writes only over the row it read', () => {
         const rig = await bootAdjustmentRig();
         expect((await rig.put(SALES_USER, { permissionSet: budgetHidden() })).response?.status).toBe(200);
         const theirs = { extend: SALES_USER, package: CRM, objects: { crm_lead: { allowExport: false } } };
-        // The other writer lands between the door's read of the stored row and its draft save.
+        // The other writer, another request of the same door (the only writer of the row), lands
+        // between the door's read of the stored row and its draft save.
         const save = rig.protocol.saveMetaItem.bind(rig.protocol);
         let raced = false;
         rig.protocol.saveMetaItem = async (request: any) => {
             if (!raced) {
                 raced = true;
-                await save({ type: TYPE, name: SALES_USER, packageId: CRM_PAIR, mode: 'draft', item: theirs });
-                await rig.protocol.publishMetaItem({ type: TYPE, name: SALES_USER, packageId: CRM_PAIR, message: 'the other writer' });
+                const read = await rig.protocol.getMetaItem({ type: TYPE, name: SALES_USER, packageId: CRM_PAIR });
+                await rig.protocol.writePermissionSetAdjustment({
+                    name: SALES_USER, packageId: CRM_PAIR, item: theirs, parentVersion: read.version, note: 'the other writer',
+                });
             }
             return save(request);
         };

@@ -48,6 +48,10 @@ export const SUPERSEDED_AT_THIS_DOOR: Readonly<Record<string, readonly string[]>
   'form-view-presentation-types-removed': ['view-forms-to-form-items'],
   'form-view-buttons-reset-removed': ['view-forms-to-form-items'],
   'form-view-drawer-keys-removed': ['view-forms-to-form-items'],
+  // [#41414] The relationship field's `inlineColumns` this fixture respells
+  // moves to the parent's placing field group in 19.1 (at rest, with no parent
+  // in the fixture, it is deleted with the notice naming the group key).
+  'field-column-lists-canonicalized': ['field-inline-grid-keys-to-placing-group'],
 };
 
 /**
@@ -67,7 +71,8 @@ export function derivedRetiringIds(entry: {
   for (const later of ALL_CONVERSIONS) {
     if (later.toMajor <= entry.toMajor) continue;
     let fired = false;
-    const next = later.apply(structuredClone(stack), () => { fired = true; });
+    // This door is a data-at-rest seam, so each entry is asked in that context.
+    const next = later.apply(structuredClone(stack), () => { fired = true; }, { atRest: true });
     if (!fired) continue;
     ids.push(later.id);
     stack = next;
@@ -95,7 +100,7 @@ export function afterRetiringEntries(
     expect(retiring!.retiredFromLoadPath, `${id} must be retired from the load path, or this door never opens it`).toBe(true);
     expect(retiring!.toMajor, `${id}: a superseding entry comes from a LATER major`).toBeGreaterThan(entry.toMajor);
     const reported = sites.length;
-    stack = retiring!.apply(stack, (detail) => { sites.push(`${id} at ${detail.path}`); });
+    stack = retiring!.apply(stack, (detail) => { sites.push(`${id} at ${detail.path}`); }, { atRest: true });
     expect(sites.length, `${id} must change what it is handed of this fixture's \`after\``).toBeGreaterThan(reported);
   }
   return { stack, sites };

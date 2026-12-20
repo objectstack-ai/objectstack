@@ -250,6 +250,7 @@ import {
 } from './approval-service/prior-values-restore.js';
 import { noticeRefusedRestore } from './approval-service/restore-refused-notice.js';
 import { isSupersededBy, newestRequestIdByRun, supersededReturnedIds } from './approval-service/superseded.js';
+import { attachCanSendBack, sendBackNodeOf } from './approval-service/send-back-offer.js';
 import {
   type ApprovalJudgement,
   type ApprovalRunRead,
@@ -810,7 +811,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   /**
    * [Ruling record 7344644972, option A] The decision admissions the services
    * that own approval steps registered ({@link registerDecisionAdmission}),
-   * asked by `decideNode` and `sendBack` before their first write.
+   * asked by `decideNode`, `sendBack` and `recall` before their first write.
    */
   private readonly decisionAdmissions = new DecisionAdmissions();
 
@@ -4320,6 +4321,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           } : {}),
         }, { context: SYSTEM_CTX });
         await this.syncApproverIndex(requestId, stillPending, org, now, platformAdminSlotOpened(config));
+        // [#40977] Whoever this decision took off the slate leaves the bell; the decider's own notices stay with the caller.
+        await this.notifier.clearActNoticesOfLeavers(requestId, pendingApprovers, stillPending, [actorId, slot]);
         const fresh = await this.readBackRequest(requestId, context);
         return { request: fresh, runId, nodeId, finalized: false, decision: input.decision };
       }
@@ -4354,6 +4357,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       } : {}),
     }, { context: SYSTEM_CTX });
     await this.syncApproverIndex(requestId, [], org, now);
+    // [#40977] The decision ended the step: no other approver can act on it now.
+    await this.notifier.clearActNoticesOfLeavers(requestId, pendingApprovers, [], [actorId, slot]);
     if (config.approvalStatusField && !this.holdsBackDecision(raw, config.approvalStatusField)) {
       await this.mirrorStatusField(
         raw.object_name, raw.record_id, config.approvalStatusField, finalStatus,
@@ -4795,6 +4800,17 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // Rule: an agent never moves another person's run — refused before any write.
     await refuseDelegatedMoveOfAnotherPersonsRun(context, raw, this.automation, 'recall an approval request');
 
+    // [Ruling record 7447207335, letter A] A recall ends the step as surely as
+    // a rejection does, so the service that owns its flow judges it as it
+    // judges a decision: after the refusals above, before the first write,
+    // for the submitter, a system context and the override alike, on
+    // `pending` and on `returned`. `viaOverride` is the arm taken: the
+    // override admitted someone who is not the submitter.
+    await this.decisionAdmissions.admit(raw, {
+      decision: 'recall', actorId: recordedActor(context),
+      viaOverride: overrideAdmits && !actsAsSubmitter(raw, actorId), comment: input.comment,
+    }, context);
+
     const config = parseJson<ApprovalNodeConfig>(raw.node_config_json, { approvers: [], behavior: 'first_response' } as any);
     const org = raw.organization_id ?? null;
     const nodeId: string | null = raw.flow_node_id ?? raw.current_step ?? null;
@@ -5193,10 +5209,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     const config = parseJson<ApprovalNodeConfig>(raw.node_config_json, { approvers: [], behavior: 'first_response' } as any);
     const org = raw.organization_id ?? null;
-    const nodeId: string | null = raw.flow_node_id ?? raw.current_step ?? null;
+    const nodeId: string | null = sendBackNodeOf(raw);
     const runId: string | null = raw.flow_run_id ?? null;
 
-    await this.runs.assertReviseEdge(raw, nodeId);
+    // [#42272] The refusal speaks to the approver in their language (`userMessage`).
+    await this.runs.assertReviseEdge(raw, nodeId, this.display.readerLabels(context)?.sentence);
     // A send-back exists to move the run to its revise window. If the run
     // is gone there is nothing to send back TO, so refuse before writing —
     // same reasoning as decideNode's pre-flight (#4420).
@@ -5654,6 +5671,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         title: 'approvalReassignedTitle', body: 'approvalReassignedBody', params: subject,
       }),
     });
+    // [#40977] The approver the slot moved away from can no longer act on it.
+    await this.notifier.clearActNoticesOfLeavers(requestId, pending, next);
 
     const fresh = await this.readBackRequest(requestId, context);
     return { request: fresh };
@@ -8681,6 +8700,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (labels) for (const row of list) localizeRequestLabels(row, labels);
     const raws = Array.isArray(rows) ? rows : [];
     this.attachViewers(list, context, caller, raws, await supersededReturnedIds(this.engine, raws));
+    await attachCanSendBack(list, raws, (r, node) => this.runs.assertReviseEdge(r, node));
     return list;
   }
 
@@ -8983,6 +9003,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     await this.attachFlowSteps(row, labels, raw);
     await this.attachDecisionProgress(row, raw);
     this.attachViewers([row], context, caller, [raw], await supersededReturnedIds(this.engine, [raw]));
+    await attachCanSendBack([row], [raw], (r, node) => this.runs.assertReviseEdge(r, node));
     return row;
   }
 
@@ -9089,6 +9110,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * run among the `returned` rows, none when there is no such row), the same
    * module that guard reads through; Recall's submitter arm and Resubmit read
    * it, so neither button is offered where the door refuses.
+   *
+   * [#42272] `can_send_back` is served beside this block by both of its
+   * callers, right after it (`attachCanSendBack`, `approval-service/send-back-offer.ts`):
+   * `can_act` on a step whose flow the send-back door accepts
+   * (`assertReviseEdge`). It reads the flow, so it is not computed here.
    */
   private attachViewers(
     rows: ApprovalRequestRow[],

@@ -162,8 +162,8 @@ export const DISPLAY_RULE_OPTION_LABEL_EXPLANATION: RuleExplanation = {
       'flagged or disabled.',
     'Reported in an object\'s `uiReadonlyWhen`, a field\'s `uiReadonlyWhen` and `settledWhen`, each ' +
       '`fieldGroups[].visibleWhen` on an object or an object extension, the `readonlyWhen` and `requiredWhen` ' +
-      'of each `inlineColumns` entry of a `master_detail` or `lookup` field whose list a field group of the parent ' +
-      'places (`fieldGroups[].relatedList`, in the groups the parent is served with: its own, one an extension ' +
+      'of each `formColumns` entry of the field group that places a `master_detail` or `lookup` list on the parent ' +
+      '(`fieldGroups[].relatedList`, in the groups the parent is served with: its own, one an extension ' +
       'places, or its `.custom` arrangement), and the ' +
       '`visibleWhen` and `disabledWhen` of the object\'s `userActions.edit`, `.delete` and `.transfer` overrides; ' +
       'and, against the one object each binds, a `form` item\'s section and field `visibleWhen` (its `object`), a ' +
@@ -173,14 +173,14 @@ export const DISPLAY_RULE_OPTION_LABEL_EXPLANATION: RuleExplanation = {
       '`\'L\' != F`, or a member of `F in [...]`, with `F` read as `record.F` against the object\'s own options ' +
       '(also `previous.F` in a `uiReadonlyWhen`; in a line-grid column, against the column\'s own options when ' +
       'the column declares `type: \'select\'` or `\'multiselect\'` with `options`), or as `parent.F` against the ' +
-      'header object\'s options: in a line-grid column, the object its relationship field references; in a ' +
+      'header object\'s options: in a line-grid column, the object whose field group places it; in a ' +
       'field\'s `uiReadonlyWhen`, which the line grid evaluates with the header bound, the one object every ' +
       'grid-drawing relationship of the line references. The membership spelling `\'L\' in F` on a multiselect ' +
       'or checkboxes field is not read.',
     'Not reported: a list view\'s `conditionalFormatting` (`conditional-formatting-option-label`), a field\'s own ' +
       '`conditionalFormatting`, a `userActions.create` or `.import` override (it reads the host record of a ' +
-      'related list, another object\'s row), a relationship field\'s `inlineColumns` where no such group places ' +
-      'its list (it draws no grid), a ' +
+      'related list, another object\'s row), a group\'s `formColumns` over a relationship no group may place ' +
+      '(it draws no grid), a ' +
       '`parent.F` where the line\'s grids name no single header, a `parent.F` in a `settledWhen` (nothing binds ' +
       '`parent` there), a page with no row (a `home`, `utility` or list page, an app page with no `record` ' +
       'binding, a page drawn through `interfaceConfig.source`), a component nested under one that binds a row of ' +

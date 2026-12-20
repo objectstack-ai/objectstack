@@ -24,8 +24,9 @@
  *     steps the chain keeps), or [#40386] it states none, one or several, or
  *     the `'*'` wildcard, in keys of its own ({@link META_LIST_OBJECT_STATEMENTS}:
  *     a hook's targets, a flow's trigger object, an object-operation
- *     endpoint's object, an app's object navigation items, a permission set's
- *     and a translation bundle's object entries, a cube's bare-name base). An
+ *     endpoint's object, an app's object navigation items, a permission set's,
+ *     a permission set adjustment's and a translation bundle's object entries,
+ *     a cube's bare-name base). An
  *     item that states none is not one of any object's items; an item that
  *     states the wildcard is one of every object's.
  *  2. **unruled** — its items reach objects only through other items they
@@ -127,7 +128,7 @@ const statementOf = (names: readonly string[]): MetaListObjectStatement => ({
     everyObject: names.includes('*'),
 });
 
-/** The keys of an item's `objects` record (a permission set's grants, a translation bundle's object entries). */
+/** The keys of an item's `objects` record (a permission set's grants, an adjustment's cells, a translation bundle's object entries). */
 const objectsRecordKeys = (item: Record<string, unknown>): string[] =>
     Object.keys(asRecord(item.objects) ?? {}).filter(named);
 
@@ -172,6 +173,11 @@ function objectNavigationTargets(items: unknown, out: string[]): string[] {
  *  - `app` — the `objectName` of each `type: 'object'` navigation item, under
  *    `navigation` and each area's `navigation`, at any depth of `children`;
  *  - `permission` — the keys of `objects`; a `'*'` entry is the wildcard;
+ *  - `permission_extension` — [#42067] the keys of its own `objects`, read as
+ *    a `permission`'s are (a `'*'` entry is the wildcard): the objects the
+ *    adjustment itself adjusts. The set it names (`extend`) is not read, so an
+ *    adjustment is listed under the objects it touches, not every object its
+ *    set grants on;
  *  - `translation` — the keys of `objects` (labels translated per object);
  *  - `analytics_cube` — `sql` when it is one bare name (the analytics
  *    service's base object); a statement base states none, and `joins` (other
@@ -201,6 +207,7 @@ export const META_LIST_OBJECT_STATEMENTS: Readonly<Record<string, (item: Record<
         return { objects: [...new Set(targets)], everyObject: false };
     },
     permission: (item: Record<string, unknown>) => statementOf(objectsRecordKeys(item)),
+    permission_extension: (item: Record<string, unknown>) => statementOf(objectsRecordKeys(item)),
     translation: (item: Record<string, unknown>) => ({ objects: objectsRecordKeys(item), everyObject: false }),
     analytics_cube: (item: Record<string, unknown>) => {
         const base = typeof item.sql === 'string' ? item.sql.trim() : '';
@@ -238,10 +245,6 @@ export const META_LIST_OBJECT_STATEMENTS: Readonly<Record<string, (item: Record<
  *    package an object belongs to is ownership, ruled not a binding;
  *  - `position` — a position names the permission sets it distributes
  *    (`permissionSets`), which grant on objects: a read of other items;
- *  - `permission_extension` — [#41797] an adjustment's own `objects` keys
- *    name objects as a `permission`'s do, but what it adjusts is the set it
- *    names (`extend`): whether `?object=` keeps the row by its own keys or by
- *    its set's is not ruled, so the type is held here with the rest;
  *  - `position_extension` — [#41796] an adjustment names the permission sets
  *    a position distributes in addition or no longer (`addSets[].name`,
  *    `removeSets`), which grant on objects: a read of other items;
@@ -254,8 +257,8 @@ export const META_LIST_OBJECT_STATEMENTS: Readonly<Record<string, (item: Record<
  *    others.
  */
 export const META_LIST_OBJECT_FILTER_UNRULED: ReadonlySet<string> = Object.freeze(new Set([
-    'agent', 'book', 'dashboard', 'field', 'job', 'package', 'permission_extension', 'position', 'position_extension',
-    'queue', 'report', 'skill',
+    'agent', 'book', 'dashboard', 'field', 'job', 'package', 'position', 'position_extension', 'queue', 'report',
+    'skill',
 ])) as ReadonlySet<string>;
 
 /**

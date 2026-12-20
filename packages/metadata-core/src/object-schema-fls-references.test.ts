@@ -361,6 +361,90 @@ describe('[ADR-0106 D1] references to a denied field — object level', () => {
         expect(served.relatedLists).toEqual(entries);
     });
 
+    describe('[#41414] a placing group\'s table keys are judged on the CHILD it places', () => {
+        /** The caller reads `id`, `title` here and `childReadable` on `task`. */
+        const maskWithChild = (document: Record<string, unknown>, childReadable: string[] | undefined) =>
+            applyObjectSchemaMask(document, {
+                kind: 'project',
+                readable: new Set(['id', 'title']),
+                related: new Map([['task', childReadable === undefined ? undefined : new Set(childReadable)]]),
+            });
+        const group = {
+            key: 'lines', label: 'Lines', relatedList: 'task.thing_id',
+            tableColumns: ['subject', 'secret_score'],
+            formColumns: [
+                { name: 'subject', readonlyWhen: 'record.secret_score > 0' },
+                { name: 'secret_score', label: 'Score' },
+                { name: 'qty', computed: true, expr: 'record.qty * secret_score' },
+                { name: 'rate', requiredWhen: "parent.title == 'x'" },
+                { name: 'note', readonlyWhen: 'parent.secret_score > 0' },
+            ],
+            inlineEdit: 'grid',
+            amountField: 'secret_score',
+        };
+
+        it('serves them whole to a caller who reads the named child fields, though one shares THIS object\'s denied name (L2 N1: the parent-denied pin)', () => {
+            const result = maskWithChild({ name: 'thing', fields: fieldsWith({}), fieldGroups: [group] }, ['subject', 'secret_score', 'qty', 'rate', 'note']);
+            expect(result.denied).toEqual(['secret_score']);
+            // Only the header read of THIS object's denied field goes.
+            const formColumns = [...group.formColumns.slice(0, 4), { name: 'note' }];
+            expect((result.document as any).fieldGroups).toEqual([{ ...group, formColumns }]);
+        });
+
+        it('filters out what a caller denied a CHILD field reads, and deletes the totals pointer (L2 S1: the child-denied pin)', () => {
+            const result = maskWithChild({ name: 'thing', fields: fieldsWith({}), fieldGroups: [group] }, ['subject', 'qty', 'rate', 'note']);
+            expect((result.document as any).fieldGroups).toEqual([{
+                key: 'lines', label: 'Lines', relatedList: 'task.thing_id',
+                tableColumns: ['subject'],
+                // The denied column goes, so do a column computed from it and a
+                // predicate reading it on the row; a `parent.*` read is this object's.
+                formColumns: [{ name: 'subject' }, { name: 'rate', requiredWhen: "parent.title == 'x'" }, { name: 'note' }],
+                inlineEdit: 'grid',
+            }]);
+            // Nothing of THIS object is denied here, yet the body varies with the child read.
+            const whole = { ...fieldsWith({}) };
+            const thisWhole = applyObjectSchemaMask({ name: 'thing', fields: whole, fieldGroups: [group] }, {
+                kind: 'project', readable: new Set(['id', 'title', 'secret_score']),
+                related: new Map([['task', new Set(['subject', 'qty', 'rate', 'note'])]]),
+            });
+            expect(thisWhole.denied).toEqual([]);
+            expect(thisWhole.fingerprint).not.toBe('');
+            expect((thisWhole.document as any).fieldGroups[0]).not.toHaveProperty('amountField');
+        });
+
+        it('deletes a key the child read empties, so the readers fall back to the relationship field\'s own', () => {
+            const only = { key: 'lines', label: 'Lines', relatedList: 'task', tableColumns: ['secret_score'], formColumns: [{ name: 'secret_score' }], amountField: 'secret_score', inlineEdit: 'form' };
+            const result = maskWithChild({ name: 'thing', fields: fieldsWith({}), fieldGroups: [only] }, ['subject']);
+            expect((result.document as any).fieldGroups).toEqual([{ key: 'lines', label: 'Lines', relatedList: 'task', inlineEdit: 'form' }]);
+        });
+
+        it('fails closed when the child\'s readable set is undetermined or was never related', () => {
+            const expected = [{ key: 'lines', label: 'Lines', relatedList: 'task.thing_id', inlineEdit: 'grid' }];
+            const undetermined = maskWithChild({ name: 'thing', fields: fieldsWith({}), fieldGroups: [group] }, undefined);
+            expect((undetermined.document as any).fieldGroups).toEqual(expected);
+            const unrelated = applyObjectSchemaMask({ name: 'thing', fields: fieldsWith({}), fieldGroups: [group] }, project(['id', 'title', 'secret_score']));
+            expect((unrelated.document as any).fieldGroups).toEqual(expected);
+        });
+
+        it('relates the caller on the child the group places, asking once', async () => {
+            const asked: string[] = [];
+            const posture: ObjectSchemaMaskPosture = {
+                kind: 'project', readable: new Set(['id', 'title']),
+                relate: async (object) => { asked.push(object); return new Set(['subject']); },
+            };
+            const document = { name: 'thing', fields: fieldsWith({}), fieldGroups: [group, { ...group, key: 'more' }] };
+            const related = await relateObjectSchemaMaskPosture(posture, document);
+            expect(asked).toEqual(['task']);
+            expect([...(related as any).related.get('task')]).toEqual(['subject']);
+        });
+
+        it('judges a group placing this object\'s own child list against THIS object\'s denied set', () => {
+            const self = { key: 'children', label: 'Children', relatedList: 'thing.parent_id', tableColumns: ['title', 'secret_score'], amountField: 'secret_score' };
+            const served = mask({ name: 'thing', fields: fieldsWith({}), fieldGroups: [self] });
+            expect(served.fieldGroups).toEqual([{ key: 'children', label: 'Children', relatedList: 'thing.parent_id', tableColumns: ['title'] }]);
+        });
+    });
+
     it('deletes an UNCLASSIFIED key that mentions the denied field — fail-safe, never a leak', () => {
         const served = mask({ name: 'thing', fields: fieldsWith(), futureKey: { pick: 'record.secret_score' }, otherKey: 'title' });
         expect(served).not.toHaveProperty('futureKey');
@@ -964,8 +1048,22 @@ describe('the published contract fixture meets the stage-field rule', () => {
     // rule that names its stage field: no issue at `stageField` or under
     // `fields.salary_grade.options`. The positive control strips one `kind` and
     // must raise exactly there.
+    //
+    // [#41414] The fixture's `name` field also carries a relationship field's
+    // `inlineColumns` / `inlineAmountField`, which spec 19.1.0 retired: a
+    // stored body may still hold them, so the mask still reads them there, but
+    // the parse refuses them, and a base-shape refusal stops the object's
+    // refinements, the stage-field rule among them. They are stripped before
+    // the parse: this block judges the stage field, not those keys.
+    const withoutRetiredGridKeys = (doc: unknown) => {
+        const copy = JSON.parse(JSON.stringify(doc));
+        for (const def of Object.values(copy.fields ?? {}) as Array<Record<string, unknown>>) {
+            for (const key of ['inlineEdit', 'inlineColumns', 'inlineAmountField']) delete def[key];
+        }
+        return copy;
+    };
     const stageIssues = (doc: unknown) => {
-        const parsed = ObjectSchema.safeParse(doc);
+        const parsed = ObjectSchema.safeParse(withoutRetiredGridKeys(doc));
         const issues = parsed.success ? [] : parsed.error.issues;
         return issues
             .map((i) => i.path.join('.'))

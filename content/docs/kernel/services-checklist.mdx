@@ -639,7 +639,11 @@ When a plugin registers a service, the discovery endpoint automatically updates:
   `false` because this dispatcher mounts no `/search` route, whatever fills the slot
   ([#7602](https://github.com/objectstack-ai/objectstack/issues/7602)); `comments` is
   measured from the object registry; and `transactionalBatch` is `false` on this face,
-  which mounts no `/batch`. There is no `capabilities.auth`: the vocabulary is closed by
+  which mounts no `/batch`; `hierarchyScopes` is `true` only when a service is registered
+  under `hierarchy-scope-resolver` (the enterprise `hierarchy-security` capability), read
+  through the metadata protocol's `hierarchyResolverMounted()`, the predicate the publish
+  gate and the permission-set adjustment door refuse an unenforceable hierarchy depth with.
+  There is no `capabilities.auth`: the vocabulary is closed by
   `WellKnownCapabilitiesSchema` (`packages/spec/src/api/discovery.zod.ts`), every producer
   answers every key, and a capability the host does not deliver reads `enabled: false`
   rather than a missing key

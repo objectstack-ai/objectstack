@@ -154,7 +154,14 @@ import {
     type IndexMigrationLogger,
     type PartialIndexStatus,
 } from './partial-index-probe.js';
-import { catalogFamilyOf, isResultSet, normalizeRows, readTablePresence } from './read-probe.js';
+import {
+    buildIndexPresenceSql,
+    catalogFamilyOf,
+    isResultSet,
+    normalizeRows,
+    readIndexPresence,
+    readTablePresence,
+} from './read-probe.js';
 import { isDuplicateColumnName, isDuplicateKeyName, isMariaDb } from './activation-ledger-packageless-index.js';
 
 /** The one table this migration touches. */
@@ -269,24 +276,7 @@ export function buildUserPermissionSetPresenceSql(): string {
  * functional key and MariaDB's key over its carrier column alike.
  */
 export function buildUserPermissionSetPackagelessIndexPresenceSql(client?: string): string | undefined {
-    const index = USER_PERMISSION_SET_PACKAGELESS_INDEX_NAME;
-    const table = USER_PERMISSION_SET_TABLE;
-    switch (catalogFamilyOf(client)) {
-        case 'sqlite':
-            return `SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = '${index}' AND tbl_name = '${table}'`;
-        case 'postgres':
-            return (
-                `SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid ` +
-                `WHERE i.indrelid = to_regclass('"${table}"') AND c.relname = '${index}'`
-            );
-        case 'mysql':
-            return (
-                `SELECT 1 FROM information_schema.statistics ` +
-                `WHERE table_schema = DATABASE() AND table_name = '${table}' AND index_name = '${index}'`
-            );
-        default:
-            return undefined;
-    }
+    return buildIndexPresenceSql(USER_PERMISSION_SET_TABLE, USER_PERMISSION_SET_PACKAGELESS_INDEX_NAME, client);
 }
 
 /**
@@ -302,17 +292,8 @@ export function buildUserPermissionSetPackagelessIndexPresenceSql(client?: strin
  * existed, idempotent and reporting its own failure. The read only saves a
  * statement; it never decides that the build may be skipped.
  */
-async function readPackagelessIndexPresence(exec: IndexExec, client?: string): Promise<'present' | 'absent' | 'unknown'> {
-    const sql = buildUserPermissionSetPackagelessIndexPresenceSql(client);
-    if (sql === undefined) return 'unknown';
-    let result: unknown;
-    try {
-        result = await exec(sql);
-    } catch {
-        return 'unknown';
-    }
-    if (!isResultSet(result)) return 'unknown';
-    return normalizeRows(result).length > 0 ? 'present' : 'absent';
+function readPackagelessIndexPresence(exec: IndexExec, client?: string): Promise<'present' | 'absent' | 'unknown'> {
+    return readIndexPresence(exec, { table: USER_PERMISSION_SET_TABLE, index: USER_PERMISSION_SET_PACKAGELESS_INDEX_NAME, client });
 }
 
 /**

@@ -103,8 +103,8 @@ const DECLARED_KEYS = [
   // widgets read (their snake_case forms are retired), by reference too.
   'returnType',
   'summaryOperations',
-  // objectui#11070 round 7 — the `grid` widget's columns: the spec's
-  // `inlineColumns` list (its strict inline grid column), by reference.
+  // objectui#11070 round 7 — the `grid` widget's columns: a list of the
+  // spec's strict inline grid column, by reference.
   'columns',
   // objectui#11070 round 10 — the `grid` widget's field-level keys, the
   // members of `GridFieldMetadata` (the TS twin carries each by reference),

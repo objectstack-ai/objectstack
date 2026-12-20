@@ -136,6 +136,42 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Initial Rows",
         helpText: "How many blank lines the table starts with when the parent's create form opens, e.g. 1 for an order that always needs a line. Each starts on the child's defaults and is not saved until someone fills it in. The edit form shows the stored lines and adds none. Only allowed with Related List."
       },
+      "fieldGroups.tableColumns": {
+        label: "Table Columns",
+        helpText: "The columns of the table on the record detail page, as field names of the child object, in order (e.g. product, quantity, amount). Labels and formats come from the child's fields. The list's tab keeps the columns set in Related Lists. Unset: those columns, else the child's own. Only allowed with Related List."
+      },
+      "fieldGroups.formColumns": {
+        label: "Form Columns",
+        helpText: "Columns of the grid the parent's create and edit forms draw for the child, in display order. An entry that names only a field takes its type, options and rules from that field; the other column keys are written in source. Unset: derived from the child's editable fields, and past six the rest start in the grid's column chooser. Only allowed with Related List."
+      },
+      "fieldGroups.formColumns.name": {
+        label: "Name",
+        helpText: "Field of the child object that the column shows and edits (e.g. quantity)."
+      },
+      "fieldGroups.formColumns.label": {
+        label: "Label",
+        helpText: "Column header. Unset: the field's own label."
+      },
+      "fieldGroups.formColumns.width": {
+        label: "Width",
+        helpText: "Fixed column width in pixels. Unset: sized by the cell type."
+      },
+      "fieldGroups.formColumns.defaultHidden": {
+        label: "Default Hidden",
+        helpText: "Start the column in the grid's column chooser instead of on screen; the user can show it. A column whose field is required is always shown."
+      },
+      "fieldGroups.inlineEdit": {
+        label: "Inline Edit",
+        helpText: "How the parent's forms edit the child: an editable grid, or a list whose rows open the child's full form. Unset: the grid. Only allowed with Related List.",
+        options: {
+          grid: "Grid — edit the lines in the table",
+          form: "Form — open each line in the child's form"
+        }
+      },
+      "fieldGroups.amountField": {
+        label: "Amount Field",
+        helpText: "The child field (a number or currency field) the table totals under its lines, on the parent's forms and the record page's edit state. Unset: no total. Only allowed with Related List."
+      },
       "fieldGroups.collapse": {
         label: "Collapse",
         helpText: "Whether the section can be collapsed. The entry form follows it as set. The default record page lets the reader fold every titled group, so there it only sets the first state: Collapsed starts closed, the others start open. Unset: none.",
@@ -1008,41 +1044,9 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Related List Columns",
         helpText: "Columns of this relationship's related list on the parent's detail page, as field names of this (the child) object, e.g. name, status. Unset: derived from the child object. Names only — labels, cell types and formatting come from the child's field definitions."
       },
-      inlineEdit: {
-        label: "Inline Edit",
-        helpText: "How the parent's form edits this child's rows when a field group of the parent names this child (fieldGroups[].relatedList). Unset: Grid, whatever this object's fields.",
-        options: {
-          grid: "Grid (edit rows in a table)",
-          form: "Form (open each row in its full form)"
-        }
-      },
       inlineTitle: {
         label: "Inline Title",
         helpText: "Title for the inline master-detail grid on the parent record."
-      },
-      inlineColumns: {
-        label: "Inline Columns",
-        helpText: "Columns of the inline grid on the parent's form, in display order; used only when a field group of the parent names this child (fieldGroups[].relatedList). Unset: derived from this object's editable fields, and past six the rest start in the grid's column chooser. An entry that names only a field takes its type, options and rules from that field; the other column keys, type first, are written in source."
-      },
-      "inlineColumns.name": {
-        label: "Name",
-        helpText: "Field of this (the child) object that the column shows and edits (e.g. quantity). Nothing checks it when you save or publish: a name that is not a field of this object renders a plain text column."
-      },
-      "inlineColumns.label": {
-        label: "Label",
-        helpText: "Column header. Unset: the field's own label."
-      },
-      "inlineColumns.width": {
-        label: "Width",
-        helpText: "Fixed column width in pixels. Unset: sized by the cell type, with text columns flexing and number, date and select columns staying narrow."
-      },
-      "inlineColumns.defaultHidden": {
-        label: "Default Hidden",
-        helpText: "Start the column in the grid's column chooser instead of on screen; the user can show it. A column whose field is required is always shown."
-      },
-      inlineAmountField: {
-        label: "Inline Amount Field",
-        helpText: "Numeric child field summed for the inline grid total."
       },
       expression: {
         label: "Expression",

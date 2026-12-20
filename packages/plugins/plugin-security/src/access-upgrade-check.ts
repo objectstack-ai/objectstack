@@ -40,6 +40,15 @@
  *   in (the door's ledger entry) or, without one, the registry's own record of
  *   the package.
  *
+ * ## Not yet: the access adjustments
+ *
+ * The boot report's item 6 (the customer's access adjustments, ADR-0168 D2) is
+ * left unread here, in both runs: the door enumerates the report's other
+ * classes itself, so a class it does not describe would be confirmed by a
+ * token while the refusal lists no finding. The upgrade plan already lists
+ * them before the upgrade; the door's half, and its acknowledgement of the
+ * fail-open classes, land with the door.
+ *
  * ## What it does not do
  *
  * It writes nothing and refuses nothing: the door decides. A read that did not
@@ -189,11 +198,22 @@ function projectEngine(base: AccessUpgradeReportEngine, body: unknown, previous:
 const key = (value: unknown): string => JSON.stringify(value);
 
 /**
+ * A report as `accessUpgradeDelta` takes it: `adjustments` may be left out (a
+ * report a caller builds by hand, written before item 6 existed). Absent reads
+ * as no adjustment finding; the delta never carries them either way (see "Not
+ * yet: the access adjustments" above).
+ */
+type AccessUpgradeDeltaInput = Omit<AccessUpgradeReport, 'adjustments'> & {
+  adjustments?: AccessUpgradeReport['adjustments'];
+};
+
+/**
  * What `after` finds that `before` does not. A finding that only GREW — a new
  * re-enablement candidate, a new missing name in an item that already had
- * one, a new uncovered field — is kept with its new parts only.
+ * one, a new uncovered field — is kept with its new parts only. The answer
+ * always carries `adjustments`, empty.
  */
-export function accessUpgradeDelta(before: AccessUpgradeReport, after: AccessUpgradeReport): AccessUpgradeReport {
+export function accessUpgradeDelta(before: AccessUpgradeDeltaInput, after: AccessUpgradeDeltaInput): AccessUpgradeReport {
   const orphans = new Set(before.orphans.map(key));
   const collisions = new Set(before.collisions.map(key));
   const candidates = new Map(before.reEnablements.map((r) => [key([r.type, r.name]), new Set(r.candidates.map(key))]));
@@ -205,6 +225,7 @@ export function accessUpgradeDelta(before: AccessUpgradeReport, after: AccessUpg
     collisions: after.collisions.filter((c) => !collisions.has(key(c))),
     brokenReferences: [],
     uncoveredDenies: [],
+    adjustments: [],
     absent: after.absent,
   };
   for (const r of after.reEnablements) {
@@ -258,12 +279,13 @@ export function createAccessUpgradeCheck(sources: AccessUpgradeCheckSources): Ac
         return { outcome: 'stopped', stop: 'catalog-unreadable', reading: 'the security catalog', error: (e as Error)?.message };
       }
       const sharingRules = sources.sharingRules();
-      const before = await collectAccessUpgradeFindings(engine, { catalog, sharingRules });
+      const before = await collectAccessUpgradeFindings(engine, { catalog, sharingRules, accessAdjustments: false });
       if (before.stopped) return stoppedBy(before);
       const previous = request.previousManifest ?? registeredManifest(engine, request.packageId);
       const after = await collectAccessUpgradeFindings(projectEngine(engine, request.manifest, previous), {
         catalog: projectCatalog(catalog, request.manifest, request.packageId),
         sharingRules: sharingRules ? projectSharingRules(sharingRules, request.manifest, request.packageId) : undefined,
+        accessAdjustments: false,
       });
       if (after.stopped) return stoppedBy(after);
       const delta = accessUpgradeDelta(before, after);

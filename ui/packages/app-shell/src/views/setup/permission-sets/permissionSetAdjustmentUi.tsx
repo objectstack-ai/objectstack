@@ -1,0 +1,618 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * Setup → permission sets, phase 2 (objectstack#41801): what an app set's
+ * 「调整」 mode draws beside the tabs — a cell's mark and 「恢复」, the words a
+ * cell is named and valued by, the comparison, 全部恢复, the save dialog and
+ * the change log. All drawn from what the server serves (the usage list's
+ * cells, the door's dry run, the row's history and the server's comparison of
+ * its versions); no write is made here.
+ */
+
+import * as React from 'react';
+import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DIALOG_VIEWPORT_GUTTER, Label, cn } from '@object-ui/components';
+import { useCapabilityLabel } from '@object-ui/fields';
+import { RotateCcw } from 'lucide-react';
+import { useMetadataType } from '../../../providers/MetadataProvider.js';
+import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
+import { useHistoryActorNames } from '../../item-tools/historyActors.js';
+import { ConfirmWriteDialog, type PersonImpact } from '../positions/ConfirmWriteDialog.js';
+import { usePermissionSetsCopy, type PermissionSetsC, type PermissionSetsCopyKey } from './permissionSetsCopy.js';
+import {
+  adjustedCellsOf,
+  cellKey,
+  loggedCellChanges,
+  rowsOfDiff,
+  type AdjustmentCell,
+  type AdjustmentCellKind,
+  type CellMarks,
+  type LoggedCellChange,
+  type SetAdjustment,
+} from './permissionSetAdjustment.js';
+import type { AdjustmentChange, AdjustmentHolders } from './permissionSetAdjustmentWrites.js';
+import type { SetDefinition } from './permissionSetsModel.js';
+import { PermissionSetsContext, positionLabel, useObjectLabels, usePermissionSetsContext } from './permissionSetsUi.js';
+
+/** The type a set's adjustment is stored as (ADR-0168 D3.3). */
+export const PERMISSION_EXTENSION_TYPE = 'permission_extension';
+
+// ─── What an editor tab needs to draw an adjustment ───────────────────────
+
+/**
+ * What the tabs draw in an app set's page: the app's own set (the value a
+ * 「恢复」 puts back), the marked cells, whether the restore buttons show (the
+ * page is in 「调整」 mode), and a refusal the server tied to one cell.
+ */
+export interface AdjustView {
+  app: SetDefinition;
+  marks: CellMarks;
+  editing: boolean;
+  refused: { key: string; message: string } | null;
+}
+
+// ─── Words ─────────────────────────────────────────────────────────────────
+
+/** The object cells the tabs name (the copy's `obj.<cell>`); any other is named by its key. */
+const NAMED_OBJECT_CELLS = new Set(['allowRead', 'allowCreate', 'allowEdit', 'allowDelete', 'allowExport', 'allowTransfer', 'viewAllRecords', 'modifyAllRecords', 'readScope', 'writeScope']);
+
+const SCOPE_CELLS = new Set(['readScope', 'writeScope']);
+
+/** The value a cell reads as when nothing names it (a permission set's defaults). */
+export function defaultCellValue(kind: AdjustmentCellKind, cell?: string): unknown {
+  if (kind === 'tab') return undefined;
+  if (kind === 'field') return cell === 'readable';
+  if (cell && SCOPE_CELLS.has(cell)) return undefined;
+  return false;
+}
+
+/** A cell's value in words. */
+export function cellValueWords(c: PermissionSetsC, kind: AdjustmentCellKind, cell: string | undefined, value: unknown): string {
+  if (kind === 'tab') {
+    return typeof value === 'string' ? c(`apps.${value}` as PermissionSetsCopyKey) ?? value : c('apps.unset');
+  }
+  if (cell && SCOPE_CELLS.has(cell)) {
+    return typeof value === 'string' ? c(`scope.${value}` as PermissionSetsCopyKey) ?? value : c('adj.value.default');
+  }
+  return value === true ? c('adj.value.on') : c('adj.value.off');
+}
+
+/** The words a cell is named by: 「客户 × 导出」, 「项目 · 预算 × 可读」, a system function, 「应用 × 可见」. */
+export function useCellWords(): {
+  what: (kind: AdjustmentCellKind, target: string, cell?: string) => string;
+  value: (kind: AdjustmentCellKind, cell: string | undefined, value: unknown) => string;
+} {
+  const { c } = usePermissionSetsCopy();
+  // Read, not required: Studio's set page draws the same tabs with no Setup page above them.
+  const capabilities = React.useContext(PermissionSetsContext)?.data.capabilities;
+  const { label: objectLabel } = useObjectLabels();
+  const { items: objectItems } = useMetadataType('object');
+  const { items: appItems } = useMetadataType('app');
+  const capabilityLabel = useCapabilityLabel();
+  return React.useMemo(() => {
+    const fieldLabel = (object: string, field: string): string => {
+      const item = (Array.isArray(objectItems) ? objectItems : []).find((o) => o && o.name === object);
+      const raw = item?.fields;
+      const def = Array.isArray(raw) ? raw.find((f: any) => f?.name === field) : raw && typeof raw === 'object' ? raw[field] : undefined;
+      return typeof def?.label === 'string' && def.label ? def.label : field;
+    };
+    const appLabel = (name: string): string => {
+      const app = (Array.isArray(appItems) ? appItems : []).find((a) => a && a.name === name);
+      return typeof app?.label === 'string' && app.label ? app.label : name;
+    };
+    const capLabel = (name: string): string => {
+      const cap = (capabilities ?? []).find((x) => x.name === name);
+      return capabilityLabel(name, typeof cap?.label === 'string' && cap.label ? cap.label : name);
+    };
+    return {
+      what: (kind, target, cell) => {
+        if (kind === 'systemPermission') return capLabel(target);
+        if (kind === 'tab') return c('adj.cell.tab', { app: appLabel(target) });
+        if (kind === 'field') {
+          const dot = target.indexOf('.');
+          const object = dot > 0 ? target.slice(0, dot) : target;
+          const field = dot > 0 ? target.slice(dot + 1) : '';
+          return c('adj.cell.field', {
+            obj: objectLabel(object),
+            field: fieldLabel(object, field),
+            cell: c(cell === 'editable' ? 'obj.fieldEditable' : 'obj.fieldReadable'),
+          });
+        }
+        return c('adj.cell.object', { obj: objectLabel(target), cell: cell && NAMED_OBJECT_CELLS.has(cell) ? c(`obj.${cell}` as PermissionSetsCopyKey) : cell ?? '' });
+      },
+      value: (kind, cell, v) => cellValueWords(c, kind, cell, v),
+    };
+  }, [c, capabilities, objectLabel, objectItems, appItems, capabilityLabel]);
+}
+
+// ─── A cell's mark ─────────────────────────────────────────────────────────
+
+/**
+ * One cell drawn with its mark: a purple frame and, on hover, the app's
+ * value (「应用默认：允许」) for a cell the organization changed, or
+ * 「本组织添加」 for one it added; in 「调整」 mode a 「恢复」 beside it; and a
+ * refusal the server tied to this cell, under it.
+ */
+export function MarkedCell({
+  adjust,
+  kind,
+  target,
+  cell,
+  onRestore,
+  children,
+  className,
+}: {
+  adjust?: AdjustView;
+  kind: AdjustmentCellKind;
+  target: string;
+  cell?: string;
+  onRestore?: () => void;
+  children: React.ReactNode;
+  className?: string;
+}): React.ReactElement {
+  const { c } = usePermissionSetsCopy();
+  const words = useCellWords();
+  const key = cellKey(kind, target, cell);
+  const mark = adjust?.marks.get(key);
+  const refused = adjust?.refused?.key === key ? adjust.refused.message : null;
+  // The frame stays mounted whether or not the cell is marked, so a control keeps its focus as its mark comes and goes.
+  if (!adjust) return <>{children}</>;
+  const appValue = mark?.source === 'adjusted' ? mark.appValue : defaultCellValue(kind, cell);
+  const appWords = words.value(kind, cell, appValue);
+  const title = mark ? (mark.source === 'adjusted' ? c('adj.mark.adjusted', { value: appWords }) : c('adj.mark.added')) : undefined;
+  return (
+    <span className={cn('inline-flex flex-col items-center gap-0.5', className)}>
+      <span
+        className={cn(
+          'inline-flex items-center gap-0.5 rounded px-0.5',
+          mark && 'ring-2 ring-violet-400 dark:ring-violet-500',
+          refused && 'ring-2 ring-destructive',
+        )}
+        title={title}
+        data-adjusted={mark?.source}
+        data-testid={mark ? 'permission-set-marked-cell' : 'permission-set-cell'}
+        data-cell={key}
+      >
+        {children}
+        {mark && adjust.editing && onRestore && (
+          <button
+            type="button"
+            className="rounded p-0.5 text-violet-700 hover:bg-violet-50 dark:text-violet-300 dark:hover:bg-violet-950"
+            aria-label={
+              mark.source === 'adjusted'
+                ? c('adj.restoreCell', { what: words.what(kind, target, cell), value: appWords })
+                : c('adj.removeCell', { what: words.what(kind, target, cell) })
+            }
+            title={mark.source === 'adjusted' ? `${title} · ${c('adj.restore')}` : `${title} · ${c('adj.row.remove')}`}
+            onClick={onRestore}
+            data-testid="permission-set-cell-restore"
+          >
+            <RotateCcw className="h-3 w-3" />
+          </button>
+        )}
+      </span>
+      {refused && (
+        <span className="max-w-[16rem] text-left text-2xs text-destructive" role="alert" data-testid="permission-set-cell-refused">
+          {c('adj.save.refusedAt', { reason: refused })}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** The line under a marked object or field row: 「已调整 · 恢复」, or 「本组织添加 · 移除」. */
+export function RowMarkLine({
+  mark,
+  editing,
+  onRestore,
+}: {
+  mark: 'adjusted' | 'added' | null;
+  editing: boolean;
+  onRestore: () => void;
+}): React.ReactElement | null {
+  const { c } = usePermissionSetsCopy();
+  if (!mark) return null;
+  return (
+    <div className="text-2xs font-normal text-violet-700 dark:text-violet-300" data-testid="permission-set-row-mark" data-mark={mark}>
+      {c(mark === 'adjusted' ? 'adj.row.adjusted' : 'adj.row.added')}
+      {editing && (
+        <>
+          {' · '}
+          <button type="button" className="underline-offset-2 hover:underline" onClick={onRestore} data-testid="permission-set-row-restore">
+            {c(mark === 'adjusted' ? 'adj.restore' : 'adj.row.remove')}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ─── 对照应用默认 ──────────────────────────────────────────────────────────
+
+/** The app value an adjusted cell's comparison shows: the served app value, or the default for an added cell. */
+function appSideOf(cell: AdjustmentCell): unknown {
+  return cell.source === 'adjusted' && 'appValue' in cell ? cell.appValue : defaultCellValue(cell.kind, cell.cell);
+}
+
+export function CompareWithAppDialog({
+  label,
+  app,
+  adjustment,
+  onClose,
+}: {
+  label: string;
+  app: string;
+  adjustment: SetAdjustment | null;
+  onClose: () => void;
+}): React.ReactElement {
+  const { c } = usePermissionSetsCopy();
+  const words = useCellWords();
+  const cells = adjustedCellsOf(adjustment);
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className={`sm:max-w-2xl ${DIALOG_VIEWPORT_GUTTER}`} data-testid="permission-set-compare">
+        <DialogHeader>
+          <DialogTitle>{c('adj.compare.title', { label })}</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-muted-foreground">{c('adj.compare.intro', { app })}</p>
+        {cells.length === 0 ? (
+          <p className="py-2 text-sm">{c('adj.compare.none')}</p>
+        ) : (
+          <div className="max-h-[50vh] overflow-auto rounded-md border">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/50 text-xs text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-1.5 text-left font-normal">{c('adj.compare.cell')}</th>
+                  <th className="px-3 py-1.5 text-left font-normal">{c('adj.compare.now')}</th>
+                  <th className="px-3 py-1.5 text-left font-normal">{c('adj.compare.app')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {cells.map((cell) => (
+                  <tr key={cellKey(cell.kind, cell.target, cell.cell)} className="border-t" data-testid="permission-set-compare-row">
+                    <td className="px-3 py-1.5">{words.what(cell.kind, cell.target, cell.cell)}</td>
+                    <td className="px-3 py-1.5 font-medium text-violet-700 dark:text-violet-300">{words.value(cell.kind, cell.cell, cell.value)}</td>
+                    <td className="px-3 py-1.5 text-muted-foreground">{words.value(cell.kind, cell.cell, appSideOf(cell))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>{c('adj.close')}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ─── 全部恢复 ──────────────────────────────────────────────────────────────
+
+export function RestoreAllDialog({
+  label,
+  adjustment,
+  people,
+  onConfirm,
+  onClose,
+}: {
+  label: string;
+  adjustment: SetAdjustment | null;
+  people: number | null;
+  onConfirm: () => Promise<string | null>;
+  onClose: () => void;
+}): React.ReactElement {
+  const { c } = usePermissionSetsCopy();
+  const words = useCellWords();
+  const cells = adjustedCellsOf(adjustment);
+  const listed = cells.map((cell) => `「${words.what(cell.kind, cell.target, cell.cell)}」`).join(c('adj.listSep'));
+  return (
+    <ConfirmWriteDialog
+      testId="permission-set-restore-all"
+      title={c('adj.restoreAll.title', { label })}
+      body={
+        c('adj.restoreAll.body', { n: cells.length, cells: listed }) +
+        (people === null ? c('adj.restoreAll.peopleNoCount') : c('adj.restoreAll.people', { people }))
+      }
+      confirm={c('adj.restoreAll.confirm')}
+      onConfirm={onConfirm}
+      onClose={onClose}
+    />
+  );
+}
+
+// ─── The save dialog ───────────────────────────────────────────────────────
+
+/** What the door's dry run said about a save: the cells it widens, and who holds the set. */
+export interface SaveCheck {
+  widened: AdjustmentChange[];
+  holders: AdjustmentHolders | null;
+}
+
+function isWidenedChange(change: LoggedCellChange, widened: readonly AdjustmentChange[]): boolean {
+  return widened.some((w) => w.kind === change.kind && w.target === change.target && (w.cell ?? undefined) === (change.cell ?? undefined));
+}
+
+/**
+ * The save dialog: what this save changes (a cell the server says widens, in
+ * bold with 「放宽」), who it reaches (S15), the external-member sentence
+ * (S39, risk R11: drawn prominently whenever external members hold the set),
+ * the delegated-admin sentence (S37), the two-step tip, an optional note, and
+ * the per-person impact slot objectstack#41802 fills. A save that widens asks
+ * its confirmation here: the button says so and the request carries the flag.
+ */
+export function SaveAdjustmentDialog({
+  label,
+  changes,
+  check,
+  usedBy,
+  people,
+  impact,
+  onSave,
+  onClose,
+}: {
+  label: string;
+  /** The cells this save changes against the set in force (print only). */
+  changes: readonly LoggedCellChange[];
+  check: SaveCheck;
+  usedBy: readonly string[];
+  people: number | null;
+  /** [objectstack#41802] Who gains or loses what; absent until a read serves it. */
+  impact?: readonly PersonImpact[];
+  /** Runs the save; answers the refusal to show, or `null` when it landed. */
+  onSave: (note: string, confirmWidening: boolean) => Promise<string | null>;
+  onClose: () => void;
+}): React.ReactElement {
+  const { c } = usePermissionSetsCopy();
+  const { data } = usePermissionSetsContext();
+  const words = useCellWords();
+  const [note, setNote] = React.useState('');
+  const widens = check.widened.length > 0;
+  const names = usedBy.map((p) => positionLabel(data.positionsByName, p)).join(c('adj.nameSep'));
+  const reach =
+    usedBy.length === 0
+      ? c('adj.save.unused')
+      : people === null
+        ? c('adj.save.usedNoCount', { positions: usedBy.length, names })
+        : c('adj.save.used', { positions: usedBy.length, names, people });
+  const external = check.holders?.externalMembers?.held ? check.holders.externalMembers.positions : null;
+  return (
+    <ConfirmWriteDialog
+      testId="permission-set-adjust-save"
+      tone="default"
+      title={c('adj.save.title', { label })}
+      body={reach}
+      confirm={widens ? c('adj.save.confirmWiden') : c('save.save')}
+      impact={impact}
+      onConfirm={() => onSave(note, widens)}
+      onClose={onClose}
+    >
+      {changes.length > 0 && (
+        <section className="space-y-1 text-sm" data-testid="permission-set-adjust-changes">
+          <h3 className="text-xs font-medium text-muted-foreground">{widens ? c('adj.save.widenIntro') : c('adj.save.changes')}</h3>
+          <ul className="space-y-0.5 rounded-md border bg-muted/40 px-3 py-2">
+            {changes.map((change) => {
+              const widened = isWidenedChange(change, check.widened);
+              return (
+                <li
+                  key={cellKey(change.kind, change.target, change.cell)}
+                  className={cn(widened && 'font-semibold')}
+                  data-testid="permission-set-adjust-change"
+                  data-widened={widened ? 'true' : undefined}
+                >
+                  {c('adj.save.change', {
+                    what: words.what(change.kind, change.target, change.cell),
+                    from: words.value(change.kind, change.cell, change.from),
+                    to: words.value(change.kind, change.cell, change.to),
+                  })}
+                  {widened && <span className="ml-1.5 text-destructive">{c('adj.save.widened')}</span>}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+      {external && (
+        <p
+          className="rounded-md border border-warning/30 bg-warning-subtle px-3 py-2 text-sm font-medium text-warning-subtle-foreground"
+          data-testid="permission-set-adjust-external"
+        >
+          {c('adj.save.external', {
+            positions: external
+              .map((p) => c('adj.save.externalPosition', { position: positionLabel(data.positionsByName, p.position), people: p.people }))
+              .join(c('adj.listSep')),
+          })}
+        </p>
+      )}
+      {check.holders?.anchors.includes('everyone') && (
+        <p className="text-sm" data-testid="permission-set-adjust-everyone">{c('adj.save.everyone')}</p>
+      )}
+      {check.holders?.delegatedAdmins.assignable && (
+        <p className="text-sm" data-testid="permission-set-adjust-delegated">{c('adj.save.delegated')}</p>
+      )}
+      <p className="text-xs text-muted-foreground" data-testid="permission-set-adjust-split">{c('adj.save.split')}</p>
+      <div className="space-y-1">
+        <Label htmlFor="permission-set-adjust-note" className="text-xs">{c('adj.save.note')}</Label>
+        <textarea
+          id="permission-set-adjust-note"
+          className="min-h-[3rem] w-full rounded-md border border-input bg-background px-2 py-1 text-sm"
+          value={note}
+          placeholder={c('adj.save.notePlaceholder')}
+          onChange={(e) => setNote(e.target.value)}
+          data-testid="permission-set-adjust-note"
+        />
+      </div>
+    </ConfirmWriteDialog>
+  );
+}
+
+// ─── 调整记录 ──────────────────────────────────────────────────────────────
+
+interface LogEvent {
+  seq: number;
+  op: string;
+  version?: number;
+  actor?: string | null;
+  message?: string;
+  ts?: string;
+}
+
+interface AdjustmentLogEntry {
+  event: LogEvent;
+  changes: LoggedCellChange[] | null;
+  restoredAll: boolean;
+}
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** `2026-12-20 11:12`, in the browser's time zone. */
+export function logTime(ts: string | undefined): string {
+  if (!ts) return '';
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return ts;
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/**
+ * The events a save or a restore leaves: the door saves a draft (`create` /
+ * `update`) and publishes it, so the published version is the save; a deletion
+ * is a 「全部恢复」. The drafts are not listed.
+ */
+const LOGGED_OPS = new Set(['publish', 'revert', 'rollback', 'delete']);
+
+/** The note the door writes when the caller gave none; the log shows only a person's own note. */
+function personsNote(message: string | undefined, setName: string): string | null {
+  const text = typeof message === 'string' ? message.trim() : '';
+  if (!text || text.startsWith(`Permission set '${setName}' adjusted:`)) return null;
+  return text;
+}
+
+/**
+ * The set's change log: each published version of its `permission_extension`
+ * row, newest first, with who saved it, when, the note, and
+ * cell by cell what changed (the server's comparison of the version with the
+ * one before); a deletion is a 「全部恢复」. A change that gives more is in
+ * bold with 「放宽」.
+ */
+export function AdjustmentLogTab({
+  setName,
+  pair,
+  app,
+  refreshKey,
+}: {
+  setName: string;
+  /** The paired `.custom` package the row lives in. */
+  pair: string | null;
+  app: SetDefinition;
+  refreshKey?: unknown;
+}): React.ReactElement {
+  const { c } = usePermissionSetsCopy();
+  const words = useCellWords();
+  const client = useMetadataClient();
+  const [entries, setEntries] = React.useState<AdjustmentLogEntry[] | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const actorNames = useHistoryActorNames(
+    React.useMemo(
+      () => (entries ?? []).map((e) => e.event.actor).filter((a): a is string => typeof a === 'string' && a !== ''),
+      [entries],
+    ),
+  );
+
+  React.useEffect(() => {
+    let cancelled = false;
+    setError(null);
+    if (!pair) {
+      setEntries([]);
+      return undefined;
+    }
+    (async () => {
+      try {
+        // `?package=` only for a type stored per package: the doors refuse it on any other, whose log is the name's alone.
+        const result = await client.history<any>(PERMISSION_EXTENSION_TYPE, setName, { limit: 100 });
+        const list: LogEvent[] = (Array.isArray(result) ? result : Array.isArray(result?.events) ? result.events : []).filter(
+          (e: unknown): e is LogEvent => !!e && typeof e === 'object' && LOGGED_OPS.has((e as LogEvent).op),
+        );
+        const sorted = [...list].sort((a, b) => (b.seq ?? 0) - (a.seq ?? 0));
+        const out: AdjustmentLogEntry[] = [];
+        for (const event of sorted) {
+          if (event.op === 'delete') {
+            out.push({ event, changes: null, restoredAll: true });
+            continue;
+          }
+          if (typeof event.version !== 'number') {
+            out.push({ event, changes: null, restoredAll: false });
+            continue;
+          }
+          // The server compares the version with the latest earlier one that differs (the draft before it does not).
+          const diff = await client.diff<unknown>(PERMISSION_EXTENSION_TYPE, setName, undefined, event.version);
+          const { before, after } = rowsOfDiff(diff);
+          out.push({ event, changes: loggedCellChanges(before, after, app), restoredAll: false });
+        }
+        if (!cancelled) setEntries(out);
+      } catch (err) {
+        // A row never written has no history: the log is empty, not failed.
+        const status = (err as { status?: number; httpStatus?: number } | null)?.status ?? (err as { httpStatus?: number } | null)?.httpStatus;
+        if (cancelled) return;
+        if (status === 404) setEntries([]);
+        else setError(err instanceof Error ? err.message : String(err));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [client, setName, pair, app, refreshKey]);
+
+  const who = (actor: string | null | undefined): string => {
+    if (!actor) return c('adj.history.someone');
+    const name = actorNames.get(actor);
+    return name?.kind === 'resolved' ? name.name : actor;
+  };
+
+  if (error) {
+    return (
+      <p className="text-sm text-destructive" role="alert" data-testid="permission-set-log-error">{c('adj.history.loadFailed', { reason: error })}</p>
+    );
+  }
+  if (entries === null) return <p className="text-sm text-muted-foreground">{c('list.loading')}</p>;
+  if (entries.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground" data-testid="permission-set-log-empty">{c('adj.history.empty')}</p>
+    );
+  }
+  return (
+    <ol className="space-y-2" data-testid="permission-set-log">
+      {entries.map(({ event, changes, restoredAll }) => {
+        const note = personsNote(event.message, setName);
+        return (
+          <li key={event.seq} className="rounded-md border px-3 py-2 text-sm" data-testid="permission-set-log-entry" data-op={event.op}>
+            <span className="mr-2 tabular-nums text-muted-foreground">{logTime(event.ts)}</span>
+            {restoredAll ? (
+              c('adj.history.restoredAll', { who: who(event.actor) })
+            ) : !changes || changes.length === 0 ? (
+              c('adj.history.noCells', { who: who(event.actor) })
+            ) : (
+              <>
+                {who(event.actor)}
+                {c('adj.history.whoSep')}
+                {changes.map((change, i) => (
+                  <React.Fragment key={cellKey(change.kind, change.target, change.cell)}>
+                    {i > 0 && c('adj.listSep')}
+                    <span className={cn(change.widened && 'font-semibold')} data-widened={change.widened ? 'true' : undefined}>
+                      {c('adj.history.change', {
+                        what: words.what(change.kind, change.target, change.cell),
+                        from: words.value(change.kind, change.cell, change.from),
+                        to: words.value(change.kind, change.cell, change.to),
+                      })}
+                      {change.widened && <b className="ml-1 text-destructive">{c('adj.history.widened')}</b>}
+                    </span>
+                  </React.Fragment>
+                ))}
+                {c('adj.history.end')}
+              </>
+            )}
+            {note && <span className="ml-1 text-muted-foreground">{c('adj.history.note', { note })}</span>}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}

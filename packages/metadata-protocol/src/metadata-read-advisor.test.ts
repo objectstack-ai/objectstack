@@ -17,7 +17,10 @@
  * advisor is looked up on every read, never at construction; it is handed a
  * frozen copy of the body, so a mutating advisor changes nothing served; a
  * failed advisor is not asked about that type again until its cool-down ends;
- * a throwing `types` getter fails the ask, never the read.
+ * a throwing `types` getter fails the ask, never the read; [#42072] the
+ * read's user-text locales reach the advisor on the active, cached, layered
+ * and draft reads alike, and the cached read's validator moves with the
+ * language the advisories were composed in.
  *
  * The in-process readers of the served face (a seed publish) are pinned in
  * `metadata-read-advisor.in-process-readers.test.ts`.
@@ -30,6 +33,7 @@ import { METADATA_READ_ADVISOR_SERVICE, type IMetadataReadAdvisor, type Metadata
 import { ObjectStackProtocolImplementation } from './protocol.js';
 import { NO_PACKAGE_SCOPED_READS } from './no-package-scoped-reads.testkit.js';
 import { READ_ADVISOR_COOLDOWN_MS, READ_ADVISOR_TIMEOUT_MS, withReadAdvisories } from './metadata-read-advisor.js';
+import { ProtocolSearchAndCacheFacet } from './protocol-search-and-cache.js';
 
 type Rec = Record<string, any>;
 
@@ -172,8 +176,8 @@ function stubAdvisor(advise?: (input: MetadataReadAdvisorInput) => Promise<reado
     return { advisor, inputs };
 }
 
-/** The served advisory: `path` and `message`; the warnings entry admits no `code` yet. */
-const SERVED = { path: ADVISORY.path, message: ADVISORY.message };
+/** The served advisory: `path`, `message` and its `code`, as the warnings entry admits one. */
+const SERVED = { path: ADVISORY.path, message: ADVISORY.message, code: ADVISORY.code };
 
 async function publishedSkill(services: Map<string, unknown>) {
     const h = harness(services);
@@ -335,6 +339,29 @@ describe('a host read advisor is fail-open', () => {
         expect(advisorWarnings()).toHaveLength(1);
     });
 
+    it('an entry\'s code is served when it is a non-empty string, left off otherwise; extra keys never reach the read', async () => {
+        const services = new Map<string, unknown>();
+        const { protocol } = await publishedSkill(services);
+        const { advisor } = stubAdvisor(async () => [
+            { path: 'tools.0', message: 'coded', code: 'rule_a', severity: 'error' },
+            { path: 'tools.1', message: 'uncoded' },
+            { path: 'tools.2', message: 'numeric code', code: 7 },
+            { path: 'tools.3', message: 'blank code', code: '  ' },
+        ]);
+        services.set(METADATA_READ_ADVISOR_SERVICE, advisor);
+
+        expect((await protocol.getMetaItem({ type: 'skill', name: SKILL.name, packageId: APP })).item._diagnostics).toEqual({
+            valid: true,
+            warnings: [
+                { path: 'tools.0', message: 'coded', code: 'rule_a' },
+                { path: 'tools.1', message: 'uncoded' },
+                { path: 'tools.2', message: 'numeric code' },
+                { path: 'tools.3', message: 'blank code' },
+            ],
+        });
+        expect(advisorWarnings()).toHaveLength(0);
+    });
+
     it('a hang serves the read as before once the bound passes, and no later', async () => {
         const services = new Map<string, unknown>();
         const { protocol } = await publishedSkill(services);
@@ -423,9 +450,95 @@ describe('withReadAdvisories folds as the publish advisories fold', () => {
         expect(withReadAdvisories(prior, [other, other])).toEqual({ ...prior, warnings: [SERVED, other] });
     });
 
+    it('an advisory without a code is served without one', () => {
+        const bare = { path: 'tools.0', message: 'no rule id' };
+        const folded = withReadAdvisories(undefined, [bare]);
+        expect(folded).toEqual({ valid: true, warnings: [bare] });
+        expect(folded!.warnings![0]).not.toHaveProperty('code');
+    });
+
+    it('dedupe stays on path and message: the first entry wins as it is, its code and all', () => {
+        const recoded = { ...ADVISORY, code: 'another_rule' }; // adr0112-ok: D6c read-advisory warning code inside a 200
+        // Two advisories differing only in code: the first is served, the second dropped.
+        expect(withReadAdvisories(undefined, [ADVISORY, recoded])).toEqual({ valid: true, warnings: [SERVED] });
+        // A protocol warning without a code already carries the path and message:
+        // it is kept as it was, and the advisory's code is not merged into it.
+        const uncoded = { valid: true, warnings: [{ path: ADVISORY.path, message: ADVISORY.message }] };
+        expect(withReadAdvisories(uncoded, [ADVISORY])).toBe(uncoded);
+    });
+
     it('no verdict and an advisory: valid:true with the entry; no advisories: the verdict itself', () => {
         expect(withReadAdvisories(undefined, [ADVISORY])).toEqual({ valid: true, warnings: [SERVED] });
         const verdict = { valid: true };
         expect(withReadAdvisories(verdict, [])).toBe(verdict);
+    });
+});
+
+describe('[#42072] the read\'s user-text locales reach the advisor on every served read', () => {
+    /** One advisory whose sentence is in the read's first locale, `default` when none is handed. */
+    const localized = () => stubAdvisor(async (input) => [{
+        path: ADVISORY.path,
+        message: `[${input.userTextLocales?.[0] ?? 'default'}] ${ADVISORY.message}`,
+        code: ADVISORY.code,
+    }]);
+    /**
+     * The cached read's body over this harness: its delegate read names the
+     * item's package, since the stub engine refuses a package-less by-name
+     * read of a `skill` (ADR-0150 D2/D3). Everything else the cached read
+     * hands its delegate (the locales among it) passes through as sent.
+     */
+    const cachedRead = (protocol: ObjectStackProtocolImplementation, request: Parameters<typeof ProtocolSearchAndCacheFacet.getMetaItemCached>[1]) =>
+        ProtocolSearchAndCacheFacet.getMetaItemCached(
+            { getMetaItem: ((r: Parameters<ObjectStackProtocolImplementation['getMetaItem']>[0]) => protocol.getMetaItem({ ...r, packageId: APP })) as never },
+            request,
+        );
+
+    it('the active, cached, layered and draft reads hand the stated locales; a read stating none hands none', async () => {
+        const services = new Map<string, unknown>();
+        const { protocol } = await publishedSkill(services);
+        const { advisor, inputs } = localized();
+        services.set(METADATA_READ_ADVISOR_SERVICE, advisor);
+
+        const active = await protocol.getMetaItem({ type: 'skill', name: SKILL.name, packageId: APP, userTextLocales: ['zh-CN', 'en'] });
+        expect(active.item._diagnostics.warnings[0].message).toBe(`[zh-CN] ${ADVISORY.message}`);
+
+        const cached = await cachedRead(protocol, { type: 'skill', name: SKILL.name, userTextLocales: ['ja', 'en'] });
+        expect((cached.data as Rec)._diagnostics.warnings[0].message).toBe(`[ja] ${ADVISORY.message}`);
+
+        const layered = await protocol.getMetaItemLayered({ type: 'skill', name: SKILL.name, packageId: APP, userTextLocales: ['fr'] });
+        expect(layered._diagnostics!.warnings![0]!.message).toBe(`[fr] ${ADVISORY.message}`);
+
+        await protocol.saveMetaItem({ type: 'skill', name: SKILL.name, packageId: APP, item: { ...SKILL, label: 'Triage v2' }, mode: 'draft' });
+        await protocol.getMetaItem({ type: 'skill', name: SKILL.name, packageId: APP, state: 'draft', userTextLocales: ['de'] });
+
+        // Control: a reader that states no locales hands none.
+        const unstated = await protocol.getMetaItem({ type: 'skill', name: SKILL.name, packageId: APP });
+        expect(unstated.item._diagnostics.warnings[0].message).toBe(`[default] ${ADVISORY.message}`);
+
+        expect(inputs.map((i) => i.userTextLocales)).toEqual([['zh-CN', 'en'], ['ja', 'en'], ['fr'], ['de'], undefined]);
+    });
+
+    it('the cached read answers another validator for advisories in another language, and no 304 for the first one\'s', async () => {
+        const services = new Map<string, unknown>();
+        const { protocol } = await publishedSkill(services);
+        services.set(METADATA_READ_ADVISOR_SERVICE, localized().advisor);
+
+        // The same response locale on both reads: only the advisor's language differs.
+        const first = await cachedRead(protocol, { type: 'skill', name: SKILL.name, locale: 'en', userTextLocales: ['en'] });
+        expect(first.notModified).toBe(false);
+        const firstEtag = `"${first.etag!.value}"`;
+
+        // Control: the same language with the first's validator is a 304.
+        const again = await cachedRead(protocol, {
+            type: 'skill', name: SKILL.name, locale: 'en', userTextLocales: ['en'], cacheRequest: { ifNoneMatch: firstEtag },
+        });
+        expect(again.notModified).toBe(true);
+
+        const second = await cachedRead(protocol, {
+            type: 'skill', name: SKILL.name, locale: 'en', userTextLocales: ['zh-CN', 'en'], cacheRequest: { ifNoneMatch: firstEtag },
+        });
+        expect(second.notModified).toBe(false);
+        expect(second.etag!.value).not.toBe(first.etag!.value);
+        expect((second.data as Rec)._diagnostics.warnings[0].message).toBe(`[zh-CN] ${ADVISORY.message}`);
     });
 });

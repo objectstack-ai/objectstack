@@ -661,9 +661,14 @@ export const SysApprovalRequest = ObjectSchema.create({
   // `reassign_refused_user_id` is the user id the reassign door refuses as
   // the viewer's reassign target, or null when it refuses no one by that rule
   // (`reassignRefusedUserIdOf`): the Reassign action's picker filters on it.
+  //
+  // [#42272] `can_send_back` is `can_act` on a step whose flow the send-back
+  // door accepts (`assertReviseEdge`: a `revise` out-edge into an
+  // `approval_revise` node), asked of that check itself
+  // (`approval-service/send-back-offer.ts`): the Send back action reads it.
   attachedOnRead: {
     viewer: {
-      can_act: 'boolean', can_override: 'boolean', can_override_approve: 'boolean', is_submitter: 'boolean',
+      can_act: 'boolean', can_send_back: 'boolean', can_override: 'boolean', can_override_approve: 'boolean', is_submitter: 'boolean',
       reassign_refused_user_id: 'text', superseded: 'boolean',
     },
   },
@@ -913,6 +918,12 @@ export const SysApprovalRequest = ObjectSchema.create({
     // Send back for revision / request more info (ADR-0044). Both are approver
     // actions, so `visible` gates on `record.viewer.can_act` (a current pending
     // approver) — same as approve/reject. The service stays the authority.
+    //
+    // [#42272] Send back reads `record.viewer.can_send_back` instead: `can_act`
+    // AND the request's step has a revise window the door accepts. A `revise`
+    // edge is optional, so on an approve / reject flow the button is hidden
+    // rather than offered and refused. Guarded leaf-first like every viewer
+    // predicate: an absent leaf (a server that predates it) hides the button.
     {
       name: 'approval_send_back',
       label: 'Send back',
@@ -923,7 +934,7 @@ export const SysApprovalRequest = ObjectSchema.create({
       params: [
         { name: 'comment', label: 'Reason', type: 'textarea', required: false },
       ],
-      visible: 'has(record.viewer) && has(record.viewer.can_act) && record.viewer.can_act == true',
+      visible: 'has(record.viewer) && has(record.viewer.can_send_back) && record.viewer.can_send_back == true',
       locations: ['record_section'],
       successMessage: 'Sent "{{ result.request.record_title }}" back for revision',
       refreshAfter: true,

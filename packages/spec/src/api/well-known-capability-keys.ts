@@ -30,4 +30,5 @@ export const WELL_KNOWN_CAPABILITY_KEYS: readonly (keyof WellKnownCapabilities)[
   'ai',
   'notifications',
   'i18n',
+  'hierarchyScopes',
 ] satisfies (keyof WellKnownCapabilities)[]);

@@ -92,7 +92,7 @@ import { launchConsoleFlow, withAnnouncedUpdateDroppedFields } from '../utils/fl
 import type { TranslateFn } from '@object-ui/i18n';
 import { apiActionRefusalResult } from '../utils/flowResponse.js';
 import { invitationVerifyEmailPromptPath, isAcceptNeedsVerifiedEmail } from '../console/organizations/orgErrorMessage.js';
-import { findDeclaredApiAction, isSameOriginApiTarget, readApiActionDoorSuccess, sendApiActionThroughDoor } from '../utils/apiActionDoor.js';
+import { findDeclaredApiAction, isAttachmentAnswer, isSameOriginApiTarget, readApiActionDoorSuccess, saveAttachmentAnswer, sendApiActionThroughDoor } from '../utils/apiActionDoor.js';
 import { useNavigationContext, useRecordBreadcrumbTitle } from '../context/NavigationContext.js';
 // Audit provenance renders as the one-line <RecordMetaFooter>; the other
 // framework-injected bookkeeping columns are hidden from the body outright.
@@ -431,13 +431,22 @@ function activityRowsToFeedItems(
   systemActorLabel: string,
   impersonatedActorTemplate?: string,
   unknownUserLabel?: string,
+  agentActorTemplates?: { actor?: string; run?: string },
 ): FeedItem[] {
   const mapped: FeedItem[] = [];
   for (const row of rows) {
-    const item = activityRowToFeedItem(row, systemActorLabel, impersonatedActorTemplate, unknownUserLabel);
+    const item = activityRowToFeedItem(row, systemActorLabel, impersonatedActorTemplate, unknownUserLabel, agentActorTemplates);
     if (item) mapped.push(item);
   }
   return mapped;
+}
+
+/** The translated AI-employee actor templates (objectstack#41776), placeholders kept for `activityRowToFeedItem` to fill. */
+function agentActorTemplatesOf(t: (key: string, opts: Record<string, string>) => string): { actor: string; run: string } {
+  return {
+    actor: t('detail.agentActor', { defaultValue: 'AI employee {{agent}} (as {{user}})', agent: '{{agent}}', user: '{{user}}' }),
+    run: t('detail.agentRun', { defaultValue: 'run {{run}}', run: '{{run}}' }),
+  };
 }
 
 /**
@@ -910,21 +919,33 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // two apps, the package id resolves to the first (`matchAppBySegment`), so
   // the second app's scoped page opens under its name segment only. A record
   // drawer reads the same segment: it is opened inside the host route's app.
+  //
+  // objectstack#42128 — the pages are read the way `usePageAssignment` reads
+  // them: the object's own pages (`readRecordPages`, answered from the app
+  // bundle for an object it holds) where the provider offers them. ⛔ Never
+  // `useMetadata().pages` on the record route: reading it loads the whole page
+  // list; only the named page route without that reader reads it.
   const requestedPageName = embedded ? undefined : params.pageName;
-  const { pages: metadataPages, apps: metadataApps } = useMetadata();
+  const metadata = useMetadata();
+  const metadataApps = metadata.apps;
   const routeAppName = matchAppBySegment(metadataApps, appName)?.name;
   const {
     page: resolvedPage,
     slots: resolvedSlots,
     loading: pageAssignmentLoading,
   } = usePageAssignment(objectName, requestedPageName ? { pageName: requestedPageName } : { app: routeAppName });
+  const namedPageCandidates: unknown = !requestedPageName
+    ? undefined
+    : objectName && metadata.readRecordPages
+      ? metadata.readRecordPages(objectName).pages
+      : metadata.pages;
   const namedPageState: 'none' | 'pending' | 'accepted' | 'refused' = useMemo(() => {
     if (!requestedPageName) return 'none';
     if (pageAssignmentLoading) return 'pending';
-    const pages: unknown[] = Array.isArray(metadataPages) ? metadataPages : [];
+    const pages: unknown[] = Array.isArray(namedPageCandidates) ? namedPageCandidates : [];
     const named = pages.find((p) => (p as { name?: unknown } | null)?.name === requestedPageName);
     return isRecordPageOf(named, objectName) ? 'accepted' : 'refused';
-  }, [requestedPageName, pageAssignmentLoading, metadataPages, objectName]);
+  }, [requestedPageName, pageAssignmentLoading, namedPageCandidates, objectName]);
   const namedPageBlocked = namedPageState === 'pending' || namedPageState === 'refused';
   // objectstack#26988 — a related list or rail entry the page lists for an
   // object this install does not hold is left out, by the rule `DashboardView`
@@ -1869,6 +1890,14 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           let errBody: any = null;
           try { errBody = await res.json(); } catch { /* response body not JSON */ }
           return refused(res, errBody);
+        }
+        // A file (a print PDF, an export) is saved as a download, never read
+        // as an empty JSON success (objectstack#39179 item 8): the same guard
+        // the shared runtime's direct fetch runs.
+        if (isAttachmentAnswer(res)) {
+          await saveAttachmentAnswer(res);
+          if (action.refreshAfter === true) notifyViewChanged();
+          return { success: true, reload: action.refreshAfter === true };
         }
         const data = await res.json().catch(() => ({}));
         if (action.refreshAfter === true) notifyViewChanged();
@@ -3518,6 +3547,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           t('detail.systemActor', { defaultValue: 'System' }),
           t('detail.impersonatedActor', { defaultValue: IMPERSONATED_ACTOR_FALLBACK, admin: '{{admin}}', user: '{{user}}' }),
           t('detail.unknownUser', { defaultValue: 'Unknown' }),
+          agentActorTemplatesOf(t),
         );
         if (!mapped.length) return;
         // Merge by id into THIS record's slice (timeline events are
@@ -3590,6 +3620,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           t('detail.systemActor', { defaultValue: 'System' }),
           t('detail.impersonatedActor', { defaultValue: IMPERSONATED_ACTOR_FALLBACK, admin: '{{admin}}', user: '{{user}}' }),
           t('detail.unknownUser', { defaultValue: 'Unknown' }),
+          agentActorTemplatesOf(t),
         );
         if (!mapped.length) return;
         discussion.mergeRows(threadId, mapped);
@@ -3658,7 +3689,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         sections?: Array<Record<string, any>>;
         highlightFields?: string[];
         headerActions?: ActionDef[];
-        related?: Array<{ title?: string; objectName: string; relationshipField: string; columns?: any[]; icon?: string; isPrimary?: boolean; isBody?: boolean; keepsTab?: boolean }>;
+        related?: Array<{ title?: string; objectName: string; relationshipField: string; columns?: any[]; tableColumns?: string[]; icon?: string; isPrimary?: boolean; isBody?: boolean; keepsTab?: boolean }>;
         approvals?: { count?: number; node?: Record<string, any> };
       };
     }
@@ -3757,7 +3788,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       ...childRelations.filter((relation) => relation.isPrimary),
       ...childRelations.filter((relation) => !relation.isPrimary),
     ];
-    const related = orderedRelations.map(({ childObject, childLabel, referenceField, title: titleOverride, columns: columnsOverride, isPrimary, keepsTab, byFieldOnly, sort: inheritedSort, filter: declaredFilter }) => {
+    const related = orderedRelations.map(({ childObject, childLabel, referenceField, title: titleOverride, columns: columnsOverride, tableColumns, isPrimary, keepsTab, byFieldOnly, sort: inheritedSort, filter: declaredFilter }) => {
       const childObjectDef = objects.find((o: any) => o.name === childObject);
       // objectstack#27055, Target 8 — the record's own BODY: a `lookup` or
       // `master_detail` list (its FK not declaring `relatedList: false`) that
@@ -3785,6 +3816,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         ...(Array.isArray(columnsOverride) && columnsOverride.length > 0
           ? { columns: columnsOverride }
           : {}),
+        // objectstack#41414 — the placing group's `tableColumns`: the body
+        // table draws them, its tab keeps `columns`.
+        ...(tableColumns ? { tableColumns } : {}),
         // Row order inherited from the child object's default list view
         // (objectui#5795, ruled direction 1 on objectstack#11345). Already
         // normalized to the array arm by `deriveRelatedLists` — the ListView

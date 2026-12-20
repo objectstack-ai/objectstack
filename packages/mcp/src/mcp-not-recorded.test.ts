@@ -52,12 +52,17 @@ function refusal(code: string, status: number, message: string): Error {
 const OBJECT_NOT_FOUND = (name: string) => refusal('OBJECT_NOT_FOUND', 404, `Object '${name}' not found`);
 const INVALID_FIELD = (name: string) =>
   refusal('INVALID_FIELD', 400, `Query parameter 'where' filters on '${name}', which is not a field on object '${OBJECT}'.`);
-/** Refusals a door may answer beside the members: the members never depend on which. */
+/**
+ * Refusals a door may answer beside the members: the members never depend on
+ * which. [#42105] A forbidden refusal (`403`) is not among them: it never
+ * carries `notRecorded` (`FORBIDDEN`, pinned in the `[#42105]` blocks below).
+ */
 const REFUSALS: ReadonlyArray<(name: string) => unknown> = [
   OBJECT_NOT_FOUND,
   INVALID_FIELD,
-  () => refusal('PERMISSION_DENIED', 403, 'You do not have permission to perform this action.'),
 ];
+/** [#42105] The forbidden refusal: the caller may not, which says nothing about what is recorded. */
+const FORBIDDEN = () => refusal('PERMISSION_DENIED', 403, 'You do not have permission to perform this action.');
 
 interface BridgeCase {
   /** Objects the caller's schema shows, each with its field names. */
@@ -309,14 +314,16 @@ describe('[#35138] stdio door: the answer names only what the caller can see', (
   const UNKNOWN_FIELD = 'no_such_field';
   const UNKNOWN_OBJECT = 'no_such_object';
   const declared = () => JSON.parse(JSON.stringify(FLS_CONTRACT_OBJECT));
-  const refusing = () => refusal('PERMISSION_DENIED', 403, 'You do not have permission to perform this action.');
+  // [#42105] A refusal that is not forbidden: a forbidden one never carries
+  // `notRecorded` (the FORBIDDEN CONTROL below).
+  const refusing = () => refusal('INVALID_FIELD', 400, 'The query was refused (test).');
 
-  async function connect(testCase: ObjectSchemaMaskCase) {
+  async function connect(testCase: ObjectSchemaMaskCase, refuse: () => unknown = refusing) {
     const security = securityDoubleFor(testCase);
     const engine = {
-      find: async () => { throw refusing(); },
-      count: async () => { throw refusing(); },
-      aggregate: async () => { throw refusing(); },
+      find: async () => { throw refuse(); },
+      count: async () => { throw refuse(); },
+      aggregate: async () => { throw refuse(); },
     } as unknown as IDataEngine;
     const metadataService = {
       listObjects: async () => [declared()],
@@ -397,6 +404,21 @@ describe('[#35138] stdio door: the answer names only what the caller can see', (
           }
         } finally {
           await session.close();
+        }
+        // [#42105] FORBIDDEN CONTROL: beside a 403 neither a field the caller
+        // cannot see nor one that does not exist is called not recorded, and
+        // the one the caller cannot see is named nowhere (ruling record
+        // 6977609191: a field removed from the caller's schema is never named).
+        const forbidden = await connect(testCase, FORBIDDEN);
+        try {
+          for (const field of [UNKNOWN_FIELD, ...expected.absent]) {
+            const answer = await forbidden.call('query_records', { objectName: STDIO_OBJECT, where: { [field]: 'x' }, fields: [field] });
+            expect([answer.payload.error.code, answer.payload.error.status]).toEqual(['PERMISSION_DENIED', 403]);
+            expect(Object.keys(answer.payload)).toEqual(['error']);
+            for (const other of expected.absent) expect(mentions(answer.text, other)).toBe(false);
+          }
+        } finally {
+          await forbidden.close();
         }
       });
     },
@@ -484,5 +506,112 @@ describe('[#35429] the record read tools say up front what notRecorded means, an
     expect(answer.isError).toBe(true);
     expect(answer.payload.error.code).toBe('PERMISSION_DENIED');
     expect(Object.keys(answer.payload)).toEqual(['error']);
+  });
+});
+
+/**
+ * [#42105] A forbidden refusal (the door answers `403`) says the caller may
+ * not, which says nothing about what is recorded: it never carries
+ * `notRecorded` / `ifNotRecorded`. A field it names that the caller's served
+ * schema shows and the security service does not answer readable (a caller
+ * exempt from schema masking, ADR-0106 D4, such as the built-in
+ * administrator) is named in `withheldFields`, the read path's member, with
+ * the refusal's note; a field removed from the caller's schema is named
+ * nowhere (ruling record 6977609191).
+ *
+ * The three calls are the reporter's, made by a member whose `salary` field
+ * is hidden by field-level security: each refusal as the door answers it, its
+ * `userMessage` included (the aggregate gate's is pinned on the real engine in
+ * `plugin-security/src/platform-refusal-user-message.test.ts`).
+ */
+describe('[#42105] a forbidden record read never says the data is not recorded', () => {
+  const EMPLOYEE = 'biz_employee';
+  const MEMBER_SERVED = ['name', 'department', 'owner'];
+  const USER_MESSAGE = {
+    aggregate: 'This request totals, counts or groups a field you do not have access to.',
+    query: 'This request filters, sorts or groups by a field you do not have access to.',
+  };
+  const aggregateDenied = () => Object.assign(
+    refusal('PERMISSION_DENIED', 403, `[Security] Field read denied: not permitted to aggregate [salary] on '${EMPLOYEE}'`),
+    { userMessage: USER_MESSAGE.aggregate },
+  );
+  const filterDenied = () => Object.assign(
+    refusal(
+      'PERMISSION_DENIED',
+      403,
+      `[Security] Access denied: query on '${EMPLOYEE}' references field(s) not readable by the caller: salary. `
+        + 'Filtering, sorting, grouping, or aggregating by a hidden field would leak its values (filter oracle) '
+        + '— remove these predicates or grant field read access.',
+    ),
+    { userMessage: USER_MESSAGE.query },
+  );
+  const MAYA_CALLS = [
+    ['aggregate_records', { objectName: EMPLOYEE, groupBy: ['department'], aggregations: [{ function: 'sum', field: 'salary', alias: 'total' }] }, aggregateDenied],
+    ['query_records', { objectName: EMPLOYEE, where: { salary: { $gt: 90000 } } }, filterDenied],
+    ['query_records', { objectName: EMPLOYEE, orderBy: [{ field: 'salary', order: 'desc' }] }, filterDenied],
+  ] as const;
+
+  /** `served` is the caller's schema; `readable` the security service's readable answer. */
+  function employeeBridge(served: readonly string[], readable: readonly string[], throws: () => unknown): McpDataBridge {
+    const bridge = makeBridge({ served: { [EMPLOYEE]: served }, throws });
+    bridge.fieldVisibilityOf = async (object) => (object === EMPLOYEE ? { served, readable } : undefined);
+    return bridge;
+  }
+
+  it.each(MAYA_CALLS.map(([tool, args, throws]) => [`${tool} ${JSON.stringify(args)}`, tool, args, throws] as const))(
+    'a member whose schema does not show the field: %s is refused with its userMessage and no notRecorded',
+    async (_label, tool, args, throws) => {
+      const answer = await callTool(employeeBridge(MEMBER_SERVED, MEMBER_SERVED, throws), tool, args);
+      expect(answer.isError).toBe(true);
+      expect([answer.payload.error.code, answer.payload.error.status]).toEqual(['PERMISSION_DENIED', 403]);
+      expect(answer.payload.error.userMessage).toBe(tool === 'aggregate_records' ? USER_MESSAGE.aggregate : USER_MESSAGE.query);
+      expect(answer.payload.notRecorded).toBeUndefined();
+      expect(answer.payload.ifNotRecorded).toBeUndefined();
+      expect(answer.text).not.toMatch(/not recorded/);
+      // The bound: a field removed from the caller's schema is not named by any member.
+      expect(Object.keys(answer.payload)).toEqual(['error']);
+    },
+  );
+
+  it.each(MAYA_CALLS.map(([tool, args, throws]) => [`${tool} ${JSON.stringify(args)}`, tool, args, throws] as const))(
+    'a caller whose schema shows the field it may not read: %s names it in withheldFields, never as not recorded',
+    async (_label, tool, args, throws) => {
+      const answer = await callTool(employeeBridge([...MEMBER_SERVED, 'salary'], MEMBER_SERVED, throws), tool, args);
+      expect([answer.payload.error.code, answer.payload.error.status]).toEqual(['PERMISSION_DENIED', 403]);
+      expect(Object.keys(answer.payload)).toEqual(['error', 'withheldFields', 'withheldFieldsNote']);
+      expect(answer.payload.withheldFields).toEqual(['salary']);
+      expect(answer.payload.withheldFieldsNote).toMatch(/^The fields in withheldFields exist on this object, and field-level security withholds them from you\./);
+      // The 403 may be for something else (object-level, API exposure): the
+      // note must not say these fields caused it.
+      expect(answer.payload.withheldFieldsNote).not.toMatch(/\bso this call was refused|because|caused/i);
+      expect(answer.payload.withheldFieldsNote).toMatch(/Say they are not visible to you; never say they are not recorded/);
+    },
+  );
+
+  it('only the fields the call named are listed, and none when the call named only readable ones', async () => {
+    const served = [...MEMBER_SERVED, 'salary', 'bonus'];
+    const named = await callTool(employeeBridge(served, MEMBER_SERVED, filterDenied), 'query_records', {
+      objectName: EMPLOYEE, where: { 'salary.amount': { $gt: 1 }, department: 'x' },
+    });
+    expect(named.payload.withheldFields).toEqual(['salary']);
+    const readableOnly = await callTool(employeeBridge(served, MEMBER_SERVED, FORBIDDEN), 'query_records', {
+      objectName: EMPLOYEE, where: { department: 'x' },
+    });
+    expect(Object.keys(readableOnly.payload)).toEqual(['error']);
+    // get_record names no field, so its forbidden refusal lists none.
+    const get = await callTool(employeeBridge(served, MEMBER_SERVED, FORBIDDEN), 'get_record', { objectName: EMPLOYEE, recordId: 'r1' });
+    expect(Object.keys(get.payload)).toEqual(['error']);
+  });
+
+  it('CONTROL: a field that does not exist, refused as such, is still answered not recorded', async () => {
+    const answer = await callTool(
+      employeeBridge(MEMBER_SERVED, MEMBER_SERVED, () => INVALID_FIELD('salery')),
+      'aggregate_records',
+      { objectName: EMPLOYEE, aggregations: [{ function: 'sum', field: 'salery', alias: 'total' }] },
+    );
+    expect([answer.payload.error.code, answer.payload.error.status]).toEqual(['INVALID_FIELD', 400]);
+    expect(answer.payload.notRecorded).toEqual({ object: EMPLOYEE, fields: ['salery'] });
+    expect(answer.payload.ifNotRecorded).toMatch(EN);
+    expect(answer.payload.withheldFields).toBeUndefined();
   });
 });

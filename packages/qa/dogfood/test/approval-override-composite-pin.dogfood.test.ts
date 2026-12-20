@@ -92,6 +92,8 @@ interface ServedViewer {
   reassign_refused_user_id: string | null;
   /** A `returned` request a later round superseded (#41042): false here, on a pending request. */
   superseded: boolean;
+  /** Send back is offered only where the flow takes it (#42272): never to an override-only viewer. */
+  can_send_back: boolean;
 }
 
 interface ServedAction {
@@ -158,6 +160,7 @@ describe('approval override composite (#16679)', () => {
           // (#41377): the served row names them so the picker leaves them out.
           reassign_refused_user_id: String(listRow.submitter_id),
           superseded: false,
+          can_send_back: false,
         };
         expect(String(listRow.submitter_id)).not.toBe('');
         expect(listRow.viewer).toEqual(expectedViewer);
@@ -330,6 +333,7 @@ describe('the override never approves its actor\'s own request, through the appr
       can_act: false, is_submitter: true, can_override: true, can_override_approve: false,
       reassign_refused_user_id: adminId,
       superseded: false,
+      can_send_back: false,
     });
     const meta = await call(adminToken, 'GET', '/meta/object/sys_approval_request');
     const actions = ((meta.body.item as { actions?: ServedAction[] } | undefined)?.actions ?? []);

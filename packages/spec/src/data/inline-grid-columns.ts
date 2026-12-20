@@ -8,8 +8,9 @@
  * Two carriers draw a grid of a child object's records inside the parent's
  * form, and both say "derived from the child object when omitted":
  *
- *   - a child relationship field that sets `inlineEdit`, with no
- *     `inlineColumns` (`FieldSchema.inlineColumns`);
+ *   - a parent field group that places the child (`relatedList`), with no
+ *     `formColumns` (`FieldGroupSchema.formColumns`; until 19.1.0 the child
+ *     FK's `inlineColumns`, #41414);
  *   - an entry of the React `ObjectForm` block's `subforms` prop with no
  *     `columns` (the block's overlay in `ui/react-blocks.ts`).
  *
@@ -53,12 +54,12 @@
  * ## What it returns, and what it does not
  *
  * Each entry is an identity-only inline grid column — `{ name }`, plus
- * `defaultHidden: true` on the overflow — which is a valid `inlineColumns`
+ * `defaultHidden: true` on the overflow — which is a valid `formColumns`
  * entry in its own right. The label, cell type, options, lookup target,
  * conditional rules and computed expression are NOT derived here: the
  * renderer hydrates them from the child field, exactly as it hydrates an
  * identity-only column an author wrote. So the derived list is precisely the
- * `inlineColumns` an author could have written to draw the same grid.
+ * `formColumns` an author could have written to draw the same grid.
  *
  * ## The per-row expand form ({@link deriveInlineRowFormFields})
  *
@@ -66,7 +67,7 @@
  * more than the grid: it has room for the rich inputs a cell cannot hold. Its
  * fields are derived from the child object too, by a broader rule — the
  * renderer's own derivation (its read point is recorded in
- * `packages/spec/liveness/field.json`, row `inlineColumns`).
+ * `packages/spec/liveness/object.json`, row `fieldGroups.formColumns`).
  * Every child field, in the field map's own order, except:
  *
  *   - a name in {@link INLINE_GRID_SYSTEM_FIELDS} or
@@ -109,7 +110,7 @@ import { INLINE_GRID_SORT_FIELDS } from './inline-grid-sort-fields';
 /** Default-visible column budget of a derived inline grid; the rest are `defaultHidden`. */
 export const DEFAULT_MAX_INLINE_GRID_COLUMNS = 6;
 
-/** One derived column: identity-only, as an author would write it in `inlineColumns`. */
+/** One derived column: identity-only, as an author would write it in `formColumns`. */
 export interface DerivedInlineGridColumn {
   /** The child field the column draws. */
   name: string;

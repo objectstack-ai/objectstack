@@ -43,16 +43,18 @@
  * key finds. When the two records set a column both name to values the row
  * cannot hold at once, the row was written twice on every load, once with each
  * value, and never settled. The rule refuses the later record of that shape
- * only, and judges the datasets of ONE PACKAGE against each other, never two
- * package bodies (`judgedAcrossDatasets`):
+ * only, and judges the datasets of ONE PACKAGE against each other here
+ * (`judgedAcrossDatasets`), and two package bodies once, by the union run
+ * (`crossPackageClashes`, #42086):
  *
  * - a stack with no `packages[]` is one package;
  * - on a composed multi-package stack the doors run the rule over the union
  *   fold and again over each package body; the union run leaves every
- *   dataset a package body carries to the per-package run, so a clash
- *   between two packages is reported by neither, and a clash inside one
- *   package by that package's run, naming the dataset by its index in that
- *   package's `data`;
+ *   dataset a package body carries to the per-package run, so a clash inside
+ *   one package is reported by that package's run, naming the dataset by its
+ *   index in that package's `data`; a clash between two packages is reported
+ *   by the union run, in the load order (dependency order, then `packages[]`;
+ *   ruling 7865226946), naming both packages, the earlier one's value kept;
  * - the additive shape (top-level `data` beside `packages[]`, which
  *   `composeStacks(…, { manifest: 'preserve' })` emits whenever an input has
  *   no manifest or the bodies do not reproduce the flattened half): a
@@ -95,9 +97,11 @@
  * sees no second dataset: there the load is the judge.
  *
  * Never compared is not settled: two datasets that name two different targets
- * in one reference column or one pointer column, or set a masked column to
- * two values (or one of them blanks it), still rewrite the row on every load,
- * as two stamped packages that clash do; neither door refuses them.
+ * in one reference column or one pointer column, or two datasets of one
+ * package that set a masked column to two values (or one of them blanks it),
+ * still rewrite the row on every load; neither door refuses them. Between two
+ * packages a masked column both set on one key is refused without comparing
+ * the values (#42086), named by its column alone.
  */
 
 import { NON_TEXT_STORED_VALUE_TYPES, isMaskedOnReadFieldType } from '@objectstack/spec/data';
@@ -204,6 +208,22 @@ function comparableFieldsOf(stack: AnyRec, object: string): ComparableFields {
     // row, so the load does not compare it.
     if (field.type === 'text' && typeof field.referenceVia === 'string' && field.referenceVia !== '') continue;
     fields.set(name, NON_TEXT_STORED_VALUE_TYPES.has(field.type));
+  }
+  return fields;
+}
+
+/**
+ * [#42086] The fields of `object` the read path masks (`secret`, `password`):
+ * compared between two packages by their authored literals, never printed.
+ */
+function maskedFieldsOf(stack: AnyRec, object: string): ComparableFields {
+  const fields = new Map<string, boolean>();
+  const declared = recordsOf(stack.objects).find((o) => o.name === object)
+    ?? packageBodiesOf(stack).flatMap((body) => recordsOf(body.objects)).find((o) => o.name === object);
+  if (!declared || !isRec(declared.fields)) return fields;
+  for (const [name, field] of Object.entries(declared.fields)) {
+    if (!isRec(field) || typeof field.type !== 'string') continue;
+    if (isMaskedOnReadFieldType(field.type, declared.managedBy)) fields.set(name, false);
   }
   return fields;
 }
@@ -398,6 +418,137 @@ export function validateSeedRepeatedKeys(stack: AnyRec): SeedRepeatedKeyFinding[
     });
   });
 
+  findings.push(...crossPackageClashes(stack));
+  return findings;
+}
+
+/** Whether `stack` is one package's run of the per-package pass (`packageBodyAsStack`). */
+function isOnePackageRun(stack: AnyRec, bodies: readonly AnyRec[]): boolean {
+  return isRec(stack.manifest) && sameDatasets(stack.manifest.data, stack.data)
+    && bodies.some((body) => sameDatasets(body.data, stack.data));
+}
+
+/**
+ * [#42086] The key a union stack carries its bodies' load order under (ids in
+ * dependency order), set by the cli's union fold (`@objectstack/cli`
+ * `stack-collections.ts`). Read only here.
+ */
+const PACKAGE_LOAD_ORDER = Symbol.for('objectstack.stack.package-load-order');
+
+interface PackageWrittenRecord extends WrittenRecord {
+  /** The body's position in `packages[]`, and how a finding names it. */
+  pi: number;
+  label: string;
+}
+
+/**
+ * [#42086] The clashes between two package bodies of one composition, judged
+ * by the union run once (never by a package's own run), in the load order:
+ * dependency order, then `packages[]` where no dependency decides (ruling
+ * 7865226946: the environment's load order decides which value stays). A record of a later body whose key an `upsert` / `update` record of
+ * an earlier body writes, with a different literal for a column both name, is
+ * reported naming both packages. The comparable columns are #41986's; a
+ * masked column (`secret`, `password`) both packages set on the key is
+ * refused without comparing the values, named by its column alone. A clash inside one body is that body's run's
+ * (above); a top-level dataset no body carries is not judged against a body
+ * here (the load judges it, by the order it loads them in).
+ */
+function crossPackageClashes(stack: AnyRec): SeedRepeatedKeyFinding[] {
+  const findings: SeedRepeatedKeyFinding[] = [];
+  const bodies = Array.isArray(stack.packages) ? stack.packages : [];
+  const bodyList = packageBodiesOf(stack);
+  if (bodyList.length < 2 || isOnePackageRun(stack, bodyList)) return findings;
+  const writtenByKey = new Map<string, PackageWrittenRecord[]>();
+  const idOf = (entry: unknown): string | undefined => {
+    const body = isRec(entry) && isRec(entry.manifest) ? entry.manifest : undefined;
+    if (!body) return undefined;
+    return typeof body.id === 'string' && body.id !== ''
+      ? body.id
+      : isRec(body.manifest) && typeof body.manifest.id === 'string' && body.manifest.id !== '' ? body.manifest.id : undefined;
+  };
+  // [#42086] L2 S3: the load registers a composition's bodies in dependency
+  // order (then `packages[]` order where no dependency decides). The cli's
+  // union stack carries that order (`PACKAGE_LOAD_ORDER`); without it, the
+  // array's order is read.
+  const loadOrder = (stack as Record<symbol, unknown>)[PACKAGE_LOAD_ORDER];
+  const rank = (pi: number): number => {
+    if (!Array.isArray(loadOrder)) return pi;
+    const at = loadOrder.indexOf(idOf(bodies[pi]));
+    return at < 0 ? loadOrder.length + pi : at;
+  };
+  const order = bodies.map((_: unknown, pi: number) => pi).sort((a: number, b: number) => rank(a) - rank(b) || a - b);
+  order.forEach((pi: number) => {
+    const entry = bodies[pi];
+    const body = isRec(entry) && isRec(entry.manifest) ? entry.manifest : undefined;
+    if (!body || !Array.isArray(body.data)) return;
+    const id = idOf(entry);
+    const label = id !== undefined ? `package '${id}'` : `packages[${pi}]`;
+    body.data.forEach((dataset: unknown, di: number) => {
+      if (!isRec(dataset) || typeof dataset.object !== 'string') return;
+      if (dataset.mode !== 'upsert' && dataset.mode !== 'update') return;
+      const fields = keyFieldsOf(dataset);
+      if (!fields) return;
+      const object = dataset.object;
+      const createOnly = createOnlyColumnsOf(dataset);
+      const comparable = comparableFieldsOf(stack, object);
+      const masked = maskedFieldsOf(stack, object);
+      const sorted = [...fields].sort();
+      recordsOf(dataset.records).forEach((record, ri) => {
+        const key = literalKeyOf(record, sorted);
+        if (key === undefined) return;
+        const slot = JSON.stringify([object, sorted, key]);
+        const later: PackageWrittenRecord = {
+          pi, label, di, ri, mode: dataset.mode as string, record, createOnly, comparable,
+          env: dataset.env ?? ALL_ENVS, locale: dataset.locale,
+        };
+        const earlier = writtenByKey.get(slot) ?? [];
+        let refused = false;
+        for (const first of earlier) {
+          if (first.pi === pi) continue;
+          if (scopesApart(first.env, later.env) || scopesApart(first.locale, later.locale)) continue;
+          const columns = Object.keys(record).filter((column) =>
+            !fields.includes(column)
+            && (comparable.has(column) || masked.has(column))
+            && !first.createOnly.has(column) && !createOnly.has(column)
+            && Object.prototype.hasOwnProperty.call(first.record, column)
+            // [#42086] Ruling 7868097295: a masked column both packages set is refused without comparing.
+            && (masked.has(column) || literalsDiffer(first.record[column], record[column], comparable.get(column) === true)));
+          if (columns.length === 0) continue;
+          const values = fields.map((field) => `${field} = ${JSON.stringify(record[field])}`).join(', ');
+          const clashes = columns
+            .map((column) => masked.has(column)
+              ? `'${column}' (a masked column both packages set: not compared, no value shown)`
+              // Across two packages only this record's value is printed, as at the load.
+              : `'${column}' (${JSON.stringify(record[column])} here, another value there)`)
+            .join(', ');
+          const there = `${first.label} data[${first.di}].records[${first.ri}] (a '${first.mode}' dataset)`;
+          findings.push({
+            severity: 'error',
+            rule: SEED_RECORD_KEY_REPEATED,
+            where: `seed "${object}" · ${label} data[${di}].records[${ri}]`,
+            path: `packages[${pi}].manifest.data[${di}].records[${ri}].${columns[0]}`,
+            message:
+              `seed record ${ri} of ${label} data[${di}] (a '${dataset.mode}' dataset of "${object}") has the ` +
+              `externalId '${fields.join('+')}' key (${values}) of ${there}, and the two set ${clashes}. Two ` +
+              'packages\' seed data write the row that key finds, so every load would write it twice, once with ' +
+              `each value. The seed load keeps the value of ${first.label}, which stands earlier in the load ` +
+              'order (dependency order, then packages[]), and refuses this record, naming both packages.',
+            hint:
+              'Keep one value: one of the two packages stops setting the column on this record, gives it the same ' +
+              "value, or makes its dataset 'ignore'. Which value the load keeps follows the load order: a package " +
+              'loads after the packages it depends on, and reordering packages[] changes it only where neither ' +
+              'depends on the other.',
+          });
+          refused = true;
+          break;
+        }
+        // A refused record holds no key, as at the load.
+        if (refused) return;
+        earlier.push(later);
+        writtenByKey.set(slot, earlier);
+      });
+    });
+  });
   return findings;
 }
 

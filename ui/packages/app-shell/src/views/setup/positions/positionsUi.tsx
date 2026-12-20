@@ -27,6 +27,7 @@ import {
   objectGrantGroups,
   sourceOf,
   systemPermissionCount,
+  type PeopleCountReason,
   type PositionAdjustment,
   type PositionSource,
   type ServedPermissionSet,
@@ -34,12 +35,8 @@ import {
   type SummaryOp,
 } from './positionsModel.js';
 import type { SetupPositionsData } from './useSetupPositions.js';
-import type { AdjustIo } from './positionWrites.js';
-import {
-  ensureCustomizationPackage,
-  fetchListedPackageManifests,
-  listedPackageVersion,
-} from '../../studio-design/packages-io.js';
+import { submitPositionAdjustment, type AdjustIo } from './positionWrites.js';
+import { ensureCustomizationPackage } from '../../studio-design/packages-io.js';
 
 export interface PositionsContextValue {
   data: SetupPositionsData;
@@ -112,15 +109,10 @@ export function SourceBadge({
   );
 }
 
-/**
- * Why a position has no people count. `guest`: the server never counts the
- * guest anchor, whose holders are signed-out visitors (objectstack#41587);
- * `unknown`: the caller may not read the holders, or no organization is active.
- */
-export type PeopleCountReason = 'guest' | 'unknown';
-
+/** The words for each reason a position has no people count (`peopleCountReasonOf`). */
 const PEOPLE_REASON_KEY: Record<PeopleCountReason, PositionsCopyKey> = {
   guest: 'people.guest',
+  platform: 'people.platform',
   unknown: 'people.unknown',
 };
 
@@ -238,12 +230,12 @@ export function positionAdjustState(position: ServedPosition, source: PositionSo
 }
 
 /**
- * The extension writes' package reads: the pair is the ensure door's answer,
- * the app's version the package list's `manifest.version`.
+ * The extension writes' IO: the pair, where the row is read, is the ensure
+ * door's answer; the row's one write is the server's adjustment door.
  */
 export const ADJUST_IO: AdjustIo = {
   ensurePair: (appPackageId) => ensureCustomizationPackage(appPackageId),
-  appVersion: async (appPackageId) => listedPackageVersion(await fetchListedPackageManifests(), appPackageId),
+  submit: (position, request) => submitPositionAdjustment(position, request),
 };
 
 /** The 「已调整」 mark of the list row and the page header. */

@@ -338,26 +338,33 @@ export const SEED_RECORD_KEY_REPEATED_EXPLANATION: RuleExplanation = {
       'publish. The load now refuses the later record, naming both datasets, both record indexes, the key and the ' +
       'column. This rule judges the datasets of one package at `os validate`, `os build`, `os verify` and ' +
       '`os lint`, alike: on a stack composed of several packages it judges each package on its own, naming the ' +
-      "dataset by its index in that package's `data`, and never two package bodies against each other. Where " +
+      "dataset by its index in that package's `data`. Where " +
       'the stack also carries `data` at its top level beside `packages[]` (the additive shape), a top-level ' +
       "dataset that is a copy of a package's dataset is judged with that package only, and the top-level " +
       'datasets no package carries are judged together, named by their index in the top-level `data`. ' +
       'Publishing one seed item at the runtime door cannot see the other dataset, so there the load is what ' +
-      'refuses it. The load judges datasets of one source: two config apps, and the packages of a ' +
-      "`manifest: 'preserve'` composition, each arrive stamped with their own package, so a clash between them " +
-      'is not refused and their row is still rewritten on every load. A boot of a built additive artifact seeds ' +
-      'every package from its flattened top level, unstamped, so that load refuses a clash between its ' +
-      'packages, which author time leaves alone; booted from source, the same composition arrives stamped. ' +
+      'refuses it. ' +
+      'Two packages are judged as well: when two packages\' writing datasets name one key and set a ' +
+      'column both name to different values, the record of the package that stands later in the environment\'s ' +
+      'load order (the configured apps in their order, then the installed packages) is refused, naming both ' +
+      'packages, and the earlier package\'s value stays; a restart or a configuration reorder that puts the two ' +
+      'the other way round keeps the other value once. Every door refuses it: the boot of each app, the ' +
+      'per-organization replay, hot reload, install, upgrade, reseed and draft publish (the package-apply door ' +
+      'not yet). At author time the union run of a composed stack judges its package bodies in the load ' +
+      'order (dependency order, then `packages[]`), naming both packages, and no package\'s own run does. A ' +
+      'masked column (`secret`, `password`) that two packages both set on one key is refused without ' +
+      'comparing the values, and named by its column alone. ' +
       'Datasets that set ' +
       'different columns, or values the load stores as one, settle after the first load and stay legal, as does ' +
       'any pair with an `ignore` side or with `env` or `locale` lists that never load together. Only fields the ' +
       'object declares are compared, only where the two values are of one type or one is null, and never ' +
       '`id`, a ' +
       'reference or pointer (a text field with `referenceVia`) column, a roll-up, ' +
-      'a masked field (`secret`, `password`) or a date or time field (the load compares those in stored form); ' +
+      'a masked field (`secret`, `password`) inside one package, or a date or time field (the load compares ' +
+      'those in stored form); ' +
       'on a number or boolean field a whitespace-only value is a blank, as the write door stores it. Never ' +
       'compared is not settled: two datasets naming two different targets in one reference or pointer column, ' +
-      'or setting a ' +
+      'or two datasets of one package setting a ' +
       'masked field to two values or blanking it in one, still rewrite the row on every load.',
     'To fix it, remove one of the two records, or give the later one a key value of its own. When the records ' +
       'are meant to be different rows, key the dataset on a field, or a list of fields, whose values differ. ' +

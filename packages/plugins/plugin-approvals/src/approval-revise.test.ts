@@ -284,6 +284,68 @@ describe('Send back for revision (ADR-0044)', () => {
     expect(await actionsOf(req.id)).toEqual(['submit']);
   });
 
+  // [#42272] Send back is offered only where the door takes it: the served
+  // `viewer.can_send_back` is the door's own `assertReviseEdge` answer for a
+  // current approver, and the refusal a caller still meets speaks to them.
+  describe('Send back is offered only where the flow takes it (#42272)', () => {
+    function registerApproveRejectFlow(name: string, revise?: { type: string }) {
+      automation.registerFlow(name, {
+        name, label: name, type: 'autolaunched',
+        nodes: [
+          { id: 'start', type: 'start', label: 'Start' },
+          { id: 'review', type: 'approval', label: 'Review', config: { approvers: [{ type: 'user', value: 'u1' }] } },
+          ...(revise ? [{ id: 'rework', type: revise.type, label: 'Rework' }] : []),
+          { id: 'end', type: 'end', label: 'End' },
+        ],
+        edges: [
+          { id: 'e1', source: 'start', target: 'review' },
+          { id: 'e2', source: 'review', target: 'end', label: 'approve' },
+          { id: 'e3', source: 'review', target: 'end', label: 'reject' },
+          ...(revise ? [{ id: 'e4', source: 'review', target: 'rework', label: 'revise' }] : []),
+        ],
+      });
+    }
+    const canSendBack = async (id: string, ctx: any) => ({
+      got: (await service.getRequest(id, ctx))?.viewer?.can_send_back,
+      listed: (await service.listRequests({ object: 'fin_expense' }, ctx)).find((r) => r.id === id)?.viewer?.can_send_back,
+    });
+
+    it('a flow with no revise out-edge: the approver is served false, and the refusal is a sentence for them', async () => {
+      registerApproveRejectFlow('approve_reject');
+      await automation.execute('approve_reject', { object: 'fin_expense', record: { id: 'x3' }, userId: 'submitter' });
+      const req = await pendingReq();
+      expect(await canSendBack(req.id, asUser('u1'))).toEqual({ got: false, listed: false });
+
+      const refused = await service.sendBack(req.id, { actorId: 'u1' }, asUser('u1')).then(() => undefined, (e) => e);
+      // The developer's English is unchanged; the end user's half rides `userMessage`.
+      expect(String(refused?.message)).toMatch(/^VALIDATION_FAILED: approval node 'review' has no 'revise' out-edge/);
+      expect(refused?.userMessage).toBe('This approval step cannot be sent back for revision. Approve or reject it instead.');
+      expect((await fake.find('sys_approval_request', { where: { id: req.id } }))[0].status).toBe('pending');
+    });
+
+    it('a revise edge into a node other than approval_revise: served false, as the door refuses it', async () => {
+      registerApproveRejectFlow('revise_into_mark', { type: 'mark' });
+      await automation.execute('revise_into_mark', { object: 'fin_expense', record: { id: 'x4' }, userId: 'submitter' });
+      const req = await pendingReq();
+      expect(await canSendBack(req.id, asUser('u1'))).toEqual({ got: false, listed: false });
+      const refused = await service.sendBack(req.id, { actorId: 'u1' }, asUser('u1')).then(() => undefined, (e) => e);
+      expect(String(refused?.message)).toMatch(/^VALIDATION_FAILED: approval node 'review' has a 'revise' out-edge into node 'rework'/);
+      expect(refused?.userMessage).toBe('This approval step cannot be sent back for revision. Approve or reject it instead.');
+    });
+
+    it('a revisable step: the approver is served true and the door takes it; no one else is served true', async () => {
+      registerReviseFlow();
+      const { req } = await startFlow();
+      expect(await canSendBack(req.id, asUser('u1'))).toEqual({ got: true, listed: true });
+      // The submitter is not an approver: Send back is not theirs.
+      expect(await canSendBack(req.id, asUser('submitter'))).toEqual({ got: false, listed: false });
+      const sent = await service.sendBack(req.id, { actorId: 'u1' }, asUser('u1'));
+      expect(sent.request.status).toBe('returned');
+      // Off `pending`, the approver holds no slot: false again.
+      expect((await service.getRequest(req.id, asUser('u1')))?.viewer?.can_send_back).toBe(false);
+    });
+  });
+
   it('unanimous: one send-back finalizes immediately and round 2 reopens the full slate', async () => {
     registerReviseFlow({
       behavior: 'unanimous',

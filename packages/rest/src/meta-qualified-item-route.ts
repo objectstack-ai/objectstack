@@ -37,6 +37,12 @@ import { rethrowAuthzStoreUnavailable } from '@objectstack/core';
 import { sendError } from '@objectstack/types';
 import { handleRouteError } from './error-response.js';
 import { wantsMetaItemLayers } from './meta-item-read-gate.js';
+import {
+    META_ITEM_STATE_PARAM,
+    META_PREVIEW_PARAM,
+    metaItemStateValueRefusalMessage,
+    metaPreviewValueRefusalMessage,
+} from './meta-item-state-value.js';
 import type { MetaRouteScope } from './meta-collection-routes.js';
 import type { MetaItemReadHandler } from './meta-item-read-routes.js';
 import { mayReadPendingDrafts, type RestServer } from './rest-server.js';
@@ -209,6 +215,26 @@ export function registerMetaQualifiedItemRoute(
                         `The path names its ${address.kind === 'environment' ? 'environment' : `namespace '${segment}'`} `
                         + 'as the exact qualifier, so `?package=` cannot name another one. Send one of the two (ADR-0150 D5).');
                     return;
+                }
+                // [#42057] A draft switch whose value the item read does not
+                // understand is refused HERE, before the environment address
+                // is admitted: that admission reads the switches, so a
+                // mistyped `?state=drafts` / `?preview=drafts` was judged there
+                // as no switch (a `409` or the plain read) before the item read
+                // could refuse it. The runtime dispatcher asks the item read's
+                // decision before its admission, so both transports now answer
+                // the same 400. A repeated value is left to the item read's
+                // arity rule.
+                {
+                    const switches: Record<string, unknown> = {};
+                    for (const name of [META_ITEM_STATE_PARAM, META_PREVIEW_PARAM]) {
+                        if (typeof query[name] === 'string') switches[name] = query[name];
+                    }
+                    const valueRefusal = metaItemStateValueRefusalMessage(switches) ?? metaPreviewValueRefusalMessage(switches);
+                    if (valueRefusal !== undefined) {
+                        sendError(res, 400, 'VALIDATION_ERROR', valueRefusal);
+                        return;
+                    }
                 }
                 if (address.kind === 'namespace') {
                     query.package = address.packageId;

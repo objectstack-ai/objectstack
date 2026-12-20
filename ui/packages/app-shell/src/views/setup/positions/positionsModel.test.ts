@@ -22,6 +22,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { BUILTIN_IDENTITY_NAMES } from '@objectstack/spec/identity';
 import type { SuggestedBinding } from '../../../services/suggestedBindingsApi.js';
 import {
   ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
@@ -45,6 +46,8 @@ import {
   everyoneSuggestions,
   generatedPositionName,
   holderCountOf,
+  isAssignedPosition,
+  isBuiltinIdentityPosition,
   isEditableSource,
   isValidPositionName,
   NEW_POSITION_SEGMENT,
@@ -53,6 +56,7 @@ import {
   objectGrantGroups,
   orderPositions,
   otherPositionsUsing,
+  peopleCountReasonOf,
   sourceOf,
   type PackageFacts,
   type ServedPosition,
@@ -400,5 +404,47 @@ describe('the delegated administrators who lose reach (delegatesLosingReach, ADR
     expect(delegatesLosingReach(before, after, sets)).toEqual([
       { delegateSet: 'showcase_field_ops_delegate', offList: ['showcase_manager'] },
     ]);
+  });
+});
+
+describe('why a position has no people count, by its kind (peopleCountReasonOf)', () => {
+  it('the guest anchor, the platform administrator and every other position each have their own reason', () => {
+    expect(peopleCountReasonOf('guest')).toBe('guest');
+    expect(peopleCountReasonOf('platform_admin')).toBe('platform');
+    for (const name of ['everyone', 'org_admin', 'sales_rep', 'platform_admin_x']) {
+      expect(peopleCountReasonOf(name), name).toBe('unknown');
+    }
+  });
+});
+
+describe('which positions the organization assigns (isAssignedPosition)', () => {
+  it('neither audience anchor nor any built-in identity; every other position', () => {
+    for (const name of ['everyone', 'guest', 'platform_admin', 'org_owner', 'org_admin', 'org_member', 'org_external']) {
+      expect(isAssignedPosition(name), name).toBe(false);
+    }
+    for (const name of ['sales_rep', 'region_mgr', 'platform_admin_x']) expect(isAssignedPosition(name), name).toBe(true);
+  });
+});
+
+/**
+ * objectstack#42249 — the organization identities are held through each
+ * member's role, so the server refuses an assignment row naming one: they are
+ * the spec's built-in identity names, matched exactly, never by an `org_`
+ * prefix an administrator's own position may also carry.
+ */
+describe('[#42249] the built-in identities are the spec constant, matched exactly', () => {
+  it('every name the spec declares, and nothing else', () => {
+    for (const name of BUILTIN_IDENTITY_NAMES) {
+      expect(isBuiltinIdentityPosition(name), name).toBe(true);
+      expect(isAssignedPosition(name), name).toBe(false);
+    }
+    expect([...BUILTIN_IDENTITY_NAMES].sort()).toEqual(['org_admin', 'org_external', 'org_member', 'org_owner', 'platform_admin']);
+  });
+
+  it('CONTROL — a position an administrator named with the same prefix is assigned', () => {
+    for (const name of ['org_desk', 'org_admin_east', 'Org_admin', 'org_owners']) {
+      expect(isBuiltinIdentityPosition(name), name).toBe(false);
+      expect(isAssignedPosition(name), name).toBe(true);
+    }
   });
 });

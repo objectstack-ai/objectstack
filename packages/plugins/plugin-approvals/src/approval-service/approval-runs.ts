@@ -34,7 +34,9 @@ import { FlowInnerRefusalSchema } from '@objectstack/spec/api';
 import { RESUME_AUTHORITY_SERVICE, type DeciderCredential, type ResumeFailureReport } from '@objectstack/spec/contracts';
 import { PackageScopedNameRefusedError } from '@objectstack/core';
 import { declaredUserMessage, strandedDecisionFailure } from '@objectstack/types';
+import type { ApprovalSentenceRender } from '../admin-rescue-note.js';
 import { ranArmedBody as runRanArmedBody } from '../run-body-witness.js';
+import { sendBackRefused } from './send-back-offer.js';
 import type {
   ApprovalResumeSurface,
   ApprovalServiceOptions,
@@ -313,8 +315,13 @@ export class ApprovalRuns {
    * in `@objectstack/lint` gates `os build` / `os validate` / `os lint` and the
    * runtime metadata publish path — so a flow reaching this check at all is one
    * published before that gate existed.
+   *
+   * [#42272] Both flow refusals carry the approver's sentence as `userMessage`
+   * (in the reader's language with `render`; `send-back-offer.ts`), beside the
+   * English `message`, unchanged. The served `viewer.can_send_back` asks this
+   * same check, so Send back is hidden wherever it refuses.
    */
-  async assertReviseEdge(raw: any, nodeId: string | null): Promise<void> {
+  async assertReviseEdge(raw: any, nodeId: string | null, render?: ApprovalSentenceRender): Promise<void> {
     const processName = String(raw.process_name ?? '');
     const flowName = processName.startsWith('flow:') ? processName.slice('flow:'.length) : undefined;
     if (!flowName || !nodeId || typeof this.automation?.getFlow !== 'function') {
@@ -325,9 +332,10 @@ export class ApprovalRuns {
       ? flow.edges.filter((e: any) => e?.source === nodeId && e?.label === APPROVAL_BRANCH_LABELS.revise)
       : [];
     if (reviseEdges.length === 0) {
-      throw new Error(
+      throw sendBackRefused(
         `VALIDATION_FAILED: approval node '${nodeId}' has no '${APPROVAL_BRANCH_LABELS.revise}' out-edge — ` +
         'the flow does not support send-back for revision',
+        render,
       );
     }
     const nodeTypeById = new Map<string, string>(
@@ -339,7 +347,7 @@ export class ApprovalRuns {
       const target = typeof edge?.target === 'string' ? edge.target : '';
       const targetType = nodeTypeById.get(target);
       if (targetType === APPROVAL_REVISE_NODE_TYPE) continue;
-      throw new Error(
+      throw sendBackRefused(
         `VALIDATION_FAILED: approval node '${nodeId}' has a '${APPROVAL_BRANCH_LABELS.revise}' out-edge into ` +
         `node '${target || '(unknown)'}'` +
         (targetType === undefined ? ' which the flow does not declare' : ` of type '${targetType || '(untyped)'}'`) +
@@ -347,6 +355,7 @@ export class ApprovalRuns {
         'through this service (submitter-only, audited, and refusing a colliding pending request), and any ' +
         `other node type there is resumable by anyone with the run id (amended ADR-0044). Fix the flow: ` +
         `set node '${target || '<revise target>'}' to type '${APPROVAL_REVISE_NODE_TYPE}'.`,
+        render,
       );
     }
   }
@@ -599,7 +608,7 @@ export class ApprovalRuns {
     if (lostCause !== undefined) {
       throw new Error(
         `RESUME_TARGET_LOST: the flow run '${runId}' behind request ${requestId} can never be resumed: ` +
-        `${lostCause} (the flow was deleted or edited while the run was paused). ` +
+        `${lostCause}. ` +
         `Nothing was recorded. An administrator can recall the request to release the record.`,
       );
     }

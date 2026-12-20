@@ -20,6 +20,8 @@
  *   record, one per object view (objectui#12604).
  * - A list equal to the one already persisted is not written again: a visit
  *   that does not change the list writes nothing, whoever reported the visit.
+ * - A visit recorded before the saved list arrives is kept: the saved list is
+ *   the base and this tab's changes are replayed on top (objectstack#42241).
  *
  * The legacy `useRecentItems()` import path (`hooks/useRecentItems`) is
  * preserved via a re-export shim so existing call sites keep working.
@@ -220,6 +222,64 @@ function contentOf(item: RecentItem): string {
   }
 }
 
+/**
+ * What this tab changed in the list since it opened the current person's and
+ * organization's list (objectstack#42241): the entries visited, most recent
+ * first, one per target; the ids removed after their last visit; and whether
+ * the list was cleared.
+ *
+ * The saved list (`adapter.load()`) answers after the console has drawn, and
+ * the route a person lands on is recorded as a visit the moment it draws. When
+ * that visit came first, installing the saved list as it was answered wiped
+ * the visit from the screen and from the browser copy: the list stayed empty
+ * until the next visit. Which came first was a race on how fast the landing
+ * drew, so one role saw its landing in Recent and another, landing on the
+ * same list, did not. The answer is now the base and these changes are
+ * replayed on top of it ({@link replayChanges}).
+ */
+interface RecentChanges {
+  visits: RecentItem[];
+  removed: Set<string>;
+  cleared: boolean;
+}
+
+function noChanges(): RecentChanges {
+  return { visits: [], removed: new Set(), cleared: false };
+}
+
+/** Record a visit in `changes`: it becomes the most recent one, and is no longer removed. */
+function noteVisit(changes: RecentChanges, item: RecentItem): void {
+  changes.visits = [item, ...changes.visits.filter(r => r.id !== item.id)].slice(0, MAX_RECENT);
+  changes.removed.delete(item.id);
+}
+
+/** Record a removal in `changes`: the entry leaves this tab's visits and the saved list. */
+function noteRemoval(changes: RecentChanges, id: string): void {
+  changes.visits = changes.visits.filter(r => r.id !== id);
+  changes.removed.add(id);
+}
+
+/**
+ * `base` (a list just read from the saved row) with this tab's `changes`
+ * replayed on top: the visits first, most recent first, then the saved
+ * entries that were neither visited again nor removed, unless the list was
+ * cleared. A visit whose entry the saved list already holds unchanged keeps
+ * the saved entry, so a replay that adds nothing gives back a list equal to
+ * `base`, which is not written back.
+ */
+function replayChanges(base: RecentItem[], changes: RecentChanges): RecentItem[] {
+  const { visits, removed, cleared } = changes;
+  if (!cleared && visits.length === 0 && removed.size === 0) return base;
+  const saved = new Map(base.map(item => [item.id, item]));
+  const visited = new Set(visits.map(item => item.id));
+  const head = visits.map(item => {
+    const kept = saved.get(item.id);
+    return kept && contentOf(kept) === contentOf(item) ? kept : item;
+  });
+  const rest = cleared ? [] : base.filter(item => !visited.has(item.id) && !removed.has(item.id));
+  return [...head, ...rest].slice(0, MAX_RECENT);
+}
+
 function loadRecent(userId?: string | null, orgId?: string | null): RecentItem[] {
   try {
     const raw = readScopedCopy(STORAGE_BASE_KEY, userId, orgId);
@@ -270,7 +330,18 @@ export function RecentItemsProvider({ children }: { children: ReactNode }) {
     setRecentItems(items);
   }, []);
 
+  // This tab's changes to the list of the current person and organization
+  // (objectstack#42241), replayed on every saved list read for them. Reset when
+  // either moves: another person's or organization's list is not this one.
+  const changesRef = useRef<RecentChanges>(noChanges());
+  const scopeRef = useRef(`${userId ?? ''}\n${orgId ?? ''}`);
+
   useEffect(() => {
+    const scope = `${userId ?? ''}\n${orgId ?? ''}`;
+    if (scopeRef.current !== scope) {
+      scopeRef.current = scope;
+      changesRef.current = noChanges();
+    }
     adopt(loadRecent(userId, orgId));
   }, [userId, orgId, adopt]);
 
@@ -279,6 +350,17 @@ export function RecentItemsProvider({ children }: { children: ReactNode }) {
     adopt(readList(value));
   });
 
+  const flusher = useMemo(
+    () => createDebouncedFlush<RecentItem[]>(async items => {
+      if (adapter) await adapter.save(items);
+    }, 500),
+    [adapter],
+  );
+
+  // The saved list is the base, and what this tab changed while it was being
+  // read is replayed on top (objectstack#42241): a visit recorded before the
+  // answer arrived stays listed, and is saved with it. A replay that changes
+  // nothing writes nothing back.
   const hydrationToken = useRef(0);
   useEffect(() => {
     if (!adapter) return;
@@ -289,8 +371,10 @@ export function RecentItemsProvider({ children }: { children: ReactNode }) {
         const remote = await adapter.load();
         if (cancelled || token !== hydrationToken.current) return;
         const sane = readList(remote);
-        adopt(sane);
-        saveRecent(sane, userId, orgId);
+        const next = replayChanges(sane, changesRef.current);
+        adopt(next);
+        saveRecent(next, userId, orgId);
+        if (JSON.stringify(next) !== JSON.stringify(sane)) flusher.schedule(next);
       } catch {
         // ignore — degrade to localStorage
       }
@@ -298,14 +382,8 @@ export function RecentItemsProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [adapter, userId, orgId, adopt]);
+  }, [adapter, userId, orgId, adopt, flusher]);
 
-  const flusher = useMemo(
-    () => createDebouncedFlush<RecentItem[]>(async items => {
-      if (adapter) await adapter.save(items);
-    }, 500),
-    [adapter],
-  );
   useEffect(() => () => { void flusher.flush(); }, [flusher]);
 
   // The store's own guard (objectui#11678): whoever asks for the write, a list
@@ -332,7 +410,9 @@ export function RecentItemsProvider({ children }: { children: ReactNode }) {
       // nothing — not even a fresher `visitedAt`, which would be a write
       // carrying no information. The head's `visitedAt` is when it BECAME the
       // most recent entry.
-      if (prev.length > 0 && contentOf(prev[0]) === contentOf(item)) return;
+      const atHead = prev.length > 0 && contentOf(prev[0]) === contentOf(item);
+      noteVisit(changesRef.current, atHead ? prev[0] : item);
+      if (atHead) return;
       commit([item, ...prev.filter(r => r.id !== item.id)].slice(0, MAX_RECENT));
     },
     [commit],
@@ -340,6 +420,7 @@ export function RecentItemsProvider({ children }: { children: ReactNode }) {
 
   const removeRecentItem = useCallback(
     (id: string) => {
+      noteRemoval(changesRef.current, id);
       const prev = itemsRef.current;
       if (!prev.some(r => r.id === id)) return;
       commit(prev.filter(r => r.id !== id));
@@ -348,6 +429,7 @@ export function RecentItemsProvider({ children }: { children: ReactNode }) {
   );
 
   const clearRecentItems = useCallback(() => {
+    changesRef.current = { ...noChanges(), cleared: true };
     commit([]);
   }, [commit]);
 

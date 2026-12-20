@@ -16,7 +16,7 @@
  * @packageDocumentation
  */
 
-import type { Field as SpecField } from '@objectstack/spec/data';
+import type { Field as SpecField, InlineGridColumn as SpecInlineGridColumn } from '@objectstack/spec/data';
 
 /**
  * A field's `dependsOn` in the shape `@objectstack/spec` declares at FIELD
@@ -1234,7 +1234,7 @@ export interface VectorFieldMetadata extends BaseFieldMetadata {
 export interface GridFieldMetadata extends BaseFieldMetadata {
   type: 'grid';
   /**
-   * The grid's columns — `@objectstack/spec`'s `FieldSchema.inlineColumns`,
+   * The grid's columns — `@objectstack/spec`'s `InlineGridColumn[]`,
    * typed BY REFERENCE (objectui#11070): an array of the spec's strict,
    * `name`-keyed inline grid column (`InlineGridColumn`), the shape the spec
    * declares as the mirror of this widget's column. `GridField` reads each
@@ -1245,12 +1245,13 @@ export interface GridFieldMetadata extends BaseFieldMetadata {
    *
    * The key is `columns` because a `grid` field is objectui's own field type
    * (`@objectstack/spec` has no `grid` field type); the spec spells the same
-   * list `inlineColumns` on a `master_detail` field, whose inline editor this
+   * list `formColumns` on the parent field group that places a child (the
+   * child FK's `inlineColumns` until spec 19.1.0), whose inline editor this
    * widget is. The former local `GridColumnDefinition` is retired: it was not
    * the shape the widget read (it required a free-form `type` and declared
    * `defaultValue` / `validate`, which nothing read).
    */
-  columns?: SpecField['inlineColumns'];
+  columns?: SpecInlineGridColumn[];
   /**
    * Minimum number of rows. The grid's Remove action is disabled at this many
    * rows.
@@ -1281,8 +1282,8 @@ export interface GridFieldMetadata extends BaseFieldMetadata {
    * The CHILD column whose values are summed into the grid's footer total —
    * the `name` of one of {@link columns}. No total shows when it is unset.
    *
-   * It carries the spec's `amountField` (`FieldSchema.inlineAmountField` on a
-   * `master_detail` field, `subforms[].amountField` on a form view): the
+   * It carries the spec's `amountField` (the placing field group's
+   * `fieldGroups[].amountField`, `subforms[].amountField` on a form view): the
    * master-detail and line-items adapters in `@object-ui/plugin-form` write
    * that value here. ⚠️ Same name, different meaning: on those spec surfaces
    * `totalField` is the PARENT field that receives the rolled-up sum on save,

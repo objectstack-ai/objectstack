@@ -157,8 +157,15 @@ type Row = Record<string, unknown>;
 const tuples = (rows: unknown, columns: readonly string[]) =>
   (rows as Row[]).map((row) => columns.map((c) => (typeof row[c] === 'number' || /^-?\d+(\.\d+)?$/.test(String(row[c])) ? Number(row[c]) : row[c])));
 
-/** The bucket expression an echo selects for `dim`: everything between `SELECT ` and ` AS "<dim>"`. */
-const selectedBucket = (sql: string, dim: string) => sql.slice('SELECT '.length, sql.indexOf(` AS "${dim}"`));
+/**
+ * The bucket expression an echo selects for `dim`: everything between `SELECT ` and
+ * ` AS <quoted dim>`, the alias in the dialect's identifier quote (`"` by default; MySQL's
+ * echo quotes in backticks, #42034).
+ */
+const selectedBucket = (sql: string, dim: string, quote = '"') =>
+  sql.slice('SELECT '.length, sql.indexOf(` AS ${quote}${dim}${quote}`));
+/** The identifier quote the echo prints on `dialect`. */
+const identifierQuote = (dialect: string) => (dialect === 'mysql' ? '`' : '"');
 
 /**
  * [#21630] Non-UTC zones, each with the `closed_at` month rows the engine
@@ -374,7 +381,7 @@ describe('[#21630] the echo of a date bucket, per dialect: a non-UTC timezone re
             const { sql } = await new ObjectQLStrategy().generateSql(bucketed('closed_at', granularity, { timezone }) as any, ctx);
             const expected = driver.dateBucketSql(DEAL, 'closed_at', granularity as any, timezone);
             expect(expected, 'the driver renders the zoned bucket').toContain(`AT TIME ZONE '${timezone}'`);
-            expect(selectedBucket(sql, 'closed_at')).toBe(expected);
+            expect(selectedBucket(sql, 'closed_at', identifierQuote(dialect))).toBe(expected);
           });
           continue;
         }
@@ -394,7 +401,7 @@ describe('[#21630] the echo of a date bucket, per dialect: a non-UTC timezone re
       });
       it.each(['Etc/UTC', 'GMT'])('timezone %s (resolves to UTC): the driver\'s UTC expression', async (timezone) => {
         const { sql } = await new ObjectQLStrategy().generateSql(bucketed('closed_at', 'month', { timezone }) as any, ctx);
-        expect(selectedBucket(sql, 'closed_at')).toBe(driver.dateBucketSql(DEAL, 'closed_at', 'month'));
+        expect(selectedBucket(sql, 'closed_at', identifierQuote(dialect))).toBe(driver.dateBucketSql(DEAL, 'closed_at', 'month'));
       });
 
       for (const timezone of ['UTC', undefined]) {
@@ -405,7 +412,7 @@ describe('[#21630] the echo of a date bucket, per dialect: a non-UTC timezone re
           );
           const expected = driver.dateBucketSql(DEAL, 'closed_at', granularity as any);
           expect(expected, 'the driver renders this granularity').toBeTruthy();
-          expect(selectedBucket(sql, 'closed_at')).toBe(expected);
+          expect(selectedBucket(sql, 'closed_at', identifierQuote(dialect))).toBe(expected);
         });
       }
     });

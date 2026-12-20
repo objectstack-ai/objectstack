@@ -360,6 +360,7 @@ import {
 } from './local-manifest-source.js';
 import { ConnectionCredentialStore } from './connection-credential-store.js';
 import { readJsonRequestBody } from './request-json-body.js';
+import { InstallProgressBoard, installProgressPhasesFor, INSTALL_PROGRESS_QUERY_PARAMS } from './marketplace-install-local-progress.js';
 import { countSeedRows, matchSeedRows, purgeSeedRows, seedDatasetOfReceiptItem, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
 import { noSampleDataInstallError } from './marketplace-install-local-config-app-refusal.js';
 import {
@@ -2154,6 +2155,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * a ledger entry.
      */
     private readonly unmanagedCopies: UnmanagedCopyRecord;
+    /**
+     * [#40908] The phase each running install has reached, for the caller that
+     * started it (`./marketplace-install-local-progress.ts`).
+     */
+    private readonly installProgress = new InstallProgressBoard();
 
     /** [#40004] The data engine the copy record is kept in, read at each call; set by init(). */
     private copyRecordEngine?: () => unknown;
@@ -2290,7 +2296,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             }
             const rawApp = httpServer.getRawApp();
 
-            const postHandler = async (c: any) => this.handleInstall(c, ctx);
+            // [#40908] The install's progress entry is dropped once it answers.
+            const postHandler = async (c: any) => {
+                try { return await this.handleInstall(c, ctx); } finally { this.installProgress.end(c); }
+            };
+            const progressHandler = async (c: any) => this.handleInstallProgress(c, ctx);
             const getHandler = async (c: any) => this.handleList(c, ctx);
             const deleteHandler = async (c: any) => this.handleUninstall(c, ctx);
 
@@ -2303,6 +2313,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             if (typeof rawApp.get === 'function') rawApp.get(ROUTE_BASE, getHandler);
             // [#39681] Before `/:manifestId` routes, so `seed-locale` is never read as a manifest id.
             if (typeof rawApp.get === 'function') rawApp.get(`${ROUTE_BASE}/seed-locale`, seedLocaleHandler);
+            // [#40908] Before `/:manifestId` routes too, so `progress` is never read as a manifest id.
+            if (typeof rawApp.get === 'function') rawApp.get(`${ROUTE_BASE}/progress/:progressId`, progressHandler);
             if (typeof rawApp.get === 'function') rawApp.get(`${ROUTE_BASE}/:manifestId/sample-data`, sampleDataCountHandler);
             if (typeof rawApp.delete === 'function') rawApp.delete(`${ROUTE_BASE}/:manifestId`, deleteHandler);
             if (typeof rawApp.post === 'function') {
@@ -3022,6 +3034,15 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             }, 400);
         }
 
+        // [#40908] The caller's own progress id, when it sent one: the phases
+        //     below are readable at `GET …/progress/:progressId` while this
+        //     request is open, by this caller only. A malformed id is ignored
+        //     — it decides nothing about the install — and the caller reads
+        //     the 404 an older runtime answers.
+        this.installProgress.begin(c, body?.progressId, userId, installProgressPhasesFor({
+            installMode, dryRun, seedSampleData: seedSampleData === true,
+        }));
+
         // ── Offline path: an inline manifest was supplied (file import). ──
         // Bypass the cloud-fetch entirely; no OS_CLOUD_URL required.
         const inlineManifest = body?.manifest && typeof body.manifest === 'object' ? body.manifest : null;
@@ -3154,6 +3175,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         if (!manifest || typeof manifest !== 'object') {
             return c.json({ success: false, error: { code: 'PLUGIN_MANIFEST_INVALID', message: 'Invalid manifest payload.' } }, callerManifest ? 400 : 502);
         }
+        this.installProgress.mark(c, 'check');
 
         // 1b. [#19576] ⭐ THE DOOR PARSES THE PACKAGE ID — through its
         //     declaration, `ManifestSchema.shape.id`, by reference: never a
@@ -4207,6 +4229,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         try { storedExpressionEngine = ctx.getService('objectql'); } catch { /* no data engine: nothing to fill */ }
         const storedExpressionCaptures = captureInstallStoredExpressions(storedExpressionEngine, converted);
 
+        this.installProgress.mark(c, 'register');
         // 3. Hot-register FIRST so a malformed inline manifest fails the
         //    install loudly rather than persisting a broken record that
         //    would also fail on every subsequent rehydrate.
@@ -4304,6 +4327,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             }, 500);
         }
 
+        this.installProgress.mark(c, 'migrate');
         // 4b. Sync schemas to physical tables — registerApp only adds the
         //     object definitions to the in-memory registry; the driver
         //     must be asked to materialize tables/columns before any seed
@@ -4376,6 +4400,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // this one, and none unreadable): over an installed package the rows in
         // scope are its own current samples, which an upgrade replays as always.
         const holdOnEarlierRows = earlierSampleData === 'ask' && !previousEntry && !previousLookup.failure;
+        this.installProgress.mark(c, 'seed');
         const seededSummary = await this.applySideEffects(ctx, converted, {
             seedNow: true,
             c,
@@ -4404,6 +4429,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             } catch { /* non-fatal — entry already on disk */ }
         }
 
+        this.installProgress.mark(c, 'finish');
         // 6. [#21322] Re-run the boot's `kernel:ready` sweeps for a package that
         //    arrived after them — LAST, after the seed, because that is where
         //    the boot runs them: a record-change flow bound before the seed
@@ -6293,6 +6319,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         }
 
         const packageBody = flattenPackageBody(manifest);
+        this.installProgress.mark(c, 'copy');
         let result: Awaited<ReturnType<NonNullable<UnmanagedImporter['importUnmanagedPackage']>>>;
         try {
             result = await protocol.importUnmanagedPackage({
@@ -6410,6 +6437,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         }
         const declaresSeeds = unmanagedInstallValueCarries(packageBody.data);
         // [#30808] Asked for: the rows, from the receipt the verb just wrote.
+        if (seedSampleData) this.installProgress.mark(c, 'seed');
         const seeded = seedSampleData
             ? await this.loadUnmanagedCopySeeds(c, ctx, {
                 manifest, targetPackageId: result.targetPackageId, copied: result.copied, userId,
@@ -6601,7 +6629,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 userId,
                 door: door === 'install' ? 'unmanaged install' : 'reseed of an unmanaged copy',
                 none: 'the request names no person',
-            });
+            }, targetPackageId);
             ctx.logger?.info?.(
                 `[MarketplaceInstallLocal] sample data of the unmanaged copy '${targetPackageId}'${door === 'reseed' ? ' (reseed)' : ''}`
                 + `${organizationId ? ` (org=${organizationId})` : ''}: `
@@ -7745,43 +7773,37 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
     };
 
     /**
-     * GET /api/v1/marketplace/install-local/:manifestId/sample-data
-     *
-     * How many of the package's sample rows the caller's scope still holds:
-     * `{ manifestId, count, unidentified }`. `count` is the number of rows a
-     * purge run now would delete — {@link countSeedRows}, the purge's own
-     * {@link matchSeedRows} pass with nothing deleted — so the console can say
-     * "N records will go" after a reload, when the install answer's
-     * `data.seeded` is long gone. `unidentified` is the seed records the purge
-     * would report in `errors` and leave in place.
-     *
-     * A read of its own, not a switch on the purge: a GET can delete nothing,
-     * whatever the request carries, and it takes no query parameter at all
-     * ({@link SAMPLE_DATA_COUNT_QUERY_PARAMS}). Not a field on the listing
-     * either: the listing answers `withSampleData` for every installed package
-     * on every visit, from the FIRST seed row it finds; a count reads every
-     * seeded object's rows, so it is asked for one package, when it is needed.
-     *
-     * Every answer is the purge's for the same request, read-only:
-     *   • the purge's gate, `manage_metadata` ({@link requireInstallCapability}),
-     *     since the count exists to word the purge's confirm;
-     *   • `404` for no install, the unreadable-entry answer, and the protocol
-     *     handshake's `422 OS_PROTOCOL_INCOMPATIBLE` (#21834), in that order;
-     *   • the purge's scope: under an organization wall the caller's active
-     *     organization, table-wide without one. A walled session with NO active
-     *     organization reads nothing and answers `count: 0` — ADR-0123 D2's
-     *     answer for a tenant-scoped READ, the listing's `withSampleData: false`
-     *     for the same session; the purge it would word refuses that session;
-     *   • a package that declares no seed datasets answers `count: 0` (the
-     *     purge's `400 NOTHING_TO_PURGE` is about acting, and nothing is acted on);
-     *   • no data engine or metadata service: the purge's `500
-     *     DRIVER_UNAVAILABLE`, never a `0` that reads as "nothing left";
-     *   • [#31425] an UNMANAGED COPY (no ledger entry) is counted by its seed
-     *     receipt, through the purge's own read of it ({@link
-     *     unmanagedCopySeedDatasets}): 404 for a base this door did not copy,
-     *     `count: 0` for a copy made without the sample data, the purge's
-     *     `503` for a receipt that was not read.
+     * [#40908] `GET …/install-local/progress/:progressId` — the phase the
+     * running install that sent this `progressId` has reached, as
+     * `{ phase, step, total }`, so the Console names it while the install's
+     * own request is still open. Behind the install's gate, for the user who
+     * started that install only: an id nobody sent, one whose install has
+     * answered or expired, and one another user's install holds all answer the
+     * same `404`. Writes nothing.
      */
+    private handleInstallProgress = async (c: any, ctx: PluginContext): Promise<Response> => {
+        const admission = await this.requireInstallCapability(c, ctx, 'Reading an install\'s progress');
+        if (!admission.ok) return admission.response;
+        const query = typeof c.req?.query === 'function' ? c.req.query() : undefined;
+        const queryRefusal = unknownQueryParamRefusalMessage(query, INSTALL_PROGRESS_QUERY_PARAMS);
+        if (queryRefusal) {
+            return c.json({ success: false, error: { code: 'VALIDATION_ERROR', message: queryRefusal } }, 400);
+        }
+        const progressId = String(c.req.param?.('progressId') ?? c.req.params?.progressId ?? '').trim();
+        const reading = progressId ? this.installProgress.read(progressId, admission.userId) : null;
+        if (!reading) {
+            return c.json({
+                success: false,
+                error: {
+                    code: 'RESOURCE_NOT_FOUND',
+                    message: `No install of yours is running under progress id '${progressId}' on this runtime: it has `
+                        + 'answered, it was never sent with a well-formed `progressId`, or it is another user\'s.',
+                },
+            }, 404);
+        }
+        return c.json({ success: true, data: { progressId, ...reading } }, 200);
+    };
+
     /**
      * [#39681] `GET …/install-local/seed-locale?appDefaultLocale=` — the
      * language an install run now would load locale-scoped sample data in,
@@ -7825,6 +7847,44 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         }
     };
 
+    /**
+     * GET /api/v1/marketplace/install-local/:manifestId/sample-data
+     *
+     * How many of the package's sample rows the caller's scope still holds:
+     * `{ manifestId, count, unidentified }`. `count` is the number of rows a
+     * purge run now would delete — {@link countSeedRows}, the purge's own
+     * {@link matchSeedRows} pass with nothing deleted — so the console can say
+     * "N records will go" after a reload, when the install answer's
+     * `data.seeded` is long gone. `unidentified` is the seed records the purge
+     * would report in `errors` and leave in place.
+     *
+     * A read of its own, not a switch on the purge: a GET can delete nothing,
+     * whatever the request carries, and it takes no query parameter at all
+     * ({@link SAMPLE_DATA_COUNT_QUERY_PARAMS}). Not a field on the listing
+     * either: the listing answers `withSampleData` for every installed package
+     * on every visit, from the FIRST seed row it finds; a count reads every
+     * seeded object's rows, so it is asked for one package, when it is needed.
+     *
+     * Every answer is the purge's for the same request, read-only:
+     *   • the purge's gate, `manage_metadata` ({@link requireInstallCapability}),
+     *     since the count exists to word the purge's confirm;
+     *   • `404` for no install, the unreadable-entry answer, and the protocol
+     *     handshake's `422 OS_PROTOCOL_INCOMPATIBLE` (#21834), in that order;
+     *   • the purge's scope: under an organization wall the caller's active
+     *     organization, table-wide without one. A walled session with NO active
+     *     organization reads nothing and answers `count: 0` — ADR-0123 D2's
+     *     answer for a tenant-scoped READ, the listing's `withSampleData: false`
+     *     for the same session; the purge it would word refuses that session;
+     *   • a package that declares no seed datasets answers `count: 0` (the
+     *     purge's `400 NOTHING_TO_PURGE` is about acting, and nothing is acted on);
+     *   • no data engine or metadata service: the purge's `500
+     *     DRIVER_UNAVAILABLE`, never a `0` that reads as "nothing left";
+     *   • [#31425] an UNMANAGED COPY (no ledger entry) is counted by its seed
+     *     receipt, through the purge's own read of it ({@link
+     *     unmanagedCopySeedDatasets}): 404 for a base this door did not copy,
+     *     `count: 0` for a copy made without the sample data, the purge's
+     *     `503` for a receipt that was not read.
+     */
     private handleSampleDataCount = async (c: any, ctx: PluginContext): Promise<Response> => {
         const admission = await this.requireInstallCapability(c, ctx, 'Counting sample data');
         if (!admission.ok) return admission.response;
@@ -8768,7 +8828,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                             userId: opts.userId ?? null,
                             door: opts.door ?? 'install',
                             none: 'the request names no person',
-                        });
+                        }, appId);
                         // The whole run, failures included: the console's install
                         // result lists `errorList` (each record or link that did
                         // not load) beside the `errors` and `droppedRefs` counts.
@@ -8933,6 +8993,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         organizationId?: string,
         localeFrom: { userId?: string; app?: unknown } = {},
         owner: SeedOwnerOfLoad = { userId: null, door: 'seed', none: 'no person named' },
+        sourceId?: string,
     ): Promise<{ inserted: number; updated: number; skipped: number; errors: number; errorList: any[]; droppedRefs: number; errorSample?: string; objects: SeedObjectTally[] }> => {
         const ql: any = ctx.getService('objectql');
         let metadata: any;
@@ -8963,9 +9024,23 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         const seedLoader = new (SeedLoaderService as any)(ql, metadata, ctx.logger, { landedKeys, getFieldFiles });
         // [#34613] `loadStored`: a stored dataset declaring a retired `mode`
         // is refused alone, as an error of the result; the rest load.
+        // [#42086] The packages this environment loads ahead of this one: the
+        // shared list's entries before this package's slot (found by its
+        // entries, then by `sourceId`, the id its merge is filed under, then
+        // by its `_packageId`). A record whose key one of them writes with a
+        // value that does not settle is refused, naming both packages, and the
+        // earlier value stays (ruling 7865226946). The per-organization replay
+        // loads the whole list, so nothing is ahead of it: its own order judges.
+        const datasetsAhead = (SeedLoaderService as any).datasetsAhead as
+            | ((list: unknown[] | undefined, own: unknown[], owner?: string) => unknown[])
+            | undefined;
+        const ahead = typeof datasetsAhead === 'function'
+            ? datasetsAhead(this.readSharedSeedDatasets(ctx), datasets, sourceId)
+            : [];
         const result = await seedLoader.loadStored({
             // ADR-0036 / seed rename: the field is `seeds` (was `datasets`).
             seeds: datasets,
+            ahead,
             config: {
                 // [#30081] No mode of its own: an install, an upgrade or a
                 // reseed inserts the rows a dataset is missing and leaves the

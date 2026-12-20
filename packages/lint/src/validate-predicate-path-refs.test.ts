@@ -736,7 +736,12 @@ describe('#7010 corpus — shipped METADATA_FORM_REGISTRY', () => {
     // `outcomeSeverity` row under the `outcomeMessages` row's own gate,
     // `data.type == 'api' || data.type == 'script'`. It reaches the
     // literal-comparison census below.
-    expect(predicates, 'the shipped metadata forms carry no predicates at all').toBe(100);
+    // It is 97 today, a REMOVAL of THREE: #41414 retired the field's inline
+    // grid keys, so the field form drops its `inlineEdit` (in-list gate),
+    // `inlineColumns` and `inlineAmountField` rows (both
+    // `data.type == 'master_detail'`); their successors sit on the object
+    // form's `fieldGroups` sub-rows, which carry no predicate.
+    expect(predicates, 'the shipped metadata forms carry no predicates at all').toBe(97);
 
     const findings = validatePredicatePathRefs(corrupted);
     expect(findings).toHaveLength(predicates);
@@ -875,7 +880,9 @@ describe('#7010 corpus — shipped METADATA_FORM_REGISTRY', () => {
     // It is 74 today: #40960's `action :: outcomeSeverity` gate,
     // `data.type == 'api' || data.type == 'script'`, two single-quoted literal
     // comparisons.
-    expect(comparisons, 'no shipped predicate carries an `==`/`!=` literal comparison').toBe(74);
+    // It is 72 today: #41414 removed the field form's `inlineColumns` and
+    // `inlineAmountField` rows, each gated on `data.type == 'master_detail'`.
+    expect(comparisons, 'no shipped predicate carries an `==`/`!=` literal comparison').toBe(72);
 
     const rhsFindings = validatePredicatePathRefs(corrupted)
       .filter((f) => f.rule === PREDICATE_RHS_PATH_SHAPED);

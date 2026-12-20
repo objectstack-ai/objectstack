@@ -81,12 +81,13 @@ export type { PendingActionRow, PendingActionStatus };
  * `RejectOutcome` because they are this package's public API surface
  * (`src/index.tsx`); only the shapes change.
  *
- * `status: 'failed'` is an HTTP **200** carrying a reason, not a 5xx: the
- * approval succeeded, the execution did not (see the doc comment on
- * `ApproveAiPendingActionResponseSchema`). The comment that used to sit here
- * claimed 500, which contradicted both the spec and this hook's own design —
- * `call()` throws on `!res.ok`, so a 500 could never reach the resolved-value
- * path `AiPendingActionsInbox` reads `out.error` from.
+ * An approved call whose execution fails is NOT a resolved value: the route
+ * answers the execution's own non-2xx (a refused write `4xx`, a crash `5xx`)
+ * with `error.details.pendingAction` marking the approval as spent
+ * (objectstack#32603; see the doc comment on
+ * `ApproveAiPendingActionResponseSchema`). `call()` throws on `!res.ok` with
+ * the body on `err.body`, so it reaches `AiPendingActionsInbox`'s catch, never
+ * its resolved-value path, which reads `executed` and `held` only.
  *
  * The copies this replaces were hand transcriptions and had drifted three ways.
  * Because the local names are NOT the spec's names,

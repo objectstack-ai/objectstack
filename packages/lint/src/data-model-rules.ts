@@ -1462,6 +1462,19 @@ export function lintDataModel(objects: any[], options: DataModelLintOptions = {}
   const fieldGroupsByObject = servedFieldGroupsByObject(options.stack ?? { objects });
   const formInlines = (childName: string, fieldName: string, def: any, parent: string): boolean =>
     isGroupPlaceableRelationship(def) && fieldGroupsPlaceRelationship(fieldGroupsByObject.get(parent), childName, fieldName);
+  // [#41414] The served group of `parent` that places `child.field`, with the
+  // config path of its `inlineEdit`: the parent's own group at its index, else
+  // the group an extension places (no path of the parent's: the extension's).
+  const placingGroupAt = (childName: string, fieldName: string, parent: string): { group: any; path: string } | undefined => {
+    const served = fieldGroupsByObject.get(parent);
+    if (!Array.isArray(served)) return undefined;
+    const group = served.find((g: unknown) => fieldGroupsPlaceRelationship([g], childName, fieldName));
+    if (!group) return undefined;
+    const p = objects.findIndex((o: any) => o?.name === parent);
+    const own = p !== -1 && Array.isArray(objects[p]?.fieldGroups) ? objects[p].fieldGroups.indexOf(group) : -1;
+    const key = typeof group.key === 'string' ? group.key : '?';
+    return { group, path: own !== -1 ? `objects[${p}].fieldGroups[${own}]` : `objectExtensions(${parent}).fieldGroups(${key})` };
+  };
 
   for (let i = 0; i < objects.length; i++) {
     const obj = objects[i];
@@ -1725,7 +1738,9 @@ export function lintDataModel(objects: any[], options: DataModelLintOptions = {}
       }
 
       // R16 — a placed child with long-text or JSON fields declares its form
-      // factor. With no `inlineEdit` the parent's form draws its rows as the
+      // factor on the placing group (`fieldGroups[].inlineEdit`, the FK's
+      // `inlineEdit` until spec 19.1.0, objectstack#41414). With no
+      // `inlineEdit` the parent's form draws its rows as the
       // editable grid, whatever the child's fields (objectstack#41410, ruling
       // Q2 of 7732150933 on objectstack#41407; the maintainer's 2026-12-15
       // 06:07Z words on derived defaults, as objectstack#41400 records them:
@@ -1733,10 +1748,13 @@ export function lintDataModel(objects: any[], options: DataModelLintOptions = {}
       // rather than left with a default
       // picked for them. Advice only: it changes nothing the runtime does. An
       // association is left to R6, which asks for no placement at all.
+      const placing = formInlines(obj.name, fieldName, def, parent)
+        ? placingGroupAt(obj.name, fieldName, parent)
+        : undefined;
       if (
-        def.inlineEdit !== 'grid' && def.inlineEdit !== 'form'
+        placing
+        && placing.group.inlineEdit !== 'grid' && placing.group.inlineEdit !== 'form'
         && !isAssociationName(obj.name)
-        && formInlines(obj.name, fieldName, def, parent)
       ) {
         const fieldMap = Object.fromEntries(fields.map((f) => [f.name, f.def]));
         const longFields = deriveInlineRowFormFields({ fields: fieldMap }, { relationshipField: fieldName })
@@ -1747,9 +1765,9 @@ export function lintDataModel(objects: any[], options: DataModelLintOptions = {}
             rule: RELATIONSHIP_PLACED_CHILD_FORM_FACTOR,
             message:
               `"${obj.name}" is placed in the ${parent} form by a field group and has long-text or JSON fields ` +
-              `(${longFields.join(', ')}), but "${fieldName}" declares no inlineEdit, so its rows are edited in a grid; ` +
-              'declare the form factor you want',
-            path: `${fieldPath}.inlineEdit`,
+              `(${longFields.join(', ')}), but the ${parent} field group placing "${fieldName}" declares no inlineEdit, ` +
+              'so its rows are edited in a grid; declare the form factor you want',
+            path: `${placing.path}.inlineEdit`,
             fix: "inlineEdit: 'grid' (keep the editable grid) or inlineEdit: 'form' (edit each row in the child's full form)",
           });
         }

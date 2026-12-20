@@ -437,6 +437,48 @@ describe('attachInlineSubforms — the placing group\'s initialRows (objectstack
   });
 });
 
+describe('attachInlineSubforms — the placing group alone carries the grid keys (objectstack#41414)', () => {
+  const fk = (extra: Record<string, unknown> = {}) => ({ type: 'master_detail', reference: 'order', ...extra });
+  const childWith = (extra: Record<string, unknown> = {}) => ({
+    name: 'order_line',
+    fields: { product: { type: 'text' }, qty: { type: 'number' }, amount: { type: 'currency' }, order: fk(extra) },
+  });
+  const parent = (group: Record<string, unknown>) => ({ name: 'order', fields: {}, fieldGroups: [{ key: 'lines', relatedList: 'order_line', ...group }] });
+  const entryOf = (objects: any[]) => attachInlineSubforms(objects).find((o) => o.name === 'order')!.groupSubforms[0];
+
+  it('reads formColumns, inlineEdit and amountField off the placing group', () => {
+    const entry = entryOf([
+      parent({ formColumns: [{ name: 'product' }, { name: 'qty' }], inlineEdit: 'form', amountField: 'amount' }),
+      childWith(),
+    ]);
+    expect(entry).toMatchObject({ columns: [{ name: 'product' }, { name: 'qty' }], inlineMode: 'form', amountField: 'amount' });
+  });
+
+  it('a stored FK inlineColumns, inlineEdit and inlineAmountField (retired in spec 19.1.0) are not read beside the group', () => {
+    const entry = entryOf([
+      parent({ formColumns: [{ name: 'product' }], inlineEdit: 'grid', amountField: 'amount' }),
+      childWith({ inlineColumns: [{ name: 'qty' }], inlineEdit: 'form', inlineAmountField: 'qty' }),
+    ]);
+    expect(entry).toMatchObject({ columns: [{ name: 'product' }], inlineMode: 'grid', amountField: 'amount' });
+  });
+
+  it('a key the group leaves out is absent: a stored FK value does not fill it', () => {
+    const entry = entryOf([
+      parent({ amountField: 'amount' }),
+      childWith({ inlineColumns: [{ name: 'qty' }], inlineEdit: 'form' }),
+    ]);
+    expect(entry).toMatchObject({ inlineMode: 'grid', amountField: 'amount' });
+    expect('columns' in entry).toBe(false);
+  });
+
+  it('with neither declared: the grid, derived columns and no total', () => {
+    const entry = entryOf([parent({}), childWith()]);
+    expect(entry.inlineMode).toBe('grid');
+    expect('columns' in entry).toBe(false);
+    expect('amountField' in entry).toBe(false);
+  });
+});
+
 import { recordFormSubforms } from '../utils/recordFormNavigation';
 import { deriveRelatedLists } from '../utils/deriveRelatedLists';
 import { buildDefaultPageColumns, buildDefaultPageSchema, recordPagePinsDetails } from '@object-ui/plugin-detail';
@@ -499,5 +541,33 @@ describe('a child entered on the parent form vs the record page layout (objectst
     expect(pins).toBe(false);
     // The tab stays (relatedLists undeclared); the table is ALSO in the overview.
     expect(tabs).toContain('related:customer_demand.customer');
+  });
+});
+
+describe('deriveRelatedLists — the placing group\'s tableColumns ride the body table (objectstack#41414)', () => {
+  const line = { name: 'quote_line', fields: { product: { type: 'text' }, amount: { type: 'currency' }, quote: { type: 'master_detail', reference: 'quote', relatedListColumns: ['product'] } } };
+  const quote = (group: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+    name: 'quote',
+    fields: {},
+    fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'quote_line', ...group }],
+    ...extra,
+  });
+
+  it('a group-placed list carries the group\'s tableColumns beside its columns', () => {
+    const [list] = deriveRelatedLists(quote({ tableColumns: ['product', 'amount'] }) as never, [line] as never[]);
+    expect(list).toMatchObject({ childObject: 'quote_line', isPrimary: true, columns: ['product'], tableColumns: ['product', 'amount'] });
+  });
+
+  it('a relatedLists entry\'s columns stay the tab\'s; tableColumns stay the table\'s', () => {
+    const [list] = deriveRelatedLists(
+      quote({ tableColumns: ['product', 'amount'] }, { relatedLists: [{ list: 'quote_line', columns: ['amount'] }] }) as never,
+      [line] as never[],
+    );
+    expect(list).toMatchObject({ columns: ['amount'], tableColumns: ['product', 'amount'] });
+  });
+
+  it('a group declaring none adds no key', () => {
+    const [list] = deriveRelatedLists(quote({}) as never, [line] as never[]);
+    expect('tableColumns' in list).toBe(false);
   });
 });

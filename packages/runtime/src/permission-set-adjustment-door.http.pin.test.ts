@@ -13,8 +13,8 @@
  * reading.
  *
  * Composition: that file's plugin set (the one `@objectstack/verify`'s
- * `bootStack` uses), with an application that ships one object and one
- * permission set. The administrator is the dev-admin seed; the member is a
+ * `bootStack` uses), with an application that ships one object and two
+ * permission sets. The administrator is the dev-admin seed; the member is a
  * signed-up user with no `manage_metadata`. Every answer is read off the HTTP
  * app: `status` and the nested ADR-0112 `error.code`.
  */
@@ -41,14 +41,21 @@ const SET = 'pin_seller';
 const DOOR = `/security/permission-sets/${SET}/adjustment`;
 const ADMIN = { email: 'admin@objectos.ai', password: 'admin123' };
 const MEMBER = { email: 'pin-psa-member@example.com', password: 'pin-psa-member-123' };
+const SECOND_MEMBER = { email: 'pin-psa-second@example.com', password: 'pin-psa-second-123' };
 const OBJECT = 'pin_psa_deal';
 const DEAL = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowExport: true };
+/** A second set of the app, with an entry for the notes field. */
+const SECOND_SET = 'pin_second';
+const NOTES = `${OBJECT}.notes`;
 
 const PIN_APP: any = {
   // A namespace, so the door can ensure the app's `.custom` pair (ADR-0146 D3).
   manifest: { id: 'com.pin.psa', name: 'Permission-set adjustment door pins', version: '1.0.0', namespace: 'pin' },
-  objects: [{ name: OBJECT, label: 'Pin deal', fields: { title: { type: 'text', label: 'Title' } } }],
-  permissions: [{ name: SET, label: 'Pin seller', objects: { [OBJECT]: DEAL } }],
+  objects: [{ name: OBJECT, label: 'Pin deal', fields: { title: { type: 'text', label: 'Title' }, notes: { type: 'text', label: 'Notes' } } }],
+  permissions: [
+    { name: SET, label: 'Pin seller', objects: { [OBJECT]: DEAL } },
+    { name: SECOND_SET, label: 'Pin second', objects: { [OBJECT]: { allowRead: true } }, fields: { [NOTES]: { readable: false } } },
+  ],
 };
 
 let kernel: any;
@@ -119,7 +126,28 @@ beforeAll(async () => {
   app = httpServer.getRawApp();
   adminToken = await signIn(ADMIN);
   memberToken = await signUpMember(MEMBER);
+  await signUpMember(SECOND_MEMBER); // holds sets below; acts on no route here
 }, BOOT_TIMEOUT);
+
+/** The member with `email` holds `sets` in the administrator's organization, and acts there. */
+async function holdInAdminOrg(email: string, sets: readonly string[]): Promise<void> {
+  const sys = { context: { isSystem: true } } as any;
+  const engine: any = await kernel.getServiceAsync('objectql');
+  const admin = await engine.findOne('sys_user', { where: { email: ADMIN.email }, ...sys });
+  const adminSessions = await engine.find('sys_session', { where: { user_id: admin.id }, ...sys });
+  let org: string | undefined = adminSessions.map((x: any) => x.active_organization_id).find((o: unknown) => typeof o === 'string' && o !== '');
+  if (!org) org = (await engine.find('sys_organization', { limit: 1, ...sys }))[0]?.id;
+  if (!org) throw new Error('precondition: no organization to hold the set in');
+  const member = await engine.findOne('sys_user', { where: { email }, ...sys });
+  const membership = await engine.findOne('sys_member', { where: { organization_id: org, user_id: member.id }, ...sys });
+  if (!membership) await engine.insert('sys_member', { organization_id: org, user_id: member.id, role: 'member' }, sys);
+  for (const set of sets) {
+    await engine.insert('sys_user_permission_set', { user_id: member.id, permission_set: set, organization_id: org }, sys);
+  }
+  for (const x of await engine.find('sys_session', { where: { user_id: member.id }, ...sys })) {
+    await engine.update('sys_session', { active_organization_id: org }, { where: { id: x.id }, ...sys });
+  }
+}
 
 afterAll(async () => {
   try { await httpServer?.close?.(); } catch { /* best-effort */ }
@@ -155,5 +183,115 @@ describe('[ADR-0168 D3.3] the permission-set adjustment door over HTTP', () => {
     const res = await as(memberToken, 'PUT', DOOR, { permissionSet: { objects: { [OBJECT]: { ...DEAL, allowExport: false } } } });
     expect(res.status, JSON.stringify(res.body)).toBe(403);
     expect(res.body?.error?.code).toBe('PERMISSION_DENIED');
+  });
+});
+
+describe('[ADR-0168 D3.3] a field the set does not name follows its object, over HTTP, for a holder', () => {
+  const FIELD = `${OBJECT}.title`;
+  let recordId: string;
+
+  /** The member's update of the record's title, as the member. */
+  const retitle = (title: string) => as(memberToken, 'PATCH', `/data/${OBJECT}/${recordId}`, { title });
+
+  beforeAll(async () => {
+    await holdInAdminOrg(MEMBER.email, [SET]);
+    const created = await as(memberToken, 'POST', `/data/${OBJECT}`, { title: 'first' });
+    if (created.status !== 200 && created.status !== 201) throw new Error(`precondition: the holder cannot create a record: ${created.status} ${JSON.stringify(created.body)}`);
+    recordId = created.body?.data?.id ?? created.body?.id ?? created.body?.data?._id;
+    if (!recordId) throw new Error(`precondition: no record id in ${JSON.stringify(created.body)}`);
+  }, BOOT_TIMEOUT);
+
+  it('read-only on an editable object: a first entry, confirmed, saved, the holder\'s write refused; again: unchanged; the cell deleted: confirmed, the holder writes again', async () => {
+    const before = await retitle('before the lock');
+    expect(before.status, JSON.stringify(before.body)).toBe(200);
+
+    const readOnly = { objects: { [OBJECT]: DEAL }, fields: { [FIELD]: { readable: true, editable: false } } };
+    // A first entry for an undeclared field that votes read asks to confirm; nothing is saved.
+    const ask = await as(adminToken, 'PUT', DOOR, { permissionSet: readOnly, note: 'pin: title is read-only' });
+    expect(ask.status, JSON.stringify(ask.body)).toBe(400);
+    expect(ask.body?.error?.code).toBe('VALIDATION_FAILED');
+    expect(ask.body?.error?.details?.widened).toEqual([expect.objectContaining({ kind: 'field', target: FIELD, cell: 'readable', to: true })]);
+    expect((await retitle('not locked yet')).status).toBe(200);
+
+    const save = await as(adminToken, 'PUT', DOOR, { permissionSet: readOnly, confirmWidening: true, note: 'pin: title is read-only' });
+    expect(save.status, JSON.stringify(save.body)).toBe(200);
+    expect(save.body?.data).toMatchObject({
+      outcome: 'saved',
+      widened: [expect.objectContaining({ kind: 'field', target: FIELD, cell: 'readable', to: true })],
+      extension: { extend: SET, fields: { [FIELD]: { editable: false } } },
+    });
+
+    const locked = await retitle('after the lock');
+    expect(locked.status, JSON.stringify(locked.body)).toBe(403);
+    // The data write's refusal, as `/data` serves it: the code beside the sentence.
+    expect(locked.body?.code, JSON.stringify(locked.body)).toBe('PERMISSION_DENIED');
+    expect(String(locked.body?.error)).toContain('[title]');
+
+    const again = await as(adminToken, 'PUT', DOOR, { permissionSet: readOnly, note: 'pin: saved twice' });
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    expect(again.body?.data).toMatchObject({ outcome: 'unchanged', widened: [] });
+    expect((await retitle('still locked')).status).toBe(403);
+
+    const unconfirmed = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: { [OBJECT]: DEAL } } });
+    expect(unconfirmed.status, JSON.stringify(unconfirmed.body)).toBe(400);
+    expect(unconfirmed.body?.error?.code).toBe('VALIDATION_FAILED');
+    expect(unconfirmed.body?.error?.details?.widened).toEqual([expect.objectContaining({ kind: 'field', target: FIELD, cell: 'editable', from: false })]);
+
+    const restored = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: { [OBJECT]: DEAL } }, confirmWidening: true, note: 'pin: title editable again' });
+    expect(restored.status, JSON.stringify(restored.body)).toBe(200);
+    expect(restored.body?.data).toMatchObject({ outcome: 'deleted', extension: null });
+
+    const after = await retitle('after the restore');
+    expect(after.status, JSON.stringify(after.body)).toBe(200);
+  });
+});
+
+describe('[ADR-0168 D3.3] a first entry for an undeclared field that votes read needs confirmation, over HTTP', () => {
+  beforeAll(async () => {
+    await holdInAdminOrg(SECOND_MEMBER.email, [SET, SECOND_SET]);
+  }, BOOT_TIMEOUT);
+
+  const readOnlyNotes = { objects: { [OBJECT]: DEAL }, fields: { [NOTES]: { readable: true, editable: false } } };
+  const readableNotes = expect.objectContaining({ kind: 'field', target: NOTES, cell: 'readable', to: true });
+
+  it('first entry for an undeclared field asks to confirm: refused 400 VALIDATION_FAILED naming confirmWidening; confirmed, saved with the readable cell named', async () => {
+    const unconfirmed = await as(adminToken, 'PUT', DOOR, { permissionSet: readOnlyNotes, note: 'pin: notes read-only' });
+    expect(unconfirmed.status, JSON.stringify(unconfirmed.body)).toBe(400);
+    expect(unconfirmed.body?.error?.code).toBe('VALIDATION_FAILED');
+    expect(unconfirmed.body?.error?.details?.fields).toEqual([expect.objectContaining({ field: 'confirmWidening', code: 'required' })]);
+    expect(unconfirmed.body?.error?.details?.widened).toEqual([readableNotes]);
+    expect(String(unconfirmed.body?.error?.message)).toContain(`${NOTES}.readable`);
+
+    // The dry run answers the same widening and the confirmation it needs.
+    const dry = await as(adminToken, 'PUT', `${DOOR}?dryRun=true`, { permissionSet: readOnlyNotes });
+    expect(dry.status, JSON.stringify(dry.body)).toBe(200);
+    expect(dry.body?.data).toMatchObject({ dryRun: true, outcome: 'saved', confirmationRequired: true, widened: [readableNotes] });
+
+    const confirmed = await as(adminToken, 'PUT', DOOR, { permissionSet: readOnlyNotes, confirmWidening: true, note: 'pin: notes read-only' });
+    expect(confirmed.status, JSON.stringify(confirmed.body)).toBe(200);
+    expect(confirmed.body?.data).toMatchObject({
+      outcome: 'saved', confirmationRequired: false, widened: [readableNotes],
+      extension: { extend: SET, fields: { [NOTES]: { editable: false } } },
+    });
+
+    // Saved again: the entry is no first entry, nothing to confirm.
+    const again = await as(adminToken, 'PUT', DOOR, { permissionSet: readOnlyNotes });
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    expect(again.body?.data).toMatchObject({ outcome: 'unchanged', widened: [] });
+
+    // Restored, as every other widening: confirmed, the row is deleted.
+    const restored = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: { [OBJECT]: DEAL } }, confirmWidening: true, note: 'pin: notes restored' });
+    expect(restored.status, JSON.stringify(restored.body)).toBe(200);
+    expect(restored.body?.data).toMatchObject({ outcome: 'deleted', extension: null });
+  });
+
+  it('a first entry that spells readable: false needs no confirmation (control)', async () => {
+    const hidden = { objects: { [OBJECT]: DEAL }, fields: { [NOTES]: { readable: false, editable: false } } };
+    const save = await as(adminToken, 'PUT', DOOR, { permissionSet: hidden, note: 'pin: notes hidden' });
+    expect(save.status, JSON.stringify(save.body)).toBe(200);
+    expect(save.body?.data).toMatchObject({ outcome: 'saved', widened: [], confirmationRequired: false });
+    const restored = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: { [OBJECT]: DEAL } }, confirmWidening: true });
+    expect(restored.status, JSON.stringify(restored.body)).toBe(200);
+    expect(restored.body?.data).toMatchObject({ outcome: 'deleted', extension: null });
   });
 });

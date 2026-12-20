@@ -194,6 +194,16 @@ const ko = {
       // objectstack#41380 — the open install's elapsed time, and another environment's served reading after it.
       progressElapsed: "경과 시간: {{time}}",
       progressSlow: "설치에 시간이 걸릴 수 있습니다. 이 페이지를 열어 두세요. 설치가 끝나면 자동으로 업데이트됩니다.",
+      progressStep: "{{total}}단계 중 {{step}}단계: {{phase}}",
+      progressPhase: {
+        fetch: "패키지 가져오는 중",
+        check: "패키지 확인 중",
+        register: "패키지 등록 중",
+        copy: "패키지 복사 중",
+        migrate: "데이터베이스 업데이트 중",
+        seed: "샘플 데이터 불러오는 중",
+        finish: "마무리 중",
+      },
       servedPending: "설치되었습니다. 환경에서 불러오기를 기다리는 중…",
       servedLive: "적용되었습니다. 환경을 열면 새 앱을 볼 수 있습니다.",
       servedFailed: "설치되었지만 환경에서 불러오지 못했습니다.",
