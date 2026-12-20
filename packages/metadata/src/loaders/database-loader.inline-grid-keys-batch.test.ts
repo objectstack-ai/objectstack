@@ -171,3 +171,77 @@ describe('DatabaseLoader — a stored translation row\'s FK title strings move o
     expect(bundle.objects.bl_order_line.fields.order).toEqual({ label: '订单' });
   });
 });
+
+describe('DatabaseLoader — a stored page row\'s detail entry reads the stored object rows beside it (#41948)', () => {
+  let driver: SqliteWasmDriver;
+  let loader: DatabaseLoader;
+
+  const seed = (id: string, type: string, name: string, body: Record<string, unknown>, state = 'active') =>
+    driver.create('sys_metadata', {
+      id,
+      type,
+      name,
+      state,
+      version: 1,
+      checksum: `seed_${id}`,
+      source: 'database',
+      package_id: 'com.acme.sales',
+      metadata: JSON.stringify(body),
+    });
+
+  const LINE_CHILD = {
+    name: 'bl_order_line',
+    label: 'Order Line',
+    fields: {
+      order: { type: 'master_detail', reference: 'bl_order', inlineAmountField: 'line_total' },
+      line_total: { type: 'currency', label: 'Line Total' },
+    },
+  };
+  const ENTRY = { childObject: 'bl_order_line', totalField: 'total_amount' };
+  const DESK = {
+    name: 'bl_order_desk',
+    label: 'Order Desk',
+    regions: [{ name: 'main', components: [{ type: 'object-master-detail-form', properties: { objectName: 'bl_order', details: [ENTRY] } }] }],
+  };
+  const detailsOf = (page: Record<string, any>) => page.regions[0].components[0].properties.details;
+
+  beforeEach(async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    driver = new SqliteWasmDriver({ filename: ':memory:' });
+    await driver.connect();
+    loader = new DatabaseLoader({ driver, cache: { enabled: false } });
+    await loader.list('object');
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await driver.disconnect();
+  });
+
+  it('the child is a stored object row: the entry is served with the column it summed, and nothing is written', async () => {
+    await seed('r_child', 'object', 'bl_order_line', LINE_CHILD);
+    await seed('r_desk', 'page', 'bl_order_desk', DESK);
+    const [page] = (await loader.loadMany('page')) as Array<Record<string, any>>;
+    expect(detailsOf(page)).toEqual([{ ...ENTRY, amountField: 'line_total' }]);
+    const [stored] = await driver.find('sys_metadata', { where: { id: 'r_desk' } }) as Array<Record<string, unknown>>;
+    expect(JSON.parse(String(stored.metadata))).toEqual(DESK);
+  });
+
+  it('no stored child of the page row\'s state: the entry is served as stored (its TODO stands)', async () => {
+    await seed('r_child', 'object', 'bl_order_line', LINE_CHILD, 'draft');
+    await seed('r_desk', 'page', 'bl_order_desk', DESK);
+    const [page] = (await loader.loadMany('page')) as Array<Record<string, any>>;
+    expect(detailsOf(page)).toEqual([ENTRY]);
+  });
+
+  it('a stored object_extension row that replaces the child FK: the entry is served as stored', async () => {
+    await seed('r_child', 'object', 'bl_order_line', LINE_CHILD);
+    await seed('r_ext', 'object_extension', 'bl_order_line.ext', {
+      extend: 'bl_order_line',
+      fields: { order: { type: 'master_detail', reference: 'bl_order' } },
+    });
+    await seed('r_desk', 'page', 'bl_order_desk', DESK);
+    const [page] = (await loader.loadMany('page')) as Array<Record<string, any>>;
+    expect(detailsOf(page)).toEqual([ENTRY]);
+  });
+});
