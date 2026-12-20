@@ -6,8 +6,10 @@
 
 feat(driver-sql): `os migrate plan` lists MySQL and MariaDB tables that still compare text loosely, with the statement that converts each
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
+
+`@objectstack/driver-sql` publishes two additions, and an author writes nothing new: the barrel now exports `detectTextCollationDriftEntries`, so the CLI reads `sys_packages` through the same reader the driver uses for object tables, and the exported `DriftOp` union gains the report-only member `convert_text_collation`.
 
 On MySQL and MariaDB, tables created before exact text comparison shipped keep a collation that ignores case, accents and trailing spaces, while tables created since compare text exactly. `os migrate plan` now lists each such table as a `convert_text_collation` change, together with the one `ALTER TABLE` statement that converts it. That covers the object tables and the package registry's `sys_packages`. An artifact-pinned boot lists the same tables as "schema change not applied" and still starts.
 
