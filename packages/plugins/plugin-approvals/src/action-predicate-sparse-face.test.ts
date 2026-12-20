@@ -72,6 +72,7 @@ const BINDINGS: Array<[string, Record<string, unknown>]> = [
   ['a viewer block whose flags are null', { status: 'pending', viewer: { can_act: null, can_override: null, can_override_approve: null, is_submitter: null } }],
   ['no status projected', { viewer: { can_act: true } }],
   ['status projected as null', { status: null, viewer: { can_act: true } }],
+  ['an approver row whose send-back leaf is null', { status: 'pending', viewer: { can_act: true, can_send_back: null } }],
   ['a fully populated approver row', { status: 'pending', viewer: { can_act: true, can_override: false, can_override_approve: false, is_submitter: false } }],
   ['a fully populated submitter row', { status: 'pending', viewer: { can_act: false, can_override: false, can_override_approve: false, is_submitter: true } }],
   ['a fully populated submitter-administrator row', { status: 'pending', viewer: { can_act: false, can_override: true, can_override_approve: false, is_submitter: true } }],
@@ -113,13 +114,23 @@ describe('#8990 — the fail-closed intent survives as a real false, and the lev
     }
   });
 
-  it('a current pending approver still gets approve / reject / reassign / send back / request info, and the reply', () => {
+  it('a current pending approver still gets approve / reject / reassign / request info, and the reply', () => {
     const approver = { status: 'pending', viewer: { can_act: true, can_override: false, can_override_approve: false, is_submitter: false } };
-    for (const name of ['approval_approve', 'approval_reject', 'approval_reassign', 'approval_send_back', 'approval_request_info', 'approval_comment']) {
+    for (const name of ['approval_approve', 'approval_reject', 'approval_reassign', 'approval_request_info', 'approval_comment']) {
       expect([name, evaluate(visibleOf(name), approver)]).toEqual([name, true]);
     }
     // Submitter levers stay closed for them.
     expect(evaluate(visibleOf('approval_remind'), approver)).toBe(false);
+  });
+
+  it('send back opens only on the served can_send_back, never on can_act alone (#42272)', () => {
+    // The door refuses a step whose flow has no revise window; the leaf
+    // carries that answer, and an approver row without it keeps the button shut.
+    const approver = { can_act: true, can_override: false, can_override_approve: false, is_submitter: false };
+    expect(evaluate(visibleOf('approval_send_back'), { status: 'pending', viewer: { ...approver, can_send_back: true } })).toBe(true);
+    expect(evaluate(visibleOf('approval_send_back'), { status: 'pending', viewer: { ...approver, can_send_back: false } })).toBe(false);
+    expect(evaluate(visibleOf('approval_send_back'), { status: 'pending', viewer: approver })).toBe(false);
+    expect(evaluate(visibleOf('approval_send_back'), { status: 'pending', viewer: { ...approver, can_send_back: null } })).toBe(false);
   });
 
   it('an override-only admin gets the four levers the override covers, and nothing else (#3424, +recall #12716)', () => {

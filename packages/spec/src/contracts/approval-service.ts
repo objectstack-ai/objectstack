@@ -658,6 +658,12 @@ export interface ApprovalRequestRow {
    *   This mirrors the exact check the service uses to authorize a decision, so
    *   it is strictly more accurate than a client-side identity guess (it already
    *   reflects position/team/manager resolution baked into `pending_approvers`).
+   * - `can_send_back` — `can_act`, on a step whose flow lets an approver send
+   *   the request back for revision: its approval node has a `revise` out-edge
+   *   into an `approval_revise` node. A `revise` edge is optional; on a step
+   *   with none the send-back door refuses with `VALIDATION_FAILED`, so the
+   *   Send back action reads this leaf, not `can_act`. Optional only because a
+   *   server that predates it does not send it.
    * - `is_submitter` — the caller submitted the request.
    * - `can_override` (#3424) — the caller is a platform/tenant admin who may act
    *   on a *pending* request (approve / reject / reassign / recall it) despite
@@ -694,6 +700,7 @@ export interface ApprovalRequestRow {
    */
   viewer?: {
     can_act: boolean;
+    can_send_back?: boolean;
     is_submitter: boolean;
     can_override: boolean;
     can_override_approve?: boolean;
