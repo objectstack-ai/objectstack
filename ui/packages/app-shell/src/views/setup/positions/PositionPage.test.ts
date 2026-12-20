@@ -10,6 +10,13 @@
 
 import { describe, expect, it } from 'vitest';
 
+// PositionPage.tsx reaches these through dynamic imports deep in its graph;
+// pay their first load during collection, not inside a test's clock
+// (check:test-source-alias).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+
 import { joinSentences, restoreConfirmBody } from './PositionPage.js';
 
 describe('restore-to-app-default confirm body (#42353)', () => {
