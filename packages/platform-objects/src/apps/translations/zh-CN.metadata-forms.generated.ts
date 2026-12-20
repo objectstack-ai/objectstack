@@ -2117,7 +2117,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "widgets.filterBindings": {
         label: "筛选绑定",
-        helpText: "为每个仪表板筛选器指定它筛选此组件的哪个字段，或关闭以忽略该筛选器。"
+        helpText: "为每个仪表盘筛选器指定它筛选此组件的哪个字段，或关闭以忽略该筛选器。"
       },
       "widgets.suppressWarnings": {
         label: "抑制的告警",
@@ -2191,7 +2191,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "globalFilters.scope": {
         label: "范围",
-        helpText: "将筛选器应用于仪表板上的所有组件，或只应用于你列出的组件。"
+        helpText: "将筛选器应用于仪表盘上的所有组件，或只应用于你列出的组件。"
       },
       "globalFilters.targetWidgets": {
         label: "目标组件",
@@ -3035,7 +3035,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "blocks.runtimeFilter": {
         label: "运行时筛选",
-        helpText: "在数据源之上进一步缩小此区块显示的行。"
+        helpText: "在数据来源之上进一步缩小此分块显示的行。"
       },
       "blocks.order": {
         label: "排序"
