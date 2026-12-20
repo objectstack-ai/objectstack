@@ -1151,8 +1151,14 @@ service attaches to every request it returns:
   beside `can_override`, which keeps its meaning for Reject, Reassign and
   Recall; a client that gates its own Approve control on the override reads
   this flag. A server that predates it does not send it.
+- `can_send_back` — `can_act`, and the request's step can take a send-back: its
+  approval node has a `revise` edge into an `approval_revise` node. It is
+  computed by the same check the send-back route refuses with, so an ordinary
+  approve / reject flow never offers Send back. A server that predates it does
+  not send it.
 
-Approver actions gate on `record.viewer.can_act`, submitter levers
+Approver actions gate on `record.viewer.can_act` (Send back on
+`record.viewer.can_send_back` instead), submitter levers
 (remind/recall/resubmit) on `record.viewer.is_submitter`, Reject/Reassign/Recall
 additionally OR in `record.viewer.can_override`, and Approve ORs in
 `record.viewer.can_override_approve`. So a submitter who holds no slot and is
