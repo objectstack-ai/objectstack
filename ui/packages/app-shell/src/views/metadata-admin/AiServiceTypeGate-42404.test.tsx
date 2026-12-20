@@ -10,9 +10,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 
 let adapter: unknown = null;
+/** A host that hands a fresh adapter object on every render (test doubles do). */
+let freshAdapterEachRender = false;
 vi.mock('@object-ui/react', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useAdapter: () => adapter,
+  useAdapter: () => (freshAdapterEachRender && adapter ? { ...(adapter as object) } : adapter),
 }));
 
 import { AiServiceTypeGate } from './AiServiceTypeGate';
@@ -29,6 +31,7 @@ const fetchSpy = vi.fn(async () => new Response('{}', { status: probeStatus }));
 
 beforeEach(() => {
   resetAiServicePresenceCache();
+  freshAdapterEachRender = false;
   probeStatus = 404;
   fetchSpy.mockClear();
   vi.stubGlobal('fetch', fetchSpy);
@@ -79,5 +82,25 @@ describe('AiServiceTypeGate (objectstack#42404)', () => {
     page('object');
     expect(screen.getByTestId('the-page')).toBeInTheDocument();
     expect((adapter as { getDiscovery: ReturnType<typeof vi.fn> }).getDiscovery).not.toHaveBeenCalled();
+  });
+
+  it('settles once where the host hands a fresh adapter object on every render', async () => {
+    freshAdapterEachRender = true;
+    adapter = { getDiscovery: async () => AI_SERVED };
+    let renders = 0;
+    function Counted() {
+      renders += 1;
+      return <div data-testid="the-page">page</div>;
+    }
+    render(
+      <AiServiceTypeGate type="agent">
+        <Counted />
+      </AiServiceTypeGate>,
+    );
+    expect(await screen.findByTestId('the-page')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 50));
+    // One answer, one render: a new adapter object neither asks again nor re-renders.
+    expect(renders).toBe(1);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 });

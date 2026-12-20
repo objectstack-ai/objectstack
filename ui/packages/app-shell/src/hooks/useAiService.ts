@@ -115,7 +115,7 @@ export function readAiServicePresence(
   const cached = cache.get(base);
   if (cached) return cached;
   const read = (async (): Promise<AiServicePresence> => {
-    let discovery: unknown = null;
+    let discovery: unknown;
     try {
       discovery = typeof adapter.getDiscovery === 'function' ? await adapter.getDiscovery() : null;
     } catch {
@@ -155,18 +155,29 @@ export interface AiServiceState {
 export function useAiServiceState(options: { enabled?: boolean } = {}): AiServiceState {
   const enabled = options.enabled ?? true;
   const adapter = useAdapter() as DiscoveryReader | null;
-  const [answer, setAnswer] = React.useState<{ from: unknown; presence: AiServicePresence } | null>(null);
+  // The read follows whether there is an adapter, not the adapter object: a
+  // host may hand a fresh object on every render, and keying the effect on it
+  // would ask, answer and re-render without end. The answer is the
+  // deployment's and is cached per AI base, so the newest adapter is read
+  // through a ref, updated before the read below runs.
+  const adapterRef = React.useRef(adapter);
+  React.useEffect(() => {
+    adapterRef.current = adapter;
+  });
+  const hasAdapter = adapter != null;
+  const [answer, setAnswer] = React.useState<{ hasAdapter: boolean; presence: AiServicePresence } | null>(null);
   React.useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    readAiServicePresence(adapter).then((presence) => {
-      if (!cancelled) setAnswer({ from: adapter, presence });
+    readAiServicePresence(adapterRef.current).then((presence) => {
+      if (!cancelled) setAnswer({ hasAdapter, presence });
     });
     return () => {
       cancelled = true;
     };
-  }, [adapter, enabled]);
-  const current = enabled && answer && answer.from === adapter ? answer : null;
+  }, [enabled, hasAdapter]);
+  // An answer read before the shell's adapter arrived is not the deployment's.
+  const current = enabled && answer && answer.hasAdapter === hasAdapter ? answer : null;
   return { absent: current?.presence === 'absent', settled: current !== null };
 }
 
