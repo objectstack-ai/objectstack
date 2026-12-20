@@ -48,4 +48,6 @@ export const AiAgentSaveRefusalErrorSchema = lazySchema(() => ApiErrorSchema.ext
 }));
 
 export type AiAgentSaveRefusalReason = z.input<typeof AiAgentSaveRefusalReasonSchema>;
+export type AiAgentSaveRefusalReasonParsed = z.infer<typeof AiAgentSaveRefusalReasonSchema>;
 export type AiAgentSaveRefusalError = z.input<typeof AiAgentSaveRefusalErrorSchema>;
+export type AiAgentSaveRefusalErrorParsed = z.infer<typeof AiAgentSaveRefusalErrorSchema>;
