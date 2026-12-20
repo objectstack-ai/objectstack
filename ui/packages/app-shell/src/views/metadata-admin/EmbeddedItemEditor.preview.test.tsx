@@ -107,7 +107,6 @@ vi.mock('./useMetadata', () => ({
 
 import { EmbeddedItemEditor, FALLBACK_SCHEMAS, embeddedItemSchemaFromParent } from './EmbeddedItemEditor';
 import { getMetadataPreview, registerMetadataPreview } from './preview-registry';
-import { MetadataAreaHostContext } from './metadataAreaHost';
 import { ValidationPreview } from './previews/ValidationPreview';
 
 // Registered directly rather than via `registerBuiltinPreviews()`: the barrel
@@ -390,42 +389,5 @@ describe('row 2: the rule kind is a select of the served kinds (objectstack#4240
     const declared = Object.keys(stateMachine.properties);
     expect(Object.keys(saved).filter((k) => !declared.includes(k))).toEqual([]);
     expect(saved.message).toBe(RULE.message);
-  });
-});
-
-describe('row 3: a read-only package withholds the drawer\'s save (objectstack#42402)', () => {
-  function openInArea(readOnly: boolean) {
-    return render(
-      <MetadataAreaHostContext.Provider value={{ packageId: 'com.example.sales', readOnly, basePath: '/studio/com.example.sales/metadata' }}>
-        <EmbeddedItemEditor
-          parentType="object"
-          parentName="sales_order"
-          embeddedPath="validations"
-          itemName="amount_positive"
-          editAs="validation"
-          initialRaw={RULE}
-        />
-      </MetadataAreaHostContext.Provider>,
-    );
-  }
-
-  it('in a read-only package\'s Studio area: the notice, a read-only form and no save', () => {
-    openInArea(true);
-    expect(screen.getByTestId('embedded-package-readonly-banner')).toBeInTheDocument();
-    expect(saveButton()).toBeDisabled();
-    expect(control('message')).toHaveAttribute('readonly');
-  });
-
-  it('control: a writable package\'s area keeps the form and the save', () => {
-    openInArea(false);
-    expect(screen.queryByTestId('embedded-package-readonly-banner')).toBeNull();
-    expect(saveButton()).toBeEnabled();
-    expect(control('message')).not.toHaveAttribute('readonly');
-  });
-
-  it('control: outside the area (Setup) the drawer is as before', () => {
-    openValidation();
-    expect(screen.queryByTestId('embedded-package-readonly-banner')).toBeNull();
-    expect(saveButton()).toBeEnabled();
   });
 });

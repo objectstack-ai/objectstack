@@ -33,7 +33,7 @@
  */
 
 import * as React from 'react';
-import { Loader2, Save, AlertTriangle, Lock } from 'lucide-react';
+import { Loader2, Save, AlertTriangle } from 'lucide-react';
 import { Button } from '@object-ui/components';
 import {
   SchemaForm,
@@ -42,7 +42,6 @@ import {
 } from './SchemaForm.js';
 import { useRegisteredMetadataPreview } from './preview-registry.js';
 import { useMetadataClient, useMetadataTypes } from './useMetadata.js';
-import { useMetadataAreaHost } from './metadataAreaHost.js';
 import type { FormViewSpec } from './form-spec.js';
 import { useMetadataLocale, t, tFormat, translateValidationMessage } from './i18n.js';
 import { errorCodeIsAnyOf } from '@object-ui/types';
@@ -136,23 +135,6 @@ export function EmbeddedItemEditor({
 
   const readOnly =
     subEntry != null && !subEntry.allowEnvironmentOverlay && !subEntry.allowRuntimeCreate;
-
-  // objectstack#42402 — the item is written by saving its PARENT, so in
-  // Studio's "All metadata" area a read-only package withholds this save as
-  // its page withholds every write it offers (ADR-0146 D1). The host answers;
-  // nothing is re-derived here, and no read is sent on open (the parent's
-  // `/layers` read belongs to the save, objectui#11799).
-  const areaHost = useMetadataAreaHost();
-  const writeWithheld = !!areaHost?.readOnly;
-  const packageReadOnlyNotice = writeWithheld ? (
-    <div
-      data-testid="embedded-package-readonly-banner"
-      className="text-xs text-warning-subtle-foreground border border-warning/30 bg-warning-subtle rounded-md px-3 py-2.5 flex items-start gap-2"
-    >
-      <Lock className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-      <span>{t('engine.studio.pkg.readonlyHint', locale)}</span>
-    </div>
-  ) : null;
 
   async function doSave() {
     if (!embeddedPath) {
@@ -265,7 +247,6 @@ export function EmbeddedItemEditor({
   if (!schema) {
     return (
       <div className="p-4 space-y-3">
-        {packageReadOnlyNotice}
         <div className="text-xs text-muted-foreground">
           {tFormat('engine.embedded.noSchema', locale, {
             type: editAs ?? 'this item',
@@ -275,7 +256,6 @@ export function EmbeddedItemEditor({
         <textarea
           className="w-full h-[60vh] font-mono text-xs border rounded p-3 bg-muted/30"
           value={JSON.stringify(draft, null, 2)}
-          readOnly={writeWithheld}
           onChange={(e) => {
             try {
               setDraft(JSON.parse(e.target.value));
@@ -291,7 +271,7 @@ export function EmbeddedItemEditor({
           </div>
         )}
         <div className="flex justify-end">
-          <Button onClick={doSave} disabled={saving || !embeddedPath || writeWithheld}>
+          <Button onClick={doSave} disabled={saving || !embeddedPath}>
             {saving ? (
               <Loader2 className="h-4 w-4 mr-1 animate-spin" />
             ) : (
@@ -321,7 +301,6 @@ export function EmbeddedItemEditor({
           {t('engine.embedded.readOnlyParent', locale)}
         </div>
       )}
-      {packageReadOnlyNotice}
 
       {Preview && (
         // Read-only: the drawer edits through the form below, so no `onPatch`
@@ -348,7 +327,6 @@ export function EmbeddedItemEditor({
         value={draft}
         onChange={setDraft}
         issues={issues}
-        readOnly={writeWithheld}
         // objectstack#42402 — a schema read off the parent is the spec's own
         // derivation: its `.describe()` prose is developer documentation, so
         // it is not drawn as help. The served sub-type entry and the inline
@@ -357,7 +335,7 @@ export function EmbeddedItemEditor({
       />
 
       <div className="flex justify-end gap-2 pt-2 border-t">
-        <Button onClick={doSave} disabled={saving || !embeddedPath || writeWithheld}>
+        <Button onClick={doSave} disabled={saving || !embeddedPath}>
           {saving ? (
             <Loader2 className="h-4 w-4 mr-1 animate-spin" />
           ) : (
