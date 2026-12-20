@@ -473,10 +473,10 @@ export interface CurrencyLockOptions {
   /**
    * A change to a SET currency was admitted because nothing uses it, for
    * `organizationId` (`undefined`: a change with no organization to name).
-   * The home-currency record (`localization-currency-boot.ts`) reads that
-   * organization's record again when the change lands.
+   * The home-currency record (`localization-currency-record.ts`) drops that
+   * key's record, awaited before the write goes on; a failure fails the write.
    */
-  onChangeAdmitted?(organizationId: string | null | undefined): void;
+  onChangeAdmitted?(organizationId: string | null | undefined): Promise<void> | void;
 }
 
 /**
@@ -492,7 +492,7 @@ export function localizationCurrencyWritePredicate(
     if (isUnset(current)) return undefined;
     const usage = await readCurrencyUsage(engine, organizationId ?? null);
     if (!isCurrencyUsed(usage)) {
-      options.onChangeAdmitted?.(organizationId);
+      await options.onChangeAdmitted?.(organizationId);
       return undefined;
     }
     const copy = currencyLockCopy(locale);

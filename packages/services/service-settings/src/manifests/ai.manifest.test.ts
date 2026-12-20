@@ -792,8 +792,6 @@ describe('aiSettingsManifest — several providers at once, a model list each, a
       logger: { info() {}, warn() {}, error() {}, debug() {} },
       registerService: (name: string, svc: unknown) => { if (name === 'settings') service = svc as SettingsService; },
       getService: (name: string) => { throw new Error(`fixture: no '${name}' service`); },
-      // `init()` registers boot-phase handlers; this fixture runs no boot.
-      hook: () => {},
     } as unknown as PluginContext;
     try {
       await new SettingsServicePlugin({ env: {} }).init(ctx);

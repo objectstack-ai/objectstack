@@ -96,8 +96,6 @@ async function bootDefaultPlugin() {
     getService: (name: string) => {
       throw new Error(`fixture: no '${name}' service`);
     },
-    // `init()` registers boot-phase handlers; this fixture runs no boot.
-    hook: () => {},
   } as unknown as PluginContext;
   await new SettingsServicePlugin({ env: {} }).init(ctx);
   if (!service) throw new Error('fixture: the plugin registered no settings service');
