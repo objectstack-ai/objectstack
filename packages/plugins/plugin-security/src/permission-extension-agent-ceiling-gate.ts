@@ -23,9 +23,10 @@
  *
  * ## What it judges
  *
- * The set as the save would leave it served: the app's own set (the registry
- * item the pair's base ships, the one `permissionExtensionItemRefusal` composes
- * against) composed with the body's cells by the catalog's own composition
+ * The set as the save would leave it served: the app's own set, read through
+ * the security catalog (ADR-0168 R1: the entry's `adjustment.original` when
+ * the set is adjusted now, else its definition, which is then the app's own),
+ * composed with the body's cells by the catalog's own composition
  * (`composePermissionSetDefinition`), measured with `agentCeilingBreaches`. So
  * a breaching cell the body adds is refused, and so is one the app ships that
  * the body leaves standing, as the `permission` door judges a held set whole;
@@ -50,10 +51,10 @@
  * states one (`MetadataAuthoringGateContext.userTextLocales`).
  */
 
-import { composePermissionSetDefinition } from '@objectstack/core';
+import { composePermissionSetDefinition, securityCatalogReaderOf } from '@objectstack/core';
 import { isPlainRecord } from '@objectstack/spec/data';
 import { customizationBasePackageId, isCustomizationPackage } from '@objectstack/spec/kernel';
-import { PermissionExtensionSchema } from '@objectstack/spec/security';
+import { PermissionExtensionSchema, type PermissionExtensionParsed } from '@objectstack/spec/security';
 import { agentCeilingBreaches } from './agent-ceiling-clamp.js';
 import { refuseAgentHeldBreaches } from './agent-held-permission-set-edit-gate.js';
 
@@ -73,56 +74,49 @@ export interface PermissionExtensionAgentCeilingGateContext {
   packageId?: string | null;
 }
 
-/** The registry reads the app's set is found with (ObjectQL's `SchemaRegistry` carries them). */
-interface AppSetRegistry {
-  getPackageScopedItem?(type: string, name: string, packageId: string): unknown;
-  listItems?(type: string): readonly unknown[] | undefined;
-}
-
 type GateEngine = Parameters<typeof refuseAgentHeldBreaches>[0];
 type Logger = Parameters<typeof refuseAgentHeldBreaches>[2];
 
-const ownerOf = (item: unknown): string | undefined => {
-  const owner = isPlainRecord(item) ? item._packageId : undefined;
-  return typeof owner === 'string' && owner !== '' && owner !== 'sys_metadata' ? owner : undefined;
-};
-
-/** The app package's own set `name`, as the item judge reads it; `undefined` when it ships none. */
-function appSetOf(registry: AppSetRegistry | undefined, name: string, base: string): Record<string, unknown> | undefined {
-  if (!registry) return undefined;
-  if (typeof registry.getPackageScopedItem === 'function') {
-    const item = registry.getPackageScopedItem('permission', name, base);
-    return isPlainRecord(item) && ownerOf(item) === base ? item : undefined;
-  }
-  const listed = typeof registry.listItems === 'function' ? registry.listItems('permission') ?? [] : [];
-  const hit = listed.find((p) => isPlainRecord(p) && p.name === name && ownerOf(p) === base);
-  return isPlainRecord(hit) ? hit : undefined;
-}
-
 /**
- * What the app's set `name` would carry above the agent ceiling with `body`
- * stored as its adjustment, for a write addressed to the pair `packageId`:
- * the breaching items and the app's package, or `undefined` when the body is
- * not one this gate judges (no pair, no app set, a body the item judges
- * refuse). Pure: reads the registry only.
+ * The app package an adjustment written into `packageId` belongs to (the
+ * pair's base), with the body's cells parsed, or `undefined` when the body is
+ * not one this gate judges: no pair, or a body the item judges refuse (it
+ * does not parse, or names another set or another app). Pure.
  */
-export function composedAgentCeilingBreaches(
-  registry: AppSetRegistry | undefined,
+export function adjustmentOf(
   name: string,
   body: unknown,
   packageId: string | null | undefined,
-): { base: string; breaches: string[] } | undefined {
+): { base: string; extension: PermissionExtensionParsed } | undefined {
   if (!isPlainRecord(body) || typeof packageId !== 'string' || !isCustomizationPackage(packageId)) return undefined;
   const base = customizationBasePackageId(packageId);
   if (typeof base !== 'string' || base === '') return undefined;
   const picked = Object.fromEntries(EXTENSION_KEYS.filter((k) => body[k] !== undefined).map((k) => [k, body[k]]));
   const parsed = PermissionExtensionSchema.safeParse(picked);
   if (!parsed.success || parsed.data.extend !== name || parsed.data.package !== base) return undefined;
-  const app = appSetOf(registry, name, base);
-  if (!app) return undefined;
-  const composed = composePermissionSetDefinition(app, parsed.data);
-  if (!composed.ok) return undefined;
-  return { base, breaches: agentCeilingBreaches(composed.definition) };
+  return { base, extension: parsed.data };
+}
+
+/**
+ * What the app's own set `app` would carry above the agent ceiling with
+ * `extension` stored as its adjustment; `[]` when nothing, or when the
+ * composition contradicts itself (the item judge refuses that body). Pure.
+ */
+export function composedAgentCeilingBreaches(
+  app: Readonly<Record<string, unknown>>,
+  extension: PermissionExtensionParsed,
+): string[] {
+  const composed = composePermissionSetDefinition(app, extension);
+  return composed.ok ? agentCeilingBreaches(composed.definition) : [];
+}
+
+/** The app's own set `name` of `base`, through the security catalog; `undefined` when the app ships none. */
+async function appSetOf(engine: GateEngine, name: string, base: string): Promise<Readonly<Record<string, unknown>> | undefined> {
+  const catalog = securityCatalogReaderOf(engine);
+  if (!catalog) return undefined;
+  const entry = await catalog.resolve('permission', name, { packageId: base });
+  if (!entry || entry.packageId !== base) return undefined;
+  return entry.adjustment?.original ?? entry.definition;
 }
 
 /**
@@ -133,15 +127,30 @@ export function composedAgentCeilingBreaches(
 export function permissionExtensionAgentCeilingGate(engine: GateEngine | null | undefined, logger?: Logger) {
   return async (ctx: PermissionExtensionAgentCeilingGateContext): Promise<void> => {
     if (!engine || typeof ctx?.name !== 'string' || ctx.name === '') return;
-    const judged = composedAgentCeilingBreaches(
-      (engine as { registry?: AppSetRegistry }).registry, ctx.name, ctx.body, ctx.packageId,
-    );
-    if (!judged || judged.breaches.length === 0) return;
+    const adjustment = adjustmentOf(ctx.name, ctx.body, ctx.packageId);
+    if (!adjustment) return;
+    let app: Readonly<Record<string, unknown>> | undefined;
+    try {
+      app = await appSetOf(engine, ctx.name, adjustment.base);
+    } catch (e) {
+      // The app's set cannot be read, so the composed set cannot be judged:
+      // the save proceeds unjudged, said once; the clamp still holds.
+      logger?.warn?.(
+        `[security] the app's permission set '${ctx.name}' could not be read, so its adjustment was NOT checked ` +
+          "against the agent ceiling for AI service accounts — it proceeds; the ceiling is still held when an " +
+          "account's sets are evaluated",
+        { name: ctx.name, error: (e as Error)?.message ?? String(e) },
+      );
+      return;
+    }
+    if (!app) return;
+    const breaches = composedAgentCeilingBreaches(app, adjustment.extension);
+    if (breaches.length === 0) return;
     await refuseAgentHeldBreaches(engine, {
       name: ctx.name,
       // The holders of the app's set: grants and positions name it at the app's package.
-      target: judged.base,
-      breaches: judged.breaches,
+      target: adjustment.base,
+      breaches,
       ...(ctx.userTextLocales !== undefined ? { userTextLocales: ctx.userTextLocales } : {}),
     }, logger);
   };

@@ -7,9 +7,9 @@
  * items and pointing to `readScope: 'org'`
  * (`permission-extension-agent-ceiling-gate.ts`).
  *
- * The gate's arms run against doubles: a registry carrying the app's set, the
- * three assignment tables the holder read walks, and a hand-made security
- * catalog bound to the engine. The holder read and its fault arms are the
+ * The gate's arms run against doubles: the three assignment tables the
+ * holder read walks, and a hand-made security catalog bound to the engine
+ * that serves the app's set. The holder read and its fault arms are the
  * `permission` gate's own and are pinned in
  * `agent-held-permission-set-edit-gate.test.ts`; the doors reaching this gate
  * (draft save, active save, restore) are pinned over the real protocol and
@@ -31,7 +31,7 @@ import { ObjectQL } from '@objectstack/objectql';
 import { resolveThrownHttpError } from '@objectstack/types';
 import { clampPermissionSetToAgentCeiling } from './agent-ceiling-clamp.js';
 import {
-  composedAgentCeilingBreaches,
+  adjustmentOf,
   permissionExtensionAgentCeilingGate,
   registerPermissionExtensionAgentCeilingGate,
 } from './permission-extension-agent-ceiling-gate.js';
@@ -53,6 +53,8 @@ interface World {
   grants?: Row[];
   assignments?: Row[];
   positions?: Array<{ name: string; permissionSets: string[] }>;
+  /** Resolving the app's set throws. */
+  catalogThrows?: boolean;
 }
 
 function makeEngine(world: World) {
@@ -63,10 +65,6 @@ function makeEngine(world: World) {
   };
   const app = world.app === undefined ? appSet() : world.app;
   const engine = {
-    registry: {
-      getPackageScopedItem: (type: string, name: string, packageId: string) =>
-        type === 'permission' && name === SET && packageId === CRM && app ? app : undefined,
-    },
     getSchema: (object: string) =>
       object === 'crm_account' ? { label: 'Account' } : object in tables ? { name: object } : undefined,
     find: vi.fn(async (object: string, query: any) => {
@@ -85,17 +83,18 @@ function makeEngine(world: World) {
   const positionEntries: SecurityCatalogEntry[] = (world.positions ?? []).map((p) => ({
     type: 'position', name: p.name, definition: { name: p.name, permissionSets: p.permissionSets }, source: 'registry',
   }));
-  const setEntry: SecurityCatalogEntry = {
-    type: 'permission', name: SET, definition: appSet(), source: 'registry', packageId: CRM,
-  };
+  const setEntry: SecurityCatalogEntry | undefined = app
+    ? { type: 'permission', name: SET, definition: app, source: 'registry', packageId: CRM }
+    : undefined;
   const catalog: SecurityCatalogReader = {
     async resolve(type, name, scope) {
       if (type === 'position') return positionEntries.find((p) => p.name === name);
+      if (world.catalogThrows) throw new Error('catalog unreadable');
       if (name !== SET) return undefined;
       return !scope?.packageId || scope.packageId === CRM ? setEntry : undefined;
     },
     async list(type) {
-      return type === 'position' ? positionEntries : [setEntry];
+      return type === 'position' ? positionEntries : setEntry ? [setEntry] : [];
     },
   };
   bindSecurityCatalogReader(engine, catalog);
@@ -247,6 +246,36 @@ describe('permission_extension agent-ceiling gate', () => {
     expect(engine.find).not.toHaveBeenCalled();
   });
 
+  it('proceeds, at warn, when the app\'s set cannot be read through the catalog', async () => {
+    const engine = makeEngine({ users: [BOT], grants: [BOT_GRANT], catalogThrows: true });
+    const warn = vi.fn();
+    await expect(permissionExtensionAgentCeilingGate(engine, { warn })({ name: SET, body: viewAll, packageId: PAIR }))
+      .resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalledOnce();
+    expect(String(warn.mock.calls[0]![0])).toContain('NOT checked');
+  });
+
+  it('judges the app\'s own set when the set is adjusted now, never the composed set the catalog serves', async () => {
+    const engine = makeEngine({ users: [BOT], grants: [BOT_GRANT] });
+    // A stored adjustment carrying View All, as the catalog serves it composed:
+    // the save that replaces it with an unrelated cell is judged against the
+    // app's own set, so it is admitted (against the served set it would be refused).
+    const catalog = {
+      async resolve() {
+        return {
+          type: 'permission', name: SET, source: 'registry', packageId: CRM,
+          definition: { ...appSet(), objects: { crm_account: { ...ACCOUNT, viewAllRecords: true } } },
+          adjustment: { status: 'adjusted', packageId: PAIR, original: appSet() },
+        };
+      },
+      async list() { return []; },
+    };
+    bindSecurityCatalogReader(engine, catalog as unknown as SecurityCatalogReader);
+    const unrelated = extension({ objects: { crm_account: { allowExport: false } } });
+    await expect(permissionExtensionAgentCeilingGate(engine)({ name: SET, body: unrelated, packageId: PAIR }))
+      .resolves.toBeUndefined();
+  });
+
   it('passes over an extension of a set the app does not ship', async () => {
     const engine = makeEngine({ app: null, users: [BOT], grants: [BOT_GRANT] });
     await expect(permissionExtensionAgentCeilingGate(engine)({ name: SET, body: viewAll, packageId: PAIR }))
@@ -255,8 +284,8 @@ describe('permission_extension agent-ceiling gate', () => {
 
   it('peels the envelope a read stamps before judging', () => {
     const asRead = { ...viewAll, name: SET, _packageId: PAIR, _provenance: 'package', _lock: 'none' };
-    expect(composedAgentCeilingBreaches(makeEngine({}).registry, SET, asRead, PAIR)).toEqual({
-      base: CRM, breaches: ['objects.crm_account.viewAllRecords'],
+    expect(adjustmentOf(SET, asRead, PAIR)).toEqual({
+      base: CRM, extension: { extend: SET, package: CRM, basedOn: '4.0.0', objects: { crm_account: { viewAllRecords: true } } },
     });
   });
 });
