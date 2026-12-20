@@ -7,7 +7,7 @@ fix(metadata-protocol)!: a dashboard, report or email_template read or delete na
 Clause-②: no (narrowing)
 Metadata-protocol: narrowed
 
-<!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or public export changes, and no stored row is rewritten; what narrows is the answer of the read and delete doors to a request naming no package where two packages hold the name, a request whose accepted form (naming the package) is unchanged -->
+<!-- adr-0087: registered overlay-type-own-item-bare-read-delete-refused -->
 
 **BREAKING** accept-set narrowing of the metadata read and delete doors (`GET` and `DELETE /api/v1/meta/:type/:name`, `getMetaItem`, `deleteMetaItem`) for `dashboard`, `report` and `email_template`, for a request that names no package only. No switch restores the old behaviour.
 
