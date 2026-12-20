@@ -124,6 +124,26 @@ describe('behind a maskable mismatch, timestamp() ordered against a number field
     }
     for (const hint of [FLOW, UNPROVEN]) {
       expect(codes('title > 5 && timestamp(picked_up_at) > amount', hint)).toEqual(codes('title > 5 && due_date > amount', hint));
+      expect(codes('title > 5 && timestamp(record.picked_up_at) > record.amount', hint))
+        .toEqual(codes('title > 5 && record.due_date > record.amount', hint));
+    }
+    expect(codes('title > 5 && timestamp(record.picked_up_at) > record.amount', UNPROVEN))
+      .toEqual({ errors: ['date-number-ordering-run-fails'], warnings: [] });
+  });
+
+  it('behind a date ordered against a text field, the call\'s ordering is the error at every site, as the field read\'s is', () => {
+    const source = 'record.due_date > record.title && timestamp(record.picked_up_at) > record.amount';
+    for (const [name, hint, code] of SITES) {
+      expect(codes(source, hint), name).toEqual(codes('record.due_date > record.title && record.picked_up_at > record.amount', hint));
+      expect(codes(source, hint).errors, name).toEqual([code]);
+    }
+    expect(codes(source, UNPROVEN)).toEqual({ errors: ['date-number-ordering-run-fails'], warnings: [] });
+  });
+
+  it('behind a date ordered against a number, the first ordering answers, as the field read\'s does', () => {
+    for (const [name, hint] of SITES) {
+      expect(codes('record.due_date > 5 && timestamp(record.picked_up_at) > record.amount', hint), name)
+        .toEqual(codes('record.due_date > 5 && record.picked_up_at > record.amount', hint));
     }
   });
 
