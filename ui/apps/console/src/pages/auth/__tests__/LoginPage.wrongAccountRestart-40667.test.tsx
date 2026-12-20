@@ -148,9 +148,20 @@ describe('LoginPage — a refused account restarts the door with prompt=login (o
   });
 
   it('holds on the refusal when the tab cannot keep the note, instead of risking a loop', async () => {
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new Error('quota');
-    });
+    // A tab store that reads, and refuses to keep this note (a full quota).
+    const kept = new Map<string, string>();
+    const refusing = {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        if (key === PROMPT_LOGIN_RESTART_KEY) throw new Error('quota');
+        kept.set(key, value);
+      },
+      removeItem: (key: string) => void kept.delete(key),
+      clear: () => kept.clear(),
+      key: () => null,
+      length: 0,
+    } as unknown as Storage;
+    vi.spyOn(window, 'sessionStorage', 'get').mockReturnValue(refusing);
     renderLogin(refusedWith('not_member'), ON);
     await screen.findByTestId('direct-sign-in-retry-button');
     expect(screen.getByRole('alert').textContent).toBe(NOT_MEMBER_SENTENCE);
