@@ -73,6 +73,7 @@ import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { StoredObjectExtension } from '@objectstack/lint/runtime';
 import { ownPackageExtensionFieldsOf } from './object-write-own-extensions.js';
 import { objectDefaultVisibilityDoorRefusal } from './protocol-object-default-visibility-judge.js';
+import { permissionSetAdjustmentDoorRefusal } from './protocol-permission-set-adjustment-judge.js';
 import type { PackageClosureRegistry } from '@objectstack/metadata-core';
 
 /**
@@ -168,6 +169,10 @@ export function restoredBodyDerivation(
  * visibility differs from the published row's is refused
  * ({@link objectDefaultVisibilityDoorRefusal}): only the Setup door moves it.
  *
+ * [ADR-0168 D3.3] …and a `permission_extension` version that differs from the
+ * published row is refused ({@link permissionSetAdjustmentDoorRefusal}): only
+ * the Setup door writes an app permission set's adjustment.
+ *
  * @param type The canonical (singular) type the row is restored under.
  * @param name The name the row is restored under.
  * @param binding The package binding of the active row the version is restored into (`null`: none).
@@ -203,7 +208,14 @@ export function restoredBodyWriter(
             registry: (this.engine as { registry?: PositionExtensionRegistry } | undefined)?.registry,
         });
         if (positionRefusal) throw positionRefusal;
-        // [ADR-0168 D3.3] …and a `permission_extension` version, against the app's set as it stands now.
+        // [ADR-0168 D3.3] …and a `permission_extension` version that changes the
+        // published row at all, FIRST: only the Setup door writes an app set's
+        // adjustment, so the restore hears that before the item judge's remedies.
+        const adjustmentRefusal = await permissionSetAdjustmentDoorRefusal(this, {
+            type: pluralToSingular(type), name, binding, next: historyBody, door: 'restore', pass: false,
+        });
+        if (adjustmentRefusal) throw adjustmentRefusal;
+        // …and a `permission_extension` version, against the app's set as it stands now.
         const permissionExtensionRefusal = permissionExtensionItemRefusal(pluralToSingular(type), {
             item: historyBody, name, binding,
             registry: (this.engine as { registry?: PermissionExtensionRegistry } | undefined)?.registry,
