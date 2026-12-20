@@ -12,6 +12,12 @@
  * sentences); the states the mockup does not
  * draw (loading, a failed read, an unserved read, a read-only admin) are said
  * the way the positions pages say them.
+ *
+ * Where the copy departs from the mockup (objectstack#41802, ruling
+ * 7881546450): the explain dialog says the update operation as 「编辑」, not
+ * the mockup's 「修改」, and an object-level answer's first sentence names the
+ * object (「能编辑任务。」, 「不能导出客户。」). The record-level answer
+ * (「这条记录」) and every other 「修改」 here stay as drawn.
  */
 
 import { isZhLocale } from '../../metadata-admin/schema-field-label.js';
@@ -45,9 +51,9 @@ const EN = {
   'explain.verb.export': 'export',
   'explain.pick': 'Choose a person and an object to see whether they can.',
   'explain.checking': 'Checking…',
-  'explain.yes': 'Can {op}.',
+  'explain.yes': 'Can {op} {object}.',
   'explain.yesRecord': 'Can {op} this record.',
-  'explain.no': 'Cannot {op}.',
+  'explain.no': 'Cannot {op} {object}.',
   'explain.noRecord': 'Cannot {op} this record.',
   'explain.from': 'From: {sources}.',
   'explain.join': '; ',
@@ -233,19 +239,19 @@ const ZH: Record<AccessOverviewCopyKey, string> = {
   'explain.record': '具体记录（可选）',
   'explain.op.read': '查看',
   'explain.op.create': '创建',
-  'explain.op.update': '修改',
+  'explain.op.update': '编辑',
   'explain.op.delete': '删除',
   'explain.op.export': '导出',
   'explain.verb.read': '查看',
   'explain.verb.create': '创建',
-  'explain.verb.update': '修改',
+  'explain.verb.update': '编辑',
   'explain.verb.delete': '删除',
   'explain.verb.export': '导出',
   'explain.pick': '选好人员和对象，这里会回答能不能。',
   'explain.checking': '正在查…',
-  'explain.yes': '能{op}。',
+  'explain.yes': '能{op}{object}。',
   'explain.yesRecord': '能{op}这条记录。',
-  'explain.no': '不能{op}。',
+  'explain.no': '不能{op}{object}。',
   'explain.noRecord': '不能{op}这条记录。',
   'explain.from': '来自：{sources}。',
   'explain.join': '；',

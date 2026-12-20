@@ -95,13 +95,13 @@ function exceptionUntil(until: string | null | undefined): ExplainDecision {
 }
 
 describe('[#41583] the answer is the engine\'s, in plain words', () => {
-  it('allowed through a position: 能修改, from the position → the set, and which records', () => {
+  it('allowed through a position: 能编辑商机, from the position → the set, and which records', () => {
     expect(explainAnswerOf(SEED.position, wording('zh-CN'))).toEqual({
       allowed: true,
-      headline: '能修改。',
+      headline: '能编辑商机。',
       lines: [
         '来自：岗位「销售代表」 → 权限集「CRM 销售用户」。',
-        '能修改哪些记录：本人及下属负责的，加上默认可见的。共享规则可能再放宽，选一条具体记录可以查到底。',
+        '能编辑哪些记录：本人及下属负责的，加上默认可见的。共享规则可能再放宽，选一条具体记录可以查到底。',
       ],
     });
   });
@@ -109,10 +109,10 @@ describe('[#41583] the answer is the engine\'s, in plain words', () => {
   it('allowed through a personal exception: the source says so', () => {
     expect(explainAnswerOf(SEED.exception, wording('zh-CN'))).toEqual({
       allowed: true,
-      headline: '能修改。',
+      headline: '能编辑商机。',
       lines: [
         '来自：个人例外 → 权限集「交易审批台」。',
-        '能修改哪些记录：本人负责的，加上默认可见的。共享规则可能再放宽，选一条具体记录可以查到底。',
+        '能编辑哪些记录：本人负责的，加上默认可见的。共享规则可能再放宽，选一条具体记录可以查到底。',
       ],
     });
   });
@@ -134,19 +134,19 @@ describe('[#41583] the answer is the engine\'s, in plain words', () => {
     ).toBe('来自：个人例外 → 权限集「交易审批台」。');
   });
 
-  it('denied: 不能修改, with the reason the refusing layer gives', () => {
+  it('denied: 不能编辑商机, with the reason the refusing layer gives', () => {
     const said = explainAnswerOf(SEED.denied, wording('zh-CN'));
     expect(said.allowed).toBe(false);
-    expect(said.headline).toBe('不能修改。');
+    expect(said.headline).toBe('不能编辑商机。');
     expect(said.lines).toEqual([
-      '王芳 没有岗位，个人例外里也没有任何权限集给了「商机」的修改。要放开，给这个人一个含这项权限的岗位。',
+      '王芳 没有岗位，个人例外里也没有任何权限集给了「商机」的编辑。要放开，给这个人一个含这项权限的岗位。',
     ]);
   });
 
   it('a denial names the person\'s positions when they hold some', () => {
     const d: ExplainDecision = { ...SEED.denied, principal: { ...SEED.denied.principal, positions: ['sales_rep', 'everyone'] } };
     expect(explainAnswerOf(d, wording('zh-CN')).lines[0]).toBe(
-      '王芳 的岗位（销售代表、全体成员）和个人例外里，没有任何权限集给了「商机」的修改。要放开，把含这项权限的权限集加到这个人的岗位上。',
+      '王芳 的岗位（销售代表、全体成员）和个人例外里，没有任何权限集给了「商机」的编辑。要放开，把含这项权限的权限集加到这个人的岗位上。',
     );
   });
 
@@ -163,20 +163,20 @@ describe('[#41583] the answer is the engine\'s, in plain words', () => {
   it('the English session words the same answer in English', () => {
     expect(explainAnswerOf(SEED.position, wording('en'))).toEqual({
       allowed: true,
-      headline: 'Can edit.',
+      headline: 'Can edit 商机.',
       lines: [
         'From: position "销售代表" → permission set "CRM 销售用户".',
         'Which records they can edit: the ones they and their reports own, plus the ones visible by default. Sharing rules may open more; choose a specific record to check it all the way down.',
       ],
     });
-    expect(explainAnswerOf(SEED.denied, wording('en')).headline).toBe('Cannot edit.');
+    expect(explainAnswerOf(SEED.denied, wording('en')).headline).toBe('Cannot edit 商机.');
   });
 
   it('a record the server cannot find says so, and an admin is answered by their posture', () => {
     const missing: ExplainDecision = { ...SEED.position, record: { recordId: 'r1', visible: false } };
     expect(explainAnswerOf(missing, wording('zh-CN'))).toEqual({
       allowed: false,
-      headline: '不能修改这条记录。',
+      headline: '不能编辑这条记录。',
       lines: ['找不到这条记录，或你无权查看它。'],
     });
     const admin: ExplainDecision = {
@@ -232,7 +232,7 @@ describe('[#41583] the dialog', () => {
     const answer = await screen.findByTestId('explain-access-answer');
     expect(held.explain).toHaveBeenLastCalledWith({ object: 'crm_opportunity', operation: 'update', userId: 'u_wang' });
     expect(answer).toHaveAttribute('data-allowed', 'true');
-    expect(within(answer).getByTestId('explain-access-headline')).toHaveTextContent('能修改。');
+    expect(within(answer).getByTestId('explain-access-headline')).toHaveTextContent('能编辑商机。');
     expect(within(answer).getAllByTestId('explain-access-line')[0]).toHaveTextContent('来自：岗位「销售代表」 → 权限集「CRM 销售用户」。');
   });
 
@@ -245,7 +245,7 @@ describe('[#41583] the dialog', () => {
     const record = screen.getByTestId('explain-access-record');
     fireEvent.change(record, { target: { value: 'r9' } });
     fireEvent.keyDown(record, { key: 'Enter' });
-    expect(await screen.findByText('能修改这条记录。')).toBeInTheDocument();
+    expect(await screen.findByText('能编辑这条记录。')).toBeInTheDocument();
     expect(held.explain).toHaveBeenLastCalledWith({ object: 'crm_opportunity', operation: 'update', userId: 'u_wang', recordId: 'r9' });
   });
 
@@ -254,11 +254,11 @@ describe('[#41583] the dialog', () => {
     renderDialog();
     await screen.findByRole('option', { name: '王芳' });
     const op = screen.getByTestId('explain-access-operation') as HTMLSelectElement;
-    expect([...op.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['查看', '创建', '修改', '删除', '导出']);
+    expect([...op.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['查看', '创建', '编辑', '删除', '导出']);
     fireEvent.change(screen.getByTestId('explain-access-person'), { target: { value: 'u_wang' } });
     fireEvent.change(screen.getByTestId('explain-access-object'), { target: { value: 'crm_opportunity' } });
     fireEvent.change(op, { target: { value: 'export' } });
-    expect(await screen.findByText('能导出。')).toBeInTheDocument();
+    expect(await screen.findByText('能导出商机。')).toBeInTheDocument();
     expect(held.explain).toHaveBeenLastCalledWith({ object: 'crm_opportunity', operation: 'export', userId: 'u_wang' });
   });
 
@@ -386,9 +386,9 @@ describe('[#41802] an adjusted answer is marked as adjusted', () => {
     for (const d of [s15(), s12(), s10(), s3()]) expect(ExplainDecisionSchema.safeParse(d).success).toBe(true);
   });
 
-  it('S15: 不能导出 — the set allowed it, the organization adjusted it to not allowed', () => {
+  it('S15: 不能导出客户 — the set allowed it, the organization adjusted it to not allowed', () => {
     const said = say(s15(), '客户', 'export');
-    expect([said.headline, ...said.lines].join('')).toBe('不能导出。权限集「CRM 销售用户」原本允许导出客户，本组织已调整为不允许。');
+    expect([said.headline, ...said.lines].join('')).toBe('不能导出客户。权限集「CRM 销售用户」原本允许导出客户，本组织已调整为不允许。');
   });
 
   it('S3: the row is outside an adjusted baseline — the baseline is said first, with the app default', () => {
@@ -401,13 +401,17 @@ describe('[#41802] an adjusted answer is marked as adjusted', () => {
   it('S10: the granting set is marked as added to the position by this organization', () => {
     const said = say(s10(), '任务', 'update');
     expect(said.allowed).toBe(true);
-    expect(said.lines[0]).toBe('来自：岗位「销售代表」 → 权限集「Showcase Contributor」（本组织添加到这个岗位）。');
+    expect(said.headline).toBe('能编辑任务。');
+    expect([said.headline, said.lines[0]].join('')).toBe(
+      '能编辑任务。来自：岗位「销售代表」 → 权限集「Showcase Contributor」（本组织添加到这个岗位）。',
+    );
   });
 
   it('S12: the set taken off the position is named as the reason', () => {
     const said = say(s12(), '客户', 'update');
     expect(said.allowed).toBe(false);
-    expect(said.lines).toEqual(['岗位「财务审批人」原本带权限集「CRM 销售用户」，本组织已从这个岗位移除。']);
+    expect(said.headline).toBe('不能编辑客户。');
+    expect([said.headline, ...said.lines].join('')).toBe('不能编辑客户。岗位「财务审批人」原本带权限集「CRM 销售用户」，本组织已从这个岗位移除。');
   });
 
   it('a widened baseline says 已放宽, an added entry and an adjusted granting cell carry their marks', () => {

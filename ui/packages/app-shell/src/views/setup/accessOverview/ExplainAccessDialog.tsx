@@ -157,7 +157,7 @@ function owdAdjustedSentence(d: ExplainDecision, w: ExplainWording): string | nu
   return w.c('explain.adj.owd', { object: w.objectLabel, owd: w.c(`explain.owd.${owd.model}` as AccessOverviewCopyKey), mark });
 }
 
-/** "能修改哪些记录：…": the records an allowed operation reaches, from the bypass, the baseline and the depth. */
+/** "能编辑哪些记录：…": the records an allowed operation reaches, from the bypass, the baseline and the depth. */
 function reachSentence(d: ExplainDecision, w: ExplainWording): string | null {
   const verb = w.c(`explain.verb.${w.operation}` as AccessOverviewCopyKey);
   if (layerOf(d, 'vama_bypass')?.verdict === 'widens') {
