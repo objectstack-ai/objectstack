@@ -233,13 +233,14 @@ describe('[ADR-0168 D3.2] Setup adjusts the position over HTTP: save, save again
 });
 
 describe('[ADR-0168 D3.2] the Setup door refuses what it may not write, and writes nothing', () => {
-  it('a stale pin answers 409 METADATA_CONFLICT; the pin of the stored row passes', async () => {
+  it('a stale pin answers 409 RESOURCE_CONFLICT changed_meanwhile; the pin of the stored row passes', async () => {
     expect((await setup({ addSets: [REPORTER] })).status).toBe(200);
     const version = await storedVersion();
     expect(version, 'the stored row has a version').toEqual(expect.any(String));
     const madeAgainstNoRow = await setup({ addSets: [EXPORTER], parentVersion: null });
     expect(madeAgainstNoRow.status, JSON.stringify(madeAgainstNoRow.body)).toBe(409);
-    expect(madeAgainstNoRow.body?.error?.code ?? madeAgainstNoRow.body?.code, JSON.stringify(madeAgainstNoRow.body)).toBe('METADATA_CONFLICT');
+    expect(madeAgainstNoRow.body?.error?.code ?? madeAgainstNoRow.body?.code, JSON.stringify(madeAgainstNoRow.body)).toBe('RESOURCE_CONFLICT');
+    expect(madeAgainstNoRow.body?.error?.details?.reason, JSON.stringify(madeAgainstNoRow.body)).toBe('changed_meanwhile');
     expect((await setup({ addSets: [EXPORTER], parentVersion: 'not-the-version' })).status).toBe(409);
     expect(await stored()).toEqual({ extend: POSITION, addSets: [REPORTER], basedOn: '1.0.0' });
     const pinned = await setup({ addSets: [EXPORTER], parentVersion: version });

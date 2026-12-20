@@ -37,7 +37,7 @@
  *    foreign draft, or one it cannot read), works out the difference as
  *    edited, and sends it whole, pinned to the version read (`null` on a
  *    first write): a row that moved in between is refused
- *    `409 METADATA_CONFLICT` ({@link isWriteConflict}). Both lists empty,
+ *    `409 RESOURCE_CONFLICT` with `reason: 'changed_meanwhile'` ({@link isWriteConflict}). Both lists empty,
  *    and 「恢复应用默认」, delete the row. ⛔ The app's `position` item is
  *    never written, and the pair's id is the ensure door's answer. S11's
  *    single permission is two writes in order — the supplemental set, then
@@ -48,6 +48,7 @@
 
 import { actionErrorDetail } from '@object-ui/core';
 import { createAuthenticatedFetch } from '@object-ui/auth';
+import { errorCodeIs } from '@object-ui/types';
 import { authoredBuffer, extractDraftBody, type AuthoredLayers, type MetadataClient } from '@object-ui/data-objectstack';
 import { apiBase } from '../../../utils/apiBase.js';
 import { publishDetailSave } from '../../metadata-admin/detailSaveAtOnce.js';
@@ -214,10 +215,19 @@ export async function deletePosition(
   }
 }
 
-/** Whether a refusal is a concurrent edit (the version pins), told by its code, never its prose. */
+/**
+ * Whether a refusal is a concurrent edit, told by its code, never its prose:
+ * an item door's version pin (`409 METADATA_CONFLICT`), or the adjustment
+ * door's (`409 RESOURCE_CONFLICT`, `reason: 'changed_meanwhile'`).
+ */
 export function isWriteConflict(error: unknown): boolean {
-  return isDraftVersionConflict(error);
+  if (isDraftVersionConflict(error)) return true;
+  const e = error as { status?: unknown; reason?: unknown } | null | undefined;
+  return e?.status === 409 && errorCodeIs(error, 'RESOURCE_CONFLICT') && e.reason === CHANGED_MEANWHILE;
 }
+
+/** The adjustment door's reason for a row that moved after the change was read. */
+const CHANGED_MEANWHILE = 'changed_meanwhile';
 
 /** The server's sentence out of a refusal, or `''` when it gave none. */
 export function refusalSentence(error: unknown): string {
@@ -303,9 +313,16 @@ export async function submitPositionAdjustment(
     if (res.ok && !(isRecord(json) && json.success === false)) return { kind: 'published' };
     const error = isRecord(json) && isRecord(json.error) ? json.error : null;
     const code = typeof error?.code === 'string' ? error.code : undefined;
+    const details = error && isRecord(error.details) ? error.details : {};
+    const reason = typeof details.reason === 'string' ? details.reason : undefined;
     return {
       kind: 'refused',
-      error: Object.assign(new Error(actionErrorDetail(json, '')), { status: res.status, ...(code ? { code } : {}), body: json }),
+      error: Object.assign(new Error(actionErrorDetail(json, '')), {
+        status: res.status,
+        ...(code ? { code } : {}),
+        ...(reason ? { reason } : {}),
+        body: json,
+      }),
     };
   } catch (error) {
     return { kind: 'refused', error };

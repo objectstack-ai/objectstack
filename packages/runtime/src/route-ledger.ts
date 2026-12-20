@@ -532,7 +532,7 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
       + '`note` and the caller), the ONLY write of the row: the generic item doors refuse any change of it. Both lists empty deletes '
       + 'the row; a difference equal to the stored row writes nothing (`outcome: \'unchanged\'`). 400 `VALIDATION_ERROR` for what the '
       + 'row\'s save gate refuses, and with `reason: \'not_adjustable\'` for an audience, built-in, platform or environment-authored '
-      + 'position; 404 for no position of the name; 409 `METADATA_CONFLICT` when `parentVersion` (`null`: no row) is not the stored '
+      + 'position; 404 for no position of the name; 409 `RESOURCE_CONFLICT` (`reason: \'changed_meanwhile\'`) when `parentVersion` (`null`: no row) is not the stored '
       + 'row\'s version; 409 `RESOURCE_CONFLICT` over a pending draft the door did not write. Answer `{ position, package, '
       + 'customizationPackage, outcome, extension }`. ⚑ `manage_metadata` (`metaWriteCapabilityVerdict`) and the walled catalog '
       + 'refusal; the anonymous floor answers 401 first. NOT JS-SDK surface: its caller is Setup\'s position page. Pinned in '

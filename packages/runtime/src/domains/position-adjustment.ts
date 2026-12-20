@@ -38,9 +38,10 @@
  *    adjustment targets — an audience, a built-in identity position, a
  *    platform position, a position authored in this environment;
  *  - `404`: no position of the name;
- *  - `409 METADATA_CONFLICT`: `parentVersion` names a row other than the one
- *    stored (`null`: the request was made against no row, and one is stored),
- *    or the row changed between the door's read and its write;
+ *  - `409 RESOURCE_CONFLICT` (`reason: 'changed_meanwhile'`): `parentVersion`
+ *    names a row other than the one stored (`null`: the request was made
+ *    against no row, and one is stored), or the row changed between the
+ *    door's read and its write (the code the permission-set door answers);
  *  - `409 RESOURCE_CONFLICT`: a pending draft of the row the door did not
  *    write is stored; the door never publishes it nor deletes over it.
  *
@@ -162,7 +163,7 @@ function changedMeanwhile(deps: DomainHandlerDeps, name: string, pair: string): 
         response: deps.error(
             `The adjustment of position '${name}' in '${pair}' changed after this request read it. Read the position again `
             + 'and send the change again. Nothing was saved.',
-            409, { code: 'METADATA_CONFLICT' },
+            409, { code: 'RESOURCE_CONFLICT', reason: 'changed_meanwhile' },
         ),
     };
 }

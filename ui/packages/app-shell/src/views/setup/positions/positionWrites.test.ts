@@ -311,7 +311,8 @@ type AdjustCall = [string, PositionAdjustmentRequest];
 /**
  * The server's adjustment door over the double's state, as the real door
  * judges a request (`PUT /security/positions/:name/adjustment`): a
- * `parentVersion` other than the stored row's is `409 METADATA_CONFLICT`; a
+ * `parentVersion` other than the stored row's is `409 RESOURCE_CONFLICT`
+ * (`reason: 'changed_meanwhile'`); a
  * pending draft is `409 RESOURCE_CONFLICT`; both lists empty delete the row;
  * the row is stored with `extend` and the app's version as `basedOn`.
  */
@@ -331,7 +332,7 @@ function io(door?: DraftPublishDoor): AdjustIo & { ensured: string[]; adjusted: 
       const layers = (await door.client.layered(EXT, position, { packageId: PAIR })) as { overlayVersion: string | null; draft: unknown };
       door.calls.pop();
       if (request.parentVersion !== undefined && request.parentVersion !== layers.overlayVersion) {
-        return { kind: 'refused', error: Object.assign(new Error('changed meanwhile'), { status: 409, code: 'METADATA_CONFLICT' }) };
+        return { kind: 'refused', error: Object.assign(new Error('changed meanwhile'), { status: 409, code: 'RESOURCE_CONFLICT', reason: 'changed_meanwhile' }) };
       }
       if (layers.draft != null) {
         return { kind: 'refused', error: Object.assign(new Error('a draft is pending'), { status: 409, code: 'RESOURCE_CONFLICT' }) };
@@ -493,12 +494,24 @@ describe('submitPositionAdjustment — the request the door is sent, and its ref
     const outcome = await submitPositionAdjustment(
       'p',
       { addSets: [{ name: 'a' }], parentVersion: 'old' },
-      answer(409, { success: false, error: { code: 'METADATA_CONFLICT', message: 'The adjustment changed since it was read.' } }),
+      answer(409, {
+        success: false,
+        error: { code: 'RESOURCE_CONFLICT', message: 'The adjustment changed since it was read.', details: { reason: 'changed_meanwhile' } },
+      }),
     );
     expect(outcome.kind).toBe('refused');
     const error = (outcome as { error: unknown }).error;
     expect(isWriteConflict(error)).toBe(true);
     expect(refusalSentence(error)).toBe('The adjustment changed since it was read.');
+  });
+
+  it('CONTROL — the door\'s pending-draft 409 is not a conflict', async () => {
+    const outcome = await submitPositionAdjustment(
+      'p',
+      { addSets: [{ name: 'a' }] },
+      answer(409, { success: false, error: { code: 'RESOURCE_CONFLICT', message: 'A draft is pending.' } }),
+    );
+    expect(isWriteConflict((outcome as { error: unknown }).error)).toBe(false);
   });
 
   it('CONTROL — another refusal is not a conflict, and keeps its status and sentence', async () => {
