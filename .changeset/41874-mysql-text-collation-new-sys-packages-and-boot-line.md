@@ -1,6 +1,7 @@
 ---
 '@objectstack/driver-sql': patch
 '@objectstack/service-package': patch
+'@objectstack/driver-turso': patch
 ---
 
 fix(driver-sql, service-package): a new `sys_packages` on MySQL and MariaDB compares text exactly, and the dev/serve boot names each table that still compares text loosely
