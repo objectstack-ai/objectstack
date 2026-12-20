@@ -20,11 +20,20 @@
 // by `created_at`, limit 1 — projected to the columns read. A list page asks
 // once per distinct run among its `returned` rows, and not at all when it has
 // none, so the list answer is the door's answer for every row.
+//
+// What each read costs, and how many run at once: `sys_approval_request`
+// declares an index on (`flow_run_id`, `created_at`), so each read is an index
+// seek, not a scan (the door reads through this module too). A page can
+// hold up to 500 rows, so the reads go {@link RUN_READS_AT_ONCE} at a time,
+// as `approver-holders.ts` bounds its own per-member resolutions.
 // A leaf module: it imports nothing from `../approval-service.ts`.
 
 import type { ApprovalEngine } from './options.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
+
+/** How many per-run reads one list call has in flight at once. */
+export const RUN_READS_AT_ONCE = 8;
 
 /**
  * The id of the newest request on each of `runIds`' runs, by `created_at`:
@@ -36,7 +45,15 @@ export async function newestRequestIdByRun(
   runIds: readonly string[],
 ): Promise<Map<string, string>> {
   const runs = [...new Set(runIds.filter(Boolean).map(String))];
-  const answers = await Promise.all(runs.map(async (run) => {
+  const newest = new Map<string, string>();
+  for (let at = 0; at < runs.length; at += RUN_READS_AT_ONCE) {
+    for (const [run, id] of await Promise.all(runs.slice(at, at + RUN_READS_AT_ONCE).map(newestOnRun))) {
+      if (id !== null) newest.set(run, id);
+    }
+  }
+  return newest;
+
+  async function newestOnRun(run: string): Promise<readonly [string, string | null]> {
     // SortNode's key is `order` (spec/data/query.zod.ts) — `direction` would
     // silently default to ascending and return the OLDEST row.
     const rows = await engine.find('sys_approval_request', {
@@ -46,12 +63,9 @@ export async function newestRequestIdByRun(
       limit: 1,
       context: SYSTEM_CTX,
     });
-    const newest = Array.isArray(rows) ? rows[0] : null;
-    return [run, newest?.id != null ? String(newest.id) : null] as const;
-  }));
-  const newest = new Map<string, string>();
-  for (const [run, id] of answers) if (id !== null) newest.set(run, id);
-  return newest;
+    const row = Array.isArray(rows) ? rows[0] : null;
+    return [run, row?.id != null ? String(row.id) : null] as const;
+  }
 }
 
 /**

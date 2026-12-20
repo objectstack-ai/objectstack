@@ -687,6 +687,9 @@ export const SysApprovalRequest = ObjectSchema.create({
     { fields: ['record_run_id'] },
     // [ADR-0162 Execution item 8] The decided requests whose approval is not judged yet, oldest first.
     { fields: ['unjudged_since'] },
+    // [#41042] The newest request on one run: `assertLatestForRun` and the
+    // served `viewer.superseded` read it per run (`approval-service/superseded.ts`).
+    { fields: ['flow_run_id', 'created_at'] },
   ],
 
   // Server-declared decision actions (objectui#2678 P2-4). The console's
