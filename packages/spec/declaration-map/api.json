@@ -155,6 +155,8 @@
     "AppDefinitionResponseSchema": "api/AppDefinitionResponse",
     "AppMetadataBundleResponse": "api/AppMetadataBundleResponse",
     "AppMetadataBundleResponseSchema": "api/AppMetadataBundleResponse",
+    "ApproveAiPendingActionFailureDetails": "api/ApproveAiPendingActionFailureDetails",
+    "ApproveAiPendingActionFailureDetailsSchema": "api/ApproveAiPendingActionFailureDetails",
     "ApproveAiPendingActionResponse": "api/ApproveAiPendingActionResponse",
     "ApproveAiPendingActionResponseSchema": "api/ApproveAiPendingActionResponse",
     "AssembledInstalledPackage": "api/AssembledInstalledPackage",

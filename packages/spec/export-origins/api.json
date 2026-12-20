@@ -177,6 +177,8 @@
     "AppMetadataBundleResponse": "src/api/app-bundle.zod.ts#AppMetadataBundleResponse (type)",
     "AppMetadataBundleResponseParsed": "src/api/app-bundle.zod.ts#AppMetadataBundleResponseParsed (type)",
     "AppMetadataBundleResponseSchema": "src/api/app-bundle.zod.ts#AppMetadataBundleResponseSchema (const)",
+    "ApproveAiPendingActionFailureDetails": "src/api/protocol.zod.ts#ApproveAiPendingActionFailureDetails (type)",
+    "ApproveAiPendingActionFailureDetailsSchema": "src/api/protocol.zod.ts#ApproveAiPendingActionFailureDetailsSchema (const)",
     "ApproveAiPendingActionResponse": "src/api/protocol.zod.ts#ApproveAiPendingActionResponse (type)",
     "ApproveAiPendingActionResponseSchema": "src/api/protocol.zod.ts#ApproveAiPendingActionResponseSchema (const)",
     "AuditMetaItemRequest": "src/api/protocol.zod.ts#AuditMetaItemRequest (type)",
