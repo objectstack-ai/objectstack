@@ -84,7 +84,7 @@ function countReads(driver: Record<string, any>) {
   };
 }
 
-async function rig(ttl: string | undefined) {
+async function rig(ttl: string | undefined, extra: Record<string, unknown> = {}) {
   if (ttl === undefined) delete process.env[SESSION_READ_CACHE_TTL_ENV];
   else process.env[SESSION_READ_CACHE_TTL_ENV] = ttl;
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -98,7 +98,7 @@ async function rig(ttl: string | undefined) {
   await engine.syncSchemas();
   vi.spyOn((engine as any).logger, 'info').mockImplementation(() => undefined);
   const reads = countReads(driver as unknown as Record<string, any>);
-  const manager = new AuthManager({ secret: SECRET, baseUrl: BASE, dataEngine: engine as never } as never);
+  const manager = new AuthManager({ secret: SECRET, baseUrl: BASE, dataEngine: engine as never, ...extra } as never);
   const signedUp = await manager.handleRequest(new Request(`${AUTH}/sign-up/email`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', origin: BASE },
@@ -227,6 +227,56 @@ describe('[#42430] knob on (the one-hour default)', () => {
     });
     expect(((await r.read()) as any)?.session?.id, 'unseen until evicted: the bound the knob documents').toBe(r.sessionId);
     r.manager.evictSessionReads({ userId: r.userId });
+    expect(await r.read()).toBeNull();
+  }, 60_000);
+
+  it('a revoke and a user write inside engine.transaction are seen on the first request after the commit', async () => {
+    const r = await rig(undefined);
+    await r.read();
+    await (r.engine as any).transaction(async () => {
+      await r.engine.update('sys_user', { id: r.userId, name: 'In a unit' }, SYS as never);
+    });
+    expect(((await r.read()) as any)?.user?.name).toBe('In a unit');
+    await (r.engine as any).transaction(async () => {
+      await r.engine.update('sys_session', {
+        id: r.sessionId, revoked_at: new Date(), expires_at: new Date(Date.now() - 1000), revoke_reason: 'test',
+      }, SYS as never);
+    });
+    expect(await r.read()).toBeNull();
+  }, 60_000);
+
+  it('an idle verdict on the held row is confirmed on the store: another instance\'s heartbeat keeps the session', async () => {
+    const r = await rig(undefined, { sessionIdleTimeoutMinutes: 30 });
+    await r.read();
+    const realNow = Date.now;
+    const t0 = realNow();
+    // 40 minutes on: this process's held row says idle, but another instance
+    // stamped the store a minute ago (a driver write, below this engine).
+    vi.spyOn(Date, 'now').mockImplementation(() => t0 + 40 * 60_000);
+    try {
+      await (r.driver as any).update('sys_session', r.sessionId, { last_activity_at: new Date(t0 + 39 * 60_000).toISOString() });
+      const answer: any = await r.read();
+      expect(answer?.session?.id).toBe(r.sessionId);
+      const row: any = await r.engine.findOne('sys_session', { where: { id: r.sessionId }, ...SYS } as never);
+      expect(row.revoked_at ?? null).toBeNull();
+    } finally {
+      Date.now = realNow;
+    }
+  }, 60_000);
+
+  it('a session idle on the store too is still revoked', async () => {
+    const r = await rig(undefined, { sessionIdleTimeoutMinutes: 30 });
+    await r.read();
+    const realNow = Date.now;
+    const t0 = realNow();
+    vi.spyOn(Date, 'now').mockImplementation(() => t0 + 40 * 60_000);
+    try {
+      await r.read();
+      const row: any = await r.engine.findOne('sys_session', { where: { id: r.sessionId }, ...SYS } as never);
+      expect(row.revoke_reason).toBe('idle_timeout');
+    } finally {
+      Date.now = realNow;
+    }
     expect(await r.read()).toBeNull();
   }, 60_000);
 });

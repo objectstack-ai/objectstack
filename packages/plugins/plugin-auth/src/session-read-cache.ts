@@ -47,7 +47,9 @@
  *    process (better-auth's adapter writes with `engine.insert` / `update` /
  *    `delete`, and so does every platform control). A write ENTERING the
  *    chain evicts the entries it can change and blocks storing a read that
- *    overlapped it; when it settles it evicts again. A write naming one row
+ *    overlapped it; when it settles it evicts again, and — inside a unit of
+ *    work, where the row changes only at commit — it keeps blocking until
+ *    the unit commits and then evicts a third time. A write naming one row
  *    by id evicts that row's entries; one naming a user's sessions
  *    (`where.user_id`) or a token evicts those; any other predicate evicts
  *    every entry. That covers sign-out, revoke (`revoked_at` / a past
@@ -87,6 +89,14 @@ export const SESSION_READ_CACHE_TTL_ENV = 'OS_AUTH_SESSION_READ_CACHE_TTL_MS';
 
 /** Entries per cache (one cache per auth manager, so per kernel). */
 export const SESSION_READ_CACHE_MAX_ENTRIES = 10_000;
+
+/**
+ * How long a write that settled inside an open unit of work keeps its targets
+ * unserved while that unit has neither committed nor been seen to roll back.
+ * A rolled-back unit never reports (the engine drops its after-commit work),
+ * so the hold lapses here; holding is always safe, it only costs hits.
+ */
+export const SESSION_READ_PENDING_COMMIT_MAX_MS = 600_000;
 
 /** Per-target write marks kept before they are folded into one "all" mark. */
 const WRITE_MARKS_MAX = 10_000;
@@ -257,12 +267,16 @@ export class SessionReadCache {
   private readonly userMarks = new Map<string, number>();
   private readonly tokenMarks = new Map<string, number>();
   private readonly inflight = new Map<number, SessionReadTarget>();
+  /** Writes that settled inside a unit of work not yet committed: target and when it settled. */
+  private readonly pendingCommit = new Map<number, { target: SessionReadTarget; at: number }>();
   private nextWrite = 0;
+  private readonly afterCommit: ((body: () => void) => void) | undefined;
 
-  constructor(options: { ttlMs: number; maxEntries?: number; now?: () => number }) {
+  constructor(options: { ttlMs: number; maxEntries?: number; now?: () => number; afterCommit?: (body: () => void) => void }) {
     this.ttlMs = options.ttlMs;
     this.maxEntries = options.maxEntries ?? SESSION_READ_CACHE_MAX_ENTRIES;
     this.now = options.now ?? (() => Date.now());
+    this.afterCommit = options.afterCommit;
   }
 
   /** Entries held, for tests. */
@@ -392,11 +406,37 @@ export class SessionReadCache {
       try {
         await next();
       } finally {
+        // Inside a unit of work the row changes at COMMIT, not here: until
+        // the unit commits, a read on another connection still sees the old
+        // row. So the target stays unserved and unstored past this point,
+        // and is evicted and marked again once the unit commits
+        // (`ObjectQL#runAfterOpenUnitsCommit`; with no unit open it runs at
+        // once). A rolled-back unit never reports; its hold lapses after
+        // SESSION_READ_PENDING_COMMIT_MAX_MS.
+        this.holdUntilCommit(write, target);
         this.inflight.delete(write);
         this.mark(target);
         this.drop(target);
       }
     };
+  }
+
+  private holdUntilCommit(write: number, target: SessionReadTarget): void {
+    if (!this.afterCommit) return;
+    this.pendingCommit.set(write, { target, at: this.now() });
+    let ran = false;
+    const settle = () => {
+      if (ran) return;
+      ran = true;
+      this.pendingCommit.delete(write);
+      this.mark(target);
+      this.drop(target);
+    };
+    try {
+      this.afterCommit(settle);
+    } catch {
+      settle();
+    }
   }
 
   private refresh(sessionId: string, value: unknown): void {
@@ -447,6 +487,16 @@ export class SessionReadCache {
 
   private blockedByInflight(entry: Entry): boolean {
     for (const target of this.inflight.values()) if (matches(target, entry)) return true;
+    if (this.pendingCommit.size > 0) {
+      const now = this.now();
+      for (const [write, pending] of this.pendingCommit) {
+        if (now - pending.at >= SESSION_READ_PENDING_COMMIT_MAX_MS) {
+          this.pendingCommit.delete(write);
+          continue;
+        }
+        if (matches(pending.target, entry)) return true;
+      }
+    }
     return false;
   }
 
@@ -512,7 +562,14 @@ export function createSessionReadCache(options: SessionReadCacheOptions): Sessio
   if (!engine || typeof engine !== 'object') return undefined;
   const register = (engine as { registerMiddleware?: unknown }).registerMiddleware;
   if (typeof register !== 'function') return undefined;
-  const cache = new SessionReadCache({ ttlMs, maxEntries: options.maxEntries, now: options.now });
+  // [#42430] The engine's after-commit seam, so a write inside a unit of work
+  // evicts again when the unit commits. An engine without it (a test double)
+  // holds nothing past the write's own settle.
+  const runAfterCommit = (engine as { runAfterOpenUnitsCommit?: unknown }).runAfterOpenUnitsCommit;
+  const afterCommit = typeof runAfterCommit === 'function'
+    ? (body: () => void) => (runAfterCommit as (b: () => void) => void).call(engine, body)
+    : undefined;
+  const cache = new SessionReadCache({ ttlMs, maxEntries: options.maxEntries, now: options.now, afterCommit });
   try {
     for (const object of [SESSION_OBJECT, USER_OBJECT]) {
       (register as (fn: Middleware, o: { object: string }) => void).call(engine, cache.middlewareFor(object), { object });

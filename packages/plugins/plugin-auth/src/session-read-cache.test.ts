@@ -10,6 +10,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  SESSION_READ_PENDING_COMMIT_MAX_MS,
   SESSION_READ_CACHE_TTL_ENV,
   SESSION_READ_CACHE_TTL_MS,
   asksFreshSessionRead,
@@ -311,5 +312,77 @@ describe("the host's out-of-process eviction", () => {
     fill();
     cache.evict();
     expect(cache.size).toBe(0);
+  });
+});
+
+describe('a write inside a unit of work (the row changes at commit)', () => {
+  /** The engine's after-commit seam, as `ObjectQL#runAfterOpenUnitsCommit` behaves with a unit open. */
+  function unitEngine() {
+    const engine = fakeEngine() as ReturnType<typeof fakeEngine> & { runAfterOpenUnitsCommit(body: () => void): void };
+    let queue: Array<() => void> | undefined;
+    engine.runAfterOpenUnitsCommit = (body) => (queue ? queue.push(body) : body());
+    return {
+      engine,
+      open() { queue = []; },
+      commit() { const q = queue ?? []; queue = undefined; for (const b of q) b(); },
+      rollback() { queue = undefined; },
+    };
+  }
+
+  it('a read between the write and the commit is neither served nor stored; after the commit the next read reads afresh', async () => {
+    let now = 1_000_000;
+    const unit = unitEngine();
+    const cache = createSessionReadCache({ engine: unit.engine, ttlMs: 3_600_000, now: () => now })!;
+    cache.store(cache.open('tok-1'), row({ expires_at: new Date(now + 86_400_000) }), 's1', 'u1');
+    unit.open();
+    // A deactivation written inside a transaction: settled, not committed.
+    await unit.engine.write('sys_user', { operation: 'update', data: { id: 'u1', banned: true } });
+    expect(cache.serve('tok-1')).toBeUndefined();
+    // Another request reads on another connection and still sees the pre-commit row.
+    const between = cache.open('tok-1');
+    cache.store(between, row({ expires_at: new Date(now + 86_400_000) }), 's1', 'u1');
+    expect(cache.serve('tok-1'), 'a pre-commit read is never stored').toBeUndefined();
+    unit.commit();
+    // A read that opened before the commit and lands after it is refused too.
+    cache.store(between, row({ expires_at: new Date(now + 86_400_000) }), 's1', 'u1');
+    expect(cache.serve('tok-1')).toBeUndefined();
+    // The next read after the commit is stored.
+    cache.store(cache.open('tok-1'), row({ expires_at: new Date(now + 86_400_000) }), 's1', 'u1');
+    expect(cache.serve('tok-1')).toBeDefined();
+  });
+
+  it('a revoke in a unit holds that session only; others keep being served', async () => {
+    const unit = unitEngine();
+    const cache = createSessionReadCache({ engine: unit.engine, ttlMs: 60_000 })!;
+    cache.store(cache.open('tok-1'), row(), 's1', 'u1');
+    cache.store(cache.open('tok-2'), row({ id: 's2' }), 's2', 'u1');
+    unit.open();
+    await unit.engine.write('sys_session', { operation: 'update', data: { id: 's1', revoked_at: new Date() } });
+    cache.store(cache.open('tok-1'), row(), 's1', 'u1');
+    expect(cache.serve('tok-1')).toBeUndefined();
+    expect(cache.serve('tok-2')).toBeDefined();
+    unit.commit();
+  });
+
+  it('a rolled-back unit holds its targets until the bound lapses, then serving resumes', async () => {
+    let now = 1_000_000;
+    const unit = unitEngine();
+    const cache = createSessionReadCache({ engine: unit.engine, ttlMs: 3_600_000, now: () => now })!;
+    unit.open();
+    await unit.engine.write('sys_user', { operation: 'update', data: { id: 'u1', name: 'x' } });
+    unit.rollback();
+    cache.store(cache.open('tok-1'), row({ expires_at: new Date(now + 86_400_000) }), 's1', 'u1');
+    expect(cache.serve('tok-1')).toBeUndefined();
+    now += SESSION_READ_PENDING_COMMIT_MAX_MS;
+    cache.store(cache.open('tok-1'), row({ expires_at: new Date(now + 86_400_000) }), 's1', 'u1');
+    expect(cache.serve('tok-1')).toBeDefined();
+  });
+
+  it('with no unit open the seam runs at once and nothing is held', async () => {
+    const unit = unitEngine();
+    const cache = createSessionReadCache({ engine: unit.engine, ttlMs: 60_000 })!;
+    await unit.engine.write('sys_user', { operation: 'update', data: { id: 'u1', name: 'x' } });
+    cache.store(cache.open('tok-1'), row(), 's1', 'u1');
+    expect(cache.serve('tok-1')).toBeDefined();
   });
 });
