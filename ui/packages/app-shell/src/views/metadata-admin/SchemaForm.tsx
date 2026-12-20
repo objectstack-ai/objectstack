@@ -241,6 +241,16 @@ const KNOWN_PASSTHROUGH_WIDGETS = new Set<string>([
 ]);
 
 /**
+ * The name {@link inferWidget} gives every `type: 'object'` schema by shape
+ * alone. No widget registers it: it names the engine's own nested form, so an
+ * object that has no properties to draw (a map of free values, such as a
+ * navigation entry's `params`) falls to a plain JSON box, never to the
+ * announced "no custom renderer" fallback, which is for a widget name an author
+ * wrote (objectstack#41740).
+ */
+const INFERRED_OBJECT_WIDGET = 'object-fields';
+
+/**
  * A union member that is ITSELF nothing but a union — no `type`, no
  * `properties`, just `oneOf` / `anyOf`. Such a member accepts exactly what its
  * own members accept, so {@link unionMembers} lists those in its place.
@@ -607,7 +617,7 @@ function inferWidget(
     if (type === 'array' && schema.items?.type === 'object') return 'master-detail';
     
     // Object → object-fields
-    if (type === 'object') return 'object-fields';
+    if (type === 'object') return INFERRED_OBJECT_WIDGET;
     
     // Boolean → switch
     if (type === 'boolean') return 'switch';
@@ -1002,7 +1012,9 @@ export function resolveFieldFace({
     if (isObjectForm(effective)) return { kind: 'nested-form', effective };
     const rows = objectRowSchema(effective);
     if (rows) return { kind: 'object-rows', effective, itemSchema: rows };
-    if (!KNOWN_PASSTHROUGH_WIDGETS.has(widget)) return { kind: 'raw-json', hint: widget };
+    if (!KNOWN_PASSTHROUGH_WIDGETS.has(widget) && widget !== INFERRED_OBJECT_WIDGET) {
+      return { kind: 'raw-json', hint: widget };
+    }
   }
 
   // 3. The builtin scalar chain. Each of these branches spreads the host id onto
