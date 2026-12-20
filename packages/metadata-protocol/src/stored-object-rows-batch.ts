@@ -88,9 +88,10 @@ export function storedObjectRowsBatch<R extends StoredRowLike>(
 }
 
 /**
- * The served body of a row the batch answers, with each notice warned as the
- * one-row read warns it; `undefined` for a row the batch does not answer (the
- * door converts that one alone).
+ * The served body of a row the batch answers, with each notice warned; the
+ * remedy names the stored pass only, since a Studio save reads one row and
+ * loses the move (#42201 L1 delta N1). `undefined` for a row the batch does
+ * not answer (the door converts that one alone).
  */
 export function servedFromStoredBatch<R extends StoredRowLike>(
   batch: ReadonlyMap<R, StoredObjectBatchEntry>,
@@ -101,8 +102,10 @@ export function servedFromStoredBatch<R extends StoredRowLike>(
   for (const n of entry.notices) {
     console.warn(
       `[Protocol] stored object/${String(row.name ?? '<unnamed>')} carries a pre-protocol shape; `
-      + `${n.message} The row itself is unchanged — re-save it (Studio edit → save, or run `
-      + `"os migrate meta --stored --apply") to persist the canonical shape.`,
+      + `${n.message} The row itself is unchanged, and this move spans two rows (the child that gives the value `
+      + `and the parent that receives it): run "os migrate meta --stored --apply" to persist it on both. Do not `
+      + `re-save either row in Studio first: Studio reads one row at a time, so a save of the child drops the `
+      + `value before the parent holds it, and a save of the parent does not carry it.`,
     );
   }
   return entry.item;

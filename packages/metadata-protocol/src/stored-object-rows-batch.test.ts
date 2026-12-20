@@ -53,6 +53,12 @@ describe('storedObjectRowsBatch', () => {
     });
     expect((servedFromStoredBatch(batch, c) as any).fields.order).toEqual({ type: 'master_detail', reference: 'sb_order' });
     expect(servedFromStoredBatch(batch, other)).toBeUndefined();
+    const lines = (console.warn as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((c) => String(c[0]));
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) {
+      expect(line).toContain('run "os migrate meta --stored --apply" to persist it on both');
+      expect(line).not.toContain('Studio edit → save');
+    }
   });
 
   it('no placing group: nothing moves, so the batch answers no row', () => {
