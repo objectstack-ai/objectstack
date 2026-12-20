@@ -25,6 +25,12 @@
  * names the Setup page holding the full findings: Setup, Notifications,
  * Notification Events, spelled in each locale with the labels the Setup app's
  * own pack serves (`@objectstack/platform-objects`, `apps/translations/*.ts`).
+ * [S43, ruling A] It also carries the two sentences the install door of a
+ * paired customization package adds to a refusal of an adjustment naming
+ * content the app installed here lacks (`securityPairInstallVersionGap*`):
+ * the door answers the English record, which `@objectstack/cloud-connection`
+ * holds as `PAIR_VERSION_GAP_MESSAGES` (a test there pins the two equal), and
+ * names the catalog key beside it for every other locale.
  *
  * HAND-AUTHORED. The English record is the one source: each descriptor's
  * fallback IS its entry here, so the catalog and the fallback cannot drift.
@@ -174,6 +180,10 @@ export const enUpgradeReportTopicMessages = {
     "This upgrade changes it compared with the installed version, so the upgrade needs your acknowledgement of it.",
   securityAccessUpgradeAdjustmentAcknowledgeUnchanged:
     "It is unchanged from the installed version, so it needs no acknowledgement.",
+  securityPairInstallVersionGapNewer:
+    "This customization was made on version {{madeOn}} of the app; version {{installed}} is installed here and does not have {{missing}}. Upgrade the app first, to {{madeOn}} or later.",
+  securityPairInstallVersionGapMissing:
+    "The app version installed here ({{installed}}) does not have {{missing}}, which this customization points at. Upgrade the app first, to a version that has it.",
 } as const satisfies Messages;
 
 /** One text id of the catalog. */
@@ -292,6 +302,10 @@ export const zhCNUpgradeReportTopicMessages: LocaleMessages = {
     '与已安装的版本相比，本次升级改变了它，因此升级需要你的确认。',
   securityAccessUpgradeAdjustmentAcknowledgeUnchanged:
     '它与已安装的版本相比没有变化，因此无需确认。',
+  securityPairInstallVersionGapNewer:
+    '这份定制是在应用 {{madeOn}} 版本上做的；这里安装的是 {{installed}} 版本，没有 {{missing}}。请先把应用升级到 {{madeOn}} 或更高版本。',
+  securityPairInstallVersionGapMissing:
+    '这里安装的应用版本（{{installed}}）没有这份定制指向的 {{missing}}。请先把应用升级到包含它的版本。',
 };
 
 export const zhHantUpgradeReportTopicMessages: LocaleMessages = {
@@ -405,6 +419,10 @@ export const zhHantUpgradeReportTopicMessages: LocaleMessages = {
     '與已安裝的版本相比，本次升級改變了它，因此升級需要你的確認。',
   securityAccessUpgradeAdjustmentAcknowledgeUnchanged:
     '它與已安裝的版本相比沒有變化，因此不需確認。',
+  securityPairInstallVersionGapNewer:
+    '這份自訂是在應用程式 {{madeOn}} 版本上做的；這裡安裝的是 {{installed}} 版本，沒有 {{missing}}。請先將應用程式升級到 {{madeOn}} 或更新的版本。',
+  securityPairInstallVersionGapMissing:
+    '這裡安裝的應用程式版本（{{installed}}）沒有這份自訂指向的 {{missing}}。請先將應用程式升級到包含它的版本。',
 };
 
 export const jaJPUpgradeReportTopicMessages: LocaleMessages = {
@@ -523,6 +541,10 @@ export const jaJPUpgradeReportTopicMessages: LocaleMessages = {
     'インストール済みのバージョンと比べてこのアップグレードで変わるため、アップグレードにはあなたの確認が必要です。',
   securityAccessUpgradeAdjustmentAcknowledgeUnchanged:
     'インストール済みのバージョンから変わっていないため、確認は不要です。',
+  securityPairInstallVersionGapNewer:
+    'このカスタマイズはアプリのバージョン {{madeOn}} で作成されました。ここにインストールされているのはバージョン {{installed}} で、{{missing}} がありません。先にアプリを {{madeOn}} 以降にアップグレードしてください。',
+  securityPairInstallVersionGapMissing:
+    'ここにインストールされているアプリのバージョン（{{installed}}）には、このカスタマイズが指す {{missing}} がありません。先にアプリをそれを含むバージョンにアップグレードしてください。',
 };
 
 export const esESUpgradeReportTopicMessages: LocaleMessages = {
@@ -644,6 +666,10 @@ export const esESUpgradeReportTopicMessages: LocaleMessages = {
     'Esta actualización lo cambia respecto de la versión instalada, por lo que la actualización necesita su confirmación.',
   securityAccessUpgradeAdjustmentAcknowledgeUnchanged:
     'No cambia respecto de la versión instalada, por lo que no necesita confirmación.',
+  securityPairInstallVersionGapNewer:
+    'Esta personalización se hizo en la versión {{madeOn}} de la aplicación; aquí está instalada la versión {{installed}}, que no tiene {{missing}}. Actualice primero la aplicación a {{madeOn}} o posterior.',
+  securityPairInstallVersionGapMissing:
+    'La versión de la aplicación instalada aquí ({{installed}}) no tiene {{missing}}, a lo que apunta esta personalización. Actualice primero la aplicación a una versión que lo tenga.',
 };
 
 export const frUpgradeReportTopicMessages: LocaleMessages = {
@@ -765,6 +791,10 @@ export const frUpgradeReportTopicMessages: LocaleMessages = {
     'Cette mise à niveau le modifie par rapport à la version installée ; elle nécessite donc votre confirmation.',
   securityAccessUpgradeAdjustmentAcknowledgeUnchanged:
     'Il est inchangé par rapport à la version installée ; il ne nécessite donc aucune confirmation.',
+  securityPairInstallVersionGapNewer:
+    'Cette personnalisation a été faite sur la version {{madeOn}} de l’application ; la version {{installed}} est installée ici et ne contient pas {{missing}}. Mettez d’abord l’application à niveau vers {{madeOn}} ou une version ultérieure.',
+  securityPairInstallVersionGapMissing:
+    'La version de l’application installée ici ({{installed}}) ne contient pas {{missing}}, que vise cette personnalisation. Mettez d’abord l’application à niveau vers une version qui le contient.',
 };
 
 export const ptBRUpgradeReportTopicMessages: LocaleMessages = {
@@ -886,6 +916,10 @@ export const ptBRUpgradeReportTopicMessages: LocaleMessages = {
     "Esta atualização o altera em relação à versão instalada, por isso a atualização precisa da sua confirmação.",
   securityAccessUpgradeAdjustmentAcknowledgeUnchanged:
     "Ele não mudou em relação à versão instalada, por isso não precisa de confirmação.",
+  securityPairInstallVersionGapNewer:
+    'Esta personalização foi feita na versão {{madeOn}} do aplicativo; a versão {{installed}} está instalada aqui e não tem {{missing}}. Atualize primeiro o aplicativo para {{madeOn}} ou posterior.',
+  securityPairInstallVersionGapMissing:
+    'A versão do aplicativo instalada aqui ({{installed}}) não tem {{missing}}, para o qual esta personalização aponta. Atualize primeiro o aplicativo para uma versão que o tenha.',
 };
 
 export const deUpgradeReportTopicMessages: LocaleMessages = {
@@ -1007,6 +1041,10 @@ export const deUpgradeReportTopicMessages: LocaleMessages = {
     'Dieses Upgrade ändert sie gegenüber der installierten Version, daher benötigt das Upgrade Ihre Bestätigung.',
   securityAccessUpgradeAdjustmentAcknowledgeUnchanged:
     'Sie ist gegenüber der installierten Version unverändert und benötigt daher keine Bestätigung.',
+  securityPairInstallVersionGapNewer:
+    'Diese Anpassung wurde mit Version {{madeOn}} der App erstellt; hier ist Version {{installed}} installiert, der {{missing}} fehlt. Aktualisieren Sie zuerst die App auf {{madeOn}} oder neuer.',
+  securityPairInstallVersionGapMissing:
+    'Der hier installierten App-Version ({{installed}}) fehlt {{missing}}, worauf diese Anpassung verweist. Aktualisieren Sie zuerst die App auf eine Version, die es enthält.',
 };
 
 export const ruUpgradeReportTopicMessages: LocaleMessages = {
@@ -1128,6 +1166,10 @@ export const ruUpgradeReportTopicMessages: LocaleMessages = {
     'Это обновление изменяет её по сравнению с установленной версией, поэтому обновлению требуется ваше подтверждение.',
   securityAccessUpgradeAdjustmentAcknowledgeUnchanged:
     'Она не изменилась по сравнению с установленной версией, поэтому подтверждение не требуется.',
+  securityPairInstallVersionGapNewer:
+    'Эта настройка сделана в версии приложения {{madeOn}}; здесь установлена версия {{installed}}, в которой нет {{missing}}. Сначала обновите приложение до версии {{madeOn}} или новее.',
+  securityPairInstallVersionGapMissing:
+    'В установленной здесь версии приложения ({{installed}}) нет {{missing}}, на что указывает эта настройка. Сначала обновите приложение до версии, в которой это есть.',
 };
 
 export const koUpgradeReportTopicMessages: LocaleMessages = {
@@ -1247,6 +1289,10 @@ export const koUpgradeReportTopicMessages: LocaleMessages = {
     "이 업그레이드는 설치된 버전과 비교해 이 항목을 변경하므로 업그레이드에 확인이 필요합니다.",
   securityAccessUpgradeAdjustmentAcknowledgeUnchanged:
     "설치된 버전과 비교해 변경되지 않았으므로 확인이 필요하지 않습니다.",
+  securityPairInstallVersionGapNewer:
+    '이 사용자 지정은 앱 버전 {{madeOn}}에서 만들어졌습니다. 여기에는 버전 {{installed}}이(가) 설치되어 있으며 {{missing}}이(가) 없습니다. 먼저 앱을 {{madeOn}} 이상으로 업그레이드하세요.',
+  securityPairInstallVersionGapMissing:
+    '여기에 설치된 앱 버전({{installed}})에는 이 사용자 지정이 가리키는 {{missing}}이(가) 없습니다. 먼저 앱을 이를 포함하는 버전으로 업그레이드하세요.',
 };
 
 export const arUpgradeReportTopicMessages: LocaleMessages = {
@@ -1367,4 +1413,8 @@ export const arUpgradeReportTopicMessages: LocaleMessages = {
     'تغيّر هذه الترقية هذا العنصر مقارنةً بالإصدار المثبّت، لذا تحتاج الترقية إلى تأكيدك.',
   securityAccessUpgradeAdjustmentAcknowledgeUnchanged:
     'لم يتغيّر هذا العنصر مقارنةً بالإصدار المثبّت، لذا لا يحتاج إلى تأكيد.',
+  securityPairInstallVersionGapNewer:
+    'أُجري هذا التخصيص على الإصدار {{madeOn}} من التطبيق؛ والإصدار المثبّت هنا هو {{installed}} ولا يحتوي على {{missing}}. رقِّ التطبيق أولًا إلى {{madeOn}} أو أحدث.',
+  securityPairInstallVersionGapMissing:
+    'لا يحتوي إصدار التطبيق المثبّت هنا ({{installed}}) على {{missing}} الذي يشير إليه هذا التخصيص. رقِّ التطبيق أولًا إلى إصدار يحتوي عليه.',
 };

@@ -17,7 +17,15 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { planCustomizationPairInstall } from './marketplace-install-local-customization-pair.js';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+    PAIR_VERSION_GAP_MESSAGES,
+    pairVersionGapNotice,
+    pairVersionGaps,
+    planCustomizationPairInstall,
+    type PairInstalledApp,
+} from './marketplace-install-local-customization-pair.js';
 
 const OVERRIDES = { package: 'com.example.showcase', basedOn: '0.1.0' };
 
@@ -193,5 +201,101 @@ describe('planCustomizationPairInstall — the items of an exported pair', () =>
         expect(plan.ok, JSON.stringify(plan)).toBe(true);
         if (!plan.ok) return;
         expect(plan.items.filter((i) => i.type === 'permission_extension')).toEqual([]);
+    });
+});
+
+// [S43, ruling A] An adjustment that names content the app installed here
+// lacks is refused as before; the refusal names the version gap. The door
+// reads, against the real engine, in `…-customization-pair-install.test.ts`.
+describe('pairVersionGaps / pairVersionGapNotice — what the installed app lacks, and the sentence', () => {
+    /** The app at 4.0.0: object `crm_account` (field `name`), set `crm_sales_user`, position `crm_rep`. */
+    const app: PairInstalledApp = {
+        version: '4.0.0',
+        hasObject: (n) => n === 'crm_account',
+        hasField: (o, f) => o === 'crm_account' && f === 'name',
+        hasPermissionSet: (n) => n === 'crm_sales_user',
+        hasPosition: (n) => n === 'crm_rep',
+    };
+
+    it('names a set, a cell\'s object and field, a position, an added set and an extended object the app lacks', () => {
+        const gaps = pairVersionGaps({
+            permissionExtensions: [
+                { extend: 'crm_forecast_user', package: 'com.example.crm', basedOn: '4.1.0', objects: { crm_forecast: { allowRead: true } } },
+                { extend: 'crm_sales_user', package: 'com.example.crm', basedOn: '4.1.0', fields: { 'crm_account.tier': { readable: false } } },
+            ],
+            positionExtensions: [{ extend: 'crm_manager', addSets: [{ name: 'crm_forecast_user', package: 'com.example.crm' }] }],
+            objectExtensions: [{ extend: 'crm_forecast', sharingModel: 'private' }],
+        }, app);
+        expect(gaps).toEqual([
+            { type: 'object_extension', name: 'crm_forecast', path: 'objectExtensions[0]', missing: ['crm_forecast'] },
+            { type: 'permission_extension', name: 'crm_forecast_user', path: 'permissionExtensions[0]', missing: ['crm_forecast_user', 'crm_forecast'], basedOn: '4.1.0' },
+            { type: 'permission_extension', name: 'crm_sales_user', path: 'permissionExtensions[1]', missing: ['crm_account.tier'], basedOn: '4.1.0' },
+            { type: 'position_extension', name: 'crm_manager', path: 'positionExtensions[0]', missing: ['crm_manager', 'crm_forecast_user'] },
+        ]);
+    });
+
+    it('CONTROL: rows naming only what the app has are no gap', () => {
+        expect(pairVersionGaps({
+            permissionExtensions: [{ extend: 'crm_sales_user', package: 'com.example.crm', basedOn: '4.1.0', objects: { crm_account: { allowExport: false } }, fields: { 'crm_account.name': { editable: false } } }],
+            positionExtensions: [{ extend: 'crm_rep', addSets: [{ name: 'crm_sales_user' }] }],
+            objectExtensions: [{ extend: 'crm_account', sharingModel: 'private' }],
+        }, app)).toEqual([]);
+    });
+
+    it('CONTROL: a row made on the installed version or an older one names what the app dropped, which no upgrade brings back', () => {
+        const row = (basedOn: string) => ({ permissionExtensions: [{ extend: 'crm_forecast_user', package: 'com.example.crm', basedOn }] });
+        expect(pairVersionGaps(row('4.0.0'), app)).toEqual([]);
+        expect(pairVersionGaps(row('3.9.2'), app)).toEqual([]);
+        expect(pairVersionGaps(row('4.0.1'), app)).toHaveLength(1);
+    });
+
+    it('a row made on a newer version: the sentence names both versions, what is missing, and to upgrade first', () => {
+        const notice = pairVersionGapNotice(pairVersionGaps({
+            permissionExtensions: [
+                { extend: 'crm_forecast_user', package: 'com.example.crm', basedOn: '4.1.0' },
+                { extend: 'crm_pipeline_user', package: 'com.example.crm', basedOn: '4.2.0' },
+            ],
+        }, app), app.version)!;
+        expect(notice).toMatchObject({
+            installedVersion: '4.0.0',
+            madeOnVersion: '4.2.0',
+            key: 'messages.securityPairInstallVersionGapNewer',
+            params: { installed: '4.0.0', madeOn: '4.2.0', missing: "'crm_forecast_user', 'crm_pipeline_user'" },
+        });
+        expect(notice.describe).toBe('This customization was made on version 4.2.0 of the app; version 4.0.0 is installed '
+            + "here and does not have 'crm_forecast_user', 'crm_pipeline_user'. Upgrade the app first, to 4.2.0 or later.");
+    });
+
+    it('a row that records no version: the sentence says the installed version lacks it, and to upgrade first', () => {
+        const notice = pairVersionGapNotice(pairVersionGaps({ objectExtensions: [{ extend: 'crm_forecast', sharingModel: 'private' }] }, app), '4.0.0')!;
+        expect(notice.key).toBe('messages.securityPairInstallVersionGapMissing');
+        expect(notice).not.toHaveProperty('madeOnVersion');
+        expect(notice.describe).toBe("The app version installed here (4.0.0) does not have 'crm_forecast', which this "
+            + 'customization points at. Upgrade the app first, to a version that has it.');
+    });
+
+    it('CONTROL: no gap, no notice', () => {
+        expect(pairVersionGapNotice([], '4.0.0')).toBeUndefined();
+    });
+
+    // The door answers the English record it holds; the catalog of
+    // `@objectstack/plugin-security` holds every locale under the same ids.
+    // Read from that package's SOURCE, the file the bundle is built from.
+    it('the English sentences are the security catalog\'s, and all eleven locales carry both ids with the same holes', async () => {
+        const here = dirname(fileURLToPath(import.meta.url));
+        const catalogPath = resolve(here, '../../plugins/plugin-security/src/translations/upgrade-report-topics.ts');
+        const catalog = await import(pathToFileURL(catalogPath).href) as Record<string, Record<string, string>>;
+        const locales = Object.keys(catalog).filter((k) => k.endsWith('UpgradeReportTopicMessages'));
+        expect(locales).toHaveLength(11);
+        const holes = (text: string) => [...text.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).sort();
+        for (const [id, english] of Object.entries(PAIR_VERSION_GAP_MESSAGES)) {
+            expect(catalog.enUpgradeReportTopicMessages![id], id).toBe(english);
+            for (const locale of locales) {
+                const text = catalog[locale]![id];
+                expect(typeof text, `${locale} ${id}`).toBe('string');
+                expect(holes(text!), `${locale} ${id}`).toEqual(holes(english));
+                if (locale !== 'enUpgradeReportTopicMessages') expect(text, `${locale} ${id}`).not.toBe(english);
+            }
+        }
     });
 });

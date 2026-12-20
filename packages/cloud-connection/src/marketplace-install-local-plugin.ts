@@ -390,11 +390,15 @@ import {
     type SeedOwnerStampResult,
 } from './marketplace-install-local-seed-owner.js';
 import {
+    isVersionGapItem,
     pairReplacedAdjustments,
     pairReplacedAdjustmentsSentence,
+    pairVersionGapNoticeOf,
     planCustomizationPairInstall,
     type PairInstallItem,
     type PairInstallSubject,
+    type PairInstalledAppRegistry,
+    type PairVersionGapNotice,
 } from './marketplace-install-local-customization-pair.js';
 import {
     INSTALL_RENAME_PLANNER_SERVICE,
@@ -6791,6 +6795,12 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *     'publish'` and the pair as its package — the save door a Studio edit
      *     takes, which judges each item as it judges that edit.
      *
+     * [S43, ruling A] An adjustment that names content the app installed here
+     * lacks (a pair made on a newer version) is refused as before, never held
+     * dormant; the refusal of step 1, or of step 4 for that item, also names the
+     * version gap and says to upgrade the app first (`details.versionGap`,
+     * `pairVersionGapNoticeOf`).
+     *
      * A write the save door refuses answers failure, never success, naming the
      * item, with the save's own code and status. A pair THIS install created
      * is deleted again (its ensure and every write undone), so nothing of the
@@ -6826,15 +6836,20 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             c.json({ success: false, error: { code, message, ...(details ? { details } : {}) } }, status as any);
 
         // 1. The body, converted forward, walked into its items.
+        let ql: PackageWritabilityEngine | undefined;
+        try { ql = ctx.getService<PackageWritabilityEngine>('objectql'); } catch { /* no data engine */ }
         const converted = flattenPackageBody(this.convertPackageBodyForward(ctx, manifest));
+        // [S43, ruling A] What the body's adjustments name that the app
+        // installed here lacks: a refusal below says so, and to upgrade first.
+        const versionGap = pairVersionGapNoticeOf(ql?.registry as PairInstalledAppRegistry | undefined, baseId, converted);
         const plan = planCustomizationPairInstall(converted);
         if (!plan.ok) {
             const shown = plan.problems.slice(0, 5).join('; ');
             return refuse(UNRUNNABLE_REFUSAL_STATUS, UNRUNNABLE_REFUSAL_CODE,
                 `Package '${manifestId}' cannot be installed as the paired customization package of '${baseId}': `
                 + `${shown}${plan.problems.length > 5 ? ` (+${plan.problems.length - 5} more)` : ''}. Nothing was installed `
-                + 'or written.',
-                { problems: [...plan.problems] });
+                + `or written.${versionGap ? ` ${versionGap.describe}` : ''}`,
+                { problems: [...plan.problems], ...(versionGap ? { versionGap } : {}) });
         }
 
         // 2. The managed install's 2d and 2e, before any write.
@@ -6852,8 +6867,6 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         }
 
         // 3. The pair here: declared as the ensure door writes it, writable.
-        let ql: PackageWritabilityEngine | undefined;
-        try { ql = ctx.getService<PackageWritabilityEngine>('objectql'); } catch { /* no data engine */ }
         const getInstalled = (id: string) => ql?.registry?.getPackage?.(id);
         const manifestRefusal = customizationPairManifestRefusal(declaredPackageManifest(converted), getInstalled);
         if (manifestRefusal !== undefined) {
@@ -6976,6 +6989,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 );
                 return this.pairInstallWriteFailure(c, ctx, remove.bind(protocol), {
                     manifestId, baseId, created, userId, err, failed: entry, written, notWritten,
+                    ...(isVersionGapItem(versionGap, entry) ? { versionGap } : {}),
                 });
             }
         }
@@ -7239,9 +7253,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             failed: PairInstallItem;
             written: ReadonlyArray<{ type: string; name: string }>;
             notWritten: ReadonlyArray<{ type: string; name: string }>;
+            /** [S43, ruling A] The failed item names content the app installed here lacks. */
+            versionGap?: PairVersionGapNotice;
         },
     ): Promise<Response> => {
-        const { manifestId, baseId, created, userId, err, failed, written, notWritten } = args;
+        const { manifestId, baseId, created, userId, err, failed, written, notWritten, versionGap } = args;
         const resolved = resolveThrownHttpError(err, 500);
         // The caller logged the save's own words at `error` before handing
         // the failure here, so the fallback's promise of a log line holds.
@@ -7278,12 +7294,14 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             error: {
                 code: resolved.code,
                 message: `Package '${manifestId}' was not installed into the pair of '${baseId}': ${failed.type} `
-                    + `'${failed.name}' (\`${failed.path}\`) could not be written — ${reason.replace(/[.\s]+$/, '')}. ${outcome}`,
+                    + `'${failed.name}' (\`${failed.path}\`) could not be written — ${reason.replace(/[.\s]+$/, '')}. ${outcome}`
+                    + (versionGap ? ` ${versionGap.describe}` : ''),
                 details: {
                     failed: { type: failed.type, name: failed.name, path: failed.path },
                     written: [...written],
                     notWritten: [...notWritten],
                     ...(details ? { cause: details } : {}),
+                    ...(versionGap ? { versionGap } : {}),
                 },
             },
         }, resolved.status as any);

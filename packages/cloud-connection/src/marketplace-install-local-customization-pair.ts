@@ -74,6 +74,19 @@
  * does not carry the same value. {@link pairReplacedAdjustments} names each
  * one before anything is written; the door logs them and lists them in its
  * answer. The two other adjustment rows never travel here (refused above).
+ *
+ * ## When an adjustment names what the installed app lacks (S43, ruling A)
+ *
+ * A pair made on a newer version of the app can name content the version
+ * installed here does not have: a permission set or position, a cell's object
+ * or field, the object an extension extends. It is refused as before, never
+ * held dormant: a permission set's or position's adjustment by the planner
+ * here, an extension of an absent object by the save door. The refusal also
+ * says why ({@link pairVersionGapNoticeOf}): the installed version, the
+ * version the row was made on when it records one (`basedOn`), what is
+ * missing, and to upgrade the app first. The sentence is the catalog's
+ * (`messages.<id>`, every locale), and the refusal's `details.versionGap`
+ * carries it with its key and holes.
  */
 
 import {
@@ -85,6 +98,7 @@ import { pluralToSingular } from '@objectstack/spec/shared';
 import { ITEM_KEY_DISCRIMINATORS, itemDiscriminator } from '@objectstack/metadata-core';
 import { ASSEMBLED_VIEW_ITEMS_KEY, deriveViewContainerObject, isAggregatedViewContainer } from '@objectstack/spec/ui';
 import { CUSTOM_ACCESS_KEYS } from '@objectstack/spec/data';
+import { appAccessSideOf } from '@objectstack/core';
 
 /**
  * The collection a pair's object extensions travel in, and the metadata type
@@ -311,4 +325,235 @@ export function pairReplacedAdjustmentsSentence(pairId: string, replaced: readon
         + `${c.incoming === undefined || c.incoming === null ? 'not set' : String(c.incoming)}`).join(', ')})`);
     return `The install replaces ${replaced.length} access adjustment(s) '${pairId}' holds here with the package's: `
         + `${listed.join('; ')}. The package's row is saved whole over the one held here; review the result in Setup.`;
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// The version gap (S43, ruled A: refused as before, the refusal says why)
+// ─────────────────────────────────────────────────────────────────────
+
+/**
+ * What the app installed here holds, as {@link pairVersionGaps} asks it: the
+ * installed version, and whether each kind of content an adjustment names is
+ * here. {@link pairInstalledAppOf} reads it off the engine registry.
+ */
+export interface PairInstalledApp {
+    /** The installed app's `manifest.version`. */
+    readonly version: string;
+    hasObject(name: string): boolean;
+    hasField(object: string, field: string): boolean;
+    hasPermissionSet(name: string): boolean;
+    hasPosition(name: string): boolean;
+}
+
+/** One adjustment of the body that names content the installed app does not have. */
+export interface PairVersionGap {
+    readonly type: typeof PAIR_OBJECT_EXTENSION_TYPE | typeof PAIR_PERMISSION_EXTENSION_TYPE | typeof PAIR_POSITION_EXTENSION_TYPE;
+    /** The row's target (`extend`). */
+    readonly name: string;
+    /** Where it sits in the body, e.g. `permissionExtensions[0]`. */
+    readonly path: string;
+    /** What the installed app lacks, as the row names it (a set, a position, an object, `object.field`). */
+    readonly missing: readonly string[];
+    /** The app version the row was written on (`basedOn`), when it records one. */
+    readonly basedOn?: string;
+}
+
+/** The numeric core of a version, or `undefined` when it has none. */
+function versionCore(version: unknown): [number, number, number] | undefined {
+    const match = typeof version === 'string' ? /^v?(\d+)\.(\d+)\.(\d+)/.exec(version) : null;
+    return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined;
+}
+
+/** `> 0` when `a` is newer than `b`, `undefined` when either cannot be compared. */
+function compareVersions(a: unknown, b: unknown): number | undefined {
+    const x = versionCore(a);
+    const y = versionCore(b);
+    if (!x || !y) return undefined;
+    return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+}
+
+const ADJUSTMENT_COLLECTIONS: ReadonlyArray<readonly [string, PairVersionGap['type']]> = [
+    [PAIR_OBJECT_EXTENSIONS_KEY, PAIR_OBJECT_EXTENSION_TYPE],
+    ['permissionExtensions', PAIR_PERMISSION_EXTENSION_TYPE],
+    ['positionExtensions', PAIR_POSITION_EXTENSION_TYPE],
+];
+
+/** What one adjustment row names that `app` does not have, in the row's order. */
+function missingOf(type: PairVersionGap['type'], row: Record<string, unknown>, target: string, app: PairInstalledApp): string[] {
+    const missing: string[] = [];
+    if (type === PAIR_OBJECT_EXTENSION_TYPE) {
+        if (!app.hasObject(target)) missing.push(target);
+        return missing;
+    }
+    if (type === PAIR_POSITION_EXTENSION_TYPE) {
+        if (!app.hasPosition(target)) missing.push(target);
+        for (const added of Array.isArray(row.addSets) ? row.addSets : []) {
+            const set = isPlainRecord(added) ? added.name : added;
+            if (typeof set === 'string' && set !== '' && !app.hasPermissionSet(set)) missing.push(set);
+        }
+        return missing;
+    }
+    if (!app.hasPermissionSet(target)) missing.push(target);
+    for (const object of isPlainRecord(row.objects) ? Object.keys(row.objects) : []) {
+        if (!app.hasObject(object)) missing.push(object);
+    }
+    for (const key of isPlainRecord(row.fields) ? Object.keys(row.fields) : []) {
+        const dot = key.indexOf('.');
+        if (dot <= 0) continue;
+        if (!app.hasField(key.slice(0, dot), key.slice(dot + 1))) missing.push(key);
+    }
+    return missing;
+}
+
+/**
+ * [S43, ruling A] Each access adjustment of a pair body — an object
+ * extension, a permission set's or a position's — that names content the app
+ * installed here does not have: what is missing, and the app version the row
+ * was written on when it records one. A row whose recorded version is not
+ * newer than the installed one names content the app no longer has, which no
+ * upgrade brings back, so it is not a version gap. Pure; a body the planner
+ * refuses for its shape is read as far as it can be.
+ */
+export function pairVersionGaps(body: Record<string, unknown>, app: PairInstalledApp): PairVersionGap[] {
+    const out: PairVersionGap[] = [];
+    for (const [key, type] of ADJUSTMENT_COLLECTIONS) {
+        const rows = body[key];
+        if (!Array.isArray(rows)) continue;
+        rows.forEach((row: unknown, index) => {
+            if (!isPlainRecord(row) || typeof row.extend !== 'string' || row.extend === '') return;
+            const basedOn = typeof row.basedOn === 'string' && row.basedOn !== '' ? row.basedOn : undefined;
+            if (basedOn !== undefined && (compareVersions(basedOn, app.version) ?? 1) <= 0) return;
+            const missing = missingOf(type, row, row.extend, app);
+            if (missing.length === 0) return;
+            out.push({ type, name: row.extend, path: `${key}[${index}]`, missing, ...(basedOn !== undefined ? { basedOn } : {}) });
+        });
+    }
+    return out;
+}
+
+/**
+ * The two sentences a version gap is said in, the catalog's English record
+ * (`@objectstack/plugin-security`, `translations/upgrade-report-topics.ts`,
+ * every locale there under the same ids; a test here pins the two equal).
+ */
+export const PAIR_VERSION_GAP_MESSAGES = {
+    securityPairInstallVersionGapNewer:
+        'This customization was made on version {{madeOn}} of the app; version {{installed}} is installed here and '
+        + 'does not have {{missing}}. Upgrade the app first, to {{madeOn}} or later.',
+    securityPairInstallVersionGapMissing:
+        'The app version installed here ({{installed}}) does not have {{missing}}, which this customization points at. '
+        + 'Upgrade the app first, to a version that has it.',
+} as const;
+
+/** The refusal's account of a version gap: the sentence, its catalog key and holes, and the gaps. */
+export interface PairVersionGapNotice {
+    readonly installedVersion: string;
+    /** The newest version a gap's row was written on, when any records one. */
+    readonly madeOnVersion?: string;
+    readonly gaps: readonly PairVersionGap[];
+    /** The catalog key (`messages.<id>`) the sentence is read at in another locale. */
+    readonly key: `messages.${keyof typeof PAIR_VERSION_GAP_MESSAGES}`;
+    readonly params: Readonly<Record<string, string>>;
+    readonly describe: string;
+}
+
+/** The notice for `gaps` on an app installed at `installedVersion`, or `undefined` when there is none. */
+export function pairVersionGapNotice(gaps: readonly PairVersionGap[], installedVersion: string): PairVersionGapNotice | undefined {
+    if (gaps.length === 0) return undefined;
+    const missing = [...new Set(gaps.flatMap((g) => g.missing))].map((m) => `'${m}'`).join(', ');
+    const madeOn = gaps
+        .map((g) => g.basedOn)
+        .filter((v): v is string => v !== undefined && (compareVersions(v, installedVersion) ?? 0) > 0)
+        .sort((a, b) => compareVersions(b, a) ?? 0)[0];
+    const id = madeOn !== undefined ? 'securityPairInstallVersionGapNewer' : 'securityPairInstallVersionGapMissing';
+    const params: Record<string, string> = { installed: installedVersion, missing, ...(madeOn !== undefined ? { madeOn } : {}) };
+    const describe = PAIR_VERSION_GAP_MESSAGES[id].replace(/\{\{(\w+)\}\}/g, (_, hole: string) => params[hole] ?? '');
+    return {
+        installedVersion,
+        ...(madeOn !== undefined ? { madeOnVersion: madeOn } : {}),
+        gaps: [...gaps],
+        key: `messages.${id}`,
+        params,
+        describe,
+    };
+}
+
+/** The engine registry members {@link pairInstalledAppOf} reads. */
+export interface PairInstalledAppRegistry {
+    getPackage?(id: string): { readonly manifest?: unknown } | undefined;
+    getObject?(name: string): unknown;
+    listItems?(type: string): readonly unknown[];
+}
+
+/** A field of an object body by name — a name-keyed record or a `name`-bearing array. */
+function objectHasField(object: unknown, field: string): boolean {
+    if (!isPlainRecord(object)) return false;
+    const fields = object.fields;
+    if (Array.isArray(fields)) return fields.some((f) => isPlainRecord(f) && f.name === field);
+    return isPlainRecord(fields) && Object.prototype.hasOwnProperty.call(fields, field);
+}
+
+/**
+ * The app `baseId` as installed here, read off the engine registry: its
+ * version, and its content beside everything else the registry serves (an
+ * adjustment may name another package's set or object). `undefined` when the
+ * app is not installed or records no version: there is no gap to name.
+ */
+export function pairInstalledAppOf(
+    registry: PairInstalledAppRegistry | undefined,
+    baseId: string,
+): PairInstalledApp | undefined {
+    const manifest = registry?.getPackage?.(baseId)?.manifest;
+    const version = isPlainRecord(manifest) ? manifest.version : undefined;
+    if (typeof version !== 'string' || version === '') return undefined;
+    const app = appAccessSideOf(manifest);
+    // A registry that cannot list a kind, or whose read throws, leaves that
+    // kind unjudged (`undefined`): no gap is named on a reading not made.
+    const listed = (type: string): Set<string> | undefined => {
+        if (typeof registry?.listItems !== 'function') return undefined;
+        try {
+            const items = registry.listItems(type) ?? [];
+            return new Set(items.flatMap((i) => (isPlainRecord(i) && typeof i.name === 'string' ? [i.name] : [])));
+        } catch { return undefined; }
+    };
+    const sets = listed('permission');
+    const positions = listed('position');
+    const judgesObjects = typeof registry?.getObject === 'function';
+    const objectOf = (name: string): unknown => {
+        let found: unknown;
+        try { found = registry?.getObject?.(name); } catch { return null; }
+        return isPlainRecord(found) ? found : app.objects.get(name);
+    };
+    return {
+        version,
+        hasObject: (name) => !judgesObjects || objectOf(name) !== undefined,
+        hasField: (object, field) => {
+            if (!judgesObjects) return true;
+            const found = objectOf(object);
+            return found === null || objectHasField(found, field);
+        },
+        hasPermissionSet: (name) => sets === undefined || app.permissionSets.has(name) || sets.has(name),
+        hasPosition: (name) => positions === undefined || app.positions.has(name) || positions.has(name),
+    };
+}
+
+/**
+ * [S43, ruling A] The version-gap notice of a pair body against the app
+ * `baseId` installed here — {@link pairVersionGaps} and
+ * {@link pairVersionGapNotice} over {@link pairInstalledAppOf} — or
+ * `undefined` when the body names nothing the app lacks, or the app is not
+ * installed here with a version.
+ */
+export function pairVersionGapNoticeOf(
+    registry: PairInstalledAppRegistry | undefined,
+    baseId: string,
+    body: Record<string, unknown>,
+): PairVersionGapNotice | undefined {
+    const app = pairInstalledAppOf(registry, baseId);
+    return app ? pairVersionGapNotice(pairVersionGaps(body, app), app.version) : undefined;
+}
+
+/** Is `item` one of the rows `notice` names? */
+export function isVersionGapItem(notice: PairVersionGapNotice | undefined, item: { type: string; name: string }): boolean {
+    return notice?.gaps.some((g) => g.type === item.type && g.name === item.name) === true;
 }

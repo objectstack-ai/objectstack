@@ -31,6 +31,9 @@ import { PROTOCOL_MAJOR, PROTOCOL_VERSION } from '@objectstack/spec/kernel';
 // The runtime binder the door's step 1d loads lazily — paid here, at module
 // top, never inside a clocked `it` (`scripts/check-test-source-alias.mjs`).
 import '@objectstack/runtime';
+import { ObjectKernel } from '@objectstack/core';
+import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
+import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
 import { installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
 import { LocalManifestSource } from './local-manifest-source.js';
@@ -607,5 +610,158 @@ describe('install-local — the organization customization package is installed 
         const res = await h.install(exportedOrg());
         expect(res.status).toBe(503);
         expectNoOrgCodeInstall(h);
+    });
+});
+
+// [S43, ruling A] A pair made on a newer version of the app names content the
+// version installed here does not have. It is refused as before, never held
+// dormant, and the refusal now says why: the installed version, the version
+// the row was made on when it records one, what is missing, and to upgrade the
+// app first. Over a REAL engine: the app is registered through ObjectQL's own
+// `manifest` service, the door reads the real `SchemaRegistry`, and each item
+// is judged by the real protocol's object-extension gate (the save door's).
+describe('[S43] install-local — an adjustment naming content the installed app lacks is refused, naming the version gap', () => {
+    const APP_BODY = {
+        id: BASE, namespace: 'showcase', version: '4.0.0', name: 'Showcase', type: 'app',
+        objects: [{ name: 'showcase_task', label: 'Task', fields: { title: { type: 'text', label: 'Title' } } }],
+        permissions: [{ name: 'showcase_user', label: 'User', objects: { showcase_task: { allowRead: true } } }],
+        positions: [{ name: 'showcase_rep', label: 'Rep', permissionSets: ['showcase_user'] }],
+    };
+    const kernels: ObjectKernel[] = [];
+    afterEach(async () => {
+        while (kernels.length) {
+            const k = kernels.pop()!;
+            if (k.getState() === 'running') await k.shutdown();
+        }
+    });
+
+    async function mountReal() {
+        const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false } as never);
+        kernels.push(kernel);
+        await kernel.use(new ObjectQLPlugin());
+        await kernel.bootstrap();
+        const ql = kernel.getService<ObjectQL>('objectql');
+        ql.registry.logLevel = 'silent';
+        await kernel.getService<{ register(m: unknown): Promise<unknown> }>('manifest').register(APP_BODY);
+        const gate = new ObjectStackProtocolImplementation(ql as never, () => new Map(), undefined) as unknown as {
+            objectExtensionItemRefusal(type: string, item: unknown, name: string, binding: string): Error | undefined;
+        };
+        const saved: Array<[string, string]> = [];
+        const routes = new Map<string, Handler>();
+        const rawApp = {
+            get: (p: string, h: Handler) => routes.set(`GET ${p}`, h),
+            post: (p: string, h: Handler) => routes.set(`POST ${p}`, h),
+            delete: (p: string, h: Handler) => routes.set(`DELETE ${p}`, h),
+        };
+        const hooks = new Map<string, any>();
+        const deletePackage = vi.fn(async () => ({ success: true, deletedCount: 0, failedCount: 0 }));
+        const services: Record<string, any> = {
+            manifest: { register: async () => undefined },
+            auth: installerAuthService(INSTALLER),
+            objectql: withInstallerGrants({
+                registry: ql.registry,
+                manifests: new Map(),
+                syncSchemas: async () => undefined,
+                convertPackageBodyForward: (body: unknown) => ql.convertPackageBodyForward(body),
+            }, INSTALLER),
+            protocol: {
+                ensureCustomizationPackage: async () => ({ basePackageId: BASE, packageId: PAIR, created: true, writable: true }),
+                // The save door's own judgement of an object extension, over the real registry.
+                saveMetaItem: async ({ type, name, item, packageId }: any) => {
+                    const refused = gate.objectExtensionItemRefusal(type, item, name, packageId);
+                    if (refused) throw refused;
+                    saved.push([type, name]);
+                    return { success: true };
+                },
+                deletePackage,
+            },
+        };
+        const ctx = {
+            hook: (e: string, h: any) => hooks.set(e, h),
+            getService: (name: string) => {
+                if (name === 'http-server') return { getRawApp: () => rawApp };
+                const svc = services[name];
+                if (svc === undefined) throw new Error(`no ${name}`);
+                return svc;
+            },
+            registerService: (name: string, svc: unknown) => { services[name] = svc; },
+            logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+        };
+        const plugin = new MarketplaceInstallLocalPlugin({ controlPlaneUrl: 'off', storageDir: dir });
+        await plugin.start(ctx as any);
+        await hooks.get('kernel:ready')?.();
+        return { ql, saved, deletePackage, install: (manifest: unknown) => routes.get(`POST ${ROUTE}`)!(makeC({ manifest })) };
+    }
+
+    const pair = (extra: Record<string, unknown>) => ({ ...exportedPair(extra), dependencies: { [BASE]: '^4' }, dashboards: [], viewItems: [] });
+
+    it('a permission set only 4.1.0 ships: refused before any write, naming 4.1.0, 4.0.0, the set and "upgrade the app first"', async () => {
+        const h = await mountReal();
+        const res = await h.install(pair({
+            permissionExtensions: [{ extend: 'showcase_forecast_user', package: BASE, basedOn: '4.1.0', objects: { showcase_task: { allowExport: false } } }],
+        }));
+        expect(res.status).toBe(422);
+        expect(res.payload.error.code).toBe('VALIDATION_ERROR');
+        expect(res.payload.error.message).toContain('Setup → Permission sets');
+        expect(res.payload.error.message).toContain('This customization was made on version 4.1.0 of the app; version 4.0.0 '
+            + "is installed here and does not have 'showcase_forecast_user'. Upgrade the app first, to 4.1.0 or later.");
+        expect(res.payload.error.details.versionGap).toMatchObject({
+            installedVersion: '4.0.0', madeOnVersion: '4.1.0', key: 'messages.securityPairInstallVersionGapNewer',
+            gaps: [{ type: 'permission_extension', name: 'showcase_forecast_user', missing: ['showcase_forecast_user'], basedOn: '4.1.0' }],
+        });
+        expect(h.saved).toEqual([]);
+    });
+
+    it('CONTROL: a permission set the installed app ships is refused for Setup only, with no version gap', async () => {
+        const h = await mountReal();
+        const res = await h.install(pair({
+            permissionExtensions: [{ extend: 'showcase_user', package: BASE, basedOn: '4.1.0', objects: { showcase_task: { allowExport: false } } }],
+        }));
+        expect(res.status).toBe(422);
+        expect(res.payload.error.message).toContain('Setup → Permission sets');
+        expect(res.payload.error.message).not.toContain('Upgrade the app first');
+        expect(res.payload.error.details).not.toHaveProperty('versionGap');
+    });
+
+    it('a position only a newer version ships (no recorded version): the refusal says 4.0.0 lacks it, and to upgrade first', async () => {
+        const h = await mountReal();
+        const res = await h.install(pair({ positionExtensions: [{ extend: 'showcase_manager', addSets: [{ name: 'showcase_user', package: BASE }] }] }));
+        expect(res.status).toBe(422);
+        expect(res.payload.error.message).toContain('Setup → Positions');
+        expect(res.payload.error.message).toContain("The app version installed here (4.0.0) does not have 'showcase_manager', "
+            + 'which this customization points at. Upgrade the app first, to a version that has it.');
+        expect(res.payload.error.details.versionGap.key).toBe('messages.securityPairInstallVersionGapMissing');
+    });
+
+    it('CONTROL: a position the installed app ships is refused for Setup only, with no version gap', async () => {
+        const h = await mountReal();
+        const res = await h.install(pair({ positionExtensions: [{ extend: 'showcase_rep', addSets: [{ name: 'showcase_user', package: BASE }] }] }));
+        expect(res.status).toBe(422);
+        expect(res.payload.error.message).toContain('Setup → Positions');
+        expect(res.payload.error.message).not.toContain('Upgrade the app first');
+        expect(res.payload.error.details).not.toHaveProperty('versionGap');
+    });
+
+    it('an extension of an object the installed app lacks: the save door refuses it, and the answer names the gap', async () => {
+        const h = await mountReal();
+        const res = await h.install(pair({ objectExtensions: [{ extend: 'showcase_forecast', fields: { region__c: { type: 'text', label: 'Region' } } }] }));
+        expect(res.status).toBe(400);
+        expect(res.payload.error.code).toBe('VALIDATION_ERROR');
+        expect(res.payload.error.message).toContain("no object named 'showcase_forecast' is registered");
+        expect(res.payload.error.message).toContain("The app version installed here (4.0.0) does not have 'showcase_forecast'");
+        expect(res.payload.error.message).toContain('Upgrade the app first');
+        expect(res.payload.error.details.versionGap.gaps).toEqual([
+            { type: 'object_extension', name: 'showcase_forecast', path: 'objectExtensions[0]', missing: ['showcase_forecast'] },
+        ]);
+        expect(h.saved).toEqual([]);
+        expect(h.deletePackage).toHaveBeenCalledTimes(1);
+    });
+
+    it('CONTROL: an extension of an object the installed app ships is written, with no gap', async () => {
+        const h = await mountReal();
+        const res = await h.install(pair({ objectExtensions: [{ extend: 'showcase_task', fields: { region__c: { type: 'text', label: 'Region' } } }] }));
+        expect(res.status, JSON.stringify(res.payload)).toBe(200);
+        expect(h.saved).toEqual([['object_extension', 'showcase_task']]);
+        expect(JSON.stringify(res.payload)).not.toContain('Upgrade the app first');
     });
 });
