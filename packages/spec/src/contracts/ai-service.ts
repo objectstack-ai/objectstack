@@ -1030,23 +1030,36 @@ export type ActionConfirmationApproveOutcome =
     };
 
 /**
- * The execution's own refusal or crash, as the action door answered it: the
- * status and the ADR-0112 error envelope members of `dispatchAction`'s
- * answer (`@objectstack/runtime`), relayed whole. A refused write is a `4xx`,
- * a crash a `5xx`. The approve route answers `httpStatus` with an envelope
- * whose `details` are these `details` plus `pendingAction`
+ * The execution's own refusal or crash. A refused write is a `4xx`, a crash a
+ * `5xx`. The approve route answers `httpStatus` with an envelope whose
+ * `details` are these `details` plus `pendingAction`
  * (`ApproveAiPendingActionFailureDetailsSchema`).
+ *
+ * Where it comes from, by how the execution ended:
+ *
+ * - **The action door answered** (`dispatchAction` / `dispatchActionResume`,
+ *   `@objectstack/runtime`, answered a status other than `200`): its status
+ *   and its envelope's `code`, `message`, `userMessage` and `details`. Other
+ *   envelope members are not carried, and `details` that are not an object
+ *   are left out.
+ * - **The execution threw, with no door answer** (an in-app item whose tool
+ *   call throws before or outside the door, say): a throw that declares its
+ *   own status and code keeps them, the rule `resolveThrownHttpError`
+ *   (`@objectstack/types`) implements; only a throw that declares none is
+ *   `500` `INTERNAL_ERROR`.
+ *
+ * ⛔ Never a status read out of the `error` sentence.
  */
 export interface ActionConfirmationFailure {
-    /** The HTTP status the action door answered: `4xx` for a refused write, `5xx` for a crash. */
+    /** The execution's HTTP status: `4xx` for a refused write, `5xx` for a crash. */
     httpStatus: number;
-    /** The semantic error code the action door answered (ADR-0112). */
+    /** The execution's semantic error code (ADR-0112). */
     code: string;
-    /** The action door's message. */
+    /** The execution's message. */
     message: string;
-    /** The producer-marked user-facing sentence, when the action door carried one. */
+    /** The producer-marked user-facing sentence, when the execution carried one. */
     userMessage?: string;
-    /** The action door's `error.details`, when it carried any. */
+    /** The execution's `error.details`, when they are an object. */
     details?: Record<string, unknown>;
 }
 

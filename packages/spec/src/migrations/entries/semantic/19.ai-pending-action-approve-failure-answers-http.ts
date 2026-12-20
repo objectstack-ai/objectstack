@@ -25,8 +25,11 @@ export const entry: SemanticMigration = {
     + '(`{ id, status: \'failed\', decided_by, decided_at }`) says the approval is spent. A raw `fetch` reads '
     + '`!res.ok` and `body.error.details.pendingAction`. A 2xx is `executed` or `held` only. Hosts: FROM `return { '
     + 'status: \'failed\', error }` TO `return { status: \'failed\', error, failure: { httpStatus, code, message, '
-    + 'userMessage, details } }` copied from the action door\'s answer (`dispatchAction` / `dispatchActionResume` '
-    + 'return it as `status` and `body.error`); the route answers `failure.httpStatus` with the error envelope '
+    + 'userMessage, details } }`: copied from the action door\'s answer where there is one (`dispatchAction` / '
+    + '`dispatchActionResume` return it as `status` and `body.error`; `details` only when they are an object); '
+    + 'where the execution threw with no door answer, a throw that declares its own status and code keeps them '
+    + '(`resolveThrownHttpError`, `@objectstack/types`) and only one that declares none is `500 INTERNAL_ERROR`; '
+    + 'never a status read out of the `error` sentence. The route answers `failure.httpStatus` with the error envelope '
     + 'whose `details` are `failure.details` plus `pendingAction`. Approving an item that is already `failed` does '
     + 'not run it again',
   reason:
