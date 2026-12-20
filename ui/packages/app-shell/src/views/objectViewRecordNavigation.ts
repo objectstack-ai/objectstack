@@ -397,6 +397,9 @@ export function useObjectViewRecordNavigation({
     // pointer presses (or a mouse rests on) a record's link, not after the
     // click (`recordOpenPrefetch.ts`). Only where the name opens the page in
     // this tab: a list that opens nothing, or opens a new tab, asks nothing.
+    // `drawer` above is "both faces": the NAME still opens the page (the
+    // drawer opens from the row's hover icon, which anticipates nothing), and
+    // a phone's `page` too, so every mode this gate admits is the page's ask.
     // Its inputs are read when it asks, never captured.
     const metadataStore = useContext(MetadataCtx);
     const warmRoute = () => warmRecordRouteObjects(metadataStore?.readObjectScope, objectDef.name);
