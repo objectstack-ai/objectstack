@@ -3049,8 +3049,6 @@ const es = {
     // objectstack#39920 — a saved calendar view's private subscription link.
     calendarSubscription: {
       button: 'Suscribirse al calendario',
-      warning: 'Este enlace es la llave: quien lo tenga puede leer estos eventos. No lo reenvíes. El enlace solo se muestra ahora. Si lo pierdes, restablécelo en Cuenta → Suscripciones de calendario.',
-      exists: 'Ya tienes un enlace para esta vista. Restablécelo para obtener uno nuevo; el anterior deja de funcionar al instante.',
     },
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.

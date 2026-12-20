@@ -22,9 +22,10 @@
  * Some of a language's strings are not in its pack: the `marketplace.*` group
  * is a lazy namespace (`../namespaces/marketplace/`), fetched when a
  * marketplace page mounts, and `console.developer.*` / `connectAgent.*` are
- * another (`../namespaces/developer/`), and `timesheet.*` a third
- * (`../namespaces/timesheet/`), so the console's eager `en` pack does not carry
- * them.
+ * another (`../namespaces/developer/`), `timesheet.*` a third
+ * (`../namespaces/timesheet/`) and `calendarSubscription.*` a fourth
+ * (`../namespaces/calendar-subscription/`), so the console's eager `en` pack
+ * does not carry them.
  * This door's two purposes both want every string, so each language it hands
  * out is its pack deep-merged with its catalogue from every such namespace:
  * the parity / drift suites keep walking the moved keys, and an app that makes
@@ -79,6 +80,17 @@ import esTimesheet from '../namespaces/timesheet/es.js';
 import ptBrTimesheet from '../namespaces/timesheet/pt-BR.js';
 import ruTimesheet from '../namespaces/timesheet/ru.js';
 import arTimesheet from '../namespaces/timesheet/ar.js';
+import enCalendarSubscription from '../namespaces/calendar-subscription/en.js';
+import zhHansCalendarSubscription from '../namespaces/calendar-subscription/zh-Hans.js';
+import zhHantCalendarSubscription from '../namespaces/calendar-subscription/zh-Hant.js';
+import jaCalendarSubscription from '../namespaces/calendar-subscription/ja.js';
+import koCalendarSubscription from '../namespaces/calendar-subscription/ko.js';
+import deCalendarSubscription from '../namespaces/calendar-subscription/de.js';
+import frCalendarSubscription from '../namespaces/calendar-subscription/fr.js';
+import esCalendarSubscription from '../namespaces/calendar-subscription/es.js';
+import ptBrCalendarSubscription from '../namespaces/calendar-subscription/pt-BR.js';
+import ruCalendarSubscription from '../namespaces/calendar-subscription/ru.js';
+import arCalendarSubscription from '../namespaces/calendar-subscription/ar.js';
 import type { PlatformLocaleTag } from '@objectstack/spec/system';
 
 export type { TranslationKeys } from './en.js';
@@ -92,13 +104,14 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
  * sides hold is a key defined twice, which no reader could resolve the same
  * way twice, and throws.
  */
-function complete<P extends object, M extends object, D extends object, T extends object>(
+function complete<P extends object, M extends object, D extends object, T extends object, C extends object>(
   pack: P,
   marketplace: M,
   developer: D,
   timesheet: T,
+  calendarSubscription: C,
   label: string,
-): P & M & D & T {
+): P & M & D & T & C {
   const merge = (into: Record<string, unknown>, from: Record<string, unknown>, at: string) => {
     const out: Record<string, unknown> = { ...into };
     for (const key of Object.keys(from)) {
@@ -115,8 +128,8 @@ function complete<P extends object, M extends object, D extends object, T extend
     return out;
   };
   let out = pack as Record<string, unknown>;
-  for (const partial of [marketplace, developer, timesheet]) out = merge(out, partial as Record<string, unknown>, '');
-  return out as P & M & D & T;
+  for (const partial of [marketplace, developer, timesheet, calendarSubscription]) out = merge(out, partial as Record<string, unknown>, '');
+  return out as P & M & D & T & C;
 }
 
 // Export names are JavaScript identifiers, not pack keys: `zh` is the zh-Hans
@@ -126,81 +139,92 @@ function complete<P extends object, M extends object, D extends object, T extend
 // Annotated rather than inferred: the inferred type spells the packs' literal
 // types out inline in the emitted declaration, which outgrew what tsc will
 // serialize (TS7056). Each `typeof` is emitted as a reference.
-export const en: typeof enPack & typeof enMarketplace & typeof enDeveloper & typeof enTimesheet = complete(
+export const en: typeof enPack & typeof enMarketplace & typeof enDeveloper & typeof enTimesheet & typeof enCalendarSubscription = complete(
   enPack,
   enMarketplace,
   enDeveloper,
   enTimesheet,
+  enCalendarSubscription,
   'en',
 );
-export const zh: typeof zhHansPack & typeof zhHansMarketplace & typeof zhHansDeveloper & typeof zhHansTimesheet = complete(
+export const zh: typeof zhHansPack & typeof zhHansMarketplace & typeof zhHansDeveloper & typeof zhHansTimesheet & typeof zhHansCalendarSubscription = complete(
   zhHansPack,
   zhHansMarketplace,
   zhHansDeveloper,
   zhHansTimesheet,
+  zhHansCalendarSubscription,
   'zh-Hans',
 );
-export const zhHant: typeof zhHantPack & typeof zhHantMarketplace & typeof zhHantDeveloper & typeof zhHantTimesheet = complete(
+export const zhHant: typeof zhHantPack & typeof zhHantMarketplace & typeof zhHantDeveloper & typeof zhHantTimesheet & typeof zhHantCalendarSubscription = complete(
   zhHantPack,
   zhHantMarketplace,
   zhHantDeveloper,
   zhHantTimesheet,
+  zhHantCalendarSubscription,
   'zh-Hant',
 );
-export const ja: typeof jaPack & typeof jaMarketplace & typeof jaDeveloper & typeof jaTimesheet = complete(
+export const ja: typeof jaPack & typeof jaMarketplace & typeof jaDeveloper & typeof jaTimesheet & typeof jaCalendarSubscription = complete(
   jaPack,
   jaMarketplace,
   jaDeveloper,
   jaTimesheet,
+  jaCalendarSubscription,
   'ja',
 );
-export const ko: typeof koPack & typeof koMarketplace & typeof koDeveloper & typeof koTimesheet = complete(
+export const ko: typeof koPack & typeof koMarketplace & typeof koDeveloper & typeof koTimesheet & typeof koCalendarSubscription = complete(
   koPack,
   koMarketplace,
   koDeveloper,
   koTimesheet,
+  koCalendarSubscription,
   'ko',
 );
-export const de: typeof dePack & typeof deMarketplace & typeof deDeveloper & typeof deTimesheet = complete(
+export const de: typeof dePack & typeof deMarketplace & typeof deDeveloper & typeof deTimesheet & typeof deCalendarSubscription = complete(
   dePack,
   deMarketplace,
   deDeveloper,
   deTimesheet,
+  deCalendarSubscription,
   'de',
 );
-export const fr: typeof frPack & typeof frMarketplace & typeof frDeveloper & typeof frTimesheet = complete(
+export const fr: typeof frPack & typeof frMarketplace & typeof frDeveloper & typeof frTimesheet & typeof frCalendarSubscription = complete(
   frPack,
   frMarketplace,
   frDeveloper,
   frTimesheet,
+  frCalendarSubscription,
   'fr',
 );
-export const es: typeof esPack & typeof esMarketplace & typeof esDeveloper & typeof esTimesheet = complete(
+export const es: typeof esPack & typeof esMarketplace & typeof esDeveloper & typeof esTimesheet & typeof esCalendarSubscription = complete(
   esPack,
   esMarketplace,
   esDeveloper,
   esTimesheet,
+  esCalendarSubscription,
   'es',
 );
-export const pt: typeof ptBrPack & typeof ptBrMarketplace & typeof ptBrDeveloper & typeof ptBrTimesheet = complete(
+export const pt: typeof ptBrPack & typeof ptBrMarketplace & typeof ptBrDeveloper & typeof ptBrTimesheet & typeof ptBrCalendarSubscription = complete(
   ptBrPack,
   ptBrMarketplace,
   ptBrDeveloper,
   ptBrTimesheet,
+  ptBrCalendarSubscription,
   'pt-BR',
 );
-export const ru: typeof ruPack & typeof ruMarketplace & typeof ruDeveloper & typeof ruTimesheet = complete(
+export const ru: typeof ruPack & typeof ruMarketplace & typeof ruDeveloper & typeof ruTimesheet & typeof ruCalendarSubscription = complete(
   ruPack,
   ruMarketplace,
   ruDeveloper,
   ruTimesheet,
+  ruCalendarSubscription,
   'ru',
 );
-export const ar: typeof arPack & typeof arMarketplace & typeof arDeveloper & typeof arTimesheet = complete(
+export const ar: typeof arPack & typeof arMarketplace & typeof arDeveloper & typeof arTimesheet & typeof arCalendarSubscription = complete(
   arPack,
   arMarketplace,
   arDeveloper,
   arTimesheet,
+  arCalendarSubscription,
   'ar',
 );
 

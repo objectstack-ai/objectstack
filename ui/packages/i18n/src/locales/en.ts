@@ -3643,8 +3643,6 @@ const en = {
     // objectstack#39920 — a saved calendar view's private subscription link.
     calendarSubscription: {
       button: 'Subscribe to calendar',
-      warning: 'Anyone with this link can read these events. Shown once.',
-      exists: 'You already have a link.',
     },
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.

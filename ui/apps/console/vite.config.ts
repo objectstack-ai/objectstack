@@ -1317,6 +1317,22 @@ export default defineConfig({
             { name: 'i18n-ns-timesheet-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]timesheet[\\/]ja\.ts$/, priority: 84 },
             { name: 'i18n-ns-timesheet-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]timesheet[\\/]ko\.ts$/, priority: 84 },
             //
+            // The `calendarSubscription` namespace: the calendar subscription dialog's
+            // strings (#39920), never in the packs. Every catalogue is `import()`ed by
+            // `packages/i18n/src/namespaces/calendar-subscription/index.ts` when the
+            // dialog opens, one group per catalogue.
+            { name: 'i18n-ns-calendar-subscription-en', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]en\.ts$/, priority: 84 },
+            { name: 'i18n-ns-calendar-subscription-zh-Hans', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]zh-Hans\.ts$/, priority: 84 },
+            { name: 'i18n-ns-calendar-subscription-zh-Hant', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]zh-Hant\.ts$/, priority: 84 },
+            { name: 'i18n-ns-calendar-subscription-es', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]es\.ts$/, priority: 84 },
+            { name: 'i18n-ns-calendar-subscription-ar', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]ar\.ts$/, priority: 84 },
+            { name: 'i18n-ns-calendar-subscription-fr', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]fr\.ts$/, priority: 84 },
+            { name: 'i18n-ns-calendar-subscription-pt-BR', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]pt-BR\.ts$/, priority: 84 },
+            { name: 'i18n-ns-calendar-subscription-ru', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]ru\.ts$/, priority: 84 },
+            { name: 'i18n-ns-calendar-subscription-de', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]de\.ts$/, priority: 84 },
+            { name: 'i18n-ns-calendar-subscription-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]ja\.ts$/, priority: 84 },
+            { name: 'i18n-ns-calendar-subscription-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]ko\.ts$/, priority: 84 },
+            //
             // ⛔ `i18n-runtime` takes `includeDependenciesRecursively: false`
             // for the reason `data-adapter` below does (objectui#9345, read out
             // there in full): it outranks `framework` (83 over 80), and since

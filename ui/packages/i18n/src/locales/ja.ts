@@ -2975,8 +2975,6 @@ const ja = {
     // objectstack#39920 — a saved calendar view's private subscription link.
     calendarSubscription: {
       button: 'カレンダーに登録',
-      warning: 'このリンクは鍵です。持っている人は誰でもこの予定を見られます。転送しないでください。リンクが表示されるのは今だけです。なくした場合は「アカウント → カレンダー登録」でリセットしてください。',
-      exists: 'このビューのリンクはすでにあります。リセットすると新しいリンクになり、古いリンクはすぐに使えなくなります。',
     },
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.

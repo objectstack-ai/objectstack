@@ -1415,6 +1415,9 @@ export const PACK_NAMESPACE_FRAMES = Object.freeze({
   ]),
   // `timesheet.*`, read under `ObjectTimesheet`'s own namespace frame.
   'packages/i18n/src/namespaces/timesheet/': Object.freeze(['packages/plugin-timesheet/src/']),
+  // objectstack#39920: `calendarSubscription.*`, read only by
+  // `views/CalendarSubscribeDialog.tsx`, under the dialog's own namespace frame.
+  'packages/i18n/src/namespaces/calendar-subscription/': Object.freeze(['packages/app-shell/src/views/']),
 });
 
 /** The pack-shaped namespace directories: the keys of {@link PACK_NAMESPACE_FRAMES}. */

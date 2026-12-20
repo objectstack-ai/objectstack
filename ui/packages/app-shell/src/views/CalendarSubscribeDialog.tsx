@@ -20,9 +20,11 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Skeleton,
 } from '@object-ui/components';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import { useObjectTranslation } from '@object-ui/i18n';
+import { useCalendarSubscriptionNamespace } from '@object-ui/i18n/namespaces/calendar-subscription';
 import { CalendarPlus, TriangleAlert } from 'lucide-react';
 import { CONFIGURED_SERVER_ORIGIN } from '../console/configuredServerOrigin.js';
 import { ResultField } from './ActionResultDialog.js';
@@ -92,6 +94,10 @@ export function CalendarSubscribeDialog({
   onClose,
 }: CalendarSubscribeButtonProps & { onClose: () => void }) {
   const { t } = useObjectTranslation();
+  // The namespace frame: no `calendarSubscription.*` key is read before its
+  // catalogue is resident in the page's language (the view-bar button's own
+  // label stays in the packs).
+  const namespace = useCalendarSubscriptionNamespace();
   const [step, setStep] = useState<Step>({ kind: 'idle' });
   const authFetch = useMemo(
     () => createAuthenticatedFetch({ sameOriginOnly: true, trustedOrigin: CONFIGURED_SERVER_ORIGIN }),
@@ -143,6 +149,17 @@ export function CalendarSubscribeDialog({
           <DialogDescription>{viewLabel}</DialogDescription>
         </DialogHeader>
 
+        {namespace.status === 'loading' ? (
+          <div className="space-y-3 py-2" data-testid="calendar-subscribe-namespace-loading" aria-busy="true">
+            <Skeleton className="h-12 w-full" />
+          </div>
+        ) : namespace.status === 'failed' ? (
+          <div className="flex justify-center py-4" data-testid="calendar-subscribe-namespace-failed">
+            <Button type="button" variant="outline" size="sm" onClick={namespace.retry}>
+              {t('common.retry', { defaultValue: 'Retry' })}
+            </Button>
+          </div>
+        ) : (
         <div className="space-y-4 py-2">
           <div
             role="note"
@@ -151,8 +168,9 @@ export function CalendarSubscribeDialog({
           >
             <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
-              {t('console.calendarSubscription.warning', {
-                defaultValue: 'Anyone with this link can read these events. Shown once.',
+              {t('calendarSubscription.warning', {
+                defaultValue:
+                  'This link is the key: anyone who has it can read these events. Don’t forward it. The link is shown only now. If you lose it, reset it under Account → Calendar subscriptions.',
               })}
             </span>
           </div>
@@ -186,8 +204,8 @@ export function CalendarSubscribeDialog({
 
           {step.kind === 'exists' ? (
             <p className="text-sm" data-testid="calendar-subscribe-exists">
-              {t('console.calendarSubscription.exists', {
-                defaultValue: 'You already have a link.',
+              {t('calendarSubscription.exists', {
+                defaultValue: 'You already have a link for this view. Reset it to get a new link; the old link stops working at once.',
               })}
             </p>
           ) : null}
@@ -198,6 +216,7 @@ export function CalendarSubscribeDialog({
             </p>
           ) : null}
         </div>
+        )}
 
         <DialogFooter>
           {step.kind === 'shown' ? (
@@ -209,13 +228,13 @@ export function CalendarSubscribeDialog({
               <Button type="button" variant="outline" onClick={onClose} disabled={working}>
                 {t('common.cancel', { defaultValue: 'Cancel' })}
               </Button>
-              {step.kind === 'exists' && step.id ? (
+              {namespace.status !== 'ready' ? null : step.kind === 'exists' && step.id ? (
                 <Button type="button" onClick={() => reset(step.id!)} data-testid="calendar-subscribe-reset">
-                  {t('common.reset', { defaultValue: 'Reset' })}
+                  {t('calendarSubscription.reset', { defaultValue: 'Reset link' })}
                 </Button>
               ) : step.kind !== 'exists' ? (
                 <Button type="button" onClick={create} disabled={working} data-testid="calendar-subscribe-create">
-                  {t('common.create', { defaultValue: 'Create' })}
+                  {t('calendarSubscription.create', { defaultValue: 'Get my link' })}
                 </Button>
               ) : null}
             </>

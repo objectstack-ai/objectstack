@@ -3132,8 +3132,6 @@ const zh = {
     // objectstack#39920 — a saved calendar view's private subscription link.
     calendarSubscription: {
       button: '订阅到日历',
-      warning: '链接就是钥匙：拿到它的人都能看到这些日程。别转发。链接只显示这一次。丢了的话，到“账户 → 日历订阅”里重置。',
-      exists: '你已经有这个视图的链接了。重置可以得到新链接，旧链接会立即失效。',
     },
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.

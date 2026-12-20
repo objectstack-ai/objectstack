@@ -2973,8 +2973,6 @@ const ko = {
     // objectstack#39920 — a saved calendar view's private subscription link.
     calendarSubscription: {
       button: '캘린더에 구독',
-      warning: '이 링크는 열쇠입니다. 링크를 가진 사람은 누구나 이 일정을 볼 수 있습니다. 전달하지 마세요. 링크는 지금만 표시됩니다. 잃어버렸다면 계정 → 캘린더 구독에서 재설정하세요.',
-      exists: '이 보기의 링크가 이미 있습니다. 재설정하면 새 링크를 받고, 이전 링크는 즉시 작동을 멈춥니다.',
     },
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.

@@ -3269,8 +3269,6 @@ const ar = {
     // objectstack#39920 — a saved calendar view's private subscription link.
     calendarSubscription: {
       button: 'الاشتراك في التقويم',
-      warning: 'هذا الرابط هو المفتاح: يستطيع أي شخص يملكه قراءة هذه الأحداث. لا تُعِد توجيهه. يظهر الرابط الآن فقط. إذا فقدته، فأعد تعيينه من الحساب ← اشتراكات التقويم.',
-      exists: 'لديك رابط لهذا العرض بالفعل. أعد تعيينه للحصول على رابط جديد؛ يتوقف الرابط القديم عن العمل فورًا.',
     },
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
