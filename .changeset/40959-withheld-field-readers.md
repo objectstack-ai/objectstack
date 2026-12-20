@@ -3,11 +3,15 @@
 '@objectstack/service-analytics': minor
 ---
 
-fix: a dataset, report or dashboard naming a field a disabled package adds saves, and its query tells a caller who may see that field which package to re-enable
+fix!: a dataset, report or dashboard naming a field a disabled package adds saves, and its query tells a caller who may see that field which package to re-enable
 
-Clause-②: yes (widening)
+Clause-②: yes (narrowing)
 Metadata-protocol: added
 Skills-docs: follow-up owed — #42138
+
+<!-- adr-0087: not-required (no-migration-prescription) no authorable key is removed or retyped, no save door refuses what it accepted and no stored item is rewritten; what narrows is one request position at the analytics query door, a duration measure's from and to, which is now judged like a measure's field, and a refused query has no rewritten form for an upgrader to apply: its author re-enables the package or points the measure at a field the served object carries -->
+
+**BREAKING:** an analytics query whose duration measure's `duration.from` or `duration.to` names a field a disabled package adds is refused `400 INVALID_FIELD` at the query door, as a measure's `field` is.
 
 Disabling a package that adds fields to another object through `objectExtensions` withholds those fields from the served object. Datasets, reports and dashboards saved while the package was on keep naming them, and re-enabling the package serves them again.
 
