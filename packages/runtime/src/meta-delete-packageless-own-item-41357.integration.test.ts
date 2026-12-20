@@ -340,3 +340,136 @@ describe('CONTROL: a flow delete naming no package answers as before', () => {
     }
   }
 });
+
+/**
+ * [#42012] The package-scoped types that open an environment overlay
+ * (`dashboard`, `report`, `email_template`) answer as page does.
+ *
+ * ## FROM (measured on `main` 13a9a5f8 over this file's composition)
+ *
+ * The own-item holders judgment left these types out, and the registry
+ * counted hr's row as a holder only when it was laid before crm's X
+ * registered. So the same state answered by registration order: crm's X
+ * registered first, the read naming no package served crm's item and the
+ * delete naming no package answered `200` with `reset: true` and removed
+ * hr's row; registered last, both answered `409` (on the environment kernel
+ * with hr's row saved through the door, the read served and the delete
+ * removed in both orders).
+ *
+ * ## TO (pinned here)
+ *
+ * The read and the delete naming no package answer `409 RESOURCE_CONFLICT`
+ * naming both packages in every cell, and hr's row stays.
+ *
+ * ## CONTROLs
+ *
+ *  - the read naming hr serves hr's item, the read naming crm crm's, and the
+ *    delete naming hr removes hr's row;
+ *  - a delete naming no package where hr alone holds the name removes hr's
+ *    row, as before;
+ *  - crm's own customization of X (a row bound to crm) and the
+ *    environment's overlay of X (a package-unbound row) are no second
+ *    holder: the read naming no package serves it.
+ */
+const OVERLAY_TYPES: readonly string[] = REGISTRY
+  .filter((entry) => entry.allowEnvironmentOverlay === true && (PACKAGE_SCOPED_TYPES as readonly string[]).includes(entry.type))
+  .map((entry) => entry.type);
+const OVERLAY_BODY: Record<string, Row> = {
+  report: { dataset: 'qa_probe_dataset', values: ['qa_count'] },
+};
+const overlayBodyOf = (type: string, label: string): Row => ({ ...bodyOf(type, X, label), ...(OVERLAY_BODY[type] ?? {}) });
+
+/** {@link composition} with {@link overlayBodyOf}'s bodies. */
+async function overlayComposition(type: string, order: Order | 'shipped by nobody', setup: Setup, environmentId: string | undefined) {
+  const p = await boot(newDir(), { protocolEnvironmentId: environmentId });
+  const ship = () => p.engine.registry.registerItem(type as any, overlayBodyOf(type, 'Shipped by crm') as any, 'name' as any, CRM);
+  const install = (id: string, namespace: string) => p.protocol.installPackage({ manifest: { id, name: namespace, version: '1.0.0', type: 'app', namespace } } as any);
+  await install(CRM, 'crm');
+  if (order === 'shipped first') ship();
+  await install(HR, 'hr');
+  if (setup === 'saved through the door') {
+    await (p.protocol as any).saveMetaItem({ type, name: X, item: overlayBodyOf(type, 'hr own'), packageId: HR });
+  } else {
+    await (p.engine as any).insert('sys_metadata', {
+      type, name: X, package_id: HR, metadata: JSON.stringify(overlayBodyOf(type, 'hr own')), state: 'active', version: 1,
+    }, { context: { isSystem: true } });
+    await (p.protocol as any).loadMetaFromDb();
+  }
+  if (order === 'shipped last') ship();
+  expect(await p.metadataRows({ name: X }), 'precondition: hr holds its own X').toEqual([`${type}/${X}@${HR}`]);
+  return p;
+}
+
+/** The read's answer: the served item's label and package, or a refusal's `code`, `status` and `message`. */
+const settleRead = (run: Promise<unknown>): Promise<Answer & { label?: unknown; packageId?: unknown }> => run.then(
+  (ok: any) => ({ label: ok?.item?.label, packageId: ok?.item?._packageId }),
+  (err: any) => ({ code: err?.code, status: err?.status, message: String(err?.message) }),
+);
+
+describe('[#42012] a dashboard, report or email_template read or delete naming no package, beside another namespace\'s shipped item, is refused naming both packages in every registration order', () => {
+  it('the derived set is exactly the package-scoped types that open an environment overlay (a derivation that went empty would pin nothing)', () => {
+    expect([...OVERLAY_TYPES].sort()).toEqual(['dashboard', 'email_template', 'report']);
+  });
+  for (const type of OVERLAY_TYPES) {
+    for (const [kernel, environmentId] of KERNELS) {
+      for (const order of ORDERS) {
+        for (const setup of SETUPS) {
+          it(`${type} · ${kernel} · ${order} · hr's row ${setup}: read and delete 409 naming crm and hr, hr's row stays`, async () => {
+            const p = await overlayComposition(type, order, setup, environmentId);
+
+            expectRefusedNamingBoth(await settleRead((p.protocol as any).getMetaItem({ type, name: X })));
+            expectRefusedNamingBoth(await settle((p.protocol as any).deleteMetaItem({ type, name: X })));
+            expect(await p.metadataRows({ name: X })).toEqual([`${type}/${X}@${HR}`]);
+          }, 60_000);
+        }
+      }
+    }
+  }
+});
+
+describe('[#42012] CONTROL: naming the package reads and deletes that package\'s item, for the overlay types', () => {
+  for (const type of OVERLAY_TYPES) {
+    for (const [kernel, environmentId] of KERNELS) {
+      for (const order of ORDERS) {
+        it(`${type} · ${kernel} · ${order} · hr's row saved through the door: ?package=hr serves hr's, ?package=crm crm's, delete naming hr removes hr's row`, async () => {
+          const p = await overlayComposition(type, order, 'saved through the door', environmentId);
+
+          expect(await settleRead((p.protocol as any).getMetaItem({ type, name: X, packageId: HR }))).toMatchObject({ label: 'hr own' });
+          expect(await settleRead((p.protocol as any).getMetaItem({ type, name: X, packageId: CRM }))).toMatchObject({ label: 'Shipped by crm' });
+          expect(await settle((p.protocol as any).deleteMetaItem({ type, name: X, packageId: HR }))).toMatchObject({ success: true });
+          expect(await p.metadataRows({ name: X })).toEqual([]);
+        }, 60_000);
+      }
+    }
+  }
+});
+
+describe('[#42012] CONTROL: an overlay-type delete naming no package where hr alone holds the name removes hr\'s row, as before', () => {
+  for (const type of OVERLAY_TYPES) {
+    for (const [kernel, environmentId] of KERNELS) {
+      it(`${type} · ${kernel} · nothing ships X: success, hr's row gone`, async () => {
+        const p = await overlayComposition(type, 'shipped by nobody', 'saved through the door', environmentId);
+
+        expect(await settle((p.protocol as any).deleteMetaItem({ type, name: X }))).toEqual({ success: true, reset: true });
+        expect(await p.metadataRows({ name: X })).toEqual([]);
+      }, 60_000);
+    }
+  }
+});
+
+describe('[#42012] CONTROL: crm\'s customization and the environment\'s overlay of a shipped overlay-type item are no second holder', () => {
+  for (const type of OVERLAY_TYPES) {
+    for (const [kernel, environmentId] of KERNELS) {
+      for (const [row, packageId] of [['crm\'s customization (bound to crm)', CRM], ['the environment\'s overlay (package-unbound)', undefined]] as const) {
+        it(`${type} · ${kernel} · ${row}: the read naming no package serves it`, async () => {
+          const p = await boot(newDir(), { protocolEnvironmentId: environmentId });
+          await p.protocol.installPackage({ manifest: { id: CRM, name: 'crm', version: '1.0.0', type: 'app', namespace: 'crm' } } as any);
+          p.engine.registry.registerItem(type as any, overlayBodyOf(type, 'Shipped by crm') as any, 'name' as any, CRM);
+          await (p.protocol as any).saveMetaItem({ type, name: X, item: overlayBodyOf(type, 'customized'), ...(packageId ? { packageId } : {}) });
+
+          expect(await settleRead((p.protocol as any).getMetaItem({ type, name: X }))).toMatchObject({ label: 'customized' });
+        }, 60_000);
+      }
+    }
+  }
+});
