@@ -140,6 +140,8 @@ export class HomeCurrencyChangedError extends Error {
 export class HomeCurrencyRecord {
   /** Each key's record as last read or written here; `null`: none. */
   private readonly known = new Map<string, string | null>();
+  /** A key being recorded: uses that land meanwhile share it. */
+  private readonly recording = new Map<string, Promise<string | undefined>>();
   private hooked: HomeCurrencyRecordEngine | undefined;
 
   constructor(
@@ -228,7 +230,17 @@ export class HomeCurrencyRecord {
   }
 
   /** Record the code in force for one key, once; answers the recorded code, `undefined` when none is in force. */
-  private async recordFirstUse(organizationId: string | null): Promise<string | undefined> {
+  private recordFirstUse(organizationId: string | null): Promise<string | undefined> {
+    const key = homeCurrencyRecordKey(organizationId);
+    let running = this.recording.get(key);
+    if (!running) {
+      running = this.recordOnce(organizationId).finally(() => this.recording.delete(key));
+      this.recording.set(key, running);
+    }
+    return running;
+  }
+
+  private async recordOnce(organizationId: string | null): Promise<string | undefined> {
     const existing = await this.recorded(organizationId);
     if (existing !== undefined) return existing;
     const inForce = await this.host.getCascade('localization', 'currency', organizationId === null ? {} : { tenantId: organizationId });
@@ -314,8 +326,9 @@ export class HomeCurrencyRecord {
     const later = (work: () => Promise<void>, failed: string) => {
       const run = () => work().catch((err: any) => (this.opts.logger?.error ?? this.opts.logger?.warn)?.call(this.opts.logger,
         `SettingsServicePlugin: ${failed} (${err?.message ?? err}); the next boot records or drops it.`));
-      if (typeof engine.runAfterOpenUnitsCommit === 'function') engine.runAfterOpenUnitsCommit(() => void run());
-      else return run();
+      if (typeof engine.runAfterOpenUnitsCommit !== 'function') return run();
+      engine.runAfterOpenUnitsCommit(() => void run());
+      return Promise.resolve();
     };
     const organizationOf = (row: unknown): string | null | undefined =>
       !isRecord(row) || !('organization_id' in row) ? undefined : isUnset(row.organization_id) ? null : String(row.organization_id);
@@ -330,8 +343,8 @@ export class HomeCurrencyRecord {
     }, { packageId: HOME_CURRENCY_RECORD_HOOK_PACKAGE });
     engine.registerHook('afterDelete', async (context) => {
       const ctx = isRecord(context) ? context : {};
-      const organizationId = organizationOf(ctx.previous) ?? organizationOf(ctx.result);
-      if (organizationId === undefined) return;
+      // A deleted row that names no organization belongs to none.
+      const organizationId = organizationOf(ctx.previous) ?? organizationOf(ctx.result) ?? null;
       await later(async () => {
         if (!(await this.isKeyUsed(engine, organizationId))) await this.lift(organizationId, 'its last exchange rate was deleted');
       }, `the home-currency record of ${whoOf(organizationId).toLowerCase()} was not dropped after its last exchange rate was deleted`);
