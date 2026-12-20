@@ -236,13 +236,26 @@ describe('[ADR-0168 D3.3] a field the app\'s set does not name follows its objec
     };
     const readOnlyNotes = () => ({ ...salesUserAsShipped(), fields: { [NOTES]: { readable: true, editable: false } } });
 
-    it('read-only on an editable account: saved and locked; again: unchanged; the cell deleted: a widening, then editable again', async () => {
+    it('read-only on an editable account: a first entry, confirmed, saved and locked; again: unchanged; the cell deleted: a widening, then editable again', async () => {
         const rig = await bootAdjustmentRig();
         expect(holderEdits(await rig.served(SALES_USER))).toBe(true);
 
-        const save = await rig.put(SALES_USER, { permissionSet: readOnlyNotes(), note: 'notes are written by the account team' });
+        // A first entry for an undeclared field that votes read asks to confirm.
+        const ask = await rig.put(SALES_USER, { permissionSet: readOnlyNotes(), note: 'notes are written by the account team' });
+        expect(ask.response?.status, JSON.stringify(ask.response?.body)).toBe(400);
+        expect(ask.response?.body?.error?.code).toBe('VALIDATION_FAILED');
+        expect(ask.response?.body?.error?.details?.widened).toEqual([
+            expect.objectContaining({ kind: 'field', target: NOTES, cell: 'readable', to: true }),
+        ]);
+        expect(await rig.rows()).toEqual([]);
+        expect(holderEdits(await rig.served(SALES_USER))).toBe(true);
+
+        const save = await rig.put(SALES_USER, { permissionSet: readOnlyNotes(), confirmWidening: true, note: 'notes are written by the account team' });
         expect(save.response?.status, JSON.stringify(save.response?.body)).toBe(200);
-        expect(save.response?.body?.data).toMatchObject({ outcome: 'saved', widened: [], confirmationRequired: false });
+        expect(save.response?.body?.data).toMatchObject({
+            outcome: 'saved', confirmationRequired: false,
+            widened: [expect.objectContaining({ kind: 'field', target: NOTES, cell: 'readable', to: true })],
+        });
         expect(save.response?.body?.data?.extension?.fields).toEqual({ [NOTES]: { editable: false } });
         expect((await rig.rows())[0]!.body.fields).toEqual({ [NOTES]: { editable: false } });
         expect(holderEdits(await rig.served(SALES_USER))).toBe(false);
