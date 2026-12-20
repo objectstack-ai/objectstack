@@ -154,6 +154,30 @@ describe('totalField requires amountField — the D2 conversion, past its fixtur
     expect(JSON.stringify(out)).toContain('"amountField":"line_total"');
   });
 
+  it('[#41948] at rest, the `amount` fallback is written only where the child declares an `amount` field; over sources, as before', () => {
+    const fk = { type: 'master_detail', reference: 'crm_invoice' };
+    const stackOf = (fields: Record<string, unknown>) => ({
+      objects: [{ name: 'crm_invoice_line', fields: { invoice: fk, ...fields } }],
+      pages: [page([{ type: 'object-master-detail-form', properties: { objectName: 'crm_invoice', details: [{ childObject: 'crm_invoice_line', totalField: 'total' }] } }])],
+    });
+    const at = (stack: Record<string, unknown>, atRest: boolean) => {
+      const notices: ConversionApplication[] = [];
+      const todos: ConversionTodoDetail[] = [];
+      const out = conversion().apply(structuredClone(stack), (n) => notices.push(n), { atRest, reportTodo: (t) => todos.push(t) });
+      return { out, notices, todos };
+    };
+    const noAmount = stackOf({ line_total: { type: 'currency' } });
+    const rest = at(noAmount, true);
+    expect(rest.out).toEqual(noAmount);
+    expect(rest.notices).toEqual([]);
+    expect(rest.todos.map((t) => t.path)).toEqual(['pages[0].regions[0].components[0].properties.details[0].totalField']);
+    expect(JSON.stringify(at(stackOf({ amount: { type: 'currency' } }), true).out)).toContain('"amountField":"amount"');
+    // Over sources (`os migrate meta`, no `atRest`) the child is the authored one, so its FK is read as written.
+    const sources = at(noAmount, false);
+    expect(sources.todos).toEqual([]);
+    expect(JSON.stringify(sources.out)).toContain('"amountField":"amount"');
+  });
+
   describe('[#41948] an extension of the child in the stack can move the summed column', () => {
     const objects = [{ name: 'crm_invoice_line', fields: { invoice: { type: 'lookup', reference: 'crm_invoice' }, amount: { type: 'currency' } } }];
     const form = (entry: Record<string, unknown>) =>
