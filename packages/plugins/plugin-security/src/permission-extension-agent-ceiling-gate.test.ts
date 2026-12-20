@@ -57,6 +57,25 @@ interface World {
   catalogThrows?: boolean;
 }
 
+/**
+ * The holder read's tables, as ObjectQL answers them: a scalar equality, `$in`
+ * or `$gt` (the keyset page) and nothing else, then the caller's order by id
+ * and its bound, applied after the filter.
+ */
+function holderRows(tables: Record<string, Row[]>, object: string, query: any): Row[] {
+  let rows = (tables[object] ?? []).filter((r) =>
+    Object.entries(query?.where ?? {}).every(([k, v]) => {
+      if (v !== null && typeof v === 'object') {
+        if ('$in' in (v as any)) return (v as any).$in.includes(r[k]);
+        if ('$gt' in (v as any)) return String(r[k] ?? '') > (v as any).$gt;
+        throw new Error(`test double: unsupported WHERE at '${k}'`);
+      }
+      return r[k] === v;
+    }));
+  if (query?.orderBy?.[0]?.field === 'id') rows = [...rows].sort((a, b) => (String(a.id ?? '') < String(b.id ?? '') ? -1 : 1));
+  return typeof query?.limit === 'number' ? rows.slice(0, query.limit) : rows;
+}
+
 function makeEngine(world: World) {
   const tables: Record<string, Row[]> = {
     sys_user: world.users ?? [],
@@ -69,15 +88,7 @@ function makeEngine(world: World) {
       object === 'crm_account' ? { label: 'Account' } : object in tables ? { name: object } : undefined,
     find: vi.fn(async (object: string, query: any) => {
       expect(query.context?.isSystem).toBe(true);
-      return (tables[object] ?? []).filter((r) =>
-        Object.entries(query.where ?? {}).every(([k, v]) => {
-          if (v !== null && typeof v === 'object') {
-            if ('$in' in (v as any)) return (v as any).$in.includes(r[k]);
-            if ('$gt' in (v as any)) return String(r[k] ?? '') > (v as any).$gt;
-            throw new Error(`test double: unsupported WHERE at '${k}'`);
-          }
-          return r[k] === v;
-        }));
+      return holderRows(tables, object, query);
     }),
   };
   const positionEntries: SecurityCatalogEntry[] = (world.positions ?? []).map((p) => ({
@@ -401,15 +412,7 @@ async function bootDoors() {
   const holderEngine = {
     registry: engine.registry,
     getSchema: (object: string) => (object in tables ? { name: object } : engine.registry.getObject?.(object)),
-    find: async (object: string, query: any) => (tables[object] ?? []).filter((r) =>
-      Object.entries(query.where ?? {}).every(([k, v]) => {
-        if (v !== null && typeof v === 'object') {
-          if ('$in' in (v as any)) return (v as any).$in.includes(r[k]);
-          if ('$gt' in (v as any)) return String(r[k] ?? '') > (v as any).$gt;
-          throw new Error(`test double: unsupported WHERE at '${k}'`);
-        }
-        return r[k] === v;
-      })),
+    find: async (object: string, query: any) => holderRows(tables, object, query),
   };
   bindSecurityCatalogReader(holderEngine, catalog);
   expect(registerPermissionExtensionAgentCeilingGate(protocol, holderEngine)).toBe(true);
