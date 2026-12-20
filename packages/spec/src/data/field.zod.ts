@@ -1959,13 +1959,16 @@ export const FieldSchema = lazySchema(() => {
    * Create-time suggestion: the value a record create form suggests for THIS
    * field, computed from another field of the same object through a closed
    * transform, until the person edits it (ruling A on objectstack#39156).
-   * Shape, refusals and the ruled terms live in `./field-suggest-from.ts`.
+   * Shape, refusals and the ruled terms live in `./field-suggest-from.ts`;
+   * the form renderer honours it (renderer fork ruled B, record 7878869573),
+   * and the describe names only the create surfaces a test pins (ruled term 4).
    */
   suggestFrom: SuggestFromSchema.optional().describe(
     "Suggests this field's value on a record create form from another field of the same object, through a closed transform — e.g. `suggestFrom: { field: 'label', transform: 'slugify' }` on a `name` field, so typing the label fills the machine name. "
     + 'A suggestion, not a rule: the form stops suggesting once the person edits this field, it never runs when a record is edited, and no server door reads it — an import, an API write or a flow that omits the field gets nothing, and the object\'s own validations still judge the value saved. '
     + 'Valid only on a `text` field a person writes: not `readonly`, not `uiReadonly`, not computed (`formula`, `summary`, `autonumber`, or an `expression`). `field` must name another declared field of the same object. '
-    + 'Not yet honoured by any create surface: declaring it today changes nothing a person sees until the record create form reads it.',
+    + 'Honoured by the record create form in a page, a dialog or a drawer, in its simple, tabbed or wizard layout (in a wizard the source may be answered on an earlier step than the target). '
+    + 'Not honoured by a board (kanban) quick-add, a calendar quick create or a line-item row, which create a record without that form: there the person types the value.',
   ),
   /** Text/String Constraints */
   // #11566 — a character length is a positive integer, so `0`, `-5` and `12.5`

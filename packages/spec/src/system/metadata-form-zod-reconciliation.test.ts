@@ -573,15 +573,15 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     key: 'lookupAutofill',
     why: "planned, not yet read — a lookup's pick autofill pairs (`[{ target, source, overwrite? }]`) are validated at parse (a single-value relationship; each target a writable field of the same object, named once) and their sources at `os validate` / `os build`, but no form or grid fills a field from them until the ui card's lookup widget writes the declared targets on pick. A form control offered today would let an author declare a fill nothing performs",
   },
-  // Ruling A on #39156 — a field's create-time suggestion lands spec-first the
-  // same way: `planned` in the liveness ledger, read by no create form until
-  // that card's console half suggests the target's value from its source.
+  // Ruling A on #39156 — a field's create-time suggestion, read by the record
+  // create form (the form renderer honours it, renderer fork ruled B, record
+  // 7878869573); Studio's field row offers no control for it yet.
   {
     kind: 'omit',
     type: 'field',
     path: ROOT_PATH,
     key: 'suggestFrom',
-    why: "planned, not yet read — a field's create-time suggestion (`{ field, transform }`) is validated at parse (a closed transform, `slugify` only; a field a person writes; a source that is another declared field of the same object), but no create form suggests a value from it until the console half of its ruling lands. A form control offered today would let an author declare a suggestion nothing makes",
+    why: "a field's create-time suggestion (`{ field, transform }`), read by the record create form, which suggests the target's value from its source until the person edits it. It is validated at parse (a closed transform, `slugify` only; a field a person writes; a source that is another declared field of the same object), and its writers today are platform objects declared in code (the queue, assignment rule, sharing rule and webhook `name` fields). Offering it in Studio needs a sibling-field picker on the field row, a form-face addition rather than a reconciliation",
   },
   {
     kind: 'omit',
