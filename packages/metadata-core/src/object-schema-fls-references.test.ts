@@ -1055,10 +1055,11 @@ describe('the published contract fixture meets the stage-field rule', () => {
     // the parse refuses them, and a base-shape refusal stops the object's
     // refinements, the stage-field rule among them. They are stripped before
     // the parse: this block judges the stage field, not those keys.
+    // [#41415] Its `relatedListColumns`, retired in 19.1.0 too, the same way.
     const withoutRetiredGridKeys = (doc: unknown) => {
         const copy = JSON.parse(JSON.stringify(doc));
         for (const def of Object.values(copy.fields ?? {}) as Array<Record<string, unknown>>) {
-            for (const key of ['inlineEdit', 'inlineColumns', 'inlineAmountField']) delete def[key];
+            for (const key of ['inlineEdit', 'inlineColumns', 'inlineAmountField', 'relatedListColumns']) delete def[key];
         }
         return copy;
     };
