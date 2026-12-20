@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@objectstack/metadata-protocol': patch
 '@objectstack/runtime': patch
 ---
@@ -7,7 +7,7 @@
 feat(discovery): `capabilities.hierarchyScopes` says whether the hierarchy record-scope depths are enforced, and the permission-set adjustment door refuses one this runtime cannot enforce
 
 Clause-②: yes
-Metadata-protocol: none
+Metadata-protocol: added
 
 Discovery carries one more capability, `hierarchyScopes`, on both producers (`GET /api/v1/discovery` and `GET /.well-known/objectstack`). It is `true` exactly when a hierarchy scope resolver is mounted (a service under `hierarchy-scope-resolver`, which the enterprise `hierarchy-security` capability registers), so the record-scope depths `unit`, `unit_and_below` and `own_and_reports` are enforced. Without one such a grant is enforced as `own` (owner-only). Both producers read it from the metadata protocol's `hierarchyResolverMounted()`, the predicate the publish gate already refuses an unenforceable hierarchy scope with, now public on `ObjectStackProtocolImplementation`. A producer that cannot ask it answers `false`. `WELL_KNOWN_CAPABILITY_KEYS` lists the key, and the SDK's `client.capabilities` carries it as a boolean.
 
