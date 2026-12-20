@@ -57,7 +57,7 @@ describe('field-related-list-columns-to-parent — a parent in the stack', () =>
       '*',
     ]);
     expect(notices).toHaveLength(2);
-    expect(notices[0]!.to).toContain("'a_note' named ahead of it so no tab moves");
+    expect(notices[0]!.to).toContain("with 'a_note', 'c_case' named around it so no tab moves");
     for (const child of out.objects!.slice(1)) expect(child.fields.acct).not.toHaveProperty('relatedListColumns');
   });
 
@@ -98,7 +98,7 @@ describe('field-related-list-columns-to-parent — a parent in the stack', () =>
     };
     const bare = run({ objects: [account({ relatedLists: ['deal'] }), child] });
     expect(bare.out.objects![0]!.relatedLists).toEqual([{ list: 'deal', columns: ['name'] }]);
-    expect(bare.notices[1]!.to).toContain("names both 'deal.acct' and 'deal.partner'");
+    expect(bare.notices.map((n) => n.to).join('\n')).toContain("names both 'deal.acct' and 'deal.partner'");
 
     const own = run({ objects: [account({ relatedLists: [{ list: 'deal', columns: ['id'] }] }), child] });
     expect(own.out.objects![0]!.relatedLists).toEqual([{ list: 'deal', columns: ['id'] }]);

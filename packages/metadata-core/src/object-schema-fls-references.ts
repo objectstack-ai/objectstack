@@ -919,6 +919,9 @@ export const FIELD_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
     // A lookup's pick autofill pairs (#27945): each `target` is a field of this
     // object, each `source` one of the referenced object's.
     lookupAutofill: arrayOf(lookupAutofillPair),
+    // Retired in @objectstack/spec 19.1.0 (#41415), classified for a body that
+    // still carries one until the stored pass converts it: the child's own
+    // columns, scrubbed against this object.
     relatedListColumns: names,
     dependsOn: nameList(DEPENDS_ON_ENTRY_POSITIONS),
     // Evaluated against this object's record.

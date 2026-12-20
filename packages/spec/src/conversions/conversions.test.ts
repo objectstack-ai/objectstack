@@ -93,7 +93,7 @@ const SUPERSEDED_FIXTURES: Readonly<Record<string, { by: string | readonly strin
   // default reads (19, applied first on purpose so the read still sees it).
   // [#41415] … and its `relatedListColumns` moves to the parent in 19.1 too:
   // this fixture's `after` keeps the canonical string list on the FK.
-  'field-column-lists-canonicalized': { by: ['field-inline-grid-keys-to-placing-group', 'field-related-list-columns-to-parent'] },
+  'field-column-lists-canonicalized': { by: ['field-related-list-columns-to-parent', 'field-inline-grid-keys-to-placing-group'] },
   'field-inline-edit-boolean-removed': { by: 'field-inline-grid-keys-to-placing-group' },
   'master-detail-amount-field-defaulted': { by: 'field-inline-grid-keys-to-placing-group' },
   // [#41414 PR 2b] A relationship field's `relatedListTitle` and `inlineTitle`

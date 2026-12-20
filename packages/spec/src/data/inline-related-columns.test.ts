@@ -302,5 +302,3 @@ describe('relatedLists entry columns — strings only', () => {
     expect(rejectField({ relatedListColumns: ['name'] })).toContain('`field.relatedListColumns` was removed');
   });
 });
-  });
-});

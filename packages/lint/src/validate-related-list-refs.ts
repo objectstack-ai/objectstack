@@ -116,14 +116,13 @@
  *    in view.
  *  - An object entry's `columns` are fields of the child it names: each is
  *    judged against every child that entry names whose fields are known (the
- *    authored fields and the registry-injected columns, as
- *    `relatedListColumns` is judged in `validate-object-field-refs`), and a
- *    miss is `related-list-column-unknown` at `error`: the list would draw an
- *    empty column. A child left unjudged above is left unjudged here. A
- *    dotted column (`account.industry`) keeps that family's path resolution
- *    (`resolveFieldPath`, relationship hops from the child), so a column the
- *    FK's `relatedListColumns` accepts is accepted here too; a path the graph
- *    cannot answer is left unjudged, as there.
+ *    authored fields and the registry-injected columns), and a miss is
+ *    `related-list-column-unknown` at `error`: the list would draw an empty
+ *    column. A child left unjudged above is left unjudged here. A dotted
+ *    column (`account.industry`) keeps the field-path family's resolution
+ *    (`resolveFieldPath`, relationship hops from the child, as
+ *    `validate-object-field-refs` walks `lookupFilters[].field`); a path the
+ *    graph cannot answer is left unjudged, as there.
  *  - [#35901] An object extension's list placement (`place: [{ list,
  *    columns }]`, at the top level and in each package body) carries its
  *    columns as an entry does; they are judged the same way, against the
@@ -262,7 +261,7 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
     if (!column.includes('.')) {
       return `${at} '${column}' is not a field of '${child}', the child whose rows ${shows}, so the column would draw empty.`;
     }
-    // A relationship path from the child, judged as `relatedListColumns` judges one.
+    // A relationship path from the child, judged as the field-path family judges one.
     graph ??= indexServedObjectGraph(stack);
     const verdict = resolveFieldPath(graph, child, column);
     if (!verdict || isUnjudgeable(verdict)) return undefined;

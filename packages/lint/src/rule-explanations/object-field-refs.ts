@@ -23,9 +23,8 @@ export const OBJECT_FIELD_REF_UNKNOWN_EXPLANATION: RuleExplanation = {
       '`os migrate plan` reports it unbuildable, and the object keeps serving, so a `unique` index ' +
       'is then unenforced until the name is fixed). The retired `compactLayout` spelling is read at the ' +
       '`highlightFields` position on the raw `os lint` path; the parse refuses it.',
-    'Field-level, each against the object its reader addresses: `relatedListColumns` against the ' +
-      'object that owns the field (the related list on the parent\'s detail page lists that ' +
-      'object\'s rows); `lookupColumns` and `lookupFilters[].field` against the REFERENCED object ' +
+    'Field-level, each against the object its reader addresses: `lookupColumns` and ' +
+      '`lookupFilters[].field` against the REFERENCED object ' +
       '(the record picker\'s columns and the filter on its query); `dependsOn` against the owning ' +
       'object (the form gates this field until that one has a value, and a field the record does ' +
       'not have never gets one, so it stays gated for good) and, through `param` or the bare name, ' +

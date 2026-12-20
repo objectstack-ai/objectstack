@@ -58,8 +58,8 @@ type AnyRec = Record<string, unknown>;
 /**
  * Keys whose subtree is a filter. The one place a filter is authored.
  *
- * `relatedListFilter` (#8704) sits flat on a FIELD beside its `relatedList`/
- * `relatedListColumns` family, so the family naming wins over the filter-key
+ * `relatedListFilter` (#8704) sits flat on a FIELD beside its `relatedList`
+ * sibling, so the family naming wins over the filter-key
  * convention. It carries a canonical Query-DSL `FilterCondition` (the schema
  * door already judges it at parse), and listing it here is what extends the
  * three walking rules — tokens, empty combinators, preset comparands — to the

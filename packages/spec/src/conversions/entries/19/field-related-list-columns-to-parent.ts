@@ -281,7 +281,7 @@ function moveToParent(
     for (const s of sites) {
       if (!toInsert.has(`${s.child}.${s.field}`)) continue;
       const how = [declared ? `before '${REMAINDER}'` : `written with '${REMAINDER}' after it`];
-      if (before.length > 0) how.push(`with ${before.map((b) => `'${b}'`).join(', ')} named ahead of it so no tab moves`);
+      if (before.length > 0) how.push(`with ${before.map((b) => `'${b}'`).join(', ')} named around it so no tab moves`);
       moved.push({
         site: s,
         to: `the relatedLists entry { list: '${s.list}', columns } of '${parent}' (${how.join(', ')})`,
