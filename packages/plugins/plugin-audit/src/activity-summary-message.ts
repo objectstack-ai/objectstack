@@ -302,6 +302,68 @@ function wordsOf(field: unknown, text: string): string {
 /** The text the writer stores for an empty side (`audit-writers.ts` `summaryValueOf`). */
 const WRITER_EMPTY_TEXT = '∅';
 
+/** `text` cut to `max` characters, an ellipsis marking the cut. */
+function cutText(text: string, max: number): string {
+  return text.length <= max ? text : `${text.slice(0, Math.max(0, max - 1))}…`;
+}
+
+/** ASCII punctuation: every character markdown can read as syntax. */
+const MARKDOWN_SYNTAX_CHAR = /[!-/:-@[-`{-~]/;
+/** The characters HTML reads as markup. */
+const HTML_SYNTAX_CHAR = /[&<>]/;
+
+/**
+ * [#39768] `words` spelled as markup of `reading` that reads back as exactly
+ * `words`: every character the reading would take as syntax, and every space
+ * it would collapse or strip (a line's indent, a run of spaces), as a numeric
+ * character reference, which both readings decode once, after their syntax is
+ * read; a line break as `<br>` in HTML and as a line of its own in markdown,
+ * whose reading takes each line as its own block.
+ */
+function spellAsMarkup(words: string, reading: 'html' | 'markdown'): string {
+  const syntax = reading === 'html' ? HTML_SYNTAX_CHAR : MARKDOWN_SYNTAX_CHAR;
+  return words
+    .split('\n')
+    .map((line) => {
+      let spelled = '';
+      let previous = '';
+      for (const ch of line) {
+        const collapsed = ch === ' ' && (previous === '' || /\s/.test(previous));
+        spelled += syntax.test(ch) || collapsed || (/\s/.test(ch) && ch !== ' ') ? `&#${ch.codePointAt(0)};` : ch;
+        previous = ch;
+      }
+      return spelled;
+    })
+    .join(reading === 'html' ? '<br>' : '\n');
+}
+
+/**
+ * [#39768] One side of a field change bounded to `max` characters. A side of a
+ * `richtext` / `html` / `markdown` field (the declared type of `field`) is read
+ * as its words FIRST and the words are bounded, so a markup-heavy value keeps
+ * every word the bound allows and a cut can never land inside a tag, where it
+ * read as a bare ellipsis. The bounded words are kept as markup that reads
+ * back to exactly them ({@link spellAsMarkup}), never as bare words: the code's
+ * side is read once by every face that draws it ({@link wordsOf}, objectui's
+ * change line), and that reading is not stable applied twice. The spelling is
+ * read back before it is kept; one that does not read back, and every other
+ * side, is cut as text. A side within the bound is kept as written.
+ */
+export function boundedChangeSide(field: unknown, value: ActivitySummaryValue, max: number): ActivitySummaryValue {
+  if (value.text.length <= max) return value;
+  const type = (field as { type?: unknown } | undefined)?.type;
+  if (value.option === undefined && value.boolean === undefined && hasPlainTextReading(type)) {
+    const reading = PLAIN_TEXT_READING_OF_TYPE[type];
+    const words = fieldValuePlainText(value.text, type);
+    const bounded = words.trim() === '' ? WRITER_EMPTY_TEXT : cutText(words, max);
+    if (reading) {
+      const spelled = spellAsMarkup(bounded, reading);
+      if (fieldValuePlainText(spelled, type) === bounded) return { ...value, text: spelled };
+    }
+  }
+  return { ...value, text: cutText(value.text, max) };
+}
+
 /**
  * The summary `message` reads as in `locale`, or `undefined` when that locale
  * has no template for it. A locale whose bundle answers only the field-less
