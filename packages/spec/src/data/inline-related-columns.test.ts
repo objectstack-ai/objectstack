@@ -299,6 +299,9 @@ describe('relatedLists entry columns — strings only', () => {
   });
 
   it('the relationship field refuses the retired key, whatever its value', () => {
+    // Control: the same field without the key parses, so the refusal is the key's.
+    acceptField({});
     expect(rejectField({ relatedListColumns: ['name'] })).toContain('`field.relatedListColumns` was removed');
+    expect(rejectField({ relatedListColumns: [] })).toContain('`field.relatedListColumns` was removed');
   });
 });
