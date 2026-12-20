@@ -299,12 +299,33 @@ describe('HttpDispatcher', () => {
             expect(error?.details?.issues[0].path).toBe('fields.amount.type');
         });
 
-        it('should handle READ operations via ObjectQL registry', async () => {
+        // [#42291] Route D: the protocol's served by-name read answers first on
+        // every kernel; the registry is asked only on a protocol miss or on a
+        // host whose protocol has no `getMetaItem`.
+        it('should handle READ operations via the protocol served read, not the registry', async () => {
              mockObjectQL.registry.getObject.mockReturnValue({ name: 'my_obj', fields: {} });
-             
+
              const context = { request: {}, executionContext: { userId: 'u1' } };
              const result = await dispatcher.handleMetadata('/objects/my_obj', context, 'GET');
-             
+
+             expect(result.handled).toBe(true);
+             expect(mockProtocol.getMetaItem).toHaveBeenCalledWith(
+                 expect.objectContaining({ type: 'object', name: 'my_obj' }),
+             );
+             expect(mockObjectQL.registry.getObject).not.toHaveBeenCalled();
+        });
+
+        it('should read the ObjectQL registry when the protocol has no getMetaItem', async () => {
+             (kernel as any).context.getService = vi.fn().mockImplementation((name: string) => {
+                 if (name === 'protocol') return { saveMetaItem: vi.fn() };
+                 if (name === 'objectql') return mockObjectQL;
+                 return null;
+             });
+             mockObjectQL.registry.getObject.mockReturnValue({ name: 'my_obj', fields: {} });
+
+             const context = { request: {}, executionContext: { userId: 'u1' } };
+             const result = await dispatcher.handleMetadata('/objects/my_obj', context, 'GET');
+
              expect(result.handled).toBe(true);
              expect(mockObjectQL.registry.getObject).toHaveBeenCalledWith('my_obj');
         });
