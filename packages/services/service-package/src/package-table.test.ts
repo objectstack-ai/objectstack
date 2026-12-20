@@ -28,9 +28,7 @@ import { describe, it, expect } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import { PackageServicePlugin, type PackageService } from './index.js';
 import {
-  defaultDriverTextCollation,
   ensurePackageTable,
-  mysqlPackageCreateTable,
   PACKAGE_ROW_CREATED_AT_SQL,
   PACKAGE_TABLE_STATEMENTS,
   nextPackageWriteInstant,
@@ -391,70 +389,5 @@ describe('[#31530] publish answers the row\'s version and created_at, from the w
       '2030-01-01T00:00:00.001Z',
       '2030-01-01T00:00:00.002Z',
     ]);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// [#41874] On MySQL, a new sys_packages takes the driver's exact text collation
-// ---------------------------------------------------------------------------
-
-describe('[#41874] a new sys_packages on MySQL takes the collation the SQL driver names', () => {
-  /** A MySQL engine whose default driver answers `textCollationForNewTables` with `collation`. */
-  function collatingEngine(collation: () => Promise<unknown>) {
-    const { engine, seen } = recordingEngine({ dialectName: 'mysql', answer: () => [[], []] });
-    const driver = engine.getDriverByName('default');
-    let asked = 0;
-    driver.textCollationForNewTables = function (this: unknown) {
-      asked += 1;
-      expect(this).toBe(driver);
-      return collation();
-    };
-    return { engine, seen, asked: () => asked };
-  }
-
-  it.each(['utf8mb4_0900_bin', 'utf8mb4_nopad_bin'])('%s names id, version and the table default; no PAD SPACE utf8mb4_bin is left', async (exact) => {
-    const { engine, seen, asked } = collatingEngine(async () => exact);
-    await ensurePackageTable(engine);
-    expect(asked()).toBe(1);
-    expect(seen[0]).toBe(mysqlPackageCreateTable(exact));
-    expect(seen[0]).toContain(`id VARCHAR(255) CHARACTER SET utf8mb4 COLLATE ${exact} NOT NULL`);
-    expect(seen[0]).toContain(`version VARCHAR(255) CHARACTER SET utf8mb4 COLLATE ${exact} NOT NULL`);
-    expect(seen[0]).toMatch(new RegExp(`\\) DEFAULT CHARACTER SET utf8mb4 COLLATE ${exact}\\s*$`));
-    expect(seen[0]).not.toContain('utf8mb4_bin ');
-    // The rest of the sequence is unchanged.
-    expect(seen.slice(1)).toEqual([PACKAGE_TABLE_STATEMENTS.mysql.latestIndexProbe, PACKAGE_TABLE_STATEMENTS.mysql.createLatestIndex]);
-  });
-
-  it('CONTROL: a driver that names none (null) gets the shipped statement byte for byte', async () => {
-    const { engine, seen } = collatingEngine(async () => null);
-    await ensurePackageTable(engine);
-    expect(seen[0]).toBe(PACKAGE_TABLE_STATEMENTS.mysql.createTable);
-  });
-
-  it('CONTROL: a driver without the member gets the shipped statement', async () => {
-    const { engine, seen } = recordingEngine({ dialectName: 'mysql', answer: () => [[], []] });
-    await ensurePackageTable(engine);
-    expect(seen[0]).toBe(PACKAGE_TABLE_STATEMENTS.mysql.createTable);
-  });
-
-  it('the standard set never asks: SQLite and PostgreSQL keep their statement', async () => {
-    const { engine, seen } = recordingEngine({ dialectName: 'postgres' });
-    let asked = 0;
-    engine.getDriverByName('default').textCollationForNewTables = async () => { asked += 1; return 'utf8mb4_0900_bin'; };
-    await ensurePackageTable(engine);
-    expect(asked).toBe(0);
-    expect(seen[0]).toBe(PACKAGE_TABLE_STATEMENTS.standard.createTable);
-  });
-
-  it('a refused read stops the creation before any DDL, whole', async () => {
-    const refusal = Object.assign(new Error('refused'), { code: 'DATABASE_ERROR', status: 500 });
-    const { engine, seen } = collatingEngine(async () => { throw refusal; });
-    await expect(ensurePackageTable(engine)).rejects.toBe(refusal);
-    expect(seen).toEqual([]);
-  });
-
-  it('a registry that throws names no collation', async () => {
-    const engine: any = { getDefaultDriverName: () => { throw new Error('no registry'); } };
-    await expect(defaultDriverTextCollation(engine)).resolves.toBeNull();
   });
 });

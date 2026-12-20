@@ -228,38 +228,6 @@ export const PACKAGE_TABLE_STATEMENTS: Readonly<Record<PackageTableDialect, Pack
 };
 
 /**
- * [#41874] The MySQL `CREATE TABLE` for `sys_packages` when the driver names
- * an exact text collation for the tables it creates (`utf8mb4_0900_bin` on
- * MySQL 8.0.17+, `utf8mb4_nopad_bin` on MariaDB): the shipped statement with
- * that collation on `id` and `version` in place of `utf8mb4_bin`, and as the
- * table default, so every text column compares exactly, as on SQLite and
- * PostgreSQL. `utf8mb4_bin` is PAD SPACE, so `1.0.0` and `1.0.0 ` were one
- * key; both exact names are NO PAD. The table default is what the other text
- * columns, and a column a later release adds, take; it is also what the
- * collation drift report (`os migrate plan`, the boot's `[schema-drift]`
- * line) compares, so a table created here reports no drift.
- *
- * `null` — every database the driver's gate leaves at its default, or a
- * driver that names no collation — answers the shipped statement byte for
- * byte, for the fresh-versus-adopted reason above.
- */
-export function mysqlPackageCreateTable(collation: string | null): string {
-  if (collation === null) return PACKAGE_TABLE_STATEMENTS.mysql.createTable;
-  return `
-          CREATE TABLE IF NOT EXISTS sys_packages (
-            id VARCHAR(255) CHARACTER SET utf8mb4 COLLATE ${collation} NOT NULL,
-            version VARCHAR(255) CHARACTER SET utf8mb4 COLLATE ${collation} NOT NULL,
-            manifest LONGTEXT NOT NULL,
-            metadata LONGTEXT NOT NULL,
-            hash TEXT NOT NULL,
-            created_at VARCHAR(32) NULL,
-            updated_at VARCHAR(32) NULL,
-            PRIMARY KEY (id, version)
-          ) DEFAULT CHARACTER SET utf8mb4 COLLATE ${collation}
-        `;
-}
-
-/**
  * [#31530] The `created_at` / `updated_at` text a publish binds: `at` in UTC,
  * `YYYY-MM-DD HH:MM:SS`, the form SQLite's `CURRENT_TIMESTAMP` and MySQL's
  * `UTC_TIMESTAMP()` wrote before the stamp was bound, so a column keeps one
@@ -415,32 +383,6 @@ function defaultDriverDialectName(objectql: IDataEngine): string | undefined {
 }
 
 /**
- * [#41874] The exact text collation the default driver names for a table it
- * creates now, or `null` when it names none. `SqlDriver.textCollationForNewTables`
- * is the SQL driver's public answer, read structurally like `dialectName`
- * (this package depends on no driver), so `sys_packages` takes the same
- * collation as every table the driver creates, from one owner of the gate.
- *
- * Resolved per call and never cached. A driver without the member, or a
- * registry that throws, names none; a read the database REFUSES is not
- * caught, so it stops the creation the way a refused `CREATE TABLE` would.
- */
-export async function defaultDriverTextCollation(objectql: IDataEngine): Promise<string | null> {
-  let driver: { textCollationForNewTables?: unknown } | undefined;
-  try {
-    const driverName = objectql.getDefaultDriverName?.();
-    driver = (driverName === undefined ? undefined : objectql.getDriverByName?.(driverName)) as typeof driver;
-  } catch {
-    // A registry or getter that throws names no collation.
-    return null;
-  }
-  const read = driver?.textCollationForNewTables;
-  if (typeof read !== 'function') return null;
-  const collation: unknown = await read.call(driver);
-  return typeof collation === 'string' && collation !== '' ? collation : null;
-}
-
-/**
  * [#23022] Does `sys_packages` exist on the database {@link ensurePackageTable}
  * writes to? Read-only: one catalog SELECT, never DDL. This is the question
  * `os migrate plan` asks before it lists the table as `create_table`.
@@ -501,8 +443,7 @@ export async function ensurePackageTable(objectql: IDataEngine): Promise<Package
   const statements = PACKAGE_TABLE_STATEMENTS[dialect];
   const execute = (sql: string) => objectql.execute!({ sql });
 
-  // [#41874] On MySQL the table takes the driver's exact text collation.
-  await execute(dialect === 'mysql' ? mysqlPackageCreateTable(await defaultDriverTextCollation(objectql)) : statements.createTable);
+  await execute(statements.createTable);
 
   const probe = statements.latestIndexProbe;
   if (probe === undefined) {

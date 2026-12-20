@@ -1191,9 +1191,6 @@ export const REMOTE_FACE_ANSWERS = {
   // `'sqlite'`: libSQL speaks SQLite, and `execute()` sends what a caller
   // compiles for it to the remote database.
   dialectName: 'inherited',
-  // [#41874] `null`: the inherited body answers a collation only on the MySQL
-  // family and reads no connection anywhere else, so libSQL gets `null`.
-  textCollationForNewTables: 'inherited',
   // Pure functions of the registries the remote arms read themselves.
   temporalFilterValue: 'inherited',
   temporalFilterColumnSql: 'inherited',
