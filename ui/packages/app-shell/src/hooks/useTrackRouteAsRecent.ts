@@ -118,6 +118,16 @@ export function useTrackRouteAsRecent({
   const objectsRef = useRef(objects);
   objectsRef.current = objects;
 
+  // ...but an object route DOES depend on the objects: it is recorded only for
+  // an object the app has, and the app's object list can arrive after the
+  // route (a person's landing page, opened before the list loads). One boolean
+  // re-runs the effect when the route's object becomes known, so that landing
+  // is recorded once the list arrives, and a new array of the same objects
+  // re-runs nothing (objectstack#42331).
+  const routeObjectName = pathname.split('/').filter(Boolean)[2];
+  const routeObjectKnown =
+    routeObjectName !== undefined && objects.some(o => o.name === routeObjectName);
+
   useEffect(() => {
     if (disabled || !appName) return;
 
@@ -202,8 +212,9 @@ export function useTrackRouteAsRecent({
       default:
         break;
     }
-    // Intentionally drives off route changes only. `addRecentItem` is stable
-    // per provider, and `objects` is read through a ref to avoid loops.
+    // Drives off route changes, and off the route's object becoming known.
+    // `addRecentItem` is stable per provider, and `objects` is read through a
+    // ref to avoid loops.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname, appName, basePathSegment, disabled]);
+  }, [pathname, appName, basePathSegment, disabled, routeObjectKnown]);
 }
