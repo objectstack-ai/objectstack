@@ -2069,7 +2069,10 @@ function MarketplacePackagePageBody() {
           className="h-20 w-20 rounded-2xl shadow-sm ring-1 ring-border shrink-0"
           initialClassName="text-3xl font-bold"
         />
-        <div className="flex-1 min-w-0">
+        {/* [#40908] On a phone the header wraps: the title column keeps a
+            readable width and the install button drops below it, instead of
+            the button (now naming the install's phase) squeezing the title. */}
+        <div className="flex-1 min-w-[12rem] sm:min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight truncate">{loc.displayName || pkg.manifest_id}</h1>
             {pkg.homepage_url && (
