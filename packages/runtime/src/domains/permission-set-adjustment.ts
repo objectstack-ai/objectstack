@@ -62,7 +62,9 @@
  * `note` and the caller as actor, so the one version the save writes to
  * `sys_metadata_history` carries both (`change_note`, `recorded_by`); the
  * item doors judge the row as they judge any save
- * (`permissionExtensionItemRefusal`). An emptied row (restoring every cell)
+ * (`permissionExtensionItemRefusal`), and the door asks that gate first,
+ * before it ensures the app's pair, so a refused first adjustment installs no
+ * pair either. An emptied row (restoring every cell)
  * is deleted through the delete door, and the deletion's history row carries
  * the note too: the request's, or a sentence saying the set is the app's
  * again. A pending draft of the row the door did not write is not left
@@ -107,7 +109,9 @@ import {
 } from '@objectstack/spec/security';
 import { customizationPackageId } from '@objectstack/spec/kernel';
 import { metaWriteCapabilityVerdict, walledCatalogWriteVerdict } from '@objectstack/metadata-core';
-import { HIERARCHY_SCOPE_CAPABILITY_REQUIRED, hierarchyScopeUnenforcedSentence } from '@objectstack/metadata-protocol';
+import {
+    HIERARCHY_SCOPE_CAPABILITY_REQUIRED, hierarchyScopeUnenforcedSentence, permissionExtensionItemRefusal,
+} from '@objectstack/metadata-protocol';
 import {
     PERMISSION_EXTENSION_TYPE,
     adjustablePermissionSetOwner,
@@ -506,6 +510,13 @@ export async function handlePermissionSetAdjustmentWrite(
         const protocol: AdjustmentProtocol | undefined = await deps.resolveServiceOrLoud(context, 'protocol');
         if (typeof protocol?.writePermissionSetAdjustment !== 'function') {
             return { handled: true, response: deps.error('The metadata protocol is not available, so nothing can be saved.', 503, { code: 'SERVICE_UNAVAILABLE' }) };
+        }
+        // The row's own gate, before the pair is ensured: the save judges the
+        // row again, and a difference it refuses leaves nothing behind — not
+        // even the empty pair a first adjustment would otherwise install.
+        if (outcome !== 'deleted' && row !== null) {
+            const refused = permissionExtensionItemRefusal(PERMISSION_EXTENSION_TYPE, { item: row, name, binding: pair, registry });
+            if (refused) throw refused;
         }
         const actorId = typeof ec?.userId === 'string' && ec.userId !== '' ? ec.userId as string : undefined;
         const pairInstalled = registry.getPackage?.(pair) !== undefined;
