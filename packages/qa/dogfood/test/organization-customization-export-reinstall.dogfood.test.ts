@@ -26,7 +26,21 @@
 //      uninstallable; both exported items are served from it; and the
 //      target's own position, which the body does not carry, is kept.
 //
-// Boots fixture stacks of its own (the install-local plugin mounted on the
+// [#40333, ruling record 7882924148] A Setup copy of a permission set lands
+// in this package, whatever it grants on. On the source, after the export
+// above is read:
+//
+//   3. a set granting on the showcase's own object `showcase_project` is
+//      created into the package; the clone door copies the app-shipped set
+//      `showcase_manager` into the package, and copies that package set into
+//      the package again, both naming it as `package` — each 200, served from
+//      the package (each answered 409 outside the closure before);
+//   4. a second export carries those sets, and a third boot, the CRM example,
+//      where the showcase app is absent, installs it through install-local:
+//      422 at the first set granting on a showcase object, pinned as
+//      observed, not as a ruling on what it should be (see the last case).
+//
+// Boots fixture stacks of its own (the install-local plugin mounted on each
 // target), so it stays out of `SHARED_SHOWCASE`.
 
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -34,7 +48,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { type VerifyStack } from '@objectstack/verify';
+import crmStack from '@objectstack/example-crm';
+import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { MarketplaceInstallLocalPlugin } from '@objectstack/cloud-connection';
 import { bootShowcase } from './showcase-boot.js';
 
@@ -43,6 +58,12 @@ const ROUTE = '/marketplace/install-local';
 const SET = 'org_probe_sales_read';
 const POSITION = 'org_probe_sales_rep';
 const TARGET_OWN = 'org_probe_target_own';
+/** [#40333] A set created into the package that grants on the showcase's own object. */
+const APP_GRANT_SET = 'org_probe_app_grant';
+/** The showcase ships it (`src/security/permission-sets.ts`); the copy's names. */
+const APP_SHIPPED_SET = 'showcase_manager';
+const COPY_OF_APP_SHIPPED = 'org_probe_copy_of_manager';
+const COPY_OF_PACKAGE_SET = 'org_probe_copy_of_app_grant';
 
 type Answer = { status: number; body: any };
 
@@ -75,6 +96,16 @@ describe('dogfood: the organization customization package\'s export installs int
   let targetSet: Answer;
   let targetPosition: Answer;
   let targetOwn: Answer;
+  let copyOfAppShipped: Answer;
+  let copyOfPackageSet: Answer;
+  let servedCopyOfAppShipped: Answer;
+  let servedCopyOfPackageSet: Answer;
+  let exportedWithAppGrants: Answer;
+  let appAbsentEnsured: Answer;
+  let appAbsentInstalled: Answer;
+  let appAbsentSet: Answer;
+  let appAbsentCopy: Answer;
+  let appAbsentDir: string;
 
   beforeAll(async () => {
     const source = await bootShowcase();
@@ -86,6 +117,18 @@ describe('dogfood: the organization customization package\'s export installs int
       wrongType = await call(source, token, 'PUT', `/meta/dashboard/org_probe_board?mode=draft&package=${encodeURIComponent(ORG)}`,
         { name: 'org_probe_board', label: 'Org probe board', columns: 12, widgets: [] });
       exported = await call(source, token, 'GET', `/packages/${ORG}/export`);
+
+      // [#40333] After the first export, so what it carries is unchanged.
+      await createInOrg(source, token, 'permission', APP_GRANT_SET, {
+        name: APP_GRANT_SET, label: 'Org probe app grant', objects: { showcase_project: { allowRead: true } },
+      });
+      copyOfAppShipped = await call(source, token, 'POST', `/security/permission-sets/${APP_SHIPPED_SET}/clone`,
+        { name: COPY_OF_APP_SHIPPED, label: 'Org probe copy of manager', package: ORG });
+      copyOfPackageSet = await call(source, token, 'POST', `/security/permission-sets/${APP_GRANT_SET}/clone`,
+        { name: COPY_OF_PACKAGE_SET, label: 'Org probe copy of app grant', package: ORG });
+      servedCopyOfAppShipped = await call(source, token, 'GET', `/meta/permission/${COPY_OF_APP_SHIPPED}`);
+      servedCopyOfPackageSet = await call(source, token, 'GET', `/meta/permission/${COPY_OF_PACKAGE_SET}`);
+      exportedWithAppGrants = await call(source, token, 'GET', `/packages/${ORG}/export`);
     } finally {
       await source.stop();
     }
@@ -106,10 +149,26 @@ describe('dogfood: the organization customization package\'s export installs int
     } finally {
       await target.stop();
     }
-  }, 600_000);
+
+    // [#40333] A deployment where the showcase app is absent: the CRM example.
+    appAbsentDir = mkdtempSync(join(tmpdir(), 'dogfood-org-customization-app-absent-'));
+    const appAbsent = await bootStack(crmStack as never, {
+      extraPlugins: [new MarketplaceInstallLocalPlugin({ controlPlaneUrl: 'off', storageDir: appAbsentDir })],
+    });
+    try {
+      const token = await appAbsent.signIn();
+      appAbsentEnsured = await call(appAbsent, token, 'POST', '/packages/ensure-organization-customization', {});
+      appAbsentInstalled = await call(appAbsent, token, 'POST', ROUTE, { manifest: exportedWithAppGrants.body?.data });
+      appAbsentSet = await call(appAbsent, token, 'GET', `/meta/permission/${APP_GRANT_SET}`);
+      appAbsentCopy = await call(appAbsent, token, 'GET', `/meta/permission/${COPY_OF_APP_SHIPPED}`);
+    } finally {
+      await appAbsent.stop();
+    }
+  }, 900_000);
 
   afterAll(() => {
     if (storageDir) rmSync(storageDir, { recursive: true, force: true });
+    if (appAbsentDir) rmSync(appAbsentDir, { recursive: true, force: true });
   });
 
   it('source: the ensure door creates the package, and the type gate refuses a dashboard into it', () => {
@@ -154,5 +213,44 @@ describe('dogfood: the organization customization package\'s export installs int
       const served = servedPackageOf(answer);
       if (served !== undefined) expect(served).toBe(ORG);
     }
+  });
+
+  it('[#40333] source: a copy of an app-shipped set, and of a package set granting on an app object, each land in the package', () => {
+    for (const [answer, name] of [[copyOfAppShipped, COPY_OF_APP_SHIPPED], [copyOfPackageSet, COPY_OF_PACKAGE_SET]] as const) {
+      expect(answer.status, `${name}: ${JSON.stringify(answer.body)}`).toBe(200);
+      expect(answer.body?.data?.package, name).toBe(ORG);
+    }
+    expect(copyOfPackageSet.body?.data?.permissionSet?.objects).toHaveProperty('showcase_project');
+    for (const [answer, name] of [[servedCopyOfAppShipped, COPY_OF_APP_SHIPPED], [servedCopyOfPackageSet, COPY_OF_PACKAGE_SET]] as const) {
+      expect(answer.status, `${name}: ${JSON.stringify(answer.body)}`).toBe(200);
+      const served = servedPackageOf(answer);
+      if (served !== undefined) expect(served, name).toBe(ORG);
+    }
+    expect(exportedWithAppGrants.status, JSON.stringify(exportedWithAppGrants.body)).toBe(200);
+    expect((exportedWithAppGrants.body?.data?.permissions ?? []).map((p: any) => p.name)).toEqual(
+      expect.arrayContaining([APP_GRANT_SET, COPY_OF_APP_SHIPPED, COPY_OF_PACKAGE_SET]));
+  });
+
+  // Observed, and pinned as observed (not a ruling on what it should be):
+  // the install door judges each set as a save does, and a grant on an object
+  // no package registers there is refused. So the install stops at the first
+  // set granting on the showcase's object, 422 INVALID_METADATA; the items
+  // written before it stay published, and the rest, the position among them,
+  // are not written. The copies' own save is told their grants are inherited
+  // (`inheritedGrantObjects`); an install of their export is not.
+  it('[#40333] app absent: the export holding sets that grant on the showcase\'s objects stops at the first such set, 422', () => {
+    expect(appAbsentEnsured.status, JSON.stringify(appAbsentEnsured.body)).toBe(201);
+    expect(appAbsentInstalled.status, JSON.stringify(appAbsentInstalled.body)).toBe(422);
+    expect(appAbsentInstalled.body?.error?.code).toBe('INVALID_METADATA');
+    const details = appAbsentInstalled.body?.error?.details;
+    expect(details?.failed).toMatchObject({ type: 'permission', name: APP_GRANT_SET });
+    expect(details?.written).toEqual(expect.arrayContaining([{ type: 'permission', name: SET }]));
+    expect(details?.notWritten).toEqual(expect.arrayContaining([
+      { type: 'permission', name: COPY_OF_APP_SHIPPED },
+      { type: 'permission', name: COPY_OF_PACKAGE_SET },
+      { type: 'position', name: POSITION },
+    ]));
+    expect(appAbsentSet.status, JSON.stringify(appAbsentSet.body)).toBe(404);
+    expect(appAbsentCopy.status, JSON.stringify(appAbsentCopy.body)).toBe(404);
   });
 });
