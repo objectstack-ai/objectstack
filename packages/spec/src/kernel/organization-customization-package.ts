@@ -15,7 +15,8 @@ import type { MetadataType } from './metadata-plugin.zod';
  * its ensure door creates the package from them (merge question 20), its
  * lifecycle doors refuse disabling, uninstalling, duplicating it or editing
  * its manifest (merge question 21), and its type gate — at the save door, the
- * publish promotion and the local install of its export — asks
+ * publish promotion, move-in, the local install of its export, an item
+ * rollback and a commit revert — asks
  * {@link isOrganizationCustomizationMetadataType} (merge question 18). The
  * doors hold the package that carries this id AND declares
  * {@link ORGANIZATION_CUSTOMIZATION_NAMESPACE} (`@objectstack/metadata-core`'s
@@ -58,8 +59,9 @@ export const ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME = 'Organization customizati
 /**
  * The metadata types the package takes: positions and permission sets, and no
  * other type (ruling record 7541385016, choice A; merge question 18). The
- * type gate refuses a save, a publish, a move-in or an install that brings
- * any other type into it. What a create offers is decided by the types the
+ * type gate refuses a save, a publish, a move-in, an install, an item
+ * rollback or a commit revert that brings any other type into it. What a
+ * create offers is decided by the types the
  * served package row says it takes (`admittedTypes`, merge question 18),
  * never by a client reading this constant.
  */

@@ -972,13 +972,16 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "色"
       },
       "options.default": {
-        label: "既定の選択肢"
+        label: "既定の選択肢",
+        helpText: "新しいレコードでこの選択肢を選んだ状態にします。"
       },
       "options.visibleWhen": {
-        label: "表示条件"
+        label: "表示条件",
+        helpText: "条件が真の間だけこの選択肢を出します。そうでないときにこれを選んだ保存は拒否されます。"
       },
       "options.kind": {
-        label: "種別"
+        label: "種別",
+        helpText: "ライフサイクル区分(単一値の選択 / ラジオのみ):途中の段階、成功の終点、または不成功の終点。ステージ項目のすべての選択肢で必須です。"
       },
       reference: {
         label: "参照",
@@ -1036,17 +1039,9 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "依存フィールド",
         helpText: "このフィールドの選択肢が依存する、同じレコード上のフィールド。それぞれに値が入るまでフォームはこのフィールドを保留し、いずれかが変わると再評価します。lookup はこれらで候補を絞り込みます。名前だけを書くと参照先オブジェクトの同名フィールドで絞り込み、{field, param} は別のフィールドを指定します。選択肢型のフィールドでは親フィールド名を列挙し、選択肢ごとのルールは各選択肢の visibleWhen に書きます。"
       },
-      relatedListTitle: {
-        label: "関連リストのタイトル",
-        helpText: "親レコードの詳細ページに表示される、この関係の関連リストのタイトル。"
-      },
       relatedListColumns: {
         label: "関連リストの列",
         helpText: "親レコードの詳細ページに表示される、この関係の関連リストの列。このオブジェクト（子オブジェクト）のフィールド名で指定します（例：name、status）。未設定の場合は子オブジェクトから導出されます。名前のみを指定し、ラベル、セルの型、書式は子オブジェクトのフィールド定義から取られます。"
-      },
-      inlineTitle: {
-        label: "インライン表のタイトル",
-        helpText: "親レコードに埋め込まれるマスター／ディテール表のタイトル。"
       },
       expression: {
         label: "式",
@@ -1485,7 +1480,8 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "テキストの折り返し"
       },
       "columns.type": {
-        label: "レンダラータイプ"
+        label: "レンダラータイプ",
+        helpText: "値を別の型（通貨、日付など）として表示します。"
       },
       "columns.pinned": {
         label: "固定",
@@ -1496,6 +1492,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "columns.summary": {
         label: "集計",
+        helpText: "列の下に表示する集計（合計、平均など）。",
         options: {
           none: "なし",
           count: "件数",
@@ -1513,7 +1510,8 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         }
       },
       "columns.prefix": {
-        label: "プレフィックス"
+        label: "プレフィックス",
+        helpText: "このセルの値の前に表示する別の項目。"
       },
       "columns.prefix.field": {
         label: "フィールド",
@@ -1528,10 +1526,12 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         }
       },
       "columns.link": {
-        label: "主リンク"
+        label: "主リンク",
+        helpText: "この列をレコードを開くリンクにします。"
       },
       "columns.action": {
-        label: "クリック時のアクション"
+        label: "クリック時のアクション",
+        helpText: "この列のセルをクリックしたときに実行するアクション。"
       },
       filter: {
         label: "フィルター",
@@ -1626,7 +1626,8 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "選択肢"
       },
       "userFilters.fields.showCount": {
-        label: "件数を表示"
+        label: "件数を表示",
+        helpText: "各選択肢に当てはまるレコード数を表示します。"
       },
       "userFilters.fields.defaultValues": {
         label: "既定値"
@@ -1843,7 +1844,8 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "リージョン"
       },
       "regions.width": {
-        label: "幅"
+        label: "幅",
+        helpText: "領域の幅。メイン領域は全幅のみです。"
       },
       "regions.components": {
         label: "コンポーネント"
@@ -2011,7 +2013,8 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "ラベル"
       },
       "header.actions.actionUrl": {
-        label: "操作 URL"
+        label: "操作 URL",
+        helpText: "ボタンが開く Web アドレス、または / で始まるアプリ内のパス。"
       },
       "header.actions.actionType": {
         label: "操作タイプ"
@@ -2042,16 +2045,20 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "カラーバリアント"
       },
       "widgets.requiresObject": {
-        label: "必要なオブジェクト"
+        label: "必要なオブジェクト",
+        helpText: "指定したオブジェクトがインストールされていないとき、このウィジェットを隠します。閲覧者が読めるかどうかは確認しません。"
       },
       "widgets.requiresService": {
-        label: "必要なサービス"
+        label: "必要なサービス",
+        helpText: "指定したプラットフォームサービスが動いていないとき、このウィジェットを隠します。"
       },
       "widgets.filter": {
-        label: "フィルター"
+        label: "フィルター",
+        helpText: "データセットに加えて、このウィジェットが表示するレコードを絞り込みます。"
       },
       "widgets.compareTo": {
-        label: "比較期間"
+        label: "比較期間",
+        helpText: "各値を前の期間（例：前月）と比べます。"
       },
       "widgets.dataset": {
         label: "データセット"
@@ -2069,10 +2076,12 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "選択肢"
       },
       "widgets.filterBindings": {
-        label: "フィルターの紐付け"
+        label: "フィルターの紐付け",
+        helpText: "ダッシュボードの各フィルターについて、このウィジェットのどの項目を絞り込むか。オフにするとそのフィルターを無視します。"
       },
       "widgets.suppressWarnings": {
-        label: "抑制する警告"
+        label: "抑制する警告",
+        helpText: "このウィジェットで報告しないチェック結果（ルール ID で指定）。"
       },
       dateRange: {
         label: "日付範囲",
@@ -2114,13 +2123,15 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "閲覧者がすべてのウィジェット、または指定したウィジェットだけをまとめて絞り込めるフィルター。"
       },
       "globalFilters.name": {
-        label: "名前"
+        label: "名前",
+        helpText: "ウィジェットがこのフィルターを紐付けるときの名前。空欄なら項目名を使います。"
       },
       "globalFilters.field": {
         label: "フィールド"
       },
       "globalFilters.object": {
-        label: "オブジェクト"
+        label: "オブジェクト",
+        helpText: "このフィルターの項目名と選択肢名に使う翻訳を持つオブジェクト。"
       },
       "globalFilters.label": {
         label: "表示名"
@@ -2132,16 +2143,19 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "選択肢"
       },
       "globalFilters.optionsFrom": {
-        label: "選択肢の取得元"
+        label: "選択肢の取得元",
+        helpText: "固定の一覧ではなく、オブジェクトのレコードから選択肢を読み込みます。"
       },
       "globalFilters.defaultValue": {
         label: "既定値"
       },
       "globalFilters.scope": {
-        label: "スコープ"
+        label: "スコープ",
+        helpText: "フィルターをダッシュボードのすべてのウィジェットに適用するか、指定したウィジェットだけに適用します。"
       },
       "globalFilters.targetWidgets": {
-        label: "対象ウィジェット"
+        label: "対象ウィジェット",
+        helpText: "範囲が「ウィジェット」のとき、このフィルターを適用するウィジェット（ウィジェット ID で指定）。"
       },
       requiredPermissions: {
         label: "必要な権限",
@@ -2686,10 +2700,12 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "名前"
       },
       "params.field": {
-        label: "フィールド"
+        label: "フィールド",
+        helpText: "オブジェクトの項目からこの入力を取ります。ラベル、型、選択肢はその項目から決まります。"
       },
       "params.objectOverride": {
-        label: "オブジェクトの上書き"
+        label: "オブジェクトの上書き",
+        helpText: "上の項目を持つオブジェクト（アクション自身のオブジェクトでない場合）。"
       },
       "params.label": {
         label: "表示名"
@@ -2698,7 +2714,8 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "型"
       },
       "params.widget": {
-        label: "ウィジェット指定"
+        label: "ウィジェット指定",
+        helpText: "登録済みの別の入力部品で表示します（例：テキストのパラメーターに権限セットの選択欄）。型は変わりません。"
       },
       "params.required": {
         label: "必須"
@@ -2719,25 +2736,31 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "複数選択"
       },
       "params.accept": {
-        label: "許可するタイプ"
+        label: "許可するタイプ",
+        helpText: "アップロードできるファイルの種類（MIME タイプまたは拡張子、例：image/png、.pdf）。ファイルと画像のパラメーターのみ。"
       },
       "params.maxSize": {
-        label: "最大サイズ（バイト）"
+        label: "最大サイズ（バイト）",
+        helpText: "アップロードできる最大のファイルサイズ（バイト）。ファイルと画像のパラメーターのみ。"
       },
       "params.reference": {
-        label: "参照オブジェクト"
+        label: "参照オブジェクト",
+        helpText: "参照のパラメーターがレコードを選ぶオブジェクト。"
       },
       "params.defaultFromRow": {
-        label: "行から既定値を取得"
+        label: "行から既定値を取得",
+        helpText: "アクションの対象レコードの同じ項目からこの入力を事前に埋めます。"
       },
       "params.carryOver": {
-        label: "値の引き継ぎ"
+        label: "値の引き継ぎ",
+        helpText: "レコードの値をそのまま送ります。読み取り専用で表示され、編集できず、常に送信されます。「行から既定値を取得」が必要です。"
       },
       "params.visible": {
         label: "表示条件"
       },
       "params.requiresFeature": {
-        label: "必要な機能"
+        label: "必要な機能",
+        helpText: "指定したサインイン機能が有効なときだけこの入力を表示します。"
       },
       operation: {
         label: "宣言的な書き込み",
@@ -2971,7 +2994,8 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "指標"
       },
       "blocks.runtimeFilter": {
-        label: "実行時フィルター"
+        label: "実行時フィルター",
+        helpText: "データソースに加えて、このブロックが表示する行を絞り込みます。"
       },
       "blocks.order": {
         label: "並び順"
@@ -3100,10 +3124,12 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "型"
       },
       "dimensions.dateGranularity": {
-        label: "日付の粒度"
+        label: "日付の粒度",
+        helpText: "日付の項目で、行をまとめる期間（日、月、年など）。"
       },
       "dimensions.nullLabel": {
-        label: "空値ラベル"
+        label: "空値ラベル",
+        helpText: "ここに値がないレコードのグループに表示する名前。"
       },
       "dimensions.synonyms": {
         label: "同義語",
@@ -3130,22 +3156,27 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "フィールド"
       },
       "measures.filter": {
-        label: "フィルター"
+        label: "フィルター",
+        helpText: "このフィルターに合うレコードだけを集計します。"
       },
       "measures.format": {
-        label: "フォーマット"
+        label: "フォーマット",
+        helpText: "数値の書式（例：0,0.00、0.0%）。金額の記号は「通貨」から取ります。"
       },
       "measures.currency": {
         label: "通貨"
       },
       "measures.polarity": {
-        label: "極性"
+        label: "極性",
+        helpText: "増加が良い知らせ（緑）か、悪い知らせ（赤）か、どちらでもないか。"
       },
       "measures.derived": {
-        label: "派生元"
+        label: "派生元",
+        helpText: "項目を集計する代わりに、このデータセットの他の指標を組み合わせます（例：2 つの比率）。"
       },
       "measures.duration": {
-        label: "所要時間"
+        label: "所要時間",
+        helpText: "各レコードの 2 つの日時項目の間の時間を測ります。"
       },
       "measures.synonyms": {
         label: "同義語",
@@ -3213,16 +3244,19 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "キャンバス位置"
       },
       "nodes.timeoutMs": {
-        label: "タイムアウト（ms）"
+        label: "タイムアウト（ms）",
+        helpText: "このステップがこのミリ秒数を超えて動くと停止します。"
       },
       "nodes.inputSchema": {
         label: "入力スキーマ"
       },
       "nodes.waitEventConfig": {
-        label: "待機イベント"
+        label: "待機イベント",
+        helpText: "待機ステップを再開させるもの（イベントまたはタイマー）。待機ステップでは必須です。"
       },
       "nodes.boundaryConfig": {
-        label: "境界イベント"
+        label: "境界イベント",
+        helpText: "このイベントが見張るステップと、発火させるもの。境界イベントでは必須です。"
       },
       edges: {
         label: "エッジ",
@@ -3238,16 +3272,19 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "終了ノード"
       },
       "edges.condition": {
-        label: "条件"
+        label: "条件",
+        helpText: "条件が真のときだけこの経路を進みます。"
       },
       "edges.type": {
-        label: "接続タイプ"
+        label: "接続タイプ",
+        helpText: "通常の経路、エラー経路、条件付き経路、または前のステップに戻るループ。"
       },
       "edges.label": {
         label: "表示名"
       },
       "edges.isDefault": {
-        label: "既定パス"
+        label: "既定パス",
+        helpText: "同じステップからの条件付き経路がどれも当てはまらないときだけ、この経路を進みます。"
       },
       variables: {
         label: "変数",
@@ -3260,16 +3297,20 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "型"
       },
       "variables.isInput": {
-        label: "入力"
+        label: "入力",
+        helpText: "フローを開始するとき、呼び出し側がこの変数に値を渡せます。"
       },
       "variables.isOutput": {
-        label: "出力"
+        label: "出力",
+        helpText: "フローの終了時にこの変数の値を返します。"
       },
       "variables.defaultValue": {
-        label: "既定値"
+        label: "既定値",
+        helpText: "この変数の値なしでフローが開始されたときに使う値。"
       },
       "variables.objectName": {
-        label: "レコードオブジェクト"
+        label: "レコードオブジェクト",
+        helpText: "この入力をレコードにします。値はこのオブジェクトの 1 件のレコードの ID です。入力のみ。"
       },
       status: {
         label: "状態",
@@ -3727,7 +3768,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       skills: {
         label: "スキル",
-        helpText: "この AI エージェントが使うスキル。所属アプリで使えるスキルだけが表示されます。理由が示されたスキルは実行時に失敗します。"
+        helpText: "この AI エージェントが使うスキル。所属アプリで使えるスキルだけが表示されます。理由が示されたスキルは実行時に失敗します。ツールは関連付けたスキルから来ます。知識の根拠は指示の中で記述します。"
       },
       webSearch: {
         label: "Web 検索",

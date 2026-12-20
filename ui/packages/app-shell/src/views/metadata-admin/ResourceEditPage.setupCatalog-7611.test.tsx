@@ -13,6 +13,10 @@ import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 const POSITION = { name: 'env_position', label: 'Environment Position' };
 
@@ -81,7 +85,7 @@ describe('the caller gate (#22621 → A)', () => {
   it('a caller without manage_metadata gets the read-only page and the reason', async () => {
     canAuthor = false;
     await mount('position', '?scope=environment');
-    expect(await screen.findByTestId('capability-readonly-banner')).toHaveTextContent(/manage_metadata/);
+    expect(await screen.findByTestId('capability-readonly-banner')).toHaveTextContent(/Manage Metadata/);
   });
 
   it('a holder does not (control)', async () => {

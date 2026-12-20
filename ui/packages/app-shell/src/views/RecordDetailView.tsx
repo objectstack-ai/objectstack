@@ -2400,8 +2400,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // master-detail. Derived purely from the relationship graph: every child
   // object whose lookup/master_detail FK references this object becomes a
   // related list (owned `master_detail` children first), unless its FK opts
-  // out via `relatedList: false`. `relatedListTitle` / `relatedListColumns`
-  // on the FK override the derived title / columns. Audit FKs are skipped and
+  // out via `relatedList: false`. The parent's `relatedLists` entry `label`
+  // titles a list, and `relatedListColumns` on the FK overrides the derived
+  // columns. Audit FKs are skipped and
   // children deduped — see `deriveRelatedLists`.
   // Object-level READ gate (objectui#2359): the relationship graph alone
   // decides WHICH lists exist, but the current user's permissions decide
@@ -3799,7 +3800,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       // spec's refusal of a field group naming a side card reads too, so no
       // second copy of the rule lives here.
       const isBody = isPrimary;
-      // A `relatedListTitle` on the relationship wins; else fall back to the
+      // The parent's `relatedLists` entry `label` wins; else fall back to the
       // localized child-object PLURAL label — the section lists the child's
       // records, so it is named as that object's list page is (objectui#11733).
       const localizedTitle = titleOverride

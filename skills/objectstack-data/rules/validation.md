@@ -53,9 +53,9 @@ Every condition compares a choice field with its option `value`
 - `uiReadonlyWhen` (in a field's, a line's header, `parent.F`, too),
   `settledWhen`, a field group's `visibleWhen`, `userActions` `edit` /
   `delete` / `transfer` `visibleWhen` / `disabledWhen`, and the
-  `inlineColumns` of a relationship a parent field group places
-  (`fieldGroups[].relatedList`), a typed column judged by its own
-  `options`; a `form`'s section and field `visibleWhen`; a page
+  `formColumns` (an entry column's `readonlyWhen` / `requiredWhen`) of a parent field group
+  placing a child (`fieldGroups[].relatedList`), a typed column judged by its
+  own `options`; a `form`'s section and field `visibleWhen`; a page
   component's `visibleWhen` on a page with one row object (a record page's
   `object`, an app page's `record`); an `object-form` block's
   `customFields` `visibleWhen` / `readonlyWhen` / `requiredWhen`
@@ -65,8 +65,8 @@ Every condition compares a choice field with its option `value`
   (`conditional-formatting-option-label`), but not over rows handed to it
   (a `value` provider, `staticData`, a board's `data`).
 
-Accepted, silently unmatched: `userActions` `create` / `import`, an unplaced
-relationship's `inlineColumns`, an untyped column's own `options`; `parent.F`
+Accepted, silently unmatched: `userActions` `create` / `import`, an untyped
+column's own `options`; `parent.F`
 in an object's `uiReadonlyWhen`, or a field's with no single header (two, or
 none placed); on a form or page, `parent.F`, a field the form re-declares
 (`options` or `type`) or a `customFields` member, a page with no row object,

@@ -61,7 +61,6 @@ import {
   type AiAgentBackground,
   type AiAgentBackgroundError,
   type AiAgentBackgroundUpdateRequest,
-  type AiAgentRun,
   type AiAgentRunAllowanceError,
   type AiAgentRunError,
   type AiAgentRunRequest,
@@ -73,6 +72,19 @@ import {
 } from '@objectstack/spec/api';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import { apiBase } from '../../../utils/apiBase.js';
+export {
+  AGENT_RUNS_FILTERS,
+  AGENT_RUNS_PAGE_SIZE,
+  isBackgroundIdle,
+  runsQueryFor,
+  useAgentBackground,
+  useAgentRuns,
+  useReloadOnReturn,
+  type AgentBackgroundState,
+  type AgentRunsFilter,
+  type AgentRunsSelection,
+  type AgentRunsState,
+} from './agent-run-state.js';
 
 export type AgentRunCallResult<T, E = AiAgentRunError> =
   | { kind: 'ok'; data: T }
@@ -259,136 +271,6 @@ export async function fetchAgentRuns(
 }
 
 /** Page size of the runs list. */
-export const AGENT_RUNS_PAGE_SIZE = 50;
-
-/**
- * The filter chips of the runs list, each one a server-side filter of the
- * runs route (no chip narrows only the rows already loaded).
- */
-export type AgentRunsFilter = 'all' | 'background' | 'test_panel' | 'written' | 'skipped' | 'failed';
-
-export const AGENT_RUNS_FILTERS: readonly AgentRunsFilter[] = ['all', 'background', 'test_panel', 'written', 'skipped', 'failed'];
-
-/** What the runs list asks the route for: a chip, and optionally one agent chain. */
-export interface AgentRunsSelection {
-  filter: AgentRunsFilter;
-  /** Keep only this agent's runs in the chain this run started (the 「接力起点」 link). */
-  chainRootRunId?: string;
-}
-
-/** The runs query a selection asks for (paging aside). */
-export function runsQueryFor(selection: AgentRunsSelection): AiAgentRunsQuery {
-  const query: AiAgentRunsQuery = {};
-  switch (selection.filter) {
-    case 'background':
-      query.trigger = 'background';
-      break;
-    case 'test_panel':
-      query.trigger = 'test_panel';
-      break;
-    case 'written':
-      query.writeBack = 'written';
-      break;
-    case 'skipped':
-      query.status = 'skipped';
-      break;
-    case 'failed':
-      query.status = 'failed';
-      break;
-    default:
-      break;
-  }
-  if (selection.chainRootRunId) query.chainRootRunId = selection.chainRootRunId;
-  return query;
-}
-
-const ALL_RUNS: AgentRunsSelection = { filter: 'all' };
-
-export type AgentRunsState =
-  | { status: 'idle' }
-  | { status: 'loading' }
-  | { status: 'ready'; runs: AiAgentRun[]; nextCursor?: string; loadingMore: boolean }
-  | { status: 'not_configured' }
-  | { status: 'refused'; httpStatus: number; message?: string }
-  | { status: 'offline' };
-
-/**
- * The agent's runs, read once when `enabled` first turns on and again on each
- * `reloadKey` change. The first read is also the panel's probe: a
- * `not_configured` answer greys the run button before anyone presses it.
- */
-export function useAgentRuns(
-  agentName: string,
-  enabled: boolean,
-  reloadKey: number,
-  selection: AgentRunsSelection = ALL_RUNS,
-): { state: AgentRunsState; loadMore: () => void } {
-  const [state, setState] = React.useState<AgentRunsState>({ status: 'idle' });
-  // Keyed on the selection's primitives, never on the object's identity.
-  const { filter, chainRootRunId } = selection;
-
-  React.useEffect(() => {
-    if (!enabled || !agentName) return;
-    const controller = new AbortController();
-    let alive = true;
-    // Keep the rows on screen while a refresh is in flight.
-    setState((prev) => (prev.status === 'ready' ? prev : { status: 'loading' }));
-    (async () => {
-      const result = await fetchAgentRuns(
-        agentName,
-        { ...runsQueryFor({ filter, chainRootRunId }), limit: AGENT_RUNS_PAGE_SIZE },
-        controller.signal,
-      );
-      if (!alive) return;
-      setState(toState(result));
-    })();
-    return () => {
-      alive = false;
-      controller.abort();
-    };
-  }, [agentName, enabled, reloadKey, filter, chainRootRunId]);
-
-  const cursor = state.status === 'ready' && !state.loadingMore ? state.nextCursor : undefined;
-  const loadMore = React.useCallback(() => {
-    if (!cursor) return;
-    setState((prev) => (prev.status === 'ready' ? { ...prev, loadingMore: true } : prev));
-    void (async () => {
-      const result = await fetchAgentRuns(agentName, {
-        ...runsQueryFor({ filter, chainRootRunId }),
-        limit: AGENT_RUNS_PAGE_SIZE,
-        cursor,
-      });
-      setState((prev) => {
-        if (prev.status !== 'ready') return prev;
-        if (result.kind !== 'ok') return { ...prev, loadingMore: false };
-        return {
-          status: 'ready',
-          runs: [...prev.runs, ...result.data.runs],
-          nextCursor: result.data.nextCursor,
-          loadingMore: false,
-        };
-      });
-    })();
-  }, [agentName, cursor, filter, chainRootRunId]);
-
-  return { state, loadMore };
-}
-
-function toState(result: AgentRunCallResult<AiAgentRunsResponse>): AgentRunsState {
-  switch (result.kind) {
-    case 'ok':
-      return { status: 'ready', runs: result.data.runs, nextCursor: result.data.nextCursor, loadingMore: false };
-    case 'not_configured':
-      return { status: 'not_configured' };
-    case 'refused':
-      return { status: 'refused', httpStatus: result.status, message: result.error.message || undefined };
-    case 'unknown':
-      return { status: 'refused', httpStatus: result.status, message: result.message };
-    default:
-      return { status: 'offline' };
-  }
-}
-
 /** Seconds, one decimal (`4.2`), for a run's `durationMs`. */
 export function formatRunSeconds(ms: number | undefined): string | null {
   if (ms == null) return null;
@@ -412,35 +294,6 @@ export function readBackgroundAnswer(data: unknown): unknown {
   if (reading === undefined || (typeof reading === 'string' && WRITE_BACK_ACCESS_VALUES.has(reading))) return data;
   const { writeBackAccess: _unknown, ...rest } = data as Record<string, unknown>;
   return rest;
-}
-
-/**
- * Re-read while the Background tab is shown and the person comes back to the
- * page (the window regains focus or the document becomes visible again): the
- * fix for a warning on the tab, such as assigning the account permissions, is
- * made in another tab. Back-to-back focus and visibility events within a
- * second count once.
- */
-export function useReloadOnReturn(active: boolean, reload: () => void): void {
-  const reloadRef = React.useRef(reload);
-  reloadRef.current = reload;
-  React.useEffect(() => {
-    if (!active || typeof window === 'undefined') return;
-    let last = 0;
-    const onReturn = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      const now = Date.now();
-      if (now - last < 1000) return;
-      last = now;
-      reloadRef.current();
-    };
-    window.addEventListener('focus', onReturn);
-    document.addEventListener('visibilitychange', onReturn);
-    return () => {
-      window.removeEventListener('focus', onReturn);
-      document.removeEventListener('visibilitychange', onReturn);
-    };
-  }, [active]);
 }
 
 export async function fetchAgentBackground(
@@ -487,75 +340,6 @@ export async function updateAgentBackground(
     );
   } catch {
     return { kind: 'offline' };
-  }
-}
-
-export type AgentBackgroundState =
-  | { status: 'loading' }
-  | { status: 'ready'; data: AiAgentBackground }
-  | { status: 'not_configured' }
-  | { status: 'refused'; httpStatus: number; message?: string }
-  | { status: 'offline' };
-
-/** Whether the agent runs in the background now, as far as the panel knows. */
-export function isBackgroundIdle(state: AgentBackgroundState): boolean {
-  return state.status === 'not_configured' || (state.status === 'ready' && !!state.data.notRunningReason);
-}
-
-/**
- * The agent's background state, read when `enabled` first turns on and again
- * on each `reloadKey` change. `replace` installs the answer a `PUT` returned,
- * which is the same shape, without a second read. Once a state is shown, a
- * re-read that fails keeps it, and a re-read that started before the latest
- * `PUT` answer was installed is dropped: it would put back what the write
- * changed.
- */
-export function useAgentBackground(
-  agentName: string,
-  enabled: boolean,
-  reloadKey: number,
-): { state: AgentBackgroundState; replace: (data: AiAgentBackground) => void } {
-  const [state, setState] = React.useState<AgentBackgroundState>({ status: 'loading' });
-  // Bumped by each installed `PUT` answer: a read that started before it carries an older state.
-  const writes = React.useRef(0);
-
-  React.useEffect(() => {
-    if (!enabled || !agentName) return;
-    const controller = new AbortController();
-    let alive = true;
-    const startedAfter = writes.current;
-    setState((prev) => (prev.status === 'ready' ? prev : { status: 'loading' }));
-    (async () => {
-      const result = await fetchAgentBackground(agentName, controller.signal);
-      if (!alive || writes.current !== startedAfter) return;
-      // A re-read that fails keeps the state already shown rather than replacing it with the failure.
-      setState((prev) => (prev.status === 'ready' && result.kind !== 'ok' ? prev : toBackgroundState(result)));
-    })();
-    return () => {
-      alive = false;
-      controller.abort();
-    };
-  }, [agentName, enabled, reloadKey]);
-
-  const replace = React.useCallback((data: AiAgentBackground) => {
-    writes.current += 1;
-    setState({ status: 'ready', data });
-  }, []);
-  return { state, replace };
-}
-
-function toBackgroundState(result: AgentRunCallResult<AiAgentBackground, AiAgentBackgroundError>): AgentBackgroundState {
-  switch (result.kind) {
-    case 'ok':
-      return { status: 'ready', data: result.data };
-    case 'not_configured':
-      return { status: 'not_configured' };
-    case 'refused':
-      return { status: 'refused', httpStatus: result.status, message: result.error.message || undefined };
-    case 'unknown':
-      return { status: 'refused', httpStatus: result.status, message: result.message };
-    default:
-      return { status: 'offline' };
   }
 }
 

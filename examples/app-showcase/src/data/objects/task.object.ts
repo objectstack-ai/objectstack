@@ -44,7 +44,6 @@ export const Task = ObjectSchema.create({
     project: Field.masterDetail('showcase_project', {
       label: 'Project',
       required: true,
-      relatedListTitle: 'Tasks',
       relatedListColumns: ['title', 'status', 'priority', 'assignee', 'due_date'],
     }),
     assignee: Field.text({ label: 'Assignee', maxLength: 200 }),

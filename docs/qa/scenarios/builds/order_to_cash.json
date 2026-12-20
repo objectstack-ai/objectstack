@@ -1054,7 +1054,6 @@
           "unique": false,
           "reference": "demoorder_sales_order",
           "deleteBehavior": "cascade",
-          "inlineTitle": "Order Lines",
           "hidden": false,
           "readonly": false,
           "sortable": true,

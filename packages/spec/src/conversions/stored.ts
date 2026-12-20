@@ -155,6 +155,15 @@ const STORED_ROWS_NOT_REWRITTEN: readonly string[] = [
  */
 export type StoredConversionOptions = Omit<ApplyConversionsOptions, 'includeRetired'>;
 
+/** The stack collection a stored row of `type` is wrapped in, or `undefined`. */
+function storedCollectionOf(type: string): string | undefined {
+  const singular = pluralToSingular(type);
+  const plural = singularToPlural(singular);
+  return plural !== singular
+    ? plural
+    : Object.prototype.hasOwnProperty.call(STORED_ONLY_COLLECTIONS, singular) ? STORED_ONLY_COLLECTIONS[singular] : undefined;
+}
+
 /**
  * Canonicalize a single stored metadata item of the given type by replaying
  * the **full** ADR-0087 conversion chain (retired entries included) over it.
@@ -184,11 +193,7 @@ export function applyConversionsToStoredItem<T>(
   options: StoredConversionOptions = {},
 ): T | undefined {
   if (item == null || typeof item !== 'object' || Array.isArray(item)) return item;
-  const singular = pluralToSingular(type);
-  const plural = singularToPlural(singular);
-  const collection = plural !== singular
-    ? plural
-    : Object.prototype.hasOwnProperty.call(STORED_ONLY_COLLECTIONS, singular) ? STORED_ONLY_COLLECTIONS[singular] : undefined;
+  const collection = storedCollectionOf(type);
   if (!collection) return item;
   const converted = applyConversions(
     { [collection]: [item as Record<string, unknown>] },
@@ -223,9 +228,15 @@ export function applyConversionsToStoredItem<T>(
  *   value lives on the child's row and lands on the parent's, so only a pass
  *   holding both rows can move it; alone, the child row's keys are deleted
  *   with a notice (the parent is not in its one-row stack).
+ * - `field-title-keys-to-parent` (protocol 19.1, #41414 PR 2b): moves a child
+ *   FK's `relatedListTitle` onto the parent row's `relatedLists` and its
+ *   `inlineTitle` onto the parent's placing group label, and a translation
+ *   row's strings for them under the parent; the same two-row reason. A
+ *   translation row converts with the object rows `beside` it.
  */
 const STORED_BATCH_CONVERSIONS: readonly string[] = [
   'field-inline-grid-keys-to-placing-group',
+  'field-title-keys-to-parent',
 ];
 
 const ALL_CONVERSION_IDS: readonly string[] = ALL_CONVERSIONS.map((c) => c.id);
@@ -248,14 +259,22 @@ export interface StoredBatchConversionOptions extends Omit<StoredConversionOptio
   onNotice?: (notice: ConversionNotice, itemIndexes: readonly number[]) => void;
   /** Each TODO, with the index of the item it is about. */
   onTodo?: (todo: ConversionTodoNotice, itemIndex: number) => void;
+  /**
+   * Stored object rows read beside a batch of ANOTHER type, as context: a
+   * batch entry that moves a translation row's strings under the parent reads
+   * the child's relationship and the parent's layout off them. Converted like
+   * the batch's own rows; never answered.
+   */
+  beside?: { readonly objects?: readonly unknown[] };
 }
 
-/** The `objects[N]` indexes a batch notice names, in order, deduplicated. */
-function batchIndexesOf(...texts: unknown[]): number[] {
+/** The `<collection>[N]` indexes a batch notice names, in order, deduplicated. */
+function batchIndexesOf(collection: string, ...texts: unknown[]): number[] {
   const out: number[] = [];
+  const pattern = new RegExp(`(?:^|[^\\w.])${collection}\\[(\\d+)\\]`, 'g');
   for (const text of texts) {
     if (typeof text !== 'string') continue;
-    for (const match of text.matchAll(/(?:^|[^\w.])objects\[(\d+)\]/g)) {
+    for (const match of text.matchAll(pattern)) {
       const index = Number(match[1]);
       if (!out.includes(index)) out.push(index);
     }
@@ -284,7 +303,7 @@ export function applyConversionsToStoredItems<T>(
   items: readonly T[],
   options: StoredBatchConversionOptions = {},
 ): Array<T | undefined> {
-  const { onNotice, onTodo, ...rest } = options;
+  const { onNotice, onTodo, beside, ...rest } = options;
   const exclude = [...STORED_BATCH_CONVERSIONS, ...(rest.excludeConversionIds ?? [])];
   const perRow = items.map((item, index) => applyConversionsToStoredItem(type, item, {
     ...rest,
@@ -292,38 +311,46 @@ export function applyConversionsToStoredItems<T>(
     ...(onNotice ? { onNotice: (n: ConversionNotice) => onNotice(n, [index]) } : {}),
     ...(onTodo ? { onTodo: (t: ConversionTodoNotice) => onTodo(t, index) } : {}),
   }));
-  const singular = pluralToSingular(type);
-  // Today every batch entry walks `objects`; another collection has nothing to replay.
-  if (singularToPlural(singular) !== 'objects') return perRow;
+  const collection = storedCollectionOf(type);
+  // Every batch entry walks `objects` (and a translation entry walks `translations` beside them).
+  if (collection !== 'objects' && collection !== 'translations') return perRow;
   const batchIds = STORED_BATCH_CONVERSIONS.filter((id) => !(rest.excludeConversionIds ?? []).includes(id));
   if (batchIds.length === 0) return perRow;
   // The stack holds only the rows that yielded an item of a dictionary shape; `at` maps back.
+  const isBody = (item: unknown): item is Record<string, unknown> =>
+    item != null && typeof item === 'object' && !Array.isArray(item);
   const at: number[] = [];
-  const objects: Record<string, unknown>[] = [];
+  const own: Record<string, unknown>[] = [];
   perRow.forEach((item, index) => {
-    if (item == null || typeof item !== 'object' || Array.isArray(item)) return;
+    if (!isBody(item)) return;
     at.push(index);
-    objects.push(item as Record<string, unknown>);
+    own.push(item);
   });
-  if (objects.length === 0) return perRow;
+  if (own.length === 0) return perRow;
+  const besideObjects = collection === 'translations'
+    ? (beside?.objects ?? [])
+      .map((o) => applyConversionsToStoredItem('object', o, { ...rest, excludeConversionIds: exclude }))
+      .filter(isBody)
+    : [];
   const only = new Set(batchIds);
   const converted = applyConversions(
-    { objects },
+    collection === 'objects' ? { objects: own } : { objects: besideObjects, translations: own },
     {
       includeRetired: true,
       excludeConversionIds: ALL_CONVERSION_IDS.filter((id) => !only.has(id)),
       ...(onNotice
         ? {
             onNotice: (n: ConversionNotice) => {
-              const indexes = batchIndexesOf(n.path, n.from).map((i) => at[i]).filter((i): i is number => i !== undefined);
-              onNotice(n, indexes);
+              const indexes = batchIndexesOf(collection, n.path, n.from, n.to)
+                .map((i) => at[i]).filter((i): i is number => i !== undefined);
+              if (indexes.length > 0) onNotice(n, indexes);
             },
           }
         : {}),
     },
   );
   const out = [...perRow];
-  const next = Array.isArray(converted.objects) ? converted.objects : objects;
+  const next = Array.isArray(converted[collection]) ? converted[collection] as unknown[] : own;
   at.forEach((index, i) => {
     out[index] = next[i] as T;
   });

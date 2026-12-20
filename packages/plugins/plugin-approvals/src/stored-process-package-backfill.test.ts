@@ -174,6 +174,8 @@ describe('R7 — an open approval request gains the package that holds its flow'
             { fields: ['record_run_id'], unique: false },
             // ADR-0162 item 8 (the mark) adds this one.
             { fields: ['unjudged_since'], unique: false },
+            // #41042 adds the newest-request-per-run read's.
+            { fields: ['flow_run_id', 'created_at'], unique: false },
         ]));
         expect((SysApprovalRequest.fields as Record<string, any>).process_package).toMatchObject({
             type: 'text', required: false, readonly: true,

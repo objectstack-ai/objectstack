@@ -234,12 +234,12 @@ project: Field.masterDetail('project', {
 }),
 
 // Inline line items on the parent form (the parent names the child in a
-// field group, which also picks the form factor and the totals column:
-// fieldGroups: [{ key: 'lines', relatedList: 'order_line', inlineEdit: 'grid', amountField: 'line_total' }])
+// field group, whose label heads the grid and which also picks the form
+// factor and the totals column:
+// fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'order_line', inlineEdit: 'grid', amountField: 'line_total' }])
 order: Field.masterDetail('order', {
   label: 'Order',
   required: true,
-  inlineTitle: 'Lines',
 }),
 ```
 

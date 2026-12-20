@@ -12,6 +12,8 @@ import {
 import { tFormat } from './i18n';
 import { isSupportedRlsExpression } from '@objectstack/formula';
 import { validateRlsPredicateEnforceability } from '@objectstack/lint';
+import '@object-ui/core';
+import '@objectstack/formula/formula-return';
 
 const HINT = { objectName: 'account', fields: ['organization_id', 'owner_id', 'status', 'amount'] };
 
@@ -122,7 +124,7 @@ describe('celAuthoring · the wrong-layer `data.*` advisory (objectui#8972)', ()
     const advisory = issues.filter((i) => /\bdata\b/.test(en(i)) && /Re-root/.test(en(i)));
     expect(advisory).toHaveLength(1);
     expect(advisory[0].severity).toBe('warning');
-    expect(en(advisory[0])).toMatch(/`record`/);
+    expect(en(advisory[0])).toMatch(/“record”/);
   });
 
   it('LIVE CONTROL — the ACCEPT SET is not narrowed: the same predicate raises no error', async () => {

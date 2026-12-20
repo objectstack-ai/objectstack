@@ -31,6 +31,10 @@ import { resolveFlowScope } from './flow-scope';
 import type { ScopeGroup } from './useFlowScope';
 import { flowExpressionProblems } from '../previews/flow-expr-problems';
 import { screenPredicateRoots } from '../previews/screen-spec';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 afterEach(cleanup);
 
@@ -129,7 +133,7 @@ describe("the screen fields[].visibleWhen inline cell binds the screen's declare
     mount(review, 'fields');
     const notes = notesOf('needsApproval == true');
     expect(notes).toHaveLength(1);
-    expect(notes[0]).toContain('`needsApproval`');
+    expect(notes[0]).toContain('“needsApproval”');
     // The panel prefixes the row's label; the cell sits in the row. Same rule,
     // same sentence — and the panel reports nothing else on this screen.
     const onScreen = flowExpressionProblems(draft).filter(
@@ -154,7 +158,7 @@ describe("the screen fields[].visibleWhen inline cell binds the screen's declare
     mount(decision, 'conditions');
     const flagged = notesOf('discount > 0');
     expect(flagged).toHaveLength(1);
-    expect(flagged[0]).toContain('`discount`');
+    expect(flagged[0]).toContain('“discount”');
     expect(notesOf('needsApproval == true')).toEqual([]);
     const tokens = await pickerTokens('needsApproval == true');
     expect(tokens).toEqual(flowGroupsAt('d').flatMap((g) => g.refs.map((r) => r.token)));

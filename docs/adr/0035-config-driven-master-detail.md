@@ -1,6 +1,6 @@
 # ADR-0035: Config-driven master-detail (declare on the relationship, forms derive)
 
-**Status**: Accepted · **Amended** (2026-10-28, [#27069](https://github.com/objectstack-ai/objectstack/issues/27069), maintainer rulings on that card: 「A」, an ordered list on the parent, and 「明细行的子表放在右侧合适嘛？」 / 「他如果做到放在基本信息下面，而条款和备注在后面」, line items in the record body) — `relatedList: 'primary'` is a **placement** (the record body, as a full-width table), no longer a prominence hint that orders lists; the order is the parent object's `relatedLists`; and an omitted `relatedList` on a `master_detail` FK that sets `inlineEdit` is now `'primary'` by default. See the note under the read-side table. · **Amended** (2026-11-19, [#35597](https://github.com/objectstack-ai/objectstack/issues/35597), under the record-page epic [#35590](https://github.com/objectstack-ai/objectstack/issues/35590), maintainer's words on that card: 「就是master-detail表类型的子表」 / 「主从的子表是否应该默认出现在概览的左侧区域？关键字段下面。」) — an omitted `relatedList` on ANY `master_detail` FK is `'primary'` (a body table) by default, `inlineEdit` or not; its totals are server-owned. See the second note under the read-side table. · **Amended** (2026-11-20, [#35889](https://github.com/objectstack-ai/objectstack/issues/35889), same epic, maintainer's words on that card: 「主从子表我认为不应该自动申明放在概览中，除非我通过 fieldGroup 强制指定」) — that default is withdrawn: an omitted `relatedList` on a `master_detail` FK is a tab, and the list is a body table (in the record page, the parent's forms and its edit state) only where a parent field group names it, and `inlineEdit` no longer inlines a child in the form by itself. See the third note under the read-side table. · **Amended** (2026-11-20, [#35897](https://github.com/objectstack-ai/objectstack/issues/35897) and [#35899](https://github.com/objectstack-ai/objectstack/issues/35899), epic [#35896](https://github.com/objectstack-ai/objectstack/issues/35896), maintainer's words: 「其实除了 overview，我们直接用 relatedLists 是不是就可以。」 / 「三个内置项，是不是可以直接用对应的对象名」) — a declared `relatedLists` is the record page's tab list (unlisted side lists show no tab), with the attachments, approvals and activity-stream tabs placed by object name and an entry's own title and columns. See the fourth note under the read-side table. · **Amended** (2026-12-02, [#38140](https://github.com/objectstack-ai/objectstack/issues/38140), ruling record [`7303122859`](https://github.com/objectstack-ai/objectstack/issues/38140#issuecomment-7303122859) of 2026-12-01, the option the maintainer chose: 「退役这个配置」) — the layered surface loses its middle layer: a form view's `subforms` is retired at protocol 19, and authoring it is refused. A child table entered with its parent is declared on the parent object, by the field group of the third note under the read-side table. See the note under the layered-surface table and the note under "Where derivation is wired". · **Amended** (2026-12-15, [#41386](https://github.com/objectstack-ai/objectstack/issues/41386), ruling record [`7720512413`](https://github.com/objectstack-ai/objectstack/issues/41075#issuecomment-7720512413), ask 3 of #41075, the maintainer's words: 「元数据明确写了合计的才合计」) — the editable grid's running total is drawn only where declared; the derived first-numeric/currency column is withdrawn (in code by PR #41423). See the note under Derivation rules. · **Amended** (2026-12-15, [#41075](https://github.com/objectstack-ai/objectstack/issues/41075), ruling record [`7725445217`](https://github.com/objectstack-ai/objectstack/issues/41075#issuecomment-7725445217), option A, the maintainer's words: 「关于子表放在哪里，属于布局，不应该定义在字段上。」) — a field group's body table may be drawn in a record-page field tab named by `fieldTabs`, and the child's own tab is then not drawn. See the #41075 note of 2026-12-15 under the read-side table. · **Amended** (2026-12-15, [#41409](https://github.com/objectstack-ai/objectstack/issues/41409), under the layout topic [#41407](https://github.com/objectstack-ai/objectstack/issues/41407), the maintainer's principle as that card records it: 「这种还是应该以主动声明为准」) — the derived order of related lists is no longer owned (`master_detail`) children first: with no `relatedLists` on the parent they come in discovery order (the child objects in the order the stack serves them, each child's FK fields in field order), and the relationship's type orders nothing. The maintainer ruled that order on the same date (ruling record [`7732150933`](https://github.com/objectstack-ai/objectstack/issues/41407#issuecomment-7732150933) on the topic card, the maintainer's words as it records them: 「布局专题的四个问题加一个新发现 同意」): it is registration order (stack package order, then each package's `objects` order), the same order as the discovery order named here, and the ruling confirms the order of the lists a declared `relatedLists` keeps without naming them (reading A, [`7729455596`](https://github.com/objectstack-ai/objectstack/pull/41430#issuecomment-7729455596)). See the seventh note under the read-side table. · **Amended** (2026-12-16, [#41410](https://github.com/objectstack-ai/objectstack/issues/41410), under the layout topic [#41407](https://github.com/objectstack-ai/objectstack/issues/41407), ruling record [`7732150933`](https://github.com/objectstack-ai/objectstack/issues/41407#issuecomment-7732150933) of 2026-12-15, question 2, the maintainer's words as it records them: 「布局专题的四个问题加一个新发现 同意」) — the form factor of a placed child is no longer picked from the child's shape: with no `inlineEdit` on its relationship field the child is edited in the grid, and the per-row form is drawn only where `inlineEdit: 'form'` is written. See the eighth note under the read-side table. · **Amended** (2026-12-16, [#41561](https://github.com/objectstack-ai/objectstack/issues/41561) and [#41570](https://github.com/objectstack-ai/objectstack/issues/41570), under the layout topic [#41407](https://github.com/objectstack-ai/objectstack/issues/41407), two findings on the eighth note's case of declared `inlineColumns`; ruling record [`7732150933`](https://github.com/objectstack-ai/objectstack/issues/41407#issuecomment-7732150933), question 2, stands) — a placed child whose relationship field declares `inlineColumns` is offered a row form in its grid: its entry carries the child's row-form fields, and the grid offers the row form wherever one of them is missing from the declared columns, compared by field name and no longer by count (in code by PRs #41566 and #41575). See the ninth note under the read-side table. · **Amended** (2026-12-18, [#41374](https://github.com/objectstack-ai/objectstack/issues/41374), the seat's naming record [`7723829771`](https://github.com/objectstack-ai/objectstack/issues/41374#issuecomment-7723829771) of 2026-12-15 on that card, the maintainer's words of that date on #41075's decision as it cites them: 「子表放在哪里属于布局，不应该定义在字段上」) — a field group that places a child (the third note under the read-side table) takes `initialRows`: the parent's create form (New), and only that form, opens the child's table with that many blank rows on the child's defaults, and a row left untouched is not saved (in code by PR #41402). See the tenth note under the read-side table.
+**Status**: Accepted · **Amended** (2026-10-28, [#27069](https://github.com/objectstack-ai/objectstack/issues/27069), maintainer rulings on that card: 「A」, an ordered list on the parent, and 「明细行的子表放在右侧合适嘛？」 / 「他如果做到放在基本信息下面，而条款和备注在后面」, line items in the record body) — `relatedList: 'primary'` is a **placement** (the record body, as a full-width table), no longer a prominence hint that orders lists; the order is the parent object's `relatedLists`; and an omitted `relatedList` on a `master_detail` FK that sets `inlineEdit` is now `'primary'` by default. See the note under the read-side table. · **Amended** (2026-11-19, [#35597](https://github.com/objectstack-ai/objectstack/issues/35597), under the record-page epic [#35590](https://github.com/objectstack-ai/objectstack/issues/35590), maintainer's words on that card: 「就是master-detail表类型的子表」 / 「主从的子表是否应该默认出现在概览的左侧区域？关键字段下面。」) — an omitted `relatedList` on ANY `master_detail` FK is `'primary'` (a body table) by default, `inlineEdit` or not; its totals are server-owned. See the second note under the read-side table. · **Amended** (2026-11-20, [#35889](https://github.com/objectstack-ai/objectstack/issues/35889), same epic, maintainer's words on that card: 「主从子表我认为不应该自动申明放在概览中，除非我通过 fieldGroup 强制指定」) — that default is withdrawn: an omitted `relatedList` on a `master_detail` FK is a tab, and the list is a body table (in the record page, the parent's forms and its edit state) only where a parent field group names it, and `inlineEdit` no longer inlines a child in the form by itself. See the third note under the read-side table. · **Amended** (2026-11-20, [#35897](https://github.com/objectstack-ai/objectstack/issues/35897) and [#35899](https://github.com/objectstack-ai/objectstack/issues/35899), epic [#35896](https://github.com/objectstack-ai/objectstack/issues/35896), maintainer's words: 「其实除了 overview，我们直接用 relatedLists 是不是就可以。」 / 「三个内置项，是不是可以直接用对应的对象名」) — a declared `relatedLists` is the record page's tab list (unlisted side lists show no tab), with the attachments, approvals and activity-stream tabs placed by object name and an entry's own title and columns. See the fourth note under the read-side table. · **Amended** (2026-12-02, [#38140](https://github.com/objectstack-ai/objectstack/issues/38140), ruling record [`7303122859`](https://github.com/objectstack-ai/objectstack/issues/38140#issuecomment-7303122859) of 2026-12-01, the option the maintainer chose: 「退役这个配置」) — the layered surface loses its middle layer: a form view's `subforms` is retired at protocol 19, and authoring it is refused. A child table entered with its parent is declared on the parent object, by the field group of the third note under the read-side table. See the note under the layered-surface table and the note under "Where derivation is wired". · **Amended** (2026-12-15, [#41386](https://github.com/objectstack-ai/objectstack/issues/41386), ruling record [`7720512413`](https://github.com/objectstack-ai/objectstack/issues/41075#issuecomment-7720512413), ask 3 of #41075, the maintainer's words: 「元数据明确写了合计的才合计」) — the editable grid's running total is drawn only where declared; the derived first-numeric/currency column is withdrawn (in code by PR #41423). See the note under Derivation rules. · **Amended** (2026-12-15, [#41075](https://github.com/objectstack-ai/objectstack/issues/41075), ruling record [`7725445217`](https://github.com/objectstack-ai/objectstack/issues/41075#issuecomment-7725445217), option A, the maintainer's words: 「关于子表放在哪里，属于布局，不应该定义在字段上。」) — a field group's body table may be drawn in a record-page field tab named by `fieldTabs`, and the child's own tab is then not drawn. See the #41075 note of 2026-12-15 under the read-side table. · **Amended** (2026-12-15, [#41409](https://github.com/objectstack-ai/objectstack/issues/41409), under the layout topic [#41407](https://github.com/objectstack-ai/objectstack/issues/41407), the maintainer's principle as that card records it: 「这种还是应该以主动声明为准」) — the derived order of related lists is no longer owned (`master_detail`) children first: with no `relatedLists` on the parent they come in discovery order (the child objects in the order the stack serves them, each child's FK fields in field order), and the relationship's type orders nothing. The maintainer ruled that order on the same date (ruling record [`7732150933`](https://github.com/objectstack-ai/objectstack/issues/41407#issuecomment-7732150933) on the topic card, the maintainer's words as it records them: 「布局专题的四个问题加一个新发现 同意」): it is registration order (stack package order, then each package's `objects` order), the same order as the discovery order named here, and the ruling confirms the order of the lists a declared `relatedLists` keeps without naming them (reading A, [`7729455596`](https://github.com/objectstack-ai/objectstack/pull/41430#issuecomment-7729455596)). See the seventh note under the read-side table. · **Amended** (2026-12-16, [#41410](https://github.com/objectstack-ai/objectstack/issues/41410), under the layout topic [#41407](https://github.com/objectstack-ai/objectstack/issues/41407), ruling record [`7732150933`](https://github.com/objectstack-ai/objectstack/issues/41407#issuecomment-7732150933) of 2026-12-15, question 2, the maintainer's words as it records them: 「布局专题的四个问题加一个新发现 同意」) — the form factor of a placed child is no longer picked from the child's shape: with no `inlineEdit` on its relationship field the child is edited in the grid, and the per-row form is drawn only where `inlineEdit: 'form'` is written. See the eighth note under the read-side table. · **Amended** (2026-12-16, [#41561](https://github.com/objectstack-ai/objectstack/issues/41561) and [#41570](https://github.com/objectstack-ai/objectstack/issues/41570), under the layout topic [#41407](https://github.com/objectstack-ai/objectstack/issues/41407), two findings on the eighth note's case of declared `inlineColumns`; ruling record [`7732150933`](https://github.com/objectstack-ai/objectstack/issues/41407#issuecomment-7732150933), question 2, stands) — a placed child whose relationship field declares `inlineColumns` is offered a row form in its grid: its entry carries the child's row-form fields, and the grid offers the row form wherever one of them is missing from the declared columns, compared by field name and no longer by count (in code by PRs #41566 and #41575). See the ninth note under the read-side table. · **Amended** (2026-12-18, [#41374](https://github.com/objectstack-ai/objectstack/issues/41374), the seat's naming record [`7723829771`](https://github.com/objectstack-ai/objectstack/issues/41374#issuecomment-7723829771) of 2026-12-15 on that card, the maintainer's words of that date on #41075's decision as it cites them: 「子表放在哪里属于布局，不应该定义在字段上」) — a field group that places a child (the third note under the read-side table) takes `initialRows`: the parent's create form (New), and only that form, opens the child's table with that many blank rows on the child's defaults, and a row left untouched is not saved (in code by PR #41402). See the tenth note under the read-side table. · **Amended** (2026-12-20, [#41466](https://github.com/objectstack-ai/objectstack/issues/41466), the maintainer's choice B of 2026-12-15 on that card, 「B 必须写明合计哪一列(推荐)」, under ruling record [`7720512413`](https://github.com/objectstack-ai/objectstack/issues/41075#issuecomment-7720512413) and recorded with ruling record [`7732150933`](https://github.com/objectstack-ai/objectstack/issues/41407#issuecomment-7732150933)) — a master-detail entry that declares `totalField` must declare `amountField`; the default sum of the child column `amount` is withdrawn (in code by PR #41869). See the status line under Derivation rules. · **Amended** (2026-12-20, [#41414](https://github.com/objectstack-ai/objectstack/issues/41414), under the layout topic [#41407](https://github.com/objectstack-ai/objectstack/issues/41407), ruling record [`7732150933`](https://github.com/objectstack-ai/objectstack/issues/41407#issuecomment-7732150933) of 2026-12-15, questions 4 and 5, under the maintainer's principle 「子表放在哪里属于布局，不应该定义在字段上」) — the child relationship field's layout keys `inlineEdit`, `inlineColumns`, `inlineAmountField`, `inlineTitle` and `relatedListTitle` are retired at protocol 19.1, and their values live on the parent: the placing field group's `inlineEdit`, `formColumns`, `amountField` and `label`, and the label of the parent's `relatedLists` entry (in code by PRs #41979, #42201 and #42340). See the eleventh note under the read-side table.
 **Author**: surfaced while making master-detail (parent + child line-item) entry a first-class, low-config capability
 **Affects**: `@objectstack/spec` (field schema), `@object-ui/plugin-form`, `@object-ui/plugin-view`, `@object-ui/app-shell`; builds on ADR-0034 (atomic multi-write) and the cross-object batch endpoint (#1604)
 
@@ -50,7 +50,7 @@ relationship inlineEdit (data model)  ──derive──▶  every standard form
 
 | Layer | Where | When |
 |---|---|---|
-| **Relationship `inlineEdit`** | child `master_detail` field | default; zero view/page config |
+| ~~**Relationship `inlineEdit`**~~ **Parent field group** (`fieldGroups[].relatedList`, with its `inlineEdit` / `formColumns` / `amountField`) | ~~child `master_detail` field~~ parent object | default; zero view/page config |
 | ~~**Form view `subforms`**~~ | ~~object form view~~ | ~~override derived columns/order, or expose a non-`inlineEdit` child~~ |
 | **`object-master-detail-form`** | page block | bespoke/free-form layouts |
 
@@ -85,7 +85,9 @@ through the transactional batch.
 > too: a child needs no `inlineEdit` for a group to place it (the 2026-11-20
 > note says which lists a group may place), and the derived columns are
 > overridden on the child's relationship field (`inlineColumns`, beside
-> `inlineTitle` and `inlineAmountField`). Two layers are left in metadata: the
+> `inlineTitle` and `inlineAmountField`). *(Retired at protocol 19.1: they are
+> the placing group's `formColumns`, `label` and `amountField`, the 2026-12-20
+> note under the read-side table.)* Two layers are left in metadata: the
 > parent's field group (the first row, read with the 2026-11-20 note) and the
 > `object-master-detail-form` page block. "All three converge" now counts
 > those two and the React `ObjectForm` block's own `subforms` prop, which the
@@ -115,10 +117,13 @@ through the transactional batch.
 - **Grid columns**: the child object's fields, skipping system/audit fields, the
   back-reference FK, and non-editable types (formula/summary/autonumber/file/
   json/…); select options and lookup references carry through. Override with
-  `columns` / `inlineColumns`.
+  `columns` / `inlineColumns`, now the placing field group's `formColumns`
+  (the child FK's `inlineColumns` retired at protocol 19.1, the 2026-12-20
+  note under the read-side table).
 - **Running total**: in the editable grid (the entry form and the record
   page's edit-state table), drawn only where declared: `inlineAmountField` on
-  the child's relationship field, or `amountField` on a master-detail entry (a
+  the child's relationship field, now `amountField` on the placing field
+  group (the FK key retired with `inlineColumns`), or `amountField` on a master-detail entry (a
   page block's `details` entry or the React `ObjectForm` block's `subforms`
   prop). With neither, the grid draws no totals line and no tax stack. Nothing
   is derived from the grid's columns: not by field name, not by a computed
@@ -129,6 +134,26 @@ through the transactional batch.
   totals row is a different line, drawn from the parent's `summary` roll-ups
   (the 2026-11-19 note). This rule takes effect with PR #41423; until that
   merges, the grid still derives a column as the former rule did.
+
+  *Status (2026-12-20):* PR #41423 merged on 2026-12-15 (merge `ea8651b4`),
+  so the rule holds. The `amount` default no longer remains, and it is no
+  longer open: the maintainer settled it on #41466 on 2026-12-15, choice B,
+  「B 必须写明合计哪一列(推荐)」 (recorded with ruling record
+  [`7732150933`](https://github.com/objectstack-ai/objectstack/issues/41407#issuecomment-7732150933)),
+  and PR #41869 (merge `4d00ac55`, 2026-12-18) built it. A page block's
+  `details[]` entry and the `record:line_items` block that declare
+  `totalField` without `amountField` are refused at parse, with a
+  prescription naming `amountField`
+  (`packages/spec/src/ui/component.zod.ts#totalFieldWithoutAmountFieldRefusal`);
+  the forms sum `amountField` alone; and the ADR-0087 conversion
+  `master-detail-amount-field-defaulted` writes into existing entries the
+  column the form summed (`amount`, or the relationship's
+  `inlineAmountField` where the entry derived it), leaving an entry whose
+  column it cannot prove (a stored page row read without its child object)
+  as stored with a TODO. The React `ObjectForm` block's `subforms` prop is
+  not parsed: an entry there with `totalField` alone writes no parent total
+  and the form logs a warning. At this date card #41948 is open on those
+  stored rows and on that prop.
 - **Only `inlineEdit` children are inlined.** `master_detail` ≠ "show in the
   entry form": comments, attachments, audit, activity are commonly
   `master_detail` (cascade delete) but are associations, not line items, and
@@ -142,6 +167,12 @@ through the transactional batch.
 > when this note was written; the rule holds once it merges). Still open with
 > the maintainer: an entry's `amount` default when only `totalField` is
 > declared.
+>
+> *Status (2026-12-20):* neither point is open. PR #41423 merged on
+> 2026-12-15, and the `amount` default was settled on #41466 (the
+> maintainer's choice B of 2026-12-15: an entry that declares `totalField`
+> must declare `amountField`) and withdrawn by PR #41869; see the status
+> line under Derivation rules.
 
 ### Read-side mirror: detail-page related lists
 
@@ -151,8 +182,8 @@ record detail page. Both intents live on the same relationship:
 
 | Side | Flag (on the child's FK field) | Effect |
 |---|---|---|
-| Write | `inlineEdit: true` | child rendered as an editable grid inside the parent's create/edit form (atomic save) |
-| Read | `relatedList: boolean \| 'primary'` (+ `relatedListTitle` / `relatedListColumns`) | child rendered as a related list on the parent's detail page; `'primary'` promotes it to its own tab |
+| Write | ~~`inlineEdit: true`~~ — now on the parent: a field group naming the child (`fieldGroups[].relatedList`, with its `inlineEdit` / `formColumns` / `amountField` / `label`) | child rendered as an editable grid inside the parent's create/edit form (atomic save) |
+| Read | `relatedList: boolean \| 'primary'` (+ ~~`relatedListTitle`~~ / `relatedListColumns`; the title is now the `label` of the parent's `relatedLists` entry) | child rendered as a related list on the parent's detail page; `'primary'` promotes it to its own tab |
 
 Related lists are **shown by default** for every child relationship
 (`master_detail` and `lookup`) — owned (`master_detail`) children are ordered
@@ -162,6 +193,8 @@ omitted shows the child under a single shared **Related** tab; `'primary'`
 promotes the relationship to its **own tab** on the detail page. `relatedListTitle` /
 `relatedListColumns` override the derived title / columns — both optional, with
 columns auto-deriving from the child object's `highlightFields` when omitted.
+*(`relatedListTitle` retired at protocol 19.1: the title is the `label` of the
+parent's `relatedLists` entry, the 2026-12-20 note.)*
 Audit FKs (`created_by` / `updated_by` / `owner_id`) are skipped; a child that
 references the parent through several FKs yields **one related list per FK**, and
 a self-referential FK surfaces a "children" list.
@@ -257,7 +290,9 @@ a self-referential FK surfaces a "children" list.
 > requests) and `sys_activity` (the one stream; when unlisted it closes the
 > strip). An entry may be `{ list, label, columns }`, giving that list its
 > title and columns on the parent; they win over the FK's `relatedListTitle` /
-> `relatedListColumns` wherever the list is drawn. Unchanged: an undeclared or
+> `relatedListColumns` wherever the list is drawn. *(The FK's
+> `relatedListTitle` retired at protocol 19.1 and converts to that `label`:
+> the 2026-12-20 note.)* Unchanged: an undeclared or
 > empty `relatedLists` shows every list in the derived order; `false` still
 > suppresses a list whatever `relatedLists` says; body tables are placed by
 > the field groups, not hidden by this list. A `master_detail` list that a
@@ -523,6 +558,83 @@ a self-referential FK surfaces a "children" list.
 > note and the 2026-11-21 note), and every group that does not write the
 > key.
 
+> **Amended (2026-12-20, #41414; layout topic #41407).** The child's
+> relationship field no longer carries the parent's layout: its
+> `inlineEdit`, `inlineColumns`, `inlineAmountField`, `inlineTitle` and
+> `relatedListTitle` are retired at protocol 19.1 (`@objectstack/spec`
+> 19.1.0, ADR-0049 enforce-or-remove), and each value now lives on the
+> PARENT. This is the maintainer's ruling of 2026-12-15 on the layout topic:
+> ruling record
+> [`7732150933`](https://github.com/objectstack-ai/objectstack/issues/41407#issuecomment-7732150933)
+> on #41407, questions 4 (two column sets, both on the parent where the
+> table is placed) and 5 (the form factor and the totals column move off the
+> child's field), under the principle the #41075 note quotes:
+> 「子表放在哪里属于布局，不应该定义在字段上」. PR #41979 (merge `88ea89f3`)
+> first gave the placing field group of the third note (the parent's
+> `fieldGroups[]` entry whose `relatedList` names the child,
+> `packages/spec/src/data/object.zod.ts#ObjectFieldGroupSchema`) four keys,
+> each refused on a group without `relatedList`: `tableColumns` (the body
+> table's columns on the record page, as child field names), `formColumns`
+> (the entry grid's columns on the parent's forms), `inlineEdit` (`'grid'`
+> or `'form'`; absent, the grid) and `amountField` (the column the grid
+> totals; absent, no total). The FK keys then became tombstones the parse
+> refuses with a prescription naming the replacement, and an ADR-0087
+> conversion moves each value onto the parent. (1) PR #42201 (merge
+> `0d1ff1dd`), conversion `field-inline-grid-keys-to-placing-group`:
+> `inlineEdit` becomes the placing group's `inlineEdit`, `inlineColumns` its
+> `formColumns` and `inlineAmountField` its `amountField`, each value
+> unchanged. A group that declares the key keeps its own value; with no
+> placing group the keys acted on nothing and are deleted; where the parent
+> is not in the stack they stay in sources with a TODO and are deleted at
+> rest. The readers read the group alone
+> (`ui/packages/app-shell/src/providers/MetadataProvider.tsx#attachInlineSubforms`,
+> `ui/packages/plugin-form/src/deriveMasterDetail.ts#placingGroupOverrides`).
+> (2) PR [#42340](https://github.com/objectstack-ai/objectstack/pull/42340) (card #41414's second PR), with this note, conversion
+> `field-title-keys-to-parent`: `relatedListTitle` becomes the `label` of
+> the parent's `relatedLists` entry `{ list, label }` (`list` is the child,
+> or `child.field` where the child has several relationships to the
+> parent). An entry's own `label` wins. A parent with no `relatedLists` gets
+> `[{ list, label }, '*']`, so its other lists still show; a declared list
+> with neither an entry for the child nor `'*'` is left to the author with a
+> TODO, since an entry would add a tab, and a stored row deletes the title
+> with a notice. Where such a list still draws without a tab (a table a
+> field group places, or a list another package brings), the title is lost:
+> it is headed by the child's plural label. `inlineTitle` becomes the placing
+> group's `label` where that group holds only the table, because the FK's
+> title was the heading the table showed; where the group holds fields too,
+> its label heads them and stands, and the title is dropped, as it is with
+> no placing group. A parent outside the stack is handled as in (1). The
+> translations move with the values:
+> `objects.<child>.fields.<field>.relatedListTitle` to
+> `objects.<parent>._relatedLists.<list>.label`, and `.inlineTitle` to
+> `objects.<parent>._sections.<group>.label`. For both PRs, stored rows read
+> together convert as one batch
+> (`packages/spec/src/conversions/stored.ts#applyConversionsToStoredItems`),
+> so a stored child's values land on the stored parent row, and
+> `os migrate meta --stored --apply` writes them back. Not retired here:
+> the FK's `relatedListColumns` (a `relatedLists` entry's `columns`, and a
+> group's `tableColumns` for its body table, win over it; at this date card
+> #41415 is open on its retirement) and `relatedList: false` (question 1 of
+> the same ruling). The layered-surface table, the read-side table,
+> Derivation rules and the read-side paragraph now name the current keys,
+> the retired ones struck through or marked, and Consequences and Status of
+> implementation carry a pointer. The earlier notes are left as
+> written: where they put `inlineEdit`, `inlineColumns`, `inlineAmountField`
+> or `inlineTitle` on the child's relationship field, read the placing
+> group's `inlineEdit`, `formColumns`, `amountField` or `label`, and for
+> `relatedListTitle` the `relatedLists` entry's `label`. In the eighth note
+> (2026-12-16, #41410), `packages/spec/src/data/field.zod.ts#inlineEdit` is
+> now the tombstone, the grid default is stated on the group's key, and a
+> page block's `details[]` entry with no `inlineMode` takes the placing
+> group's `inlineEdit`. The TL;DR, the Decision diagram and the first
+> Consequences bullet still name the relationship's `inlineEdit` as the
+> intent; since the third note that intent is the parent's field group. The
+> read-side table's `relatedList` cell is older still: card #41413 retired
+> its `'primary'` and `true` at protocol 19, which this record does not yet
+> note. Unchanged: which children a parent's forms inline and where (the
+> third note and the 2026-11-21 note), and what `'grid'` and `'form'` each
+> draw.
+
 The derivation is a pure function — `deriveRelatedLists(objectDef, objects)` in
 `@object-ui/app-shell` (`utils/deriveRelatedLists.ts`) — the read-side analogue
 of `attachInlineSubforms`. `RecordDetailView` feeds its output into the
@@ -589,7 +701,9 @@ inside their envelope and suppress their own footer (the form owns its Save).
 - **Read/view mode mirrors the write side** — inline editing applies to
   create/edit forms; the parent's detail page auto-derives related lists from the
   same relationships (`relatedList` opt-out + `relatedListTitle`/`relatedListColumns`
-  overrides). No detail-page config for the common case.
+  overrides). No detail-page config for the common case. *(`relatedListTitle`
+  retired at protocol 19.1: a list's title is the `label` of the parent's
+  `relatedLists` entry, the 2026-12-20 note under the read-side table.)*
 
 ## Status of implementation
 
@@ -605,3 +719,11 @@ Read-side mirror shipped: spec `field.relatedList` (+ `relatedListTitle`/
 `relatedListColumns`); `deriveRelatedLists` pure helper (unit-tested) wired into
 `RecordDetailView` for both the synthesized and legacy detail paths; showcase
 demonstrates a zero-config Projects related list on the Account detail page.
+
+*Status (2026-12-20):* the two paragraphs above record what shipped. Of the
+FK keys they list, `inlineEdit`, `inlineTitle`, `inlineColumns`,
+`inlineAmountField` and `relatedListTitle` are retired at protocol 19.1, and
+their values live on the parent: the placing field group's `inlineEdit`,
+`label`, `formColumns` and `amountField`, and the `label` of the parent's
+`relatedLists` entry (the 2026-12-20 note under the read-side table).
+`field.relatedList` and `relatedListColumns` are still live.

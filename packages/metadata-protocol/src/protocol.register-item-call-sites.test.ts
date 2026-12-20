@@ -158,10 +158,11 @@ const SITES: ReadonlyArray<Site & {
             + 'slot no longer holds it; it binds to no package and wears the envelope it wore before the refused install',
     },
     {
-        file: 'protocol-leftover-doc-heal.ts', member: 'healLeftoverDocRows', args: '\'doc\', sitting, \'name\'', disposition: 'no',
-        path: '[#40387] the put-back the heal records for a registration run (recordRestoreOnRefusal), run only when a later member of an artifact run is refused after an install announcement took the entry down',
-        why: 'the same package-less doc row entry the hydrator registered in the bare slot, put back as it was, only while the '
-            + 'slot no longer holds it; a doc is no view, and the entry binds to no package',
+        file: 'protocol-leftover-doc-heal.ts', member: 'healLeftoverDocRows', args: 'type, entry, \'name\'', disposition: 'no',
+        path: '[#40387, #40496] the put-back the heal records for a registration run (recordRestoreOnRefusal), run only when a later member of an artifact run is refused after an announcement (install, enable, disable or uninstall) took the entry down',
+        why: 'the same package-less doc row entry (or [#40496] one of a sealed sibling type: app, page, dataset, book, mapping) the '
+            + 'hydrator registered in the bare slot, put back as it was, only while the slot no longer holds it; none is a view, and '
+            + 'the entry binds to no package',
     },
     {
         file: 'protocol-lent-envelope-heal.ts', member: 'healLentEnvelopes',

@@ -57,7 +57,7 @@ interface Provenance {
 const loaded = () => loadScenarios(SCENARIOS_DIR, { areas: readCapabilityAreas(AREAS_DIR), library: 'open' });
 
 describe('verified builds — each build matches its provenance and its card', () => {
-  it('the directory holds a build for every dataset card', () => {
+  it('the directory holds a build for every dataset card, and every build is of a card', () => {
     const { cards, refusals } = loaded();
     expect(refusals.map(formatRefusal)).toEqual([]);
     const datasetCards = cards
@@ -65,7 +65,11 @@ describe('verified builds — each build matches its provenance and its card', (
       .map((c) => c.card.id)
       .sort();
     expect(datasetCards.length).toBeGreaterThan(0);
-    expect(builds).toEqual(datasetCards);
+    // Every dataset card has one: the ask round installs it. A card with no dataset questions may have one
+    // too (capex_approval's, verified for its approvals.* Build checks), but no build names a card that is gone.
+    expect(datasetCards.filter((id) => !builds.includes(id))).toEqual([]);
+    const cardIds = new Set(cards.map((c) => c.card.id));
+    expect(builds.filter((id) => !cardIds.has(id))).toEqual([]);
   });
 
   describe.each(builds)('%s', (id) => {

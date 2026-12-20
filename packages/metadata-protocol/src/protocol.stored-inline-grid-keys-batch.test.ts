@@ -65,12 +65,12 @@ function matches(r: Record<string, any>, where: Record<string, unknown>): boolea
     return true;
 }
 
-function makeEngine(seed: Array<{ name: string; body: Record<string, unknown>; packageId: string | null }>) {
+function makeEngine(seed: Array<{ name: string; body: Record<string, unknown>; packageId: string | null; type?: string }>) {
     let nextId = 0;
     const tables = new Map<string, Record<string, any>[]>();
-    tables.set('sys_metadata', seed.map(({ name, body, packageId }) => ({
+    tables.set('sys_metadata', seed.map(({ name, body, packageId, type }) => ({
         id: `r_${++nextId}`,
-        type: 'object',
+        type: type ?? 'object',
         name,
         package_id: packageId,
         state: 'active',
@@ -209,5 +209,39 @@ describe('migrateStoredMetadata — the parent row is rewritten with the moved v
         await protocol.migrateStoredMetadata({ apply: true });
         expect(stored().get('bp_order')).toEqual(plain);
         expect(stored().get('bp_order_line').fields.order).toEqual(BARE_FK);
+    });
+});
+
+describe('migrateStoredMetadata — a stored translation row\'s FK title string moves onto the parent\'s key (#41414 PR 2b)', () => {
+    beforeEach(() => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    const TITLED_CHILD = {
+        name: 'bp_order_line',
+        label: 'Order Line',
+        fields: { order: { type: 'master_detail', label: 'Order', reference: 'bp_order', inlineTitle: 'Line Items' } },
+    };
+    const ZH = { name: 'zh', locale: 'zh-CN', objects: { bp_order_line: { fields: { order: { label: '订单', inlineTitle: '明细' } } } } };
+
+    it('reads the object rows beside it: preview names the move, --apply re-saves the row with the string on the section key', async () => {
+        const { engine, stored } = makeEngine([
+            { name: 'bp_order_line', body: TITLED_CHILD, packageId: 'com.acme.sales' },
+            { name: 'bp_order', body: parentBody([LINES]), packageId: 'com.acme.core' },
+            { name: 'zh', body: ZH, packageId: 'com.acme.sales', type: 'translation' },
+        ]);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        const preview = await protocol.migrateStoredMetadata();
+        const row = preview.rows.find((r) => r.name === 'zh');
+        expect(row?.outcome).toBe('pending');
+        expect(row?.notices.map((n) => n.path)).toContain('translations[0].objects.bp_order._sections.lines.label');
+
+        const applied = await protocol.migrateStoredMetadata({ apply: true });
+        expect(applied.rows.filter((r) => r.outcome === 'failed'), JSON.stringify(applied.rows.filter((r) => r.outcome === 'failed'))).toEqual([]);
+        const bundle = stored().get('zh');
+        expect(bundle.objects.bp_order._sections.lines.label).toBe('明细');
+        expect(bundle.objects.bp_order_line.fields.order).toEqual({ label: '订单' });
+        expect(stored().get('bp_order').fieldGroups[0].label).toBe('Line Items');
     });
 });

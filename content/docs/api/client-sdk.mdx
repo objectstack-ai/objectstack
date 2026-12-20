@@ -164,7 +164,7 @@ The `@objectstack/client` SDK aims to implement the ObjectStack API protocol spe
 | **meta** | ✅ | 18 | Metadata read/write, published versions & drafts (ADR-0033), per-item publish/rollback/diff, FSM introspection (ADR-0020), diagnostics, references, audit trail, book trees (ADR-0046) |
 | **data** | ✅ | 12 | CRUD & query operations, record clone, streaming export (M10.9) |
 | **auth** | ✅ | 5 | Authentication & user management |
-| **packages** | ✅ | 18 | Package lifecycle: install/enable, drafts (ADR-0033), commits & rollback (ADR-0067), export/duplicate (ADR-0070), a read-only base's paired customization package (ADR-0146) |
+| **packages** | ✅ | 18 | Package lifecycle: install/enable, drafts (ADR-0033), commits & rollback (ADR-0067), export/duplicate (ADR-0070), a read-only base's paired customization package and the deployment's organization customization package (ADR-0146) |
 | **analytics** | ✅ | 4 | Analytics queries + semantic-layer dataset query (ADR-0021) |
 | **automation** | ✅ | 18 | Flow CRUD, trigger/execute, runs, screen-flow resume, descriptor/status registries |
 | **actions** | ✅ | 2 | Server-registered action handlers (`engine.registerAction`) |
@@ -382,7 +382,21 @@ await client.packages.install({
 await client.packages.enable('com.acme.helpdesk');
 await client.packages.disable('com.acme.helpdesk');
 await client.packages.uninstall('com.acme.helpdesk');
+
+// The deployment's organization customization package (ADR-0146 D3): created when
+// absent, answered unchanged after (`created` says which).
+const org = await client.packages.ensureOrganizationCustomization();
+// { packageId: 'com.objectstack.organization-customization', namespace: 'org_customization', created, writable }
 ```
+
+`ensureOrganizationCustomization()` takes no argument: the package's id, namespace and
+name are the platform's. The package takes positions and permission sets only. Its row in
+`packages.list()` and `packages.get()` serves `admittedTypes: ['position', 'permission']`
+and `disableable: false`, `uninstallable: false`, and `disable`, `uninstall` and `duplicate`
+on it are refused `409 RESOURCE_CONFLICT`; read those verdicts from the row, never from the
+id. A save, move-in or rollback of another type into it is refused
+`422 WRITABLE_PACKAGE_REQUIRED`. See
+[Package Management](/docs/api/metadata-api#package-management).
 
 ### Additional Namespaces
 

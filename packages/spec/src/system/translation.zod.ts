@@ -220,6 +220,28 @@ const flowTextSlotTranslation = () =>
 // ────────────────────────────────────────────────────────────────────────────
 
 /**
+ * [#41414, ruling 7732150933 Q4/Q5] The two FK layout titles under a field's
+ * translations, RETIRED in protocol 19.1 with the field keys they translated
+ * (`field.inlineTitle`, `field.relatedListTitle`): the heading of a placed
+ * child's table and a related list's title are the PARENT's layout, so their
+ * translations live under the parent. The conversion
+ * `field-title-keys-to-parent` moves each string where the stack carries the
+ * child's relationship.
+ */
+const FIELD_TRANSLATION_INLINE_TITLE_RETIRED =
+  '`translation.objects.CHILD.fields.FIELD.inlineTitle` was removed in @objectstack/spec 19.1.0 (ADR-0049 '
+  + 'enforce-or-remove) — the heading of the table a parent\'s form draws for a child is the label of the '
+  + 'parent\'s field group that places it. Move the string to `objects.PARENT._sections.GROUP.label`. '
+  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+
+const FIELD_TRANSLATION_RELATED_LIST_TITLE_RETIRED =
+  '`translation.objects.CHILD.fields.FIELD.relatedListTitle` was removed in @objectstack/spec 19.1.0 (ADR-0049 '
+  + 'enforce-or-remove) — a related list\'s title is the label of the parent\'s `relatedLists` entry. Move the '
+  + 'string to `objects.PARENT._relatedLists.LIST.label` (LIST is the child, or `CHILD.FIELD` when the child '
+  + 'has several relationships to the parent). '
+  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+
+/**
  * Field Translation Schema
  * Translation data for a single field.
  */
@@ -232,37 +254,10 @@ export const FieldTranslationSchema = lazySchema(() => strictObject({
   help: z.string().optional().describe('Translated help text'),
   placeholder: z.string().optional().describe('Translated placeholder text for form inputs'),
   options: z.record(z.string(), z.string()).optional().describe('Option value to translated label map'),
-  /**
-   * The field's own `inlineTitle` — the heading of the inline child grid a
-   * `master_detail` / `lookup` field with `inlineEdit` draws on its PARENT's
-   * form. The field lives on the child object, so the address is the child's:
-   * `objects.<child>.fields.<field>.inlineTitle`. Overlaid by
-   * `translateObject` on the served child object, which is what the console's
-   * inline-subform pass copies the heading from.
-   *
-   * No fallback to the child object's translated plural label: an authored
-   * `inlineTitle` with no entry here keeps its authored text, because a
-   * bundle translates an attribute and never swaps another attribute in over
-   * authored text. An absent `inlineTitle` already renders the child's
-   * (translated) label.
-   */
-  inlineTitle: z.string().optional().describe("Translated inline master-detail grid title — overlays the field's own `inlineTitle`"),
-  /**
-   * The field's own `relatedListTitle` — the title of the related list a
-   * `master_detail` / `lookup` field draws on its PARENT's record page (the
-   * tab, or the full-width table of a list a parent field group places).
-   * The field lives on the child object, so the address is the child's:
-   * `objects.<child>.fields.<field>.relatedListTitle`. Overlaid by
-   * `translateObject` on the served child object, which is what the console
-   * derives the related list's title from.
-   *
-   * No fallback to the child object's translated label: an authored
-   * `relatedListTitle` with no entry here keeps its authored text, because a
-   * bundle translates an attribute and never swaps another attribute in over
-   * authored text. An absent `relatedListTitle` already renders the child's
-   * (translated) label.
-   */
-  relatedListTitle: z.string().optional().describe("Translated detail-page related list title — overlays the field's own `relatedListTitle`"),
+  /** Retired (19.1): see {@link FIELD_TRANSLATION_INLINE_TITLE_RETIRED}. */
+  inlineTitle: retiredKey(FIELD_TRANSLATION_INLINE_TITLE_RETIRED),
+  /** Retired (19.1): see {@link FIELD_TRANSLATION_RELATED_LIST_TITLE_RETIRED}. */
+  relatedListTitle: retiredKey(FIELD_TRANSLATION_RELATED_LIST_TITLE_RETIRED),
 }).describe('Translation data for a single field'));
 
 export type FieldTranslation = z.input<typeof FieldTranslationSchema>;
@@ -896,17 +891,15 @@ export const ObjectTranslationDataSchema = lazySchema(() => strictObject({
    * object, written `object.field`) is ONE key, as `resultDialog.fields` keys
    * its dotted paths.
    *
-   * **The hole this closes.** An entry's `label` is the tab's title and its
-   * table's heading, and it wins over the child FK's `relatedListTitle`, which
-   * the bundle already translated at
-   * `objects.<child>.fields.<field>.relatedListTitle`. The winning title had no
-   * key, so a declared tab title showed its authored text in every locale.
+   * The entry's `label` is the tab's title and its table's heading. Since
+   * 19.1 it is the only authored title of a related list (the child FK's
+   * `relatedListTitle` and its translation at
+   * `objects.<child>.fields.<field>.relatedListTitle` are retired and moved
+   * here by `field-title-keys-to-parent`).
    *
    * **It translates the entry's own `label` and nothing else.** An entry with
-   * no `label` keeps the precedence it has without one (the FK's
-   * `relatedListTitle`, then the child object's plural label, each translated
-   * where it is declared): a bundle translates an attribute and never swaps
-   * another in, the rule `inlineTitle` and `relatedListTitle` above follow. A
+   * no `label` shows the child object's plural label, translated where it is
+   * declared: a bundle translates an attribute and never swaps another in. A
    * bare-string entry and a built-in tab (`sys_attachment`, …) carry no label,
    * so they have no key here.
    */

@@ -74,12 +74,12 @@
     },
     {
       "id": 8,
-      "prompt": "In zh-CN the `Products` grid heading on the `crm_opportunity` form, drawn by the `opportunity` field of `crm_opportunity_line_item`, and the `Open Tasks` heading of the block named `open_block` in the joined `showcase_task_overview` report are still English.",
-      "expected_output": "`objects.crm_opportunity_line_item.fields.opportunity.inlineTitle` — the field lives on the child object, so the key is the child's, and an untranslated `inlineTitle` keeps its authored text (no fallback to the child's plural label); `reports.showcase_task_overview.blocks.open_block.label`, keyed by the block's required `name`.",
+      "prompt": "In zh-CN the `Products` grid heading on the `crm_opportunity` form, where the object's field group `{ key: 'products', label: 'Products', relatedList: 'crm_opportunity_line_item' }` places the line items, and the `Open Tasks` heading of the block named `open_block` in the joined `showcase_task_overview` report are still English.",
+      "expected_output": "`objects.crm_opportunity._sections.products.label` — the grid's heading is the `label` of the PARENT's field group that places the child, so the key is the parent's, under `_sections` by the group's `key`; nothing is keyed on the child's `opportunity` field (its `inlineTitle` key is retired since 19.1); `reports.showcase_task_overview.blocks.open_block.label`, keyed by the block's required `name`.",
       "files": [],
       "assertions": {
-        "must_contain": ["inlineTitle", "crm_opportunity_line_item", "blocks", "open_block"],
-        "must_not_contain": ["fields.opportunity_line_item", "components.open_block"]
+        "must_contain": ["_sections", "products", "blocks", "open_block"],
+        "must_not_contain": ["fields.opportunity.inlineTitle", "inlineTitle:", "fields.opportunity_line_item", "components.open_block"]
       }
     },
     {
@@ -155,7 +155,7 @@
     {
       "id": 16,
       "prompt": "In zh-CN the `crm_account` record page still titles one tab `Meetings`: the object declares `relatedLists: [{ list: 'crm_event.related_to', label: 'Meetings' }, 'crm_contact']`. The manual's drawing of the `opportunity_approval` flow names its `high_value` decision in English too, and `os i18n check` never asks for the flow's `mark_approved` `update_record` step. Which keys do I add, and is the check missing one?",
-      "expected_output": "`objects.crm_account._relatedLists['crm_event.related_to'].label` on the parent, keyed by the entry's literal `list` as one key; the bare `crm_contact` entry authors no `label`, so it has no key and keeps the child field's `relatedListTitle`, else the child's plural label. `flows.opportunity_approval.nodes.high_value.label` for the decision. The check is not missing one: `update_record` is one of the technical node types, whose `nodes` key it asks for only where a decision's branch leads to the step.",
+      "expected_output": "`objects.crm_account._relatedLists['crm_event.related_to'].label` on the parent, keyed by the entry's literal `list` as one key; the bare `crm_contact` entry authors no `label`, so it has no key and shows the child's plural label. `flows.opportunity_approval.nodes.high_value.label` for the decision. The check is not missing one: `update_record` is one of the technical node types, whose `nodes` key it asks for only where a decision's branch leads to the step.",
       "files": [],
       "assertions": {
         "must_contain": ["_relatedLists", "crm_event.related_to", "nodes", "high_value"],

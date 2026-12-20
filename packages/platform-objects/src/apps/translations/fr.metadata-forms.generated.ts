@@ -972,13 +972,16 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Couleur"
       },
       "options.default": {
-        label: "Par défaut"
+        label: "Par défaut",
+        helpText: "Sélectionne cette option sur les nouveaux enregistrements."
       },
       "options.visibleWhen": {
-        label: "Visible si"
+        label: "Visible si",
+        helpText: "Propose cette option seulement tant que la condition est vraie ; sinon, un enregistrement qui la choisit est refusé."
       },
       "options.kind": {
-        label: "Nature"
+        label: "Nature",
+        helpText: "Catégorie du cycle de vie (sélection à valeur unique / bouton radio uniquement) : une étape du parcours, la fin réussie ou la fin non réussie. Obligatoire sur chaque option du champ d’étape."
       },
       reference: {
         label: "Référence",
@@ -1036,17 +1039,9 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Dépend de",
         helpText: "Champs du même enregistrement dont dépendent les choix de ce champ : le formulaire bloque ce champ tant que chacun n’est pas renseigné, et le réévalue lorsque l’un d’eux change. Une recherche filtre ses candidats en fonction d’eux — un nom filtre le champ de même nom de l’objet référencé, {field, param} en désigne un autre. Sur un champ à options, indiquez les noms des champs parents ; la règle par option se trouve dans le visibleWhen de chaque option."
       },
-      relatedListTitle: {
-        label: "Titre de la liste associée",
-        helpText: "Titre de la liste associée de cette relation sur la page de détail du parent."
-      },
       relatedListColumns: {
         label: "Colonnes de la liste associée",
         helpText: "Colonnes de la liste associée de cette relation sur la page de détail du parent, sous forme de noms de champs de cet objet (l’enfant), par ex. name, status. Non défini : dérivées de l’objet enfant. Noms uniquement — les libellés, types de cellule et formats proviennent des définitions de champs de l’enfant."
-      },
-      inlineTitle: {
-        label: "Titre en ligne",
-        helpText: "Titre de la grille maître-détail en ligne sur l’enregistrement parent."
       },
       expression: {
         label: "Expression",
@@ -1485,7 +1480,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Renvoi à la ligne"
       },
       "columns.type": {
-        label: "Type de rendu"
+        label: "Type de rendu",
+        helpText: "Affiche la valeur comme un autre type, comme une devise ou une date."
       },
       "columns.pinned": {
         label: "Épinglée",
@@ -1496,6 +1492,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "columns.summary": {
         label: "Résumé",
+        helpText: "Un total affiché sous la colonne, comme une somme ou une moyenne.",
         options: {
           none: "Aucun",
           count: "Nombre",
@@ -1513,7 +1510,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "columns.prefix": {
-        label: "Préfixe"
+        label: "Préfixe",
+        helpText: "Un autre champ affiché avant la valeur dans cette cellule."
       },
       "columns.prefix.field": {
         label: "Champ",
@@ -1528,10 +1526,12 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "columns.link": {
-        label: "Lien principal"
+        label: "Lien principal",
+        helpText: "Fait de cette colonne le lien qui ouvre l'enregistrement."
       },
       "columns.action": {
-        label: "Action au clic"
+        label: "Action au clic",
+        helpText: "Une action à exécuter au clic sur une cellule de cette colonne."
       },
       filter: {
         label: "Filtre",
@@ -1626,7 +1626,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Options du filtre"
       },
       "userFilters.fields.showCount": {
-        label: "Afficher le nombre"
+        label: "Afficher le nombre",
+        helpText: "Affiche combien d'enregistrements correspondent à chaque choix."
       },
       "userFilters.fields.defaultValues": {
         label: "Valeurs par défaut"
@@ -1843,7 +1844,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Région"
       },
       "regions.width": {
-        label: "Largeur"
+        label: "Largeur",
+        helpText: "La largeur de la région. La région principale n'accepte que la pleine largeur."
       },
       "regions.components": {
         label: "Composants"
@@ -2011,7 +2013,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Libellé"
       },
       "header.actions.actionUrl": {
-        label: "URL d’action"
+        label: "URL d’action",
+        helpText: "L'adresse web, ou le chemin dans l'application commençant par /, que le bouton ouvre."
       },
       "header.actions.actionType": {
         label: "Type d’action"
@@ -2042,16 +2045,20 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Variante de couleur"
       },
       "widgets.requiresObject": {
-        label: "Objet requis"
+        label: "Objet requis",
+        helpText: "Masque ce widget lorsque l'objet indiqué n'est pas installé. Ne vérifie pas si le lecteur peut le lire."
       },
       "widgets.requiresService": {
-        label: "Service requis"
+        label: "Service requis",
+        helpText: "Masque ce widget lorsque le service de plateforme indiqué ne fonctionne pas."
       },
       "widgets.filter": {
-        label: "Filtre"
+        label: "Filtre",
+        helpText: "Restreint les enregistrements affichés par ce widget, en plus de son jeu de données."
       },
       "widgets.compareTo": {
-        label: "Comparer à"
+        label: "Comparer à",
+        helpText: "Compare chaque valeur à une période antérieure, comme le mois précédent."
       },
       "widgets.dataset": {
         label: "Jeu de données"
@@ -2069,10 +2076,12 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Options du widget"
       },
       "widgets.filterBindings": {
-        label: "Liaisons de filtres"
+        label: "Liaisons de filtres",
+        helpText: "Pour chaque filtre du tableau de bord, le champ de ce widget qu'il filtre, ou désactivé pour ignorer ce filtre."
       },
       "widgets.suppressWarnings": {
-        label: "Masquer les avertissements"
+        label: "Masquer les avertissements",
+        helpText: "Résultats de vérification, par ID de règle, à ne pas signaler pour ce widget."
       },
       dateRange: {
         label: "Plage de dates",
@@ -2114,13 +2123,15 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Filtres que les utilisateurs peuvent utiliser pour restreindre tous les widgets à la fois, ou seulement ceux que vous choisissez."
       },
       "globalFilters.name": {
-        label: "Nom"
+        label: "Nom",
+        helpText: "Le nom que les widgets utilisent pour se lier à ce filtre. Laissez vide pour utiliser le nom du champ."
       },
       "globalFilters.field": {
         label: "Champ"
       },
       "globalFilters.object": {
-        label: "Objet"
+        label: "Objet",
+        helpText: "L'objet dont les traductions nomment le champ de ce filtre et ses options."
       },
       "globalFilters.label": {
         label: "Libellé"
@@ -2132,16 +2143,19 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Options du filtre"
       },
       "globalFilters.optionsFrom": {
-        label: "Options issues de"
+        label: "Options issues de",
+        helpText: "Charge les choix depuis les enregistrements d'un objet plutôt qu'une liste fixe."
       },
       "globalFilters.defaultValue": {
         label: "Valeur par défaut"
       },
       "globalFilters.scope": {
-        label: "Portée"
+        label: "Portée",
+        helpText: "Applique le filtre à tous les widgets du tableau de bord, ou seulement à ceux que vous listez."
       },
       "globalFilters.targetWidgets": {
-        label: "Widgets cibles"
+        label: "Widgets cibles",
+        helpText: "Les widgets auxquels ce filtre s'applique, par ID de widget, lorsque la portée est widget."
       },
       requiredPermissions: {
         label: "Required Permissions",
@@ -2686,10 +2700,12 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Nom"
       },
       "params.field": {
-        label: "Champ"
+        label: "Champ",
+        helpText: "Reprend cette saisie d'un champ de l'objet : son libellé, son type et ses options viennent de ce champ."
       },
       "params.objectOverride": {
-        label: "Remplacement de l’objet"
+        label: "Remplacement de l’objet",
+        helpText: "L'objet qui porte le champ ci-dessus, lorsque ce n'est pas l'objet de l'action."
       },
       "params.label": {
         label: "Libellé"
@@ -2698,7 +2714,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Type de paramètre"
       },
       "params.widget": {
-        label: "Contrôle de saisie"
+        label: "Contrôle de saisie",
+        helpText: "Affiche cette saisie avec un autre contrôle enregistré, p. ex. un sélecteur d'ensemble d'autorisations sur un paramètre texte. Son type ne change pas."
       },
       "params.required": {
         label: "Obligatoire"
@@ -2719,25 +2736,31 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Sélection multiple"
       },
       "params.accept": {
-        label: "Types acceptés"
+        label: "Types acceptés",
+        helpText: "Types de fichiers acceptés au téléversement, en types MIME ou extensions (p. ex. image/png, .pdf). Paramètres fichier et image uniquement."
       },
       "params.maxSize": {
-        label: "Taille maximale (octets)"
+        label: "Taille maximale (octets)",
+        helpText: "Taille maximale d'un fichier téléversé, en octets. Paramètres fichier et image uniquement."
       },
       "params.reference": {
-        label: "Objet de référence"
+        label: "Objet de référence",
+        helpText: "L'objet dans lequel un paramètre de recherche choisit son enregistrement."
       },
       "params.defaultFromRow": {
-        label: "Valeur par défaut issue de la ligne"
+        label: "Valeur par défaut issue de la ligne",
+        helpText: "Préremplit cette saisie avec le même champ de l'enregistrement sur lequel l'action s'exécute."
       },
       "params.carryOver": {
-        label: "Reporter"
+        label: "Reporter",
+        helpText: "Envoie la valeur de l'enregistrement telle quelle : affichée en lecture seule, jamais modifiée, toujours envoyée. Nécessite Valeur par défaut issue de la ligne."
       },
       "params.visible": {
         label: "Visible si"
       },
       "params.requiresFeature": {
-        label: "Fonctionnalité requise"
+        label: "Fonctionnalité requise",
+        helpText: "N'affiche cette saisie que lorsque la fonction de connexion indiquée est activée."
       },
       operation: {
         label: "Opération",
@@ -2971,7 +2994,8 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Valeurs"
       },
       "blocks.runtimeFilter": {
-        label: "Filtre d’exécution"
+        label: "Filtre d’exécution",
+        helpText: "Restreint les lignes affichées par ce bloc, en plus de sa source de données."
       },
       "blocks.order": {
         label: "Ordre"
@@ -3100,10 +3124,12 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Type de dimension"
       },
       "dimensions.dateGranularity": {
-        label: "Granularité de date"
+        label: "Granularité de date",
+        helpText: "Pour un champ date : la période de regroupement des lignes, comme le jour, le mois ou l'année."
       },
       "dimensions.nullLabel": {
-        label: "Libellé des valeurs nulles"
+        label: "Libellé des valeurs nulles",
+        helpText: "Le nom affiché pour le groupe d'enregistrements sans valeur ici."
       },
       "dimensions.synonyms": {
         label: "Synonymes",
@@ -3130,22 +3156,27 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Champ"
       },
       "measures.filter": {
-        label: "Filtre"
+        label: "Filtre",
+        helpText: "Ne compte que les enregistrements qui correspondent à ce filtre."
       },
       "measures.format": {
-        label: "Format de la mesure"
+        label: "Format de la mesure",
+        helpText: "Format numérique, p. ex. 0,0.00 ou 0.0 %. Un montant prend son symbole de Devise."
       },
       "measures.currency": {
         label: "Devise"
       },
       "measures.polarity": {
-        label: "Polarité"
+        label: "Polarité",
+        helpText: "Si une hausse est une bonne nouvelle (vert), une mauvaise (rouge) ou ni l'un ni l'autre."
       },
       "measures.derived": {
-        label: "Dérivée de"
+        label: "Dérivée de",
+        helpText: "Combine d'autres mesures de ce jeu de données, comme le rapport de deux, au lieu d'agréger un champ."
       },
       "measures.duration": {
-        label: "Durée"
+        label: "Durée",
+        helpText: "Mesure le temps entre deux champs date-heure de chaque enregistrement."
       },
       "measures.synonyms": {
         label: "Synonymes",
@@ -3213,16 +3244,19 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Position sur le canevas"
       },
       "nodes.timeoutMs": {
-        label: "Délai d’expiration (ms)"
+        label: "Délai d’expiration (ms)",
+        helpText: "Arrête cette étape si elle dure plus que ce nombre de millisecondes."
       },
       "nodes.inputSchema": {
         label: "Schéma d’entrée"
       },
       "nodes.waitEventConfig": {
-        label: "Événement d’attente"
+        label: "Événement d’attente",
+        helpText: "Ce qui reprend une étape d'attente : un événement ou une minuterie. Obligatoire sur une étape d'attente."
       },
       "nodes.boundaryConfig": {
-        label: "Événement de bordure"
+        label: "Événement de bordure",
+        helpText: "L'étape que cet événement surveille et ce qui le déclenche. Obligatoire sur un événement de bordure."
       },
       edges: {
         label: "Liaisons",
@@ -3238,16 +3272,19 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Nœud d’arrivée"
       },
       "edges.condition": {
-        label: "Condition de la liaison"
+        label: "Condition de la liaison",
+        helpText: "Emprunte ce chemin seulement si la condition est vraie."
       },
       "edges.type": {
-        label: "Type de connexion"
+        label: "Type de connexion",
+        helpText: "Un chemin normal, un chemin d'erreur, un chemin conditionnel ou une boucle vers une étape antérieure."
       },
       "edges.label": {
         label: "Libellé"
       },
       "edges.isDefault": {
-        label: "Chemin par défaut"
+        label: "Chemin par défaut",
+        helpText: "Emprunte ce chemin seulement si aucun chemin conditionnel de la même étape ne correspond."
       },
       variables: {
         label: "Variables",
@@ -3260,16 +3297,20 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Type de variable"
       },
       "variables.isInput": {
-        label: "Entrée"
+        label: "Entrée",
+        helpText: "L'appelant peut fournir une valeur pour cette variable au démarrage du flux."
       },
       "variables.isOutput": {
-        label: "Sortie"
+        label: "Sortie",
+        helpText: "Le flux renvoie la valeur de cette variable à la fin."
       },
       "variables.defaultValue": {
-        label: "Valeur par défaut"
+        label: "Valeur par défaut",
+        helpText: "La valeur utilisée lorsque le flux démarre sans valeur pour cette variable."
       },
       "variables.objectName": {
-        label: "Objet de l’enregistrement"
+        label: "Objet de l’enregistrement",
+        helpText: "Fait de cette entrée un enregistrement : sa valeur est l'ID d'un enregistrement de cet objet. Entrées uniquement."
       },
       status: {
         label: "Statut",

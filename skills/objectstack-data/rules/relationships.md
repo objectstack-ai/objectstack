@@ -232,18 +232,19 @@ leave associations (comments, attachments) as tabs.
 
 The rendering side: objectstack-ui → Master-Detail Forms, Record Page.
 
-#### Inline-edit form factor
-
-`inlineEdit` only picks how a placed child's rows are entered:
+#### The placed table's keys
 
 ```typescript
-inlineEdit: 'grid'     // editable line-item grid
-inlineEdit: 'form'     // read-only list; "Add" / per-row edit opens the FULL form
+// on the `lines` group; each optional
+inlineEdit: 'form',  // rows open the child's FULL form; omitted: 'grid'
+formColumns: [{ name: 'product' }, { name: 'quantity' }],  // entry columns
+tableColumns: ['product', 'amount'],  // read columns, by name
+amountField: 'amount',  // the column the form totals, never derived
 ```
 
-Omitted (a boolean is refused) — **smart default**: `form` when the child has a
-textarea, richtext, html, markdown, json, location or address field, two or more
-file / image / avatar fields, or more than 8 editable fields, else `grid`.
+The child's field takes none (`inlineEdit`, `inlineColumns`, `inlineAmountField`,
+`inlineTitle`, `relatedListTitle`: refused, 19.1); `os migrate meta --from 18`
+moves them to the parent (stored rows: `--stored --apply`).
 
 **Modeling a `'grid'` line item for the full editor:**
 
@@ -252,8 +253,8 @@ file / image / avatar fields, or more than 8 editable fields, else `grid`.
 tax_rate: Field.number({ label: 'Tax Rate (%)' }),  // → live Subtotal/Tax/Total stack
 total: Field.summary({ summaryOperations: {
   object: 'invoice_line', field: 'amount', function: 'sum' } }),
-// CHILD `invoice_line`: a total is drawn only where declared, never derived
-invoice:  Field.masterDetail('invoice', { inlineEdit: 'grid', inlineAmountField: 'amount' }),
+// CHILD `invoice_line`
+invoice:  Field.masterDetail('invoice'),
 position: Field.number({ defaultValue: 0 }),
 product:  Field.lookup('product', { required: true }),
 description: Field.text(),
