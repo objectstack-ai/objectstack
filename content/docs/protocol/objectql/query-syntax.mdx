@@ -377,7 +377,7 @@ statement would also change that column's character set.
 Tables the SQL data driver creates from this release on are created exact, so they
 are never listed. The one exception is the package registry's `sys_packages`: a new
 `sys_packages` table is still created at the database default, so it can be listed
-until the follow-up tracked in #41995 lands.
+until a later PR of #41874 lands.
 
 The comparand is always matched **literally**. `%` and `_` are ordinary characters,
 not `LIKE` wildcards, and `.` / `*` / `+` are ordinary characters, not regex
