@@ -25,6 +25,15 @@
  * way; a cell equal to the app's is dropped, so a row only ever holds what the
  * customer changed, and content equal to the app's whole set leaves no row.
  *
+ * A field the set does NOT name is read as authorization reads it: no row
+ * restricts it, so it follows its object — readable where the set grants read
+ * on the object, editable where it grants edit (`objectPermissionGrants`, the
+ * object gate's fold; the set's own entry for the object, otherwise its `'*'`
+ * entry). So on an object the app's set lets its holders edit, an unnamed
+ * field made read-only is a difference (`editable: false` is stored), and one
+ * sent readable and editable is none; on an object the set grants no read, an
+ * unnamed field sent hidden is none, and one sent readable is a difference.
+ *
  * Content a row cannot say is refused rather than guessed: an entry the
  * app's set carries and the edit leaves out (an extension never takes an
  * entry away, so the request is told to untick its cells), and a record scope
@@ -43,9 +52,12 @@
  * the customer had narrowed widens, and keeping a widening the customer
  * already confirmed does not. Per cell: a bit turned on; a record scope
  * deeper than the one in force under either of its two readings (below); a
- * field made readable or editable; a feature permission held that was not; a
- * tab ranked higher (`hidden` < `default_off` < `visible` < `default_on`, the
- * merge rank).
+ * field made readable or editable that the set in force does not leave
+ * readable or editable — a field it does not name read as following its
+ * object, as above, so an unnamed field sent editable on an object the set in
+ * force lets its holders edit widens nothing; a feature permission held that
+ * was not; a tab ranked higher (`hidden` < `default_off` < `visible` <
+ * `default_on`, the merge rank).
  *
  * What the edit leaves out of the set in force widens too:
  *
@@ -53,7 +65,10 @@
  *    set's `'*'` entry, when it has one — each bit or scope that gives more;
  *  - a customer-added field entry dropped: the field follows the object grant
  *    again, so each of its cells the set in force holds `false` is lifted
- *    (`to` absent: no such cell);
+ *    (`to` absent: no such cell). Judged without reading the object on
+ *    purpose: the entry also votes in the field merge of a holder's other
+ *    sets, where its lock binds a field another set's object grant opens;
+ *    dropping it lifts that lock whatever this set grants on the object;
  *  - a record scope dropped from an entry (`to` absent);
  *  - a customer-added tab dropped while it hides the app: an app no set names
  *    is shown (`/me/apps` hides only `hidden`).
@@ -86,8 +101,10 @@ import { hasPlatformObjectPrefix } from '@objectstack/spec/system';
 import {
   FieldPermissionSchema,
   ObjectPermissionSchema,
+  objectPermissionGrants,
   PERMISSION_EXTENSION_OBJECT_CELLS,
   PermissionExtensionSchema,
+  type EffectiveObjectPermission,
   type PermissionExtensionParsed,
   type PermissionSetAdjustmentChangeParsed,
   type PermissionSetAdjustmentContentParsed,
@@ -156,6 +173,41 @@ function objectEntryValues(raw: unknown): Definition {
 function fieldEntryValues(raw: unknown): { readable: boolean; editable: boolean } {
   const entry = isRecord(raw) ? raw : {};
   return { readable: entry.readable !== false, editable: entry.editable === true };
+}
+
+/**
+ * The object entry a set answers `object` with: its own entry, otherwise its
+ * `'*'` wildcard — the lookup the evaluator takes per set
+ * (`resolveObjectPermission`, `@objectstack/plugin-security`;
+ * `holdsSuperuserBypass`, `effective-object-permissions.ts`). The private posture, which withholds a
+ * plain wildcard from a private object, is not known to this pure module, so a
+ * wildcard is read as reaching every object: on a private object it can only
+ * make a restriction stored that the evaluator would not need, never a grant
+ * dropped.
+ */
+function objectEntryIn(objects: Readonly<Definition>, object: string): Definition | undefined {
+  const own = objects[object];
+  if (isRecord(own)) return objectEntryValues(own);
+  const wild = objects['*'];
+  return isRecord(wild) ? objectEntryValues(wild) : undefined;
+}
+
+/**
+ * A field's two cells in a set, as authorization reads them for the set's
+ * holders (module doc). A field the set names reads its entry
+ * ({@link fieldEntryValues}). A field it does not name has no row to restrict
+ * it, so it follows its object: readable where the set grants read on the
+ * object and editable where it grants edit, both through the spec's
+ * `objectPermissionGrants`, the fold the evaluator's object gate asks. That is
+ * the evaluator's own reading of an unnamed field: `getFieldPermissions` and
+ * `buildEffectiveFieldPermissions` give it no entry, and the field mask locks
+ * and hides only the fields an entry names.
+ */
+function fieldValuesIn(set: { fields: Readonly<Definition>; objects: Readonly<Definition> }, key: string): { readable: boolean; editable: boolean } {
+  const raw = set.fields[key];
+  if (isRecord(raw)) return fieldEntryValues(raw);
+  const entry = objectEntryIn(set.objects, key.slice(0, key.indexOf('.'))) as EffectiveObjectPermission | undefined;
+  return { readable: objectPermissionGrants(entry, 'allowRead'), editable: objectPermissionGrants(entry, 'allowEdit') };
 }
 
 const scopeOf = (entry: Definition, cell: string): string | undefined =>
@@ -318,8 +370,8 @@ export function derivePermissionSetAdjustment(input: {
         `Field '${key}': ${issue?.message ?? 'the entry does not hold the permission set\'s own shape'} Nothing was saved.`);
     }
     const want = fieldEntryValues(judged.data);
-    const appValues = fieldEntryValues(appEntry);
-    const nowValues = fieldEntryValues(inForceFields[key]);
+    const appValues = fieldValuesIn({ fields: appFields, objects: appObjects }, key);
+    const nowValues = fieldValuesIn({ fields: inForceFields, objects: inForceObjects }, key);
     const changed: Definition = {};
     for (const cell of FIELD_CELLS as ('readable' | 'editable')[]) {
       if (want[cell] !== appValues[cell]) changed[cell] = want[cell];
