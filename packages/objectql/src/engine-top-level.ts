@@ -4265,6 +4265,22 @@ export interface OperationContext {
    * goes through unconditionally, logged once per process at `warn`.
    */
   writePrecondition?: Readonly<Record<string, unknown>>;
+  /**
+   * [#40712] Set on the engine's OWN referential write to one lookup of one
+   * row, and on nothing else: the `set_null` delete walk's clear, and the
+   * recycle-bin restore's re-link of it (the two writers of
+   * {@link REFERENTIAL_CLEAR_OPTION}). `update()` copies it from that
+   * module-private option, only when the option names this by-id write's own
+   * object, row and a field the write carries — so no data door, no caller's
+   * options and no hook's `ctx.api` write (which inherits the cleanup's
+   * `__referentialFieldClear` CONTEXT key, never this member) can set it.
+   *
+   * Read by `@objectstack/plugin-security`'s ADR-0103 engine-owned write guard,
+   * which admits this one write on an engine-owned object (ruling record
+   * 7879607008): clearing a reference to a row an operator deletes is
+   * integrity maintenance, not the operator's write to that table.
+   */
+  referentialClear?: Readonly<{ id: string; field: string }>;
 }
 
 /**
