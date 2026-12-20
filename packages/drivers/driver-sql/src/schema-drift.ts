@@ -1554,11 +1554,10 @@ export function diffManagedTable(args: {
     // Judged only where `createColumn` would have emitted a literal itself: a
     // token (`NOW()` has its own expression, the app-resolved ones the arm
     // above), an object, a multi-value column (no scalar DEFAULT at all) and a
-    // physical EXPRESSION are left alone, and so is a column with no DEFAULT
-    // under a declared one (on MySQL a TEXT column cannot carry the literal;
-    // since #37320 a fresh one carries the EXPRESSION form, read as an
-    // expression by `physicalDefaultLiteral`, and one an earlier release
-    // created carries no DEFAULT at all).
+    // physical EXPRESSION are left alone. A column with no DEFAULT under a
+    // declared literal is reported (#41905, the arm after the literal one):
+    // `createColumn` gives every scalar column the literal it declares, so a
+    // missing one is a column an earlier declaration built.
     //
     // [#37333] Except on a MySQL TEXT column, whose only DEFAULT is that
     // expression form: `mysqlTextColumnDefault` reads `_utf8mb4\'d\'` as the
@@ -1647,13 +1646,17 @@ export function diffManagedTable(args: {
           }
         }
       }
-      // [#37333] A MySQL TEXT column with no DEFAULT under a declared
-      // literal: one an earlier release created (before #37320 no DEFAULT
-      // reached a TEXT column). An insert that omits the field stores NULL
-      // there, or is refused under NOT NULL, where a new database stores the
-      // declared value. Restating it rewrites no stored row: `safe`.
+      // [#41905] A column with no DEFAULT under a declared literal, on every
+      // dialect: one built while the field declared no default (or, for a
+      // MySQL TEXT column, before #37320 let a DEFAULT reach one — #37333).
+      // An insert that omits the field stores NULL there, or is refused under
+      // NOT NULL, where a new database stores the declared value. Restating
+      // it rewrites no stored row: `safe`. Census (#41905 §2, every dialect
+      // cell): `createColumn` gives every scalar column the literal its field
+      // declares — the multi-value JSON column (excluded here) is the one
+      // column built with none — so a fresh table reports nothing.
       if (
-        mysqlText && physical.kind === 'none' && !multiValue
+        physical.kind === 'none' && !multiValue
         && (typeof dv === 'string' || typeof dv === 'number' || typeof dv === 'boolean') && !isRuntimeDefaultValue(dv)
       ) {
         out.push({
@@ -1667,8 +1670,8 @@ export function diffManagedTable(args: {
           category: 'safe',
           op: { type: 'set_column_default', table, column: fieldName },
           message:
-            `${table}.${fieldName}: the field declares the default ${quoteDefaultForMessage(String(dv))}, but the TEXT ` +
-            `column carries no DEFAULT — every insert that omits the field stores NULL here (or is refused, on a NOT ` +
+            `${table}.${fieldName}: the field declares the default ${quoteDefaultForMessage(String(dv))}, but the ` +
+            `${mysqlText ? 'TEXT ' : ''}column carries no DEFAULT — every insert that omits the field stores NULL here (or is refused, on a NOT ` +
             `NULL column), where a new database stores the declared value. Restating the default is non-destructive ` +
             `and rewrites no stored row. ${SAFE_COLUMN_REMEDY}`,
         });

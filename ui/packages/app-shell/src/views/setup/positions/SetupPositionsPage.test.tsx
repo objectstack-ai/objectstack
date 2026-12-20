@@ -57,7 +57,7 @@ import { toast } from 'sonner';
 import type { AccessImpactAnswer, AccessImpactPerson } from '@objectstack/spec/security';
 import type { ServedPermissionSet, ServedPosition } from './positionsModel.js';
 import type { SuggestedBinding } from '../../../services/suggestedBindingsApi.js';
-import { positionsCopy } from './positionsCopy.js';
+import { fill, positionsCopy } from './positionsCopy.js';
 import { draftPublishDoor, type DraftPublishDoor } from '../../__tests__/draftPublishDoor-37440';
 
 const held = vi.hoisted(() => ({ canWrite: true, locale: 'zh-CN', fetch: vi.fn(), objects: [] as unknown[] }));
@@ -1289,4 +1289,52 @@ describe('[#41802] the impact panel in the position save and 「恢复为应用�
       expect(doorCall('reset').some(([, type]) => type === 'position_extension')).toBe(true);
     });
   });
+});
+
+describe('[#42319] the adjustment banner separates the set names it lists', () => {
+  const REPORTS: ServedPermissionSet = { name: 'crm_reports', label: '报表查看', _packageId: CRM };
+  const MANAGER: ServedPermissionSet = { name: 'crm_manager', label: 'CRM 经理', _packageId: CRM };
+  const adjusted = (addedSets: string[], removedSets: string[]) =>
+    POSITIONS.map((p) =>
+      p.name === 'sales_rep'
+        ? {
+            ...p,
+            _adjustment: {
+              status: 'adjusted',
+              adjusted: true,
+              addedSets: addedSets.map((name) => ({ name, package: CRM })),
+              removedSets,
+              appPermissionSets: ['crm_sales_user', 'crm_manager'],
+            },
+          }
+        : p,
+    );
+
+  for (const locale of ['zh-CN', 'en-US']) {
+    const copy = positionsCopy(locale);
+    const q = (set: string) => fill(copy['adjust.quoted'], { set });
+    const list = (...sets: string[]) => sets.map(q).join(copy['ops.sep']);
+
+    it(`two added and two removed sets are each listed with the list separator between them (${locale})`, async () => {
+      held.locale = locale;
+      catalog.sets = [...SETS, REPORTS, MANAGER];
+      catalog.positions = adjusted(['crm_export', 'crm_reports'], ['crm_sales_user', 'crm_manager']);
+      await mount('/sales_rep/sets');
+      const banner = screen.getByTestId('position-adjust-banner');
+      expect(banner).toHaveTextContent(fill(copy['adjust.bannerAdded'], { sets: list('数据导出', '报表查看') }));
+      expect(banner).toHaveTextContent(fill(copy['adjust.bannerRemoved'], { sets: list('CRM 销售用户', 'CRM 经理') }));
+      expect(banner.textContent).not.toContain(q('数据导出') + q('报表查看'));
+      expect(banner.textContent).not.toContain(q('CRM 销售用户') + q('CRM 经理'));
+    });
+
+    it(`one added set reads as before, with no separator (${locale})`, async () => {
+      held.locale = locale;
+      catalog.sets = [...SETS, REPORTS, MANAGER];
+      catalog.positions = adjusted(['crm_export'], []);
+      await mount('/sales_rep/sets');
+      const banner = screen.getByTestId('position-adjust-banner');
+      expect(banner).toHaveTextContent(fill(copy['adjust.bannerAdded'], { sets: q('数据导出') }));
+      expect(banner.textContent).not.toContain(q('数据导出') + copy['ops.sep']);
+    });
+  }
 });

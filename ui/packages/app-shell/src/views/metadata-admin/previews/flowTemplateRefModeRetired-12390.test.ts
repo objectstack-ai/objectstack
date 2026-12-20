@@ -17,6 +17,7 @@
 import { describe, it, expect } from 'vitest';
 import { expressionRefsAfterNodeRename, missingNodePositions } from './flow-node-refs';
 import { flowExpressionProblems } from './flow-expr-problems';
+import '@objectstack/formula/eval-permissions';
 
 type Rec = Record<string, unknown>;
 
@@ -74,7 +75,7 @@ describe("the Problems pass judges a body-less loop's collection as a bare name 
     const ps = flowExpressionProblems(draft({ collection: '{leadList}' }));
     expect(ps).toHaveLength(1);
     expect(ps[0]).toMatchObject({ level: 'error', target: { kind: 'node', nodeId: 'each' } });
-    expect(ps[0].message).toContain('`leadList`');
+    expect(ps[0].message).toContain('“leadList”');
   });
 
   it('an unbound bare name is the unknown-reference warning', () => {

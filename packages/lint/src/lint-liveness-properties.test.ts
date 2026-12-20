@@ -1947,8 +1947,11 @@ describe('the object/field walk, against a synthetic ledger directory (#19268)',
     // `dead` tombstone rows in 19.1.0, in ledger order around `externalId`. As
     // with `conditionalRequired`, the parse refuses each first, so none is a
     // subject the block above could take; they leave when the tombstones age
-    // out of the shape.
-    expect([...authorWarnedProperties('field')]).toEqual(['inlineEdit', 'externalId', 'inlineColumns', 'inlineAmountField']);
+    // out of the shape. `inlineTitle` and `relatedListTitle` joined the same
+    // way (#41414, PR 2b), in ledger order.
+    expect([...authorWarnedProperties('field')]).toEqual([
+      'inlineEdit', 'externalId', 'inlineTitle', 'inlineColumns', 'inlineAmountField', 'relatedListTitle',
+    ]);
     expect(
       lintLivenessProperties({
         objects: [{ name: 'widget', fields: [{ name: 'a', synthWarnedSlot: true }] }],

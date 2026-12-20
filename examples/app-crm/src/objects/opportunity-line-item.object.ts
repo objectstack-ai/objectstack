@@ -31,7 +31,6 @@ export const OpportunityLineItem = ObjectSchema.create({
       label: 'Opportunity',
       required: true,
       deleteBehavior: 'cascade',
-      inlineTitle: 'Products',
     }),
     product: Field.text({
       label: 'Product',

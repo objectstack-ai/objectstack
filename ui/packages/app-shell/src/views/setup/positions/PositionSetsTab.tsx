@@ -383,7 +383,7 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
 
   const diffParts: string[] = [];
   if (adjustment?.adjusted) {
-    const quoted = (list: string[]) => list.map((n) => c('adjust.quoted', { set: setLabelOf(data.setsByName, n) })).join('');
+    const quoted = (list: string[]) => list.map((n) => c('adjust.quoted', { set: setLabelOf(data.setsByName, n) })).join(c('ops.sep'));
     const addedNames = adjustment.addedSets.map((a) => a.name);
     if (addedNames.length > 0) diffParts.push(c('adjust.bannerAdded', { sets: quoted(addedNames) }));
     if (adjustment.removedSets.length > 0) diffParts.push(c('adjust.bannerRemoved', { sets: quoted(adjustment.removedSets) }));

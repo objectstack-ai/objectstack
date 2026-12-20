@@ -19,6 +19,15 @@
  * Rows are batched by `state`: a draft parent does not receive an active
  * child's values. Nothing here writes; the stored pass's `--apply` re-saves
  * both rows through the save door.
+ *
+ * Stored translation rows (#41414 PR 2b): the 19.1 entry
+ * `field-title-keys-to-parent` moves a child FK's `relatedListTitle` /
+ * `inlineTitle` onto the parent, and a bundle's
+ * `objects.<child>.fields.<fk>.relatedListTitle` / `.inlineTitle` string to
+ * the parent's `_relatedLists.<list>.label` / `_sections.<group>.label`. Where
+ * the string goes is read off the object rows, so a translation row converts
+ * with the object rows of its `state` BESIDE it (as context, never changed
+ * here), and the batch answers each translation row a string moved off.
  */
 
 import {
@@ -57,8 +66,10 @@ export function storedObjectRowsBatch<R extends StoredRowLike>(
 ): Map<R, StoredObjectBatchEntry> {
   const out = new Map<R, StoredObjectBatchEntry>();
   const batches = new Map<string, Array<{ row: R; body: Record<string, unknown> }>>();
+  const translationBatches = new Map<string, Array<{ row: R; body: Record<string, unknown> }>>();
   for (const row of rows) {
-    if (pluralToSingular(String(row.type ?? '')) !== 'object' || !include(row)) continue;
+    const singular = pluralToSingular(String(row.type ?? ''));
+    if ((singular !== 'object' && singular !== 'translation') || !include(row)) continue;
     let body: unknown;
     try {
       body = typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata;
@@ -67,9 +78,10 @@ export function storedObjectRowsBatch<R extends StoredRowLike>(
     }
     if (body == null || typeof body !== 'object' || Array.isArray(body)) continue;
     const state = String(row.state ?? 'active');
-    const batch = batches.get(state) ?? [];
+    const into = singular === 'object' ? batches : translationBatches;
+    const batch = into.get(state) ?? [];
     batch.push({ row, body: body as Record<string, unknown> });
-    batches.set(state, batch);
+    into.set(state, batch);
   }
   const batchIds = new Set(storedBatchConversionIds());
   for (const batch of batches.values()) {
@@ -80,6 +92,26 @@ export function storedObjectRowsBatch<R extends StoredRowLike>(
         for (const i of indexes) notices[i]?.push(notice);
         // A notice naming two rows is a move between them.
         if (batchIds.has(notice.conversionId) && indexes.length > 1) for (const i of indexes) moved.add(i);
+      },
+    });
+    for (const i of moved) out.set(batch[i].row, { item: items[i], notices: notices[i] });
+  }
+  for (const [state, batch] of translationBatches) {
+    // No object row of the state: no string can move, and the one-row
+    // conversion deletes the retired keys as the batch would.
+    const objects = batches.get(state)?.map((b) => b.body) ?? [];
+    if (objects.length === 0) continue;
+    const notices: ConversionNotice[][] = batch.map(() => []);
+    const moved = new Set<number>();
+    const items = applyConversionsToStoredItems('translation', batch.map((b) => b.body), {
+      beside: { objects },
+      onNotice: (notice, indexes) => {
+        for (const i of indexes) notices[i]?.push(notice);
+        // A string that landed on a parent key (not removed) is a move off
+        // the object rows beside the translation row.
+        if (batchIds.has(notice.conversionId) && !String(notice.to ?? '').startsWith('(removed')) {
+          for (const i of indexes) moved.add(i);
+        }
       },
     });
     for (const i of moved) out.set(batch[i].row, { item: items[i], notices: notices[i] });
@@ -99,13 +131,19 @@ export function servedFromStoredBatch<R extends StoredRowLike>(
 ): unknown {
   const entry = batch.get(row);
   if (!entry) return undefined;
+  const translation = pluralToSingular(String(row.type ?? '')) === 'translation';
   for (const n of entry.notices) {
     console.warn(
-      `[Protocol] stored object/${String(row.name ?? '<unnamed>')} carries a pre-protocol shape; `
-      + `${n.message} The row itself is unchanged, and this move spans two rows (the child that gives the value `
-      + `and the parent that receives it): run "os migrate meta --stored --apply" to persist it on both. Do not `
-      + `re-save either row in Studio first: Studio reads one row at a time, so a save of the child drops the `
-      + `value before the parent holds it, and a save of the parent does not carry it.`,
+      translation
+        ? `[Protocol] stored translation/${String(row.name ?? '<unnamed>')} carries a pre-protocol shape; `
+          + `${n.message} The row itself is unchanged, and where the string moves is read off the stored object `
+          + `rows beside it: run "os migrate meta --stored --apply" to persist it. Do not re-save the row first: `
+          + `a save reads it alone, without the object rows, so it drops the string instead of moving it.`
+        : `[Protocol] stored object/${String(row.name ?? '<unnamed>')} carries a pre-protocol shape; `
+          + `${n.message} The row itself is unchanged, and this move spans two rows (the child that gives the value `
+          + `and the parent that receives it): run "os migrate meta --stored --apply" to persist it on both. Do not `
+          + `re-save either row in Studio first: Studio reads one row at a time, so a save of the child drops the `
+          + `value before the parent holds it, and a save of the parent does not carry it.`,
     );
   }
   return entry.item;

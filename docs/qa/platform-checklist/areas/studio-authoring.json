@@ -4688,7 +4688,7 @@
       "title": "Authorable keys Studio has no control for still work when another door writes them: per metadata type, each key written into a package draft through the metadata API is stored, served after publish and takes its runtime effect",
       "since": "v18",
       "status": "active",
-      "revision": 14,
+      "revision": 15,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -4758,14 +4758,13 @@
         "field.useGrouping false → 12345 rendered without separators beside a sibling showing 12,345",
         "field.accept / field.maxSize (file) → the server refuses another media type (400) and an oversize file",
         "field.referenceVia → the detail renders the referenced record card",
-        "field.inlineTitle (master_detail) → the parent form titles the line-item grid its placing field group draws (that group's inlineEdit / formColumns / amountField have Studio controls, so they are not rows here)",
         "field.relatedListColumns / relatedListFilter → the Related tab shows those columns and excludes rows the filter rejects",
         "field.dueLike → a past date renders as overdue",
         "field.widget 'textarea' → the field renders as a textarea",
         "field.internal → the key is omitted from reads, even when selected explicitly",
         "field.requiredPermissions → a member without the capability gets the value omitted on read and a write refused 403; a holder reads and writes it",
         "field.maskingRule 'phone' → the value is masked in the API and UI, and saving the form does not write the mask back",
-        "field.searchable / rows / step / currencyConfig / sortable / relatedList / relatedListTitle / lookupColumns / language → each changes its control or list as its key describes (QA run #26715 Data card). sortable: false is observed on the list: the column header offers no sort, the toolbar's Sort picker does not list the field, and the server refuses ?sort= on it 400 INVALID_SORT (assertSortFieldsAreOffered, packages/metadata-protocol/src/protocol-query-validation.ts; #29896 and #30024, both fixed)",
+        "field.searchable / rows / step / currencyConfig / sortable / relatedList / lookupColumns / language → each changes its control or list as its key describes (QA run #26715 Data card). sortable: false is observed on the list: the column header offers no sort, the toolbar's Sort picker does not list the field, and the server refuses ?sort= on it 400 INVALID_SORT (assertSortFieldsAreOffered, packages/metadata-protocol/src/protocol-query-validation.ts; #29896 and #30024, both fixed)",
         "flow.description / successMessage / errorMessage → served; a manual run answers with successMessage; a failing run carries errorMessage on the trigger's response (error.details.errorMessage, rendered at the failure point, packages/services/service-automation/src/dag-traversal.ts); the run record from /runs carries only the raw error",
         "flow.variables (defaultValue) → a step reading the variable writes its default",
         "flow.requiredPermissions → a manual start without the capability refused 403",
@@ -4863,6 +4862,12 @@
           "revision": 14,
           "date": "2026-12-19",
           "change": "the field row naming inlineEdit / inlineTitle / inlineColumns / inlineAmountField keeps inlineTitle alone: @objectstack/spec 19.1.0 retires the other three (#41414; refused at parse, retiredKey tombstones in packages/spec/src/data/field.zod.ts, field-inline-grid-keys-to-placing-group in packages/spec/src/conversions/registry.ts). Their successors, a placing field group's inlineEdit / formColumns / amountField, have Studio controls (the fieldGroups repeater of packages/spec/src/data/object.metadata-form.ts), so they are not rows of this matrix. No other clause changed",
+          "ref": "#41414"
+        },
+        {
+          "revision": 15,
+          "date": "2026-12-20",
+          "change": "the field.inlineTitle row is dropped and the field row naming relatedListTitle no longer names it: @objectstack/spec 19.1.0 retires both (#41414; refused at parse, retiredKey tombstones in packages/spec/src/data/field.zod.ts, field-title-keys-to-parent in packages/spec/src/conversions/registry.ts). Their successors, the placing field group's label and the parent's relatedLists entry label, have Studio controls (the fieldGroups and relatedLists repeaters of packages/spec/src/data/object.metadata-form.ts), so they are not rows of this matrix. No other clause changed",
           "ref": "#41414"
         }
       ]

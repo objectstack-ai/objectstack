@@ -4,7 +4,8 @@
 // arrangement (ADR-0146 D10). The registry applies the arrangement after the
 // owner's list and every placement, and each of its entries REPLACES every
 // entry it covers (`registry-custom-arrangement.ts`): a bare name or an
-// unlabelled entry leaves the tab no `label` to translate, and
+// unlabelled entry keeps the label of the entry it covers for that EXACT list
+// (#41414 PR 2b; a bare child over a dotted list carries none), and
 // `{ list, hidden: true }` leaves no tab at all. A key over a list the owner
 // labelled but the arrangement re-states that way is read by nothing, and the
 // translation-reference rule says so.
@@ -46,15 +47,21 @@ describe('validateTranslationReferences — _relatedLists under a `.custom` arra
     expect(findings[0].message.length).toBeLessThanOrEqual(200);
   });
 
-  it('flags a key over an owner-labelled list the arrangement names bare, or as an entry with no label', () => {
+  it('[#41414 PR 2b] accepts a key over an owner-labelled list the arrangement names bare, or as an entry with no label: the label is kept', () => {
+    // The registry keeps the covered entry's label for that EXACT list
+    // (ADR-0146 D10's one carried field), so the key still translates it.
     for (const restated of ['contact', { list: 'contact' }, { list: 'contact', hidden: false }]) {
-      const findings = judge([{ extend: 'account', relatedLists: [restated] }], { contact: { label: '联系人' } });
-      expect(findings.map((f) => f.path), JSON.stringify(restated)).toEqual([KEY('contact')]);
-      expect(findings[0].message, JSON.stringify(restated)).toContain('carries no `label` in the `.custom` arrangement');
-      expect(findings[0].hint, JSON.stringify(restated)).toContain("{ list: 'contact', label }");
-      expect(findings[0].message.length).toBeLessThanOrEqual(200);
-      expect(findings[0].hint.length).toBeLessThanOrEqual(200);
+      expect(judge([{ extend: 'account', relatedLists: [restated] }], { contact: { label: '联系人' } }), JSON.stringify(restated))
+        .toEqual([]);
     }
+  });
+
+  it('flags a key over a dotted owner-labelled list the arrangement names by its bare child: no label is carried', () => {
+    const findings = judge([{ extend: 'account', relatedLists: ['event'] }], { 'event.related_to': { label: '会议' } });
+    expect(findings.map((f) => f.path)).toEqual([KEY('event.related_to')]);
+    expect(findings[0].message).toContain('carries no `label` in the `.custom` arrangement');
+    expect(findings[0].message.length).toBeLessThanOrEqual(200);
+    expect(findings[0].hint.length).toBeLessThanOrEqual(200);
   });
 
   it('a bare child hides or strips every list of that child: the dotted owner entry included', () => {
@@ -96,8 +103,9 @@ describe('validateTranslationReferences — _relatedLists under a `.custom` arra
 
   it('applies the arrangement after every placement, whatever the extensions\' order', () => {
     // Two packages: the placing one folds AFTER the arrangement's (higher
-    // priority, later in the artifact), and the arrangement still replaces
-    // the placed entry, as the registry applies it.
+    // priority, later in the artifact), and the arrangement still applies
+    // after it, as the registry does: its bare `quote` keeps the placed
+    // entry's label (#41414 PR 2b), so the key still translates it.
     const findings = validateTranslationReferences({
       packages: [
         { manifest: { id: 'com.example.crm.custom', objectExtensions: [{ extend: 'account', priority: 100, relatedLists: ['quote'] }] } },
@@ -106,7 +114,7 @@ describe('validateTranslationReferences — _relatedLists under a `.custom` arra
       objects: [ACCOUNT],
       translations: [{ 'zh-CN': { objects: { account: { _relatedLists: { quote: { label: '报价' } } } } } }],
     });
-    expect(findings.map((f) => f.path)).toEqual([KEY('quote')]);
+    expect(findings).toEqual([]);
   });
 
   it('accepts a key over a list the arrangement labels, and over owner lists it does not cover', () => {
@@ -167,7 +175,9 @@ describe('collectExpectedEntries — _relatedLists agree with the rule under a `
   it('scaffolds the tab titles the served object carries, with the text it serves', () => {
     expect(expected([])).toEqual([['contact', 'People'], ['event.related_to', 'Meetings']]);
     expect(expected(ARRANGEMENTS[1][1])).toEqual([['event.related_to', 'Meetings']]);
-    expect(expected(ARRANGEMENTS[2][1])).toEqual([['event.related_to', 'Meetings']]);
+    // [#41414 PR 2b] Bare, or re-stated with no label: the owner's label is kept.
+    expect(expected(ARRANGEMENTS[2][1])).toEqual([['event.related_to', 'Meetings'], ['contact', 'People']]);
+    expect(expected(ARRANGEMENTS[3][1])).toEqual([['event.related_to', 'Meetings'], ['contact', 'People']]);
     expect(expected(ARRANGEMENTS[4][1])).toEqual([['event.related_to', 'Meetings'], ['contact', 'Clients']]);
     expect(expected(ARRANGEMENTS[5][1])).toEqual([['contact', 'People'], ['event.related_to', 'Meetings'], ['case', 'Tickets']]);
     expect(expected(ARRANGEMENTS[6][1])).toEqual([['contact', 'People']]);

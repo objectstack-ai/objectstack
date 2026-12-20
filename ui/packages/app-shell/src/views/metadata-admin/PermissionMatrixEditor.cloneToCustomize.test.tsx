@@ -48,6 +48,8 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import '@objectstack/formula/formula-return';
+import '@objectstack/spec/kernel';
 
 const BASE_SET = 'showcase_contributor';
 const CLONE_NAME = 'my_clone';
@@ -462,7 +464,7 @@ describe('PermissionMatrixEditPage — no clone prompt where the artifact tier i
     await renderRouted();
 
     expect(cloneButtons()).toHaveLength(0);
-    expect(screen.getByTestId('perm-capability-readonly')).toHaveTextContent(/manage_metadata/);
+    expect(screen.getByTestId('perm-capability-readonly')).toHaveTextContent(/Manage Metadata/);
   });
 
   it('an org-owned set (no code layer) is writable and shows no clone prompt', async () => {
