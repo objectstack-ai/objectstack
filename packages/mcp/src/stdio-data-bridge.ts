@@ -690,8 +690,8 @@ async function readMergedObjects(reads: StdioObjectReads): Promise<ObjectDef[] |
  * declares: the protocol's merged listing ({@link readMergedObjects}), and a
  * name from that same listing, so a name the listing omits (a disabled
  * package's object among them) is absent on both reads. On a host with no
- * merged read, the metadata service's `listObjects()` / `getObject()`, as
- * before.
+ * merged read, the metadata service's `listObjects()` / `getObject()`, less
+ * a disabled package's objects [#37904].
  *
  * Two consumers, so they cannot disagree: this bridge's `list_objects` /
  * `describe_object`, and the `objectstack://objects` resources, which
@@ -701,15 +701,25 @@ async function readMergedObjects(reads: StdioObjectReads): Promise<ObjectDef[] |
  * each, while the tools listed and described them.
  */
 export function stdioObjectView(reads: StdioObjectReads): McpObjectView {
+  // [#37904] The metadata service's copy cannot say its package is disabled,
+  // so on a host with no merged read the view asks the predicate the data gate
+  // asks ({@link StdioObjectReads.isObjectPackageDisabled}): an object every
+  // data call refuses `404 OBJECT_PACKAGE_DISABLED` is absent here too, as the
+  // merged listing omits it on a host with one. That listing is not filtered
+  // again.
+  const servedByPackage = (o: ObjectDef | undefined): boolean =>
+    typeof o?.name !== 'string' || reads.isObjectPackageDisabled?.(o.name) !== true;
   return {
     async listObjects() {
-      return (await readMergedObjects(reads)) ?? (((await reads.metadataService.listObjects()) ?? []) as ObjectDef[]);
+      const merged = await readMergedObjects(reads);
+      if (merged !== undefined) return merged;
+      return (((await reads.metadataService.listObjects()) ?? []) as ObjectDef[]).filter(servedByPackage);
     },
     async getObject(name) {
       const merged = await readMergedObjects(reads);
-      return merged !== undefined
-        ? merged.find((o) => o?.name === name)
-        : (((await reads.metadataService.getObject(name)) ?? undefined) as ObjectDef | undefined);
+      if (merged !== undefined) return merged.find((o) => o?.name === name);
+      if (reads.isObjectPackageDisabled?.(name) === true) return undefined;
+      return (((await reads.metadataService.getObject(name)) ?? undefined) as ObjectDef | undefined);
     },
   };
 }
