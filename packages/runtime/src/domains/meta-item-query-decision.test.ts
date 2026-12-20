@@ -646,7 +646,7 @@ describe('[#42291] GET /meta/object/:name on an unscoped kernel: the dispatcher 
     it('one object read by name: the WHOLE `_diagnostics` and the served body shape agree, advisories in the caller\'s locales', async () => {
         const { engine, protocol, advise } = await bootStack();
         // The rig is the topology under test: a protocol that names no environment.
-        expect((protocol as { environmentId?: unknown }).environmentId).toBeUndefined();
+        expect((protocol as unknown as { environmentId?: unknown }).environmentId).toBeUndefined();
 
         const dispatched = await bootDispatcher({ protocol, objectql: engine }, LOCALIZED).call('GET', `/object/${OBJECT.name}`);
         expect(dispatched.status, JSON.stringify(dispatched.body)).toBe(200);
