@@ -57,6 +57,21 @@ loudly, ⛔ no fallback) gives way to omitting the arm on a driver that does not
 lift above is extended to one more reading of that one bit. No leaf and no authorable key is
 added, and edit, delete and the record's own access do not move. This amendment declares;
 [#40887](https://github.com/objectstack-ai/objectstack/issues/40887) implements it only after it merges.
+**Amended** (2026-12-20): D2 step 3 and D3 are amended for one rule: each joined table is read under its own
+organization boundary. The maintainer chose 「写进正式约定,不加急」, consequence 「先改设计记录,再让平台和驱动按关联表自己的组织边界读,上限取消。约三个 PR,按 p3 排队。」
+(ruling record [`7303153207`](https://github.com/objectstack-ai/objectstack/issues/34157#issuecomment-7303153207) on
+[#34157](https://github.com/objectstack-ai/objectstack/issues/34157), 2026-12-01: option A of the analysis in dev report
+[`7234854982`](https://github.com/objectstack-ai/objectstack/issues/34157#issuecomment-7234854982), with its Q3 option A).
+#34157 is the carrier of finding S3 of the contract review of PR
+[#33652](https://github.com/objectstack-ai/objectstack/pull/33652)
+([`6900638852`](https://github.com/objectstack-ai/objectstack/pull/33652#issuecomment-6900638852)). Where the engine
+plans a related read whose driver call carries another tenant scope than the outer read's, the composed leaf carries
+the related read's tenant scope. The three compile sites wall the related table with it, ⛔ never with the outer
+read's options. A driver that does not declare that it honours the carried scope is never handed such a leaf, and the
+engine keeps the id read. Once the code lands, the 1,000-id cap goes for a single-valued hop across tenancy classes
+under an organization wall; a federated related object keeps it. The amendments under D2 and D3 carry the rule, the
+declaration and the conformance test. This amendment declares; the spec, engine and driver changes land only after it
+merges.
 **Decided by**: the maintainer, 「同意」 to the director seat's batch #312 item 2 (ruling
 [`6097072172`](https://github.com/objectstack-ai/objectstack/issues/22590#issuecomment-6097072172), 2026-10-10T11:34Z):
 **A is the end state, its first deliverable an ADR**; B (an unbounded `$in`) and a raised cap are ⛔ not taken. The
@@ -207,6 +222,8 @@ before any driver sees it:
    withholds its operands exactly as it does for an injected RLS predicate.
 3. The composed leaf carries `{ object: P, scope }`. **The tenant wall is not composed here**: the driver applies its
    own tenant scope to the subquery's table with the outer read's options (D3). The engine never re-derives it.
+   (Amended 2026-12-20, below: a planned leaf whose related read is walled otherwise also carries that read's tenant
+   scope, and the driver walls with it.)
 
 The engine asks the registered `ISecurityService` the way the analytics door does — both halves, every request, nothing
 memoised across requests (the `getReadFilter` contract's own rule). An uncomposed leaf reaching a driver (a direct
@@ -273,12 +290,56 @@ restriction".
 > for this one bit and the engine's own readers of it, and D3's envelope for a leaf that reaches a refusing driver is
 > unchanged.
 
+**Amended 2026-12-20 — step 3: a joined table is walled by its own read's tenant scope** (the maintainer's ruling
+[`7303153207`](https://github.com/objectstack-ai/objectstack/issues/34157#issuecomment-7303153207) on
+[#34157](https://github.com/objectstack-ai/objectstack/issues/34157), 2026-12-01, 「写进正式约定,不加急」).
+
+- **The rule.** The table a composed leaf's subquery reads is walled by the tenant scope that a read of that table
+  carries. It is ⛔ never walled by the outer read's options merely because they are the outer read's. Where the two
+  scopes are one, the outer read's options are that scope and nothing moves. That is every leaf of the same tenancy
+  class as the read that holds it, the case step 3 was written for.
+- **What the leaf carries.** A planned leaf (the notes of 2026-12-02 and 2026-12-08 under D3,
+  `packages/objectql/src/relation-semi-join.ts#planRelationSemiJoinLeaf`) is built from a related read that ran as the
+  caller and stopped at its driver call, so the engine holds that call's driver options. Those options and the outer
+  read's may differ in the tenant scope and in no other key that can change a row
+  (`packages/objectql/src/relation-semi-join.ts#sameReadDriverOptions` compares the rest). Where they do, the composed
+  leaf carries the related read's tenant scope beside `object` and `scope`. The contract point, on
+  `packages/spec/src/data/readable-ids.ts#ComposedReadableIds`, is one optional field. When present, it is the whole of
+  the related read's tenant scope: the `tenantId` and `tenantIds` that read's driver call was given, as `DriverOptions`
+  names them, both absent where that read carries none (a platform-global related object). When absent, the leaf is
+  walled as the statement that holds it is walled. For a leaf in the outer `where` that is the outer read's options.
+  For a leaf inside a composed scope (D6's nested chain, the planned scope of a second or third hop) it is the
+  enclosing leaf's wall. The engine still derives no wall of its own: the scope is copied from the related read's own
+  driver call, as its `where` is. The field's name and the signature of `ReadableIds.compose` are settled in the spec
+  change and reviewed there. Until that change lands, the spec's sentence "with the outer read's options" describes
+  `main`.
+- **Where the engine carries it.** `packages/objectql/src/relation-semi-join.ts#relationSemiJoinServes` keeps the id
+  read, up front, for a pair of different tenancy classes
+  (`packages/objectql/src/engine-driver-options.ts#isDriverTenantScopedSchema`) under a posture that walls
+  organizations (`packages/spec/src/security/tenancy-posture.ts#postureEnforcesWall`). That test gives way to the
+  driver's declaration (D3, as amended below). At the executor boundary,
+  `packages/objectql/src/relation-semi-join.ts#plannedRelationLeafVerdict` composes a planned leaf whose options differ
+  in the tenant scope alone, with the carried scope. Every other fallback the notes under D3 name keeps the id read and
+  its cap: a related object of D5's classes, one with an `afterFind` hook, a related read that never reached its own
+  driver call, options that differ in any other key, and a driver that compiles no leaf. A **federated related
+  object** (ADR-0015 `external`) keeps the id read and the cap too, by the seat's ruling on finding S3 of PR
+  [#33652](https://github.com/objectstack-ai/objectstack/pull/33652) (its option A; #34157 is that finding's option B).
+- **What it does not move.** A leaf that a read rule writes (`ReadableIds.of(P)`: D4's consumers, D5's seventh, D7's
+  eighth) is composed from the security service and has no related read of its own. It carries no scope under this
+  amendment and is walled as D3 says. Whether such a leaf ever reads a table of the other tenancy class under an
+  organization wall is not measured; a reading that finds one is its own card, under this rule. The closed-state line
+  probe keeps its own tenancy-class test (`packages/objectql/src/closed-state-lock.ts#lineProbeServes`).
+- ⛔ **No route around the contract** (the ruling record: "A bypass route stays rejected"). The related read's tenant
+  scope reaches a driver only inside the composed leaf, never through a channel that no spec type names (the
+  analysis's option B). The hop is not opened in one direction only (its option C, 「只放开一半」, not taken).
+
 ### D3 — Driver obligations: compile it, or refuse loudly — no capability bit
 
 - **`driver-sql`** (`packages/drivers/driver-sql/src/sql-driver.ts#SqlDriver`) compiles the composed leaf in its filter
   compiler (`packages/drivers/driver-sql/src/sql-driver.ts#applyFilterCondition`) to
   `field IN (SELECT id FROM P_TABLE WHERE SCOPE AND TENANT)`, the subquery scoped by
-  `packages/drivers/driver-sql/src/sql-driver.ts#applyTenantScope` with the outer read's options. One statement, so
+  `packages/drivers/driver-sql/src/sql-driver.ts#applyTenantScope` with the outer read's options (amended
+  2026-12-20, below: with the tenant scope the leaf carries, where it carries one). One statement, so
   `find`, `count` and `aggregate` agree by construction. `packages/drivers/driver-sqlite-wasm/src/sqlite-wasm-driver.ts#SqliteWasmDriver` and the local
   transport of `packages/drivers/driver-turso/src/turso-driver.ts#TursoDriver` inherit it.
 - **The Turso remote transport** (`packages/drivers/driver-turso/src/remote-transport.ts#RemoteTransport`, an
@@ -420,6 +481,60 @@ restriction".
 > `packages/plugins/plugin-audit/src/comment-threads-query.ts#queryCommentThreads` plans the comparand once per request,
 > under the caller's context, places it in the thread read under that same context, and keeps nothing between requests.
 > It meets the duty. No decision changes.
+
+**Amended 2026-12-20 — the compile sites wall the related table with the carried scope, and a driver declares that it
+does** (ruling [`7303153207`](https://github.com/objectstack-ai/objectstack/issues/34157#issuecomment-7303153207) on
+[#34157](https://github.com/objectstack-ai/objectstack/issues/34157), as under D2).
+
+- **The three compile sites.** Where a composed leaf carries a tenant scope (D2, as amended), each site below compiles
+  the subquery's table under that scope. Each also compiles under it the leaves inside the leaf's scope that carry none
+  of their own. Where a leaf carries no scope, each site compiles as it does today.
+  - `driver-sql`'s subquery (`packages/drivers/driver-sql/src/sql-driver-internal-helpers.ts#readableIdsSubquery`),
+    which `driver-sqlite-wasm` and Turso's local face inherit.
+  - The Turso remote face (`packages/drivers/driver-turso/src/turso-driver.ts#toRemoteWhere`). The semi-join's wall is
+    resolved from the carried scope by the same chokepoint
+    (`packages/drivers/driver-turso/src/turso-driver.ts#remoteTenantScope`), and the transport still decides nothing
+    about the wall.
+  - The derived table of the analytics relation group join
+    (`packages/drivers/driver-sql/src/sql-driver-aggregation.ts#AggregationFacet`), compiled as the subquery is. An
+    analytics dimension through a lookup across tenancy classes is joined in one statement instead of declined (the
+    analysis's Q3, option A, in scope).
+
+  `driver-memory` owes no tenant wall (above) and does not move. `driver-mongodb` and OData compile no leaf and keep
+  the refusals the notes of 2026-11-17 give them.
+- **The declaration, fail closed.** A driver declares, in `DriverCapabilities` beside `readableIdsLeaf`, that its filter
+  compiler walls a composed leaf's table with the scope the leaf carries. The key is settled in the spec change and
+  reviewed there. The engine reads the declaration before it plans. On a driver that does not declare it, a hop whose
+  two reads differ in the tenant scope keeps the id read and the cap, as on `main`. That choice is made up front, ⛔
+  never by catching a refusal (D5). A leaf that carries a scope can still reach a driver that does not honour it: a
+  direct driver call, or a driver that predates the field. Such a driver refuses it in this section's envelope (status
+  500, `INTERNAL_ERROR`, logged at `error` once per driver). ⛔ It never compiles the leaf under the outer read's
+  options: where the outer read carries no tenant scope, that reads the related table across every organization. So
+  the field is shaped so that a driver that does not know it cannot read the leaf as `{ object, scope }` alone; the
+  device is settled with the key. The 2026-11-17 lift ("one bit and the engine's own readers of it, and nothing
+  else"), extended once by D7.4, is extended to this declaration and its engine readers, and to no other. D7.4's "no
+  second bit is added" spoke for D7's reading alone; this is a second declaration, on this ruling. A declaration the
+  engine reads before it plans is not the inert bit the 17.0.0 rationale removed.
+- **The cap.** Once the spec, engine and driver changes land, a single-valued hop across tenancy classes under a
+  posture that walls organizations is one statement on a declaring driver, with no id cap.
+  `packages/objectql/src/relation-filter-lowering.ts#RELATION_FILTER_ID_CAP` no longer bounds it, in a nested-relation
+  condition or in `planReadScope`. A federated related object keeps the cap (D2, as amended).
+- **The conformance test.** The leaf's per-driver case-sets (the last bullet of this section) gain cases that pin, on
+  SQLite and PostgreSQL for `driver-sql`, and on the Turso remote face:
+  - both tenancy directions under a posture that walls organizations: an organization-scoped object filtered through a
+    platform-global one, and a platform-global object filtered through an organization-scoped one. Each is pinned on
+    `find` and `count`, and on `driver-sql`, which compiles the group join, on the analytics dimension;
+  - the two-step route's rows as the oracle: the related ids read as the caller under the related read's own wall, then
+    `$in`. The leaf serves the same rows past 1,000 related matches, and `count` and `total` equal them;
+  - fixtures that tell the walls apart. Where the outer read carries no tenant scope, the related table holds matching
+    rows of a second organization, which a subquery walled with the outer read's options would admit. In the other
+    direction, the platform-global related table answers the same rows to callers of two organizations;
+  - a second hop beneath a carried scope, walled by it;
+  - the same tenancy class, unchanged: no scope carried, and the statement as before;
+  - a driver that does not declare the honouring. The engine keeps the id read, with its reads and the cap pinned, and
+    the leaf handed to that driver directly is refused in this section's envelope, never served.
+
+  Each compile site's cases turn red when that site walls with the outer read's options.
 
 ### D4 — The six consumers emit one leaf per parent object, and no pre-scan
 
