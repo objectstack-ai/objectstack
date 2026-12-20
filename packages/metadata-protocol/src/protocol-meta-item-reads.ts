@@ -19,6 +19,7 @@
  * not move.
  */
 
+import { isPairAdjustmentType, readStoredPairRowBody, unreadablePairRowItem } from './protocol-unreadable-pair-row.js';
 import {
     PackageScopedNameRefusedError,
     packageScopedActionOwnersSentence,
@@ -1269,10 +1270,16 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
         // row {@link findServedOverlayRow} serves first, is the packaged
         // flow, served as the list's slot serves it ({@link declinesStoredRow}).
         if (record && !(storedRowDeclined && host.declinesStoredRow(request.type, request.name, record as ServedOverrideRow))) {
-            item = host.convertStoredItem(
-                String(record.type ?? request.type),
-                storedRowDocument(record),
-            );
+            // [ADR-0168 D4.7] A pair adjustment row whose body cannot be read
+            // is served as unreadable ({@link unreadablePairRowItem}), never a
+            // failed read and never as the body it cannot read.
+            const rowType = String(record.type ?? request.type);
+            const pairReading = isPairAdjustmentType(rowType) ? readStoredPairRowBody(rowType, record.metadata) : undefined;
+            const unreadableReason = pairReading !== undefined && !pairReading.readable ? pairReading.reason : undefined;
+            const rowPkg = (record as { package_id?: string | null }).package_id ?? undefined;
+            item = unreadableReason !== undefined
+                ? unreadablePairRowItem(rowType, request.name, rowPkg, unreadableReason)
+                : host.convertStoredItem(rowType, storedRowDocument(record));
             // Surface the persisted software-package binding (parity with
             // the list path in getMetaItems) so provenance/UI can read it.
             const recPkg = (record as { package_id?: string | null }).package_id ?? undefined;
