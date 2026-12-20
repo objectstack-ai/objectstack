@@ -79,7 +79,7 @@ import { PACKAGE_SLOTTED_STORE_TYPES, isPlatformRecordRow } from '@objectstack/m
 import { sealedOverlayRowOf, type SealedOverlayRow } from './protocol-sealed-overlay-report.js';
 import { deleteTakesRepositoryPath, runsPackagedBaseRemovalDoor } from './protocol-packageless-removal-verdict.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
-import { isObjectDefaultVisibilityWrite, objectDefaultVisibilityChange, objectDefaultVisibilityChangeRefusal } from './protocol-object-default-visibility-judge.js';
+import { isObjectDefaultVisibilityWrite, objectDefaultVisibilityAppDefault, objectDefaultVisibilityChange, objectDefaultVisibilityChangeRefusal } from './protocol-object-default-visibility-judge.js';
 import { isPermissionSetAdjustmentWrite, permissionSetAdjustmentChanges, permissionSetAdjustmentDoorRefusalError } from './protocol-permission-set-adjustment-judge.js';
 
 /**
@@ -923,7 +923,8 @@ export class ProtocolDiffDeleteLoadFacet {
                 const visibilityChange = targetState === 'active' && current && singularTypeForRepo === 'object_extension' && !visibilityPass
                     ? objectDefaultVisibilityChange(undefined, current.body) : undefined;
                 if (visibilityChange) {
-                    throw (visibilityRefusal = objectDefaultVisibilityChangeRefusal('delete', request.name, packageId ?? '', visibilityChange));
+                    throw (visibilityRefusal = objectDefaultVisibilityChangeRefusal('delete', request.name, packageId ?? '', visibilityChange,
+                        objectDefaultVisibilityAppDefault((host.engine as { registry?: unknown } | undefined)?.registry, request.name)));
                 }
                 // [ADR-0168 D3.3] Removing the published row of a permission
                 // extension removes the adjustment of an app's permission set:
