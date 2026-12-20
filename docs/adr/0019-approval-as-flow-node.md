@@ -939,14 +939,22 @@ review, whose `marketplace.finalize` refused an administrator's override approva
   the action door, the action link and the SLA sweep's auto-decision, for a slot holder and the
   override alike.
 - **Refusal.** The check answers a refusal (`userMessage`, optional English `message`): the door
-  answers `403 FORBIDDEN` with that `userMessage`, nothing is recorded, the request stays as it
-  was (pending, or `returned` for a recall from the revise window), its approvers and the approver
-  index are unchanged, the run stays parked and no one is notified. Only `undefined` / `null`
-  admits; any other answer refuses. A check that throws fails closed: its throw reaches the caller
-  as thrown and nothing is recorded.
+  answers `403 FORBIDDEN` with that `userMessage`. The door itself records nothing: the request
+  stays as it was (pending, or `returned` for a recall from the revise window), its approvers and
+  the approver index are unchanged, the run stays parked and the door notifies no one. Only
+  `undefined` / `null` admits; any other answer refuses. A check that throws fails closed: its
+  throw reaches the caller as thrown and the door records nothing.
+- **What two routes leave behind.** The holds above are the door's; two routes write before or
+  after it. The action link spends its single-use token before it asks the door, so a refused link
+  is used up. The SLA sweep writes its `escalate` row before it asks; when the check refuses (or
+  throws on) its auto-decision, the sweep writes a `comment` row that says the automatic decision
+  was not applied and carries the refusal's sentence, then takes the `notify` action: the pending
+  approvers are told the SLA lapsed, and so is the submitter unless the step sets
+  `notifySubmitter: false`. The request stays pending.
 - **Optional, and its absence is loud.** `registerDecisionAdmission` is an optional member of
-  `IApprovalService`, so a service whose rule must hold probes for it and refuses to start its
-  flow without it, rather than assuming the check ran.
+  `IApprovalService`; the one implementation always has it, but the contract leaves it to the
+  registering service to probe for it and refuse to start its flow without it, rather than assume
+  the check ran. That is a duty on the registrant, not something the platform enforces.
 
 **A recall is asked too** (ruling record `7447207335`, letter A). A withdrawal ends the step as
 surely as a rejection does, so the service that owns the flow decides whether it may be withdrawn,
@@ -954,10 +962,16 @@ and by whom. Every recall the door admits is asked as the verb `recall`, after r
 refusals and before its audit row, for every caller the door admits: on a `pending` request the
 submitter, a system context and the administrator override alike; on a `returned` request (a
 recall from the ADR-0044 revise window) the submitter alone, because neither the override nor the
-system arm reaches `returned` (#12775); a system call reaches it only by naming the submitter as its
-actor, and is then judged as the submitter. A refused recall writes nothing, so no value the
-2026-12-11 amendment puts back on a recall is written either. A check written for the other verbs reads `decision` and admits a `recall` it
-does not mean to judge; a verb-blind check judges recalls by the same rule.
+system arm reaches `returned` (#12775). A system call that names the submitter as its actor does
+reach it: the door's gate admits it as the submitter. The check is not told the submitter,
+though: it receives `actorId` as the user the context vouches for (`null` for a bare system
+context), `viaOverride: false` and the context with `isSystem`, so a rule written on `actorId`
+refuses that call. A refused recall writes nothing, so no value the 2026-12-11 amendment puts back
+on a recall is written either. A check written for the other verbs reads `decision` and admits a
+`recall` it does not mean to judge; a verb-blind check judges recalls by the same rule. This
+narrows one reason the 2026-12-11 amendment gives ("A submitter must be able to withdraw", under
+▲6): the service that owns the flow may now refuse a submitter's recall. The rule ▲6 keeps, that a
+refused restore never refuses a recall, is unchanged.
 
 **Not every ending of an open request is asked.** The seam is asked only at the doors a caller
 uses: approve, reject, send-back and recall. The platform's own endings call no door and ask no
