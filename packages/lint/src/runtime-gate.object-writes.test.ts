@@ -1229,4 +1229,53 @@ describe('the object_extension door judges an extension placing group as the obj
     const outside = child({ days: { type: 'number' } }, { _packageId: 'com.other' });
     expect(refusals(gateExtension(ext({ fieldGroups: [group()] }), [...STORED, outside], scope))).toEqual([]);
   });
+
+  /**
+   * The `related-list-ref-unknown` sentence spells the parent's inbound
+   * relationships, and the candidate folds the written extension's fields onto
+   * its target while the baseline does not. So a lookup (or a record pointer,
+   * an inbound relationship of every object) the extension adds changes the
+   * sentence of a stored object's dangling related-list name: that condition is
+   * the stored object's, already in the baseline, and never this write's.
+   */
+  describe("a stored object's dangling related-list name is not charged to an extension that adds an inbound relationship", () => {
+    const project = { name: 'pm_project', sharingModel: 'private', fields: { title: { type: 'text' } }, relatedLists: ['ghost_list'] };
+    const fkTo = (reference: string) => ({ fields: { project_id: { type: 'lookup', reference } } });
+    const pointer = {
+      fields: {
+        related_object: { type: 'text' },
+        related_id: { type: 'text', referenceVia: 'related_object' },
+      },
+    };
+
+    it('⭐ an extension carrying a lookup to that object saves clean, and so does its label-only edit', () => {
+      const objects = [...STORED, withFk, project];
+      const withLookup = gateExtension(ext({ label: 'Leave', ...fkTo('pm_project') }), objects);
+      expect(withLookup.errors, JSON.stringify(withLookup.errors)).toEqual([]);
+      expect(withLookup.rulesRun).toContain('validateReferenceIntegrity');
+      const relabelled = gateExtension(ext({ label: 'Leave request', ...fkTo('pm_project') }), objects);
+      expect(relabelled.errors, JSON.stringify(relabelled.errors)).toEqual([]);
+    });
+
+    it('an extension carrying a record pointer saves clean too', () => {
+      const result = gateExtension({ extend: 'leave_task', ...pointer }, [...STORED, withFk, project]);
+      expect(result.errors, JSON.stringify(result.errors)).toEqual([]);
+    });
+
+    it("still REFUSES the same extension's own bad placing group (control)", () => {
+      const result = gateExtension(ext({ ...fkTo('pm_project'), fieldGroups: [group()] }), [...STORED, withoutFk, project]);
+      expect(refusals(result)).toEqual([
+        ['related-list-ref-unknown', 'objectExtensions[0].fieldGroups[0].relatedList'],
+      ]);
+    });
+
+    it("still REFUSES a finding the extension creates on another object's entry (control)", () => {
+      // `leave_request` places `leave_task` through its FK; the extension turns that FK into text.
+      const parent = { ...STORED[0]!, relatedLists: ['leave_task'] };
+      const objects = [parent, withFk, project];
+      expect(gateExtension({ extend: 'leave_task', label: 'Task' }, objects).errors).toEqual([]);
+      const result = gateExtension({ extend: 'leave_task', fields: { request_id: { type: 'text' } } }, objects);
+      expect(refusals(result)).toEqual([['related-list-ref-unknown', 'objects.leave_request.relatedLists[0]']]);
+    });
+  });
 });

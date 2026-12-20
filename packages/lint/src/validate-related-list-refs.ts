@@ -127,9 +127,16 @@
  *    FK's `relatedListColumns` accepts is accepted here too; a path the graph
  *    cannot answer is left unjudged, as there.
  *  - [#35901] An object extension's list placement (`place: [{ list,
- *    columns }]`, at the top level and in each package body) carries its
- *    columns as an entry does; they are judged the same way, against the
- *    child the placement names.
+ *    columns }]`, at the top level or, with `packages[]`, in each package
+ *    body) carries its columns as an entry does; they are judged the same
+ *    way, against the child the placement names.
+ *
+ * ## The `object_extension` save door (#42394)
+ *
+ * The door judges the written extension's groups and placements, and charges
+ * it with no finding an object already earned as stored: the sentence of a
+ * stored dangling name spells the parent's inbound relationships, which the
+ * written entry's fields can change (`RelatedListRefOptions.extensionWrite`).
  */
 
 import {
@@ -193,9 +200,28 @@ export interface RelatedListRefOptions {
    * a write with no package closure in force; absent on the CLI.
    */
   wholeCollection?: boolean;
+  /**
+   * The stack is the `object_extension` save door's snapshot: the written
+   * entry is its only `objectExtensions` member, folded onto `objects` as
+   * served. A finding on one of the objects' own entries (its `relatedLists`,
+   * its `fieldGroups`) that the same entry already earns with the written
+   * entry left out is that object's stored condition, never this write's, and
+   * is not reported. The gate's differential compares whole sentences, and
+   * the `related-list-ref-unknown` sentence spells the parent's inbound
+   * relationships, which a lookup or record pointer the entry adds changes:
+   * without this, every save of such an extension, a label-only edit
+   * included, read a stored dangling name as new and was refused. A finding
+   * the entry creates on an object (an entry that resolved without it) is
+   * still reported, and so is every finding on the entry itself. Set by the
+   * runtime gate on an `object_extension` write only; absent on the CLI.
+   */
+  extensionWrite?: boolean;
 }
 
 type AnyRec = Record<string, unknown>;
+
+/** A finding located on an entry of the stack's `objects` (map or array form), not on an extension. */
+const OBJECT_ENTRY_PATH = /^objects[.[]/;
 
 const isRec = (v: unknown): v is AnyRec => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -230,6 +256,18 @@ function spell(relationships: ReadonlyArray<{ child: string; field: string }>): 
  * `(stack) => Finding[]`; no I/O, safe on the parsed stack and the raw config.
  */
 export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefOptions): RelatedListRefFinding[] {
+  if (options?.extensionWrite && isRec(stack)) {
+    // The objects' own entries judged with the written entry left out: what
+    // each already earns as stored (see `extensionWrite`).
+    const { objectExtensions: _written, ...withoutWritten } = stack;
+    const stored = new Set(
+      validateRelatedListRefs(withoutWritten, { ...options, extensionWrite: false })
+        .filter((f) => OBJECT_ENTRY_PATH.test(f.path))
+        .map((f) => `${f.rule}\u0000${f.path}`),
+    );
+    return validateRelatedListRefs(stack, { ...options, extensionWrite: false })
+      .filter((f) => !OBJECT_ENTRY_PATH.test(f.path) || !stored.has(`${f.rule}\u0000${f.path}`));
+  }
   const findings: RelatedListRefFinding[] = [];
   if (!isRec(stack)) return findings;
   const objects = recordsOf(stack.objects);

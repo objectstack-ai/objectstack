@@ -530,15 +530,19 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
   // sole member of the snapshot's `objectExtensions` (its own stack key), and
   // the children resolve against `objects`, which every snapshot carries, so
   // no context collection is added; a finding on the written entry is never
-  // cancelled by the baseline, which carries no entry.
+  // cancelled by the baseline, which carries no entry. `extensionWrite` keeps
+  // a stored object's own finding, whose sentence the written entry's fields
+  // can respell, off the write (the option's docblock).
   {
     name: 'validateRelatedListRefs',
     runtimeTypes: ['flow', 'object', 'object_extension'],
-    run: (stack, ctx) =>
-      validateRelatedListRefs(
-        stack,
-        ctx?.runtimeWriteType !== undefined && !ctx?.packageScope ? { wholeCollection: true } : undefined,
-      ),
+    run: (stack, ctx) => {
+      const options = {
+        ...(ctx?.runtimeWriteType !== undefined && !ctx?.packageScope ? { wholeCollection: true } : {}),
+        ...(ctx?.runtimeWriteType === 'object_extension' ? { extensionWrite: true } : {}),
+      };
+      return validateRelatedListRefs(stack, Object.keys(options).length > 0 ? options : undefined);
+    },
   },
   // [#35901] The same object's tabs and groups, one question on: where an
   // object extension's `place` will not land as written (the object declares
