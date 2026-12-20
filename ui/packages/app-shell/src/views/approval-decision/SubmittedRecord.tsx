@@ -150,9 +150,8 @@
 
 import * as React from 'react';
 import { Badge, EmptyValue, LazyIcon, cn, type FormSectionNavItem } from '@object-ui/components';
-import { isDeadlineSettled, withoutDeniedFields } from '@object-ui/core';
+import { withoutDeniedFields } from '@object-ui/core';
 import { isSystemManagedField } from '@object-ui/types';
-import { getCellRenderer, resolveCellRendererType } from '@object-ui/fields';
 import { useSafeFieldLabel } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { deriveFieldGroupDetailSections, isWideFieldType } from '@object-ui/plugin-detail/core';
@@ -162,10 +161,8 @@ import {
   useMetadata,
   useMetadataItem,
   useObjectTranslation,
-  usePredicateScope,
   useRelatedRecordActions,
 } from '@object-ui/react';
-import type { FieldMetadata } from '@object-ui/types';
 import { ExternalLink, Paperclip } from 'lucide-react';
 import { deriveRecordDetailSections } from '../recordDetailSections.js';
 import { deriveRelatedLists } from '../../utils/deriveRelatedLists.js';
@@ -180,6 +177,7 @@ import {
   type SubmittedRecordPlan,
   type SubmittedSectionInput,
 } from './submittedRecordPlan.js';
+import { FieldFace, isBlank, servedValueText } from './submittedFieldFace.js';
 
 /** Rows each child table shows per page. */
 const CHILD_TABLE_PAGE_SIZE = 10;
@@ -216,24 +214,6 @@ export interface SubmittedRecordModel {
 /** The snapshot keys that are fields the service served: not the row id, not framework bookkeeping. */
 function servedFieldKeys(payload: Record<string, unknown>): string[] {
   return Object.keys(payload).filter((key) => key !== 'id' && key !== '_id' && !isSystemManagedField(key));
-}
-
-/**
- * A served value as text, for the face drawn without a definition: no field
- * type is known there, so no typed cell can be chosen.
- */
-function servedValueText(value: unknown): string {
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  if (Array.isArray(value)) return value.map(servedValueText).filter((v) => v !== '').join(', ');
-  if (value && typeof value === 'object') {
-    const named = value as Record<string, unknown>;
-    for (const key of ['name', 'label', 'title']) {
-      if (typeof named[key] === 'string' && named[key] !== '') return named[key] as string;
-    }
-    return JSON.stringify(value);
-  }
-  return '';
 }
 
 /**
@@ -433,37 +413,6 @@ function resolveSections(
       fields: names(section.fields),
     };
   });
-}
-
-/**
- * A declared field's value, through the record page's own cell. A declared
- * deadline's `settledWhen` is judged against `record`, the row the value comes from
- * (objectui#11815): the snapshot's date against the snapshot's own state, the
- * current date against the current row's.
- */
-function FieldFace({ objectName, def, value, record, fields }: {
-  objectName: string;
-  def: FieldDef;
-  value: unknown;
-  record: Record<string, unknown>;
-  fields: Record<string, FieldDef | undefined>;
-}) {
-  const { translateOptions } = useSafeFieldLabel();
-  const predicateScope = usePredicateScope();
-  const options = def.options;
-  const field = Array.isArray(options) && options.length > 0
-    ? { ...def, options: translateOptions(objectName, def.name as string, options) }
-    : def;
-  const Cell = getCellRenderer(resolveCellRendererType(field as { type?: string; format?: string }));
-  const deadlineSettled = isDeadlineSettled(def, record, { scope: predicateScope, fields });
-  // eslint-disable-next-line react-hooks/static-components -- getCellRenderer returns the registry's module-level renderer for the type, not a component created during render
-  return <Cell value={value} field={field as unknown as FieldMetadata} deadlineSettled={deadlineSettled} />;
-}
-
-function isBlank(value: unknown): boolean {
-  if (value === undefined || value === null) return true;
-  if (typeof value === 'string') return value.trim() === '';
-  return Array.isArray(value) && value.length === 0;
 }
 
 /** The labels every drawn field is shown under, told apart where they collide. */
