@@ -972,13 +972,16 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "顏色"
       },
       "options.default": {
-        label: "預設選項"
+        label: "預設選項",
+        helpText: "新記錄預設選取此選項。"
       },
       "options.visibleWhen": {
-        label: "可見條件"
+        label: "可見條件",
+        helpText: "僅在條件為真時提供此選項；否則選取它的儲存會被拒絕。"
       },
       "options.kind": {
-        label: "類型"
+        label: "類型",
+        helpText: "生命週期類別（僅限單值下拉 / 單選）:進行中的一步、成功的終點或失敗的終點。階段欄位的每個選項都必須宣告。"
       },
       reference: {
         label: "參照物件",
@@ -1517,7 +1520,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "自動換行"
       },
       "columns.type": {
-        label: "呈現器類型"
+        label: "呈現器類型",
+        helpText: "將值顯示為另一種類型，例如貨幣或日期。"
       },
       "columns.pinned": {
         label: "固定",
@@ -1528,6 +1532,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "columns.summary": {
         label: "彙總",
+        helpText: "顯示在欄底部的彙總，例如合計或平均值。",
         options: {
           none: "無",
           count: "計數",
@@ -1545,7 +1550,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         }
       },
       "columns.prefix": {
-        label: "字首"
+        label: "字首",
+        helpText: "顯示在此儲存格值前面的另一個欄位。"
       },
       "columns.prefix.field": {
         label: "欄位",
@@ -1560,10 +1566,12 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         }
       },
       "columns.link": {
-        label: "主連結"
+        label: "主連結",
+        helpText: "讓此欄成為開啟記錄的連結。"
       },
       "columns.action": {
-        label: "點選操作"
+        label: "點選操作",
+        helpText: "點擊此欄的儲存格時要執行的動作。"
       },
       filter: {
         label: "篩選",
@@ -1658,7 +1666,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "選項"
       },
       "userFilters.fields.showCount": {
-        label: "顯示計數"
+        label: "顯示計數",
+        helpText: "顯示每個選項符合的記錄數。"
       },
       "userFilters.fields.defaultValues": {
         label: "預設值"
@@ -1875,7 +1884,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "區域"
       },
       "regions.width": {
-        label: "寬度"
+        label: "寬度",
+        helpText: "區域的寬度。主區域只能為全寬。"
       },
       "regions.components": {
         label: "元件"
@@ -2043,7 +2053,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "標籤"
       },
       "header.actions.actionUrl": {
-        label: "操作地址"
+        label: "操作地址",
+        helpText: "按鈕開啟的網址，或以 / 開頭的應用程式內路徑。"
       },
       "header.actions.actionType": {
         label: "操作類型"
@@ -2074,16 +2085,20 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "配色"
       },
       "widgets.requiresObject": {
-        label: "所需物件"
+        label: "所需物件",
+        helpText: "當指定物件未安裝時隱藏此元件。它不檢查檢視者能否讀取該物件。"
       },
       "widgets.requiresService": {
-        label: "所需服務"
+        label: "所需服務",
+        helpText: "當指定的平台服務未執行時隱藏此元件。"
       },
       "widgets.filter": {
-        label: "篩選"
+        label: "篩選",
+        helpText: "在資料集之上進一步縮小此元件顯示的記錄。"
       },
       "widgets.compareTo": {
-        label: "對比區間"
+        label: "對比區間",
+        helpText: "將每個值與之前的時段比較，例如上個月。"
       },
       "widgets.dataset": {
         label: "資料集"
@@ -2101,10 +2116,12 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "選項"
       },
       "widgets.filterBindings": {
-        label: "篩選繫結"
+        label: "篩選繫結",
+        helpText: "為每個儀表板篩選器指定它篩選此元件的哪個欄位，或關閉以忽略該篩選器。"
       },
       "widgets.suppressWarnings": {
-        label: "抑制的警示"
+        label: "抑制的警示",
+        helpText: "不為此元件回報的檢查結果，按規則 ID 填寫。"
       },
       dateRange: {
         label: "日期範圍",
@@ -2146,13 +2163,15 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         helpText: "檢視者可用來一次篩選所有元件，或只篩選你指定元件的篩選條件。"
       },
       "globalFilters.name": {
-        label: "名稱"
+        label: "名稱",
+        helpText: "元件繫結此篩選器時使用的名稱。留空則使用欄位名稱。"
       },
       "globalFilters.field": {
         label: "欄位"
       },
       "globalFilters.object": {
-        label: "物件"
+        label: "物件",
+        helpText: "用哪個物件的翻譯來命名此篩選器的欄位及其選項。"
       },
       "globalFilters.label": {
         label: "顯示名稱"
@@ -2164,16 +2183,19 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "選項"
       },
       "globalFilters.optionsFrom": {
-        label: "選項來源"
+        label: "選項來源",
+        helpText: "從某個物件的記錄載入選項，而不是使用固定清單。"
       },
       "globalFilters.defaultValue": {
         label: "預設值"
       },
       "globalFilters.scope": {
-        label: "範圍"
+        label: "範圍",
+        helpText: "將篩選器套用於儀表板上的所有元件，或只套用於你列出的元件。"
       },
       "globalFilters.targetWidgets": {
-        label: "目標元件"
+        label: "目標元件",
+        helpText: "當範圍為「元件」時，此篩選器作用的元件，按元件 ID 填寫。"
       },
       requiredPermissions: {
         label: "Required Permissions",
@@ -2718,10 +2740,12 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "名稱"
       },
       "params.field": {
-        label: "欄位"
+        label: "欄位",
+        helpText: "從物件的某個欄位取得此輸入：其名稱、類型和選項都來自該欄位。"
       },
       "params.objectOverride": {
-        label: "物件覆寫"
+        label: "物件覆寫",
+        helpText: "上述欄位所屬的物件（當它不是本動作自己的物件時）。"
       },
       "params.label": {
         label: "顯示名稱"
@@ -2730,7 +2754,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "類型"
       },
       "params.widget": {
-        label: "控制項覆寫"
+        label: "控制項覆寫",
+        helpText: "用另一個已註冊的輸入元件顯示此輸入，例如在文字參數上使用權限集選擇器。類型不變。"
       },
       "params.required": {
         label: "必填"
@@ -2751,25 +2776,31 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "多選"
       },
       "params.accept": {
-        label: "允許的類型"
+        label: "允許的類型",
+        helpText: "上傳接受的檔案類型，寫成 MIME 類型或副檔名（如 image/png、.pdf）。僅用於檔案和圖片參數。"
       },
       "params.maxSize": {
-        label: "最大大小（位元組）"
+        label: "最大大小（位元組）",
+        helpText: "上傳接受的最大檔案大小，單位為位元組。僅用於檔案和圖片參數。"
       },
       "params.reference": {
-        label: "參照物件"
+        label: "參照物件",
+        helpText: "查找類參數從哪個物件中選取記錄。"
       },
       "params.defaultFromRow": {
-        label: "預設取自目前列"
+        label: "預設取自目前列",
+        helpText: "用動作所作用記錄上的同名欄位預填此輸入。"
       },
       "params.carryOver": {
-        label: "沿用行值"
+        label: "沿用行值",
+        helpText: "原樣傳送記錄中的值：唯讀顯示、不可編輯、一律傳送。需要同時開啟「預設取自目前列」。"
       },
       "params.visible": {
         label: "可見條件"
       },
       "params.requiresFeature": {
-        label: "所需功能"
+        label: "所需功能",
+        helpText: "僅當指定的登入功能開啟時才顯示此輸入。"
       },
       operation: {
         label: "宣告式寫入",
@@ -3003,7 +3034,8 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "度量"
       },
       "blocks.runtimeFilter": {
-        label: "執行時篩選"
+        label: "執行時篩選",
+        helpText: "在資料來源之上進一步縮小此區塊顯示的列。"
       },
       "blocks.order": {
         label: "排序"
@@ -3132,10 +3164,12 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "類型"
       },
       "dimensions.dateGranularity": {
-        label: "日期粒度"
+        label: "日期粒度",
+        helpText: "用於日期欄位：按什麼時段分組，例如日、月或年。"
       },
       "dimensions.nullLabel": {
-        label: "空值標籤"
+        label: "空值標籤",
+        helpText: "在此處沒有值的記錄分組所顯示的名稱。"
       },
       "dimensions.synonyms": {
         label: "同義詞",
@@ -3162,22 +3196,27 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "欄位"
       },
       "measures.filter": {
-        label: "篩選"
+        label: "篩選",
+        helpText: "只統計符合此篩選條件的記錄。"
       },
       "measures.format": {
-        label: "格式"
+        label: "格式",
+        helpText: "數字格式，例如 0,0.00 或 0.0%。金額的符號取自「貨幣」。"
       },
       "measures.currency": {
         label: "貨幣"
       },
       "measures.polarity": {
-        label: "極性"
+        label: "極性",
+        helpText: "上升是好消息（綠色）、壞消息（紅色）還是都不是。"
       },
       "measures.derived": {
-        label: "派生自"
+        label: "派生自",
+        helpText: "組合本資料集的其他度量（例如兩者之比），而不是彙總某個欄位。"
       },
       "measures.duration": {
-        label: "時長"
+        label: "時長",
+        helpText: "度量每筆記錄兩個日期時間欄位之間的時長。"
       },
       "measures.synonyms": {
         label: "同義詞",
@@ -3245,16 +3284,19 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "畫布位置"
       },
       "nodes.timeoutMs": {
-        label: "逾時（毫秒）"
+        label: "逾時（毫秒）",
+        helpText: "此步驟執行超過這麼多毫秒時將被停止。"
       },
       "nodes.inputSchema": {
         label: "輸入 Schema"
       },
       "nodes.waitEventConfig": {
-        label: "等待事件"
+        label: "等待事件",
+        helpText: "等待步驟由什麼恢復：事件或計時器。等待步驟必須填寫。"
       },
       "nodes.boundaryConfig": {
-        label: "邊界事件"
+        label: "邊界事件",
+        helpText: "此事件監視哪個步驟，以及由什麼觸發。邊界事件必須填寫。"
       },
       edges: {
         label: "連線",
@@ -3270,16 +3312,19 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "目標節點"
       },
       "edges.condition": {
-        label: "條件"
+        label: "條件",
+        helpText: "僅當條件為真時才走這條路徑。"
       },
       "edges.type": {
-        label: "連線類型"
+        label: "連線類型",
+        helpText: "一般路徑、錯誤路徑、條件路徑，或返回之前步驟的迴圈。"
       },
       "edges.label": {
         label: "顯示名稱"
       },
       "edges.isDefault": {
-        label: "預設路徑"
+        label: "預設路徑",
+        helpText: "僅當同一步驟的條件路徑都不滿足時才走這條路徑。"
       },
       variables: {
         label: "變數",
@@ -3292,16 +3337,20 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "類型"
       },
       "variables.isInput": {
-        label: "輸入"
+        label: "輸入",
+        helpText: "啟動流程時，呼叫方可以為此變數傳入值。"
       },
       "variables.isOutput": {
-        label: "輸出"
+        label: "輸出",
+        helpText: "流程結束時傳回此變數的值。"
       },
       "variables.defaultValue": {
-        label: "預設值"
+        label: "預設值",
+        helpText: "流程啟動時未提供此變數的值時使用的值。"
       },
       "variables.objectName": {
-        label: "記錄物件"
+        label: "記錄物件",
+        helpText: "將此輸入設為記錄：其值是該物件一筆記錄的 ID。僅用於輸入。"
       },
       status: {
         label: "狀態",
