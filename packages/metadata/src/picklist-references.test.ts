@@ -16,6 +16,9 @@
 import { describe, expect, it } from 'vitest';
 import { collectManifestPicklistReferences, unreferencedResidualPicklists, type ResidualPicklistInput } from './picklist-references.js';
 import { unclaimedTopLevel } from './plugin.js';
+// `plugin.ts` loads `@objectstack/metadata-fs` lazily inside a function body; pay that
+// transform at collection, never inside a case's clocked window.
+import '@objectstack/metadata-fs';
 
 const OWNER = 'com.example.release';
 const pickedField = (picklist: string) => ({ status: { type: 'select', label: 'Status', picklist } });
