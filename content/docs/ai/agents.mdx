@@ -552,15 +552,21 @@ reads the switch already: a switched-off agent's trigger hands nothing over.
   spellings `data_chat` and `metadata_assistant`) are refused with
   `400 PLATFORM_AGENT_NOT_SWITCHABLE`, in either direction.
 - **What else answers.** `404` for a name no published agent carries, `409` naming
-  every holder when two packages hold the name, `503` when the published agents cannot
-  be read, `501` when the deployment has no activation ledger.
-- **A name two packages hold has no switch yet.** The door refuses it with the `409`
-  above and takes no package address for an agent, so such an agent cannot be switched
-  until the switch is addressed by package as well as by name.
-- **The reader for the run route.** `agentSwitchedOff(engine, name)` from
-  `@objectstack/core` answers the ledger's half (`readDisabledAgentNames` lists every
-  agent switched off). The definition's own `active` key is the other half: a consult
-  point that reads both refuses an agent that either one switches off.
+  every holder when two packages hold the name and the request names neither, `503`
+  when the published agents cannot be read, `501` when the deployment has no activation
+  ledger.
+- **A name two packages hold has one switch per package.** Add `?package=` with the
+  package id: `POST /api/v1/security/_activation/agent/:name?package=acme_helpdesk`
+  switches only that package's agent, and the other package's agent keeps its own
+  switch. A package that does not hold the name is refused `409`, naming the packages
+  that do.
+- **The reader for the run route.** `agentSwitchedOff(engine, name, packageId)` from
+  `@objectstack/core` answers the ledger's half for the agent of that package (`null`
+  for an agent no package holds); `readDisabledAgentNames(engine, packageId)` lists the
+  agents switched off. Called without the package, both answer by name: an agent counts
+  as off when any package's agent of that name is off. The definition's own `active` key
+  is the other half: a consult point that reads both refuses an agent that either one
+  switches off.
 
 ## Sales Assistant Agent
 
