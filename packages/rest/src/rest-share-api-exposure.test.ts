@@ -17,6 +17,9 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// Handlers reachable from the mounted route table load objectql lazily; pay
+// that load during collection, not inside a case's clocked window.
+import '@objectstack/objectql';
 import { RestServer } from './rest-server.js';
 
 const LIST = '/api/v1/data/:object/:id/shares';
