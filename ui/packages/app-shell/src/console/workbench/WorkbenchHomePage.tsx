@@ -223,7 +223,9 @@ function WorkbenchHomeBlockSlot({ entry, data }: { entry: WorkbenchHomeBlockEntr
  */
 function WorkbenchHomePageComponent({ node }: { node: Record<string, unknown> }) {
   return (
-    <div className="min-w-0" data-testid="workbench-page-component" data-component-type={String(node.type)}>
+    // `empty:hidden`: a component whose `visibleWhen` does not hold renders
+    // nothing, and its empty wrapper must not leave a gap in the column.
+    <div className="min-w-0 empty:hidden" data-testid="workbench-page-component" data-component-type={String(node.type)}>
       <SchemaRenderer schema={node as any} />
     </div>
   );
