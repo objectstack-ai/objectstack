@@ -429,7 +429,7 @@ export async function defaultDriverTextCollation(objectql: IDataEngine): Promise
   let driver: { textCollationForNewTables?: unknown } | undefined;
   try {
     const driverName = objectql.getDefaultDriverName?.();
-    driver = driverName === undefined ? undefined : objectql.getDriverByName?.(driverName);
+    driver = (driverName === undefined ? undefined : objectql.getDriverByName?.(driverName)) as typeof driver;
   } catch {
     // A registry or getter that throws names no collation.
     return null;
