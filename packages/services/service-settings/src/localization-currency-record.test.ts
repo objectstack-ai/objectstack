@@ -56,6 +56,10 @@ function database(opts: { recorded?: Record<string, string>; rates?: Array<[stri
   const select = (o: string, ast: any) =>
     applyDriverQueryInMemory([...rowsOf(o).values()], { where: ast?.where, orderBy: ast?.orderBy, limit: ast?.limit, offset: ast?.offset });
   let n = 0;
+  const dropped = new Set<string>();
+  const live = (o: string) => {
+    if (dropped.has(o)) throw new Error(`SQLITE_ERROR: no such table: ${o}`);
+  };
   const driver: any = {
     name: 'memory', version: '0.0.0', supports: {},
     async connect() {}, async disconnect() {}, async checkHealth() { return true; }, async execute() { return null; },
@@ -70,7 +74,7 @@ function database(opts: { recorded?: Record<string, string>; rates?: Array<[stri
     },
     async delete(o: string, id: string) { return rowsOf(o).delete(id); },
     async deleteMany() { return 0; },
-    async count(o: string, ast: any) { return select(o, ast).length; },
+    async count(o: string, ast: any) { live(o); return select(o, ast).length; },
     async aggregate(o: string, ast: any) {
       const by = ast?.groupBy?.[0] as string;
       const groups = new Map<unknown, number>();
@@ -79,7 +83,7 @@ function database(opts: { recorded?: Record<string, string>; rates?: Array<[stri
     },
     async bulkCreate(o: string, rows: Row[]) { return Promise.all(rows.map((r) => this.create(o, r))); },
     async bulkUpdate() { return []; }, async bulkDelete() {},
-    async syncSchema() {}, async dropTable() {},
+    async syncSchema(o: string) { dropped.delete(o); }, async dropTable(o: string) { store.delete(o); dropped.add(o); },
     async beginTransaction() { return { commit: async () => {}, rollback: async () => {} }; },
     async commit() {}, async rollback() {},
   };
@@ -134,11 +138,30 @@ class InvoiceWriterPlugin implements Plugin {
   };
 }
 
+/** The protocol's uninstall-cleanup registry, run the way `deletePackage` runs its steps. */
+class ProtocolPlugin implements Plugin {
+  name = 'com.objectstack.test.protocol';
+  version = '0.0.0';
+  type = 'standard' as const;
+  readonly cleanups = new Map<string, (args: { packageId: string }) => Promise<{ success: boolean; removed: number }>>();
+  init = async (ctx: PluginContext) => {
+    ctx.registerService('protocol', { registerUninstallCleanup: (name: string, cleanup: any) => void this.cleanups.set(name, cleanup) });
+  };
+  /** The uninstall verb's order: each object's table dropped unless `keepData`, the package withdrawn, the cleanups last. */
+  async uninstall(engine: ObjectQL, packageId: string, objects: string[], opts: { keepData?: boolean } = {}) {
+    if (opts.keepData !== true) for (const o of objects) await engine.dropObjectSchema(o);
+    expect(engine.registry.uninstallPackage(packageId)).toBe(true);
+    const outcomes = [];
+    for (const [name, cleanup] of this.cleanups) outcomes.push({ name, ...(await cleanup({ packageId })) });
+    return outcomes;
+  }
+}
+
 function settingsPlugin(env: Record<string, string>, extra: { runPlatformMigrations?: boolean } = {}) {
   return new SettingsServicePlugin({ registerRoutes: false, env, manifests: [localizationSettingsManifest] as never, actionHandlers: {}, ...extra });
 }
 
-async function boot(db: Db, env: Record<string, string>, opts: { writer?: boolean; kernel?: 'lite' | 'no-boot-phases' } = {}) {
+async function boot(db: Db, env: Record<string, string>, opts: { writer?: boolean; kernel?: 'lite' | 'no-boot-phases'; protocol?: ProtocolPlugin } = {}) {
   const engine = new EnginePlugin(db);
   const writer = new InvoiceWriterPlugin(() => engine.engine);
   const kernel: any = opts.kernel === 'no-boot-phases'
@@ -146,6 +169,7 @@ async function boot(db: Db, env: Record<string, string>, opts: { writer?: boolea
     : new LiteKernel({ logger: { level: 'silent' } as never });
   await kernel.use(engine);
   if (opts.writer) await kernel.use(writer);
+  if (opts.protocol) await kernel.use(opts.protocol);
   await kernel.use(settingsPlugin(env));
   const settings = () => kernel.getService('settings') as SettingsService;
   return { kernel, engine: engine.engine, writer, settings };
@@ -287,6 +311,71 @@ describe('the lift', () => {
     await b.settings().set('localization', 'currency', 'CNY');
     expect(db.recordOf()).toBeUndefined();
     expect((await b.settings().get('localization', 'currency')).value).toBe('CNY');
+    await b.kernel.shutdown();
+  });
+});
+
+describe('an uninstall that ends the use lifts the record', () => {
+  const FX_PACKAGE = 'com.example.fx';
+  const FX_APP = { id: FX_PACKAGE, namespace: 'fx', objects: [INVOICE] };
+
+  /** Boot with no pin, choose USD, install the package declaring a home amount, write one invoice: USD is recorded. */
+  async function inUse(db: Db, opts: { rate?: boolean } = {}) {
+    const protocol = new ProtocolPlugin();
+    const b = await boot(db, {}, { protocol });
+    await b.kernel.bootstrap();
+    await b.settings().set('localization', 'currency', 'USD');
+    b.engine.registerApp(FX_APP as never);
+    if (opts.rate) await b.engine.insert(EXCHANGE_RATE_OBJECT, { currency: 'EUR', rate: 0.9, effective_date: '2025-01-01' }, SYS);
+    await b.engine.insert('fx_invoice', { currency_code: 'USD', invoice_date: '2026-03-01', amount: 90 }, SYS);
+    await expect.poll(() => db.recordOf()).toBe('USD');
+    return { ...b, protocol };
+  }
+
+  it('the last declaring package uninstalled with its data gone: the record is dropped, and a changed pin boots', async () => {
+    const db = database({ invoices: false });
+    const b = await inUse(db);
+    const outcomes = await b.protocol.uninstall(b.engine, FX_PACKAGE, ['fx_invoice']);
+    expect(outcomes).toEqual([{ name: 'settings.home-currency-record', success: true, removed: 1 }]);
+    expect(db.recordOf()).toBeUndefined();
+    await b.kernel.shutdown();
+    const again = await boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' });
+    await again.kernel.bootstrap();
+    expect((await again.settings().get('localization', 'currency')).value).toBe('EUR');
+    await again.kernel.shutdown();
+  });
+
+  it('CONTROL: an uninstall that keeps the data keeps the record, and a changed pin is still refused', async () => {
+    const db = database({ invoices: false });
+    const b = await inUse(db);
+    const outcomes = await b.protocol.uninstall(b.engine, FX_PACKAGE, ['fx_invoice'], { keepData: true });
+    expect(outcomes).toEqual([{ name: 'settings.home-currency-record', success: true, removed: 0 }]);
+    expect(db.rowsOf('fx_invoice').size).toBe(1);
+    expect(db.recordOf()).toBe('USD');
+    await b.kernel.shutdown();
+    const again = await boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' });
+    await expect(again.kernel.bootstrap()).rejects.toThrow(REFUSAL);
+  });
+
+  it('CONTROL: an exchange rate still recorded keeps the record, and a changed pin is still refused', async () => {
+    const db = database({ invoices: false });
+    const b = await inUse(db, { rate: true });
+    await b.protocol.uninstall(b.engine, FX_PACKAGE, ['fx_invoice']);
+    expect(db.recordOf()).toBe('USD');
+    await b.kernel.shutdown();
+    const again = await boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' });
+    await expect(again.kernel.bootstrap()).rejects.toThrow(REFUSAL);
+  });
+
+  it('an uninstall that withdraws no object declaring a home amount lifts nothing, even a record nothing registered uses', async () => {
+    const db = database({ recorded: { deployment: 'USD' }, invoices: false });
+    const protocol = new ProtocolPlugin();
+    const b = await boot(db, {}, { protocol });
+    await b.kernel.bootstrap();
+    b.engine.registerApp({ id: 'com.example.notes', namespace: 'notes', objects: [{ name: 'notes_note', fields: { title: { type: 'text' } } }] } as never);
+    const outcomes = await protocol.uninstall(b.engine, 'com.example.notes', ['notes_note']);
+    expect(outcomes).toEqual([{ name: 'settings.home-currency-record', success: true, removed: 0 }]);
+    expect(db.recordOf()).toBe('USD');
     await b.kernel.shutdown();
   });
 });
