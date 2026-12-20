@@ -253,9 +253,10 @@ describe('computeAccessImpact: a field edit takes cells, not the field', () => {
 /**
  * A default-visibility change takes something only when the new baseline is
  * narrower than the old one. A View All holder keeps reading every row either
- * way, so a narrowing lists them under `remaining` (the bypass still gives what
- * the change takes), while a widening or an unchanged value takes nothing and
- * lists no one.
+ * way, so a narrowing to private lists them under `remaining` (the bypass still
+ * gives what the change takes). A narrowing to public_read takes only write,
+ * which View All never gives, so it lists only Modify All holders. A widening or
+ * an unchanged value takes nothing and lists no one.
  */
 describe('computeAccessImpact: a sharing-model change takes something only when it narrows', () => {
   const ORG = 'org_sharing';
@@ -263,15 +264,16 @@ describe('computeAccessImpact: a sharing-model change takes something only when 
     permissions: [
       { name: 'sm_reader', objects: { sm_project: { allowRead: true } } },
       { name: 'sm_view_all', objects: { sm_project: { allowRead: true, viewAllRecords: true } } },
+      { name: 'sm_modify_all', objects: { sm_project: { allowRead: true, allowEdit: true, modifyAllRecords: true } } },
     ],
     positions: [],
   };
-  const people = [
+  const baseline = [
     { id: 'u_reader', direct: ['sm_reader'] },
     { id: 'u_view_all', direct: ['sm_view_all'] },
   ];
 
-  async function judge(from: string, to: string) {
+  async function judge(from: string, to: string, people = baseline) {
     const byName = new Map(definitions.permissions.map((d) => [d.name, d] as const));
     const ql = bindStaticSecurityCatalog(makeRecordingQl({
       sys_user: people.map((p) => ({ id: p.id, name: p.id, email: `${p.id}@example.com` })),
@@ -301,6 +303,21 @@ describe('computeAccessImpact: a sharing-model change takes something only when 
     });
     expect(answer.counts).toEqual({ holders: 2, unchanged: 1, unchangedStillAllowed: 1, changedStillAllowed: 0 });
   });
+
+  // public_read_write (or controlled_by_parent) to public_read takes write on rows the person does
+  // not own and leaves read: View All gives no write, so only Modify All keeps what is taken.
+  for (const from of ['public_read_write', 'controlled_by_parent']) {
+    it(`a write-only narrowing (${from} to public_read) lists only the Modify All holder`, async () => {
+      const answer = await judge(from, 'public_read', [...baseline, { id: 'u_modify_all', direct: ['sm_modify_all'] }]);
+      const person = (id: string) => answer.people.find((p) => p.userId === id)!;
+      expect(person('u_view_all')).toMatchObject({ changed: false, remaining: [] });
+      expect(person('u_modify_all')).toMatchObject({
+        changed: false,
+        remaining: [{ permissionSet: 'sm_modify_all', source: { kind: 'direct' }, objects: [{ object: 'sm_project', cells: ['modifyAllRecords'] }] }],
+      });
+      expect(answer.counts).toEqual({ holders: 3, unchanged: 2, unchangedStillAllowed: 1, changedStillAllowed: 0 });
+    });
+  }
 
   it('a widening takes nothing: no remaining, no keeper count', async () => {
     const answer = await judge('private', 'public_read');

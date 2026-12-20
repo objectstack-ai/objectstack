@@ -584,10 +584,15 @@ async function judgeResolution(input: AccessImpactInput, shared: Shared, userId:
     const to = RECORD_EFFECT[plan.to] ?? 'private';
     // Only a narrower baseline takes something; a widening or no change leaves the bypass nothing to keep.
     const narrows = EFFECT_RANK[to] < EFFECT_RANK[from];
-    const remaining = !narrows ? [] : bypass.flatMap((set) => (sources.get(set.name as string) ?? []).map((source) => ({
+    // Public to read takes only write on rows the person does not own: View All never gives write,
+    // so only a Modify All holder keeps it. A narrowing to private takes read too, which either bypass keeps.
+    const writeOnly = to === 'read' && from === 'public';
+    const keepers = writeOnly ? held.filter((s) => holdsSuperuserBypass(s, plan.object, 'modify')) : bypass;
+    const kept = writeOnly ? (['modifyAllRecords'] as const) : (['viewAllRecords', 'modifyAllRecords'] as const);
+    const remaining = !narrows ? [] : keepers.flatMap((set) => (sources.get(set.name as string) ?? []).map((source) => ({
       permissionSet: set.name as string,
       source,
-      objects: [{ object: plan.object, cells: (['viewAllRecords', 'modifyAllRecords'] as const).filter((c) => folded.objects[plan.object]?.[c] === true) as string[] }],
+      objects: [{ object: plan.object, cells: kept.filter((c) => folded.objects[plan.object]?.[c] === true) as string[] }],
       fields: [], apps: [], systemPermissions: [],
     })));
     const lost = emptyDelta();
