@@ -48,11 +48,12 @@
  * ## The write — the protocol's one write of the row, through the item doors
  *
  * The door calls the protocol's `writePositionAdjustment`: a row to store is
- * saved as a draft of the pair and published with the request's `note` (or a
- * sentence naming the sets) and the caller as actor, so the version in
+ * saved `active` in one write carrying the request's `note` (or a sentence
+ * naming the sets) and the caller as actor, so the one version in
  * `sys_metadata_history` carries both; an emptied row is deleted through the
- * delete door. Every write is pinned (ADR-0008) to the active row the door
- * read.
+ * delete door, and the deletion's history row carries the note too (the
+ * request's, or a sentence saying the position is the app's again). Every
+ * write is pinned (ADR-0008) to the active row the door read.
  *
  * ## The answer
  *
@@ -333,7 +334,7 @@ export async function handlePositionAdjustmentWrite(
                 ),
             };
         }
-        const note = row === null ? undefined : requestNote || `Position '${name}' adjusted: ${describeDifference(row)}.`;
+        const note = requestNote || (row === null ? `Position '${name}' restored to the app's own.` : `Position '${name}' adjusted: ${describeDifference(row)}.`);
         // The protocol's one write of the row: the generic item doors refuse
         // any other write of it (ADR-0168 D3.2), so this is the only one.
         await protocol.writePositionAdjustment({

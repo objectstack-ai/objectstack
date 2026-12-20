@@ -58,24 +58,29 @@
  * (`@objectstack/metadata-protocol`), the only write of the row the generic
  * item doors let through: any other save, publish, restore, delete or commit
  * revert of a changed row is refused there and pointed here (ADR-0168 D3.3).
- * A row to store is saved as a draft of the pair and published with the
- * request's `note` and the caller as actor, so the version the publish
- * writes to `sys_metadata_history` carries both (`change_note`,
- * `recorded_by`); the item doors judge the row as they judge any save
- * (`permissionExtensionItemRefusal`). An emptied row is deleted through the
- * delete door. A pending draft of the row the door did not write is never
- * published over nor left behind a deletion: the request is refused `409`
- * until it is discarded (a generic publish of it is refused unless it changes
- * nothing).
+ * A row to store is saved `active` in one write carrying the request's
+ * `note` and the caller as actor, so the one version the save writes to
+ * `sys_metadata_history` carries both (`change_note`, `recorded_by`); the
+ * item doors judge the row as they judge any save
+ * (`permissionExtensionItemRefusal`). An emptied row (restoring every cell)
+ * is deleted through the delete door, and the deletion's history row carries
+ * the note too: the request's, or a sentence saying the set is the app's
+ * again. A pending draft of the row the door did not write is not left
+ * beside the door's write: the request is refused `409` until it is
+ * discarded (a generic publish of it is refused unless it changes nothing).
+ * The one exception is a race: a draft stored between the door's
+ * pending-draft check and its write stays pending, since an active save does
+ * not touch a draft. A generic door stores only a draft equal to the
+ * then-published row, so once the door's write lands that draft differs from
+ * the published row: its generic publish is refused by the Setup-only judge,
+ * and the next Setup save answers `409` until it is discarded.
  *
  * Every write is pinned (ADR-0008) to the row the difference was worked out
  * against: the pair's active row is read back and must carry the cells the
- * catalog composed, the draft save asserts no draft is pending
- * (`parentVersion: null`), and the publish names both the draft it wrote
- * (`draftVersion`) and the active row it replaces (`parentVersion`), as the
- * deletion names the row it removes. Another writer in between answers `409`
- * and nothing of this request stays: a publish that fails discards the
- * door's own draft, so the next request is not refused over it.
+ * catalog composed, and the save names the active row it replaces
+ * (`parentVersion`; `null` when there is none), as the deletion names the
+ * row it removes. Another writer in between answers `409` and nothing of
+ * this request is written.
  *
  * ## The answer (save and dry run)
  *
@@ -527,9 +532,9 @@ export async function handlePermissionSetAdjustmentWrite(
         if (stored?.status !== 'unreadable' && !sameCells(live.item, stored?.status === 'adjusted' ? stored.extension : null)) {
             return changedMeanwhile(deps, name, pair);
         }
-        const note = outcome === 'deleted' ? undefined : request.note?.trim() || `Permission set '${name}' adjusted: ${describeCells(
+        const note = request.note?.trim() || (outcome === 'deleted' ? `Permission set '${name}' restored to the app's own.` : `Permission set '${name}' adjusted: ${describeCells(
             summary.cells.filter((c) => c.source !== 'app').map((c) => ({ kind: c.kind, target: c.target, ...(c.cell ? { cell: c.cell } : {}), from: undefined, to: c.value })),
-        )}.`;
+        )}.`);
         // The protocol's one write of the row: the generic item doors refuse
         // any other write of it (ADR-0168 D3.3), so this is the only one.
         await protocol.writePermissionSetAdjustment({
