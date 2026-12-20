@@ -19,20 +19,28 @@ import type { SemanticMigration } from '../../types.js';
 export const entry: SemanticMigration = {
   id: 'overlay-type-own-item-bare-read-delete-refused',
   surface:
-    'The read and the delete naming no package of a dashboard, report or email_template '
-    + '(GET /api/v1/meta/TYPE/NAME, GET /api/v1/meta/TYPE/NAME/layers, DELETE /api/v1/meta/TYPE/NAME, and the '
-    + 'in-process getMetaItem and deleteMetaItem with no packageId), for a name an installed package ships while the '
-    + 'environment stores an active row of it bound to another package that ships none of the name, is no shipper\'s '
-    + 'customization pair, declares a namespace that differs from the namespace every shipper declares, does not '
-    + 'depend on a shipper when the type is one a declared override applies to, and whose body declares no overrides',
+    'The reads and the delete naming no package of a dashboard, report or email_template (GET '
+    + '/api/v1/meta/TYPE/NAME, /layers and /published, DELETE /api/v1/meta/TYPE/NAME, and the in-process '
+    + 'getMetaItem, getMetaItemForExecution and deleteMetaItem with no packageId), for a name an installed package '
+    + 'ships while the environment stores an active row of it bound to another package that ships none of the name, '
+    + 'is no shipper\'s customization pair, declares a namespace that differs from the namespace every shipper '
+    + 'declares, does not depend on a shipper when the type is one a declared override applies to, and whose body '
+    + 'declares no overrides; also where the environment stores its own package-unbound overlay row of the name '
+    + 'beside that row',
   replacement:
     'Name the package: GET or DELETE /api/v1/meta/TYPE/NAME?package=ID (in process, pass packageId). That request '
     + 'reads or removes that package\'s item as before. A request naming no package of such a name, which served the '
     + 'shipper\'s item and whose delete answered 200 and removed the other package\'s own row wherever the shipper\'s '
     + 'item was registered before the row was laid (and, on an environment kernel, wherever the row was saved through '
     + 'the metadata door), now answers 409 RESOURCE_CONFLICT (reason ambiguous-in-environment) naming each holder in '
-    + 'details.candidates, and the delete removes nothing. A name one package alone holds, the shipper\'s own '
-    + 'customization row and the environment\'s package-unbound overlay row answer as before.',
+    + 'details.candidates, and the delete removes nothing; /layers, which served the shipper\'s code layer, and '
+    + '/published answer the same 409. Where the environment also stores its own package-unbound overlay row of the '
+    + 'name, the read naming no package served that overlay and the delete naming no package removed the other '
+    + 'package\'s own row and left the overlay; both now answer the same 409 and remove nothing. To reset that '
+    + 'overlay, first delete the other package\'s item (DELETE ?package=ID of that package) if it is no longer '
+    + 'wanted, then send the delete naming no package, which removes the overlay as before. A name one package '
+    + 'alone holds, and the shipper\'s own customization row or the environment\'s overlay row with no second '
+    + 'holder, answer as before.',
   reason:
     'The answer to a request naming no package followed registration order: the same stored state served one '
     + 'package\'s item, or removed another package\'s own row with a 200, depending only on which was loaded first. '
@@ -41,7 +49,9 @@ export const entry: SemanticMigration = {
     + 'about that caller.',
   acceptanceCriteria:
     'For every such row, in both registration orders, on a kernel bound to an environment and on one with none, and '
-    + 'whether the row was saved through the metadata door or laid by the store: GET /api/v1/meta/TYPE/NAME and '
-    + 'DELETE /api/v1/meta/TYPE/NAME answer 409 RESOURCE_CONFLICT naming both packages and the row stays; and every '
+    + 'whether the row was saved through the metadata door or laid by the store: GET /api/v1/meta/TYPE/NAME, '
+    + '/layers, /published and DELETE /api/v1/meta/TYPE/NAME answer 409 RESOURCE_CONFLICT naming both packages and '
+    + 'the row stays; beside the environment\'s own overlay row of the name, both rows stay, and once the other '
+    + 'package\'s item is deleted by naming its package the delete naming no package removes the overlay; and every '
     + 'caller that read or deleted the name without ?package= names the package it means.',
 };

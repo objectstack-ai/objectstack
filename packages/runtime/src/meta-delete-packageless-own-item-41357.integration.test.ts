@@ -484,3 +484,64 @@ describe('[#42012] CONTROL: crm\'s customization and the environment\'s overlay 
     }
   }
 });
+
+/** A meta route's answer through the dispatcher: status, error code, and the served body's label. */
+async function routeAnswer(p: Awaited<ReturnType<typeof boot>>, path: string) {
+  const res: any = await p.dispatcher.handleMetadata(path, CALLER, 'GET');
+  const body = JSON.parse(JSON.stringify(res?.response?.body ?? null));
+  return { status: res?.response?.status as number | undefined, code: body?.error?.code as string | undefined };
+}
+
+describe('[#42012] the other reads naming no package answer the same refusal for the overlay types', () => {
+  // FROM (main 13a9a5f8, shipped first, hr's row saved through the door):
+  // the execution read served crm's item, `/layers` answered 200 with crm's
+  // code layer, and `/published` answered 404 over this harness (it composes
+  // no metadata service).
+  for (const type of OVERLAY_TYPES) {
+    for (const [kernel, environmentId] of KERNELS) {
+      it(`${type} · ${kernel} · shipped first · hr's row saved through the door: the execution read, /layers and /published refuse 409`, async () => {
+        const p = await overlayComposition(type, 'shipped first', 'saved through the door', environmentId);
+
+        expectRefusedNamingBoth(await settleRead((p.protocol as any).getMetaItemForExecution({ type, name: X })));
+        expect(await routeAnswer(p, `/${type}/${X}/layers`)).toEqual({ status: 409, code: 'RESOURCE_CONFLICT' });
+        expect(await routeAnswer(p, `/${type}/${X}/published`)).toEqual({ status: 409, code: 'RESOURCE_CONFLICT' });
+        expect(await p.metadataRows({ name: X })).toEqual([`${type}/${X}@${HR}`]);
+      }, 60_000);
+    }
+  }
+});
+
+describe('[#42012] the environment\'s overlay of a shipped overlay-type item beside another package\'s own item: refused, and removed once that package\'s item is', () => {
+  // FROM (main 13a9a5f8): the read naming no package served the overlay, and
+  // the delete naming no package answered 200 reset and removed hr's own row,
+  // leaving the overlay. The delete naming crm answered success, `reset:
+  // false`, and removed nothing, before and after (not this change's door).
+  for (const type of OVERLAY_TYPES) {
+    for (const [kernel, environmentId] of KERNELS) {
+      for (const order of ORDERS) {
+        it(`${type} · ${kernel} · ${order}: read and delete naming no package 409 naming crm and hr, both rows stay; delete naming hr, then the delete naming no package removes the overlay`, async () => {
+          const p = await boot(newDir(), { protocolEnvironmentId: environmentId });
+          const ship = () => p.engine.registry.registerItem(type as any, overlayBodyOf(type, 'Shipped by crm') as any, 'name' as any, CRM);
+          const install = (id: string, namespace: string) => p.protocol.installPackage({ manifest: { id, name: namespace, version: '1.0.0', type: 'app', namespace } } as any);
+          await install(CRM, 'crm');
+          ship();
+          await (p.protocol as any).saveMetaItem({ type, name: X, item: overlayBodyOf(type, 'environment overlay') });
+          await install(HR, 'hr');
+          await (p.protocol as any).saveMetaItem({ type, name: X, item: overlayBodyOf(type, 'hr own'), packageId: HR });
+          if (order === 'shipped last') ship();
+          const both = [`${type}/${X}@${HR}`, `${type}/${X}@null`];
+          expect(await p.metadataRows({ name: X }), 'precondition: the overlay and hr\'s own row').toEqual(both);
+
+          expectRefusedNamingBoth(await settleRead((p.protocol as any).getMetaItem({ type, name: X })));
+          expectRefusedNamingBoth(await settle((p.protocol as any).deleteMetaItem({ type, name: X })));
+          expect(await p.metadataRows({ name: X })).toEqual(both);
+
+          expect(await settle((p.protocol as any).deleteMetaItem({ type, name: X, packageId: HR }))).toMatchObject({ success: true });
+          expect(await p.metadataRows({ name: X })).toEqual([`${type}/${X}@null`]);
+          expect(await settle((p.protocol as any).deleteMetaItem({ type, name: X }))).toEqual({ success: true, reset: true });
+          expect(await p.metadataRows({ name: X })).toEqual([]);
+        }, 60_000);
+      }
+    }
+  }
+});
