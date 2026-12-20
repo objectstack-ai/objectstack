@@ -43,9 +43,10 @@ export interface ObjectDefaultVisibilityWriteRequest {
     actor?: string;
     /**
      * The change note (`SaveMetaItemRequestSchema.message`,
-     * `DeleteMetaItemRequestSchema.message`) the history row of the published
-     * write records, a create or a deletion included. The pending draft's
-     * write carries none: a draft leaves no history version.
+     * `DeleteMetaItemRequestSchema.message`) the history row of each write
+     * records: the pending draft's, and the published row's, a create or a
+     * deletion included. Every put appends a history row, a draft's too, so no
+     * row of a noted change goes without its note.
      */
     message?: string;
 }
@@ -110,7 +111,8 @@ export async function writeObjectDefaultVisibility(
     }
     const outcome: ObjectDefaultVisibilityWriteOutcome = { draft: 'absent', published: 'absent' };
     const pinned = (row: StoredRow) => (row.version !== undefined ? { parentVersion: row.version } : {});
-    // The note goes on the published row's history version, the deletion's included.
+    // The note goes on the history row of every write below: the draft's, the
+    // published row's, a create's and a deletion's.
     const noted = message !== undefined ? { message } : {};
 
     // The pending draft first: if the published write is refused after it,
@@ -119,7 +121,7 @@ export async function writeObjectDefaultVisibility(
         outcome.draft = 'unchanged';
         if ((stored.draft.body.sharingModel ?? null) !== value) {
             const draftWrite = asObjectDefaultVisibilityWrite({
-                ...address, mode: 'draft' as const, actor, item: withSharingModel(stored.draft.body, value), ...pinned(stored.draft),
+                ...address, mode: 'draft' as const, actor, item: withSharingModel(stored.draft.body, value), ...pinned(stored.draft), ...noted,
             });
             await this.saveMetaItem(draftWrite);
             outcome.draft = 'written';

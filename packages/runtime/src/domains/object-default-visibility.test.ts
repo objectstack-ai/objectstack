@@ -218,8 +218,12 @@ describe('[ADR-0168 D3.1] the door sets an installed app\'s object default visib
         await rig.protocol.saveMetaItem({ type: TYPE, name: OPPORTUNITY, item: studio, mode: 'draft', packageId: PAIR });
         const before = (await rig.rows()).find((r) => r.state === 'draft')!.body;
 
-        const res = await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'private' });
+        const note = 'deals stay with their owners';
+        const res = await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'private', changeNote: note });
         expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(200);
+        // Each write leaves a history row, the draft's too, and each carries the note.
+        const events = (await rig.protocol.historyMetaItem({ type: TYPE, name: OPPORTUNITY })).events as Array<{ op?: string; message?: string }>;
+        expect(events.map((e) => [e.op, e.message])).toEqual([['create', undefined], ['update', note], ['create', note]]);
 
         const after = await rig.rows();
         const draft = after.find((r) => r.state === 'draft')!.body;
