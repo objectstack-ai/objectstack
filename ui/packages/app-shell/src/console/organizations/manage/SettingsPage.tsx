@@ -57,6 +57,8 @@ import { useNavigate } from 'react-router-dom';
 import { useOrgContext } from './orgContext.js';
 import { readOrgEnvironmentPresence } from './orgEnvironments.js';
 import { orgDeleteRefusalRows, readOrgDeleteRefusal, type OrgDeleteRefusal } from '../orgErrorMessage.js';
+import { useOrganizationNamespace } from '@object-ui/i18n/namespaces/organization';
+import { I18nNamespaceGate } from '../../../components/I18nNamespaceGate.js';
 
 /**
  * Whether the slug field is offered: `pending` until the environment read
@@ -64,7 +66,21 @@ import { orgDeleteRefusalRows, readOrgDeleteRefusal, type OrgDeleteRefusal } fro
  */
 type SlugAvailability = 'pending' | 'locked' | 'open';
 
+/**
+ * Its strings are the lazy `organization` i18n namespace's, so the page body
+ * renders under `I18nNamespaceGate`, waiting on
+ * `useOrganizationNamespace()` (objectstack#42238).
+ */
 export function SettingsPage() {
+  const organizationNamespace = useOrganizationNamespace();
+  return (
+    <I18nNamespaceGate name="organization" namespace={organizationNamespace} className="mx-auto max-w-5xl">
+      <SettingsPageBody />
+    </I18nNamespaceGate>
+  );
+}
+
+function SettingsPageBody() {
   const { t } = useObjectTranslation();
   const { objectLabel } = useObjectLabel();
   const displayLocale = useDisplayLocale();

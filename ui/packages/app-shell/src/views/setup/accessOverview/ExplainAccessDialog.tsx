@@ -13,6 +13,14 @@
  * personal exception's `until`, #41642), the depth
  * layer's `scope` and the record baseline's `owd`. This dialog words them; it
  * never parses the report's English `detail`, and it decides nothing.
+ *
+ * (objectstack#41802, ADR-0168 phase 2) Where the answer comes from this
+ * organization's adjustment of an installed app, the sentence says so and
+ * names the app's value — read only from the report's read-only provenance:
+ * a contributor's `adjustment` (a cell adjusted, an entry added, a set added
+ * to or removed from a position) and the record baseline's `owd.adjusted` /
+ * `owd.appDefault`. Risk R1: the dialog derives no provenance of its own;
+ * where the report carries none, the sentence is the phase-1 one.
  */
 
 import * as React from 'react';
@@ -27,6 +35,7 @@ import { readCandidates, type MemberPerson } from '../positions/members/membersR
 import { calendarZone, endDayOf } from '../positions/members/membersModel.js';
 import { failureText, httpStatusOf } from '../positions/positionWhat.js';
 import { useAccessOverviewCopy, type AccessOverviewCopyKey } from './accessOverviewCopy.js';
+import { isWidening, visibilityWidth } from './accessOverviewModel.js';
 
 /** The operations the dialog offers, in the mockup's order (导出 last, #41642). */
 export const EXPLAIN_OPERATIONS = ['read', 'create', 'update', 'delete', 'export'] as const;
@@ -66,11 +75,37 @@ export interface ExplainAnswer {
 
 type Layer = ExplainDecision['layers'][number];
 type Contributor = NonNullable<Layer['contributors']>[number];
+type Owd = NonNullable<Layer['owd']>;
 
 const layerOf = (d: ExplainDecision, id: Layer['layer']): Layer | undefined => d.layers.find((l) => l.layer === id);
 
-/** "岗位「X」 → 权限集「Y」": where one granting set came from, by its structured source. */
+/**
+ * The mark a granting set's adjustment adds after its source (objectstack#41802):
+ * the deciding cell is the organization's value (「本组织已调整；应用默认：不允许」),
+ * the entry is one the organization added, or the set reaches the position
+ * because the organization added it there. Empty for the app's own answer.
+ */
+function grantMark(contributor: Contributor, w: ExplainWording): string {
+  const adjustment = contributor.adjustment;
+  switch (adjustment?.kind) {
+    case 'cell_adjusted':
+      // A granting cell whose app value grants too is the app's own answer.
+      return adjustment.appValue === true ? '' : w.c('explain.adj.cellOn');
+    case 'row_added':
+      return w.c('explain.adj.rowAdded', { object: w.objectLabel });
+    case 'set_added_to_position':
+      return w.c('explain.adj.setAdded');
+    default:
+      return '';
+  }
+}
+
+/** "岗位「X」 → 权限集「Y」": where one granting set came from, by its structured source, and its adjustment mark. */
 function sourceSentence(contributor: Contributor, w: ExplainWording): string {
+  return `${bareSourceSentence(contributor, w)}${grantMark(contributor, w)}`;
+}
+
+function bareSourceSentence(contributor: Contributor, w: ExplainWording): string {
   const set = w.setLabel(contributor.name);
   const source = contributor.source;
   if (!source) return w.c('explain.src.unknown', { set });
@@ -101,7 +136,28 @@ function directSentence(until: string | null | undefined, set: string, w: Explai
   return day === null ? w.c('explain.src.direct', { set }) : w.c('explain.src.directUntil', { set, date: day });
 }
 
-/** "能修改哪些记录：…": the records an allowed operation reaches, from the bypass, the baseline and the depth. */
+/**
+ * The mark on a record baseline the organization adjusted: 「（本组织已调整；应用默认：…）」,
+ * 「已放宽」 when the value in force lets more members see records than the app's.
+ * Empty when the report carries no adjustment.
+ */
+function owdMark(owd: Owd | undefined, w: ExplainWording): string {
+  if (!owd?.adjusted || !owd.appDefault) return '';
+  const app = w.c(`explain.owd.${owd.appDefault}` as AccessOverviewCopyKey);
+  const widened =
+    owd.model !== null && visibilityWidth(owd.appDefault) >= 0 && isWidening(owd.appDefault, owd.model);
+  return w.c(widened ? 'explain.adj.owdWidenedMark' : 'explain.adj.owdMark', { app });
+}
+
+/** "对象「商机」默认仅负责人可见（本组织已调整；应用默认：所有人可读写）。": an adjusted baseline, said on its own. */
+function owdAdjustedSentence(d: ExplainDecision, w: ExplainWording): string | null {
+  const owd = layerOf(d, 'owd_baseline')?.owd;
+  const mark = owdMark(owd, w);
+  if (!mark || !owd?.model) return null;
+  return w.c('explain.adj.owd', { object: w.objectLabel, owd: w.c(`explain.owd.${owd.model}` as AccessOverviewCopyKey), mark });
+}
+
+/** "能编辑哪些记录：…": the records an allowed operation reaches, from the bypass, the baseline and the depth. */
 function reachSentence(d: ExplainDecision, w: ExplainWording): string | null {
   const verb = w.c(`explain.verb.${w.operation}` as AccessOverviewCopyKey);
   if (layerOf(d, 'vama_bypass')?.verdict === 'widens') {
@@ -124,14 +180,51 @@ function reachSentence(d: ExplainDecision, w: ExplainWording): string | null {
         : owd.model === 'controlled_by_parent'
           ? 'owd.controlled_by_parent'
           : 'owd.public_read_write';
-  return w.c('explain.records', { op: verb, reach: w.c('explain.reach.default', { owd: w.c(owdKey) }) });
+  return w.c('explain.records', { op: verb, reach: `${w.c('explain.reach.default', { owd: w.c(owdKey) })}${owdMark(owd, w)}` });
+}
+
+/**
+ * A refusal the organization's adjustment decides (objectstack#41802), from
+ * the report alone: the object layer's denying sets whose deciding cell the
+ * organization turned off (`cell_adjusted`), else the sets the organization
+ * took off a held position (the principal layer's `removed` contributors).
+ * Empty when the report names neither: the phase-1 sentence stands.
+ */
+function adjustedRefusals(d: ExplainDecision, refusing: Layer, w: ExplainWording): string[] {
+  const op = w.c(`explain.verb.${w.operation}` as AccessOverviewCopyKey);
+  const turnedOff = (refusing.contributors ?? []).filter(
+    (c) => c.kind === 'permission_set' && c.adjustment?.kind === 'cell_adjusted',
+  );
+  if (turnedOff.length > 0) {
+    return turnedOff.map((c) => w.c('explain.adj.cellOff', { set: w.setLabel(c.name), op, object: w.objectLabel }));
+  }
+  const out: string[] = [];
+  for (const c of layerOf(d, 'principal')?.contributors ?? []) {
+    const adjustment = c.adjustment;
+    if (c.kind !== 'permission_set' || c.state !== 'removed' || adjustment?.kind !== 'set_removed_from_position') continue;
+    out.push(
+      w.c('explain.adj.setRemoved', {
+        position: w.positionLabel(adjustment.position ?? ''),
+        set: w.setLabel(adjustment.permissionSet ?? c.name),
+      }),
+    );
+  }
+  return out;
 }
 
 /** Why not, from the first layer that refused, in the order the pipeline runs. */
-function refusalSentence(d: ExplainDecision, w: ExplainWording): string {
+function refusalSentences(d: ExplainDecision, w: ExplainWording): string[] {
+  const refusing = d.layers.find((l) => l.verdict === 'denies');
+  if (refusing?.layer === 'object_crud') {
+    const adjusted = adjustedRefusals(d, refusing, w);
+    if (adjusted.length > 0) return adjusted;
+  }
+  return [refusalSentence(refusing, d, w)];
+}
+
+function refusalSentence(refusing: Layer | undefined, d: ExplainDecision, w: ExplainWording): string {
   const op = w.c(`explain.verb.${w.operation}` as AccessOverviewCopyKey);
   const values = { person: w.person, object: w.objectLabel, op };
-  const refusing = d.layers.find((l) => l.verdict === 'denies');
   switch (refusing?.layer) {
     case 'tenant_isolation':
       return w.c('explain.why.tenant', values);
@@ -162,7 +255,7 @@ export function explainAnswerOf(d: ExplainDecision, w: ExplainWording): ExplainA
   const values = { person: w.person, object: w.objectLabel, op };
   const record = d.record;
   if (!d.allowed) {
-    return { allowed: false, headline: w.c(record ? 'explain.noRecord' : 'explain.no', values), lines: [refusalSentence(d, w)] };
+    return { allowed: false, headline: w.c(record ? 'explain.noRecord' : 'explain.no', values), lines: refusalSentences(d, w) };
   }
   if (record && !record.visible) {
     const why =
@@ -171,7 +264,9 @@ export function explainAnswerOf(d: ExplainDecision, w: ExplainWording): ExplainA
         : record.decidedBy === 'tenant_isolation'
           ? 'explain.why.tenant'
           : 'explain.why.recordOutside';
-    return { allowed: false, headline: w.c('explain.noRecord', values), lines: [w.c(why, values)] };
+    // A row outside the reach of an adjusted baseline says the baseline first (S3).
+    const owd = why === 'explain.why.recordOutside' ? owdAdjustedSentence(d, w) : null;
+    return { allowed: false, headline: w.c('explain.noRecord', values), lines: owd ? [owd, w.c(why, values)] : [w.c(why, values)] };
   }
   const lines: string[] = [];
   const granting = (layerOf(d, 'object_crud')?.contributors ?? []).filter((c) => c.kind === 'permission_set');

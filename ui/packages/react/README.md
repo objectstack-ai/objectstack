@@ -556,6 +556,11 @@ which returns `null` when no host provides one.
 - `recordHref(objectName, recordId)` / `openRecord(...)` address one record's
   page: a document href for a real anchor, and the SPA navigation a plain left
   click uses.
+- `anticipateRecordOpen(objectName, recordId, intent)` is told, by the anchor
+  drawn for `recordHref`, that the reader is about to open that record:
+  `'press'` when a primary pointer goes down on it, `'hover'` / `'leave'` when
+  a mouse comes to rest on it and leaves. The console's list starts the record
+  page's first read there, before the click. Advisory: it opens nothing.
 - `listHref(objectName, viewName?)` / `openList(...)` address an object's list
   page, or one of its saved views when `viewName` is given. The compact list a
   page draws in a narrow region links "View all" through them. They take an

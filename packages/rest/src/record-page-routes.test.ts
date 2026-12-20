@@ -48,7 +48,8 @@ import { RestServer } from './rest-server.js';
 // handler; paid here at module scope so the first load lands during collection,
 // not inside a clocked window (`pnpm check:test-source-alias`).
 import '@objectstack/objectql';
-import { REACTION_READ_CHUNK_SIZE, RECORD_PAGE_PARAMS, setReactionReadChunkSizeForTests } from './record-page-routes.js';
+import { PerfTiming, runWithPerfTiming } from '@objectstack/observability';
+import { REACTION_READ_CHUNK_SIZE, RECORD_PAGE_PARAMS, RECORD_PAGE_TIMING, setReactionReadChunkSizeForTests } from './record-page-routes.js';
 import { unknownQueryParamMessage } from './query-allowlist.js';
 
 const ACCOUNT = {
@@ -407,6 +408,76 @@ describe('[#27627] POST /data/:object/:id/page', () => {
                 const answer = await call(body);
                 expect(answer.body.data.explain.update, JSON.stringify(body)).toEqual(FULL('update'));
             }
+        });
+    });
+
+    describe('[#42434] a service that explains several operations in one call is asked once for them', () => {
+        const fulfilled = (value: unknown) => ({ status: 'fulfilled' as const, value });
+
+        it('one explainOperations call answers every operation, each under its own key, and explain is not asked', async () => {
+            const explain = vi.fn();
+            const explainOperations = vi.fn(async (req: any) => req.operations.map((op: string) => fulfilled(DECISION(op))));
+            const answer = await boot({ security: { explain, explainOperations } }).call({ explain: ['update', 'delete', 'update', 'transfer'] });
+            expect(answer.status).toBe(200);
+            expect(explainOperations.mock.calls.map(([req]) => req)).toEqual([
+                { object: 'account', operations: ['update', 'delete', 'transfer'], recordId: 'a1' },
+            ]);
+            expect(explain).not.toHaveBeenCalled();
+            const data = RecordPageResponseSchema.parse(answer.body.data);
+            expect(data.explain).toEqual({ update: DECISION('update'), delete: DECISION('delete'), transfer: DECISION('transfer') });
+        });
+
+        it('an operation refused inside the call is its own refusal; a refusal of the call is every operation\'s', async () => {
+            const oneRefused = vi.fn(async (req: any) => req.operations.map((op: string) =>
+                op === 'delete' ? { status: 'rejected', reason: permissionDenied() } : fulfilled(DECISION(op))));
+            let data = RecordPageResponseSchema.parse(
+                (await boot({ security: { explain: vi.fn(), explainOperations: oneRefused } }).call({ explain: ['update', 'delete'] })).body.data);
+            expect(data.explain?.update).toEqual(DECISION('update'));
+            expect(data.explain?.delete).toMatchObject({ error: { code: 'PERMISSION_DENIED', status: 403 } });
+
+            const allRefused = vi.fn(async () => { throw permissionDenied(); });
+            const answer = await boot({ security: { explain: vi.fn(), explainOperations: allRefused } }).call({ explain: ['update', 'delete'], approvals: true });
+            expect(answer.status).toBe(200);
+            data = RecordPageResponseSchema.parse(answer.body.data);
+            expect(data.explain?.update).toMatchObject({ error: { code: 'PERMISSION_DENIED', status: 403 } });
+            expect(data.explain?.delete).toMatchObject({ error: { code: 'PERMISSION_DENIED', status: 403 } });
+        });
+
+        it('the verdict form reads each settled decision as the singular answer\'s verdict', async () => {
+            const FULL = (operation: string) => ({
+                ...DECISION(operation),
+                layers: [{ layer: 'sharing', verdict: 'allow', detail: 'shared', record: { outcome: 'admitted', rules: [{ kind: 'queue_claim', name: 'support', effect: 'admits' }] } }],
+            });
+            const together = await boot({
+                security: { explainOperations: vi.fn(async (req: any) => req.operations.map((op: string) => fulfilled(FULL(op)))) },
+            }).call({ explain: ['transfer', 'update'], explainForm: 'verdict' });
+            const oneByOne = await boot({
+                security: { explain: vi.fn(async (req: any) => FULL(req.operation)) },
+            }).call({ explain: ['transfer', 'update'], explainForm: 'verdict' });
+            expect(together.body.data.explain).toEqual(oneByOne.body.data.explain);
+            expect(together.body.data.explain.transfer).toMatchObject({ queueClaim: true });
+        });
+
+        it('one operation, a service without the member, or a caller with no user id keeps the per-operation path', async () => {
+            const explainOperations = vi.fn();
+            const explain = vi.fn(async (req: any) => DECISION(req.operation));
+            const single = await boot({ security: { explain, explainOperations } }).call({ explain: ['update'] });
+            expect(single.body.data.explain).toEqual({ update: DECISION('update') });
+            const system = await boot({ security: { explain, explainOperations }, context: { isSystem: true, permissions: [] } }).call({ explain: ['update', 'delete'] });
+            expect(system.body.data.explain.update).toMatchObject({ error: { code: 'UNAUTHORIZED', status: 401 } });
+            expect(explainOperations).not.toHaveBeenCalled();
+            explain.mockClear();
+            const without = await boot({ security: { explain } }).call({ explain: ['update', 'delete'] });
+            expect(without.body.data.explain).toEqual({ update: DECISION('update'), delete: DECISION('delete') });
+            expect(explain).toHaveBeenCalledTimes(2);
+        });
+
+        it('a service that leaves an operation unanswered is asked that one on its own', async () => {
+            const explainOperations = vi.fn(async () => [fulfilled(DECISION('update'))]);
+            const explain = vi.fn(async (req: any) => DECISION(req.operation));
+            const answer = await boot({ security: { explain, explainOperations } }).call({ explain: ['update', 'delete'] });
+            expect(answer.body.data.explain).toEqual({ update: DECISION('update'), delete: DECISION('delete') });
+            expect(explain.mock.calls.map(([req]: any) => req.operation)).toEqual(['delete']);
         });
     });
 
@@ -1242,5 +1313,51 @@ describe('the approval part\'s lock answers `lockSource` exactly as the single l
         const { call } = boot({ approvals });
         const page = await call({ approvals: true });
         expect(RecordPageResponseSchema.parse(page.body.data).approvals).toEqual({ requests: [], lock: null });
+    });
+});
+
+// ── [#42434] Each part is timed as its own Server-Timing member ──────────────
+
+describe('[#42434] each part asked is timed as its own `Server-Timing` member', () => {
+    const security = {
+        getRecordFieldAccess: async () => ACCESS,
+        explain: async (req: any) => DECISION(req.operation),
+    };
+    const approvals = { listRequests: async () => [], getRecordLock: async () => null };
+
+    it('records the record read and one member per part the body names, with its description', async () => {
+        const { call } = boot({ security, approvals });
+        const timing = new PerfTiming();
+        const answer = await runWithPerfTiming(timing, () => call({
+            related: [{ object: 'note', field: 'account', top: 3 }],
+            fieldAccess: true,
+            explain: ['update', 'delete'],
+            approvals: true,
+            activity: { top: 5 },
+        }));
+        expect(answer.status).toBe(200);
+        const marks = timing.marks();
+        const named = (part: keyof typeof RECORD_PAGE_TIMING) => marks.filter((m) => m.name === RECORD_PAGE_TIMING[part].name);
+        for (const part of ['record', 'related', 'fieldAccess', 'explain', 'approvals', 'activity'] as const) {
+            expect(named(part), part).toHaveLength(1);
+            expect(named(part)[0].desc).toBe(RECORD_PAGE_TIMING[part].desc);
+        }
+        // A part the body does not name records nothing: no member reads as a zero-cost part.
+        for (const part of ['dataLock', 'discussion', 'attachments', 'timeline'] as const) {
+            expect(named(part), part).toHaveLength(0);
+        }
+    });
+
+    it('a body that names no part records the record read alone, and no related member for an empty list', async () => {
+        const { call } = boot({ security, approvals });
+        const timing = new PerfTiming();
+        expect((await runWithPerfTiming(timing, () => call({}))).status).toBe(200);
+        expect(timing.marks().filter((m) => m.name.startsWith('page-')).map((m) => m.name)).toEqual([RECORD_PAGE_TIMING.record.name]);
+    });
+
+    it('every member name is a distinct Server-Timing token', () => {
+        const names = Object.values(RECORD_PAGE_TIMING).map((t) => t.name);
+        expect(new Set(names).size).toBe(names.length);
+        for (const name of names) expect(name).toMatch(/^[a-z][a-z-]*$/);
     });
 });

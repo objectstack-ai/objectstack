@@ -17,9 +17,13 @@ AI in ObjectStack is a **cross-protocol capability layer**: agents, tools, and k
 
 - **Data & actions → `@objectstack/mcp`** (BYO-AI). Point your own AI — Claude, Cursor, any MCP client, or a local model — at the app's objects, queries, and business **actions**, governed by the same RLS. With a local model, data *and* inference stay inside your boundary.
 - **Knowledge & RAG → the Knowledge Protocol + adapter plugins** (`knowledge-memory`, `knowledge-pgvector`, `knowledge-turso`, `embedder-openai`) — permission-aware retrieval over your own objects.
-- **Skills → typed metadata** (`defineSkill`) plus the Model Registry. A skill is how a third party extends the two platform chat agents (`ask` and `build`); a package may also declare [an agent of its own](/docs/ai/agents) for a job on one record, and a `defineTool` record is an *optional refinement layer* you will rarely need — see [Tool Records](/docs/ai/tools) for which of the three paths your case wants. Author skills as source (`*.skill.ts`) with your own AI coding agent (Claude Code, Cursor), aided by the ObjectStack [skills](/docs/ai/skills-reference) and MCP introspection.
+- **Skills → typed metadata** (`defineSkill`) plus the Model Registry. A skill is how a third party extends the platform chat agent (`ask`); a package may also declare [an agent of its own](/docs/ai/agents) for a job on one record, and a `defineTool` record is an *optional refinement layer* you will rarely need — see [Tool Records](/docs/ai/tools) for which of the three paths your case wants. Author skills as source (`*.skill.ts`) with your own AI coding agent (Claude Code, Cursor), aided by the ObjectStack [skills](/docs/ai/skills-reference) and MCP introspection.
 
-**ObjectOS** adds an in-product chat *runtime* on top of these same primitives — the `ask` data-query assistant, the `build` Studio authoring assistant, and the `/api/v1/ai/*` chat endpoints. The open-source framework has no built-in in-product chat — that runtime is documented in the [ObjectOS AI & Agents docs](https://docs.objectos.app/docs/ai).
+**ObjectOS** adds an in-product AI *runtime* on top of these same primitives — the `ask` data-query assistant, agent runs and the `/api/v1/ai/*` endpoints. The open-source framework has no built-in in-product chat — that runtime is documented in the [ObjectOS AI & Agents docs](https://docs.objectos.app/docs/ai).
+</Callout>
+
+<Callout type="info">
+**Which edition runs what:** the Community edition (open source) connects *your* AI to the app over MCP; Enterprise and paid Cloud plans run the AI *inside* the product. See [What each edition runs](/docs/ai/agents#what-each-edition-runs) for the table, and [Use AI on the Community edition](/docs/ai/community-edition) to start.
 </Callout>
 
 ## What's in this module
@@ -28,8 +32,9 @@ AI in ObjectStack is a **cross-protocol capability layer**: agents, tools, and k
 {/* The list is hand-kept on purpose: meta.json stores slugs only, so the link text and the glosses below exist nowhere else, and a generated list would lose them. */}
 {/* Drift note: nothing checks the two against each other in either direction, so a page added to or removed from meta.json leaves this list silently stale — edit both in the same change. */}
 
+- [Use AI on the Community edition](/docs/ai/community-edition) — what the open-source edition gives your AI over MCP, and what it does not run
 - [Connect an MCP Client](/docs/ai/connect-mcp) — point Claude Code, Claude Desktop, or any MCP client at the `/api/v1/mcp` server every deployment already runs, over OAuth or an API key
-- [AI Agents](/docs/ai/agents) — the two platform agents (`ask` / `build`), skills as their primary extension, agents of your own, and agent anatomy
+- [AI Agents](/docs/ai/agents) — what each edition runs, the platform agent (`ask`), skills as its primary extension, agents of your own, and agent anatomy
 - [Actions as Tools](/docs/ai/actions-as-tools) — explicit opt-in exposure of Actions to the LLM, HITL approval, permission-aware execution
 - [Tool Records](/docs/ai/tools) — the three ways a capability reaches an agent, and the narrow case where authoring a `tool` record is the right answer
 - [Knowledge & RAG](/docs/ai/knowledge-rag) — the Knowledge Protocol and its adapter plugins

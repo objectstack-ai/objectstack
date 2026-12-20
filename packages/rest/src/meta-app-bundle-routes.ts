@@ -60,6 +60,22 @@
  * bundle, as that item's read does. `metadata.enableCache: false` sends no
  * validator, as it does for the item reads.
  *
+ * ## The validator memo (ADR-0156 D3 as amended, #42127)
+ *
+ * The validator is still the hash of the body this caller is sent, computed
+ * by every build. What changed is that a revalidation does not always build:
+ * the door remembers, per caller and in process, the validator its last
+ * build issued and the readings of every source that build read
+ * (`./meta-validator-memo.ts`, {@link BUNDLE_MEMO_PORTS}). A request whose
+ * `If-None-Match` names that validator, while every reading is unmoved and
+ * the entry is inside its bound, is answered the same bodiless `304` with the
+ * same headers, without building, masking or hashing anything. Every other
+ * request builds as described above and refreshes the memo. A build that a
+ * reading moved under, that reached a source with no counter, or that issued
+ * no validator leaves no entry. The caller is resolved on every request, a
+ * hit included: nothing here caches an identity, a session or a permission
+ * answer (ADR-0127 D7).
+ *
  * The closed query-parameter set is empty (AGENTS.md, Route & surface
  * ownership 5). The route registers through the per-item switch inside the
  * `/meta` umbrella, so the anonymous deny and the type-level admissions apply
@@ -73,8 +89,20 @@ import { measureServerTiming } from '@objectstack/observability';
 import { handleRouteError, sendFieldVisibilityFault, thrownAnswerIsBareNotFound } from './error-response.js';
 import type { MetaRouteScope } from './meta-collection-routes.js';
 import * as metaReadGate from './meta-item-read-gate.js';
-import type { MetaItemAnswer, MetaReadGatePolicy } from './meta-item-read-gate.js';
+import type { MetaItemAnswer, MetaItemAnswerSources, MetaReadGatePolicy } from './meta-item-read-gate.js';
 import { metaRepresentationCaching, sendMetaRepresentation } from './meta-representation-validator.js';
+import { MetaValidatorMemo } from './meta-validator-memo.js';
+import {
+    consultedSchemaReadDelegate,
+    memoHit,
+    readMetaMemoState,
+    recordingProbe,
+    rememberBuild,
+    sendMemoHit,
+    type MetaMemoHost,
+    type MetaMemoPort,
+    type MetaMemoPortKind,
+} from './meta-validator-memo-state.js';
 import { refuseUnknownQueryParams } from './query-allowlist.js';
 import { sendMetaItemAbsent, type RestServer } from './rest-server.js';
 
@@ -94,13 +122,24 @@ const RENDERED_READ_POLICY: MetaReadGatePolicy = Object.freeze({ arms: 'all', ap
  * the route registers through the scope's per-item registrar, which reads the
  * umbrella's wrapping one at call time.
  */
-export interface MetaAppBundleRouteHost {
+export interface MetaAppBundleBuildHost {
     resolveProtocol: RestServer['resolveProtocol'];
     resolveObjectMasker: RestServer['resolveObjectMasker'];
     metaItemAnswerSources: RestServer['metaItemAnswerSources'];
     metaListSource: RestServer['metaListSource'];
     sendMetaReadRefusal: (typeof RestServer)['sendMetaReadRefusal'];
 }
+
+/**
+ * [#42127] The `RestServer` members the validator memo reads to take its key
+ * and readings ({@link readMetaMemoState}) that no build port hands over. The
+ * caller, the `security` service and the service probe are read through the
+ * build's own ports.
+ */
+export type MetaAppBundleMemoHost = MetaMemoHost;
+
+/** Every member the route reads: the build's, and the memo's. */
+export interface MetaAppBundleRouteHost extends MetaAppBundleBuildHost, MetaAppBundleMemoHost {}
 
 /** The names an app's navigation reaches, per member type, in navigation order. */
 export interface AppNavigationReach {
@@ -203,6 +242,48 @@ class BundleMemberFault extends Error {
     }
 }
 
+/** How the validator memo holds one input of the bundle build ({@link MetaMemoPortKind}). */
+export type BundleMemoPortKind = MetaMemoPortKind;
+
+/** One row of {@link BUNDLE_MEMO_PORTS}. */
+export type BundleMemoPort = MetaMemoPort;
+
+/**
+ * [#42127, ADR-0156 D3 as amended] EVERY input the bundle build reads, and how
+ * the validator memo holds it. Closed both ways: a port added to
+ * {@link MetaItemAnswerSources} or to {@link MetaAppBundleBuildHost} is a
+ * compile error here until it is classified, and a row naming no port is an
+ * excess property. The request's own facts (route environment, `:appId`, the
+ * `Accept-Language` header; the query set is empty) are key members in
+ * {@link readMetaMemoState}.
+ */
+export const BUNDLE_MEMO_PORTS: {
+    readonly [K in keyof MetaItemAnswerSources | keyof MetaAppBundleBuildHost]-?: BundleMemoPort;
+} = {
+    // The build host.
+    resolveProtocol: { kinds: ['key', 'stamp'], by: 'the route environment is a key member; the resolved protocol is a reading (its identity)' },
+    resolveObjectMasker: {
+        kinds: ['key', 'stamp', 'declines'],
+        by: 'the caller (key) and the security service with the engine write epoch (readings); an object that declares schemaReadDelegate and that the caller may not read declines',
+    },
+    metaItemAnswerSources: { kinds: ['not-read'], by: 'constructs the ports below; read by nothing itself' },
+    metaListSource: { kinds: ['stamp'], by: 'the protocol list read: overlay generation, objectRevision, registry.revision, metadata service revision' },
+    sendMetaReadRefusal: { kinds: ['not-read'], by: 'answers a refused app, which is never remembered' },
+    // The item answer ports.
+    resolveCaller: { kinds: ['key'], by: 'callerMemoKey: the whole resolved context, the user always in it' },
+    resolveSecurityService: { kinds: ['stamp'], by: 'the service identity and the engine write epoch its permission memo keys on; a security service with no epoch to read declines' },
+    resolveAudienceSystemPermissions: { kinds: ['declines'], by: 'no counter; RestServer provides none, and a source that does declines' },
+    resolveMessageTranslator: { kinds: ['not-read'], by: 'refusal text only; a refused member is left out of the body' },
+    listMetaItems: { kinds: ['stamp'], by: 'the protocol readings (readServedAnswerStamp)' },
+    getObjectItem: { kinds: ['stamp'], by: 'the protocol readings (readServedAnswerStamp); RestServer provides none' },
+    serviceProbe: { kinds: ['witness'], by: 'no counter; each probed service name is asked again on a hit' },
+    navPruneLogged: { kinds: ['not-read'], by: 'a log de-duplication set' },
+    isItemOfDisabledPackage: { kinds: ['stamp'], by: 'the protocol item read and registry.isPackageDisabled (enable/disablePackage move registry.revision)' },
+    packagelessLayeredReadRefusal: { kinds: ['stamp'], by: 'the protocol readings (readServedAnswerStamp)' },
+    requestLocale: { kinds: ['key', 'stamp'], by: 'the Accept-Language header and the resolved locale (key); the i18n default locale under the i18n revision' },
+    translateEnvelope: { kinds: ['stamp'], by: 'the i18n service identity and its revision, and the protocol readings' },
+};
+
 /**
  * Register the app metadata bundle route — called by
  * `RestServer#registerMetadataEndpointsInner` with a
@@ -211,6 +292,8 @@ class BundleMemberFault extends Error {
  */
 export function registerMetaAppBundleRoute(this: MetaAppBundleRouteHost, scope: MetaRouteScope): void {
     const { metadata, metaPath, isScoped, registerPerItemRoute } = scope;
+    // [#42127] This door's validator memo: this server's, in process.
+    const memo = new MetaValidatorMemo();
 
     registerPerItemRoute({
         method: 'GET',
@@ -221,6 +304,28 @@ export function registerMetaAppBundleRoute(this: MetaAppBundleRouteHost, scope: 
                 if (refuseUnknownQueryParams(req, res, META_APP_BUNDLE_PARAMS)) return;
                 const environmentId = isScoped ? req.params?.environmentId : undefined;
                 const p = await this.resolveProtocol(environmentId, req);
+
+                // [#42127] The validator memo: a revalidation the last build's
+                // validator still answers is the same bodiless 304, built from
+                // nothing. Read only where a validator can be sent at all.
+                const sourcesFor = (type: string) => this.metaItemAnswerSources(environmentId, req, p, RENDERED_READ_POLICY, type);
+                const memoState = metadata.enableCache !== false
+                    ? await readMetaMemoState(this, sourcesFor('app'), p, { environmentId, req, door: ['bundle', appId] })
+                    : undefined;
+                if (memoState !== undefined) {
+                    const entry = await memoHit(memo, memoState, req, sourcesFor('app'));
+                    if (entry !== undefined) {
+                        sendMemoHit(res, entry.etag);
+                        return;
+                    }
+                }
+                const builtAt = Date.now();
+                const witnesses = new Map<string, unknown>();
+                const maskedObjects = new Set<string>();
+                const recordedSourcesFor = (type: string): MetaItemAnswerSources => {
+                    const sources = sourcesFor(type);
+                    return { ...sources, serviceProbe: (caller) => recordingProbe(sources.serviceProbe(caller), witnesses) };
+                };
 
                 // One masker per type, resolved once per request, as the list
                 // read resolves its own.
@@ -241,6 +346,7 @@ export function registerMetaAppBundleRoute(this: MetaAppBundleRouteHost, scope: 
                  */
                 const answer = async (type: string, name: string): Promise<MetaItemAnswer | undefined> => {
                     let maskPosture;
+                    if (type === 'object') maskedObjects.add(name);
                     try {
                         maskPosture = await (await maskerFor(type))(name);
                     } catch (maskError) {
@@ -255,7 +361,7 @@ export function registerMetaAppBundleRoute(this: MetaAppBundleRouteHost, scope: 
                         throw error;
                     }
                     const answered = await metaReadGate.createMetaItemAnswer(
-                        this.metaItemAnswerSources(environmentId, req, p, RENDERED_READ_POLICY, type),
+                        recordedSourcesFor(type),
                         { metaType: type, name, policy: RENDERED_READ_POLICY, maskPosture },
                     )(envelope);
                     if (answered.kind === 'mask-fault') throw new BundleMemberFault(answered.object);
@@ -334,7 +440,21 @@ export function registerMetaAppBundleRoute(this: MetaAppBundleRouteHost, scope: 
                 // validator; its posture is the whole bundle's.
                 const undetermined = [app, ...objects, ...views, ...pages, ...dashboards]
                     .find((m) => m.etag === undefined)?.cacheControl;
-                sendMetaRepresentation(req, res, body, metaRepresentationCaching(body, undetermined), metadata.enableCache !== false);
+                const caching = metaRepresentationCaching(body, undetermined);
+                if (memoState !== undefined) {
+                    // Remembered only when nothing moved under the build: the
+                    // same key and every reading as it was before, a validator
+                    // issued, no witness unsettled, and no answer without a
+                    // counter reached.
+                    const after = await readMetaMemoState(this, sourcesFor('app'), p, { environmentId, req, door: ['bundle', appId] });
+                    rememberBuild(memo, memoState, after, {
+                        etag: caching.etag,
+                        witnesses,
+                        builtAt,
+                        declined: await consultedSchemaReadDelegate(memoState.engine, memoState.security, memoState.caller, maskedObjects),
+                    });
+                }
+                sendMetaRepresentation(req, res, body, caching, metadata.enableCache !== false);
             } catch (error: any) {
                 if (error instanceof BundleMemberFault) {
                     sendFieldVisibilityFault(res, error.object);

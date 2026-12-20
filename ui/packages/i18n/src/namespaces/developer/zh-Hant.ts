@@ -193,6 +193,10 @@ const zhHant = {
     footer: {
       scripts: '腳本或 CI 接入：',
     },
+    upgrade: {
+      text: '需要 AI 員工自動處理記錄、AI 服務賬號和審計？',
+      link: '瞭解 ObjectOS Cloud 和企業版',
+    },
     disabled: {
       title: '此部署已關閉 AI 助手連線',
       body: '此部署關閉了 AI 助手連線(OS_MCP_SERVER_ENABLED=false),暫時無法連線。請聯絡運維人員重新開啟。',

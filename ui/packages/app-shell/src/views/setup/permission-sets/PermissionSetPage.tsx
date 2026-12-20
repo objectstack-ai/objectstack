@@ -343,6 +343,12 @@ export function PermissionSetPage(): React.ReactElement {
   const tabs = source.kind === 'app' ? APP_SET_TABS : TABS;
 
   const adjustTarget = { name: set.name, packageId };
+  // [objectstack#41802] The set as a save would send it, unsaved, for the impact panel (S24, S26, R11).
+  const impactSetOf = (edited: SetDefinition) => ({
+    name: set.name,
+    ...(packageId ? { package: packageId } : {}),
+    content: adjustableContentOf(edited),
+  });
   const doorFallback = (status: number) => c('save.failed', { reason: `HTTP ${status}` });
 
   /** A refusal: the sentence in the save bar and, when it names a cell, beside that cell. */
@@ -687,7 +693,14 @@ export function PermissionSetPage(): React.ReactElement {
         <CompareWithAppDialog label={label} app={source.app} adjustment={adjustment} onClose={() => setDialog(null)} />
       )}
       {dialog === 'restoreAll' && (
-        <RestoreAllDialog label={label} adjustment={adjustment} people={people} onConfirm={restoreAll} onClose={() => setDialog(null)} />
+        <RestoreAllDialog
+          label={label}
+          adjustment={adjustment}
+          people={people}
+          impactChange={appDefinition ? { permissionSet: impactSetOf(appDefinition) } : undefined}
+          onConfirm={restoreAll}
+          onClose={() => setDialog(null)}
+        />
       )}
       {dialog === 'adjustSave' && saveCheck && draft && (
         <SaveAdjustmentDialog
@@ -696,6 +709,7 @@ export function PermissionSetPage(): React.ReactElement {
           check={saveCheck}
           usedBy={used}
           people={people}
+          impactChange={{ permissionSet: impactSetOf(draft) }}
           onSave={saveAdjustment}
           onClose={() => setDialog(null)}
         />

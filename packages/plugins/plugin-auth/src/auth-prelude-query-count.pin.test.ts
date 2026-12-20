@@ -81,6 +81,12 @@
  * a revoked or expired session with a warm hint answers nothing, and a session
  * that names another user than the hint is answered with that user. The
  * `[#39981]` bodies below are byte for byte what they were.
+ *
+ * [#42430] Every count above runs with `OS_AUTH_SESSION_READ_CACHE_TTL_MS=0`:
+ * the golden of what an authenticated request issues with the session read
+ * cache off, which must not move. The last describe pins the cache on (its
+ * one-hour default): the session row and the caller's user row are answered
+ * in process, 6 reads in 1 round trip.
  */
 
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
@@ -106,8 +112,11 @@ const SECRET = 'test-secret-at-least-32-chars-long-24061';
 const SYS = { context: { isSystem: true } } as const;
 
 const engines: ObjectQL[] = [];
+const savedSessionReadCacheTtl = process.env.OS_AUTH_SESSION_READ_CACHE_TTL_MS;
 afterEach(async () => {
   vi.restoreAllMocks();
+  if (savedSessionReadCacheTtl === undefined) delete process.env.OS_AUTH_SESSION_READ_CACHE_TTL_MS;
+  else process.env.OS_AUTH_SESSION_READ_CACHE_TTL_MS = savedSessionReadCacheTtl;
   while (engines.length) {
     try {
       await (engines.pop() as unknown as { destroy?(): Promise<void> })?.destroy?.();
@@ -216,6 +225,12 @@ interface RigOptions {
   oneHopGrantTitle?: boolean;
   /** Run the sign-in lockout (ADR-0069 D2) at this threshold; off when absent. */
   lockoutThreshold?: number;
+  /**
+   * [#42430] `OS_AUTH_SESSION_READ_CACHE_TTL_MS` for the rig's manager. `'0'`
+   * (the default here) is the uncached path, so every count above is the
+   * golden of what an authenticated request issues with the cache off.
+   */
+  sessionReadCacheTtl?: string;
 }
 
 /** A signed-in user whose session has an active organization, on a warmed engine. */
@@ -235,6 +250,8 @@ async function signedInRig(options: RigOptions = {}) {
   vi.spyOn((engine as any).logger, 'info').mockImplementation(() => undefined);
   const probe = probeDriver(driver as unknown as Record<string, any>);
 
+  process.env.OS_AUTH_SESSION_READ_CACHE_TTL_MS = options.sessionReadCacheTtl ?? '0';
+  vi.spyOn(console, 'info').mockImplementation(() => {});
   const manager = new AuthManager({
     secret: SECRET,
     baseUrl: BASE,
@@ -921,5 +938,43 @@ describe('[objectstack#42399] the organization list after identity', () => {
     }
     // The objects this composition reads through the adapter that carry a formula.
     expect(checked.sort()).toEqual(expect.arrayContaining(['sys_account', 'sys_invitation', 'sys_member', 'sys_session', 'sys_verification']));
+  }, 60_000);
+});
+
+describe('[#42430] the session read cache on (its one-hour default)', () => {
+  /** {@link PRELUDE_READS} less the session row and the caller's user row, which the cache answers. */
+  const CACHED_PRELUDE_READS = { ...PRELUDE_READS, sys_user: PRELUDE_READS.sys_user - 1 } as Record<string, number>;
+  delete CACHED_PRELUDE_READS.sys_session;
+
+  it('the shared prelude reads neither the session row nor the caller\'s user row: 6 reads in 1 round trip', async () => {
+    const { probe, prelude, userId } = await signedInRig({ sessionReadCacheTtl: '3600000' });
+
+    const run = await probe.measure(prelude);
+
+    expect((run.result as any).userId).toBe(userId);
+    expect((run.result as any).tenantId).toBe('org_prelude');
+    expect(tally(run.objects)).toEqual(CACHED_PRELUDE_READS);
+    expect(run.objects).toHaveLength(6);
+    expect(run.legs).toBe(1);
+  }, 60_000);
+
+  it('the /auth/me/* resolver: the same 6 reads in 1 round trip', async () => {
+    const { engine, manager, probe, headers, userId } = await signedInRig({ sessionReadCacheTtl: '3600000' });
+    const resolveCtx = makeExecutionContextResolver({
+      getService: <T,>(name: string) => ({ auth: manager, objectql: engine } as Record<string, unknown>)[name] as T,
+    });
+
+    const run = await probe.measure(() => resolveCtx({ req: { raw: { headers } } }));
+
+    expect(run.result?.userId).toBe(userId);
+    expect(tally(run.objects)).toEqual(CACHED_PRELUDE_READS);
+    expect(run.legs).toBe(1);
+  }, 60_000);
+
+  it('the answer is the one the uncached path gives', async () => {
+    const off = await signedInRig();
+    const on = await signedInRig({ sessionReadCacheTtl: '3600000' });
+    const strip = (c: any) => ({ userId: !!c.userId, tenantId: c.tenantId, positions: c.positions, permissions: c.permissions });
+    expect(strip(await on.prelude())).toEqual(strip(await off.prelude()));
   }, 60_000);
 });

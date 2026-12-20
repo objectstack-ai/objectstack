@@ -197,6 +197,10 @@ const en = {
     footer: {
       scripts: 'Scripts or CI:',
     },
+    upgrade: {
+      text: 'Need AI agents that work on records by themselves, AI service accounts and audit?',
+      link: 'Learn about ObjectOS Cloud and the Enterprise edition',
+    },
     disabled: {
       title: 'Connecting AI assistants is turned off here',
       body: 'This deployment has AI assistant connections turned off (OS_MCP_SERVER_ENABLED=false), so there is nothing to connect. Ask your operator to turn them back on.',

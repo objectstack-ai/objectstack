@@ -298,6 +298,32 @@ describe('the calendar objects\' write door (ADR-0157 D2, D7, D10)', () => {
     expect(span.fields).toEqual([expect.objectContaining({ field: 'maintained_through', code: 'invalid_value' })]);
   });
 
+  it("writes the span refusal's dates in the writer's locale, the same day on every host zone; ISO for a writer with none", async () => {
+    const inverted = { maintained_from: '2027-01-01', maintained_through: '2026-12-31' };
+    const zone = process.env.TZ;
+    // West of UTC, a calendar day read as UTC midnight prints as the day before.
+    process.env.TZ = 'America/New_York';
+    try {
+      const zh = await refusal(engine.insert(WORK_CALENDAR_OBJECT, { ...CN, id: 'c1', ...inverted }, { context: { isSystem: true, locale: 'zh-CN' } }));
+      expect(resolveThrownHttpError(zh)).toMatchObject({ status: 400, code: 'VALIDATION_FAILED' });
+      expect(zh.fields).toEqual([expect.objectContaining({ field: 'maintained_through', code: 'invalid_value' })]);
+      const zhText = zh.fields[0].message as string;
+      expect(zhText).toContain('2026年12月31日');
+      expect(zhText).toContain('2027年1月1日');
+      expect(zhText).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+      const en = await refusal(engine.insert(WORK_CALENDAR_OBJECT, { ...CN, id: 'c2', ...inverted }, { context: { isSystem: true, locale: 'en-US' } }));
+      expect(en.fields[0].message).toContain('Dec 31, 2026');
+      expect(en.fields[0].message).toContain('Jan 1, 2027');
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+    // CONTROL: a writer that states no locale (a seed, an import, a bare API call) keeps the ISO day.
+    const bare = await refusal(insertCalendar({ id: 'c3', ...inverted }));
+    expect(bare.fields[0].message).toContain('(2026-12-31)');
+    expect(bare.fields[0].message).toContain('(2027-01-01)');
+  });
+
   it('refuses a second default in the organization (D2)', async () => {
     await insertCalendar({ id: 'c1' });
     const e = await refusal(insertCalendar({ id: 'c2', code: 'second' }));

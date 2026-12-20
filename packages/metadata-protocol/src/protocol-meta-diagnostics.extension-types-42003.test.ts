@@ -53,7 +53,9 @@ function engineWithOneOfEach() {
         name: `one_${type}`,
         state: 'active',
         package_id: PAIR,
-        metadata: JSON.stringify({ name: `one_${type}` }),
+        // A pair row names its target (`extend`): one that names none is an
+        // unreadable pair row (ADR-0168 D4.7), which the sweep names.
+        metadata: JSON.stringify({ name: `one_${type}`, extend: `one_${type}` }),
     });
     return {
         registry: emptyRegistry(),

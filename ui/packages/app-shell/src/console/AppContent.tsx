@@ -230,6 +230,23 @@ function preloadAppRouteChunk(subPath: string, hostPaths: readonly string[] = []
 }
 
 /**
+ * Runs `run` once the browser is idle (`requestIdleCallback`, or a short
+ * timeout where it is missing), and answers the cancel.
+ */
+function whenIdle(run: () => void): () => void {
+  const host = globalThis as typeof globalThis & {
+    requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+    cancelIdleCallback?: (handle: number) => void;
+  };
+  if (typeof host.requestIdleCallback === 'function') {
+    const handle = host.requestIdleCallback(run, { timeout: 2000 });
+    return () => host.cancelIdleCallback?.(handle);
+  }
+  const handle = setTimeout(run, 200);
+  return () => clearTimeout(handle);
+}
+
+/**
  * The object-scoped route paths that name no record: the default list, a saved
  * list view, the bare data surface (objectstack#28988) and the create form
  * (objectstack#29102). Record-scoped paths (`:objectName/record/...`, the
@@ -535,6 +552,16 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   useEffect(() => {
     preloadAppRouteChunk(appSubPath, hostRoutePaths);
   }, [appSubPath, hostRoutePaths]);
+  // objectstack#42428 — a list opens records: the record route's chunk loads
+  // while the list's route is idle, so the first record opened from it does
+  // not wait for that chunk after the click.
+  const onObjectCollection = isObjectCollectionAppRoute(appSubPath, hostRoutePaths);
+  useEffect(() => {
+    if (!onObjectCollection) return;
+    return whenIdle(() => {
+      void RecordDetailView.preload().catch(() => {});
+    });
+  }, [onObjectCollection]);
 
   // objectui#12811 — which objects this route and the chrome around it read:
   // the app's object scope on the routes `appObjectScope.ts` names, inside an

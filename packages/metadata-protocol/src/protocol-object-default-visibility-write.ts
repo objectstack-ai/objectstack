@@ -28,6 +28,7 @@
 import type { ProtocolHost } from './protocol-host.js';
 import { asObjectDefaultVisibilityWrite } from './protocol-object-default-visibility-judge.js';
 import { ProtocolDiffDeleteLoadFacet } from './protocol-diff-delete-load.js';
+import { storedPairRowDocument, unreadableStoredBodyReason } from './unreadable-pair-row-body.js';
 
 const OBJECT_EXTENSION_TYPE = 'object_extension';
 
@@ -74,6 +75,8 @@ export type ObjectDefaultVisibilityWriteHost = Pick<ProtocolHost,
 interface StoredRow {
     readonly body: AnyRecord;
     readonly version: string | undefined;
+    /** The stored body cannot be read: `body` is the target alone, and any write replaces the row. */
+    readonly unreadable: boolean;
 }
 
 /** `body` with `sharingModel` set to `value`, or taken off for `null`; every other key as stored. */
@@ -102,12 +105,20 @@ export async function writeObjectDefaultVisibility(
     for (const state of ['active', 'draft'] as const) {
         const row = rows.find((r: AnyRecord) => r.state === state);
         if (!row) continue;
-        const raw = typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata;
-        if (!isRecord(raw)) continue;
+        // [ADR-0168 D4.7] A row whose body cannot be read (it does not parse,
+        // it is not an object) is the pair's unreadable difference: this write
+        // replaces it with the target and the value, or deletes it for the
+        // app's value. Nothing of it is kept, since nothing of it can be read.
+        const raw = storedPairRowDocument(OBJECT_EXTENSION_TYPE, row);
+        const unreadable = !isRecord(raw) || unreadableStoredBodyReason(raw) !== undefined;
         // The version the save pins, as the item read serves it for this lifecycle.
         const read = await this.getMetaItem({ ...address, ...(state === 'draft' ? { state: 'draft' as const } : {}) });
         const version = (read as { version?: unknown } | undefined)?.version;
-        stored[state] = { body: raw, version: typeof version === 'string' ? version : undefined };
+        stored[state] = {
+            body: unreadable ? { extend: object } : raw as AnyRecord,
+            version: typeof version === 'string' ? version : undefined,
+            unreadable,
+        };
     }
     const outcome: ObjectDefaultVisibilityWriteOutcome = { draft: 'absent', published: 'absent' };
     const pinned = (row: StoredRow) => (row.version !== undefined ? { parentVersion: row.version } : {});
@@ -119,7 +130,7 @@ export async function writeObjectDefaultVisibility(
     // the draft already holds the administrator's value, never the old one.
     if (stored.draft) {
         outcome.draft = 'unchanged';
-        if ((stored.draft.body.sharingModel ?? null) !== value) {
+        if (stored.draft.unreadable || (stored.draft.body.sharingModel ?? null) !== value) {
             const draftWrite = asObjectDefaultVisibilityWrite({
                 ...address, mode: 'draft' as const, actor, item: withSharingModel(stored.draft.body, value), ...pinned(stored.draft), ...noted,
             });
@@ -133,7 +144,7 @@ export async function writeObjectDefaultVisibility(
         if (isEmptyExtension(next)) {
             await ProtocolDiffDeleteLoadFacet.deleteMetaItem(this, asObjectDefaultVisibilityWrite({ ...address, state: 'active' as const, actor, ...noted }));
             outcome.published = 'deleted';
-        } else if ((stored.active.body.sharingModel ?? null) !== value) {
+        } else if (stored.active.unreadable || (stored.active.body.sharingModel ?? null) !== value) {
             const publishedWrite = asObjectDefaultVisibilityWrite({
                 ...address, mode: 'publish' as const, actor, item: next, ...pinned(stored.active), ...noted,
             });

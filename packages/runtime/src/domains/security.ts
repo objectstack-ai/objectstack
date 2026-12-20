@@ -39,6 +39,8 @@
  *                                                            added and the app's sets left out (`./position-adjustment.ts`)
  *   POST /security/access-impact                          → who a proposed change takes something from or gives
  *                                                            something to, per person; writes nothing (`./access-impact.ts`)
+ *   GET  /security/access-adjustment-findings             → every access adjustment, classified against the apps
+ *                                                            installed now; writes nothing (`./access-adjustment-findings.ts`)
  */
 
 import {
@@ -51,6 +53,7 @@ import { isObjectDefaultVisibilityRequest, handleObjectDefaultVisibilityRequest 
 import { isPermissionSetAdjustmentWrite, handlePermissionSetAdjustmentWrite } from './permission-set-adjustment.js';
 import { isPositionAdjustmentWrite, handlePositionAdjustmentWrite } from './position-adjustment.js';
 import { isAccessImpactRequest, handleAccessImpactRequest } from './access-impact.js';
+import { isAccessAdjustmentFindingsRequest, handleAccessAdjustmentFindingsRequest } from './access-adjustment-findings.js';
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import type { DomainHandlerDeps, DomainRoute } from '../domain-handler-registry.js';
 import { readDispatchedBody } from '../deferred-request-body.js';
@@ -156,6 +159,13 @@ export async function handleSecurityRequest(
     // read-only (`./access-impact.ts`).
     if (isAccessImpactRequest(activationParts)) {
         return handleAccessImpactRequest(deps, activationParts, method.toUpperCase(), _body, context, query);
+    }
+
+    // [ADR-0168 D2, #41803 scope 8] THE ACCESS ADJUSTMENT FINDINGS DOOR —
+    // every access adjustment, classified against the apps installed now,
+    // read-only (`./access-adjustment-findings.ts`).
+    if (isAccessAdjustmentFindingsRequest(activationParts)) {
+        return handleAccessAdjustmentFindingsRequest(deps, activationParts, method.toUpperCase(), context, query);
     }
 
     // [ADR-0168 D3.1] THE OBJECT DEFAULT VISIBILITY DOOR — an installed app's

@@ -507,6 +507,39 @@ export function totalsLine(rec: BackgroundRecord): string {
   return `${rec.card}: ${parts.join(' · ')}`;
 }
 
+/**
+ * The round's score and cost table, one row per card: what the acceptance of a
+ * round asks for (the same configuration, run `repeats` times). Runs counts the
+ * case runs that ended out of those planned; the score is the mean over the
+ * ended ones, a failed run scoring 0; the cost columns are the run rows' own.
+ */
+export function renderBackgroundTable(records: readonly BackgroundRecord[]): string {
+  const cell = (v: string) => v.replace(/\|/g, '\\|');
+  const rows = records.map((r) => {
+    const t = r.totals;
+    const planned = r.notMeasured ? '—' : String(r.cases.length);
+    const model = r.agent.model ?? '—';
+    const def = r.agent.definitionSha256 ? r.agent.definitionSha256.slice(0, 12) : '—';
+    return [
+      r.card,
+      `${model} · ${def}`,
+      r.notMeasured ? `nothing measured: ${r.notMeasured}` : `${t.ended}/${planned}`,
+      t.ended ? `${t.passed}/${t.ended}` : '—',
+      t.meanScore !== undefined ? t.meanScore.toFixed(2) : 'not measured',
+      t.medianDurationMs !== undefined ? `${t.medianDurationMs} / ${t.maxDurationMs}` : 'not measured',
+      t.webSearches !== undefined ? String(t.webSearches) : '—',
+      'not measured',
+    ].map(cell);
+  });
+  return [
+    '| Card | Model · definition | Runs ended | Passed | Mean score | Duration ms (median / max) | Web searches | Tokens |',
+    '|:--|:--|--:|--:|--:|--:|--:|:--|',
+    ...rows.map((r) => `| ${r.join(' | ')} |`),
+    '',
+    `Tokens: not measured (${TOKENS_NOT_MEASURED.reason}).`,
+  ].join('\n');
+}
+
 // ── The command ────────────────────────────────────────────────────────────
 
 export interface BackgroundArgs {
@@ -645,6 +678,7 @@ export async function backgroundMain(argv: readonly string[], ctx: BackgroundMai
     log: out,
   };
   let ended = 0;
+  const records: BackgroundRecord[] = [];
   try {
     // A replay signs in where its recording did; the withheld credentials are never sent anywhere.
     await signIn(wire, replay ? (replay.holds('POST', SIGN_IN_PATH) ? { email: '', password: '' } : undefined) : auth);
@@ -655,7 +689,10 @@ export async function backgroundMain(argv: readonly string[], ctx: BackgroundMai
       out(totalsLine(rec));
       out(`record: ${file}`);
       ended += rec.totals.ended;
+      records.push(rec);
     }
+    out('');
+    out(renderBackgroundTable(records));
   } finally {
     if (recorder && args.recordWire) recorder.save(args.recordWire);
   }

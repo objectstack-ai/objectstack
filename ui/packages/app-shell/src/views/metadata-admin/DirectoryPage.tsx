@@ -65,6 +65,7 @@ import { buildPackageScopeOptions } from './package-scope.js';
 import { diagnosticsHeaderTone, type DiagnosticsHeaderTone } from './diagnostics-tone.js';
 import { SETUP_DATASOURCES_PATH, useMetadataAreaHost } from './metadataAreaHost.js';
 import { HIDDEN_DIRECTORY_TYPES, scopeDirectoryEntries } from './directoryScope.js';
+import { useAiServiceState, withoutAiServiceTypes } from '../../hooks/useAiService.js';
 import { WritabilityBadge, typeStateWord } from './PageShell.js';
 import { ENVIRONMENT_SCOPE_QUERY } from './catalog-scope.js';
 import { usePackageCustomizations } from '../studio-design/CustomizationMark.js';
@@ -143,7 +144,10 @@ export interface MetadataDirectoryPageProps {
 
 export function MetadataDirectoryPage({ title, setupFace = false }: MetadataDirectoryPageProps = {}) {
   const client = useMetadataClient();
-  const { loading, error, entries } = useMetadataTypes(client);
+  const { loading, error, entries: servedEntries } = useMetadataTypes(client);
+  // objectstack#42404 — the AI-service types are not listed where the deployment serves no AI.
+  const aiServiceAbsent = useAiServiceState().absent;
+  const entries = withoutAiServiceTypes(servedEntries, aiServiceAbsent);
   const locale = useMetadataLocale();
 
   const [query, setQuery] = React.useState('');

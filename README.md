@@ -192,7 +192,8 @@ tests excluded, at commit `95294be3`).
 **Everything needed to run an app is in this repository** — protocol,
 microkernel, SDK, CLI, the production runtime and Console, permissions, audit,
 and MCP — single sign-on (OIDC / SAML) included, free. ObjectOS Cloud and
-Enterprise add hosting, Build & Ask, and support.
+Enterprise add hosting, in-product AI (the `ask` chat and agents that run for
+you), and support; the open source connects your own AI over MCP.
 This repository is Apache-2.0, except `ui/` (the Console and `@object-ui/*`), which is MIT — both permissive
 ([LICENSING.md](./LICENSING.md)). The definition lives in your repository as
 ordinary TypeScript, versioned in your VCS and reviewable as a diff — not a
@@ -306,7 +307,7 @@ Every package in `packages/`, grouped by layer, plus the example apps, is in
 - 💬 Ideas and open-ended questions → [GitHub Discussions](https://github.com/objectstack-ai/objectstack/discussions).
 - 🤝 Want to contribute? Start with [CONTRIBUTING.md](./CONTRIBUTING.md); [North Star](./docs/NORTH-STAR.md) says where the project is headed.
 - 📖 Full documentation at [objectstack.ai/docs](https://objectstack.ai/docs); upgrading between majors is covered in the [upgrade guide](https://objectstack.ai/docs/upgrading).
-- ☁️ Want it hosted, with Build & Ask AI built in? [ObjectOS](https://www.objectos.ai) Cloud runs these definitions for you — [objectstack-ai/objectos](https://github.com/objectstack-ai/objectos) is its public home.
+- ☁️ Want it hosted, with in-product AI built in? [ObjectOS](https://www.objectos.ai) Cloud runs these definitions for you — [objectstack-ai/objectos](https://github.com/objectstack-ai/objectos) is its public home.
 
 ## License
 

@@ -91,9 +91,21 @@ import type { GetMetaItemsRequest } from '@objectstack/spec/api';
 import { truncateClientMessage } from '@objectstack/types';
 import { handleRouteError, sendFieldVisibilityFault } from './error-response.js';
 import * as metaReadGate from './meta-item-read-gate.js';
+import { listMemoDeclines, listMemoReadings } from './meta-list-memo.js';
 import { measureMetaRead } from './meta-read-timing.js';
 import { metaRepresentationCaching, sendMetaRepresentation } from './meta-representation-validator.js';
 import { unknownQueryParamRefusalMessage } from './query-allowlist.js';
+import { MetaValidatorMemo } from './meta-validator-memo.js';
+import {
+    consultedSchemaReadDelegate,
+    memoHit,
+    memoQueryKey,
+    readMetaMemoState,
+    recordingProbe,
+    rememberBuild,
+    sendMemoHit,
+    type MetaMemoHost,
+} from './meta-validator-memo-state.js';
 import { refuseRepeatedQueryParams } from './query-multiplicity.js';
 import { mayReadPendingDrafts, metaItemPackageBinding, type RestServer } from './rest-server.js';
 import type { RouteManager } from './route-manager.js';
@@ -180,8 +192,11 @@ export interface MetaRouteScope {
  * private STATIC, typed as the static it is. The module header says why
  * `routeManager` is captured inside the swap and by value, why the body reaches
  * the static through the host, and why none of the members is a getter.
+ * [#42127] The per-type list's validator memo reads three more, the
+ * {@link MetaMemoHost} members, after the build host's (`./meta-list-memo.ts`
+ * classifies every one).
  */
-export interface MetaCollectionRouteHost {
+export interface MetaCollectionRouteHost extends MetaMemoHost {
     resolveProtocol: RestServer['resolveProtocol'];
     translateMetaTypesResponse: RestServer['translateMetaTypesResponse'];
     readonly routeManager: RestServer['routeManager'];
@@ -236,6 +251,8 @@ function isDiagnosticsRefusal(error: unknown): error is Error {
  */
 export function registerMetaCollectionRoutes(this: MetaCollectionRouteHost, scope: MetaRouteScope): void {
     const { metadata, metaPath, isScoped } = scope;
+    // [#42127] The per-type list's validator memo: this server's, in process.
+    const listMemo = new MetaValidatorMemo();
 
     // GET /meta - List all metadata types
     //
@@ -763,6 +780,42 @@ export function registerMetaCollectionRoutes(this: MetaCollectionRouteHost, scop
                         ...(previewDrafts ? { previewDrafts: true } : {}),
                         ...(environmentId ? { environmentId } : {}),
                     };
+                    // [#42127, ADR-0156 D3 as amended] The validator memo: a
+                    // revalidation the last build's validator still answers is
+                    // the same bodiless 304, read, gated, masked and hashed
+                    // from nothing. Its port table, declines and extra
+                    // readings are `./meta-list-memo.ts`'s.
+                    const listSources = this.metaListAnswerSources(environmentId, req, p);
+                    const memoRequest = {
+                        environmentId,
+                        req,
+                        door: ['list', String(req.params.type), memoQueryKey(req.query)],
+                        readings: () => listMemoReadings(listType, listSources),
+                    };
+                    const memoState = metadata.enableCache !== false && !listMemoDeclines(listType, req.query, previewDrafts)
+                        ? await readMetaMemoState(this, listSources, p, memoRequest)
+                        : undefined;
+                    if (memoState !== undefined) {
+                        const entry = await memoHit(listMemo, memoState, req, listSources);
+                        if (entry !== undefined) {
+                            sendMemoHit(res, entry.etag);
+                            return;
+                        }
+                    }
+                    const builtAt = Date.now();
+                    const witnesses = new Map<string, unknown>();
+                    const maskedObjects = new Set<string>();
+                    const buildSources: metaReadGate.MetaListAnswerSources = memoState === undefined ? listSources : {
+                        ...listSources,
+                        serviceProbe: (caller) => recordingProbe(listSources.serviceProbe(caller), witnesses),
+                        resolveObjectMasker: async () => {
+                            const masker = await listSources.resolveObjectMasker();
+                            return (objectName) => {
+                                maskedObjects.add(objectName);
+                                return masker(objectName);
+                            };
+                        },
+                    };
                     const items = await measureMetaRead(() => p.getMetaItems(listRequest));
 
                     // [#20320] Everything this route does to the list after
@@ -784,12 +837,24 @@ export function registerMetaCollectionRoutes(this: MetaCollectionRouteHost, scop
                     // `previewDrafts` is handed in ADMITTED — the one
                     // declaration above — and the chain never re-reads it.
                     const answer = await metaReadGate.createMetaListAnswer(
-                        this.metaListAnswerSources(environmentId, req, p),
+                        buildSources,
                         { metaType: listType, query: req.query, previewDrafts },
                     )(items);
                     if (!answer.ok) {
+                        if (memoState !== undefined) listMemo.delete(memoState.key);
                         sendFieldVisibilityFault(res, answer.object);
                         return;
+                    }
+                    if (memoState !== undefined) {
+                        // Remembered only when nothing moved under the build
+                        // (`rememberBuild`), and no object the caller may not
+                        // read was masked through its schemaReadDelegate.
+                        rememberBuild(listMemo, memoState, await readMetaMemoState(this, listSources, p, memoRequest), {
+                            etag: answer.etag,
+                            witnesses,
+                            builtAt,
+                            declined: await consultedSchemaReadDelegate(memoState.engine, memoState.security, memoState.caller, maskedObjects),
+                        });
                     }
                     // [ADR-0106 D6 tier 2] The chain's cache posture — an
                     // undetermined field visibility serves the list

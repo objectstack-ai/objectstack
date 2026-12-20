@@ -62,8 +62,11 @@ import {
   recordPageAsksFieldAccess,
   recordPageFirstPaintRequestOf,
   recordPageFollowUpRequestOf,
+  recordPageOpenTabOf,
   recordPageRecordExpandOf,
   recordPageRelatedLists,
+  recordPageRelatedWithOpenTab,
+  rememberRecordPageShownTab,
   recordPageStreamsRequestOf,
   recordPageTimeline,
   seedRecordPageReaders,
@@ -1118,6 +1121,12 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // objectstack#35890 — the tab the laid-out page shows (`RecordPageColumns`
   // tells): on a pinned page it is a tab the address may not name.
   const [shownRecordTab, setShownRecordTab] = useState<string | null>(null);
+  // objectstack#42435 — and the next open of this object asks the list it
+  // showed at the tab's window (`recordPageOpenTabOf`).
+  const reportShownRecordTab = useCallback((id: string) => {
+    setShownRecordTab(id);
+    if (objectName) rememberRecordPageShownTab(objectName, !!embedded, id);
+  }, [objectName, embedded]);
   const [pageRecord, setPageRecord] = useState<any>(null);
   // objectstack#34586 — a request opened from the approvals queue: the top
   // bar's 「处理后打开下一条」, and the next request once a decision takes this
@@ -2703,12 +2712,24 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const recordPageGeneration = recordInvalidationNonce + childInvalidationNonce;
   const recordPageGenerationRef = useRef(recordPageGeneration);
   recordPageGenerationRef.current = recordPageGeneration;
+  // objectstack#42435 — the tab the page opens on, read when the payload goes
+  // out (as the streams are, never keyed into the plan): a tab the reader
+  // opens after the open asks the page nothing again.
+  const openTabOfRef = useRef<() => string | undefined>(() => undefined);
+  openTabOfRef.current = () => (objectName ? recordPageOpenTabOf(objectName, !!embedded, enlargedRelatedParam) : undefined);
   useLayoutEffect(() => {
     if (!recordPagePlan || !objectName || !pureRecordId || typeof dataSource?.getRecordPage !== 'function') {
       recordPageRead.current = null;
       return;
     }
-    const plan = { ...JSON.parse(recordPagePlan), ...recordPageStreamsRef.current };
+    const parsed = JSON.parse(recordPagePlan);
+    // objectstack#42435 — the list the page opens as a tab is asked at the
+    // tab's window, so the tab's first window joins the follow-up.
+    const plan = {
+      ...parsed,
+      related: recordPageRelatedWithOpenTab(parsed.related, openTabOfRef.current()),
+      ...recordPageStreamsRef.current,
+    };
     // objectstack#41788 — the first paint waits on the first request alone:
     // the record, its field projection and its data lock, the three cheapest
     // reads on the server. Every other part is the follow-up's, sent once the
@@ -2759,7 +2780,13 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     // objectstack#41788 — both of its open's requests, asked once this
     // record's follow-up answered, so no prefetch shares the link with this
     // open's own reads.
-    const plan = { ...JSON.parse(recordPagePlan), ...JSON.parse(recordPageStreamsKey) };
+    // objectstack#42435 — and the tab its open asks at the tab's window.
+    const parsed = JSON.parse(recordPagePlan);
+    const plan = {
+      ...parsed,
+      related: recordPageRelatedWithOpenTab(parsed.related, openTabOfRef.current()),
+      ...JSON.parse(recordPageStreamsKey),
+    };
     const requests = [recordPageFirstPaintRequestOf(plan), recordPageFollowUpRequestOf(plan)].filter((r) => r !== null);
     const prefetch = () => {
       if (cancelled) return;
@@ -5659,7 +5686,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
                     pinOverview={phonePage ? undefined : objectDef?.pinOverview}
                     detailsWidth={detailsWidth}
                     onDetailsWidthChange={setDetailsWidth}
-                    onShownTabChange={setShownRecordTab}
+                    onShownTabChange={reportShownRecordTab}
                     // objectstack#36499, objectstack#36737 — the design
                     // mode's tab editor previews the default order, the
                     // reader's own arrangement set aside.

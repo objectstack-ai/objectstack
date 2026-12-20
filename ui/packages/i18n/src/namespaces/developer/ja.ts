@@ -197,6 +197,10 @@ const ja = {
     footer: {
       scripts: 'スクリプトや CI から接続：',
     },
+    upgrade: {
+      text: 'レコードを自動で処理する AI エージェント、AI サービスアカウント、監査が必要ですか？',
+      link: 'ObjectOS Cloud とエンタープライズ版について',
+    },
     disabled: {
       title: 'このデプロイメントでは AI アシスタントの接続がオフです',
       body: 'このデプロイメントでは AI アシスタントの接続がオフになっています(OS_MCP_SERVER_ENABLED=false)。運用担当者に再度オンにするよう依頼してください。',

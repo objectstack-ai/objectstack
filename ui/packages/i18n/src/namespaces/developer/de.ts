@@ -197,6 +197,10 @@ const de = {
     footer: {
       scripts: 'Skripte oder CI:',
     },
+    upgrade: {
+      text: 'Brauchen Sie KI-Agenten, die Datensätze selbstständig bearbeiten, KI-Dienstkonten und Audit?',
+      link: 'Mehr über ObjectOS Cloud und die Enterprise Edition',
+    },
     disabled: {
       title: 'Verbindungen zu KI-Assistenten sind hier ausgeschaltet',
       body: 'Auf dieser Bereitstellung sind Verbindungen zu KI-Assistenten ausgeschaltet (OS_MCP_SERVER_ENABLED=false), daher gibt es nichts zu verbinden. Bitten Sie Ihren Betreiber, sie wieder einzuschalten.',
