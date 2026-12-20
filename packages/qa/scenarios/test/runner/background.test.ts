@@ -114,7 +114,7 @@ function standIn(opts: {
     }
     if (!authed) return json(401, { success: false, error: { code: 'UNAUTHENTICATED', message: 'sign in' } });
     if (url.pathname === `/api/v1/meta/agent/${opts.agent.name}`) {
-      return json(200, { type: 'agent', name: opts.agent.name, item: { name: opts.agent.name, instructions: 'Classify the ticket.', model: { provider: 'anthropic', model: 'stand-in' }, writeBack: { object: opts.agent.object, field: opts.agent.field }, trigger: { on: opts.agent.on }, ...(opts.agent.active === false ? { active: false } : {}) } });
+      return json(200, { type: 'agent', name: opts.agent.name, item: { name: opts.agent.name, instructions: 'Classify the ticket.', model: { model: 'stand-in' }, writeBack: { object: opts.agent.object, field: opts.agent.field }, trigger: { on: opts.agent.on }, ...(opts.agent.active === false ? { active: false } : {}) } });
     }
     if (url.pathname === `/api/v1/ai/agents/${opts.agent.name}/runs`) {
       if (opts.aiServed === false) return json(501, { success: false, error: { code: 'NOT_IMPLEMENTED', message: 'AI is not served by this deployment' } });
@@ -290,7 +290,7 @@ describe('background fixture', () => {
     const wire = await signedInWire(s);
     const rec = await runBackgroundCard(wire, card, 'sha', roundOpts({ repeats: 3 }));
     expect(rec.notMeasured).toBeUndefined();
-    expect(rec.agent).toMatchObject({ name: 'ticket_classifier', model: 'anthropic/stand-in' });
+    expect(rec.agent).toMatchObject({ name: 'ticket_classifier', model: 'stand-in' });
     expect(rec.agent.definitionSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(rec.cases.map((c) => [c.case, c.repeat, c.outcome])).toEqual([
       ['invoice', 1, 'graded'],

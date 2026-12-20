@@ -267,12 +267,13 @@ export async function readAgent(wire: Wire, card: BackgroundCard): Promise<Agent
   if (!r.ok) return { refusal: `the target holds no agent \`${a.name}\` it will show (${refusalText(r)})` };
   const item = (r.body as { item?: unknown } | null)?.item;
   if (!item || typeof item !== 'object') return { refusal: `the target answered agent \`${a.name}\` with no item` };
-  const def = item as { writeBack?: { object?: unknown; field?: unknown }; trigger?: { on?: unknown }; model?: { provider?: unknown; model?: unknown }; active?: unknown };
+  const def = item as { writeBack?: { object?: unknown; field?: unknown }; trigger?: { on?: unknown }; model?: { model?: unknown }; active?: unknown };
   if (def.writeBack?.object !== a.object || def.writeBack?.field !== a.field) {
     return { refusal: `agent \`${a.name}\` writes back to ${String(def.writeBack?.object ?? '-')}.${String(def.writeBack?.field ?? '-')}, and the card grades ${a.object}.${a.field}` };
   }
   if (def.trigger?.on !== a.on) return { refusal: `agent \`${a.name}\` has trigger.on ${def.trigger?.on === undefined ? 'unset (no background run)' : String(def.trigger.on)}, and the card expects ${a.on}` };
-  const model = typeof def.model?.model === 'string' ? `${typeof def.model.provider === 'string' ? `${def.model.provider}/` : ''}${def.model.model}` : undefined;
+  // The model name the definition asks for; the provider is the deployment's choice, never the agent's.
+  const model = typeof def.model?.model === 'string' ? def.model.model : undefined;
   return {
     definitionSha256: createHash('sha256').update(canonical(item)).digest('hex'),
     ...(model !== undefined ? { model } : {}),
