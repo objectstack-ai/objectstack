@@ -536,8 +536,9 @@ with body `{ "enabled": false }` records it as switched off for the deployment, 
 `{ "enabled": true }` records it as on again. The switch is a row in the deployment's
 activation ledger (`sys_metadata_activation`, `metadata_type: 'agent'`), never an
 edit of the agent: a packaged agent stays sealed. No row means on. Both switches
-count: an agent whose definition says `active: false` is off whatever the switch says,
-and a switched-off agent is off though its definition says `active: true`.
+count: an agent whose definition says `active: false` is marked off whatever the switch
+says, and a switched-off agent is marked off though its definition says `active: true`.
+The run route honours the switch once the host reads it (below).
 
 <Callout type="warn">
 **Recording the switch does not yet stop the agent.** The agent run route reads the

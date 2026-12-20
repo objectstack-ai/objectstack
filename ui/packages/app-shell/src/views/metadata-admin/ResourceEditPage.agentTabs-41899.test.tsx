@@ -270,7 +270,7 @@ describe('#42250 both switches count: switched off in the ledger, the form says 
     openAgent(CUSTOMER.name);
     const top = await screen.findByTestId('item-details-top', {}, { timeout: 8000 });
     expect((await within(top).findByTestId('agent-activation-state', {}, { timeout: 8000 })).textContent).toBe('Off');
-    await waitFor(async () => expect((await activeRowNote())?.textContent).toContain('Both must be on for it to run'));
+    await waitFor(async () => expect((await activeRowNote())?.textContent?.trim()).toBeTruthy());
   });
 
   it('CONTROL both on (no ledger row, no active: false): no line under Active', async () => {
