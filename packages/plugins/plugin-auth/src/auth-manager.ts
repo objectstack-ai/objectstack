@@ -3992,7 +3992,7 @@ export class AuthManager {
    * Mail the account a completed self-service reset just ended for what the
    * reset ended — counts of its API keys, linked sign-in accounts and
    * authorized apps, and each OAuth application it disabled and each SCIM
-   * credential it revoked by name — and what it kept: the single sign-on
+   * credential it revoked by name, and how many calendar links it deleted — and what it kept: the single sign-on
    * providers the account registered and its second factor, so the owner can
    * check them (`password-reset-ends-added-access.ts`). Sent after every
    * completed self-service reset, to the account's own address, in its own
@@ -4010,6 +4010,7 @@ export class AuthManager {
       authorizedApps: number;
       ownedApps: readonly string[];
       scimCredentials: readonly string[];
+      calendarLinks?: number;
     },
     kept: { ssoProviders: readonly string[]; twoFactor: boolean },
     requestSource?: unknown,

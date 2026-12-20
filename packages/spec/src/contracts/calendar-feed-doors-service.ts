@@ -4,8 +4,8 @@
  * @objectstack/spec/contracts/calendar-feed-doors-service
  *
  * Cross-package contract for the calendar subscription doors' service slot
- * (#39920). The implementation lives in `@objectstack/plugin-auth`, which owns
- * the `sys_calendar_feed` object, and is registered as the `calendar-feeds`
+ * (#39920). The implementation lives in `@objectstack/plugin-auth`, which registers
+ * the `sys_calendar_feed` object (declared in `@objectstack/platform-objects`), and is registered as the `calendar-feeds`
  * service.
  *
  * The doors are a person's private calendar subscription link for one

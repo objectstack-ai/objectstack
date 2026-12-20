@@ -6,6 +6,7 @@
 '@objectstack/service-settings': patch
 '@objectstack/plugin-security': patch
 '@objectstack/cli': patch
+'@objectstack/plugin-email': patch
 ---
 
 feat(plugin-auth): private calendar subscription links for calendar views (iCal feed)
@@ -21,6 +22,7 @@ A member can now subscribe to a calendar view from Apple Calendar, Google Calend
 - **The organization switch** (`@objectstack/service-settings`). A new tenant-scoped settings namespace `calendar_feeds` with one key, `enabled`, default on, under Setup → Login & Security → Calendar subscriptions. Off, no link of the organization serves and none can be made; on again, the links that were not deleted serve again.
 - **The links list** (`@objectstack/platform-objects`). A new system object `sys_calendar_feed`, owner-only, listed under Account → Security → Calendar Subscriptions with Reset Link and Delete Link actions. Create, reset and delete are row writes, so the audit trail records each. Members get read on their own rows only (`@objectstack/plugin-security`).
 - **Hosted kernels** (`@objectstack/runtime`, `@objectstack/spec`). The dispatcher's new `/calendar-feeds` domain forwards the four doors to the request kernel's `calendar-feeds` slot (`ICalendarFeedDoorsService.handleCalendarFeedDoor`), the bridge the personal-view and task doors use; the membership gate skips the `.ics` read only. `OwnDoorShape.method` now also accepts `GET`.
+- **A password reset ends the links.** Every reset that ends an account's API keys deletes its calendar links too, in every organization: the self-service reset (its notice, `auth.password_reset_notice`, counts them in the new `calendarLinkCount` variable, `@objectstack/plugin-email`), the administrator's forced reset with revocation on (`revoked.calendarLinks` on the response, `revokedCalendarLinks` on the ledger row) and `os user set-password` (`calendarLinksDeleted`). A password change keeps them. A link made or reset on an impersonation session is written naming the administrator (`impersonatedBy`) beside the member.
 - A calendar link counts as a standing grant for the one-step invitation acceptance (`calendar_feed`), as an API key does, and the organization-ownership census lists the new object (`@objectstack/cli`).
 
 Nothing an author writes changes: the mapping reuses the calendar view's existing settings.

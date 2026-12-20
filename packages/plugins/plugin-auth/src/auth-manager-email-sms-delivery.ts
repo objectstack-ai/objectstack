@@ -293,6 +293,7 @@ export async function sendPasswordResetNotice(
     authorizedApps: number;
     ownedApps: readonly string[];
     scimCredentials: readonly string[];
+    calendarLinks?: number;
   },
   kept: { ssoProviders: readonly string[]; twoFactor: boolean },
   requestSource?: unknown,
@@ -314,6 +315,7 @@ export async function sendPasswordResetNotice(
         ownedApps: list(ended.ownedApps),
         scimCredentialCount: ended.scimCredentials.length,
         scimCredentials: list(ended.scimCredentials),
+        calendarLinkCount: ended.calendarLinks ?? 0,
         ssoProviderCount: kept.ssoProviders.length,
         ssoProviders: list(kept.ssoProviders),
         twoFactorCount: kept.twoFactor ? 1 : 0,

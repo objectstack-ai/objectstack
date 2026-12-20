@@ -18,8 +18,8 @@
  * send no credential: the token in the path is the whole credential, judged
  * by the member. The dispatcher's membership gate skips that one path (as it
  * skips the public share-link resolve), so a browser that happens to carry a
- * session for another environment is judged by the token alone, exactly as
- * the self-hosted mount judges it.
+ * session for another environment is judged by the token alone, as the
+ * self-hosted mount judges it; the dispatcher's other preamble gates still run.
  */
 
 import type { DomainHandlerDeps, DomainRoute } from '../domain-handler-registry.js';

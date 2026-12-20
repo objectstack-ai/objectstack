@@ -169,6 +169,20 @@ function headersOf(req: IHttpRequest): Headers {
   return headers;
 }
 
+/**
+ * Who a create or reset is recorded against: the member, and, on an
+ * impersonation session, the administrator at the keyboard beside them
+ * (`impersonatedBy`, attribution only), so the audit row of a link minted
+ * while impersonating names who minted it.
+ */
+function writerOf(context: ExecutionContext): { attributedUserId: string | undefined; impersonatedBy?: string } {
+  const by = (context as { impersonatedBy?: unknown }).impersonatedBy;
+  return {
+    attributedUserId: context.userId,
+    ...(typeof by === 'string' && by ? { impersonatedBy: by } : {}),
+  };
+}
+
 /** The signed-in caller of a create or reset: a session only, never an API key. */
 function resolveSessionCaller(req: IHttpRequest, deps: CalendarFeedRoutesDeps): Promise<ExecutionContext | undefined> {
   return resolveRequestExecutionContext({
@@ -354,7 +368,7 @@ async function handleCreate(req: IHttpRequest, res: IHttpResponse, deps: Calenda
       record_url_base: recordUrlBase ?? null,
       token_prefix: token.prefix,
       token_hash: token.hash,
-    }, { context: { ...SYSTEM_CONTEXT, attributedUserId: context.userId, tenantId: organizationId } });
+    }, { context: { ...SYSTEM_CONTEXT, ...writerOf(context), tenantId: organizationId } });
     const id = (inserted as { id?: unknown } | undefined)?.id;
     sendOk(res, { id, label: view.label, token_prefix: token.prefix, ...feedUrl(req, deps, token.raw) }, 201);
   } catch (err) {
@@ -394,7 +408,7 @@ async function handleReset(req: IHttpRequest, res: IHttpResponse, deps: Calendar
     }
     const token = generateCalendarFeedToken();
     await engine.update(CALENDAR_FEED_OBJECT, { id, token_hash: token.hash, token_prefix: token.prefix, last_used_at: null }, {
-      context: { ...SYSTEM_CONTEXT, attributedUserId: context.userId, ...(organizationId ? { tenantId: organizationId } : {}) },
+      context: { ...SYSTEM_CONTEXT, ...writerOf(context), ...(organizationId ? { tenantId: organizationId } : {}) },
     });
     sendOk(res, { id, label: row.label, token_prefix: token.prefix, ...feedUrl(req, deps, token.raw) });
   } catch (err) {

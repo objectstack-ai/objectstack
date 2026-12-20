@@ -123,7 +123,7 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
   let ql: ObjectQL;
   const settings = new Map<string, unknown>();
   let viewConfig: Record<string, unknown> = CALENDAR_VIEW;
-  let sessionUser: { id: string; org: string } | undefined;
+  let sessionUser: { id: string; org: string; impersonatedBy?: string } | undefined;
   const routes = new Map<string, Handler>();
 
   const deps = (): CalendarFeedRoutesDeps => ({
@@ -142,7 +142,7 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
     getAuth: () => ({
       api: {
         getSession: async () => (sessionUser
-          ? { user: { id: sessionUser.id }, session: { id: `ses_${sessionUser.id}`, userId: sessionUser.id, activeOrganizationId: sessionUser.org } }
+          ? { user: { id: sessionUser.id }, session: { id: `ses_${sessionUser.id}`, userId: sessionUser.id, activeOrganizationId: sessionUser.org, ...(sessionUser.impersonatedBy ? { impersonatedBy: sessionUser.impersonatedBy } : {}) } }
           : null),
       },
     }) as never,
@@ -416,6 +416,27 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
       expect(answer.status).toBe(404);
     } finally {
       sessionUser = undefined;
+    }
+  });
+
+  it('a link made or reset on an impersonation session is written naming the administrator beside the member', async () => {
+    await ql.delete(CALENDAR_FEED_OBJECT, { where: { user_id: BOB }, multi: true, ...SYS } as never);
+    const insert = vi.spyOn(ql, 'insert');
+    const update = vi.spyOn(ql, 'update');
+    const writes = (spy: typeof insert | typeof update) =>
+      spy.mock.calls.filter((call) => call[0] === CALENDAR_FEED_OBJECT).map((call) => (call[2] as { context?: Record<string, unknown> })?.context);
+    sessionUser = { id: BOB, org: ORG, impersonatedBy: ALICE };
+    try {
+      const created = await call('POST', CALENDAR_FEED_CREATE_ROUTE, { body: { object: EVENT, view: 'calendar' } });
+      expect(created.status).toBe(201);
+      const reset = await call('POST', CALENDAR_FEED_RESET_ROUTE, { params: { id: created.body.data.id } });
+      expect(reset.status).toBe(200);
+      expect(writes(insert)).toEqual([expect.objectContaining({ attributedUserId: BOB, impersonatedBy: ALICE })]);
+      expect(writes(update)).toEqual([expect.objectContaining({ attributedUserId: BOB, impersonatedBy: ALICE })]);
+    } finally {
+      sessionUser = undefined;
+      insert.mockRestore();
+      update.mockRestore();
     }
   });
 

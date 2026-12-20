@@ -1382,6 +1382,7 @@ const PASSWORD_RESET_NOTICE_VARIABLES: EmailTemplate['variables'] = [
   { name: 'ownedApps', type: 'string', required: true, description: 'Their names, comma-separated, or a dash when there are none' },
   { name: 'scimCredentialCount', type: 'number', required: true, description: 'How many SCIM provisioning credentials the account minted the reset revoked' },
   { name: 'scimCredentials', type: 'string', required: true, description: 'Their connections, comma-separated, or a dash when there are none' },
+  { name: 'calendarLinkCount', type: 'number', required: false, description: 'How many calendar subscription links of the account the reset deleted' },
   { name: 'ssoProviderCount', type: 'number', required: true, description: 'How many single sign-on providers the account registered, which the reset kept' },
   { name: 'ssoProviders', type: 'string', required: true, description: 'Their provider ids, comma-separated, or a dash when there are none' },
   { name: 'twoFactorCount', type: 'number', required: true, description: 'The account\'s second-factor enrolments, which the reset kept: 1 when it is enrolled, else 0' },
@@ -1406,6 +1407,7 @@ export const AUTH_PASSWORD_RESET_NOTICE_TEMPLATE: EmailTemplate = {
 <li>Authorized apps ended ({{authorizedAppCount}})</li>
 <li>OAuth applications you registered, disabled ({{ownedAppCount}}): {{ownedApps}}</li>
 <li>SCIM provisioning credentials you minted, revoked ({{scimCredentialCount}}): {{scimCredentials}}</li>
+<li>Calendar subscription links, deleted ({{calendarLinkCount}})</li>
 </ul>
 <p>Mint a new API key, link a sign-in account again and authorize an app again where you still need one. A platform administrator can enable a disabled OAuth application again. A revoked SCIM credential cannot be restored: provisioning through its connection waits until a platform administrator mints a new credential and gives it to the identity provider.</p>
 <p>The reset kept these. Check that you recognise each one:</p>
@@ -1428,6 +1430,7 @@ ways into the account it held before the reset:
 - Authorized apps ended ({{authorizedAppCount}})
 - OAuth applications you registered, disabled ({{ownedAppCount}}): {{ownedApps}}
 - SCIM provisioning credentials you minted, revoked ({{scimCredentialCount}}): {{scimCredentials}}
+- Calendar subscription links, deleted ({{calendarLinkCount}})
 
 Mint a new API key, link a sign-in account again and authorize an app again
 where you still need one. A platform administrator can enable a disabled OAuth
@@ -1463,6 +1466,7 @@ export const AUTH_PASSWORD_RESET_NOTICE_TEMPLATE_ZH_CN: EmailTemplate = {
 <li>已结束授权的应用（{{authorizedAppCount}}）</li>
 <li>已停用的、您注册的 OAuth 应用（{{ownedAppCount}}）：{{ownedApps}}</li>
 <li>已吊销的、您生成的 SCIM 同步凭据（{{scimCredentialCount}}）：{{scimCredentials}}</li>
+<li>已删除的日历订阅链接（{{calendarLinkCount}}）</li>
 </ul>
 <p>如仍需要，请重新生成 API 密钥、重新关联登录账号并重新授权应用。平台管理员可以重新启用已停用的 OAuth 应用。已吊销的 SCIM 凭据无法恢复：在平台管理员生成新凭据并交给身份提供方之前，通过该连接的同步会暂停。</p>
 <p>以下内容在重置后保留，请确认每一项都是您认识的：</p>
@@ -1484,6 +1488,7 @@ export const AUTH_PASSWORD_RESET_NOTICE_TEMPLATE_ZH_CN: EmailTemplate = {
 - 已结束授权的应用（{{authorizedAppCount}}）
 - 已停用的、您注册的 OAuth 应用（{{ownedAppCount}}）：{{ownedApps}}
 - 已吊销的、您生成的 SCIM 同步凭据（{{scimCredentialCount}}）：{{scimCredentials}}
+- 已删除的日历订阅链接（{{calendarLinkCount}}）
 
 如仍需要，请重新生成 API 密钥、重新关联登录账号并重新授权应用。平台管理员可以
 重新启用已停用的 OAuth 应用。已吊销的 SCIM 凭据无法恢复：在平台管理员生成新凭据
@@ -1514,6 +1519,7 @@ export const AUTH_PASSWORD_RESET_NOTICE_TEMPLATE_JA_JP: EmailTemplate = {
 <li>承認を終了したアプリ（{{authorizedAppCount}}）</li>
 <li>無効化した、登録済みの OAuth アプリケーション（{{ownedAppCount}}）: {{ownedApps}}</li>
 <li>失効した、発行済みの SCIM プロビジョニング資格情報（{{scimCredentialCount}}）: {{scimCredentials}}</li>
+<li>削除したカレンダー購読リンク（{{calendarLinkCount}}）</li>
 </ul>
 <p>引き続き必要な場合は、API キーを新たに発行し、サインイン アカウントを再度連携し、アプリを再度承認してください。無効化された OAuth アプリケーションは、プラットフォーム管理者が再度有効にできます。失効した SCIM 資格情報は元に戻せません。プラットフォーム管理者が新しい資格情報を発行して ID プロバイダーに設定するまで、その接続によるプロビジョニングは停止します。</p>
 <p>次のものはリセット後も保持されています。いずれも心当たりがあることを確認してください。</p>
@@ -1536,6 +1542,7 @@ export const AUTH_PASSWORD_RESET_NOTICE_TEMPLATE_JA_JP: EmailTemplate = {
 - 承認を終了したアプリ（{{authorizedAppCount}}）
 - 無効化した、登録済みの OAuth アプリケーション（{{ownedAppCount}}）: {{ownedApps}}
 - 失効した、発行済みの SCIM プロビジョニング資格情報（{{scimCredentialCount}}）: {{scimCredentials}}
+- 削除したカレンダー購読リンク（{{calendarLinkCount}}）
 
 引き続き必要な場合は、API キーを新たに発行し、サインイン アカウントを再度連携し、
 アプリを再度承認してください。無効化された OAuth アプリケーションは、プラットフォーム
@@ -1569,6 +1576,7 @@ export const AUTH_PASSWORD_RESET_NOTICE_TEMPLATE_ES_ES: EmailTemplate = {
 <li>Aplicaciones autorizadas cerradas ({{authorizedAppCount}})</li>
 <li>Aplicaciones OAuth que registraste, desactivadas ({{ownedAppCount}}): {{ownedApps}}</li>
 <li>Credenciales SCIM de aprovisionamiento que emitiste, revocadas ({{scimCredentialCount}}): {{scimCredentials}}</li>
+<li>Enlaces de suscripción de calendario, eliminados ({{calendarLinkCount}})</li>
 </ul>
 <p>Si todavía las necesitas, crea una nueva clave de API, vuelve a vincular la cuenta de inicio de sesión y vuelve a autorizar la aplicación. Un administrador de la plataforma puede volver a activar una aplicación OAuth desactivada. Una credencial SCIM revocada no se puede restaurar: el aprovisionamiento por su conexión queda en pausa hasta que un administrador de la plataforma emita una credencial nueva y se la entregue al proveedor de identidad.</p>
 <p>El restablecimiento conservó lo siguiente. Comprueba que reconoces cada elemento:</p>
@@ -1592,6 +1600,7 @@ tenía antes del restablecimiento:
 - Aplicaciones autorizadas cerradas ({{authorizedAppCount}})
 - Aplicaciones OAuth que registraste, desactivadas ({{ownedAppCount}}): {{ownedApps}}
 - Credenciales SCIM de aprovisionamiento que emitiste, revocadas ({{scimCredentialCount}}): {{scimCredentials}}
+- Enlaces de suscripción de calendario, eliminados ({{calendarLinkCount}})
 
 Si todavía las necesitas, crea una nueva clave de API, vuelve a vincular la
 cuenta de inicio de sesión y vuelve a autorizar la aplicación. Un administrador
