@@ -653,8 +653,16 @@ describe('[#32600] a disabled package\'s set or position is judged on its defini
     const BREACH = { objects: { crm_lead: { allowRead: true, viewAllRecords: true } } };
     const WITHIN = { objects: { crm_lead: { allowRead: true } } };
 
-    /** The bound handlers over a double engine whose registry lists `items` and whose catalog's by-name reads throw. */
-    function alone(items: Array<Record<string, unknown> & { __type: string }>, fail: { sets?: boolean; positions?: boolean }) {
+    /**
+     * The bound handlers over a double engine whose registry lists `items` and whose catalog's by-name reads throw.
+     * `fail.refused`: names whose reference the rule refuses (two holders, none placed); `fail.list`: the
+     * catalog's list cannot be read whole. `kept`: what the metadata service keeps, the registry never listing it.
+     */
+    function alone(
+      items: Array<Record<string, unknown> & { __type: string }>,
+      fail: { sets?: boolean; positions?: boolean; refused?: readonly string[]; list?: boolean },
+      kept?: { list?: (type: string) => Promise<unknown>; listDiagnosed?: (type: string) => Promise<unknown> },
+    ) {
       const bound: Record<string, (ctx: any) => Promise<void>> = {};
       const listed = (type: string) => items.filter((i) => i.__type === type);
       const served = (type: string, name: string) => listed(type).find((i) => i.name === name && i._packageId !== HR);
@@ -679,15 +687,19 @@ describe('[#32600] a disabled package\'s set or position is judged on its defini
         },
         resolveReference: async (type: string, name: string) => {
           if (type === 'permission' && fail.sets) throw unreadable();
+          if (fail.refused?.includes(name)) return { status: 'refused', reason: 'ambiguous', message: `qa: two holders of '${name}'` };
           const item = served(type, name);
           return item
             ? { status: 'resolved', entry: { type, name, definition: item, source: 'registry', packageId: item._packageId } }
             : { status: 'not-found' };
         },
-        list: async (type: string) => listed(type).filter((i) => i._packageId !== HR)
-          .map((i) => ({ type, name: i.name, definition: i, source: 'registry', packageId: i._packageId })),
+        list: async (type: string) => {
+          if (fail.list) throw unreadable();
+          return listed(type).filter((i) => i._packageId !== HR)
+            .map((i) => ({ type, name: i.name, definition: i, source: 'registry', packageId: i._packageId }));
+        },
       } as any);
-      expect(registerAgentAccountGrantRefusal(engine as any, { warn })).toBe(true);
+      expect(registerAgentAccountGrantRefusal(engine as any, { warn }, kept ? () => kept as any : undefined)).toBe(true);
       return { insert: bound.beforeInsert!, warn };
     }
 
@@ -724,6 +736,64 @@ describe('[#32600] a disabled package\'s set or position is judged on its defini
       await expect(h.insert(ctxOf('sys_user_permission_set', { user_id: 'u_bot', permission_set: 'ops_clerk' }))).resolves.toBeUndefined();
       await expect(h.insert(ctxOf('sys_user_position', { user_id: 'u_bot', position: 'ops_desk' }))).resolves.toBeUndefined();
       expect(h.warn).toHaveBeenCalledTimes(2);
+    });
+
+    describe('[#41026] a served holder only the metadata service keeps is judged in every fault arm', () => {
+      const CRM = 'com.acme.crm';
+      const TWIN = 'ops_shared';
+      /** The metadata service keeping `items`: a whole list, and one that says it lost a loader but gives what it read. */
+      const keeping = (items: Array<Record<string, unknown> & { __type: string }>) => {
+        const of = (type: string) => items.filter((i) => i.__type === type).map(({ __type, ...rest }) => rest);
+        return [
+          { list: async (type: string) => of(type) },
+          { listDiagnosed: async (type: string) => ({ items: of(type), degraded: true, errors: ['qa loader unavailable'] }) },
+        ];
+      };
+
+      it('a set whose reference cannot be read: the metadata service\'s served holder breaching the ceiling refuses', async () => {
+        for (const kept of keeping([set('ops_meta_super', OPS, BREACH)])) {
+          const h = alone([], { sets: true }, kept);
+          const env = expectAccountRefusal(await refusalOf(() => h.insert(ctxOf('sys_user_permission_set', {
+            user_id: 'u_bot', permission_set: 'ops_meta_super',
+          }))), 'permission_set', 'ops_meta_super');
+          expect(env.fields[0].message).toContain('objects.crm_lead.viewAllRecords');
+          expect(h.warn).not.toHaveBeenCalled();
+        }
+      });
+
+      it('a name two holders keep whose list cannot be read whole: the metadata service\'s served holder breaching the ceiling refuses', async () => {
+        for (const kept of keeping([set(TWIN, CRM, BREACH)])) {
+          const h = alone([set(TWIN, OPS, WITHIN)], { refused: [TWIN], list: true }, kept);
+          const env = expectAccountRefusal(await refusalOf(() => h.insert(ctxOf('sys_user_permission_set', {
+            user_id: 'u_bot', permission_set: TWIN,
+          }))), 'permission_set', TWIN);
+          expect(env.fields[0].message).toContain('objects.crm_lead.viewAllRecords');
+        }
+      });
+
+      it('a position that cannot be read: the metadata service\'s served position binding a breaching set refuses', async () => {
+        for (const kept of keeping([position('ops_meta_chief', OPS, ['ops_super'])])) {
+          const h = alone([set('ops_super', OPS, BREACH)], { positions: true }, kept);
+          const env = expectAccountRefusal(await refusalOf(() => h.insert(ctxOf('sys_user_position', {
+            user_id: 'u_bot', position: 'ops_meta_chief',
+          }))), 'position', 'ops_meta_chief');
+          expect(env.fields[0].message).toContain(`'ops_super' (objects.crm_lead.viewAllRecords)`);
+        }
+      });
+
+      it('CONTROL: where the catalog reads whole, the metadata service\'s served holder changes nothing the catalog serves', async () => {
+        const h = alone(
+          [set('ops_clerk', OPS, WITHIN), set(TWIN, OPS, WITHIN), position('ops_desk', OPS, ['ops_clerk'])],
+          { refused: [TWIN] },
+          { list: async (type: string) => [
+            set('ops_clerk', CRM, BREACH), set(TWIN, CRM, BREACH), set('crm_super', CRM, BREACH), position('ops_desk', CRM, ['crm_super']),
+          ].filter((i) => i.__type === type).map(({ __type, ...rest }) => rest) },
+        );
+        await expect(h.insert(ctxOf('sys_user_permission_set', { user_id: 'u_bot', permission_set: 'ops_clerk' }))).resolves.toBeUndefined();
+        await expect(h.insert(ctxOf('sys_user_permission_set', { user_id: 'u_bot', permission_set: TWIN }))).resolves.toBeUndefined();
+        await expect(h.insert(ctxOf('sys_user_position', { user_id: 'u_bot', position: 'ops_desk' }))).resolves.toBeUndefined();
+        expect(h.warn).not.toHaveBeenCalled();
+      });
     });
   });
 

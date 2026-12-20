@@ -54,13 +54,13 @@
  * clamp still holds. A catalog read that could not be read whole (one that
  * throws, or a list that reports it lost a loader) leaves what was read to
  * be judged, on every path that reads a disabled holder: where the name could
- * not be placed, every definition the registry gives under it, served or
- * disabled, and every disabled holder's is judged, a breach in any of them
- * refuses, and only where nothing read breaches is it the catalog read that
- * throws, below. A served holder only the metadata service keeps is not read
- * there while that service cannot be read whole. These fault arms judge more
- * than a read made whole does, so while one fails a write the healthy read
- * admits may be refused.
+ * not be placed, every definition either reader gives under it, served or
+ * disabled, is judged [#41026], a breach in any of them refuses, and only
+ * where nothing read breaches is it the catalog read that throws, below. The
+ * metadata service is listed once per type per write, and a list of it that
+ * throws or lost a loader still leaves what it gave to be judged. These fault
+ * arms judge more than a read made whole does, so while one fails a write the
+ * healthy read admits may be refused.
  *
  * For an INSERT (one dispatch per row) and an UPDATE (one dispatch per
  * matched row, with that row's stored image as `previous`). The holder is the
@@ -260,6 +260,14 @@ interface DisabledHolderSources {
   metadata?: DisabledHolderMetadata | null;
   /** Set when a catalog read made here threw or could not read every loader: why. */
   degraded?: string;
+  /** [#41026] The metadata service's list per type, read once per write and shared by every read here. */
+  metadataLists?: Map<string, Promise<readonly unknown[]>>;
+}
+
+/** [#41026] One definition of `(type, name)` a catalog reader gives, with the reader it came from. */
+interface HolderInHand {
+  definition: Record<string, unknown>;
+  source: 'registry' | 'metadata';
 }
 
 /** One item of `(type, name)` a disabled package holds, with that package. */
@@ -309,21 +317,63 @@ async function isAgentAccount(engine: AgentAccountGrantEngine, userId: string, t
 }
 
 /**
+ * [#41026] Every item the metadata service lists for `type`, read once per
+ * write (`sources.metadataLists`). A list that throws gives nothing, and one
+ * that says it lost a loader gives what it read; either marks
+ * `sources.degraded`, so what was read is judged and the loss matters only
+ * where nothing read breaches.
+ */
+function metadataItems(sources: DisabledHolderSources, type: 'permission' | 'position'): Promise<readonly unknown[]> {
+  const memo = (sources.metadataLists ??= new Map());
+  let read = memo.get(type);
+  if (read === undefined) {
+    read = readMetadataList(sources, type);
+    memo.set(type, read);
+  }
+  return read;
+}
+
+async function readMetadataList(sources: DisabledHolderSources, type: 'permission' | 'position'): Promise<readonly unknown[]> {
+  const { metadata } = sources;
+  // A list that lost a loader is a partial catalog presented as a whole one,
+  // and one that throws gives nothing: either way what was read is judged, and
+  // the loss matters only where nothing breaches.
+  try {
+    if (typeof metadata?.listDiagnosed === 'function') {
+      const diagnosed = await metadata.listDiagnosed(type);
+      if (diagnosed?.degraded === true) {
+        const errors = Array.isArray(diagnosed.errors) ? diagnosed.errors.join('; ') : '';
+        noteDegraded(sources, `metadata list of '${type}' could not read every loader${errors ? `: ${errors}` : ''}`);
+      }
+      return Array.isArray(diagnosed?.items) ? diagnosed.items : [];
+    }
+    if (typeof metadata?.list === 'function') {
+      const items = await metadata.list(type);
+      return Array.isArray(items) ? items : [];
+    }
+  } catch (error) {
+    noteDegraded(sources, error);
+  }
+  return [];
+}
+
+/**
  * [#32600] The items of `(type, name)` disabled packages hold — what the
  * served catalog never answers — from both of the catalog's readers: every
  * item the registry lists with `includeDisabledPackages`, then the metadata
  * service's for a package the registry gave none, as the catalog reads them.
  * "Disabled" is the registry's `isPackageDisabled`, the predicate the catalog
- * withholds by. `[]` without a registry that answers both reads. A metadata
- * list that throws, or says it lost a loader, marks `sources.degraded`; the
- * items read are still given.
+ * withholds by. `[]` without a registry that answers both reads. The
+ * metadata service is read through `metadataItems`: a list that throws, or
+ * says it lost a loader, marks `sources.degraded`; the items read are still
+ * given.
  */
 async function disabledHolderItems(
   sources: DisabledHolderSources,
   type: 'permission' | 'position',
   name: string,
 ): Promise<DisabledHolderItem[]> {
-  const { registry, metadata } = sources;
+  const { registry } = sources;
   if (typeof registry?.listItems !== 'function' || typeof registry.isPackageDisabled !== 'function') return [];
   const out: DisabledHolderItem[] = [];
   // Owners the registry answered: the metadata service is read only for the
@@ -340,41 +390,40 @@ async function disabledHolderItems(
   };
   take(registry.listItems(type, undefined, { includeDisabledPackages: true }), 'registry');
   for (const item of out) fromRegistry.add(item.packageId);
-  // A list that lost a loader is a partial catalog presented as a whole one,
-  // and one that throws gives nothing: either way what was read is judged, and
-  // the loss matters only where nothing breaches.
-  try {
-    if (typeof metadata?.listDiagnosed === 'function') {
-      const diagnosed = await metadata.listDiagnosed(type);
-      if (diagnosed?.degraded === true) {
-        const errors = Array.isArray(diagnosed.errors) ? diagnosed.errors.join('; ') : '';
-        noteDegraded(sources, `metadata list of '${type}' could not read every loader${errors ? `: ${errors}` : ''}`);
-      }
-      take(diagnosed?.items, 'metadata');
-    } else if (typeof metadata?.list === 'function') {
-      take(await metadata.list(type), 'metadata');
-    }
-  } catch (error) {
-    noteDegraded(sources, error);
-  }
+  take(await metadataItems(sources, type), 'metadata');
   return out;
 }
 
 /**
- * [#32600] Every item of `(type, name)` the registry lists, served or
- * disabled: where a catalog read could not place the name, each is judged, so
- * a breach in any definition the registry gives refuses the write.
+ * [#32600, #41026] Every definition of `(type, name)` either of the catalog's
+ * readers gives, served or disabled: every item the registry lists (with
+ * `includeDisabledPackages`), then every item the metadata service lists
+ * (the one list per write `metadataItems` reads). Where a catalog read could
+ * not place the name, each is judged, so a breach in any definition either
+ * reader gives refuses the write.
  */
-function registryHoldersInHand(
+async function holdersInHand(
   sources: DisabledHolderSources,
   type: 'permission' | 'position',
   name: string,
-): Array<Record<string, unknown>> {
-  const listed = typeof sources.registry?.listItems === 'function'
-    ? sources.registry.listItems(type, undefined, { includeDisabledPackages: true })
-    : [];
-  return (Array.isArray(listed) ? listed : [])
-    .filter((item): item is Record<string, unknown> => isPlainRecord(item) && item.name === name);
+): Promise<HolderInHand[]> {
+  const out: HolderInHand[] = [];
+  const seen = new Set<unknown>();
+  const take = (items: unknown, source: HolderInHand['source']): void => {
+    for (const item of Array.isArray(items) ? items : []) {
+      if (!isPlainRecord(item) || item.name !== name || seen.has(item)) continue;
+      seen.add(item);
+      out.push({ definition: item as Record<string, unknown>, source });
+    }
+  };
+  take(
+    typeof sources.registry?.listItems === 'function'
+      ? sources.registry.listItems(type, undefined, { includeDisabledPackages: true })
+      : [],
+    'registry',
+  );
+  take(await metadataItems(sources, type), 'metadata');
+  return out;
 }
 
 /**
@@ -420,8 +469,8 @@ async function setBreaches(
   }
   for (const holder of disabled) take(holder.definition);
   if (answer === undefined) {
-    // The reference could not be read: every holder in hand, served or disabled.
-    for (const definition of registryHoldersInHand(sources, 'permission', name)) take(definition);
+    // The reference could not be read: every holder either reader gives, served or disabled.
+    for (const holder of await holdersInHand(sources, 'permission', name)) take(holder.definition);
     return [...breaches];
   }
   try {
@@ -429,9 +478,9 @@ async function setBreaches(
       if (entry.name === name) take(entry.definition);
     }
   } catch (error) {
-    // The served holders could not be listed: the registry's, served or disabled.
+    // The served holders could not be listed: every holder either reader gives, served or disabled.
     noteDegraded(sources, error);
-    for (const definition of registryHoldersInHand(sources, 'permission', name)) take(definition);
+    for (const holder of await holdersInHand(sources, 'permission', name)) take(holder.definition);
   }
   return [...breaches];
 }
@@ -464,14 +513,15 @@ async function positionBreachingSets(
         }),
       );
   if (unread) {
+    // Every position either reader gives under the name, served or disabled.
     const inHand = new Set(entries.map((e) => e.definition));
-    for (const definition of registryHoldersInHand(sources, 'position', name)) {
+    for (const { definition, source } of await holdersInHand(sources, 'position', name)) {
       if (inHand.has(definition)) continue;
       const owner = typeof definition._packageId === 'string' && definition._packageId !== ''
         ? definition._packageId
         : undefined;
       entries.push({
-        type: 'position', name, definition, source: 'registry', ...(owner !== undefined ? { packageId: owner } : {}),
+        type: 'position', name, definition, source, ...(owner !== undefined ? { packageId: owner } : {}),
       });
     }
   }
