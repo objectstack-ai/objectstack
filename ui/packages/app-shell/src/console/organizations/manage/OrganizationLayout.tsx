@@ -24,8 +24,8 @@ import { I18nNamespaceGate } from '../../../components/I18nNamespaceGate.js';
  * Where the host serves its own organization entries, none of this is drawn
  * and the slug is never made active: the gate sends the person to the host's
  * organizations page (objectstack#40181). Otherwise its strings are the lazy
- * `organization` i18n namespace's, so the layout renders under
- * `I18nNamespaceGate`, waiting on
+ * `organization` i18n namespace's, so `OrganizationLayoutFrame` renders the
+ * organization's header, tabs and page under `I18nNamespaceGate`, waiting on
  * `useOrganizationNamespace()` (objectstack#42238).
  */
 export function OrganizationLayout() {
@@ -36,13 +36,23 @@ export function OrganizationLayout() {
   );
 }
 
-/** Below the host gate, so a host that serves its own entries never fetches the namespace. */
+/**
+ * Below the host gate, so a host that serves its own entries never fetches the
+ * namespace. The console top bar reads no key the namespace holds, so it is
+ * drawn OUTSIDE the gate: while the strings load, and when they cannot be
+ * fetched, the visitor keeps the logo, the breadcrumb and the account menu.
+ */
 function OrganizationLayoutFrame() {
   const organizationNamespace = useOrganizationNamespace();
   return (
-    <I18nNamespaceGate name="organization" namespace={organizationNamespace} className="mx-auto max-w-5xl">
-      <LegacyOrganizationLayout />
-    </I18nNamespaceGate>
+    <div className={`flex ${CONSOLE_FULL_HEIGHT.minSvh} w-full flex-col bg-background`} data-testid="organization-layout">
+      <header className={CONSOLE_TOP_BAR}>
+        <AppHeader variant="orgs" />
+      </header>
+      <I18nNamespaceGate name="organization" namespace={organizationNamespace} className="mx-auto max-w-5xl">
+        <LegacyOrganizationLayout />
+      </I18nNamespaceGate>
+    </div>
   );
 }
 
@@ -78,7 +88,7 @@ function LegacyOrganizationLayout() {
 
   if (isOrganizationsLoading) {
     return (
-      <div className="flex min-h-svh w-full items-center justify-center">
+      <div className="flex w-full flex-1 items-center justify-center">
         <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
       </div>
     );
@@ -109,11 +119,7 @@ function LegacyOrganizationLayout() {
   ];
 
   return (
-    <div className={`flex ${CONSOLE_FULL_HEIGHT.minSvh} w-full flex-col bg-background`} data-testid="organization-layout">
-      <header className={CONSOLE_TOP_BAR}>
-        <AppHeader variant="orgs" />
-      </header>
-
+    <>
       <div className="border-b">
         <div className="mx-auto w-full max-w-5xl px-4 sm:px-6 pt-6">
           {/* "Back to organizations" only makes sense when there IS a list to
@@ -162,6 +168,6 @@ function LegacyOrganizationLayout() {
           <Outlet context={{ org }} />
         </div>
       </main>
-    </div>
+    </>
   );
 }

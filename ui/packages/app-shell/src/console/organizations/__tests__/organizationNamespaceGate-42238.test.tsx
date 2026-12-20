@@ -24,16 +24,29 @@
  * Harness: `acceptInvitationInviter-25886.test.tsx`'s auth and router stubs.
  */
 import '@testing-library/jest-dom/vitest';
+// The layout's module graph reaches these through the console header; their
+// first load is paid here, during collection (`pnpm check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 const arChunk = vi.hoisted(() => ({ fails: false, requests: 0 }));
+const koChunk = vi.hoisted(() => ({ fails: false }));
 
 // The Arabic catalogue's chunk, failing while a case says so.
 vi.mock('@object-ui/i18n/namespaces/organization/ar', async (importOriginal) => {
   arChunk.requests += 1;
   if (arChunk.fails) throw new Error('chunk offline');
+  return { ...(await importOriginal<Record<string, unknown>>()) };
+});
+
+// The Korean catalogue's chunk, failing while the frame case says so.
+vi.mock('@object-ui/i18n/namespaces/organization/ko', async (importOriginal) => {
+  if (koChunk.fails) throw new Error('chunk offline');
   return { ...(await importOriginal<Record<string, unknown>>()) };
 });
 
@@ -79,6 +92,18 @@ vi.mock('react-router-dom', async (importActual) => {
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
+// The console header stands in as a marker: what is asserted is WHERE the
+// layout draws it, not what it draws.
+vi.mock('../../../layout/AppHeader.js', () => ({
+  AppHeader: () => <nav data-testid="console-top-bar">Console</nav>,
+}));
+
+// No host serves its own organization entries here: the gate lets the layout through.
+vi.mock('../../hostMenuTarget.js', async (importActual) => ({
+  ...(await importActual<typeof import('../../hostMenuTarget.js')>()),
+  HostOrganizationsGate: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
+
 import { I18nProvider } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { BUILT_IN_LANGUAGE_CODES, registerBuiltInLocale } from '@object-ui/i18n/locales/registry';
@@ -97,6 +122,7 @@ import { AcceptInvitationPage } from '../manage/AcceptInvitationPage';
 import { InvitationsPage } from '../manage/InvitationsPage';
 import { MembersPage } from '../manage/MembersPage';
 import { SettingsPage } from '../manage/SettingsPage';
+import { OrganizationLayout } from '../manage/OrganizationLayout';
 
 const PACKS: Record<string, Record<string, unknown>> = {
   en, 'zh-Hans': zhHans, 'zh-Hant': zhHant, ja, ko, de, fr, es, 'pt-BR': ptBr, ru, ar,
@@ -109,6 +135,7 @@ const RAW_KEY = /\borganization\.[A-Za-z]/;
 afterEach(() => {
   cleanup();
   arChunk.fails = false;
+  koChunk.fails = false;
 });
 
 /** Render `Page` in `language`, recording the text of every node it ever adds. */
@@ -165,10 +192,7 @@ describe('the organization management pages wait for their strings (objectstack#
   // Each page app-shell exports on its own carries its own frame: a cold
   // language shows the skeleton first and no page text. Each case takes a
   // language no earlier case loaded, so its catalogue is still to be fetched.
-  // `OrganizationLayout` is not imported here: it draws the console's header,
-  // whose module graph reaches unaliased `@objectstack/*` imports
-  // (`pnpm check:test-source-alias`); its frame sits in the same file as the
-  // wrapper it guards, under `HostOrganizationsGate`.
+  // `OrganizationLayout`'s own frame is the describe block below.
   it.each([
     ['MembersPage', 'de', MembersPage],
     ['InvitationsPage', 'fr', InvitationsPage],
@@ -197,5 +221,37 @@ describe('the organization management pages wait for their strings (objectstack#
     const shown = (await view.shown()).join('\n');
     expect(shown).not.toContain(ENGLISH.invitedBy);
     expect(shown).not.toMatch(RAW_KEY);
+  });
+
+  // The layout keeps the console top bar OUTSIDE the gate: while the strings
+  // load, and when they cannot be fetched, the visitor still has the logo, the
+  // breadcrumb and the account menu. Only the organization's header, tabs and
+  // page wait. (No organization matches here, so the page that arrives is the
+  // layout's own not-found face.)
+  describe('OrganizationLayout', () => {
+    function expectTopBarOutside(face: HTMLElement) {
+      const topBar = screen.getByTestId('console-top-bar');
+      expect(topBar.closest('header')).not.toBeNull();
+      expect(face.contains(topBar)).toBe(false);
+    }
+
+    it('ja: the top bar is drawn on the loading face, and the page is not', () => {
+      renderRecording(OrganizationLayout, 'ja');
+      expectTopBarOutside(screen.getByTestId('organization-namespace-loading'));
+      expect(screen.queryByText(builtInLocales.ja.organization.notFound)).toBeNull();
+    });
+
+    it('ko: the top bar is drawn on the failed face, and stays once Try again brings the page', async () => {
+      koChunk.fails = true;
+      renderRecording(OrganizationLayout, 'ko');
+      expectTopBarOutside(await screen.findByTestId('organization-namespace-failed'));
+
+      koChunk.fails = false;
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: ko.console.errors.tryAgain }));
+      });
+      expect(await screen.findByText(builtInLocales.ko.organization.notFound)).toBeInTheDocument();
+      expect(screen.getAllByTestId('console-top-bar')).toHaveLength(1);
+    });
   });
 });
