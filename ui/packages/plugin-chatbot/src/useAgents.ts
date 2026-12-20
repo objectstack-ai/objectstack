@@ -67,6 +67,16 @@ export interface UseAgentsOptions {
   enabled?: boolean;
   /** Static fallback list returned when the request fails or is disabled. */
   fallback?: AgentDescriptor[];
+  /**
+   * objectstack#42437 — when given, a catalog read past the module cache's
+   * lifetime answers from the catalog held at once and refreshes it in the
+   * background, leaving once this settles; the refreshed catalog then answers
+   * this mount and every later read. A host passes what the person is waiting
+   * on (the console: the record page reads on the wire), so a navigation after
+   * a pause does not send the catalog read beside it. Without it, such a read
+   * asks the server first, as it always has.
+   */
+  refreshAfter?: () => Promise<unknown> | undefined;
 }
 
 export interface UseAgentsReturn {
@@ -247,6 +257,35 @@ const AGENTS_CACHE_TTL_MS = 30_000;
 const agentsCache = new Map<string, { data: AgentDescriptor[]; timestamp: number }>();
 const agentsInFlight = new Map<string, Promise<AgentDescriptor[]>>();
 
+/**
+ * A catalog read: the answer, and when the held catalog answered past its
+ * lifetime (`refreshAfter`), the background refresh that replaces it.
+ */
+interface AgentsRead {
+  data: Promise<AgentDescriptor[]>;
+  refreshed?: Promise<AgentDescriptor[]>;
+}
+
+function readAgents(
+  apiBase: string,
+  headers: Record<string, string> | undefined,
+  force: boolean,
+  doFetch: ApiFetch,
+  refreshAfter: (() => Promise<unknown> | undefined) | undefined,
+): AgentsRead {
+  const cached = force ? undefined : agentsCache.get(apiBase);
+  if (!cached || !refreshAfter || Date.now() - cached.timestamp < AGENTS_CACHE_TTL_MS || agentsInFlight.has(apiBase)) {
+    return { data: fetchAgentsCached(apiBase, headers, force, doFetch) };
+  }
+  // objectstack#42437 — past its lifetime, with a host that says what to let
+  // go first: the held catalog answers now, and the refresh leaves after.
+  const refreshed = Promise.resolve()
+    .then(() => refreshAfter())
+    .catch(() => undefined)
+    .then(() => fetchAgentsCached(apiBase, headers, false, doFetch));
+  return { data: Promise.resolve(cached.data), refreshed };
+}
+
 function fetchAgentsCached(
   apiBase: string,
   headers: Record<string, string> | undefined,
@@ -359,7 +398,7 @@ export function __resetAgentsCatalog(): void {
  * const { agents } = useAgents({ apiBase: '/api/v1/ai' });
  */
 export function useAgents(options: UseAgentsOptions = {}): UseAgentsReturn {
-  const { apiBase, headers, enabled = true, fallback = [] } = options;
+  const { apiBase, headers, enabled = true, fallback = [], refreshAfter } = options;
 
   const [agents, setAgents] = useState<AgentDescriptor[]>(fallback);
   const [isLoading, setIsLoading] = useState(false);
@@ -378,6 +417,8 @@ export function useAgents(options: UseAgentsOptions = {}): UseAgentsReturn {
   const apiFetch = useContext(SchemaRendererContext)?.apiFetch;
   const fetchRef = useRef<ApiFetch>(apiFetch ?? fetch);
   fetchRef.current = apiFetch ?? fetch;
+  const refreshAfterRef = useRef(refreshAfter);
+  refreshAfterRef.current = refreshAfter;
 
   useEffect(() => {
     if (!enabled || !apiBase) return;
@@ -388,7 +429,15 @@ export function useAgents(options: UseAgentsOptions = {}): UseAgentsReturn {
       setIsLoading(true);
       setError(undefined);
 
-      fetchAgentsCached(apiBase, headersRef.current, reloadToken > 0, fetchRef.current)
+      const read = readAgents(apiBase, headersRef.current, reloadToken > 0, fetchRef.current, refreshAfterRef.current);
+      // A held catalog answered past its lifetime: the refresh replaces it when
+      // it lands. A failed refresh keeps what is shown.
+      read.refreshed
+        ?.then((normalized) => {
+          if (!cancelled) setAgents(normalized.length > 0 ? normalized : fallback);
+        })
+        .catch(() => undefined);
+      read.data
         .then((normalized) => {
           if (cancelled) return;
           setAgents(normalized.length > 0 ? normalized : fallback);

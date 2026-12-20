@@ -3757,6 +3757,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   // its one exception, live in `./recordPageStaleness`. `recordPageNames`
   // holds the objects each held key's request names, for that rule.
   private inflightRecordPages = new Map<string, Promise<RecordPagePayload | null>>();
+  /** objectstack#42437 — every record page read on the wire, asked or prefetched ({@link recordPagesAnswered}). */
+  private recordPageReadsOnTheWire = new Set<Promise<unknown>>();
   private prefetchedRecordPages = new Map<string, Promise<RecordPagePayload | null>>();
   private recordPageNames = new Map<string, readonly string[]>();
   // objectstack#27626 — `getRecordFieldAccess` asks, keyed by resource + id.
@@ -3881,6 +3883,9 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     this.appBundles = new AppBundleStore(
       (appId, etag) => this.requestAppBundle(appId, etag),
       config.cache?.ttl || 5 * 60 * 1000,
+      // objectstack#42437 — a revalidation past the lifetime leaves after the
+      // record pages on the wire have answered.
+      () => this.recordPagesAnswered(),
     );
     this.installBundledItemReads();
     this.autoReconnect = config.autoReconnect ?? true;
@@ -8571,8 +8576,34 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     return this.client.comments.queryThreads(lowered === undefined ? rest : { ...rest, filter: lowered });
   }
 
+  /**
+   * Settles once every record page read on the wire now has answered, either
+   * way; at once when none is (objectstack#42437). Never rejects.
+   *
+   * A read that can wait for the record a person opened waits for this: a
+   * metadata bundle revalidated past its lifetime, the AI agent catalog
+   * refreshed past its own. Opening a record after a pause otherwise sends
+   * those beside the record's page read, and on a server whose store answers
+   * one statement at a time the page read queues behind them.
+   */
+  recordPagesAnswered(): Promise<void> {
+    const reads = Array.from(this.recordPageReadsOnTheWire);
+    if (reads.length === 0) return Promise.resolve();
+    return Promise.allSettled(reads).then(() => undefined);
+  }
+
   /** The one round trip behind {@link getRecordPage}, unshared. */
-  private async readRecordPage(resource: string, id: string, request: RecordPageRequest): Promise<RecordPagePayload | null> {
+  private readRecordPage(resource: string, id: string, request: RecordPageRequest): Promise<RecordPagePayload | null> {
+    const read = this.readRecordPageOnce(resource, id, request);
+    this.recordPageReadsOnTheWire.add(read);
+    const done = () => {
+      this.recordPageReadsOnTheWire.delete(read);
+    };
+    read.then(done, done);
+    return read;
+  }
+
+  private async readRecordPageOnce(resource: string, id: string, request: RecordPageRequest): Promise<RecordPagePayload | null> {
     await this.connect();
     try {
       return (await this.client.data.recordPage(resource, String(id), request as any)) as unknown as RecordPagePayload;
