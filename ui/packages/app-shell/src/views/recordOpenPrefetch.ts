@@ -23,6 +23,14 @@
  *   waits, and a newer one replaces it. The waiting hover is asked when the
  *   one out answers, if the mouse is still on it.
  *
+ * The record route also waits for metadata the list's route did not read:
+ * the presence of the objects its page's streams need
+ * (`warmRecordRouteObjects`, `appObjectScope.ts`). Measured locally under
+ * 600 ms of latency, that read, sent after the click, answered after the
+ * record did and held the paint. Each ask starts it too
+ * ({@link RecordOpenPrefetchInputs.warmRoute}); it is the read the open sends
+ * anyway, and once asked it is not asked again.
+ *
  * The adapter holds a few answers (`PREFETCHED_RECORD_PAGES`) and a write to
  * the object drops them, so an answer nobody opened costs one read and stays
  * no longer than it is current. An adapter that answers nothing from
@@ -39,6 +47,12 @@ export type RecordOpenIntent = 'press' | 'hover' | 'leave';
 
 /** What the prefetcher reads when it asks: the list's inputs as of that moment. */
 export interface RecordOpenPrefetchInputs {
+  /**
+   * Starts what the record route reads besides the record before it can
+   * draw — the metadata buckets it waits for that the list's route did not
+   * read. Asked with each request; a bucket already in hand asks nothing.
+   */
+  warmRoute?: () => void;
   dataSource: unknown;
   objectName: string;
   objectDef: { fields?: Record<string, any> | null } | null | undefined;
@@ -83,7 +97,8 @@ export function createRecordOpenPrefetcher(
 
   /** Ask the route's first request for `recordId`; the adapter's settling, or `null`. */
   const ask = (recordId: string): Promise<void> | null => {
-    const { dataSource, objectName, objectDef, perms } = inputs();
+    const { dataSource, objectName, objectDef, perms, warmRoute } = inputs();
+    warmRoute?.();
     const request = recordRouteFirstPaintRequestOf({ objectName, objectDef, perms, dataSource });
     if (!request) return null;
     return settled((dataSource as PrefetchHost).prefetchRecordPage(objectName, recordId, request));

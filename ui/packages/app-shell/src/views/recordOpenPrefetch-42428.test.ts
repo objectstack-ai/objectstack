@@ -7,7 +7,8 @@
  * Pins:
  *   (a) a press asks the route's own first request at once — through the REAL
  *       adapter over a held transport, one `/page` goes out, and the record
- *       route's ask and the page's read that follow send none;
+ *       route's ask and the page's read that follow send none; each ask also
+ *       starts the route's metadata read (`warmRoute`);
  *   (b) a hover asks only after the dwell, and a mouse that leaves first asks
  *       nothing;
  *   (c) a sweep over many rows keeps at most one hover read on the wire; the
@@ -142,6 +143,22 @@ describe('[#42428] a press on a record link starts its page before the click', (
     expect(request).toEqual(
       recordPageFirstPaintRequestOf({ expand: ['owner'], related: [], explain: [], fieldAccess: false, approvals: false, dataLock: true }),
     );
+  });
+
+  it('(a) each ask also starts the route\'s metadata read; a resting mouse that left starts nothing', () => {
+    const { dataSource } = heldHost();
+    const warmRoute = vi.fn();
+    const timers = manualTimers();
+    const prefetcher = createRecordOpenPrefetcher(() => ({ dataSource, objectName: OBJECT, objectDef: DEF, perms: PERMS, warmRoute }), timers);
+    prefetcher.anticipate('A1', 'hover');
+    prefetcher.anticipate('A1', 'leave');
+    timers.fire();
+    expect(warmRoute).not.toHaveBeenCalled();
+    prefetcher.anticipate('A1', 'press');
+    expect(warmRoute).toHaveBeenCalledTimes(1);
+    prefetcher.anticipate('A2', 'hover');
+    timers.fire();
+    expect(warmRoute).toHaveBeenCalledTimes(2);
   });
 
   it('(a) CONTROL: an adapter without the page doors is asked nothing', () => {

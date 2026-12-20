@@ -48,10 +48,10 @@
  * untouched: it acts on the row the list already holds.
  */
 
-import { useMemo, useCallback, useEffect, useRef, useState } from 'react';
+import { useContext, useMemo, useCallback, useEffect, useRef, useState } from 'react';
 import type { NavigateFunction, Location, SetURLSearchParams } from 'react-router-dom';
 import { deriveRecordSurface } from '@object-ui/plugin-view/core';
-import { useNavigationOverlay } from '@object-ui/react';
+import { MetadataCtx, useNavigationOverlay } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import type { ViewNavigationConfig } from '@object-ui/types';
 import { RECORD_DRAWER_PARAM, RECORD_DRAWER_OBJECT_PARAM, RECORD_FORM_PARAM, RECORD_FORM_OBJECT_PARAM, RECORD_FORM_LINK_PARAM } from '../urlParams.js';
@@ -61,7 +61,8 @@ import { listRecordDetailUrl, listRecordActionsValue } from './objectViewRecordL
 import { RECORD_PAGE_PUSHED_STATE } from './recordPagePush.js';
 import { recordPaneWidth, recordPreviewWidthKey } from './recordDrawerContext.js';
 import { servesRecordRead } from '../utils/recordReadServed.js';
-import { createRecordOpenPrefetcher, type RecordOpenIntent, type RecordOpenPrefetcher } from './recordOpenPrefetch.js';
+import { warmRecordRouteObjects } from '../console/appObjectScope.js';
+import { createRecordOpenPrefetcher, type RecordOpenIntent, type RecordOpenPrefetcher, type RecordOpenPrefetchInputs } from './recordOpenPrefetch.js';
 import {
     expandedRecordPath,
     useTakenRestore,
@@ -397,8 +398,10 @@ export function useObjectViewRecordNavigation({
     // click (`recordOpenPrefetch.ts`). Only where the name opens the page in
     // this tab: a list that opens nothing, or opens a new tab, asks nothing.
     // Its inputs are read when it asks, never captured.
-    const prefetchInputsRef = useRef({ dataSource, objectName: objectDef.name, objectDef, perms });
-    prefetchInputsRef.current = { dataSource, objectName: objectDef.name, objectDef, perms };
+    const metadataStore = useContext(MetadataCtx);
+    const warmRoute = () => warmRecordRouteObjects(metadataStore?.readObjectScope, objectDef.name);
+    const prefetchInputsRef = useRef<RecordOpenPrefetchInputs>({ dataSource, objectName: objectDef.name, objectDef, perms, warmRoute });
+    prefetchInputsRef.current = { dataSource, objectName: objectDef.name, objectDef, perms, warmRoute };
     const prefetcherRef = useRef<RecordOpenPrefetcher | null>(null);
     useEffect(() => {
         const prefetcher = createRecordOpenPrefetcher(() => prefetchInputsRef.current);
