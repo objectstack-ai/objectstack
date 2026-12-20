@@ -13,8 +13,14 @@
  *      `parent.<embeddedPath>.<itemName>`, and PUT the parent — into its
  *      draft when the base was the draft (objectui#12027).
  *
- * If the sub-type isn't registered (e.g. `index` has no `editAs`), we
- * fall back to a raw-JSON editor so users can still hand-edit and save.
+ * Where the item's schema comes from, in order: the sub-type's own served
+ * entry (`field`); the inline {@link FALLBACK_SCHEMAS} copy (`index`); else the
+ * PARENT's served schema at `embeddedPath` ({@link embeddedItemSchemaFromParent})
+ * — the case of `validation`, which ADR-0088 retired as a metadata type, so
+ * `/meta/types` serves no entry for it while the served `object` schema carries
+ * `ValidationRuleSchema` at `validations.items`. Only when none of the three
+ * yields a schema do we fall back to a raw-JSON editor so users can still
+ * hand-edit and save.
  *
  * When the sub-type has a registered Preview renderer, it is mounted above the
  * form on the live draft (objectui#4132). Previews used to be reachable only
@@ -86,13 +92,25 @@ export function EmbeddedItemEditor({
   const client = useMetadataClient();
   const { entries } = useMetadataTypes(client);
   const subEntry = editAs ? entries.find((e) => e.type === editAs) : undefined;
+  const parentEntry = entries.find((e) => e.type === parentType);
   // Fallback inline schemas for sub-types the framework registers without
   // a JSON-Schema (index lives in object.body but the registry only
   // exposes its metadata, not its shape). The schemas below mirror the
   // framework's Zod definitions — a claim that is now ASSERTED rather
   // than promised, by `EmbeddedItemEditor.indexFallback.test.tsx`.
   const fallback = !subEntry?.schema && editAs ? FALLBACK_SCHEMAS[editAs] : undefined;
-  const schema = (subEntry?.schema as Record<string, unknown> | undefined) ?? fallback?.schema;
+  // ADR-0088: a sub-type with no served entry and no inline copy is read off
+  // the parent's served schema, where the platform actually publishes its
+  // shape — never a second hand copy here.
+  const fromParent =
+    !subEntry?.schema && !fallback
+      ? embeddedItemSchemaFromParent(
+          parentEntry?.schema as Record<string, unknown> | undefined,
+          embeddedPath,
+        )
+      : undefined;
+  const schema =
+    (subEntry?.schema as Record<string, unknown> | undefined) ?? fallback?.schema ?? fromParent;
   const form = subEntry?.form ?? fallback?.form;
   // Opt-in per sub-type, exactly like the Preview tab on the full page: a type
   // with no registered renderer gets no surface at all (never a "preview not
@@ -375,6 +393,53 @@ function spliceEmbedded(
 }
 
 /**
+ * The JSON Schema of one item of the collection at `embeddedPath`, read off the
+ * PARENT type's served schema: `properties.<seg>…` down the dotted path, then
+ * the collection's member — `items` for an array (`object.validations[]`),
+ * `additionalProperties` for a name-keyed map. A `$ref` met on the way is
+ * followed into the parent's own `$defs`, and those `$defs` ride along on the
+ * result, so `SchemaForm`'s `inlineSchemaRefs` resolves the item's own pointers
+ * (a `ValidationRuleSchema` member is one, and is recursive through
+ * `conditional`). Answers `undefined` when the parent serves no schema or the
+ * path names no collection there — the caller then keeps its raw-JSON fallback,
+ * which stays honest: nothing is invented.
+ */
+export function embeddedItemSchemaFromParent(
+  parentSchema: Record<string, unknown> | undefined,
+  embeddedPath: string | undefined,
+): Record<string, unknown> | undefined {
+  if (!parentSchema || typeof parentSchema !== 'object' || !embeddedPath) return undefined;
+  const defsKey = parentSchema.$defs !== undefined ? '$defs' : 'definitions';
+  const defs = parentSchema[defsKey] as Record<string, unknown> | undefined;
+  const asNode = (v: unknown): Record<string, unknown> | undefined =>
+    v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+  // Follow local `$ref`s into `defs`; a pointer seen twice is a cycle, so stop.
+  const deref = (node: unknown): Record<string, unknown> | undefined => {
+    let cur = asNode(node);
+    const seen = new Set<string>();
+    while (cur && typeof cur.$ref === 'string') {
+      const match = /^#\/(?:\$defs|definitions)\/(.+)$/.exec(cur.$ref);
+      if (!match || seen.has(cur.$ref)) return undefined;
+      seen.add(cur.$ref);
+      const { $ref: _ref, ...siblings } = cur;
+      const target = asNode(defs?.[match[1].replace(/~1/g, '/').replace(/~0/g, '~')]);
+      if (!target) return undefined;
+      cur = { ...target, ...siblings };
+    }
+    return cur;
+  };
+
+  let node = deref(parentSchema);
+  for (const seg of embeddedPath.split('.')) {
+    node = deref(asNode(node?.properties)?.[seg]);
+    if (!node) return undefined;
+  }
+  const member = asNode(node.items) ?? asNode(node.additionalProperties);
+  if (!member) return undefined;
+  return defs ? { ...member, [defsKey]: defs } : member;
+}
+
+/**
  * Inline JSONSchema + form-spec fallbacks for sub-types that the
  * framework's `/meta` registry doesn't expose a `schema`/`form` for.
  *
@@ -384,8 +449,11 @@ function spliceEmbedded(
  * to publish a schema for it. Once / if the framework grows an
  * embedded-sub-type registry, this can move server-side too.
  *
- * `validation` used to be here but is now published by the server via
- * `HAND_CRAFTED_SCHEMAS.validation` in `objectql/protocol.ts`.
+ * `validation` is not here, and is not served as a type either: ADR-0088
+ * retired the kind and the server's hand-crafted `validation` schema with it.
+ * Its shape is read off the served `object` schema instead
+ * ({@link embeddedItemSchemaFromParent}), which derives `ValidationRuleSchema`
+ * from the installed spec — so no copy of it lives in this file.
  *
  * ## ⛔ This copy must MIRROR `IndexSchema`, and that is now pinned
  *
