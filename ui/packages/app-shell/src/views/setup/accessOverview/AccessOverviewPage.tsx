@@ -780,13 +780,22 @@ export function DefaultVisibilityDialog({
     setFailure(null);
     try {
       // A confirmed widening says why on the history row: the door refuses a
-      // value wider than the app's without a change note.
+      // value wider than the app's without a change note. The note is worded
+      // from the app's value, never from the current one: a value wider than
+      // the app's can still be narrower than the one it replaces. When only
+      // the door judged it wider, the page's read of the app's value is stale
+      // and is not quoted.
+      const against = widerThanApp
+        ? `wider than the app's '${entry.appDefault}'`
+        : serverAsked
+          ? `wider than the app's`
+          : `the app's is '${entry.appDefault}'`;
       const answer = await callDefaultVisibilityDoor(entry.object, {
         sharingModel: choice,
         ...(needsConfirm && confirmed
           ? {
               confirmWidening: true,
-              changeNote: `Default visibility of '${entry.object}' widened from '${entry.effective}' to '${choice}', confirmed in Setup (Access overview).`,
+              changeNote: `Default visibility of '${entry.object}' set to '${choice}' (${against}), confirmed in Setup (Access overview).`,
             }
           : {}),
       });
