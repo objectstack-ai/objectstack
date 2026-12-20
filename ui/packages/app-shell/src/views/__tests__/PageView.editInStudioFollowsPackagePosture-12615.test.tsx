@@ -9,7 +9,7 @@
  * system apps: their packages are kernel packages the list leaves out. Absent,
  * never disabled.
  *
- * The package list is served the way `GET /api/v1/packages` serves it, with the
+ * The package list is served the way `GET /api/v1/packages/summary` serves it, with the
  * server's `writable` verdict on each row (ADR-0070 D2). Each absence is read
  * once the page body has rendered and the list has answered, beside a writable
  * CONTROL read the same way.
@@ -25,6 +25,8 @@
  * phone's width.
  */
 
+// Pays the source's first dynamic loads at collection, never inside a clocked case.
+import '@objectstack/formula/eval-permissions';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, render, screen, fireEvent } from '@testing-library/react';
@@ -95,7 +97,7 @@ const BASE_APP = { name: 'my_app', label: 'My app', _packageId: 'com.example.my_
 /** An app whose package the list does not name. */
 const UNLISTED = { name: 'gone', label: 'Gone', _packageId: 'com.example.unlisted' };
 
-/** `GET /api/v1/packages`: the kernel Setup package, a read-only code package, a writable base. */
+/** `GET /api/v1/packages/summary`: the kernel Setup package, a read-only code package, a writable base. */
 const PACKAGES = {
   success: true,
   data: {
@@ -113,7 +115,7 @@ function serve(answer: () => Promise<{ ok: boolean; status: number; body: unknow
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: unknown) => {
-      if (!String(url).endsWith('/api/v1/packages')) return { headers: new Headers(), ok: true, status: 200, json: async () => ({ data: [] }) };
+      if (!String(url).endsWith('/api/v1/packages/summary')) return { headers: new Headers(), ok: true, status: 200, json: async () => ({ data: [] }) };
       const { ok, status, body } = await answer();
       return { headers: new Headers(), ok, status, json: async () => body };
     }),

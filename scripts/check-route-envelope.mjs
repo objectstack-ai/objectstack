@@ -1188,6 +1188,15 @@ const DISPATCHER_DOMAINS = {
   // `deps.error` / `deps.errorFromThrown`.
   'object-default-visibility.ts': { handBuilt: 0 },
   'package-organization-customization.ts': { handBuilt: 0 },
+  // [#42129] Not a domain: `GET /packages/summary`'s answer for `packages.ts`.
+  // Kind 1, the `/i18n` translations shape: the slim list's `200` must carry
+  // `ETag` and `Cache-Control` and `deps.success` takes no headers, so it is
+  // `deps.success`'s envelope spread with them; a matching `If-None-Match` is
+  // a `304`, which has no body and so no envelope a helper could build.
+  'package-summary-read.ts': {
+    handBuilt: 2,
+    note: 'the package summary 200, which must carry `ETag` and `Cache-Control: private, no-cache` (`deps.success` takes none) and whose body is `deps.success`\'s envelope spread; and the body-less 304 a matching `If-None-Match` is answered, carrying the same two headers',
+  },
   'packages.ts': { handBuilt: 0 },
   // The `/security` domain's permission-set clone door (ADR-0126 §7.1), beside
   // the activation door. Every answer goes through `deps.success` /

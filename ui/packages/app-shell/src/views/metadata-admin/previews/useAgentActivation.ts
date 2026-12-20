@@ -21,48 +21,55 @@ export interface AgentActivation {
 }
 
 /**
- * Reads the agent's ledger row once per name and holds the state the door last
- * reported. The page calls it once and hands it to the switch, so the switch
- * and the persona pill above it read one state and can never disagree.
+ * Reads the agent's ledger row once per agent and holds the state the door
+ * last reported. The page calls it once and hands it to the switch, so the
+ * switch and the persona pill above it read one state and can never disagree.
  * `enabled: false` (no switch on this page) reads nothing.
+ *
+ * `packageId` is the package holding the agent (the served definition's
+ * `_packageId`, ADR-0150 D4): the state read is that package's agent's and
+ * the write addresses it by `?package=`, so a name two packages hold shows
+ * and switches this package's agent alone. Left out, the agent is read and
+ * written by its name, as before.
  */
-export function useAgentActivation(agentName: string, enabled: boolean): AgentActivation {
-  // Each reading carries the name it was read for: a new name reads as "reading" until its own answer lands.
-  const [stored, setStored] = React.useState<{ name: string; state: LedgerState } | null>(null);
+export function useAgentActivation(agentName: string, enabled: boolean, packageId?: string): AgentActivation {
+  // Each reading carries the agent it was read for: another agent reads as "reading" until its own answer lands.
+  const agent = JSON.stringify([packageId ?? null, agentName]);
+  const [stored, setStored] = React.useState<{ agent: string; state: LedgerState } | null>(null);
   const [busy, setBusy] = React.useState(false);
-  const [failed, setFailed] = React.useState<{ name: string; message: string } | null>(null);
-  const state: LedgerState = stored && stored.name === agentName ? stored.state : { status: 'loading' };
-  const switchError = failed && failed.name === agentName ? failed.message : null;
+  const [failed, setFailed] = React.useState<{ agent: string; message: string } | null>(null);
+  const state: LedgerState = stored && stored.agent === agent ? stored.state : { status: 'loading' };
+  const switchError = failed && failed.agent === agent ? failed.message : null;
 
   React.useEffect(() => {
     if (!enabled) return;
-    // One read per agent name.
+    // One read per agent.
     const controller = new AbortController();
-    readAgentActivation(agentName, controller.signal)
+    readAgentActivation(agentName, controller.signal, packageId)
       .then((on) => {
-        if (!controller.signal.aborted) setStored({ name: agentName, state: { status: 'ready', on } });
+        if (!controller.signal.aborted) setStored({ agent, state: { status: 'ready', on } });
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return;
-        setStored({ name: agentName, state: { status: 'error', message: err instanceof Error ? err.message : String(err) } });
+        setStored({ agent, state: { status: 'error', message: err instanceof Error ? err.message : String(err) } });
       });
     return () => controller.abort();
-  }, [agentName, enabled]);
+  }, [agent, agentName, packageId, enabled]);
 
   const write = React.useCallback(
     async (next: boolean) => {
       setBusy(true);
       setFailed(null);
       try {
-        const now = await writeAgentActivation(agentName, next);
-        setStored({ name: agentName, state: { status: 'ready', on: now } });
+        const now = await writeAgentActivation(agentName, next, packageId);
+        setStored({ agent, state: { status: 'ready', on: now } });
       } catch (err: unknown) {
-        setFailed({ name: agentName, message: err instanceof Error ? err.message : String(err) });
+        setFailed({ agent, message: err instanceof Error ? err.message : String(err) });
       } finally {
         setBusy(false);
       }
     },
-    [agentName],
+    [agent, agentName, packageId],
   );
 
   return { state, busy, switchError, write };

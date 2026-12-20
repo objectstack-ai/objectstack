@@ -13,7 +13,10 @@
  * The switch is one row of the activation ledger, `sys_metadata_activation`,
  * written only by the activation door `POST /security/_activation/agent/:name`
  * (`catalog-activation.ts` reads and writes it). Off ⇒ the run routes refuse
- * every run of the agent, background runs included.
+ * every run of the agent, background runs included. A package's agent has a
+ * row of its own (ADR-0150 D4): the page's `useAgentActivation`, given the
+ * agent's package, reads that row and writes `?package=PKG`, so a name two
+ * packages hold shows and switches this package's agent alone.
  *
  * ⛔ So the state shown is the LEDGER's, never the definition's own `active`
  * key: an agent can read `active: true` in its definition and still be

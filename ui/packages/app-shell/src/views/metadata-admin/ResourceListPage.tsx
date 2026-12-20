@@ -145,6 +145,7 @@ import { StudioListHeader } from './StudioListHeader.js';
 // [cloud ADR-0118 D5] Each app's ask skill text against the cap, on the Skills list.
 import { SkillTextCapTotals } from './SkillTextCapTotals.js';
 import { STUDIO_MENU_TYPE_ICONS } from '../studio-design/StudioMenu.js';
+import { EXTENSION_TARGET_TYPES } from './default-schemas.js';
 import {
   STUDIO_SOURCE_KEY,
   isWritablePackageItem,
@@ -1189,15 +1190,20 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     }
     return seen;
   };
+  const extensionTarget = Object.prototype.hasOwnProperty.call(EXTENSION_TARGET_TYPES, type) ? EXTENSION_TARGET_TYPES[type] : null;
   const gridColumns: MetadataGridColumn[] = [
     ...(looseSelecting ? [{ key: SELECT_COLUMN, label: t('engine.looseMove.col.select', locale), width: '64px' }] : []),
     ...shownColumns.map((c, ci) => ({
       key: c.key,
       // The Studio list heads its label-first column by the identity it
       // sorts by: "Name", or the type's own identity key (an extension's
-      // "Object").
+      // "Object"). objectstack#42387 — another extension's identity is the
+      // item it extends: headed by that item's type ("Picklist", "Position",
+      // "Permission Set"), never an object_extension's "Object".
       label:
-        studioList && ci === 0 && labelColumn
+        ci === 0 && extensionTarget && c.key === primaryKey
+          ? translateMetadataType(extensionTarget, locale)
+          : studioList && ci === 0 && labelColumn
           ? c.key === 'name'
             ? t('engine.list.col.name', locale)
             : localizeColumnLabel(c)

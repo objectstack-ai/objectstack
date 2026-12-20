@@ -363,16 +363,24 @@ export async function fetchPackages(): Promise<PkgEntry[]> {
  * navigation. A caller that arrives while a request is pending now waits for
  * that request instead of sending another.
  *
- * ⛔ Not a response cache, deliberately:
+ * ⛔ No client reuse window, deliberately:
  *  - the entry goes the moment the request settles, so a call made after an
- *    answer always reaches the network. There is no reuse window because no
- *    client-side list can name every write that changes the package list (an
- *    agent creates packages server-side), and a window would answer the read
- *    after such a write with the list from before it;
+ *    answer always reaches the server. There is no reuse window (no `max-age`,
+ *    no copy held for a time) because no client-side list can name every write
+ *    that changes the package list (an agent creates packages server-side),
+ *    and a window would answer the read after such a write with the list from
+ *    before it;
  *  - a failure reaches the callers already waiting and is then forgotten;
  *  - every package write in this tree drops the pending request
  *    ({@link forgetPackageListReads}), so a read asked after one is never
  *    answered by a request sent before it.
+ *
+ * What IS allowed is a revalidation the server answers (objectstack#42129):
+ * the slim read the entries ask ({@link readPackageSummaryPayload}) is stored
+ * by the browser and confirmed with the server on every use. The server knows
+ * every write, and its validator is the hash of the answer it would send now,
+ * so a `304` never stands for a list from before a write. This full read keeps
+ * `no-store`: Studio's own surfaces read it as the server has it now, whole.
  *
  * The one list held past its request is the app → Studio entries' own
  * ({@link fetchSessionPackages}), with the bounds its doc states; this read
@@ -396,6 +404,7 @@ let packagesChangedObserved = false;
  */
 export function forgetPackageListReads(): void {
   pendingPackageReads.delete(globalThis.fetch);
+  pendingSummaryReads.delete(globalThis.fetch);
   forgetHeldPackageList();
 }
 
@@ -431,14 +440,65 @@ function readPackagesPayload(): Promise<unknown> {
 }
 
 /**
+ * objectstack#42129 — the `GET /api/v1/packages/summary` request currently on
+ * the wire, per `fetch`, as {@link pendingPackageReads} is for the full list.
+ */
+const pendingSummaryReads = new WeakMap<typeof fetch, Promise<unknown>>();
+
+/**
+ * objectstack#42129 — the package list the app → Studio entries read: the
+ * server's slim form, `GET /api/v1/packages/summary`. Each row is the full
+ * list's row cut to `manifest.{id,name,scope,namespace}` and `writable`, the
+ * members {@link parsePackages} and {@link parseListedPackageIds} read, so
+ * both parse it unchanged. A few KB where the full list is hundreds.
+ *
+ * Revalidated, never stored as fresh: `cache: 'no-cache'` makes the browser
+ * send its stored answer's `ETag` on every request, and the server answers
+ * `304` while its answer is the same (no body crosses) and the new list
+ * otherwise. The validator is the hash of the answer, so any write moves it,
+ * a server-side one included; see the "No client reuse window" note above.
+ * Concurrent callers share one request, and {@link forgetPackageListReads}
+ * drops it.
+ */
+function readPackageSummaryPayload(): Promise<unknown> {
+  if (!packagesChangedObserved && typeof window !== 'undefined') {
+    packagesChangedObserved = true;
+    window.addEventListener('objectui:packages-changed', forgetPackageListReads);
+  }
+  const transport = globalThis.fetch;
+  const pending = pendingSummaryReads.get(transport);
+  if (pending) return pending;
+  const read = (async () => {
+    const res = await authFetch('/api/v1/packages/summary', {
+      credentials: 'include',
+      headers: { Accept: 'application/json' },
+      cache: 'no-cache',
+    });
+    if (!res.ok) {
+      const payload = await res.json().catch(() => null);
+      throw new Error(readEnvelopeFailureText(payload) ?? `HTTP ${res.status}`);
+    }
+    return res.json() as Promise<unknown>;
+  })();
+  pendingSummaryReads.set(transport, read);
+  const settle = () => {
+    if (pendingSummaryReads.get(transport) === read) pendingSummaryReads.delete(transport);
+  };
+  read.then(settle, settle);
+  return read;
+}
+
+/**
  * [objectstack#29119] The package list the app → Studio entries read
  * (`useStudioEntryGate`), held for the rest of the session once read, per
  * `fetch` like {@link pendingPackageReads}.
  *
  * Those entries ask about the package of every app page a platform admin
- * opens, and the list is the largest response such a page reads. Read per
- * app switch, as it was, the same list crossed the wire on every app page of
- * a session. Held, an admin's session reads it once.
+ * opens. Read per app switch, as it was, the same list crossed the wire on
+ * every app page of a session. Held, an admin's session reads it once per page
+ * load; since objectstack#42129 that read is the slim, revalidated summary
+ * ({@link readPackageSummaryPayload}), so a reload whose list has not changed
+ * moves no list body at all.
  *
  * Only these entries read it. {@link fetchPackages} stays what its doc says,
  * not a response cache, so every Studio surface still reads the list as the
@@ -491,7 +551,7 @@ function forgetHeldPackageList(): void {
  * The package list for `session`, read from the server at most once per
  * session: answered from the hold when it names `packageId` (or was already
  * read again for it), read and held otherwise. A failed read is not held.
- * Concurrent first asks share one request ({@link readPackagesPayload}).
+ * Concurrent first asks share one request ({@link readPackageSummaryPayload}).
  */
 export async function fetchSessionPackages(session: string, packageId: string): Promise<PkgEntry[]> {
   const transport = globalThis.fetch;
@@ -503,18 +563,18 @@ export async function fetchSessionPackages(session: string, packageId: string): 
   };
   const fromHold = heldAnswer();
   if (fromHold) return fromHold;
-  // objectstack#35416 — the list is the largest response an app page reads
-  // (megabytes unpacked), and the entries it gates are a shortcut, absent
-  // while it is unread. So a read it starts waits until the page's own
+  // objectstack#35416 — the entries this list gates are a shortcut, absent
+  // while it is unread (the full list it read then was the largest response
+  // an app page read). So a read it starts waits until the page's own
   // requests have gone quiet, instead of sharing the link with the record
   // or list the page is opening. A read already on the wire is joined at once.
-  if (!pendingPackageReads.has(transport)) {
+  if (!pendingSummaryReads.has(transport)) {
     await whenQuiet(SESSION_PACKAGE_READ_QUIET_MS, SESSION_PACKAGE_READ_MAX_WAIT_MS);
     const heldSince = heldAnswer();
     if (heldSince) return heldSince;
   }
   const epoch = heldPackageListEpoch;
-  const payload = await readPackagesPayload();
+  const payload = await readPackageSummaryPayload();
   if (epoch === heldPackageListEpoch) {
     const current = heldPackageLists.get(transport);
     const next =

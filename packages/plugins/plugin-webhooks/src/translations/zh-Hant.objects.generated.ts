@@ -122,6 +122,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           sending: "測試已送出，但接收方尚未回應。結果請見「HTTP 傳送」。"
         }
       }
+    },
+    _relatedLists: {
+      "sys_http_delivery.webhook_id": {
+        label: "最近投遞"
+      }
     }
   }
 };

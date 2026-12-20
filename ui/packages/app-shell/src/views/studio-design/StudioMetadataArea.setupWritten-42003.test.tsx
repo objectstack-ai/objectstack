@@ -32,9 +32,10 @@ const PKG = 'com.example.showcase.custom';
 
 const ROWS: Record<string, Array<Record<string, unknown>>> = {
   object: [{ name: 'note', label: 'Note', _packageId: PKG }],
-  object_extension: [{ name: 'account_ext', _packageId: PKG }],
-  position_extension: [{ name: 'sales_rep_ext', _packageId: PKG }],
-  permission_extension: [{ name: 'sales_user_ext', _packageId: PKG }],
+  object_extension: [{ extend: 'account_ext', _packageId: PKG }],
+  // Stored as served: under the adjusted item's name, `extend` and no `name` (objectstack#42387).
+  position_extension: [{ extend: 'sales_rep_ext', _packageId: PKG }],
+  permission_extension: [{ extend: 'sales_user_ext', package: 'com.example.showcase', _packageId: PKG }],
 };
 
 const CLIENT = {
@@ -84,6 +85,10 @@ import { StudioMetadataArea, areaRouteType } from './StudioMetadataArea';
 import { StudioEntryPermissionsProvider } from './studioEntryPermissions';
 import { accessDirectoryPath } from '../setup/accessDirectory';
 import { t } from '../metadata-admin/i18n';
+import { registerDefaultMetadataSchemas } from '../metadata-admin/default-schemas';
+
+// The app registers these at boot: an extension's identity key is `extend` (objectstack#42387).
+registerDefaultMetadataSchemas();
 
 afterEach(cleanup);
 

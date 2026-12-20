@@ -28,8 +28,10 @@ export const entry: SemanticMigration = {
     'Both renderers filled a missing `amountField` with the child column named `amount`, a column chosen by '
     + 'its name: a child with no such column saved 0 to the parent. The maintainer ruled that a total is made '
     + 'only where the metadata says so. The conversion writes the column each renderer summed where the stack '
-    + 'proves it. For a detail entry whose summed column could not be proved (a stored page row is converted '
-    + 'alone, or the relationship field cannot be named), writing `amount` would pick the column by name again, '
+    + 'proves it. For a detail entry whose summed column could not be proved (the child object is not one row of '
+    + 'the stack or of the stored object rows beside a stored page, its relationship field cannot be named, or '
+    + 'at rest neither that field nor the parent\'s placing group declares a column and the child declares no '
+    + '`amount` field), writing `amount` would pick the column by name again, '
     + 'so the entry is left as a TODO: set `amountField` to the child column the total should sum, or delete '
     + '`totalField`. Deployed metadata was NOT measured.',
   acceptanceCriteria:

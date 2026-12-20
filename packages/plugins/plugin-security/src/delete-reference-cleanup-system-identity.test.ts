@@ -43,6 +43,7 @@ import { describe, it, expect, vi } from 'vitest';
 import type { PermissionSet } from '@objectstack/spec/security';
 import { ObjectQL } from '@objectstack/objectql';
 import { SecurityPlugin } from './security-plugin.js';
+import { assertEngineOwnedWriteAllowed } from './system-write-guard.js';
 
 // ---------------------------------------------------------------------------
 // The three-part fixture from the report: object A, referenced by B's lookup,
@@ -821,5 +822,142 @@ describe('#18682 — the referential FK clear resolves no relationship, so a rul
     expect(err?.code).toBe('VALIDATION_FAILED');
     expect(err?.message).toContain(SECRET_LINE_MESSAGE);
     expect(linesRead()).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #40712 — the referential FK clear on an ENGINE-OWNED referencing object.
+//
+// Ruling record 7879607008 (option A). An engine-owned table (an outbox, a
+// delivery log) may carry an optional lookup to a row an operator deletes:
+// `sys_http_delivery.webhook_id → sys_webhook`. Deleting the parent makes the
+// engine clear that lookup under the operator's context, and the ADR-0103
+// guard refused every user-context write to an engine-owned object, so the
+// whole delete answered 403 the moment one row referenced it. The guard now
+// admits the engine's OWN clear, as the engine hands it on the operation
+// (`OperationContext.referentialClear`), and nothing else: not the inheritable
+// `__referentialFieldClear` context key, not another verb, not a patch that
+// writes more than the cleared lookup, not an `append-only` table.
+// ---------------------------------------------------------------------------
+
+/** B, engine-owned: written only by its owning service, members may not edit it. */
+const DELIVERY_LOG = {
+  name: 'os_ehr_delivery_log',
+  label: 'Delivery Log',
+  managedBy: 'engine-owned',
+  userActions: { create: false, edit: false, delete: false, import: false },
+  fields: {
+    id: { name: 'id', type: 'text' as const, primaryKey: true },
+    organization_id: { name: 'organization_id', type: 'text' as const },
+    note: { name: 'note', type: 'text' as const },
+    product: { name: 'product', type: 'lookup' as const, reference: 'os_ehr_product' },
+  },
+};
+
+/** The same table, `append-only`: its rows are never rewritten, a clear included. */
+const AUDIT_TRAIL = {
+  ...DELIVERY_LOG,
+  name: 'os_ehr_audit_trail',
+  label: 'Audit Trail',
+  managedBy: 'append-only',
+};
+
+describe('#40712 — the engine\'s own referential clear passes the engine-owned write guard (ruling A)', () => {
+  it('THE CONTRACT: deleting A clears the lookup on an engine-owned row, and the delete succeeds', async () => {
+    const h = await boot([LINE_LEAD], [DELIVERY_LOG]);
+    const p = await h.seed('os_ehr_product', { name: 'Widget' });
+    const d = await h.seed('os_ehr_delivery_log', { product: p.id, note: 'sent' });
+
+    const err = await h.deleteAs('os_ehr_product', p.id, h.caller());
+
+    expect(err).toBe(null);
+    expect(h.stores.get('os_ehr_product')?.has(p.id)).toBe(false);
+    expect(h.stores.get('os_ehr_delivery_log')?.get(d.id)).toMatchObject({ note: 'sent' });
+    expect(h.stores.get('os_ehr_delivery_log')?.get(d.id)?.product ?? null).toBe(null);
+  });
+
+  it('a write carrying only the inherited `__referentialFieldClear` context key is still refused', async () => {
+    // What a hook's `ctx.api` write during the cleanup carries: the context
+    // key, never the engine-issued clear. It is the user write it looks like.
+    const h = await boot([LINE_LEAD], [DELIVERY_LOG]);
+    const p = await h.seed('os_ehr_product', { name: 'Widget' });
+    const d = await h.seed('os_ehr_delivery_log', { product: p.id, note: 'sent' });
+
+    const err = await h.engine
+      .update('os_ehr_delivery_log', { id: d.id, product: null }, { context: { ...h.caller(), __referentialFieldClear: true } } as any)
+      .then(() => null, (e: any) => e);
+
+    expect(err).not.toBe(null);
+    expect(err.code).toBe('PERMISSION_DENIED');
+    expect(err.details).toMatchObject({ object: 'os_ehr_delivery_log', operation: 'update', managedBy: 'engine-owned' });
+    expect(h.stores.get('os_ehr_delivery_log')?.get(d.id)?.product).toBe(p.id);
+  });
+
+  it('a hook\'s nested write during the cleanup, under the inherited context, is still refused, and the delete with it', async () => {
+    const h = await boot([LINE_LEAD], [DELIVERY_LOG]);
+    const p = await h.seed('os_ehr_product', { name: 'Widget' });
+    const d = await h.seed('os_ehr_delivery_log', { product: p.id, note: 'sent' });
+    const other = await h.seed('os_ehr_delivery_log', { note: 'untouched' });
+    h.engine.registerHook('beforeUpdate', async (ctx: any) => {
+      if (ctx.input?.id !== d.id) return;
+      await ctx.api.object('os_ehr_delivery_log').update({ id: other.id, note: 'rewritten' });
+    }, { object: 'os_ehr_delivery_log' });
+
+    const err = await h.deleteAs('os_ehr_product', p.id, h.caller());
+
+    expect(err).not.toBe(null);
+    expect(err.code).toBe('PERMISSION_DENIED');
+    expect(h.stores.get('os_ehr_delivery_log')?.get(other.id)?.note).toBe('untouched');
+    expect(h.stores.get('os_ehr_product')?.has(p.id)).toBe(true);
+  });
+
+  it('an ordinary member update of the same lookup is still refused', async () => {
+    const h = await boot([LINE_LEAD], [DELIVERY_LOG]);
+    const p = await h.seed('os_ehr_product', { name: 'Widget' });
+    const d = await h.seed('os_ehr_delivery_log', { product: p.id });
+
+    const err = await h.engine
+      .update('os_ehr_delivery_log', { id: d.id, product: null }, { context: h.caller() } as any)
+      .then(() => null, (e: any) => e);
+
+    expect(err?.code).toBe('PERMISSION_DENIED');
+    expect(err?.details).toMatchObject({ object: 'os_ehr_delivery_log', managedBy: 'engine-owned' });
+    expect(h.stores.get('os_ehr_delivery_log')?.get(d.id)?.product).toBe(p.id);
+  });
+
+  it('an append-only referencing table keeps refusing the clear: its rows are never rewritten', async () => {
+    const h = await boot([LINE_LEAD], [AUDIT_TRAIL]);
+    const p = await h.seed('os_ehr_product', { name: 'Widget' });
+    const t = await h.seed('os_ehr_audit_trail', { product: p.id });
+
+    const err = await h.deleteAs('os_ehr_product', p.id, h.caller());
+
+    expect(err?.code).toBe('PERMISSION_DENIED');
+    expect(err?.details).toMatchObject({ object: 'os_ehr_audit_trail', managedBy: 'append-only' });
+    expect(h.stores.get('os_ehr_audit_trail')?.get(t.id)?.product).toBe(p.id);
+    expect(h.stores.get('os_ehr_product')?.has(p.id)).toBe(true);
+  });
+
+  it('the guard admits only an update whose patch is that one lookup: another verb or a wider patch is refused', () => {
+    const schema = { name: 'os_ehr_delivery_log', managedBy: 'engine-owned', userActions: DELIVERY_LOG.userActions };
+    const context = { userId: 'u_lead' };
+    const clear = { id: 'd1', field: 'product' };
+    const refused = (operation: string, data: unknown) => {
+      try {
+        assertEngineOwnedWriteAllowed(schema, operation, context, { referentialClear: clear, data });
+        return null;
+      } catch (e: any) {
+        return e;
+      }
+    };
+    expect(refused('update', { id: 'd1', product: null })).toBe(null);
+    expect(refused('update', { product: null })).toBe(null);
+    expect(refused('update', { id: 'd1', product: null, note: 'x' })?.code).toBe('PERMISSION_DENIED');
+    expect(refused('update', { id: 'd2', product: null })?.code).toBe('PERMISSION_DENIED');
+    expect(refused('update', { id: 'd1', note: null })?.code).toBe('PERMISSION_DENIED');
+    expect(refused('delete', { id: 'd1' })?.code).toBe('PERMISSION_DENIED');
+    expect(refused('insert', { product: null })?.code).toBe('PERMISSION_DENIED');
+    // No engine-issued clear: the plain refusal.
+    expect(() => assertEngineOwnedWriteAllowed(schema, 'update', context, { data: { id: 'd1', product: null } })).toThrow();
   });
 });
