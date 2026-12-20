@@ -2,8 +2,8 @@
   "number": 42268,
   "kind": "issue",
   "title": "Docs: incremental readers over a datetime cursor should use $gte and drop ids already seen (millisecond comparison, ruling 7838010433)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:data",
     "documentation",
     "domain:devx",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-20T01:12:11Z",
-  "updated_at": "2026-12-20T02:13:39Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T04:02:54Z",
+  "closed_at": "2026-12-20T04:02:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42268",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nSource: fleet. This is nit N2 of the contract review of PR #42170 (#41995), PASS record 7878027242. The seat filed it.\nGrade: area:data · Documentation · priority:p3 · Filing gate: ① (named landing: the query-filter docs page that documents `$gt`/`$gte` on datetime fields).\n\n## What is missing\nSince ruling 7838010433 (「都按显示的毫秒比」), ordering filters on an instant compare at the displayed millisecond. A reader that pages incrementally with `$gt` on a datetime cursor can skip rows that share the cursor's millisecond. The docs should say, in one short passage, that incremental readers use `$gte` on the cursor and drop the ids they have already seen.\n\n## Done when\nThat passage is in the query-filter docs, it cites the ruling, and it is not duplicated on another page.\n\nIf-never-done: shipped-text — a sync job that pages with `$gt` on `updated_at` silently misses rows written in the same millisecond as its cursor"

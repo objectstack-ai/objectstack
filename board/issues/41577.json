@@ -19,11 +19,11 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-16T08:42:20Z",
-  "updated_at": "2026-12-16T09:14:38Z",
+  "updated_at": "2026-12-20T03:57:36Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41577",
   "body": "### Edition\n\nObjectOS Community (self-hosted, this repository's code)\n\n### Version\n\n_No response_\n\n### What happened / What you expected\n\n### Summary\n\nHi team! First, great work on **ObjectOS.ai** (`objectstack-ai`).\n\nI wanted to ask whether there are any plans or roadmap items to build a **HotOA** (hot-reloadable / hot-swappable or high-efficiency / real-time **OA** — Office Automation) capability or application suite on top of ObjectOS.ai.\n\n### Questions\n\n1. **Roadmap / Availability:** Is a HotOA module, template, or reference app currently planned, in progress, or on the wishlist?\n2. **Architecture Fit:** If someone wants to build HotOA-style workflows (such as approvals, announcements, task/document routing, or dynamic form/rule updates without downtime), how does ObjectOS.ai recommend structuring modules, permissions, and runtime updates?\n3. **Community / Contribution:** Would the maintainers welcome a community RFC, prototype, or contribution in this area?\n\n### Context\n\n- **Organization:** [ObjectOS.ai](https://github.com/objectstack-ai)\n- **Note:** If \"HotOA\" refers to a specific internal/domain term or convention in your ecosystem, feel free to clarify so we align on the exact scope.\n\nThanks in advance for your time and insights!\n\n### Steps\n\n_No response_"

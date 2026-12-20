@@ -2,8 +2,8 @@
   "number": 42272,
   "kind": "issue",
   "title": "approvals: Send back is offered on every pending request, even when the flow has no revise edge, and then fails with a raw VALIDATION_FAILED",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "os-bob",
@@ -13,18 +13,23 @@
   "labels": [
     "area:workflow",
     "domain:server",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "sunhaolin"
+  ],
   "milestone": null,
-  "type": null,
+  "type": "Bug",
   "created_at": "2026-12-20T01:43:06Z",
-  "updated_at": "2026-12-20T02:15:37Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T06:56:58Z",
+  "closed_at": "2026-12-20T06:54:43Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42272",
   "body": "**Edition:** ObjectOS Community (self-hosted)\n**Version:** `@objectstack/*` 19.0.0-next.6. The same predicate is in the `19.0.0` tag and on `main` (read 2026-12-19).\n\n## What happens\n\nThe approval request page offers **Send back** (`approval_send_back`, zh-CN 「退回修改」) to every current approver, on every pending request, whether or not the flow supports it. When the approval node has no `revise` out-edge, the click is refused with a raw developer message, in English whatever the reader's language:\n\n> VALIDATION_FAILED: approval node '<node>' has no 'revise' out-edge — the flow does not support send-back for revision\n\nA `revise` edge is optional, so an ordinary approve / reject flow shows every approver a button that can never work.\n\n## What is expected\n\nSend back is offered only where the service would accept it: the request's node has a `revise` out-edge into an `approval_revise` node.\n\n## Steps\n\n1. Author a flow with an `approval` node that has only `approve` and `reject` out-edges. `os validate` passes.\n2. Trigger it, sign in as the approver and open the request.\n3. Open the approver's other actions and choose **Send back**. Type a reason and confirm.\n4. The message above appears. The request stays pending.\n\n## Where\n\n- `packages/plugins/plugin-approvals/src/sys-approval-request.object.ts`: the action's `visible` is `has(record.viewer) && has(record.viewer.can_act) && record.viewer.can_act == true`, the same as Request info. Nothing in it reads the flow.\n- `assertReviseEdge` refuses the send-back before any mutation, so data is safe. Only the affordance is wrong.\n\nAn app cannot fix this itself: an object extension may not contribute `actions`, and `actionLayout` is reserved for the paired `.custom` package.\n\n## Suggestion\n\n- Add a leaf to the per-viewer block, for example `viewer.can_send_back`, computed from the same check `assertReviseEdge` makes, and gate the action on it.\n- Give the refusal a translated user-facing message for callers that still reach it.\n\nRelated, same kind of gap (an action offered where the service refuses it): #41042.\n\nDedupe: searched issues for \"approval_send_back\", \"send back revise out-edge\", \"send-back button flow does not support\" and 「退回修改」. No match.\n"

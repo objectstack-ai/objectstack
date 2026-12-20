@@ -13,18 +13,18 @@
   "labels": [
     "area:fleet",
     "pm:queue",
-    "priority:p3",
+    "priority:p2",
     "tooling"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T06:14:55Z",
-  "updated_at": "2026-12-18T07:29:25Z",
+  "updated_at": "2026-12-20T03:52:21Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41909",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibzV7s4wsbWqhhPXiov\n\nFiling gate: ① tooling defect with a named location (`scripts/pm/check-governed-queue-guard.mjs` `narrowedReading`) · Source: topic #39863. Carries the guard remainder of #39863 item 3; #39863 keeps items 1, 2 and 4 (PR #41908) and closes when this lands.\nSeat routing (seat thread, 2026-12-18 06:13 UTC): file as a sub-issue of #39863, its own card (always-H guard instrument), `area:fleet`, `priority:p3`, not claimed this round.\nIf-never-done: fleet-efficiency. A release that ships a narrowing changeset is refused at the merge queue (exit 10) until somebody writes a contract-review record for a machine-generated PR. #39863 says that PR has nothing to review: 「发版都是人工，而且发版pr没什么需要审核的内容吧？」. The maintainer's manual release then stalls on the guard.\nSuggested-grade: p3 · no release is refused today, because #40633's body omits the changelog for size; the first smaller release carrying a narrowing would be.\nDedupe: `narrowedReading` → 3 (#41122 closed, #35948 closed, #39766 open: sweep card, no such row); `Version Packages narrowing` and `queue guard release bot` → nothing on this mechanism besides #39863 itself.\n\n## What happens (measured on main 61f5eee6 by the #39766 round-12 thread, report 7832042520)\n- `release.yml`'s version-pr job (changesets/action) renders each changeset's text into the Version Packages PR body as an indented changelog entry.\n- `check-governed-queue-guard.mjs` `narrowedReading` (~lines 3531–3565) reads the PR body with `narrowingDeclarationsIn` (~3386–3398, called at ~3535). It takes an indented `Clause-② no (narrowing)` line as a declaration. It then requires a human half AND a same-head PASS contract review.\n- Deleted changesets are skipped (`readChangesetTexts` ~3414–3442), but the rendered body copy is not.\n- Measured with the guard's own export, on a release-shaped body with an authorized enqueue and no review record: with the line it reads **refused** (\"no contract review record names its current head\"); without the line it reads **not-declared**.\n- The governed leg is fine: the Tier H skills-catalog row clears on the maintainer's enqueue (guard header ~158–178, exits ~646–660). Only the narrowed leg demands a record.\n- PR #41908 makes `check-owed-reviews.mjs` name this PR `release bot Version Packages PR, not owed`. The two readers then disagree.\n\n## Done when\n- The narrowed leg and `check-owed-reviews.mjs` judge a bot-only release PR the same way, by one predicate (#41908's `check-owed-reviews.release-bot.mjs`, or its equivalent). A release branch carrying a non-bot commit still meets the narrowed leg as today.\n- Self-test rows: a bot-only release body containing the rendered narrowing line passes on the maintainer's enqueue without a record; the same body with one non-bot commit is still refused.\n- Tier H (always-H guard instrument): the maintainer approves the PR."

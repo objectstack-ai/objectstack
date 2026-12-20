@@ -20,11 +20,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-15T11:38:28Z",
-  "updated_at": "2026-12-15T12:20:39Z",
+  "updated_at": "2026-12-20T03:52:54Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41475",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmTTLQZUCz7ZpknTgG4\n\n## Problem\n\nPR #41319 (#41301) made the console withhold a browser time zone the action door would refuse. Three follow-ups from its contract review (records 7725071998 and 7725501665, nits N2, N9 and N10) are still open:\n\n- **N9: two copies of one rule.** The zone pattern is in `packages/runtime/src/action-dispatch.ts` and again in `ui/packages/core/src/actions/serverActionHandler.ts`. There is no shared constant and no test that holds the two equal. If the door is tightened alone, malformed zones reach it again. If it is loosened alone, the console withholds zones the door would accept.\n- **N10: the browser-fetched road is undocumented.** `ActionRunner` fills `${ctx.browserTimeZone}` from the same reader, so a `url` or browser-called target now gets an empty value for a withheld zone. The changeset doesn't say so, the runner comment still says the value is empty only \"when the browser reports none\", and `content/docs/ui/actions.mdx` doesn't mention it. No test pins this road.\n- **N2 and N10: wrong advice in the 400.** When no zone is sent, the door's 400 tells a console user to \"call the target from the console\". That doesn't help someone who is already in the console.\n\n## Ask\n\nOne source for the zone rule, shared by the door and the console (or one test that feeds the same value list to both). Document the withheld zone on the browser road. Rewrite the 400 so a console user knows what to do.\n\n## Done when\n\n- A shared export or a parity test, and a pin for the browser-fetched road.\n- `actions.mdx` and the runner comment state that the console may send no zone.\n- The 400 sentence no longer tells a console user to use the console.\n\n## Routing\n\n- Business reason: an action that uses the viewer's time zone can be refused or run with a blank zone, and the message tells the user to do something they are already doing.\n- Related: #41301, PR #41319, skills #41330.\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmTTLQZUCz7ZpknTgG4 -->"

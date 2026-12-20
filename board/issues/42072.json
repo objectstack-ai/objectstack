@@ -2,8 +2,8 @@
   "number": 42072,
   "kind": "issue",
   "title": "rest: the active and layered metadata reads carry no userTextLocales, so a host read advisory cannot be localized",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ai",
     "domain:server",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-18T22:51:25Z",
-  "updated_at": "2026-12-20T02:07:23Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T04:34:48Z",
+  "closed_at": "2026-12-20T04:33:40Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42072",
   "body": "repo:objectstack@os-bob · os-bob · session_012dn2AfhmWQh8sumr4FEaNA\n\nIf-never-done: customer-visible — a host's read advisory (#41890) on a skill shows in the host's default language on Studio's edit page whenever no draft is pending (first open and after every Save), and switches language when a draft appears\nFiling gate: ② contract gap with a named consumer (objectstack-ai/cloud#5704, whose host half promises the read's language) · Source: fleet — contract review 7853459505 on PR #42053 (should-fix 3) and the dev report 7855108360 on #41890.\nGrading: area:ai · p3 (same as #41890).\n\n## 维护者速读\n- 做什么：元数据读取里，只有草稿读会把界面语言传下去；正式读和分层读不传，所以宿主给技能编辑页的提示只能用默认语言显示。把语言也传到这两种读。\n- p3，跟随 #41890。要你做什么：无。\n\n## Gap (origin/main)\n- `packages/rest/src/meta-item-read-routes.ts`: the item route sends `userTextLocales` only when `isDraftRead`; the layered request (`/meta/:type/:name/layers`) carries none.\n- `packages/metadata-protocol`: `withLayeredReadAdvisories` takes no locales; the served by-name read hands what its request carries, and no caller sends any on an active read.\n- `MetadataReadAdvisory.message` / `MetadataReadAdvisorInput.userTextLocales` (PR #42053) state this limit today.\n\n## Expected\n- [ ] The active item read and the layered read carry the request's user-text locales (the same source the draft read uses) to the read advisor, and the contract text drops the \"only the draft read\" caveat.\n- [ ] Pins: a stub advisor receives the locales on all three reads.\n\nBlocked-by: objectstack-ai/objectstack#42053"

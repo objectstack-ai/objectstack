@@ -1,0 +1,34 @@
+{
+  "number": 42288,
+  "kind": "issue",
+  "title": "deps: the daily OSV scan has been red on main since 2026-12-15 — tedious 18.6.2 (GHSA-2mw9-3rwf-qwcg, fixed in 20.4.1) and semver 6.3.1 / 7.5.4 / 7.8.5 (GHSA-rfgr-cjwv-66j6)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "dependencies",
+    "domain:devx",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-20T03:17:10Z",
+  "updated_at": "2026-12-20T07:06:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42288",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nFiling gate: ① a defect with a named landing point. Source: triage health read, R1967. The scheduled **Validate Dependencies** run [50573467930](https://github.com/objectstack-ai/objectstack/actions/runs/50573467930) (2026-12-20 03:02Z, main `13a9a5f8f2`) failed at \"Audit dependencies for known vulnerabilities (OSV-Scanner)\". Every scheduled run since 2026-12-15 failed the same step; 12-10 to 12-14 were green.\nGrading: `area:fleet · Task · p1 · reach: the daily dependency scan on main stays red until the lockfile moves · evidence: the run logs below`. A red daily dependency scan on `main` is p1 by precedent (#38840, #35108, #32386, #33211).\nDedupe: searched `OSV`, `OSV-Scanner`, `tedious`, `semver` and both advisory ids. Every earlier scan card is closed and none names these advisories. Dependabot PR #41573 (semver 7.8.5 → 7.8.6) is open and covers only the root pin.\nIf-never-done: customer-visible — every scheduled dependency audit on main stays red, so a new advisory arriving tomorrow is not noticed either.\n\n## What the scan reports (public advisories, `pnpm-lock.yaml`)\n\n| Advisory | CVSS | Package | Installed | Fixed | First red |\n|:--|:--|:--|:--|:--|:--|\n| GHSA-2mw9-3rwf-qwcg | 8.2 | tedious | 18.6.2 | 20.4.1 | 2026-12-15 ([49451862760](https://github.com/objectstack-ai/objectstack/actions/runs/49451862760)) |\n| GHSA-rfgr-cjwv-66j6 | 6.2 | semver | 6.3.1 | 6.3.2 | 2026-12-16 ([49706590379](https://github.com/objectstack-ai/objectstack/actions/runs/49706590379)) |\n| GHSA-rfgr-cjwv-66j6 | 6.2 | semver | 7.5.4 | 7.8.6 | 2026-12-16 |\n| GHSA-rfgr-cjwv-66j6 | 6.2 | semver | 7.8.5 | 7.8.6 | 2026-12-16 |\n\nWhere they come from (read from the lockfile at `13a9a5f8f2`):\n\n- **tedious** is an optional peer of `packages/drivers/driver-sql` (`\"tedious\": \"^18.0.0\"`), resolved through `knex`'s optional dependencies. The fixed 20.4.1 is a major outside that peer range, so the landing is a choice for the lane: widen the declared peer range to admit 20 (a published-contract change for SQL Server users, with a changeset), or a dated exemption under the rule in the header of `osv-scanner.toml` while that lands.\n- **semver 7.8.5** is the root `package.json` pin (`^7.8.5`); 7.8.6 is inside the range (#41573). **7.5.4** and **6.3.1** are transitive (`@changesets/*`, `@microsoft/api-extractor`, `@babel/core`, `make-dir`, `jsonwebtoken` and others), so they need an override or parent bumps.\n\n## Done when\n\n1. The lockfile resolves `semver` ≥ 6.3.2 / ≥ 7.8.6 on every line, and `tedious` either ≥ 20.4.1 or carries a dated exemption that `scripts/check-osv-exemptions.mjs` accepts.\n2. The next scheduled Validate Dependencies run is green."
+}

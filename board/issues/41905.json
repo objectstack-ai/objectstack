@@ -14,18 +14,20 @@
     "area:data",
     "bug",
     "domain:data",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-yushun"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T06:08:15Z",
-  "updated_at": "2026-12-18T06:20:17Z",
+  "updated_at": "2026-12-20T07:56:18Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41905",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvXh3NayDq6TDxX263\n\nFiling gate: ① (product defect, measured) · Source: fleet (sweep run 10, PR #41753 for #39764: os-dev-report 7799630182 out-of-scope finding, class a)\nType: Bug · area:data · Grade: p3 — Impeded × builders: after a field gains a literal `defaultValue`, rows inserted without that field store NULL on an existing database where a fresh database stores the declared value; no error.\nIf-never-done: wrong-data — after a field gains a literal defaultValue, inserts that omit it store NULL on an existing database and the declared value on a fresh one; `os migrate plan` reports no drift.\nreach: boot with autoMigrate safe plus `detectManagedDrift` (`os migrate plan`), measured at eb2fa99b on SQLite, live PostgreSQL 16 and live MySQL 8.0 (varchar column): no drift reported.\nDedupe: `defaultValue column default drift` (open: #37430 = turso remote face only, changed/removed default; #39764 sweep), `set_column_default no default`, `literal DEFAULT added later no drift` (no card on point). #36245 closed is the same contract for a REMOVED default (\"the column literal DEFAULT follows the declaration\").\n\n## Business reason\nSame app, two answers: a builder adds `defaultValue: 'open'` to an existing field; on a fresh database an insert that omits it stores `open`, on the customer's existing database it stores NULL. Reports, filters and validation that rely on the default then disagree by environment.\n\n## What happens\n- The differ's absent-DEFAULT arm proposes `set_column_default` only for MySQL TEXT columns (#41753 row 2).\n- On SQLite, PostgreSQL and MySQL varchar, a column an earlier boot created with no DEFAULT under a declaration that now carries a literal default reports nothing.\n\n## Done when\n- A literal `defaultValue` gained over a no-DEFAULT column reports `set_column_default` on every SQL dialect and safe apply sets it; a live-dialect pin covers SQLite, PostgreSQL and MySQL.\n- First step (named by the dev): a census of the columns `createColumn` deliberately creates with no DEFAULT, so the widened arm does not report those.\n\nReader: ot-data zone (os-tesla seat), driver-sql `schema-drift.ts` / `sql-driver-schema-sync.ts`."

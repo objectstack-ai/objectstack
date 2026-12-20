@@ -1,0 +1,33 @@
+{
+  "number": 42297,
+  "kind": "issue",
+  "title": "Queue-flake anchor: test/approval-override-composite-pin.dogfood.test.ts",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "github-actions[bot]",
+    "id": 41898282,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "finding",
+    "pm:blocked",
+    "priority:p2",
+    "queue-flake-anchor"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-20T03:45:23Z",
+  "updated_at": "2026-12-20T04:29:57Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42297",
+  "body": "`test/approval-override-composite-pin.dogfood.test.ts` has ejected **10 pull requests** from the merge\nqueue within a rolling 24 hours — **1 independent hit** once\nGitHub's speculative stacking is accounted for. This issue is the single place for\nthat conversation; it is refreshed by the merge-queue-triage workflow on every\nfurther ejection.\n\n⚠️ 同签名的上一个汇总 issue #42085 已经关闭（不是作为重复关闭的），\n之后这个文件又开始弹出 PR ⇒ 这是一次**回归**，上一轮的结论在那张 issue 里。\n\n| PR | stack | queue build |\n|---|---|---|\n| #42147 | S1 · root | [50575897300](https://github.com/objectstack-ai/objectstack/actions/runs/50575897300) · [50574874239](https://github.com/objectstack-ai/objectstack/actions/runs/50574874239) |\n| #42155 | S1 · inherited | [50575899017](https://github.com/objectstack-ai/objectstack/actions/runs/50575899017) · [50574975843](https://github.com/objectstack-ai/objectstack/actions/runs/50574975843) |\n| #42182 | S1 · inherited | [50575901410](https://github.com/objectstack-ai/objectstack/actions/runs/50575901410) · [50575025726](https://github.com/objectstack-ai/objectstack/actions/runs/50575025726) |\n| #42201 | S1 · inherited | [50575908092](https://github.com/objectstack-ai/objectstack/actions/runs/50575908092) · [50575580907](https://github.com/objectstack-ai/objectstack/actions/runs/50575580907) |\n| #42222 | S1 · inherited | [50575903302](https://github.com/objectstack-ai/objectstack/actions/runs/50575903302) · [50575118934](https://github.com/objectstack-ai/objectstack/actions/runs/50575118934) |\n| #42262 | S1 · inherited | [50575905377](https://github.com/objectstack-ai/objectstack/actions/runs/50575905377) · [50575511250](https://github.com/objectstack-ai/objectstack/actions/runs/50575511250) |\n| #42270 | S1 · inherited | [50577782553](https://github.com/objectstack-ai/objectstack/actions/runs/50577782553) |\n| #42276 | S1 · inherited | [50575910495](https://github.com/objectstack-ai/objectstack/actions/runs/50575910495) · [50575630182](https://github.com/objectstack-ai/objectstack/actions/runs/50575630182) |\n| #42278 | S1 · inherited | [50578192793](https://github.com/objectstack-ai/objectstack/actions/runs/50578192793) |\n| #42282 | S1 · inherited | [50577810825](https://github.com/objectstack-ai/objectstack/actions/runs/50577810825) |\n\n⚠️ **Queue depth is not evidence.** The `stack` column is read out of the queue\nbranch names: GitHub builds each queued PR on top of the previous entry, so a\nbuild whose BASE chain reaches another victim's queue HEAD (directly, or through\ngreen groups queued between them) contains that victim's tree by construction.\nA single deterministic break therefore ejects every PR\nbehind it, and the raw victim count climbs with QUEUE DEPTH until the owner\nlands a fix. Start with the root above; an `inherited` row is a bystander until shown otherwise.\n\n**This issue is a NAME, not a diagnosis.** The workflow that files it reads the\nfailing test file path out of the job logs and counts PRs; it does not\nknow whether this is a flake, a load/timing cliff, a semantic conflict between\nqueued PRs, or a real regression, and it does not act on any of those. No test is\nskipped, quarantined or re-queued by it, and no PR is labelled by it — weakening\na gate stays a human act.\n\nWhat to do with it: read one victim PR's triage comment for the failure REASON\nline beside the FAIL line (a timeout and an assertion are the same FAIL line and\nopposite diagnoses), decide the cause, and close this issue with the fix or with\nthe reason it is not one.\n\nA later queue build that went green on the same `main` is a control only if its\naffected-only selection ran the failing package; a green group that never selected\nit carried the same tree without testing it.\n\nLast refreshed by queue build [50577810825](https://github.com/objectstack-ai/objectstack/actions/runs/50577810825) (PR #42282).\n\n---\n_Filed by the merge-queue-triage workflow (#4859, aggregation #10128)._\n\n<!-- queue-signature-anchor:test/approval-override-composite-pin.dogfood.test.ts -->"
+}

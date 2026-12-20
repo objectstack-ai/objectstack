@@ -1,0 +1,31 @@
+{
+  "number": 42304,
+  "kind": "issue",
+  "title": "Batch: test pins and internal refactors clean-up (14 p3 cards)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:devx",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-20T03:50:59Z",
+  "updated_at": "2026-12-20T04:29:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42304",
+  "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcTdLmrQo5V7L4h7BWu\n\nFiling gate: ③ maintainer direct order — 「都按你的推荐」 (sunhaolin, project thread, 2026-12-20T03:21Z, on the p3 business-value brief §7.2: batch the internal clean-up cards) · Type: Task · Grade: priority:p3\n\nSource: maintainer ruling (sunhaolin, 2026-12-20, project thread, verbatim 「都按你的推荐」) on the p3 business-value brief section 7.2: internal clean-up p3 cards are done in batches instead of one dispatch each, because dispatching each costs more than fixing it. Report: business-value review of all open p3 cards (2026-12-20).\n\n## How this batch works\n- A seat claims this card and works the members in the order below, one PR per natural surface (several members per PR where files allow). Each PR closes the members it fixes.\n- Members stay `pm:queue`. Before building one, read it again: if another seat has claimed it since, skip it.\n- Only members that were `pm:queue` when this card was filed are listed. `pm:dispatched` / `pm:blocked` cards and every `area:package` card are left out on purpose: the package zone keeps working its own cards (the brief says not to freeze that group).\n- Done when every member is closed or explicitly handed back with a reason.\n\n## Why it matters\nNo customer sees these. They keep tests honest and code maintainable. Last of the clean-up batches; #41966 is first inside it because skill evals that pass wrong answers hide AI-quality regressions.\n\n## Members, in order\n- [ ] #41966 skill evals accept wrong answers (hooks 20, query 14)\n- [ ] #41475 browser time-zone rule (now also carries #41476 and #41477)\n- [ ] #42219 pin app bundle page members vs GET /meta/page\n- [ ] #42140 harden the home-currency boot guard\n- [ ] #42117 pin the currency guard through the CLI composition\n- [ ] #42114 MySQL/MariaDB collation CI coverage\n- [ ] #42016 gallery screenshot seed without owner_id\n- [ ] #42001 pin placeholder-email domain across ui/\n- [ ] #41998 one changeset level for notice-only narrowings\n- [ ] #41891 UninstallDeclared carries agents\n- [ ] #41812 skill picker shows a hidden built-in skill\n- [ ] #40550 split engine-suspension.ts\n- [ ] #39237 follow-ups of PR #39144\n- [ ] #34034 client SDK direct-grant options contract"
+}

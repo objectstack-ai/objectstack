@@ -14,18 +14,20 @@
     "area:ux",
     "bug",
     "finding",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-17T04:53:07Z",
-  "updated_at": "2026-12-17T05:18:28Z",
+  "updated_at": "2026-12-20T07:24:15Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41740",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\n## What\n\nUnder record-typed `params` inputs in the Studio metadata form, the JSON box shows the notice \"object-fields has no custom renderer\". That is an internal renderer message shown to the user. The dev on PR #41725 (card #41504) reported it while capturing an action row; it is out of that PR's surface.\n\nFound during PR #41725 (card #41504), relayed by zone oy-ux. Not reproduced by the seat. Reach: NOT MEASURED.\n\n## Done when\n\n- A record-typed param input either gets a proper editor or a plain JSON box with no internal renderer notice.\n- A renderer test pins that the notice text does not render for record-typed params.\n\nDedupe words: object-fields custom renderer, JSON box notice, record params, actionDef params."

@@ -2,8 +2,8 @@
   "number": 41476,
   "kind": "issue",
   "title": "Third action-target interpolator and the SDK cannot pass the browser time zone",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "duplicate",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,22 @@
   "labels": [
     "area:ux",
     "finding",
-    "pm:queue",
+    "lean-close",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-15T11:38:50Z",
-  "updated_at": "2026-12-15T12:20:42Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T03:55:03Z",
+  "closed_at": "2026-12-20T03:55:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41476",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmTTLQZUCz7ZpknTgG4\n\n## Problem\n\nFrom the #41319 contract review (record 7725071998, nits N4 and N5):\n\n- **N4.** `MetadataTypeActions.interpolateTarget` (app-shell metadata admin) is a third target interpolator beside the two that #41319 changed. It fills only `recordId` and `origin`, so it blanks `${ctx.browserTimeZone}`. It has the same gap for `user` and `org` today. Its actions parse under `ActionSchema` (`kernel/metadata-plugin.zod.ts`).\n- **N5.** `@objectstack/client` `actions.invoke` sends `{ recordId, params }` and has no way to pass the zone. So an SDK caller can't run an action whose target uses `${ctx.browserTimeZone}`; it always gets the door's 400.\n\n## Ask\n\nThe metadata-admin interpolator fills the same context members as the console's action path, or reuses it. The SDK's `actions.invoke` takes an optional browser time zone.\n\n## Done when\n\n- A pin: a metadata-admin action whose target uses `${ctx.browserTimeZone}` (and `user`/`org`) is filled, not blanked.\n- `actions.invoke` accepts the zone; a test shows the door accepts an SDK call that sends it.\n\n## Routing\n\n- Business reason: the same action behaves differently in the metadata admin screens and through the SDK than on a record page.\n- Related: #41301, PR #41319.\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmTTLQZUCz7ZpknTgG4 -->"

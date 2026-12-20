@@ -2,8 +2,8 @@
   "number": 42226,
   "kind": "issue",
   "title": "Permission-set adjustment: a field the app's set does not name is read as not editable, so a read-only restriction on it answers unchanged while the field stays editable",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:package",
     "domain:server",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "huangyiirene"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-19T16:03:44Z",
-  "updated_at": "2026-12-19T16:18:23Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T08:06:40Z",
+  "closed_at": "2026-12-20T06:54:43Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42226",
   "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAk4dRYBeTcaCUFZE1f\n\nFiling gate: ① · Source: fleet · Found: #41801's card thread, PR #42224 Acceptance notes (\"Server finding (not changed here)\")\n\n## 维护者速读\n- **问题**：在 Setup 的权限集调整页，给应用权限集里没写到的字段加「只读」限制，服务器回答「没变化」，什么都不存。但实际运行时，没写到的字段跟随对象权限，是可以编辑的。管理员以为已经设成只读，其实没有生效。\n- **本卡做**：调整入口按运行时的真实规则读没写到的字段（跟随对象），这样「设为只读」会被存下来并生效。\n\n## Reach\nreach: the Setup adjustment door (#41798, PR #42115), measured by the #41801 card thread on Showcase while building PR #42224. A request that makes an unnamed field read-only answers `unchanged`. At runtime the field follows its object and stays editable. The page's field test had to untick 可读 instead.\n\n## Where\n`packages/core/src/security/permission-set-adjustment-diff.ts:156-158` `fieldEntryValues`: `{ readable: entry.readable !== false, editable: entry.editable === true }`. An absent entry reads `editable: false`, but authorization treats an unnamed field as following the object's permissions. The diff and the authorization evaluation must read an unnamed field the same way.\n\n## Acceptance\n- Over HTTP on a real server: on an object the set lets the user edit, mark a field the set does not name as read-only through the door. The answer is `changed`, and after the save the field is not editable at runtime for a holder.\n- Save again (no change), delete the cell (restore), and the field is editable again.\n- A pin covers named-editable, named-read-only, unnamed-on-editable-object and unnamed-on-read-only-object.\n\nClause-②: no · Metadata-protocol: none.\nSerial: `packages/core/src/security/` and the door are near #42121 (PR #42220) and #41801 (PR #42224). The claim's overlap check decides the order.\nReader who acts: zone hy-access of seat repo:objectstack@huangyiirene.\nDedupe: `adjustment unnamed field editable` — 0 hits.\nGrade: priority:p2 — wrong data on a shipped access door in the same phase and release as #41801.\nIf-never-done: wrong-data — an admin restricts a field in Setup, is told nothing changed, and holders can still edit it."

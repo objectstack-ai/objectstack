@@ -1,0 +1,33 @@
+{
+  "number": 42319,
+  "kind": "issue",
+  "title": "Setup positions: the adjustment banner runs permission set names together with no separator",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "huangyiirene"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-20T04:59:06Z",
+  "updated_at": "2026-12-20T08:03:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42319",
+  "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAk4dRYBeTcaCUFZE1f\n\nFiling gate: ① · Source: fleet · Found: L1-a on PR #42294 (#42202), review 7880404299 · Parent: #41276\n\n## 维护者速读\n- **问题**：设置 → 岗位 → 权限集页顶部的对比横幅，列出多个权限集名时中间没有分隔符，例如「“Showcase Auditor”“Showcase Operations”」连在一起。\n- **本卡做**：横幅里的权限集名用和确认弹窗相同的分隔符隔开。\n\n## Reach\nreach: the live UI on a fresh showcase, during PR #42294's live run: a position whose adjustment adds two sets shows the names joined with nothing between them (L1-a's screenshot read). On main (a3dc3c7c57) the join is unchanged.\n\n## Where\n`ui/packages/app-shell/src/views/setup/positions/PositionSetsTab.tsx:375` builds the list with `.join('')`. `ConfirmWriteDialog.tsx:115` builds the same list with `.join(c('ops.sep'))`. Use that separator.\n\n## Acceptance\n- With two or more added (or removed) sets, the banner separates the names, in zh-CN and en.\n- One set reads as today.\n- A pin with an ablation; desktop and phone screenshots.\n\nUI only. Clause-②: no · Metadata-protocol: none.\nSerial: the same folder as #42263 and #41802; the claim's overlap check decides the order.\nReader who acts: zone hy-access of seat repo:objectstack@huangyiirene.\nDedupe: searched `adjust.banner separator`, `bannerAdded join`: 0 open.\nGrade: priority:p3, a text defect on the shipped Setup positions page.\nIf-never-done: shipped-text — Setup → 岗位 → 权限集: the adjustment banner shows two set names run together."
+}

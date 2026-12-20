@@ -20,11 +20,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-19T23:33:31Z",
-  "updated_at": "2026-12-20T00:18:18Z",
+  "updated_at": "2026-12-20T02:42:34Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42263",
   "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAk4dRYBeTcaCUFZE1f\n\nFiling gate: ① · Source: fleet · Found: out-of-scope finding of PR #42261 (#42249), dev report 7876711493\n\n## 维护者速读\n- **问题**：设置 → 岗位 → 组织所有者 / 组织管理员 → 权限集，页面写着「还没有权限集。担任这个岗位的人目前只有全体成员的权限。」。实际上组织所有者和组织管理员能看到本组织的所有记录，这句话是错的。\n- **本卡做**：这两个岗位的权限集页给出正确说明，不再显示这句空状态文字。顺带核对「外部成员」：外部成员拿不到全体成员的默认权限集，这句话对它可能也不对。\n\n## Reach\nreach: the live UI on a fresh showcase, signed in as the seeded admin, during PR #42261's live run: Setup → 岗位 → 组织管理员 → 权限集 shows 「还没有权限集。担任这个岗位的人目前只有全体成员的权限。」 / \"No permission sets yet. Holders of this position only have what everyone has.\" (shots zh-desktop1440-org_admin.png and en-desktop1440-org_admin.png in /mnt/project-files/hy-access/42249-shots/).\n\n## Where\n`ui/packages/app-shell/src/views/setup/positions/PositionSetsTab.tsx` picks `sets.emptyPlatformAdmin` only for `platform_admin` (PR #42256) and `sets.empty` for every other position; copy in `positionsCopy.ts`. The rule it must agree with is the ADR-0095 D2 posture ladder (`AuthzPostureSchema`, `packages/spec/src/security/explain.zod.ts:66-75`): `TENANT_ADMIN` sees all rows in the org; `EXTERNAL` reaches explicit grants only, never the `everyone` default sets. Which identity maps to which rung is read from the server's resolver, not assumed here: verify before writing copy.\n\n## Acceptance\n- On a fresh showcase, in zh-CN and en, the 权限集 tab of each org identity position says nothing false about what its holders can access.\n- An admin-created position with no sets keeps today's empty line; `platform_admin` keeps its #42256 line.\n- A pin by identity, with an ablation.\n- Screenshots: desktop and phone for one org identity position, plus the control.\n\nUI only. Clause-②: no · Metadata-protocol: none.\nSerial after PR #42261 (same folder).\nReader who acts: zone hy-access of seat repo:objectstack@huangyiirene.\nDedupe: searched `only have what everyone has`, `sets.empty org_admin`, `PositionSetsTab org identity`: none open besides closed #42248 (platform_admin only).\nGrade: priority:p2, the same false-statement family as #42248 (p2) on the shipped Setup positions page.\nIf-never-done: customer-visible: an admin reads that the organization administrator has only everyone's access and grants it extra sets it does not need."

@@ -1,0 +1,31 @@
+{
+  "number": 42320,
+  "kind": "issue",
+  "title": "Setup position adjustment: a refused first adjustment leaves an empty customer pair package installed",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-20T04:59:35Z",
+  "updated_at": "2026-12-20T06:51:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42320",
+  "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAk4dRYBeTcaCUFZE1f\n\nFiling gate: ① · Source: fleet · Found: contract review of PR #42294 (#42202), record 7880396495, notes N3 and N1 · Parent: #41276\n\n## 维护者速读\n- **问题**：给一个还没有客户配对包的应用做第一次岗位调整时，服务器先装好空的配对包，再判断这次调整；如果调整被拒，空配对包留在环境里。页面本来在读之前也会确保配对包存在，所以用户看不出差别，但服务器的「拒绝即不写」不完全成立。\n- **本卡做**：被拒的第一次调整不留下配对包（先判断再确保，或拒绝时撤回）。顺带改正路由台账里这个入口的注释：它引用的测试文件已不存在。\n\n## Where\n- N3: the Setup position adjustment door (`packages/runtime/src/domains/position-adjustment.ts`, PR #42294) ensures the pair before the write; the row's gate (`packages/metadata-protocol/src/protocol-position-adjustment-write.ts` / `-judge.ts`) judges inside the write. Check whether the permission-set door (`packages/runtime/src/domains/permission-set-adjustment.ts`) has the same order, and cover both if so.\n- N1: `packages/runtime/src/route-ledger.ts`, the note for the new door says \"Pinned in `domains/position-adjustment.test.ts`\"; claim amendment 7879128972 dropped that file. Point it at the real-server pin it names next.\n\n## Acceptance\n- Over HTTP on a real server: for an app with no pair, a first adjustment the gate refuses answers its refusal and leaves no pair package installed; an accepted one installs the pair and the row.\n- Save again, delete, restore behave as today.\n- The route ledger note names a test that exists.\n\nClause-②: no · Metadata-protocol: none.\nBlocked-by: #42202\nReader who acts: zone hy-access of seat repo:objectstack@huangyiirene.\nDedupe: searched `empty pair refused adjustment`, `ensure pair before write`: 0 open.\nGrade: priority:p3, residue with no user-visible effect today (the page ensures the pair anyway).\nIf-never-done: wrong-data — an app's environment can hold an empty customer pair package from a request the server refused."
+}

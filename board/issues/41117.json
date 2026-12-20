@@ -2,8 +2,8 @@
   "number": 41117,
   "kind": "issue",
   "title": "Agent disable switch: address an agent by its package when two packages hold one name",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,19 +13,24 @@
   "labels": [
     "area:ai",
     "domain:server",
-    "pm:blocked",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-12T18:41:35Z",
-  "updated_at": "2026-12-14T13:26:30Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T07:44:37Z",
+  "closed_at": "2026-12-20T07:43:40Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41117",
-  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcTVWF9UDQcb6CXxvcp\n\nFiling gate: ② review follow-up with a named location — contract review 7657611444 on PR #41103 (#41034), S2, by repo:objectstack@os-bob. Grade: `area:ai` · Feature · p2 (same as #41034) · evidence: reading of main and the PR head.\nIf-never-done: customer-visible — an agent name held by two installed packages cannot be switched off one package at a time, and one reachable sequence leaves both off with switch-on answering 409.\nBlocked-by: #41034\n\n## 维护者速读\n- 是什么：两个安装包里有同名的 AI 员工时，统一停用开关只能按名字一刀切，不能单独停其中一个；某些操作顺序下两个都会被停掉、而且开不回来。\n- 为什么：ADR-0164 第 4 点说「可一键停用」没有例外；#41103 先按名字做了开关，并在文档和验收说明里写明这个限制。\n- 要你做什么：无。要在 cloud 的运行入口读取开关之前做完。\n\n## Asked\n- A `(package, name)` ledger row for `agent` (precedent: `permission` and `webhook` got theirs in their ADR-0150 changes).\n- A `?package=` address on the catalog activation door for `agent`, so the 409 \"address it by its package\" (`packageScopedRefusalMessage`) points at an address the door accepts.\n- A package parameter on the reader (`agentSwitchedOff` / `readDisabledAgentNames` in `packages/core/src/ai/agent-activation.ts`), additive.\n- Pins: two packages holding one name switch independently; the stuck sequence in the review (disable B, switch off while A serves, enable B) no longer leaves both off.\n- Due before cloud's consult point ships (cloud half on #37457).\n\nRe-check: `git grep -n \"NAMESPACE_SCOPED_BARE_NAME_TYPES\" -- packages/metadata-core/src/package-scoped-resolution.ts`\nResponsibility: platform code in objectstack (runtime catalog activation door + core reader) · no platform path covers it · admins with two packages shipping one agent name"
+  "body": "repo:objectstack#8 · sunhaolin · session_017xRBcTVWF9UDQcb6CXxvcp\n\nFiling gate: ② review follow-up with a named location — contract review 7657611444 on PR #41103 (#41034), S2, by repo:objectstack@os-bob. Grade: `area:ai` · Feature · p2 (same as #41034) · evidence: reading of main and the PR head.\nIf-never-done: customer-visible — an agent name held by two installed packages cannot be switched off one package at a time, and one reachable sequence leaves both off with switch-on answering 409.\nUnblocked 2026-12-20 (was `Blocked-by: #41034`): the framework half this card depends on landed in PR #41103 and PR #42225; the rest of #41034 is the cloud console half, with the cloud seat, and does not block this card.\n\n## 维护者速读\n- 是什么：两个安装包里有同名的 AI 员工时，统一停用开关只能按名字一刀切，不能单独停其中一个；某些操作顺序下两个都会被停掉、而且开不回来。\n- 为什么：ADR-0164 第 4 点说「可一键停用」没有例外；#41103 先按名字做了开关，并在文档和验收说明里写明这个限制。\n- 要你做什么：无。要在 cloud 的运行入口读取开关之前做完。\n\n## Asked\n- A `(package, name)` ledger row for `agent` (precedent: `permission` and `webhook` got theirs in their ADR-0150 changes).\n- A `?package=` address on the catalog activation door for `agent`, so the 409 \"address it by its package\" (`packageScopedRefusalMessage`) points at an address the door accepts.\n- A package parameter on the reader (`agentSwitchedOff` / `readDisabledAgentNames` in `packages/core/src/ai/agent-activation.ts`), additive.\n- Pins: two packages holding one name switch independently; the stuck sequence in the review (disable B, switch off while A serves, enable B) no longer leaves both off.\n- Due before cloud's consult point ships (cloud half on #37457).\n\nRe-check: `git grep -n \"NAMESPACE_SCOPED_BARE_NAME_TYPES\" -- packages/metadata-core/src/package-scoped-resolution.ts`\nResponsibility: platform code in objectstack (runtime catalog activation door + core reader) · no platform path covers it · admins with two packages shipping one agent name\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czza5qEUKE2dZyGwfv -->\n"
 }

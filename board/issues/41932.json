@@ -2,8 +2,8 @@
   "number": 41932,
   "kind": "issue",
   "title": "Admin Create User drops the phone number: the 200 echoes it, sys_user.phone_number stays null, and a phone-only user can never sign in",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,21 @@
   "labels": [
     "area:data",
     "domain:server",
-    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [
-    "os-tesla"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T06:56:37Z",
-  "updated_at": "2026-12-20T02:10:54Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T03:29:19Z",
+  "closed_at": "2026-12-20T02:39:27Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41932",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ① (product defect with a reproduction) · Source: fleet (live run of the `unpinned` checklist population, card #41850)\nQA-run: #41923 (full evidence chain); extracted at close-out per RUNNER's extraction obligation.\nGrade: area:data · Bug · Severe (a value the admin entered is not stored though the answer echoes it) · administrators creating users, often · measured, 4 repros and the stored row read → priority:p1\nReader: triage first-touch confirms area, type and grade; then the area's seat dispatches a card thread.\nDedupe: `phone_number create-user null` (open and closed issues) → 8 hits; none open on this mechanism (closed precedents are named below where relevant).\n\n## Business reason\nAn administrator who creates a user with a phone number sees it accepted, but the number is not stored, so phone sign-in for that user never works.\n\n## Finding\nQA-source: the qa-run record of this unit · identity-auth.phone-signin-surfaces · acceptance[2] (a created phone user PERSISTS the number)\n\nEnvironment: showcase, framework ce0c0e20, `objectstack dev --no-compile --seed-admin` with OS_AUTH_PHONE_NUMBER_ENABLED=true (GET /api/v1/auth/config answers features.phoneNumber true).\n\nReproduction (admin session, fresh DB):\n1. POST /api/v1/auth/admin/create-user body {\"email\": \"phone2@example.test\", \"name\": \"Phone Two\", \"phoneNumber\": \"+8613700137000\", \"password\": \"a long password\"}. Answers 200 with data.user.phoneNumber \"+8613700137000\".\n2. GET /api/v1/data/sys_user with filter {\"email\": \"phone2@example.test\"}. Expected phone_number \"+8613700137000\". Actual phone_number null (the SQLite sys_user row also holds NULL).\n3. Phone-only variant: POST /api/v1/auth/admin/create-user {\"name\": \"Phone Only\", \"phoneNumber\": \"+8613600136000\", \"password\": \"a long password\"}. Answers 200 with a placeholder email and the phone echoed; the stored phone_number is null, and POST /api/v1/auth/sign-in/phone-number {phoneNumber, password} answers 401 INVALID_PHONE_NUMBER_OR_PASSWORD. The account has no way in.\n4. The console's Setup, Users, Create User dialog (POST /api/v1/actions/sys_user/create_user) does the same: its 'User Created' dialog shows the phone number, which is the response echo, while the row stores null.\n\nReproduced four times (one UI, three API) on one boot.\n\nMechanism (read, not proven):\n- packages/plugins/plugin-auth/src/admin-user-endpoints.ts:901-910 passes the number to better-auth's admin createUser as `data: { phoneNumber }`, and better-auth 1.7.29 spreads `data` into internalAdapter.createUser, so the value reaches the adapter.\n- packages/platform-objects/src/identity/sys-user.object.ts:1595-1598 declares sys_user.phone_number `readonly: true`. The engine's static readonly strip on insert (packages/objectql/src/engine-validate.ts, the staticReadonlyCreateStrip block around lines 228-304) is the likely drop point. packages/plugins/plugin-auth/src/sys-user-writable-fields.ts:33-35 records the same trap for `locale`: \"otherwise the engine strips the value before the guard can admit it\". The boot log has no line about the drop.\n- admin-user-endpoints.ts:1000-1005 builds the response's phoneNumber from the request, not from the stored row, which is why the 200 and the dialog look successful.\n\nExpected vs actual: expected the number stored in sys_user.phone_number and phone+password sign-in working for the created user. Actual: the number is silently discarded, the response and dialog echo it, and a phone-only user is created with no usable sign-in.\n\nDedupe words: phone_number, create-user, readonly strip, phoneNumber plugin, admin create"

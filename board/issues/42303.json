@@ -1,0 +1,31 @@
+{
+  "number": 42303,
+  "kind": "issue",
+  "title": "Batch: build-time lint checks clean-up (10 p3 cards)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:devx",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-20T03:50:17Z",
+  "updated_at": "2026-12-20T04:29:45Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42303",
+  "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcTdLmrQo5V7L4h7BWu\n\nFiling gate: ③ maintainer direct order — 「都按你的推荐」 (sunhaolin, project thread, 2026-12-20T03:21Z, on the p3 business-value brief §7.2: batch the internal clean-up cards) · Type: Task · Grade: priority:p3\n\nSource: maintainer ruling (sunhaolin, 2026-12-20, project thread, verbatim 「都按你的推荐」) on the p3 business-value brief section 7.2: internal clean-up p3 cards are done in batches instead of one dispatch each, because dispatching each costs more than fixing it. Report: business-value review of all open p3 cards (2026-12-20).\n\n## How this batch works\n- A seat claims this card and works the members in the order below, one PR per natural surface (several members per PR where files allow). Each PR closes the members it fixes.\n- Members stay `pm:queue`. Before building one, read it again: if another seat has claimed it since, skip it.\n- Only members that were `pm:queue` when this card was filed are listed. `pm:dispatched` / `pm:blocked` cards and every `area:package` card are left out on purpose: the package zone keeps working its own cards (the brief says not to freeze that group).\n- Done when every member is closed or explicitly handed back with a reason.\n\n## Why it matters\nThese let an author find a mistake at build time instead of after publish or at run time. Second clean-up batch, after the skills and docs batch.\n\n## Members, in order\n- [ ] #41977 os build passes created_at arithmetic that publish refuses (author learns only at deploy: first)\n- [ ] #41981 ordering exception for created_at / updated_at arithmetic at both doors\n- [ ] #41980 measure: can a before-create flow condition read created_at null\n- [ ] #41954 retyping into a reference does not re-judge hook conditions\n- [ ] #41999 optMap / optFlatMap binder refused as unbound root\n- [ ] #41514 option-label refusal leftovers after #40293\n- [ ] #41811 navigation API binding face accepted but ignored\n- [ ] #37397 transferBehavior 'cascade' refused at the runtime publish gate too\n- [ ] #40481 meta 503 for an inherited member type name\n- [ ] #41394 objectui dev-build visibility advisory wrong on `hidden`"
+}

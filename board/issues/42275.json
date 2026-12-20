@@ -2,9 +2,9 @@
   "number": 42275,
   "kind": "pull_request",
   "title": "docs(adr): ADR-0156 D3 amendment — a door may remember the validator it last issued to a caller, and no body",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -12,6 +12,7 @@
   },
   "labels": [
     "documentation",
+    "pm:awaiting-merge",
     "size/s",
     "skip-changeset"
   ],
@@ -21,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-20T02:00:19Z",
-  "updated_at": "2026-12-20T02:01:27Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 0,
+  "updated_at": "2026-12-20T07:08:46Z",
+  "closed_at": "2026-12-20T07:08:44Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-20T07:08:44Z",
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/42275",
   "body": "Part of #42127 — this is the first of the ruled changes, the ADR text alone. The translation service's change counter, the reading before the bundle door change, the memo on the bundle door, and the list, item and translations doors stay open on the card.\n\nClause-②: no (the validator rule on the wire is unchanged by ruling, ADR-0156 D2 stands; D3 is amended in process only). Contract L2 is owed for the ADR text via the seat.\nClaims: #42127 claim 7878200034 names `claude/issue-42127-wip`.\nMetadata-protocol: none\nRuling-ref: 2026-12-19 · maintainer, decision card in the project decision thread · 「指纹不变,只记上次结果」 · ruling record comment 7867418931 on the card; confirmed 2026-12-20 「照做,大应用为尺并补测」 · ruling record comment 7877948308 on the card\n\n## 维护者速读\n\n- 用户能看到什么变化:用户无感;这次只修订一份内部设计规则,不改任何程序,要等后面几次改动落地,刷新页面时「元数据没变」的回答才会变快。\n- 为什么做:属于「元数据刷新提速」这项工作,替每位登录用户解决每次刷新都把整份菜单和字段定义白算一遍的问题;规则里原先写着「按人缓存要等新裁决」,你已裁「指纹不变,只记上次结果」,先把它写进规则,后面的程序改动才有依据。\n- 出错会怎样:这份规则若写错,照它做的后续改动可能让某个人在几分钟内继续看到自己的旧菜单,不会看到别人的;本次修订可以直接撤回,撤回后线上没有任何变化,只是后续改动停工。\n- 要你做什么:审阅这份规则修订,批准后由席位合并。\n\n## What changes\n\nOne file, `docs/adr/0156-compiled-metadata-answer-cache-every-source-counts-its-own-changes.md`, +46 / -2. No code, no generated file.\n\n- **Header**: one `Amended 2026-12-20` line under the unchanged `Status` line. It quotes both rulings, says which sections move, and says that D1, D2, D4, D5, D6 and D8 read as accepted.\n- **Context**: a dated subsection with the readings taken after the caller-independent cache landed: staging (a bundle `304` at 239–287 ms alone, 1.5–2.2 s in the twelve-read reload wave) and the local profile on `main` at `0ad8a6b1` for an 849,514 B and a 47,599 B bundle.\n- **D3**: the two accepted paragraphs stay, each with a dated pointer. An amendment block is added. A door may keep, in process and per caller, the validator it last issued, the change stamp that answer was built under, and the entry's age, and no body. A matching `If-None-Match` under an unmoved stamp is answered `304` without building, masking or hashing. Seven bounds follow: the published validator does not move; D1, D2 and D5 bind the memo; the key always carries the user; a stale entry can do only what a `304` can; every input is classified in a closed port table; the caller is resolved on every request and no identity or permission answer is cached under this record; the memo is per process.\n- **D7**: the memo's pins, as the ruling lists them.\n- **Consequences**: the order of the changes with the bundle door as first consumer, the yardstick of the second ruling (judged on a bundle of at least 700 KB, a small app's ratio reported and not judged), the reading that precedes the bundle door change, and who rewrites a door's own text.\n- **Alternatives**: the per-caller body store (put again, not taken), the validator made of counters on the wire, and leaving the `304` as it is.\n\nWhat does not change: the `Status` line is byte-identical, so the generated index `docs/adr/README.md` does not move. The ban on a per-caller answer stands and no counter goes on the wire. Nothing is published, so there is no changeset and the PR carries `skip-changeset`.\n\nRead first, by risk (all in the one file):\n\n1. D3, the bullet \"D1 and D2 bind the memo as they bind the cached part\". Three statements go past the ruling's letter: the stamp is read before the build begins; the memo shares D6's knob and at `0` none is kept (the analysis of record says \"no new knob\"); an entry outlives a bound only through D5's confirmation (the ruling says only \"age cap = the shared cache's\").\n2. D3, the bullet \"A stale entry can do only what a `304` can\". It applies ADR-0127 D1's own membership test and concludes the memo is a metadata leg, not a grants cache. The sentence on clock-driven inputs in the table bullet cites ADR-0127 D5 the same way.\n3. Consequences, the yardstick bullet: the numbers of the second ruling, restated.\n\n## Tests\n\nNo code changes, so no test was added or run, and no ablation is owed for a document.\n\n<details><summary>Gate readings at 74b8a599</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands --repo objectstack-ai/objectstack` derived 21 commands for this diff. Each was run after the commit, its exit code captured before any pipe, and all 21 exited 0.\n\n```\nRun reconciliation — 21 derived, 21 run, 0 NOT-MEASURED, 0 UNRUN.\n✓ dispatch-gates --ran: 21 derived famil(ies) accounted for — 21 run, 0 NOT-MEASURED\n✅ check-adr-links: 1476 relative link destination(s) under docs/adr/ resolve\n✅ check-adr-symbol-anchors: 5186 anchors across 170 records resolve\ncheck-adr-anchors: OK (137 anchored file(s), every governing ADR still referenced\nadr-index --report: OK — docs/adr/README.md is current, every record parsed, self-test 60 assertions green.\ncheck-nul-bytes: OK (scanned 30570 text file(s) … no raw ASCII control bytes).\n```\n\nThe four new symbol anchors (`representationEtag`, `META_COMPILE_CACHE_MAX_AGE_BOUNDS`, `registerMetaAppBundleRoute`, `translationsAnswer`) each resolve as a declaration.\n\n</details>\n\n## Acceptance notes\n\n- Text that goes past the letter of the two rulings, each a restatement of an existing decision or of the analysis of record, listed so the review can strike any of it: the stamp is read before the build and a build a counter moved under leaves no memo; the memo adds no knob and is off at `0`; D5 governs a renewal; a restart or another replica has no entry; a door that issued no validator has nothing to remember; ADR-0127 D1's membership test applied to the memo; an input that changes with the clock cannot be classified as observed by the stamp; D7's existing pins read for the memo; a door's own \"computed on every request\" text is rewritten by the change that puts the memo on that door.\n- Not filed, noted: the translations read states \"computed on every request\" as its one invariant, and a test comment on the cached item read says the same of ADR-0156 D3. Both stay true until the memo lands on those doors, and those changes rewrite them.\n- The premises of the card were re-read on `main` at `f3f0b9dd`: the four `sendMetaRepresentation` call sites still build the whole answer before a `304`, and the translation service still has no change counter.\n- `main` was at `e7114a8b` when the branch was last compared. `docs/adr/` did not move between the branch's base `f3f0b9dd` and that commit.\n\n## Verification\n\nOne command: `git diff --numstat origin/main...74b8a599`. Expected: one row, `46  2  docs/adr/0156-compiled-metadata-answer-cache-every-source-counts-its-own-changes.md`, and nothing else.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cxjywR278DDQfXSGZB)_\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxjywR278DDQfXSGZB -->\n"

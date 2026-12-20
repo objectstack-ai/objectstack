@@ -1,0 +1,33 @@
+{
+  "number": 42343,
+  "kind": "issue",
+  "title": "Queue-flake anchor: test/route-ledger-live-mount-parity.dogfood.test.ts",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "github-actions[bot]",
+    "id": 41898282,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:server",
+    "finding",
+    "pm:blocked",
+    "priority:p2",
+    "queue-flake-anchor"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-20T06:47:07Z",
+  "updated_at": "2026-12-20T07:36:56Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42343",
+  "body": "`test/route-ledger-live-mount-parity.dogfood.test.ts` has ejected **10 pull requests** from the merge\nqueue within a rolling 24 hours — **1 independent hit** once\nGitHub's speculative stacking is accounted for. This issue is the single place for\nthat conversation; it is refreshed by the merge-queue-triage workflow on every\nfurther ejection.\n\n| PR | stack | queue build |\n|---|---|---|\n| #42166 | S1 · inherited | [50595112319](https://github.com/objectstack-ai/objectstack/actions/runs/50595112319) |\n| #42239 | S1 · root | [50593581203](https://github.com/objectstack-ai/objectstack/actions/runs/50593581203) · [50590318936](https://github.com/objectstack-ai/objectstack/actions/runs/50590318936) · [50590136673](https://github.com/objectstack-ai/objectstack/actions/runs/50590136673) |\n| #42287 | S1 · inherited | [50593585832](https://github.com/objectstack-ai/objectstack/actions/runs/50593585832) · [50590419529](https://github.com/objectstack-ai/objectstack/actions/runs/50590419529) |\n| #42299 | S1 · inherited | [50593584222](https://github.com/objectstack-ai/objectstack/actions/runs/50593584222) · [50590371459](https://github.com/objectstack-ai/objectstack/actions/runs/50590371459) |\n| #42308 | S1 · inherited | [50593587621](https://github.com/objectstack-ai/objectstack/actions/runs/50593587621) · [50590746796](https://github.com/objectstack-ai/objectstack/actions/runs/50590746796) |\n| #42326 | S1 · inherited | [50593590590](https://github.com/objectstack-ai/objectstack/actions/runs/50593590590) · [50592997674](https://github.com/objectstack-ai/objectstack/actions/runs/50592997674) |\n| #42328 | S1 · inherited | [50593582585](https://github.com/objectstack-ai/objectstack/actions/runs/50593582585) · [50590320820](https://github.com/objectstack-ai/objectstack/actions/runs/50590320820) · [50590168799](https://github.com/objectstack-ai/objectstack/actions/runs/50590168799) |\n| #42329 | S1 · inherited | [50593588753](https://github.com/objectstack-ai/objectstack/actions/runs/50593588753) · [50591868309](https://github.com/objectstack-ai/objectstack/actions/runs/50591868309) |\n| #42339 | S1 · inherited | [50594768958](https://github.com/objectstack-ai/objectstack/actions/runs/50594768958) |\n| #42342 | S1 · inherited | [50595014534](https://github.com/objectstack-ai/objectstack/actions/runs/50595014534) |\n\n⚠️ **Queue depth is not evidence.** The `stack` column is read out of the queue\nbranch names: GitHub builds each queued PR on top of the previous entry, so a\nbuild whose BASE chain reaches another victim's queue HEAD (directly, or through\ngreen groups queued between them) contains that victim's tree by construction.\nA single deterministic break therefore ejects every PR\nbehind it, and the raw victim count climbs with QUEUE DEPTH until the owner\nlands a fix. Start with the root above; an `inherited` row is a bystander until shown otherwise.\n\n**This issue is a NAME, not a diagnosis.** The workflow that files it reads the\nfailing test file path out of the job logs and counts PRs; it does not\nknow whether this is a flake, a load/timing cliff, a semantic conflict between\nqueued PRs, or a real regression, and it does not act on any of those. No test is\nskipped, quarantined or re-queued by it, and no PR is labelled by it — weakening\na gate stays a human act.\n\nWhat to do with it: read one victim PR's triage comment for the failure REASON\nline beside the FAIL line (a timeout and an assertion are the same FAIL line and\nopposite diagnoses), decide the cause, and close this issue with the fix or with\nthe reason it is not one.\n\nA later queue build that went green on the same `main` is a control only if its\naffected-only selection ran the failing package; a green group that never selected\nit carried the same tree without testing it.\n\nLast refreshed by queue build [50595112319](https://github.com/objectstack-ai/objectstack/actions/runs/50595112319) (PR #42166).\n\n---\n_Filed by the merge-queue-triage workflow (#4859, aggregation #10128)._\n\n<!-- queue-signature-anchor:test/route-ledger-live-mount-parity.dogfood.test.ts -->"
+}

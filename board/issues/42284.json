@@ -1,0 +1,31 @@
+{
+  "number": 42284,
+  "kind": "issue",
+  "title": "MCP aggregate_records: the tool description does not mention withheldFields, which its refusals now carry",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:ai",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-20T02:59:12Z",
+  "updated_at": "2026-12-20T03:19:55Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42284",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czza5qEUKE2dZyGwfv\n\nFound in the CONTRACT_REVIEW_TIER L2 review of PR #42257 (#42105), nit N2 of record 7877164343, carried as a follow-up on L1-a's word (7878290855 round); left out of that PR.\n\nIf-never-done: agent-facing — an agent that reads only the `aggregate_records` tool description does not learn that a refusal may name `withheldFields`; the note beside the member still explains it, so nothing is mis-answered.\n\n## 维护者速读\n\nPR #42257 之后，`aggregate_records` 的 403 拒绝里也可能带 `withheldFields`(字段级权限对调用者隐藏的字段)，但这个工具的描述里没有写，只有 `query_records` 和 `get_record` 写了。补一行描述即可，不改行为。\n\n## What\n\n- `packages/mcp/src/mcp-http-tools.ts`: `query_records` and `get_record` carry `WITHHELD_FIELDS_DESCRIPTION` in their tool descriptions; `aggregate_records` does not, although after PR #42257 its 403 refusal may carry `withheldFields` / `withheldFieldsNote`.\n- Add the same description sentence (or an aggregate-specific variant) to `aggregate_records`; pin it beside the existing description pins.\n\nRe-check: `grep -n \"WITHHELD_FIELDS_DESCRIPTION\" packages/mcp/src/mcp-http-tools.ts` on main after PR #42257 — the aggregate tool's description has no hit.\nSize: XS."
+}

@@ -1,0 +1,37 @@
+{
+  "number": 42280,
+  "kind": "pull_request",
+  "title": "feat(rest): rule ?object= on /meta/permission_extension by its own objects keys, like permission",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T02:45:23Z",
+  "updated_at": "2026-12-20T05:28:49Z",
+  "closed_at": "2026-12-20T05:28:47Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T05:28:47Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42280",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsCxvqGvhjTLaH9iY7NWfyHr)_\nFixes #42067\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:管理员或智能体按对象筛选权限集调整列表时,只看到动了该对象(或通配全部对象)的调整,而不是全部调整。\n- 为什么做:补齐元数据列表按对象筛选的最后一个权限类缺口,让权限集调整与权限集本身按同一规则筛选。\n- 出错会怎样:筛选结果可能漏掉或多出某条调整,只影响列表展示,不改任何权限;撤回本次改动即恢复为返回全部。\n- 要你做什么:无\n\n## What changes\n\n- `packages/rest/src/meta-list-object-filter.ts`: `permission_extension` moves out of `META_LIST_OBJECT_FILTER_UNRULED` into `META_LIST_OBJECT_STATEMENTS`, read exactly as `permission`: `statementOf(objectsRecordKeys(item))`, so the keys of the adjustment's own `objects` record are the objects it states and a `'*'` key is the wildcard. Read off the listed item alone; the set it names in `extend` is not read (the seat's option B on the card). Doc comments updated (module header, the STATEMENTS bullet list, the UNRULED list loses its `permission_extension` bullet).\n- Consequence on the wire: `GET /api/v1/meta/permission_extension?object=NAME` (and `/meta/permission_extensions?object=NAME`) now narrows; `?object=` (empty) and `?object[]=` are refused `400 VALIDATION_ERROR` as on every filtered list; `?id=` stays refused as before. The refused types' `filter-not-served` sentence now lists `permission_extension` among the lists that serve the filter.\n- `packages/rest/src/meta-list-object-filter-39708.test.ts`: STORE rows for `permission_extension` (one adjusting `lead`, one whose set name differs from the object it adjusts and adjusts `account`, one `'*'`, one with no `objects`), the type added to `EXPECTED` and to the statement-reader `READS` table, the \"ruled seven\" pins renamed to eight, and reader unit cases (no `objects` states nothing; `'*'` among keys is the wildcard). The class guard's `schemaOf` now resolves `PermissionExtensionSchema` (the type has no `getMetadataTypeSchema` entry), so the READS check walks the real schema.\n- `.changeset/permission-extension-object-filter.md`: `@objectstack/rest` patch.\n\n## Tests\n\n<details><summary>Targeted file, full package, typecheck, runtime parity, ablation (head 8e802e57)</summary>\n\n- `pnpm --filter @objectstack/rest exec vitest run --maxWorkers=2 src/meta-list-object-filter-39708.test.ts`: `Tests 152 passed (152)`, VERDICT command-exit 0.\n- `pnpm --filter @objectstack/rest exec vitest run --maxWorkers=2` (whole package): `Test Files 473 passed (473)`, `Tests 10202 passed | 377 skipped (10579)`, VERDICT command-exit 0.\n- `pnpm --filter @objectstack/rest typecheck`: exit 0 (`check:test-typecheck: OK`).\n- `pnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/domains/meta-list-projection-parity.test.ts` (after building the runtime closure): `Tests 2118 passed (2118)`, exit 0; the runtime dispatcher answers `permission_extension?object=` as `RestServer` does.\n- Ablation: restored `meta-list-object-filter.ts` to origin/main with the new test file in place: 5 red (`ruled eight`, the `permission_extension` narrowing pin, its empty/bracketed refusal pin, the READS schema check, the reader unit case), 148 green; source restored, 152 green.\n\n</details>\n\n## Acceptance notes\n\n- Out of surface, left stale on purpose (held by #42057): `packages/rest/src/meta-item-read-gate.ts` (~L5204-5206) lists the seven statement types; it comes by Claim amendment once #42057 narrows or lands. Its behaviour is unchanged by this PR.\n- Claim amendment 1 (7878941167) added `packages/runtime/src/domains/meta-list-projection-parity.test.ts`: c03afb9b rewords its two comments that called `permission_extension` unruled (comment-only; the parity test was green at 8e802e57 with this change).\n- `Clause-②: no`: the accepted query set is unchanged (`object` was already admitted on this list); only the answer to an admitted parameter narrows. No export name or type changes; `META_LIST_OBJECT_STATEMENTS` gains a key and `META_LIST_OBJECT_FILTER_UNRULED` loses one.\n\n## Verification\n\nRead first: `packages/rest/src/meta-list-object-filter.ts` (the `permission_extension` reader line in `META_LIST_OBJECT_STATEMENTS` and the UNRULED set), then the `EXPECTED.permission_extension` row in the test.\n\nTwo-minute check: `pnpm --filter @objectstack/rest exec vitest run src/meta-list-object-filter-39708.test.ts -t permission_extension` → the narrowing pin passes: `?object=account` answers `crm_sales_user` and `admin_all`, not `lead_editor`.\n\nLocal gates (derived by `dispatch-gates.mjs`, 70 families at 8e802e57): 68 run, all exit 0; NOT MEASURED: `check:changeset-gate-self-tests` (exit 124, per-gate 300 s timeout), `check:dual-build-cjs-loads` (exit 3, PREREQUISITE NOT MET: needs every package's dist). Both are CI's.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcVkbegzMgdNFoXchNL\n\n<!-- signed: repo:objectstack@sunhaolin · sunhaolin · session_017xRBcVkbegzMgdNFoXchNL -->\n"
+}

@@ -2,8 +2,8 @@
   "number": 31433,
   "kind": "issue",
   "title": "[PM seat] qa — ⏳ vacant · os-justin clocked out 2026-12-09 · handed to the os-bill seat (#38907 test 2)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -11,19 +11,22 @@
     "type": "Bot"
   },
   "labels": [
+    "lean-close",
     "pm:seat"
   ],
-  "assignees": [
-    "os-justin"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": null,
   "created_at": "2026-11-08T07:51:42Z",
-  "updated_at": "2026-12-09T20:02:42Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T06:55:59Z",
+  "closed_at": "2026-12-20T06:55:59Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 21,
+  "comments": 22,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/31433",
   "body": "qa#1 · os-justin · session_01QSeKYp98izdK2kx45WYkvk\n\n⚠️ **Seat stub.** Job description: `.claude/skills/pm-dispatch/references/lanes/qa.md` and the `checklist-test` skill §4–§6 (⛔ not copied here). This is **`qa` seat 1**, held together with `eval#1` (#33468) as the **verification seat** (#34632 D6-A: one seat, two charters).\n\n<sub>Refreshed 2026-12-09T20:01Z (clock-out).</sub>\n\n## Current PM — ⏳ vacant\n\n- **Clocked out** 2026-12-09T20:01Z on the maintainer's word 「qa 也交接给 bill，让他跑」. The brief is the latest comment on this post. In flight: #38907 test 2 (the Tier 1 rerun on the latest main, runner B first), released for the os-bill seat.\n- Previous holder: `session_01QSeKYp98izdK2kx45WYkvk` (os-justin). The eval charter (#33468) is vacant too, handed to the same seat.\n\n## Standing orders\n\n- **Ruling #34632** (comment 6943105103, 「全部 A，D4 加每日上限」): D2-A self-start on a new release tag (smoke), every child of an un-paused epic closed (milestone acceptance), and a weekly routine round. D6-A: one verification seat, two charter files.\n- The scenario half of each routine round: the `starter` cards, `--modes scratch --packages workspace`. 「可以开云卡」.\n- Prerelease tags are not ruled to trigger this seat's release smoke (7296725204).\n\n## Owed\n\n- See the clock-out brief (latest comment): #38907 test 2, test 7 after publish, the GA-day checks on #39848 and #39810, and #37593 on `retest-owed.mjs`.\n\n## Hot-file serial queue\n\n- None: this seat writes no code and opens no product PR.\n\n## Notes\n\n- Write path: the relay (`issue-create.mjs`, `post-stamped.mjs`, `close-cards.mjs`, `fleet-write/dispatch.mjs`). ⛔ No GitHub MCP writes.\n- Runner lessons:\n  - One cloud session per 16–23 checklist items.\n  - `source_revision` refuses a short sha.\n  - A scenario runner in Accept-edits mode waits on a permission prompt for every `send_message`.\n  - A `qa-run` record lists every item on its own line, id first.\n  - The skill-evals guard `--max-utilization 0.9` stops a round near the subscription's 7-day cap.\n  - With `--packages workspace`, don't start a second run while the first is packing: the pack rebuilds `dist`, and the second run fails with `ERR_MODULE_NOT_FOUND`. Start it once the first log prints `packages: workspace @ …`.\n\n"

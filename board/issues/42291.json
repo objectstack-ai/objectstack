@@ -1,0 +1,33 @@
+{
+  "number": 42291,
+  "kind": "issue",
+  "title": "Runtime dispatcher's object read skips the metadata read advisor when protocolFirst is false",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-20T03:22:36Z",
+  "updated_at": "2026-12-20T07:54:06Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42291",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nSource: fleet · card #42072 (PR #42282), contract review 7879659615 S1, relayed by its card thread\nIf-never-done: blocks #42072 — the advisor contract promises REST and the dispatcher answer the by-name read alike; the dispatcher's object branch does not, so a future advisor for objects would be silent on one transport.\n\n## What\n`IMetadataReadAdvisor` (spec) says: \"Over REST and the runtime dispatcher the by-name read (active and draft alike) … hand them\". In `packages/runtime/src/domains/meta.ts`, the object branch answers from the registry when `protocolFirst` is false and never asks the read advisor; the REST door does ask it.\n\nReach today: no measured wrong answer on a public door, because the only live advisor lists only `skill`. This is a transport-parity gap that becomes visible as soon as an advisor covers objects.\n\n## Done when\n- The dispatcher's object read asks the read advisor on the registry-first arm too, so both transports return the same advisories for the same item and locales.\n- A pin reads one object by name over REST and over the dispatcher with an advisor that lists `object`, and compares the advisories.\n\nDedupe words: dispatcher object read registry read advisor; protocolFirst getMetaItem advisor; metadata-read-advisor object transport parity."
+}

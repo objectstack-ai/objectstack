@@ -1,0 +1,38 @@
+{
+  "number": 42312,
+  "kind": "pull_request",
+  "title": "fix(rest): record-sharing routes honour the object's API exposure (#42205)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T04:20:54Z",
+  "updated_at": "2026-12-20T06:45:06Z",
+  "closed_at": "2026-12-20T06:42:25Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-20T06:42:25Z",
+  "comments": 10,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42312",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #42205\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: none — skills/** already teaches that `enable.apiEnabled: false` closes an object's auto-generated routes (objectstack-api SKILL.md line 41, objectstack-platform references/operations.md line 213: \"Adapter 404s on auto-generated routes\"); objectstack-data's SKILL.md and rules/security.md do not mention it. This PR makes the record-sharing routes keep that sentence, so no skill text changes\n\n## 维护者速读\n\n- 对象作者把某个对象关掉 API 后,记录共享的查看、授予、撤销接口也跟着拒绝了;之前只有记录本身的接口会拒。\n- 落地审核发现的漏口:作者声明\"不对外开放\"的对象,共享接口仍然照常应答。\n- 只影响作者已关闭 API 的对象;若有人依赖这条漏口,会收到\"对象未开放\"的拒绝,撤回本改动即可恢复。\n- 无。\n\n## What changes\n\n- `packages/rest/src/sharing-routes.ts`: the three record-sharing routes (`GET`/`POST {basePath}/data/:object/:id/shares`, `DELETE …/shares/:shareId`) now ask `enforceApiAccess` (the gate every other `/data/:object…` route asks, whose verdict is the spec's `apiExposureDenialReason`) after the auth floor and before the sharing service is resolved. List asks `get`; grant and revoke ask `update`, the operation the change-owner routes ask for an access change. `SharingRouteHost` gains `resolveProtocol` and `enforceApiAccess` (closures onto the server, as the other hosts carry them). The gate writes into a capturing response and its verdict is re-dressed through this family's one emitter, `respondError`, so the refusals sit at the nested ADR-0112 D5 position like every other refusal of the family (`error.code`; `object` and the 405's `allowed` in `error.details`). The gate also carries the API-key management rule, so a grant or revoke on `sys_api_key` from a caller an API key admitted answers 403 `PERMISSION_DENIED`, as every other `/data` write does. A protocol that cannot be resolved answers 501 (the status main gave that deployment) and nothing is served ungated.\n- `packages/rest/src/discovery-routes.ts`: `OBJECT_DATA_ROUTE_API_GATES` gains the same three rows, so `openapi.json` leaves the routes out for an object that refuses them; the existing reconciliation case in `openapi-object-expansion-gate.test.ts` holds table and handlers together.\n- The card's alternative (keep the routes open for the console's share dialog) was not taken: with `apiEnabled: false` the record routes already refuse, so the console has no record to open a share dialog on.\n\n## Tests\n\n- New `rest-share-api-exposure.test.ts` drives the real route handlers with a spy sharing service: `apiEnabled: false` answers 404 `OBJECT_API_DISABLED` on all three and never reaches the service; no `enable` block is served (200/201/204); `apiMethods: []` answers 405 `OBJECT_API_METHOD_NOT_ALLOWED`; `apiMethods: ['get']` serves list and refuses grant/revoke; `['get','update']` serves all three.\n- Also pinned: the nested position (no flat sibling `code`), `error.details.object` and `error.details.allowed`; 403 `PERMISSION_DENIED` on grant and revoke of `sys_api_key` by an API-key caller (list still served); an unresolved protocol answering 501 on all three with the service not reached.\n- Measured red first: on the unfixed routes 8 of the 12 cases fail (the closed and deny-all objects were answered 200/201/204), which is the card's measurement at the handler level.\n- `openapi-object-expansion-gate.test.ts`: the `apiEnabled: false` case used to pin \"only the /shares routes are left\"; it now pins that nothing is left.\n\n<details><summary>Local runs (head 1b8e4bd2)</summary>\n\n- On 1b8e4bd2: `pnpm --filter @objectstack/rest typecheck` passed; every rest test file naming `shares` (28 files) passed, 1724 tests; `check:test-source-alias`, `check:route-envelope`, `check:adr-anchors`, `check:error-status-conformance` exit 0.\n- Earlier, on 60740b06: the whole rest package passed (474 files, 10213 tests, 377 skipped), and 71 of the 78 derived `dispatch-gates --commands` families exited 0; the two red ones were fixed (ADR-0087 disposition, module-top objectql import) and re-run green.\n- NOT MEASURED locally, left to CI: `check-adr-0087-registration --self-test`, `check:changeset-gate-self-tests`, `check:query-options-erasure` (local timeout); `check-plugin-teardown-shape --self-test` (shallow clone); `check:dual-build-cjs-loads` (needs every package's dist).\n\n</details>\n\n## Acceptance notes\n\n- No behaviour change for an object with no `enable` block or an unrestricted one.\n- A deployment whose protocol cannot read the object fails open, as the CRUD gate does.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/rest exec vitest run src/rest-share-api-exposure.test.ts` — 18 passed.\n\nRead first: `packages/rest/src/sharing-routes.ts` (the `refuseUnexposed` helper and its three calls), then `discovery-routes.ts` rows.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHAEYk7TRv52aUNy8H2 -->\n"
+}

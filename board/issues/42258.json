@@ -2,7 +2,7 @@
   "number": 42258,
   "kind": "pull_request",
   "title": "feat(security): the upgrade plan and the boot report list the customer's access adjustments by class",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -22,10 +22,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-19T22:16:50Z",
-  "updated_at": "2026-12-20T02:04:18Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-20T02:32:49Z",
+  "closed_at": "2026-12-20T02:32:48Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T02:32:48Z",
   "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/42258",

@@ -2,8 +2,8 @@
   "number": 42069,
   "kind": "issue",
   "title": "service-settings: the home-currency boot check reads once per organization when no currency is pinned (about 13 s at 10,000 organizations); read it in bulk",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,21 @@
     "area:data",
     "domain:server",
     "finding",
-    "pm:blocked",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-18T21:41:20Z",
-  "updated_at": "2026-12-19T11:04:47Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T06:59:53Z",
+  "closed_at": "2026-12-20T06:59:26Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42069",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nSource: fleet — follow-up 2 of 2 filed by the seat under maintainer ruling #41036 comment 7854053853 (Tesla, 2026-12-18T21:33Z, 「先合并,两处各立后续卡」); analysis 7849465219; PR #42005 (dev report 7849311245).\n\n## What happens\nWith PR #42005, a boot with the currency pinned costs 4 calls (26 ms at 10k organizations). A boot with no pin reads the recorded currency once per recorded organization: 639 ms at 1,000 organizations, 13.2 s at 10,000 (dev's timings, not re-run; no test pins the unpinned figure).\n\n## Direction\nA bulk read (one settings call over all organizations' records) so the unpinned boot costs a fixed number of calls; pin the unpinned figure in a test.\n\nRe-check: on main after #42005 merges, count the settings reads of an unpinned boot with N organizations recorded; N reads means the premise holds."

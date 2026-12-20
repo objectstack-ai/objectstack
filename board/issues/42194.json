@@ -2,8 +2,8 @@
   "number": 42194,
   "kind": "issue",
   "title": "First-run checklist dialog on a phone: the close button's focus ring covers the right edge of \"N of 4 done\"",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-19T14:14:37Z",
-  "updated_at": "2026-12-19T15:21:03Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T08:12:38Z",
+  "closed_at": "2026-12-20T08:11:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42194",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1D7dvykSdNSjhd8Yy\n\nSource: fleet · L1-b review note on PR #42156 (ACCEPT 7868489717), already on `main` before that PR.\nFiling gate: ① customer-visible defect seen in review.\nIf-never-done: customer-visible — on a phone-width viewport the first-run checklist dialog's close button, when focused, draws its focus ring over the right edge of the progress text \"N of 4 done\", so part of the count is hidden.\n\n## Facts\n- Seen during L1-b review of PR #42156 (#42130) at a phone viewport; reproduces on `main` (not introduced by that PR).\n- Surface: the first-run checklist dialog in the console (`ui/packages/app-shell`), its header row (progress text + close button).\n\n## Ask\nThe focused close button no longer overlaps the progress text at phone width (spacing or ring offset), with a narrow-viewport test or screenshot pin.\n\n## How to verify\nPhone viewport (e.g. 390 px), open the first-run checklist as an administrator, focus the close button with the keyboard: the whole \"N of 4 done\" text stays readable."

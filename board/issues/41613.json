@@ -13,18 +13,20 @@
   "labels": [
     "area:ux",
     "bug",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-16T11:26:25Z",
-  "updated_at": "2026-12-16T12:16:04Z",
+  "updated_at": "2026-12-20T07:24:15Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41613",
   "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\nFiling gate: ① product defect, reproduced · Source: fleet (L1 on PR #41595 for #41229, zone o1-ux; the ⋯ menus #41595 added show the same string)\nDedupe: searched open issues for `capabilityReadOnly`, `manage_metadata backticks`: no card.\nIf-never-done: shipped-text — a Studio reader without the capability sees a sentence with raw markdown backticks around a code name (「…需要 `manage_metadata` 能力…」), which reads as unfinished copy.\n\n## What\nStudio catalog strings in `ui/packages/i18n/src/namespaces/studio/en.ts` (6) and `zh.ts` (4) wrap the capability code in markdown backticks, e.g. `engine.edit.capabilityReadOnly`, `perm.readOnly.capability`. The surfaces that show them (capability banner, flow and permission-set ⋯ menus, read-only hints) render plain text, so the backticks appear literally. `engine.appPreview.noTypeTitle` has the same shape with `type`.\n\n## Fix\nOne family sweep over the studio namespace: no catalog string carries literal markdown backticks. Either drop them, or pass the code as an interpolation that the surface renders as an inline code chip, chosen per surface by what it can render. Add a pin that refuses a backtick in studio catalog values.\n\n## Done when\nIn a zh-CN and an en Studio, the capability banner and the ⋯ menu hints show no backtick characters."

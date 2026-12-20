@@ -1,0 +1,36 @@
+{
+  "number": 42308,
+  "kind": "pull_request",
+  "title": "fix(fields): a one-image field's re-pick button says Replace image",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T03:52:52Z",
+  "updated_at": "2026-12-20T07:43:45Z",
+  "closed_at": "2026-12-20T07:43:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T07:43:39Z",
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42308",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DJRnH1yfk2QqKJv8Qst1xxP)_\nFixes #41496\nClause-②: yes\nMetadata-protocol: none\n\n## 维护者速读\n- 上传单张图片的字段或操作参数里,选好一张图后按钮从「添加更多图片」改为「更换图片」;可多选的图片字段不变。\n- 属于界面文案打磨,替在组织设置里上传标志的管理员解决按钮许诺做不到的事。\n- 出错时最多是按钮文字不对,不影响上传本身,整个改动可直接撤回。\n- 无\n\n## What changes\n- `ImageField`: once an image is chosen, the upload button reads `fields.image.addMore` only when `multiple` is on; with `multiple` off (a one-image record field, or an action param of type `image` without `multiple`, where a new pick replaces the image) it reads the new `fields.image.replace`.\n- `@object-ui/i18n`: new leaf `fields.image.replace` in every shipped pack that carries `fields.image.addMore` (11: en, zh-Hans, zh-Hant, ja, ko, de, fr, es, pt-BR, ru, ar), one real translation each (en \"Replace image\", zh-Hans 「更换图片」). The card said four locales; the tree ships eleven with the sibling key.\n- Clause-② yes: the key widens `TranslationKeys` (`typeof en`). Measured in the built declaration closure: `ui/packages/i18n/dist/locales/en.d.ts` carries `readonly replace: \"Replace image\";` inside `fields.image`, and `TranslationKeys = typeof en` is re-exported from `dist/index.d.ts`.\n\nRead first (by risk):\n1. `ui/packages/fields/src/widgets/ImageField.tsx`: the label ternary on the upload button.\n2. `ui/packages/fields/src/widgets/ImageField.replaceLabel-41496.test.tsx`: the pin.\n3. `ui/packages/i18n/src/locales/en.ts`: the new leaf (source of `TranslationKeys`).\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/fields/src/widgets/ImageField.replaceLabel-41496.test.tsx` → 5 passed.\n\n## Tests\n<details><summary>Pin test, ablation, type-check, i18n suite (head 501023f0)</summary>\n\n- `pnpm --dir ui exec vitest run --maxWorkers=2 packages/fields/src/widgets/ImageField.replaceLabel-41496.test.tsx packages/fields/src/widgets/ImageField.imageAlt-10637.test.tsx` → `Test Files 2 passed (2)`, `Tests 15 passed (15)`.\n- Ablation: widget restored to the base, locales kept → `Tests 2 failed | 3 passed (5)` (both THE DEFECT rows fail; controls stay green); fix restored from HEAD.\n- `turbo run build --filter='@object-ui/fields^...'` (56 tasks ok) then `pnpm --filter @object-ui/fields type-check` and `pnpm --filter @object-ui/i18n type-check` → exit 0.\n- `pnpm --dir ui exec vitest run --maxWorkers=2 packages/i18n/` → `Test Files 114 passed (114)`, `Tests 1927 passed | 13 skipped`.\n- NOT MEASURED: the full `packages/fields/` suite, reason: killed by a 590s foreground limit on a contended shared box; CI Test UI runs it.\n</details>\n\n## Screenshots\n- `/mnt/project-files/seat-39410/em-polish/42308/41496-single-image-replace-1280-en.png`: live console (showcase app at head 501023f0 through the Vite console), Field Zoo record, Action Param Gallery dialog, the one-image `Cover image` param (`type: 'image'`, no `multiple`) after one image was picked; the button under the thumbnail reads \"Replace image\". Desktop 1280x800, light theme, en, scale 2. The text fits on one line in the full-width button, nothing is clipped; the multi-file `Attachments` param beside it is unchanged.\n\n## Acceptance notes\n- None out of scope.\n\n## Verification\n<details><summary>Local gate subset at 501023f0</summary>\n\n- `dispatch-gates.mjs --commands` derived 43 families; `--ran` reconciliation: `43 derived, 40 run, 3 NOT-MEASURED, 0 UNRUN` (exit 0). All 40 run exited 0.\n- NOT MEASURED (CI runs them): `check-adr-0087-registration.mjs --self-test` and `check:changeset-gate-self-tests` (240s timeout on the shared box, self-tests only), `pnpm --dir ui exec vitest run scripts/` (diff does not touch `ui/scripts`).\n- `ui` `check:new-line-citations` → `0 new citation(s)`. `check-nul-bytes` OK. `overlap-check --branch=HEAD` → `VERDICT clean` (shares locale files with #42210 and #42181, both merge cleanly).\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cxFHHM8kLjQ9zNQbKm\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxFHHM8kLjQ9zNQbKm -->"
+}

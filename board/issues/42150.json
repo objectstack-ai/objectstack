@@ -2,7 +2,7 @@
   "number": 42150,
   "kind": "pull_request",
   "title": "fix(plugin-auth)!: admin create-user and import store the phone number they were given",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -13,7 +13,6 @@
   "labels": [
     "documentation",
     "needs:dogfood-battery",
-    "pm:awaiting-merge",
     "size/l",
     "tests",
     "tooling"
@@ -24,10 +23,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-19T11:46:40Z",
-  "updated_at": "2026-12-20T02:10:54Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-20T02:48:26Z",
+  "closed_at": "2026-12-20T02:39:26Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-20T02:39:26Z",
   "comments": 11,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/42150",

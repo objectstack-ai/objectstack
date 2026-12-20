@@ -1,0 +1,37 @@
+{
+  "number": 42296,
+  "kind": "pull_request",
+  "title": "fix(lint): judge a placing field group's tableColumns, formColumns and amountField against its child",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T03:29:30Z",
+  "updated_at": "2026-12-20T04:46:24Z",
+  "closed_at": "2026-12-20T04:46:22Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T04:46:22Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42296",
+  "body": "Closes #42176\n\n## 维护者速读\n- 用户能看到什么变化:对象作者在字段分组里写错子对象字段名时,`os lint` 现在会直接报错并指出分组与错名。\n- 为什么做:此前拼错只会在记录页或表单上悄悄少一列或少一个合计。\n- 出错会怎样:只多一条作者期检查,运行时行为不变;可直接撤回。\n- 要你做什么:无。\n\n## What changes\n`related-list-column-unknown` already refused a `relatedLists[].columns` name that is no field of the child. It now also judges a placing field group (`fieldGroups[].relatedList`, `child` or `child.fk`): every `tableColumns` name, every `formColumns[].name` and `amountField`. A dotted name keeps the relationship-path resolution of the `relatedLists` check. The message names the parent, the group key and the bad name. Object extensions' `fieldGroups` are not walked (the file reads extensions' list placements only), so nothing is widened.\n\nFiles: `packages/lint/src/validate-related-list-refs.ts`, `packages/lint/src/validate-related-list-refs.test.ts`, one changeset.\n\n## Tests\n- `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2 src/validate-related-list-refs.test.ts`: 33 passed (5 new: positive and negative per key, dotted pass, unjudged-child control).\n- `pnpm --filter @objectstack/lint typecheck`: exit 0; `check:test-typecheck`: OK.\n- `check-nul-bytes`: OK.\n\n## Acceptance notes\nAuthoring check only; the runtime already drops an unknown name. No schema or parse change.\n\nClause-②: no\nMetadata-protocol: none\nSkills-docs: none\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CYnzohydt8vKrzxjxK -->"
+}

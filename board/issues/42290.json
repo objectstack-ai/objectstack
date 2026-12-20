@@ -1,0 +1,31 @@
+{
+  "number": 42290,
+  "kind": "issue",
+  "title": "The app-default reading of an object's default visibility is copied three times (runtime, metadata-protocol, cloud-connection)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-20T03:22:16Z",
+  "updated_at": "2026-12-20T04:52:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42290",
+  "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcTsTbAC6gXQbghAsZA\n\n**Source:** L1-w nit on PR #42277 (card #42266), relayed by zone s8-wf3.\n\n**Drift risk.** Once #42277 merges, the \"app default\" reading of an object's default visibility (owner's declaration, else the served object; a declared `controlled_by_parent` or custom value kept, an unset platform object `public_read_write`, anything else `private`) exists in three copies:\n- `servedSharingModelOf` in `packages/runtime/src/domains/object-default-visibility.ts` (the Setup door's `appDefault`),\n- `objectDefaultVisibilityAppDefault` in `packages/metadata-protocol/src/protocol-object-default-visibility-judge.ts` (added by #42277),\n- `servedSharingModel` in `packages/cloud-connection/src/marketplace-install-local-arrangement.ts` (added by #42277).\n\n`cloud-connection` already depends on `metadata-protocol`, so it can import the protocol copy once that is exported; the runtime copy can follow if its dependency graph allows. Same class as the `deepEqualAuthored` drift #42287 removed.\n\n**Expected.** One exported reading, the others import it, with a test that pins the three-way rule once.\n\n**Premise re-check:** `grep -rn \"servedSharingModelOf\\|objectDefaultVisibilityAppDefault\\|servedSharingModel\\b\" packages --include=*.ts` shows more than one definition.\n\nBlocked-by: #42277\n"
+}

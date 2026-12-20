@@ -1,0 +1,35 @@
+{
+  "number": 42300,
+  "kind": "pull_request",
+  "title": "docs(qa): move the attachments-storage and automation recipe package ids off the platform prefix (#41775 slice 2)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T03:48:17Z",
+  "updated_at": "2026-12-20T04:37:51Z",
+  "closed_at": "2026-12-20T04:37:49Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T04:37:49Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42300",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DQkTDtmFmro5A7Y7RaSMqRp)_\n\nPart-of #41775\nClause-②: no\nMetadata-protocol: none\nFinal head: 64c8e34a\n\n| Area recipe | Was | Now | Places |\n|---|---|---|---|\n| attachments-storage `qa-scratch-authz` | `com.objectstack.qa.attachments` | `com.qa.attachments` | 6 (install body, 4 `?package=` calls, teardown) |\n| attachments-storage `qa-media-constraints` | `com.objectstack.qa.media` | `com.qa.media` | 3 (install body, `?package=` call, teardown), plus its expect naming qa-scratch-authz's id |\n| automation `qa-flow-status-doors` | `com.objectstack.qa.automation` | `com.qa.automation` | 5 (install body, 3 `?package=` calls, teardown) + `automation.trigger-status-contract` steps[7] |\n| automation `qa-second-packaged-caller` | `com.objectstack.qa.qasub` | `com.qa.qasub` | 4 (install body, two expects, teardown) |\n\n## 维护者速读\n\n- 用户无感:只改平台测试清单里两个领域的跑测准备步骤,产品代码不动。\n- 属于平台测试清单的保鲜工作,替跑清单的测试座位解决「照准备步骤建测试包却被平台拒绝」的问题。\n- 出错只会让下一轮跑测在准备那一步多绕一次,可直接撤回,不影响任何用户。\n- 无。\n\n## What changes\n\nSlice 2 of #41775, the follow-up the slice-1 PR (#42148) left in its acceptance notes. The package doors refuse an author's package id under `com.objectstack.` with 400 (`PLATFORM_PACKAGE_ID_PREFIX` in `packages/metadata-core/src/platform-reserved-markers.ts`, judged by `protocol-package-install.ts` for `POST /api/v1/packages` and by `marketplace-install-local-plugin.ts` for install-local). Four area recipes in `attachments-storage.json` and `automation.json` still created packages under that prefix. Re-grepped at main 13a9a5f8 before editing.\n\n- Every id moves to `com.qa.*` and keeps its last segment, so a namespace derived from the id does not move (`qa-flow-status-doors` declares none). The other three declare theirs (`qa`, `qamedia`, `qasub`), and those stay too.\n- Each recipe's install-step `expect` gains one sentence saying why the id is not under `com.objectstack.`, the same sentence #42148 added to the records-forms recipes.\n- Area recipes carry no `revision` or `history`. The one item whose own text named a moved id, `automation.trigger-status-contract` (steps[7]), goes to revision 18 with a history row.\n- Left as they are, on purpose: the `qa-flow-status-doors` provenance and the trigger-status-contract revision-6 history row. Both record what a past run saw under the old id. `com.objectstack.setup` in `automation.setup-packaged-automation-board` is the platform's real Setup app id, not a QA id.\n\n## Tests\n\nAll on `64c8e34a`, the final head.\n\n<details>\n<summary>Ledger validator</summary>\n\n- `node scripts/check-platform-checklist.mjs`: exit 0. `OK — 16 areas, 472 items (456 active, 7 planned)`, `symbol anchors: 1922/1932 resolved`, `18 file floors held`.\n- `pnpm check:platform-checklist`: exit 0.\n\n</details>\n\n<details>\n<summary>Derived gate families (17), reconciled with --ran</summary>\n\nExit 0 for each: check-adr-links (scan and self-test), check-closing-keyword-parity (scan and self-test), check-comment-mask-corpus, plan-test-core-shards self-test, lint `check:doc-formula-expressions`, check:adr-anchors, check:ci-filter-parity, check:cross-package-test-inputs, check:doc-authoring, check:driver-memory-census, check:gitlink-declared, check:nul-bytes, check:platform-checklist, check:refd-timer-probe, check:watch-hint-literal. `@objectstack/formula` and `@objectstack/lint` were built first under the verify lock (VERDICT command-exit 0).\n\n`dispatch-gates --ran`: 17 derived, 17 run, 0 NOT-MEASURED, 0 UNRUN (a derived zero: every line carries its exit code).\n\n</details>\n\nNOT MEASURED: no recipe was installed on a live boot in this PR. The new ids follow the refusal source on main. CI's own families: see the PR check-runs.\n\n## Acceptance notes\n\n- `scripts/check-platform-checklist.mjs` self-test M26 uses the string `PUT /api/v1/meta/object/qa_vault?package=com.objectstack.qa.attachments` as a fixture for a URL-spelling check. It does not read the recipe, so nothing breaks. It sits outside this slice's file surface and was not edited.\n\n## Verification\n\nFiles to read first, by risk:\n1. `docs/qa/platform-checklist/areas/automation.json`: the `qa-second-packaged-caller` install-local expect, which cites a different door's source than the other three.\n2. `docs/qa/platform-checklist/areas/attachments-storage.json`: the two install-step expects.\n\nTwo-minute check: `git grep -n 'com.objectstack.qa' -- docs/qa/platform-checklist/areas/attachments-storage.json docs/qa/platform-checklist/areas/automation.json` should print three lines: the provenance and revision-6 history row named above, and the new revision-18 history row, which names the old id as \"was\".\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cz6y2As8Gc2AXsL921\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cz6y2As8Gc2AXsL921 -->\n"
+}

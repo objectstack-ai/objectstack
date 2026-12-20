@@ -1,0 +1,32 @@
+{
+  "number": 42347,
+  "kind": "pull_request",
+  "title": "fix(app-shell): separate the set names in a position's adjustment banner",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "huangyiirene"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T08:02:21Z",
+  "updated_at": "2026-12-20T08:03:51Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42347",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"huangyiirene\"} -->\n_Requested by **Irene** · [project thread](https://claude.ai/code/project/chan_01TJXtQ1tVD26ecLDZxFS67x?thread=cmsg_01TJXtQ1tVD26ecLDZxFS67xNq7Wb4mgY6szZDkiDy6tUp)_\nFixes #42319\n\nClause-②: no — UI text join only\nMetadata-protocol: none\n\n## 维护者速读\n- 设置 → 岗位 → 权限集页顶部的对比横幅，列出两个及以上新加或去掉的权限集时，名字之间现在用顿号（英文用逗号）隔开；只有一个时和原来一样。\n- 属于岗位与权限集的设置页体验收尾，替管理员解决横幅里名字连成一串、读不清的问题。\n- 出错只会影响横幅里名字之间的标点，不改任何权限数据，可直接撤回。\n- 无\n\n## What changes\n\n`PositionSetsTab.tsx` builds the adjustment banner's quoted set list with `c('ops.sep')` instead of the empty string: the same separator the save dialog (`ConfirmWriteDialog`) already uses for the same list (`, ` in en, `、` in zh-CN). No copy key is added; `ops.sep` is already in this file's copy table. A banner listing one set renders exactly as before.\n\nRead first: `ui/packages/app-shell/src/views/setup/positions/PositionSetsTab.tsx` (the one-line join in the `diffParts` block), then the new pin at the end of `SetupPositionsPage.test.tsx`.\n\n## Tests\n\nAll on head `7ccf31038b`.\n\n<details><summary>New pin (top-level describe in the existing page harness), zh-CN and en-US</summary>\n\n- two added and two removed sets: the banner reads `added “A”, “B”` / `removed “C”, “D”` (zh-CN `加了「A」、「B」` / `去了「C」、「D」`), and never the two quoted names back to back;\n- one added set reads as before, with no separator after it.\n\n`vitest run packages/app-shell/src/views/setup/positions/` (under the verify lock): 7 files, 267 tests passed.\n\n</details>\n\n<details><summary>Ablation (fix reverted on disk, pin run, fix restored)</summary>\n\nWith the join set back to the empty string: 2 failed (the two-set case in zh-CN and en-US), 2 passed (the one-set case). Received text was `与 CRM 的默认相比：加了「数据导出」「报表查看」；去了「CRM 销售用户」「CRM 经理」。…` and `Compared with the CRM default: added “数据导出”“报表查看”; removed …`. Restored with `git restore`; `git hash-object` of the file equals `HEAD:` blob `d03ce6831c`.\n\n</details>\n\n<details><summary>Typecheck and gates</summary>\n\n- `pnpm --filter @object-ui/app-shell type-check` (both `tsc --noEmit` and `tsconfig.test.json`, which compiles the test file): exit 0, 0 errors.\n- `node ui/scripts/ui-style-ratchet.mjs`: exit 0, every count at or under its baseline.\n- `node ui/scripts/check-spec-symbol-derivation.mjs`: exit 0.\n- `node scripts/pm/dispatch-gates.mjs --commands`: 38 derived commands, every one run, all exit 0, including `pnpm --dir ui exec vitest run scripts/` (175 files passed, 2 skipped; 5256 tests passed). `--ran` with exit codes: 38 derived, 38 run, 0 NOT-MEASURED.\n- `node scripts/check-platform-checklist.mjs --changed-from origin/main`: exit 0.\n- `overlap-check`: clean against origin/main, 0 open PR heads sharing the files.\n\n</details>\n\n## Screenshots\n\nLive run on a fresh showcase (own port, seeded admin), Console served from this branch's `ui/` source through the Vite dev proxy. The position \"Contributor\" was adjusted through the UI by adding \"Showcase Auditor\" and then \"Showcase Operations\" (two save dialogs). Files are on the project share under `hy-access/42319-shots/`:\n\n- `banner-en-US-desktop1440.png`: `Compared with the ObjectStack Showcase default: added “Showcase Auditor”, “Showcase Operations”. …`\n- `banner-en-US-iphone13.png`: same text, wrapped in the banner, no clipping.\n- `banner-zh-CN-desktop1440.png`: `与 ObjectStack Showcase 的默认相比：加了「示例审计员」、「示例运营」。…`\n- `banner-zh-CN-iphone13.png`: same text, wrapped, no clipping.\n\nEach was read after writing: the names are separated in both locales and both viewports, the banner sits above the set cards and nothing overlaps it.\n\n## Acceptance notes\n\n- Read-only observation, not filed: `PositionPage.tsx` builds the restore dialog's body by joining its sentences with the empty string, and the dialog renders the body as one string. In en the sentences end with a period and no trailing space, so two of them would read `…you added.Brings back…`. Not measured live; outside this card's file surface.\n\n## Verification\n\nTwo minutes: on a showcase, Setup → Positions → Contributor → Add permission set twice (any two sets), then read the violet banner: the two names are separated by `, ` (en) or `、` (zh-CN).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\n<!-- signed: repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAk4dRYBeTcaCUFZE1f -->\n"
+}

@@ -1,0 +1,36 @@
+{
+  "number": 42286,
+  "kind": "pull_request",
+  "title": "fix(console): a wrong-account sign-in restarts the direct sign-in door with prompt=login",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T03:08:16Z",
+  "updated_at": "2026-12-20T06:54:48Z",
+  "closed_at": "2026-12-20T06:54:43Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T06:54:43Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42286",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DD355jdqbX89pdzbBwVjpQq)_\n\nFixes #40667\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：在开启直连登录的环境里用错账号（不是组织成员、或邀请未接受）登录时，控制台不再停在拒绝页，而是带上「重新登录」请求回到身份提供方的登录表单，让人换账号；同一账号再被拒一次就停在拒绝页，按钮再走一次。\n- 为什么做：落实你的裁定「账号不对应该跳回登录页」，替被拒的环境用户解决换不了账号的问题。\n- 出错会怎样：最坏是用户仍停在原来的拒绝页（与今天相同）；启用了企业单点登录的部署一律保持原样，不会把原始错误页甩给浏览器；可直接撤回本改动。\n- 要你做什么：无。\n\n## What changes\n\n- `ui/apps/console/src/pages/auth/directSignIn.ts`: `decideDirectSignIn` gains a `restart` decision. A return the identity provider refused for the signed-in account (`error=access_denied` with exactly one `objectstack_error_reason` of `not_member` or `invitation_pending`) restarts the direct sign-in door with `prompt=login` instead of holding, when all of these hold:\n  - `features.directSignIn === true` (the door is mounted and resolves one provider);\n  - `features.sso !== true`: with no usable `sys_sso_provider` row the door can only start an `oidcProviders` entry, never a SAML provider (scope addition 7593184736: the door answers `prompt` on SAML with a JSON 400). This is how the page tells OIDC from SAML; it needs no new config key;\n  - the last start of the door from this tab did not already carry `prompt=login` (a tab-scoped `sessionStorage` note, written before every start). That is the loop guard: start, refusal, one restart with `prompt=login`, refusal again, hold;\n  - the tab can keep that note; a tab that cannot holds on the refusal instead of risking a loop.\n- `directSignInStartUrl` takes `{ promptLogin }` and adds `prompt=login` to the door's own query, never to the return address; the return address now also drops `objectstack_error_reason`.\n- `LoginPage.tsx` (over 1,000 lines, so it only gains calls): reads the note once on arrival, navigates on `restart` the way it does on `start`, and its retry button on a wrong-account hold sends `prompt=login`.\n- `packages/plugins/plugin-auth/src/auth-route-ledger.ts`: the `GET /api/v1/auth/sign-in/direct` note names `prompt=login` and its SAML refusal (scope addition 7593184736). Not shipped in the package's built output, so the changeset covers `@object-ui/console` only.\n\n## Tests\n\n- New `LoginPage.wrongAccountRestart-40667.test.tsx` (11 tests): both refusal codes restart with `prompt=login`; a second refusal holds and its button sends `prompt=login`; SSO usable holds and its button sends no prompt; storage that cannot keep the note holds; a plain start clears the note; controls for other reasons, other codes, no reason, and direct sign-in off.\n- Reverse verification (committed fix, on-disk mutation, restored with `git checkout HEAD`): `restart` replaced by `hold` turns 3 tests red; the unkept-note guard removed turns the storage test red.\n\n<details><summary>Readings at 56880771</summary>\n\n- `pnpm --dir ui exec vitest run --maxWorkers=2 apps/console/src/pages/auth/`: 48 files, 448 tests passed.\n- `pnpm --filter @object-ui/console run type-check`: exit 0, 0 errors; the new test file is in the program (`--listFilesOnly`).\n- `pnpm --filter @objectstack/plugin-auth exec tsc --noEmit` and the ledger test: exit 0, 10 tests passed.\n- `dispatch-gates --ran`: 75 derived, 68 run with exit 0, 7 NOT MEASURED (6 timed out on the shared box, 1 checker self-test that needs a deep clone).\n\n</details>\n\nNo screenshots: no page, block or layout is drawn differently. The page shows its existing spinner while it navigates, and its existing refusal card when it holds.\n\n## Acceptance notes\n\n- With direct sign-in off, a wrong-account refusal still lands on today's sign-in page with the refusal sentence, as before. The card names the door, so that path is unchanged here.\n- A deployment that names a SAML provider for direct sign-in while also using the platform identity provider has usable enterprise SSO, so it holds on the refusal page.\n\n## Verification\n\nRead first: `directSignIn.ts` `decideDirectSignIn` and `isWrongAccountRefusal` (the loop guard and the SAML exclusion), then the `startDirectSignIn` hunk in `LoginPage.tsx`.\n\nTwo minutes: `pnpm --dir ui exec vitest run apps/console/src/pages/auth/__tests__/LoginPage.wrongAccountRestart-40667.test.tsx` should report 11 passed.\n\nhttps://claude.ai/code/session_016WV4cw5dq8n7PMztMjDExT\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
+}

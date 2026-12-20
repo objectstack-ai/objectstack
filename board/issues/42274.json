@@ -2,8 +2,8 @@
   "number": 42274,
   "kind": "issue",
   "title": "Setup permission-set page offers the hierarchy record depths when discovery says they are enforced",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:blocked",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "huangyiirene"
+  ],
   "milestone": null,
-  "type": null,
+  "type": "Feature",
   "created_at": "2026-12-20T01:54:22Z",
-  "updated_at": "2026-12-20T02:15:03Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T08:11:26Z",
+  "closed_at": "2026-12-20T08:10:10Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42274",
   "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAk4dRYBeTcaCUFZE1f\n\nFiling gate: ① · Source: fleet · Found: seat repo:objectstack@huangyiirene, follow-up gap of PR #42224 (#41801) against #42209 · Parent: #41276\n\n## 维护者速读\n- **问题**：设置里的权限集调整页（#41801，已合并）为了保险，只给「本人」和「全组织」两个记录范围档位。#42209 会让服务器告诉页面层级档位（本人及下属 / 本部门 / 本部门及下级）是否真的生效，但页面现在不读这个标记，所以即使生效了也不会提供这些档位。\n- **本卡做**：页面读取服务器的能力标记，标记为「生效」时提供全部档位；标记缺失或为「不生效」时保持现在的保守做法。\n\n## Where\n`ui/packages/app-shell/src/views/setup/permission-sets/permissionSetAdjustment.ts` `scopeChoicesOf(current, hierarchyEnforced = false)` already lists every depth when `hierarchyEnforced` is true; no caller passes it today, so the page is fail-closed (ruling 7868917464 item 2). The read goes where the page loads its discovery. The key is the one #42209 publishes: its claim 7878565584 names `capabilities.hierarchyScopes`. Re-read the name from #42209's merged PR before building.\n\n## Acceptance\n- With the key true (a stand-in resolver on a real server), the scope selects offer all five depths, and a hierarchy depth saves and saves again.\n- With the key false or absent, the selects offer today's two depths plus the depth in force (today's pins hold).\n- A pin for each case, with an ablation; desktop and phone screenshots of the select in both states.\n\nUI only. Clause-②: no · Metadata-protocol: none.\nBlocked-by: #42209\nReader who acts: zone hy-access of seat repo:objectstack@huangyiirene.\nDedupe: searched `hierarchyEnforced`, `scopeChoicesOf`, `hierarchy depths Setup permission-set`: none open besides #42209 (the server half).\nGrade: priority:p2, the same as #41801 and #42209 (ruling 7868917464 ships them together).\nIf-never-done: customer-visible: on a deployment that enforces hierarchy depths, admins still cannot pick them in Setup."

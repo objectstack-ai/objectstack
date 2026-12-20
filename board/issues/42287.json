@@ -1,0 +1,37 @@
+{
+  "number": 42287,
+  "kind": "pull_request",
+  "title": "fix(metadata): a residual extension naming a residual picklist is not refused; one shared authored equality",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T03:11:59Z",
+  "updated_at": "2026-12-20T07:43:44Z",
+  "closed_at": "2026-12-20T07:43:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T07:43:39Z",
+  "comments": 17,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42287",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs2tW1Y2NcnoY94bKxTdnihT)_\n\nCloses #36432\n\nClause-②: yes (widening)\nMetadata-protocol: added\nSkills-docs: none — nothing under skills/ teaches the residual picklist judgement or deepEqualAuthored\n\n## 维护者速读\n\n- 用户能看到什么变化:组合栈的作者在顶层扩展对象里引用顶层选项列表时,校验、构建和启动不再误报“未被引用”;提示文案也不再声称顶层扩展不生效。\n- 为什么做:修正上一轮让顶层扩展生效后留下的误拒与过时文案,并把两份重复的“声明是否相同”判断合成一份。\n- 出错会怎样:最坏情况是本该拒绝的无人引用列表被放过,只在组合栈作者处出现,可直接撤回此改动。\n- 要你做什么:无。\n\n## What changes\n\n1. `packages/metadata/src/picklist-references.ts`: `unreferencedResidualPicklists` now counts the fields of the stack's residual top-level `objectExtensions` entries (the ones no package body carries, which the engine registers under the stack's id) as naming a residual picklist. The refusal wording no longer says a top-level `objectExtensions` entry is unregistered; a top-level copy of a body-declared object and a top-level `plugins[]` entry are still not registered, and a list only they name is still refused.\n2. `packages/cli/src/utils/picklist-references.ts`: docblock names the residual extension. `packages/cli/src/utils/picklist-references.test.ts`: the case that pinned the old refusal is now a no-refusal CONTROL, plus a case where a residual extension names one list and a second list it does not name is still refused.\n3. `deepEqualAuthored` is exported from `@objectstack/spec/shared` (docblock's internal-only line replaced), and `packages/metadata/src/plugin.ts` drops its hand copy `sameAuthoredValue` and reads the shared function. Behaviour is identical: keys holding `undefined` count as absent, depth ceiling 32, compared as not equal past it.\n4. `packages/metadata/src/picklist-references.test.ts` imports `@objectstack/metadata-fs` at module top, so the lazy load `plugin.ts` makes is paid at collection (`check:test-source-alias`).\n5. Changesets: `@objectstack/metadata` minor, `@objectstack/cli` patch (TSDoc of `picklist-references.ts` ships in `.d.ts`), `@objectstack/spec` minor (new export).\n6. `packages/objectql/src/manifest-service-residual-objects.test.ts` (claim amendment 4, 7880014920): the case that pinned the old refusal (\"refuses one that only a top-level `objectExtensions` entry names\") is now a CONTROL that boots with the list unregistered and one skip warning naming it, plus a control where a second residual list the extension does not name is still refused. Local: the file 64/64 pass; CI Test Core (9/14) red at a5a460c2 was this one case.\n\n## Generated snapshots (claim amendment 3, comment 7879571509)\n\nExporting a new symbol adds one line to each of two generated spec snapshots, landed at 4f3c1962:\n\n- `packages/spec/api-surface/shared.json` (`deepEqualAuthored (function)`)\n- `packages/spec/export-origins/shared.json` (`deepEqualAuthored` from `src/shared/deep-equal.ts`)\n\n## Tests\n\n<details><summary>Targeted tests at 260418bf (all after building the cli dependency closure and @objectstack/metadata)</summary>\n\n- `@objectstack/cli` `src/utils/picklist-references.test.ts` + `src/utils/picklist-references.boot-parity.test.ts`: 2 files, 55 passed.\n- `@objectstack/metadata` full suite: 88 files, 3015 passed. `src/picklist-references.test.ts` after the module-top import: 14 passed.\n- `@objectstack/spec` `src/conversions/conversions.test.ts`, `src/stack-compose-duplicate-entry-census.test.ts`, `src/stack-artifact-packages.test.ts` (callers of `deepEqualAuthored`): 3 files, 368 passed.\n- typecheck exit 0: `@objectstack/spec`, `@objectstack/metadata`, `@objectstack/cli`.\n- Ablation (prior round, a3c88afc): dropping residual extensions from the reference source fails the 2 new metadata cases (12 passed, 2 failed), restored.\n\n</details>\n\n## Verification\n\n<details><summary>Derived gates (dispatch-gates --commands, 103 families) at 260418bf</summary>\n\n- 94 exit 0 (the other 3 below are green at 4f3c1962).\n- exit 1 at 260418bf, cleared at 4f3c1962 (snapshots above): `check:api-surface` exit 0, `check:export-origins` exit 0, `vitest run scripts/export-origins.test.ts` exit 0 (25 passed).\n- NOT MEASURED, exit 3 prerequisite (needs a full build of other packages): `check:dual-build-cjs-loads`, `check:i18n`, `check:i18n-coverage`, `check:i18n-walk-parity`. CI runs them.\n- NOT MEASURED, timed out at 300 s: `check:changeset-gate-self-tests` (its first two self-tests passed standalone; `check-changeset-no-major --self-test` did not finish).\n- `check-plugin-teardown-shape.mjs --self-test` exits 3 on base e7114a8b too (self-test never reaches its verdict): pre-existing, unrelated.\n- `--ran` reconciliation: 103 derived, all accounted for (97 run, 6 NOT MEASURED).\n\n</details>\n\nRead first: `packages/metadata/src/picklist-references.ts` (the residual extension read into the reference source), `packages/cli/src/utils/picklist-references.test.ts` (the reversed pin), `packages/metadata/src/plugin.ts` (shared equality swap).\n\nTwo-minute check: `pnpm --filter @objectstack/cli exec vitest run src/utils/picklist-references.test.ts` shows the CONTROL case for a top-level `objectExtensions` entry passing with no refusal.\n\n## Acceptance notes\n\n- The branch is based on origin/main e7114a8b; not merged with newer main before opening.\n\nhttps://claude.ai/code/session_017xRBcVB7FXCeMYobt4xd1z\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"
+}

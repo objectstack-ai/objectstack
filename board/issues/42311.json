@@ -1,0 +1,36 @@
+{
+  "number": 42311,
+  "kind": "pull_request",
+  "title": "fix(app-shell): a landing recorded before the saved recent list arrives stays in Recent",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T04:12:25Z",
+  "updated_at": "2026-12-20T06:49:11Z",
+  "closed_at": "2026-12-20T06:49:10Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T06:49:10Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42311",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DJRnH1yfk2QqKJv8Qst1xxP)_\nFixes #42241\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化:任何人(审计员、部门管理员都一样)进入「设置」落到的用户列表,现在都会出现在侧边栏「最近使用」里,不再时有时无。\n- 为什么做:修复审计员与部门管理员落到同一页面、却只有部门管理员能在「最近使用」看到它的问题。\n- 出错会怎样:最坏是「最近使用」多显示或少显示一条访问记录,不影响数据与权限,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\n**Cause (measured, client-side, not a permission).** The recent-items provider installed the saved\nlist (`ui.recent`, read from `sys_user_preference`) exactly as the server answered it. The route a\nperson lands on is recorded as a visit as soon as it draws. When the landing drew first, the answer\nreplaced the list and wiped the visit from the screen and the browser copy, until the next visit.\nWhich came first is a race on landing speed, so it differs by role and machine, not by rule. The\nauditor's preference writes are allowed: its `ui.app.last` and `ui.recent` POSTs answer 201.\n\n**Fix** (`ui/packages/app-shell/src/context/RecentItemsProvider.tsx`): the saved list is the base, and\nthis tab's changes since it opened the list (visits, removals, a clear) are replayed on top of it.\nA visit recorded before the answer arrives stays listed and is saved with it. A replay that changes\nnothing writes nothing back, so the no-change-no-write rule (objectui#11678) holds. The changes are\nreset when the person or organization moves. The route tracker and `AppContent` are unchanged.\n\n**Live spec** (`ui/e2e/live/helpers/setup-nav-39060.ts`): the auditor row pinned the miss as measured\n(`recentOnDesktop: false`) and named this card as the way it would change. It now expects `Recent`\nfor the auditor, as for the department administrator.\n\n## Tests\n\n<details><summary>Live reproduction and fix (workspace backend + Console dev server, base 4edaa5a8)</summary>\n\nA probe (not committed) creates a fresh auditor (`setup.access` + `view_all_audit_log`, the live\nspec's set) and a fresh department administrator (`organization_admin`), opens `/apps/setup` at\n1280 x 900, and reads the sidebar 15 s later.\n\n| run | build | auditor Recent | dept admin Recent |\n|---|---|---|---|\n| cold Console server, first load | base | 0, no `ui.recent` write at all | 1 |\n| warm, normal timing (x4 fresh pairs) | base | 1 | 1 |\n| saved-list read delayed 4 s (`page.route`) | base | 0 (server got the POST, screen and browser copy show `[]`) | 0 |\n| saved-list read delayed 4 s | this PR | 1 | 1 |\n\nBoth roles land on `/apps/com.objectstack.setup/sys_user/view/all_users`. The delayed read is what\nthe cold first load did on its own: the visit came before the saved list answered.\n\nThe live desktop spec with this PR's expectation: `playwright test --config=playwright.live.config.ts\nsetup-nav-39060.spec.ts`: `9 passed (2.4m)`. That backend's auditor member already had a saved\n`ui.recent` row from the probe, so this run does not tell the old code from the new. The nightly\nis the run that does.\n\n</details>\n\n<details><summary>Unit pins: a top-level describe in RecentItemsProvider.test.tsx (objectstack#42241)</summary>\n\nFive cases, using an adapter whose `load()` answers only when the test says so:\n\n- the auditor's order: visit, then the answer. The visit stays listed, is in localStorage, and is saved.\n- the department administrator's order: the answer, then the visit. Same list.\n- a visit before the adapter is attached survives the answer and is saved.\n- a record removed before the answer is not brought back by it.\n- control: revisiting the saved head before the answer changes nothing and writes nothing.\n\n`pnpm --dir ui exec vitest run packages/app-shell/src/context/__tests__/RecentItemsProvider.test.tsx`:\n`Tests 33 passed (33)`.\nAblation, with the provider restored to base `4edaa5a8` on disk: `3 failed | 30 passed`. The three\nfailures are the auditor's order, the before-attach visit and the removal. The other two pass on\nbase, as expected. The provider was restored afterwards.\n\nEvery test file under `ui/` that names the provider, `useRecentItems` or `useTrackRouteAsRecent`\n(79 files): `Test Files 79 passed (79)`, `Tests 834 passed (834)`.\n`pnpm --filter @object-ui/app-shell run type-check` (both tsconfigs): exit 0.\n\n</details>\n\n<details><summary>Local gates (dispatch-gates, 38 derived, head 88918cae)</summary>\n\n33 families exit 0. Five are NOT MEASURED and left to CI, because this shared 4-core box was\nsaturated:\n\n- `check-adr-0087-registration --self-test`, `check:query-options-erasure`: timed out at 280 s, twice.\n- `check-comment-mask-corpus`, `check:changeset-gate-self-tests`: timed out at 280 s, once.\n- `pnpm --dir ui exec vitest run scripts/`: not attempted.\n\n`--ran` reconciliation: `38 derived famil(ies) accounted for — 33 run, 5 NOT-MEASURED`.\n\n</details>\n\n## Screenshots\n\n- 1280 x 900, light theme, auditor after the landing, this PR: the sidebar draws the `Recent`\n  group (closed by default) under Login & Security. The capture's location is in the report.\n  The block is unchanged; only whether the visit is in it changed. So the quality lines are\n  not judged.\n\n## Acceptance notes\n\n- Same race, not fixed here: `FavoritesProvider` and `FlowPaletteRecentsProvider` also install\n  the saved list as answered. A favorite starred before the answer arrives would meet the same\n  fate. Not reproduced, so not filed.\n- Observed: the console sends two shared preference reads per sign-in (`$top=206` with the\n  `ui.record.` family, then `$top=6`). The user-state adapters are attached twice. The replay is kept\n  for the whole person/organization scope, so a change made between the two reads survives\n  both. Not filed.\n- `pnpm dev` refuses to start on a partly built workspace (`check:dev-prereqs`), so the backend\n  ran as `objectstack dev --seed-admin --fresh` from the showcase directory after building its\n  closure.\n\n## Verification\n\nRead first: `RecentItemsProvider.tsx` (`replayChanges` and the hydration effect: the risk is a\nneedless write back or an entry brought back), then the new describe in `RecentItemsProvider.test.tsx`.\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/app-shell/src/context/__tests__/RecentItemsProvider.test.tsx`.\nExpect `33 passed`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
+}

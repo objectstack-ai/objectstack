@@ -1,0 +1,38 @@
+{
+  "number": 42310,
+  "kind": "pull_request",
+  "title": "fix(approvals): offer Send back only where the flow has a revise window, and word its refusal for the approver",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T03:55:43Z",
+  "updated_at": "2026-12-20T06:54:44Z",
+  "closed_at": "2026-12-20T06:54:42Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T06:54:42Z",
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42310",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsPX1YTcZYwxga4c7besc6Gn)_\n\nFixes #42272\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n审批人打开一条待审批请求时,只有流程里配置了「退回修改」分支的步骤才显示「退回修改」按钮;普通的批准/驳回流程不再显示这个点了必失败的按钮。\n属于审批流程体验,替审批人解决「按钮可点但服务端拒绝、并弹出英文开发者报错」的困扰。\n出错时最坏情况是按钮多显示或少显示:多显示时服务端照样拒绝且现在给出审批人语言的提示,数据不会错;可直接撤回此改动。\n请审核并合并。\n\n## What changes\n\nOn `main`, `approval_send_back` gated on `viewer.can_act` alone, so every current approver on every pending request was offered **Send back**. On a flow whose approval node has no `revise` out-edge (a `revise` edge is optional), the door refused it with a raw English `VALIDATION_FAILED: approval node '…' has no 'revise' out-edge …` in every language.\n\n- **The door's own check, served to the page.** New leaf module `approval-service/send-back-offer.ts`: `attachCanSendBack` serves `viewer.can_send_back`, true only where `attachViewers` served `can_act` AND `ApprovalRuns.assertReviseEdge` accepts the step (a `revise` out-edge into an `approval_revise` node). It asks that function itself, so the leaf and the door cannot drift; any refusal or unreadable flow serves `false`. Called right after `attachViewers` in `listRequests` and `loadRequest` (so `getRequest` and every write door's echoed `request`). Only rows the caller can act on are checked, at most 8 at once (`SEND_BACK_CHECKS_AT_ONCE`). `sendBack` reads its node through the same `sendBackNodeOf`.\n- **Declared and typed.** `sys_approval_request.attachedOnRead.viewer` declares `can_send_back: 'boolean'`. `ApprovalRequestRow.viewer` in `packages/spec/src/contracts/approval-service.ts` gains optional `can_send_back?: boolean`.\n- **The action reads it.** `approval_send_back.visible` is `has(record.viewer) && has(record.viewer.can_send_back) && record.viewer.can_send_back == true` (leaf-guarded, total on sparse bindings). Request info is unchanged.\n- **The refusal speaks to the approver.** `assertReviseEdge` takes an optional reader render. Both flow refusals (no revise edge; revise edge into a non-`approval_revise` node) keep their English `message` byte for byte and carry `userMessage` = `approvalSendBackUnsupported` in the reader's language, the channel the reassign and remind refusals already use. All 11 shipped packs carry it.\n\n- **Docs.** `content/docs/automation/approvals.mdx` lists `can_send_back` under the viewer block (what it means; a server that predates it does not send it) and says Send back gates on it, not on `can_act`.\n\n## Tests\n\n- `approval-revise.test.ts`: 3 new cases on the real automation engine. A no-revise flow serves `false` (get and list) and the refusal carries the English message plus `userMessage`. A revise edge into a `mark` node serves `false` and is refused the same way. A revisable flow serves `true` to the approver and `false` to the submitter, the door takes it, and the request then serves `false`. Red on `main` (`expected { got: undefined, listed: undefined } to deeply equal { got: false, listed: false }`).\n- `approval-service/send-back-offer.test.ts`: the sentence in every pack with no hole and no English in translated packs, English fallback, the error shape, the leaf rule (only `can_act` rows are asked; `current_step` fallback), and the 8-at-once bound over 30 rows.\n- `sys-approval-request-viewer.conformance.test.ts`: new caller shape (approver on a `deal_revisable` flow) on real ObjectQL + SQLite, so the battery observes both values of the new leaf through both doors.\n- `action-predicate-sparse-face.test.ts`: a null-leaf binding plus a pin that Send back opens on `can_send_back` only. `sys-approval-request.object.test.ts`: Send back reads `can_send_back`.\n- Exact-shape viewer pins in five suites gain `can_send_back: false`.\n- `packages/qa/dogfood/test/approval-override-composite-pin.dogfood.test.ts`: its exact viewer shape gains `can_send_back: false` (the override-only and submitter viewers), so this pin does not eject the PR from the merge queue the way it ejected #42147 (#42297). Ran locally: 8 passed.\n- `packages/qa/dogfood/test/send-back-route-user-message-42272.dogfood.test.ts` (L1 rework): the route end to end on a real boot. `POST /approvals/requests/:id/revise` on a flow with no revise edge answers 400, `VALIDATION_FAILED`, the English sentence kept, and a `userMessage` by `Accept-Language` (zh-CN and en); the request stays `pending`. CONTROL: a flow with a revise window serves `can_send_back: true` and the route takes the send-back. The route lives in `@objectstack/rest`, which `plugin-approvals` does not depend on, so the pin sits in dogfood. Ran locally: 2 passed.\n- Ablation: reverting the `visible` turns 2 tests red; forcing the flow check to true turns 4 red.\n\n<details><summary>Local runs (at 3c2602f4)</summary>\n\n- `pnpm --filter @objectstack/plugin-approvals exec vitest run --maxWorkers=2`: Test Files 178 passed, Tests 3231 passed.\n- `pnpm --filter @objectstack/plugin-approvals typecheck` and `pnpm --filter @objectstack/spec typecheck`: exit 0.\n- `dispatch-gates.mjs --commands`: 98 derived, 93 exit 0, 5 NOT MEASURED (`check-plugin-teardown-shape --self-test` shallow clone; `check:changeset-gate-self-tests` and `check:type-check-debt` 300 s timeout; `check:dual-build-cjs-loads` and `check:i18n` need a full build), reconciled with `--ran`.\n\n</details>\n\n## Acceptance notes\n\n- Files to read first: `approval-service/send-back-offer.ts` (the leaf and the refusal), the `approval_send_back` `visible` in `sys-approval-request.object.ts`, the `assertReviseEdge` throw sites in `approval-service/approval-runs.ts`.\n- The engine-unavailable refusal (`send-back requires the owning flow definition`) keeps no `userMessage`: it is a server condition, not the flow's shape. The leaf serves `false` there too.\n- `approval_send_back`'s `ai.description` is unchanged. An agent that still calls it on such a step gets the worded refusal.\n- Overlaps #42147 (same viewer block and the same exact-shape test pins); whichever lands second takes a mechanical rebase that keeps both leaves.\n\n## Verification\n\nTwo minutes: `pnpm --filter @objectstack/plugin-approvals exec vitest run src/approval-revise.test.ts -t 42272`. Expect 3 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcRvMuYj6h5rA25kjTn\n\n<!-- signed: repo:objectstack@sunhaolin · sunhaolin · session_017xRBcRvMuYj6h5rA25kjTn -->\n"
+}

@@ -1,0 +1,36 @@
+{
+  "number": 42327,
+  "kind": "pull_request",
+  "title": "test(cli): spell the security-catalog-overlays suite root so the scratch-root scan reads its base",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/xs",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "baozhoutao"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T05:32:28Z",
+  "updated_at": "2026-12-20T06:54:48Z",
+  "closed_at": "2026-12-20T06:54:43Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T06:54:43Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42327",
+  "body": "Fixes #42317\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:只改了一个内部测试文件里建临时目录的写法,产品行为前后一致。\n- 为什么做:主干每小时的全量检查因这个测试变红,会掩盖真正的故障;这是替整个开发车队恢复主干变绿。\n- 出错会怎样:最坏只是那条检查继续报红,测试本身照常运行和清理;可以直接撤回。\n- 要你做什么:无。\n\n## What changes\n\n`packages/cli/src/utils/security-catalog-overlays-42047.test.ts` assigned its suite root inside a one-line `beforeAll`. The dispatch-gates scratch-root scan reads a base from two binding forms only: a `const`/`let`/`var` declaration WITH an initialiser, or an assignment at the start of a line (`nameInitialisers` in `scripts/pm/dispatch-gates.mjs`). `let dir: string;` has no initialiser, and `dir = mkdtempSync(...)` sat after the hook's opening brace on the same line, so the scan bound nothing to `dir`. It could not read the base of the per-cell `mkdtempSync(join(dir, 'db-'))` at line 133, and the full battery's case `no mkdtempSync site in a test file or repo tooling takes a base the scan cannot read` went red on main's scheduled run.\n\nThe assignment now sits on its own line inside the same `beforeAll`. That is the line-start form the scan reads, and the form 692 test-file sites at `003a77e7d` already use. The scan resolves `dir` to the system temp directory, so the per-cell site reads as outside the tree. Nothing else moves: same suite root, same per-cell directories, same `afterAll` cleanup, and the same four cells, names and assertions. The scan, its allow-lists and everything under `scripts/pm/**` are untouched.\n\nTest-only change: `@objectstack/cli` ships `dist`, README and CHANGELOG, and its build config excludes `src/**/*.test.ts`. Measured after a build: the test's prefix `os-42047-` has 0 hits in the shipped files, against 3 for the positive control `listSecurityCatalogOverlayRows`. Hence `skip-changeset` and no changeset.\n\nRead first (one file, one hunk): `packages/cli/src/utils/security-catalog-overlays-42047.test.ts` lines 49-53, the `beforeAll`.\n\n## Tests\n\nThe case's own predicate (`exposedScratchDirs({})` then `mkdtempCompleteness(...)`, evaluated as `dispatch-gates.self-test.mjs` builds it):\n- on base `003a77e7d`: red, `✗ ... — UNRESOLVED: packages/cli/src/utils/security-catalog-overlays-42047.test.ts:133 (dir is not bound in this file)`, failing 1;\n- on head `df6bca371`: green, failing 0. The file's 2 sites now read as outside the tree: 0 in-tree, 0 unresolved.\n\nThe file's own suite on head: 4 of 4 passed. Nothing named `os-42047-*` is left in the temp directory afterwards.\n\n`pnpm --filter @objectstack/cli typecheck` passed, including the test layer.\n\n<details><summary>Readings</summary>\n\n```\nbase 003a77e7d\nsites=3470 scannedFiles=26655 unresolved=558 failing=1 reported=1\n✗ no mkdtempSync site in a test file or repo tooling takes a base the scan cannot read — UNRESOLVED: packages/cli/src/utils/security-catalog-overlays-42047.test.ts:133 (dir is not bound in this file)\n\nhead df6bca371\nsites=3470 scannedFiles=26655 unresolved=557 failing=0 reported=1\n✓ no mkdtempSync site in a test file or repo tooling takes a base the scan cannot read\n\npnpm --filter @objectstack/cli exec vitest run --maxWorkers=2 src/utils/security-catalog-overlays-42047.test.ts\n Test Files  1 passed (1)\n      Tests  4 passed (4)\nos-verify-lock: VERDICT command-exit 0\n```\n\n</details>\n\n## Acceptance notes\n\n- The both-tiers `pnpm check:pm-dispatch-gates` was NOT run locally. Its self-test step took 1290 s in CI (job 156069245539), over the local foreground cap. The case it failed on was evaluated directly through the same exported functions, and it is green on head. The battery's next scheduled or push run on main is the full-battery confirmation.\n\n## Verification\n\nDerived gates (`node scripts/pm/dispatch-gates.mjs --commands --repo objectstack-ai/objectstack`, at `df6bca371`): 59 derived, 57 run with exit 0, 2 NOT MEASURED, 0 unrun. The two not measured were `check:dual-build-cjs-loads` (prerequisite not met: dist of packages outside the CLI build closure) and `check:i18n-coverage` (a partial round without a full workspace build, so nothing was compared). Both are left to CI. `--ran` reconciliation: `✓ dispatch-gates --ran: 59 derived famil(ies) accounted for — 57 run, 2 NOT-MEASURED`.\n\nTwo-minute check: from a checkout of this branch, evaluate the case predicate (`exposedScratchDirs` then `mkdtempCompleteness` from `scripts/pm/dispatch-gates.mjs`). Expect `failing` to be 0, and expect no `security-catalog-overlays-42047.test.ts` entry among the unresolved sites.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01RKKVngFfp7HBk6JUUr5vfN)_\n"
+}

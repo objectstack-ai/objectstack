@@ -2,8 +2,8 @@
   "number": 42241,
   "kind": "issue",
   "title": "Setup Users list: an auditor's visit is not recorded as recent, while a department admin's visit to the same list is",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:ux",
     "domain:ui",
     "finding",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-19T17:48:59Z",
-  "updated_at": "2026-12-19T18:15:11Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T08:08:03Z",
+  "closed_at": "2026-12-20T06:49:11Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42241",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1D7dvykSdNSjhd8Yy\n\nSource: fleet · L1-b review note on this seat's zone em-ux2 (PR #42174 / #42192 review round), cause not investigated.\nFiling gate: ① customer-visible defect seen in review.\n\n## Facts\n- An `auditor` and a `deptAdmin` both land on the same Setup Users list. The department admin's visit shows up in recent items; the auditor's visit is not recorded as recent.\n- Cause not read yet. Candidate reader: `useTrackRouteAsRecent` on the Setup landing / Users route.\n- Dedupe words: recent visit not recorded, auditor, useTrackRouteAsRecent, Setup landing.\n\n## Ask\nFind why the auditor's route visit is not tracked as recent (permission-gated write, a skipped hook, or a refused preference write) and make the same visit record for both roles, or state why an auditor's recents are withheld.\n\n## How to verify\nSign in as an auditor and as a department admin, open the Setup Users list, then open recents: both show the Users list."

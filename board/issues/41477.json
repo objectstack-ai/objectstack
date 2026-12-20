@@ -2,8 +2,8 @@
   "number": 41477,
   "kind": "issue",
   "title": "Action door answers invalid_value for a malformed time zone where the error catalog says invalid_format",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "duplicate",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,22 @@
   "labels": [
     "area:ux",
     "finding",
-    "pm:queue",
+    "lean-close",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-15T11:39:49Z",
-  "updated_at": "2026-12-15T12:20:45Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T03:54:20Z",
+  "closed_at": "2026-12-20T03:54:20Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41477",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmTTLQZUCz7ZpknTgG4\n\n## Problem\n\nFrom the #41319 contract review (record 7725501665, nit N11): the door's field-error code type admits only `invalid_type | invalid_value`. So the malformed-zone row answers `invalid_value`, but the error catalog (`content/docs/api/error-catalog.mdx:259`) says a pattern rule answers `invalid_format`. Both codes are in the published catalog (`packages/spec/src/api/errors.zod.ts`).\n\n## Ask\n\nWiden the door's field-error code type to include `invalid_format`, and answer it for pattern rules such as the time-zone check.\n\n## Done when\n\n- The malformed-zone row answers `invalid_format`, pinned.\n- Nothing else in the door changes code without a note in the changeset.\n\n## Routing\n\n- Business reason: clients that branch on the catalog's error codes get a different code from the one documented.\n- Related: #41301, PR #41319.\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmTTLQZUCz7ZpknTgG4 -->"

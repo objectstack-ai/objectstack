@@ -1,0 +1,37 @@
+{
+  "number": 42279,
+  "kind": "pull_request",
+  "title": "fix(objectql): os migrate security-catalog-overlays lists a customization pair's permission set only where the cold boot refuses it",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T02:37:23Z",
+  "updated_at": "2026-12-20T04:02:02Z",
+  "closed_at": "2026-12-20T04:01:58Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T04:01:58Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42279",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsSx1Q1JpvUBYDSDy9JRDvXX)_\n\nFixes #42047\n\nClaim: https://github.com/objectstack-ai/objectstack/issues/42047#issuecomment-7878919267\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化:管理员运行安全目录升级步骤时,两个不同命名空间的包同名权限集、客户在后注册那个包的定制包里改过的权限集,不再被列出或删除;先注册的情形照旧。\n- 为什么做:升级步骤只该删除冷启动会拒绝的存储行,此前它在这种少见配置下会误删客户的定制。\n- 出错会怎样:最坏是该步骤少列一行冷启动其实会拒绝的权限集,启动时仍会报出;改动只在离线步骤里,可直接撤回。\n- 要你做什么:无\n\n## What changes\n\n`findStoredSecurityCatalogRowHolders` (`packages/objectql/src/security-catalog-stored-rows.ts`) used to stamp a stored permission set bound to a customization pair (`<base>.custom`) with its base in either registration order. The cold boot's hydration grafts the envelope that the pair-scoped artifact lookup answers. That lookup falls back to the shipper registered first, and the envelope is kept only when the pair belongs to that shipper. So when two namespaces' packages ship the name and the base registered second, the boot holds the row against nobody, but the step listed it and `--apply` deleted the customer's customization.\n\nThe stamp now comes from the same read hydration uses. A module-private `storedPermissionRowStamp` calls `registry.getArtifactItem('permission', name, bound)` and keeps that artifact's `_packageId` only when it equals `bound` or `isPairOf(bound, shipper)`. Otherwise the stamp is the row's own package. The boot and hydration side are unchanged, per the zone's ruling (direction A). Both docblocks that described the N4 divergence are updated.\n\n## Tests\n\n- New `packages/cli/src/utils/security-catalog-overlays-42047.test.ts` (integration tier). Four cells on a real SQLite boot. In each, the cold boot's verdict is measured with hydration on and the engine's `environmentHeldSecurityCatalogConflicts`, then compared with `listSecurityCatalogOverlayRows`. Each cell also pins the card's measured verdict.\n- `packages/objectql/src/security-catalog-stored-rows.test.ts`: the same four cells at unit level.\n\n| order | row bound to pair of | boot refuses | step on main | step now |\n|---|---|---|---|---|\n| alpha, beta | beta (second) | no | listed (red) | not listed |\n| beta, alpha | alpha (second) | no | listed (red) | not listed |\n| alpha, beta | alpha (first) CONTROL | yes | listed | listed |\n| beta, alpha | beta (first) CONTROL | yes | listed | listed |\n\n<details><summary>Readings at 66e95985</summary>\n\n- On main e7114a8b: the new CLI file gives `Tests 2 failed | 2 passed (4)` (the two second-registered cells).\n- At 66e95985: the new CLI file gives `Tests 4 passed (4)`. The objectql file gives `Tests 13 passed (13)`.\n- Ablation (fix file restored from the base): the objectql file gives `Tests 2 failed | 11 passed (13)`.\n- Regression: the migrate integration suite, preview-note and the new file give `Tests 31 passed (31)`.\n- `pnpm --filter @objectstack/objectql typecheck` and `pnpm --filter @objectstack/cli typecheck` both exit 0.\n- Derived gates: 76. 70 exit 0, and 6 are NOT MEASURED locally (shallow clone, missing dist outside the build closure, one 300 s timeout), left to CI.\n\n</details>\n\n## Acceptance notes\n\n- The module header of `packages/cli/src/utils/security-catalog-overlays.ts` still has a [#42026] paragraph that implies every pair row is listed. It is now true only where the base registered first. This is comment drift, left alone here.\n- The new pin is its own file and not a describe in the migrate harness file, because that directory was under another claim when this was written.\n\n## Verification\n\nRead first (ranked by risk):\n1. `packages/objectql/src/security-catalog-stored-rows.ts`: `storedPermissionRowStamp`, the one changed predicate.\n2. `packages/cli/src/utils/security-catalog-overlays-42047.test.ts`: the boot verdict is measured, not assumed.\n3. `packages/objectql/src/security-catalog-stored-rows.test.ts`: the four new unit cells.\n\nTwo-minute check: `pnpm --filter @objectstack/objectql build && cd packages/cli && pnpm exec vitest run --maxWorkers=2 src/utils/security-catalog-overlays-42047.test.ts`. Expected result: 4 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcTtxtCMP6LfTHnhB26"
+}

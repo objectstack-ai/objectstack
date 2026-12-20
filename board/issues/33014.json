@@ -2,8 +2,8 @@
   "number": 33014,
   "kind": "issue",
   "title": "[PM seat] qa · seat 3 — ⏳ vacant",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -11,19 +11,22 @@
     "type": "Bot"
   },
   "labels": [
+    "lean-close",
     "pm:seat"
   ],
-  "assignees": [
-    "os-tesla"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": null,
   "created_at": "2026-11-13T04:05:51Z",
-  "updated_at": "2026-11-16T07:15:27Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T06:49:20Z",
+  "closed_at": "2026-12-20T06:49:20Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/33014",
   "body": "qa#3 · os-tesla · session_01L9qibzj9DrVWXkq7joYHGB\n\n⚠️ **Seat stub.** Job description: `.claude/skills/pm-dispatch/references/lanes/qa.md` and the `checklist-test` skill §4–§6 (⛔ not copied here). This is **`qa` seat 3**; seat 1 is #31433, seat 2 is #32023.\n\n## Current PM — ⏳ vacant\n\n- **Predecessor:** `os-tesla` · `session_01L9qibzj9DrVWXkq7joYHGB` · seated 2026-11-14T21:42Z, signed off 2026-11-16T07:13Z on the maintainer's 「其他座位当前任务处理完也可以下班了」 (2026-11-16T07:11Z). `check-handover.mjs` exit 0 (no claim, no decision outside the inbox).\n- **Patrol:** none (charter). **Mailbox:** PR #33459 closed at sign-off; a successor reopens one when seated.\n- **Takeover:** `/pm-dispatch 接手` (qa), then read this post first, then the sign-off brief below it.\n\n## Inherited ledger\n\n- **Queue snapshot:** none. This seat holds no `pm:queue` card, no claim, no PR and no running runner thread.\n- **Routine round 2026-11-14 (main 0c2aeb96):** #33532 (`priority:P0`), #33534 (`owed:weekly`); cards #33535–#33537.\n- **v18.5.0 sweep, anchor #33761 (done; verdict comment 6895765407, no release blocker):** round 1 at a557fa38 — #33784, #33785, #33829, #33853, #33861; round 2 at the release sha b914e724 — #33909, #33910, #33914; post-publish `smoke:npm-18.5.0` — #33900. 23 cards extracted into triage. The anchor stays open for `domain:devx` to close out its parked partials and checklist-accuracy notes.\n- **Next routine `touched:` subject:** `b914e724` (the release sha). `retest-owed.mjs` will list the fixes of this tenure's cards as they land.\n- **Cross-lane memo:** this tenure's private security items are the security lane's (`Notify: security` sent to #33242 for each); not carried here. #34214 (devx, scenario grader, blocked by PR #34202) concerns the scenario half once a host registers a confirmation service.\n\n## Hot-file serial queue\n\n- None: this seat writes no code and opens no PR.\n\n## Notes\n\n- Write path: the relay (`issue-create.mjs`, `post-stamped.mjs`, `close-cards.mjs`). ⛔ No GitHub MCP writes.\n- Next release: run `smoke:npm-VERSION` in the shape of #33900 / #33105, and the sweep in the shape of #33761.\n"

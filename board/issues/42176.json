@@ -2,8 +2,8 @@
   "number": 42176,
   "kind": "issue",
   "title": "Lint: refuse unknown child field names in a placing group's tableColumns, formColumns and amountField",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:ux",
     "domain:spec",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-19T13:07:03Z",
-  "updated_at": "2026-12-19T13:17:47Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T04:47:26Z",
+  "closed_at": "2026-12-20T04:46:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42176",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYnzohydt8vKrzxjxK\n\nFiling gate: ① product defect with named sites · Source: topic #41407 · Part of #41414 (follow-up named in zone L1 7865617615 and the card thread's amendment report on PR #41979)\nSuggested-grade: priority:p3 · authoring-time check; the runtime already drops an unknown name.\n\nIf-never-done: an author who misspells a child field in a placing group's `tableColumns`, `formColumns` or `amountField` gets no lint error and only finds out when the record page or form draws without that column or total.\n\n## Change\n`packages/lint/src/validate-related-list-refs.ts` already refuses a name that is no field of the child in `relatedLists[].columns`. Extend it to the three keys PR #41979 added on a field group that places a child (`relatedList`): every `tableColumns` name, every `formColumns[].name`, and `amountField` must be a field of the child (root of a dotted path). Same rule id and wording family as the `relatedLists` check.\n\n## Done when\nOne pin per key, positive and negative; `os lint` names the group and the bad name.\n\n## For the dev\nReader: zone ob-layout (repo:objectstack@os-bill). Sites on main after #41979: `packages/spec/src/data/object.zod.ts` (the four group keys), `packages/lint/src/validate-related-list-refs.ts`. Duplicate search: `repo:objectstack-ai/objectstack is:issue tableColumns formColumns lint` (none)."

@@ -13,18 +13,18 @@
   "labels": [
     "area:ai",
     "domain:ui",
-    "pm:queue",
+    "pm:blocked",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-19T19:32:49Z",
-  "updated_at": "2026-12-20T01:13:35Z",
+  "updated_at": "2026-12-20T04:38:05Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42250",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxAeioTB7gqQsRwegs\n\nFound in the L1 review of PR #42225 (#41034 Studio switch half, L1 7872318705), left out of that PR.\n\nIf-never-done: customer-visible — after an admin switches an agent off, the properties form still shows the definition's own `active` toggle on, so one screen states two answers to \"is this agent on\".\n\n## 维护者速读\n\n智能体页现在有两个「启用」：一个是智能体定义里的 `active` 开关（属性表单），一个是 #41034 新加的统一停用开关（存在启用/停用台账里，装进来的包里的智能体也能停）。停用后属性表单里的 Active 仍是开着，看起来矛盾。要定这两个开关的关系（例如：定义里的 active 对客户智能体只读/隐藏，统一开关为准；或两者都显示但写清各自含义）。\n\n## What\n\n- Definition layer: `active` on the agent (`packages/spec/src/ai/agent.zod.ts`, editable only on an authored agent; a sealed packaged agent cannot change it).\n- Ledger layer: `sys_metadata_activation` row `metadata_type: 'agent'` (PR #41103), read by `agentSwitchedOff`; the Studio switch in PR #42225.\n- What the run path honours today, measured by the dev who picks this: whether a definition `active: false` refuses runs the same way the ledger does (cloud `agent_disabled`), and which one the AI staff list shows.\n- PR #42225 makes the persona badge follow the ledger; this card settles the properties-form toggle and the docs sentence on which switch is authoritative.\n\nRe-check: on main after PR #42225, switch an agent off on its Studio page; the properties form's Active toggle still reads on.\nSize: S–M; may need a product choice (which switch is authoritative for customer agents)."

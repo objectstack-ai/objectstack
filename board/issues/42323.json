@@ -1,0 +1,32 @@
+{
+  "number": 42323,
+  "kind": "issue",
+  "title": "metadata-protocol: a delete naming the shipper of an overlay-type item answers success and removes nothing, and the bare delete targeted another package's own row beside the environment's overlay",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T05:14:42Z",
+  "updated_at": "2026-12-20T06:17:42Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42323",
+  "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP\n\nFiled by the seat for zone s8-pkg, from the #42012 card thread's measurement.\n\nSource: found while measuring #42012 (PR #42313), contract review 7880736984 S2. Measured in process on the protocol verbs `DELETE /api/v1/meta/TYPE/NAME` delegates to (HTTP not measured), harness `packages/runtime/src/meta-delete-packageless-own-item-41357.integration.test.ts`, type `dashboard`, both kernels (bound to an environment, none) × both registration orders. Probe: project files card-42012/s2-probe.integration.test.ts.txt, output card-42012/s2-cell-probe.md.\n\n## What happens\n\nPackage `crm` ships dashboard X in code. The environment stores its own overlay of X (a row bound to no package, saved by a save naming no package). Package `hr` of another namespace holds its own stored row X.\n\n1. **The delete naming the shipper answers success and removes nothing.** `deleteMetaItem({ type: 'dashboard', name: X, packageId: 'com.qa.crm' })` answers `{ success: true, reset: false }` and both rows stay (`dashboard/X@com.qa.hr`, `dashboard/X@null`), on `main` 13a9a5f8 and on PR #42313's head alike. The read naming crm serves the environment overlay, so a caller who reads the overlay at `?package=crm` and deletes there is told it succeeded while the overlay stays.\n2. **The bare delete's target beside the environment's overlay (FROM, main 13a9a5f8).** The read naming no package served the overlay, but the delete naming no package answered `200` with `reset: true` and removed `hr`'s own row, leaving the overlay: the delete removed a different row from the one the read served. PR #42313 makes this cell refuse 409 naming both packages (nothing removed), so the data loss is closed there; the target selection itself (`protocol-diff-delete-load.ts`, the naming-no-package branch where `packagelessHolderRefusal` steps aside for a package-unbound row) is unchanged and would pick `hr`'s row again if the refusal were ever lifted.\n\n## Expected\n\n1. A delete naming a package removes that package's row of the name, or refuses saying which row it cannot remove. It never reports success over an unchanged store. Where the overlay a `?package=crm` read serves is the environment's package-unbound row, the delete at that address either removes that row or says to send the delete naming no package.\n2. When the delete naming no package steps aside for a package-unbound row (\"the write edits that row\"), the row it removes is that package-unbound row, never another package's bound row.\n\n## Re-check\n\nOn `main`, compose the #42012 harness for dashboard: install crm, register crm's X, save X with no package, install hr, save X with `packageId: hr`. Then send `deleteMetaItem` with `packageId: crm`. `success: true` with both rows still stored means item 1 holds. For item 2, run the bare delete with PR #42313's refusal disabled, and see which row goes.\n\nRelated: #42012, #41357, ruling 7666203447 (#34402)."
+}

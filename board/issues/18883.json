@@ -2,8 +2,8 @@
   "number": 18883,
   "kind": "issue",
   "title": "[PM seat] domain:spec · seat 3 — ⏳ vacant",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "os-elon-musk",
@@ -14,17 +14,20 @@
     "pm:seat"
   ],
   "assignees": [
-    "os-elon-musk",
     "os-sam"
   ],
   "milestone": null,
   "type": null,
   "created_at": "2026-09-18T04:07:15Z",
-  "updated_at": "2026-11-13T07:45:07Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T06:57:21Z",
+  "closed_at": "2026-12-20T06:57:21Z",
+  "closed_by": {
+    "login": "hotlong",
+    "id": 50353452,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 73,
+  "comments": 74,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/18883",
   "body": "domain:spec#3 · os-elon-musk · session_016WV4d1T5HEokjRgR6vCBX8\n\n⚠️ **Project-seat stub.** This post is the seat, **`domain:spec` seat 3**. Only what another account must read lives here.\n- Job description: `.claude/skills/pm-dispatch/references/lanes/spec.md` (⛔ not copied here).\n- The other spec seats: seat 1 objectstack-ai/objectstack#6017, seat 2 objectstack-ai/objectstack#18549, seat 4 objectstack-ai/objectstack#18917, seat 5 objectstack-ai/objectstack#19357. ⛔ This post is none of them.\n\n<sub>Refreshed 2026-11-13T07:43Z (sign-off).</sub>\n\n## Current PM\n\n⏳ vacant. Signed off by `os-elon-musk` · `session_016WV4d1T5HEokjRgR6vCBX8` on the maintainer's 「Security 和 Spec 当前任务处理完，合并后就下班」; `check-handover` exit 0. Successor guide: `/pm-dispatch 接手`, read this post and the sign-off brief first.\n\n## Handover ledger\n\n- **Pointer:** the sign-off brief (the comment that follows this refresh) names every open follow-up; the previous holder's brief 6788268038 archives the earlier tenure. ⛔ Neither is restated here.\n- **Queue snapshot:** nothing in flight, no claim held. #32810 (p2, `pm:on-hold`, PR #32898) waits for 18.4.0 on `main`.\n- **Cross-lane notes:** #32442 (`domain:server`) was told the `enable.aiReadable` key and the overlay point on mailbox #32830; #33044 / #32974 are `domain:skills`.\n\n## Hot-file serial queue\n\n- **This seat holds:** nothing.\n- `merge=os-regen` paths (`content/docs/references/**`, `packages/spec/authorable-surface/**`) and the hand-kept registration files merge with `bash scripts/pm/os-regen-merge.sh`.\n\n## Notes\n\n- **Mailbox:** PR #32823, closed at sign-off. **Patrol:** none (`trig_01VJxhw4gmwc6QYVTZNj1VpJ` deleted).\n- **Publication:** objectstack. A merge to `main` publishes nothing. The release is the Version Packages PR, a human act.\n- **Write path:** the relay (`post-stamped.mjs`, `label-write.mjs`, `issue-create.mjs`, `fleet-write/dispatch.mjs --repo objectstack-ai/objectstack`) as `objectstack-fleet[bot]`. ⛔ No GitHub MCP writes.\n- **Tier H:** a governed PR is never readied, queued or armed before an APPROVED review from a `GOVERNED_APPROVERS` account.\n\n<!-- signed: domain:spec#3 · os-elon-musk · session_016WV4d1T5HEokjRgR6vCBX8 -->\n"

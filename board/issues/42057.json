@@ -2,8 +2,8 @@
   "number": 42057,
   "kind": "issue",
   "title": "DELETE /meta/:type/:name with a mistyped ?state= value (e.g. drafts) resets the active item instead of refusing",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:build",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T20:29:20Z",
-  "updated_at": "2026-12-19T14:17:34Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T04:38:02Z",
+  "closed_at": "2026-12-20T04:37:09Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42057",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxBrQyb9RXN2wADWYG\n\nFiling gate: ① (product defect with a reproduction) · Source: fleet — out-of-scope finding (class b) of the os-dev report 7852360531 on #41943 (PR #42055).\nType: Bug · area:build · Suggested-grade: p2 · a destructive call acts on the wrong row when the caller mistypes one query value.\nIf-never-done: customer-visible — a developer or AI caller who asks to discard a DRAFT with a typo in `?state=` resets the ACTIVE (published) item instead, with a 200.\nDedupe: `repo:objectstack-ai/objectstack is:issue meta delete reset state query value ignored drafts active` — #41943 (the read half, in flight as PR #42055); none open on the delete door.\n\n## Business reason\nThe discard-draft call and the reset-published call differ only by `?state=draft`. Any other spelling of the value is silently read as \"no state\", so a typo turns \"throw away my draft\" into \"reset my live item\".\n\n## Finding\n- Measured by the dev on the built RestServer at PR #42055's head 808d7b6b: `DELETE /api/v1/meta/:type/:name?state=drafts` answers 200 and calls `deleteMetaItem` with NO state (the active row); `?state=draft` passes `state: 'draft'`.\n- Read by the zone at main 5401e5cf: `packages/rest/src/meta-item-write-routes.ts` near :522–:523 computes `stateParam` as `state.toLowerCase() === 'draft'` and otherwise omits it — the same shape #41943 fixes on the read door.\n- Seam: `spec:DeleteMetaItemRequestSchema.state` (enum `active | draft`) → the reset handler in `packages/rest/src/meta-item-write-routes.ts`; check the dispatcher twin in `packages/runtime/src/domains/meta.ts` too.\n\n## Work\nRefuse a `state` value outside the declared enum on the delete/reset door with the same 400 VALIDATION_ERROR the read door gets in PR #42055 (that PR exports `metaItemStateValueRefusalMessage`), on both transports; regression test that a typo no longer touches the active row.\n\n## Acceptance\n`?state=drafts` (and any non-enum value) answers 400 and deletes nothing on both transports; `draft` and `active` behave as today."

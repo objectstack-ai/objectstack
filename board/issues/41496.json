@@ -2,8 +2,8 @@
   "number": 41496,
   "kind": "issue",
   "title": "Single-image field: the re-pick button says 「添加更多图片」 on a one-image param",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,23 @@
   },
   "labels": [
     "area:ux",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-15T14:10:26Z",
-  "updated_at": "2026-12-15T14:14:09Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T08:07:25Z",
+  "closed_at": "2026-12-20T07:43:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41496",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nSource: cloud#5756 (T2 of topic objectstack-ai/cloud#5744), PR objectstack-ai/cloud#5787.\n\n\n**Where:** `ui/packages/fields/src/widgets/ImageField.tsx` ~L381: once one image is chosen, the button reads `fields.image.addMore` (「添加更多图片」 / \"Add more images\") whatever `multiple` says. An action param `type: 'image'` without `multiple` holds one image, so the button replaces it, but says \"add more\".\n**Ask:** with `multiple` false, label it `fields.image.replace` (「更换图片」 / \"Replace image\"), four locales.\n**Seen in:** cloud#5756 upload dialog on 组织设置 → 常规 (screenshot `dlg-upload-dialog-zh-CN-desktop.png`)."

@@ -2,8 +2,8 @@
   "number": 42205,
   "kind": "issue",
   "title": "Share routes (/data/{object}/{id}/shares) stay served for an object declared apiEnabled: false",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:data",
     "domain:server",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-yushun"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-19T14:33:49Z",
-  "updated_at": "2026-12-19T15:21:15Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T06:46:13Z",
+  "closed_at": "2026-12-20T06:42:26Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42205",
   "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP\n\n## Problem\n\nThe data routes refuse an object that declares `enable.apiEnabled: false` (or narrows `apiMethods`): `packages/rest/src/rest-server.ts` asks `apiExposureDenialReason` before serving `/data/{object}…`. The record-share routes in `packages/rest/src/sharing-routes.ts` (`/data/{object}/{id}/shares…`) never ask it (`grep -n apiExposureDenialReason packages/rest/src/sharing-routes.ts` answers 0 lines on main). So an object its author closed to the API still answers share list/create/delete over REST.\n\nFound as an L1 landing note on PR #42190 (card #41937, which made `openapi.json` stop documenting refused data operations). L1 read it from code, not measured live.\n\n## Ask\n\nMeasure first, on a booted app with one `apiEnabled: false` object: does `GET /api/v1/data/{object}/{id}/shares` answer 200, and do create and delete answer too? If yes, gate the share routes with the same `apiExposureDenialReason` reading (reuse, don't re-derive), and pin both a closed and an open object. If the share routes are meant to stay open for a closed object (for example, the console's share dialog needs them), say so in the code and in the `apiEnabled` describe instead.\n\nSecurity note: this is exposure of a door the author declared closed. Sharing itself still checks permissions, so this is not a permission bypass by reading. Triage decides whether it belongs on the security lane.\n\nRefs #41937"

@@ -1,0 +1,37 @@
+{
+  "number": 42339,
+  "kind": "pull_request",
+  "title": "fix(objectql, service-analytics): sweep run 11: restore approval message, read-scope refusal wording, identifier-quote header",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T06:38:08Z",
+  "updated_at": "2026-12-20T08:10:10Z",
+  "closed_at": "2026-12-20T08:10:09Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T08:10:09Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42339",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nPart of #39764\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户在回收站恢复一条审批途中被删除的记录而被拒时,提示由「审批已被取消」改为「删除结束了该审批」;MySQL 上读取范围无法加引号时的报错只剩一个标签、说的是读取范围;另有一处模块注释改写,用户无感。\n- 属于数据域每周清扫卡,替上两轮审核留下的措辞与注释小问题收尾。\n- 出错只会是提示措辞不准,错误码与状态码不变,可直接撤回。\n- 无\n\n## What changes\n\nRows this PR takes from the sweep card:\n\n- **Row A** (sweep comment 7846386913, the three review nits N2, N3 and N6 on PR #41900), `packages/services/service-analytics/src/`:\n  - N2: the `sql-identifier-quote.ts` header said the walk uses MySQL's lexical rules. It now says what the code does: single-quoted literals (doubled quote and the backslash escape of MySQL's default `sql_mode`), backtick identifiers and comments are copied unchanged; the comment arms are ANSI's (`--` with or without trailing whitespace, a block comment to the first star-slash, no `#` arm), and no compiler here writes a comment.\n  - N3: \"a double-quoted token IS an identifier\" now names its two premises: the `CubeSchema` column-reference rule (cube member `sql` is a column reference) and the in-repo driver hook (`SqlDriver#temporalFilterColumnSql`, asked through the host's `coerceTemporalFilterColumn`, wraps the column it is handed and writes no double-quoted token). Text that breaks either premise is re-spelt by the same rule.\n  - N6: the lowering catch in `read-scope-sql.ts` no longer reads `(e as Error).message`. The lowering's refusal now carries the token kind and offset as `token` / `offset` fields (beside the `code` / `status` it already carried; type `IdentifierQuoteRefusal`), so the read-scope catch says it in its own sentence with one tag: `[read-scope-sql] the compiled read scope has an unterminated TOKEN at offset N, so its identifiers cannot be quoted for MySQL; the query was NOT run (fail-closed).` Any other thrown value falls back to the sibling form `e instanceof Error ? e.message : String(e)`. Code `READ_SCOPE_COMPILE_FAILED` / 500 unchanged; the statement exit's own message is byte-identical.\n- **Row B** (sweep comment 7859940255): `packages/objectql/src/recycle-bin/restore.ts`, the `RESTORE_APPROVAL_CANCELLED` client message now says \"and the delete ended that approval\" instead of \"and that approval was cancelled\", the wording `recycle-bin.zod.ts` and the client JSDoc carry. Same code, same status, same detail sentence. A whole-repo grep found no test or doc in `packages/` or `content/` pinning the old server sentence.\n\nChangeset: `.changeset/39764-sweep-run-11.md` (patch for `@objectstack/objectql` and `@objectstack/service-analytics`).\n\nRead first (by risk):\n1. `packages/services/service-analytics/src/read-scope-sql.ts`, the catch after `lowerIdentifierQuotes` (the only code change in that file).\n2. `packages/services/service-analytics/src/sql-identifier-quote.ts`, `unterminated()` and the new `IdentifierQuoteRefusal` type.\n3. `packages/objectql/src/recycle-bin/restore.ts`, `approvalCancelledRefusal`.\n\n## Tests\n\nRun at head `92ff8f67`.\n\n- `identifier-quote-refusal-log.test.ts`, read-scope case: three new assertions (exactly one bracket tag, the read-scope sentence, no \"compiled statement\"). Ablation: with `read-scope-sql.ts` restored to the base on disk, the case goes red (`expected [ '[read-scope-sql]', '[analytics]' ] to deeply equal [ '[read-scope-sql]' ]`); restored, 5/5 pass.\n\n<details><summary>Package runs</summary>\n\n- `pnpm --filter @objectstack/service-analytics test && … typecheck`: Test Files 238 passed (238), Tests 6177 passed, 373 skipped; typecheck exit 0.\n- `pnpm --filter @objectstack/objectql test && … typecheck`: Test Files 672 passed (672), Tests 15286 passed; typecheck exit 0.\n\n</details>\n\n<details><summary>Derived gate families</summary>\n\n`dispatch-gates.mjs --ran`: 78 derived families accounted for, 76 run with exit 0, 2 NOT MEASURED: `check-plugin-teardown-shape.mjs --self-test` (exit 3, the shallow clone cannot reach its pinned fixture commit) and `check:dual-build-cjs-loads` (exit 3, PREREQUISITE NOT MET: no `dist/` for 82 packages). Both are left to CI. `check-platform-checklist --changed-from origin/main`: OK, 0 anchors lost. `check-nul-bytes`: exit 0.\n\n</details>\n\n## Acceptance notes\n\n- The same \"that approval was cancelled\" sentence lives in the UI's own copy (`ui/packages/i18n/src/locales/en.ts` key `recycleBin.refusal.approvalCancelled`, the fallback in `ui/packages/plugin-view/src/ObjectView.tsx`, and the pin in `ui/packages/i18n/src/__tests__/recycle-bin-delete-copy-30239.test.ts`). It is not the server message and sits outside this PR's file surface, so it is reported to the seat rather than changed here.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/service-analytics exec vitest run --maxWorkers=2 src/__tests__/identifier-quote-refusal-log.test.ts`; expect 5 passed.\n"
+}

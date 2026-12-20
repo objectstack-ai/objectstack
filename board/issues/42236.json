@@ -2,8 +2,8 @@
   "number": 42236,
   "kind": "issue",
   "title": "Mobile: the refusal toast covers the page title on the AI service account record",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:ai",
     "domain:ui",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-19T16:51:23Z",
-  "updated_at": "2026-12-19T17:18:12Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T08:14:05Z",
+  "closed_at": "2026-12-20T08:11:40Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42236",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nSource: fleet · card #42133 (PR #42230), out-of-scope finding from the dev report 7870407290 and L1 record 7870839386, zone oy-agent\nIf-never-done: customer-visible — on a phone-width screen the refusal message hides the record title.\n\n## What\nAt 390 px wide, the refusal toast shown on the AI service account record (for example the owner-disabled 409) covers the page title.\n\n## Done when\n- At 390 px the refusal message does not cover the record title; a screenshot at 390 px is attached to the PR.\n\nDedupe words: mobile toast covers title, 390, refusal toast, service account record."

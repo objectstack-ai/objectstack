@@ -1,0 +1,35 @@
+{
+  "number": 42325,
+  "kind": "pull_request",
+  "title": "feat(qa): qa-fixture package-pair builds the ADR-0150 addressing items scratch package pair (#41775 slice 3)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T05:20:23Z",
+  "updated_at": "2026-12-20T06:40:38Z",
+  "closed_at": "2026-12-20T06:40:37Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T06:40:37Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42325",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DQkTDtmFmro5A7Y7RaSMqRp)_\nPart-of #41775\nClause-②: no\nMetadata-protocol: none\nFinal head: 80aeb9d3\n\n## 维护者速读\n\n- 用户无感:测试人员多了一条命令,一次建好三条\"按包寻址\"测试项都要用的两个临时包,不用再每次手写。\n- 属于平台测试清单的夹具补齐,替测试席解决三条测试项一直缺夹具、只能标\"缺夹具\"的问题。\n- 出错只影响跑这三条测试项的人;改动只在测试脚本和清单文字里,可以直接撤回。\n- 无。\n\n## What changes\n\nSlice 3 of #41775 (anchor A4 of comment 7828073400: no `qa-fixture.mjs` subcommand built the scratch package pair).\n\n- **`node scripts/qa/qa-fixture.mjs package-pair [--base-url URL] [--dir DIR]`** builds the pair the three ADR-0150 addressing items describe, through the doors those items name. It writes two scratch apps under a /tmp run directory, runs `objectstack build` and `objectstack package install DIR/dist/objectstack.json` for each with the tree's own CLI (spaced for the sign-in rate limit), finds or creates one `qa_a_ticket` record (the items' RID), and proves the result: both packages answer `GET /api/v1/packages/ID` with their namespace, and the qualified page reads serve each package's page.\n  - qa_a: id `com.qa.addr-a`, namespace `qa_a`. Pages `qa_home` ('qa_a home') and `qa_only_a`, object `qa_a_ticket` with an embedded script action `escalate`, and the object-less action `qa_a_ping`.\n  - qa_b: id `com.qa.addr-b`, namespace `qa_b`. Page `qa_home` ('qa_b home') and a standalone `escalate` bound to `qa_a_ticket` (`defineStack(..., { strict: false })`).\n  - Every action body returns `{ package, namespace, action }`. Both ids are outside the reserved `com.objectstack.` prefix and use hyphens, not underscores.\n  - Re-running is safe: a same-version re-install succeeds, and the ticket is reused. `teardown --dir DIR` now also uninstalls a `package-pair` run's packages through `DELETE /api/v1/marketplace/install-local/ID` before it removes the directory.\n  - The code lives in a new sibling module, `scripts/qa/qa-fixture-package-pair.mjs`, because adding it inline would take `qa-fixture.mjs` past 1,000 lines. `qa-fixture.mjs` gains only the usage line, a header bullet, the dispatch entry and the teardown branch, and passes in its own HTTP and exit-code helpers so both files behave the same.\n- **`docs/qa/platform-checklist/areas/api-backend.json`**: the fixtures of `meta-qualified-item-read` (rev 3), `actions-namespace-address` (rev 5) and `client-sdk-namespace-address` (rev 6) now name the command, each with a history row. No step or clause changed.\n\n## Tests\n\n<details><summary>Live run on a showcase boot of 003a77e7 (own port, own file DB)</summary>\n\n- Fresh run, exit 0. Both packages were installed, and qa_a/qa_home, qa_b/qa_home and qa_a/qa_only_a were each served with the expected label and package. rid `pfDtHvIcx_ywA--4`.\n- Item steps driven on that pair:\n  - `GET /meta/page/qa_home` answered 409 RESOURCE_CONFLICT naming both packages.\n  - `?package=com.qa.addr-b` on qa_only_a answered 409 naming com.qa.addr-a.\n  - The bare `POST /actions/qa_a_ticket/escalate/RID` answered 409 RESOURCE_CONFLICT naming both packages.\n  - `/actions/qa_a/...` answered 200 `{package: com.qa.addr-a}`, and `/actions/qa_b/...` answered 200 `{package: com.qa.addr-b}`.\n  - `/actions/qa_a/global/qa_a_ping` answered 200, and `/actions/qa_b/global/qa_a_ping` answered 404 \"not found ... in namespace 'qa_b'\".\n- Re-run into a second directory: exit 0, same rid, and the bare read still answered 409 (two holders, not four).\n- `teardown` on run 2 uninstalled both packages. `teardown` on run 1 then reported both as \"already gone\", and the boot's `.objectstack/installed-packages` cache was left empty.\n- With no boot (`--base-url http://localhost:1`): exit 2 REFUSED, no directory made.\n</details>\n\n## Acceptance notes\n\n- **The environment-held items are not staged, and no public door can stage them today.** These are `qa_env_home`, `qa_env_ping` and `qa_env_flow`. Measured on the same boot:\n  - A package-less `PUT /meta/page/qa_env_home` or `PUT /meta/action/qa_env_ping` answers 422 WRITABLE_PACKAGE_REQUIRED.\n  - `POST /api/v1/automation` answers 404.\n  - The same page saved into a writable package (`POST /api/v1/packages`, then `?package=`) is that package's item, and `/meta/page/_env/qa_env_home` answers 409 naming that package.\n\n  This is the open FOLLOW-UPS.md §21 drift, which already tracks it. Each item's env fixture line now says so; the `_env` clauses are unchanged.\n- `README.md`'s sentence listing the non-recipe fixtures `qa-fixture.mjs` provisions does not mention `package-pair` yet. That file was outside this slice's file surface.\n\n## Verification\n\nFiles to read first: `scripts/qa/qa-fixture-package-pair.mjs` (`packagePair`: the build/install loop, the proofs and the ticket reuse), then the teardown branch in `scripts/qa/qa-fixture.mjs`.\n\nTwo-minute check: on a running showcase boot, `node scripts/qa/qa-fixture.mjs package-pair --base-url http://localhost:PORT` should exit 0 and print JSON with `rid` and the three `pages`. After that, `GET /api/v1/meta/page/qa_home` answers 409 naming com.qa.addr-a and com.qa.addr-b.\n\n<details><summary>Gates (head 80aeb9d3)</summary>\n\n- `node scripts/check-platform-checklist.mjs`: exit 0, \"OK — 16 areas, 472 items\".\n- `pnpm check:platform-checklist`: exit 0.\n- `dispatch-gates --commands`: 33 families. 32 ran with exit 0.\n- `node scripts/check-self-test-workflow-commands.mjs` is NOT MEASURED. It was REFUSED because its sub-run `check-adr-0087-registration.mjs --self-test` hits ETIMEDOUT in this container (that self-test alone ran past 300 s); this diff does not touch that file, and CI owns the result.\n- `--ran` reconciliation: 33 derived, 32 run, 1 NOT-MEASURED, 0 UNRUN.\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cz6y2As8Gc2AXsL921)_\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cz6y2As8Gc2AXsL921 -->\n"
+}

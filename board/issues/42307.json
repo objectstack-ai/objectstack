@@ -1,0 +1,33 @@
+{
+  "number": 42307,
+  "kind": "issue",
+  "title": "Setup permission-set page: an unsaved read-only mark on a field the app's set does not name follows the door's reading",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "huangyiirene"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-20T03:52:17Z",
+  "updated_at": "2026-12-20T08:17:51Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42307",
+  "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAk4dRYBeTcaCUFZE1f\n\nFiling gate: ① · Source: fleet · Found: out-of-scope finding of PR #42298 (#42226), dev report 7880007470 · Parent: #41276\n\n## 维护者速读\n- **问题**：#42226 修好后，服务器把「应用权限集没写到的字段」按对象权限来读（对象可编辑，字段就可编辑）。但 Setup 权限集页在保存前标记改动时，仍按旧读法把这种字段当成不可编辑，所以把它设为「只读」时，页面保存前不显示有改动。保存照常发出，保存后的标记来自服务器。\n- **本卡做**：页面保存前的改动标记和服务器用同一种读法。\n\n## Where\n`ui/packages/app-shell/src/views/setup/permission-sets/permissionSetAdjustment.ts`: the header says it uses \"the door's reading\"; `fieldCellValue` (about lines 185-189) and `marksFromEdit` (about line 223) read an absent field entry as not editable. After PR #42298, the door (`packages/core/src/security/permission-set-adjustment-diff.ts`, `fieldValuesIn`) reads an unnamed field through its object's grant (the set's own entry, else `*`).\n\n## Acceptance\n- On an object the app's set lets holders edit, ticking a field the set does not name to read-only shows the unsaved mark before save, in zh-CN and en.\n- On an object the set does not let holders edit, today's marks hold.\n- A pin for both, with an ablation; desktop and phone screenshots of the mark.\n\nUI only. Clause-②: no · Metadata-protocol: none.\nBlocked-by: #42226\nReader who acts: zone hy-access of seat repo:objectstack@huangyiirene.\nDedupe: searched `marksFromEdit`, `fieldCellValue`, `unsaved mark unnamed field`: 0 open.\nGrade: priority:p3, cosmetic before save; the stored result and the saved marks are correct.\nIf-never-done: customer-visible — Setup → 权限集 → an app set: an admin ticks read-only on a field the set does not name, sees no pending change, and may not press save."
+}

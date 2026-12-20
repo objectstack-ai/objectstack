@@ -1,0 +1,37 @@
+{
+  "number": 42326,
+  "kind": "pull_request",
+  "title": "fix(mcp): hide a disabled package's objects from the stdio object view on a protocol-less host",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T05:31:32Z",
+  "updated_at": "2026-12-20T08:10:10Z",
+  "closed_at": "2026-12-20T08:10:09Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T08:10:09Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42326",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs7bz4sp7ANKSZBvzTB6hBrz)_\nFixes #37904\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:管理员停用一个包以后,通过本地 MCP(stdio)连接的 AI 客户端,在没有 protocol 服务的主机上也不再列出、描述这个包的对象;重新启用后恢复。\n- 为什么做:此前这类主机上 list_objects / describe_object / objectstack://objects 资源仍会给出停用包的对象,而对它的每次数据调用都被拒绝 404 OBJECT_PACKAGE_DISABLED,AI 会白白规划一次查询并给出令人困惑的回答。\n- 出错会怎样:只影响 stdio 下对象列表和描述的展示,不碰数据权限;撤回本次改动即恢复原来的列表。\n- 要你做什么:批准并合并。\n\n## What changes\n\n- `packages/mcp/src/stdio-data-bridge.ts` (`stdioObjectView`): on a host with no merged read, the fallback to `IMetadataService.listObjects()` / `getObject()` now drops any object whose owning package `reads.isObjectPackageDisabled` reports disabled, the same predicate (`engineObjectPackageDisabled`, the engine registry's) the data gate asks before it refuses `404 OBJECT_PACKAGE_DISABLED` (#36689). The protocol's merged listing is returned as before, unfiltered. So `list_objects`, `describe_object` (and `aiReadExposed`, `optionFieldsOf`, `servedObjectDefinitionOf`, which read the same view) agree with the data calls on every host.\n- `packages/mcp/src/plugin.ts`: the `objectstack://objects` resources build their own `stdioObjectView`; it now carries the same predicate, resolving `objectql` at each use through `optionalService` (the spelling `objectSchemaReadDelegateSource` uses a few lines above), so it also applies when the process has no stdio principal.\n- `packages/mcp/src/stdio-data-bridge.disabled-package-listing-37904.test.ts` (new): a real `ObjectQL` over in-memory SQLite, two packages, a metadata copy of both objects. No-protocol host: `list_objects`, `describe_object`, the object-list resource and the object-schema resource all serve the object, omit it once its package is disabled (the schema resource answers 404), and serve it again on re-enable; the other package's object is described throughout; the query the gate refuses is the object the listing omits. Protocol-host control: the merged listing answers and the metadata copy is not read.\n- `packages/mcp/src/plugin.record-resource-exposure.test.ts` (Claim amendment 7881571511, L1 rework): boots the real `MCPServerPlugin` with no `protocol` service and an `objectql` registry reporting `note`'s package disabled, then reads `objectstack://objects` and `objectstack://objects/note` over the stdio wire: only `task` is listed and the schema read answers 404; the re-enabled control lists both and serves `note`.\n- `.changeset/37904-stdio-object-view-disabled-package.md`: `@objectstack/mcp` patch.\n\n## Tests\n\n- New file on origin/main d00f5a22 (before the fix): 2 red, 1 green (the protocol-host control); with the fix: `Tests 3 passed (3)`.\n- `pnpm --filter @objectstack/mcp exec vitest run --maxWorkers=2` (whole package): `Test Files 90 passed (90)`, `Tests 1723 passed (1723)`.\n- `tsc --noEmit` and `check:test-typecheck` in packages/mcp: exit 0.\n- Plugin wiring ablation (ff0d6b40): with the `isObjectPackageDisabled:` line deleted from `plugin.ts`, the new plugin cell is red (`expected [ 'task', 'note' ] to deeply equal [ 'task' ]`), the other 8 cells of the file green; line restored, `Tests 9 passed (9)`.\n\n## Acceptance notes\n\n- `Clause-②: no` / `Metadata-protocol: none`: nothing an author can write changes; a protocol-less host's object listing narrows to what its data calls already serve.\n\n## Verification\n\nRead first: `stdioObjectView` in `packages/mcp/src/stdio-data-bridge.ts`, then the first test case.\n\nTwo-minute check: `pnpm --filter @objectstack/mcp exec vitest run src/stdio-data-bridge.disabled-package-listing-37904.test.ts`.\n\nLocal gates (derived by `dispatch-gates.mjs`, 74 families; same list at 6e3db578 and ff0d6b40): at ff0d6b40, 71 run, all exit 0 (`check-plugin-teardown-shape --self-test` after fetching its fixture commit on the shallow clone). NOT MEASURED: `check-adr-0087-registration --self-test` and `check:changeset-gate-self-tests` (exit 124 at 6e3db578, per-gate 300 s timeout), `check:dual-build-cjs-loads` (exit 3, PREREQUISITE NOT MET: needs every package's dist). All three are CI's.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcU15Epwiqthpf1SwP8\n\n<!-- signed: repo:objectstack@sunhaolin · sunhaolin · session_017xRBcU15Epwiqthpf1SwP8 -->\n"
+}

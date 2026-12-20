@@ -13,19 +13,19 @@
   "labels": [
     "area:ux",
     "bug",
-    "pm:queue",
+    "pm:blocked",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-15T14:42:38Z",
-  "updated_at": "2026-12-15T15:17:53Z",
+  "updated_at": "2026-12-20T06:03:15Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41502",
-  "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\nFiling gate: ① product defect, reproduced · Source: fleet (found by the #41383 dev during PR #41448's evidence round on the showcase, walled multi-org; screenshot `r2-phone-light-1-before-A-record.png` in the project evidence folder)\nDedupe: searched open issues for `set_active_organization visible`, `Set Active already active organization` — no card.\nIf-never-done: shipped-text — on the record of the organization that is already active, a Set Active button shows, and clicking it does nothing visible: a dead control on the identity record page.\n\n## What\n`set_active_organization` (`packages/platform-objects/src/identity/sys-organization.object.ts:156`) declares no visibility predicate, so the record header offers it on every organization record, including the caller's current active organization, where the call is a no-op.\n\n## Fix\nHide the action on the active organization's own record with a declared visibility predicate comparing the record id with the caller's active organization (the way sibling identity actions gate on caller context), plus a pin. If no predicate input exposes the caller's active organization id, report that instead of inventing one.\n\n## Done when\nOn the active organization's record, Set Active is not offered; on any other organization the caller belongs to, it still is."
+  "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\nFiling gate: ① product defect, reproduced · Source: fleet (found by the #41383 dev during PR #41448's evidence round on the showcase, walled multi-org; screenshot `r2-phone-light-1-before-A-record.png` in the project evidence folder)\nDedupe: searched open issues for `set_active_organization visible`, `Set Active already active organization` — no card.\nIf-never-done: shipped-text — on the record of the organization that is already active, a Set Active button shows, and clicking it does nothing visible: a dead control on the identity record page.\n\n## What\n`set_active_organization` (`packages/platform-objects/src/identity/sys-organization.object.ts:156`) declares no visibility predicate, so the record header offers it on every organization record, including the caller's current active organization, where the call is a no-op.\n\n## Fix\nHide the action on the active organization's own record with a declared visibility predicate comparing the record id with the caller's active organization (the way sibling identity actions gate on caller context), plus a pin. If no predicate input exposes the caller's active organization id, report that instead of inventing one.\n\n## Done when\nOn the active organization's record, Set Active is not offered; on any other organization the caller belongs to, it still is.\n\nBlocked-by: #42330\n"
 }

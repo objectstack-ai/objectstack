@@ -1,0 +1,37 @@
+{
+  "number": 42328,
+  "kind": "pull_request",
+  "title": "feat(runtime,core): switch one package's agent when two packages ship an agent of the same name",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T05:32:54Z",
+  "updated_at": "2026-12-20T07:43:44Z",
+  "closed_at": "2026-12-20T07:43:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T07:43:39Z",
+  "comments": 12,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42328",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DQUGFgwvr7Tp1woDUYtCUDD)_\n\nFixes #41117\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：管理员在两个安装包里有同名 AI 员工时，可以按包分别停用或启用其中一个，另一个不受影响；以前要么被拒绝，要么在某个操作顺序下两个都被停掉且开不回来。\n- 为什么做：统一停用开关（AI 员工一键停用）的收尾，按包区分同名员工，要在 cloud 运行入口读取开关之前完成。\n- 出错会怎样：最坏是同名员工的停用状态判断错，某个包的员工该停没停或不该停被停；改动只加新的按包地址和读取参数，不带包的旧用法照旧，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nAll four rows the card asks for:\n\n1. **A `(package, name)` ledger row for `agent`.** `AGENT_LEDGER_ADDRESSING` (core, `ai/agent-activation.ts`) is `package-and-name`, and the activation door's agent arm writes through a store built with it, as the permission-set and webhook arms do (ADR-0150 D4). Switching one package's agent never re-addresses the other package's row. A row naming no package is taken over only while the name has one holder (`adoptPackageless`, ADR-0150 D8).\n2. **`?package=` on `POST /security/_activation/agent/:name`.** The agent arm's closed query set is now `package` (`AGENT_DOOR_QUERY_PARAMS`), read by the same reader as the permission set's. `declaredAgentNamed(ql, name, packageId)` addresses exactly that package's agent; a package that does not hold the name is refused 409 `not-held-by-qualifier` naming the holders. The bare name answers as before (one holder switched; two holders refused 409 naming both, nothing written), so the 409's \"address it by its package\" now points at an address the door accepts. The success body carries `packageId` when the request named one.\n3. **Package parameter on the reader, additive.** `agentSwitchedOff(engine, name, packageId?)` and `readDisabledAgentNames(engine, packageId?)`: with a package (`null` = the environment's own agent), the holder's own row decides; a package holder with no row of its own reads the name's row naming no package (off keeps it off, D8) unless the environment holds the name; another package's row never switches it (`agentLedgerRowsSwitchOff`, exported). Without the package, both answer exactly as before (off when any row of the name is off).\n4. **Pins.** Two packages holding one name switch independently (door + reader); the stuck sequence from the review (disable B, switch off while A serves, enable B) now leaves A off and B on, and A switches back on by `?package=A`.\n\nDocs: the module docblocks (`agent-activation.ts`, `catalog-activation-agent.ts`, the door header) and `content/docs/ai/agents.mdx` drop the one-name limit and describe the package address. The door's route-ledger note (`packages/runtime/src/route-ledger.ts`) said \"refused 409 with no package address yet\"; this change made that sentence false, so its one string is corrected here (outside the claim's file surface; named in the report).\n\nFiles to read first, by risk:\n1. `packages/core/src/ai/agent-activation.ts`, `agentLedgerRowsSwitchOff`: the per-holder reading rule every consult point will use.\n2. `packages/runtime/src/domains/catalog-activation-agent.ts`, `declaredAgentNamed`: the exact-package address and its refusals.\n3. `packages/runtime/src/domains/catalog-activation.ts`, the agent lines in the declaration step and the store construction in the write step.\n\nTwo-minute check: `pnpm --filter @objectstack/runtime exec vitest run src/domains/catalog-activation-agent.test.ts` passes 19 tests, including the block \"the activation door — one agent name, two packages\".\n\n## Tests\n\n<details><summary>Targeted suites (local)</summary>\n\n- `pnpm --filter @objectstack/core exec vitest run --maxWorkers=2 src/ai/agent-activation.test.ts src/utils/metadata-activation-store.test.ts`: 2 files, 69 tests passed.\n- `pnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/domains/catalog-activation-agent.test.ts src/domains/catalog-activation-door.test.ts`: 2 files, 138 tests passed.\n- `pnpm --filter @objectstack/core run typecheck` and `pnpm --filter @objectstack/runtime run typecheck`: exit 0 (the core test program lists `agent-activation.test.ts`).\n\n</details>\n\n<details><summary>Ablations (each restored from HEAD afterwards)</summary>\n\n- Door store built name-addressed for `agent`: 2 of 19 agent-door tests red (independent switching; the row naming no package under two holders).\n- Reader rule replaced by \"any row off\": 5 of 14 core tests red (every by-package case).\n\n</details>\n\n## Acceptance notes\n\n- The reader's by-name form keeps its old answer (off when any row of the name is off). Callers that do not pass the package yet: the record trigger (`packages/triggers/trigger-record-change/src/agent-record-trigger.ts`) and the Studio switch's reading in `ui/packages/app-shell` (`catalog-activation.ts`, `AgentActivationSwitch`). For a name two packages hold they read the name as off while either agent is off, and the Studio switch addresses by name only, so it gets the 409. Moving them to the package form is outside this card's file surface. → filed #42332 (L2 S1, record 7881618934).\n- The holder count behind `adoptPackageless` is the registry's served `agent` items; a disabled package's agent is not counted (the webhook arm counts it through `holdersOf`, which the agent registry has no equivalent of). → filed #42333 (L2 S2, p3).\n- The environment's own agent beside a package's agent of the same name has no `?package=` address (as for permission sets: the qualifier names packages only). No card, by design (L2 7881618934).\n\n## Verification\n\nLocal gate subset derived by `dispatch-gates.mjs --commands` (108 commands, reconciled with `--ran`): 102 exit 0; 6 NOT MEASURED, none for this diff: three timed out at 280 s (`check-adr-0087-registration.mjs --self-test`, `check:changeset-gate-self-tests`, `check:query-options-erasure`), one refused on the shallow clone (`check-plugin-teardown-shape.mjs --self-test`), two refused on unbuilt prerequisites (`spec check:skill-examples`, `check:dual-build-cjs-loads`). CI runs the full set on this head.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4czza5qEUKE2dZyGwfv\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czza5qEUKE2dZyGwfv -->"
+}
