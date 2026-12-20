@@ -1,0 +1,37 @@
+{
+  "number": 42450,
+  "kind": "pull_request",
+  "title": "fix(objectql): the working calendar span refusal writes its dates in the writer's locale",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T17:40:53Z",
+  "updated_at": "2026-12-20T20:17:27Z",
+  "closed_at": "2026-12-20T20:17:26Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T20:17:26Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42450",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9T5KV3WkYgf4ZFUsV1iXsiB)_\n\nFixes #40331\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:工作日历的「维护截止」早于「维护起始」时,保存被拒的提示里两个日期按填写人的语言显示(中文读 2026年12月31日),不再是 2026-12-31 这种原始格式。\n- 为什么做:#40331 的最后一项(提示里的日期本地化);其余各项已由早先的 PR 落地。\n- 出错会怎样:只改这一条拒绝提示的日期写法,不改校验本身;无语言信息时仍写原始日期。\n- 要你做什么:无\n\n## What changes\n\nAsk B of #40331 (\"Localized date display in hints\"), the last open item per release 7887092648. Re-measured on origin/main 1de5d7f1: no field help, list or empty-state text on the two calendar objects carries a date. The one raw ISO date a zh-CN reader meets on the calendar screens is the objectql write hook's span refusal under Maintained Through (`maintained_through (2026-12-31) is before maintained_from (2027-01-01).`), which the form shows word for word under the input.\n\n- `packages/objectql/src/work-calendar-service.ts`: `readerDay()` prints both days through `@objectstack/formula`'s existing `formatValue('date', …, 'medium')` in the hook session's locale (Accept-Language, else the localization settings). zh-CN reads 2026年12月31日, en-US Dec 31, 2026; no locale keeps the ISO day. Each day is passed as a host-local midnight, so a server west of UTC does not print the day before.\n- `packages/formula/src/work-calendar.ts:143` (a computation refusal shown where working time is computed, not on the calendar screens, and with no locale in reach) is left alone.\n\n## Tests\n\n- New case in `work-calendar-service.test.ts`: red on the base (`expected 'maintained_through (2026-12-31) is be…' to contain '2026年12月31日'`), green after the fix.\n- Ablation: a UTC midnight fed to the formatter instead of the host-local one turns it red again under `TZ=America/New_York` (`2026年12月30日`).\n- `pnpm --filter @objectstack/objectql exec vitest run --maxWorkers=2`: 673 files, 15336 tests passed; `pnpm --filter @objectstack/objectql typecheck` passed.\n- dispatch-gates `--commands`: 70 derived; 60 exit 0; 10 NOT MEASURED locally (missing prerequisites or timeouts on a shared container) — left to CI.\n\n## Acceptance notes\n\n- class a, not filed here (zone files at ACCEPT): `packages/formula/src/template-engine.ts`'s date formatter feeds a UTC midnight to Intl with no timeZone, so a rule-message date hole may print the day before on a server west of UTC (probe only, not measured through a save).\n- carrier: none — the span refusal's sentence is still English with machine field names for a zh-CN reader; only the dates follow the locale. Localizing the sentence needs a catalog key in `@objectstack/spec`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRs1djSg59eH4MHV8Z\n"
+}

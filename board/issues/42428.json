@@ -1,0 +1,33 @@
+{
+  "number": 42428,
+  "kind": "issue",
+  "title": "Record open from a list: start the record's /page at pointerdown (or hover) on the row's link, paint the title and the row's columns from the list row at once, and preload the record route chunk while the list is idle",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-20T15:53:09Z",
+  "updated_at": "2026-12-20T18:32:45Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42428",
+  "body": "director#1 · hotlong · session_f4c42f815d5e47b39de5e9fb0d6d7864\n\nCategory: ③ maintainer-directed task · Source: maintainer (in session, 2026-12-20: after the slow-network record-open analysis, asked which items help most, then 「立卡」 for the prefetch / optimistic-paint item)\nReader: the objectstack lane that holds `ui/packages/app-shell` (list → record navigation, `views/RecordDetailView.tsx`, `views/recordPagePayload.ts`, `console/AppContent.tsx`), `ui/packages/plugin-grid` / `plugin-list` (the name-cell link) and `ui/packages/data-objectstack` (`prefetchRecordPage`) (domain:ui), one PR.\nDedupe: `repo:objectstack-ai/objectstack hover prefetch record` → 0 hits, `… prefetch record pointerdown` → 0, `… optimistic record render list row` → 0. Nearest, closed: #41788 / #42101 (first-paint `/page` started by the route layer), #42128 / #42206 / #42244 (`/page` at the click, no `/meta/page`), #41789 (one `/page` per open). This card moves the same request earlier than the click and paints before it answers; it does not change the request.\nGrading: area:ux · Feature · priority:p2\n\n## 维护者速读\n从列表点进记录，现在要等点击之后发出的 `/page` 回来才出字段，你的网络下热点击约 1.2 秒。改成：鼠标按下（或悬停）时就发这次请求，点开立即用列表行里已有的数据画出标题和列表显示的字段，同时在列表空闲时预先加载记录页的代码。体感目标是「点了就出」。\n\n## Measured (2026-12-20, maintainer's network, huayan tenant on build `3ab071af`, which carries #42101 #42206 #42244)\nIn-app click on a HotCRM `crm_account` list, Resource Timing + `Server-Timing`, browser pane displayed:\n- Warm click: first `/page` (POST, `{expand, fieldAccess, dataLock}`) starts 8 ms after the click and answers at 1213 ms (`runtime` 253 ms); the rest is the round trip (~320 ms each way to the colo plus transfer). Fields paint when it answers.\n- The follow-up `/page` (related, explain, …) starts only after the first answers (1242 → 4100 ms).\n- Nothing is sent before the click: no prefetch on hover/pointerdown, and the record route's code chunk is fetched on first entry.\n\n## What the code does today (objectstack main `cafae93f8a`)\n- The name link navigates on click (`ui/packages/app-shell/src/views/objectViewRecordNavigation.ts:374-376`); the history state carries the list's row ids only (`listOriginOf`, same file 87-118), not the row values.\n- `prefetchRecordPage` exists on the adapter (`ui/packages/types/src/data.ts:770`, `ui/packages/data-objectstack/src/index.ts`) but its only callers are the route layer and the record drawer's upcoming-record prefetch (`RecordDetailView.tsx` ~2751-2771); the list never calls it.\n- The record route is code-split and preloaded only once the route is entered (`console/AppContent.tsx`, `preloadAppRouteChunk`).\n\n## Scope\n1. **Start the first-paint request before the click.** On `pointerdown` of the row's record link (and on hover after a short dwell, e.g. ≥ 150 ms, desktop only), call `prefetchRecordPage` with exactly the request key the record route will use, so the route joins it instead of sending a second one. Cap concurrent hover prefetches (one in flight; a newer hover supersedes an older unanswered one) so a fast mouse sweep over a list does not flood a slow link.\n2. **Paint from the row at once.** Pass the clicked row's values the list already holds through navigation state; the record page draws the title and the fields that row carries immediately, marked as provisional, and replaces them when `/page` answers. Fields the row does not carry show the existing skeleton. Header actions keep their current disabled-with-reason state until verdicts arrive (unchanged from #41788).\n3. **Preload the record route chunk while the list is idle** (`requestIdleCallback` after the list's first paint, or at the first pointerdown), so the first record open does not wait for it.\n4. Do not regress: a row whose navigation mode opens nothing (#33317), drawer mode, phone layout, a list with `preventNavigation` (#33549).\n\n## How to verify (lane-run)\n- Automated: a test that a pointerdown on a row link issues exactly one `/page` and the subsequent route mount sends none; a test that a hover sweep over N rows leaves at most one prefetch in flight; a test that the record page renders the row's values before `/page` answers and replaces them after.\n- Readings, written into the PR body: local framework + console + `examples/app-crm`, Chrome DevTools custom throttle rtt 600 ms / 0.2 Mbps, same machine same day, `main` vs the branch, median of 5 list → record opens: (a) time from click to the record title visible, (b) time from click to the first field value visible, (c) number of `/page` requests per open.\n- Pass: (a) ≤ 200 ms on the branch; (b) at least one round trip (≥ 600 ms) earlier than `main` when the pointer went down ≥ 150 ms before click release, and never later than `main`; (c) = 1.\n- The director's staging/huayan re-measure afterwards is confirmation only; a miss there files a new card and does not reopen this one."
+}

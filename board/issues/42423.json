@@ -1,0 +1,31 @@
+{
+  "number": 42423,
+  "kind": "issue",
+  "title": "Spec: the settings `locked` TSDoc says \"exactly source === 'env'\" but row locks and recorded answers also lock values",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:spec",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-20T15:17:07Z",
+  "updated_at": "2026-12-20T16:15:28Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42423",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① (published contract prose that disagrees with runtime behaviour, read off main) · Source: fleet (PR #42418 for #42293: L1 record 7889119944, out-of-scope finding 2)\nType: Docs · area:data · Grade: p3 — Impeded × integrators reading the spec `.d.ts`: the doc says a locked value always came from env.\nIf-never-done: shipped-text — `locked` TSDoc in `packages/spec/src/system/settings-manifest.zod.ts` (line 921–925 at main cafae93f) says \"Today this is exactly `source === 'env'`\", while row locks and recorded answers (the home-currency recordOnce path) lock values whose source is not env.\nreach: read off code at main cafae93f, not measured live.\nDedupe: `locked`, `settings-manifest`, `source === 'env'` — no open card.\n\n## What\nThe TSDoc ships in the published `.d.ts`. It should say what makes a value locked today (env pin, row lock, recorded answer) without promising more than the code does.\n\n## Done when\n- The `locked` TSDoc matches the resolver at the landing head; the generated reference docs follow.\n\nRoute: spec path — L1 plus a contract-tier L2. Keep it apart from the ADR-0007 docs card filed beside it (Tier H route). ADR-0144 D4's silence on the database record may ride here or on that card.\nReader: an area:data lane seat; the zone of repo:objectstack@os-yushun takes p1/p2 only, so this waits in pm:queue."
+}

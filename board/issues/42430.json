@@ -1,0 +1,33 @@
+{
+  "number": 42430,
+  "kind": "issue",
+  "title": "Session read: cache \"who is calling\" (sys_session by token + sys_user) in process for 60 s, evicted by any write to those rows — maintainer ruling 2026-12-21 re-opens ADR-0127 D7 / #4785 for an in-process cache only",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-20T16:05:05Z",
+  "updated_at": "2026-12-20T19:52:04Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42430",
+  "body": "director#1 · hotlong · session_f4c42f815d5e47b39de5e9fb0d6d7864\n\nCategory: ③ maintainer-directed task · Source: maintainer (in session, 2026-12-20/21: after the slow-network record-open analysis, 「会话缓存开」; shown ADR-0127 D7 and the 2026-12-13 ruling with its reason, then chose 「服务端缓存60秒」 over keeping D7 and over 30 s)\nReader: the objectstack lane that holds `packages/plugins/plugin-auth` and `packages/core/src/security` (`request-session-read.ts`, `resolve-authz-context.ts`) (domain:server), plus the ADR-0127 amendment, one PR.\nDedupe: `repo:objectstack-ai/objectstack session cache token` → 0 hits, `… getSession cache cross-request` → 0. Nearest, closed: #4785 (session of record = `sys_session`; stands), #40640 (duplicate session/user reads inside one request; fixed), cloud#5665 (grants cache on hosted at 5 s). ADR-0127 D7 says caching the session read needs a decision that re-opens #4785; this card records that decision.\nGrading: area:ux · Feature · priority:p2\n\n## 维护者速读\n现在每个已登录请求都先串行查两次库确认「你是谁」（按 token 查会话，再按 id 查用户），跨请求不缓存。按你 12-21 的裁决，改成在服务进程里按 token 缓存 60 秒；对这两张表的任何写入（退出、撤销、超时、改密码、停用用户）立刻清掉对应条目，所以撤销仍然只写一处。只有写入发生在别的进程时，最多晚 60 秒生效。\n\n## Ruling (maintainer, 2026-12-21)\n- **Open** a cross-request cache of the session read, **server-side, in process, TTL 60 s**.\n- What the maintainer was shown before choosing: ADR-0127 D7 and the 2026-12-13 ruling (「撤销从一次写变成两处一致性，AI 生成的新管控极易只写一半」), the expected saving (~2 serial store rounds per request, ~50–140 ms on a hosted store), and the alternatives (keep D7; 30 s).\n- ⛔ **Not** `cookieCache` and **not** `secondaryStorage`: the session of record stays `sys_session` (#4785 stands; the retired host store stays retired). Revocation stays **one write** to `sys_session`; the cache is evicted by the engine's own write path, not by each control remembering to evict — which is the answer to the 12-13 reason.\n\n## Scope\n1. **The cache.** Key: a hash of the session token (never the raw token). Value: the session row and the user row exactly as `getSession` resolves them today. TTL from a new `OS_*` knob (ADR-0127 D6 style: deployment config, `0` = byte-identical uncached path, default `0` in the framework; the hosted value is set in cloud). Bounded size (LRU).\n2. **Eviction by write, in the engine.** Register on the same write seam the grants cache uses (ADR-0127 D2/D3): any insert/update/delete of `sys_session` evicts that token's entry (or all entries of that user when the row's token is not in hand); any write to `sys_user` evicts that user's entries. This covers sign-out, revoke (`revoked_at` / past `expires_at`, ADR-0069 D4), idle and absolute timeouts, the concurrent cap, password change, deactivation.\n   - ⚠️ The once-a-minute `last_activity_at` heartbeat (`auth-manager-password-session-policy.ts` ~707) writes `sys_session`: it must **refresh** the cached row (or be recognised as heartbeat-only), not evict it — otherwise every active session misses once a minute and the cache is useless. A test pins this.\n   - Expiry is still checked on every hit against the cached `expires_at` (a cache hit never outlives the session's own expiry).\n3. **Fold the duplicate read.** `enforceSessionControls` reads `sys_session` a third time (~660); serve it from the same entry.\n4. **Never from cache:** better-auth's sensitive-operation path (`sensitiveSessionMiddleware` / `disableCookieCache: true` reads), the permission explainer (ADR-0127 D8), and session-management screens that list sessions.\n5. **ADR-0127 amendment:** D7 rewritten to record this ruling (in-process cache allowed, conditions above; `cookieCache` / `secondaryStorage` still closed), and the knob registered in `content/docs/deployment/environment-variables.mdx`.\n\n## How to verify (lane-run)\n- Automated:\n  - With the knob at `0`, the issued query multiset of an authenticated request is byte-identical to today (golden).\n  - With the knob on: the second authenticated request with the same token issues no `sys_session` / `sys_user` read; a revoke, sign-out, password change or user deactivation in the same process makes the very next request fail as it does today; a heartbeat write does not cause a miss; an entry is not served past `expires_at`; a sensitive operation re-reads.\n- Readings in the PR body: local stack with a 25 ms per-statement delay on the data driver (the method of #40640), `main` vs branch, store rounds and median server time for `GET /api/v1/auth/get-session` and `GET /api/v1/auth/me/permissions`, warm. Pass: 2 fewer serial rounds on a hit.\n- Cross-process staleness is bounded by the TTL by design; the PR states it in the knob's docs.\n- The hosted switch (setting the knob to 60 s on staging, then production) is a cloud card filed beside this one; the director's hosted re-measure is confirmation only."
+}

@@ -1,0 +1,33 @@
+{
+  "number": 42454,
+  "kind": "pull_request",
+  "title": "docs(adr): ADR-0019 addendum names the decision-admission seam and that a recall is asked",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T17:55:44Z",
+  "updated_at": "2026-12-20T20:10:30Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 15,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42454",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs7j27ePbAC1DWp2bT5fqDyr)_\n\nFixes #42172\n\nClause-②: no\nMetadata-protocol: none\nRuling-ref: ruling record 7447207335 on #39145, letter A, maintainer hotlong, 2026-12-05: 「39526 三个都做。其他都接受你的建议」 (every recall asks the owning flow's decision admission as the verb `recall`, and the related ADR gains a note); ruling record 7344644972 on #39126, option A, 2026-12-02: 「39126 A」 (the decision-admission seam)\n\n## 维护者速读\n\n- 审批流程的架构决定文档（ADR-0019）补一条带日期的说明：拥有流程的服务可以在批准、驳回、退回、撤回被记录之前先拒绝；撤回也要过这道检查。\n- 这条说明是 #39145 裁决时答应的，描述的是已经合并的代码（#39143、#42169），不改变任何行为；同时把审批服务里一句过时的注释改对（管理员代撤只对待审申请有效）。\n- 只改文档和一句代码注释，不发布任何包；撤掉这次改动不影响运行。\n- 请审核并批准合并。\n\n## What changes\n\n- `docs/adr/0019-approval-as-flow-node.md`: one new dated section at the end, **Addendum (2026-12-20, #42172)**. Add-only: no line above it moves, and the status line is unchanged (as with the three 2026-07-28 addenda). It covers:\n  - The seam `registerDecisionAdmission` (PR #39143, ruling record 7344644972) and its rules as built. It is keyed by flow with one owner, and asked as the verb it records. It names where it is asked and the 403 refusal, which the door itself records nothing for. It names what the action link, the SLA sweep and the action door's audit leave behind, and that it fails closed. The optional member is a duty on the registrant.\n  - That a recall is asked too, as `recall`, after recall's own refusals and before its audit row (ruling record 7447207335, letter A). Callers are the submitter, a system context and the override on `pending`, and the submitter alone on `returned`. It says what the check is told about a system recall that names the submitter (`viaOverride` carries the admitting arm), and that this narrows a reason given under the 2026-12-11 amendment's ▲6.\n  - Per scope note 7869261349, the contract's \"not asked\" sentence: the platform's own endings (record delete, dead-run abandonment, a voided refused opening) call no door and ask no check.\n  - Code pointers.\n- `packages/plugins/plugin-approvals/src/approval-service.ts`: rider 7879172965. The comment above `recall`'s `admit` call said the admission is asked \"for the submitter, a system context and the override alike, on `pending` and on `returned`\", which reads as the override reaching `returned`. It now says what the gate admits: all three on `pending`, and the submitter alone on `returned` (#12775; a system call only by naming the submitter). So `viaOverride` is never `true` there. Comment only.\n\nReview history: L1-w ACCEPT at `2a07642b` (one nit, folded at `89e2c675`). Contract review 7892140415 at `89e2c675`: PASS, S1/S2 and N1–N3 folded at `98d22618`. Contract review 7892811940 at `98d22618`: PASS, S3/S4 and N4/N5 folded at `0cf719af`. Contract review 7893240668 at `0cf719af`: PASS, S5 and N6 folded at `fe044350`.\n\n## Why\n\nRuling record 7447207335 owes this addendum beside the framework PR (#42169, merged 2026-12-20T04:00Z as `be766418`); the contract review of #39143 (7347782447, ③) asked for it as a should-fix. Before this PR, `docs/adr/0019-approval-as-flow-node.md` had no text on the admission seam or on who may veto a recall.\n\n## Verification\n\n- Every claim in the addendum was read against `origin/main` `98dfead6` and re-read by the contract review at each head: `packages/spec/src/contracts/approval-service.ts` (`ApprovalDecisionVerb` and its ⛔ paragraph, `ApprovalDecisionAdmission`, `ApprovalDecisionAdmissionInput.viaOverride`, `IApprovalService.registerDecisionAdmission` / `recall`), `packages/plugins/plugin-approvals/src/decision-admission.ts`, and the three `admit` call sites in `approval-service.ts` (`decideNode`, `sendBack`, `recall`).\n- Local gates derived by `dispatch-gates.mjs --commands` for this diff (44 families), at `2a07642b`: 38 green. Not measured locally, each needing built packages: `check:i18n` and `check:sourcemap-no-sources-content` (exit 3, prerequisite), `check:dts-closure`, `check:dual-build-cjs-loads`, `check:lean-entry-closure` and `check:doc-formula-expressions`. CI ran green on every head since. At each later head the ADR and doc gates were re-run green: `check:adr-index`, `check:adr-anchors`, `check:adr-symbol-anchors`, `check:doc-authoring`, `check:closed-ceremony-text` and `check:issue-citations`. The code change is a comment, so no test was run.\n- No changeset: the diff publishes nothing (an ADR section and one code comment), so it takes `skip-changeset`.\n- Drafted on Opus 5.5 at high effort, a recorded deviation from the `docs/adr/**` floor (Fable, xhigh) in claim 7891447345; the ADR text goes to the Fable L2 review before hand-off.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcUXyLxYTpNnqw78ePe\n\n<!-- signed: repo:objectstack@sunhaolin · sunhaolin · session_017xRBcUXyLxYTpNnqw78ePe -->\n"
+}

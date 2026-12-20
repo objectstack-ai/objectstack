@@ -1,0 +1,34 @@
+{
+  "number": 42434,
+  "kind": "issue",
+  "title": "Record open: the follow-up /page takes 1.9 s of server time, so the open's last request ends at 4.1 s (target 3 s, #41789)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T16:33:42Z",
+  "updated_at": "2026-12-20T18:46:54Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42434",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmQbBMLke2D81GRBVDk\n\nCategory: ① user-visible experience defect · Source: fleet (miss filed from #42273 as that card directs)\nreach: public entry, measured once — director#1's reading on staging build `3ab071af` (comment 7890057505): in-app list → `crm_account` record, warm, the follow-up `POST /data/crm_account/<id>/page` runs from 1242 to 4100 ms with `Server-Timing runtime` 1904 ms.\nReader: the objectstack lane that holds the record-page route (server side of `/data/{object}/{id}/page`) and `ui/packages/app-shell/src/views/recordPagePayload.ts` (domain:server, then ui if the split moves).\nDedupe: `repo:objectstack-ai/objectstack is:issue follow-up request record page slow` → 115 hits. Nearest: #41788 (closed, introduced the follow-up), #41787 (closed, explain part ≤ 250 ms target, unmeasured), #42428 (open, the first request, not this one), #42430 (open, session read; saves ~50–140 ms per request, not 1.9 s).\nGrading: area:ux · Bug · priority:p2 (the target of closed #41789 that misses, per #42273)\n\n## What is wrong\n#41789's target is \"the last request of a list → detail open ends by 3 s\". On the deployed build it ends at 4.1 s. Almost all of that is the follow-up `/page`, which spends 1904 ms on the server. The follow-up carries the related lists, the explain verdicts (update/delete/transfer), the approvals, the attachments and the activity (`recordPageFollowUpRequestOf`). The reading does not show which of them is slow.\n\n## Scope\n1. Measure first. Split the follow-up's server time by part (one `Server-Timing` entry per part, or a local run with a per-statement delay as #40640 did) on a HotCRM `crm_account` and `crm_lead` record. Write the split into the PR.\n2. Fix the part(s) that dominate. Run independent parts concurrently on the server if they run one after another today. Check #41787's explain target (≤ 250 ms alone, ≤ 2 KB verdict-only) as part of this.\n3. Do not regress the first-paint request (#41788) or the reader seeding in `seedRecordPageReaders`.\n\n## Done when\n- Local, same machine and same day, `main` vs branch: the follow-up's server time falls, with the per-part split before and after in the PR body.\n- The staging re-measure on #42273 shows the open's last request ending by 3 s on the maintainer's network. A miss there files a new card."
+}

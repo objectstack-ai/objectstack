@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repo": "objectstack-ai/objectstack",
-  "generated_at": "2026-12-20T14:21:34.548Z",
+  "generated_at": "2026-12-20T20:19:46.148Z",
   "walk_phase": "incremental",
   "walk": {
     "open_set": {
@@ -11,8 +11,8 @@
     },
     "delta": {
       "complete": true,
-      "cursor": "2026-12-20T14:06:25.567Z",
-      "since": "2026-12-20T08:04:15.371Z",
+      "cursor": "2026-12-20T20:04:16.808Z",
+      "since": "2026-12-20T14:06:25.567Z",
       "slice": 300
     },
     "history": {
@@ -20,22 +20,22 @@
       "cursor": "2026-09-23T20:24:00Z"
     }
   },
-  "since": "2026-12-20T08:04:15.371Z",
-  "since_reason": "incremental from the previous run's next_since (2026-12-20T08:04:15.371Z)",
-  "next_since": "2026-12-20T14:06:25.567Z",
+  "since": "2026-12-20T14:06:25.567Z",
+  "since_reason": "incremental from the previous run's next_since (2026-12-20T14:06:25.567Z)",
+  "next_since": "2026-12-20T20:04:16.808Z",
   "resume": null,
   "counts": {
     "issues_open": 445,
-    "issues_closed": 19133,
+    "issues_closed": 19153,
     "issues_transferred": 16,
-    "pulls_open": 45,
-    "pulls_closed": 20654,
-    "records": 40293
+    "pulls_open": 40,
+    "pulls_closed": 20690,
+    "records": 40344
   },
   "board": {
-    "open_issues_count": 423,
-    "open_pull_requests": 40,
-    "read_at": "2026-12-20T14:21:27.339Z"
+    "open_issues_count": 418,
+    "open_pull_requests": 35,
+    "read_at": "2026-12-20T20:19:38.190Z"
   },
   "count_check": {
     "verdict": "ok",
@@ -52,10 +52,10 @@
     "pending_since": null,
     "reason": null
   },
-  "requests": 378,
+  "requests": 283,
   "run": {
-    "numbers_read": 203,
-    "files_written": 342,
+    "numbers_read": 138,
+    "files_written": 260,
     "walk_complete": true,
     "open_set_completed_here": false,
     "delta_ran": false,
@@ -70,7 +70,7 @@
         "shortfall": 0,
         "surplus": 0
       },
-      "listed": 423,
+      "listed": 418,
       "candidates": 5,
       "left": 0,
       "reread": [],

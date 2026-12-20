@@ -1,0 +1,38 @@
+{
+  "number": 42453,
+  "kind": "pull_request",
+  "title": "perf(rest,objectql): time each record page part, and answer a no-rows read without a round trip",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T17:53:24Z",
+  "updated_at": "2026-12-20T19:05:27Z",
+  "closed_at": "2026-12-20T19:05:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T19:05:25Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42453",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9DSRoZMWVaQDo6ZWu8tEiKf)_\n\nPart of #42434 (PR 1: measure, plus the first statement cut). Measurement for #42437. Neither card closes on this PR.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：从列表点开记录后，第二个 `/page`（相关列表、权限判定、动态等）本地少发 8 条数据库语句，模拟托管库（每条语句 25 ms）下服务端约 2279 → 2070 ms。部署后，`/page` 的 Server-Timing 会按部分分别报耗时，下次实测就能直接看出哪一部分慢。\n- 为什么慢：本地实测，这个请求的约 80 条语句在库连接上一条接一条排队，耗时 ≈ 语句数 × 单条往返；最大的一块是「能否编辑 / 删除 / 转移」三个判定各自重新读一遍当前用户的全部授权（33 条），其次是动态计数（20 条，其中 8 条是取 0 行的空查询，本 PR 去掉）。\n- 出错会怎样：只要行数为 0 的读取不再访问数据库，结果本来就是空，钩子和计数照旧；风险很低。\n- 要你做什么：无。三个权限判定共享一次授权读取（再省约 12 条）涉及已裁定的「explain 必须新鲜读」规则，先交座位判断，不在本 PR。\n\n## What changes\n\n1. **`POST /data/:object/:id/page` times each part as its own `Server-Timing` member** (`packages/rest/src/record-page-routes.ts`, exported `RECORD_PAGE_TIMING`): `page-record`, `page-related`, `page-field-access`, `page-explain`, `page-approvals`, `page-data-lock`, `page-discussion`, `page-activity`, `page-attachments`, `page-timeline`. A part the body does not name records nothing. The members ride the existing collector and disclosure gate (`OS_SERVER_TIMING`, or an administrator's `X-OS-Debug-Timing`), so nobody sees a member they could not already see as the total.\n2. **A read that asks for no rows answers without a driver round trip** (`packages/objectql/src/engine-find.ts`): `driverAst.limit === 0` ⇒ `[]` in place of `driver.find`. Every driver answers `limit: 0` with no rows (#6485), so the statement could only cost its round trip. The doors, the middleware chain, `beforeFind` and the boundary composition still run before it, and `afterFind` still sees the empty page; the count beside it (`findData` with `count`) is unchanged. Readers that send it: the record page's timeline counts (8 of them), any `findData` with `$top=0` (the Console's footer probe).\n\n## Why\n\n#42434: on staging `3ab071af` the open's follow-up `/page` spent 1904 ms of server time and the open's last request ended at 4.1 s (target 3 s, #41789). The card asks for the split by part first.\n\n## Verification\n\n**Method** (#40640's): `pnpm dev:crm -- --fresh` on this container, every driver statement delayed 25 ms by a throwaway preload (stands in for a remote store), statements logged with their start time. The follow-up body is the one the Console sends on a real list → `crm_account` open (captured with Playwright against the built Console): 4 related lists with their expands, `explain: [update, delete, transfer]` verdict form, approvals, discussion, activity top 5, timeline (all three sources). `main` = `origin/main` 857cef2d with only `engine-find.ts` reverted to `main` and rebuilt (the timing members change no statement); branch = this head. Same machine, same hour. Each row is the third of three warm runs; ±3 statements of background job-queue polling land in any window.\n\n| Part asked alone (statements beyond the 9 every request pays: session, caller grants, record) | `main` | branch |\n|---|---|---|\n| related (4 lists, with expands) | 18 | 18 |\n| explain (3 operations) | 33 | 33 |\n| timeline (3 sources) | 20 | 12 |\n| discussion | 3 | 3 |\n| activity (top 5) | 2 | 2–5 |\n| approvals | 0 | 0 |\n| **whole follow-up** | **85 statements · 2279 ms** | **77 statements · 2036–2085 ms** |\n\nWhat the split shows (branch, 25 ms per statement):\n\n- **The statements do not overlap.** The local store (better-sqlite3, one connection) runs them one after another, so the request costs about statements × round trip: 77 × 25 ms ≈ 1.9 s, and the parts finish in a staircase (`page-activity` 1108 ms → `page-related` 1786 ms) although they are asked together. The staging reading (follow-up `runtime` 1904 ms, first-paint `/page` 253 ms ≈ 10 statements) fits the same shape; the `page-*` members on the next staging reading say whether the hosted store overlaps them.\n- **`explain` is the largest part: 11 statements per operation, nothing shared.** Each operation re-resolves the caller's grants with `bypassGrantsCache` (the self-explanation's `directPermissions` split in `security-plugin-explain-access.ts`, 6 statements: `sys_user`, `sys_member` ×2, `sys_user_permission_set`, `sys_metadata_activation`, `sys_user_position`), then reads the record twice, its shares and its owner. Sharing the grants read across one page's three operations would save 12 statements. That reuse meets the ruled bypass of #11971 (\"explain takes the force-fresh path unconditionally\") and the request memo's \"bypass is bypass\" rule, so it is not in this PR: raised to the seat.\n- **related**: per list, the rows, the count and the expand reads.\n- **timeline**: every count also issued `select * … limit 0` (8 such statements) — removed here.\n\nNot measured: a hosted store; HotCRM's `crm_account` / `crm_lead` (the framework's `examples/app-crm` `crm_account` was used, whose page asks the same parts).\n\nTests (this head): `pnpm --filter @objectstack/objectql test` 672 files / 15332 passed; `pnpm --filter @objectstack/rest test` 470 files / 9938 passed, 351 skipped; `typecheck` for both packages green; `eslint` on the four files green. New pins: `record-page-routes.test.ts` › `[#42434] each part asked is timed as its own Server-Timing member` (3), `engine-driver-options.test.ts` › `[#42434] a read that asks for no rows …` (2, with a control that `limit: 1` and `count` still reach the driver).\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmPbzBiWxNikV24Jk1H)_\n"
+}

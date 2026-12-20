@@ -1,0 +1,37 @@
+{
+  "number": 42426,
+  "kind": "pull_request",
+  "title": "feat(security): Setup reads every access adjustment as it stands against the installed apps",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T15:49:44Z",
+  "updated_at": "2026-12-20T17:51:44Z",
+  "closed_at": "2026-12-20T17:51:42Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T17:51:42Z",
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42426",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nPart of #41803\n\nClause-②: yes — a new public read door widens the public surface\nMetadata-protocol: none\n\n## 维护者速读\n- 管理员在设置里能一次读到本组织对各应用做过的每一处权限调整，以及每处在当前安装版本下的状态（比应用默认更宽、更窄、与默认相同、已失效、收紧失效），需要先复查的两类排在最前；这是升级提示页（升级后逐条处理的设置页）的数据来源，本次只有接口，没有界面。\n- 属于「应用访问权限的组织调整」第二阶段，替管理员回答「升级之后我的调整还算不算数」。\n- 只读，不改、不清理任何调整；分类错只会让列表显示偏差，不改变任何人的真实权限，可以直接撤回。\n- 无\n\n## What changes\n\n- **New read-only door `GET /api/v1/security/access-adjustment-findings`** (`packages/runtime/src/domains/access-adjustment-findings.ts`, routed from `domains/security.ts`, mounted on the wire in `dispatcher-plugin.ts` beside the access-impact door, route-ledger row added).\n  - It reads every adjustment row of every app's `.custom` pair (an `object_extension` writing `sharingModel`, a `position_extension`, a `permission_extension`) with `readAccessAdjustmentRows` and classifies each cell with `classifyAccessAdjustments` (`@objectstack/core`) against the app body the registry installed. That is the boot report's own reading (`readBootAdjustments`), so the door and the boot report give the same findings, and the plan computed before the upgrade gives them too.\n  - Answer `{ findings, apps }`: `findings` in listing order (`compareAccessAdjustmentFindings`), the two fail-open classes (`orphan_tightening_lost`, `in_force_wider_than_app`) first with `requiresAcknowledgement: true`; `apps` names each app with an adjustment row, its pair and the installed version the findings were judged against.\n  - Authority before anything is read: `manage_metadata` (or `isSystem`) through `metaWriteCapabilityVerdict`, the holders of the doors that act on a finding, and the walled catalog refusal; the anonymous floor answers 401 first. The query set is closed and empty; any other method or a deeper path is 400. A registry that is absent or whose read throws answers 503, never an empty list.\n- **Not in this PR: the S32 replay** (ruling 7877990623, 「升级时记一笔,升级后回放」). A set an app upgrade added to an adjusted position is known only from the marketplace door's install record, which PR #42415 brings. The door lists those lines once #42415 lands; until then it lists no `vendor_added_set` finding.\n- Gate bookkeeping: `scripts/check-route-envelope.mjs` declares the new domain file `{ handBuilt: 0 }`; `content/docs/permissions/system-context.mdx` row 50 names the new door's `manage_metadata` read and the site register is regenerated (`check:system-context-census --write`).\n\n## Read first\n\n1. `packages/runtime/src/domains/access-adjustment-findings.ts`, `collectAccessAdjustmentFindings`: the same three core calls as the boot report, and nothing else.\n2. `packages/runtime/src/domains/access-adjustment-findings.ts`, `handleAccessAdjustmentFindingsRequest`: authority before any read; the 503 on a read that throws.\n3. `packages/runtime/src/dispatcher-plugin.ts`, the new `server.get` in `registerSecurityActivationRoutes`.\n\nTwo-minute check: `pnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/access-adjustment-findings-door.http.pin.test.ts`, expect 2 passed.\n\n## Tests\n\n- `packages/runtime/src/domains/access-adjustment-findings.test.ts` (real engine, protocol and dispatcher; the rows are written by the real position and permission-set adjustment doors):\n  - against CRM 4.0.0: the position's added set is `in_force_wider_than_app` (first, `requiresAcknowledgement`), its removed set and the set's export-off cell are `in_force_narrower_than_app`; `apps` names the CRM at 4.0.0; the stored rows are identical before and after the read;\n  - after the CRM is registered at 4.1.0 with the position renamed (`renamedFrom`) and the set deleted: both rows are `orphan_tightening_lost`, the position's finding names `renamedTo`; `apps` says 4.1.0; the rows are unchanged;\n  - a delegated administrator (no `manage_metadata`) is 403; a query parameter is 400 `VALIDATION_ERROR`; POST and a deeper path are 400;\n  - pure: a registry read that throws is thrown (the door answers 503); no row gives `{ findings: [], apps: [] }`.\n- `packages/runtime/src/access-adjustment-findings-door.http.pin.test.ts` (full kernel over HTTP): empty list, then a position adjustment saved through `PUT /security/positions/:name/adjustment` is listed as `in_force_wider_than_app`; a member is 403, an anonymous caller 401.\n- Red checks: with the wire mount renamed, both HTTP pins fail (2 failed); with the replay branch of an earlier draft disabled, its case failed. Both restored.\n\n<details><summary>Local runs at 6a7a0838</summary>\n\n- `pnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/domains/access-adjustment-findings.test.ts src/access-adjustment-findings-door.http.pin.test.ts`: Test Files 2 passed, Tests 7 passed.\n- `pnpm --filter @objectstack/runtime typecheck`: exit 0 (test layer OK against its debt ledger).\n- Derived gate list (`dispatch-gates.mjs --commands`, 70 commands): all exit 0 after the fixes above, except three NOT MEASURED here: `check:dual-build-cjs-loads` (needs every package built), `check-plugin-teardown-shape --self-test` (needs an unshallowed clone), and `check:query-options-erasure` passed on a rerun with a longer timeout. `check:route-envelope`, `check:route-ledger-census`, `check:system-context-census`, `check:doc-authoring` and `check:nul-bytes` were rerun at this head: exit 0.\n\n</details>\n\n## Acceptance notes\n\n- Owed after #42415: the S32 replay (`vendor_added_set` lines read from the install record, and the plan-only notice for an app loaded from code) in this door.\n- The door reads the classifier the plan and the boot report share and adds no rule of its own.\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH96Gdr7RQJAT6EN1y1 -->\n"
+}

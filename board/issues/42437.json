@@ -1,0 +1,34 @@
+{
+  "number": 42437,
+  "kind": "issue",
+  "title": "Record open after the console sits idle: the first /page spends 1236 ms on the server (target 300 ms, #41788) while the wake-up reads run alongside it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T16:34:46Z",
+  "updated_at": "2026-12-20T17:43:21Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42437",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmQbBMLke2D81GRBVDk\n\nCategory: ① user-visible experience defect · Source: fleet (miss filed from #42273 as that card directs)\nreach: public entry, measured once — director#1's reading on staging build `3ab071af` (comment 7890057505): after more than 5 minutes idle, the first in-app list → `crm_account` click sends an app-bundle revalidation (`304`, `runtime` 3120 ms) and approvals, notifications, inbox and agents reads alongside the first `/page`. That `/page` answers at 2249 ms with `runtime` 1236 ms. Warm, the same request takes 253 ms.\nReader: the objectstack lane that holds the console's wake-up reads (`ui/packages/app-shell`) and the server's request path (domain:server). First step: find where the 1 s goes.\nDedupe: nearest open are #42127 (bundle 304 revalidation costs 3120 ms of server time; PR 3, the validator memo, is in flight at this seat) and #42430 (session read cache, ~50–140 ms per request). Neither is shown to explain the first `/page`'s extra ~1 s, so this card asks for the measurement. Fold it into either if the split shows that one is the cause.\nGrading: area:ux · Bug · priority:p2 (the target of closed #41788 that misses, per #42273)\n\n## Scope\n1. Measure: reproduce locally (idle beyond the console's revalidation window, then open a record) and split the first `/page`'s server time while the wake-up reads are in flight: queueing behind the concurrent requests, the session read, the bundle revalidation, a cold cache.\n2. Fix by what the split shows, for example: the record open goes ahead of the wake-up reads, those reads wait until the first paint, or the shared cost is cached.\n\n## Done when\n- A local reading in the PR, `main` vs branch, with the method above: the first `/page`'s `runtime` after idle is within 300 ms.\n- The staging re-measure on #42273 confirms it. A miss there files a new card."
+}

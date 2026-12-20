@@ -1,0 +1,33 @@
+{
+  "number": 42421,
+  "kind": "pull_request",
+  "title": "feat(spec): a failed agent run names why in a closed word, shown in the reader's language",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T15:10:47Z",
+  "updated_at": "2026-12-20T15:23:08Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42421",
+  "body": "Fixes #42135\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：中文控制台里，AI 员工运行记录中「失败」的原因改为中文显示（和「跳过」原因一样）；英文控制台显示英文句子。旧记录、或宿主没写原因词的记录，仍显示原来的英文句子。\n- 为什么做：失败原因此前直接显示宿主写入的英文 `message`，中文界面里出现整句英文。\n- 出错会怎样：最坏是某条失败记录显示了不够贴切的中文句子；`message` 原文不变。新字段是可选的，旧宿主不受影响，可直接撤回。\n- 要你做什么：无。契约复审（L2）由座位安排。\n\n## What changes\n\n- `packages/spec/src/api/ai-agent-run.zod.ts`: new closed set `AiAgentRunFailureReasonSchema` (type `AiAgentRunFailureReason`), exported like `AiAgentRunSkipReasonSchema`, and an optional `error.reason` on `AiAgentRunSchema`. 27 words, one per failure sentence in hotlong's fact reading on cloud main `d83fbaf` (https://github.com/objectstack-ai/objectstack/pull/41619#issuecomment-7879941165): A1–A11 (shared stop classifier, A11 the interpolated skill sentence), B1–B2 (run door), C1–C7 (write-back refusals), D1–D7 (background executor and sweep). Spellings are the reading's suggested words. C4/C5 stay two words (`no_edit_permission` for a person in the test panel, `account_no_edit_permission` for the AI service account), because their sentences address different readers. `error.code` stays as is: it cannot be the key (one code covers several sentences; write-back passes the engine's code through).\n- `ui/packages/app-shell/src/views/metadata-admin/previews/AgentRunsPanel.tsx`: `FAILURE_KEY` and `failureReasonText`, the same shape as `SKIP_KEY` / `skipReasonText`. `reasonOf` shows the localized word for a failed run and falls back to `error.message` when there is no word.\n- `ui/packages/app-shell/src/views/metadata-admin/previews/agent-run-api.ts`: `dropUnknownSkipReasons` becomes `dropUnknownRunWords`, which also drops a string `error.reason` outside the enum on a `failed` run (so the page parses and the row shows `message`). It now applies to the run route's answer too, not only the runs page. Every other off-contract shape still reads as `unknown`, as before.\n- `ui/packages/i18n/src/namespaces/studio/en.ts` / `zh.ts`: 27 keys `engine.agentRun.failure.*` in one end-of-table block, new keys only (separate last commit; see Acceptance notes).\n- Generated: `api-surface`, `export-origins`, `declaration-map`, `json-schema.manifest`, reference docs (`check:generated --fix`).\n- `packages/spec/src/type-alias-convention.pin.test.ts`: `AiAgentRunFailureReasonSchema` pinned as an isomorphic alias (ADR-0122), count 919 → 920.\n- Changeset: `@objectstack/spec`, `@object-ui/app-shell`, `@object-ui/i18n` patch.\n\n## Tests\n\nNew `[#42135]` block in `AgentRunsPanel.test.tsx`:\n- every word in `AiAgentRunFailureReasonSchema.options` has a non-key sentence in en and zh (zh holds CJK);\n- a `turned_off` run in a zh-CN console reads `原因：运行期间 AI 员工或它的后台运行被关闭，回答没有写入`, and the English sentence is not on the page;\n- an English console shows the English sentence, on the table row and on the phone (stacked) rows;\n- no word → `error.message` is shown;\n- a word newer than the bundle: the runs page still lists every run, that run's `error` has no `reason` and shows `message`; the run route's answer drops it the same way; a non-string word, an unknown word on a non-failed run, or an unknown word beside another off-contract field still reads as `unknown`.\n\nReadings at local head 0cd6f95f, i.e. the pushed head 25ea73c7 plus the held string commit (container):\n- `vitest run packages/app-shell/src/views/metadata-admin/previews/` (ui root): 173 files, 2039 tests passed.\n- `vitest run packages/i18n/ scripts/` (ui root): 289 files passed, 2 skipped.\n- `packages/spec`: `type-alias-convention.pin.test.ts` + `ai-agent-run` tests 42/42; `check:generated` clean after `--fix`.\n- `@object-ui/app-shell` `type-check` clean; eslint on the three touched files: 0 errors (5 existing warnings in `agent-run-api.ts`, untouched lines).\n- Root gates: `check:test-source-alias`, `check:keyed-text-bounds`, `check:docs-spec-enumerations`, `check:spec-docblock-symbol-anchors`, `check:empty-changeset`, `check:adr-0087-registration`, `check:changeset-fixed` all OK.\n- After the first CI run: `check:spec-parsed-alias` and `type-alias-convention.pin.test.ts` pass at d4f8b768.\n- Ablation: with the `error.reason` line removed from `reasonOf`, 3 of the new cases fail (zh, en, unknown-word); restored afterwards.\n\n## Verification\n\nTwo-minute check: read `AiAgentRunFailureReasonSchema`'s jsdoc against the fact reading's tables, then `reasonOf` and `dropUnknownRunWords`.\n\n## Acceptance notes\n\n- The studio string commit touches `ui/packages/i18n/src/namespaces/studio/`, which os-steve's #42238 claim holds; the seat asked him for consent to an end-of-table block. Until he answers, that commit is held back from the branch, so CI is red on the missing strings; it is pushed once he consents.\n- `skill_unresolved` (A11): the localized sentence cannot name the skill; the names stay only in `error.message`. A structured list is out of scope (the cloud half could add one).\n- The test panel's own result line (`AgentTestPanel.tsx`, outside this claim) still shows `error.message`; a follow-up could reuse `failureReasonText` there.\n- Cloud half: the producers write the word beside `error_code` (remainder of objectstack-ai/cloud#5974), after this lands.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DimZEesPZYgttLBKUb\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DimZEesPZYgttLBKUb -->\n"
+}

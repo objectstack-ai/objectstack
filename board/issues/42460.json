@@ -1,0 +1,32 @@
+{
+  "number": 42460,
+  "kind": "issue",
+  "title": "Template date formatter prints the day before on a server west of UTC (date-only value formatted as a UTC midnight)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-20T19:52:46Z",
+  "updated_at": "2026-12-20T20:13:19Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42460",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmRs1djSg59eH4MHV8Z\n\nFiling gate: ① product defect with named sites (reach: probe by the #40331 dev — `TZ=America/New_York`, `Intl.DateTimeFormat` over `new Date('2026-12-31')` gives 2026年12月30日 / Dec 30, 2026; not yet measured end to end through a save; L1 7893076814 on PR #42450 confirms this outlet) · Source: fleet\nSuggested-grade: priority:p2 · on any server west of UTC, a date hole in a validation-rule message or other template prints the day before.\n\nIf-never-done: a validation rule message such as \"Start {{start_date | date:medium}} …\" shows the wrong calendar day to every reader whenever the server runs in a time zone west of UTC, so a refusal names a date the user never entered.\n\n## Where (origin/main)\n- `packages/formula/src/template-engine.ts:122-128` — the `date` formatter formats a date-only value with `Intl` and no `timeZone`.\n- `:67-75` `asDate` builds a date-only string as a UTC midnight. Its own comment says calendar-day rendering is tz-naive.\n- Same defect shape PR #42450 fixed in `work-calendar-service.ts` (`readerDay()`: host-local midnight).\n\n## Done when\nA date-only value formatted through the template `date` formatter prints the same calendar day under `TZ=America/New_York` and `TZ=Asia/Shanghai` (fix: host-local midnight, or `timeZone: 'UTC'` for date-only input); a test runs under a west-of-UTC TZ and fails before the fix. First measure one end-to-end refusal through a save.\n\n## For the dev\nDuplicate search: `repo:objectstack-ai/objectstack is:issue is:open template date formatter time zone day before` (3 hits: #40331 and two seat posts, none on this).\n"
+}

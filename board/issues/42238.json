@@ -22,11 +22,11 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-19T17:19:05Z",
-  "updated_at": "2026-12-20T14:12:32Z",
+  "updated_at": "2026-12-20T20:18:35Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42238",
   "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP\n\n## Problem (measured on PR #42210's head)\n\nThe eager `i18n-locale-en` chunk has 5 bytes of headroom: 80,595 of the 80,600 ceiling in `ui/scripts/check-eager-closure-budget.mjs` (row `'i18n-locale-en': 80_600`), measured on PR #42210 (card #39920) at `aff4ca0a`. Once that PR merges, the next PR that adds any eager English key goes red on `check-eager-closure-budget`, whatever its subject.\n\nThe ceiling's own note already names the fix: \"a whole group still belongs in a lazy namespace, as `marketplace` (objectstack#30588) and `developer` (objectstack#32225) went, and `organization.*` is still the next candidate.\"\n\n## Ask\n\n1. Move the `organization.*` group of the English (and every locale's) console bundle into a lazy namespace, the way `marketplace` and `developer` moved. Measure the en eager chunk before and after; lower the ceiling and baseline only by measurement, per the note's own rules.\n2. Rider (nit from the L1 of PR #42210): with no public origin configured, the calendar feed link's origin comes from the request's `Host` / `X-Forwarded-Host`. Once PR #42200 (card #40836) lands, read the origin from `publicOriginService` instead. If #42200 has not merged when this card is picked up, split the rider into its own card with `Blocked-by: #40836`.\n\nRe-check: `git grep -n \"'i18n-locale-en'\" origin/main -- ui/scripts/check-eager-closure-budget.mjs`\n\nRefs #39920"

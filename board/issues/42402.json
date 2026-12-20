@@ -2,8 +2,8 @@
   "number": 42402,
   "kind": "issue",
   "title": "Studio validation-rule drawer: spec prose as help text, free-text rule kind, no read-only notice on a locked object",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -23,11 +23,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-20T12:59:36Z",
-  "updated_at": "2026-12-20T14:10:04Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T20:19:15Z",
+  "closed_at": "2026-12-20T20:19:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42402",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmRs1djSg59eH4MHV8Z\n\nFiling gate: ① user-visible defects with named sites (reach: Studio embedded drawer for a validation rule on a live `--fresh` showcase backend, measured by the #42365 dev, screenshots `objectstack-seat-os-steve/card-42365/03-…`, `04-…`; PR #42390 Acceptance notes, `carrier: none`; L1 7887087051 asks them filed) · Source: fleet\nSuggested-grade: priority:p3 · each is visible on every rule opened in the drawer, none loses data.\n\nIf-never-done: authors editing a validation rule in Studio read developer notes as help text, type a rule kind by hand, and are offered \"Save into object\" on an object they cannot change.\n\n## Items (one card, three independent rows; split at claim if they part)\n1. **Developer-facing help text.** The spec's `.describe()` prose (backticks, ADR references) is shown as field help under Message and Condition. Where: the form's help line reads `description` from the served schema. Want: author-facing help (a translated label/help key) or no help line, not spec prose.\n2. **Rule kind is a free-text input.** The rule's `type` discriminator renders as a text box, so an author can type any string. Where: the union discriminator in the served schema reaches `SchemaForm` as a plain string. Want: a select of the rule kinds the schema allows (or the kind fixed once the rule exists).\n3. **No read-only notice on a package-locked object.** The drawer offers \"Save into object\" with no read-only state. Where: `EmbeddedItemEditor.tsx` computes `readOnly` from the sub-type's served entry (overlay/create flags), which a validation rule does not have. Want: the drawer reads the parent object's lock and shows the read-only state. Predates #42390.\n\n## Done when\nEach row pinned by a test on the drawer (or `SchemaForm`) path it names.\n\n## For the dev\nDuplicate search: `repo:objectstack-ai/objectstack is:issue is:open describe help text Studio form` (10 hits, none on this), `discriminator free text Studio` (2, seat posts only), `package-locked read-only embedded` (3, none on this).\n"

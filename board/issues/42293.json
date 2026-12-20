@@ -2,8 +2,8 @@
   "number": 42293,
   "kind": "issue",
   "title": "ADR-0007: add the home-currency exception (the recorded home currency wins over OS_LOCALIZATION_CURRENCY)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:data",
     "domain:skills",
-    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-20T03:27:48Z",
-  "updated_at": "2026-12-20T07:00:28Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T16:33:08Z",
+  "closed_at": "2026-12-20T16:30:36Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42293",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nSource: fleet. This card follows from ruling 7878579097 on #41036, which PR #42005 implements. The seat filed it.\nGrade: area:data · Task · priority:p2 · Filing gate: ① (named landing: `docs/adr/0007-*.md`, the settings precedence rule).\n\nBlocked-by: #42005\n\n## What is missing\nRuling 7878579097 makes the home currency recorded in the database authoritative for `localization.currency`. `OS_LOCALIZATION_CURRENCY` only seeds the first record, and boot is refused when the two differ. ADR-0007 still states env > stored > default for every setting, so once #42005 merges, the ADR and the code disagree on this one key. The ADR line was kept out of #42005 because a `docs/adr/**` edit needs the mandatory authoring tier, which the seat that owns #42005 cannot run right now.\n\nThe #42005 dev drafted the sentence (report 7879697191):\n\n> Exception (ADR-0144 D4, ruling record 7878579097): once the database has recorded the home currency an organization's amounts were converted into (an `internal:home-currency` row), `localization.currency` resolves to that recorded value above every rung, `OS_LOCALIZATION_CURRENCY` included, and a boot whose `OS_LOCALIZATION_CURRENCY` differs from the record is refused.\n\n## Done when\nADR-0007 carries that exception (or an equivalent sentence the contract review accepts) and cites the ruling. The PR is governed (Tier H) and goes to the maintainer.\n\nIf-never-done: shipped-text — ADR-0007 tells operators and agents that the env pin always wins, while the platform refuses to boot when the pin differs from the recorded home currency"

@@ -1,0 +1,32 @@
+{
+  "number": 42461,
+  "kind": "pull_request",
+  "title": "docs(adr): ADR-0127 D7 re-opened for the in-process session read cache (#42430)",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T19:54:05Z",
+  "updated_at": "2026-12-20T20:06:51Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42461",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9MgWHtyWqQ1CyqKo3KwJF5R)_\n\nFixes #42430\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：用户无感。只改设计记录 ADR-0127 的 D7：原文「会话读取不缓存」改为你 12-21 的裁决——进程内缓存，默认 1 小时，由引擎写入路径失效，`0` 关闭。\n- 为什么做：#42430 的代码已由 #42444 合入，记录还写着旧规则，后来的卡会照旧文拒绝或重新推导。这是本卡的最后一项（卡第 5 项）。\n- 出错会怎样：只改文档、不改程序；撤回此合并即恢复原文。\n- 要你做什么：这是受管的设计记录，需要你审阅后亲手合并。\n\n## What changes\n\nOne file, `docs/adr/0127-authorization-cache-invalidation-contract-and-ttl-bound.md` (+26 / −8 lines; several are long paragraphs).\n\n- **Header**: an \"Amended 2026-12-21\" line naming the ruling of record on #42430 (card body ruling and scope amendment 7890032433, 「默认按照1小时吧」) and that the anchors D7 now names are the change that landed in #42444.\n- **D7 rewritten** from \"The session of record stays uncached\" to \"The session of record stays `sys_session`; its read may be held in process, evicted by the engine seam and bounded by a TTL\". The 2026-08-25 rule is quoted, then eight conditions the cache is allowed under:\n  1. in process, session of record does not move;\n  2. the engine's write path evicts, never the control, and a write inside `engine.transaction` stays unserved and unstored until the unit commits (`session-read-cache.ts#holdUntilCommit`), lapsing after 10 min on rollback;\n  3. keyed eviction where the write names its target, total otherwise (narrower than D3, for this leg only, with the reason);\n  4. the heartbeat refreshes, it does not evict;\n  5. TTL knob `OS_AUTH_SESSION_READ_CACHE_TTL_MS`, on by default at one hour by ruling (unlike the grants leg in D6), `0` is the uncached path;\n  6. a serve never outlives the session's limits, and an idle verdict on a held row is confirmed by a fresh `sys_session` read before revoking (`enforceSessionControls`);\n  7. only the \"who is calling\" read is served (in-process `getSession`, `GET /get-session`); everything else reads the store;\n  8. the cost stated: a write this engine does not carry is seen up to the TTL late, one hour by default; `AuthManager#evictSessionReads` is the host's way to close it.\n- `cookieCache` and `secondaryStorage` stay closed, and anything wider than this cache is still a decision card re-opening #4785.\n- Consumers line, Consequences and Alternatives: dated amendment notes where the 2026-08-25 wording no longer holds; no earlier text is silently deleted.\n\n## How it was written\n\n- `dispatch-gates --tier` on `docs/adr/**`: MANDATORY `claude-fable-5-2`, no one-line exit. Drafted by an isolated fable subagent at effort `xhigh` from the card, the ruling and the code on `main`; after #42444 merged, a second fable pass added the two behaviours the L1 rework landed (commit-time hold, store-confirmed idle verdict), each checked against `main` by running the module.\n- Claim amendment on the card: 7893423324.\n\n## For L2 — text the fable author found still loose against `main` (left unchanged, judge)\n\n1. Pins paragraph says \"`cached ≡ uncached` with no read on the second request\": the pins assert zero `sys_session` reads and one `sys_user` read fewer, and 6 reads in 1 round for the cached prelude. \"No read\" holds for the session read, not the whole request.\n2. Condition 4: a heartbeat inside a unit takes no commit hold, so after a rollback the held `last_activity_at` is ahead of the store until this process's next heartbeat. Possibly a code question (the idle confirmation in condition 6 bounds its effect).\n3. Condition 2's \"must fail the very next request\" means, for a write inside a unit, the first request after the commit.\n4. Closing paragraph cites better-auth `1.7.1`; `main` installs `1.7.29` (the three facts still grep true there; predates this branch).\n5. The header's \"the anchors D7 names are that change's\" is loose for `enforceSessionControls` and `createAuthInstance`, which predate #42444.\n\n## Verification\n\n- `node scripts/check-adr-symbol-anchors.mjs`: exit 0 (5218 anchors; the three new ones resolve as declarations).\n- Derived gate round on this head: `dispatch-gates --commands` derives 21 families; all 21 ran, exit 0; `--ran` reconciles (0 NOT-MEASURED).\n- `check-handover --inflight` on the ADR path: clear.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmNvTAv37aJ9yr6FKbu)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmNvTAv37aJ9yr6FKbu -->\n"
+}

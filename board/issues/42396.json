@@ -20,11 +20,11 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-20T12:51:51Z",
-  "updated_at": "2026-12-20T13:22:09Z",
+  "updated_at": "2026-12-20T15:20:35Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42396",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nSource: fleet. Skills-docs follow-up owed by PR #42354 (#41803, ruling 7882563871). The seat filed it.\nGrade: area:package · Task · priority:p2 · Filing gate: ① (named landing: `content/docs/deployment/cli.mdx`, the `--confirm-access-upgrade` section).\n\nBlocked-by: #42354\n\n## What is missing\nAfter #42354, a managed upgrade through the marketplace door also asks a confirmation for each customer access adjustment of the two review classes (`orphan_tightening_lost`, `in_force_wider_than_app`) that is new or changed against the installed version; unchanged ones are listed only. The `--confirm-access-upgrade` section of `content/docs/deployment/cli.mdx` lists what stops an upgrade and does not name this.\n\nRe-check: `grep -n \"confirm-access-upgrade\" content/docs/deployment/cli.mdx`\n\n## Done when\nThat section names the case in one or two sentences (asked only when new or changed; the same token confirms it) and cites the ruling.\n\nIf-never-done: shipped-text — the CLI page under-describes what an upgrade can ask the operator to confirm"

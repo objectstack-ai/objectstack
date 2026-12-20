@@ -2,9 +2,9 @@
   "number": 42397,
   "kind": "pull_request",
   "title": "fix(plugin-audit): a long rich-text change in the activity feed keeps the words its bound allows (ux sweep run 13)",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-20T12:52:05Z",
-  "updated_at": "2026-12-20T12:54:18Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 1,
+  "updated_at": "2026-12-20T15:29:44Z",
+  "closed_at": "2026-12-20T15:29:42Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T15:29:42Z",
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/42397",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9D1GBpgaPjqKYzcMVm1Cs5BU)_\n\nRefs #39768\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：记录页活动流里，富文本、网页或 Markdown 字段的长改动，现在先取出读者看到的文字再截短；标记很多的内容能显示到长度上限允许的文字，开头是超长标签（如内嵌图片）的内容不再只显示一个省略号。\n- 为什么做：属于界面体验每周扫尾卡；本轮两行中第二行交付，第一行（分配规则名称报错改为调用者语言）主干上已由更早的合并完成，故不做。\n- 出错会怎样：最坏是某条长改动的摘要文字仍偏短或回到旧的截断方式，已写入的历史记录不变；可直接撤回。\n- 要你做什么：无。\n\n## Rows\n\n| Row | Source | Before (origin/main 0826789078) | After |\n|:---|:---|:---|:---|\n| 1 | #39353 (folded) | Premise already met on main: commit dfd06d8393 (PR #40057) moved the shape refusal to the declared `assignment_rule_name_shape` rule, worded from the bundle's `_validations` entry in every locale table, with a zh-CN pin in `ownership-queue.test.ts`. The only English left is the not-a-string branch, which `sys_queue`'s hook keeps in English too. | Dropped, no code. |\n| 2 | L2 N3 of PR #40793, record 7614617267 (#40138) | A rich side was cut as markup (1000 chars in the stored code, 60 per side in the fitted summary) and then read: 200 mention chips (10,179 chars, 889 chars of words) were drawn as 70 chars of words; a value whose first tag ran past the cut was drawn as a lone ellipsis. | `boundedChangeSide` reads the words first and bounds them. The bounded words are stored as markup that reads back to exactly those words, checked before storing (if the check fails, the side is cut as text as before). So the code side is still read once by every face, which keeps the M1 invariant. |\n\n## What changes\n\n- `packages/plugins/plugin-audit/src/activity-summary-message.ts`: `boundedChangeSide` plus `spellAsMarkup`. Characters a reading would treat as syntax, and spaces it would collapse, are written as numeric character references. Line breaks become a line break tag in HTML and a line of their own in markdown.\n- `packages/plugins/plugin-audit/src/audit-writers.ts`: the code bound and the fitted-summary bound both call it (the old `boundedChangeValue` is gone). This is the producer the rows named; `audit-writers.ts` was not in the claim's file list, so the change there is a call-site swap only.\n- A side within its bound, a select or boolean side, a non-rich type, and rows already written are all unchanged.\n\n## Tests\n\n- `activity-rich-text-summary-40138.test.ts` gains a nested describe with 4 pins: a markup-heavy side, a first tag past the bound, a markdown side whose links outweigh its words (punctuation round-trip), and words past the bound cut as words. All 4 were red on origin/main 0826789078 (`Tests 4 failed | 12 passed`) and are green at e986be5bdc (`16 passed`).\n- `pnpm --filter @objectstack/plugin-audit typecheck` exit 0; `pnpm --filter @objectstack/plugin-audit test`: `Test Files 128 passed`, `Tests 2136 passed` at e986be5bdc.\n\n## Acceptance notes\n\n- When the spelled-out side contains many spaces or a lot of punctuation, it is longer than its words, by up to about 5x in the worst case. The 1000 bound counts words, and `metadata` is an unbounded textarea.\n\n## Verification\n\nRead first: `boundedChangeSide` and `spellAsMarkup` in `activity-summary-message.ts` (the read-back guard is the risk hunk).\nTwo-minute check: `pnpm --filter @objectstack/plugin-audit exec vitest run --maxWorkers=2 src/activity-rich-text-summary-40138.test.ts` should report 16 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4d1JZp2MdFUtCnpqPQj\n"

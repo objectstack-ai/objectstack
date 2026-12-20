@@ -1,0 +1,36 @@
+{
+  "number": 42429,
+  "kind": "pull_request",
+  "title": "docs(ai): what each edition runs, and a Community-edition AI entry page",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T15:58:33Z",
+  "updated_at": "2026-12-20T19:19:33Z",
+  "closed_at": "2026-12-20T19:19:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T19:19:31Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42429",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9TsvMytKDN7MHt6DAG4Rp3V)_\nFixes #42405\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 读文档的人在 AI 文档首页一次点击就能看到四个版本（社区版、企业版自建、云免费、云付费）各自能用哪些 AI 能力，社区版另有一页短入口讲怎么用自己的 AI 连进来。\n- 为什么做：把「开源版是你的 AI 来连我们，付费版是 AI 在产品里替你干活」这套说法写进文档，并删掉已退役的 Studio 搭建助手。\n- 出错会怎样：只有文档和 README 的文字变化，不影响任何运行行为，写错了直接改回即可。\n- 要你做什么：无。\n\n## What changes\n\n- `content/docs/ai/agents.mdx`: new section **What each edition runs** — a table with four columns (Community, Enterprise self-hosted, Cloud Free, Cloud paid) and the six rows the card lists. Every Cloud Free cell says \"See the ObjectOS pricing page\"; the two all-editions MCP rows read \"Yes — see the ObjectOS pricing page\" there. The retired `build` row is gone; the descriptions that treated `build` as a live agent (front-matter description, intro, the \"agent skill\" callout, the shape table's lead-in, the \"chat agents\" sentence, the anatomy warning) now name `ask` only. Kept as-is: the places that state `build` is a reserved/refused name and the spec's `surface: 'build'` value (both are still code facts), and the switch section (another card's topic).\n- The skill-as-MCP-prompt condition is stated as `projectSkillPrompt` / `skillBindingServed` in `packages/mcp/src/skill-prompts.ts` decide it: active, non-blank `instructions`, no `mcpPrompt: false`, every bound tool served by the connection. (`active` is a fourth condition the card's wording did not name.)\n- The `trigger` field row and the \"Running an agent when a record changes\" section now say the Community edition never fires a trigger, link the table, and cite ADR-0165 D3 (\"An absent service means not bound … This is the open edition's state\"). The test-run row cites the ADR-0164 D4 behaviour (an edition with no AI service answers 501).\n- New page `content/docs/ai/community-edition.mdx` (\"Use AI on the Community edition\"): a few paragraphs, the link to the table, steps linked to `connect-mcp.mdx` (not repeated), and a **What MCP does not do** section (no background runs, no record triggers, no agent identity of its own, no agent runs in the audit trail). Listed first in `meta.json` and in the AI index module list; `scripts/docs-audit/handwritten-docs.json` regenerated (`check-audit-scope.mjs --write`).\n- `content/docs/ai/index.mdx`: a callout linking the table (one click from the AI home) and the new page; `build` removed from the ObjectOS runtime description and the module list.\n- `README.md`: both \"Build & Ask\" lines rewritten (in-product AI / the open source connects your own AI over MCP).\n- No `aiStudio`-style licence field names appear in the touched pages.\n\n## Tests\n\nDocs-only; no package code changed, so no unit tests. Local gate union at `7e34641f` (all exit codes captured before any pipe):\n\n<details><summary>dispatch-gates derived families: 55 of 55 exit 0</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --ran` → `55 derived famil(ies) accounted for — 55 run, 0 NOT-MEASURED`.\n- Includes `check:doc-anchors`, `check:published-readme-links`, `check:doc-authoring`, `check:doc-frontmatter`, `check:docs-single-h1`, `check:docs-audit-scope`, `check:section-landing-index`, `check:adr-links`, spec `check:docs` (`260 generated files in sync`), `check:skill-examples` (`352 prose examples type-check`), `check:docs-transcript-drift`.\n- First run: `check:docs-audit-scope` red (new page not in the hand-written list) → fixed by regeneration; five families answered PREREQUISITE NOT MET until `@objectstack/lint...` and `@objectstack/client-react...` were built, then green.\n- The docs app build was not derived and not run.\n\n</details>\n\n## Acceptance notes\n\n- The Community \"define/validate/package\" cell says Studio is to hide its AI pages where no AI service runs, citing the companion card, which is still open: the wording states intent, not shipped behaviour.\n- The ObjectOS pricing link points at `https://www.objectos.ai` (the only ObjectOS marketing URL in the tree); no dedicated pricing URL was found.\n- Completion item \"a fresh Community install connects over MCP and reads data by following the linked steps\" was not run live; the entry page links the existing `connect-mcp` steps and its \"Verify the connection\" section.\n- content/docs has no translated twins (docs i18n `languages: ['en']`), so no locale copies were owed.\n\n## Verification\n\nRead first: `content/docs/ai/agents.mdx` (the new table and the `build` cleanup), then `content/docs/ai/community-edition.mdx`.\nTwo-minute check: `pnpm check:doc-anchors` — expect a green verdict (all new `#what-each-edition-runs` and `connect-mcp#…` anchors resolve).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRpjD1aRkbpKmp9mZW\n\n## Rework round (L1-a verdict 7890793472), head ba4a86a5\n- `community-edition.mdx`: the MCP server at `/api/v1/mcp` is served by default and `OS_MCP_SERVER_ENABLED=false` turns it off (verified in `packages/types/src/env.ts`).\n- `agents.mdx` Community \"Define, validate and package\" cell: the Studio clause and the #42404 reference are dropped (zone choice); it states only what ships — definitions in source or packages are validated and packaged. No dependency on #42404 remains.\n- Gates at ba4a86a5: the docs-relevant subset exited 0 (section-name, landing-index, affected-docs, drift-comment, doc-anchors, doc-authoring, doc-frontmatter, docs-audit-scope); CI on this head: 31 success, 20 skipped, 0 failed.\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRpjD1aRkbpKmp9mZW -->\n"
+}

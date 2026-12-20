@@ -1,0 +1,37 @@
+{
+  "number": 42436,
+  "kind": "pull_request",
+  "title": "feat(scenarios): ticket summary and classify background cards, and the round score and cost table",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T16:34:17Z",
+  "updated_at": "2026-12-20T17:50:01Z",
+  "closed_at": "2026-12-20T17:49:58Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T17:49:58Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42436",
+  "body": "Part of #40918\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：评测工具多了两张后台卡：工单分类（四选一：账单、技术、账户、功能需求）和工单摘要。两张卡用同样的 6 张工单（4 英 2 中），一套环境就能同时跑，结果可以逐条对比。每轮结束会打印一张分数和成本表：每张卡的模型、定义指纹、结束的运行数、通过数、平均分、耗时（中位和最大）、联网搜索次数，token 一栏写「未测」。\n- 为什么做：裁决 A（7888815264）的第二个 PR，接在已合并的 #42424 后面。\n- 出错会怎样：只影响内部评测工具；没有跑过任何真环境、没花 token。\n- 要你做什么：无。第一次真跑时需要一套专用环境，里面有 `support_ticket` 对象和这两个 agent（README 写了要什么）。\n\n## What changes\n\n- `docs/qa/scenarios/background/ticket_classify.json`, `ticket_summary.json` (new): the two background cards. Same six tickets (four English, two Chinese) on one object, `support_ticket`, so one environment serves both and the two answers compare case by case. Classify: `label` grader over `billing`, `technical`, `account`, `feature_request`. Summary: per case, mention groups for each point the person picking the ticket up needs, terms a summary should drop (greetings), and a length bound (300 characters English, 150 Chinese).\n- `packages/qa/scenarios/src/runner/background.ts`: `renderBackgroundTable`, printed at the end of every round: per card, the agent's model and definition fingerprint, runs ended of those planned, passes, mean score, duration median / max (from the run rows), web searches, tokens (always \"not measured\" until the run record carries a count). A card that stopped before its first case says why in its row.\n- `packages/qa/scenarios/scripts/pack-library.mjs`, `turbo.json`: the published package ships `docs/qa/scenarios/background/` too, so `objectstack-scenarios background` runs the cards with no `--cards`; the build re-runs when a background card changes.\n- `docs/qa/scenarios/README.md`: the two cards, what the environment must hold (`support_ticket` with `subject`, `description`, `ai_category`, `ai_summary`, and the two agents on create), and the table.\n- Changeset: `@objectstack/scenarios` patch.\n- `turbo.json` (root), `scripts/cross-package-test-inputs.mjs`: `docs/qa/scenarios/background/*.json` declared as an input of the scenarios suites (glob plus `heldBy`, the walk `test/runner/background.test.ts` makes), so a card edit re-runs them. `scripts/check-ci-filter-parity.mjs`: its self-test's pinned count of globs the pre-#10015 rollback uncovers moves 25 → 26 for that glob. All three in claim 7890729896.\n- Implicit in the claim: the test files and the changeset.\n\n## Why\n\nRuling A on #40918 (7888815264): the card's acceptance is a score and cost table from three runs of one configuration, on two cards, ticket summary and ticket classify. #42424 built the mode and the fixture; this adds the cards and the table. The token column becomes real after #42417 and its producer; this card's last PR closes it then.\n\n## Tests\n\n- `test/runner/background.test.ts`: the library cards load with no refusal and are generic; both cards share the object and the case ids and write different fields; hand-worked gold per case: a careful reply passes every check and a careless one (a wrong label; the ticket's subject echoed as the summary) fails at least one; the table's rows, the not-measured token column, a stopped card's reason, and a pipe in a reason escaped.\n- `test/build/packed-tarball.test.ts`: the tarball carries the background cards byte for byte (and no other JSON); the packed bin's `background` loads them, refuses with no target configured, and names the shipped directory for an unknown card.\n\nReadings at 02c6e01e (container, after `pnpm install` and a rebuild on main with #42424): `vitest run` of `test/runner/background.test.ts`, `test/build/*` and `test/library.test.ts`: 5 files, 54/54. `tsc --noEmit` on the package: clean. eslint on the touched sources: clean. `check:cross-package-test-inputs`: OK. After CI (02c6e01e, 4cf0688d) named the two gates the new directory meets: `check:cross-package-test-inputs` and `check-ci-filter-parity --self-test` (234 assertions) and its main check, both OK at 338269ee.\n\n## Verification\n\nTwo-minute check: read `docs/qa/scenarios/background/ticket_summary.json`, then the \"hold gold answers…\" case in `test/runner/background.test.ts`.\n\n## Acceptance notes\n\n- No live round was run (ruling: recorded wire answers only). The gold answers are hand-worked against invented tickets; how a real agent scores against them is the first live round's reading, on a dedicated environment the maintainer provides.\n- The summary grader is deterministic (term groups and a length bound). It catches a missing point or an unwanted greeting, not a wrong claim phrased with the right words; a model grader was left out on purpose (no model grades a model here, and it would spend tokens).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DkcxcAHerqnBBNTUw8\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DkcxcAHerqnBBNTUw8 -->\n"
+}

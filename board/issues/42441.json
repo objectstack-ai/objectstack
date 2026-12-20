@@ -1,0 +1,33 @@
+{
+  "number": 42441,
+  "kind": "pull_request",
+  "title": "docs(skills): objectstack-platform says an installed app's access is adjusted in Setup, not copied",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T16:45:18Z",
+  "updated_at": "2026-12-20T17:25:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42441",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #42414\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：AI 读平台技能时，不再被教成整份复制权限集或岗位来改已安装应用的权限，而是指向设置页面里的原地调整；用户无感的文档改动。\n- 为什么做：属于「应用访问原地调整」专题，数据技能上一轮已改成原地调整，平台技能还留着两句旧说法，两边互相矛盾。\n- 出错会怎样：AI 可能仍给出复制的做法，回退这个 PR 即可撤回，不影响任何已存数据。\n- 要你做什么：审批这个技能文档 PR（对外发布的技能受管）。\n\n## What changes\n\n- `skills/objectstack-platform/SKILL.md` trap 2 and `skills/objectstack-platform/references/bootstrap.md` § Customizing an installed package: \"A permission set, position or capability is never overridden: copy it under a new name (\\\"Save as new\\\")\" becomes \"… never overridden: Setup adjusts a set's cells or a position's sets in place\", linking to objectstack-data `rules/security.md` § An installed app's access is adjusted in Setup, in place. Neither sentence says cloning is never used, so security.md's \"Row rules are not adjusted: clone for those\" still holds.\n- Capability stays in \"never overridden\": `packages/spec/src/kernel/customization-package.ts:365-367` lists `capability` in `securityCatalog` beside `permission` and `position`; ADR-0168 line 242 \"Capabilities are untouched\"; no clone or adjustment door for a capability in `packages/runtime/src/route-ledger.ts`. The new sentence claims adjustment only for sets and positions.\n- `skills/objectstack-platform/evals/config-plugins-ops.json` case 11 (partner package wants a narrower `crm_sales_rep`): expected output now says the partner cannot ship the narrowing (its same-named set is refused as a second holder or, across different non-shared namespaces, admitted as its own set; `permissionSetHoldersMeet`, packages/core/src/permission-set-holders.ts:62-74; in neither case does it narrow HotCRM's), and an administrator adjusts the installed set in place in Setup (`PUT /api/v1/security/permission-sets/crm_sales_rep/adjustment`, stored in `hotcrm.custom`); `must_contain` drops \"Save as new\" and \"new name\", adds \"Setup\". No `must_not_contain` literal for the copy route: any such literal also appears in a correct answer that warns against it.\n- Both ratcheted files sat at zero headroom. The link is paid for by wording cuts in the same files (e.g. \"its one fix is a new name\" → \"rename it\", dropped \"Key dependencies:\", two code comments, \"themselves\", \"never dropping it\"). No ceiling row moved.\n- Changeset `.changeset/42414-platform-skill-adjust-not-copy.md` (`@objectstack/skills` patch).\n\nText authored by an isolated subagent on the mandatory tier (`dispatch-gates --tier` prints MANDATORY claude-fable-5-2 for `skills/**`); the card thread verified it and ran the gates.\n\n### Size readings (skills)\n\n| | before (`main` 857cef2d) | after |\n|:--|:--|:--|\n| `objectstack-platform/SKILL.md` | 104 lines, 8,979 bytes, 2,240 tokens | 104 lines, 8,979 bytes, 2,240 tokens |\n| `objectstack-platform/references/bootstrap.md` | 371 lines, 17,785 bytes, 4,439 tokens | 369 lines, 17,785 bytes, 4,439 tokens |\n| every `SKILL.md`, summed | 2,140 lines | 2,140 lines |\n| bundle total (ratchet tool, incl. eval fixtures) | 339,040 tokens | 339,142 tokens (+102, all eval case 11, not ratcheted) |\n\n## Tests\n\nLocal, at a140a1d7 (eval case 11 checked with the runner's parseEvalFile and gradeAnswer: 24 cases parse, case 11's expected output passes its own assertions):\n- `node scripts/check-skills-token-ratchet.mjs` → `✓ 63 authored bundle file(s) within their ceilings` (exit 0)\n- `node scripts/check-skill-links.mjs` → `✓ 288 relative link(s) in 78 published skill file(s) resolve; 163 fragment(s) name a real heading`\n- `check-skill-identifier-liveness`, `check-skill-frame-sync`, `check-skill-frame-freshness`, `check-skill-top-level-keys`, `check-skill-compatibility-version`: exit 0; eval JSON parses.\n- `git grep -n -i \"save as new\\|under a new name\" -- skills/`: remaining hits are the flow clone (objectstack-automation), an object rename (objectstack-mcp-build) and case 11's own negative wording; none teaches copying a set or position.\n- `node scripts/check-skill-top-level-keys.mjs` and `--self-test`: exit 0 (14 cases). The first head 727150ec trimmed the sentence this gate pins (\"the top level refuses it and the stack fails to load\"); dbd9660a restores it verbatim and pays the token with \"without it the boot\" → \"without it boot\".\n- `check-handover --inflight` over the three paths: clear (exit 0).\n\n## Live check\n\nNOT MEASURED: `skill-evals --case objectstack-platform/config-plugins-ops#11`, reason: this container has no Claude Code subscription login (`claude auth status` answers `loggedIn: false`), the credential case `dev-live-check.md` allows. Owed to the eval seat or the maintainer.\n\n## Acceptance notes\n\n- Read first: `SKILL.md` trap 2 (the trims around the changed sentence also shorten \"An action override never widens who runs it\" to \"An action override dropping a `requiredPermissions` entry is refused\"), then bootstrap.md line ~276.\n- Two-minute check: `git grep -n \"Save as new\" -- skills/objectstack-platform` shows no hit.\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHBSzsnxSAxgEozgx2K -->\n"
+}

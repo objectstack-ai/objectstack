@@ -1,0 +1,34 @@
+{
+  "number": 42422,
+  "kind": "issue",
+  "title": "ADR-0007: the env override convention, cascade rungs and storage text disagree with the settings code (unprefixed env names vs OS_NS_KEY)",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:skills",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-20T15:16:37Z",
+  "updated_at": "2026-12-20T16:34:34Z",
+  "closed_at": "2026-12-20T16:32:05Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42422",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① (shipped text that disagrees with the code an operator acts on, read off main) · Source: fleet (PR #42418 for #42293: L1 record 7889119944, out-of-scope finding 1)\nType: Docs · area:data · Grade: p3 — Impeded × operators overriding a setting from the environment: the ADR names variables nothing reads.\nIf-never-done: shipped-text — ADR-0007 §Env override convention tells an operator to set `MAIL_SMTP_HOST`; the resolver reads `OS_MAIL_SMTP_HOST`.\nreach: read off code at main cafae93f, not measured live.\nDedupe: `ADR-0007`, `env override convention`, `OS_NS_KEY` — only #42293 (the home-currency exception, a different section) is open.\n\n## What\nStale ADR-0007 text beyond #42293's scope, at main cafae93f:\n- §Env override convention (`docs/adr/0007-settings-manifest-and-kv-store.md` lines 331–341): examples `MAIL_SMTP_HOST`, `MAIL_SMTP_PASSWORD`, `FEATURE_FLAGS_AI_ENABLED`. The code derives `OS_` + uppercased slug (`envKeyOf` in `packages/services/service-settings/src/settings-service.types.ts`). This is the worst item.\n- The resolution sketch and the interface block (around lines 77–81 and 296–300) list no `global` rung and no `global` source value; the spec enum is `env | global | tenant | user | default`.\n- `locked: boolean; // true ⇔ source === 'env'` (line 300) — row locks and recorded answers already lock values that did not come from env.\n- §Decision 2 \"One storage table\" and the scope list (lines 74, 99) — stale per the L1 record; read which tables the service uses at the landing head.\n- The file path `packages/services/service-settings/src/settings.service.ts` (line 296); the file is `settings-service.ts`.\n\n## Done when\n- Each item above reads what the code does at the landing head, as a dated amendment line in the ADR's usual style.\n\nRoute: `docs/adr/**` is Tier H — authoring tier plus the maintainer, the same route as PR #42418. Keep it apart from the spec TSDoc card filed beside it (different landing route). ADR-0144 D4's silence on the database record may ride here or on that card.\nReader: an area:data lane seat; the zone of repo:objectstack@os-yushun takes p1/p2 only, so this waits in pm:queue."
+}

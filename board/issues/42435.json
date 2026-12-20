@@ -1,0 +1,38 @@
+{
+  "number": 42435,
+  "kind": "issue",
+  "title": "Record open: a related tab reads its rows again (top 50) although the follow-up /page already answered that list (top 3)",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T16:34:10Z",
+  "updated_at": "2026-12-20T19:05:43Z",
+  "closed_at": "2026-12-20T19:05:43Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42435",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmQbBMLke2D81GRBVDk\n\nCategory: ① user-visible experience defect · Source: fleet (found in the reading #42273 judges)\nreach: public entry, measured once — director#1's reading on staging build `3ab071af` (comment 7890057505): one in-app open of a `crm_account` record reads `crm_contact` twice, once inside the follow-up `/page` (`related: crm_contact top 3`) and once as `GET /data/crm_contact?populate=…&top=50`.\nReader: the objectstack lane that holds `ui/packages/app-shell/src/views/recordPagePayload.ts` and `ui/packages/plugin-detail/src/RelatedList.tsx` (domain:ui), one PR.\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open related list rows read again page top` → 0 relevant hits. Nearest, closed: #41789 (the record itself read twice, fixed), #28470 (related rows carried by the payload).\nGrading: area:ux · Bug · priority:p2\n\n## Mechanism (origin/main 082a9218)\n- The payload plans each related list at `COMPACT_RELATED_ROWS` or the card's limit (`recordPagePayload.ts` ~235, ~243, ~257) and seeds `RelatedCountStore` under `(object, field, record, filter, top)` (~664-676).\n- A related tab reads its first window at `Math.max(pagedSize, RELATED_TAB_WINDOW)` = 50 (`RelatedList.tsx` 1351, 1681). That key never matches the top-3 seed, so the tab sends its own read on the same open.\n- On a slow link that is one more round trip plus up to 50 rows with populated lookups, and it competes with the follow-up.\n\n## Scope\nPick one, and give the reason in the PR:\n- (a) The payload asks a list that the page draws as a tab at the tab's window, so the tab's first read joins the seed.\n- (b) The tab draws from the seeded rows first and reads its window only on scroll or when the seed holds fewer rows than the total.\n\nEither way, a compact card and a badge keep their present answer.\n\n## Done when\n- A test: opening a record whose page shows a related tab sends no separate `GET /data/<related>` for that tab's first rows.\n- Local reading, `main` vs branch: the number of requests per open drops by one per related tab shown."
+}

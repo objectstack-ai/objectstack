@@ -2,8 +2,8 @@
   "number": 42332,
   "kind": "issue",
   "title": "Agent switch by package: the record trigger and the Studio switch still read and write an agent by name only",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ai",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-20T06:08:22Z",
-  "updated_at": "2026-12-20T14:09:30Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T14:56:11Z",
+  "closed_at": "2026-12-20T14:32:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 12,
+  "comments": 13,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42332",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czza5qEUKE2dZyGwfv\n\nFound in the TIER_DEFAULT L2 review of PR #42328 (#41117), finding S1 of record 7881618934, filed on L1-a's word (L1 REWORK 7881612964); left out of that PR's file surface.\n\nIf-never-done: user-visible — once PR #42328 lands, \"package A's agent off, package B's agent of the same name on\" is a reachable state through `?package=A`. In that state B's record triggers hand nothing over while the door answered B on, and the Studio switch shows B off and gets `409` when toggled, so the package address has no UI path.\n\n## 维护者速读\n\n两个包装了同名 AI 员工时，PR #42328 让管理员可以只关其中一个包的。但记录触发器和 Studio 里的开关仍只按名字读：只要任一个包的关掉，另一个包的触发器也不再干活，Studio 也显示两个都关、点开关会报冲突。把这两处改成带包读写即可。\n\n## What\n\n- `packages/triggers/trigger-record-change/src/agent-record-trigger.ts` (~L499): `agentSwitchedOff(this.engine, message.agent)` reads by name; pass the agent's package (`agentSwitchedOff(engine, name, packageId)`, the optional parameter PR #42328 adds).\n- `ui/packages/app-shell/src/views/metadata-admin/catalog-activation.ts` (`isAgentActive`) and `AgentActivationSwitch`: read the agent's own row and post to `POST /security/_activation/agent/:name?package=PKG` for a package-held agent.\n- Pins: with A off and B on (same name), B's record trigger hands over and the Studio switch shows B on and toggles it without `409`.\n\nRe-check: `grep -n \"agentSwitchedOff(\" packages/triggers/trigger-record-change/src/agent-record-trigger.ts` on main after PR #42328 — the call passes only the name.\nSize: S–M (two packages: triggers + ui)."

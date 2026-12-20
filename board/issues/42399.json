@@ -2,8 +2,8 @@
   "number": 42399,
   "kind": "issue",
   "title": "Auth organization list takes four serial store rounds on every console boot (slowest boot read on a remote store)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,21 @@
   "labels": [
     "area:ux",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-elon-musk"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": null,
   "created_at": "2026-12-20T12:58:42Z",
-  "updated_at": "2026-12-20T13:19:25Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T16:11:08Z",
+  "closed_at": "2026-12-20T16:11:08Z",
+  "closed_by": {
+    "login": "os-elon-musk",
+    "id": 328766734,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42399",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1JZp2MdFUtCnpqPQj\n\nFiling gate: ① product defect with reach (a measured cost on a public door) · Source: fleet — filed on ruling 7879656273 (#42127, Elon 2026-12-20T03:21Z 「维持现状,不动登录核对」), whose execution says the other wave payers of reading 7879321666 are filed under the ordinary filing gate.\nSuggested-grade: priority:p2 · the slowest console boot read on a remote store; every signed-in console boot pays it.\n\n## What\n`GET /api/v1/auth/organization/list` takes 4 serial store rounds for 5 statements: identity, then `sys_member` by `user_id`, then `sys_user` (`id,name,email in (…)`), then `sys_organization` by id, each starting about 27 ms after the previous at 25 ms per statement.\n\nreach: public door, measured in os-dev reading 7879321666 (objectstack 2dc5308a, grants cache at staging value, 25 ms per statement standing in for a remote store): 111.0–111.1 ms alone; 158.6 ms (crm_app) and 195.9 ms (849 KB setup bundle) inside the 12-read boot wave, the slowest read of the wave.\n\n## Where (read from code, not traced to a call site)\n- Route: better-auth's, ledger row `packages/plugins/plugin-auth/src/auth-route-ledger.ts:338` (at 2dc5308a).\n- The ObjectQL adapter's `findMany` drops `join` (`packages/plugins/plugin-auth/src/objectql-adapter.ts:1135`; the note at :1122-1125 says `join` is honoured only for the session-by-token read), which fits the organization factory running its follow-up reads one after another.\n\n## Done when\n- The member, user and organization reads after identity take at most one further store round (or the PR shows with a reading why they cannot), measured the same way: alone and in the 12-read wave, local and 25 ms per statement.\n- The answer body is unchanged (same organizations, same fields, same order).\n- No identity or session caching (ADR-0127 D7 stands; ruling 7879656273).\n\nDedupe: `organization/list` (351 hits, none on the serial rounds), `listOrganizations` (4, none open on this), `findMany join adapter` (3: #39981 closed, #24515 closed, #42127 the source).\nReader: zone em-ux of seat `repo:objectstack@os-elon-musk` (area:ux p1/p2), or the next area:ux claimant."

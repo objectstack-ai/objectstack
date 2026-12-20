@@ -1,0 +1,36 @@
+{
+  "number": 42418,
+  "kind": "pull_request",
+  "title": "docs(adr): ADR-0007 excepts the recorded home currency from the env pin's precedence",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T14:54:55Z",
+  "updated_at": "2026-12-20T16:33:54Z",
+  "closed_at": "2026-12-20T16:30:35Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-20T16:30:35Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42418",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #42293\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 运维人员和写代码的 AI 读设置的设计决策记录时,以前读到「环境变量永远优先」;现在读到本位币是唯一例外:数据库记下本位币后以记录为准,环境变量与记录不一致就拒绝启动,与系统现在的行为一致。\n- 多币种专题:补上「本位币以数据库为准」那次裁决要求的设计文档例外。\n- 只改设计文档、不改代码;写错了不影响运行,可以直接撤回。\n- 契约复审通过后,请你批准合并。\n\n## What changes\n\nADR-0007 says the `OS_*` override wins for every key. Since #42005 merged, one key does not: once the database has recorded an organization's home currency, `localization.currency` answers the recorded value above every rung, `OS_LOCALIZATION_CURRENCY` included, and a boot whose pin differs from a recorded value is refused. Ruling record 7878579097 (on #41036) ordered an ADR-0007 exception for this one key; this PR writes it. One file, `docs/adr/0007-settings-manifest-and-kv-store.md`.\n\n- **The exception, stated once:** a dated italic note under the Resolution block, in the same form as the 2026-11-28 note above it. It names the one key; where the record lives (a `sys_platform_setting` row under the `internal:home-currency` namespace, one per organization plus one for the deployment); how it is seeded (the value the rungs answer when the currency is first found in use, the pin where one is in force; never overwritten); how it answers (above every rung, `locked=true` with a `lockedReason`, `source` `tenant` or `global`, never `env`); and the boot refusal. It cites ADR-0144 D4 and the ruling record, and points to the header of `packages/services/service-settings/src/localization-currency-record.ts` for when a row is written and dropped.\n- **Pointers to it** where a reader learns that env wins: the Status line (a dated amendment entry, the file's convention), Resolution rung 1, design principle 6, the `ResolvedValue.locked` comment, and the env override convention section.\n- **Where the wording differs from the sentence drafted in the #42005 report**, it follows the code: the record is a `sys_platform_setting` row (there is no `internal:home-currency` table); it is kept per organization plus one deployment row; a pin is compared with every record; and it is seeded at first use, not at first boot as such.\n- **Deliberately unchanged:** design principle 3 and the Consequences bullet (both say reads go through the one resolver, which still holds: the record answers inside `SettingsService.get`), and the write rules (a write to the key under a pin in force is still refused `locked-by-env`).\n\n### Read first\n1. The new italic note under the Resolution block: the only place the rule is stated. Each clause should match `localization-currency-record.ts` (`answer`, `judgeAtBoot`, `recordOnce`) and `settings-service.ts` (`registerRecordedValue`, `get`, `recordOnce`).\n2. The Status line entry and the design principle 6 pointer: the two places an operator is most likely to read first.\n\n### Two-minute verification\n`git diff origin/main -- docs/adr/0007-settings-manifest-and-kv-store.md`: expect 7 insertions and 4 deletions in this one file. Then read lines 1-35 of `packages/services/service-settings/src/localization-currency-record.ts` and check each clause of the note against it.\n\n## Tests\nNo code changes. Every local gate that `node scripts/pm/dispatch-gates.mjs --commands` derives for this diff was run on head `9cdaf5e4`: 21 of 21 run, all exit 0; `dispatch-gates --ran` reconciles 21 run, 0 NOT-MEASURED (a derived zero: every line recorded its exit code).\n\n<details>\n<summary>Local gate readings on 9cdaf5e4</summary>\n\n```text\nnode scripts/check-adr-links.mjs :: exit 0 (1478 relative link destinations under docs/adr/ resolve)\nnode scripts/check-adr-links.mjs --self-test :: exit 0\nnode scripts/check-closing-keyword-parity.mjs :: exit 0\nnode scripts/check-closing-keyword-parity.mjs --self-test :: exit 0\nnode scripts/check-comment-mask-corpus.mjs :: exit 0\nnode scripts/ci/plan-test-core-shards.mjs --self-test :: exit 0\npnpm --filter @objectstack/lint run check:doc-formula-expressions :: exit 0 (after building @objectstack/formula and @objectstack/lint; the first run exited 3, prerequisite not met)\npnpm check:adr-anchors :: exit 0\npnpm check:adr-index :: exit 0 (README is current, every record parsed)\npnpm check:adr-symbol-anchors :: exit 0\npnpm check:ci-filter-parity :: exit 0\npnpm check:closed-ceremony-text :: exit 0\npnpm check:cross-package-test-inputs :: exit 0\npnpm check:doc-authoring :: exit 0\npnpm check:driver-memory-census :: exit 0\npnpm check:gitlink-declared :: exit 0\npnpm check:nul-bytes :: exit 0\npnpm check:pm-governed-merges :: exit 0\npnpm check:pm-prior-rulings :: exit 0\npnpm check:refd-timer-probe :: exit 0\npnpm check:watch-hint-literal :: exit 0\n```\n\n</details>\n\n## Acceptance notes\n- Landing: Tier H (`docs/adr/**`); 11 changed lines (+7 / -4). No changeset: `docs/adr/**` publishes nothing from any package (`skip-changeset`).\n- Stale in ADR-0007 but outside this card, left alone (none of them is the env-precedence rule): the Resolution block lists no `global` rung and `ResolvedValue.source` lacks `global`, while the code and the published enum have it; `locked: true` iff `source === 'env'` was already inexact for locked global or tenant rows; the env override convention shows unprefixed variable names while the code derives `OS_NS_KEY`; storage is described as one `sys_setting` table, while the global rung and `internal:` records live in `sys_platform_setting`; the Service surface path names `settings.service.ts` (the file is `settings-service.ts`). Carrier: none.\n- Outside the file: the published TSDoc on `locked` in `packages/spec/src/system/settings-manifest.zod.ts` says it is \"exactly `source === 'env'`\" today, which the recorded answer and row locks contradict; ADR-0144 D4 does not mention the database record. Carrier: none, noted for the seat.\n\n## Verification\n- Every clause of the note was read against `origin/main` at `6eca3058`: `localization-currency-record.ts` (header, `answer`, `judgeAtBoot`, `recordOnce`, `lift`, `HomeCurrencyChangedError`) and `settings-service.ts` (`registerRecordedValue`, `recordOnce`, `get`, `getCascade`).\n- The ADR text was drafted at the contract-review tier, as the `docs/adr/**` mandate requires; the contract-tier review and the maintainer's approval are still owed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01MonzHA5yYza2k4bpmXwvDo)_\n"
+}

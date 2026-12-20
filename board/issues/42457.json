@@ -1,0 +1,33 @@
+{
+  "number": 42457,
+  "kind": "pull_request",
+  "title": "feat(security): explain several operations of one object in one call",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T19:10:48Z",
+  "updated_at": "2026-12-20T20:03:20Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42457",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9DSRoZMWVaQDo6ZWu8tEiKf)_\n\nPart of #42434 (PR 3: the seat's choice C, 7891858236, after #42453). Neither card closes on this PR.\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：从列表点开记录后的第二个 `/page` 里，「能否编辑 / 删除 / 转移」三个权限判定不再各自重读一遍当前用户的全部授权，改为一次调用里读一次。本地（每条语句 25 ms）权限判定从 33 条语句降到 21 条，整个请求在 #42453 之上从 77 条降到 68 条，服务端约 2.05 s → 1.77 s。\n- 为什么这样做：#11971 / ADR-0127 D8 要求「每次 explain 都新鲜读授权」。这里仍然每次调用都新鲜读，只是一次调用回答多个操作，规则原文不用改。\n- 出错会怎样：每个操作仍有自己的答案和自己的拒绝；安全服务没有这个新成员时，页面照旧逐个操作询问。\n- 要你做什么：无。契约新增一个可选成员，走契约档 L2 评审。\n\n## What changes\n\n1. **`ISecurityService.explainOperations` (optional)** in `packages/spec/src/contracts/security-service.ts`, with its request type `ExplainOperationsRequest` (`explain`'s request with `operations` in place of `operation`, and no `recordIds`). It answers one `PromiseSettledResult<ExplainDecision>` per operation: `answers[i]` answers `operations[i]`, an operation's own refusal is its own rejection, and a refusal of the call itself (explaining another user without `manage_users`, an empty list) rejects the whole call, as it rejects each singular call. Optional, so a partial service may omit it and callers feature-detect. Generated `api-surface/contracts.json` and `export-origins/contracts.json` regenerated.\n2. **The security plugin serves it** (`security-plugin-explain-access.ts`): the singular path and the new one share one body, `explainForCallerSettledOnce`, which settles the caller, the explained principal and their grants once, still force-fresh on every call, then evaluates each operation. `explainAccessForCaller` is that body asked for one operation, so the singular answer is unchanged. `SecurityPlugin#explainOperationsForCaller` and the service member wire it; `registered-security-service-members.pin.test.ts` lists the new member.\n3. **The record page asks through it** (`packages/rest/src/record-page-routes.ts`): with more than one operation, an identified caller and a service that offers the member, the `explain` part is one call; each operation keeps its own key, answer, refusal and verdict form. One operation, no member, or no user id keeps the per-operation path. A service that leaves an operation unanswered is asked that one on its own.\n\n## Why\n\n#42434: the follow-up `/page` spent 1904 ms of server time on staging `3ab071af`. #42453's split showed `explain` as the largest part, 11 statements per operation with nothing shared: each operation re-resolved the caller's grants (6 statements). The seat chose to share them through a batch call rather than by reading a cache, which keeps the \"fresh every explain\" rule of #11971 / ADR-0127 D8 as written.\n\n## Verification\n\n**Method** (#40640's, as #42453): `pnpm dev:crm -- --fresh` in this container, every driver statement delayed 25 ms by a throwaway preload, statements logged. The follow-up body is the one the Console sends on a real list → `crm_account` open. Each row is the third of three warm runs.\n\n| Part asked alone (statements beyond the 9 every request pays) | `main` before #42453 | #42453 | this PR |\n|---|---|---|---|\n| explain (3 operations) | 33 | 33 | 21 |\n| **whole follow-up** | **85 · 2279 ms** | **77 · 2036–2085 ms** | **68 · 1770 ms** |\n\nMeasured, not projected. Reading for this PR: the build of this change on top of #42453's objectql change (one statement source, the explain part, differs). The 12 statements saved are the two extra grant resolutions. The per-operation remainder (record reads, shares, owner, and the person-label read under the asker's context) is unchanged. Not measured: a hosted store.\n\nTests: `pnpm --filter @objectstack/plugin-security test` 333 files / 9438 passed, 52 skipped; `pnpm --filter @objectstack/rest test` 470 files / 9940 passed, 351 skipped (both before the rebase onto `main` after #42453); after the rebase, `record-page-routes.test.ts` 73 passed and the plugin-security new and pin tests 58 passed. `typecheck` for both packages (test layer included), `eslint` on every changed source and test file, and `pnpm --filter @objectstack/spec check:generated` all green.\n\nNew pins:\n- `explain-operations-batch.test.ts` (54): for 5 askers × 2 objects × every record kind, `answers[i]` equals the settled singular `explain` of `operations[i]`, refusals included; five operations read the grant and membership rows as often as one does, with a control that five singular calls read them five times; an empty list is refused, and a duplicated operation is answered at each position.\n- `record-page-routes.test.ts` › `[#42434] a service that explains several operations in one call is asked once for them` (5).\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (A TypeScript service-contract interface, beside `ExplainAccessRequest`; no wire schema changes.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmPbzBiWxNikV24Jk1H\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmPbzBiWxNikV24Jk1H)_\n"
+}
