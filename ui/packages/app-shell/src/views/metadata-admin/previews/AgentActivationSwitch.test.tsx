@@ -318,6 +318,18 @@ describe("ADR-0150 D4: a name two packages hold — the switch reads and writes 
     expect((await screen.findByTestId('agent-activation-error')).textContent).toContain('held by two packages');
   });
 
+  it("the agent page passes its served definition's package: another package's agent off leaves it on, and its write names its package", async () => {
+    ledgerRows = [{ metadata_type: 'agent', name: NAME, package_id: PKG_A, active: false }];
+    twoHolderDoor();
+    render(<DetailsTop name={NAME} draft={{ ...PACKAGED, _packageId: PKG_B }} />);
+    fireEvent.click(await shownSwitch('true'));
+    fireEvent.click(await screen.findByTestId('agent-activation-confirm-off'));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(new URL(posts[0].url, 'http://x').searchParams.get('package')).toBe(PKG_B);
+    await shownSwitch('false');
+    expect(screen.queryByTestId('agent-activation-error')).toBeNull();
+  });
+
   it("the holder's own row decides; with none, a row naming no package that is off keeps it off; another package's row never does", () => {
     const own = (packageId: string | undefined, active: boolean | number) => ({
       metadata_type: 'agent',

@@ -146,7 +146,8 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, hasDraft, act
     setShownTab(activeTab);
     if (runTabs && activeTab === 'background') setBackgroundReload((k) => k + 1);
   }
-  const activation = useAgentActivation(agentName, runTabs);
+  // The package holding the agent (the served definition's `_packageId`): its switch reads and writes that holder alone.
+  const activation = useAgentActivation(agentName, runTabs, typeof draft._packageId === 'string' && draft._packageId !== '' ? draft._packageId : undefined);
   const { state: runsState, loadMore } = useAgentRuns(agentName, runTabs && runsWanted, runsReload, readSelection);
   const { state: backgroundState, replace: setBackground } = useAgentBackground(agentName, runTabs, backgroundReload);
   const backgroundIdle = isBackgroundIdle(backgroundState);
