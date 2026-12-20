@@ -31,6 +31,8 @@
 
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, cleanup, within } from '@testing-library/react';
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import { AppPreview } from './AppPreview';
 import { t, translateMetadataType } from '../i18n';
 

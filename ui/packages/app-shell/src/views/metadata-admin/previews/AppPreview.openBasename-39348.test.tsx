@@ -23,6 +23,8 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import { AppPreview } from './AppPreview';
 
 afterEach(cleanup);
