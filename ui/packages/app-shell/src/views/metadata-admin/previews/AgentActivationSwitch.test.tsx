@@ -2,7 +2,7 @@
 
 /**
  * #41034 (ADR-0164 point 4, ADR-0126 §4) — the agent's on/off switch on its
- * Studio page. One switch for every customer agent, a packaged one sealed
+ * Studio page, at the top of its Details tab (#41899). One switch for every customer agent, a packaged one sealed
  * where it is installed and one the customer authored alike: it shows the
  * activation ledger's state (never the definition's `active` key), writes the
  * activation door, and shows the door's answer. Admin-only; a platform agent
@@ -14,7 +14,7 @@ import '@testing-library/jest-dom';
 import { AiAgentBackgroundErrorSchema } from '@objectstack/spec/api';
 // `catalog-activation.ts` dynamic-imports this specifier (`audienceAnchorsOf`); paid in the import phase.
 import '@objectstack/spec/identity';
-import { AgentPreview } from './AgentPreview';
+import { useAgentItemTabs } from './AgentItemTabs';
 import { isAgentActive } from '../catalog-activation';
 
 const canAuthor = vi.hoisted(() => ({ value: true }));
@@ -112,6 +112,15 @@ const AUTHORED = {
   skills: ['summarize'],
 };
 
+/**
+ * The top of the agent's Details tab (objectstack#41899): the switch moved
+ * there from the retired canvas summary, for the same callers and agents.
+ */
+function DetailsTop({ name, draft }: { name: string; draft: Record<string, unknown> }) {
+  const tabs = useAgentItemTabs({ enabled: true, name, draft, activeTab: 'details', selectTab: () => undefined });
+  return <div data-testid="details-top">{tabs.detailsTop}</div>;
+}
+
 async function shownSwitch(checked: 'true' | 'false') {
   const sw = await screen.findByTestId('agent-activation-switch');
   await waitFor(() => expect(sw).toHaveAttribute('aria-checked', checked));
@@ -124,7 +133,7 @@ describe('#41034 the agent switch on the agent page (administrator)', () => {
       { metadata_type: 'agent', name: 'invoice_checker', active: false },
       { metadata_type: 'permission', name: 'invoice_checker', active: true },
     ];
-    render(<AgentPreview type="agent" name="invoice_checker" draft={PACKAGED} />);
+    render(<DetailsTop name="invoice_checker" draft={PACKAGED} />);
     const sw = await shownSwitch('false');
     expect(screen.getByTestId('agent-activation-hint').textContent).toMatch(/every run of this agent is refused/i);
     expect(screen.getByTestId('agent-activation-state').textContent).toBe('Off');
@@ -142,7 +151,7 @@ describe('#41034 the agent switch on the agent page (administrator)', () => {
   it('switches an authored agent off only after the confirm, and shows the state the door reports', async () => {
     // The door answers the state it recorded; the page shows that, not the click.
     doorAnswer = () => ({ status: 200, body: { success: true, data: { enabled: false } } });
-    render(<AgentPreview type="agent" name="ticket_summarizer" draft={AUTHORED} />);
+    render(<DetailsTop name="ticket_summarizer" draft={AUTHORED} />);
     fireEvent.click(await shownSwitch('true'));
     expect(await screen.findByTestId('agent-activation-confirm')).toBeTruthy();
     expect(posts).toHaveLength(0);
@@ -155,7 +164,7 @@ describe('#41034 the agent switch on the agent page (administrator)', () => {
   });
 
   it('writes nothing when the confirm is cancelled', async () => {
-    render(<AgentPreview type="agent" name="ticket_summarizer" draft={AUTHORED} />);
+    render(<DetailsTop name="ticket_summarizer" draft={AUTHORED} />);
     fireEvent.click(await shownSwitch('true'));
     fireEvent.click(await screen.findByTestId('agent-activation-cancel'));
     await waitFor(() => expect(screen.queryByTestId('agent-activation-confirm')).toBeNull());
@@ -168,7 +177,7 @@ describe('#41034 the agent switch on the agent page (administrator)', () => {
       status: 409,
       body: { success: false, error: { code: 'CONFLICT', message: 'Two packages hold agent ticket_summarizer.' } },
     });
-    render(<AgentPreview type="agent" name="ticket_summarizer" draft={AUTHORED} />);
+    render(<DetailsTop name="ticket_summarizer" draft={AUTHORED} />);
     fireEvent.click(await shownSwitch('true'));
     fireEvent.click(await screen.findByTestId('agent-activation-confirm-off'));
     expect((await screen.findByTestId('agent-activation-error')).textContent).toContain(
@@ -179,7 +188,7 @@ describe('#41034 the agent switch on the agent page (administrator)', () => {
 
   it('says the state is unknown, and offers no switch, when the ledger cannot be read', async () => {
     ledgerRefusal = { status: 403, body: { success: false, error: { code: 'PERMISSION_DENIED', message: 'Not allowed.' } } };
-    render(<AgentPreview type="agent" name="ticket_summarizer" draft={AUTHORED} />);
+    render(<DetailsTop name="ticket_summarizer" draft={AUTHORED} />);
     await waitFor(() => expect(screen.getByTestId('agent-activation-hint').textContent).toContain('Not allowed.'));
     expect(screen.queryByTestId('agent-activation-switch')).toBeNull();
   });
@@ -188,64 +197,20 @@ describe('#41034 the agent switch on the agent page (administrator)', () => {
 describe('#41034 who gets no switch', () => {
   it('a session without manage_metadata sees no switch, and the ledger is not read', async () => {
     canAuthor.value = false;
-    render(<AgentPreview type="agent" name="invoice_checker" draft={PACKAGED} />);
-    expect(screen.getByText('Invoice Checker')).toBeTruthy();
+    render(<DetailsTop name="invoice_checker" draft={PACKAGED} />);
     expect(screen.queryByTestId('agent-activation')).toBeNull();
     expect(ledgerReads).toHaveLength(0);
   });
 
   it.each(['ask', 'build', 'data_chat', 'metadata_assistant'])('the platform agent %s has no switch', (name) => {
-    render(<AgentPreview type="agent" name={name} draft={{ ...AUTHORED, name }} />);
+    render(<DetailsTop name={name} draft={{ ...AUTHORED, name }} />);
     expect(screen.queryByTestId('agent-activation')).toBeNull();
     expect(ledgerReads).toHaveLength(0);
   });
 
   it('an agent not saved yet has no switch', () => {
-    render(<AgentPreview type="agent" name="" draft={AUTHORED} />);
+    render(<DetailsTop name="" draft={AUTHORED} />);
     expect(screen.queryByTestId('agent-activation')).toBeNull();
-  });
-});
-
-describe('#41034 the persona pill shows the same state as the switch', () => {
-  const pill = () => screen.getByTestId('agent-persona-active');
-
-  it('flips from Active to Disabled when the agent is switched off, from the one ledger read', async () => {
-    render(<AgentPreview type="agent" name="invoice_checker" draft={PACKAGED} />);
-    await shownSwitch('true');
-    expect(pill().textContent).toBe('Active');
-    expect(pill().querySelector('.text-emerald-700')).not.toBeNull();
-
-    fireEvent.click(screen.getByTestId('agent-activation-switch'));
-    fireEvent.click(await screen.findByTestId('agent-activation-confirm-off'));
-    await shownSwitch('false');
-    expect(pill().textContent).toBe('Disabled');
-    expect(pill().querySelector('.text-emerald-700')).toBeNull();
-    // The pill and the switch share the switch's read: the ledger was read once.
-    expect(ledgerReads).toHaveLength(1);
-
-    fireEvent.click(screen.getByTestId('agent-activation-switch'));
-    await shownSwitch('true');
-    expect(pill().textContent).toBe('Active');
-  });
-
-  it('reads Disabled for an agent the ledger has off, though its definition says active', async () => {
-    ledgerRows = [{ metadata_type: 'agent', name: 'invoice_checker', active: false }];
-    render(<AgentPreview type="agent" name="invoice_checker" draft={PACKAGED} />);
-    await shownSwitch('false');
-    expect(pill().textContent).toBe('Disabled');
-  });
-
-  it("reads Disabled for a definition saying active: false, whatever the ledger says", async () => {
-    render(<AgentPreview type="agent" name="ticket_summarizer" draft={{ ...AUTHORED, active: false }} />);
-    await shownSwitch('true');
-    expect(pill().textContent).toBe('Disabled');
-  });
-
-  it("shows the definition's key when the ledger cannot be read", async () => {
-    ledgerRefusal = { status: 403, body: { success: false, error: { code: 'PERMISSION_DENIED', message: 'Not allowed.' } } };
-    render(<AgentPreview type="agent" name="ticket_summarizer" draft={AUTHORED} />);
-    await waitFor(() => expect(screen.getByTestId('agent-activation-hint').textContent).toContain('Not allowed.'));
-    expect(pill().textContent).toBe('Active');
   });
 });
 
@@ -271,7 +236,7 @@ describe("#41034 the ledger's reading of an agent (core's agentSwitchedOff)", ()
 describe('#41034 the agent page reads its own ledger rows, not the whole ledger', () => {
   it('pushes the type and the name down into the read, and answers from a ledger larger than one page', async () => {
     ledgerRows = ledgerPastOnePage({ metadata_type: 'agent', name: 'invoice_checker', active: false });
-    render(<AgentPreview type="agent" name="invoice_checker" draft={PACKAGED} />);
+    render(<DetailsTop name="invoice_checker" draft={PACKAGED} />);
     await shownSwitch('false');
     expect(ledgerReads).toHaveLength(1);
     const params = new URL(ledgerReads[0], 'http://x').searchParams;
@@ -281,14 +246,14 @@ describe('#41034 the agent page reads its own ledger rows, not the whole ledger'
 
   it('reads an agent with no row of its own as on, in a ledger larger than one page', async () => {
     ledgerRows = ledgerPastOnePage({ metadata_type: 'flow', name: 'ticket_summarizer', active: false });
-    render(<AgentPreview type="agent" name="ticket_summarizer" draft={AUTHORED} />);
+    render(<DetailsTop name="ticket_summarizer" draft={AUTHORED} />);
     await shownSwitch('true');
   });
 
   it('CONTROL: a page the door reports truncated still reads as unknown, never as on', async () => {
     // More than one page of rows for the one (type, name): the guard is kept.
     ledgerRows = Array.from({ length: 1001 }, () => ({ metadata_type: 'agent', name: 'ticket_summarizer', active: true }));
-    render(<AgentPreview type="agent" name="ticket_summarizer" draft={AUTHORED} />);
+    render(<DetailsTop name="ticket_summarizer" draft={AUTHORED} />);
     await waitFor(() =>
       expect(screen.getByTestId('agent-activation-hint').textContent).toContain('more than 1000 rows'),
     );

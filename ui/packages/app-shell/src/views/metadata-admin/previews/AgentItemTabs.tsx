@@ -1,0 +1,222 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * The agent's item page tabs (objectstack#41899, ADR-0146 D1's note of
+ * 2026-12-19). The agent has no canvas: its page is the item page's tab strip
+ * with the form under Details, and a customer agent adds three tabs of its
+ * own — Test run, Runs and Background — for a caller the run routes admit.
+ *
+ * The page asks `useAgentItemTabs` (registered through `itemTypeTabs.ts`):
+ *
+ *   • Who gets the run tabs: a saved agent (`name` is empty on a create
+ *     draft), a customer agent (not `ask` / `build` or a retired alias of
+ *     one), and a caller holding `manage_metadata` (ADR-0164 D3, the
+ *     capability the run routes admit). Everyone else gets Details,
+ *     References, History and Source.
+ *   • Test run (card #40905, ADR-0164 D4/D6): a run is deliberate — a record
+ *     is picked, the write switch is shown and the cost is stated before the
+ *     button is pressed. A draft runs only as SAVED (never the form's unsaved
+ *     edits) and only as a preview, and nothing calls a model until the button
+ *     is pressed. Its recent strip and Runs share one runs read, which starts
+ *     when one of the two first opens.
+ *   • Background (card #40917, ADR-0165): the AI service account the agent's
+ *     background runs use, the background switch, why it is not running, and
+ *     the PUBLISHED trigger (the page's `baseline`) with a mark when the draft
+ *     changed it. Its status read starts with the tabs, so the tab label can
+ *     say 「未运行」 while the agent is idle; it calls no model.
+ *   • The activation switch (card #41034, ADR-0164 point 4) sits at the top of
+ *     Details, for the same callers and agents (the maintainer, 2026-12-20,
+ *     on the mockup: 「认可,开关放「详情」顶部」).
+ *   • A platform agent is not run here: "Try in chat" opens it in the
+ *     console's agent chat, from the page header.
+ *   • An old `?tab=preview` opens Test run where it is offered, and Details
+ *     otherwise.
+ *
+ * The summary the canvas used to draw is gone: it repeated the form, and
+ * read worse than it (bare skill names with no flag, a memory rail on keys
+ * `AgentSchema` no longer has). Its one sentence that was not on the form,
+ * that tools come from the skills, is now part of the skills field's help.
+ */
+
+import * as React from 'react';
+import { ExternalLink } from 'lucide-react';
+import { Link, useInRouterContext } from 'react-router-dom';
+import { AGENT_ALIAS_GROUPS, agentRouteName } from '@object-ui/plugin-chatbot/core';
+import { t as tr } from '../i18n.js';
+import { useCanAuthorMetadata } from '../../../hooks/useCanAuthorMetadata.js';
+import type { ItemTypeTabs, ItemTypeTabsContext } from '../../item-tools/itemTypeTabs.js';
+import { AgentTestPanel, type AgentWriteBack } from './AgentTestPanel.js';
+import { AgentRunsPanel } from './AgentRunsPanel.js';
+import { AgentActivationSwitch } from './AgentActivationSwitch.js';
+import { useAgentActivation } from './useAgentActivation.js';
+import { AgentBackgroundPanel, readAgentTrigger } from './AgentBackgroundPanel.js';
+import {
+  isBackgroundIdle,
+  useAgentBackground,
+  useAgentRuns,
+  useReloadOnReturn,
+  type AgentRunsSelection,
+} from './agent-run-api.js';
+
+/**
+ * "Try in chat" (objectui#10640): the console's agent chat route, `/ai/:agent`,
+ * with `new=1` for a fresh conversation. The segment comes from
+ * `agentRouteName` (a built-in routes by its friendly alias). Rendered through
+ * `Link` so the router's basename applies; it opens in a new tab. With no
+ * router above (a harness) no link is drawn rather than one that goes nowhere.
+ */
+export function AgentChatLink({ agentName, locale }: { agentName: string; locale?: string }) {
+  // Rules-of-hooks safe: whether a router sits above is a fact about the mount.
+  return useInRouterContext() ? (
+    <Link
+      to={`/ai/${encodeURIComponent(agentRouteName(agentName))}?new=1`}
+      target="_blank"
+      rel="noreferrer"
+      data-testid="agent-try-in-chat"
+      className="inline-flex h-8 items-center gap-1 rounded-md border px-3 text-xs text-muted-foreground hover:text-foreground"
+      title={tr('engine.agentPreview.tryInChatTitle', locale)}
+    >
+      {tr('engine.agentPreview.tryInChat', locale)} <ExternalLink className="h-3 w-3" />
+    </Link>
+  ) : null;
+}
+
+/** A platform agent (`ask` / `build`, or a retired alias of one): the agents chat offers. */
+export function isPlatformAgent(agentName: string): boolean {
+  return AGENT_ALIAS_GROUPS.some((group) => group.includes(agentName));
+}
+
+/** The draft's `writeBack` target, when it names both halves. */
+function readWriteBack(value: unknown): AgentWriteBack | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const { object, field } = value as { object?: unknown; field?: unknown };
+  return typeof object === 'string' && object && typeof field === 'string' && field ? { object, field } : undefined;
+}
+
+const ALL_RUNS: AgentRunsSelection = { filter: 'all' };
+
+/** The three run tabs' ids: their `?tab=` addresses. */
+export const AGENT_RUN_TABS = ['test', 'runs', 'background'] as const;
+
+const ALIASES = { preview: ['test', 'details'] } as const;
+
+export function useAgentItemTabs({ enabled, name, draft, baseline, activeTab, selectTab, locale }: ItemTypeTabsContext): ItemTypeTabs {
+  const canAuthor = useCanAuthorMetadata();
+  const agentName = enabled ? String(draft.name ?? name ?? '') : '';
+  const platform = !!agentName && isPlatformAgent(agentName);
+  const runTabs = enabled && !!name && !!agentName && !platform && canAuthor;
+
+  // The runs read starts when Test run or Runs first opens, and stays live after.
+  const [runsOpened, setRunsOpened] = React.useState(false);
+  const onRunTab = activeTab === 'test' || activeTab === 'runs';
+  if (runTabs && onRunTab && !runsOpened) setRunsOpened(true);
+  const runsWanted = runsOpened || onRunTab;
+  const [runsReload, setRunsReload] = React.useState(0);
+  const [runsSelection, setRunsSelection] = React.useState<AgentRunsSelection>(ALL_RUNS);
+  // Test run's recent strip shows every run, whatever Runs is filtered to.
+  const readSelection = activeTab === 'test' ? ALL_RUNS : runsSelection;
+  const [backgroundReload, setBackgroundReload] = React.useState(0);
+  // Opening Background reads its status again, so it is current when looked at.
+  const [shownTab, setShownTab] = React.useState(activeTab);
+  if (shownTab !== activeTab) {
+    setShownTab(activeTab);
+    if (runTabs && activeTab === 'background') setBackgroundReload((k) => k + 1);
+  }
+  const activation = useAgentActivation(agentName, runTabs);
+  const { state: runsState, loadMore } = useAgentRuns(agentName, runTabs && runsWanted, runsReload, readSelection);
+  const { state: backgroundState, replace: setBackground } = useAgentBackground(agentName, runTabs, backgroundReload);
+  const backgroundIdle = isBackgroundIdle(backgroundState);
+  // Coming back to the page while Background is shown reads the status again: its warnings are fixed elsewhere.
+  useReloadOnReturn(runTabs && activeTab === 'background', () => setBackgroundReload((k) => k + 1));
+
+  if (!enabled) return { tabs: [] };
+  if (!runTabs) {
+    return {
+      tabs: [],
+      aliases: ALIASES,
+      headerAction: platform ? <AgentChatLink agentName={agentName} locale={locale} /> : undefined,
+    };
+  }
+
+  const label = String(draft.label ?? agentName);
+  const writeBack = readWriteBack(draft.writeBack);
+  // A background run uses the PUBLISHED definition (ADR-0165 D2); the draft is compared against it.
+  const publishedTrigger = baseline ? readAgentTrigger(baseline.trigger) : undefined;
+  const draftTrigger = readAgentTrigger(draft.trigger);
+  const publishedWriteBack = baseline ? readWriteBack(baseline.writeBack) : undefined;
+  const showRuns = (selection: AgentRunsSelection) => {
+    setRunsSelection(selection);
+    setRunsOpened(true);
+    selectTab('runs');
+  };
+
+  return {
+    aliases: ALIASES,
+    detailsTop: (
+      <AgentActivationSwitch key={agentName} activation={activation} agentName={agentName} label={label} locale={locale} />
+    ),
+    tabs: [
+      {
+        id: 'test',
+        label: tr('engine.agentRun.tab.test', locale),
+        render: () => (
+          <div data-testid="item-tab-panel-test" className="flex flex-wrap items-start gap-4">
+            <div className="min-w-0 flex-[999_1_480px]">
+              <AgentTestPanel
+                agentName={agentName}
+                writeBack={writeBack}
+                runsState={runsState}
+                onRunEnded={() => setRunsReload((k) => k + 1)}
+                onShowRuns={() => selectTab('runs')}
+                locale={locale}
+              />
+            </div>
+            {writeBack && runsState.status !== 'not_configured' && (
+              <div className="min-w-0 flex-[1_1_320px]">
+                <AgentRunsPanel state={runsState} variant="recent" onShowAll={() => selectTab('runs')} locale={locale} />
+              </div>
+            )}
+          </div>
+        ),
+      },
+      {
+        id: 'runs',
+        label: tr('engine.agentRun.tab.runs', locale),
+        render: () => (
+          <div data-testid="item-tab-panel-runs">
+            <AgentRunsPanel
+              state={runsState}
+              variant="full"
+              selection={runsSelection}
+              onSelectionChange={setRunsSelection}
+              onRefresh={() => setRunsReload((k) => k + 1)}
+              onLoadMore={loadMore}
+              locale={locale}
+            />
+          </div>
+        ),
+      },
+      {
+        id: 'background',
+        label: tr('engine.agentBackground.tab', locale),
+        mark: backgroundIdle ? tr('engine.agentBackground.tabIdle', locale) : undefined,
+        markTestId: 'agent-background-tab-idle',
+        render: () => (
+          <div data-testid="item-tab-panel-background">
+            <AgentBackgroundPanel
+              agentName={agentName}
+              agentLabel={label}
+              writeBack={publishedWriteBack ?? writeBack}
+              publishedTrigger={publishedTrigger}
+              draftTrigger={draftTrigger}
+              state={backgroundState}
+              onChanged={setBackground}
+              onShowRuns={showRuns}
+              locale={locale}
+            />
+          </div>
+        ),
+      },
+    ],
+  };
+}

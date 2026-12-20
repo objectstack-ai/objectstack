@@ -3,7 +3,7 @@
 /**
  * objectui#10862, slice 1 — the flow / automation previews under zh-CN.
  *
- * `ActionPreview`, `AgentPreview`, `SkillPreview`, `ToolPreview` and
+ * `ActionPreview`, `SkillPreview`, `ToolPreview` and
  * `JobPreview` never read the designer `t`: every word of their own rendered
  * in English beside a Chinese designer. Each now reads its `engine.*` rows in
  * the `locale` its host hands it (`ResourceEditPage`, `EmbeddedItemEditor` and
@@ -35,7 +35,6 @@ import { I18nProvider } from '@object-ui/i18n';
 
 import { t, tFormat } from '../i18n';
 import { ActionPreview } from './ActionPreview';
-import { AgentPreview } from './AgentPreview';
 import { SkillPreview } from './SkillPreview';
 import { ToolPreview } from './ToolPreview';
 import { JobPreview } from './JobPreview';
@@ -309,83 +308,6 @@ describe('ActionPreview — the designer words read engine.actionPreview.* (obje
       });
       expectSites(lang, [{ key: 'engine.actionPreview.api.networkError' }]);
       expectAsWritten(['connect ECONNREFUSED']);
-    });
-  }
-});
-
-// ─── AgentPreview ────────────────────────────────────────────────────────────
-
-const AGENT_FULL = {
-  // A platform agent: "Try in chat" is drawn for those only (#40905).
-  name: 'ask',
-  label: 'Sales Copilot',
-  role: 'Account assistant',
-  instructions: 'Be kind.',
-  model: { model: 'gpt-x', temperature: 0.2, maxTokens: 1000 },
-  skills: [],
-  planning: { maxIterations: 5 },
-  memory: { shortTerm: {} },
-  guardrails: { maxCost: 3 },
-};
-
-function mountAgent(lang: Lang, draft: Record<string, unknown>) {
-  return inLang(
-    lang,
-    <MemoryRouter>
-      <AgentPreview type="agent" name={String(draft.name ?? '')} draft={draft} locale={LOCALE[lang]} />
-    </MemoryRouter>,
-  );
-}
-
-describe('AgentPreview — the designer words read engine.agentPreview.* (objectui#10862)', () => {
-  // A customer agent's page reads its background status on open (#40917): answered as an
-  // edition without background runs, so no render here reaches a real socket.
-  beforeEach(() => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ success: false, error: { code: 'NOT_IMPLEMENTED', message: 'no AI' } }), { status: 501 })));
-  });
-  for (const lang of LANGS) {
-    it(`${lang}: the persona strip, sections, side rail and the Try in chat link`, () => {
-      mountAgent(lang, AGENT_FULL);
-      expectSites(lang, [
-        { key: 'engine.agentPreview.tryInChat' },
-        { key: 'engine.agentPreview.tryInChatTitle', in: 'title' },
-        { key: 'engine.agentPreview.active' },
-        { key: 'engine.agentPreview.temperature', vars: { value: '0.2' } },
-        { key: 'engine.agentPreview.maxTokens', vars: { count: '1000' } },
-        { key: 'engine.agentPreview.instructions' },
-        { key: 'engine.agentPreview.capabilities' },
-        { key: 'engine.agentPreview.skills' },
-        { key: 'engine.agentPreview.noSkills' },
-        { key: 'engine.agentPreview.toolsNote' },
-        { key: 'engine.agentPreview.planning' },
-        { key: 'engine.agentPreview.memory' },
-        { key: 'engine.agentPreview.noValues' },
-        { key: 'engine.agentPreview.guardrails' },
-      ]);
-      expectAsWritten(['Sales Copilot', 'Account assistant', 'Be kind.', 'gpt-x', 'maxIterations', 'maxCost']);
-    });
-
-    it(`${lang}: a disabled agent with no prompt and nothing on the rail`, () => {
-      mountAgent(lang, { name: 'helper', active: false, skills: ['summarize'] });
-      expectSites(lang, [
-        { key: 'engine.agentPreview.disabled' },
-        { key: 'engine.agentPreview.noInstructions' },
-        { key: 'engine.agentPreview.defaults' },
-      ]);
-      expectAsWritten(['summarize']);
-    });
-
-    it(`${lang}: a draft still carrying the retired \`permissions\` draws nothing for it (#40906)`, () => {
-      // The key is retired from the agent: the save door refuses it and a
-      // stored row is converted without it, so the preview reads it no more.
-      mountAgent(lang, { name: 'helper', skills: ['summarize'], permissions: ['ai.use'] });
-      expectSites(lang, [{ key: 'engine.agentPreview.defaults' }]);
-      expect(document.body.textContent).not.toContain('ai.use');
-    });
-
-    it(`${lang}: an empty draft shows the empty prompt`, () => {
-      mountAgent(lang, {});
-      expectSites(lang, [{ key: 'engine.agentPreview.empty' }]);
     });
   }
 });

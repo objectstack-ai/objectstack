@@ -54,7 +54,6 @@ vi.mock('../external/ExternalDatasourcePanel', () => ({
   ExternalDatasourcePanel: () => <div data-testid="mock-external-panel" />,
 }));
 
-import { AgentPreview } from './AgentPreview';
 import { ToolPreview } from './ToolPreview';
 import { SkillPreview } from './SkillPreview';
 import { DatasourcePreview } from './DatasourcePreview';
@@ -104,82 +103,6 @@ function expectPopulated(block: HTMLElement, sentence: string) {
   // queryAllByText, not queryByText: the latter throws on MULTIPLE matches.
   expect(within(block).queryAllByText(sentence)).toHaveLength(0);
 }
-
-// ───────────────────────────── AgentPreview ─────────────────────────────
-
-const AGENT = {
-  name: 'sales_copilot',
-  label: 'Sales Copilot',
-  model: { model: 'gpt-4o' },
-  instructions: 'Be kind.',
-  skills: ['summarize_account'],
-  planning: { maxIterations: 8 },
-};
-
-function renderAgent(draft: Record<string, unknown>) {
-  return render(<AgentPreview type="agent" name="sales_copilot" draft={draft} />);
-}
-
-describe('AgentPreview — the three hand-rolled empties and the local `Empty` they went through', () => {
-  // A customer agent's page reads its background status on open (#40917): answered as an
-  // edition without background runs, so no render here reaches a real socket.
-  beforeEach(() => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ success: false, error: { code: 'NOT_IMPLEMENTED', message: 'no AI' } }), { status: 501 })));
-  });
-  const NO_PROMPT = 'No system prompt set yet.';
-  const NO_SKILLS = 'No skills attached — this agent can reach no tools.';
-  const DEFAULTS = 'Defaults in use.';
-
-  /** The side rail has no heading of its own: reached as the grid column next to the one holding "Instructions". */
-  function rail(): HTMLElement {
-    const instructions = blockByTitle('Instructions');
-    const grid = instructions.closest('.grid') as HTMLElement | null;
-    expect(grid, 'the preview grid').toBeTruthy();
-    return grid!.children[1] as HTMLElement;
-  }
-
-  it('Instructions: an empty prompt is the shared empty-description slot', () => {
-    renderAgent({ ...AGENT, instructions: '' });
-    expectEmptyState(blockByTitle('Instructions'), NO_PROMPT);
-  });
-
-  it('Instructions: a set prompt renders the pre and no empty-description', () => {
-    renderAgent(AGENT);
-    const body = blockByTitle('Instructions');
-    expect(within(body).getByText('Be kind.')).toBeTruthy();
-    expectPopulated(body, NO_PROMPT);
-  });
-
-  it('Skills: an empty chip list is the shared empty-description slot', () => {
-    renderAgent({ ...AGENT, skills: [] });
-    expectEmptyState(blockByTitle('Skills'), NO_SKILLS);
-  });
-
-  it('Skills: an attached skill renders its chip and no empty-description', () => {
-    renderAgent(AGENT);
-    const body = blockByTitle('Skills');
-    expect(within(body).getByText('summarize_account')).toBeTruthy();
-    expectPopulated(body, NO_SKILLS);
-  });
-
-  it('side rail: no planning / memory / guardrails / permissions is the shared empty-description slot', () => {
-    renderAgent({ ...AGENT, planning: undefined });
-    expectEmptyState(rail(), DEFAULTS);
-  });
-
-  it('side rail: a planning block renders its rows and no empty-description', () => {
-    renderAgent(AGENT);
-    const body = rail();
-    expect(within(body).getByText('Planning')).toBeTruthy();
-    expect(within(body).getByText('maxIterations')).toBeTruthy();
-    expectPopulated(body, DEFAULTS);
-  });
-
-  it('a fully populated agent renders no empty-description anywhere', () => {
-    const { container } = renderAgent(AGENT);
-    expect(container.querySelectorAll(ED)).toHaveLength(0);
-  });
-});
 
 // ───────────────────────────── ToolPreview ─────────────────────────────
 

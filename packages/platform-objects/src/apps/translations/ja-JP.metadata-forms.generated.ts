@@ -3727,7 +3727,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       skills: {
         label: "スキル",
-        helpText: "この AI エージェントが使うスキル。所属アプリで使えるスキルだけが表示されます。理由が示されたスキルは実行時に失敗します。"
+        helpText: "この AI エージェントが使うスキル。所属アプリで使えるスキルだけが表示されます。理由が示されたスキルは実行時に失敗します。ツールは関連付けたスキルから来ます。知識の根拠は指示の中で記述します。"
       },
       webSearch: {
         label: "Web 検索",

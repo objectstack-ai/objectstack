@@ -59,7 +59,7 @@ export const agentForm = defineMetadataForm({
       label: 'Capabilities',
       description: 'Skills and knowledge sources the agent can use.',
       fields: [
-        { field: 'skills', widget: 'ref-multi:skill', helpText: 'Skills this agent uses. Only skills its app can use are offered; a skill flagged with a reason would fail its runs.' },
+        { field: 'skills', widget: 'ref-multi:skill', helpText: 'Skills this agent uses. Only skills its app can use are offered; a skill flagged with a reason would fail its runs. Tools come from the attached skills; grounding is described in the instructions.' },
         { field: 'webSearch', helpText: "Let a run search the web through the model provider's own search tool. Off by default. The model writes the search queries from what the run reads, the record and whatever its skills read, and the provider runs them as web searches, so that text leaves the model call. Search results are text from the public web: they enter the run and can change the reply. Not in effect yet: until the hosted runtime that reads this setting ships, a run neither searches nor is refused. Once it ships, a run is refused when this environment's AI settings or the model's provider do not allow web search." },
         // `knowledge` input removed with the block (#3896 close-out): the RAG
         // path never read the agent record — a form for it was false compliance.
