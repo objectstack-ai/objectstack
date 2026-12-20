@@ -339,6 +339,7 @@ const de = {
     image: {
       upload: "Bild hochladen",
       addMore: "Weitere Bilder hinzufügen",
+      replace: "Bild ersetzen",
       uploading: "Wird hochgeladen…",
       imageAlt: "Bild {{index}}",
       crop: "Bild {{index}} zuschneiden",

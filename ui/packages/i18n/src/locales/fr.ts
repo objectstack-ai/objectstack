@@ -342,6 +342,7 @@ const fr = {
     image: {
       upload: "Téléverser une image",
       addMore: "Ajouter d'autres images",
+      replace: "Remplacer l'image",
       uploading: "Téléversement…",
       imageAlt: "Image {{index}}",
       crop: "Recadrer l'image {{index}}",
