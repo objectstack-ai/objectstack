@@ -631,6 +631,39 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
       }
     }
 
+    // [#42032, contract review 7878068717 M2] …and the shape left out above:
+    // a package-less row under the name of a container B ships too, on an
+    // object B owns. With A gone the row overlays B's container and expands
+    // under the loaders' names (`account.<key>`) as B's customization, as a
+    // restart with B expands it, and nothing under `account.account`.
+    for (const order of ['B installed before the first list read', 'B installed after it', 'B installed ahead of A'] as const) {
+      it(`M2: a package-less container row on an object B owns, under a container name B ships, ${order}: after A's uninstall every view name equals a restart with B`, async () => {
+        const rows = rowsOf(null);
+        const p = bootC(rows);
+        if (order === 'B installed ahead of A') installBOwner(p.ql, true);
+        p.installA();
+        if (order === 'B installed before the first list read') installBOwner(p.ql, true);
+        await p.hydrate('view');
+        if (order === 'B installed after it') installBOwner(p.ql, true);
+        p.registry.uninstallPackage(A);
+        const fresh = bootC(rows);
+        installBOwner(fresh.ql, true);
+        await fresh.hydrate('view');
+        expect(fresh.entry('account.all_accounts'), 'PREMISE: a restart answers the kept list under the name A shipped, as B\'s customization').toMatchObject({ label: 'env all', _packageId: B, _provenance: 'org' });
+        expect(fresh.entry('account.account'), 'PREMISE: and nothing under the row\'s own name').toBeUndefined();
+        // B installed ahead of A: the row overlaid B's container from the
+        // first read, so the names only A shipped wait for the next list read
+        // of views (the 41033 note's "Not moved" line; card #42191).
+        if (order !== 'B installed ahead of A') {
+          for (const n of viewNames(p.registry, fresh.registry)) expect(p.entry(n), `${n}, in the uninstall's own turn`).toEqual(fresh.entry(n));
+          await settle();
+          for (const n of viewNames(p.registry, fresh.registry)) expect(p.entry(n), n).toEqual(fresh.entry(n));
+        }
+        await p.hydrate('view');
+        for (const n of viewNames(p.registry, fresh.registry)) expect(p.entry(n), `${n}, after the next list read`).toEqual(fresh.entry(n));
+      });
+    }
+
     // [#42032, contract review 7866670986 S1] A view item stored under one of
     // A's list names, bound to C, beside the kept package-less container: the
     // hydrator keeps a declined record of it, which holds no entry of its own
