@@ -3,6 +3,8 @@
 "@objectstack/metadata-core": patch
 ---
 
+docs(spec, metadata-core): the organization customization type gate's docblocks name every door that asks it
+
 Clause-②: no
 Metadata-protocol: none
 
