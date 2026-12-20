@@ -121,7 +121,9 @@ const rowKey = (type: string, name: string) => `${type}\u0000${name}`;
  * just judged for the bare slot of `name`: registered there (`registered` the
  * entry), or [#40496] declined (`registered` undefined). The first record for
  * a registry subscribes {@link healLeftoverDocRows} to its installs, enables,
- * disables and uninstalls.
+ * disables and uninstalls. A removal or rebind of the package-less stored row
+ * forgets its record (`restoreArtifactRegistryView`), so no later change lays
+ * back a row the store no longer holds.
  */
 export function recordPackagelessDocRow(
     registry: LeftoverDocRegistry,

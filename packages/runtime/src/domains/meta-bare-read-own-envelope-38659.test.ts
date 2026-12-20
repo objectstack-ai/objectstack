@@ -1073,3 +1073,64 @@ describe.each([
         await expectAsFreshHydration('after the uninstall of alpha', environment);
     }, 120_000);
 });
+
+/**
+ * [#40496, contract review 7881683198 M1] A declined package-less row the
+ * operator removes (the delete naming no package, which the boot report
+ * prescribes for these merge-at-read sibling types) leaves the holder-set heal
+ * nothing to lay back: after a later uninstall of the one shipper, every read
+ * naming no package answers as a fresh hydration does (nothing), not the
+ * deleted row's body.
+ *
+ * FROM (59560d53, measured): after the uninstall, the registry's `getItem`
+ * and both doors answered the deleted row's body until the next hydration.
+ */
+describe.each([
+    { type: 'app', name: 'gone_app', row: { name: 'gone_app', label: 'environment app' }, shipped: { apps: [{ name: 'gone_app', label: 'alpha app' }] } },
+    { type: 'page', name: 'gone_page', row: { name: 'gone_page', label: 'environment page', type: 'app', regions: [] }, shipped: { pages: [{ name: 'gone_page', label: 'alpha page', type: 'app', regions: [] }] } },
+    { type: 'dataset', name: 'gone_dataset', row: { name: 'gone_dataset', label: 'environment dataset', object: 'sys_metadata', dimensions: [{ name: 'kind', label: 'Kind', field: 'type', type: 'string' }], measures: [] }, shipped: { datasets: [{ name: 'gone_dataset', label: 'alpha dataset', object: 'sys_metadata', dimensions: [{ name: 'kind', label: 'Kind', field: 'type', type: 'string' }], measures: [] }] } },
+    { type: 'book', name: 'gone_book', row: { name: 'gone_book', label: 'environment book', groups: [] }, shipped: { books: [{ name: 'gone_book', label: 'alpha book', groups: [] }] } },
+])('[#40496] a declined package-less $type row removed, then its one shipper uninstalled', ({ type, name, row, shipped }) => {
+    let booted: Booted | undefined;
+
+    afterAll(async () => {
+        if (!booted) return;
+        if (booted.kernel.getState() === 'running') await booted.kernel.shutdown();
+        rmSync(booted.root, { recursive: true, force: true });
+    });
+
+    async function answersOf(at: Booted) {
+        const protocol = at.kernel.getService<any>('protocol');
+        const inProcess = await protocol.getMetaItem({ type, name }).then((out: any) => [200, out?.item?.label], (e: unknown) => [resolveThrownHttpError(e).status]);
+        const path = `/meta/${type}/${name}`;
+        const dispatcher = new HttpDispatcher(at.kernel as any, undefined, { enforceProjectMembership: false });
+        (dispatcher as any).timedResolveExecutionContext = async () => ({ ...CALLER });
+        const out: any = await dispatcher.dispatch('GET', path, {}, {}, { request: new Request(`http://localhost/api/v1${path}`) } as any, '/api/v1')
+            .catch((e: unknown) => ({ response: { status: resolveThrownHttpError(e).status } }));
+        const body = out.response?.body?.data ?? out.response?.body;
+        const registryItem = at.engine.registry.getItem(type, name) as { label?: unknown } | undefined;
+        return { dispatcher: [out.response?.status, body?.item?.label], inProcess, getItem: registryItem?.label };
+    }
+
+    it('the uninstall answers as a fresh hydration would: no item, not the removed row', async () => {
+        booted = await bootArtifactKernel([BETA], []);
+        await booted.engine.insert('sys_metadata', {
+            type, name, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge', state: 'active', version: 1,
+            metadata: JSON.stringify(row),
+        }, { context: { isSystem: true } } as any);
+        booted.engine.registerApp({ id: ALPHA, name: 'alpha', namespace: 'alpha', version: '1.0.0', type: 'app', ...shipped } as any);
+        await hydrate(booted);
+        // Precondition: the hydration declined the row beside its one shipper.
+        expect((await answersOf(booted)).getItem, 'precondition: the shipper\'s item').toBe(`alpha ${type}`);
+        const protocol = booted.kernel.getService<any>('protocol');
+        expect(await settle(protocol.deleteMetaItem({ type, name })), 'the delete naming no package').toEqual({ ok: true });
+        const rows: any[] = await booted.engine.find('sys_metadata', { where: { type, name }, context: { isSystem: true } });
+        expect(rows.filter((r) => r.state === 'active'), 'the row is removed').toEqual([]);
+        booted.engine.registry.uninstallPackage(ALPHA);
+        const after = await answersOf(booted);
+        expect(after.getItem, 'after the uninstall: registry.getItem').toBeUndefined();
+        expect(after.dispatcher[0], 'after the uninstall: the dispatcher').toBe(404);
+        await hydrate(booted);
+        expect(await answersOf(booted), 'a fresh hydration answers the same').toEqual(after);
+    }, 120_000);
+});

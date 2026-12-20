@@ -67,7 +67,7 @@ import type { ViewContainerWrite } from './protocol-package-bindings.js';
 import type { ProtocolHost } from './protocol-host.js';
 import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
 import { clientFacingFailureText } from './protocol-client-failures.js';
-import { declinesLeftoverDocRow, recordPackagelessDocRow, SEALED_SIBLING_TYPES } from './protocol-leftover-doc-heal.js';
+import { declinesLeftoverDocRow, type LeftoverDocRegistry, recordPackagelessDocRow, SEALED_SIBLING_TYPES } from './protocol-leftover-doc-heal.js';
 import { isOwnPackageItemRow, isOwnPackageItemType } from './protocol-own-package-item.js';
 import { followLentEnvelope, forgetLentEnvelope, LENT_ENVELOPE_TYPES, recordLentEnvelope } from './protocol-lent-envelope-heal.js';
 // [#29985 codemod] `ObjectStackProtocolImplementation` here is `ObjectStackProtocolImplementationStatics` (imported AS the class): forwarders to its statics (#30147).
@@ -2104,6 +2104,16 @@ export class ProtocolRegistryHydrationFacet {
         // Only the member the removal addresses, the canonical one when none
         // is named, as the walk below reads it (record 7640265747, S8).
         forgetLentEnvelope((host.engine as { registry?: unknown } | undefined)?.registry, canonicalMetaType(type), name, bundleMemberDiscriminator(type, member));
+        // [#40496] So does the package-less row's holder-set heal record
+        // (registered or declined): a removal or rebind of that row, or one
+        // whose binding is unknown (a peer's convergence), leaves the heal
+        // nothing to lay back on a later install, enable, disable or
+        // uninstall; what remains is laid in below from the store, as a
+        // restart would. A removal bound to a package leaves the record.
+        if (packageId === null || packageId === HEAL_BINDING_UNKNOWN) {
+            const registry = (host.engine as { registry?: LeftoverDocRegistry } | undefined)?.registry;
+            if (registry) recordPackagelessDocRow(registry, canonicalMetaType(type), name, undefined);
+        }
         // [#23149, #23198] The view container's expansions, through the one
         // reconcile, with the empty set a removed row implies; it heals each
         // by this same walk. See the header. Ahead of the container's own
