@@ -532,6 +532,10 @@ export function resolveArtifactCollections<T>(artifact: T): T {
  * Returns one entry per item of `items`, in order; all `undefined` when the
  * artifact carries no `packages[]` (a single-package artifact's datasets are
  * stamped where they stand).
+ *
+ * ⚠️ `export` here is MODULE scope, not package surface: `index.ts` does not
+ * name it, so it is not importable from `@objectstack/runtime`; the keyword is
+ * for `app-plugin.ts` and its test.
  */
 export function flattenedCopyEnvelopes(
     artifact: unknown,

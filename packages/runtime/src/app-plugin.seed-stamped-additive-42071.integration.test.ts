@@ -248,32 +248,51 @@ describe('[#42071] the narrowing: a masked column two packages of one additive a
      * cross-package rule (ruling 7868097295) applies: the later package's
      * record is refused without comparing values, naming the column alone.
      */
-    const maskedArtifact = (): any => {
-        const masked = (token: string) => ({
-            object: 'probe_add_masked', mode: 'upsert', externalId: 'name', records: [{ name: 'e', token }],
-        });
+    const masked = (token: string) => ({
+        object: 'probe_add_masked', mode: 'upsert', externalId: 'name', records: [{ name: 'e', token }],
+    });
+    /**
+     * `residual`: B's body carries no dataset and the second top-level dataset
+     * is one no package body carries (an input with no manifest), so the pair
+     * is a package against an unstamped dataset (L2 S1 (a)).
+     */
+    const maskedArtifact = (residual = false): any => {
         const bodyA = { id: A_ID, name: 'additive_a', version: '1.0.0', type: 'app', objects: [PROBE_MASKED], data: [masked('alpha-secret')] };
         const bodyB = {
             id: B_ID, name: 'additive_b', version: '1.0.0', type: 'module',
-            dependencies: { [A_ID]: '^1.0.0' }, data: [masked('beta-secret')],
+            dependencies: { [A_ID]: '^1.0.0' }, ...(residual ? {} : { data: [masked('beta-secret')] }),
         };
         return JSON.parse(JSON.stringify({
             manifest: { id: A_ID, name: 'additive_a', version: '1.0.0', type: 'app' },
             objects: [PROBE_MASKED],
-            data: [...bodyA.data, ...bodyB.data],
+            data: [...bodyA.data, masked('beta-secret')],
             packages: [{ manifest: bodyA }, { manifest: bodyB }],
         }));
     };
 
-    it('per-organization replay of the built artifact: B\'s record is refused, naming the column and both packages, no value shown', async () => {
-        const artifact = maskedArtifact();
+    const replayOnce = async (artifact: any) => {
         await register(artifact);
         const { engine } = await openEngine();
         const { ctx, services, refusals } = contextOver(engine, 'isolated');
         await new AppPlugin(artifact).start(ctx);
         const replayer = services.get('seed-replayer') as (org: string) => Promise<{ errors: any[] }>;
+        return { result: await replayer('org_additive42071m'), refusals };
+    };
 
-        const result = await replayer('org_additive42071m');
+    it('a package against a top-level dataset no body carries: the unstamped record is refused, naming both sources', async () => {
+        const { result, refusals } = await replayOnce(maskedArtifact(true));
+
+        expect(result.errors).toHaveLength(1);
+        expect(result.errors[0]).toMatchObject({ sourceObject: 'probe_add_masked', field: 'token', recordIndex: 0 });
+        expect(result.errors[0].attemptedValue).toBeUndefined();
+        expect(result.errors[0].message).toContain("of a dataset no package is stamped on was NOT loaded");
+        expect(result.errors[0].message).toContain(`of package '${A_ID}', ahead of this one in this load`);
+        expect(result.errors[0].message).not.toMatch(/alpha-secret|beta-secret/);
+        expect(refusals().join('\n')).not.toMatch(/alpha-secret|beta-secret/);
+    });
+
+    it('per-organization replay of the built artifact: B\'s record is refused, naming the column and both packages, no value shown', async () => {
+        const { result, refusals } = await replayOnce(maskedArtifact());
 
         expect(result.errors).toHaveLength(1);
         expect(result.errors[0]).toMatchObject({ sourceObject: 'probe_add_masked', field: 'token', recordIndex: 0 });
