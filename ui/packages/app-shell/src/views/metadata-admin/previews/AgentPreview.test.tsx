@@ -32,6 +32,8 @@ import {
   AiAgentRunErrorSchema,
   AiAgentRunsResponseSchema,
 } from '@objectstack/spec/api';
+// The activation read (`catalog-activation.ts`) loads this lazily; paid here, during collection, not inside a clocked case.
+import '@objectstack/spec/identity';
 import { AgentPreview } from './AgentPreview';
 
 /** The session's `manage_metadata` answer, switchable per test (the hook fails open with no provider). */
