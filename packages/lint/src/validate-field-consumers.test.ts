@@ -29,31 +29,49 @@ type AnyRec = Record<string, unknown>;
 
 /**
  * objectstack#35889 (maintainer ruling B): a parent's form inlines a child's
- * grid only where one of the PARENT's field groups names the child; the FK's
- * `inlineEdit` only picks the form factor. The inline-grid fixtures below were
- * written as "a relationship that sets `inlineEdit`", so this spells that the
- * new way: every relationship whose `inlineEdit` is set (not `false`) gets a
- * parent field group naming `child.field` (#41413: a group places a lookup
- * list as it places a master_detail one). The fixtures that set no
- * `inlineEdit` (or `false`) are the no-group controls.
+ * grid only where one of the PARENT's field groups names the child. The
+ * inline-grid fixtures below were written as "a relationship that sets
+ * `inlineEdit`", so this spells that the new way: every relationship whose
+ * `inlineEdit` is set (not `false`) gets a parent field group naming
+ * `child.field` (#41413: a group places a lookup list as it places a
+ * master_detail one). [#41414] The grid's layout keys moved onto that group
+ * in spec 19.1.0, so this moves them the way the ADR-0087 conversion does:
+ * `inlineEdit` (a `'grid'` / `'form'`) stays `inlineEdit`, `inlineColumns`
+ * becomes `formColumns` and `inlineAmountField` `amountField`, and the FK
+ * keeps none of them. The fixtures that set no `inlineEdit` (or `false`) are
+ * the no-group controls.
  */
 function placeInlineEdited(stack: AnyRec): AnyRec {
   const objects = Array.isArray(stack.objects) ? (stack.objects as AnyRec[]) : [];
   const groups = new Map<string, AnyRec[]>();
+  const moved = new Map<AnyRec, AnyRec>();
   for (const obj of objects) {
     const fields = (obj.fields ?? {}) as Record<string, AnyRec>;
+    let changed = false;
+    const nextFields: Record<string, AnyRec> = { ...fields };
     for (const [name, def] of Object.entries(fields)) {
       const relationship = def && (def.type === 'lookup' || def.type === 'master_detail') && typeof def.reference === 'string';
       if (relationship && def.inlineEdit !== undefined && def.inlineEdit !== false) {
+        const { inlineEdit, inlineColumns, inlineAmountField, ...rest } = def;
         const list = groups.get(def.reference as string) ?? [];
-        list.push({ key: `lines_${String(obj.name)}_${name}`, relatedList: `${String(obj.name)}.${name}` });
+        list.push({
+          key: `lines_${String(obj.name)}_${name}`,
+          relatedList: `${String(obj.name)}.${name}`,
+          ...(inlineEdit === 'grid' || inlineEdit === 'form' ? { inlineEdit } : {}),
+          ...(inlineColumns !== undefined ? { formColumns: inlineColumns } : {}),
+          ...(inlineAmountField !== undefined ? { amountField: inlineAmountField } : {}),
+        });
         groups.set(def.reference as string, list);
+        nextFields[name] = rest;
+        changed = true;
       }
     }
+    if (changed) moved.set(obj, { ...obj, fields: nextFields });
   }
   return {
     ...stack,
-    objects: objects.map((obj) => {
+    objects: objects.map((original) => {
+      const obj = moved.get(original) ?? original;
       const placed = groups.get(String(obj.name));
       return placed ? { ...obj, fieldGroups: [...((obj.fieldGroups as AnyRec[]) ?? []), ...placed] } : obj;
     }),
@@ -762,7 +780,7 @@ describe('[#20929] validateFieldConsumers — an inline grid column names a fiel
     expect(verdicts(stack({}))).toEqual({ 'inv.qty': 'inert', 'line.qty': 'inert', 'line.memo': 'inert' });
   });
 
-  it("a relationship field's `inlineColumns`: the child is the object that DECLARES the field, not the related one", () => {
+  it("a placing group's `formColumns`: the child is the object that declares the relationship, not the parent", () => {
     expect(verdicts(stack({ inlineEdit: 'grid', inlineColumns: columns }))).toEqual(CREDITED);
   });
 
@@ -776,15 +794,15 @@ describe('[#20929] validateFieldConsumers — an inline grid column names a fiel
     expect(verdicts(stack({}, { formViews: { edit } }))).toEqual(CREDITED);
   });
 
-  it('[#35889] `inlineEdit` with no parent field group naming the child draws no grid: its columns are a carrier', () => {
+  it('[#41414] a placing group\'s `formColumns` on a relationship no group may place draws no grid: its columns are a carrier', () => {
     const unplaced: AnyRec = {
       objects: [
-        { name: 'inv', fields: { name: { type: 'text' }, qty: { type: 'number' } } },
+        { name: 'inv', fields: { name: { type: 'text' }, qty: { type: 'number' } }, fieldGroups: [{ key: 'lines', relatedList: 'line', formColumns: columns }] },
         {
           name: 'line',
           fields: {
             name: { type: 'text' },
-            invoice: { type: 'master_detail', reference: 'inv', inlineEdit: 'grid', inlineColumns: columns },
+            invoice: { type: 'master_detail', reference: 'inv', relatedList: false },
             qty: { type: 'number' },
             memo: { type: 'text', hidden: true },
           },
@@ -792,22 +810,39 @@ describe('[#20929] validateFieldConsumers — an inline grid column names a fiel
       ],
       views: [{ list: { type: 'grid', data, columns: [{ field: 'name' }] } }],
     };
-    expect(verdicts(unplaced)).toEqual({ 'inv.qty': 'inert', 'line.qty': 'carrier-only', 'line.memo': 'inert' });
-    // Control: the parent's group naming the child draws the grid.
-    const placed = { ...unplaced, objects: [{ ...(unplaced.objects as AnyRec[])[0], fieldGroups: [{ key: 'lines', relatedList: 'line' }] }, (unplaced.objects as AnyRec[])[1]] };
-    expect(verdicts(placed)).toEqual(CREDITED);
-  });
-
-  it('`inlineColumns` on a field that does not set `inlineEdit` draws no grid: a carrier, listed for removal', () => {
-    const findings = validateFieldConsumers(stack({ inlineColumns: columns }));
+    const findings = validateFieldConsumers(unplaced);
     expect(Object.fromEntries(findings.map((f) => [`${f.object}.${f.field}`, f.verdict]))).toEqual({
       'inv.qty': 'inert',
       'line.qty': 'carrier-only',
       'line.memo': 'inert',
     });
     expect(findings.find((f) => f.object === 'line' && f.field === 'qty')?.carriers).toEqual([
-      'objects[1].fields.invoice.inlineColumns[0].name',
+      'objects[0].fieldGroups[0].formColumns[0].name',
     ]);
+    // Control: a relationship the group may place draws the grid, and the
+    // group's columns are read against the CHILD, not the parent's `qty`.
+    const placedLine = { ...(unplaced.objects as AnyRec[])[1], fields: { ...((unplaced.objects as AnyRec[])[1].fields as AnyRec), invoice: { type: 'master_detail', reference: 'inv' } } };
+    const placed = { ...unplaced, objects: [(unplaced.objects as AnyRec[])[0], placedLine] };
+    expect(verdicts(placed)).toEqual(CREDITED);
+  });
+
+  it('[#41414] a placing group\'s `amountField` names a field of the CHILD', () => {
+    const lines: AnyRec = {
+      objects: [
+        { name: 'inv', fields: { name: { type: 'text' }, qty: { type: 'number' } }, fieldGroups: [{ key: 'lines', relatedList: 'line', inlineEdit: 'form', formColumns: [{ name: 'name' }], amountField: 'qty' }] },
+        {
+          name: 'line',
+          fields: {
+            name: { type: 'text' },
+            invoice: { type: 'master_detail', reference: 'inv' },
+            qty: { type: 'number' },
+            memo: { type: 'text', hidden: true },
+          },
+        },
+      ],
+      views: [{ list: { type: 'grid', data, columns: [{ field: 'name' }] } }],
+    };
+    expect(verdicts(lines)).toEqual(CREDITED);
   });
 
   it('`name` anywhere else stays a literal: a dataset measure named like the field credits nothing', () => {
@@ -2189,7 +2224,8 @@ describe('[ADR-0159] validateFieldConsumers — a `forms:` item draws the fields
 // (`servedFieldGroupsByObject`): its own, an extension's `place` group, or a `.custom` arrangement.
 describe('[#41714] validateFieldConsumers — a grid placed by a served field group credits its columns', () => {
   const data = { provider: 'object', object: 'inv' };
-  const PLACING_GROUP = { key: 'lines', label: 'Lines', relatedList: 'line' };
+  // [#41414] The grid's columns are the placing group's `formColumns`.
+  const PLACING_GROUP = { key: 'lines', label: 'Lines', relatedList: 'line', inlineEdit: 'grid', formColumns: [{ name: 'qty' }] };
   const base = (invGroups: AnyRec[] | undefined, extra: AnyRec = {}): AnyRec => ({
     objects: [
       { name: 'inv', fields: { name: { type: 'text' }, qty: { type: 'number' } }, ...(invGroups ? { fieldGroups: invGroups } : {}) },
@@ -2197,7 +2233,7 @@ describe('[#41714] validateFieldConsumers — a grid placed by a served field gr
         name: 'line',
         fields: {
           name: { type: 'text' },
-          invoice: { type: 'master_detail', reference: 'inv', inlineEdit: 'grid', inlineColumns: [{ name: 'qty' }] },
+          invoice: { type: 'master_detail', reference: 'inv' },
           qty: { type: 'number' },
         },
       },
@@ -2210,8 +2246,8 @@ describe('[#41714] validateFieldConsumers — a grid placed by a served field gr
   it('⭐ an extension\'s `place` group on the parent draws the grid: the column is no carrier', () => {
     const objectExtensions = [{ extend: 'inv', place: [{ group: PLACING_GROUP }] }];
     expect(lineQty(base([{ key: 'main', label: 'Main' }], { objectExtensions }))).toBeUndefined();
-    // Control: without the extension the column draws nothing.
-    expect(lineQty(base([{ key: 'main', label: 'Main' }]))).toBe('carrier-only');
+    // Control: without the extension nothing names the column.
+    expect(lineQty(base([{ key: 'main', label: 'Main' }]))).toBe('inert');
   });
 
   it('⭐ a `.custom` arrangement that leaves the placing group out takes the grid away', () => {

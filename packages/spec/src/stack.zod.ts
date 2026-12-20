@@ -4953,8 +4953,8 @@ function collectPermissionGrantObjectErrors(
  * Read from the renderer, not decided here: its column hydration leaves a
  * column that declares a `type` alone and otherwise derives the column type
  * from the child field's type, whose only `currency` arm is the `currency`
- * field type (the read point is recorded in `packages/spec/liveness/field.json`,
- * row `inlineColumns`). Today the column
+ * field type (the read point is recorded in `packages/spec/liveness/object.json`,
+ * row `fieldGroups.formColumns`). Today the column
  * schema's one type-conditional rule is the `currency` refusal of `scale`, so
  * `currency` is the one row; a new type-conditional rule on the column adds its
  * row here, and `inline-grid-column-carriers.test.ts` reds until it does.
@@ -5370,8 +5370,10 @@ function collectExtensionPlacementErrors(config: ObjectStackDefinition): string[
  * was the fourth until protocol 19 tombstoned `subforms`, ADR-0049: the parse
  * refuses the key, so no parsed stack carries one):
  *
- * - a relationship field's `inlineColumns` — the field sits on the CHILD
- *   object, so a column names a field of the object that owns the field;
+ * - [#41414] a placing field group's `formColumns` — the group sits on the
+ *   PARENT (`objects` or `objectExtensions`), so a column names a field of the
+ *   child its `relatedList` names (`child` or `child.field`). Until 19.1.0 the
+ *   carrier was the child FK's `inlineColumns`, which the parse now refuses;
  * - [#20928] an `object-master-detail-form` page block's `details[].columns`,
  *   wherever the block sits on a page ({@link forEachPageComponent}) — a column
  *   names a field of the detail entry's `childObject`;
@@ -5420,11 +5422,21 @@ function collectHydratedInlineColumnErrors(config: ObjectStackDefinition): strin
     });
   };
 
-  for (const obj of config.objects ?? []) {
-    if (!isRecord(obj) || !isRecord(obj.fields)) continue;
-    for (const [fieldName, field] of Object.entries(obj.fields)) {
-      if (!isRecord(field)) continue;
-      judge(field.inlineColumns, obj.name, `Object '${obj.name}' field '${fieldName}' inlineColumns`);
+  const placingGroupCarriers: ReadonlyArray<readonly [unknown, string]> = [
+    [config.objects, 'Object'],
+    [(config as { objectExtensions?: unknown }).objectExtensions, 'Object extension'],
+  ];
+  for (const [list, noun] of placingGroupCarriers) {
+    if (!Array.isArray(list)) continue;
+    for (const obj of list) {
+      if (!isRecord(obj) || !Array.isArray(obj.fieldGroups)) continue;
+      const owner = typeof obj.name === 'string' ? obj.name : typeof obj.extend === 'string' ? obj.extend : '(unnamed)';
+      obj.fieldGroups.forEach((group: unknown, g: number) => {
+        if (!isRecord(group) || typeof group.relatedList !== 'string') return;
+        const childObject = group.relatedList.split('.')[0];
+        const key = typeof group.key === 'string' ? group.key : String(g);
+        judge(group.formColumns, childObject, `${noun} '${owner}' field group '${key}' formColumns`);
+      });
     }
   }
 

@@ -23,6 +23,7 @@
  * not move.
  */
 
+import { storedObjectRowsBatch, withStoredBatch } from './stored-object-rows-batch.js';
 import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import { applyOldShapeFormRowRemovals, healOldShapeFormRowRemovals, formAddressClashRefusal, packagelessListOverFormRefusal, type OldShapeFormRowRemoval } from './protocol-form-writes.js';
 import { MetadataAuthoringSurfaceSchema } from '@objectstack/spec/api';
@@ -2895,6 +2896,7 @@ export class ProtocolSaveFacet {
         const legacyOrganizations = await readLegacyOrganizationRows(
             (host.engine as { getDriverForObject?: (objectName: string) => unknown }).getDriverForObject?.('sys_metadata'),
         );
+        const objectBatch = storedObjectRowsBatch(rows, (row) => !legacyOrganizations.has(String(row.id ?? ''))); // [#41414]
 
         for (const row of rows) {
             const rawType = String(row.type ?? '');
@@ -3151,9 +3153,9 @@ export class ProtocolSaveFacet {
                         })),
                     ],
                 }
-                : host.convertStoredItemDetailed(
+                : withStoredBatch(objectBatch, row, host.convertStoredItemDetailed(
                     singular, body, undefined, await host.storedRowKnownDatasources(singular, body),
-                );
+                ));
             // [#38923] What the runtime serves for this row today (`convertStoredItem`
             // converts every type but `flow`, which is served as stored), judged
             // below by the runtime's own verdict ({@link servedInvalidVerdict}).
