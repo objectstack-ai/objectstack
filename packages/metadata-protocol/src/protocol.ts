@@ -3504,16 +3504,9 @@ export class ObjectStackProtocolImplementation implements
         return getMetaItemsForExecution(protocolHost(this), request);
     }
 
-    /**
-     * [#42127, ADR-0156 D3 as amended] The change readings of every source
-     * this protocol's served item and list reads read — the readings a door's
-     * validator memo stamps (`readServedAnswerStamp`, `meta-compile-cache.ts`,
-     * whose docblock is its contract). `undefined` when a source exposes no
-     * counter, or the bound is `0`: the memo declines. In process only;
-     * never on the wire.
-     */
+    /** [#42127, ADR-0156 D3 as amended] A door's validator-memo readings; `meta-compile-cache.ts` is its contract. */
     readServedAnswerStamp(): ServedAnswerStamp | undefined {
-        return readServedAnswerStamp({ engine: this.engine, getServicesRegistry: this.getServicesRegistry });
+        return readServedAnswerStamp(protocolHost(this));
     }
 
     /**

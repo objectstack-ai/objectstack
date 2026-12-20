@@ -18,6 +18,9 @@
 
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { REVALIDATE_PRIVATE_CACHE_CONTROL } from '@objectstack/types';
+// The server's routes reach `import('@objectstack/objectql')`: pay its load at collection,
+// not inside a clocked window (`pnpm check:test-source-alias`).
+import '@objectstack/objectql';
 // Explicit `.js` extension: NodeNext resolution (see the sibling meta tests).
 import { RestServer } from './rest-server.js';
 import { BUNDLE_MEMO_PORTS, type BundleMemoPort } from './meta-app-bundle-routes.js';
