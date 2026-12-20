@@ -2401,8 +2401,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // object whose lookup/master_detail FK references this object becomes a
   // related list (owned `master_detail` children first), unless its FK opts
   // out via `relatedList: false`. The parent's `relatedLists` entry `label`
-  // titles a list, and `relatedListColumns` on the FK overrides the derived
-  // columns. Audit FKs are skipped and
+  // titles a list, and its `columns` override the derived columns. Audit FKs are skipped and
   // children deduped — see `deriveRelatedLists`.
   // Object-level READ gate (objectui#2359): the relationship graph alone
   // decides WHICH lists exist, but the current user's permissions decide
@@ -3811,7 +3810,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         title: localizedTitle,
         objectName: childObject,
         relationshipField: referenceField,
-        // Explicit columns from `relatedListColumns` on the relationship; when
+        // Explicit columns from the parent's `relatedLists` entry; when
         // absent the related-list renderer auto-derives them from the child
         // object's fields.
         ...(Array.isArray(columnsOverride) && columnsOverride.length > 0

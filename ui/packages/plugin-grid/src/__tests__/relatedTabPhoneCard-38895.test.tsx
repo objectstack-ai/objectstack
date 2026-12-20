@@ -10,8 +10,8 @@
  * objectstack#38895 — on a phone, a record page's related tab draws each row
  * as the list card (objectstack#28484), and the card's BODY follows the
  * RELATIONSHIP's list, not the child object's `highlightFields`
- * (objectstack#37891, which stays for every other list): the relationship's
- * `relatedListColumns` when it declares them, else the child's
+ * (objectstack#37891, which stays for every other list): the list's declared
+ * columns (the parent's `relatedLists` entry) when it has them, else the child's
  * `highlightFields` — the override chain of ADR-0035 §3/§4 the tab's table
  * already follows. The lookup back to the page's own record is never a part:
  * it is the same value on every card, and the list never expands it, so it
@@ -21,7 +21,7 @@
  * list of the parent record) → `object-grid` → its card renderer. The fixture
  * is HotCRM's opportunity line on a product's page: `highlightFields` leads
  * with the product (right for the line's own page and the deal's list), while
- * the product relationship's `relatedListColumns` leads with the deal.
+ * the product relationship's declared list columns lead with the deal.
  *
  * ── Directions on the base tree (measured by reverting the fix) ──────────
  *   declared columns: the deal is a part, by its name               RED
@@ -85,7 +85,7 @@ const LINE_FIELDS = {
 };
 /** HotCRM's line: the product leads, for the line's own page and the deal's list. */
 const HIGHLIGHTS = ['crm_product', 'quantity', 'unit_price', 'total_price'];
-/** HotCRM's `relatedListColumns` on the line's product relationship: the deal leads. */
+/** HotCRM's declared list columns for the line's product relationship: the deal leads. */
 const PRODUCT_RELATED_COLUMNS = ['crm_opportunity', 'quantity', 'unit_price', 'total_price'];
 
 const PRODUCT_ID = 'TcoGX1WJ77TN-SKX';
@@ -169,7 +169,7 @@ async function phoneCards(columns?: string[]) {
 }
 
 describe('the phone card of a related tab follows the relationship\'s list (objectstack#38895)', () => {
-  it('with relatedListColumns declared, each card names its deal and its quantity, never the page\'s product', async () => {
+  it('with list columns declared, each card names its deal and its quantity, never the page\'s product', async () => {
     const { first, second, ds } = await phoneCards(PRODUCT_RELATED_COLUMNS);
     // The list expands the deal it lists and never the key back to the page.
     const lineReads = ds.find.mock.calls.filter((call: unknown[]) => call[0] === LINE_OBJECT);
@@ -186,7 +186,7 @@ describe('the phone card of a related tab follows the relationship\'s list (obje
     }
   });
 
-  it('with no relatedListColumns, the card falls back to the child\'s highlightFields, minus the key back to the page', async () => {
+  it('with no list columns declared, the card falls back to the child\'s highlightFields, minus the key back to the page', async () => {
     const { first, second } = await phoneCards();
     expect(parts(first)).toEqual(['Quantity 8', 'Total $8,000.00']);
     expect(within(first).getByTestId('grid-card-amount').textContent).toBe('$1,000.00');

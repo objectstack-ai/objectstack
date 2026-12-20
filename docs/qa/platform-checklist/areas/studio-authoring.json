@@ -4688,7 +4688,7 @@
       "title": "Authorable keys Studio has no control for still work when another door writes them: per metadata type, each key written into a package draft through the metadata API is stored, served after publish and takes its runtime effect",
       "since": "v18",
       "status": "active",
-      "revision": 15,
+      "revision": 16,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -4758,7 +4758,7 @@
         "field.useGrouping false → 12345 rendered without separators beside a sibling showing 12,345",
         "field.accept / field.maxSize (file) → the server refuses another media type (400) and an oversize file",
         "field.referenceVia → the detail renders the referenced record card",
-        "field.relatedListColumns / relatedListFilter → the Related tab shows those columns and excludes rows the filter rejects",
+        "field.relatedListFilter → the Related tab excludes rows the filter rejects",
         "field.dueLike → a past date renders as overdue",
         "field.widget 'textarea' → the field renders as a textarea",
         "field.internal → the key is omitted from reads, even when selected explicitly",
@@ -4869,6 +4869,12 @@
           "date": "2026-12-20",
           "change": "the field.inlineTitle row is dropped and the field row naming relatedListTitle no longer names it: @objectstack/spec 19.1.0 retires both (#41414; refused at parse, retiredKey tombstones in packages/spec/src/data/field.zod.ts, field-title-keys-to-parent in packages/spec/src/conversions/registry.ts). Their successors, the placing field group's label and the parent's relatedLists entry label, have Studio controls (the fieldGroups and relatedLists repeaters of packages/spec/src/data/object.metadata-form.ts), so they are not rows of this matrix. No other clause changed",
           "ref": "#41414"
+        },
+        {
+          "revision": 16,
+          "date": "2026-12-20",
+          "change": "the field row naming relatedListColumns no longer names it: @objectstack/spec 19.1.0 retires it (#41415; refused at parse, retiredKey tombstone in packages/spec/src/data/field.zod.ts, field-related-list-columns-to-parent in packages/spec/src/conversions/registry.ts). Its successors, the parent's relatedLists entry columns and the placing field group's tableColumns, have Studio controls (the relatedLists and fieldGroups repeaters of packages/spec/src/data/object.metadata-form.ts), so they are not rows of this matrix. No other clause changed",
+          "ref": "#41415"
         }
       ]
     },

@@ -126,6 +126,11 @@ const parentObject = {
     id: { type: 'text', label: 'Id' },
     name: { type: 'text', label: 'Name' },
   },
+  // Declared so the table renders real cells without a `getObjectSchema` on
+  // the fake adapter — the rendered-row half of the parity assertion needs
+  // the row VALUES on screen, not just a fetch that happened. The parent's
+  // entry (objectstack#41415: the FK's `relatedListColumns` retired in 19.1).
+  relatedLists: [{ list: CHILD, columns: ['name', 'status'] }, '*'],
 };
 
 /**
@@ -144,10 +149,6 @@ const childObject = (relatedListFilter?: unknown) => ({
       type: 'master_detail',
       reference: PARENT,
       label: 'Task Version',
-      // Declared so the table renders real cells without a `getObjectSchema`
-      // on the fake adapter — the rendered-row half of the parity assertion
-      // needs the row VALUES on screen, not just a fetch that happened.
-      relatedListColumns: ['name', 'status'],
       // A side list (objectstack#35597: a plain master_detail FK is an overview body table).
       relatedList: true,
       ...(relatedListFilter === undefined ? {} : { relatedListFilter }),

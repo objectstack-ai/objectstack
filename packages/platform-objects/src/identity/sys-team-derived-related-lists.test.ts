@@ -22,14 +22,15 @@
 import { describe, expect, it } from 'vitest';
 import * as PlatformObjects from '../index.js';
 import { SysSession } from './sys-session.object.js';
+import { SysTeam } from './sys-team.object.js';
 import { SysTeamMember } from './sys-team-member.object.js';
+import { SysUser } from './sys-user.object.js';
 import { SysUserDetailPage } from '../pages/sys-user.page.js';
 
 type FieldDef = {
   type?: string;
   reference?: string;
   relatedList?: boolean | 'primary';
-  relatedListColumns?: string[];
   label?: string;
 };
 type ActionDef = { name?: string; locations?: string[] };
@@ -85,15 +86,17 @@ describe('sys_team derived related lists (Setup → Teams → a team → Related
  * column; read as names it would still repeat the User column and the team the
  * page is about.
  *
- * The columns are the relationship's `relatedListColumns` (`FieldSchema`; the
- * reader is objectui's `deriveRelatedLists`, which hands them to the related
- * list as its authored columns). Authored columns are drawn as written, with
- * no name lead; the list drops only the key back to the parent record, so a
- * column naming it would vanish and leave one column.
+ * The columns are each PARENT's `relatedLists` entry `{ list, columns }`
+ * (#41415: the relationship's `relatedListColumns` retired; the reader is
+ * objectui's `deriveRelatedLists`, which hands them to the related list as its
+ * authored columns). Authored columns are drawn as written, with no name lead;
+ * the list drops only the key back to the parent record, so a column naming it
+ * would vanish and leave one column.
  */
-describe("sys_team_member's related lists name their columns (Setup → Teams → a team → Members)", () => {
+describe("sys_team_member's related lists name their columns on each parent (Setup → Teams → a team → Members)", () => {
   const fields = SysTeamMember.fields as Record<string, FieldDef>;
   const nameField = (SysTeamMember as { nameField?: string }).nameField;
+  const parents: Record<string, { relatedLists?: unknown[] }> = { sys_team: SysTeam, sys_user: SysUser };
 
   it.each([
     // The team page's Members list: who, and since when.
@@ -104,13 +107,17 @@ describe("sys_team_member's related lists name their columns (Setup → Teams �
     const field = fields[fk];
     expect(field.type).toBe('lookup');
     expect(field.reference).toBe(parent);
-    expect(field.relatedListColumns).toEqual(columns);
+    expect(field).not.toHaveProperty('relatedListColumns');
+    const entry = (parents[parent]!.relatedLists ?? []).find(
+      (e): e is { list: string; columns?: string[] } => typeof e === 'object' && e !== null && (e as { list?: string }).list === 'sys_team_member',
+    );
+    expect(entry?.columns).toEqual(columns);
     // The record title (two raw ids) is not one of the columns.
     expect(nameField).toBe('display_title');
-    expect(field.relatedListColumns).not.toContain(nameField);
+    expect(entry?.columns).not.toContain(nameField);
     // Every column is a field of the member row, and none is the key the list drops.
-    for (const column of field.relatedListColumns ?? []) expect(Object.keys(fields)).toContain(column);
-    expect(field.relatedListColumns).not.toContain(fk);
+    for (const column of entry?.columns ?? []) expect(Object.keys(fields)).toContain(column);
+    expect(entry?.columns).not.toContain(fk);
   });
 });
 

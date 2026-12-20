@@ -103,6 +103,9 @@ const parentObject = {
     id: { type: 'text', label: 'Id' },
     name: { type: 'text', label: 'Name' },
   },
+  // The list's columns (objectstack#41415: the parent's entry, the FK's
+  // `relatedListColumns` retired in 19.1).
+  relatedLists: [{ list: CHILD, columns: ['name'] }, '*'],
 };
 
 /**
@@ -122,7 +125,6 @@ const multiChild = {
       reference: PARENT,
       multiple: true,
       label: 'Task Versions',
-      relatedListColumns: ['name'],
     },
   },
 };
@@ -138,7 +140,6 @@ const singleChild = {
       type: 'lookup',
       reference: PARENT,
       label: 'Task Version',
-      relatedListColumns: ['name'],
     },
   },
 };

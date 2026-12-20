@@ -193,6 +193,12 @@ export const SysUser = ObjectSchema.create({
   nameField: 'name', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['name', 'email', 'email_verified'],
 
+  // A user page that derives its lists (Setup's own `sys_user_detail` page is
+  // authored and lists no teams) names its Teams list's columns: which team,
+  // and since when, not the membership's record title (two raw ids,
+  // ADR-0079). `'*'` keeps every other list, in the order it had (#41415).
+  relatedLists: [{ list: 'sys_team_member', columns: ['team_id', 'created_at'] }, '*'],
+
   // Custom actions — generic CRUD is suppressed because user accounts are
   // managed by better-auth, but we still need first-class affordances for
   // common operations. Each action delegates to a Console-side named script

@@ -234,7 +234,6 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       lookupColumns: { label: 'Lookup 列' },
       lookupFilters: { label: 'Lookup 筛选条件' },
       dependsOn: { label: '依赖字段' },
-      relatedListColumns: { label: '相关列表列' },
       expression: { label: '表达式' },
       returnType: { label: '公式返回类型' },
       summaryOperations: { label: '汇总操作' },

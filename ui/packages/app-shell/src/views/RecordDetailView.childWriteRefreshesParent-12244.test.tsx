@@ -123,6 +123,9 @@ const parentObject = {
   },
   // The header's highlight strip carries the rollup, as HotCRM's quote does.
   highlightFields: ['total_price'],
+  // The line list's columns (objectstack#41415: the parent's entry, the FK's
+  // `relatedListColumns` retired in 19.1).
+  relatedLists: [{ list: CHILD, columns: ['name', 'quantity'] }, '*'],
 };
 
 const childObject = {
@@ -137,7 +140,6 @@ const childObject = {
       type: 'master_detail',
       reference: PARENT,
       label: 'Quote',
-      relatedListColumns: ['name', 'quantity'],
       // No group of the parent names it, so it is a side list (objectstack#41413).
     },
   },

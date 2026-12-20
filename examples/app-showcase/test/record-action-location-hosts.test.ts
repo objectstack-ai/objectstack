@@ -4,6 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { PageHeaderProps, RecordQuickActionsProps, RecordRelatedListProps } from '@objectstack/spec/ui';
 
 import stack from '../objectstack.config.js';
+import { Project } from '../src/data/objects/project.object.js';
 import { Task } from '../src/data/objects/task.object.js';
 
 /**
@@ -156,14 +157,20 @@ describe('showcase_task record action locations have a stock host (#22030)', () 
       expect(taskActions.filter(declares('record_related')).length).toBeGreaterThan(0);
     });
 
-    it('repeats the synthesized list\'s title (the child\'s plural label) and the FK\'s relatedListColumns verbatim', () => {
+    it('repeats the synthesized list\'s title (the child\'s plural label) and the project\'s relatedLists entry columns verbatim', () => {
       // Both sides must exist: two absent values would compare equal.
       // [#41414] The FK's `relatedListTitle` retired in 19.1: a list no
       // `relatedLists` entry titles is headed by the child's plural label.
+      // [#41415] The FK's `relatedListColumns` retired in 19.1 too: the list's
+      // columns are the project's `relatedLists` entry for `showcase_task`.
+      const entry = (Project.relatedLists ?? []).find(
+        (e): e is { list: string; columns?: string[] } => typeof e === 'object' && e !== null && e.list === 'showcase_task',
+      );
       expect(typeof Task.pluralLabel).toBe('string');
-      expect(Array.isArray(fk?.relatedListColumns)).toBe(true);
+      expect(Array.isArray(entry?.columns)).toBe(true);
+      expect(fk).not.toHaveProperty('relatedListColumns');
       expect(props.title).toBe(Task.pluralLabel);
-      expect(props.columns).toEqual(fk?.relatedListColumns);
+      expect(props.columns).toEqual(entry?.columns);
     });
 
     it('parses against the spec\'s `record:related_list` row', () => {
