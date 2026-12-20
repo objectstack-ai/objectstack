@@ -542,6 +542,7 @@ export function parseBackgroundArgs(argv: readonly string[]): BackgroundArgs {
     else if (flag === '--poll') a.pollSec = positive(false);
     else if (flag === '--keep-records') a.keepRecords = true;
     else if (flag === '--record-wire') a.recordWire = val();
+    else if (flag === '--out') a.out = val();
     else if (flag === '--wire') {
       const v = val();
       if (!v.startsWith('recorded:') || v.length === 'recorded:'.length) throw new Error(`--wire takes recorded:FILE, not \`${v}\` (a live round reads its target from ${TARGET_ENV.url})`);
