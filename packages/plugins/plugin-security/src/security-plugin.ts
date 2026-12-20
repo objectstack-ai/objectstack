@@ -159,6 +159,7 @@ import {
   permissionSetMemoKey,
   reportUngrantedNamesakeSets,
   resolvePermissionSetsForContextUnmemoized,
+  warmPermissionSetLookups,
   type PermissionSetsHost,
 } from './security-plugin-permission-sets.js';
 // [#25223 cut 8] The addressed-write readers: the by-id and predicate write
@@ -2342,6 +2343,8 @@ export class SecurityPlugin implements Plugin {
       }
       return out;
     };
+    // [#39224] The names every human request asks the catalog about, asked once at `kernel:ready` (`warmPermissionSetLookups`).
+    if (typeof (ctx as any).hook === 'function') (ctx as any).hook('kernel:ready', () => warmPermissionSetLookups(this.dbLoaderForContext(undefined), this.baselinePermissionSets, ctx.logger));
 
     // [ADR-0090 D12] Delegated-admin gate shares the SAME permission-set
     // resolution as the CRUD middleware, so a delegate's authority and their

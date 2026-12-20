@@ -13,7 +13,7 @@
  * get here. The rules are in `SubmittedRecord.tsx`'s header.
  */
 
-import { FILE_REFERENCE_TYPES } from '@objectstack/spec/browser-safe';
+import { FILE_REFERENCE_TYPES, isPlainRecord } from '@objectstack/spec/browser-safe';
 import { isSystemManagedField } from '@object-ui/types';
 
 /** One field's declaration as the object definition serves it. */
@@ -132,6 +132,49 @@ export function valuesDiffer(def: FieldDef | undefined, submitted: unknown, curr
   return comparable(def, submitted) !== comparable(def, current);
 }
 
+/**
+ * The values the request in front of the reader was submitted with
+ * (objectstack#40819, ADR-0019 R3).
+ *
+ * `payload` is the run's start copy, the same on every request of the run: at
+ * a later step, or at a later round after a send-back and a resubmission, it
+ * still holds the values of the run's first submission. `openingReading` is
+ * the stored record as THIS request opened, served beside it under the same
+ * per-reader redaction. So each field the opening reading holds is drawn from
+ * it, and every other field from the snapshot: the opening reading leaves out
+ * the fields the platform computes or keeps (the status mirror, formulas,
+ * summaries, autonumbers, credentials, internal fields, the engine's stamps),
+ * and a request served none of it (a reader with no field-level answer, a
+ * request that could not read its record) is drawn from the snapshot alone.
+ * ⛔ Never the record as it reads now: that is what "Changed" is compared with.
+ */
+export function submittedValues(
+  payload: Readonly<Record<string, unknown>>,
+  openingReading: unknown,
+): Record<string, unknown> {
+  return isPlainRecord(openingReading) ? { ...payload, ...openingReading } : { ...payload };
+}
+
+/**
+ * The service's display names (`payload_display`) that still name a drawn
+ * value. They are resolved from the snapshot, so a field whose submitted
+ * value is the opening reading's, and differs from the snapshot's, loses its
+ * name: the cell names the value it draws, never the first submission's.
+ */
+export function submittedDisplay(
+  display: Readonly<Record<string, string>> | undefined,
+  payload: Readonly<Record<string, unknown>>,
+  values: Readonly<Record<string, unknown>>,
+  fields?: FieldDefs,
+): Record<string, string> | undefined {
+  if (!display) return undefined;
+  const kept: Record<string, string> = {};
+  for (const [key, name] of Object.entries(display)) {
+    if (!valuesDiffer(fields?.[key], payload[key], values[key])) kept[key] = name;
+  }
+  return kept;
+}
+
 function isAttachmentField(def: FieldDef): boolean {
   return typeof def.type === 'string' && FILE_REFERENCE_TYPES.has(def.type);
 }
@@ -139,8 +182,9 @@ function isAttachmentField(def: FieldDef): boolean {
 /**
  * The plan for one submitted record.
  *
- * - `snapshot` is the request's `payload`, already narrowed for the reader by
- *   the service and by the reader's field permissions.
+ * - `snapshot` is the request's submitted values ({@link submittedValues}:
+ *   its opening reading over its `payload`), already narrowed for the reader
+ *   by the service and by the reader's field permissions.
  * - `current` is the record as it reads now, narrowed the same way, or null
  *   when it was not read (no data source, refused, gone, still loading): then
  *   nothing is marked changed and only the snapshot's keys are drawn.

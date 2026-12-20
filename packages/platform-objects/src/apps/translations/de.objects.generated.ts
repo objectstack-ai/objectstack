@@ -4811,7 +4811,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Alle",
         emptyState: {
           title: "Noch keine Feiertage oder verschobenen Arbeitstage",
-          message: "Fügen Sie pro Feiertag oder Ersatzarbeitstag eine Zeile hinzu oder importieren Sie ein Jahr davon aus einer Datei."
+          message: "Jede Zeile gehört zu einem Arbeitskalender: Gibt es noch keinen, legen Sie zuerst einen unter Arbeitskalender an oder beim Hinzufügen einer Zeile direkt in der Kalender-Auswahl. Fügen Sie dann pro Feiertag oder Ersatzarbeitstag eine Zeile hinzu oder importieren Sie ein Jahr davon aus einer Datei."
         }
       }
     }

@@ -4811,7 +4811,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "全部",
         emptyState: {
           title: "还没有节假日与调休",
-          message: "每个节假日或调休工作日录一行，或从文件导入一整年的数据。"
+          message: "每一行都属于一个工作日历：如果还没有日历，请先在「工作日历」中新建一个，或在录入时从「日历」选择框中直接新建。然后为每个节假日或调休工作日录一行，或从文件导入一整年的数据。"
         }
       }
     }

@@ -373,8 +373,14 @@ function prettifyKey(k: string): string {
  * `payload_display` value (currency, etc.) but always keeps the raw number for
  * ordering.
  *
- * Null when the object declares no figure, or when the snapshot holds no
- * number for it. ⛔ Never chosen by a field's NAME: an object that declares no
+ * The value is the one THIS request was submitted with (objectstack#40819):
+ * the request's `opening_reading` where it holds the field, else the snapshot
+ * (`payload`, the run's start copy, which at a later step or a later round
+ * still holds the first submission's values). `payload_display` is resolved
+ * from the snapshot, so it is used only while it names the drawn value.
+ *
+ * Null when the object declares no figure, or when neither holds a number
+ * for it. ⛔ Never chosen by a field's NAME: an object that declares no
  * numeric highlight shows no figure (ADR-0085 — one curated list, every
  * surface).
  *
@@ -390,18 +396,28 @@ function declaredFigureEntry(
   locale: string,
 ): { key: string; label: string; value: number; display: string } | null {
   if (figureField === null) return null;
-  const payload = r.payload;
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
-  const v = (payload as Record<string, unknown>)[figureField];
-  const num = typeof v === 'number'
-    ? v
-    : (typeof v === 'string' && v.trim() !== '' ? Number(v) : null);
-  if (num == null || !Number.isFinite(num)) return null;
+  const asNumber = (v: unknown): number | null => {
+    const n = typeof v === 'number'
+      ? v
+      : (typeof v === 'string' && v.trim() !== '' ? Number(v) : null);
+    return n != null && Number.isFinite(n) ? n : null;
+  };
+  const isRow = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+  const payload = isRow(r.payload) ? r.payload : null;
+  const opening = isRow(r.opening_reading) && Object.prototype.hasOwnProperty.call(r.opening_reading, figureField)
+    ? r.opening_reading
+    : null;
+  const source = opening ?? payload;
+  if (source === null) return null;
+  const num = asNumber(source[figureField]);
+  if (num == null) return null;
+  // The service's display text names the snapshot's value: keep it only while that is the drawn one.
+  const named = payload !== null && asNumber(payload[figureField]) === num ? r.payload_display?.[figureField] : undefined;
   return {
     key: figureField,
     label: r.payload_labels?.[figureField] ?? prettifyKey(figureField),
     value: num,
-    display: r.payload_display?.[figureField] ?? num.toLocaleString(locale),
+    display: named ?? num.toLocaleString(locale),
   };
 }
 

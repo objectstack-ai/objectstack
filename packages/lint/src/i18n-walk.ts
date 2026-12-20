@@ -206,7 +206,7 @@ import { APPROVAL_NODE_TYPE, flowDecisionEdgeBranch, isFlowTechnicalNodeType } f
 import { expandViewContainer, InlineLocaleMapSchema } from '@objectstack/spec/ui';
 import { authorWarnedProperties } from './lint-liveness-properties.js';
 import { walkPageComponents } from './page-walk.js';
-import { objectExtensionsByTarget } from './object-graph.js';
+import { objectExtensionsByTarget, recordsOf, servedFieldGroupsByObject, type VisibleObjectExtension } from './object-graph.js';
 import { addOwnerRelatedLists, emptyRelatedListTitles, foldRelatedListExtensions } from './related-list-titles.js';
 import { actionNoticeTranslationSlots } from './i18n-walk-action-notices.js';
 
@@ -1200,6 +1200,103 @@ function addSectionEntries(index: SectionEntryIndex, sections: unknown, objectNa
   }
 }
 
+/** A group record that places a related list (and so holds no fields), as the registry reads one. */
+function placesRelatedList(group: any): boolean {
+  return typeof group?.relatedList === 'string' || (group?.relatedList !== null && typeof group?.relatedList === 'object');
+}
+
+/**
+ * [#42283] The parts of an object {@link deriveFieldGroupLayout} reads, as the
+ * registry serves them once its extensions fold in, in the registry's order
+ * (`foldExtendersOntoDefinition` in `@objectstack/objectql`):
+ *
+ *  1. fields: the owner's, then each extension's (a later writer replacing the
+ *     whole field);
+ *  2. placements (`applyExtensionPlacements`), against the groups before any
+ *     `.custom` arrangement (`placedGroups`, layers 1–2 of
+ *     {@link servedFieldGroupsByObject}). An extension places only what it
+ *     OWNS: a field neither the owner nor an extension folded earlier declares
+ *     (`placementContributorsOf`). So a placed group's `fields` list keeps only
+ *     the placing extension's own names, and a `{ field, group }` placement
+ *     applies only to an owned field, into a group present at this step that
+ *     places no related list;
+ *  3. a `.custom` arrangement (`applyCustomArrangement`) replaces the groups
+ *     whole, and takes the `group` off a field it does not declare whose group
+ *     the arrangement drops, lists elsewhere, or makes a table group.
+ *
+ * An object nothing extends is returned as authored.
+ */
+function sectionSourceAsServed(
+  obj: any,
+  placedGroups: readonly Record<string, unknown>[] | undefined,
+  exts: readonly VisibleObjectExtension[],
+): any {
+  if (exts.length === 0) return obj;
+  const fields: Record<string, Record<string, unknown>> = {};
+  for (const field of recordsOf(obj.fields)) {
+    if (typeof field.name === 'string') fields[field.name] = field;
+  }
+  for (const ext of exts) {
+    for (const field of ext.fields) {
+      if (typeof field.name === 'string') fields[field.name] = field;
+    }
+  }
+
+  // Step 2. Ownership, in fold order: every extension claims what it declares.
+  const claimed = new Set(recordsOf(obj.fields).map((field) => field.name));
+  const ownsByExt = new Map<VisibleObjectExtension, Set<unknown>>();
+  for (const ext of exts) {
+    const declared = ext.fields.map((field) => field.name);
+    ownsByExt.set(ext, new Set(declared.filter((name) => !claimed.has(name))));
+    for (const name of declared) claimed.add(name);
+  }
+  // A placed group lists only the fields its placing extension owns. The
+  // served list holds the placed group's own record, so identity finds it.
+  const placer = new Map<unknown, VisibleObjectExtension>();
+  for (const ext of exts) for (const group of ext.placedGroups) placer.set(group, ext);
+  const groupsAtPlacement = (placedGroups ?? (Array.isArray(obj.fieldGroups) ? obj.fieldGroups : [])).map((group: any) => {
+    const ext = placer.get(group);
+    if (!ext || !Array.isArray(group.fields)) return group;
+    const owns = ownsByExt.get(ext)!;
+    return { ...group, fields: group.fields.filter((name: unknown) => owns.has(name)) };
+  });
+  const fieldGroupKeys = new Set(
+    groupsAtPlacement
+      .filter((g: any) => g && typeof g === 'object' && typeof g.key === 'string' && !placesRelatedList(g))
+      .map((g: any) => g.key as string),
+  );
+  for (const ext of exts) {
+    const owns = ownsByExt.get(ext)!;
+    for (const { field, group } of ext.placedFields) {
+      if (owns.has(field) && fieldGroupKeys.has(group) && fields[field]) fields[field] = { ...fields[field], group };
+    }
+  }
+
+  // Step 3. The last `.custom` writer's arrangement replaces the groups.
+  let arranger: VisibleObjectExtension | undefined;
+  for (const ext of exts) if (ext.fieldGroupArrangement !== undefined) arranger = ext;
+  if (arranger === undefined) return { ...obj, fields, fieldGroups: groupsAtPlacement };
+  const arrangement = arranger.fieldGroupArrangement!;
+  const arrangedKeys = new Set(arrangement.map((g) => g.key).filter((key): key is string => typeof key === 'string'));
+  const listingKeys = new Set<string>();
+  const tableKeys = new Set<string>();
+  for (const g of arrangement) {
+    if (typeof g.key !== 'string') continue;
+    if (Array.isArray(g.fields)) listingKeys.add(g.key);
+    if (placesRelatedList(g)) tableKeys.add(g.key);
+  }
+  const arrangerDeclares = new Set(arranger.fields.map((field) => field.name));
+  for (const [name, field] of Object.entries(fields)) {
+    if (typeof field.group !== 'string') continue;
+    const replaced = !arrangedKeys.has(field.group) || listingKeys.has(field.group);
+    if (tableKeys.has(field.group) || (replaced && !arrangerDeclares.has(name))) {
+      const { group: _dropped, ...rest } = field;
+      fields[name] = rest;
+    }
+  }
+  return { ...obj, fields, fieldGroups: arrangement };
+}
+
 /**
  * Emit `objects.<object>._sections.<section>.label` for every section the
  * stack renders, from both authoring surfaces, and
@@ -1215,15 +1312,25 @@ function walkObjectSections(config: any, out: ExpectedEntry[]): void {
   //     groups become sections" is decided in exactly one place: a group no
   //     visible field references, or one that is referenced but never
   //     declared, produces no heading and therefore no expected key.
+  //
+  //     [#42283] Derived from the object AS SERVED: a group another package's
+  //     `objectExtensions[].place` adds is a section the record page renders
+  //     under the target's `_sections` key (`os validate` accepts that key
+  //     since #40925), so the walk reads the same projection the lint rungs
+  //     read ({@link servedFieldGroupsByObject}) — top-level and `packages[]`
+  //     carriers alike, only the placements the registry applies.
   const objects: any[] = Array.isArray(config?.objects) ? config.objects : [];
+  const placementGroups = servedFieldGroupsByObject(config, { arrangement: false });
+  const extensionsByTarget = objectExtensionsByTarget(config);
   for (const obj of objects) {
     if (!obj?.name) continue;
-    const derived = deriveFieldGroupLayout(obj);
+    const served = sectionSourceAsServed(obj, placementGroups.get(obj.name), extensionsByTarget.get(obj.name) ?? []);
+    const derived = deriveFieldGroupLayout(served);
     if (!derived) continue;
     // The derivation substitutes the key for a missing label; read the
     // declared label back so `inline` stays honest about what was authored.
     const declaredLabels = new Map<string, unknown>();
-    for (const group of Array.isArray(obj.fieldGroups) ? obj.fieldGroups : []) {
+    for (const group of Array.isArray(served.fieldGroups) ? served.fieldGroups : []) {
       if (group && typeof group === 'object' && typeof group.key === 'string') {
         declaredLabels.set(group.key, group.label);
       }

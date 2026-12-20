@@ -13,7 +13,7 @@
 // side-channel, because all three call this function.
 
 import { describe, it, expect } from 'vitest';
-import { declaredRefusalLines, declaredUserMessage, formAddressRefusalHolder, packageScopedRefusalCandidates, resolveThrownHttpError } from './thrown-http-error.js';
+import { agentSaveRefusalReason, declaredRefusalLines, declaredUserMessage, formAddressRefusalHolder, packageScopedRefusalCandidates, resolveThrownHttpError } from './thrown-http-error.js';
 import { thrownAnswerOf } from './actions-door-answer.js';
 import { mapDataError } from './data-error-classification.js';
 
@@ -271,6 +271,28 @@ describe('[#38626] resolveThrownHttpError carries an address refusal\'s holder a
         expect(resolveThrownHttpError(refusal({ status: 400 }), 500).details).toBeUndefined();
         for (const holder of [undefined, null, 'a', { name: '' }, { name: 'a' }, { name: 'a', packageId: 3 }]) {
             expect(resolveThrownHttpError(refusal({ holder }), 500).details, JSON.stringify(holder)).toBeUndefined();
+        }
+    });
+});
+
+describe('resolveThrownHttpError carries a host\'s agent plan refusal reason as `details.reason`', () => {
+    const refusal = (extra: Record<string, unknown> = {}) => Object.assign(
+        new Error('Customer agents are not available on the Free plan.'),
+        { code: 'PERMISSION_DENIED', status: 403, reason: 'free_plan', ...extra },
+    );
+
+    it('resolves 403 PERMISSION_DENIED with the named reason, either status spelling', () => {
+        const resolved = resolveThrownHttpError(refusal(), 500);
+        expect([resolved.status, resolved.code]).toEqual([403, 'PERMISSION_DENIED']);
+        expect(resolved.details).toEqual({ reason: 'free_plan' });
+        expect(agentSaveRefusalReason(refusal({ status: undefined, statusCode: 403 }))).toBe('free_plan');
+    });
+
+    it('CONTROL: another code, another status, or a reason outside the list carries no reason', () => {
+        expect(resolveThrownHttpError(refusal({ code: 'RESOURCE_CONFLICT' }), 500).details).toBeUndefined();
+        expect(resolveThrownHttpError(refusal({ status: 409 }), 500).details).toBeUndefined();
+        for (const reason of [undefined, null, '', 'quota', 3]) {
+            expect(resolveThrownHttpError(refusal({ reason }), 500).details, String(reason)).toBeUndefined();
         }
     });
 });

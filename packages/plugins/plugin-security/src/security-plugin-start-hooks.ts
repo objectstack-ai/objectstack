@@ -403,8 +403,10 @@ export function registerStartHooks(
   // over every claim (below, ahead of the report), and on each `metadata:reloaded`
   // after it over the claims of what the announcement names as registered then,
   // whichever announcer sends the entry: `app/ID` of a package the registry
-  // holds (the marketplace install-local door's hot install or upgrade; its
-  // uninstall names a withdrawn package and carries nothing; publish-drafts'
+  // holds (the marketplace install-local door's hot install or upgrade; the
+  // runtime's install, enable and disable doors, a disabled package's claims
+  // refused `claimant-disabled`; the install-local uninstall and the runtime's
+  // DELETE name a withdrawn package and carry nothing; publish-drafts'
   // unhidden `app/NAME` counts only when NAME is a held package id) and
   // `position/NAME` of any grammar-valid name (the per-item publish, the
   // package publish-drafts route). An artifact reload from the file watcher
@@ -516,10 +518,12 @@ export function registerStartHooks(
         );
       }
     });
-    // [#33238] A hot install or upgrade announces `metadata:reloaded` once its
-    // package is registered, and a per-item publish or a publish-drafts once
-    // its items are: carry the holders of the positions THAT package or
-    // position renamed now, not at the next restart. Only what the announcement
+    // [#33238] A hot install or upgrade (install-local, or the runtime's
+    // install and enable doors) announces `metadata:reloaded` once its package
+    // is registered, and a per-item publish or a publish-drafts once its items
+    // are: carry the holders of the positions THAT package or position renamed
+    // now, not at the next restart. The runtime's disable and DELETE doors
+    // announce too, and carry nothing (module doc). Only what the announcement
     // names is judged (ruling A1 condition 2 on the reload path); ignored until
     // the boot run above has started; never fails the announcing door.
     (ctx as any).hook('metadata:reloaded', async (payload?: unknown): Promise<void> => {

@@ -15,6 +15,22 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
   useAuth: () => ({ user: { id: 'u' }, isAuthenticated: true, isLoading: false }),
 }));
 
+// A test may stand its own `addRecentItem` in for the provider's, to count the
+// calls; with none set, every test runs on the real provider.
+const recentOverride = vi.hoisted(() => ({
+  current: null as null | { addRecentItem: (...args: unknown[]) => void },
+}));
+vi.mock('../../context/RecentItemsProvider', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../context/RecentItemsProvider')>();
+  return {
+    ...real,
+    useRecentItems: () =>
+      recentOverride.current
+        ? ({ ...recentOverride.current } as unknown as ReturnType<typeof real.useRecentItems>)
+        : real.useRecentItems(),
+  };
+});
+
 import { useTrackRouteAsRecent } from '../useTrackRouteAsRecent';
 import {
   RecentItemsProvider,
@@ -382,5 +398,49 @@ describe('useTrackRouteAsRecent — a visit that does not change the list writes
       'dashboard:showcase_ops_dashboard',
       'page:showcase_task_schedule',
     ]);
+  });
+});
+
+/**
+ * objectstack#42331 — an object route that lands before the app's object list.
+ *
+ * Measured on the live Console: a person's landing page
+ * (`/apps/<setup>/sys_user/view/all_users`) is routed before the app's objects
+ * load, so the hook's first run finds no `sys_user` and records nothing. The
+ * effect ran on route changes only, so when the objects arrived it never ran
+ * again and the landing never reached Recent. It now re-runs when the route's
+ * object becomes known: the landing is recorded, once.
+ */
+describe('useTrackRouteAsRecent — an object route that lands before the app’s objects (objectstack#42331)', () => {
+  afterEach(() => {
+    recentOverride.current = null;
+  });
+
+  it('records the landing exactly once when the objects arrive after the route', () => {
+    const addRecentItem = vi.fn();
+    recentOverride.current = { addRecentItem };
+    const { rerender } = renderHook(
+      ({ objects }: { objects: any[] }) =>
+        useTrackRouteAsRecent({
+          pathname: '/apps/setup/sys_user/view/all_users',
+          appName: 'setup',
+          objects,
+        }),
+      { initialProps: { objects: [] as any[] } },
+    );
+    expect(addRecentItem).not.toHaveBeenCalled();
+
+    rerender({ objects: [{ name: 'sys_user' }] });
+    // A new array of the same objects, as a parent passes on every render.
+    rerender({ objects: [{ name: 'sys_user' }] });
+
+    expect(addRecentItem).toHaveBeenCalledTimes(1);
+    expect(addRecentItem).toHaveBeenCalledWith({
+      id: 'view:sys_user:all_users',
+      type: 'view',
+      object: 'sys_user',
+      name: 'all_users',
+      href: '/apps/setup/sys_user/view/all_users',
+    });
   });
 });

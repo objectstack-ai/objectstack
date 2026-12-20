@@ -11,8 +11,10 @@
  *
  * The registry is the workbench's own, not the SDUI component registry: a
  * block reads the home's shared reading rather than fetching for itself, so it
- * is drawn only inside the home. A type the registry does not know draws
- * nothing ({@link workbenchHomeBlock}).
+ * is drawn only inside the home. A type the registry does not know is not a
+ * workbench block: it is a page component an enterprise added to its own home
+ * (an announcement, a KPI, a link), which the home draws through the SDUI
+ * renderer like any page's component (objectstack#39891).
  *
  * The arrangement is the page's ({@link workbenchHomeLayout}): its regions in
  * the order written, each region's blocks in the order written. One narrow-
@@ -177,31 +179,63 @@ export function workbenchHomeBlock(type: unknown): WorkbenchHomeBlock | undefine
 /** The block types the home draws. */
 export const WORKBENCH_HOME_BLOCK_TYPES: readonly string[] = Object.freeze(Object.keys(BLOCKS));
 
+/**
+ * One block of a region, as the home draws it: the component's type, and its
+ * `visibleWhen` when the page writes one (objectstack#39891).
+ *
+ * `visibleWhen` is the page component's one show predicate
+ * (`PageComponentSchema`, ADR-0089). The home evaluates it against the
+ * console's predicate scope (`current_user`, with its `positions`), so an
+ * enterprise's override of `workbench_home` can give each position its own
+ * arrangement — a block written `visibleWhen: "'sales_rep' in
+ * current_user.positions"` draws for that position only. A predicate that
+ * cannot be evaluated hides its block (fail closed, as `SchemaRenderer` does).
+ */
+export interface WorkbenchHomeBlockEntry {
+  type: string;
+  visibleWhen?: unknown;
+  /**
+   * The page component as the page writes it, for a type the workbench does
+   * not register (objectstack#39891): an enterprise's own block — an
+   * announcement (`element:text`), a KPI (`element:number`), a link
+   * (`element:button`), any page component — which the home draws through the
+   * SDUI renderer, its `visibleWhen` evaluated there. Absent on a workbench
+   * block.
+   */
+  node?: Record<string, unknown>;
+}
+
 /** One region of the served page, as the home draws it. */
 export interface WorkbenchHomeRegion {
   name: string;
-  /** The block types, in drawing order. */
-  blocks: string[];
+  /** The blocks, in drawing order. */
+  blocks: WorkbenchHomeBlockEntry[];
 }
 
 const GREETING = 'workbench:greeting';
 const APPS = 'workbench:apps';
 
 /**
- * The served page's regions and their block types, in drawing order: the
- * page's own order, with the phone's one rearrangement (the apps block right
- * under the greeting, when one region holds both).
+ * The served page's regions and their blocks, in drawing order: the page's own
+ * order, with the phone's one rearrangement (the apps block right under the
+ * greeting, when one region holds both). Each block keeps the `visibleWhen`
+ * the page writes for it.
  */
 export function workbenchHomeLayout(page: unknown, phone: boolean): WorkbenchHomeRegion[] {
   const regions = (page as { regions?: unknown } | null | undefined)?.regions;
   if (!Array.isArray(regions)) return [];
   return regions.map((region: any) => {
-    const blocks: string[] = (Array.isArray(region?.components) ? region.components : [])
-      .map((c: any) => c?.type)
-      .filter((type: unknown): type is string => typeof type === 'string');
-    if (phone && blocks.includes(GREETING) && blocks.includes(APPS)) {
-      const rest = blocks.filter((type) => type !== APPS);
-      rest.splice(rest.indexOf(GREETING) + 1, 0, APPS);
+    const blocks: WorkbenchHomeBlockEntry[] = (Array.isArray(region?.components) ? region.components : [])
+      .filter((c: any) => typeof c?.type === 'string')
+      .map((c: any): WorkbenchHomeBlockEntry => {
+        if (!workbenchHomeBlock(c.type)) return { type: c.type, node: c };
+        return c.visibleWhen === undefined ? { type: c.type } : { type: c.type, visibleWhen: c.visibleWhen };
+      });
+    const types = blocks.map((b) => b.type);
+    if (phone && types.includes(GREETING) && types.includes(APPS)) {
+      const apps = blocks.filter((b) => b.type === APPS);
+      const rest = blocks.filter((b) => b.type !== APPS);
+      rest.splice(rest.findIndex((b) => b.type === GREETING) + 1, 0, ...apps);
       return { name: String(region?.name ?? ''), blocks: rest };
     }
     return { name: String(region?.name ?? ''), blocks };

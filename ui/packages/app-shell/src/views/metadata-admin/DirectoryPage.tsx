@@ -70,6 +70,7 @@ import { ENVIRONMENT_SCOPE_QUERY } from './catalog-scope.js';
 import { usePackageCustomizations } from '../studio-design/CustomizationMark.js';
 import { customizationCountsByType, customizationTotal } from '../studio-design/customizationMarks.js';
 import { STUDIO_MENU_GROUPS } from '../studio-design/studioMenuModel.js';
+import { isStudioSetupWrittenType } from '../studio-design/studioMenuData.js';
 import { StudioTitleRowEnd } from '../studio-design/studioTitleRow.js';
 
 /**
@@ -264,10 +265,14 @@ export function MetadataDirectoryPage({ title, setupFace = false }: MetadataDire
   // package's context: a read-only package's overlay type can be customized,
   // never "writable". The filter hides the types that word marks read-only.
   const packageReadOnly = !!host?.readOnly;
-  const actionableCount = listedEntries.filter((e) => typeStateWord(e, packageReadOnly) !== 'readOnly').length;
+  // objectstack#42003 — a Setup-written type (`STUDIO_SETUP_WRITTEN_TYPES`) is
+  // read-only in Studio on any package: its list offers no New, so its tile
+  // says so too.
+  const tileReadOnly = (e: { type: string }) => packageReadOnly || isStudioSetupWrittenType(e.type);
+  const actionableCount = listedEntries.filter((e) => typeStateWord(e, tileReadOnly(e)) !== 'readOnly').length;
 
   const filtered = listedEntries.filter((e) => {
-    if (hideReadOnly && typeStateWord(e, packageReadOnly) === 'readOnly') return false;
+    if (hideReadOnly && typeStateWord(e, tileReadOnly(e)) === 'readOnly') return false;
     if (domainFilter !== 'all' && (e.domain ?? 'other') !== domainFilter) return false;
     if (query) {
       const q = query.toLowerCase();
@@ -443,7 +448,7 @@ export function MetadataDirectoryPage({ title, setupFace = false }: MetadataDire
                       itemCount={totalCount}
                       notHeld={notHeldTypes.has(e.type)}
                       customizedCount={customizedByType?.[e.type]}
-                      packageReadOnly={packageReadOnly}
+                      packageReadOnly={tileReadOnly(e)}
                       setupFace={setupFace}
                       packageFilter={activePackage ?? undefined}
                       environmentScope={!!host && host.packageId === null}

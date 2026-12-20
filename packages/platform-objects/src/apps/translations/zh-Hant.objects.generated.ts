@@ -4811,7 +4811,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "全部",
         emptyState: {
           title: "還沒有節假日與補班",
-          message: "每個假日或補班日登錄一列，或從檔案匯入一整年的資料。"
+          message: "每一列都屬於一個工作日曆：如果還沒有日曆，請先在「工作日曆」中新增一個，或在登錄時從「日曆」選擇框中直接新增。然後為每個假日或補班日登錄一列，或從檔案匯入一整年的資料。"
         }
       }
     }

@@ -15,6 +15,10 @@ relationship to its parent. So the **inline-editing intent belongs on the
 relationship too**: set `inlineEdit: true` on the child's FK field, and every
 standard create/edit form for the parent auto-renders an atomic master-detail
 form. Forms **derive** the UI from metadata; they don't re-declare it.
+*(`inlineEdit: true` is retired: the parse has refused a boolean since
+protocol 19, and the key left the relationship field at protocol 19.1. What
+inlines a child is a field group of the parent that names it, the 2026-12-20
+note under the read-side table.)*
 
 ---
 
@@ -634,6 +638,32 @@ a self-referential FK surfaces a "children" list.
 > note. Unchanged: which children a parent's forms inline and where (the
 > third note and the 2026-11-21 note), and what `'grid'` and `'form'` each
 > draw.
+>
+> *Note (2026-12-20, #41560):* this record's examples still write a boolean
+> `inlineEdit`, and neither the relationship field nor the placing group
+> takes one. The TL;DR and the first Consequences bullet write
+> `inlineEdit: true` (each now carries a pointer here), the read-side
+> table's Write row shows it struck through, and the 2026-10-28
+> note counts `true` among the key's arms ("any arm, `true` / `'grid'` /
+> `'form'`"). The boolean arm left the relationship field before the key
+> did, at protocol 19 (`@objectstack/spec` 19.0.0, ADR-0049
+> enforce-or-remove; card #35926, PR #36802, merge `236c8044`), which this
+> record did not note. Once a parent field group decided what the form
+> inlines (the third note), `true` and `false` both read as an absent key, a
+> declared value that did nothing, so the arm was removed: the parse refused
+> a boolean, and the conversion `field-inline-edit-boolean-removed`
+> (`packages/spec/src/conversions/entries/19/field-inline-edit-boolean-removed.ts`)
+> deletes one from stored rows and existing sources and adds no group. So
+> the move recorded above finds `'grid'` or `'form'` and nothing else,
+> and the placing group's `inlineEdit` takes those two alone. Read
+> `inlineEdit: true` in those places as the placement, not as a value to
+> carry over: a field group of the PARENT that names the child,
+> `fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'invoice_line' }]`,
+> puts the child's rows in the parent's create and edit forms, as an
+> editable grid where the group writes no `inlineEdit` (the eighth note) and
+> as a list with a per-row form where it writes `inlineEdit: 'form'`. Pinned
+> in `packages/spec/src/data/field-inline-edit-boolean.pin.test.ts` and
+> `packages/spec/src/data/field-group-placed-list-keys.test.ts`.
 
 The derivation is a pure function — `deriveRelatedLists(objectDef, objects)` in
 `@object-ui/app-shell` (`utils/deriveRelatedLists.ts`) — the read-side analogue
@@ -693,6 +723,9 @@ inside their envelope and suppress their own footer (the form owns its Save).
   (`inlineEdit: true`) made where the schema is defined — not a UI task. The skills
   (`objectstack-data` → Relationships → Inline Editing; `objectstack-ui` →
   Master-Detail Forms) document the convention.
+  *(`inlineEdit: true` is retired: the one line is now a field group of the
+  parent that names the child, the 2026-12-20 note under the read-side
+  table.)*
 - **Single source of truth**: relationship + child metadata drive the UI; changing
   a child field updates every parent form. Skins/form types/apps stay consistent.
 - **Safe by default**: opt-in per relationship avoids inlining associations.

@@ -14,6 +14,9 @@
  *   because the position's definition does not name it (#13419, #24757).
  * - `permissionSetMemoKey`, the fields of the context the per-context memo is
  *   keyed on (#10757).
+ * - `warmPermissionSetLookups`, the boot-time lookup of the names every
+ *   human request asks the catalog about (#39224), so the first request after
+ *   boot does not pay the metadata loaders' first probe of each.
  *
  * A MOVE, not a redesign, when it landed. Each function below is the body of
  * the `SecurityPlugin` method of the same name. #24757 then retired the
@@ -84,7 +87,10 @@ import type { SecurityPlugin } from './security-plugin.js';
 import { isGuestEnvelope, POSITION_NAME_FOLD_EVENT } from './security-plugin.js';
 import type { PermissionSet } from '@objectstack/spec/security';
 import { MCP_AGENT_PERMISSION_SET_RESTRICTED } from '@objectstack/spec/ai';
+import { BUILTIN_IDENTITY_NAMES, EVERYONE_POSITION } from '@objectstack/spec';
 import { humanBaselineFor } from './external-baseline.js';
+import { EXTERNAL_DEFAULT_PERMISSION_SET } from './objects/default-permission-sets.js';
+import type { CatalogSetLoader } from './permission-evaluator.js';
 import { clampPermissionSetsToAgentCeiling } from './agent-ceiling-clamp.js';
 
 /**
@@ -282,5 +288,52 @@ export async function reportUngrantedNamesakeSets(
         granted: false,
       },
     );
+  }
+}
+
+/**
+ * [#39224] Ask the catalog, once at `kernel:ready`, about every name a human
+ * request's resolution asks it about whatever the caller holds: the anchor
+ * and built-in position names the namesake report looks up
+ * ({@link reportUngrantedNamesakeSets}), and the baseline set names the
+ * resolution adds (`humanBaselineFor`, the external baseline included).
+ *
+ * Why: a metadata loader that reads files (`FilesystemLoader`) remembers what
+ * a probe of a name found, a file or none, but only after its first probe, and
+ * that probe waits on one `fs.access` per resolvable extension. Without this,
+ * the first authenticated request after boot pays those probes inside its
+ * permission resolution, on the request path. Asked here, the loaders answer
+ * the request from what they remember.
+ *
+ * What it records: nothing of its own. The answers are dropped, nothing is
+ * granted or warned, and every cache it fills is the loaders' own, retired by
+ * their own rules (a write, a walk, a watcher event), exactly as when the
+ * first request fills it. By `kernel:ready` every source has registered, so
+ * this reads no registry that is still filling.
+ *
+ * Best effort: a catalog that cannot be read now is read by the request as
+ * before, so a failure is said at `debug` and the boot goes on. A position
+ * name a stack declares itself is not known here and is still looked up by
+ * the first request that holds it.
+ */
+export async function warmPermissionSetLookups(
+  catalogLoader: CatalogSetLoader | undefined,
+  baselinePermissionSets: readonly string[],
+  logger: { debug?: (message: string, meta?: Record<string, unknown>) => void } | undefined,
+): Promise<void> {
+  if (!catalogLoader) return;
+  const names = [...new Set<string>([
+    EVERYONE_POSITION,
+    ...BUILTIN_IDENTITY_NAMES,
+    ...baselinePermissionSets,
+    EXTERNAL_DEFAULT_PERMISSION_SET,
+  ])];
+  try {
+    await catalogLoader(names.map((name) => ({ name })));
+  } catch (e) {
+    logger?.debug?.('[security] boot-time permission-set lookup did not complete; the first request looks the names up itself', {
+      names,
+      error: e instanceof Error ? e.message : String(e),
+    });
   }
 }

@@ -1091,6 +1091,9 @@ export class ProtocolDiffDeleteLoadFacet {
                     parentVersion,
                     // #4556 — NULL, not 'system', for an actor-less delete.
                     actor: request.actor ?? null,
+                    // The change note the tombstone records
+                    // (`DeleteMetaItemRequestSchema.message`); absent, none.
+                    ...(request.message !== undefined ? { message: request.message } : {}),
                     source: 'protocol.deleteMetaItem',
                     // #5927 — was an inline `this.isArtifactBacked(...)` call
                     // with these exact arguments; now reads the method-scoped

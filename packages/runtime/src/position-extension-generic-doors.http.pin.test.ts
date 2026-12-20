@@ -6,7 +6,9 @@
  * `position_extension` row and points to Setup → Positions, and Setup's own
  * door (`PUT /security/positions/:name/adjustment`,
  * `domains/position-adjustment.ts`) saves, saves again, restores one set,
- * restores the app's default (the row deleted) and saves again.
+ * restores the app's default (the row deleted) and saves again. A first
+ * adjustment the row's gate refuses installs no pair: the door judges the row
+ * before it ensures the app's `.custom` package.
  *
  * The judge is `protocol-position-adjustment-judge.ts` and the Setup door's
  * one write `protocol-position-adjustment-write.ts`
@@ -185,6 +187,40 @@ async function legacyDraft(): Promise<void> {
   const ql: any = await kernel.getServiceAsync('objectql');
   await ql.update('sys_metadata', { id: row.id, metadata: JSON.stringify(ADDED) }, { where: { id: row.id }, context: { isSystem: true } });
 }
+
+/** The app's pair as the package read serves it: `null` while it is not installed. */
+async function pairPackage(): Promise<any> {
+  const read = await as(adminToken, 'GET', `/packages/${encodeURIComponent(PAIR)}`);
+  if (read.status === 404) return null;
+  expect(read.status, JSON.stringify(read.body)).toBe(200);
+  return read.body?.data ?? read.body;
+}
+
+// FIRST in the file: it needs the app with no pair yet, and every later case installs it.
+describe('[ADR-0168 D3.2] a refused first adjustment installs no pair; an accepted one installs the pair and the row', () => {
+  it('the row\'s gate refuses before the pair is ensured: 400, no pair package, no row; then an accepted save installs both', async () => {
+    expect(await pairPackage(), 'the app starts with no pair').toBeNull();
+
+    // A set the app's position already declares, and one no package holds: the row's gate refuses both.
+    const declared = await setup({ addSets: [{ name: 'pin_seller', package: APP_ID }] });
+    expect(declared.status, JSON.stringify(declared.body)).toBe(400);
+    expect(JSON.stringify(declared.body)).toContain('already a set the app\'s position declares');
+    const unknown = await setup({ addSets: [{ name: 'pin_nobody_holds_this', package: APP_ID }] });
+    expect(unknown.status, JSON.stringify(unknown.body)).toBe(400);
+    expect(JSON.stringify(unknown.body)).toContain('holds no permission set');
+    expect(await pairPackage(), 'a refused adjustment leaves no pair behind').toBeNull();
+    const ql: any = await kernel.getServiceAsync('objectql');
+    expect(ql.registry.getPackage(PAIR), 'nor in the registry').toBeUndefined();
+    expect(await ql.find('sys_metadata', { where: { type: TYPE, name: POSITION }, context: { isSystem: true } })).toEqual([]);
+
+    const saved = await setup({ addSets: [REPORTER] });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect(saved.body?.data?.outcome).toBe('saved');
+    expect(await pairPackage(), 'an accepted adjustment installs the pair').not.toBeNull();
+    expect(await stored()).toEqual({ extend: POSITION, addSets: [REPORTER], basedOn: '1.0.0' });
+    await reset();
+  }, 120_000);
+});
 
 describe('[ADR-0168 D3.2] Setup adjusts the position over HTTP: save, save again, restore one set, restore the default, save again', () => {
   it('each step answers 200 and the stored row is the difference; the item read says Setup-only', async () => {
