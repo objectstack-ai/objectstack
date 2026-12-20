@@ -685,6 +685,7 @@ describe('migration chain (ADR-0087 D3)', () => {
     const RETIRED_IN_A_LATER_MINOR: Readonly<Record<string, string>> = {
       'field-inline-edit-boolean-removed': 'field-inline-grid-keys-to-placing-group',
       'master-detail-amount-field-defaulted': 'field-inline-grid-keys-to-placing-group',
+      'field-related-list-placement-removed': 'field-title-keys-to-parent',
     };
 
     for (const conversion of replayable) {

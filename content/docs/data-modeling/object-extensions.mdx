@@ -355,7 +355,10 @@ vendor's, another package's extension's, the pair's own `__c` fields. A group's
 
 - **Each key replaces, whole.** Written, `fieldGroups` replaces the groups the owner
   declares and the other extensions' `place` entries add to; `relatedLists` replaces the
-  tab list the same way. Nothing is merged entry by entry. A key the extension does not
+  tab list the same way. Nothing is merged entry by entry, with one exception: a `relatedLists`
+  entry that shows a list and has no `label` of its own keeps the label the replaced entry for
+  that exact list had (since 19.1, so a title moved onto the owner's entry is not lost; a bare
+  child name over an `object.field` entry keeps none). A key the extension does not
   write keeps the owner's arrangement with the placements, so writing only `relatedLists`
   leaves the field groups alone.
 - **A field the arrangement does not list is never dropped.** It shows after the last

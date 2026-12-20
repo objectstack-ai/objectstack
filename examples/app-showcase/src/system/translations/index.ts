@@ -403,8 +403,7 @@ export const ShowcaseTranslationBundle = {
         // hence 任务数; `total_estimate` reuses showcase_task's 预计工时.
         fields: {
           name: { label: '项目名称' },
-          // The account page's Projects list, titled by this lookup.
-          account: { label: '客户', relatedListTitle: '项目' },
+          account: { label: '客户' },
           owner: { label: '负责人邮箱' },
           status: {
             label: '状态',
@@ -471,8 +470,7 @@ export const ShowcaseTranslationBundle = {
         pluralLabel: '任务',
         fields: {
           title: { label: '标题' },
-          // The project page's Tasks list, titled by this master-detail.
-          project: { label: '项目', relatedListTitle: '任务' },
+          project: { label: '项目' },
           // Not 负责人: that is what a zh-CN reader is served for the platform's
           // `owner_id` on this object, and two columns of one label cannot be
           // told apart (`field-label-duplicate`).
@@ -764,8 +762,7 @@ export const ShowcaseTranslationBundle = {
         pluralLabel: '发票',
         fields: {
           name: { label: '发票号' },
-          // The account page's Invoices table, titled by this lookup.
-          account: { label: '客户', relatedListTitle: '发票' },
+          account: { label: '客户' },
           contact: { label: '联系人' },
           owner: { label: '负责人邮箱' },
           status: { label: '状态' },
@@ -785,6 +782,8 @@ export const ShowcaseTranslationBundle = {
         },
         _sections: {
           invoice: { label: '发票' },
+          // The line items' grid heading: the `lines` group places it (#41414).
+          lines: { label: '发票明细' },
           amounts: { label: '金额' },
         },
         // The zh-CN mirror of the `en` `_validations` block above.
@@ -828,7 +827,9 @@ export const ShowcaseTranslationBundle = {
           rejected_count: { label: '已驳回行数' },
           over_limit_count: { label: '超过 $500' },
         },
-        _sections: { report: { label: '报销单' }, totals: { label: '汇总' } },
+        // `lines` heads the expense lines' grid: the group places it, so its
+        // title is the group's label (#41414).
+        _sections: { report: { label: '报销单' }, lines: { label: '费用明细' }, totals: { label: '汇总' } },
       },
       // See the `en` side for why this entry translates exactly ONE field and
       // no more (check-i18n-coverage is a two-sided ratchet). The line's other
@@ -837,9 +838,6 @@ export const ShowcaseTranslationBundle = {
       showcase_expense_line: {
         fields: {
           incurred_at: { label: '发生时间' },
-          // The inline grid heading on the expense report's form — a key born
-          // with its slot, so it is translated at birth like the label above.
-          expense_report: { inlineTitle: '费用明细' },
         },
       },
       // See the `en` side for why this entry translates exactly ONE field and
@@ -847,8 +845,6 @@ export const ShowcaseTranslationBundle = {
       showcase_invoice_line: {
         fields: {
           service_start: { label: '服务开始时间' },
-          // The inline grid heading on the invoice form, translated at birth.
-          invoice: { inlineTitle: '发票明细' },
         },
       },
       showcase_preference: {
@@ -922,9 +918,7 @@ export const ShowcaseTranslationBundle = {
         description: '组织架构层级——在自引用对象上演示树形 / 树形表格视图。',
         fields: {
           name: { label: '名称' },
-          // The self-lookup's related-list title on a unit's record page,
-          // translated at birth like the label beside it.
-          parent: { label: '上级单元', relatedListTitle: '下级单元' },
+          parent: { label: '上级单元' },
           kind: {
             label: '类型',
             options: { company: '公司', division: '事业部', department: '部门', team: '团队' },
@@ -942,6 +936,9 @@ export const ShowcaseTranslationBundle = {
         _sections: {
           unit: { label: '单元' },
         },
+        // The child units' list on a unit's record page: the object's own
+        // `relatedLists` entry titles it (#41414).
+        _relatedLists: { showcase_business_unit: { label: '下级单元' } },
       },
       // The B3 dynamic-options fixture, opened from `nav_cascade` (级联选择).
       // Its description is a technical statement about the fixture, so the

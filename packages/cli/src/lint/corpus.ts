@@ -94,7 +94,6 @@ export const DEFAULT_METADATA_EVAL_CORPUS: MetadataEvalCase[] = [
               reference: 'invoice',
               required: true,
               deleteBehavior: 'cascade',
-              relatedListTitle: 'Line Items',
             },
             product: { type: 'text', label: 'Product', required: true },
             quantity: { type: 'number', label: 'Quantity', required: true },

@@ -94,6 +94,11 @@ const SUPERSEDED_FIXTURES: Readonly<Record<string, { by: string | readonly strin
   'field-column-lists-canonicalized': { by: 'field-inline-grid-keys-to-placing-group' },
   'field-inline-edit-boolean-removed': { by: 'field-inline-grid-keys-to-placing-group' },
   'master-detail-amount-field-defaulted': { by: 'field-inline-grid-keys-to-placing-group' },
+  // [#41414 PR 2b] A relationship field's `relatedListTitle` and `inlineTitle`
+  // move to the parent in 19.1. This fixture's `after` keeps a
+  // `relatedListTitle` on a lookup whose former `'primary'` it reads (19, so
+  // the read still sees the title, applied first on purpose).
+  'field-related-list-placement-removed': { by: 'field-title-keys-to-parent' },
 };
 
 /**
@@ -106,6 +111,9 @@ const LATER_MINOR_RETIREMENTS: Readonly<Record<string, string>> = {
   'field-inline-grid-keys-to-placing-group':
     '19.1 (#41414, seat ruling 7866412301): the relationship-field form-grid keys retire in a minor of the '
     + 'published protocol 19, after the 19 entries that read or write them.',
+  'field-title-keys-to-parent':
+    '19.1 (#41414 PR 2b, claim 7880598399): the relationship-field layout titles retire in a minor of the '
+    + 'published protocol 19, after `field-related-list-placement-removed`, which reads `relatedListTitle`.',
 };
 
 /** The entries that retire a superseded fixture's surface, in the order listed. */

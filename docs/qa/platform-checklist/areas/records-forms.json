@@ -1891,7 +1891,7 @@
       "title": "Related lists derive from the relationship and page on the server — never fetch every child row — and are read-gated on both ends",
       "since": "v16",
       "status": "active",
-      "revision": 15,
+      "revision": 16,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -1903,7 +1903,7 @@
         "app": "showcase",
         "requires": [
           "Northwind account with 26 seeded contacts (2 named + 24 'Prospect NN' rows authored precisely so the related list exceeds a page — examples/app-showcase/src/data/seed/index.ts, objectui#2711)",
-          "showcase_account's field group 'invoices' names showcase_invoice.account (fieldGroups[].relatedList, examples/app-showcase/src/data/objects/account.object.ts), and that lookup declares relatedListTitle 'Invoices' and relatedListColumns [name, status, total, issued_on] (examples/app-showcase/src/data/objects/invoice.object.ts; the FK's relatedList: 'primary' was retired by #41413)",
+          "showcase_account's field group 'invoices' names showcase_invoice.account (fieldGroups[].relatedList, examples/app-showcase/src/data/objects/account.object.ts), which titles the table 'Invoices' (the group's label), and that lookup declares relatedListColumns [name, status, total, issued_on] (examples/app-showcase/src/data/objects/invoice.object.ts; the FK's relatedList: 'primary' was retired by #41413, its relatedListTitle by #41414)",
           "the permission-zoo sets examples/app-showcase/src/security/permission-sets.ts: showcase_manager grants showcase_contact read (line 124), showcase_contributor omits it (lines 36-45) — the both-sides read-gate probe binds a user to each"
         ],
         "knownGaps": [
@@ -1944,7 +1944,7 @@
         {
           "clause": "the declared relatedList config is honored: the Invoices body table carries the authored title and exactly the authored columns",
           "oracle": "dom",
-          "verify": "after screenshot, read the table's title and column headers; compare to relatedListTitle/relatedListColumns on the lookup field",
+          "verify": "after screenshot, read the table's title and column headers; compare the title to the placing group's label and the headers to relatedListColumns on the lookup field",
           "evidence": "tab screenshot + declaration excerpt"
         },
         {
@@ -2064,6 +2064,12 @@
           "date": "2026-11-22",
           "change": "steps[0], [1], [2], [5], [7] and acceptance[2] and [5].verify re-pointed after #35890 retired the right rail: no 其他相关 cards, so Contacts is read as its tab (whose face is the whole list with its pager) and the gate's absence is the tab's; the first tab reads 详情 (Details), and the 'primary' Invoices and Projects tables keep the account's full page from pinning the details (recordPagePinsDetails), one tab row at every width. The field.zod.ts quote is today's relatedList describe: main's quote of it (d953558b9) kept verbatim, with the 'primary' clause beside it. No clause changed. Read from source at base 28ba01fe; the describe re-read at main 1cd47628e",
           "ref": "#36188"
+        },
+        {
+          "revision": 16,
+          "date": "2026-12-20",
+          "change": "the fixture and acceptance verify read the Invoices table's title off the placing field group's label: @objectstack/spec 19.1.0 retires the lookup's relatedListTitle (#41414; refused at parse, retiredKey tombstone in packages/spec/src/data/field.zod.ts, field-title-keys-to-parent in packages/spec/src/conversions/registry.ts), and the showcase invoice lookup no longer declares it. The title reads 'Invoices' as before. No other clause changed",
+          "ref": "#41414"
         }
       ]
     },

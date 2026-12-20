@@ -1039,17 +1039,9 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "依存フィールド",
         helpText: "このフィールドの選択肢が依存する、同じレコード上のフィールド。それぞれに値が入るまでフォームはこのフィールドを保留し、いずれかが変わると再評価します。lookup はこれらで候補を絞り込みます。名前だけを書くと参照先オブジェクトの同名フィールドで絞り込み、{field, param} は別のフィールドを指定します。選択肢型のフィールドでは親フィールド名を列挙し、選択肢ごとのルールは各選択肢の visibleWhen に書きます。"
       },
-      relatedListTitle: {
-        label: "関連リストのタイトル",
-        helpText: "親レコードの詳細ページに表示される、この関係の関連リストのタイトル。"
-      },
       relatedListColumns: {
         label: "関連リストの列",
         helpText: "親レコードの詳細ページに表示される、この関係の関連リストの列。このオブジェクト（子オブジェクト）のフィールド名で指定します（例：name、status）。未設定の場合は子オブジェクトから導出されます。名前のみを指定し、ラベル、セルの型、書式は子オブジェクトのフィールド定義から取られます。"
-      },
-      inlineTitle: {
-        label: "インライン表のタイトル",
-        helpText: "親レコードに埋め込まれるマスター／ディテール表のタイトル。"
       },
       expression: {
         label: "式",

@@ -1008,7 +1008,7 @@ function pushMilestoneSummaries(out: ExpectedEntry[], objectName: string, milest
 /**
  * Emit `objects.<object>._relatedLists.<list>.label` for every record-page
  * tab the SERVED object titles with a `label` (the tab title and table heading
- * for that list, which wins over the child FK's `relatedListTitle`). The key
+ * for that list; since 19.1 the list's only authored title). The key
  * is the entry's literal `list`, a dotted `object.field` included, indexed as
  * is. Only an AUTHORED label is emitted: `translateObject` translates that
  * label and swaps nothing in for an entry that has none, so a key for one
@@ -1582,12 +1582,9 @@ export function collectExpectedEntries(
           { objectName },
         );
         pushOptional(out, ['objects', objectName, 'fields', fieldName, 'placeholder'], field.placeholder, 'field', { objectName });
-        // The inline child grid's heading, drawn on the PARENT's form but
-        // addressed by the child field that declares it (`translateObject`).
-        pushOptional(out, ['objects', objectName, 'fields', fieldName, 'inlineTitle'], field.inlineTitle, 'field', { objectName });
-        // The related list's title on the parent's record page, addressed the
-        // same way: by the child field that declares it.
-        pushOptional(out, ['objects', objectName, 'fields', fieldName, 'relatedListTitle'], field.relatedListTitle, 'field', { objectName });
+        // [#41414] A child FK's `inlineTitle` / `relatedListTitle` retired in
+        // 19.1: the titles are the parent's (`_sections.<group>.label`,
+        // `_relatedLists.<list>.label`), so no field key is emitted for them.
 
         // Options — accept either `{value, label}[]` arrays or a record map.
         //
@@ -1675,7 +1672,7 @@ export function collectExpectedEntries(
     // the paired `.custom` arrangement this stack carries is folded in.
     // `translateObject` overlays only an authored label, so an entry without
     // one — and a bare-string entry or built-in tab — gets no key: its title
-    // is the child FK's `relatedListTitle`, keyed on the child above.
+    // is the child object's plural label.
     pushRelatedListLabels(out, objectName, obj.relatedLists, extensionsByTarget.get(objectName) ?? []);
   }
 
