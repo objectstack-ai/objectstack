@@ -4811,7 +4811,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Tous",
         emptyState: {
           title: "Aucun jour férié ni jour ouvré déplacé pour le moment",
-          message: "Ajoutez une ligne par jour férié ou jour de récupération, ou importez-en une année depuis un fichier."
+          message: "Chaque ligne appartient à un calendrier de travail : s’il n’en existe pas encore, créez-en d’abord un dans Calendriers de travail, ou depuis le sélecteur Calendrier en ajoutant une ligne. Ajoutez ensuite une ligne par jour férié ou jour de récupération, ou importez-en une année depuis un fichier."
         }
       }
     }

@@ -27,6 +27,7 @@ import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 import type { DraftPublishOptions } from '../../preview/DraftChangesPanel.js';
 import { readEnvelopeFailureText } from '../../utils/apiErrorEnvelope.js';
 import { t, tFormat, type SupportedLocale } from '../metadata-admin/i18n.js';
+import { agentSaveRefusalSentence } from '../metadata-admin/agentSaveRefusal.js';
 import {
   BATCH_ABORTED_CODE,
   causalPublishFailures,
@@ -263,7 +264,9 @@ export function useStudioPublishAction({
       // draft cards converge without their own polling.
       emitMetadataRefresh();
     } catch (e) {
-      toast.error(formatMetadataError(e));
+      // A host that refused the batch for its plan (an agent among the
+      // drafts) names the reason; it is said in the user's language.
+      toast.error(agentSaveRefusalSentence(e, locale) ?? formatMetadataError(e));
     } finally {
       setPublishing(false);
     }

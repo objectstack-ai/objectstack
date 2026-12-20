@@ -61,6 +61,7 @@ import {
     boundedDeclaredRefusalMessage,
     declaredHttpStatus,
     fiveXxArmDisplacesDeclared4xx,
+    agentSaveRefusalReason,
     formAddressRefusalHolder,
     isSandboxCrash,
     isSandboxOrigin,
@@ -654,12 +655,15 @@ function resolveErrorResponse(error: any, object?: string, options?: RouteErrorO
  * `details.candidates` {@link RouteErrorOptions} asks for, and [#38626] the
  * form a `409 FORM_ADDRESS_TAKEN` names as holding the address
  * (`details.holder`, read by `@objectstack/types`' one recogniser, as the
- * dispatcher door's `resolveThrownHttpError` reads it), on every route.
+ * dispatcher door's `resolveThrownHttpError` reads it), and the reason a host
+ * refused an agent save or publish for its plan (`details.reason`,
+ * `agentSaveRefusalReason`), on every route.
  */
 function declaredDetailsMember(error: unknown, options: RouteErrorOptions | undefined): { details?: Record<string, unknown> } {
     const candidates = options?.packageScopedCandidates ? packageScopedRefusalCandidates(error) : undefined;
     const holder = formAddressRefusalHolder(error);
-    const details = { ...(candidates ? { candidates } : {}), ...(holder ? { holder } : {}) };
+    const reason = agentSaveRefusalReason(error);
+    const details = { ...(candidates ? { candidates } : {}), ...(holder ? { holder } : {}), ...(reason ? { reason } : {}) };
     return Object.keys(details).length > 0 ? { details } : {};
 }
 

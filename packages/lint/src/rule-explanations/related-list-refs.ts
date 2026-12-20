@@ -49,7 +49,7 @@ export const RELATED_LIST_GROUP_NOT_BODY_EXPLANATION: RuleExplanation = {
 
 export const RELATED_LIST_COLUMN_UNKNOWN_EXPLANATION: RuleExplanation = {
   rule: 'related-list-column-unknown',
-  covers: "the columns a relatedLists entry may name",
+  covers: 'the columns a related list or placing group may name',
   paragraphs: [
     'A `relatedLists` entry may be written `{ list, label, columns }` to give that related list its own ' +
       'title and columns on the parent object. The columns are field names of the CHILD object, the one ' +
@@ -61,6 +61,13 @@ export const RELATED_LIST_COLUMN_UNKNOWN_EXPLANATION: RuleExplanation = {
       'child outside the stack is not judged here.',
     'An object extension\'s list placement (`place: [{ list, columns }]`) carries its columns the same way, ' +
       'and they are judged the same way, against the child the placement names.',
+    'A field group that places a child (its `relatedList`) names that child\'s fields too, and each is judged ' +
+      'against the child: `tableColumns` are read columns, so a dotted path through a relationship of the child ' +
+      'is accepted where it resolves; `formColumns[].name` and `amountField` must be plain fields of the child ' +
+      'itself (or an injected column), never a dotted path, because an entry cell writes a field of the child ' +
+      'row and the total sums a field of the child row, so a dotted one is a cell never saved and a total never ' +
+      'drawn. An object extension\'s placing groups, its `fieldGroups` and each `place[].group`, are judged the ' +
+      'same way on `os validate`, `os build` and `os lint`, with the extended object as the parent.',
   ],
 };
 

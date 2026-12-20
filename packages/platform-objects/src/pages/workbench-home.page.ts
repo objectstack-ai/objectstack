@@ -9,9 +9,11 @@ import type { Page } from '@objectstack/spec/ui';
  * The workbench app's 首页 / Home menu entry mounts the console's home
  * component (`workbench:home`), and that component draws THIS page: each block
  * below is a section of the home, registered in the console under its type,
- * and the home draws them in the order written here. The page is the base an
- * enterprise later configures its own home from; this document is the default
- * arrangement, the one every environment gets.
+ * and the home draws them in the order written here. This document is the
+ * default arrangement, the one every environment gets; an enterprise overrides
+ * it in the workbench's paired `.custom` package (ADR-0146) to reorder, leave
+ * out or gate blocks — a component's `visibleWhen` (`'sales_rep' in
+ * current_user.positions`) draws it for some people only (objectstack#39891).
  *
  * Two regions, the two the home draws:
  *

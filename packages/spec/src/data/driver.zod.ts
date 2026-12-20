@@ -364,11 +364,14 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
    * columns are exact, as on SQLite, and so are a unique text field and a
    * grouping by text; ordering its text is code-point order. A table created
    * before that keeps the collation it was created with until the operator
-   * converts it, and a database that is not `utf8mb4`, a MySQL older than
-   * 8.0.17 and a table the platform does not create (an external datasource)
-   * keep the database's collation. The MySQL and SQL Server default
-   * collations fold case and accents, so equality and membership on text
-   * fold on those tables.
+   * converts it (`os migrate plan` and the dev/serve boot name it with the
+   * statement; nothing converts it unasked). The database's collation is also
+   * kept on a database that is not `utf8mb4`, over a connection configured
+   * with another character set, on a MySQL older than 8.0.17, a MariaDB older
+   * than 10.2.2, TiDB, a server that does not list the collation, and a table
+   * the platform does not create (an external datasource). The MySQL and SQL
+   * Server default collations fold case and accents, so equality and
+   * membership on text fold on those tables.
    *
    * What the engine does with it: `engine.aggregate` sends an aggregate whose
    * measures carry a filter to `driver.aggregate` only when this bit is `true`

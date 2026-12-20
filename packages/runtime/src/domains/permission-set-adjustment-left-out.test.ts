@@ -10,8 +10,8 @@
  * budget to every sales user again, so it is a widening: unconfirmed it is
  * answered "confirmation required" naming the field, and nothing is written.
  *
- * The write half: a draft someone else left is never deleted under, a publish
- * that fails leaves no draft of the door's behind, and a row another writer
+ * The write half: a draft someone else left is never deleted under, a save
+ * that fails leaves nothing behind, and a row another writer
  * changed after the door read it is never overwritten. The rig is
  * `__fixtures__/permission-set-adjustment-rig.ts`. Refusals assert the
  * envelope (`code` + `status`) and what is stored.
@@ -104,16 +104,17 @@ describe('[ADR-0168 D3.3] the door writes only over the row it read', () => {
         expect(await draftOf(rig)).toHaveLength(1);
     }, 60_000);
 
-    it('a publish that fails leaves no draft of the door\'s, so the next request saves', async () => {
+    it('a save that fails writes nothing, no draft and no history row, so the next request saves', async () => {
         const rig = await bootAdjustmentRig();
-        // The publish the protocol's write makes, failed at its body (the facade forwards to it at call time).
-        const publish = rig.protocol.publishMetaItemUnaudited;
-        rig.protocol.publishMetaItemUnaudited = async () => { throw Object.assign(new Error('the store went away'), { status: 503, code: 'SERVICE_UNAVAILABLE' }); };
+        // The one save the protocol's write makes, failed at its body (the facade forwards to it at call time).
+        const save = rig.protocol.saveMetaItemUnaudited;
+        rig.protocol.saveMetaItemUnaudited = async () => { throw Object.assign(new Error('the store went away'), { status: 503, code: 'SERVICE_UNAVAILABLE' }); };
         const failed = await rig.put(SALES_USER, { permissionSet: budgetHidden() });
         expect(failed.response?.status).toBe(503);
         expect(await rig.rows()).toEqual([]);
+        expect(await rig.history()).toEqual([]);
 
-        rig.protocol.publishMetaItemUnaudited = publish;
+        rig.protocol.saveMetaItemUnaudited = save;
         const next = await rig.put(SALES_USER, { permissionSet: budgetHidden() });
         expect(next.response?.status, JSON.stringify(next.response?.body)).toBe(200);
         expect((await rig.rows()).map((r) => r.state)).toEqual(['active']);
@@ -124,7 +125,7 @@ describe('[ADR-0168 D3.3] the door writes only over the row it read', () => {
         expect((await rig.put(SALES_USER, { permissionSet: budgetHidden() })).response?.status).toBe(200);
         const theirs = { extend: SALES_USER, package: CRM, objects: { crm_lead: { allowExport: false } } };
         // The other writer, another request of the same door (the only writer of the row), lands
-        // between the door's read of the stored row and its draft save.
+        // between the door's read of the stored row and its save.
         const save = rig.protocol.saveMetaItem.bind(rig.protocol);
         let raced = false;
         rig.protocol.saveMetaItem = async (request: any) => {

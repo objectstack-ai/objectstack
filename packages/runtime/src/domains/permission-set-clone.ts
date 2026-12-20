@@ -77,7 +77,15 @@
  *    nothing written. [#38174] A source a kernel package ships asks no
  *    source-package question: a kernel package is in every package's
  *    resolution closure (ADR-0150 D3), and the copy is a new set, not a
- *    change to the kernel's. The objects the set grants on are still asked;
+ *    change to the kernel's. The objects the set grants on are still asked.
+ *    [#40333, ruling record 7882924148] A target that is the installed
+ *    organization customization package (ADR-0146 D3: its id AND its
+ *    namespace, `isOrganizationCustomizationPackageIn`) asks neither closure
+ *    question, the source's package nor the objects: the save into that
+ *    package admits a set granting on any installed app's objects, so a copy
+ *    is judged as the plain create into it is, and only the installed and
+ *    writable questions remain. A package under that id with another
+ *    namespace is an author's package and is asked both;
  *  - **omitted, the source shipped by a kernel package** (scope `system` /
  *    `cloud`: the platform's own sets, `member_default` among them) — a kernel
  *    package has no paired customization package in this version (ruling
@@ -144,6 +152,7 @@ import {
 } from './catalog-activation.js';
 import { isWritablePackage, kernelPackageScope, type ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { newSimilarTargetRefusal, newSimilarTargetRefusalAnswer } from './new-similar-target.js';
+import { isOrganizationCustomizationPackageIn } from './package-organization-customization.js';
 import { validationFailure } from '../validation-failure.js';
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import { multiReplicaPairCreationRefusal, multiReplicaPackageChangeError } from '../multi-replica-package-refusal.js';
@@ -641,16 +650,25 @@ export async function handlePermissionSetCloneWrite(
         if (target.package !== undefined) {
             // The shared "new similar" target rule, asked of the objects the
             // set grants on as well as of the source's package.
+            //
+            // [#40333, ADR-0146 D3, ruling record 7882924148] The installed
+            // organization customization package (its id AND its namespace,
+            // the rule every package door reads) asks no closure question:
+            // its save admits a set granting on any installed app's objects,
+            // so the copy is judged as the plain create into it is. Only the
+            // installed and writable questions remain.
+            const organizationCustomization = isOrganizationCustomizationPackageIn(ql, target.package);
             const refused = newSimilarTargetRefusal(ql, {
                 target: target.package,
                 subject: `permission set '${source.name}'`,
                 // [#38174] A kernel source asks no source-package question
                 // (a kernel package is in every resolution closure, ADR-0150
                 // D3); its objects are still asked below.
-                sourcePackageId: source.packageId !== undefined && kernelPackageScope(ql, source.packageId) !== undefined
+                sourcePackageId: (organizationCustomization
+                    || (source.packageId !== undefined && kernelPackageScope(ql, source.packageId) !== undefined))
                     ? undefined
                     : source.packageId,
-                objects: permissionSetObjectNames(source.definition),
+                ...(organizationCustomization ? {} : { objects: permissionSetObjectNames(source.definition) }),
             });
             if (refused) return newSimilarTargetRefusalAnswer(deps, refused);
             landing = { packageId: target.package, created: false };

@@ -133,13 +133,14 @@ describe('diffTableTextCollation', () => {
     expect(blocked.message).not.toContain(TEXT_COLLATION_DRIFT_REMEDY);
   });
 
-  it('CONTROL: off the MySQL family the boot reads no collation', async () => {
+  it('CONTROL: off the MySQL family the boot reads no collation and textCollationForNewTables answers null', async () => {
     const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true } as any);
     try {
       const sent: string[] = [];
       (driver as any).knex.on('query', (q: { sql: string }) => sent.push(q.sql));
       await driver.initObjects([{ name: 'sq_t', fields: { name: { type: 'text' } } }] as any);
       await driver.initObjects([{ name: 'sq_t', fields: { name: { type: 'text' } } }] as any);
+      expect(await driver.textCollationForNewTables()).toBeNull();
       expect(sent.filter((q) => /information_schema|COLLATION/i.test(q))).toEqual([]);
     } finally {
       await driver.disconnect?.();
@@ -338,6 +339,11 @@ describe.skipIf(!URL)('[#41874] collation drift on a live MySQL-family server', 
       const before = warned.length;
       await (driver as any).initObjects([{ name: 'drv_old', fields: { name: { type: 'text', maxLength: 255 } } }]);
       expect(warned.slice(before).filter((m) => m.includes('drv_old: text compares by'))).toEqual([]);
+    });
+
+    it('textCollationForNewTables answers the exact name a table created now carries', async () => {
+      expect(await driver.textCollationForNewTables()).toBe(exact);
+      expect((await readTableTextCollationState(knex, 'drv_new'))!.tableCollation).toBe(exact);
     });
 
     it.each([false, true])('applyMigrationEntries (allowDestructive %s) skips it, says so, and the table is not converted', async (allowDestructive) => {
