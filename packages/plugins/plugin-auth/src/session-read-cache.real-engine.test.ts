@@ -18,6 +18,8 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+// Paid during collection, not inside a case's clocked window (check-test-source-alias).
+import '@objectstack/core/egress';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { inProcessSessionReadInput } from '@objectstack/types';
