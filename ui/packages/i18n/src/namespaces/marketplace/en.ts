@@ -161,6 +161,17 @@ const en = {
         // objectstack#41380 — the open install's elapsed time, and another environment's served reading after it.
         progressElapsed: 'Elapsed: {{time}}',
         progressSlow: 'Installing can take a while. Keep this page open; it updates when the install finishes.',
+        // objectstack#40908 — the phase a running local install has reached, read from the runtime while it runs.
+        progressStep: 'Step {{step}} of {{total}}: {{phase}}',
+        progressPhase: {
+          fetch: 'Fetching the package',
+          check: 'Checking the package',
+          register: 'Registering the package',
+          copy: 'Copying the package',
+          migrate: 'Updating the database',
+          seed: 'Loading sample data',
+          finish: 'Finishing up',
+        },
         servedPending: 'Installed. Waiting for the environment to load it…',
         servedLive: 'Live. Open the environment to see the new app.',
         servedFailed: 'Installed, but the environment failed to load it.',

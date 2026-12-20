@@ -2,9 +2,12 @@
 
 /**
  * [ADR-0168 D3.2 / D4, ADR-0131 D6] A `position_extension` row of an app's
- * paired `.custom` package is environment authoring, not managed content: it
- * is saved, saved again and deleted through the item door, as an
- * `object_extension` row of the same pair is. Through the real protocol over
+ * paired `.custom` package is environment authoring, not managed content: the
+ * Setup door's write (`writePositionAdjustment`) saves it, saves it again and
+ * deletes it through the item doors, as an `object_extension` row of the same
+ * pair is saved through them. Since ADR-0168 D3.2's Setup-only rule, no other
+ * write changes the row (`protocol-position-adjustment-judge.ts`), and the
+ * read answers it `lock: 'full'` with Setup as the reason. Through the real protocol over
  * the real `ObjectQL` engine (its `SchemaRegistry`) and an in-memory driver.
  *
  * ## What was wrong, measured
@@ -24,11 +27,13 @@
  *
  * ## What this file pins
  *
- *  - save, save again, delete of the pair's row all succeed; the read between
- *    them answers `lock: 'none'`; after the delete the catalog serves the
- *    app's own sets again. CONTROL: the pair's `object_extension` row on the
+ *  - save, save again, delete of the pair's row through the Setup write all
+ *    succeed (never `NOT_OVERRIDABLE`); the read between them answers the
+ *    Setup lock, not the seal's; after the delete the catalog serves the app's
+ *    own sets again; a generic save of a change is refused, an equal one
+ *    passes. CONTROL: the pair's `object_extension` row on the
  *    same engine, the same three steps.
- *  - every refusal of the type stays: a package that is not a pair, the
+ *  - every refusal of the type stays on the Setup write: a package that is not a pair, the
  *    audience anchors, a built-in position, a removed set the app does not
  *    declare, an empty row (each `VALIDATION_ERROR` / 400, nothing stored);
  *    and a code pair's shipped `positionExtensions` entry stays sealed against
@@ -156,8 +161,15 @@ async function outcome(fn: () => Promise<unknown>) {
 const ADJUSTMENT = { extend: POSITION, addSets: [{ name: 'crm_auditor', package: CRM }], removeSets: ['crm_quote_user'] };
 const savePosition = (protocol: any, packageId: string, name: string, item: Record<string, unknown>) =>
   protocol.saveMetaItem({ type: 'position_extension', name, packageId, item });
-const deletePosition = (protocol: any, packageId: string, name: string) =>
-  protocol.deleteMetaItem({ type: 'position_extension', name, packageId });
+/** The Setup door's write of the row (`null`: delete it), pinned to the active row as stored. */
+const setupWrite = async (protocol: any, packageId: string, name: string, item: Record<string, unknown> | null) => {
+  let parentVersion: string | null = null;
+  try {
+    const read = await protocol.getMetaItem({ type: 'position_extension', name, packageId });
+    parentVersion = read?.item && typeof read?.version === 'string' ? read.version : null;
+  } catch { /* no row */ }
+  return protocol.writePositionAdjustment({ name, packageId, item, parentVersion });
+};
 const lockOf = async (protocol: any, type: string, name: string, packageId: string) => {
   const read = await protocol.getMetaItem({ type, name, packageId });
   return { lock: read?.lock, editable: read?.editable, deletable: read?.deletable };
@@ -174,24 +186,31 @@ const shippedEntries = (registry: any, name: string) =>
     .filter((i) => i?.name === name)
     .map((i) => ({ packageId: i._packageId, storedRow: i._storedRow === true }));
 const UNLOCKED = { lock: 'none', editable: true, deletable: true };
+/** [ADR-0168 D3.2] The read of an app position's adjustment: only Setup changes it. */
+const SETUP_ONLY = { lock: 'full', editable: false, deletable: false };
 
 describe('a pair\'s `position_extension` row is editable and deletable, as its `object_extension` row is', () => {
-  it('save, save again, delete: each succeeds, the read answers unlocked, and the delete restores the app\'s sets', async () => {
+  it('save, save again, delete through the Setup write: each succeeds, the read answers the Setup lock, and the delete restores the app\'s sets', async () => {
     const { engine, protocol, stores } = await boot();
     expect(await grantedSets(engine), 'precondition: the app\'s own sets').toEqual({ adjustment: 'none', sets: APP_SETS });
 
-    expect(await outcome(() => savePosition(protocol, PAIR, POSITION, ADJUSTMENT)), 'first save').toEqual({ ok: true });
+    expect(await outcome(() => setupWrite(protocol, PAIR, POSITION, ADJUSTMENT)), 'first save').toEqual({ ok: true });
     expect(await grantedSets(engine), 'the adjustment is composed').toEqual({ adjustment: 'adjusted', sets: ['crm_sales_user', 'crm_auditor'] });
-    expect(await lockOf(protocol, 'position_extension', POSITION, PAIR), 'the saved row reads unlocked').toEqual(UNLOCKED);
+    expect(await lockOf(protocol, 'position_extension', POSITION, PAIR), 'the saved row reads Setup-only, never sealed').toEqual(SETUP_ONLY);
 
-    // Byte-identical, then changed: both are saves of the pair's own row.
-    expect(await outcome(() => savePosition(protocol, PAIR, POSITION, ADJUSTMENT)), 'second save, identical').toEqual({ ok: true });
+    // Byte-identical, then changed: both are writes of the pair's own row.
+    expect(await outcome(() => setupWrite(protocol, PAIR, POSITION, ADJUSTMENT)), 'second save, identical').toEqual({ ok: true });
     const keepAll = { extend: POSITION, addSets: [{ name: 'crm_auditor', package: CRM }] };
-    expect(await outcome(() => savePosition(protocol, PAIR, POSITION, keepAll)), 'third save, changed').toEqual({ ok: true });
+    expect(await outcome(() => setupWrite(protocol, PAIR, POSITION, keepAll)), 'third save, changed').toEqual({ ok: true });
     expect(await grantedSets(engine)).toEqual({ adjustment: 'adjusted', sets: [...APP_SETS, 'crm_auditor'] });
-    expect(await lockOf(protocol, 'position_extension', POSITION, PAIR)).toEqual(UNLOCKED);
+    expect(await lockOf(protocol, 'position_extension', POSITION, PAIR)).toEqual(SETUP_ONLY);
 
-    expect(await outcome(() => deletePosition(protocol, PAIR, POSITION)), 'delete').toEqual({ ok: true });
+    // A generic save: the row as stored passes, a change is refused.
+    expect(await outcome(() => savePosition(protocol, PAIR, POSITION, keepAll)), 'generic save, equal').toEqual({ ok: true });
+    expect(await outcome(() => savePosition(protocol, PAIR, POSITION, ADJUSTMENT)), 'generic save, changed')
+      .toEqual({ ok: false, code: 'VALIDATION_ERROR', status: 400 });
+
+    expect(await outcome(() => setupWrite(protocol, PAIR, POSITION, null)), 'delete').toEqual({ ok: true });
     expect(activeRows(stores, 'position_extension', PAIR), 'no row is left').toEqual([]);
     expect(await grantedSets(engine), 'the app\'s own sets are served again').toEqual({ adjustment: 'none', sets: APP_SETS });
   });
@@ -218,20 +237,20 @@ describe('every other refusal of a `position_extension` write stays', () => {
     ['a built-in position', PAIR, 'org_admin', { extend: 'org_admin', addSets: [{ name: 'crm_auditor', package: CRM }] }],
     ['a removed set the app does not declare', PAIR, POSITION, { extend: POSITION, removeSets: ['crm_auditor'] }],
     ['an empty row', PAIR, POSITION, { extend: POSITION, addSets: [], removeSets: [] }],
-  ] as const)('refuses %s, and stores nothing', async (_label, packageId, name, item) => {
+  ] as const)('refuses %s on the Setup write, and stores nothing', async (_label, packageId, name, item) => {
     const { protocol, stores } = await boot();
-    expect(await outcome(() => savePosition(protocol, packageId, name, item as Record<string, unknown>)))
+    expect(await outcome(() => setupWrite(protocol, packageId, name, item as Record<string, unknown>)))
       .toEqual({ ok: false, code: 'VALIDATION_ERROR', status: 400 });
     expect(activeRows(stores, 'position_extension', packageId)).toEqual([]);
   });
 
   it('refuses them after the pair\'s row is saved too: the freed row frees no other write', async () => {
     const { protocol } = await boot();
-    expect(await outcome(() => savePosition(protocol, PAIR, POSITION, ADJUSTMENT))).toEqual({ ok: true });
-    expect(await outcome(() => savePosition(protocol, ADDON, POSITION, ADJUSTMENT))).toEqual({ ok: false, code: 'VALIDATION_ERROR', status: 400 });
-    expect(await outcome(() => savePosition(protocol, PAIR, POSITION, { extend: POSITION, removeSets: ['crm_auditor'] })))
+    expect(await outcome(() => setupWrite(protocol, PAIR, POSITION, ADJUSTMENT))).toEqual({ ok: true });
+    expect(await outcome(() => setupWrite(protocol, ADDON, POSITION, ADJUSTMENT))).toEqual({ ok: false, code: 'VALIDATION_ERROR', status: 400 });
+    expect(await outcome(() => setupWrite(protocol, PAIR, POSITION, { extend: POSITION, removeSets: ['crm_auditor'] })))
       .toEqual({ ok: false, code: 'VALIDATION_ERROR', status: 400 });
-    expect(await outcome(() => savePosition(protocol, PAIR, POSITION, { extend: POSITION, addSets: [], removeSets: [] })))
+    expect(await outcome(() => setupWrite(protocol, PAIR, POSITION, { extend: POSITION, addSets: [], removeSets: [] })))
       .toEqual({ ok: false, code: 'VALIDATION_ERROR', status: 400 });
   });
 

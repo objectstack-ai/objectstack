@@ -75,12 +75,17 @@ describe('sys_approval_request declared actions', () => {
       expect(vis(name)).toContain('record.viewer.is_submitter');
       expect(vis(name)).not.toContain('can_act');
     }
-    for (const name of ['approval_approve', 'approval_reject', 'approval_send_back', 'approval_request_info', 'approval_reassign']) {
+    for (const name of ['approval_approve', 'approval_reject', 'approval_request_info', 'approval_reassign']) {
       expect(vis(name)).toContain('record.viewer.can_act');
       // who-can-act is server-derived, never a client identity guess
       expect(vis(name)).not.toContain('ctx.user.id');
       expect(vis(name)).not.toContain('is_submitter');
     }
+    // [#42272] Send back reads `can_send_back`: `can_act` on a step whose flow
+    // the send-back door accepts, computed by the server like `can_act`.
+    expect(vis('approval_send_back')).toContain('record.viewer.can_send_back');
+    expect(vis('approval_send_back')).not.toContain('ctx.user.id');
+    expect(vis('approval_send_back')).not.toContain('is_submitter');
   });
 
   it('the levers the admin override covers OR it in (#3424, +recall #12716) so a stuck request is recoverable', () => {

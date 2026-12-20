@@ -190,7 +190,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_user: {
         label: "利用停止",
-        description: "このユーザーを利用停止にしますか？利用停止になるとサインアウトされ、解除されるまでサインインできず、API キーも拒否されます。OAuth アクセストークンとトークンの更新も同様に拒否されます。解除後はキーが再び使えるようになります。利用停止により、このユーザーが責任者である AI サービスアカウントも停止され、登録した OAuth アプリケーションは無効化、発行した SCIM 認証情報は失効します。利用停止を解除してもこれらは元に戻りません。",
+        description: "このユーザーを利用停止にしますか？サインアウトされてサインインできなくなり、利用停止中は API キー、OAuth アクセストークン、トークンの更新がすべて拒否されます。利用停止により、このユーザーが責任者である AI サービスアカウントも停止され、登録した OAuth アプリケーションは無効化、発行した SCIM 認証情報は失効します。利用停止が終わってもこれらは元に戻りません。",
         successMessage: "ユーザーを利用停止にしました",
         outcomeMessages: {
           host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."

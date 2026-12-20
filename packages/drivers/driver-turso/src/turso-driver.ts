@@ -716,6 +716,8 @@ export const REMOTE_DRIFT_OP_ANSWERS = {
   manual_column_type_change: 'report-only',
   manual_widen_varchar_to_text: 'report-only',
   unbuildable_index: 'report-only',
+  // [#41874] MySQL family only, and report-only on every dialect: never emitted here.
+  convert_text_collation: 'report-only',
 } as const satisfies Record<DriftOp['type'], RemoteDriftOpAnswer>;
 
 /**

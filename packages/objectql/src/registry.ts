@@ -2198,6 +2198,7 @@ export class SchemaRegistry {
   }
 
   /** [#40387] Be told that `ObjectQL.registerApp` (every install door: the artifact load, a reload, the `manifest` service, a marketplace install) has registered a package body (a first install, an upgrade or a re-install), at the end of its run (`StorageFacet.announcePackageInstalled`, whose docblock is the contract). Returns the unsubscribe. */ onPackageInstalled(listener: (packageId: string) => void): () => void { return StorageFacet.onPackageInstalled.call(this, listener); }
+  /** [#40496] Be told that {@link disablePackage} has switched an ENABLED package off, after its served folds are dropped: never for one already disabled (`PackagesFacet.announcePackageDisabled`, whose docblock is the contract). Returns the unsubscribe. */ onPackageDisabled(listener: (packageId: string) => void): () => void { return PackagesFacet.onPackageDisabled.call(packagesHost.of(this), listener); }
   private announcePackageEnabled(id: string): void {
     // [#33949 codemod] The body moved to `registry-storage.ts`, its docblock with it (see `StorageHost`).
     return StorageFacet.announcePackageEnabled.call(storageHost.of(this), id);

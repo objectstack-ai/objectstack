@@ -1525,3 +1525,82 @@ describe('a flow condition that orders a date against a number in one spelling a
       .toEqual(['date-text-arithmetic-run-fails']);
   });
 });
+
+describe('a timestamp() call ordered against a number field read through record roots takes the record-root outcome (#40820 N2)', () => {
+  const fieldTypes = { picked_up_at: 'datetime', due_date: 'date', amount: 'number', title: 'text' };
+  const fields = Object.keys(fieldTypes);
+  const UNPROVEN: ExprSchemaHint = { scope: 'flattened', fields, fieldTypes, faultOutcome: 'run-fails', bareNamesUnproven: true };
+  const codes = (source: string, hint: ExprSchemaHint) => {
+    const r = validateExpression('predicate', source, hint);
+    return { errors: r.errors.map((e) => e.code), warnings: r.warnings.map((w) => w.code) };
+  };
+  const ROW = { picked_up_at: '2026-11-30T00:00:00Z', due_date: '2026-11-30', amount: 5, title: 'x' };
+  const run = (source: string) => celEngine.evaluate({ dialect: 'cel', source }, { extra: { ...ROW, record: ROW, previous: ROW } });
+
+  it('read through record roots only, the call takes the run-fails outcome where bare names are unproven, as the field read does', () => {
+    const source = 'timestamp(record.picked_up_at) > record.amount';
+    expect(codes(source, UNPROVEN).errors).toEqual(['date-number-ordering-run-fails']);
+    expect(codes(source, UNPROVEN)).toEqual(codes('record.picked_up_at > record.amount', UNPROVEN));
+    expect(run(source)).toMatchObject({ ok: false });
+  });
+
+  it('CONTROL: a bare number name keeps run-may-fail where bare names are unproven (a variable there may hold a date)', () => {
+    for (const source of ['timestamp(picked_up_at) > amount', 'timestamp(record.picked_up_at) > amount']) {
+      expect(codes(source, UNPROVEN).errors, source).toEqual(['date-number-ordering-run-may-fail']);
+    }
+  });
+
+  it('a bare name inside the call takes run-fails beside a record-root number: whatever it holds, the call faults or answers a timestamp', () => {
+    expect(codes('timestamp(picked_up_at) > record.amount', UNPROVEN).errors).toEqual(['date-number-ordering-run-fails']);
+  });
+});
+
+describe('a record read ordered against a number ahead of a bare date\'s arithmetic answers the ordering (#40820)', () => {
+  const fieldTypes = { due_date: 'date', amount: 'number' };
+  const CONDITION: ExprSchemaHint = { scope: 'flattened', fields: Object.keys(fieldTypes), fieldTypes, faultOutcome: 'run-fails' };
+  const verdicts = (source: string) =>
+    validateExpression('predicate', source, CONDITION).errors
+      .map((e) => ({ code: e.code, operator: (e.params as { readonly operator?: string } | undefined)?.operator }));
+  const ROW = { due_date: '2026-11-30', amount: 5 };
+  const run = (source: string) => celEngine.evaluate({ dialect: 'cel', source }, { extra: { ...ROW, record: ROW, previous: ROW } });
+
+  it('the root-first, bare-second spelling answers as the all-root and all-bare spellings do', () => {
+    const source = 'record.due_date > 5 && due_date + 1 > 0';
+    expect(verdicts(source)).toEqual([{ code: 'date-number-ordering-run-fails', operator: '>' }]);
+    expect(verdicts(source)).toEqual(verdicts('record.due_date > 5 && record.due_date + 1 > 0'));
+    expect(verdicts(source)).toEqual(verdicts('due_date > 5 && due_date + 1 > 0'));
+    expect(verdicts('record.due_date > amount && due_date + 1 > 0')).toEqual(verdicts(source));
+    expect(run(source)).toMatchObject({ ok: false });
+  });
+
+  it('a bare date ordered against a record-read number field, then arithmetic on the bare date: the ordering, as its siblings', () => {
+    const source = 'due_date > record.amount && due_date + 1 > 0';
+    expect(verdicts(source)).toEqual([{ code: 'date-number-ordering-run-fails', operator: '>' }]);
+    expect(verdicts(source)).toEqual(verdicts('record.due_date > record.amount && due_date + 1 > 0'));
+    expect(run(source)).toMatchObject({ ok: false });
+  });
+
+  it('the arm each flow takes: a flow with no declared outcome and one whose bare names are unproven', () => {
+    const fields = Object.keys(fieldTypes);
+    const codesAt = (source: string, hint: ExprSchemaHint) => validateExpression('predicate', source, hint).errors.map((e) => e.code);
+    const UNDECLARED: ExprSchemaHint = { scope: 'flattened', fields, fieldTypes };
+    const UNPROVEN: ExprSchemaHint = { ...CONDITION, bareNamesUnproven: true };
+    expect(codesAt('record.due_date > 5 && due_date + 1 > 0', UNDECLARED)).toEqual(['date-number-ordering-run-may-fail']);
+    // The ordering reads the record root, which binds the field whatever the bare names hold.
+    expect(codesAt('record.due_date > 5 && due_date + 1 > 0', UNPROVEN)).toEqual(['date-number-ordering-run-fails']);
+    expect(codesAt('record.due_date > 5 && due_date + 1 > 0', UNPROVEN)).toEqual(codesAt('record.due_date > 5', UNPROVEN));
+  });
+
+  it('CONTROL: a record read whose own fault is no date ordering keeps the bare text arithmetic its code, as before', () => {
+    const types = { title: 'text', due_date: 'date', borrow_date: 'date' };
+    const hint: ExprSchemaHint = { scope: 'flattened', fields: Object.keys(types), fieldTypes: types, faultOutcome: 'run-fails' };
+    const codesOf = (source: string) => validateExpression('predicate', source, hint).errors.map((e) => e.code);
+    expect(codesOf('record.title > 5 && due_date - borrow_date > 3')).toEqual(['date-text-arithmetic-run-fails']);
+  });
+
+  it('CONTROL: where the bare arithmetic comes first it still answers the arithmetic', () => {
+    for (const source of ['due_date + 1 > 0 && record.due_date > 5', 'due_date + 1 > 0']) {
+      expect(verdicts(source).map((v) => v.code), source).toEqual(['date-arithmetic-run-fails']);
+    }
+  });
+});

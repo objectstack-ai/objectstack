@@ -3727,7 +3727,7 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // [#39792] Ruling 7500722162 (option A): the same entry judges the display
   // rules under a third id (`display-rule-option-label`): object and field
   // `uiReadonlyWhen`, `settledWhen`, `fieldGroups[].visibleWhen` (object and
-  // extension entry) and a `master_detail` field's `inlineColumns[]`
+  // extension entry) and a placing field group's `formColumns[]`
   // `readonlyWhen` / `requiredWhen`, whose `parent.F` reads the header's
   // options; and a field rule's `parent.F` under its own id. No new entry.
   //

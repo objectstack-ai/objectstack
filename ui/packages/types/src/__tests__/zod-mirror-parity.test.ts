@@ -5367,7 +5367,7 @@ const SPEC_DERIVED_PAIRS: readonly string[] = [
   // `max`, `minLength`, `maxLength`), so a spec bump that moves one of those field
   // keys moves ONE side of this pair. The first spec reference in this mirror.
   // Round 3 added `returnType` / `summaryOperations`, and round 7 the `grid`
-  // widget's `columns` (the spec's `inlineColumns` list, so a spec bump that
+  // widget's `columns` (a list of the spec's inline grid column, so a spec bump that
   // moves the inline grid column moves ONE side too). Round 10 added the `grid`
   // widget's eight field-level keys (`minRows` … `sortField` since
   // objectui#11610, whose snake_case spellings stay as alias refusals paired

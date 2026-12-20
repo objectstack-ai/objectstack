@@ -354,11 +354,11 @@ export async function judgeBareActionRead(
  * Beside ONE enabled holder, a stamp-less registration (no stored row) is
  * still the environment's entry and answers first. A package-less STORED row
  * is not: it is that holder's unserved leftover, and the registry does not
- * hold it there. The hydration declines it, and a late install, enable or
- * uninstall that leaves one enabled holder takes a hydrated copy down inside
- * the registry verb (`protocol-leftover-doc-heal.ts`; a refused artifact run
- * puts it back still recorded), so after those transitions this judge never
- * meets it and the holder's doc answers. A disable is none of them.
+ * hold it there. The hydration declines it, and a late install, enable,
+ * [#40496] disable or uninstall that leaves one enabled holder takes a
+ * hydrated copy down inside the registry verb (`protocol-leftover-doc-heal.ts`;
+ * a refused artifact run puts it back still recorded), so after those
+ * transitions this judge never meets it and the holder's doc answers.
  *
  * @returns the environment's entry beside one or more enabled holders, else
  *   `undefined` (no such entry, or a name no enabled package holds).
@@ -669,7 +669,7 @@ export async function getMetaItem(host: Pick<ProtocolHost, 'engine' | 'getServic
         type: string, name: string, packageId?: string, state?: 'active' | 'draft', previewDrafts?: boolean,
         /** [#22877] The bundle member to read — {@link resolveBundleMemberSelector}; omitted, the canonical one. */
         member?: string,
-        /** [#34818] The draft read's user-sentence locales (`GetMetaItemRequestSchema.userTextLocales`). */
+        /** [#34818, #42072] The user-sentence locales of the draft read's findings and of a host read advisor's advisories, active read included (`GetMetaItemRequestSchema.userTextLocales`). */
         userTextLocales?: readonly string[],
         /** [#39001] In-process only: the caller's per-pass publish closures (see {@link readMetaItem}). */
         packageClosures?: Map<string, Promise<RuntimePendingDeclarations | undefined>>,

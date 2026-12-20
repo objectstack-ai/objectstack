@@ -676,10 +676,14 @@ describe('#19403 round 4 — the blind spot, FOURTH shape: a type-level coverage
     //
     // 11 since #23809: the `options` repeater gained `kind`, the option's
     // lifecycle category, its label authored in all three locales.
-    expect(ROW_PROPERTIES.length).toBe(11);
+    //
+    // 7 since objectstack#41414: `inlineColumns` left the field form with the
+    // key (spec 19.1.0); its repeater is the object form's placing-group
+    // `formColumns` now.
+    expect(ROW_PROPERTIES.length).toBe(7);
     expect(ROW_PROPERTIES).toContain('options.color');
     expect(ROW_PROPERTIES).toContain('options.visibleWhen');
-    expect(ROW_PROPERTIES).toContain('inlineColumns.defaultHidden');
+    expect(ROW_PROPERTIES).not.toContain('inlineColumns.defaultHidden');
     for (const [locale, forms] of TRANSLATED_LOCALES) {
       for (const key of ROW_PROPERTIES) {
         const en = (enMetadataForms as Record<string, any>).field?.fields?.[key]?.label;
@@ -746,9 +750,9 @@ describe('#19403 round 4 — the blind spot, FOURTH shape: a type-level coverage
     const coveredParents = new Set(ROW_PROPERTIES.map((k) => k.replace(/\.[^.]+$/, '')));
     const skippedParents = new Set(UNWALKED_CHILDREN.map((k) => k.replace(/\.[^.]+$/, '')));
     // `inlineColumns` joined in #19332 (flight G2b), after `options` in form
-    // order: a second walked parent, whose four children that flight authored.
-    // The broken five still hang off the unwalked `summaryOperations`.
-    expect([...coveredParents]).toEqual(['options', 'inlineColumns']);
+    // order, and left with the key in objectstack#41414 (spec 19.1.0). The
+    // broken five still hang off the unwalked `summaryOperations`.
+    expect([...coveredParents]).toEqual(['options']);
     // `currencyConfig` and `storage` joined in #19332 (flight G1b), in form
     // order around it; their children were authored by that flight, so the
     // broken five still hang off `summaryOperations` alone.

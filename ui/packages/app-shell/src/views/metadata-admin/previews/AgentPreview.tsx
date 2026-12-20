@@ -165,7 +165,7 @@ type AgentTab = 'overview' | 'test' | 'runs' | 'background';
 
 const ALL_RUNS: AgentRunsSelection = { filter: 'all' };
 
-export function AgentPreview({ name, draft, baseline, locale }: MetadataPreviewProps) {
+export function AgentPreview({ name, draft, baseline, hasDraft, locale }: MetadataPreviewProps) {
   const canAuthor = useCanAuthorMetadata();
   const [tab, setTab] = React.useState<AgentTab>('overview');
   // The runs read starts when a run tab first opens and stays live after.
@@ -266,6 +266,7 @@ export function AgentPreview({ name, draft, baseline, locale }: MetadataPreviewP
                     runsState={runsState}
                     onRunEnded={() => setRunsReload((k) => k + 1)}
                     onShowRuns={() => setTab('runs')}
+                    draftPending={hasDraft}
                     locale={locale}
                   />
                 </div>

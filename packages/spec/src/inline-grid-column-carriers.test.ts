@@ -13,6 +13,11 @@
  * DECLARED `type`; #20901 made the form-view carrier reference the same schema
  * and judged an identity-only column where its child field is a fact.
  *
+ * [#41414] The relationship field's carrier moved in 19.1.0: the grid columns
+ * are the `formColumns` of the parent's field group that places the child,
+ * judged against that child, and the field's `inlineColumns` is a
+ * `retiredKey()` tombstone.
+ *
  * [#38140] The form-view carrier left at protocol 19: `subforms` is a
  * `retiredKey()` tombstone on the form (ADR-0049, no form surface drew it),
  * so a column can no longer be authored there at all. The column contract is
@@ -91,20 +96,37 @@ const manifest = {
 
 const PARENT = { name: 'crm_invoice', label: 'Invoice', fields: { title: { type: 'text' as const } } };
 
-const childObject = (inlineColumns?: unknown[]) => ({
+const childObject = () => ({
   name: 'crm_invoice_line',
   label: 'Invoice Line',
   fields: {
-    invoice: {
-      type: 'master_detail' as const,
-      reference: 'crm_invoice',
-      inlineEdit: 'grid' as const,
-      ...(inlineColumns ? { inlineColumns } : {}),
-    },
+    invoice: { type: 'master_detail' as const, reference: 'crm_invoice' },
     quantity: { type: 'number' as const },
     amount: { type: 'currency' as const },
   },
 });
+
+/**
+ * [#41414] The parent with a field group placing the child, carrying the grid
+ * columns as `formColumns` — the stack-parsed carrier since 19.1.0, where a
+ * relationship field's `inlineColumns` was before.
+ */
+const parentPlacingChild = (formColumns?: unknown[]) => ({
+  ...PARENT,
+  fieldGroups: [{
+    key: 'lines',
+    label: 'Lines',
+    relatedList: 'crm_invoice_line',
+    inlineEdit: 'grid' as const,
+    ...(formColumns ? { formColumns } : {}),
+  }],
+});
+
+/** The 18.x stored shape of the child: its relationship field carrying `inlineColumns` (retired in 19.1.0). */
+const legacyChildObject = (inlineColumns: unknown[]) => {
+  const child = childObject();
+  return { ...child, fields: { ...child.fields, invoice: { ...child.fields.invoice, inlineEdit: 'grid' as const, inlineColumns } } };
+};
 
 /** [#38140] A `form` item carrying the retired key: the one door a form is authored at since protocol 19. */
 const stackWithSubformColumns = (columns: unknown[]) => ({
@@ -113,9 +135,9 @@ const stackWithSubformColumns = (columns: unknown[]) => ({
   forms: [{ name: 'crm_invoice.form', object: 'crm_invoice', ...formWithSubformColumns(columns) }],
 });
 
-const stackWithInlineColumns = (inlineColumns: unknown[]) => ({
+const stackWithFormColumns = (formColumns: unknown[]) => ({
   manifest,
-  objects: [PARENT, childObject(inlineColumns)],
+  objects: [parentPlacingChild(formColumns), childObject()],
 });
 
 /** `defineStack` over a fixture typed loosely on purpose — several are refused by design. */
@@ -203,12 +225,13 @@ describe('the form-view carrier left with the form\'s `subforms` (#38140)', () =
 describe('defineStack judges an identity-only column by the type it renders as', () => {
   // [#38140] The form carrier's twin of each pin below left with `subforms`
   // (the describe above holds its refusal); the relationship field's
-  // `inlineColumns` is the stack-parsed carrier that remains, and the page
+  // `inlineColumns` was the stack-parsed carrier that remained, a placing field
+  // group's `formColumns` since 19.1.0 (#41414), and the page
   // carriers have their own sections further down.
-  it('refuses the card\'s identity-only column over a currency child field on a relationship field\'s `inlineColumns`, where the column names a field of the object that owns the field', () => {
+  it('refuses the card\'s identity-only column over a currency child field on a placing field group\'s `formColumns`, where the column names a field of the child the group places', () => {
     expectHydratedCurrencyRefusal(
-      stackWithInlineColumns([{ name: 'quantity' }, IDENTITY_ONLY_WITH_SCALE]),
-      "Object 'crm_invoice_line' field 'invoice' inlineColumns[1].scale",
+      stackWithFormColumns([{ name: 'quantity' }, IDENTITY_ONLY_WITH_SCALE]),
+      "Object 'crm_invoice' field group 'lines' formColumns[1].scale",
     );
   });
 
@@ -220,14 +243,14 @@ describe('defineStack judges an identity-only column by the type it renders as',
       { name: 'amount', type: 'number', scale: 2 },
       { name: 'not_a_child_field', scale: 2 },
     ];
-    expect(() => build(stackWithInlineColumns(columns))).not.toThrow();
+    expect(() => build(stackWithFormColumns(columns))).not.toThrow();
   });
 
   it('following the remedy builds: the refused column with `scale` deleted and nothing added', () => {
     const remedied: Record<string, unknown> = { ...IDENTITY_ONLY_WITH_SCALE };
     delete remedied.scale;
     expect(Object.keys(remedied)).toEqual(['name']);
-    expect(() => build(stackWithInlineColumns([remedied]))).not.toThrow();
+    expect(() => build(stackWithFormColumns([remedied]))).not.toThrow();
   });
 });
 
@@ -271,14 +294,14 @@ function typeConditionalRules(): { rules: TypeConditionalRule[]; unprobed: strin
 
 /**
  * A stack whose child object carries a field `probe` of `fieldType`, and an
- * identity-only `inlineColumns` entry over it. The field type is the column
+ * identity-only `formColumns` entry over it. The field type is the column
  * type's own name: the renderer's column-type derivation maps each of the
  * column schema's fourteen types' namesake field type to that same column type
- * (recorded in `packages/spec/liveness/field.json`, row `inlineColumns`).
+ * (recorded in `packages/spec/liveness/object.json`, row `fieldGroups.formColumns`).
  */
 const stackWithProbeField = (fieldType: string, column: Record<string, unknown>) => {
-  const child = childObject([column]);
-  return { manifest, objects: [PARENT, { ...child, fields: { ...child.fields, probe: { type: fieldType } } }] };
+  const child = childObject();
+  return { manifest, objects: [parentPlacingChild([column]), { ...child, fields: { ...child.fields, probe: { type: fieldType } } }] };
 };
 
 describe('every type-conditional column rule has its row in the hydrated-type table', () => {
@@ -406,7 +429,11 @@ describe('the `field` → `name` respelling is a chain step on the form-view car
 
   it('both carriers get one respelling: a field\'s `inlineColumns` and a subform\'s `columns` convert alike', () => {
     const columns = [...LEGACY, { field: 'amount', name: 'total' }, 'not-a-column'];
-    const object = applyConversionsToStoredItem('object', childObject(columns)) as Record<string, any>;
+    // The field carrier's respelling alone: at rest, the 19.1 move of the
+    // relationship field's grid keys (#41414) runs after it and takes the list
+    // off the field, which is not what this pin compares.
+    const respelling = ALL_CONVERSIONS.find((c) => c.id === 'field-column-lists-canonicalized')!;
+    const object = (respelling.apply({ objects: [legacyChildObject(columns)] }, () => {}) as { objects: Array<Record<string, any>> }).objects[0]!;
     const view = respelledAlone(storedRows(columns).container);
     expect(formBodyOf(view).subforms[0].columns).toEqual(object.fields.invoice.inlineColumns);
     expect(formBodyOf(view).subforms[0].columns).toEqual([...RESPELLED, { field: 'amount', name: 'total' }, 'not-a-column']);

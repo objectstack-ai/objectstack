@@ -23,7 +23,7 @@ const config = () => ({
       name: 'invoice_line',
       label: 'Invoice Line',
       fields: {
-        invoice: { type: 'master_detail', label: 'Invoice', reference: 'invoice', inlineEdit: 'grid', inlineTitle: 'Line Items' },
+        invoice: { type: 'master_detail', label: 'Invoice', reference: 'invoice', inlineTitle: 'Line Items' },
         // No inlineTitle: the grid is headed by the child's label, nothing to demand.
         amount: { type: 'currency', label: 'Amount' },
       },

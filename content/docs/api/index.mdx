@@ -162,6 +162,16 @@ capability (`comments`, `automation`, `cron`, `search`, `export`, `chunkedUpload
 send an atomic batch or fall back to client-side sequencing, instead of probing for
 `404`/`405`/`501`. See [Data API → batch](/docs/api/data-api).
 
+`hierarchyScopes` (ADR-0057 D1, ADR-0168 R12) says whether the hierarchy record-scope
+depths — `readScope` / `writeScope` of `unit`, `unit_and_below` or `own_and_reports` — are
+enforced on this runtime. It is `true` exactly when a hierarchy scope resolver is mounted
+(the enterprise `hierarchy-security` capability); without one such a grant is enforced
+as `own`, so the publish gate refuses a permission set carrying one and
+`PUT /security/permission-sets/:name/adjustment` refuses a cell it changes to one
+(`400 VALIDATION_ERROR`, `reason: "hierarchy_scope_unenforced"`), on a save and a dry run
+alike. A client offers the three depths only when it reads `true`, and reads an absent key
+as `false`.
+
 ### `GET /.well-known/objectstack`
 
 Served by the runtime dispatcher (`@objectstack/runtime`), not `@objectstack/rest` — its body is wrapped in the response envelope as `{ "success": true, "data": { ... } }` and includes fields (`name`, `environment`, `features`, `locale`) that the `@objectstack/rest`-served `/api/v1` response above does not. The client SDK's `connect()` tries `/api/v1/discovery` first and falls back to this endpoint, unwrapping either `body.data` or the bare `body`.

@@ -661,10 +661,15 @@ export const SysApprovalRequest = ObjectSchema.create({
   // `reassign_refused_user_id` is the user id the reassign door refuses as
   // the viewer's reassign target, or null when it refuses no one by that rule
   // (`reassignRefusedUserIdOf`): the Reassign action's picker filters on it.
+  //
+  // [#42272] `can_send_back` is `can_act` on a step whose flow the send-back
+  // door accepts (`assertReviseEdge`: a `revise` out-edge into an
+  // `approval_revise` node), asked of that check itself
+  // (`approval-service/send-back-offer.ts`): the Send back action reads it.
   attachedOnRead: {
     viewer: {
-      can_act: 'boolean', can_override: 'boolean', can_override_approve: 'boolean', is_submitter: 'boolean',
-      reassign_refused_user_id: 'text',
+      can_act: 'boolean', can_send_back: 'boolean', can_override: 'boolean', can_override_approve: 'boolean', is_submitter: 'boolean',
+      reassign_refused_user_id: 'text', superseded: 'boolean',
     },
   },
 
@@ -687,6 +692,9 @@ export const SysApprovalRequest = ObjectSchema.create({
     { fields: ['record_run_id'] },
     // [ADR-0162 Execution item 8] The decided requests whose approval is not judged yet, oldest first.
     { fields: ['unjudged_since'] },
+    // [#41042] The newest request on one run: `assertLatestForRun` and the
+    // served `viewer.superseded` read it per run (`approval-service/superseded.ts`).
+    { fields: ['flow_run_id', 'created_at'] },
   ],
 
   // Server-declared decision actions (objectui#2678 P2-4). The console's
@@ -910,6 +918,12 @@ export const SysApprovalRequest = ObjectSchema.create({
     // Send back for revision / request more info (ADR-0044). Both are approver
     // actions, so `visible` gates on `record.viewer.can_act` (a current pending
     // approver) — same as approve/reject. The service stays the authority.
+    //
+    // [#42272] Send back reads `record.viewer.can_send_back` instead: `can_act`
+    // AND the request's step has a revise window the door accepts. A `revise`
+    // edge is optional, so on an approve / reject flow the button is hidden
+    // rather than offered and refused. Guarded leaf-first like every viewer
+    // predicate: an absent leaf (a server that predates it) hides the button.
     {
       name: 'approval_send_back',
       label: 'Send back',
@@ -920,7 +934,7 @@ export const SysApprovalRequest = ObjectSchema.create({
       params: [
         { name: 'comment', label: 'Reason', type: 'textarea', required: false },
       ],
-      visible: 'has(record.viewer) && has(record.viewer.can_act) && record.viewer.can_act == true',
+      visible: 'has(record.viewer) && has(record.viewer.can_send_back) && record.viewer.can_send_back == true',
       locations: ['record_section'],
       successMessage: 'Sent "{{ result.request.record_title }}" back for revision',
       refreshAfter: true,
@@ -1008,9 +1022,15 @@ export const SysApprovalRequest = ObjectSchema.create({
       // expression. Pinned in both directions in
       // `action-predicate-sparse-face.test.ts`, with the flag's own scoping
       // pinned against the real service in `approval-revise.test.ts`.
+      //
+      // [#41042] A returned request is recallable only while no later request
+      // on its run supersedes it (the door's `assertLatestForRun`), so the
+      // submitter arm reads the served `viewer.superseded`. An absent leaf (a
+      // server that predates it) keeps the button; the door still refuses.
       visible:
         'has(record.status) && (record.status == "pending" || record.status == "returned")' +
         ' && has(record.viewer) && has(record.viewer.is_submitter) && record.viewer.is_submitter == true' +
+        ' && !(record.status == "returned" && has(record.viewer.superseded) && record.viewer.superseded == true)' +
         ' || has(record.viewer) && has(record.viewer.can_override) && record.viewer.can_override == true',
       locations: ['record_section'],
       successMessage: 'Recalled "{{ result.request.record_title }}"',
@@ -1035,7 +1055,11 @@ export const SysApprovalRequest = ObjectSchema.create({
       params: [
         { name: 'comment', label: 'What changed?', type: 'textarea', required: false },
       ],
-      visible: 'has(record.status) && record.status == "returned" && has(record.viewer) && has(record.viewer.is_submitter) && record.viewer.is_submitter == true',
+      // [#41042] Not on a returned request a later round supersedes: the door
+      // refuses it (`assertLatestForRun`), read through `viewer.superseded`.
+      visible:
+        'has(record.status) && record.status == "returned" && has(record.viewer) && has(record.viewer.is_submitter) && record.viewer.is_submitter == true' +
+        ' && !(has(record.viewer.superseded) && record.viewer.superseded == true)',
       locations: ['record_section'],
       successMessage: 'Resubmitted "{{ result.request.record_title }}"',
       refreshAfter: true,

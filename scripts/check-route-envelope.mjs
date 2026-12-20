@@ -1194,6 +1194,10 @@ const DISPATCHER_DOMAINS = {
   // beside the clone door. Every answer goes through `deps.success` /
   // `deps.error` / `deps.errorFromThrown`.
   'permission-set-adjustment.ts': { handBuilt: 0 },
+  // The `/security` domain's position adjustment door (ADR-0168 D3.2), the
+  // twin of the permission-set adjustment door. Every answer goes through
+  // `deps.success` / `deps.error` / `deps.errorFromThrown`.
+  'position-adjustment.ts': { handBuilt: 0 },
   // The `/security` domain's access-impact door (ADR-0168, epic phase 2),
   // beside the adjustment door. Every answer goes through `deps.success` /
   // `deps.error` / `deps.errorFromThrown`.

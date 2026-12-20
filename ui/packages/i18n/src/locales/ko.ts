@@ -339,6 +339,7 @@ const ko = {
     image: {
       upload: "이미지 업로드",
       addMore: "이미지 더 추가",
+      replace: "이미지 교체",
       uploading: "업로드 중…",
       imageAlt: "이미지 {{index}}",
       crop: "이미지 {{index}} 자르기",

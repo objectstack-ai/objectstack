@@ -6,7 +6,9 @@
  * marks and header from the served cells (R1); who gets 「调整」 (S37); each
  * tab in 「调整」 mode (R12 scopes, 添加对象 and S17, read-only rules); the save
  * (dry run, S15 dialog, widening confirm S18/S39, a missed confirm, a refusal
- * at its cell); 全部恢复 and the change log (S42).
+ * at its cell); 全部恢复 and the change log (S42). objectstack#42274 — the
+ * scope selects read discovery's `capabilities.hierarchyScopes` through the
+ * shell's adapter (R12, fail-closed).
  *
  * objectstack#41802 — the save and 全部恢复 dialogs mount the shared impact
  * panel, fed with the set as the save would send it, unsaved (the access-impact
@@ -27,6 +29,7 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { AdapterCtx } from '@object-ui/react';
 import type { SetupPermissionSetsData } from './useSetupPermissionSets.js';
 import type { ServedPermissionSetUsage } from './permissionSetsModel.js';
 import type { PackageFacts, ServedPosition } from '../positions/positionsModel.js';
@@ -332,6 +335,88 @@ describe('[#41801] each tab in 「调整」 mode', () => {
     expect(screen.getByTestId('permission-set-rules-read-only')).toHaveTextContent(ZH['adj.rulesReadOnly']);
     expect(screen.queryByTestId('permission-set-rule-add')).toBeNull();
     expect(screen.queryByText(ZH['rules.remove'])).toBeNull();
+  });
+});
+
+describe('[#42274 · R12] the scope selects offer the hierarchy depths once discovery says they are enforced', () => {
+  const ALL = ['own', 'own_and_reports', 'unit', 'unit_and_below', 'org'];
+  const enforced = (enabled: boolean) => async () => ({ capabilities: { hierarchyScopes: { enabled } } });
+
+  /** The page over an adapter whose discovery answers `discovery`; `adjust` enters 「调整」. */
+  function mountWith(discovery: () => Promise<unknown>, adjust = true) {
+    const getDiscovery = vi.fn(discovery);
+    render(
+      <AdapterCtx.Provider value={{ getDiscovery } as never}>
+        <MemoryRouter initialEntries={[`${BASE}/crm_sales_user/objects`]}>
+          <Routes>
+            <Route path={`${BASE}/*`} element={<SetupPermissionSetsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </AdapterCtx.Provider>,
+    );
+    if (adjust) fireEvent.click(screen.getByTestId('permission-set-adjust'));
+    return getDiscovery;
+  }
+  const choicesOf = (object: string, testId = 'permission-set-read-scope') =>
+    [...(within(rowOf(object)).getByTestId(testId) as HTMLSelectElement).options].map((o) => o.value);
+  /** Lets the discovery read's promise settle. */
+  const settled = async (getDiscovery: ReturnType<typeof vi.fn>) => {
+    await waitFor(() => expect(getDiscovery).toHaveBeenCalled());
+    await getDiscovery.mock.results[0]?.value?.catch?.(() => {});
+    await new Promise((r) => setTimeout(r, 0));
+  };
+
+  it('`{ enabled: true }`: every depth, on both scope selects; a cell the app leaves unset keeps 「按对象默认」', async () => {
+    mountWith(enforced(true));
+    await waitFor(() => expect(choicesOf('crm_account')).toEqual(ALL));
+    expect(choicesOf('crm_account', 'permission-set-write-scope')).toEqual(['', ...ALL]);
+    expect(choicesOf('crm_lead')).toEqual(['', ...ALL]);
+  });
+
+  it('`{ enabled: true }`: a hierarchy depth is sent to the door, confirmed as a widening', async () => {
+    door.submitAdjustment.mockImplementation(async (_t: unknown, _d: unknown, opts: { dryRun?: boolean }) =>
+      opts.dryRun
+        ? savedAnswer({ widened: [{ kind: 'object', target: 'crm_account', cell: 'readScope', from: 'own', to: 'unit' }] })
+        : savedAnswer({ dryRun: false }),
+    );
+    mountWith(enforced(true));
+    await waitFor(() => expect(choicesOf('crm_account')).toEqual(ALL));
+    fireEvent.change(within(rowOf('crm_account')).getByTestId('permission-set-read-scope'), { target: { value: 'unit' } });
+    fireEvent.click(screen.getByTestId('permission-set-save'));
+    const dialog = await screen.findByTestId('permission-set-adjust-save');
+    expect(door.submitAdjustment.mock.calls[0][1].objects.crm_account).toMatchObject({ readScope: 'unit' });
+    fireEvent.click(within(dialog).getByTestId('position-confirm-ok'));
+    await waitFor(() => expect(door.submitAdjustment).toHaveBeenCalledTimes(2));
+    const [, edited, opts] = door.submitAdjustment.mock.calls[1];
+    expect(edited.objects.crm_account).toMatchObject({ readScope: 'unit', allowExport: false });
+    expect(opts).toEqual({ note: '', confirmWidening: true });
+  });
+
+  it('`{ enabled: false }`, the key absent, an off-spec flat `true`, an unreadable discovery: today\'s two depths', async () => {
+    const answers: Array<() => Promise<unknown>> = [
+      enforced(false),
+      async () => ({ capabilities: { ai: { enabled: true } } }),
+      async () => ({ capabilities: { hierarchyScopes: true } }),
+      async () => null,
+      async () => {
+        throw new Error('discovery unreachable');
+      },
+    ];
+    for (const answer of answers) {
+      const getDiscovery = mountWith(answer);
+      await settled(getDiscovery);
+      expect(choicesOf('crm_account')).toEqual(['own', 'org']);
+      expect(choicesOf('crm_lead')).toEqual(['', 'own', 'org']);
+      cleanup();
+    }
+  });
+
+  it('not asked outside 「调整」: viewing the set reads no discovery', async () => {
+    const getDiscovery = mountWith(enforced(true), false);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(getDiscovery).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('permission-set-adjust'));
+    await waitFor(() => expect(getDiscovery).toHaveBeenCalledTimes(1));
   });
 });
 

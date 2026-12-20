@@ -35,6 +35,16 @@
  *   never reads them, no finding-set token covers them, and nothing is
  *   refused, merged or rebased on them; the upgrade proceeds as it would
  *   without them.
+ * - **The customer's access adjustments** (ADR-0168 D2, D4): the
+ *   `object_extension` `sharingModel`, `position_extension` and
+ *   `permission_extension` rows of each upgraded app's paired `.custom`
+ *   package, each cell compared with the INCOMING version of the app and
+ *   classified by the one rule the access upgrade boot report reads after the
+ *   upgrade (`classifyAccessAdjustments`, `@objectstack/core`). The installed
+ *   version is the previous side: it gives each cell's value before the
+ *   upgrade and the sets the app adds to an adjusted position. The fail-open
+ *   classes come first and are marked for acknowledgement. No row is
+ *   rewritten or cleaned: every next step is the administrator's, in Setup.
  *
  * Read-only: every read is a `count` or a `find` with the system context, across
  * every organization (a package upgrade replaces the package for all of them).
@@ -49,12 +59,18 @@
  */
 
 import {
+  appAccessSideOf,
   blankAsNullColumns,
+  classifyAccessAdjustments,
+  readAccessAdjustmentRows,
   blankStorageForm,
   resolveStackCollection,
   stackPackageBodies,
   temporalComparandKind,
   temporalStorageForm,
+  type AccessAdjustmentFinding,
+  type AccessAdjustmentRegistry,
+  type AppAccessSide,
   type BlankAsNullReach,
   type TemporalComparandKind,
 } from '@objectstack/core';
@@ -155,6 +171,14 @@ export interface PackageUpgradeEnvironment {
    * for a reading that did not happen.
    */
   overrides: UpgradeOverrideAdvisories | null;
+  /**
+   * The customer's access adjustments on the upgraded apps, each cell
+   * classified against the incoming version (`classifyAccessAdjustments`,
+   * `@objectstack/core`), the fail-open classes first. `null` when they were
+   * not read — the engine carries no registry, or the reading failed — never
+   * an empty answer for a reading that did not happen.
+   */
+  accessAdjustments: AccessAdjustmentFinding[] | null;
 }
 
 /** One served override, as the protocol's served-override list answers it. */
@@ -175,6 +199,8 @@ export interface PackageUpgradePlanReading {
 export interface UpgradeEnvironmentEngine {
   count(object: string, query?: any, options?: any): Promise<number>;
   find(object: string, query?: any, options?: any): Promise<any[]>;
+  /** The engine registry the adjustment rows and the installed apps are read from; absent ⇒ `accessAdjustments` is `null`. */
+  registry?: unknown;
 }
 
 export interface PlanPackageUpgradeOptions {
@@ -236,6 +262,7 @@ export async function planPackageUpgrade(
     removedObjects: [],
     seeds: await readSeedOverwrites(engine, plan, installedSide, incomingSide, options),
     overrides: await readOverrideAdvisories(installed, incoming, options),
+    accessAdjustments: readAccessAdjustments(engine, installed, incoming, options),
   };
   for (const object of plan.objects.removed) {
     environment.removedObjects.push({ object, rows: await reading(options, { object }, () => engine.count(object, {}, SYSTEM_READ)) });
@@ -649,4 +676,42 @@ async function readOverrideAdvisories(
     }
   }
   return advisories;
+}
+
+// ── the customer's access adjustments ──────────────────────────────────
+
+/**
+ * Every adjustment row of the pairs of the apps this upgrade carries,
+ * classified against the incoming version, with the installed one as the
+ * previous side: the installed artifact's body, or the registry's own record
+ * of the package when the caller holds none (a code-booted app). `null` when
+ * the engine has no registry to read, or the reading failed (told once).
+ */
+function readAccessAdjustments(
+  engine: UpgradeEnvironmentEngine,
+  installed: unknown,
+  incoming: unknown,
+  options: PlanPackageUpgradeOptions,
+): AccessAdjustmentFinding[] | null {
+  const registry = engine.registry as (AccessAdjustmentRegistry & { getPackage?: (id: string) => { manifest?: unknown } | undefined }) | undefined;
+  if (typeof registry?.listItems !== 'function') return null;
+  const before = packageBodiesById(installed);
+  const after = packageBodiesById(incoming);
+  const sides = new Map<string, AppAccessSide | undefined>();
+  const sideOfBody = (key: string, body: unknown): AppAccessSide | undefined => {
+    if (!sides.has(key)) sides.set(key, body === undefined ? undefined : appAccessSideOf(body));
+    return sides.get(key);
+  };
+  try {
+    const rows = readAccessAdjustmentRows(registry, new Set([...before.keys(), ...after.keys()]));
+    return classifyAccessAdjustments(rows, {
+      current: (base) => sideOfBody(`after\u0000${base}`, after.get(base)),
+      previous: (base) => sideOfBody(`before\u0000${base}`, before.get(base) ?? registry.getPackage?.(base)?.manifest),
+    });
+  } catch (error) {
+    options.warn?.('[planUpgrade] the access adjustments of an upgraded app could not be read; they are answered null, never none', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
 }

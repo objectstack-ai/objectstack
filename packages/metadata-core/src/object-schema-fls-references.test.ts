@@ -1048,8 +1048,22 @@ describe('the published contract fixture meets the stage-field rule', () => {
     // rule that names its stage field: no issue at `stageField` or under
     // `fields.salary_grade.options`. The positive control strips one `kind` and
     // must raise exactly there.
+    //
+    // [#41414] The fixture's `name` field also carries a relationship field's
+    // `inlineColumns` / `inlineAmountField`, which spec 19.1.0 retired: a
+    // stored body may still hold them, so the mask still reads them there, but
+    // the parse refuses them, and a base-shape refusal stops the object's
+    // refinements, the stage-field rule among them. They are stripped before
+    // the parse: this block judges the stage field, not those keys.
+    const withoutRetiredGridKeys = (doc: unknown) => {
+        const copy = JSON.parse(JSON.stringify(doc));
+        for (const def of Object.values(copy.fields ?? {}) as Array<Record<string, unknown>>) {
+            for (const key of ['inlineEdit', 'inlineColumns', 'inlineAmountField']) delete def[key];
+        }
+        return copy;
+    };
     const stageIssues = (doc: unknown) => {
-        const parsed = ObjectSchema.safeParse(doc);
+        const parsed = ObjectSchema.safeParse(withoutRetiredGridKeys(doc));
         const issues = parsed.success ? [] : parsed.error.issues;
         return issues
             .map((i) => i.path.join('.'))

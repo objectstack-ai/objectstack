@@ -14,8 +14,9 @@
  *
  * Kept out of `approval-service.ts` (a new concern beside a file far past the
  * size where new concerns get their own module); the service holds one
- * {@link DecisionAdmissions} and asks it from `decideNode` and `sendBack`,
- * after their own refusals and before their first write.
+ * {@link DecisionAdmissions} and asks it from `decideNode`, `sendBack` and
+ * `recall` (ruling record 7447207335, letter A), after their own refusals and
+ * before their first write.
  */
 
 import type {
@@ -76,11 +77,14 @@ export function decisionAdmissionRefusal(
   const r = (refusal ?? {}) as { userMessage?: unknown; message?: unknown };
   const userMessage = marked(r.userMessage);
   const rule = marked(r.message) ?? userMessage;
-  const verb = decision === 'revise' ? 'send-back' : decision;
+  // A recall is a withdrawal, not an approver's verdict: named as itself, and
+  // a recall from the revision window leaves the request `returned`, not pending.
+  const what = decision === 'recall' ? 'recall' : `${decision === 'revise' ? 'send-back' : decision} decision`;
+  const state = decision === 'recall' ? 'the request is unchanged' : 'the request is still pending';
   const err = new Error(
-    `FORBIDDEN: the service that owns flow '${flow}' refused this ${verb} decision before it was recorded`
+    `FORBIDDEN: the service that owns flow '${flow}' refused this ${what} before it was recorded`
     + `${rule !== undefined ? `: ${rule}` : ''}${rule !== undefined && /[.!?。！？]$/.test(rule) ? '' : '.'}`
-    + ' Nothing was recorded and the request is still pending.',
+    + ` Nothing was recorded and ${state}.`,
   ) as Error & { status: number; code: string; userMessage?: string };
   err.status = 403;
   err.code = 'FORBIDDEN';

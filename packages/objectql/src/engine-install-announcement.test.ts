@@ -71,3 +71,47 @@ describe('[#40387] SchemaRegistry#onPackageInstalled: the install announcement',
     expect(error.mock.calls.some(([line]) => String(line).includes(`package "${PKG}" was installed`) && String(line).includes('listener exploded'))).toBe(true);
   });
 });
+
+/**
+ * [#40496] `SchemaRegistry#onPackageDisabled`: the registry's disable
+ * announcement, the mirror of `onPackageEnabled`. A disabled package holds no
+ * name (ADR-0150 D3), so state derived from which packages hold a name is
+ * brought current at the disable.
+ */
+describe('[#40496] SchemaRegistry#onPackageDisabled: the disable announcement', () => {
+  it('tells a listener once per enabled package switched off, after the switch, never for one already disabled, and not after the unsubscribe', () => {
+    const engine = new ObjectQL();
+    engine.registerApp(bodyOf('1.0.0') as any);
+    const told: Array<[string, boolean, string[]]> = [];
+    const unsubscribe = engine.registry.onPackageDisabled((id) => {
+      told.push([id, engine.registry.isPackageDisabled(id), engine.registry.packageScopedHoldersOf('doc', 'docs_app_guide')]);
+    });
+
+    engine.registry.disablePackage(PKG);
+    engine.registry.disablePackage(PKG);
+    expect(told, 'once, with the package already off and holding no name').toEqual([[PKG, true, []]]);
+
+    engine.registry.disablePackage('com.example.not_installed');
+    expect(told, 'no package, no announcement').toHaveLength(1);
+
+    engine.registry.enablePackage(PKG);
+    unsubscribe();
+    engine.registry.disablePackage(PKG);
+    expect(told, 'after the unsubscribe').toHaveLength(1);
+  });
+
+  it('a throwing listener leaves the disable completed, is logged at error, and the next listener is still told', () => {
+    const engine = new ObjectQL();
+    engine.registerApp(bodyOf('1.0.0') as any);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const after = vi.fn();
+    engine.registry.onPackageDisabled(() => { throw new Error('listener exploded'); });
+    engine.registry.onPackageDisabled(after);
+
+    expect(() => engine.registry.disablePackage(PKG)).not.toThrow();
+
+    expect(engine.registry.isPackageDisabled(PKG)).toBe(true);
+    expect(after).toHaveBeenCalledWith(PKG);
+    expect(error.mock.calls.some(([line]) => String(line).includes(`package "${PKG}" was disabled`) && String(line).includes('listener exploded'))).toBe(true);
+  });
+});

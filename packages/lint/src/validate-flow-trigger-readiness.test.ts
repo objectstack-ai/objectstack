@@ -1048,7 +1048,7 @@ describe('validateFlowTriggerReadiness', () => {
     //
     // Widened from the original #6637 contradiction-only criterion (`triggerType`
     // present but off-grammar) to also cover `triggerType` ABSENT entirely. Both
-    // fall through `AutomationEngine.resolveTriggerBinding` to `undefined` by the
+    // fall through `ExtensionsModule.resolveTriggerBinding` to `undefined` by the
     // exact same chain, so both are equally dead at runtime — two spellings of
     // one defect, not a new one.
     //

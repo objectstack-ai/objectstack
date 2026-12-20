@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import type { Plugin, PluginContext } from '@objectstack/core';
+import { publicOriginService, type Plugin, type PluginContext } from '@objectstack/core';
+import { withDeploymentBaseUrl } from './deployment-base-url.js';
 import type { IDataEngine, II18nService } from '@objectstack/spec/contracts';
 import type {
   IEmailTransport,
@@ -645,7 +646,8 @@ export class EmailServicePlugin implements Plugin {
       transport,
       defaultFrom: this.namedSender(this.options.defaultFrom),
       retries: this.options.retries,
-      defaultTemplateContext: this.options.defaultTemplateContext,
+      // `{{baseUrl}}` is the deployment's public origin, read at each send.
+      defaultTemplateContext: withDeploymentBaseUrl(this.options.defaultTemplateContext, publicOriginService(ctx)),
       logger: ctx.logger,
     });
     this.declaredSender = this.options.defaultFrom;

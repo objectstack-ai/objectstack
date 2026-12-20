@@ -158,6 +158,17 @@ const zh = {
         // objectstack#41380 — the open install's elapsed time, and another environment's served reading after it.
         progressElapsed: '已用时 {{time}}',
         progressSlow: '安装可能需要一些时间。请保持此页面打开，安装完成后会自动更新。',
+        // objectstack#40908 — the phase a running local install has reached, read from the runtime while it runs.
+        progressStep: '第 {{step}}/{{total}} 步：{{phase}}',
+        progressPhase: {
+          fetch: '获取软件包',
+          check: '检查软件包',
+          register: '注册软件包',
+          copy: '复制软件包',
+          migrate: '更新数据库',
+          seed: '加载示例数据',
+          finish: '收尾',
+        },
         servedPending: '已安装，正在生效…',
         servedLive: '已生效。打开该环境即可看到新应用。',
         servedFailed: '已安装，但该环境未能加载它。',

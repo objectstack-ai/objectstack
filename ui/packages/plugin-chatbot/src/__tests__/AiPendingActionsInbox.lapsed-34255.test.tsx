@@ -164,3 +164,55 @@ describe('AiPendingActionsInbox — a lapsed pending action reads Expired (objec
     await waitFor(() => expect(within(rowOf('pa_pending')).getByText(ZH.expired)).toBeTruthy());
   });
 });
+
+describe('AiPendingActionsInbox — an approved call whose execution failed (objectstack#32603)', () => {
+  it('reads the non-2xx carrying pendingAction as a failed execution with the server\'s words, and re-reads the item', async () => {
+    let decided = false;
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        decided = true;
+        return json(400, {
+          success: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'Amount must be positive',
+            httpStatus: 400,
+            details: { pendingAction: { id: 'pa_pending', status: 'failed', decided_by: 'user_1' } },
+          },
+        });
+      }
+      const items = [decided ? { ...pendingRow, status: 'failed', error: 'Amount must be positive', decided_by: 'user_1' } : pendingRow];
+      return json(200, { items, total: items.length });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderZh();
+    await waitFor(() => expect(screen.getByRole('table')).toBeTruthy());
+
+    fireEvent.click(tableFace().getByTestId('ai-inbox-approve-pa_pending'));
+
+    // The outcome line says the execution failed, then the server's reason.
+    await waitFor(() => expect(screen.getAllByText('操作执行失败: Amount must be positive').length).toBeGreaterThan(0));
+    const reads = fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'GET');
+    expect(reads.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('keeps a refusal that decided nothing (no pendingAction) as the server\'s words alone', async () => {
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        return json(403, {
+          success: false,
+          error: { code: 'PERMISSION_DENIED', message: 'Only the person the call ran as decides it', httpStatus: 403 },
+        });
+      }
+      return json(200, { items: [pendingRow], total: 1 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderZh();
+    await waitFor(() => expect(screen.getByRole('table')).toBeTruthy());
+
+    fireEvent.click(tableFace().getByTestId('ai-inbox-approve-pa_pending'));
+
+    await waitFor(() => expect(screen.getAllByText('Only the person the call ran as decides it').length).toBeGreaterThan(0));
+    expect(screen.queryByText(/操作执行失败/)).toBeNull();
+  });
+});

@@ -15,7 +15,7 @@
  * supports. `@objectstack/formula` says so in its published contract
  * (`ExprSchemaHint.scope`: on flattened scope "bare `status` is correct and is
  * NOT an error"; `cel-engine.ts`: the record-scope checker "must NOT be applied
- * to flow / automation conditions"), and `AutomationEngine.seedRunVariables`
+ * to flow / automation conditions"), and `FlowEvaluation.seedRunVariables`
  * says so at the other end — it flattens the record's fields "so bare
  * references (`status`, `budget`) resolve in start conditions and edge
  * predicates". Two shipped example apps read fields bare in exactly that way.

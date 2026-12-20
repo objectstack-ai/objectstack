@@ -35,6 +35,8 @@
  *   PUT  /security/permission-sets/:name/adjustment       → store an installed app's set as edited: the cells
  *                                                            that differ from the app's (`./permission-set-adjustment.ts`);
  *                                                            `?package=` names the set's package, `?dryRun=true` writes nothing
+ *   PUT  /security/positions/:name/adjustment             → store an installed app's position as adjusted: the sets
+ *                                                            added and the app's sets left out (`./position-adjustment.ts`)
  *   POST /security/access-impact                          → who a proposed change takes something from or gives
  *                                                            something to, per person; writes nothing (`./access-impact.ts`)
  */
@@ -47,6 +49,7 @@ import { isCatalogActivationWrite, handleCatalogActivationWrite } from './catalo
 import { isPermissionSetCloneWrite, handlePermissionSetCloneWrite } from './permission-set-clone.js';
 import { isObjectDefaultVisibilityRequest, handleObjectDefaultVisibilityRequest } from './object-default-visibility.js';
 import { isPermissionSetAdjustmentWrite, handlePermissionSetAdjustmentWrite } from './permission-set-adjustment.js';
+import { isPositionAdjustmentWrite, handlePositionAdjustmentWrite } from './position-adjustment.js';
 import { isAccessImpactRequest, handleAccessImpactRequest } from './access-impact.js';
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import type { DomainHandlerDeps, DomainRoute } from '../domain-handler-registry.js';
@@ -139,6 +142,13 @@ export async function handleSecurityRequest(
     // from the app's (`./permission-set-adjustment.ts`).
     if (isPermissionSetAdjustmentWrite(activationParts, method.toUpperCase())) {
         return handlePermissionSetAdjustmentWrite(deps, activationParts, _body, context, query);
+    }
+
+    // [ADR-0168 D3.2] THE POSITION ADJUSTMENT DOOR — an installed app's
+    // position as the administrator adjusted it: the sets added and the app's
+    // sets left out (`./position-adjustment.ts`).
+    if (isPositionAdjustmentWrite(activationParts, method.toUpperCase())) {
+        return handlePositionAdjustmentWrite(deps, activationParts, _body, context, query);
     }
 
     // [ADR-0168, epic phase 2] THE ACCESS-IMPACT DOOR — who a proposed

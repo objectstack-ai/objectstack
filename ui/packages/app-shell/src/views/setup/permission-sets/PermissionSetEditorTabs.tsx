@@ -10,7 +10,9 @@
  * pure edits of `permissionSetsModel.ts`. Without `onChange` it is read-only.
  * The tabs hold no data reads of their own beyond the registries they label
  * from (objects, capabilities, apps), so Studio's set editor can mount the
- * same tabs over its own draft (epic objectstack#41276, #41283).
+ * same tabs over its own draft (epic objectstack#41276, #41283). The one
+ * exception is asked only in 「调整」 mode: the object tab reads whether the
+ * server enforces the hierarchy depths (`useHierarchyScopesEnforced`).
  *
  * objectstack#41801 — an app's set passes `adjust`: changed cells are framed
  * with the app's value and, in 「调整」 mode, offer 「恢复」; edits stay within
@@ -85,6 +87,7 @@ import {
   withRowRestored,
 } from './permissionSetAdjustment.js';
 import { MarkedCell, RowMarkLine, type AdjustView } from './permissionSetAdjustmentUi.js';
+import { useHierarchyScopesEnforced } from './useHierarchyScopesEnforced.js';
 
 export interface EditorTabProps {
   definition: SetDefinition;
@@ -314,6 +317,8 @@ export function ObjectPermissionsTab({
   const rows = objectGrantsOf(definition);
   const ro = !onChange;
   const app = adjust?.editing ? adjust.app : null;
+  // ADR-0168 R12: the hierarchy depths are offered only once the server says they are enforced.
+  const hierarchyEnforced = useHierarchyScopesEnforced(app !== null);
   const columns: ObjectFlag[] = [...OBJECT_FLAG_COLUMNS];
   // An adjustment may not add a platform object or the all-objects entry (the door refuses both).
   const candidates = objects.filter(
@@ -333,7 +338,7 @@ export function ObjectPermissionsTab({
         disabled={ro}
         c={c}
         testId={testId}
-        {...(app ? { choices: scopeChoicesOf(value), offerDefault: !appSetsScope(app, object, key) } : {})}
+        {...(app ? { choices: scopeChoicesOf(value, hierarchyEnforced), offerDefault: !appSetsScope(app, object, key) } : {})}
         onChange={(s) => onChange?.(withObjectScope(definition, object, key, s))}
       />
     </MarkedCell>

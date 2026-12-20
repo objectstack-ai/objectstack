@@ -31,7 +31,17 @@
  *    (`isGuestDoorRequestedPermissionSet`), whose composed content carries a
  *    bit that audience may not hold (`describeAnchorForbiddenBits`);
  *  - `400 VALIDATION_ERROR`: a set no adjustment targets — a platform set, a
- *    set the environment or the customer authored (edited directly).
+ *    set the environment or the customer authored (edited directly);
+ *  - `400 VALIDATION_ERROR` (`reason: 'hierarchy_scope_unenforced'`): a cell
+ *    the request changes to a hierarchy depth (`readScope` / `writeScope` of
+ *    `unit`, `unit_and_below`, `own_and_reports`, ADR-0057 D1) on a runtime
+ *    that cannot enforce one — the protocol's `hierarchyResolverMounted()`
+ *    does not answer `true`, so discovery's `capabilities.hierarchyScopes`
+ *    reads `false` (ADR-0168 R12). The sentence is the publish gate's
+ *    (`hierarchyScopeUnenforcedSentence`), on a save and a dry run alike.
+ *    Only the derived difference is judged: a depth the app's own set ships
+ *    and the request leaves as it is stays out of the row, so it is not
+ *    refused, and restoring every cell is never refused.
  *
  * ## Every other widening is confirmed, never refused
  *
@@ -85,12 +95,14 @@
 import {
     PermissionSetAdjustmentRequestSchema,
     describeAnchorForbiddenBits,
+    findHierarchyScopeGrants,
     type PermissionExtensionParsed,
     type PermissionSetAdjustmentAnswerParsed,
     type PermissionSetAdjustmentHoldersParsed,
 } from '@objectstack/spec/security';
 import { customizationPackageId } from '@objectstack/spec/kernel';
 import { metaWriteCapabilityVerdict, walledCatalogWriteVerdict } from '@objectstack/metadata-core';
+import { HIERARCHY_SCOPE_CAPABILITY_REQUIRED, hierarchyScopeUnenforcedSentence } from '@objectstack/metadata-protocol';
 import {
     PERMISSION_EXTENSION_TYPE,
     adjustablePermissionSetOwner,
@@ -164,6 +176,47 @@ interface AdjustmentProtocol {
     }): Promise<unknown>;
     getMetaItem?(request: AnyRecord): Promise<unknown>;
     ensureCustomizationPackage?(request: { basePackageId: string }): Promise<{ packageId: string; created: boolean }>;
+    /** Is a hierarchy resolver mounted? The publish gate's predicate, which discovery's `hierarchyScopes` reads too. */
+    hierarchyResolverMounted?(): boolean | undefined;
+}
+
+/**
+ * [ADR-0057 D1, ADR-0168 R12] The refusal of a changed hierarchy depth on a
+ * runtime that cannot enforce one, or `undefined` when nothing refuses.
+ * `cells` is the derived difference (the row's object cells): a scope cell is
+ * there only when it differs from the app's, so a depth the app ships and the
+ * request leaves untouched is never judged. Enforced only when the protocol
+ * answers `true`: no protocol, or a predicate that cannot answer, refuses —
+ * the reading discovery gives the same runtime (`hierarchyScopes: false`).
+ * The protocol is resolved only when a changed cell names a depth, so a
+ * request without one asks nothing more than it did.
+ */
+async function hierarchyScopeRefusal(
+    deps: DomainHandlerDeps,
+    name: string,
+    cells: Record<string, unknown> | undefined,
+    resolveProtocol: () => Promise<AdjustmentProtocol | undefined>,
+): Promise<HttpDispatcherResult | undefined> {
+    const grants = findHierarchyScopeGrants([{ name, objects: cells ?? {} }]);
+    if (grants.length === 0) return undefined;
+    const protocol = await resolveProtocol();
+    if (protocol?.hierarchyResolverMounted?.() === true) return undefined;
+    const first = grants[0]!;
+    const sentences = grants.map((g) => hierarchyScopeUnenforcedSentence(g.finding)).join(' ');
+    return {
+        handled: true,
+        response: deps.error(
+            `${sentences} Set ${grants.length === 1 ? `${first.key} on '${first.object}'` : 'each of these cells'} to 'own' or 'org', `
+            + 'or adjust this set on a runtime that mounts the enterprise hierarchy resolver (`hierarchy-security`). Nothing was saved.',
+            400,
+            {
+                code: 'VALIDATION_ERROR',
+                reason: 'hierarchy_scope_unenforced',
+                rule: HIERARCHY_SCOPE_CAPABILITY_REQUIRED,
+                path: `objects.${first.object}.${first.key}`,
+            },
+        ),
+    };
 }
 
 /** Who holds the set, in a sentence for the floor's refusal. */
@@ -353,6 +406,11 @@ export async function handlePermissionSetAdjustmentWrite(
             };
         }
         const derivation = derived.derivation;
+
+        // ── a hierarchy depth this runtime cannot enforce (save and dry run) ─
+        const unenforced = await hierarchyScopeRefusal(deps, name, derivation.cells.objects,
+            () => deps.resolveServiceOrLoud(context, 'protocol'));
+        if (unenforced) return unenforced;
 
         // ── who holds the set: the floor and the confirmation's notes ──────
         let holders: PermissionSetAdjustmentHoldersParsed;

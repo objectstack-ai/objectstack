@@ -337,10 +337,10 @@ describe('#13937 — a re-armed run is not double-runnable', () => {
 
         const stale = await a.restoreConsumedSuspension(runId);
         expect(stale.restored).toBe(false);
-        // A's own log still says `failed` for this run, and `getRun` prefers
-        // the ring entry — so A cannot name the cancellation and says,
-        // honestly, that no snapshot is held any more. ⛔ Never
-        // `RUN_SUSPENDED`, and never `restored: true`.
+        // A's own log still says `failed` for this run, but since #39122
+        // `getRun` checks a `failed` ring entry against the store, so A reads
+        // the cancellation B recorded and names it. ⛔ Never `RUN_SUSPENDED`,
+        // and never `restored: true`.
         //
         // [#15223] ⚠️ The REASON narrowed here, and the assertion is kept to
         // pin the half that did not move. It used to hold for two reasons —
@@ -354,7 +354,9 @@ describe('#13937 — a re-armed run is not double-runnable', () => {
         // durable row for `completed` alone. ⛔ Deliberately NOT changed by
         // #15223 — triage ruled the ladder honest and the row the defect; this
         // is the measured residue, recorded so it is not mistaken for a fix.
-        expect(stale.refusal).toBe('NO_CONSUMED_SUSPENSION');
+        // [#39122] That residue is gone: A answers from the row, as a replica
+        // with no ring entry does.
+        expect(stale.refusal).toBe('RUN_CANCELLED');
         expect(await store.list()).toHaveLength(0);
         expect((await a.resume(runId)).code).toBe('RUN_NOT_FOUND');
         expect(led.tail).toBe(1);

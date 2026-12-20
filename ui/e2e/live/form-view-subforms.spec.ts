@@ -4,7 +4,7 @@ import { addLineItem, selectOption, fillLookup } from './helpers';
 /**
  * Tier 0 live e2e: an object's standard New/Edit modal renders inline child
  * collections derived from the DATA MODEL (no view config, no bespoke page).
- * `showcase_invoice_line.invoice` declares `inlineEdit: 'grid'`, so every
+ * `showcase_invoice`'s `lines` field group places its lines with `inlineEdit: 'grid'`, so every
  * standard Invoice form auto-renders a spreadsheet-style "Line Items" grid;
  * "New Invoice" opens a master-detail modal that submits the header + its
  * lines in one atomic /api/v1/batch.

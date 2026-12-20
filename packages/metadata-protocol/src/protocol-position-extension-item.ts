@@ -9,9 +9,12 @@
  * installed app's position in place: one `position_extension` row of the
  * app's pair, stored under the position's name, whose body is
  * `PositionExtensionSchema` (`extend`, `addSets`, `removeSets`, `basedOn`, no
- * `name`). It is written through the ordinary item doors (save, draft
- * promotion, restore), each save leaving a version in history; deleting it
- * returns the app's declaration. The security catalog reads it beside the
+ * `name`). It is written only by the Setup door (`writePositionAdjustment`,
+ * `protocol-position-adjustment-write.ts`), through the item doors it marks
+ * (save, draft promotion, delete), each save leaving a version in history;
+ * every other write of a changed row is refused
+ * (`protocol-position-adjustment-judge.ts`). Deleting it returns the app's
+ * declaration, and the Setup door deletes it when both lists are empty. The security catalog reads it beside the
  * app's position (`@objectstack/core` `positionGrantedSets`) — never as a new
  * position definition (ADR-0168 R6).
  *
@@ -169,8 +172,9 @@ function addedSetHolders(registry: PositionExtensionRegistry, name: string, pkg:
  *     not an agent ceiling set (ADR-0090 D10).
  *  5. Every `removeSets` entry is a set the app's position declares now.
  *  6. Both lists empty: the row adjusts nothing — the app's declaration is
- *     what deleting the row restores, so the save is refused with that
- *     prescription (the row is deleted, never stored empty).
+ *     what deleting the row restores, so the save is refused, pointing to
+ *     Setup's restore of the app's default, which deletes it (the row is
+ *     never stored empty).
  *
  * Whether the package is writable is the door's own refusal
  * (`WRITABLE_PACKAGE_REQUIRED`), asked before any of this.
@@ -213,8 +217,8 @@ export function positionExtensionItemRefusal(
     // 6. (asked before the registry: it needs none)
     if (addSets.length === 0 && removeSets.length === 0) {
         const message = `Position extension '${name}' adds no permission set and removes none, so it adjusts nothing. `
-            + `To return the position to the app's declaration, delete the row (\`DELETE /api/v1/meta/position_extension/${name}`
-            + `?package=${binding}\`) instead of saving it empty.`;
+            + 'To return the position to the app\'s declaration, restore the app\'s default in Setup → Positions, which '
+            + 'removes the row, instead of saving it empty.';
         return refusal(message, [{ path: 'addSets', message }]);
     }
 
@@ -493,8 +497,8 @@ export function serveUnreadableStoredPositionExtension(
         closed: true,
         line: `${head} Served closed (ADR-0168 D4.7): when '${packageId}' is the pair of the app that ships position `
             + `'${name}', the position distributes no permission set, the app's own included, until the row is repaired or `
-            + 'deleted, never the app\'s sets, which could widen; who holds the position is unchanged. Correct it with '
-            + `PUT /api/v1/meta/${POSITION_EXTENSION_TYPE}/${name} naming package '${packageId}', or delete the row `
-            + `(DELETE /api/v1/meta/${POSITION_EXTENSION_TYPE}/${name} naming package '${packageId}') to serve the app's sets again.`,
+            + 'deleted, never the app\'s sets, which could widen; who holds the position is unchanged. Correct it in Setup → '
+            + 'Positions (only that page writes the row): adjust the position again, or restore the app\'s default, which '
+            + 'deletes the row and serves the app\'s sets again.',
     };
 }

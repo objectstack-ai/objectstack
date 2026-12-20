@@ -61,9 +61,11 @@ export function InboxApprovalItem({ request, onOpen, onDecided }: InboxApprovalI
         <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden />
         <div className="min-w-0 flex-1">
           <div className="text-sm font-medium leading-tight truncate">{approvalRequestTitle(request)}</div>
-          {request.createdAt && (
-            <div className="text-xs text-muted-foreground mt-1">
-              {timeAgo(request.createdAt, displayLocale)}
+          {(request.createdAt || request.organizationName) && (
+            <div className="text-xs text-muted-foreground mt-1 truncate">
+              {[request.createdAt && timeAgo(request.createdAt, displayLocale), request.organizationName]
+                .filter(Boolean)
+                .join(' · ')}
             </div>
           )}
           <div className="mt-2 flex flex-wrap items-center gap-2">

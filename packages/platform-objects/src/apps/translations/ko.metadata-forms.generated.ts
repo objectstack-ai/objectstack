@@ -142,7 +142,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fieldGroups.formColumns": {
         label: "양식 열",
-        helpText: "상위 레코드의 생성·편집 양식이 하위 객체에 그리는 그리드의 열(표시 순서). 필드 이름만 지정한 열은 해당 필드에서 유형, 옵션, 규칙을 가져옵니다. 다른 열 키는 소스에서 작성합니다. 미설정: 하위 객체의 관계 필드가 설정한 열, 없으면 하위 객체의 필드에서 도출한 열. 관련 목록과 함께만 사용할 수 있습니다."
+        helpText: "상위 레코드의 생성·편집 양식이 하위 객체에 그리는 그리드의 열(표시 순서). 필드 이름만 지정한 열은 해당 필드에서 유형, 옵션, 규칙을 가져옵니다. 다른 열 키는 소스에서 작성합니다. 미설정: 하위 객체의 필드에서 도출한 열. 관련 목록과 함께만 사용할 수 있습니다."
       },
       "fieldGroups.formColumns.name": {
         label: "이름",
@@ -162,7 +162,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fieldGroups.inlineEdit": {
         label: "인라인 편집",
-        helpText: "상위 레코드의 양식이 하위 객체를 편집하는 방식: 편집 가능한 그리드, 또는 각 행이 하위 객체의 전체 양식을 여는 목록. 미설정: 하위 객체 관계 필드의 설정, 없으면 그리드. 관련 목록과 함께만 사용할 수 있습니다.",
+        helpText: "상위 레코드의 양식이 하위 객체를 편집하는 방식: 편집 가능한 그리드, 또는 각 행이 하위 객체의 전체 양식을 여는 목록. 미설정: 그리드. 관련 목록과 함께만 사용할 수 있습니다.",
         options: {
           grid: "그리드 — 표에서 행을 편집",
           form: "양식 — 각 행을 하위 객체의 양식에서 열기"
@@ -170,7 +170,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fieldGroups.amountField": {
         label: "금액 필드",
-        helpText: "이 표가 행 아래에 합계하는 하위 객체의 필드(숫자 또는 통화 필드)로, 상위 레코드의 양식과 레코드 페이지의 편집 상태에서 사용됩니다. 미설정: 하위 객체 관계 필드의 설정, 없으면 합계 없음. 관련 목록과 함께만 사용할 수 있습니다."
+        helpText: "이 표가 행 아래에 합계하는 하위 객체의 필드(숫자 또는 통화 필드)로, 상위 레코드의 양식과 레코드 페이지의 편집 상태에서 사용됩니다. 미설정: 합계 없음. 관련 목록과 함께만 사용할 수 있습니다."
       },
       "fieldGroups.collapse": {
         label: "접기",
@@ -1044,41 +1044,9 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "관련 목록 열",
         helpText: "상위 레코드 상세 페이지에서 이 관계의 관련 목록 열로, 이(하위) 객체의 필드 이름입니다(예: name, status). 설정하지 않으면 하위 객체에서 도출됩니다. 이름만 지정하며, 레이블, 셀 유형, 서식은 하위 객체의 필드 정의에서 가져옵니다."
       },
-      inlineEdit: {
-        label: "Inline Edit",
-        helpText: "How the parent's form edits this child's rows when a field group of the parent names this child (fieldGroups[].relatedList). Unset: Grid, whatever this object's fields.",
-        options: {
-          grid: "그리드(표에서 행 편집)",
-          form: "양식(각 행을 전체 양식으로 열기)"
-        }
-      },
       inlineTitle: {
         label: "인라인 제목",
         helpText: "상위 레코드의 인라인 마스터-세부 그리드 제목입니다."
-      },
-      inlineColumns: {
-        label: "인라인 열",
-        helpText: "상위 레코드 양식의 인라인 그리드 열을 표시 순서대로 나열합니다. 상위 객체의 필드 그룹이 이 하위 객체를 지정할 때(fieldGroups[].relatedList)만 사용됩니다. 설정하지 않으면 이 객체의 편집 가능한 필드에서 도출되며, 여섯 개를 넘는 나머지는 그리드의 열 선택기에서 시작합니다. 필드만 지정한 항목은 그 필드의 유형, 옵션, 규칙을 가져오며, 유형을 비롯한 다른 열 키는 소스에 작성합니다."
-      },
-      "inlineColumns.name": {
-        label: "이름",
-        helpText: "열이 표시하고 편집하는 이(하위) 객체의 필드(예: quantity)입니다. 저장하거나 게시할 때 아무것도 확인하지 않으며, 이 객체의 필드가 아닌 이름은 일반 텍스트 열로 렌더링됩니다."
-      },
-      "inlineColumns.label": {
-        label: "레이블",
-        helpText: "열 헤더입니다. 설정하지 않으면 필드 자체의 레이블입니다."
-      },
-      "inlineColumns.width": {
-        label: "너비",
-        helpText: "고정 열 너비(픽셀)입니다. 설정하지 않으면 셀 유형에 따라 크기가 정해지며, 텍스트 열은 유동적이고 숫자, 날짜, 선택 열은 좁게 유지됩니다."
-      },
-      "inlineColumns.defaultHidden": {
-        label: "기본 숨김",
-        helpText: "열을 화면 대신 그리드의 열 선택기에서 시작합니다. 사용자가 표시할 수 있습니다. 필드가 필수인 열은 항상 표시됩니다."
-      },
-      inlineAmountField: {
-        label: "인라인 금액 필드",
-        helpText: "인라인 그리드 합계로 더해지는 숫자형 하위 필드입니다."
       },
       expression: {
         label: "식",
