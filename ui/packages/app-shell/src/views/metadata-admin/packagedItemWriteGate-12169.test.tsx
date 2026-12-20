@@ -141,6 +141,9 @@ vi.mock('./useMetadata', async (importOriginal) => {
   };
 });
 
+// `agent` stands in here for any hatch-elevated designer type; its own run tabs
+// (objectstack#41899) read live routes this file does not serve, so they stay out.
+vi.mock('./builtin-item-type-tabs', () => ({ registerBuiltinItemTypeTabs: () => undefined }));
 import { MetadataResourceEditPage } from './ResourceEditPage';
 import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
 import { registerMetadataPreview, type MetadataPreviewProps } from './preview-registry';

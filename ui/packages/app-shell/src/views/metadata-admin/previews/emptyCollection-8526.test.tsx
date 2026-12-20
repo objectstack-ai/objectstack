@@ -33,7 +33,7 @@
  * textually distinct from the assertion failures the other legs produce.
  */
 
-import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 // Paid at collection, not inside a clocked case (check:test-source-alias):
 // the source under test loads `@objectstack/lint`, `@objectstack/metadata-core` and two `@objectstack/formula` subpaths lazily.
 import '@objectstack/lint';
