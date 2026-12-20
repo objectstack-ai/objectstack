@@ -599,9 +599,17 @@ describe('judgePicklistReferences — a composed stack\'s residual picklist that
       .toEqual(['picklist "unused_list"', 'picklist "spare_list"']);
   });
 
-  it('refuses one that only a top-level `objectExtensions` entry names — no door registers it in a composed stack', () => {
+  it('CONTROL: one only a top-level `objectExtensions` entry names is not refused — the engine registers that extension under the stack', () => {
     expect(residualRefusals(composed({ picklists: [status], objectExtensions: [{ extend: 'pk_case', fields: statusField }] })))
-      .toHaveLength(1);
+      .toEqual([]);
+  });
+
+  it('still refuses a list a top-level `objectExtensions` entry does not name, beside one it does', () => {
+    const refused = residualRefusals(composed({
+      picklists: [status, unused],
+      objectExtensions: [{ extend: 'pk_case', fields: statusField }],
+    }));
+    expect(refused.map((r) => r.where)).toEqual(['picklist "unused_list"']);
   });
 
   it('refuses one that only a top-level copy of a body-declared object names, its fields diverging from the body\'s', () => {

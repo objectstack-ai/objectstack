@@ -434,7 +434,7 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
       + 'declared assignment rule (`:type` = `assignment_rule`, resolved in the engine\'s metadata registry, which the insert-time '
       + 'evaluator reads) or customer agent (`:type` = `agent`, ADR-0164 point 4: resolved in the engine\'s metadata registry, '
       + 'packaged or authored; the platform\'s own `ask` / `build` and their retired spellings are refused 400 '
-      + '`PLATFORM_AGENT_NOT_SWITCHABLE` in either direction; a name two packages hold is refused 409 with no package address yet, '
+      + '`PLATFORM_AGENT_NOT_SWITCHABLE` in either direction; a name two packages hold is refused 409 by its bare name and addressed `?package=PKG`, one `(package, name)` row per holder, '
       + 'and the run route consults the switch through `agentSwitchedOff` once it is wired) on/off for this deployment. Writes one `sys_metadata_activation` row through the engine and '
       + 'nothing else (⛔ no definition write, ⛔ no catalog row `active`: ADR-0131 D3 moved the switch into the ledger, and '
       + '`resolveUserAuthzGrants` reads only the ledger for these two types). Body `ActivationRequestSchema` (`{ enabled: boolean }`, closed, `enabled` required: a body without it is refused 400 `VALIDATION_FAILED` on `enabled`), the same reader as '

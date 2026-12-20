@@ -4594,6 +4594,20 @@ data change are never refused; `--dry-run` lists them. `os deploy` passes
 `--confirm-upgrade` through to a self-hosted runtime. A fresh install is never
 checked.
 
+**The organization customization package installs from its own export.** An export
+of `com.objectstack.organization-customization`, the deployment's one package for the
+positions and permission sets its administrators create (ADR-0146 D3,
+`GET /api/v1/packages/com.objectstack.organization-customization/export`), installs
+into the target's package of that id, which the install creates when absent, and saves
+each item through the save door. It takes positions and permission sets only: a body
+carrying any other type is refused `422 VALIDATION_ERROR` naming each such item, and a
+manifest other than the one its ensure door writes is refused
+`400 PLUGIN_MANIFEST_INVALID`, both before anything is written. It installs on its own,
+never inside a multi-package artifact (`422`), and never as an unmanaged copy or a dry
+run (`400 INVALID_REQUEST`). When the save door refuses an item part-way, the items
+written before it stay and the package is kept (it is never uninstalled): correct the
+item and install the export again.
+
 A `404` means the target runtime does not mount `MarketplaceInstallLocalPlugin`
 (from `@objectstack/cloud-connection`). The endpoint is opt-in, so a runtime
 composed without it will not accept installs.

@@ -488,3 +488,80 @@ describe('#8266 the refusal carries the ADR-0112 envelope', () => {
     expect(GATED_ACTIONS.get).toBe('get');
   });
 });
+
+// ---------------------------------------------------------------------------
+// [#37904] The object resources the plugin wires: a disabled package's object
+// ---------------------------------------------------------------------------
+
+describe('[#37904] objectstack://objects on a host with no protocol service omits a disabled package\'s object', () => {
+  const originalEnv = { ...process.env };
+
+  beforeEach(() => {
+    process.env = { ...originalEnv };
+    delete process.env.OS_MCP_SERVER_TRANSPORT;
+    delete process.env.OS_MCP_STDIO_ENABLED;
+    process.env.OS_MCP_STDIO_API_KEY = 'osk_record_resource_pin';
+  });
+
+  afterEach(() => {
+    process.env = { ...originalEnv };
+    vi.restoreAllMocks();
+  });
+
+  const TASK = { name: 'task', label: 'Task', fields: { title: {} } };
+  const NOTE = { name: 'note', label: 'Note', fields: { body: {} } };
+
+  /**
+   * Boot the real plugin with no `protocol` service, a metadata service holding
+   * a copy of both objects (a copy never says its package is disabled), and an
+   * `objectql` whose registry reports `note`'s package disabled while
+   * `disabled` holds it. Reads both object resources over the stdio wire.
+   */
+  async function readObjectResources(disabled: Set<string>) {
+    const ql = Object.assign(fakeObjectQL(), {
+      registry: { isObjectPackageDisabled: (name: string) => disabled.has(name) },
+    });
+    const metadata = {
+      ...fakeMetadata(TASK),
+      listObjects: vi.fn(async () => [TASK, NOTE]),
+      getObject: vi.fn(async (name: string) => [TASK, NOTE].find((o) => o.name === name) ?? null),
+    };
+    const ctx = mockContext({ metadata, objectql: ql });
+    const plugin = new MCPServerPlugin({ autoStart: true });
+    await plugin.init(ctx as any);
+    const runtime = (ctx.registerService as any).mock.calls.find((c: any[]) => c[0] === 'mcp')[1] as MCPServerRuntime;
+    vi.spyOn(runtime, 'start').mockResolvedValue(undefined);
+    await plugin.start(ctx as any);
+
+    const session = await openStdio(runtime.server);
+    try {
+      await handshake(session);
+      const read = async (uri: string) => {
+        const frame = await session.rpc('resources/read', { uri });
+        expect(frame.error, `resources/read ${uri} failed at the protocol level`).toBeUndefined();
+        return JSON.parse(frame.result.contents[0].text);
+      };
+      const list = await read('objectstack://objects');
+      return {
+        listed: (list.objects as Array<{ name: string }>).map((o) => o.name),
+        note: await read('objectstack://objects/note'),
+      };
+    } finally {
+      await session.close();
+    }
+  }
+
+  it('lists and serves only the enabled package\'s object; re-enabled, both come back', async () => {
+    const disabled = new Set(['note']);
+    const off = await readObjectResources(disabled);
+    expect(off.listed).toEqual(['task']);
+    expect(off.note.name).toBeUndefined();
+    expect(off.note.status).toBe(404);
+
+    // CONTROL: the same boot with nothing disabled serves both.
+    disabled.clear();
+    const on = await readObjectResources(disabled);
+    expect(on.listed).toEqual(['task', 'note']);
+    expect(on.note.name).toBe('note');
+  });
+});

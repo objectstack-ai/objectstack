@@ -147,15 +147,17 @@ describe('#7309 — the destructive warnings survived the move, word for word', 
   it('sys_user.ban_user still says the user is signed out and locked out', () => {
     const a = byName(SysUser, 'ban_user');
     expect(a.description).toBe(
-      'Ban this user? They will be signed out, unable to sign in, and their API keys refused until unbanned, as are their OAuth access tokens and token refreshes. The keys work again after the unban. The ban also suspends the AI service accounts they are accountable for, disables the OAuth applications they registered and revokes the SCIM credentials they minted; the unban restores none of these.',
+      // [#42234] Reworded deliberately: the question is also shown on an AI
+      // service account's row, which is never offered Unban User, so it
+      // describes the ban alone.
+      'Ban this user? They will be signed out and unable to sign in, and their API keys, OAuth access tokens and token refreshes are refused while the ban lasts. The ban also suspends the AI service accounts they are accountable for, disables the OAuth applications they registered and revokes the SCIM credentials they minted; none of these comes back when the ban ends.',
     );
     expect(a.description).toContain('signed out');
     expect(a.description).toContain('unable to sign in');
-    expect(a.description).toContain('API keys refused');
-    expect(a.description).toContain('OAuth access tokens and token refreshes');
-    // A ban ends what the account runs in its name, and an unban restores none of it.
+    expect(a.description).toContain('API keys, OAuth access tokens and token refreshes are refused');
+    // A ban ends what the account runs in its name, and its end restores none of it.
     expect(a.description).toContain('suspends the AI service accounts');
-    expect(a.description).toContain('the unban restores none');
+    expect(a.description).toContain('none of these comes back when the ban ends');
   });
 
   it('sys_user.delete_my_account still says it cannot be undone', () => {

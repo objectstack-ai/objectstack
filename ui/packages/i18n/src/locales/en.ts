@@ -554,6 +554,8 @@ const en = {
     image: {
       upload: 'Upload image',
       addMore: 'Add more images',
+      // objectstack#41496 — a one-image field's re-pick replaces, it does not add.
+      replace: 'Replace image',
       uploading: 'Uploading…',
       imageAlt: 'Image {{index}}',
       crop: 'Crop image {{index}}',

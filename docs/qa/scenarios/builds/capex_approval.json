@@ -1,0 +1,2538 @@
+{
+  "manifest": {
+    "id": "com.example.democapex",
+    "namespace": "democapex",
+    "defaultDatasource": "default",
+    "version": "0.1.0",
+    "type": "app",
+    "scope": "project",
+    "name": "Democapex",
+    "engines": {
+      "protocol": "^19"
+    }
+  },
+  "translations": [
+    {
+      "en": {
+        "objects": {
+          "democapex_department": {
+            "label": "Department",
+            "pluralLabel": "Departments",
+            "fields": {
+              "name": {
+                "label": "Department Name"
+              },
+              "manager": {
+                "label": "Manager"
+              },
+              "capex_budget": {
+                "label": "Capex Budget"
+              }
+            }
+          },
+          "democapex_employee": {
+            "label": "Employee",
+            "pluralLabel": "Employees",
+            "fields": {
+              "name": {
+                "label": "Full Name"
+              },
+              "department": {
+                "label": "Department"
+              },
+              "title": {
+                "label": "Job Title"
+              },
+              "email": {
+                "label": "Email"
+              },
+              "user": {
+                "label": "User Account"
+              }
+            }
+          },
+          "democapex_vendor": {
+            "label": "Vendor",
+            "pluralLabel": "Vendors",
+            "fields": {
+              "name": {
+                "label": "Vendor Name"
+              },
+              "category": {
+                "label": "Category",
+                "options": {
+                  "it_hardware": "IT Hardware",
+                  "machinery": "Machinery",
+                  "vehicles": "Vehicles",
+                  "facilities": "Facilities",
+                  "software": "Software"
+                }
+              },
+              "bank_account": {
+                "label": "Bank Account"
+              }
+            }
+          },
+          "democapex_capex_request": {
+            "label": "Capex Request",
+            "pluralLabel": "Capex Requests",
+            "fields": {
+              "name": {
+                "label": "Request Number"
+              },
+              "requester": {
+                "label": "Requester"
+              },
+              "department": {
+                "label": "Department"
+              },
+              "request_date": {
+                "label": "Request Date"
+              },
+              "category": {
+                "label": "Category",
+                "options": {
+                  "it_hardware": "IT Hardware",
+                  "machinery": "Machinery",
+                  "vehicles": "Vehicles",
+                  "facilities": "Facilities",
+                  "software": "Software"
+                }
+              },
+              "description": {
+                "label": "Description"
+              },
+              "amount": {
+                "label": "Amount"
+              },
+              "status": {
+                "label": "Status",
+                "options": {
+                  "draft": "Draft",
+                  "submitted": "Submitted",
+                  "approved": "Approved",
+                  "rejected": "Rejected",
+                  "cancelled": "Cancelled"
+                }
+              }
+            }
+          },
+          "democapex_vendor_quote": {
+            "label": "Vendor Quote",
+            "pluralLabel": "Vendor Quotes",
+            "fields": {
+              "name": {
+                "label": "Quote Number"
+              },
+              "request": {
+                "label": "Capex Request"
+              },
+              "vendor": {
+                "label": "Vendor"
+              },
+              "quoted_on": {
+                "label": "Quoted On"
+              },
+              "amount": {
+                "label": "Quoted Amount"
+              }
+            }
+          }
+        },
+        "apps": {
+          "democapex_app": {
+            "label": "Capex"
+          }
+        },
+        "dashboards": {
+          "democapex_capex_by_department": {
+            "label": "Capex by Department"
+          }
+        }
+      },
+      "zh-Hans": {
+        "objects": {
+          "democapex_department": {
+            "label": "部门",
+            "pluralLabel": "部门"
+          },
+          "democapex_employee": {
+            "label": "员工",
+            "pluralLabel": "员工"
+          },
+          "democapex_vendor": {
+            "label": "供应商",
+            "pluralLabel": "供应商"
+          },
+          "democapex_capex_request": {
+            "label": "资本支出申请",
+            "pluralLabel": "资本支出申请"
+          },
+          "democapex_vendor_quote": {
+            "label": "供应商报价",
+            "pluralLabel": "供应商报价"
+          }
+        },
+        "apps": {
+          "democapex_app": {
+            "label": "资本支出"
+          }
+        },
+        "dashboards": {
+          "democapex_capex_by_department": {
+            "label": "按部门的资本支出"
+          }
+        },
+        "packages": {
+          "com.example.democapex": {
+            "name": "Democapex"
+          }
+        }
+      },
+      "zh-Hant": {
+        "objects": {
+          "democapex_department": {
+            "label": "部門",
+            "pluralLabel": "部門"
+          },
+          "democapex_employee": {
+            "label": "員工",
+            "pluralLabel": "員工"
+          },
+          "democapex_vendor": {
+            "label": "供應商",
+            "pluralLabel": "供應商"
+          },
+          "democapex_capex_request": {
+            "label": "資本支出申請",
+            "pluralLabel": "資本支出申請"
+          },
+          "democapex_vendor_quote": {
+            "label": "供應商報價",
+            "pluralLabel": "供應商報價"
+          }
+        },
+        "apps": {
+          "democapex_app": {
+            "label": "資本支出"
+          }
+        },
+        "dashboards": {
+          "democapex_capex_by_department": {
+            "label": "按部門的資本支出"
+          }
+        },
+        "packages": {
+          "com.example.democapex": {
+            "name": "Democapex"
+          }
+        }
+      },
+      "es": {
+        "objects": {
+          "democapex_department": {
+            "label": "Departamento",
+            "pluralLabel": "Departamentos"
+          },
+          "democapex_employee": {
+            "label": "Empleado",
+            "pluralLabel": "Empleados"
+          },
+          "democapex_vendor": {
+            "label": "Proveedor",
+            "pluralLabel": "Proveedores"
+          },
+          "democapex_capex_request": {
+            "label": "Solicitud de inversión",
+            "pluralLabel": "Solicitudes de inversión"
+          },
+          "democapex_vendor_quote": {
+            "label": "Cotización de proveedor",
+            "pluralLabel": "Cotizaciones de proveedores"
+          }
+        },
+        "apps": {
+          "democapex_app": {
+            "label": "Inversiones de capital"
+          }
+        },
+        "dashboards": {
+          "democapex_capex_by_department": {
+            "label": "Inversiones por departamento"
+          }
+        },
+        "packages": {
+          "com.example.democapex": {
+            "name": "Democapex"
+          }
+        }
+      },
+      "ar": {
+        "objects": {
+          "democapex_department": {
+            "label": "القسم",
+            "pluralLabel": "الأقسام"
+          },
+          "democapex_employee": {
+            "label": "الموظف",
+            "pluralLabel": "الموظفون"
+          },
+          "democapex_vendor": {
+            "label": "المورّد",
+            "pluralLabel": "المورّدون"
+          },
+          "democapex_capex_request": {
+            "label": "طلب نفقات رأسمالية",
+            "pluralLabel": "طلبات النفقات الرأسمالية"
+          },
+          "democapex_vendor_quote": {
+            "label": "عرض سعر المورّد",
+            "pluralLabel": "عروض أسعار المورّدين"
+          }
+        },
+        "apps": {
+          "democapex_app": {
+            "label": "النفقات الرأسمالية"
+          }
+        },
+        "dashboards": {
+          "democapex_capex_by_department": {
+            "label": "النفقات الرأسمالية حسب القسم"
+          }
+        },
+        "packages": {
+          "com.example.democapex": {
+            "name": "Democapex"
+          }
+        }
+      },
+      "fr": {
+        "objects": {
+          "democapex_department": {
+            "label": "Service",
+            "pluralLabel": "Services"
+          },
+          "democapex_employee": {
+            "label": "Employé",
+            "pluralLabel": "Employés"
+          },
+          "democapex_vendor": {
+            "label": "Fournisseur",
+            "pluralLabel": "Fournisseurs"
+          },
+          "democapex_capex_request": {
+            "label": "Demande d’investissement",
+            "pluralLabel": "Demandes d’investissement"
+          },
+          "democapex_vendor_quote": {
+            "label": "Devis fournisseur",
+            "pluralLabel": "Devis fournisseurs"
+          }
+        },
+        "apps": {
+          "democapex_app": {
+            "label": "Investissements"
+          }
+        },
+        "dashboards": {
+          "democapex_capex_by_department": {
+            "label": "Investissements par service"
+          }
+        },
+        "packages": {
+          "com.example.democapex": {
+            "name": "Democapex"
+          }
+        }
+      },
+      "pt-BR": {
+        "objects": {
+          "democapex_department": {
+            "label": "Departamento",
+            "pluralLabel": "Departamentos"
+          },
+          "democapex_employee": {
+            "label": "Funcionário",
+            "pluralLabel": "Funcionários"
+          },
+          "democapex_vendor": {
+            "label": "Fornecedor",
+            "pluralLabel": "Fornecedores"
+          },
+          "democapex_capex_request": {
+            "label": "Solicitação de investimento",
+            "pluralLabel": "Solicitações de investimento"
+          },
+          "democapex_vendor_quote": {
+            "label": "Cotação de fornecedor",
+            "pluralLabel": "Cotações de fornecedores"
+          }
+        },
+        "apps": {
+          "democapex_app": {
+            "label": "Investimentos"
+          }
+        },
+        "dashboards": {
+          "democapex_capex_by_department": {
+            "label": "Investimentos por departamento"
+          }
+        },
+        "packages": {
+          "com.example.democapex": {
+            "name": "Democapex"
+          }
+        }
+      },
+      "ru": {
+        "objects": {
+          "democapex_department": {
+            "label": "Отдел",
+            "pluralLabel": "Отделы"
+          },
+          "democapex_employee": {
+            "label": "Сотрудник",
+            "pluralLabel": "Сотрудники"
+          },
+          "democapex_vendor": {
+            "label": "Поставщик",
+            "pluralLabel": "Поставщики"
+          },
+          "democapex_capex_request": {
+            "label": "Заявка на капзатраты",
+            "pluralLabel": "Заявки на капзатраты"
+          },
+          "democapex_vendor_quote": {
+            "label": "Предложение поставщика",
+            "pluralLabel": "Предложения поставщиков"
+          }
+        },
+        "apps": {
+          "democapex_app": {
+            "label": "Капитальные затраты"
+          }
+        },
+        "dashboards": {
+          "democapex_capex_by_department": {
+            "label": "Капзатраты по отделам"
+          }
+        },
+        "packages": {
+          "com.example.democapex": {
+            "name": "Democapex"
+          }
+        }
+      },
+      "de": {
+        "objects": {
+          "democapex_department": {
+            "label": "Abteilung",
+            "pluralLabel": "Abteilungen"
+          },
+          "democapex_employee": {
+            "label": "Mitarbeiter",
+            "pluralLabel": "Mitarbeitende"
+          },
+          "democapex_vendor": {
+            "label": "Lieferant",
+            "pluralLabel": "Lieferanten"
+          },
+          "democapex_capex_request": {
+            "label": "Investitionsantrag",
+            "pluralLabel": "Investitionsanträge"
+          },
+          "democapex_vendor_quote": {
+            "label": "Lieferantenangebot",
+            "pluralLabel": "Lieferantenangebote"
+          }
+        },
+        "apps": {
+          "democapex_app": {
+            "label": "Investitionen"
+          }
+        },
+        "dashboards": {
+          "democapex_capex_by_department": {
+            "label": "Investitionen nach Abteilung"
+          }
+        },
+        "packages": {
+          "com.example.democapex": {
+            "name": "Democapex"
+          }
+        }
+      },
+      "ja": {
+        "objects": {
+          "democapex_department": {
+            "label": "部門",
+            "pluralLabel": "部門"
+          },
+          "democapex_employee": {
+            "label": "従業員",
+            "pluralLabel": "従業員"
+          },
+          "democapex_vendor": {
+            "label": "仕入先",
+            "pluralLabel": "仕入先"
+          },
+          "democapex_capex_request": {
+            "label": "設備投資申請",
+            "pluralLabel": "設備投資申請"
+          },
+          "democapex_vendor_quote": {
+            "label": "仕入先見積",
+            "pluralLabel": "仕入先見積"
+          }
+        },
+        "apps": {
+          "democapex_app": {
+            "label": "設備投資"
+          }
+        },
+        "dashboards": {
+          "democapex_capex_by_department": {
+            "label": "部門別設備投資"
+          }
+        },
+        "packages": {
+          "com.example.democapex": {
+            "name": "Democapex"
+          }
+        }
+      },
+      "ko": {
+        "objects": {
+          "democapex_department": {
+            "label": "부서",
+            "pluralLabel": "부서"
+          },
+          "democapex_employee": {
+            "label": "직원",
+            "pluralLabel": "직원"
+          },
+          "democapex_vendor": {
+            "label": "공급업체",
+            "pluralLabel": "공급업체"
+          },
+          "democapex_capex_request": {
+            "label": "자본 지출 요청",
+            "pluralLabel": "자본 지출 요청"
+          },
+          "democapex_vendor_quote": {
+            "label": "공급업체 견적",
+            "pluralLabel": "공급업체 견적"
+          }
+        },
+        "apps": {
+          "democapex_app": {
+            "label": "자본 지출"
+          }
+        },
+        "dashboards": {
+          "democapex_capex_by_department": {
+            "label": "부서별 자본 지출"
+          }
+        },
+        "packages": {
+          "com.example.democapex": {
+            "name": "Democapex"
+          }
+        }
+      }
+    }
+  ],
+  "i18n": {
+    "defaultLocale": "en",
+    "supportedLocales": [
+      "en",
+      "zh-Hans",
+      "zh-Hant",
+      "es",
+      "ar",
+      "fr",
+      "pt-BR",
+      "ru",
+      "de",
+      "ja",
+      "ko"
+    ],
+    "fallbackLocale": "en"
+  },
+  "objects": [
+    {
+      "name": "democapex_capex_request",
+      "label": "Capex Request",
+      "pluralLabel": "Capex Requests",
+      "description": "A request to spend 1,000 or more on a capital purchase, approved through the approval process.",
+      "icon": "receipt",
+      "color": "blue",
+      "isSystem": false,
+      "datasource": "default",
+      "fields": {
+        "name": {
+          "label": "Request Number",
+          "type": "text",
+          "description": "The request reference, e.g. CX-0001.",
+          "required": true,
+          "searchable": true,
+          "multiple": false,
+          "unique": false,
+          "maxLength": 40,
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        },
+        "requester": {
+          "label": "Requester",
+          "type": "lookup",
+          "description": "The employee the request is filed for.",
+          "required": true,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "reference": "democapex_employee",
+          "deleteBehavior": "set_null",
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        },
+        "department": {
+          "label": "Department",
+          "type": "lookup",
+          "description": "The requester's department, copied from the requester when the request is saved.",
+          "required": false,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "reference": "democapex_department",
+          "deleteBehavior": "set_null",
+          "expression": {
+            "dialect": "cel",
+            "source": "record.requester.department"
+          },
+          "hidden": false,
+          "readonly": true,
+          "sortable": true,
+          "externalId": false
+        },
+        "request_date": {
+          "label": "Request Date",
+          "type": "date",
+          "required": true,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        },
+        "category": {
+          "label": "Category",
+          "type": "select",
+          "required": true,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "options": [
+            {
+              "label": "IT Hardware",
+              "value": "it_hardware"
+            },
+            {
+              "label": "Machinery",
+              "value": "machinery"
+            },
+            {
+              "label": "Vehicles",
+              "value": "vehicles"
+            },
+            {
+              "label": "Facilities",
+              "value": "facilities"
+            },
+            {
+              "label": "Software",
+              "value": "software"
+            }
+          ],
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        },
+        "description": {
+          "label": "Description",
+          "type": "textarea",
+          "required": true,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        },
+        "amount": {
+          "label": "Amount",
+          "type": "currency",
+          "description": "What the purchase costs: 1,000 or more.",
+          "required": true,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "min": 1000,
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        },
+        "status": {
+          "label": "Status",
+          "type": "select",
+          "required": true,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "defaultValue": "draft",
+          "options": [
+            {
+              "label": "Draft",
+              "value": "draft",
+              "color": "#6B7280"
+            },
+            {
+              "label": "Submitted",
+              "value": "submitted",
+              "color": "#F59E0B"
+            },
+            {
+              "label": "Approved",
+              "value": "approved",
+              "color": "#10B981"
+            },
+            {
+              "label": "Rejected",
+              "value": "rejected",
+              "color": "#EF4444"
+            },
+            {
+              "label": "Cancelled",
+              "value": "cancelled",
+              "color": "#9CA3AF"
+            }
+          ],
+          "hidden": false,
+          "readonly": false,
+          "uiReadonly": true,
+          "sortable": true,
+          "externalId": false
+        }
+      },
+      "indexes": [
+        {
+          "fields": [
+            "name"
+          ],
+          "unique": "organization"
+        }
+      ],
+      "fieldGroups": [
+        {
+          "key": "request",
+          "label": "Request",
+          "fields": [
+            "name",
+            "requester",
+            "department",
+            "request_date",
+            "status"
+          ],
+          "collapse": "none"
+        },
+        {
+          "key": "purchase",
+          "label": "Purchase",
+          "fields": [
+            "category",
+            "amount",
+            "description"
+          ],
+          "collapse": "none"
+        }
+      ],
+      "validations": [
+        {
+          "name": "capex_minimum_amount",
+          "active": true,
+          "events": [
+            "insert",
+            "update"
+          ],
+          "priority": 100,
+          "severity": "error",
+          "message": "A capex request is for 1,000 or more: a smaller amount is ordinary spend.",
+          "type": "script",
+          "condition": {
+            "dialect": "cel",
+            "source": "record.amount < 1000"
+          }
+        },
+        {
+          "name": "capex_request_lifecycle",
+          "label": "Capex Request Lifecycle",
+          "active": true,
+          "events": [
+            "insert",
+            "update"
+          ],
+          "priority": 100,
+          "severity": "error",
+          "message": "A capex request cannot move from {{ previous.status }} to {{ record.status }}.",
+          "type": "state_machine",
+          "field": "status",
+          "transitions": {
+            "draft": [
+              "submitted"
+            ],
+            "submitted": [
+              "approved",
+              "rejected"
+            ],
+            "approved": [
+              "cancelled"
+            ],
+            "rejected": [],
+            "cancelled": []
+          },
+          "initialStates": [
+            "draft"
+          ]
+        }
+      ],
+      "uiReadonlyWhen": {
+        "dialect": "cel",
+        "source": "record.status != 'draft'"
+      },
+      "highlightFields": [
+        "requester",
+        "department",
+        "amount",
+        "status"
+      ],
+      "sharingModel": "public_read",
+      "actions": [
+        {
+          "name": "democapex_cancel_capex_request",
+          "label": "Cancel Request",
+          "objectName": "democapex_capex_request",
+          "icon": "circle-x",
+          "locations": [
+            "record"
+          ],
+          "type": "script",
+          "body": {
+            "language": "js",
+            "source": "\n      const requests = ctx.api.object('democapex_capex_request');\n      const request = await requests.findOne({ where: { id: ctx.recordId } });\n      if (!request || request.status !== 'approved') throw { code: 'NOT_APPROVED' };\n      let mine = request.owner_id === ctx.user.id;\n      if (!mine && request.requester) {\n        const requester = await ctx.api.object('democapex_employee').findOne({ where: { id: request.requester } });\n        mine = !!requester && requester.user === ctx.user.id;\n      }\n      if (!mine) throw { code: 'NOT_YOUR_REQUEST' };\n      await requests.updateById(ctx.recordId, { status: 'cancelled' });\n    ",
+            "capabilities": [
+              "api.read",
+              "api.write"
+            ]
+          },
+          "refusals": {
+            "NOT_APPROVED": {
+              "message": "Only an approved request can be cancelled.",
+              "status": 409
+            },
+            "NOT_YOUR_REQUEST": {
+              "message": "Only the requester can cancel their own request.",
+              "status": 403
+            }
+          },
+          "variant": "danger",
+          "confirmText": {
+            "dialect": "template",
+            "source": "Cancel approved request {{ record.name }}? This cannot be undone."
+          },
+          "successMessage": {
+            "dialect": "template",
+            "source": "Request {{ record.name }} cancelled."
+          },
+          "refreshAfter": true,
+          "visible": {
+            "dialect": "cel",
+            "source": "record.status == 'approved'"
+          },
+          "requiredPermissions": [
+            "democapex.cancel_capex_request"
+          ],
+          "ai": {
+            "exposed": true,
+            "description": "Cancel an approved capex request on behalf of its requester. Irreversible: a cancelled request cannot be reopened, so the person is asked to confirm first.",
+            "requiresConfirmation": true
+          }
+        },
+        {
+          "name": "democapex_submit_capex_request",
+          "label": "Submit for Approval",
+          "objectName": "democapex_capex_request",
+          "icon": "send",
+          "locations": [
+            "record"
+          ],
+          "type": "script",
+          "operation": "update",
+          "patch": {
+            "status": "submitted"
+          },
+          "variant": "primary",
+          "successMessage": {
+            "dialect": "template",
+            "source": "Request {{ record.name }} submitted for approval."
+          },
+          "refreshAfter": true,
+          "visible": {
+            "dialect": "cel",
+            "source": "record.status == 'draft'"
+          },
+          "ai": {
+            "exposed": true,
+            "description": "Submit a draft capex request into its approval process: sets its status to submitted, which routes it to the requester's line manager and, above 50,000, to the finance director.",
+            "requiresConfirmation": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "democapex_department",
+      "label": "Department",
+      "pluralLabel": "Departments",
+      "description": "A department, its line manager and its capex budget.",
+      "icon": "building",
+      "color": "purple",
+      "isSystem": false,
+      "datasource": "default",
+      "fields": {
+        "name": {
+          "label": "Department Name",
+          "type": "text",
+          "required": true,
+          "searchable": true,
+          "multiple": false,
+          "unique": false,
+          "maxLength": 120,
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        },
+        "manager": {
+          "label": "Manager",
+          "type": "lookup",
+          "description": "The line manager of the department.",
+          "required": false,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "reference": "democapex_employee",
+          "deleteBehavior": "set_null",
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        },
+        "capex_budget": {
+          "label": "Capex Budget",
+          "type": "currency",
+          "description": "The capital expenditure budget Finance sets for the department.",
+          "required": false,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "min": 0,
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        }
+      },
+      "indexes": [
+        {
+          "fields": [
+            "name"
+          ],
+          "unique": "organization"
+        }
+      ],
+      "fieldGroups": [
+        {
+          "key": "basic",
+          "label": "Department",
+          "fields": [
+            "name",
+            "manager"
+          ],
+          "collapse": "none"
+        },
+        {
+          "key": "budget",
+          "label": "Budget",
+          "fields": [
+            "capex_budget"
+          ],
+          "collapse": "none"
+        }
+      ],
+      "highlightFields": [
+        "manager",
+        "capex_budget"
+      ],
+      "sharingModel": "public_read"
+    },
+    {
+      "name": "democapex_employee",
+      "label": "Employee",
+      "pluralLabel": "Employees",
+      "description": "An employee of the organization, in one department.",
+      "icon": "user-round",
+      "color": "teal",
+      "isSystem": false,
+      "datasource": "default",
+      "fields": {
+        "name": {
+          "label": "Full Name",
+          "type": "text",
+          "required": true,
+          "searchable": true,
+          "multiple": false,
+          "unique": false,
+          "maxLength": 160,
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        },
+        "department": {
+          "label": "Department",
+          "type": "lookup",
+          "description": "The department the employee works in.",
+          "required": true,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "reference": "democapex_department",
+          "deleteBehavior": "set_null",
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        },
+        "title": {
+          "label": "Job Title",
+          "type": "text",
+          "required": false,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "maxLength": 160,
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        },
+        "email": {
+          "label": "Email",
+          "type": "email",
+          "required": false,
+          "searchable": true,
+          "multiple": false,
+          "unique": false,
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        },
+        "user": {
+          "label": "User Account",
+          "type": "user",
+          "description": "The platform user who signs in as this employee, if any.",
+          "required": false,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "reference": "sys_user",
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        }
+      },
+      "fieldGroups": [
+        {
+          "key": "basic",
+          "label": "Employee",
+          "fields": [
+            "name",
+            "department",
+            "title",
+            "email",
+            "user"
+          ],
+          "collapse": "none"
+        }
+      ],
+      "highlightFields": [
+        "department",
+        "title",
+        "email"
+      ],
+      "sharingModel": "public_read",
+      "membershipKeys": {
+        "democapex_my_employee_ids": {
+          "userField": "user",
+          "valueField": "id"
+        },
+        "democapex_my_department_ids": {
+          "userField": "user",
+          "valueField": "department"
+        }
+      }
+    },
+    {
+      "name": "democapex_vendor",
+      "label": "Vendor",
+      "pluralLabel": "Vendors",
+      "description": "A vendor that quotes for capital purchases.",
+      "icon": "store",
+      "color": "amber",
+      "isSystem": false,
+      "datasource": "default",
+      "fields": {
+        "name": {
+          "label": "Vendor Name",
+          "type": "text",
+          "required": true,
+          "searchable": true,
+          "multiple": false,
+          "unique": false,
+          "maxLength": 160,
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        },
+        "category": {
+          "label": "Category",
+          "type": "select",
+          "required": true,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "options": [
+            {
+              "label": "IT Hardware",
+              "value": "it_hardware"
+            },
+            {
+              "label": "Machinery",
+              "value": "machinery"
+            },
+            {
+              "label": "Vehicles",
+              "value": "vehicles"
+            },
+            {
+              "label": "Facilities",
+              "value": "facilities"
+            },
+            {
+              "label": "Software",
+              "value": "software"
+            }
+          ],
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        },
+        "bank_account": {
+          "label": "Bank Account",
+          "type": "text",
+          "description": "Where the vendor is paid. Read by procurement and Finance only.",
+          "required": false,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "maxLength": 64,
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        }
+      },
+      "indexes": [
+        {
+          "fields": [
+            "name"
+          ],
+          "unique": "organization"
+        }
+      ],
+      "fieldGroups": [
+        {
+          "key": "basic",
+          "label": "Vendor",
+          "fields": [
+            "name",
+            "category"
+          ],
+          "collapse": "none"
+        },
+        {
+          "key": "payment",
+          "label": "Payment",
+          "fields": [
+            "bank_account"
+          ],
+          "collapse": "none"
+        }
+      ],
+      "highlightFields": [
+        "category"
+      ],
+      "sharingModel": "public_read"
+    },
+    {
+      "name": "democapex_vendor_quote",
+      "label": "Vendor Quote",
+      "pluralLabel": "Vendor Quotes",
+      "description": "A vendor's quote for a capex request.",
+      "icon": "file-text",
+      "color": "pink",
+      "isSystem": false,
+      "datasource": "default",
+      "fields": {
+        "name": {
+          "label": "Quote Number",
+          "type": "text",
+          "description": "The quote reference, e.g. QT-0001.",
+          "required": true,
+          "searchable": true,
+          "multiple": false,
+          "unique": false,
+          "maxLength": 40,
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        },
+        "request": {
+          "label": "Capex Request",
+          "type": "master_detail",
+          "required": true,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "reference": "democapex_capex_request",
+          "deleteBehavior": "cascade",
+          "relatedListColumns": [
+            "name",
+            "vendor",
+            "amount",
+            "quoted_on"
+          ],
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        },
+        "vendor": {
+          "label": "Vendor",
+          "type": "lookup",
+          "required": true,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "reference": "democapex_vendor",
+          "deleteBehavior": "restrict",
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        },
+        "quoted_on": {
+          "label": "Quoted On",
+          "type": "date",
+          "required": true,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        },
+        "amount": {
+          "label": "Quoted Amount",
+          "type": "currency",
+          "required": true,
+          "searchable": false,
+          "multiple": false,
+          "unique": false,
+          "hidden": false,
+          "readonly": false,
+          "sortable": true,
+          "externalId": false
+        }
+      },
+      "indexes": [
+        {
+          "fields": [
+            "request"
+          ],
+          "unique": "organization"
+        }
+      ],
+      "fieldGroups": [
+        {
+          "key": "quote",
+          "label": "Quote",
+          "fields": [
+            "name",
+            "request",
+            "vendor",
+            "quoted_on",
+            "amount"
+          ],
+          "collapse": "none"
+        }
+      ],
+      "validations": [
+        {
+          "name": "quote_amount_positive",
+          "active": true,
+          "events": [
+            "insert",
+            "update"
+          ],
+          "priority": 100,
+          "severity": "error",
+          "message": "A quoted amount is more than zero.",
+          "type": "script",
+          "condition": {
+            "dialect": "cel",
+            "source": "record.amount <= 0"
+          }
+        }
+      ],
+      "highlightFields": [
+        "request",
+        "vendor",
+        "amount",
+        "quoted_on"
+      ],
+      "sharingModel": "controlled_by_parent",
+      "actions": [
+        {
+          "name": "democapex_record_vendor_quote",
+          "label": "Record Vendor Quote",
+          "objectName": "democapex_vendor_quote",
+          "icon": "file-plus",
+          "locations": [
+            "list"
+          ],
+          "type": "api",
+          "target": "/api/v1/data/democapex_vendor_quote",
+          "params": [
+            {
+              "field": "name",
+              "required": true
+            },
+            {
+              "field": "request",
+              "required": true
+            },
+            {
+              "field": "vendor",
+              "required": true
+            },
+            {
+              "field": "quoted_on",
+              "required": true
+            },
+            {
+              "field": "amount",
+              "required": true
+            }
+          ],
+          "submitText": "Record",
+          "successMessage": {
+            "dialect": "template",
+            "source": "Quote recorded."
+          },
+          "refreshAfter": true,
+          "ai": {
+            "exposed": true,
+            "description": "Record a vendor's quote against a capex request: the quote number, the capex request, the vendor, the date of the quote and the quoted amount.",
+            "requiresConfirmation": false
+          },
+          "method": "POST"
+        }
+      ]
+    }
+  ],
+  "picklists": [],
+  "apps": [
+    {
+      "name": "democapex_app",
+      "label": "Capex",
+      "icon": "receipt",
+      "branding": {
+        "primaryColor": "#2563EB"
+      },
+      "active": true,
+      "isDefault": false,
+      "navigation": [
+        {
+          "id": "nav_capex_requests",
+          "icon": "receipt",
+          "type": "object",
+          "objectName": "democapex_capex_request"
+        },
+        {
+          "id": "nav_vendor_quotes",
+          "icon": "file-text",
+          "type": "object",
+          "objectName": "democapex_vendor_quote"
+        },
+        {
+          "id": "nav_vendors",
+          "icon": "store",
+          "type": "object",
+          "objectName": "democapex_vendor"
+        },
+        {
+          "id": "nav_departments",
+          "icon": "building",
+          "type": "object",
+          "objectName": "democapex_department"
+        },
+        {
+          "id": "nav_employees",
+          "icon": "user-round",
+          "type": "object",
+          "objectName": "democapex_employee"
+        },
+        {
+          "id": "nav_capex_dashboard",
+          "icon": "layout-dashboard",
+          "type": "dashboard",
+          "dashboardName": "democapex_capex_by_department"
+        },
+        {
+          "id": "nav_capex_report",
+          "icon": "table",
+          "type": "report",
+          "reportName": "approved_capex_by_department_category"
+        }
+      ]
+    }
+  ],
+  "views": [
+    {
+      "list": {
+        "label": "All Requests",
+        "type": "grid",
+        "data": {
+          "provider": "object",
+          "object": "democapex_capex_request"
+        },
+        "columns": [
+          {
+            "field": "name"
+          },
+          {
+            "field": "requester"
+          },
+          {
+            "field": "department"
+          },
+          {
+            "field": "category"
+          },
+          {
+            "field": "amount"
+          },
+          {
+            "field": "request_date"
+          },
+          {
+            "field": "status"
+          }
+        ],
+        "sort": [
+          {
+            "field": "request_date",
+            "order": "desc"
+          }
+        ]
+      },
+      "listViews": {
+        "in_approval": {
+          "label": "In Approval",
+          "type": "grid",
+          "data": {
+            "provider": "object",
+            "object": "democapex_capex_request"
+          },
+          "columns": [
+            {
+              "field": "name"
+            },
+            {
+              "field": "requester"
+            },
+            {
+              "field": "department"
+            },
+            {
+              "field": "amount"
+            },
+            {
+              "field": "request_date"
+            }
+          ],
+          "filter": [
+            {
+              "field": "status",
+              "operator": "equals",
+              "value": "submitted"
+            }
+          ]
+        },
+        "by_status": {
+          "label": "Requests by Status",
+          "type": "kanban",
+          "data": {
+            "provider": "object",
+            "object": "democapex_capex_request"
+          },
+          "columns": [
+            "name",
+            "requester",
+            "amount"
+          ],
+          "kanban": {
+            "groupByField": "status",
+            "columns": [
+              "name",
+              "requester",
+              "amount"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "list": {
+        "label": "All Departments",
+        "type": "grid",
+        "data": {
+          "provider": "object",
+          "object": "democapex_department"
+        },
+        "columns": [
+          {
+            "field": "name"
+          },
+          {
+            "field": "manager"
+          },
+          {
+            "field": "capex_budget"
+          }
+        ]
+      }
+    },
+    {
+      "list": {
+        "label": "All Employees",
+        "type": "grid",
+        "data": {
+          "provider": "object",
+          "object": "democapex_employee"
+        },
+        "columns": [
+          {
+            "field": "name"
+          },
+          {
+            "field": "department"
+          },
+          {
+            "field": "title"
+          },
+          {
+            "field": "email"
+          }
+        ]
+      }
+    },
+    {
+      "list": {
+        "label": "All Quotes",
+        "type": "grid",
+        "data": {
+          "provider": "object",
+          "object": "democapex_vendor_quote"
+        },
+        "columns": [
+          {
+            "field": "name"
+          },
+          {
+            "field": "request"
+          },
+          {
+            "field": "vendor"
+          },
+          {
+            "field": "amount"
+          },
+          {
+            "field": "quoted_on"
+          }
+        ]
+      }
+    },
+    {
+      "list": {
+        "label": "All Vendors",
+        "type": "grid",
+        "data": {
+          "provider": "object",
+          "object": "democapex_vendor"
+        },
+        "columns": [
+          {
+            "field": "name"
+          },
+          {
+            "field": "category"
+          }
+        ]
+      }
+    }
+  ],
+  "forms": [],
+  "dashboards": [
+    {
+      "name": "democapex_capex_by_department",
+      "label": "Capex by Department",
+      "description": "Approved capex by department and category.",
+      "widgets": [
+        {
+          "id": "approved_amount_total",
+          "title": "Approved Capex",
+          "description": "The total amount of the approved capex requests.",
+          "type": "metric",
+          "dataset": "approved_capex",
+          "values": [
+            "approved_amount"
+          ],
+          "layout": {
+            "x": 0,
+            "y": 0,
+            "w": 6,
+            "h": 2
+          }
+        },
+        {
+          "id": "approved_count_total",
+          "title": "Approved Requests",
+          "description": "How many capex requests were approved.",
+          "type": "metric",
+          "dataset": "approved_capex",
+          "values": [
+            "approved_count"
+          ],
+          "layout": {
+            "x": 6,
+            "y": 0,
+            "w": 6,
+            "h": 2
+          }
+        },
+        {
+          "id": "approved_by_department",
+          "title": "Approved Capex by Department",
+          "description": "The approved amount of each department.",
+          "type": "bar",
+          "dataset": "approved_capex",
+          "dimensions": [
+            "department"
+          ],
+          "values": [
+            "approved_amount"
+          ],
+          "layout": {
+            "x": 0,
+            "y": 2,
+            "w": 6,
+            "h": 4
+          }
+        },
+        {
+          "id": "approved_by_category",
+          "title": "Approved Capex by Category",
+          "description": "How the approved amount splits across categories.",
+          "type": "donut",
+          "dataset": "approved_capex",
+          "dimensions": [
+            "category"
+          ],
+          "values": [
+            "approved_amount"
+          ],
+          "layout": {
+            "x": 6,
+            "y": 2,
+            "w": 6,
+            "h": 4
+          }
+        },
+        {
+          "id": "department_by_category",
+          "title": "Department and Category",
+          "description": "The approved amount and count for each department and category.",
+          "type": "table",
+          "dataset": "approved_capex",
+          "dimensions": [
+            "department",
+            "category"
+          ],
+          "values": [
+            "approved_amount",
+            "approved_count"
+          ],
+          "layout": {
+            "x": 0,
+            "y": 6,
+            "w": 12,
+            "h": 5
+          }
+        }
+      ],
+      "columns": 12,
+      "dateRange": {
+        "field": "request_date",
+        "defaultRange": "this_year",
+        "allowCustomRange": true
+      }
+    }
+  ],
+  "reports": [
+    {
+      "name": "approved_capex_by_department_category",
+      "label": "Approved Capex by Department and Category",
+      "description": "The approved capex amount of each department, split by category.",
+      "type": "matrix",
+      "dataset": "approved_capex",
+      "rows": [
+        "department"
+      ],
+      "columns": [
+        "category"
+      ],
+      "values": [
+        "approved_amount",
+        "approved_count"
+      ],
+      "order": [
+        {
+          "by": "approved_amount",
+          "direction": "desc"
+        }
+      ],
+      "drilldown": true,
+      "chart": {
+        "type": "bar",
+        "xAxis": "department",
+        "yAxis": "approved_amount",
+        "showLegend": true,
+        "showDataLabels": false,
+        "seriesBy": "category"
+      },
+      "exportOptions": {
+        "formats": [
+          "csv",
+          "xlsx"
+        ]
+      }
+    }
+  ],
+  "datasets": [
+    {
+      "name": "approved_capex",
+      "label": "Approved Capex",
+      "description": "Approved capex requests: how many and how much, by department, category and request date",
+      "object": "democapex_capex_request",
+      "filter": {
+        "status": "approved"
+      },
+      "dimensions": [
+        {
+          "name": "department",
+          "label": "Department",
+          "field": "department",
+          "type": "lookup",
+          "synonyms": [
+            "team",
+            "cost centre",
+            "division"
+          ],
+          "description": "The requester's department; results show the department name."
+        },
+        {
+          "name": "category",
+          "label": "Category",
+          "field": "category",
+          "type": "string",
+          "synonyms": [
+            "asset category",
+            "capex category",
+            "type of purchase"
+          ],
+          "description": "What is being bought: IT Hardware, Machinery, Vehicles, Facilities or Software."
+        },
+        {
+          "name": "request_date",
+          "label": "Request Date",
+          "field": "request_date",
+          "type": "date",
+          "dateGranularity": "month",
+          "synonyms": [
+            "filed on",
+            "requested on",
+            "month"
+          ],
+          "description": "The day the request was filed, grouped by month."
+        }
+      ],
+      "measures": [
+        {
+          "name": "approved_amount",
+          "label": "Approved Amount",
+          "aggregate": "sum",
+          "field": "amount",
+          "synonyms": [
+            "approved capex",
+            "capex spend",
+            "total approved"
+          ],
+          "description": "The total amount of the approved capex requests."
+        },
+        {
+          "name": "approved_count",
+          "label": "Approved Requests",
+          "aggregate": "count",
+          "synonyms": [
+            "number of approved requests",
+            "approvals"
+          ],
+          "description": "How many capex requests were approved."
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "name": "democapex_cancel_capex_request",
+      "label": "Cancel Request",
+      "objectName": "democapex_capex_request",
+      "icon": "circle-x",
+      "locations": [
+        "record"
+      ],
+      "type": "script",
+      "body": {
+        "language": "js",
+        "source": "\n      const requests = ctx.api.object('democapex_capex_request');\n      const request = await requests.findOne({ where: { id: ctx.recordId } });\n      if (!request || request.status !== 'approved') throw { code: 'NOT_APPROVED' };\n      let mine = request.owner_id === ctx.user.id;\n      if (!mine && request.requester) {\n        const requester = await ctx.api.object('democapex_employee').findOne({ where: { id: request.requester } });\n        mine = !!requester && requester.user === ctx.user.id;\n      }\n      if (!mine) throw { code: 'NOT_YOUR_REQUEST' };\n      await requests.updateById(ctx.recordId, { status: 'cancelled' });\n    ",
+        "capabilities": [
+          "api.read",
+          "api.write"
+        ]
+      },
+      "refusals": {
+        "NOT_APPROVED": {
+          "message": "Only an approved request can be cancelled.",
+          "status": 409
+        },
+        "NOT_YOUR_REQUEST": {
+          "message": "Only the requester can cancel their own request.",
+          "status": 403
+        }
+      },
+      "variant": "danger",
+      "confirmText": {
+        "dialect": "template",
+        "source": "Cancel approved request {{ record.name }}? This cannot be undone."
+      },
+      "successMessage": {
+        "dialect": "template",
+        "source": "Request {{ record.name }} cancelled."
+      },
+      "refreshAfter": true,
+      "visible": {
+        "dialect": "cel",
+        "source": "record.status == 'approved'"
+      },
+      "requiredPermissions": [
+        "democapex.cancel_capex_request"
+      ],
+      "ai": {
+        "exposed": true,
+        "description": "Cancel an approved capex request on behalf of its requester. Irreversible: a cancelled request cannot be reopened, so the person is asked to confirm first.",
+        "requiresConfirmation": true
+      }
+    },
+    {
+      "name": "democapex_record_vendor_quote",
+      "label": "Record Vendor Quote",
+      "objectName": "democapex_vendor_quote",
+      "icon": "file-plus",
+      "locations": [
+        "list"
+      ],
+      "type": "api",
+      "target": "/api/v1/data/democapex_vendor_quote",
+      "params": [
+        {
+          "field": "name",
+          "required": true
+        },
+        {
+          "field": "request",
+          "required": true
+        },
+        {
+          "field": "vendor",
+          "required": true
+        },
+        {
+          "field": "quoted_on",
+          "required": true
+        },
+        {
+          "field": "amount",
+          "required": true
+        }
+      ],
+      "submitText": "Record",
+      "successMessage": {
+        "dialect": "template",
+        "source": "Quote recorded."
+      },
+      "refreshAfter": true,
+      "ai": {
+        "exposed": true,
+        "description": "Record a vendor's quote against a capex request: the quote number, the capex request, the vendor, the date of the quote and the quoted amount.",
+        "requiresConfirmation": false
+      },
+      "method": "POST"
+    },
+    {
+      "name": "democapex_submit_capex_request",
+      "label": "Submit for Approval",
+      "objectName": "democapex_capex_request",
+      "icon": "send",
+      "locations": [
+        "record"
+      ],
+      "type": "script",
+      "operation": "update",
+      "patch": {
+        "status": "submitted"
+      },
+      "variant": "primary",
+      "successMessage": {
+        "dialect": "template",
+        "source": "Request {{ record.name }} submitted for approval."
+      },
+      "refreshAfter": true,
+      "visible": {
+        "dialect": "cel",
+        "source": "record.status == 'draft'"
+      },
+      "ai": {
+        "exposed": true,
+        "description": "Submit a draft capex request into its approval process: sets its status to submitted, which routes it to the requester's line manager and, above 50,000, to the finance director.",
+        "requiresConfirmation": false
+      }
+    }
+  ],
+  "flows": [
+    {
+      "name": "capex_request_approval",
+      "label": "Capex Request Approval",
+      "description": "Routes a submitted capex request to the requester's line manager and, above 50,000, to the finance director; writes approved or rejected when it ends.",
+      "version": 1,
+      "status": "active",
+      "type": "record_change",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "label": "On Submit",
+          "config": {
+            "objectName": "democapex_capex_request",
+            "triggerType": "record-after-update",
+            "condition": "record.status == 'submitted' && previous.status != 'submitted'"
+          }
+        },
+        {
+          "id": "manager_review",
+          "type": "approval",
+          "label": "Line Manager Approval",
+          "config": {
+            "approvers": [
+              {
+                "type": "manager",
+                "value": "owner_id"
+              }
+            ],
+            "behavior": "first_response",
+            "lockRecord": true,
+            "restorePriorValues": false,
+            "onEmptyApprovers": "admin_rescue"
+          }
+        },
+        {
+          "id": "needs_finance",
+          "type": "decision",
+          "label": "Above 50,000?"
+        },
+        {
+          "id": "finance_review",
+          "type": "approval",
+          "label": "Finance Director Approval",
+          "config": {
+            "approvers": [
+              {
+                "type": "position",
+                "value": "democapex_finance_director"
+              }
+            ],
+            "behavior": "first_response",
+            "lockRecord": true,
+            "restorePriorValues": false,
+            "onEmptyApprovers": "admin_rescue"
+          }
+        },
+        {
+          "id": "mark_approved",
+          "type": "update_record",
+          "label": "Mark Approved",
+          "config": {
+            "objectName": "democapex_capex_request",
+            "filter": {
+              "id": {
+                "dialect": "cel",
+                "source": "record.id"
+              }
+            },
+            "fields": {
+              "status": "approved"
+            }
+          }
+        },
+        {
+          "id": "mark_rejected",
+          "type": "update_record",
+          "label": "Mark Rejected",
+          "config": {
+            "objectName": "democapex_capex_request",
+            "filter": {
+              "id": {
+                "dialect": "cel",
+                "source": "record.id"
+              }
+            },
+            "fields": {
+              "status": "rejected"
+            }
+          }
+        },
+        {
+          "id": "approved",
+          "type": "end",
+          "label": "Approved"
+        },
+        {
+          "id": "rejected",
+          "type": "end",
+          "label": "Rejected"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e_start",
+          "source": "start",
+          "target": "manager_review",
+          "type": "default",
+          "isDefault": false
+        },
+        {
+          "id": "e_mgr_approve",
+          "source": "manager_review",
+          "target": "needs_finance",
+          "type": "default",
+          "label": "approve",
+          "isDefault": false
+        },
+        {
+          "id": "e_mgr_reject",
+          "source": "manager_review",
+          "target": "mark_rejected",
+          "type": "default",
+          "label": "reject",
+          "isDefault": false
+        },
+        {
+          "id": "e_over_50k",
+          "source": "needs_finance",
+          "target": "finance_review",
+          "condition": {
+            "dialect": "cel",
+            "source": "record.amount > 50000"
+          },
+          "type": "default",
+          "label": "true",
+          "isDefault": false
+        },
+        {
+          "id": "e_up_to_50k",
+          "source": "needs_finance",
+          "target": "mark_approved",
+          "condition": {
+            "dialect": "cel",
+            "source": "record.amount <= 50000"
+          },
+          "type": "default",
+          "label": "false",
+          "isDefault": false
+        },
+        {
+          "id": "e_fin_approve",
+          "source": "finance_review",
+          "target": "mark_approved",
+          "type": "default",
+          "label": "approve",
+          "isDefault": false
+        },
+        {
+          "id": "e_fin_reject",
+          "source": "finance_review",
+          "target": "mark_rejected",
+          "type": "default",
+          "label": "reject",
+          "isDefault": false
+        },
+        {
+          "id": "e_approved_end",
+          "source": "mark_approved",
+          "target": "approved",
+          "type": "default",
+          "isDefault": false
+        },
+        {
+          "id": "e_rejected_end",
+          "source": "mark_rejected",
+          "target": "rejected",
+          "type": "default",
+          "isDefault": false
+        }
+      ],
+      "runAs": "system"
+    }
+  ],
+  "positions": [
+    {
+      "name": "democapex_department_manager",
+      "label": "Department Manager",
+      "description": "Line manager of a department: reads and approves its capex requests.",
+      "permissionSets": [
+        "democapex_dept_manager"
+      ],
+      "delegatable": false
+    },
+    {
+      "name": "democapex_employee",
+      "label": "Employee",
+      "description": "Files capex requests.",
+      "permissionSets": [
+        "democapex_requester"
+      ],
+      "delegatable": false
+    },
+    {
+      "name": "democapex_finance_director",
+      "label": "Finance Director",
+      "description": "Sets capex budgets and gives the second approval above 50,000.",
+      "permissionSets": [
+        "democapex_finance"
+      ],
+      "delegatable": false
+    },
+    {
+      "name": "democapex_procurement_officer",
+      "label": "Procurement Officer",
+      "description": "Reads every capex request and quote and maintains vendors.",
+      "permissionSets": [
+        "democapex_procurement"
+      ],
+      "delegatable": false
+    }
+  ],
+  "permissions": [
+    {
+      "name": "democapex_dept_manager",
+      "label": "Capex Department Manager",
+      "description": "Reads their department, its capex budget and its capex requests and quotes; approves them as line manager.",
+      "isDefault": false,
+      "objects": {
+        "democapex_department": {
+          "allowCreate": false,
+          "allowRead": true,
+          "allowEdit": false,
+          "allowDelete": false,
+          "allowTransfer": false,
+          "viewAllRecords": false,
+          "modifyAllRecords": false
+        },
+        "democapex_employee": {
+          "allowCreate": false,
+          "allowRead": true,
+          "allowEdit": false,
+          "allowDelete": false,
+          "allowTransfer": false,
+          "viewAllRecords": false,
+          "modifyAllRecords": false
+        },
+        "democapex_vendor": {
+          "allowCreate": false,
+          "allowRead": true,
+          "allowEdit": false,
+          "allowDelete": false,
+          "allowTransfer": false,
+          "viewAllRecords": false,
+          "modifyAllRecords": false
+        },
+        "democapex_capex_request": {
+          "allowCreate": false,
+          "allowRead": true,
+          "allowEdit": false,
+          "allowDelete": false,
+          "allowTransfer": false,
+          "viewAllRecords": false,
+          "modifyAllRecords": false
+        },
+        "democapex_vendor_quote": {
+          "allowCreate": false,
+          "allowRead": true,
+          "allowEdit": false,
+          "allowDelete": false,
+          "allowTransfer": false,
+          "viewAllRecords": false,
+          "modifyAllRecords": false
+        }
+      },
+      "fields": {
+        "democapex_department.capex_budget": {
+          "readable": true,
+          "editable": false
+        },
+        "democapex_vendor.bank_account": {
+          "readable": false,
+          "editable": false
+        }
+      },
+      "rowLevelSecurity": [
+        {
+          "name": "manager_reads_managed_department",
+          "object": "democapex_department",
+          "operation": "select",
+          "using": "manager in current_user.democapex_my_employee_ids",
+          "enabled": true
+        },
+        {
+          "name": "manager_reads_department_requests",
+          "object": "democapex_capex_request",
+          "operation": "select",
+          "using": "department in current_user.democapex_my_department_ids",
+          "enabled": true
+        }
+      ]
+    },
+    {
+      "name": "democapex_finance",
+      "label": "Capex Finance",
+      "description": "Sets departments' capex budgets, reads every request, quote and vendor bank account, approves above 50,000.",
+      "isDefault": false,
+      "objects": {
+        "democapex_department": {
+          "allowCreate": true,
+          "allowRead": true,
+          "allowEdit": true,
+          "allowDelete": true,
+          "allowTransfer": false,
+          "viewAllRecords": true,
+          "modifyAllRecords": true
+        },
+        "democapex_employee": {
+          "allowCreate": false,
+          "allowRead": true,
+          "allowEdit": false,
+          "allowDelete": false,
+          "allowTransfer": false,
+          "viewAllRecords": false,
+          "modifyAllRecords": false
+        },
+        "democapex_vendor": {
+          "allowCreate": false,
+          "allowRead": true,
+          "allowEdit": false,
+          "allowDelete": false,
+          "allowTransfer": false,
+          "viewAllRecords": true,
+          "modifyAllRecords": false
+        },
+        "democapex_capex_request": {
+          "allowCreate": false,
+          "allowRead": true,
+          "allowEdit": false,
+          "allowDelete": false,
+          "allowTransfer": false,
+          "viewAllRecords": true,
+          "modifyAllRecords": false
+        },
+        "democapex_vendor_quote": {
+          "allowCreate": false,
+          "allowRead": true,
+          "allowEdit": false,
+          "allowDelete": false,
+          "allowTransfer": false,
+          "viewAllRecords": true,
+          "modifyAllRecords": false
+        }
+      },
+      "fields": {
+        "democapex_department.capex_budget": {
+          "readable": true,
+          "editable": true
+        },
+        "democapex_vendor.bank_account": {
+          "readable": true,
+          "editable": false
+        }
+      }
+    },
+    {
+      "name": "democapex_procurement",
+      "label": "Capex Procurement Officer",
+      "description": "Reads every capex request and vendor quote and maintains vendors, their bank accounts included.",
+      "isDefault": false,
+      "objects": {
+        "democapex_department": {
+          "allowCreate": false,
+          "allowRead": true,
+          "allowEdit": false,
+          "allowDelete": false,
+          "allowTransfer": false,
+          "viewAllRecords": false,
+          "modifyAllRecords": false
+        },
+        "democapex_employee": {
+          "allowCreate": false,
+          "allowRead": true,
+          "allowEdit": false,
+          "allowDelete": false,
+          "allowTransfer": false,
+          "viewAllRecords": false,
+          "modifyAllRecords": false
+        },
+        "democapex_vendor": {
+          "allowCreate": true,
+          "allowRead": true,
+          "allowEdit": true,
+          "allowDelete": true,
+          "allowTransfer": false,
+          "viewAllRecords": true,
+          "modifyAllRecords": true
+        },
+        "democapex_capex_request": {
+          "allowCreate": false,
+          "allowRead": true,
+          "allowEdit": false,
+          "allowDelete": false,
+          "allowTransfer": false,
+          "viewAllRecords": true,
+          "modifyAllRecords": false
+        },
+        "democapex_vendor_quote": {
+          "allowCreate": false,
+          "allowRead": true,
+          "allowEdit": false,
+          "allowDelete": false,
+          "allowTransfer": false,
+          "viewAllRecords": true,
+          "modifyAllRecords": false
+        }
+      },
+      "fields": {
+        "democapex_department.capex_budget": {
+          "readable": false,
+          "editable": false
+        },
+        "democapex_vendor.bank_account": {
+          "readable": true,
+          "editable": true
+        }
+      }
+    },
+    {
+      "name": "democapex_requester",
+      "label": "Capex Requester",
+      "description": "Files, submits and cancels their own capex requests and records their vendor quotes.",
+      "isDefault": false,
+      "objects": {
+        "democapex_department": {
+          "allowCreate": false,
+          "allowRead": true,
+          "allowEdit": false,
+          "allowDelete": false,
+          "allowTransfer": false,
+          "viewAllRecords": false,
+          "modifyAllRecords": false
+        },
+        "democapex_employee": {
+          "allowCreate": false,
+          "allowRead": true,
+          "allowEdit": false,
+          "allowDelete": false,
+          "allowTransfer": false,
+          "viewAllRecords": false,
+          "modifyAllRecords": false
+        },
+        "democapex_vendor": {
+          "allowCreate": false,
+          "allowRead": true,
+          "allowEdit": false,
+          "allowDelete": false,
+          "allowTransfer": false,
+          "viewAllRecords": false,
+          "modifyAllRecords": false
+        },
+        "democapex_capex_request": {
+          "allowCreate": true,
+          "allowRead": true,
+          "allowEdit": true,
+          "allowDelete": false,
+          "allowTransfer": false,
+          "viewAllRecords": false,
+          "modifyAllRecords": false
+        },
+        "democapex_vendor_quote": {
+          "allowCreate": true,
+          "allowRead": true,
+          "allowEdit": true,
+          "allowDelete": false,
+          "allowTransfer": false,
+          "viewAllRecords": false,
+          "modifyAllRecords": false
+        }
+      },
+      "fields": {
+        "democapex_department.capex_budget": {
+          "readable": false,
+          "editable": false
+        },
+        "democapex_vendor.bank_account": {
+          "readable": false,
+          "editable": false
+        },
+        "democapex_capex_request.status": {
+          "readable": true,
+          "editable": false,
+          "when": "status in ['submitted', 'approved']"
+        },
+        "democapex_capex_request.requester": {
+          "readable": true,
+          "editable": false,
+          "when": "status in ['submitted', 'approved', 'rejected', 'cancelled']"
+        },
+        "democapex_capex_request.amount": {
+          "readable": true,
+          "editable": false,
+          "when": "status in ['submitted', 'approved', 'rejected', 'cancelled']"
+        },
+        "democapex_capex_request.category": {
+          "readable": true,
+          "editable": false,
+          "when": "status in ['submitted', 'approved', 'rejected', 'cancelled']"
+        },
+        "democapex_capex_request.description": {
+          "readable": true,
+          "editable": false,
+          "when": "status in ['submitted', 'approved', 'rejected', 'cancelled']"
+        }
+      },
+      "systemPermissions": [
+        "democapex.cancel_capex_request"
+      ],
+      "rowLevelSecurity": [
+        {
+          "name": "requester_reads_own_requests",
+          "object": "democapex_capex_request",
+          "operation": "select",
+          "using": "requester in current_user.democapex_my_employee_ids",
+          "enabled": true
+        },
+        {
+          "name": "requester_files_own_requests",
+          "object": "democapex_capex_request",
+          "operation": "insert",
+          "check": "requester in current_user.democapex_my_employee_ids",
+          "enabled": true
+        },
+        {
+          "name": "requester_edits_own_requests",
+          "object": "democapex_capex_request",
+          "operation": "update",
+          "using": "requester in current_user.democapex_my_employee_ids",
+          "check": "requester in current_user.democapex_my_employee_ids",
+          "enabled": true
+        }
+      ]
+    }
+  ],
+  "capabilities": [
+    {
+      "name": "democapex.cancel_capex_request",
+      "label": "Cancel Capex Requests",
+      "description": "Run the Cancel Request action on an approved capex request the caller filed.",
+      "scope": "org"
+    }
+  ],
+  "skills": [],
+  "knowledgeSources": [],
+  "data": [],
+  "requires": [
+    "automation",
+    "triggers",
+    "approvals"
+  ]
+}

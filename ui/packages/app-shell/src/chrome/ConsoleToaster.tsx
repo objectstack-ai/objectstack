@@ -34,6 +34,40 @@ const APP_HEADER_GAP = 8;
 const DEFAULT_OFFSET: ToasterProps['offset'] = { top: APP_HEADER_HEIGHT + APP_HEADER_GAP };
 
 /**
+ * objectstack#42236 — on a phone, with no drawer open, the toaster sits at the
+ * bottom, just above the phone's bottom bar.
+ *
+ * Below sonner's 600px breakpoint a toast spans the screen, and its top-centre
+ * anchor sat 16px from the top: over the phone's top bar and the page's title
+ * right under it, so a refusal raised on a record hid the record's name for its
+ * whole life. The bottom is the phone's own place for a message: the bar there
+ * holds the actions a refusal answers (a record's action bar, `pt-3` + a 44px
+ * button + `pb-[max(env(safe-area-inset-bottom),0.75rem)]` + its border, 69px
+ * with no inset; the app's nav bar, 3.5rem plus the inset), and the offset
+ * clears the taller of them with 11px to spare, so the toast lands above the
+ * button that raised it and never on it. There is no hover on a touch screen,
+ * so objectui#7482's paused timer does not apply. From 600px up nothing
+ * changes: top-centre under the top bar.
+ */
+const PHONE_TOASTER_QUERY = '(max-width: 600px)'; // sonner's mobile breakpoint
+const PHONE_OFFSET: ToasterProps['mobileOffset'] = { bottom: 'calc(5rem + env(safe-area-inset-bottom))' };
+
+/** Is the window inside sonner's phone layout right now? Read synchronously, so the first toast is placed right. */
+function usePhoneToaster(): boolean {
+  const query = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(PHONE_TOASTER_QUERY).matches;
+  const [phone, setPhone] = useState<boolean>(query);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mql = window.matchMedia(PHONE_TOASTER_QUERY);
+    const onChange = () => setPhone(mql.matches);
+    mql.addEventListener('change', onChange);
+    onChange();
+    return () => mql.removeEventListener('change', onChange);
+  }, []);
+  return phone;
+}
+
+/**
  * objectui#11685 — the toaster steps clear of an open right-edge drawer.
  *
  * While a right-side drawer is open the toaster goes back to the `top-right`
@@ -248,6 +282,7 @@ export function ConsoleToaster(props: ToasterProps) {
   const { theme = 'system' } = useTheme();
   const { t } = useObjectTranslation();
   const clearance = useDrawerClearance();
+  const phone = usePhoneToaster();
 
   return (
     // objectui#11723 — `contents`: the wrapper draws no box, it only bounds
@@ -273,11 +308,12 @@ export function ConsoleToaster(props: ToasterProps) {
         // page header's actions live in the top-right corner (see
         // `DEFAULT_OFFSET`). objectui#11685 — while a right-edge drawer is
         // open, top-right shifted clear of the drawer's chrome (see
-        // `useDrawerClearance`). The phone offset stays sonner's own until a
-        // drawer needs clearing.
-        position={clearance ? 'top-right' : 'top-center'}
+        // `useDrawerClearance`). objectstack#42236 — on a phone, bottom-centre
+        // above the bottom bar (see `PHONE_OFFSET`) until a drawer needs
+        // clearing.
+        position={clearance ? 'top-right' : phone ? 'bottom-center' : 'top-center'}
         offset={clearance?.offset ?? DEFAULT_OFFSET}
-        mobileOffset={clearance?.mobileOffset}
+        mobileOffset={clearance?.mobileOffset ?? (phone ? PHONE_OFFSET : undefined)}
         closeButton
         richColors
         expand

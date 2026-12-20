@@ -342,6 +342,7 @@ const pt = {
     image: {
       upload: "Enviar imagem",
       addMore: "Adicionar mais imagens",
+      replace: "Substituir imagem",
       uploading: "Enviando…",
       imageAlt: "Imagem {{index}}",
       crop: "Recortar a imagem {{index}}",

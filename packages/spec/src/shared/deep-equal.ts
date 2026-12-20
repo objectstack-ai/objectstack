@@ -29,7 +29,10 @@
  *    two distinct declarations, which is the honest answer for a config value;
  *  - anything past {@link MAX_COMPARE_DEPTH} compares as NOT equal.
  *
- * @internal — not re-exported from `shared/index`; import by path.
+ * Exported from `@objectstack/spec/shared` so a runtime package asking the same
+ * question about a stack's declarations (the metadata plugin judging whether a
+ * top-level `objectExtensions` entry is a copy of a package body's) reads this
+ * definition instead of carrying a copy that could drift from it.
  */
 
 /**
