@@ -63,6 +63,9 @@ vi.mock('../MetadataInspector', () => ({
 // Module scope, never a `beforeAll`: the `page`, `page:header` and
 // `element:text` renderers.
 import '@object-ui/components';
+// Loaded on demand by the expression provider: paid at collection, never
+// inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { AdapterCtx, FilterScopeProvider, SchemaRendererProvider } from '@object-ui/react';
 import { PageView } from '../PageView';
 import { ShellPageActionsScope } from '../../layout/ShellPageActions';

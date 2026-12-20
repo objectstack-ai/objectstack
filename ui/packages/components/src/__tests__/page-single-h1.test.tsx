@@ -32,6 +32,9 @@ import { SchemaRenderer } from '@object-ui/react';
 // and `page:header`. A cold `await import()` inside a hook is billed to
 // `hookTimeout` and races the assertions (AGENTS.md §测试纪律, objectui#3010).
 import '../renderers';
+// The react tier's runtime, which `react-page.tsx` loads on demand: paid at
+// collection, never inside a case's clock (`check:test-source-alias`).
+import '@object-ui/react-runtime';
 
 /**
  * The showcase master-detail page, reduced to the parts that render headings.
