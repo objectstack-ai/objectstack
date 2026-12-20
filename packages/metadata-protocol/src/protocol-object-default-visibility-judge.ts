@@ -50,7 +50,7 @@
 
 import { isCustomSharingModel, objectDefaultVisibilityUnavailability } from '@objectstack/spec/data';
 import type { ProtocolHost } from './protocol-host.js';
-import { storedRowDocument } from './item-lock.js';
+import { storedPairRowDocument } from './unreadable-pair-row-body.js';
 
 const OBJECT_EXTENSION_TYPE = 'object_extension';
 
@@ -196,7 +196,7 @@ export async function objectDefaultVisibilityDoorRefusal(
     const { type, name, binding, next, door, pass } = subject;
     if (type !== OBJECT_EXTENSION_TYPE || pass || typeof binding !== 'string' || binding === '') return undefined;
     const published = (await host.readItemActiveRows(type, name)).find((row) => row.package_id === binding);
-    const change = objectDefaultVisibilityChange(next, published ? storedRowDocument(published) : undefined);
+    const change = objectDefaultVisibilityChange(next, published ? storedPairRowDocument(type, published) : undefined);
     if (!change) return undefined;
     const appDefault = objectDefaultVisibilityAppDefault((host.engine as { registry?: unknown } | undefined)?.registry, name);
     return objectDefaultVisibilityChangeRefusal(door, name, binding, change, appDefault);

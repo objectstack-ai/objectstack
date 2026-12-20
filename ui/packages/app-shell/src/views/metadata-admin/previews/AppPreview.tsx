@@ -320,8 +320,10 @@ function findFirstLandingAcross(trees: NavItem[][], docs = false): NavItem | und
  * With no router above the preview (the designer gallery harness) there is no
  * basename to apply, and the path is the address.
  */
+// `min-w-0` with the path in a `truncate` span: the route is the first thing
+// to give way in a narrow canvas, never the label (objectstack#42366).
 const NAV_LINK_CLASS =
-  'ml-auto font-mono text-[10px] text-muted-foreground hover:text-foreground inline-flex items-center gap-1';
+  'ml-auto min-w-0 font-mono text-[10px] text-muted-foreground hover:text-foreground inline-flex items-center gap-1';
 
 function RuntimeLink({
   path,
@@ -535,21 +537,30 @@ function NavRow({
       >
         {/* eslint-disable-next-line react-hooks/static-components -- kindIcon returns a stable icon component from a static registry, not one created during render */}
         <Icon className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-        <span className="font-medium truncate">{item.label}</span>
+        {/* objectstack#42366 — the label keeps its width, up to a share of the
+            row, and the target and the route truncate first: they used to
+            split the room with it, so at a 1280 px window the label read
+            "Capabili…" while the route stayed whole. */}
+        <span className="font-medium shrink-0 max-w-[60%] truncate" title={item.label}>
+          {item.label}
+        </span>
         {item.kind ? (
-          <span className="text-[10px] uppercase tracking-wider opacity-60" data-testid="app-preview-nav-kind">
+          <span
+            className="shrink-0 text-[10px] uppercase tracking-wider opacity-60"
+            data-testid="app-preview-nav-kind"
+          >
             {navKindLabel(item.kind, locale) || item.kind}
           </span>
         ) : (
           <span
-            className="text-[10px] uppercase tracking-wider text-amber-700"
+            className="shrink-0 text-[10px] uppercase tracking-wider text-amber-700"
             title={tr('engine.appPreview.noTypeTitle', locale)}
           >
             {tr('engine.appPreview.noType', locale)}
           </span>
         )}
         {item.target && (
-          <span className="font-mono text-[10px] text-muted-foreground truncate">{item.target}</span>
+          <span className="min-w-0 font-mono text-[10px] text-muted-foreground truncate">{item.target}</span>
         )}
         {url &&
           (item.external ? (
@@ -559,14 +570,15 @@ function NavRow({
               rel="noreferrer"
               onClick={(e) => e.stopPropagation()}
               className={NAV_LINK_CLASS}
+              title={url}
             >
-              {url} <ExternalLink className="h-3 w-3" />
+              <span className="truncate">{url}</span> <ExternalLink className="h-3 w-3 shrink-0" />
             </a>
           ) : (
             // A router path the shell resolved (`/apps/<app>/…`): it opens
             // under the console's basename, as the toolbar's Open link does.
-            <RuntimeLink path={url} stopPropagation className={NAV_LINK_CLASS}>
-              {url} <ExternalLink className="h-3 w-3" />
+            <RuntimeLink path={url} stopPropagation className={NAV_LINK_CLASS} title={url}>
+              <span className="truncate">{url}</span> <ExternalLink className="h-3 w-3 shrink-0" />
             </RuntimeLink>
           ))}
       </div>

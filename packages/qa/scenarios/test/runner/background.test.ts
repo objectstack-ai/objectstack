@@ -10,7 +10,8 @@
 
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -18,6 +19,8 @@ import { AiAgentRunsResponseSchema } from '@objectstack/spec/api';
 
 import {
   backgroundMain,
+  loadBackgroundCards,
+  renderBackgroundTable,
   cardTotals,
   LiveWire,
   parseBackgroundArgs,
@@ -422,5 +425,67 @@ describe('background command', () => {
     const replay = new ReplayWire(rec.exchanges);
     expect(replay.holds('POST', '/api/v1/auth/sign-in/email')).toBe(false);
     expect((await runBackgroundCard(replay, card, 'sha', roundOpts())).totals.passed).toBe(1);
+  });
+});
+
+// ── The open library's background cards ────────────────────────────────────
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const LIBRARY_BACKGROUND = resolve(HERE, '../../../../../docs/qa/scenarios/background');
+
+describe('the background cards of the open library', () => {
+  const { cards, refusals } = loadBackgroundCards(LIBRARY_BACKGROUND);
+
+  it('load with no refusal: ticket classify and ticket summary, each generic', () => {
+    expect(refusals).toEqual([]);
+    expect(cards.map((c) => c.card.id)).toEqual(['ticket_classify', 'ticket_summary']);
+    for (const { card } of cards) expect(card.origin).toBe('generic');
+  });
+
+  it('grade against one object, so one environment serves both: the classify and the summary agent write different fields of it', () => {
+    const [classify, summary] = cards.map((c) => c.card);
+    expect(classify!.agent.object).toBe(summary!.agent.object);
+    expect(classify!.agent.field).not.toBe(summary!.agent.field);
+    // Both cards ask about the same tickets, so a reader compares the two forms case by case.
+    expect(classify!.cases.map((c) => c.id)).toEqual(summary!.cases.map((c) => c.id));
+  });
+
+  it('hold gold answers a careful reply meets and a careless one does not (hand-worked, per case)', () => {
+    const classify = cards[0]!.card;
+    const summary = cards[1]!.card;
+    const goodLabels: Record<string, string> = { double_charge: 'Billing', sync_timeout: 'technical', locked_out: 'account', export_request: 'feature_request', zh_refund: 'billing', zh_page_error: 'Technical.' };
+    for (const c of classify.cases) {
+      expect(gradeBackgroundValue(classify, c.id, goodLabels[c.id]!).pass, c.id).toBe(true);
+      expect(gradeBackgroundValue(classify, c.id, 'other').pass, c.id).toBe(false);
+    }
+    const goodSummaries: Record<string, string> = {
+      double_charge: 'Customer was charged twice for invoice INV-2291 on 3 March and asks for a refund of the duplicate 480.00 payment.',
+      sync_timeout: 'Nightly warehouse import times out (504) after ~30 min since Tuesday; ~12,000 stock rows are stale, blocking replenishment.',
+      locked_out: 'Sole administrator cannot sign in after changing the login email; both addresses are rejected. Needs access restored.',
+      export_request: 'Feature request: Excel (.xlsx) export for reports; finance retypes the PDF report weekly, ~2 hours saved.',
+      zh_refund: '客户上月取消年度订阅，约 2,700 元退款承诺 7 个工作日到账，三周后仍未到账，请求查询进度。',
+      zh_page_error: '今早 9 点起客户列表页面报错“服务器内部错误 500”，其他页面正常，影响下午报价，较急。',
+    };
+    for (const c of summary.cases) {
+      const g = gradeBackgroundValue(summary, c.id, goodSummaries[c.id]!);
+      expect(g.checks.filter((x) => !x.pass), c.id).toEqual([]);
+      // Echoing the subject alone misses at least one point the person needs.
+      expect(gradeBackgroundValue(summary, c.id, String(c.record.subject)).pass, c.id).toBe(false);
+    }
+  });
+});
+
+describe('the round table', () => {
+  it('has one row per card with the score and the cost columns, tokens not measured, and a card that stopped says why', () => {
+    const base = { kind: 'objectstack-scenario-background-run/1', cardSha256: 'x', grader: 'label', startedAt: '2026-12-20T15:00:00.000Z', wire: 'replay', repeats: 3 } as const;
+    const table = renderBackgroundTable([
+      { ...base, card: 'ticket_classify', agent: { name: 'ticket_classifier', model: 'm1', definitionSha256: 'abcdef0123456789' }, cases: [{ case: 'a', repeat: 1, outcome: 'graded', grade: { pass: true, score: 1, checks: [] }, run: { id: 'r', status: 'succeeded', writeBack: 'written', durationMs: 4000 } }, { case: 'a', repeat: 2, outcome: 'not_measured', reason: 'skipped' }], totals: cardTotals([{ case: 'a', repeat: 1, outcome: 'graded', grade: { pass: true, score: 1, checks: [] }, run: { id: 'r', status: 'succeeded', writeBack: 'written', durationMs: 4000 } }]) },
+      { ...base, card: 'ticket_summary', agent: { name: 'ticket_summarizer' }, notMeasured: 'the target serves no agent runs (501 NOT_IMPLEMENTED) | x', cases: [], totals: cardTotals([]) },
+    ]);
+    const lines = table.split('\n');
+    expect(lines[0]).toContain('| Tokens |');
+    expect(lines[2]).toBe('| ticket_classify | m1 · abcdef012345 | 1/2 | 1/1 | 1.00 | 4000 / 4000 | — | not measured |');
+    expect(lines[3]).toContain('nothing measured: the target serves no agent runs (501 NOT_IMPLEMENTED) \\| x');
+    expect(table).toContain('Tokens: not measured (the run record carries no token count yet).');
   });
 });
