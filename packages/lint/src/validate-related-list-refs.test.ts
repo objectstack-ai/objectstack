@@ -404,8 +404,12 @@ describe('a placing field group names fields of the child it places (tableColumn
       objects: [group({ formColumns: [{ name: 'lead_id.name' }], amountField: 'lead_id.name' }), taskWithFields],
     });
     expect(cell.severity).toBe('error');
-    expect(cell.message).toContain("Object 'rlo_lead' fieldGroups[0] 'tasks'.formColumns[0].name 'lead_id.name' is a relationship path, not a field of 'rlo_task'");
-    expect(total.message).toContain("Object 'rlo_lead' fieldGroups[0] 'tasks'.amountField 'lead_id.name' is a relationship path, not a field of 'rlo_task'");
+    expect(cell.message).toContain("Object 'rlo_lead' fieldGroups[0] 'tasks'.formColumns[0].name 'lead_id.name' is a dotted path, not a field of 'rlo_task'");
+    expect(total.message).toContain("Object 'rlo_lead' fieldGroups[0] 'tasks'.amountField 'lead_id.name' is a dotted path, not a field of 'rlo_task'");
+    // A keyless group is named by its position, not by its owner's subject quoted again.
+    const [keyless] = validateRelatedListRefs({ objects: [group({ key: undefined, amountField: 'lead_id.name' }), taskWithFields] });
+    expect(keyless.message).toContain("Object 'rlo_lead' fieldGroups[0].amountField 'lead_id.name' is a dotted path");
+    expect(keyless.message).toContain('the child whose rows the group at fieldGroups[0] places');
   });
 });
 

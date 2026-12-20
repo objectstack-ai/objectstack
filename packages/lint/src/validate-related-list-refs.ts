@@ -302,12 +302,14 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
    * The child field names a placing field group writes (`tableColumns`,
    * `formColumns[].name`, `amountField`) are judged against the child(ren) the
    * group's `relatedList` names, as a `relatedLists` entry's columns are; the
-   * message names the parent, the group's key and the name. `subject` is the
-   * group's owner and position (`Object 'x' fieldGroups[0] 'lines'`).
+   * message names the parent, the group's key and the name. `owner` and
+   * `position` place the group (`Object 'x'`, `fieldGroups[0]`); a keyless
+   * group is named by its position (`the group at fieldGroups[0]`).
    */
   const judgeGroupNames = (
-    group: AnyRec, subject: string, named: readonly NamedInboundRelationship[], where: string, path: string,
+    group: AnyRec, owner: string, position: string, named: readonly NamedInboundRelationship[], where: string, path: string,
   ): void => {
+    const subject = groupSubject(owner, position, group);
     // [key, name, plain]: `plain` = the name must be a field of the child itself (no path).
     const names: Array<[string, unknown, boolean]> = [];
     if (Array.isArray(group.tableColumns)) group.tableColumns.forEach((n, c) => names.push([`tableColumns[${c}]`, n, false]));
@@ -316,12 +318,12 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
     }
     if (group.amountField !== undefined) names.push(['amountField', group.amountField, true]);
     if (names.length === 0) return;
-    const shows = `the group '${typeof group.key === 'string' ? group.key : subject}' places`;
+    const shows = typeof group.key === 'string' ? `the group '${group.key}' places` : `the group at ${position} places`;
     for (const child of new Set(named.map((r) => r.child))) {
       for (const [key, name, plain] of names) {
         const at = `${subject}.${key}`;
         const message = plain && typeof name === 'string' && name.includes('.') && fieldsByObject.has(child)
-          ? `${at} '${name}' is a relationship path, not a field of '${child}', the child whose rows ${shows}: ` +
+          ? `${at} '${name}' is a dotted path, not a field of '${child}', the child whose rows ${shows}: ` +
             (key === 'amountField'
               ? 'the total sums a field of the child row itself, so there would be no total.'
               : 'an entry cell writes a field of the child row itself, so the cell would never be saved.')
@@ -335,7 +337,7 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
           message,
           hint:
             `Name a field of '${child}' (a placing group's table, form and total columns are fields of the child object` +
-            `${plain ? '; form and total columns are its own fields, never a relationship path' : ''}), ` +
+            `${plain ? '; form and total columns are its own fields, never a dotted path' : ''}), ` +
             `or remove ${key.replace(/\[.*$/, '')} from the group and let it derive.`,
         });
       }
@@ -465,7 +467,7 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
         judge(group.relatedList, `fieldGroups[${i}].relatedList`, 'fieldGroups', path);
         if (typeof group.relatedList !== 'string' || group.relatedList.length === 0) return;
         const named = namedBy(group.relatedList);
-        judgeGroupNames(group, groupSubject(`Object '${parentName}'`, `fieldGroups[${i}]`, group), named, `object "${parentName}" › fieldGroups`, `${objPath}.fieldGroups[${i}]`);
+        judgeGroupNames(group, `Object '${parentName}'`, `fieldGroups[${i}]`, named, `object "${parentName}" › fieldGroups`, `${objPath}.fieldGroups[${i}]`);
         // [#40888] A group naming only record pointers: never a body table.
         const pointerMessage = fieldGroupPointerListRefusal(parentName, i, group.relatedList, named);
         const message = pointerMessage ?? fieldGroupBodyTableRefusal(parentName, i, group.relatedList, named);
@@ -508,7 +510,7 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
       const judgeExtensionGroup = (group: unknown, position: string, key: string): void => {
         if (!isRec(group) || typeof group.relatedList !== 'string' || group.relatedList.length === 0) return;
         judgeGroupNames(
-          group, groupSubject(owner, position, group), namedByFor(target, group.relatedList),
+          group, owner, position, namedByFor(target, group.relatedList),
           `object extension of "${target}" › ${key}`, `${at}objectExtensions[${j}].${position}`,
         );
       };
