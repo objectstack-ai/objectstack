@@ -7,8 +7,10 @@
 
 feat(security): the upgrade plan and the access upgrade boot report list every customer access adjustment an app upgrade meets
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
+
+Widened published surface (additive, no metadata-protocol change, so every bump stays `patch`): `@objectstack/core` now exports, from its security entry, the values `ACCESS_ADJUSTMENT_CLASSES`, `ACKNOWLEDGED_ACCESS_ADJUSTMENT_CLASSES`, `OBJECT_EXTENSION_TYPE`, `appAccessSideOf`, `classifyAccessAdjustments`, `compareAccessAdjustmentFindings` and `readAccessAdjustmentRows`, and the types `AccessAdjustmentClass`, `AccessAdjustmentFinding`, `AccessAdjustmentRegistry`, `AccessAdjustmentRow`, `AccessAdjustmentRowType`, `AccessAdjustmentSides` and `AppAccessSide`; in `@objectstack/objectql`, `planUpgrade(...).environment` gains `accessAdjustments`.
 
 An app's paired `.custom` package can adjust its access in three rows: an object extension's `sharingModel`, a `position_extension` and a `permission_extension`. The customer's value always stays in force, so an upgrade can leave an adjustment that no longer means what the customer chose. Those rows are now read and classified by one rule, `classifyAccessAdjustments` in `@objectstack/core`, in two places:
 
