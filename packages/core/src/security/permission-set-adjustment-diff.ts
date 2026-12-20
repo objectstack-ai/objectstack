@@ -55,9 +55,16 @@
  * field made readable or editable that the set in force does not leave
  * readable or editable — a field it does not name read as following its
  * object, as above, so an unnamed field sent editable on an object the set in
- * force lets its holders edit widens nothing; a feature permission held that
- * was not; a tab ranked higher (`hidden` < `default_off` < `visible` <
+ * force lets its holders edit widens no edit cell; a feature permission held
+ * that was not; a tab ranked higher (`hidden` < `default_off` < `visible` <
  * `default_on`, the merge rank).
+ *
+ * A first entry for a field the app's set does not declare (neither the app's
+ * set nor the set in force carries an entry for it) that votes read is a
+ * readable widening and needs confirmation. Every stored field entry votes
+ * read unless it spells `readable: false`, so a first entry stored as
+ * `{ editable: false }` counts; `from` is absent there (no such cell) unless
+ * the set in force leaves the field unreadable (`from: false`).
  *
  * What the edit leaves out of the set in force widens too:
  *
@@ -375,9 +382,17 @@ export function derivePermissionSetAdjustment(input: {
     const changed: Definition = {};
     for (const cell of FIELD_CELLS as ('readable' | 'editable')[]) {
       if (want[cell] !== appValues[cell]) changed[cell] = want[cell];
-      if (want[cell] && !nowValues[cell]) widened.push({ kind: 'field', target: key, cell, from: false, to: true });
     }
-    if (Object.keys(changed).length === 0) continue;
+    const stored = Object.keys(changed).length > 0;
+    // A first entry for a field the app's set does not declare, when it votes
+    // read, is a readable widening (module doc). Every stored entry votes read
+    // unless it spells `readable: false`.
+    const firstEntryVotesRead = stored && appEntry === undefined && !isRecord(inForceFields[key]) && changed.readable !== false;
+    for (const cell of FIELD_CELLS as ('readable' | 'editable')[]) {
+      if (want[cell] && !nowValues[cell]) widened.push({ kind: 'field', target: key, cell, from: false, to: true });
+      else if (cell === 'readable' && firstEntryVotesRead) widened.push({ kind: 'field', target: key, cell, from: undefined, to: true });
+    }
+    if (!stored) continue;
     const object = key.slice(0, key.indexOf('.'));
     if (appEntry === undefined && !Object.prototype.hasOwnProperty.call(appObjects, object) && hasPlatformObjectPrefix(object)) {
       return refusal('platform_object', `fields.${key}`,
