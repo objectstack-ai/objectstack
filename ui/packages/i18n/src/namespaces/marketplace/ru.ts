@@ -218,6 +218,16 @@ const ru = {
       // objectstack#41380 — the open install's elapsed time, and another environment's served reading after it.
       progressElapsed: "Прошло: {{time}}",
       progressSlow: "Установка может занять некоторое время. Не закрывайте эту страницу — она обновится, когда установка завершится.",
+      progressStep: "Шаг {{step}} из {{total}}: {{phase}}",
+      progressPhase: {
+        fetch: "Получение пакета",
+        check: "Проверка пакета",
+        register: "Регистрация пакета",
+        copy: "Копирование пакета",
+        migrate: "Обновление базы данных",
+        seed: "Загрузка примеров данных",
+        finish: "Завершение",
+      },
       servedPending: "Установлено. Ожидание загрузки в среде…",
       servedLive: "Работает. Откройте среду, чтобы увидеть новое приложение.",
       servedFailed: "Установлено, но среде не удалось его загрузить.",

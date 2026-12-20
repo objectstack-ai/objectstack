@@ -92,7 +92,7 @@ import {
     type IndexMigrationLogger,
     type PartialIndexStatus,
 } from './partial-index-probe.js';
-import { catalogFamilyOf, normalizeRows, readTablePresence } from './read-probe.js';
+import { buildIndexPresenceSql, catalogFamilyOf, normalizeRows, readIndexPresence, readTablePresence } from './read-probe.js';
 
 /** The one table this migration touches. */
 export const ACTIVATION_LEDGER_TABLE = 'sys_metadata_activation';
@@ -158,8 +158,10 @@ export function buildActivationLedgerPackagelessMariaDbKeySql(): string {
 export function buildActivationLedgerPackagelessIndexSql(client?: string): string {
     const columns = ACTIVATION_LEDGER_PACKAGELESS_INDEX_COLUMNS;
     if (catalogFamilyOf(client) === 'mysql') {
-        // No `IF NOT EXISTS` for CREATE INDEX on MySQL: an existing index
-        // answers ER_DUP_KEYNAME, which the caller reads as "already there".
+        // No `IF NOT EXISTS` for CREATE INDEX on MySQL: the caller reads the
+        // catalog first ({@link buildActivationLedgerPackagelessIndexPresenceSql}),
+        // and an index built between that read and this statement answers
+        // ER_DUP_KEYNAME, which the caller reads as "already there".
         const digest = packagelessDigest();
         return (
             `CREATE UNIQUE INDEX ${ACTIVATION_LEDGER_PACKAGELESS_INDEX_NAME} ON ${ACTIVATION_LEDGER_TABLE} ` +
@@ -170,6 +172,17 @@ export function buildActivationLedgerPackagelessIndexSql(client?: string): strin
         `CREATE UNIQUE INDEX IF NOT EXISTS ${ACTIVATION_LEDGER_PACKAGELESS_INDEX_NAME} ` +
         `ON ${ACTIVATION_LEDGER_TABLE} (${columns.join(', ')}) WHERE ${ACTIVATION_LEDGER_PACKAGELESS_ROW_SCOPE}`
     );
+}
+
+/**
+ * The catalog statement that answers "does the index already stand on the
+ * table?" with no DDL: one row when an index of its name is on the table, none
+ * when not; `undefined` for a client `read-probe.ts` has no catalog arm for.
+ * The shared spelling (`buildIndexPresenceSql`), so this migration and its
+ * siblings read the catalog one way.
+ */
+export function buildActivationLedgerPackagelessIndexPresenceSql(client?: string): string | undefined {
+    return buildIndexPresenceSql(ACTIVATION_LEDGER_TABLE, ACTIVATION_LEDGER_PACKAGELESS_INDEX_NAME, client);
 }
 
 /** The fallback "is this table here?" statement, for a dialect `read-probe.ts` has no catalog arm for. */
@@ -253,7 +266,9 @@ async function buildOnMariaDb(exec: IndexExec): Promise<void> {
 /**
  * Ensure the package-less one-row index (module doc).
  *
- * Idempotent: an existing index is left as it is. Best-effort by design — a
+ * Idempotent: an existing index is left as it is — on the MySQL family found
+ * by a catalog read before any DDL (`readIndexPresence`), so a later boot
+ * sends no statement the server refuses. Best-effort by design — a
  * boot never fails because the index could not be built, so every branch
  * returns a status instead of throwing, and every branch that leaves the
  * guarantee unenforced says so at `error`.
@@ -281,6 +296,27 @@ export async function ensureActivationLedgerPackagelessIndex(
             presence.detail ?? '',
         );
         return { status: 'failed', detail: presence.detail };
+    }
+
+    // The MySQL family has no CREATE INDEX IF NOT EXISTS, so a build at the
+    // standing name is a statement the server refuses (ER_DUP_KEYNAME; on
+    // MariaDB ER_DUP_FIELDNAME, then ER_DUP_KEYNAME), and the driver writes
+    // every refused raw statement to the log as a DATABASE_ERROR line: one per
+    // boot after the first, for an index that is in place. So the catalog is
+    // read first and an index that stands is left as it is with no statement.
+    // 'unknown' is never read as present: the build then runs as before, and
+    // the ER_DUP_KEYNAME absorb below stays the answer to a race. PostgreSQL
+    // and SQLite build with IF NOT EXISTS, which nothing refuses, and keep
+    // their path unchanged.
+    if (
+        catalogFamilyOf(opts.client) === 'mysql' &&
+        (await readIndexPresence(exec, {
+            table: ACTIVATION_LEDGER_TABLE,
+            index: ACTIVATION_LEDGER_PACKAGELESS_INDEX_NAME,
+            client: opts.client,
+        })) === 'present'
+    ) {
+        return { status: 'created' };
     }
 
     // Rows that already collide are read BEFORE the build, never learned from

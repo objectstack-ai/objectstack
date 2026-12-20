@@ -1237,8 +1237,12 @@ options: { 'Direct Mail': '直邮' }  // ❌ keyed by the label — never resolv
 options: { 'direct-mail': '直邮' }  // ❌ a variant spelling of the value
 ```
 
-`packages` keys are held to the manifest id grammar at parse and are not
-resolved against the artifact's manifests here. Their coverage is a separate
+`packages` keys are held to the manifest id grammar at parse, and a key that is
+neither the stack's own `manifest.id`, a composed package's `manifest.id`, nor
+a platform package's id (`com.objectstack.…`) is reported as a **warning**,
+`translation-package-key-unknown`, with the closest declared id: a row for a
+package installed beside the stack is read too, so these commands cannot tell
+it from a typo. Their coverage is a separate
 report: `os i18n extract` scaffolds `packages.{id}.name` / `.description` for
 the stack's manifest and every composed package. `os i18n check` lists a
 missing one by its key, and `os lint --i18n-strict` as `i18n/missing-package`

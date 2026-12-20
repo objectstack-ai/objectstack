@@ -212,7 +212,7 @@ const STORE: Record<string, any[]> = {
     queue: [{ name: 'intake', label: 'Intake', members: [{ type: 'position', value: 'sales_rep' }] }],
     // [#41796] A position's adjustment reaches objects through the sets it names.
     position_extension: [{ name: 'sales_rep', extend: 'sales_rep', addSets: [{ name: 'crm_sales_user' }], removeSets: [] }],
-    // [#41797] A set's adjustment names objects in its own `objects` keys (unruled for `?object=`).
+    // [#41797, #42067] A set's adjustment names objects in its own `objects` keys (`?object=` reads them, as on `permission`).
     permission_extension: [
         { name: 'crm_sales_user', extend: 'crm_sales_user', package: 'com.example.crm', objects: { lead: { allowExport: false } } },
         { name: 'crm_viewer', extend: 'crm_viewer', package: 'com.example.crm', objects: { account: { allowRead: true } } },
@@ -643,7 +643,7 @@ const TYPE_CELLS: readonly string[] = [
     'tool', 'webhook', 'hook', 'agent', 'analytics_cube', 'package', 'queue', 'translation', 'field', 'job', 'skill',
     // [#41796] Unruled: a position's adjustment names the sets it distributes (ADR-0168 D3.2).
     'position_extension', 'position_extensions',
-    // [#41797] Unruled: an adjustment's `objects` keys, or its set's (ADR-0168 D3.3).
+    // [#41797, #42067] Read by its own `objects` keys, as `permission` is (ADR-0168 D3.3).
     'permission_extension', 'permission_extensions',
     // [#20408] A segment that names no metadata type: `RestServer` refuses it
     // (`refuseUnknownMetaListType`) rather than listing an empty collection.

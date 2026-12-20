@@ -23,6 +23,8 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The permission loader's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
@@ -132,7 +134,10 @@ async function boot(installLocal: boolean) {
         return answer(200, { success: true, data: { manifest: { id: PKG, namespace: 'crm', version: '5.0.0', type: 'app', name: 'CRM' }, version: '5.0.0', version_id: 'ver_5' } });
       }
       if (path === LOCAL_INSTALL_PATH && method === 'POST') {
-        localPosts.push(JSON.parse(init?.body ?? '{}'));
+        // objectstack#40908 — each local install sends a fresh `progressId` (pinned in
+        // MarketplacePackagePage.installProgress-41380); these pins read the rest of the body.
+        const { progressId: _progressId, ...sent } = JSON.parse(init?.body ?? '{}');
+        localPosts.push(sent);
         const next = installs.shift() ?? { status: 200, body: { success: true, data: MANAGED_ANSWER } };
         return answer(next.status, next.body);
       }

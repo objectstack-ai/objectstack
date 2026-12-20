@@ -410,3 +410,72 @@ export async function readColumnPresence(
   if (!isResultSet(result)) return 'unknown';
   return normalizeRows(result).length > 0 ? 'present' : 'absent';
 }
+
+/**
+ * The catalog statement that answers "does this table carry an index of this
+ * name?" WITHOUT raising and with no DDL, or `undefined` when none can be
+ * compiled (the same dialect families as {@link buildTablePresenceSql}, and
+ * the same identifier rule for both names).
+ *
+ * Each arm returns one row when an index of the name is on the table and ZERO
+ * rows when it is not, or when the table itself is not there. Each resolves
+ * the table the way the unqualified DDL does: SQLite's connection catalog,
+ * PostgreSQL's search path (`to_regclass`), the MySQL family's connected
+ * schema (`DATABASE()`), whose `statistics` lists a functional key part and
+ * MariaDB's key over an INVISIBLE carrier column alike. Exported for the pins
+ * and for the CLI plan, which reads each runtime index migration's own
+ * statement.
+ */
+export function buildIndexPresenceSql(table: string, index: string, client?: string): string | undefined {
+  if (!isProbeableTableName(table) || !isProbeableTableName(index)) return undefined;
+  switch (catalogFamilyOf(client)) {
+    case 'sqlite':
+      return `SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = '${index}' AND tbl_name = '${table}'`;
+    case 'postgres':
+      return (
+        `SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid ` +
+        `WHERE i.indrelid = to_regclass('"${table}"') AND c.relname = '${index}'`
+      );
+    case 'mysql':
+      return (
+        `SELECT 1 FROM information_schema.statistics ` +
+        `WHERE table_schema = DATABASE() AND table_name = '${table}' AND index_name = '${index}'`
+      );
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * Ask whether an index already stands, before any DDL that would build it.
+ *
+ * Why a runtime index migration reads it first: the MySQL family has no
+ * `CREATE INDEX IF NOT EXISTS`, so a build at a standing name is a statement
+ * the server refuses (ER_DUP_KEYNAME, or ER_DUP_FIELDNAME for MariaDB's
+ * carrier column), and `driver-sql` writes every refused raw statement to the
+ * log as a `DATABASE_ERROR` line, once per boot; and PostgreSQL's
+ * `CREATE UNIQUE INDEX IF NOT EXISTS` takes the table's SHARE lock before it
+ * finds the name taken. A pass that finds the index sends none of it.
+ *
+ * - `'present'` / `'absent'`: the catalog ANSWERED.
+ * - `'unknown'`: no catalog statement for this client, a refused read, or no
+ *   result set. ⛔ Never read as present (the fence in this module's header):
+ *   the caller then builds exactly as it did before it asked, idempotent and
+ *   reporting its own failure, so the read only ever spares a statement and
+ *   never decides that a build may be skipped.
+ */
+export async function readIndexPresence(
+  exec: ReadProbeExec,
+  probe: { table: string; index: string; client?: string },
+): Promise<'present' | 'absent' | 'unknown'> {
+  const sql = buildIndexPresenceSql(probe.table, probe.index, probe.client);
+  if (sql === undefined) return 'unknown';
+  let result: unknown;
+  try {
+    result = await exec(sql);
+  } catch {
+    return 'unknown';
+  }
+  if (!isResultSet(result)) return 'unknown';
+  return normalizeRows(result).length > 0 ? 'present' : 'absent';
+}
