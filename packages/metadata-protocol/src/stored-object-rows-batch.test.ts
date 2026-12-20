@@ -7,7 +7,13 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyConversionsToStoredItem, type ConversionTodoNotice } from '@objectstack/spec';
-import { servedFromStoredBatch, storedObjectRowsBatch, withStoredBatch } from './stored-object-rows-batch.js';
+import {
+  servedFromStoredBatch,
+  storedBatchPassPendingRefusal,
+  storedKeysAwaitingBatchPass,
+  storedObjectRowsBatch,
+  withStoredBatch,
+} from './stored-object-rows-batch.js';
 
 const LINES = { key: 'lines', label: 'Lines', relatedList: 'sb_order_line' };
 const parent = (fieldGroups: unknown[]) => ({ name: 'sb_order', label: 'Order', fields: {}, fieldGroups });
@@ -56,7 +62,7 @@ describe('storedObjectRowsBatch', () => {
     const lines = (console.warn as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((c) => String(c[0]));
     expect(lines.length).toBeGreaterThan(0);
     for (const line of lines) {
-      expect(line).toContain('run "os migrate meta --stored --apply" to persist it on both');
+      expect(line).toContain('run "os migrate meta --stored --apply" over every type (no --type) to persist it on both');
       expect(line).not.toContain('Studio edit → save');
     }
   });
@@ -242,5 +248,41 @@ describe('storedObjectRowsBatch — stored page rows beside the object rows (#41
       'pages[0].elsewhere',
       'pages[0].regions[0].components[0].properties.details[1].totalField',
     ]);
+  });
+});
+
+describe('storedKeysAwaitingBatchPass — the keys only the stored pass can place (#42392)', () => {
+  it('lists each moved key of a relationship field whose parent is another row, and nothing else', () => {
+    const titled = { ...CHILD, fields: { ...CHILD.fields, order: { ...CHILD.fields.order, relatedListTitle: 'Lines' } } };
+    expect(storedKeysAwaitingBatchPass(titled)).toEqual([
+      'fields.order.inlineEdit',
+      'fields.order.inlineColumns',
+      'fields.order.inlineAmountField',
+      'fields.order.relatedListTitle',
+    ]);
+  });
+
+  it('the other way: a canonical child, a non-relationship field, a self-relationship and a non-object answer nothing', () => {
+    expect(storedKeysAwaitingBatchPass({ ...CHILD, fields: { order: { type: 'master_detail', reference: 'sb_order' } } })).toEqual([]);
+    // The keys acted on nothing here: the pass deletes them as the read does.
+    expect(storedKeysAwaitingBatchPass({ ...CHILD, fields: { note: { type: 'text', inlineAmountField: 'amount' } } })).toEqual([]);
+    // The parent is the row itself: the read alone holds it and converts as the batch does.
+    expect(storedKeysAwaitingBatchPass({
+      name: 'sb_task',
+      label: 'Task',
+      fields: { parent_task: { type: 'lookup', reference: 'sb_task', inlineAmountField: 'hours' } },
+      fieldGroups: [{ key: 'subtasks', label: 'Subtasks', relatedList: 'sb_task.parent_task' }],
+    })).toEqual([]);
+    expect(storedKeysAwaitingBatchPass(undefined)).toEqual([]);
+    expect(storedKeysAwaitingBatchPass({ name: 'x', fields: [] })).toEqual([]);
+  });
+
+  it('the refusal is the ADR-0112 409 of a conflict with the stored state, naming the keys and the whole pass', () => {
+    const err = storedBatchPassPendingRefusal('sb_order_line', 'active', ['fields.order.inlineAmountField']);
+    expect(err.code).toBe('RESOURCE_CONFLICT');
+    expect(err.status).toBe(409);
+    expect(err.details).toEqual({ paths: ['fields.order.inlineAmountField'], state: 'active' });
+    expect(err.message).toContain('fields.order.inlineAmountField');
+    expect(err.message).toContain('"os migrate meta --stored --apply" over every type (no --type) first');
   });
 });
