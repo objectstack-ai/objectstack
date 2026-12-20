@@ -104,6 +104,48 @@ function isUserContextWrite(context: any): boolean {
 }
 
 /**
+ * [#40712] The engine's own `set_null` referential clear, as the engine hands
+ * it on the operation (`OperationContext.referentialClear`, set by objectql's
+ * `update()` from its module-private referential-clear option and from
+ * nothing a caller or a hook's `ctx.api` write can carry). Ruling record
+ * 7879607008 (option A): deleting a row an operator may delete clears every
+ * optional lookup that points at it, and on an `engine-owned` table that
+ * clear is integrity maintenance, not the operator's write to that table —
+ * the same reading the #12597 ruling gave the object-level CRUD check.
+ *
+ * Admitted only when all hold:
+ *  - the verb is `update` (a cascade DELETE of child rows is data
+ *    destruction and stays refused, as #12597 left it; no insert);
+ *  - the bucket is `engine-owned`: an `append-only` row is never rewritten,
+ *    and a `synced` row is the source's, which the next pull rewrites;
+ *  - the patch writes that one lookup and nothing else (the row's own `id`,
+ *    the address a by-id write may carry, aside).
+ *
+ * ⛔ Never the `__referentialFieldClear` CONTEXT key: a write a hook issues
+ * through `ctx.api` during the cleanup inherits it, and must still meet this
+ * guard as the user write it is. FLS and RLS on the cleared row are
+ * untouched: they run after this guard, as #12597 left them.
+ */
+export interface EngineReferentialClear {
+  readonly id: string;
+  readonly field: string;
+}
+
+function isAdmittedReferentialClear(
+  bucket: string,
+  operation: string,
+  clear: EngineReferentialClear | undefined,
+  data: unknown,
+): boolean {
+  if (bucket !== 'engine-owned' || operation !== 'update' || !clear) return false;
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) return false;
+  const keys = Object.keys(data as Record<string, unknown>).filter((key) => key !== 'id');
+  if (keys.length !== 1 || keys[0] !== clear.field) return false;
+  const address = (data as Record<string, unknown>).id;
+  return address === undefined || String(address) === clear.id;
+}
+
+/**
  * Fail-closed on a user-context generic write to an engine-owned
  * `engine-owned`/`append-only`/`synced` object. No-op for: reads, non-engine-owned
  * buckets, system/context-less writes, and objects whose `userActions` open the
@@ -112,11 +154,15 @@ function isUserContextWrite(context: any): boolean {
  * @param schema     the registered schema (or undefined — unknown objects pass)
  * @param operation  the engine operation (`insert`/`update`/`delete`/…)
  * @param context    the operation execution context
+ * @param write      [#40712] the operation's engine-issued referential clear and
+ *                   its patch — see {@link isAdmittedReferentialClear}. Absent on
+ *                   every path but the engine middleware's own.
  */
 export function assertEngineOwnedWriteAllowed(
   schema: EngineOwnedSchemaLike | undefined | null,
   operation: string,
   context: any,
+  write?: { referentialClear?: EngineReferentialClear; data?: unknown },
 ): void {
   const bucket = schema?.managedBy;
   if (!bucket || !ENGINE_OWNED_BUCKETS.has(bucket)) return;
@@ -128,6 +174,8 @@ export function assertEngineOwnedWriteAllowed(
 
   const affordances = resolveCrudAffordances(schema as any);
   if (affordances[need]) return; // userActions opened it → writable set
+
+  if (isAdmittedReferentialClear(bucket, operation, write?.referentialClear, write?.data)) return;
 
   if (bucket === 'synced') {
     throw new PermissionDeniedError(

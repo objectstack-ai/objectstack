@@ -52,7 +52,7 @@ import {
     SqlHttpOutbox,
     signHttpBody,
 } from '@objectstack/service-messaging';
-import { SysWebhook } from './sys-webhook.object.js';
+import { SysWebhook, SysHttpDeliveryWebhookLink } from './sys-webhook.object.js';
 import { serializeHeaders } from './webhook-headers.js';
 import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
 import {
@@ -147,6 +147,8 @@ async function bootDeliveryPath(opts: { egress?: 'allow-loopback' | 'default'; o
     engine.registry.registerObject(sysSecretObject as any, 'test');
     engine.registry.registerObject(SysWebhook as any, 'test');
     engine.registry.registerObject(HttpDelivery as any, 'test');
+    // [#40712] The delivery → webhook lookup, as the plugin's manifest contributes it.
+    engine.registry.registerObjectExtension(SysHttpDeliveryWebhookLink as any, 'test');
     engine.setCryptoProvider(testCrypto());
     await engine.syncSchemas();
     await installDefaultOrganization(engine);
@@ -227,6 +229,8 @@ describe('[#40711] a test send goes through the outbox, the egress guard and the
             id: data.id,
             source: 'webhook',
             ref_id: id,
+            // [#40712] Linked to the webhook, so its record lists the test send.
+            webhook_id: id,
             label: 'webhook.test',
             event: 'webhook.test',
             dedup_key: `${WEBHOOK_TEST_DEDUP_PREFIX}test_1`,

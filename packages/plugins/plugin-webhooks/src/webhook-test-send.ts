@@ -265,6 +265,8 @@ export async function sendWebhookTest(input: WebhookTestSendInput): Promise<Webh
     const deliveryId = await messaging.enqueueHttp({
         source: 'webhook',
         refId: row.id,
+        // [#40712] A test send is listed on the webhook's record like its real deliveries.
+        webhookId: row.id,
         dedupKey: `${WEBHOOK_TEST_DEDUP_PREFIX}${testId}`,
         label: WEBHOOK_TEST_LABEL,
         url: String(row.url),
