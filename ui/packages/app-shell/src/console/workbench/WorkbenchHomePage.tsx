@@ -214,7 +214,8 @@ function WorkbenchHomeBlockSlot({ entry, data }: { entry: WorkbenchHomeBlockEntr
 }
 
 /**
- * A block an enterprise added to its home (objectstack#39891): any page
+ * A block an enterprise added to its home (objectstack#39891), in a card like
+ * the home's own blocks: any page
  * component — an announcement (`element:text`), a KPI (`element:number`), a
  * link (`element:button`) — drawn by the SDUI renderer, which evaluates its
  * `visibleWhen` and reads its data under the console's own providers, exactly
@@ -223,9 +224,15 @@ function WorkbenchHomeBlockSlot({ entry, data }: { entry: WorkbenchHomeBlockEntr
  */
 function WorkbenchHomePageComponent({ node }: { node: Record<string, unknown> }) {
   return (
+    // Framed like the home's own blocks (a card, as the start wizard is), so an
+    // added announcement or KPI is never loose text on the page.
     // `empty:hidden`: a component whose `visibleWhen` does not hold renders
-    // nothing, and its empty wrapper must not leave a gap in the column.
-    <div className="min-w-0 empty:hidden" data-testid="workbench-page-component" data-component-type={String(node.type)}>
+    // nothing, and its empty frame must neither show nor leave a gap.
+    <div
+      className="min-w-0 rounded-lg border bg-card px-4 py-3 empty:hidden"
+      data-testid="workbench-page-component"
+      data-component-type={String(node.type)}
+    >
       <SchemaRenderer schema={node as any} />
     </div>
   );
