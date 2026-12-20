@@ -368,7 +368,8 @@ describe('[#23072 · #26699] GET /meta/:type/:name/layers on the dispatcher: its
         const protocol = protocolDouble();
         const answer = await bootDispatcher({ protocol }).call('GET', `${ITEM}/layers`, { package: 'com.acme.mail' });
         expect(answer.status, JSON.stringify(answer.body)).toBe(200);
-        expect(protocol.getMetaItemLayered.mock.calls[0][0]).toEqual({ type: 'email_template', name: NAME, packageId: 'com.acme.mail' });
+        // [#42072] `userTextLocales` is server-stated off the caller's context (which names no locale here).
+        expect(protocol.getMetaItemLayered.mock.calls[0][0]).toEqual({ type: 'email_template', name: NAME, packageId: 'com.acme.mail', userTextLocales: [] });
     });
 
     it('[#26699] PRESERVATION — `?member=zh-CN` reaches `getMetaItemLayered` on both transports, with the package beside it', async () => {
@@ -376,7 +377,8 @@ describe('[#23072 · #26699] GET /meta/:type/:name/layers on the dispatcher: its
         const answer = await bootDispatcher({ protocol }).call('GET', `${ITEM}/layers`, { member: ['zh-CN'], package: 'com.acme.mail' });
         expect(answer.status, JSON.stringify(answer.body)).toBe(200);
         expect(answer.body?.data?.code).toEqual(MEMBERS['zh-CN']);
-        const expected = { type: 'email_template', name: NAME, packageId: 'com.acme.mail', member: 'zh-CN' };
+        // [#42072] …beside the caller's user-text locales, stated off its context on both transports.
+        const expected = { type: 'email_template', name: NAME, packageId: 'com.acme.mail', member: 'zh-CN', userTextLocales: [] };
         expect(protocol.getMetaItemLayered.mock.calls[0][0]).toEqual(expected);
 
         const restProtocol = protocolDouble();
@@ -499,5 +501,27 @@ describe('[#23072] PUT /meta/:type/:name on the dispatcher: its closed set is `p
         expect(protocol.saveMetaItem.mock.calls[0][0]).toMatchObject({
             type: 'email_template', name: NAME, item: ZH_BODY, packageId: 'com.acme.mail', mode: 'draft',
         });
+    });
+});
+
+describe('[#42072] the dispatcher states the caller\'s user-text locales on the active and layered reads, as RestServer does', () => {
+    const LOCALIZED = { ...AUTHOR, locale: 'zh-CN', workspaceLocale: 'en' };
+
+    it('the active item read and the layered read hand the ladder off the caller\'s context', async () => {
+        const protocol = protocolDouble();
+        const dispatcher = bootDispatcher({ protocol }, LOCALIZED);
+        expect((await dispatcher.call('GET', ITEM, { package: 'com.acme.mail' })).status).toBe(200);
+        expect((await dispatcher.call('GET', `${ITEM}/layers`, { package: 'com.acme.mail' })).status).toBe(200);
+
+        const ladder = protocol.getMetaItem.mock.calls.at(-1)![0].userTextLocales;
+        expect(ladder?.[0]).toMatch(/^zh/);
+        expect(protocol.getMetaItem.mock.calls.at(-1)![0].state).toBeUndefined();
+        expect(protocol.getMetaItemLayered.mock.calls[0][0].userTextLocales).toEqual(ladder);
+    });
+
+    it('control: a caller whose context names no locale hands an empty ladder', async () => {
+        const protocol = protocolDouble();
+        expect((await bootDispatcher({ protocol }).call('GET', ITEM, { package: 'com.acme.mail' })).status).toBe(200);
+        expect(protocol.getMetaItem.mock.calls.at(-1)![0].userTextLocales).toEqual([]);
     });
 });
