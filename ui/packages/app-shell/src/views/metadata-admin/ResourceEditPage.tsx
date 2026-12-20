@@ -1863,7 +1863,9 @@ function MetadataResourceEditPageImpl({
   // Remember the user's preferred inspector size so collapsing then
   // re-expanding restores it instead of leaving a sliver. react-resizable-
   // panels' built-in expand() returns to the size right before collapse
-  // which is often near 0, hence the explicit memory.
+  // which is often near 0, hence the explicit memory. The value is a
+  // PERCENT (the panel's `asPercentage`, stored as a bare number) and is
+  // handed to the panel as a `%` string, never as a number (pixels in v4).
   const lastInspectorSizeRef = React.useRef<number>(38);
   // Hydrate from localStorage on mount.
   React.useEffect(() => {
@@ -4037,7 +4039,10 @@ function MetadataResourceEditPageImpl({
                   className="flex-1 min-h-0 rounded-md border bg-background overflow-hidden"
                   id={`metadata-edit-${type}`}
                 >
-                  <ResizablePanel defaultSize={62} minSize={30}>
+                  {/* Sizes are `%` strings: v4 reads a bare number as PIXELS
+                      (see the resize() note above), which drew a 62 px / 22 px
+                      floor and squeezed the inspector at phone width. */}
+                  <ResizablePanel defaultSize="62%" minSize="30%">
                     <div className="relative h-full flex flex-col">
                       {/* Canvas toolbar — owns the design/preview toggle
                           and fullscreen affordance so designers can drive
@@ -4179,10 +4184,10 @@ function MetadataResourceEditPageImpl({
                   />
                   <ResizablePanel
                     panelRef={inspectorPanelRef}
-                    defaultSize={lastInspectorSizeRef.current}
-                    minSize={22}
+                    defaultSize={`${lastInspectorSizeRef.current}%`}
+                    minSize="22%"
                     collapsible
-                    collapsedSize={0}
+                    collapsedSize="0%"
                     onResize={(size) => {
                       const pct = size.asPercentage;
                       const collapsed = pct <= 0.5;

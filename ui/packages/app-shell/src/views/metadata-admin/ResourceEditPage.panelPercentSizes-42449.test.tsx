@@ -12,8 +12,10 @@
  *    number (`defaultSize`, `minSize`, `collapsedSize`) — 62 / 30 for the
  *    canvas, 38 / 22 / 0 for the inspector;
  *  - a size an author dragged earlier is stored as a bare number ("45") and is
- *    still read back as a PERCENT: the panel's imperative `resize` receives
- *    `'45%'`, never `45`;
+ *    still read back as a PERCENT: the inspector opens at `'45%'`, and any
+ *    imperative `resize` the page makes is handed a `%` string, never a number;
+ *  - hiding then showing the inspector resizes it to `'0%'` and back to the
+ *    stored `'45%'`;
  *  - CONTROL: an out-of-range stored value is ignored and the 38 % default
  *    stands.
  */
@@ -26,12 +28,19 @@ import '@objectstack/formula/formula-return';
 import '@objectstack/formula/eval-permissions';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 const PKG = 'com.example.showcase';
 
-const ITEM = { name: 'industry', label: 'Industry', options: [{ label: 'Robotics', value: 'robotics' }] };
+/** A page: a type with a canvas, so the item opens on the canvas / inspector split. */
+const ITEM = {
+  name: 'home',
+  label: 'Home',
+  type: 'home',
+  template: 'default',
+  regions: [{ name: 'main', components: [{ type: 'text', id: 'b1' }] }],
+};
 
 const client = {
   list: vi.fn(async () => []),
@@ -60,7 +69,7 @@ vi.mock('./useMetadata', async (importOriginal) => ({
     loading: false,
     error: null,
     entries: [
-      { type: 'picklist', label: 'Picklist', domain: 'data', allowEnvironmentOverlay: false, allowRuntimeCreate: true },
+      { type: 'page', name: 'page', label: 'Page', domain: 'ui', allowEnvironmentOverlay: false, allowRuntimeCreate: true },
     ],
   }),
 }));
@@ -100,14 +109,20 @@ vi.mock('@object-ui/components', async (importOriginal) => {
 });
 
 import { MetadataResourceEditPage } from './ResourceEditPage';
+import { registerMetadataPreview, getMetadataPreview } from './preview-registry';
+import { t } from './i18n';
+
+/** Canvas stand-in: the split is what is under test, not the page canvas. */
+const StubPageCanvas = () => <div data-testid="stub-canvas" />;
+const realPagePreview = getMetadataPreview('page');
 
 const SIZE_PROPS = ['defaultSize', 'minSize', 'maxSize', 'collapsedSize'] as const;
 
 function openItem() {
   render(
-    <MemoryRouter initialEntries={[`/metadata/picklist/industry?package=${PKG}`]}>
+    <MemoryRouter initialEntries={[`/metadata/page/home?package=${PKG}`]}>
       <Routes>
-        <Route path="/metadata/:type/:name" element={<MetadataResourceEditPage type="picklist" name="industry" />} />
+        <Route path="/metadata/:type/:name" element={<MetadataResourceEditPage type="page" name="home" />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -124,18 +139,20 @@ beforeEach(() => {
   panelProps.length = 0;
   resizeCalls.length = 0;
   window.localStorage.clear();
+  registerMetadataPreview('page', StubPageCanvas as never);
 });
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   window.localStorage.clear();
+  if (realPagePreview) registerMetadataPreview('page', realPagePreview);
 });
 
 describe('the item editor sizes its canvas / inspector split in percent (objectstack#42449)', () => {
   it('every size prop on both panels is a `%` string, never a number (v4 reads a number as pixels)', async () => {
     openItem();
-    await screen.findAllByTestId('resizable-panel');
+    await screen.findByTestId('stub-canvas');
     expect(panelProps.length).toBeGreaterThan(0);
     for (const props of panelProps) {
       for (const key of SIZE_PROPS) {
@@ -155,18 +172,27 @@ describe('the item editor sizes its canvas / inspector split in percent (objects
   it('a stored inspector size (a bare number) is read back as a percent', async () => {
     window.localStorage.setItem('metadata-edit:inspector-size', '45');
     openItem();
-    await screen.findAllByTestId('resizable-panel');
-    expect(resizeCalls).toContain('45%');
-    expect(resizeCalls.every((size) => typeof size === 'string')).toBe(true);
+    await screen.findByTestId('stub-canvas');
     expect(latestPanels().inspector.defaultSize).toBe('45%');
+    expect(resizeCalls.every((size) => typeof size === 'string' && size.endsWith('%'))).toBe(true);
   });
 
   it('CONTROL: an out-of-range stored size is ignored and the 38 % default stands', async () => {
     window.localStorage.setItem('metadata-edit:inspector-size', '5');
     openItem();
-    await screen.findAllByTestId('resizable-panel');
-    expect(resizeCalls).not.toContain('5%');
-    expect(resizeCalls).toContain('38%');
+    await screen.findByTestId('stub-canvas');
     expect(latestPanels().inspector.defaultSize).toBe('38%');
+    expect(resizeCalls).not.toContain('5%');
+  });
+
+  it('hiding then showing the inspector resizes it to 0 % and back to the stored percent', async () => {
+    window.localStorage.setItem('metadata-edit:inspector-size', '45');
+    openItem();
+    await screen.findByTestId('stub-canvas');
+    fireEvent.click(screen.getByTitle(new RegExp(`^${t('engine.edit.hideInspector', 'en-US')}`)));
+    await waitFor(() => expect(resizeCalls).toContain('0%'));
+    fireEvent.click(screen.getByTitle(new RegExp(`^${t('engine.edit.showInspector', 'en-US')}`)));
+    await waitFor(() => expect(resizeCalls.at(-1)).toBe('45%'));
+    expect(resizeCalls.every((size) => typeof size === 'string')).toBe(true);
   });
 });
