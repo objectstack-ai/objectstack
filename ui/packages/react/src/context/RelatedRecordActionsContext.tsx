@@ -214,6 +214,22 @@ export interface RelatedRecordActionsValue {
    */
   openRecord?: (objectName: string, recordId: string | number) => void;
   /**
+   * objectstack#42428 — the reader is about to open the record
+   * {@link recordHref} addresses: the host may start what that open reads
+   * before the click lands. A renderer calls it from the anchor it draws for
+   * {@link recordHref}, with the intent the pointer shows:
+   *
+   * - `'press'` — a primary pointer went down on the anchor; the click that
+   *   follows opens the record;
+   * - `'hover'` — a mouse came to rest on it (the host decides how long a rest
+   *   counts and how many hovers it answers at once);
+   * - `'leave'` — that mouse left it again before a press.
+   *
+   * Advisory and fire-and-forget: it opens nothing, and a host may ignore any
+   * call. Absent, nothing is started before the click.
+   */
+  anticipateRecordOpen?: (objectName: string, recordId: string | number, intent: 'press' | 'hover' | 'leave') => void;
+  /**
    * The host's list-page URL for an object it can route to, optionally opened
    * on one of the object's saved views (objectui#12703). The list-side twin of
    * {@link recordHref}: a renderer that shows a few of an object's records (the

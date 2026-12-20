@@ -80,6 +80,11 @@ const NO_RELATED_HANDLERS: RelatedRecordHandlers = Object.freeze({});
  * cannot leave a stale base behind — the same freshness rule the bridge's
  * builder documents for its `?from=` trail.
  *
+ * `anticipateOpen` (objectstack#42428) is told when a pointer presses or
+ * rests on a link to one of the listed object's own records, the records
+ * `openRecord` opens a page for; a record it opens nothing for, or one of
+ * another object, tells it nothing.
+ *
  * Exported for the pin test.
  */
 export function listRecordActionsValue(
@@ -87,6 +92,7 @@ export function listRecordActionsValue(
     openRecordPage: (recordId: string | number) => void,
     getPathname: () => string = () => window.location.pathname,
     routes?: ListRecordRoutes,
+    anticipateOpen?: (recordId: string, intent: 'press' | 'hover' | 'leave') => void,
 ): RelatedRecordActionsValue {
     const hasId = (recordId: string | number) => recordId != null && recordId !== '';
     const routable = routes ? routableObjectNames(routes.objects, routes.perms) : null;
@@ -113,6 +119,13 @@ export function listRecordActionsValue(
             const path = otherRecordPath(targetObjectName, recordId);
             if (path !== null) routes?.navigate(path);
         },
+        ...(anticipateOpen
+            ? {
+                anticipateRecordOpen: (targetObjectName: string, recordId: string | number, intent: 'press' | 'hover' | 'leave') => {
+                    if (targetObjectName === objectName && ownServed && hasId(recordId)) anticipateOpen(String(recordId), intent);
+                },
+            }
+            : {}),
     };
 }
 
