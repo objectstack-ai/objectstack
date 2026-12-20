@@ -40,14 +40,26 @@
  *   in (the door's ledger entry) or, without one, the registry's own record of
  *   the package.
  *
- * ## Not yet: the access adjustments
+ * ## The access adjustments: listed, never part of the delta
  *
  * The boot report's item 6 (the customer's access adjustments, ADR-0168 D2) is
- * left unread here, in both runs: the door enumerates the report's other
- * classes itself, so a class it does not describe would be confirmed by a
- * token while the refusal lists no finding. The upgrade plan already lists
- * them before the upgrade; the door's half, and its acknowledgement of the
- * fail-open classes, land with the door.
+ * left out of both runs above, so it never enters the delta or its token. It
+ * is read once, on its own ({@link readDoorAdjustments}): every adjustment row
+ * of the package's pair, each cell judged against the INCOMING body, with the
+ * previous body as the installed version — the classification the upgrade
+ * plan reads (`classifyAccessAdjustments`, `@objectstack/core`), so the door
+ * lists what the plan lists, `vendor_added_set` included. It answers every
+ * standing adjustment, not only those this upgrade moved, the fail-open
+ * classes (`orphan_tightening_lost`, `in_force_wider_than_app`) first, each
+ * with its sentence ({@link DoorAccessAdjustment}); `null` when the rows could
+ * not be read, never "none".
+ *
+ * Listing them asks for nothing: no adjustment makes the answer `findings`,
+ * and none is in `findingSet`. The acknowledgement the fail-open classes need
+ * is a separate decision; its seam is here — the subset to acknowledge is
+ * read off these findings (`requiresAcknowledgement`, and `appValueBefore`
+ * where only the cells this upgrade moved are asked), and joins the delta and
+ * its token when that gate is built.
  *
  * ## What it does not do
  *
@@ -55,8 +67,18 @@
  * happen is `stopped`, never "no finding".
  */
 
-import { createSecurityCatalogReader, type SecurityCatalogEntry, type SecurityCatalogReader } from '@objectstack/core';
 import {
+  appAccessSideOf,
+  classifyAccessAdjustments,
+  createSecurityCatalogReader,
+  readAccessAdjustmentRows,
+  type AccessAdjustmentFinding,
+  type AccessAdjustmentRegistry,
+  type SecurityCatalogEntry,
+  type SecurityCatalogReader,
+} from '@objectstack/core';
+import {
+  accessAdjustmentSentence,
   accessUpgradeDedupKey,
   collectAccessUpgradeFindings,
   hasAccessUpgradeFindings,
@@ -80,10 +102,14 @@ export interface AccessUpgradeCheckRequest {
   previousManifest?: unknown;
 }
 
+/** One access adjustment as the door lists it: the finding, and the sentence that says it. */
+export type DoorAccessAdjustment = AccessAdjustmentFinding & { describe: string };
+
 export type AccessUpgradeCheckResult =
-  | { outcome: 'clean' }
+  /** `adjustments`: every standing adjustment of the package's pair; `null` when they could not be read. */
+  | { outcome: 'clean'; adjustments: DoorAccessAdjustment[] | null }
   /** `findings` holds only what this upgrade would create; `findingSet` is its digest. */
-  | { outcome: 'findings'; findings: AccessUpgradeReport; findingSet: string }
+  | { outcome: 'findings'; findings: AccessUpgradeReport; findingSet: string; adjustments: DoorAccessAdjustment[] | null }
   | { outcome: 'stopped'; stop: AccessUpgradeReportStop | 'unbound'; reading: string; error?: string };
 
 /** The service the door reaches. */
@@ -252,6 +278,38 @@ function registeredManifest(engine: AccessUpgradeCheckEngine, packageId: string)
   return typeof registry?.getPackage === 'function' ? registry.getPackage(packageId)?.manifest : undefined;
 }
 
+/** The information line for a set the app adds to an adjusted position (S32); the boot notice carries no such line. */
+function vendorAddedSetSentence(f: AccessAdjustmentFinding): string {
+  return `Position '${f.name}': the app adds the permission set ${f.set ?? ''} to it, and it is in force beside your `
+    + 'adjustment. No action is needed.';
+}
+
+/**
+ * The package's pair's adjustment rows, each judged against `incoming`, with
+ * `previous` as the installed version (module doc). `null` when the registry
+ * reads no rows or the read threw: an unread row is never "no adjustment".
+ */
+function readDoorAdjustments(
+  engine: AccessUpgradeCheckEngine,
+  packageId: string,
+  incoming: unknown,
+  previous: unknown,
+): DoorAccessAdjustment[] | null {
+  const registry = engine.registry as Partial<AccessAdjustmentRegistry> | undefined;
+  if (typeof registry?.listItems !== 'function') return null;
+  try {
+    const rows = readAccessAdjustmentRows(registry as AccessAdjustmentRegistry, [packageId]);
+    const current = appAccessSideOf(incoming);
+    const before = previous === undefined ? undefined : appAccessSideOf(previous);
+    return classifyAccessAdjustments(rows, { current: () => current, previous: () => before }).map((f) => ({
+      ...f,
+      describe: f.class === 'vendor_added_set' ? vendorAddedSetSentence(f) : accessAdjustmentSentence(f),
+    }));
+  } catch {
+    return null;
+  }
+}
+
 const stoppedBy = (report: AccessUpgradeReport): AccessUpgradeCheckResult => ({
   outcome: 'stopped',
   stop: report.stopped as AccessUpgradeReportStop,
@@ -289,8 +347,9 @@ export function createAccessUpgradeCheck(sources: AccessUpgradeCheckSources): Ac
       });
       if (after.stopped) return stoppedBy(after);
       const delta = accessUpgradeDelta(before, after);
-      if (!hasAccessUpgradeFindings(delta)) return { outcome: 'clean' };
-      return { outcome: 'findings', findings: delta, findingSet: accessUpgradeDedupKey(delta) };
+      const adjustments = readDoorAdjustments(engine, request.packageId, request.manifest, previous);
+      if (!hasAccessUpgradeFindings(delta)) return { outcome: 'clean', adjustments };
+      return { outcome: 'findings', findings: delta, findingSet: accessUpgradeDedupKey(delta), adjustments };
     },
   };
 }

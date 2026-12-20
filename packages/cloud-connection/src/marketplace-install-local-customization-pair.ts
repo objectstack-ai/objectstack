@@ -62,6 +62,18 @@
  * table does not classify — is refused before anything is written, naming
  * each key: an export of a pair never writes one, and dropping it would be the
  * silent partial install this door exists to refuse.
+ *
+ * ## What an install replaces (ADR-0168 D2; read, measured on the save door)
+ *
+ * Not the pair wholesale: an item the pair holds that the body does not carry
+ * is left as it is. But each item the body carries is saved whole over the
+ * pair's row of the same name — an `object_extension` write REPLACES the
+ * pair's stored extension of its target (the authoring gate's own reading),
+ * never merges into it. So an object extension in the body drops an access
+ * adjustment the pair's row holds (its `sharingModel`) when the body's row
+ * does not carry the same value. {@link pairReplacedAdjustments} names each
+ * one before anything is written; the door logs them and lists them in its
+ * answer. The two other adjustment rows never travel here (refused above).
  */
 
 import {
@@ -72,6 +84,7 @@ import {
 import { pluralToSingular } from '@objectstack/spec/shared';
 import { ITEM_KEY_DISCRIMINATORS, itemDiscriminator } from '@objectstack/metadata-core';
 import { ASSEMBLED_VIEW_ITEMS_KEY, deriveViewContainerObject, isAggregatedViewContainer } from '@objectstack/spec/ui';
+import { CUSTOM_ACCESS_KEYS } from '@objectstack/spec/data';
 
 /**
  * The collection a pair's object extensions travel in, and the metadata type
@@ -257,4 +270,45 @@ export function planCustomizationPairInstall(
     if (problems.length > 0) return { ok: false, problems };
     ranked.sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || a.rank[2] - b.rank[2]);
     return { ok: true, items: ranked.map(({ rank: _rank, ...entry }) => entry), carriesSeedData };
+}
+
+/** An access adjustment the pair holds that an item of the body replaces with a different value. */
+export interface PairReplacedAdjustment {
+    readonly type: typeof PAIR_OBJECT_EXTENSION_TYPE;
+    /** The object the row extends. */
+    readonly name: string;
+    /** Each access key whose value changes: the pair's value now, and the body's (`undefined`: the body drops it). */
+    readonly changes: ReadonlyArray<{ readonly key: string; readonly held: unknown; readonly incoming: unknown }>;
+}
+
+/**
+ * The access adjustments an install of `items` would replace (module doc,
+ * "What an install replaces"): each `object_extension` item whose target the
+ * pair already extends with a different value of an access key. `held`
+ * answers the pair's stored extension of a target, `undefined` when it holds
+ * none. Pure.
+ */
+export function pairReplacedAdjustments(
+    items: readonly PairInstallItem[],
+    held: (target: string) => Record<string, unknown> | undefined,
+): PairReplacedAdjustment[] {
+    const out: PairReplacedAdjustment[] = [];
+    for (const entry of items) {
+        if (entry.type !== PAIR_OBJECT_EXTENSION_TYPE) continue;
+        const row = held(entry.name);
+        if (!isPlainRecord(row)) continue;
+        const changes = CUSTOM_ACCESS_KEYS
+            .filter((key) => row[key] !== undefined && row[key] !== null && row[key] !== entry.item[key])
+            .map((key) => ({ key, held: row[key], incoming: entry.item[key] }));
+        if (changes.length > 0) out.push({ type: PAIR_OBJECT_EXTENSION_TYPE, name: entry.name, changes });
+    }
+    return out;
+}
+
+/** One sentence naming every replaced adjustment, for the door's log line and answer note. */
+export function pairReplacedAdjustmentsSentence(pairId: string, replaced: readonly PairReplacedAdjustment[]): string {
+    const listed = replaced.map((r) => `object '${r.name}' (${r.changes.map((c) => `${c.key} ${String(c.held)} → `
+        + `${c.incoming === undefined || c.incoming === null ? 'not set' : String(c.incoming)}`).join(', ')})`);
+    return `The install replaces ${replaced.length} access adjustment(s) '${pairId}' holds here with the package's: `
+        + `${listed.join('; ')}. The package's row is saved whole over the one held here; review the result in Setup.`;
 }

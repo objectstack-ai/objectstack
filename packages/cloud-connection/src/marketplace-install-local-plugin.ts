@@ -140,7 +140,11 @@
  *          with `confirmAccessUpgrade: <token>` installs, and records the
  *          confirmation in the ledger entry. A check that could not read
  *          answers `503 SERVICE_UNAVAILABLE`. Under a wall only the operator
- *          reaches this step (ADR-0131 D12 items 7–8).
+ *          reaches this step (ADR-0131 D12 items 7–8). [ADR-0168 D2, D4] The
+ *          same check lists the customer's access adjustments the upgrade
+ *          meets, every standing one with the fail-open classes first, in the
+ *          refusal's `details.adjustments` and the answer's
+ *          `accessAdjustments`; listed, never part of the confirmation.
  *
  *          [epic cloud#3652 D3, #30885] After that check, a field rename the
  *          package declares (`renamedFrom`) is read against the physical
@@ -382,7 +386,13 @@ import {
     type SeedOwnerStampInput,
     type SeedOwnerStampResult,
 } from './marketplace-install-local-seed-owner.js';
-import { planCustomizationPairInstall, type PairInstallItem, type PairInstallSubject } from './marketplace-install-local-customization-pair.js';
+import {
+    pairReplacedAdjustments,
+    pairReplacedAdjustmentsSentence,
+    planCustomizationPairInstall,
+    type PairInstallItem,
+    type PairInstallSubject,
+} from './marketplace-install-local-customization-pair.js';
 import {
     INSTALL_RENAME_PLANNER_SERVICE,
     carryInstallDeclaredRenames,
@@ -816,10 +826,11 @@ type AccessFinding = Record<string, any>;
 
 /** The check's answer, as this door reads it (`access-upgrade-check.ts` declares it). */
 type AccessUpgradeCheckAnswer =
-    | { outcome: 'clean' }
+    | { outcome: 'clean'; adjustments?: AccessFinding[] | null }
     | {
         outcome: 'findings';
         findingSet: string;
+        adjustments?: AccessFinding[] | null;
         findings: {
             orphans: AccessFinding[];
             reEnablements: AccessFinding[];
@@ -4067,10 +4078,12 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //     admission's: under a wall, the operator alone (the D12 refusal
         //     above); under `single`, a `manage_metadata` holder.
         let accessUpgradeConfirmation: InstalledEntry['accessUpgradeConfirmation'];
+        let accessAdjustments: AccessFinding[] | null | undefined;
         if (conflict === 'marketplace') {
             const access = await this.evaluateAccessUpgradeGate(ctx, manifestId, converted, previousEntry, body, userId);
             if (access.refusal) return c.json(access.refusal.body, access.refusal.status);
             accessUpgradeConfirmation = access.confirmation;
+            accessAdjustments = access.adjustments;
         }
 
         // 2c″. [epic cloud#3652 D3 「写进清单 renamedFrom」, #30885] ⭐ A DECLARED
@@ -4495,6 +4508,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 // the object, its table, the old key and the new. Omitted when
                 // none was, so that answer's key set is unchanged.
                 ...(renamesCarried.length > 0 ? { renamesCarried } : {}),
+                // [ADR-0168 D2, D4] The customer's access adjustments this
+                // upgrade met (step 2c), the fail-open classes first; `null`
+                // when they could not be read. Omitted when there are none,
+                // so that answer's key set is unchanged.
+                ...(accessAdjustments !== undefined ? { accessAdjustments } : {}),
                 // [#35390] Each stored computed field whose existing rows step
                 // 4d filled, or did not finish filling — the metadata doors'
                 // `advisories`, same rule ids and element shape. Omitted when
@@ -5412,6 +5430,13 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *   is the confirmation of the findings it names: one that no longer
      *   matches (the findings changed since it was issued) is refused again
      *   with the fresh set, and a bare `true` confirms nothing.
+     *
+     * [ADR-0168 D2, D4] Either way the check lists the customer's access
+     * adjustments the upgrade meets — every standing one, the fail-open
+     * classes first, each with its sentence — as `adjustments` (`null`: they
+     * could not be read). The refusal carries them in `details.adjustments`
+     * and the install's answer as `accessAdjustments`. They are listed, never
+     * confirmed: none makes a refusal and none is in the token.
      */
     private evaluateAccessUpgradeGate = async (
         ctx: PluginContext,
@@ -5423,6 +5448,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
     ): Promise<{
         refusal?: { body: Record<string, unknown>; status: 409 | 503 };
         confirmation?: InstalledEntry['accessUpgradeConfirmation'];
+        /** The access adjustments the check listed; absent when no check ran or it lists none. */
+        adjustments?: AccessFinding[] | null;
     }> => {
         let checker: AccessUpgradeCheckService | undefined;
         try { checker = ctx.getService<AccessUpgradeCheckService>(ACCESS_UPGRADE_CHECK_SERVICE); } catch { /* not composed */ }
@@ -5444,7 +5471,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         } catch (err: any) {
             answer = { outcome: 'stopped', reading: 'the access upgrade check', error: String(err?.message ?? err) };
         }
-        if (answer.outcome === 'clean') return {};
+        // An older security plugin sends no `adjustments`: nothing is listed.
+        const listed = answer.outcome !== 'stopped' && answer.adjustments !== undefined
+            && (answer.adjustments === null || answer.adjustments.length > 0)
+            ? { adjustments: answer.adjustments } : {};
+        if (answer.outcome === 'clean') return listed;
         if (answer.outcome === 'stopped') {
             ctx.logger?.warn?.(
                 `[MarketplaceInstallLocal] upgrade of ${manifestId} refused: the access upgrade check could not read `
@@ -5476,9 +5507,17 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 `[MarketplaceInstallLocal] upgrade of ${manifestId} confirmed by ${userId} over its access findings `
                 + `(${findingSet}); the boot report raises whatever still stands`,
             );
-            return { confirmation: { findingSet, confirmedBy: userId, confirmedAt } };
+            return { confirmation: { findingSet, confirmedBy: userId, confirmedAt }, ...listed };
         }
         const findings = describeAccessFindings(answer.findings);
+        const adjustments = 'adjustments' in listed ? listed.adjustments : undefined;
+        const adjustmentNote = adjustments === null
+            ? ' The customer\'s access adjustments this upgrade meets could not be read.'
+            : adjustments !== undefined
+                ? ` ${adjustments.length} access adjustment(s) made in this system stand beside the upgrade, listed in `
+                    + '`details.adjustments` (those that need review first); the upgrade keeps each, and none of them is '
+                    + 'part of this confirmation.'
+                : '';
         const stale = token !== undefined
             ? ' The confirmation sent does not confirm these findings: a confirmation is the finding set\'s token from '
                 + 'this refusal, it no longer matches once the findings change, and `true` confirms nothing.'
@@ -5497,11 +5536,12 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                         message: `Upgrading "${manifestId}" would change what access choices made in this system cover — `
                             + `${findings.length} finding(s): ${findings.map((f) => f.describe).join(' ')} `
                             + 'Nothing was installed or written. Review each finding; to upgrade anyway, send the same '
-                            + `request with "confirmAccessUpgrade": "${findingSet}".${stale}`,
+                            + `request with "confirmAccessUpgrade": "${findingSet}".${stale}${adjustmentNote}`,
                         details: {
                             manifestId,
                             findingSet,
                             findings,
+                            ...listed,
                             confirmWith: {
                                 body: { confirmAccessUpgrade: findingSet },
                                 cli: `os package install … --confirm-access-upgrade ${findingSet}`,
@@ -6695,7 +6735,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * rehydrated at boot: the pair's rows and its `sys_packages` record are its
      * persistence, as on the environment that authored it. An item the pair
      * already holds that the body does not carry is left as it is — the install
-     * writes the package's items, it deletes none. Seed `data` is not loaded
+     * writes the package's items, it deletes none. An item it carries is saved
+     * whole over the pair's row of that name, so each access adjustment it
+     * replaces with another value is logged before the first write and listed
+     * in the answer (`replacedAdjustments`). Seed `data` is not loaded
      * (it is data, not an item), and the answer says so.
      */
     private installCustomizationPair = async (
@@ -6795,6 +6838,19 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 + 'or written.');
         }
 
+        // 3c. [ADR-0168 D2] The access adjustments the pair holds here that the
+        //     body's rows replace with another value — said before anything is
+        //     written, and listed in the answer ({@link pairReplacedAdjustments}).
+        const heldExtensions = (ql?.registry as { getObjectExtensionsOf?(id: string): unknown } | undefined)
+            ?.getObjectExtensionsOf?.(manifestId);
+        const replacedAdjustments = pairReplacedAdjustments(plan.items, (target) => (Array.isArray(heldExtensions)
+            ? heldExtensions.find((row: unknown) => isPlainObject(row) && row.extend === target) as Record<string, unknown> | undefined
+            : undefined));
+        if (replacedAdjustments.length > 0) {
+            ctx.logger?.warn?.(`[MarketplaceInstallLocal] install of ${manifestId}: `
+                + pairReplacedAdjustmentsSentence(manifestId, replacedAdjustments));
+        }
+
         let created: boolean;
         try {
             const ensured = await ensure.call(protocol, { basePackageId: baseId });
@@ -6874,6 +6930,12 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 customizationPair: { basePackageId: baseId, packageId: manifestId, created, writable: true },
                 writtenCount: written.length,
                 written,
+                // [ADR-0168 D2] The access adjustments this install replaced
+                // with another value (step 3c). Omitted when none was, so that
+                // answer's key set is unchanged.
+                ...(replacedAdjustments.length > 0
+                    ? { replacedAdjustments, replacedAdjustmentsNote: pairReplacedAdjustmentsSentence(manifestId, replacedAdjustments) }
+                    : {}),
                 // [#28640 ruling ③A] Omitted when the export withheld none.
                 ...(withheldMaps.length > 0 ? { withheldMaps: [...withheldMaps] } : {}),
                 // [#30326] Omitted when the handshake checked the package's range.

@@ -903,6 +903,16 @@ function adjustmentNoticeItem(f: AccessAdjustmentFinding): AccessNoticeItem {
   return { id, params, needsAction };
 }
 
+/**
+ * One adjustment finding as the sentence the notice lists it with, in English
+ * (the marketplace door's listing, `access-upgrade-check.ts`). Not for
+ * `vendor_added_set`, which the notice does not list.
+ */
+export function accessAdjustmentSentence(f: AccessAdjustmentFinding): string {
+  const item = adjustmentNoticeItem(f);
+  return fillNotice(EN[item.id], item.params);
+}
+
 /** Each finding as one listed item, in the order the log reports them; the fail-open adjustments first. */
 function accessNoticeItems(report: AccessUpgradeReport): AccessNoticeItem[] {
   const items: AccessNoticeItem[] = [];
