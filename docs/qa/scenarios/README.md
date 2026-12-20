@@ -524,6 +524,20 @@ schema and grader are `packages/qa/scenarios/src/runner/background-card.ts`; the
 Both graders are deterministic: no model grades a model here. A `label` answer is trimmed,
 lower-cased and stripped of surrounding quotes and a final full stop before it is compared.
 
+### The open background cards
+
+| Card | Agent | Writes | Grader |
+|:---|:---|:---|:---|
+| `ticket_classify` | `ticket_classifier`, on create | `support_ticket.ai_category` | `label`: `billing`, `technical`, `account`, `feature_request` |
+| `ticket_summary` | `ticket_summarizer`, on create | `support_ticket.ai_summary` | `summary` |
+
+Both cards ask about the same tickets (English and Chinese), so one environment serves both
+and a reader compares the two answers case by case. That environment holds an object
+`support_ticket` with `subject` (text), `description` (textarea), `ai_category` (text) and
+`ai_summary` (textarea), and the two agents, each with `writeBack` on its field and
+`trigger: { on: 'create' }`; how they are instructed and which model they use is the
+configuration under test, and the record states it (the model and the definition's sha256).
+
 ### Running them against a target
 
 The open edition runs no agent in the background, so these cards are run against an existing
@@ -550,5 +564,7 @@ row's `durationMs`. The run row carries no token count yet, so the token column 
 measured": never an estimate. A round in which no run ended exits 3, nothing measured.
 
 `--record-wire FILE` saves every exchange of a live round, credentials, cookies and the base
-URL left out, and `--wire recorded:FILE` replays one with no target. The full flag list is
+URL left out, and `--wire recorded:FILE` replays one with no target. The round ends with one
+table: per card, the model and definition, runs ended of those planned, passes, mean score,
+duration (median and max), web searches and tokens (not measured). The full flag list is
 the header of `packages/qa/scenarios/src/runner/background.ts`.
