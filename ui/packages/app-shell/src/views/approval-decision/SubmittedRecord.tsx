@@ -23,13 +23,22 @@
  *
  * ## The values are the submitted ones
  *
- * The values are the request's snapshot: the row's `payload`, the record as it
- * was SUBMITTED, kept at rest as the request's evidence (objectstack#10749) and
- * served redacted per reader. So the card stays headed "As submitted"
+ * The values are the record as it was SUBMITTED for THIS request, served
+ * redacted per reader. The row's `payload` is the run's start copy, kept at
+ * rest as the evidence of the first submission (objectstack#10749) and the
+ * same on every request of the run; its `opening_reading` is the stored record
+ * as this request opened (ADR-0019 R3). At a later step, or at a later round
+ * after a send-back and a resubmission, only the opening reading holds what
+ * was submitted then (objectstack#40819). So each field the opening reading
+ * holds is drawn from it and every other field from the snapshot
+ * (`submittedValues` in `./submittedRecordPlan`), and a display name the
+ * service resolved from the snapshot is dropped where the drawn value differs
+ * from it (`submittedDisplay`). The card stays headed "As submitted"
  * (`approvalsInbox.snapshotAsSubmitted`, ruling record 6499914328 on
- * objectstack#27502): a snapshot value never reads as the record's current one.
+ * objectstack#27502): a submitted value never reads as the record's current
+ * one.
  *
- * A field changed after submission is marked "Changed", with its current value
+ * A field changed after this request opened is marked "Changed", with its current value
  * beside it. The current values come from ONE read of the record
  * (`findOne`, no params, the read the record page sends), re-read when the
  * record is invalidated on the data bus. A read that is refused, fails or finds
@@ -172,6 +181,8 @@ import { LazyRelatedList } from '../lazyDetailSurfaces.js';
 import {
   distinctLabels,
   planSubmittedRecord,
+  submittedDisplay,
+  submittedValues,
   type FieldDef,
   type SubmittedField,
   type SubmittedRecordPlan,
@@ -322,6 +333,8 @@ export function useSubmittedRecord(request: {
   object_name?: string | null;
   record_id?: string | null;
   payload?: unknown;
+  /** The stored record as this request opened (ADR-0019 R3), served beside `payload`. */
+  opening_reading?: unknown;
   payload_display?: Record<string, string> | null;
   payload_labels?: Record<string, string> | null;
   object_label?: string | null;
@@ -338,7 +351,8 @@ export function useSubmittedRecord(request: {
   const { sectionLabel } = useSafeFieldLabel();
 
   const objectDef = target === null ? null : definitionOf(item, target);
-  const display = request.payload_display ?? undefined;
+  const openingReading = request.opening_reading;
+  const servedDisplay = request.payload_display ?? undefined;
   const labels = request.payload_labels ?? undefined;
   const objectLabel = typeof request.object_label === 'string' && request.object_label !== '' ? request.object_label : undefined;
 
@@ -352,11 +366,15 @@ export function useSubmittedRecord(request: {
 
   return React.useMemo(() => {
     if (target === null || !hasSnapshot) return null;
+    // The values this request was submitted with: its opening reading over the run's start copy.
+    const snapshotRow = payload as Record<string, unknown>;
+    const served = submittedValues(snapshotRow, openingReading);
     if (objectDef === null) {
       if (!definitionWithheld) return null;
-      return servedModel(target, recordId, payload as Record<string, unknown>, labels, objectLabel, display, current);
+      const display = submittedDisplay(servedDisplay, snapshotRow, served);
+      return servedModel(target, recordId, served, labels, objectLabel, display, current);
     }
-    const served = payload as Record<string, unknown>;
+    const display = submittedDisplay(servedDisplay, snapshotRow, served, objectDef.fields);
     const asServed = <T,>(row: T): T => (readThroughApproval ? row : withoutDeniedFields(row, perms, target));
     const snapshot = asServed(served);
     const currentRow = current.status === 'readable' ? asServed(current.row) : null;
@@ -367,7 +385,7 @@ export function useSubmittedRecord(request: {
     const drawsNothing = plan.sections.length === 0 && plan.attachments.length === 0;
     const noFieldAccess = left.length === 0 || (withheld && drawsNothing);
     return { objectName: target, recordId, objectDef, snapshot, display, plan, current, noFieldAccess, face: 'declared' };
-  }, [target, recordId, objectDef, definitionWithheld, readThroughApproval, hasSnapshot, payload, perms, current, sectionLabel, t, display, labels, objectLabel]);
+  }, [target, recordId, objectDef, definitionWithheld, readThroughApproval, hasSnapshot, payload, openingReading, perms, current, sectionLabel, t, servedDisplay, labels, objectLabel]);
 }
 
 /**
