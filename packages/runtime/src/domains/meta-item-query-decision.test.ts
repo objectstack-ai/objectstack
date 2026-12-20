@@ -125,6 +125,8 @@ function bootRest(protocol: unknown) {
         item: (query: Record<string, unknown>) => drive(`${META}/:type/:name`, { type: 'email_template', name: NAME }, query),
         layers: (query: Record<string, unknown>) => drive(`${META}/:type/:name/layers`, { type: 'email_template', name: NAME }, query),
         published: (query: Record<string, unknown>) => drive(`${META}/:type/:name/published`, { type: 'email_template', name: NAME }, query),
+        // [#42057] The list, for the `?preview=` value's refusal.
+        list: (query: Record<string, unknown>) => drive(`${META}/:type`, { type: 'email_template' }, query),
     };
 }
 
@@ -132,7 +134,7 @@ const ITEM = `/email_template/${NAME}`;
 
 /** The two transports refuse one request with one code and one sentence, each in its own body. */
 async function sameRefusal(
-    door: 'item' | 'layers' | 'published',
+    door: 'item' | 'layers' | 'published' | 'list',
     query: Record<string, unknown>,
     dispatcherAnswer: { status: number; body: any },
 ) {
@@ -162,7 +164,7 @@ describe('[#41943] GET /meta/:type/:name: a `?state=` value the read does not un
             const answer = await bootDispatcher({ protocol, metadata }).call('GET', ITEM, { state });
             const reference = await sameRefusal('item', { state }, answer);
             expect(reference.code).toBe('VALIDATION_ERROR');
-            expect(reference.message).toMatch(/^The "state" query parameter names which lifecycle row to read/);
+            expect(reference.message).toMatch(/^The "state" query parameter names which lifecycle row the request reads or resets/);
             expect(reference.message).toContain('Accepted values: active, draft.');
             expect(protocol.getMetaItem, 'the dispatcher answered the active item').not.toHaveBeenCalled();
             expect(metadata.getItem).not.toHaveBeenCalled();
@@ -192,6 +194,47 @@ describe('[#41943] GET /meta/:type/:name: a `?state=` value the read does not un
         const rest = await restItem({ state: 'active' });
         expect(rest.answer.status, JSON.stringify(rest.answer)).toBe(200);
         expect(rest.protocol.getMetaItem.mock.calls[0][0]).not.toHaveProperty('state');
+    });
+});
+
+// ── The `?preview=` value on the item read and the list ([#42057]) ─────────────
+
+describe('[#42057] GET /meta/:type/:name and GET /meta/:type: a `?preview=` value the door does not understand is ONE refusal on both transports', () => {
+    for (const preview of ['drafts', 'true', '']) {
+        it(`REFUSAL — item read, \`?preview=${preview}\`: the located 400 on both transports, and nothing is read`, async () => {
+            const protocol = protocolDouble();
+            const metadata = metadataServiceDouble();
+            const answer = await bootDispatcher({ protocol, metadata }).call('GET', ITEM, { preview });
+            const reference = await sameRefusal('item', { preview }, answer);
+            expect(reference.code).toBe('VALIDATION_ERROR');
+            expect(reference.message).toMatch(/^The "preview" query parameter asks for pending drafts to be overlaid on the answer/);
+            expect(reference.message).toContain('Accepted values: draft.');
+            expect(protocol.getMetaItem, 'the dispatcher answered the plain read').not.toHaveBeenCalled();
+            expect(metadata.getItem).not.toHaveBeenCalled();
+            const rest = await restItem({ preview });
+            expect(rest.answer.status).toBe(400);
+            expect(rest.protocol.getMetaItem, 'RestServer answered the plain read').not.toHaveBeenCalled();
+        });
+
+        it(`REFUSAL — list, \`?preview=${preview}\`: the located 400 on both transports`, async () => {
+            const protocol = { ...protocolDouble(), getMetaItems: vi.fn(async () => ({ items: [] })) };
+            const answer = await bootDispatcher({ protocol }).call('GET', '/email_template', { preview });
+            const reference = await sameRefusal('list', { preview }, answer);
+            expect(reference.message).toMatch(/^The "preview" query parameter asks for pending drafts/);
+            expect(protocol.getMetaItems).not.toHaveBeenCalled();
+        });
+    }
+
+    it('PRESERVATION — item read, `?preview=draft` (in any case) reaches `getMetaItem` as the preview on both transports', async () => {
+        for (const preview of ['draft', 'DRAFT']) {
+            const protocol = protocolDouble();
+            const answer = await bootDispatcher({ protocol }).call('GET', ITEM, { preview });
+            expect(answer.status, `${preview}: ${JSON.stringify(answer.body)}`).toBe(200);
+            expect(protocol.getMetaItem.mock.calls[0][0], preview).toMatchObject({ type: 'email_template', name: NAME, previewDrafts: true });
+            const rest = await restItem({ preview });
+            expect(rest.answer.status, `${preview}: ${JSON.stringify(rest.answer)}`).toBe(200);
+            expect(rest.protocol.getMetaItem.mock.calls[0][0], preview).toMatchObject({ type: 'email_template', name: NAME, previewDrafts: true });
+        }
     });
 });
 
@@ -291,7 +334,7 @@ describe('[#23072] GET /meta/:type/:name on the dispatcher: the query decision r
     it('CONTROL — every name the route reads still passes the decision', async () => {
         const protocol = protocolDouble();
         const answer = await bootDispatcher({ protocol }).call('GET', ITEM, {
-            state: 'active', preview: 'none', package: 'com.acme.mail', locale: 'zh-CN', layers: '', member: 'zh-CN',
+            state: 'active', preview: 'draft', package: 'com.acme.mail', locale: 'zh-CN', layers: '', member: 'zh-CN',
         });
         expect(answer.status, JSON.stringify(answer.body)).toBe(200);
         expect(protocol.getMetaItem.mock.calls[0][0]).toMatchObject({ packageId: 'com.acme.mail', member: 'zh-CN' });

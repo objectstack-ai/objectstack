@@ -97,7 +97,7 @@ import { metaRepresentationCaching } from './meta-representation-validator.js';
 // [#23072] The recognition sentence and the arity rule's portable halves, for
 // the by-name doors' query decision ({@link metaItemQueryRefusal}).
 import { unknownQueryParamRefusalMessage } from './query-allowlist.js';
-import { metaItemStateValueRefusalMessage } from './meta-item-state-value.js';
+import { metaItemStateValueRefusalMessage, metaPreviewValueRefusalMessage } from './meta-item-state-value.js';
 import { readSingleQueryValue, repeatedQueryParamMessage } from './query-multiplicity.js';
 import {
     metaListFilterNotServedRefusal,
@@ -2851,7 +2851,7 @@ export interface MetaItemQueryRefusal {
     readonly code: 'VALIDATION_ERROR';
     readonly message: string;
     readonly rule: 'unknown-parameter' | 'repeated-parameter' | 'layered-member' | 'bracketed-parameter' | 'names-on-package'
-        | 'caller-package' | 'filter-not-served' | 'state-value';
+        | 'caller-package' | 'filter-not-served' | 'state-value' | 'preview-value';
 }
 
 /**
@@ -2892,6 +2892,10 @@ export interface MetaItemQueryRefusal {
  *     rather than read as an absent switch and answered with the active item.
  *     Answered at the entry, with rules 1, 2 and 4; asked after rule 4 and
  *     before rule 3.
+ *  6. **`item` only: the value of `?preview=`** ([#42057],
+ *     {@link metaPreviewValueRefusal}) — any value but `draft` (in any case),
+ *     blank included, is refused rather than read as an absent switch and
+ *     answered with the published item. Asked right after rule 5.
  *
  * `undefined` — go on, nothing sent — otherwise. A query that is not an object
  * carries no name, so it is judged by rule 3 alone (and passes it).
@@ -2937,6 +2941,9 @@ export function metaItemQueryRefusal(
         if (stateMessage !== undefined) {
             return { status: 400, code: 'VALIDATION_ERROR', message: stateMessage, rule: 'state-value' };
         }
+        // [#42057] Rule 6: a `?preview=` value the read does not understand.
+        const previewRefusal = metaPreviewValueRefusal(query);
+        if (previewRefusal) return previewRefusal;
     }
     if (door === 'item'
         && wantsMetaItemLayers(query as Readonly<Record<string, unknown>> | undefined)
@@ -3180,7 +3187,8 @@ function bracketedKeyJudgedByList(metaType: string, key: string): boolean {
  *     spelling the list judges itself ({@link bracketedKeyJudgedByList}) is
  *     left to that sentence;
  *  2. **arity** — {@link metaQueryArityRefusal} for the `list` door, which
- *     unwraps a one-element array IN PLACE.
+ *     unwraps a one-element array IN PLACE;
+ *  3. **the value of `?preview=`** ([#42057], {@link metaPreviewValueRefusal}).
  *
  * `metaType` is the FOLDED singular type. `RestServer`'s door writes the
  * answer in the nested `{ error: { code, message } }` its recognition and
@@ -3188,7 +3196,24 @@ function bracketedKeyJudgedByList(metaType: string, key: string): boolean {
  * `deps.error`, with the same `error.code` and message.
  */
 export function metaListQueryRefusal(metaType: string, query: unknown): MetaItemQueryRefusal | undefined {
-    return metaListUnknownParamRefusal(metaType, query) ?? metaQueryArityRefusal('list', query);
+    return metaListUnknownParamRefusal(metaType, query) ?? metaQueryArityRefusal('list', query)
+        ?? metaPreviewValueRefusal(query);
+}
+
+/**
+ * [#42057] The value of `?preview=` on a door that reads the draft-overlay
+ * switch — rule 6 of {@link metaItemQueryRefusal}, rule 3 of
+ * {@link metaListQueryRefusal}, and `RestServer`'s list, which asks it right
+ * after its arity and bracketed-filter gates. Any value but `draft` (in any
+ * case), blank included, is `400 VALIDATION_ERROR` naming the accepted value
+ * (`metaPreviewValueRefusalMessage`, `./meta-item-state-value.ts`), never a
+ * plain read. ⛔ Ask it after the door's arity rule, which unwraps a
+ * one-element array in place.
+ */
+export function metaPreviewValueRefusal(query: unknown): MetaItemQueryRefusal | undefined {
+    if (!query || typeof query !== 'object') return undefined;
+    const message = metaPreviewValueRefusalMessage(query as Readonly<Record<string, unknown>>);
+    return message === undefined ? undefined : { status: 400, code: 'VALIDATION_ERROR', message, rule: 'preview-value' };
 }
 
 /**
