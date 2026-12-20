@@ -152,7 +152,7 @@ export function CalendarSubscribeDialog({
             <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
               {t('console.calendarSubscription.warning', {
-                defaultValue: 'Anyone with this link can read these events. Don’t forward it. It is shown once.',
+                defaultValue: 'Anyone with this link can read these events. Shown once.',
               })}
             </span>
           </div>
@@ -187,7 +187,7 @@ export function CalendarSubscribeDialog({
           {step.kind === 'exists' ? (
             <p className="text-sm" data-testid="calendar-subscribe-exists">
               {t('console.calendarSubscription.exists', {
-                defaultValue: 'You already have a link. A reset replaces it.',
+                defaultValue: 'You already have a link.',
               })}
             </p>
           ) : null}
