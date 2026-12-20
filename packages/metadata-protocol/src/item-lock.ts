@@ -130,6 +130,7 @@
  * a row served by content precedence outside the lock's scope), so a family
  * left in place could state a lock the envelope does not report.
  */
+import { storedPairRowDocument } from './unreadable-pair-row-body.js';
 import {
     MetadataLockSchema,
     evaluateLockForDelete,
@@ -350,12 +351,23 @@ export async function resolveOverlayLockLayer(
 ): Promise<unknown> {
     let rows = await rowsIn('canonical');
     if (rows.length === 0 && options.otherSpelling) rows = await rowsIn('other');
-    return rows.length > 0 ? strictestRowLockDocument(rows, address.packageId) : undefined;
+    return rows.length > 0 ? strictestRowLockDocument(rows, address.packageId, address.type) : undefined;
 }
 
-function strictestRowLockDocument(rows: readonly StoredOverlayRow[], packageId: string | undefined): unknown {
+/**
+ * [ADR-0168 D4.7] The row's body for the lock gate. A pair adjustment row
+ * whose bytes do not parse is the pair's unreadable difference, which the
+ * boot serves closed and the administrator repairs or deletes: its body
+ * declares no lock ({@link storedPairRowDocument}). A body of any other type
+ * that does not parse still fails the read.
+ */
+function lockGateRowDocument(row: StoredOverlayRow, type: string): unknown {
+    return storedPairRowDocument(type, row);
+}
+
+function strictestRowLockDocument(rows: readonly StoredOverlayRow[], packageId: string | undefined, type: string): unknown {
     const declared = rows.map((row) => {
-        const document = storedRowDocument(row);
+        const document = lockGateRowDocument(row, type);
         return { row, document, lock: extractProtection(document).lock };
     });
     const lock = strictestLock(declared.map((d) => d.lock));

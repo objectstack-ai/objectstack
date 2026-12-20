@@ -179,6 +179,41 @@ export class FileI18nAdapter implements II18nService {
   private readonly logger: Pick<Logger, 'warn' | 'debug'> | undefined;
   /** What `t()` has already reported (#28109): `locale` alone, or `locale|key`. */
   private readonly reportedMisses = new Set<string>();
+  /**
+   * [#42127, ADR-0156 D2] This adapter's change counter. Every `write` row of
+   * {@link FILE_I18N_ADAPTER_METHOD_KINDS} moves it, inside that method,
+   * before it changes anything. Read it through {@link revision}.
+   */
+  private changeRevision = 0;
+
+  /**
+   * [#42127, ADR-0156 D2] A number that moves whenever anything this adapter
+   * answers may have changed: every call to a `write` method of
+   * {@link FILE_I18N_ADAPTER_METHOD_KINDS} moves it, a call that leaves every
+   * answer equal included (an empty withdraw, an authored layer replaced by an
+   * equal one). A move where nothing changed costs a cache hit, never
+   * staleness. Compared, never interpreted; in-process, ⛔ never on the wire.
+   *
+   * Not declared on `II18nService`, as `MetadataManager#revision` and
+   * `SchemaRegistry#revision` are not declared on theirs: a reader checks for
+   * a number and, with none, declines to cache (ADR-0156 D2).
+   *
+   * What it cannot see, and no in-tree caller does:
+   * - an in-place edit of a tree {@link getTranslations} handed out. The
+   *   stored static tree, or the cached merged view, is returned by reference;
+   * - a later edit of a bundle object a caller passed to
+   *   {@link loadTranslations} or {@link replacePackageTranslations}. It is
+   *   held by reference in the arrival list, and in the served tree for any
+   *   subtree the merge took without copying.
+   *
+   * A cache keyed on this counter bounds both only by its age cap
+   * (`META_COMPILE_CACHE_MAX_AGE_BOUNDS`, `@objectstack/metadata-protocol`).
+   * A caller must not edit what it hands in or gets back. Copying on the way
+   * out would put a deep copy on every translation read.
+   */
+  get revision(): number {
+    return this.changeRevision;
+  }
 
   /**
    * [#28109] How many distinct misses `t()` reports before it goes quiet and
@@ -240,6 +275,7 @@ export class FileI18nAdapter implements II18nService {
    * (see `bundleKey`).
    */
   loadTranslations(locale: string, translations: Record<string, unknown>): void {
+    this.changeRevision++;
     locale = bundleKey(locale);
     this.contributions.push({ locale, data: translations });
     const existing = this.translations.get(locale);
@@ -274,6 +310,7 @@ export class FileI18nAdapter implements II18nService {
     packageId: string,
     byLocale: Record<string, Record<string, unknown>> | ReadonlyArray<Record<string, unknown>>,
   ): void {
+    this.changeRevision++;
     const affected = new Set<string>();
     for (let i = this.contributions.length - 1; i >= 0; i--) {
       if (this.contributions[i].source !== packageId) continue;
@@ -312,6 +349,7 @@ export class FileI18nAdapter implements II18nService {
    * given (see `bundleKey`).
    */
   replaceAuthoredTranslations(byLocale: Record<string, Record<string, unknown>>): void {
+    this.changeRevision++;
     this.authoredTranslations.clear();
     for (const [locale, data] of Object.entries(byLocale)) {
       if (!data || typeof data !== 'object') continue;
@@ -346,6 +384,7 @@ export class FileI18nAdapter implements II18nService {
 
   /** @see II18nService.setSupportedLocales — [#7679] */
   setSupportedLocales(locales: readonly string[] | undefined): void {
+    this.changeRevision++;
     this.supportedLocales = normalizeSupportedLocales(locales);
   }
 
@@ -354,6 +393,7 @@ export class FileI18nAdapter implements II18nService {
   }
 
   setDefaultLocale(locale: string): void {
+    this.changeRevision++;
     this.defaultLocale = locale;
   }
 
@@ -394,6 +434,7 @@ export class FileI18nAdapter implements II18nService {
 
   /** @see II18nService.setSourceLocale — [#33634] */
   setSourceLocale(locale: string): void {
+    this.changeRevision++;
     this.sourceLocale = locale;
   }
 
@@ -497,3 +538,40 @@ export class FileI18nAdapter implements II18nService {
     return resolveKey(data, key);
   }
 }
+
+/**
+ * Every public method key of {@link FileI18nAdapter} (accessors, fields and
+ * private methods excluded).
+ */
+export type FileI18nAdapterMethodName = {
+  [K in keyof FileI18nAdapter]: FileI18nAdapter[K] extends (...args: any[]) => any ? K : never;
+}[keyof FileI18nAdapter];
+
+/**
+ * [#42127, ADR-0156 D2] The kind of every public {@link FileI18nAdapter}
+ * method, the registry-revision pattern (`SCHEMA_REGISTRY_METHOD_KINDS`,
+ * `@objectstack/objectql`). Exhaustive by type: a new public method is a
+ * compile error until it has a row here, and the battery
+ * `i18n-change-revision.test.ts` then holds every `write` row to moving
+ * {@link FileI18nAdapter.revision} and every `read` row to leaving it, and
+ * every answer, alone. The safe answer for a method nobody has read is
+ * `write`: it costs cache hits, never staleness.
+ *
+ * ⛔ `read` means "changes nothing any answer is a function of".
+ * `getTranslations` fills the private merged-view cache, which is derived
+ * state, and `t` records misses that no answer reads: both are `read`.
+ */
+export const FILE_I18N_ADAPTER_METHOD_KINDS: Readonly<Record<FileI18nAdapterMethodName, 'read' | 'write'>> = Object.freeze({
+  t: 'read',
+  getTranslations: 'read',
+  getLocales: 'read',
+  getDefaultLocale: 'read',
+  getFallbackLocale: 'read',
+  getSourceLocale: 'read',
+  loadTranslations: 'write',
+  replacePackageTranslations: 'write',
+  replaceAuthoredTranslations: 'write',
+  setSupportedLocales: 'write',
+  setDefaultLocale: 'write',
+  setSourceLocale: 'write',
+});

@@ -122,6 +122,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           sending: "테스트를 보냈지만 수신 시스템이 아직 응답하지 않았습니다. 결과는 HTTP 전송에서 확인하세요."
         }
       }
+    },
+    _relatedLists: {
+      "sys_http_delivery.webhook_id": {
+        label: "최근 전송"
+      }
     }
   }
 };

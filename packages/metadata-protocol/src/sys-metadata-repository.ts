@@ -56,6 +56,7 @@
  * switch.
  */
 
+import { isPairAdjustmentType, storedPairRowDocument, unreadableStoredBodyReason } from './unreadable-pair-row-body.js';
 import { hashSpec, orderedMapKeys, ConflictError, readLegacyOrganizationRows } from '@objectstack/metadata-core';
 // #4867 — the SAME discriminator `DatabaseLoader` uses (#4825), imported, not
 // re-implemented. A second hand-rolled "which driver errors are benign?" here
@@ -3159,7 +3160,15 @@ export class SysMetadataRepository implements MetadataRepository {
   }
 
   private rowToItem(ref: Pick<MetaRef, 'type' | 'name'>, row: any): MetadataItem {
-    const body = storedRowBody(row);
+    // [ADR-0168 D4.7] A pair adjustment row whose stored bytes do not parse
+    // is the pair's unreadable difference: the boot serves it closed and the
+    // administrator repairs or deletes it. With its stamp it is served as the
+    // unreadable body ({@link unreadableStoredBody}) under that version, so a
+    // read, a delete and the Setup write that replaces it pin it as any row.
+    // Any other row that does not parse (or one with no stamp) throws, as before.
+    const body = isPairAdjustmentType(ref.type) && row?.checksum != null
+      ? storedPairRowDocument(ref.type, row) as Record<string, unknown> ?? {}
+      : storedRowBody(row);
     // [#21978] The one served version — the head `put` / `delete` accept.
     const hash: string = this.servedVersion(ref, row, body);
     return {
@@ -3210,6 +3219,12 @@ export class SysMetadataRepository implements MetadataRepository {
     storedHash: string | null,
     hash: string,
   ): boolean {
+    // [ADR-0168 D4.7] A pair adjustment row whose bytes do not parse keeps the
+    // stamp of the body it held, so a Setup write of that same body matched
+    // the stamp and left the unreadable bytes in place: its bytes are read.
+    if (storedHash === hash && isPairAdjustmentType(ref.type) && unreadableStoredBodyReason(storedPairRowDocument(ref.type, row)) !== undefined) {
+      return false;
+    }
     if (orderedMapKeys(ref.type).length === 0) return storedHash === hash;
     let storedBody: unknown;
     try {

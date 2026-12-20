@@ -122,6 +122,11 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
           sending: "Тест отправлен, но принимающая система ещё не ответила. Результат — в разделе «HTTP-доставки»."
         }
       }
+    },
+    _relatedLists: {
+      "sys_http_delivery.webhook_id": {
+        label: "Последние доставки"
+      }
     }
   }
 };

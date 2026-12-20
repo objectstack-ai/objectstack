@@ -178,6 +178,7 @@ import { setPackageDisabled } from '../package-state-store.js';
 import { asPackageStateStore, PACKAGE_STATE_STORE_SERVICE, PACKAGE_STATE_UNINSTALL_CLEANUP } from '../package-state-host-store.js';
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import { refuseMultiReplicaPackageChange } from '../multi-replica-package-refusal.js';
+import { answerPackageSummaries } from './package-summary-read.js';
 import type { DomainHandlerDeps, DomainRoute } from '../domain-handler-registry.js';
 import { readDispatchedBody } from '../deferred-request-body.js';
 // [#19328] The install door's DECLARED body contract, asked whole at
@@ -4123,6 +4124,22 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
                 return { handled: true, response: deps.error(unknownQuery, 400, { code: 'VALIDATION_ERROR' }) };
             }
             return { handled: true, response: await assemblePackageExportBundle(deps, registry, _context) };
+        }
+
+        // GET /packages/summary → [#42129] the list slimmed to what an entry
+        // gate reads, under its validator (`ListPackageSummariesResponseSchema`).
+        // Matched ahead of `GET /packages/:id`, as `export` above: `summary`
+        // is never a package id. See {@link answerPackageSummaries}.
+        if (parts.length === 1 && parts[0] === 'summary' && m === 'GET') {
+            // The full list's read gate, asked before anything is read, so a
+            // refused caller gets 403 whether or not it sent a validator.
+            const denied = requireReadCapability(deps, _context); if (denied) return denied;
+            // Closed query set: the door reads none.
+            const unknownQuery = unknownQueryParamRefusalMessage(query, []);
+            if (unknownQuery !== undefined) {
+                return { handled: true, response: deps.error(unknownQuery, 400, { code: 'VALIDATION_ERROR' }) };
+            }
+            return answerPackageSummaries(deps, qlService, registry, _context);
         }
 
         // GET /packages/:id/export → assemble a portable manifest from

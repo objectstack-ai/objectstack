@@ -35,6 +35,7 @@ import { endResetTokensOnCredentialWrite, type ResetTokenCache } from './credent
 import { insertOrVetoResetLink } from './reset-request-duplicate-refusal.js';
 import { createSessionUserPrefetch } from './session-user-prefetch.js';
 import { sessionUserJoinOf, type SessionUserJoin } from './session-user-join.js';
+import { readProjectionWithoutFormulas } from './adapter-read-projection.js';
 import { endOpenedAsOnUserSessionSweep } from './user-session-sweep-ends-opened-as.js';
 
 /**
@@ -1147,11 +1148,16 @@ export function createObjectQLAdapterFactory(
           ? [{ field: bridged ? camelToSnake(sortBy.field) : sortBy.field, order: sortBy.direction as 'asc' | 'desc' }]
           : undefined;
 
+        // [#42399] Every declared column but the formula fields, which
+        // better-auth never reads and which cost a store round when one reads
+        // through a reference (`adapter-read-projection.ts`).
+        const fields = readProjectionWithoutFormulas(rawDataEngine, objectName);
         const found = await dataEngine.find(objectName, {
           where: filter,
           limit: limit || 100,
           offset,
           orderBy,
+          ...(fields ? { fields } : {}),
         });
         // [#7732] A revoked session is not a session — see `session-tombstone.ts`.
         const results = await filterRevokedSessionRows(objectName, found);

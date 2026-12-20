@@ -273,19 +273,35 @@ async function postActivation(type: string, name: string, enabled: boolean, quer
  */
 export const AGENT_ACTIVATION_TYPE = 'agent';
 
+/** The package an agent ledger row names, as core's ledger store reads `package_id`: any non-empty string. */
+function agentRowPackageOf(row: Record<string, unknown>): string | undefined {
+  const stored = row.package_id;
+  return typeof stored === 'string' && stored !== '' ? stored : undefined;
+}
+
 /**
  * Is the agent `name` switched on, by the ledger's rows? Core's reading
- * (`agentSwitchedOff`): ANY row of the name that is off (`false`, or a
- * driver's `0`) switches it off; no row means ON. Rows of every other type
- * are skipped.
+ * (`agentSwitchedOff`, `agentLedgerRowsSwitchOff`), off being `false` or a
+ * driver's `0` and no row meaning ON; rows of every other type are skipped.
+ *
+ * - `packageId` left out: ANY row of the name that is off switches it off —
+ *   the name's answer, exact while one package holds the name.
+ * - `packageId` given (ADR-0150 D4: the agent of that package, a name two
+ *   packages may hold): the holder's own row, the one naming its package,
+ *   decides in either direction; with no row of its own, a row naming no
+ *   package that is off keeps it off (D8); another package's row never
+ *   switches it. Core reads that package-less row as the environment's own,
+ *   and so not this holder's, when the environment itself holds the name;
+ *   this page cannot see who holds the name, so it keeps the conservative
+ *   reading (off), and the holder's first switch writes its own row.
  */
-export function isAgentActive(records: readonly Record<string, unknown>[], name: string): boolean {
-  return !records.some(
-    (row) =>
-      row?.metadata_type === AGENT_ACTIVATION_TYPE &&
-      row?.name === name &&
-      (row.active === false || row.active === 0),
-  );
+export function isAgentActive(records: readonly Record<string, unknown>[], name: string, packageId?: string): boolean {
+  const rows = records.filter((row) => row?.metadata_type === AGENT_ACTIVATION_TYPE && row?.name === name);
+  const off = (row: Record<string, unknown>) => row.active === false || row.active === 0;
+  if (packageId === undefined) return !rows.some(off);
+  const own = rows.filter((row) => agentRowPackageOf(row) === packageId);
+  if (own.length > 0) return !own.some(off);
+  return !rows.some((row) => agentRowPackageOf(row) === undefined && off(row));
 }
 
 /**
@@ -305,8 +321,13 @@ export function agentLedgerFilter(name: string): { metadata_type: string; name: 
  * A refused read, or a page the server reports as truncated, rejects: a
  * missing row reads as ON, so the caller shows the state as unknown, never as
  * "on".
+ *
+ * `packageId` names the package holding the agent (the served definition's
+ * `_packageId`): the state read is that holder's ({@link isAgentActive}), so
+ * another package's agent of the same name switched off never shows this one
+ * off. Left out, the name's state, as before.
  */
-export async function readAgentActivation(name: string, signal?: AbortSignal): Promise<boolean> {
+export async function readAgentActivation(name: string, signal?: AbortSignal, packageId?: string): Promise<boolean> {
   const query = new URLSearchParams({ filter: JSON.stringify(agentLedgerFilter(name)), top: String(LEDGER_PAGE_SIZE) });
   const res = await authFetch(`${apiBase()}/data/sys_metadata_activation?${query.toString()}`, {
     credentials: 'include',
@@ -319,7 +340,7 @@ export async function readAgentActivation(name: string, signal?: AbortSignal): P
   if (ledgerPageTruncated(json)) {
     throw new Error(`the activation ledger answered more than ${LEDGER_PAGE_SIZE} rows for agent ${name}`);
   }
-  return isAgentActive(readDataRecords(json), name);
+  return isAgentActive(readDataRecords(json), name, packageId);
 }
 
 /**
@@ -328,11 +349,16 @@ export async function readAgentActivation(name: string, signal?: AbortSignal): P
  * reports. Every refusal rejects with the server's own sentence, shown as
  * sent: `403` without `manage_metadata`, `400`
  * `PLATFORM_AGENT_NOT_SWITCHABLE` for a platform agent, `404` for a name with
- * no definition, `409` for a name two packages hold (no `?package=` address
- * for an agent yet).
+ * no definition, `409` for a name two packages hold asked by the name alone,
+ * or for a package that does not hold the name.
+ *
+ * `packageId` names the package holding the agent: the write is
+ * `?package=PKG` (ADR-0150 D5), which switches that package's agent alone and
+ * is never refused for another package holding the name. Left out, the name
+ * alone, as before.
  */
-export async function writeAgentActivation(name: string, enabled: boolean): Promise<boolean> {
-  return postActivation(AGENT_ACTIVATION_TYPE, name, enabled, '');
+export async function writeAgentActivation(name: string, enabled: boolean, packageId?: string): Promise<boolean> {
+  return postActivation(AGENT_ACTIVATION_TYPE, name, enabled, packageQuery(packageId));
 }
 
 /**

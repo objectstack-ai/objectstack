@@ -79,7 +79,7 @@ import type {
 // read-decoration contract objectui#7603 established here; it was hoisted so
 // the three sibling copies could stop re-deriving it.
 import { extractDraftBody, formatMetadataError, readDraftChanges, type DraftChange } from '@object-ui/data-objectstack';
-import { PageShell, WritabilityBadge } from './PageShell.js';
+import { PageShell, WritabilityBadge, defaultReadOnlyHint } from './PageShell.js';
 import { ResourceDetailHeader } from './ResourceDetailHeader.js';
 import { AppDesignModeBanner, useAppDesignModeTarget } from './AppDesignModeLink.js';
 import {
@@ -2096,7 +2096,9 @@ function MetadataResourceEditPageImpl({
   // page offers Add option, the package's reason names that add, never "switch
   // packages": the preview's own predicate decides, so the two cannot disagree.
   const picklistAddOption = usePicklistAddOptionOffered(type === 'picklist' ? draft : null);
-  const hostReadOnlyHintKey = picklistAddOption ? 'engine.studio.pkg.picklistAddOptionHint' : 'engine.studio.pkg.readonlyHint';
+  // objectstack#42387 — and on a Setup-written type, Setup is named: no
+  // package Studio can switch to writes it (`defaultReadOnlyHint`).
+  const hostReadOnlyHint = picklistAddOption ? t('engine.studio.pkg.picklistAddOptionHint', locale) : defaultReadOnlyHint(type, locale);
   // objectstack#39472 — a read-only package's app is customized in the
   // console's design mode: under the area the page says so and links there.
   const appDesignMode = useAppDesignModeTarget(name, type === 'app' && hostReadOnly && !createMode);
@@ -3232,7 +3234,7 @@ function MetadataResourceEditPageImpl({
           apiName={createMode ? undefined : name}
           typeLabel={translateMetadataType(type, locale, entry?.label ?? type)}
           packageLabel={packageLabel}
-          meta={<WritabilityBadge entry={entry} readOnly={hostReadOnly} locale={locale} compact readOnlyHint={t(hostReadOnlyHintKey, locale)} />}
+          meta={<WritabilityBadge entry={entry} readOnly={hostReadOnly} locale={locale} compact readOnlyHint={hostReadOnlyHint} />}
           primaryAction={extras.actions ? <div className="flex items-center gap-1">{extras.actions}</div> : undefined}
           tabs={extras.tabs}
           // objectstack#36892 — the header's Esc is document-wide and yields
@@ -3359,7 +3361,7 @@ function MetadataResourceEditPageImpl({
       });
     }
     if (!readOnly) return undefined;
-    if (hostReadOnly) return t(appDesignMode ? 'engine.edit.appDesignModeHint' : hostReadOnlyHintKey, locale);
+    if (hostReadOnly) return appDesignMode ? t('engine.edit.appDesignModeHint', locale) : hostReadOnlyHint;
     if (isLocked) return [lockBannerTitle(layered?.lock, locale), lockReason].filter(Boolean).join(' ');
     if (declarationOnly) return t(`engine.catalog.declaredOnly.hint.${type}`, locale);
     if (!canAuthor) return t('engine.edit.capabilityReadOnly', locale);
@@ -3779,7 +3781,7 @@ function MetadataResourceEditPageImpl({
                 className="text-xs text-amber-800 border border-amber-300/70 bg-amber-50/70 rounded-md px-3 py-2.5 dark:text-amber-200 dark:border-amber-700/40 dark:bg-amber-950/20 flex items-start gap-2"
               >
                 <Lock className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-                <span>{t(hostReadOnlyHintKey, locale)}</span>
+                <span>{hostReadOnlyHint}</span>
               </div>
             )}
             {hostReadOnly && !createMode && type === 'action' && areaHost?.packageId && (

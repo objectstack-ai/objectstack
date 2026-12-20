@@ -33,7 +33,7 @@ import type { IRealtimeService, RealtimeEventHandler, RealtimeEventPayload } fro
 import { HttpDelivery, MessagingService, SqlHttpOutbox, type EnqueueHttpInput } from '@objectstack/service-messaging';
 import { AutoEnqueuer, WEBHOOK_DEDUP_DIGEST_PREFIX, webhookDedupKey } from './auto-enqueuer.js';
 import { DeclaredWebhookSource, declaredWebhookRefId } from './declared-webhooks.js';
-import { SysWebhook } from './sys-webhook.object.js';
+import { SysWebhook, SysHttpDeliveryWebhookLink } from './sys-webhook.object.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 
 const SYSTEM = { context: { isSystem: true } };
@@ -420,6 +420,209 @@ describe('#41930 — a write published inside an open unit is delivered once the
 
             expect(lost).toEqual([]);
             expect(await labels()).toEqual(['data.record.created']);
+        } finally {
+            await close();
+        }
+    });
+});
+
+// [#40712] Each delivery of a STORED webhook carries a real lookup to its
+// `sys_webhook` row (`sys_http_delivery.webhook_id`), the reference the
+// webhook's record page derives its recent-deliveries list from. `ref_id`
+// cannot key that list: it is polymorphic text, and a declared webhook's is
+// its `declared:…` slot, which names no row. So the producer says which
+// deliveries link (the stored rows), and the outbox writes it on every path:
+// an ordinary enqueue, a parked delivery, a test send (`webhook-test-send.test.ts`).
+describe('#40712 — a stored webhook\'s deliveries link to its row on a real SqlDriver', () => {
+    async function harness() {
+        const driver = driverUnderTest();
+        const engine = new ObjectQL();
+        engine.registerDriver(driver, true);
+        await engine.init();
+        engine.registry.registerObject({ name: 'probe_task', label: 'Probe Task', fields: { title: { type: 'text', label: 'Title' } } } as any, 'test');
+        engine.registry.registerObject(HttpDelivery as any, 'test');
+        engine.registry.registerObject(SysWebhook as any, 'test');
+        // The plugin contributes the lookup to messaging's object, as its manifest does.
+        engine.registry.registerObjectExtension(SysHttpDeliveryWebhookLink as any, 'test');
+        await engine.syncSchemas();
+        await installDefaultOrganization(engine);
+        const realtime = new FakeRealtime();
+        engine.setRealtimeService(realtime);
+        const lost: string[] = [];
+        const logger = { info() {}, debug() {}, warn: (m: string) => { lost.push(m); }, error: (m: string) => { lost.push(m); } };
+        const messaging = new MessagingService({ logger: { info() {}, warn() {}, error() {}, debug() {} } as any });
+        messaging.setHttpOutbox(new SqlHttpOutbox(engine as any, { partitionCount: 1 }));
+        const enqueuer = new AutoEnqueuer(engine as any, realtime, (input: EnqueueHttpInput) => messaging.enqueueHttp(input), {
+            refreshIntervalMs: 0,
+            declaredWebhooks: new DeclaredWebhookSource(engine, { list: (type: string) => (type === 'webhook' ? [DECLARED] : []) }),
+            logger,
+        });
+        const deliveries = async () => (await engine.find('sys_http_delivery', {}, SYSTEM)) as any[];
+        const close = async () => {
+            await enqueuer.stop();
+            await driver.disconnect();
+        };
+        return { engine, messaging, enqueuer, lost, deliveries, close };
+    }
+
+    async function insertWebhook(engine: ObjectQL): Promise<string> {
+        const webhook: any = await engine.insert('sys_webhook', {
+            name: 'erp_push',
+            object_name: 'probe_task',
+            triggers: ['create'],
+            url: 'https://receiver.invalid/erp',
+            method: 'post',
+            active: true,
+        });
+        return webhook.id;
+    }
+
+    it('[FROM unlinked TO linked] a record event stores the stored webhook\'s id on its delivery, and none on a declared webhook\'s', async () => {
+        const { engine, enqueuer, lost, deliveries, close } = await harness();
+        try {
+            const webhookId = await insertWebhook(engine);
+            await enqueuer.start();
+            await engine.insert('probe_task', { title: 'repair order' });
+            await waitFor(async () => (await deliveries()).length >= 2 || lost.length > 0);
+
+            expect(lost).toEqual([]);
+            const rows = (await deliveries()).map((r) => [r.ref_id, r.webhook_id ?? null]).sort();
+            expect(rows).toEqual([
+                [declaredWebhookRefId(DECLARED.name), null],
+                [webhookId, webhookId],
+            ].sort());
+            // The webhook's own list: the rows a related list keyed on the lookup reads.
+            const linked = (await engine.find('sys_http_delivery', { where: { webhook_id: webhookId } }, SYSTEM)) as any[];
+            expect(linked.map((r) => r.label)).toEqual(['data.record.created']);
+        } finally {
+            await close();
+        }
+    });
+
+    it('a parked delivery (no credentials) is linked as well: the outbox writes the column on both insert paths', async () => {
+        const { engine, messaging, close } = await harness();
+        try {
+            const webhookId = await insertWebhook(engine);
+            const id = await messaging.enqueueHttp({
+                source: 'webhook',
+                refId: webhookId,
+                webhookId,
+                dedupKey: `${webhookId}:parked-probe`,
+                label: 'data.record.created',
+                url: 'https://receiver.invalid/erp',
+                undeliverableReason: 'probe: the signing secret could not be resolved',
+                payload: { probe: true },
+            });
+            const row: any = await engine.findOne('sys_http_delivery', { where: { id } }, SYSTEM);
+            expect(row).toMatchObject({ status: 'dead', attempts: 0, webhook_id: webhookId });
+        } finally {
+            await close();
+        }
+    });
+
+    it('deleting the webhook keeps its delivery history, unlinked (`set_null`)', async () => {
+        const { engine, enqueuer, lost, deliveries, close } = await harness();
+        try {
+            const webhookId = await insertWebhook(engine);
+            await enqueuer.start();
+            await engine.insert('probe_task', { title: 'repair order' });
+            await waitFor(async () => (await deliveries()).some((r) => r.webhook_id === webhookId) || lost.length > 0);
+            expect(lost).toEqual([]);
+
+            await engine.delete('sys_webhook', { where: { id: webhookId } });
+
+            expect(await engine.findOne('sys_webhook', { where: { id: webhookId } }, SYSTEM)).toBeFalsy();
+            const kept = (await deliveries()).filter((r) => r.ref_id === webhookId);
+            expect(kept).toHaveLength(1);
+            expect(kept[0].webhook_id ?? null).toBeNull();
+        } finally {
+            await close();
+        }
+    });
+});
+
+// [#40712] The recent-deliveries list on the webhook's record is the one the
+// lookup derives (a child's reference field draws a related list on its
+// parent unless it says `relatedList: false`): it points at THIS object, and
+// each of its columns (event, status, time, response code) is a delivery field.
+// The lookup is this plugin's extension of messaging's object, never a field
+// messaging declares: messaging is mounted for every app and `sys_webhook`
+// only where this plugin is, and a lookup into an object a deployment does not
+// register made the audit plugin's activity-text guard refuse the platform
+// admin every unpinned activity query (dogfood `activity-text-predicate`).
+describe('#40712 — the delivery lookup draws a recent-deliveries list on the webhook record', () => {
+    it('references sys_webhook, keeps its related list, and names only delivery fields as its columns', () => {
+        expect(SysHttpDeliveryWebhookLink.extend).toBe(HttpDelivery.name);
+        const field: any = SysHttpDeliveryWebhookLink.fields.webhook_id;
+        expect(field).toMatchObject({ type: 'lookup', reference: SysWebhook.name, deleteBehavior: 'set_null', readonly: true });
+        expect(field.relatedList).not.toBe(false);
+        expect(field.relatedListColumns).toEqual(['event', 'status', 'response_code', 'attempts', 'updated_at']);
+        for (const column of field.relatedListColumns) expect(Object.keys((HttpDelivery as any).fields)).toContain(column);
+        expect(SysHttpDeliveryWebhookLink.indexes).toContainEqual({ fields: ['webhook_id'] });
+        // The title is the parent's: the webhook names the list, ahead of the others.
+        expect((SysWebhook as any).relatedLists).toEqual([
+            { list: 'sys_http_delivery.webhook_id', label: 'Recent deliveries' },
+            '*',
+        ]);
+    });
+
+    it('the registered schema carries webhook_id only once the extension is registered', async () => {
+        const engine = new ObjectQL();
+        engine.registerDriver(driverUnderTest(), true);
+        await engine.init();
+        engine.registry.registerObject(HttpDelivery as any, 'test');
+        expect((engine.getSchema('sys_http_delivery') as any)?.fields?.webhook_id).toBeUndefined();
+        engine.registry.registerObject(SysWebhook as any, 'test');
+        engine.registry.registerObjectExtension(SysHttpDeliveryWebhookLink as any, 'test');
+        expect((engine.getSchema('sys_http_delivery') as any)?.fields?.webhook_id).toMatchObject({ type: 'lookup', reference: 'sys_webhook' });
+    });
+});
+
+// [#40712] The outbox writes `webhook_id` only where the registered schema
+// carries it: the column is plugin-webhooks' extension of messaging's object,
+// so an engine without it (an app that never loads this plugin, or a
+// composition that registers messaging's object alone) must still record the
+// delivery, unlinked, rather than refuse it for an unknown field.
+describe('#40712 — the outbox links a delivery only where the extension is registered, on a real SqlDriver', () => {
+    async function outboxOn(withExtension: boolean) {
+        const driver = driverUnderTest();
+        const engine = new ObjectQL();
+        engine.registerDriver(driver, true);
+        await engine.init();
+        engine.registry.registerObject(HttpDelivery as any, 'test');
+        if (withExtension) {
+            engine.registry.registerObject(SysWebhook as any, 'test');
+            engine.registry.registerObjectExtension(SysHttpDeliveryWebhookLink as any, 'test');
+        }
+        await engine.syncSchemas();
+        await installDefaultOrganization(engine);
+        const outbox = new SqlHttpOutbox(engine as any, { partitionCount: 1 });
+        const input: EnqueueHttpInput = {
+            source: 'webhook', refId: 'wh_1', webhookId: 'wh_1', dedupKey: 'evt_1',
+            label: 'data.record.created', url: 'https://receiver.example/hook', payload: { ok: true },
+        };
+        return { engine, outbox, input, close: () => driver.disconnect() };
+    }
+
+    it('with no extension: an enqueue naming a webhook is accepted, and its row carries no link', async () => {
+        const { engine, outbox, input, close } = await outboxOn(false);
+        try {
+            const id = await outbox.enqueue(input);
+            const rows = (await engine.find('sys_http_delivery', {}, SYSTEM)) as any[];
+            expect(rows.map((r) => r.id)).toEqual([id]);
+            expect(rows[0].ref_id).toBe('wh_1');
+            expect(rows[0].webhook_id).toBeUndefined();
+        } finally {
+            await close();
+        }
+    });
+
+    it('CONTROL — with the extension: the same enqueue links its row', async () => {
+        const { engine, outbox, input, close } = await outboxOn(true);
+        try {
+            const id = await outbox.enqueue(input);
+            const rows = (await engine.find('sys_http_delivery', {}, SYSTEM)) as any[];
+            expect(rows.map((r) => [r.id, r.webhook_id])).toEqual([[id, 'wh_1']]);
         } finally {
             await close();
         }

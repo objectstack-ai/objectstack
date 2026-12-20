@@ -151,6 +151,14 @@ export const CONDITION_SCOPE_BY_METADATA_TYPE = {
   object: 'none',
   /** objectstack#29569 registers `object_extension`; `ObjectExtensionSchema` declares no condition key. */
   object_extension: 'none',
+  /**
+   * objectstack#42387 registers `picklist_extension`, `position_extension` and
+   * `permission_extension` (identity key `extend`); none of their schemas
+   * declares a condition key.
+   */
+  permission_extension: 'none',
+  picklist_extension: 'none',
+  position_extension: 'none',
   position: 'none',
   report: 'none',
   skill: 'none',

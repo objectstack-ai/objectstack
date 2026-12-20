@@ -122,6 +122,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           sending: "测试已发出，但接收方尚未应答。结果请见「HTTP 投递」。"
         }
       }
+    },
+    _relatedLists: {
+      "sys_http_delivery.webhook_id": {
+        label: "最近投递"
+      }
     }
   }
 };
