@@ -126,7 +126,8 @@ import { readObjectsByName } from '../../hooks/useObjectPresence.js';
 import { appRouteSegment, filterActiveApps } from '../../utils/index.js';
 import { waitForServedApp, type ServedApp } from './waitForServedApp.js';
 import { readServedInstallation } from './waitForServedInstallation.js';
-import { InstallElapsedHint, ServedInstallNote, useServedInstallation } from './InstallProgress.js';
+import { InstallElapsedHint, ServedInstallNote, useInstallLocalProgress, useServedInstallation } from './InstallProgress.js';
+import { newInstallProgressId } from './installLocalProgress.js';
 import { SuggestedBindingsPanel, type SuggestedBindingsStrings } from '../../components/SuggestedBindingsPanel.js';
 import { ConnectorCredentialsStep } from './ConnectorCredentialsStep.js';
 import type { SuggestedBinding } from '../../services/suggestedBindingsApi.js';
@@ -353,6 +354,10 @@ function MarketplacePackagePageBody() {
   const [deploy, setDeploy] = useState<DeployState | null>(null);
   // objectstack#41380 — when the open install request started, for its elapsed-time hint.
   const [installStartedAt, setInstallStartedAt] = useState<number | null>(null);
+  // objectstack#40908 — the progress id of the local install running now; its
+  // phase is read from the runtime while the install request is open.
+  const [installProgressId, setInstallProgressId] = useState<string | null>(null);
+  const installPhase = useInstallLocalProgress(installProgressId);
   // objectstack#41380 — an install into ANOTHER environment, until that environment serves it.
   const served = useServedInstallation();
   // Tracks whether the package has been installed into the current
@@ -962,12 +967,15 @@ function MarketplacePackagePageBody() {
     // runtime's refusals listed, every one confirmed so far; nothing to
     // confirm sends no key.
     const confirmations: InstallConfirmations = localPending ? confirmationsWith(localPending.sent, localPending.pending) : {};
+    const progressId = newInstallProgressId();
     setInstallingLocal(true);
     setInstallStartedAt(Date.now());
+    setInstallProgressId(progressId);
     setLocalResult(null);
     try {
       const result = await installLocal({
         packageId,
+        progressId,
         ...(installMode ? { installMode } : {}),
         ...confirmations,
         // objectstack#39798 — a first install asks before loading beside an
@@ -1064,6 +1072,7 @@ function MarketplacePackagePageBody() {
     } finally {
       setInstallingLocal(false);
       setInstallStartedAt(null);
+      setInstallProgressId(null);
     }
   };
 
@@ -1885,7 +1894,7 @@ function MarketplacePackagePageBody() {
   const primaryAction = supportsLocal
     ? {
       label: installingLocal
-        ? t('marketplace.action.working')
+        ? (installPhase ? t(`marketplace.install.progressPhase.${installPhase.phase}`) : t('marketplace.action.working'))
         : localUpdate
           ? t('marketplace.install.updateTo', { version: latestVersion })
           : localInstall
@@ -2030,7 +2039,9 @@ function MarketplacePackagePageBody() {
       {installingLocal
         ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
         : <CheckCircle2 className="h-4 w-4 text-green-600" aria-hidden="true" />}
-      {installingLocal ? t('marketplace.action.working') : t('marketplace.detail.upToDate')}
+      {installingLocal
+        ? (installPhase ? t(`marketplace.install.progressPhase.${installPhase.phase}`) : t('marketplace.action.working'))
+        : t('marketplace.detail.upToDate')}
     </span>
   );
   const reinstallMenuItem = (
@@ -2167,7 +2178,7 @@ function MarketplacePackagePageBody() {
 
       {!installOpen && deployNote}
       {!installOpen && <ServedInstallNote state={served.state} onCheckAgain={checkServedAgain} />}
-      {!installOpen && <InstallElapsedHint startedAt={installStartedAt} className="mt-1" />}
+      {!installOpen && <InstallElapsedHint startedAt={installStartedAt} progress={installPhase} className="mt-1" />}
 
       {installedSuggestions(pkg.manifest_id, !!localResult?.ok && !localResult.unmanaged)}
 

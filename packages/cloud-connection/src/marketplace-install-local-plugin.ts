@@ -360,6 +360,7 @@ import {
 } from './local-manifest-source.js';
 import { ConnectionCredentialStore } from './connection-credential-store.js';
 import { readJsonRequestBody } from './request-json-body.js';
+import { InstallProgressBoard, installProgressPhasesFor, INSTALL_PROGRESS_QUERY_PARAMS } from './marketplace-install-local-progress.js';
 import { countSeedRows, matchSeedRows, purgeSeedRows, seedDatasetOfReceiptItem, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
 import { noSampleDataInstallError } from './marketplace-install-local-config-app-refusal.js';
 import {
@@ -2154,6 +2155,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * a ledger entry.
      */
     private readonly unmanagedCopies: UnmanagedCopyRecord;
+    /**
+     * [#40908] The phase each running install has reached, for the caller that
+     * started it (`./marketplace-install-local-progress.ts`).
+     */
+    private readonly installProgress = new InstallProgressBoard();
 
     /** [#40004] The data engine the copy record is kept in, read at each call; set by init(). */
     private copyRecordEngine?: () => unknown;
@@ -2290,7 +2296,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             }
             const rawApp = httpServer.getRawApp();
 
-            const postHandler = async (c: any) => this.handleInstall(c, ctx);
+            // [#40908] The install's progress entry is dropped once it answers.
+            const postHandler = async (c: any) => {
+                try { return await this.handleInstall(c, ctx); } finally { this.installProgress.end(c); }
+            };
+            const progressHandler = async (c: any) => this.handleInstallProgress(c, ctx);
             const getHandler = async (c: any) => this.handleList(c, ctx);
             const deleteHandler = async (c: any) => this.handleUninstall(c, ctx);
 
@@ -2303,6 +2313,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             if (typeof rawApp.get === 'function') rawApp.get(ROUTE_BASE, getHandler);
             // [#39681] Before `/:manifestId` routes, so `seed-locale` is never read as a manifest id.
             if (typeof rawApp.get === 'function') rawApp.get(`${ROUTE_BASE}/seed-locale`, seedLocaleHandler);
+            // [#40908] Before `/:manifestId` routes too, so `progress` is never read as a manifest id.
+            if (typeof rawApp.get === 'function') rawApp.get(`${ROUTE_BASE}/progress/:progressId`, progressHandler);
             if (typeof rawApp.get === 'function') rawApp.get(`${ROUTE_BASE}/:manifestId/sample-data`, sampleDataCountHandler);
             if (typeof rawApp.delete === 'function') rawApp.delete(`${ROUTE_BASE}/:manifestId`, deleteHandler);
             if (typeof rawApp.post === 'function') {
@@ -3022,6 +3034,15 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             }, 400);
         }
 
+        // [#40908] The caller's own progress id, when it sent one: the phases
+        //     below are readable at `GET …/progress/:progressId` while this
+        //     request is open, by this caller only. A malformed id is ignored
+        //     — it decides nothing about the install — and the caller reads
+        //     the 404 an older runtime answers.
+        this.installProgress.begin(c, body?.progressId, userId, installProgressPhasesFor({
+            installMode, dryRun, seedSampleData: seedSampleData === true,
+        }));
+
         // ── Offline path: an inline manifest was supplied (file import). ──
         // Bypass the cloud-fetch entirely; no OS_CLOUD_URL required.
         const inlineManifest = body?.manifest && typeof body.manifest === 'object' ? body.manifest : null;
@@ -3154,6 +3175,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         if (!manifest || typeof manifest !== 'object') {
             return c.json({ success: false, error: { code: 'PLUGIN_MANIFEST_INVALID', message: 'Invalid manifest payload.' } }, callerManifest ? 400 : 502);
         }
+        this.installProgress.mark(c, 'check');
 
         // 1b. [#19576] ⭐ THE DOOR PARSES THE PACKAGE ID — through its
         //     declaration, `ManifestSchema.shape.id`, by reference: never a
@@ -4207,6 +4229,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         try { storedExpressionEngine = ctx.getService('objectql'); } catch { /* no data engine: nothing to fill */ }
         const storedExpressionCaptures = captureInstallStoredExpressions(storedExpressionEngine, converted);
 
+        this.installProgress.mark(c, 'register');
         // 3. Hot-register FIRST so a malformed inline manifest fails the
         //    install loudly rather than persisting a broken record that
         //    would also fail on every subsequent rehydrate.
@@ -4304,6 +4327,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             }, 500);
         }
 
+        this.installProgress.mark(c, 'migrate');
         // 4b. Sync schemas to physical tables — registerApp only adds the
         //     object definitions to the in-memory registry; the driver
         //     must be asked to materialize tables/columns before any seed
@@ -4376,6 +4400,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // this one, and none unreadable): over an installed package the rows in
         // scope are its own current samples, which an upgrade replays as always.
         const holdOnEarlierRows = earlierSampleData === 'ask' && !previousEntry && !previousLookup.failure;
+        this.installProgress.mark(c, 'seed');
         const seededSummary = await this.applySideEffects(ctx, converted, {
             seedNow: true,
             c,
@@ -4404,6 +4429,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             } catch { /* non-fatal — entry already on disk */ }
         }
 
+        this.installProgress.mark(c, 'finish');
         // 6. [#21322] Re-run the boot's `kernel:ready` sweeps for a package that
         //    arrived after them — LAST, after the seed, because that is where
         //    the boot runs them: a record-change flow bound before the seed
@@ -6293,6 +6319,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         }
 
         const packageBody = flattenPackageBody(manifest);
+        this.installProgress.mark(c, 'copy');
         let result: Awaited<ReturnType<NonNullable<UnmanagedImporter['importUnmanagedPackage']>>>;
         try {
             result = await protocol.importUnmanagedPackage({
@@ -6410,6 +6437,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         }
         const declaresSeeds = unmanagedInstallValueCarries(packageBody.data);
         // [#30808] Asked for: the rows, from the receipt the verb just wrote.
+        if (seedSampleData) this.installProgress.mark(c, 'seed');
         const seeded = seedSampleData
             ? await this.loadUnmanagedCopySeeds(c, ctx, {
                 manifest, targetPackageId: result.targetPackageId, copied: result.copied, userId,
@@ -7782,6 +7810,38 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *     `count: 0` for a copy made without the sample data, the purge's
      *     `503` for a receipt that was not read.
      */
+    /**
+     * [#40908] `GET …/install-local/progress/:progressId` — the phase the
+     * running install that sent this `progressId` has reached, as
+     * `{ phase, step, total }`, so the Console names it while the install's
+     * own request is still open. Behind the install's gate, for the user who
+     * started that install only: an id nobody sent, one whose install has
+     * answered or expired, and one another user's install holds all answer the
+     * same `404`. Writes nothing.
+     */
+    private handleInstallProgress = async (c: any, ctx: PluginContext): Promise<Response> => {
+        const admission = await this.requireInstallCapability(c, ctx, 'Reading an install\'s progress');
+        if (!admission.ok) return admission.response;
+        const query = typeof c.req?.query === 'function' ? c.req.query() : undefined;
+        const queryRefusal = unknownQueryParamRefusalMessage(query, INSTALL_PROGRESS_QUERY_PARAMS);
+        if (queryRefusal) {
+            return c.json({ success: false, error: { code: 'VALIDATION_ERROR', message: queryRefusal } }, 400);
+        }
+        const progressId = String(c.req.param?.('progressId') ?? c.req.params?.progressId ?? '').trim();
+        const reading = progressId ? this.installProgress.read(progressId, admission.userId) : null;
+        if (!reading) {
+            return c.json({
+                success: false,
+                error: {
+                    code: 'RESOURCE_NOT_FOUND',
+                    message: `No install of yours is running under progress id '${progressId}' on this runtime: it has `
+                        + 'answered, it was never sent with a well-formed `progressId`, or it is another user\'s.',
+                },
+            }, 404);
+        }
+        return c.json({ success: true, data: { progressId, ...reading } }, 200);
+    };
+
     /**
      * [#39681] `GET …/install-local/seed-locale?appDefaultLocale=` — the
      * language an install run now would load locale-scoped sample data in,

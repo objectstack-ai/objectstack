@@ -54,6 +54,8 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The permission loader's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
@@ -176,7 +178,10 @@ async function boot(next: Runtime) {
       const url = new URL(String(input), 'http://console.test');
       const path = url.pathname;
       const method = (init?.method ?? 'GET').toUpperCase();
-      if (method !== 'GET') writes.push({ method, path, body: init?.body ? JSON.parse(init.body) : undefined });
+      // objectstack#40908 — each local install sends a fresh `progressId` (pinned in
+      // MarketplacePackagePage.installProgress-41380); these pins read the rest of the body.
+      const { progressId: _progressId, ...sent } = init?.body ? JSON.parse(init.body) : {};
+      if (method !== 'GET') writes.push({ method, path, body: init?.body ? sent : undefined });
       if (path === '/api/v1/runtime/config') {
         return json(200, {
           cloudUrl: '',

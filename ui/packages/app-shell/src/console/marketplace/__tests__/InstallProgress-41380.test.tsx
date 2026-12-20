@@ -15,12 +15,25 @@ import { render, renderHook, screen, act, cleanup, waitFor } from '@testing-libr
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useObjectTranslation: () => ({
-    t: (key: string, opts?: { time?: string }) => (opts?.time ? `«${key}|${opts.time}»` : `«${key}»`),
+    t: (key: string, opts?: { time?: string; step?: number; total?: number; phase?: string }) => (
+      opts?.time
+        ? `«${key}|${opts.time}»`
+        : opts?.step !== undefined
+          ? `«${key}|${opts.step}/${opts.total}|${opts.phase}»`
+          : `«${key}»`
+    ),
     language: 'en',
   }),
 }));
 
-import { formatElapsed, InstallElapsedHint, INSTALL_SLOW_HINT_AFTER_MS, useServedInstallation } from '../InstallProgress';
+import {
+  formatElapsed,
+  InstallElapsedHint,
+  INSTALL_SLOW_HINT_AFTER_MS,
+  useInstallLocalProgress,
+  useServedInstallation,
+} from '../InstallProgress';
+import type { InstallLocalProgress } from '../installLocalProgress';
 import type { ServedInstallReading } from '../waitForServedInstallation';
 
 afterEach(() => {
@@ -114,5 +127,64 @@ describe('useServedInstallation', () => {
     await act(async () => { readable = await result.current.start(async () => ({ state: 'unreadable' }), null); });
     expect(readable).toBe(false);
     expect(result.current.state).toBeNull();
+  });
+});
+
+describe('a running local install names its phase (objectstack#40908)', () => {
+  it('the phase line is a live region holding step, total and the phase\'s own label', () => {
+    render(<InstallElapsedHint startedAt={Date.now()} progress={{ phase: 'migrate', step: 4, total: 6 }} />);
+    const line = screen.getByTestId('install-phase');
+    expect(line).toHaveAttribute('role', 'status');
+    expect(line).toHaveTextContent('«marketplace.install.progressStep|4/6|«marketplace.install.progressPhase.migrate»»');
+  });
+
+  it('CONTROL: with no reading the line is empty and the elapsed time stands alone', () => {
+    render(<InstallElapsedHint startedAt={Date.now()} progress={null} />);
+    expect(screen.getByTestId('install-phase')).toBeEmptyDOMElement();
+    expect(screen.getByTestId('install-elapsed')).toHaveTextContent('«marketplace.install.progressElapsed|0:00»');
+  });
+
+  it('reads at once and then on its interval, keeps the last reading over a miss, and stops when the id is dropped', async () => {
+    // Each read waits until the test answers it, so no reading can be skipped past.
+    const pending: Array<(answer: InstallLocalProgress | null) => void> = [];
+    const asked: string[] = [];
+    const read = vi.fn((id: string) => {
+      asked.push(id);
+      return new Promise<InstallLocalProgress | null>((resolve) => { pending.push(resolve); });
+    });
+    const answerNext = async (answer: InstallLocalProgress | null) => {
+      await waitFor(() => expect(pending.length).toBeGreaterThan(0));
+      await act(async () => { pending.shift()!(answer); });
+    };
+    const { result, rerender } = renderHook(({ id }) => useInstallLocalProgress(id, read, 5), {
+      initialProps: { id: 'progress-1' as string | null },
+    });
+    await answerNext(null);
+    expect(result.current).toBeNull();
+    await answerNext({ phase: 'check', step: 2, total: 6 });
+    expect(result.current).toEqual({ phase: 'check', step: 2, total: 6 });
+    await answerNext(null);
+    expect(result.current).toEqual({ phase: 'check', step: 2, total: 6 });
+    await answerNext({ phase: 'seed', step: 5, total: 6 });
+    expect(result.current).toEqual({ phase: 'seed', step: 5, total: 6 });
+    expect(new Set(asked)).toEqual(new Set(['progress-1']));
+
+    await waitFor(() => expect(pending.length).toBeGreaterThan(0));
+    rerender({ id: null });
+    expect(result.current).toBeNull();
+    // The read in flight when the id was dropped never writes back.
+    await act(async () => { pending.shift()!({ phase: 'finish', step: 6, total: 6 }); });
+    const readsAtStop = read.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(read.mock.calls.length).toBe(readsAtStop);
+    expect(result.current).toBeNull();
+  });
+
+  it('CONTROL: a runtime that answers nothing (an older one\'s 404) leaves no reading', async () => {
+    const read = vi.fn(async () => null);
+    const { result, unmount } = renderHook(() => useInstallLocalProgress('progress-2', read, 5));
+    await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(2));
+    expect(result.current).toBeNull();
+    unmount();
   });
 });
