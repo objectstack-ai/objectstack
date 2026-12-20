@@ -20,6 +20,10 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// The module's reach loads `@objectstack/lint` with a dynamic `import()`
+// (`metadata-diagnostics.ts`); paid here, at collection, never inside a case's
+// `testTimeout` window (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/lint';
 import { convertStoredItem, convertStoredItemDetailed } from './protocol-stored-item-conversion.js';
 
 /** A host shaped like the one the class builds: the real chain, a fresh warn-once set. */
