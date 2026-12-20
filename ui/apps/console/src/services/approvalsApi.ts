@@ -73,6 +73,13 @@ export interface ApprovalRequestRow {
   created_at?: string;
   completed_at?: string | null;
   payload?: Record<string, unknown> | null;
+  /**
+   * The stored record as THIS request opened (ADR-0019 R3), served beside
+   * `payload` under the same per-reader redaction. At a later step, or at a
+   * later round after a send-back, it holds what was submitted then, which
+   * `payload` (the run's start copy) does not. Absent when withheld or not read.
+   */
+  opening_reading?: Record<string, unknown>;
   // Display enrichment, resolved server-side (plugin-approvals).
   /** Human label of the originating flow (e.g. "Project Budget Approval"). */
   process_label?: string;

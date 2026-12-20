@@ -35,7 +35,7 @@
 
 import type { ObjectStackProtocolImplementation, ShippingPackages } from './protocol.js';
 import { resolveItemLock } from './item-lock.js';
-import { DEFAULT_METADATA_TYPE_REGISTRY, getMetadataTypeSchema } from '@objectstack/spec/kernel';
+import { DEFAULT_METADATA_TYPE_REGISTRY } from '@objectstack/spec/kernel';
 import { canonicalMetaUrlType } from '@objectstack/spec/shared';
 import { computeMetadataDiagnostics } from './metadata-diagnostics.js';
 import type { MetadataDiagnostics } from './metadata-diagnostics.js';
@@ -85,11 +85,20 @@ export async function getMetaDiagnostics(
     // missed an alias request's counts. A spelling the fold does not map
     // (`viewes`, `fieldz`) comes back unchanged, so the [#8924] refusal below
     // still sees what the caller wrote.
+    //
+    // [#42003] The unscoped sweep walks EVERY registered type, not only the
+    // ones with a type schema. A type without one (the extension types —
+    // `object_extension`, `picklist_extension`, `position_extension`,
+    // `permission_extension` — and `external_catalog`) has nothing to
+    // validate, so it contributes no `entries` (`computeMetadataDiagnostics`
+    // answers `undefined` for it), but its items are still items: `stats` is
+    // what the Studio menu and the All types directory list a package's types
+    // from, and a type absent from it drew no row at all, while the type's own
+    // list showed the package's items. Validation stays schema-gated in
+    // `computeMetadataDiagnostics`; only the count stopped being.
     const targetTypes = request.type
         ? [canonicalMetaUrlType(request.type)]
-        : DEFAULT_METADATA_TYPE_REGISTRY
-            .filter((e) => getMetadataTypeSchema(e.type))
-            .map((e) => e.type);
+        : DEFAULT_METADATA_TYPE_REGISTRY.map((e) => e.type);
 
     const entries: Array<{ type: string; name: string; diagnostics: MetadataDiagnostics }> = [];
     const stats: Record<string, { count: number; locked: number; packages: string[] }> = {};

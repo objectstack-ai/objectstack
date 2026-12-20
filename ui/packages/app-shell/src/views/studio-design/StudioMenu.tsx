@@ -95,7 +95,11 @@ import {
   Workflow,
   Wrench,
   ArrowLeftRight,
+  ArrowUpRight,
+  ListPlus,
   ShieldCheck,
+  SlidersHorizontal,
+  UserPlus,
   type LucideIcon,
 } from 'lucide-react';
 import {
@@ -119,6 +123,7 @@ import {
   STUDIO_MENU_OVERVIEW_PENDING_ONE_KEY,
   StudioMenuDataContext,
   useStudioMenuData,
+  studioMenuEntryWithSetupPointer,
   useStudioMenuTypes,
   type StudioMenuData,
 } from './studioMenuData.js';
@@ -181,6 +186,7 @@ export const STUDIO_MENU_TYPE_ICONS: Readonly<Record<string, LucideIcon>> = {
   hook: Webhook,
   mapping: ArrowLeftRight,
   object_extension: Puzzle,
+  picklist_extension: ListPlus,
   seed: Sprout,
   view: Rows3,
   action: MousePointerClick,
@@ -197,6 +203,8 @@ export const STUDIO_MENU_TYPE_ICONS: Readonly<Record<string, LucideIcon>> = {
   sharing_rule: Share2,
   queue: Inbox,
   capability: ListTree,
+  position_extension: UserPlus,
+  permission_extension: SlidersHorizontal,
   ai_context: Brain,
   knowledge_source: LibraryBig,
 };
@@ -396,8 +404,11 @@ function StudioMenuBody({
     writeAdvancedCookie(next);
   };
 
-  const renderEntry = (entry: StudioMenuEntry, group: StudioMenuGroup | null) => {
+  const renderEntry = (served: StudioMenuEntry, group: StudioMenuGroup | null) => {
+    // objectstack#42003 — a Setup-written type's row opens Setup's page, and says so.
+    const entry = studioMenuEntryWithSetupPointer(served, setupDirectory);
     const label = labelOf(entry);
+    const setupTitle = entry.setup ? t('engine.studio.area.assignments.open', locale) : undefined;
     const isCurrent = entry.key === current;
     const Icon = studioMenuEntryIcon(entry, group);
     return (
@@ -409,7 +420,8 @@ function StudioMenuBody({
             aria-current={isCurrent ? 'page' : undefined}
             data-testid={`studio-menu-entry-${entry.key}`}
             data-empty={entry.empty ? 'true' : undefined}
-            title={entry.empty ? t('engine.studio.menu.emptyType', locale) : undefined}
+            data-setup={entry.setup ? 'true' : undefined}
+            title={setupTitle ?? (entry.empty ? t('engine.studio.menu.emptyType', locale) : undefined)}
             onClick={(e) => {
               if (e.defaultPrevented) return;
               const [to, query = ''] = entry.to.split('?');
@@ -432,6 +444,16 @@ function StudioMenuBody({
               >
                 {entry.count}
               </span>
+            )}
+            {setupTitle && (
+              <>
+                <ArrowUpRight
+                  aria-hidden="true"
+                  className="!size-3 shrink-0 text-muted-foreground"
+                  data-testid={`studio-menu-setup-${entry.key}`}
+                />
+                <span className="sr-only">{setupTitle}</span>
+              </>
             )}
           </Link>
         </SidebarMenuButton>
