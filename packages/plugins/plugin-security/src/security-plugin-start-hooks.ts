@@ -72,6 +72,7 @@ import { applyManagedWriteDenies } from './managed-object-write-denies.js';
 import { reportPackagedPermissionSetOverlays } from './packaged-permission-set-overlay-detection.js';
 import { registerObjectPostureGate } from './object-posture-gate.js';
 import { registerPermissionSetSaveGates } from './agent-held-permission-set-edit-gate.js';
+import { registerPermissionExtensionAgentCeilingGate } from './permission-extension-agent-ceiling-gate.js';
 import { registerSecurityCatalogEcho, echoStoredSecurityCatalogOverlays } from './security-catalog-echo.js';
 import { reconcileAudienceBindingSuggestions } from './suggested-audience-bindings.js';
 import { cleanupPackagePermissions } from './cleanup-package-permissions.js';
@@ -346,6 +347,11 @@ export function registerStartHooks(
         // service account holds is refused, naming the accounts and the
         // items (`agent-held-permission-set-edit-gate.ts`).
         registerPermissionSetSaveGates(protocol, ql, ctx.logger);
+        // [ADR-0151 D3, ADR-0168 D3.3] The same refusal at the adjustment of an
+        // app's set: the lock above sends every edit of a set an app ships to
+        // its `permission_extension` row, so that door judges the set as the
+        // adjustment would leave it (`permission-extension-agent-ceiling-gate.ts`).
+        registerPermissionExtensionAgentCeilingGate(protocol, ql, ctx.logger);
         // [maintainer ruling 2026-08-24 — 「同意 第一步(创业阶段,Salesforce
         // 式)」, item 3] The DETECTION READING for sets that were already
         // silently forked before the save door was locked: count + NAMES,

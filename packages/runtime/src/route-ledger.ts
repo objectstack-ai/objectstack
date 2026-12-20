@@ -301,7 +301,7 @@ export const NON_DISPATCH_MOUNT_PREFIXES = [
 /**
  * The ledger.
  *
- * CENSUS (generated): this list holds 167 rows.
+ * CENSUS (generated): this list holds 169 rows.
  *
  * ⛔ THAT NUMBER IS WRITTEN BY A TOOL — never by hand.
  * `pnpm check:route-ledger-census` counts the rows below and fails when the two
@@ -528,10 +528,10 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
       + 'parentVersion?, note? }`: the permission sets added to the app\'s position (each `{ name, package? }`) and the app\'s own '
       + 'sets left out, WHOLE; any other key is 400 `VALIDATION_FAILED`; the query set is closed and empty. The server finds the app '
       + 'that ships the position (`adjustablePositionOwner`) and stores the difference as the position\'s `position_extension` row in '
-      + 'the app\'s paired `.custom` package through the protocol\'s `writePositionAdjustment` (saved as a draft and published with '
+      + 'the app\'s paired `.custom` package through the protocol\'s `writePositionAdjustment` (saved active in one write carrying '
       + '`note` and the caller), the ONLY write of the row: the generic item doors refuse any change of it. Both lists empty deletes '
       + 'the row; a difference equal to the stored row writes nothing (`outcome: \'unchanged\'`). 400 `VALIDATION_ERROR` for what the '
-      + 'row\'s save gate refuses, and with `reason: \'not_adjustable\'` for an audience, built-in, platform or environment-authored '
+      + 'row\'s save gate refuses (asked before the pair is ensured, so a refused first adjustment installs no pair), and with `reason: \'not_adjustable\'` for an audience, built-in, platform or environment-authored '
       + 'position; 404 for no position of the name; 409 `RESOURCE_CONFLICT` (`reason: \'changed_meanwhile\'`) when `parentVersion` (`null`: no row) is not the stored '
       + 'row\'s version; 409 `RESOURCE_CONFLICT` over a pending draft the door did not write. Answer `{ position, package, '
       + 'customizationPackage, outcome, extension }`. ⚑ `manage_metadata` (`metaWriteCapabilityVerdict`) and the walled catalog '
@@ -549,6 +549,17 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
       + '404 for an unknown position, set or object. ⚑ `manage_metadata` (`metaWriteCapabilityVerdict`) and the walled catalog '
       + 'refusal, both 403; the anonymous floor answers 401 first. The query set is closed and empty. NOT JS-SDK surface: its caller '
       + 'is Setup\'s save dialogs. Pinned over HTTP in `access-impact-door.http.pin.test.ts`' },
+  // [ADR-0168 D2, #41803 scope 8] The access adjustment findings door, beside the access-impact door.
+  { route: 'GET /security/access-adjustment-findings', domain: '/security', disposition: 'server-only',
+    note: 'ADR-0168 D2 — every cell of every access adjustment row of every app\'s paired `.custom` package (`object_extension` '
+      + '`sharingModel`, `position_extension`, `permission_extension`), classified by the one classification the upgrade plan and the '
+      + 'boot report read (`classifyAccessAdjustments`) against the app body installed now. Answer `{ findings, apps }`: findings in '
+      + 'listing order, the fail-open classes first with `requiresAcknowledgement`; `apps` names each app with an adjustment and the '
+      + 'version judged against. READ-ONLY: writes, cleans and re-targets nothing. 503 '
+      + '`SERVICE_UNAVAILABLE` when the registry is absent or its read throws. ⚑ `manage_metadata` (`metaWriteCapabilityVerdict`) and '
+      + 'the walled catalog refusal, both 403; the anonymous floor answers 401 first. The query set is closed and empty. NOT JS-SDK '
+      + 'surface: its caller is Setup\'s upgrade notices. Pinned in `domains/access-adjustment-findings.test.ts` and over '
+      + 'HTTP in `access-adjustment-findings-door.http.pin.test.ts`' },
 
   // ── keys ──────────────────────────────────────────────────────────────────
   { route: 'POST /keys', domain: '/keys', disposition: 'sdk', client: 'keys.create',
@@ -648,6 +659,10 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
   { route: 'GET /packages/export', domain: '/packages', disposition: 'sdk', client: 'packages.exportAll',
     responseSchema: 'PackageExportBundleSchema',
     note: 'Enveloped — the named schema is the `data`: `{ packages }`, each entry exactly what `GET /packages/:id/export` answers (`assemblePackageManifest`, the one producer), for every registry row whose `source` is not `code`, disabled ones included, in ADR-0141 D5 dependency order (`orderHydrationBatch`, so a `.custom` pair follows its base). Same read gate as the per-package export; closed query set (none: a parameter is refused 400 `VALIDATION_ERROR` naming it); whole or absent (a package whose export cannot be assembled fails the read, naming it). Matched ahead of `GET /packages/:id`; `export` is never a package id. Pinned in `domains/packages-export-bundle.test.ts`, which drives THIS handler and parses the payload through the response schema; the round trip onto a fresh runtime is the dogfood `package-export-bundle-round-trip.dogfood.test.ts`' },
+  // [#42129] The package list slimmed to what the Console's entry gate reads, with its validator.
+  { route: 'GET /packages/summary', domain: '/packages', disposition: 'server-only',
+    responseSchema: 'ListPackageSummariesResponseSchema',
+    note: 'Slim listing consumed by the Console\'s app → Studio entry gate directly (the `GET /meta/types` precedent); SDK callers read `packages.list`, whose rows carry these members and more. Enveloped — the named schema is the `data`: every registry row the full list carries, kernel packages included, each projected onto `manifest.{id,name,scope,namespace}` and the `writable` verdict. Served `Cache-Control: private, no-cache` with a weak `ETag` hashed from the answer sent (`representationEtag`), a matching `If-None-Match` answered `304` with no body; never a registry counter (ADR-0156 D2). Same read gate as `GET /packages`, asked first (a refused caller is 403 with or without a validator); closed query set (none). Mounted ahead of `GET /packages/:id` (literal segment, the `GET /packages/export` precedent), and the domain matches it ahead of `:id` too; `summary` is never a package id. Pinned in `domains/packages-summary-read-42129.test.ts`, which drives THIS handler and parses the payload through the response schema' },
   { route: 'GET /packages/:id/export', domain: '/packages', disposition: 'sdk', client: 'packages.export',
     responseSchema: 'PackageExportManifestSchema',
     note: 'Enveloped — the named schema is the `data`: the ADR-0070 portable manifest. Four fixed keys (`id`, `name`, `version`, `label?`) plus an OPEN catch-all — the remaining keys are registry-derived per metadata type present, deliberately not enumerated (freezes nothing). Conformance: spec `api/package-lifecycle.test.ts`' },

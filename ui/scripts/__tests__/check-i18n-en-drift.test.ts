@@ -534,6 +534,7 @@ describe('a language is its pack plus its namespace partial packs', () => {
       'packages/i18n/src/namespaces/marketplace/zh-Hans.ts',
       'packages/i18n/src/namespaces/developer/zh-Hans.ts',
       'packages/i18n/src/namespaces/timesheet/zh-Hans.ts',
+      'packages/i18n/src/namespaces/organization/zh-Hans.ts',
     ]);
   });
 

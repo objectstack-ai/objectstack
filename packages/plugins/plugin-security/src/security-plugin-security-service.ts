@@ -120,6 +120,7 @@ export interface SecurityServiceHost {
   describePermissionSetUsage: SecurityPlugin['describePermissionSetUsage'];
   describeEffectiveAccess: SecurityPlugin['describeEffectiveAccess'];
   explainAccessForCaller: SecurityPlugin['explainAccessForCaller'];
+  explainOperationsForCaller: SecurityPlugin['explainOperationsForCaller'];
   getAuthoredRowWriteFilter: SecurityPlugin['getAuthoredRowWriteFilter'];
   getEffectiveObjectPermissions: SecurityPlugin['getEffectiveObjectPermissions'];
   getMetadataReadableFields: SecurityPlugin['getMetadataReadableFields'];
@@ -135,7 +136,7 @@ export interface SecurityServiceHost {
 
 /** The `security` service registration `SecurityPlugin#start` runs; the comment above its call there is its contract. */
 export function registerSecurityService(
-  this: Pick<SecurityServiceHost, 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeObjectAccess' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'>,
+  this: Pick<SecurityServiceHost, 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeObjectAccess' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'explainOperationsForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'>,
   ctx: PluginContext,
   ql: IObjectQLEngine,
   metadata: IMetadataService,
@@ -397,6 +398,11 @@ export function registerSecurityService(
           { ...request, operation: String(request.operation) },
           callerContext,
         ),
+      // [#42434] Several operations of one object (and record) in one call:
+      // the caller and the explained context settle once, fresh, and each
+      // operation gets its own settled answer.
+      explainOperations: (request, callerContext?: any) =>
+        this.explainOperationsForCaller(request, callerContext),
       // [ADR-0090 D12 / ADR-0105 D8] What the CALLER may delegate — the read
       // half of the delegated-admin gate. A scoped-invitation form narrows
       // its unit/position pickers with this instead of listing the whole

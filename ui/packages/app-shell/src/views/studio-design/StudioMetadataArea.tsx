@@ -38,7 +38,8 @@
  */
 
 import * as React from 'react';
-import { Navigate, Route, Routes, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { Badge } from '@object-ui/components';
 import { StudioAreaAppGate, StudioAreaAppOpen } from './StudioAreaAppOpen.js';
 import {
   MetadataAreaHostContext,
@@ -58,7 +59,9 @@ import {
 } from './metadataArea.js';
 import { holdsSetupAccess, studioAddressAfterSetupMove, studioAllLegSetupRedirect } from '../setup/accessDirectory.js';
 import { useStudioEntryPermissions } from './studioEntryPermissions.js';
+import { isStudioSetupWrittenType, studioSetupWrittenTypePath } from './studioMenuData.js';
 import { StudioBundleItemEditor } from './StudioBundleItemEditor.js';
+import { AiServiceTypeGate } from '../metadata-admin/AiServiceTypeGate.js';
 import { AutomationsPillar } from './AutomationsPillar.js';
 import { DataPillar } from './DataPillar.js';
 import { StudioPermissionSetPage } from './StudioPermissionSetPage.js';
@@ -394,6 +397,42 @@ function AreaPairedCreate({
   return <AreaLoading locale={locale} />;
 }
 
+/** The type an area address names (`<root>/:type/…`), decoded, or `null` at the root or on an undecodable segment. */
+export function areaRouteType(pathname: string, basePath: string): string | null {
+  if (pathname !== basePath && !pathname.startsWith(`${basePath}/`)) return null;
+  const first = pathname.slice(basePath.length).split('/').filter(Boolean)[0];
+  if (!first) return null;
+  try {
+    return decodeURIComponent(first);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * objectstack#42003 — above a Setup-written type's list and items: Studio
+ * only lists them, and the way to change one is Setup's page, linked for
+ * whoever may open Setup.
+ */
+function SetupWrittenStrip({ setupPath, locale }: { setupPath: string | null; locale: string }): React.ReactElement {
+  return (
+    <div
+      role="note"
+      data-testid="studio-area-setup-written"
+      className="flex shrink-0 items-center gap-2 border-b bg-muted/40 px-4 py-2 text-xs text-muted-foreground"
+    >
+      <Badge variant="outline" className="font-normal text-muted-foreground">
+        {t('engine.studio.pkg.readonly', locale)}
+      </Badge>
+      {setupPath && (
+        <Link to={setupPath} className="font-medium text-foreground underline-offset-4 hover:underline" data-testid="studio-area-setup-written-link">
+          {t('engine.studio.area.assignments.open', locale)}
+        </Link>
+      )}
+    </div>
+  );
+}
+
 export interface StudioMetadataAreaProps {
   /** The package the area is open on, or `null` for the cross-package leg. */
   packageId: string | null;
@@ -438,10 +477,16 @@ export function StudioMetadataArea({
   // server's write gate is the authority, and a failed probe must not lock an
   // author out of a writable package.
   const { writable, kernel } = useListedPackageWritable(packageId);
-  const readOnly = packageId !== null && writable === false;
+  // objectstack#42003 — the type the address names (`<root>/:type/…`). A
+  // Setup-written type (`STUDIO_SETUP_WRITTEN_TYPES`) is listed and opened
+  // read-only on any package, its own pair included, and never created in the
+  // pair: Setup is its one write door (rulings 7865852152, 7867516071).
+  const routeType = areaRouteType(pathname, basePath);
+  const setupWritten = isStudioSetupWrittenType(routeType ?? undefined);
+  const readOnly = (packageId !== null && writable === false) || setupWritten;
   // objectstack#36897 — the list offers a create exactly where `AreaCreate`
   // opens one in the pair; never on a kernel package, which has none.
-  const pairCreate = readOnly && !kernel && !!customization && !customization.walled;
+  const pairCreate = readOnly && !setupWritten && !kernel && !!customization && !customization.walled;
   const host = React.useMemo<MetadataAreaHost>(
     () => ({
       packageId,
@@ -489,8 +534,14 @@ export function StudioMetadataArea({
   return (
     <MetadataAreaHostContext.Provider value={host}>
       <StudioDatasetAuthoringContext.Provider value={datasetAuthoring}>
-        <div className="h-full overflow-hidden" data-testid="studio-metadata-area">
+        <div className="flex h-full flex-col overflow-hidden" data-testid="studio-metadata-area">
+          {setupWritten && (
+            <SetupWrittenStrip setupPath={toSetup ? studioSetupWrittenTypePath(routeType ?? undefined) : null} locale={locale} />
+          )}
+          <div className="min-h-0 flex-1 overflow-hidden">
           <React.Suspense fallback={<AreaLoading locale={locale} />}>
+            {/* objectstack#42404 — an AI-service type's address on a deployment with no AI service. */}
+            <AiServiceTypeGate type={routeType}>
             <Routes>
               <Route index element={<MetadataDirectoryPage />} />
               <Route path="_diagnostics" element={<MetadataDiagnosticsPage />} />
@@ -500,7 +551,9 @@ export function StudioMetadataArea({
               <Route path=":type/:name" element={<AreaItem editor={editor} />} />
               <Route path=":type/:name/history" element={<AreaHistoryRedirect />} />
             </Routes>
+            </AiServiceTypeGate>
           </React.Suspense>
+          </div>
         </div>
       </StudioDatasetAuthoringContext.Provider>
     </MetadataAreaHostContext.Provider>

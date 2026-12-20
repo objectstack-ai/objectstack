@@ -74,6 +74,7 @@ import { RelatedCountStore } from '@object-ui/components';
 import { buildExpandFields, isApiAccessDeniedError, toFilterNode } from '@object-ui/core';
 import {
   COMPACT_RELATED_ROWS,
+  RELATED_TAB_WINDOW,
   normalizeRelatedListSort,
   relatedCountTargetsIn,
   seedQueueClaimDecision,
@@ -261,6 +262,59 @@ export function recordPageRelatedLists(
   return Array.from(byKey.values())
     .slice(0, MAX_RELATED)
     .map(({ rail: _rail, ...list }) => list);
+}
+
+/**
+ * objectstack#42435 — the page's related lists, the one the page opens as a
+ * tab asked at the tab's first window ({@link RELATED_TAB_WINDOW}) rather than
+ * a compact card's rows, so the tab's first window joins the payload instead
+ * of reading the same list again beside it. `tab` is the open tab's id
+ * (`object.field`, as the tab row and `?related=` name a related list).
+ * Unchanged when `tab` names no list of the plan, or several (the same
+ * relationship under two filters: the id cannot say which one the tab draws).
+ * A compact card and a badge of the same list keep their answer: the store
+ * hands a card the first rows of the wider read, and the count is the list's
+ * total either way.
+ */
+export function recordPageRelatedWithOpenTab(
+  related: RecordPageRelatedList[],
+  tab: string | null | undefined,
+): RecordPageRelatedList[] {
+  if (!tab) return related;
+  const named = related.filter((list) => `${list.object}.${list.field}` === tab);
+  if (named.length !== 1 || named[0].top >= RELATED_TAB_WINDOW) return related;
+  return related.map((list) => (list === named[0] ? { ...list, top: RELATED_TAB_WINDOW } : list));
+}
+
+/**
+ * objectstack#42435 — the tab the last open of each object's record page
+ * showed, by face (a full page, or a pane / drawer, which lay their tabs out
+ * differently). A pinned page shows its first tab without the address naming
+ * it, and its follow-up is asked before the page has laid out, so the next
+ * open of the same object asks what this one showed. In memory only: a
+ * reload asks the compact rows again until the page has shown its tab once.
+ */
+const shownRecordPageTabs = new Map<string, string>();
+
+const shownTabKey = (objectName: string, pane: boolean) => `${pane ? 'pane' : 'page'}|${objectName}`;
+
+/** Remember the tab a record page of `objectName` shows (`RecordPageColumns`' `onShownTabChange`). */
+export function rememberRecordPageShownTab(objectName: string, pane: boolean, tab: string): void {
+  shownRecordPageTabs.set(shownTabKey(objectName, pane), tab);
+}
+
+/**
+ * The tab a record page of `objectName` opens on, as far as the open can
+ * know it before the page lays out: the address's (`?related=`), else the one
+ * the last open of the object in the same face showed.
+ */
+export function recordPageOpenTabOf(objectName: string, pane: boolean, addressed: string | undefined): string | undefined {
+  return addressed ?? shownRecordPageTabs.get(shownTabKey(objectName, pane));
+}
+
+/** Test seam: forget every remembered tab. */
+export function _resetRecordPageShownTabs(): void {
+  shownRecordPageTabs.clear();
 }
 
 /** The request body for a page's plan: its lists lowered to the route's filter syntax. */

@@ -1369,6 +1369,13 @@ export interface SchemaFormProps {
    * (objectstack#28232). Shown at once, never deferred like an issue.
    */
   fieldNotes?: Readonly<Record<string, string>>;
+  /**
+   * `false`: no row of this form, nested rows included, shows its schema
+   * `description` as help; only curated help (a declared `helpText`) is drawn.
+   * For a host whose schema is the spec's own derivation, whose `.describe()`
+   * prose is written for developers (objectstack#42402). Default `true`.
+   */
+  schemaHelp?: boolean;
 }
 
 function SchemaFormBody({
@@ -1447,11 +1454,21 @@ function SchemaFormBody({
   // goes through (`repeaterItemSchema`, `resolveFieldFace`), so the form
   // describes the shape this body actually is. A schema that declares its own
   // `properties` beside a union is left as it is.
-  if (
+  //
+  // objectstack#42402 — a top-level union whose members each pin one key to
+  // their own value (a validation rule's `type`) is resolved the way a union
+  // repeater row is ({@link repeaterRowSchema}): the member that key names, and
+  // that key drawn as a select of every member's value, never as free text.
+  const topUnion =
     effectiveSchema.properties === undefined &&
     Array.isArray(effectiveSchema.anyOf ?? effectiveSchema.oneOf)
-  ) {
-    effectiveSchema = resolveUnionBranch(effectiveSchema, value) ?? effectiveSchema;
+      ? effectiveSchema
+      : undefined;
+  const topDisc = topUnion ? unionDiscriminator(topUnion) : undefined;
+  if (topUnion) {
+    effectiveSchema = topDisc
+      ? repeaterRowSchema(topUnion, value)
+      : resolveUnionBranch(topUnion, value) ?? topUnion;
   }
 
   // Resolve top-level object properties.
@@ -1470,6 +1487,22 @@ function SchemaFormBody({
     const next = { ...v, [key]: fieldValue };
     if (fieldValue === undefined || fieldValue === '') {
       delete (next as Record<string, unknown>)[key];
+    }
+    // Moving the body to another member of a top-level discriminated union
+    // keeps only the keys the NEW member declares, as a union repeater row
+    // does (`update` in the repeater): the old member's own keys are no longer
+    // drawn, and a closed member refuses them at save.
+    if (
+      topUnion &&
+      topDisc &&
+      key === topDisc.key &&
+      fieldValue !== (v as Record<string, unknown>)[key] &&
+      topDisc.values.includes(fieldValue)
+    ) {
+      const member = repeaterRowSchema(topUnion, { [key]: fieldValue });
+      const declared = (member.properties ?? {}) as Record<string, unknown>;
+      onChange(Object.fromEntries(Object.entries(next).filter(([k]) => k in declared)));
+      return;
     }
     onChange(next);
   }
@@ -1720,11 +1753,16 @@ export function SchemaForm(props: SchemaFormProps) {
   // ends the deferral (objectstack#27865).
   const deferIssues = !props.revealIssues && (props.createMode === true || inheritedDefer);
   const inlineRegister = useInlineIssueFieldRegister(props.idPath, props.onInlineIssueFieldsChange);
+  const body = <SchemaFormBody {...props} />;
   return (
     <SchemaFormNestingContext.Provider value={true}>
       <DeferIssueDisplayContext.Provider value={deferIssues}>
         <InlineIssueFieldsContext.Provider value={nested ? null : inlineRegister}>
-          <SchemaFormBody {...props} />
+          {props.schemaHelp === false ? (
+            <NoSchemaHelpContext.Provider value>{body}</NoSchemaHelpContext.Provider>
+          ) : (
+            body
+          )}
         </InlineIssueFieldsContext.Provider>
       </DeferIssueDisplayContext.Provider>
     </SchemaFormNestingContext.Provider>

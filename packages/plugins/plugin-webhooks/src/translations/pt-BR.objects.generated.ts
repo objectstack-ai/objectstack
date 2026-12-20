@@ -122,6 +122,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           sending: "Teste enviado, mas o sistema de destino ainda não respondeu. Veja Entregas HTTP para o resultado."
         }
       }
+    },
+    _relatedLists: {
+      "sys_http_delivery.webhook_id": {
+        label: "Entregas recentes"
+      }
     }
   }
 };

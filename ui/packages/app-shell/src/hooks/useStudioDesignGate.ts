@@ -61,9 +61,12 @@
  *
  * ## Cost
  *
- * One `GET /api/v1/packages` per session, and only for a principal who passes
- * (1) (objectstack#29119). The list is the largest response an app page reads,
- * and it used to be read again on every app switch. It is now held for the
+ * One package-list read per page load, and only for a principal who passes
+ * (1) (objectstack#29119). It is the slim `GET /api/v1/packages/summary`
+ * (objectstack#42129): each row's id, name, scope, namespace and `writable`
+ * verdict, a few KB where the full list is hundreds, revalidated with the
+ * server's validator so an unchanged list answers `304` with no body. It used
+ * to be read again on every app switch. It is now held for the
  * session by `fetchSessionPackages`, keyed by the signed-in user and the active
  * organization: a later app page, the same app's next page and every reader
  * mounted in one commit (the app bar, the sidebar's rows and a page's pencil)
@@ -71,8 +74,8 @@
  * through the in-flight read (objectui#11797). It is read again for a package
  * id it does not name (a package created since), and after any package write
  * this tab makes; `fetchSessionPackages`' doc states what a held answer can
- * get wrong and for how long. Studio's own reads stay `fetchPackages`, which
- * holds nothing.
+ * get wrong and for how long. Studio's own reads stay `fetchPackages`, the
+ * full list, which holds nothing.
  *
  * @module
  */

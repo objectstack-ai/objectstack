@@ -26,6 +26,10 @@
  * ⛔ The page writes the one key through the door and nothing else: no
  * metadata save of the object extension, on any path. The change note waits
  * on the door's audit note, so the dialog has no note field yet.
+ * (objectstack#41802) The dialog lists who the change really reaches, from
+ * the access-impact door ({@link AccessImpactPanel}); that read never blocks
+ * the save. A position chip whose served adjustment says the organization
+ * changed it is marked 已调整, as the default visibility cell is.
  *
  * The read-only admin, a delegated admin and anyone else without metadata
  * management see the values and no picker, with one line saying they may
@@ -75,11 +79,13 @@ import {
 } from '../accessDirectory.js';
 import { useSetupPositions } from '../positions/useSetupPositions.js';
 import { positionLabelOf, setLabelOf, sourceLabel } from '../positions/positionsUi.js';
-import { sourceOf } from '../positions/positionsModel.js';
+import { adjustmentOf, sourceOf } from '../positions/positionsModel.js';
 import { usePositionsCopy } from '../positions/positionsCopy.js';
 import { failureText, httpStatusOf } from '../positions/positionWhat.js';
 import { useAccessOverviewCopy } from './accessOverviewCopy.js';
 import { ExplainAccessDialog, type ExplainObjectOption } from './ExplainAccessDialog.js';
+import { AccessImpactPanel, type ImpactLabels } from './AccessImpactPanel.js';
+import { isCustomSharingModel } from '@objectstack/spec/data';
 import {
   DEFAULT_VISIBILITY_CHOICES,
   DEFAULT_VISIBILITY_PATH,
@@ -250,6 +256,11 @@ function AccessOverview(): React.ReactElement {
     return map;
   }, [positionsData.positions]);
   const positionLabel = React.useCallback((name: string) => positionLabels.get(name) ?? name, [positionLabels]);
+  // objectstack#41802 — the positions whose served adjustment says the organization changed them.
+  const adjustedPositions = React.useMemo(
+    () => new Set(positionsData.positions.filter((p) => adjustmentOf(p)?.adjusted === true).map((p) => p.name)),
+    [positionsData.positions],
+  );
 
   const appLabel = React.useCallback(
     (packageId: string | undefined, row: AccessOverviewRow) => {
@@ -373,7 +384,14 @@ function AccessOverview(): React.ReactElement {
                   <div className="text-xs text-muted-foreground">{appLabel(row.packageId, row)}</div>
                 </td>
                 <td className="px-3 py-2.5">
-                  <WhoCell row={row} c={c} positionLabel={positionLabel} holderCountOf={holderCountOf} onOpen={openPosition} />
+                  <WhoCell
+                    row={row}
+                    c={c}
+                    positionLabel={positionLabel}
+                    adjusted={(name) => adjustedPositions.has(name)}
+                    holderCountOf={holderCountOf}
+                    onOpen={openPosition}
+                  />
                 </td>
                 <td className="px-3 py-2.5" data-testid="access-overview-default">
                   <DefaultCell
@@ -549,6 +567,7 @@ function AccessOverview(): React.ReactElement {
           objectLabel={editingRow.label}
           entry={editingRow.visibility}
           details={detailsOf(servedObjects, editingRow.object).map((d) => labelOf(d.name) ?? d.label ?? '').filter(Boolean)}
+          impactLabels={{ object: (name) => labelOf(name) ?? name, position: positionLabel, set: setLabel }}
           onSaved={(entry) => {
             applyEntry(entry);
             setEditing(null);
@@ -564,12 +583,15 @@ function WhoCell({
   row,
   c,
   positionLabel,
+  adjusted,
   holderCountOf,
   onOpen,
 }: {
   row: AccessOverviewRow;
   c: ReturnType<typeof useAccessOverviewCopy>['c'];
   positionLabel: (name: string) => string;
+  /** The organization adjusted this app position (its served `_adjustment`). */
+  adjusted: (name: string) => boolean;
   holderCountOf: (name: string) => number | null;
   onOpen: (position: string) => void;
 }): React.ReactElement {
@@ -607,6 +629,11 @@ function WhoCell({
             data-position={position}
           >
             {positionLabel(position)}
+            {adjusted(position) ? (
+              <span className="ml-1 text-violet-700 dark:text-violet-300" data-testid="access-overview-chip-adjusted">
+                {c('chip.adjusted')}
+              </span>
+            ) : null}
             {n !== null ? <span className="ml-1 text-muted-foreground">{n}</span> : null}
           </Link>
         );
@@ -730,7 +757,8 @@ function DefaultCell({
  * The change dialog (mockup `owd`): the three values, each with what it
  * means, the current one and the app's marked; the consequence sentences of
  * the change (ADR-0168 S3 (c), S5 (c)); for a widening an explicit confirm,
- * sent as `confirmWidening`. `impact` is the slot the impact read fills (who
+ * sent as `confirmWidening`. The impact panel (objectstack#41802) lists who
+ * the proposed value really changes; it never blocks the save (who
  * is affected, by name and count); until it is served the fixed sentences
  * stand alone. No note field yet: the door takes no change note.
  */
@@ -740,7 +768,7 @@ export function DefaultVisibilityDialog({
   objectLabel,
   entry,
   details,
-  impact,
+  impactLabels,
   onSaved,
 }: {
   open: boolean;
@@ -749,8 +777,8 @@ export function DefaultVisibilityDialog({
   entry: DefaultVisibilityEntry;
   /** The labels of the details that follow this object. */
   details: readonly string[];
-  /** Who the change reaches, when the impact read serves it. */
-  impact?: React.ReactNode;
+  /** The words the impact panel says names in (objectstack#41802). */
+  impactLabels?: Partial<ImpactLabels>;
   onSaved: (entry: DefaultVisibilityEntry) => void;
 }): React.ReactElement {
   const { c } = useAccessOverviewCopy();
@@ -875,7 +903,14 @@ export function DefaultVisibilityDialog({
               <p>{c(widensCurrent ? 'owd.change.detailsWiden' : 'owd.change.detailsTighten', { details: details.join(c('explain.list')), object: objectLabel })}</p>
             ) : null}
             {sentences.includes('owd.change.external') ? <p>{c('owd.change.external')}</p> : null}
-            {impact ? <div data-testid="owd-impact">{impact}</div> : null}
+          </div>
+        ) : null}
+        {changed && isCustomSharingModel(choice) ? (
+          <div data-testid="owd-impact">
+            <AccessImpactPanel
+              change={{ sharingModel: { object: entry.object, sharingModel: choice } }}
+              labels={{ object: (name) => (name === entry.object ? objectLabel : name), ...impactLabels }}
+            />
           </div>
         ) : null}
         {needsConfirm ? (

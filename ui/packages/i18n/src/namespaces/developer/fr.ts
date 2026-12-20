@@ -197,6 +197,10 @@ const fr = {
     footer: {
       scripts: 'Scripts ou CI :',
     },
+    upgrade: {
+      text: 'Besoin d’agents IA qui traitent les enregistrements d’eux-mêmes, de comptes de service IA et d’audit ?',
+      link: 'Découvrir ObjectOS Cloud et l’édition Entreprise',
+    },
     disabled: {
       title: 'La connexion des assistants IA est désactivée ici',
       body: 'Ce déploiement a désactivé la connexion des assistants IA (OS_MCP_SERVER_ENABLED=false) : il n’y a rien à connecter. Demandez à votre opérateur de la réactiver.',

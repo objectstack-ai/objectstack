@@ -13,8 +13,14 @@
  *      `parent.<embeddedPath>.<itemName>`, and PUT the parent — into its
  *      draft when the base was the draft (objectui#12027).
  *
- * If the sub-type isn't registered (e.g. `index` has no `editAs`), we
- * fall back to a raw-JSON editor so users can still hand-edit and save.
+ * Where the item's schema comes from, in order: the sub-type's own served
+ * entry (`field`); the inline {@link FALLBACK_SCHEMAS} copy (`index`); else the
+ * PARENT's served schema at `embeddedPath` ({@link embeddedItemSchemaFromParent})
+ * — the case of `validation`, which ADR-0088 retired as a metadata type, so
+ * `/meta/types` serves no entry for it while the served `object` schema carries
+ * `ValidationRuleSchema` at `validations.items`. Only when none of the three
+ * yields a schema do we fall back to a raw-JSON editor so users can still
+ * hand-edit and save.
  *
  * When the sub-type has a registered Preview renderer, it is mounted above the
  * form on the live draft (objectui#4132). Previews used to be reachable only
@@ -27,7 +33,7 @@
  */
 
 import * as React from 'react';
-import { Loader2, Save, AlertTriangle } from 'lucide-react';
+import { Loader2, Save, AlertTriangle, Lock } from 'lucide-react';
 import { Button } from '@object-ui/components';
 import {
   SchemaForm,
@@ -56,6 +62,14 @@ export interface EmbeddedItemEditorProps {
   initialRaw: Record<string, unknown>;
   /** Called after a successful save with the freshly-saved item. */
   onSaved?: (item: Record<string, unknown>) => void;
+  /**
+   * The hosting page will not write the parent (objectstack#42402): its
+   * package lock, the caller's capability, a read-only area. The item is
+   * saved by a PUT of the parent, so the parent's verdict is the item's.
+   */
+  readOnly?: boolean;
+  /** The hosting page's sentence for that verdict, shown as the notice. */
+  readOnlyReason?: string;
 }
 
 /**
@@ -81,18 +95,32 @@ export function EmbeddedItemEditor({
   editAs,
   initialRaw,
   onSaved,
+  readOnly: parentReadOnly = false,
+  readOnlyReason,
 }: EmbeddedItemEditorProps) {
   const locale = useMetadataLocale();
   const client = useMetadataClient();
   const { entries } = useMetadataTypes(client);
   const subEntry = editAs ? entries.find((e) => e.type === editAs) : undefined;
+  const parentEntry = entries.find((e) => e.type === parentType);
   // Fallback inline schemas for sub-types the framework registers without
   // a JSON-Schema (index lives in object.body but the registry only
   // exposes its metadata, not its shape). The schemas below mirror the
   // framework's Zod definitions — a claim that is now ASSERTED rather
   // than promised, by `EmbeddedItemEditor.indexFallback.test.tsx`.
   const fallback = !subEntry?.schema && editAs ? FALLBACK_SCHEMAS[editAs] : undefined;
-  const schema = (subEntry?.schema as Record<string, unknown> | undefined) ?? fallback?.schema;
+  // ADR-0088: a sub-type with no served entry and no inline copy is read off
+  // the parent's served schema, where the platform actually publishes its
+  // shape — never a second hand copy here.
+  const fromParent =
+    !subEntry?.schema && !fallback
+      ? embeddedItemSchemaFromParent(
+          parentEntry?.schema as Record<string, unknown> | undefined,
+          embeddedPath,
+        )
+      : undefined;
+  const schema =
+    (subEntry?.schema as Record<string, unknown> | undefined) ?? fallback?.schema ?? fromParent;
   const form = subEntry?.form ?? fallback?.form;
   // Opt-in per sub-type, exactly like the Preview tab on the full page: a type
   // with no registered renderer gets no surface at all (never a "preview not
@@ -115,10 +143,26 @@ export function EmbeddedItemEditor({
     setSavedAt(null);
   }, [initialRaw, itemName, parentType, parentName]);
 
-  const readOnly =
+  const subTypeReadOnly =
     subEntry != null && !subEntry.allowEnvironmentOverlay && !subEntry.allowRuntimeCreate;
 
+  // The hosting page's answer for the parent, never a read of our own: the
+  // page has the layered read and the caller's gates (objectstack#42402).
+  const parentNotice = parentReadOnly ? (
+    <div
+      data-testid="embedded-item-readonly-notice"
+      className="text-xs text-warning-subtle-foreground border border-warning/30 bg-warning-subtle rounded-md px-3 py-2.5 flex items-start gap-2.5"
+    >
+      <Lock className="h-3.5 w-3.5 mt-0.5 shrink-0 opacity-80" />
+      <div className="flex-1 min-w-0 [overflow-wrap:anywhere]">
+        <div className="font-medium">{t('engine.embedded.readOnly', locale)}</div>
+        {readOnlyReason && <div className="mt-0.5 opacity-90">{readOnlyReason}</div>}
+      </div>
+    </div>
+  ) : null;
+
   async function doSave() {
+    if (parentReadOnly) return;
     if (!embeddedPath) {
       setError(t('engine.embedded.saveNoPath', locale));
       return;
@@ -229,6 +273,7 @@ export function EmbeddedItemEditor({
   if (!schema) {
     return (
       <div className="p-4 space-y-3">
+        {parentNotice}
         <div className="text-xs text-muted-foreground">
           {tFormat('engine.embedded.noSchema', locale, {
             type: editAs ?? 'this item',
@@ -238,6 +283,7 @@ export function EmbeddedItemEditor({
         <textarea
           className="w-full h-[60vh] font-mono text-xs border rounded p-3 bg-muted/30"
           value={JSON.stringify(draft, null, 2)}
+          readOnly={parentReadOnly}
           onChange={(e) => {
             try {
               setDraft(JSON.parse(e.target.value));
@@ -253,7 +299,7 @@ export function EmbeddedItemEditor({
           </div>
         )}
         <div className="flex justify-end">
-          <Button onClick={doSave} disabled={saving || !embeddedPath}>
+          <Button onClick={doSave} disabled={saving || !embeddedPath || parentReadOnly}>
             {saving ? (
               <Loader2 className="h-4 w-4 mr-1 animate-spin" />
             ) : (
@@ -278,7 +324,8 @@ export function EmbeddedItemEditor({
           {t('engine.embedded.saved', locale)}
         </div>
       )}
-      {readOnly && (
+      {parentNotice}
+      {subTypeReadOnly && !parentReadOnly && (
         <div className="text-xs text-amber-800 border border-amber-300 bg-amber-50 rounded p-2">
           {t('engine.embedded.readOnlyParent', locale)}
         </div>
@@ -309,10 +356,16 @@ export function EmbeddedItemEditor({
         value={draft}
         onChange={setDraft}
         issues={issues}
+        // objectstack#42402 — a schema read off the parent is the spec's own
+        // derivation: its `.describe()` prose is developer documentation, so
+        // it is not drawn as help. The served sub-type entry and the inline
+        // copy keep theirs.
+        schemaHelp={!fromParent}
+        readOnly={parentReadOnly}
       />
 
       <div className="flex justify-end gap-2 pt-2 border-t">
-        <Button onClick={doSave} disabled={saving || !embeddedPath}>
+        <Button onClick={doSave} disabled={saving || !embeddedPath || parentReadOnly}>
           {saving ? (
             <Loader2 className="h-4 w-4 mr-1 animate-spin" />
           ) : (
@@ -375,6 +428,54 @@ function spliceEmbedded(
 }
 
 /**
+ * The JSON Schema of one item of the collection at `embeddedPath`, read off the
+ * PARENT type's served schema: `properties.<seg>…` down the dotted path, then
+ * the collection's member — `items` for an array (`object.validations[]`),
+ * `additionalProperties` for a name-keyed map. A `$ref` met on the way is
+ * followed into the parent's own `$defs`, and those `$defs` ride along on the
+ * result, so `SchemaForm`'s `inlineSchemaRefs` resolves the item's own pointers
+ * (a `ValidationRuleSchema` member is one, and is recursive through
+ * `conditional`). Answers `undefined` when the parent serves no schema or the
+ * path names no collection there — the caller then keeps its raw-JSON fallback,
+ * which stays honest: nothing is invented.
+ */
+export function embeddedItemSchemaFromParent(
+  parentSchema: Record<string, unknown> | undefined,
+  embeddedPath: string | undefined,
+): Record<string, unknown> | undefined {
+  if (!parentSchema || typeof parentSchema !== 'object' || !embeddedPath) return undefined;
+  const defsKey = parentSchema.$defs !== undefined ? '$defs' : 'definitions';
+  const defs = parentSchema[defsKey] as Record<string, unknown> | undefined;
+  const asNode = (v: unknown): Record<string, unknown> | undefined =>
+    v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+  // Follow local `$ref`s into `defs`; a pointer seen twice is a cycle, so stop.
+  const deref = (node: unknown): Record<string, unknown> | undefined => {
+    let cur = asNode(node);
+    const seen = new Set<string>();
+    while (cur && typeof cur.$ref === 'string') {
+      const match = /^#\/(?:\$defs|definitions)\/(.+)$/.exec(cur.$ref);
+      if (!match || seen.has(cur.$ref)) return undefined;
+      seen.add(cur.$ref);
+      const { $ref: _ref, ...siblings } = cur;
+      const target = asNode(defs?.[match[1].replace(/~1/g, '/').replace(/~0/g, '~')]);
+      if (!target) return undefined;
+      cur = { ...target, ...siblings };
+    }
+    return cur;
+  };
+
+  let node = deref(parentSchema);
+  for (const seg of embeddedPath.split('.')) {
+    node = deref(asNode(node?.properties)?.[seg]);
+    if (!node) return undefined;
+  }
+  if (!node) return undefined;
+  const member = asNode(node.items) ?? asNode(node.additionalProperties);
+  if (!member) return undefined;
+  return defs ? { ...member, [defsKey]: defs } : member;
+}
+
+/**
  * Inline JSONSchema + form-spec fallbacks for sub-types that the
  * framework's `/meta` registry doesn't expose a `schema`/`form` for.
  *
@@ -384,8 +485,11 @@ function spliceEmbedded(
  * to publish a schema for it. Once / if the framework grows an
  * embedded-sub-type registry, this can move server-side too.
  *
- * `validation` used to be here but is now published by the server via
- * `HAND_CRAFTED_SCHEMAS.validation` in `objectql/protocol.ts`.
+ * `validation` is not here, and is not served as a type either: ADR-0088
+ * retired the kind and the server's hand-crafted `validation` schema with it.
+ * Its shape is read off the served `object` schema instead
+ * ({@link embeddedItemSchemaFromParent}), which derives `ValidationRuleSchema`
+ * from the installed spec — so no copy of it lives in this file.
  *
  * ## ⛔ This copy must MIRROR `IndexSchema`, and that is now pinned
  *

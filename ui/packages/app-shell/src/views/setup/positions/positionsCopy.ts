@@ -58,6 +58,8 @@ const EN = {
   'page.intro.appReadOnly':
     'Its name, description and permission sets are maintained by {app} and are read-only. To give more, let its holders also hold a position you created.',
   'page.intro.platformReadOnly': 'Its name, description and permission sets come with the platform and are read-only.',
+  'page.intro.orgIdentity':
+    "Its name, description and permission sets come with the platform and are read-only. Who holds it follows each member's role in the organization, which you change on the Members tab of Users & Organization → Organization.",
   'page.intro.platformAdmin':
     'A platform operations identity, not a position this organization assigns. Its name, description and permission sets come with the platform and are read-only.',
   'page.intro.own': 'A position you created: you can change all of it.',
@@ -111,6 +113,8 @@ const EN = {
   'sets.sectionEveryone': 'Permission sets given to everyone',
   'sets.empty': 'No permission sets yet. Holders of this position only have what everyone has.',
   'sets.emptyPlatformAdmin': 'No permission sets here: platform administrators can always access everything.',
+  'sets.emptyOrgAdmin':
+    'No permission sets here: holders get an Organization Administrator permission set from their role in the organization, not from this position.',
   'sets.view': 'View',
   'sets.hide': 'Hide',
   'sets.remove': 'Remove',
@@ -310,6 +314,7 @@ const ZH: Record<PositionsCopyKey, string> = {
   'page.intro.platform': '名称、说明和权限集由平台提供，只读；谁担任由你决定。',
   'page.intro.appReadOnly': '名称、说明和权限集由 {app} 维护，只读。要多给权限，可以让担任者同时担任你创建的岗位。',
   'page.intro.platformReadOnly': '名称、说明和权限集由平台提供，只读。',
+  'page.intro.orgIdentity': '名称、说明和权限集由平台提供，只读。谁担任取决于成员在组织中的角色，在「用户与组织 → 当前组织」的「成员」中修改。',
   'page.intro.platformAdmin': '平台运维身份，不由本组织分配。名称、说明和权限集由平台提供，只读。',
   'page.intro.own': '你创建的岗位，可以修改全部内容。',
   'page.intro.ownReadOnly': '你创建的岗位。',
@@ -361,6 +366,7 @@ const ZH: Record<PositionsCopyKey, string> = {
   'sets.sectionEveryone': '正在给全体成员的权限集',
   'sets.empty': '还没有权限集。担任这个岗位的人目前只有全体成员的权限。',
   'sets.emptyPlatformAdmin': '这里没有权限集：平台管理员始终可以访问一切。',
+  'sets.emptyOrgAdmin': '这里没有权限集：担任者凭在组织中的角色获得「组织管理员」权限集，不来自这个岗位。',
   'sets.view': '查看',
   'sets.hide': '收起',
   'sets.remove': '移除',

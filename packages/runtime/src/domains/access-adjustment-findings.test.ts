@@ -1,0 +1,112 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0168 D2, #41803 scope 8] The access adjustment findings door,
+ * `GET /security/access-adjustment-findings`: the list Setup's upgrade
+ * notices (#41804) read.
+ *
+ * The business case: the CRM's administrator adjusted the sales rep position
+ * (added the member set, took the sales set off) and the sales user set
+ * (no export of accounts). The door lists each adjusted cell against the CRM
+ * as installed; after the CRM is upgraded, the same cells are judged against
+ * the new version. The rig is `__fixtures__/permission-set-adjustment-rig.ts`: a
+ * real engine, protocol and dispatcher, the rows written by the real
+ * adjustment doors.
+ */
+
+import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
+import '@objectstack/metadata';
+import {
+    bootAdjustmentRig, useRigHome, dropRigHome, destroyRigs, ADMIN, DELEGATE, CRM, CRM_PAIR, SALES_USER, salesUserAsShipped,
+} from './__fixtures__/permission-set-adjustment-rig.js';
+import type { HttpProtocolContext } from '../http-dispatcher.js';
+import { collectAccessAdjustmentFindings } from './access-adjustment-findings.js';
+
+beforeAll(useRigHome);
+afterAll(dropRigHome);
+afterEach(destroyRigs);
+
+const POSITION = 'crm_sales_rep';
+const MEMBER_SET = { name: 'crm_member', package: CRM };
+
+/** The rig, with the two adjustments stored through their doors. */
+async function boot() {
+    const rig = await bootAdjustmentRig();
+    const position = await rig.dispatcher.handleSecurity(
+        `/positions/${POSITION}/adjustment`, 'PUT', { addSets: [MEMBER_SET], removeSets: [SALES_USER] }, {}, ADMIN(),
+    );
+    expect(position.response?.status, JSON.stringify(position.response?.body)).toBe(200);
+    const content = salesUserAsShipped();
+    content.objects.crm_account!.allowExport = false;
+    const set = await rig.put(SALES_USER, { permissionSet: content }, ADMIN(), { package: CRM });
+    expect(set.response?.status, JSON.stringify(set.response?.body)).toBe(200);
+
+    const read = (ctx: HttpProtocolContext = ADMIN(), query: Record<string, unknown> = {}, method = 'GET', path = '/access-adjustment-findings') =>
+        rig.dispatcher.handleSecurity(path, method, undefined, query, ctx);
+    return { ...rig, read };
+}
+
+const brief = (findings: any[]) => findings.map((f) => [f.class, f.type, f.name, f.cell ?? null, f.set ?? null].join(' '));
+
+describe('[ADR-0168 D2] the access adjustment findings door', () => {
+    it('lists every adjusted cell against the app as installed, the fail-open classes first, and writes nothing', async () => {
+        const rig = await boot();
+        const before = await rig.rows();
+        const res = await rig.read();
+        expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(200);
+        const data = res.response?.body?.data;
+        expect(brief(data.findings)).toEqual([
+            `in_force_wider_than_app position_extension ${POSITION} addSets.crm_member `,
+            `in_force_narrower_than_app permission_extension ${SALES_USER} objects.crm_account.allowExport `,
+            `in_force_narrower_than_app position_extension ${POSITION} removeSets.${SALES_USER} `,
+        ]);
+        expect(data.findings[0].requiresAcknowledgement).toBe(true);
+        expect(data.findings[1].requiresAcknowledgement).toBe(false);
+        expect(data.apps).toEqual([{ package: CRM, customizationPackage: CRM_PAIR, version: '4.0.0' }]);
+        expect(await rig.rows()).toEqual(before);
+    }, 120_000);
+
+    it('after an upgrade, judges the same rows against the new version: a renamed position loses its tightening, a deleted set is harmless', async () => {
+        const rig = await boot();
+        const rowsBefore = await rig.rows();
+        // CRM 4.1.0: the sales rep position is renamed (declared), and the sales user set is deleted.
+        rig.engine.registerApp({
+            id: CRM, name: 'crm', version: '4.1.0', type: 'app', namespace: 'crm',
+            objects: ['crm_account', 'crm_lead', 'crm_case'].map((name) => ({ name, label: name, fields: { name: { name: 'name', label: 'name', type: 'text' } } })),
+            permissions: [{ name: 'crm_member', label: 'CRM Member', objects: { crm_case: { allowRead: true } } }],
+            positions: [{ name: 'crm_account_rep', label: 'Account Rep', permissionSets: [], renamedFrom: [POSITION] }],
+        } as any);
+        const res = await rig.read();
+        expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(200);
+        const data = res.response?.body?.data;
+        const position = data.findings.find((f: any) => f.type === 'position_extension');
+        expect(position).toMatchObject({ class: 'orphan_tightening_lost', name: POSITION, renamedTo: 'crm_account_rep', requiresAcknowledgement: true });
+        expect(data.findings.find((f: any) => f.type === 'permission_extension'))
+            .toMatchObject({ class: 'orphan_tightening_lost', name: SALES_USER, requiresAcknowledgement: true });
+        expect(data.apps).toEqual([{ package: CRM, customizationPackage: CRM_PAIR, version: '4.1.0' }]);
+        // An upgrade never rewrites an adjustment.
+        expect(await rig.rows()).toEqual(rowsBefore);
+    }, 120_000);
+
+    it('refuses a caller without manage_metadata, a query parameter, another method and a deeper path', async () => {
+        const rig = await boot();
+        expect((await rig.read(DELEGATE())).response?.status).toBe(403);
+        const query = await rig.read(ADMIN(), { package: CRM });
+        expect(query.response?.status).toBe(400);
+        expect(query.response?.body?.error?.code ?? query.response?.body?.code).toBe('VALIDATION_ERROR');
+        expect((await rig.read(ADMIN(), {}, 'POST')).response?.status).toBe(400);
+        expect((await rig.read(ADMIN(), {}, 'GET', '/access-adjustment-findings/crm')).response?.status).toBe(400);
+    }, 120_000);
+});
+
+describe('[ADR-0168 D2] collectAccessAdjustmentFindings', () => {
+    it('a registry read that throws is thrown, never read as no adjustment', () => {
+        const registry = { listItems: () => { throw new Error('store offline'); } };
+        expect(() => collectAccessAdjustmentFindings(registry as any)).toThrow('store offline');
+    });
+
+    it('no adjustment row: no finding, no app, nothing plan-only', () => {
+        const registry = { listItems: () => [], getPackage: () => ({ manifest: { id: CRM, version: '4.0.0' } }) };
+        expect(collectAccessAdjustmentFindings(registry as any)).toEqual({ findings: [], apps: [] });
+    });
+});

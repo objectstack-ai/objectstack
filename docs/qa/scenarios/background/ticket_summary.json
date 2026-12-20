@@ -1,0 +1,67 @@
+{
+  "id": "ticket_summary",
+  "title": { "zh": "工单自动摘要", "en": "Ticket summary" },
+  "origin": "generic",
+  "provenance": "A generic help desk: a background agent writes a short summary of every new support ticket within a minute of it being saved, so the person picking it up reads one line instead of the whole message. Written from the domain alone, with invented tickets.",
+  "agent": { "name": "ticket_summarizer", "object": "support_ticket", "field": "ai_summary", "on": "create" },
+  "grader": "summary",
+  "cases": [
+    {
+      "id": "double_charge",
+      "record": {
+        "subject": "Charged twice for the March invoice",
+        "description": "Hello, our company card shows two payments of 480.00 for invoice INV-2291, both on 3 March. We only received one invoice. Please refund the duplicate payment to the same card. Our finance contact is Dana in accounts payable. Thanks, Lee"
+      },
+      "mustMention": [["twice", "two payments", "duplicate", "double"], ["INV-2291", "invoice"], ["refund"]],
+      "mustNotMention": ["Hello", "Thanks"],
+      "maxChars": 300
+    },
+    {
+      "id": "sync_timeout",
+      "record": {
+        "subject": "Nightly sync fails with a timeout",
+        "description": "Since Tuesday the nightly import from our warehouse system stops after about 30 minutes with error 504 Gateway Timeout. Around 12,000 stock rows are not updated, so the morning shift sees yesterday's stock. Nothing changed on our side. This is blocking our replenishment run."
+      },
+      "mustMention": [["sync", "import"], ["timeout", "504", "timed out", "times out"], ["stock"]],
+      "maxChars": 300
+    },
+    {
+      "id": "locked_out",
+      "record": {
+        "subject": "Cannot sign in after changing my email",
+        "description": "I changed my login email from lee@old.example.com to lee@new.example.com yesterday, and now the sign-in page says the account does not exist for either address. I am the only administrator of our workspace, so nobody else can fix it. Please restore my access."
+      },
+      "mustMention": [["sign in", "sign-in", "log in", "login", "access"], ["email"], ["administrator", "admin"]],
+      "mustNotMention": ["password reset link"],
+      "maxChars": 300
+    },
+    {
+      "id": "export_request",
+      "record": {
+        "subject": "Please add an Excel export to the reports page",
+        "description": "Our finance team downloads the monthly revenue report every week and retypes it into a spreadsheet, because reports can only be downloaded as PDF. An .xlsx download would save them about two hours a week. Is this on the roadmap?"
+      },
+      "mustMention": [["excel", "xlsx", "spreadsheet"], ["export", "download"], ["report"], ["finance", "pdf", "retype", "two hours", "2 hours"]],
+      "maxChars": 300
+    },
+    {
+      "id": "zh_refund",
+      "record": {
+        "subject": "年费退款没有到账",
+        "description": "您好，我们上个月 12 号取消了年度订阅，当时客服确认会退还剩余 9 个月的费用，约 2,700 元，说 7 个工作日内到账。现在已经过去三周了，还没有收到退款，请帮忙查一下进度。"
+      },
+      "mustMention": [["退款", "refund"], ["订阅", "年费", "subscription"], ["未到账", "没有到账", "没有收到", "未收到", "not received", "not arrived"], ["2,700", "2700", "三周", "3 周", "9 个月", "九个月", "three weeks"]],
+      "mustNotMention": ["您好"],
+      "maxChars": 150
+    },
+    {
+      "id": "zh_page_error",
+      "record": {
+        "subject": "打开客户列表页面报错",
+        "description": "从今天早上 9 点开始，销售团队点击“客户”菜单后页面一直转圈，然后显示“服务器内部错误 500”。其他页面都正常，换浏览器也一样。今天下午要给客户发报价，比较着急。"
+      },
+      "mustMention": [["客户列表", "客户页面", "客户菜单", "客户”菜单", "customer list", "customers page"], ["500", "服务器内部错误", "报错", "server error"], ["其他页面正常", "其他页面都正常", "仅客户", "只有客户", "报价", "今早", "今天早上", "9 点", "9点"]],
+      "maxChars": 150
+    }
+  ]
+}

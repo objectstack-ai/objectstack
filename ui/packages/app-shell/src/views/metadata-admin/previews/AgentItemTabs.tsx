@@ -26,7 +26,10 @@
  *     say 「未运行」 while the agent is idle; it calls no model.
  *   • The activation switch (card #41034, ADR-0164 point 4) sits at the top of
  *     Details, for the same callers and agents (the maintainer, 2026-12-20,
- *     on the mockup: 「认可,开关放「详情」顶部」).
+ *     on the mockup: 「认可,开关放「详情」顶部」). Both switches count: when
+ *     the definition in the form says `active: false`, the switch says the
+ *     agent is off whatever it shows, and switched off here, the form's
+ *     Active row says so (objectstack#42250).
  *   • A platform agent is not run here: "Try in chat" opens it in the
  *     console's agent chat, from the page header.
  *   • An old `?tab=preview` opens Test run where it is offered, and Details
@@ -146,7 +149,10 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, hasDraft, act
     setShownTab(activeTab);
     if (runTabs && activeTab === 'background') setBackgroundReload((k) => k + 1);
   }
-  const activation = useAgentActivation(agentName, runTabs);
+  // The package holding the agent, read off the SERVED definition (`baseline._packageId`), never the draft: a pending
+  // draft's `_packageId` is its own row's address or an echo, and a draft-only agent has no holder to switch by package.
+  const heldBy = baseline?._packageId;
+  const activation = useAgentActivation(agentName, runTabs, typeof heldBy === 'string' && heldBy !== '' ? heldBy : undefined);
   const { state: runsState, loadMore } = useAgentRuns(agentName, runTabs && runsWanted, runsReload, readSelection);
   const { state: backgroundState, replace: setBackground } = useAgentBackground(agentName, runTabs, backgroundReload);
   const backgroundIdle = isBackgroundIdle(backgroundState);
@@ -176,9 +182,21 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, hasDraft, act
 
   return {
     aliases: ALIASES,
+    // The other half of "both count" (objectstack#42250): switched off in the ledger, the form's Active row says so.
+    fieldNotes:
+      activation.state.status === 'ready' && !activation.state.on
+        ? { active: tr('engine.agentActivation.ledgerOff', locale) }
+        : undefined,
     detailsTop: (
       <React.Suspense fallback={null}>
-        <AgentActivationSwitch key={agentName} activation={activation} agentName={agentName} label={label} locale={locale} />
+        <AgentActivationSwitch
+          key={agentName}
+          activation={activation}
+          agentName={agentName}
+          label={label}
+          definitionOff={draft.active === false}
+          locale={locale}
+        />
       </React.Suspense>
     ),
     tabs: [

@@ -1024,6 +1024,22 @@ function inRelatedOrder(scope: AppObjectScope, relatedNames: readonly string[]):
   return { ...scope, objects } as AppObjectScope;
 }
 
+/**
+ * objectstack#42428 — a list about to open one of its records starts the
+ * presence read the record route asks while its page list is pending (above):
+ * the route object's lookup targets, its record streams' objects and the
+ * discussion's reaction object. Same names, same read, so the route finds it
+ * asked; a name already asked (the list asks its lookup targets) asks nothing
+ * again. Measured under 600 ms of latency, that read was the last the record
+ * page waited for once its `/page` was started before the click. Nothing is
+ * started until the scope holds the object's definition.
+ */
+export function warmRecordRouteObjects(readObjectScope: ReadObjectScope | undefined, objectName: string): void {
+  if (!readObjectScope || !objectName) return;
+  const def = readObjectScope({ names: [objectName] }).objects.find((o: any) => o?.name === objectName);
+  if (def) readObjectPresence(readObjectScope, undefined, [...lookupTargetNames(def), ...recordStreamObjectNames(def), RECORD_REACTION_OBJECT]);
+}
+
 /** An app as the app list answers it, read for the route lookup alone. */
 type ListedApp = { name?: unknown; _packageId?: unknown } & Record<string, unknown>;
 

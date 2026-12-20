@@ -24,6 +24,7 @@ import {
   type RichMetadataTypeEntry,
 } from "../metadata-admin/useMetadata.js";
 import { scopeDirectoryEntries } from "../metadata-admin/directoryScope.js";
+import { useAiServiceState, withoutAiServiceTypes } from "../../hooks/useAiService.js";
 import { customizationPackageId } from "@objectstack/spec/browser-safe";
 import { fetchPackageCustomizations } from "./packageCustomizations-io.js";
 import { countsWithPairAdditions } from "./studioMenuPairCounts.js";
@@ -34,6 +35,11 @@ import {
   type StudioMenuEntry,
   type StudioMenuGroup,
 } from "./studioMenuModel.js";
+import {
+  SETUP_PERMISSION_SETS_TYPE,
+  SETUP_POSITIONS_TYPE,
+  accessDirectoryPath,
+} from "../setup/accessDirectory.js";
 
 /** Each group's icon: the menu's, and the palette's for the group's items (objectstack#36900). */
 export const STUDIO_MENU_GROUP_ICONS: Readonly<
@@ -84,6 +90,72 @@ export interface StudioMenuData {
    * (a server without the sweep answers no counts, not "none of each").
    */
   countsAnswered: boolean;
+}
+
+/**
+ * objectstack#42003 — the directory rule lists a package's types from the
+ * sweep's `packagesByType`, which names the package an item is bound to. The
+ * pair's items are bound to the pair, so a type only the pair holds (the
+ * extension types live there) was never listed on the base, while the base's
+ * count of it, and its list, included them. A type whose count the pair adds
+ * to (`countsWithPairAdditions`) is listed on the base as well. Pure, so the
+ * rule is pinned without a render.
+ */
+export function packagesByTypeWithPairAdditions(
+  packagesByType: Readonly<Record<string, readonly string[]>>,
+  packageId: string,
+  baseCounts: Readonly<Record<string, number>>,
+  counts: Readonly<Record<string, number>>,
+): Readonly<Record<string, readonly string[]>> {
+  let out: Record<string, readonly string[]> | null = null;
+  for (const [type, n] of Object.entries(counts)) {
+    if (n <= (baseCounts[type] ?? 0)) continue;
+    const listed = packagesByType[type] ?? [];
+    if (listed.includes(packageId)) continue;
+    out ??= { ...packagesByType };
+    out[type] = [...listed, packageId];
+  }
+  return out ?? packagesByType;
+}
+
+/**
+ * objectstack#42003 — the types Studio lists but never writes, each with the
+ * Setup page that writes them: a permission set's adjustments
+ * (`permission_extension`, ruling 7865852152 on objectstack#42121) and a
+ * position's (`position_extension`, ruling 7867516071 on objectstack#41987)
+ * are written only through Setup. Studio lists their rows read-only, and a
+ * row points to the Setup page; it offers no create, edit or delete.
+ */
+export const STUDIO_SETUP_WRITTEN_TYPES: Readonly<Record<string, string>> = {
+  position_extension: SETUP_POSITIONS_TYPE,
+  permission_extension: SETUP_PERMISSION_SETS_TYPE,
+};
+
+/** Whether Studio only lists a type, Setup writing it ({@link STUDIO_SETUP_WRITTEN_TYPES}). */
+export function isStudioSetupWrittenType(type: string | undefined): boolean {
+  return !!type && Object.prototype.hasOwnProperty.call(STUDIO_SETUP_WRITTEN_TYPES, type);
+}
+
+/** The Setup page that writes a {@link STUDIO_SETUP_WRITTEN_TYPES} type, or `null` for any other type. */
+export function studioSetupWrittenTypePath(type: string | undefined): string | null {
+  return type && isStudioSetupWrittenType(type)
+    ? accessDirectoryPath(STUDIO_SETUP_WRITTEN_TYPES[type])
+    : null;
+}
+
+/**
+ * A menu (or palette) entry as drawn: a Setup-written type's row opens the
+ * Setup page that writes it, for whoever may open Setup (`setupDirectory`),
+ * and says so (`setup`). Anyone else keeps the Studio list, which is
+ * read-only for the type (`StudioMetadataArea`).
+ */
+export function studioMenuEntryWithSetupPointer(
+  entry: StudioMenuEntry,
+  setupDirectory: boolean,
+): StudioMenuEntry & { setup?: true } {
+  if (entry.kind !== "type" || !setupDirectory) return entry;
+  const to = studioSetupWrittenTypePath(entry.type);
+  return to ? { ...entry, to, setup: true } : entry;
 }
 
 /**
@@ -163,10 +235,26 @@ export function useStudioMenuTypes(segment: string): StudioMenuData {
         : countsByType,
     [countsByType, pairRead, pairId],
   );
-  const types = scopeDirectoryEntries(entries, {
+  // objectstack#42003 — a type only the pair holds (an extension type: the
+  // pair is where they live) is listed on the base too, as its count is.
+  const scopedPackagesByType = React.useMemo(
+    () =>
+      packageId
+        ? packagesByTypeWithPairAdditions(
+            packagesByType,
+            packageId,
+            countsByType,
+            counts,
+          )
+        : packagesByType,
+    [packagesByType, packageId, countsByType, counts],
+  );
+  // objectstack#42404 — the AI-service types are not listed where the deployment serves no AI.
+  const aiServiceAbsent = useAiServiceState().absent;
+  const types = scopeDirectoryEntries(withoutAiServiceTypes(entries, aiServiceAbsent), {
     environment: scope.kind !== "package",
     packageId,
-    packagesByType,
+    packagesByType: scopedPackagesByType,
     always: STUDIO_MENU_ALWAYS_TYPES,
   });
   const settled = !typesLoading && !sweepLoading;

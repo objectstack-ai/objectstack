@@ -354,6 +354,10 @@ export class UpdateFacet {
        && Object.prototype.hasOwnProperty.call(suppliedValues, referentialClearOption.field)
          ? { field: referentialClearOption.field, value: suppliedValues[referentialClearOption.field] }
          : undefined;
+     // [#40712] The same engine-issued clear, handed to the middleware chain on
+     // the operation itself (never on the inheritable context): the engine-owned
+     // write guard admits exactly this write (ruling record 7879607008).
+     if (referentialClear) opCtx.referentialClear = { id: String(id), field: referentialClear.field };
 
      // [#3407] Structured strip observability. The readonly/readonlyWhen strips
      // below — and, since #6437, the primary-key strip at each branch's head —

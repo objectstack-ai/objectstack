@@ -33,7 +33,9 @@
  *    shape above, or a difference the row's own gate refuses at save
  *    (`positionExtensionItemRefusal`: a set added twice, a set the app's
  *    position already declares, an agent ceiling set, a set no package holds,
- *    a removed set the position does not declare);
+ *    a removed set the position does not declare). The door asks that gate
+ *    before it ensures the app's pair, so a refused first adjustment installs
+ *    no pair either;
  *  - `400 VALIDATION_ERROR` (`reason: 'not_adjustable'`): a position no
  *    adjustment targets — an audience, a built-in identity position, a
  *    platform position, a position authored in this environment;
@@ -72,6 +74,7 @@
 import { PositionExtensionSchema, type PositionExtensionParsed } from '@objectstack/spec/identity';
 import { customizationPackageId } from '@objectstack/spec/kernel';
 import { metaWriteCapabilityVerdict, walledCatalogWriteVerdict } from '@objectstack/metadata-core';
+import { positionExtensionItemRefusal } from '@objectstack/metadata-protocol';
 import { POSITION_EXTENSION_TYPE, adjustablePositionOwner, securityCatalogReaderOf } from '@objectstack/core';
 import { unknownQueryParamRefusalMessage } from '@objectstack/rest';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
@@ -313,6 +316,15 @@ export async function handlePositionAdjustmentWrite(
             response: deps.success({ position: name, package: owner, customizationPackage: pair, outcome, extension }),
         });
         if (outcome === 'unchanged') return answerOf(live.item);
+
+        // ── the row's own gate, before the pair is ensured ──────────────────
+        // The save judges the row again; asked here first, a difference it
+        // refuses leaves nothing behind — not even the empty pair a first
+        // adjustment would otherwise have installed for it.
+        if (row !== null) {
+            const refused = positionExtensionItemRefusal(POSITION_EXTENSION_TYPE, { item: row, name, binding: pair, registry });
+            if (refused) throw refused;
+        }
 
         // ── the write, through the item doors ───────────────────────────────
         const actorId = typeof ec?.userId === 'string' && ec.userId !== '' ? ec.userId as string : undefined;
