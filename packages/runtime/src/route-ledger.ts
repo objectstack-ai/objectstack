@@ -522,6 +522,21 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
       + '`manage_metadata` (`metaWriteCapabilityVerdict`; a delegated administrator is refused 403) and the walled catalog '
       + 'refusal; the anonymous floor answers 401 first. NOT JS-SDK surface: its caller is Setup\'s permission-set editor. Pinned in '
       + '`domains/permission-set-adjustment*.test.ts`' },
+  // [ADR-0168 D3.2] The position adjustment door, beside the permission-set adjustment door.
+  { route: 'PUT /security/positions/:name/adjustment', domain: '/security', disposition: 'server-only',
+    note: 'ADR-0168 D3.2 — an installed app\'s position as the administrator adjusted it. Body `{ addSets?, removeSets?, '
+      + 'parentVersion?, note? }`: the permission sets added to the app\'s position (each `{ name, package? }`) and the app\'s own '
+      + 'sets left out, WHOLE; any other key is 400 `VALIDATION_FAILED`; the query set is closed and empty. The server finds the app '
+      + 'that ships the position (`adjustablePositionOwner`) and stores the difference as the position\'s `position_extension` row in '
+      + 'the app\'s paired `.custom` package through the protocol\'s `writePositionAdjustment` (saved as a draft and published with '
+      + '`note` and the caller), the ONLY write of the row: the generic item doors refuse any change of it. Both lists empty deletes '
+      + 'the row; a difference equal to the stored row writes nothing (`outcome: \'unchanged\'`). 400 `VALIDATION_ERROR` for what the '
+      + 'row\'s save gate refuses, and with `reason: \'not_adjustable\'` for an audience, built-in, platform or environment-authored '
+      + 'position; 404 for no position of the name; 409 `METADATA_CONFLICT` when `parentVersion` (`null`: no row) is not the stored '
+      + 'row\'s version; 409 `RESOURCE_CONFLICT` over a pending draft the door did not write. Answer `{ position, package, '
+      + 'customizationPackage, outcome, extension }`. ⚑ `manage_metadata` (`metaWriteCapabilityVerdict`) and the walled catalog '
+      + 'refusal; the anonymous floor answers 401 first. NOT JS-SDK surface: its caller is Setup\'s position page. Pinned in '
+      + '`domains/position-adjustment.test.ts` and over HTTP in `position-extension-generic-doors.http.pin.test.ts`' },
   // [ADR-0168, epic phase 2] The access-impact door, beside the adjustment door.
   { route: 'POST /security/access-impact', domain: '/security', disposition: 'server-only',
     note: 'ADR-0168 epic phase 2 — who a proposed access change takes something from or gives something to, per person, before it '
