@@ -351,8 +351,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       webhook_id: {
         label: "Webhook",
-        help: "The webhook that sent this delivery. Empty for a flow call and for a webhook declared in code, which has no record of its own.",
-        relatedListTitle: "Recent deliveries"
+        help: "The webhook that sent this delivery. Empty for a flow call and for a webhook declared in code, which has no record of its own."
       },
       dedup_key: {
         label: "Dedup Key",

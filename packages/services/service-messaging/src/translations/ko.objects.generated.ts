@@ -351,8 +351,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       webhook_id: {
         label: "웹훅",
-        help: "이 전송을 보낸 웹훅입니다. 플로우 호출과 코드로 선언된 웹훅(자체 레코드가 없음)은 비어 있습니다.",
-        relatedListTitle: "최근 전송"
+        help: "이 전송을 보낸 웹훅입니다. 플로우 호출과 코드로 선언된 웹훅(자체 레코드가 없음)은 비어 있습니다."
       },
       dedup_key: {
         label: "중복 제거 키",

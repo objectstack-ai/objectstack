@@ -351,8 +351,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       webhook_id: {
         label: "Webhook",
-        help: "傳送這次投遞的 Webhook。流程發出的呼叫和在程式碼中宣告的 Webhook(沒有自己的記錄)此處為空。",
-        relatedListTitle: "最近投遞"
+        help: "傳送這次投遞的 Webhook。流程發出的呼叫和在程式碼中宣告的 Webhook(沒有自己的記錄)此處為空。"
       },
       dedup_key: {
         label: "去重鍵",

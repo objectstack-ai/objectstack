@@ -351,8 +351,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       webhook_id: {
         label: "Webhook",
-        help: "Der Webhook, der diese Zustellung gesendet hat. Leer bei einem Flow-Aufruf und bei einem im Code deklarierten Webhook, der keinen eigenen Datensatz hat.",
-        relatedListTitle: "Letzte Zustellungen"
+        help: "Der Webhook, der diese Zustellung gesendet hat. Leer bei einem Flow-Aufruf und bei einem im Code deklarierten Webhook, der keinen eigenen Datensatz hat."
       },
       dedup_key: {
         label: "Deduplizierungsschlüssel",

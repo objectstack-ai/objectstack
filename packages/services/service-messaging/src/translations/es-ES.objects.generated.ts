@@ -351,8 +351,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       webhook_id: {
         label: "Webhook",
-        help: "El webhook que envió esta entrega. Vacío para una llamada de flujo y para un webhook declarado en código, que no tiene registro propio.",
-        relatedListTitle: "Entregas recientes"
+        help: "El webhook que envió esta entrega. Vacío para una llamada de flujo y para un webhook declarado en código, que no tiene registro propio."
       },
       dedup_key: {
         label: "Dedup Key",

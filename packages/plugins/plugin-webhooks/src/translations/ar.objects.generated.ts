@@ -122,6 +122,11 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           sending: "تم إرسال الاختبار، لكن النظام المستقبِل لم يرد بعد. راجع عمليات تسليم HTTP لمعرفة النتيجة."
         }
       }
+    },
+    _relatedLists: {
+      "sys_http_delivery.webhook_id": {
+        label: "عمليات التسليم الأخيرة"
+      }
     }
   }
 };

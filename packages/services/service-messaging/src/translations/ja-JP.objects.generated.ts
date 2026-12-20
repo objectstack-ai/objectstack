@@ -351,8 +351,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       webhook_id: {
         label: "Webhook",
-        help: "この配信を送信した Webhook。フローからの呼び出しと、コードで宣言された Webhook(独自のレコードを持たない)の場合は空です。",
-        relatedListTitle: "最近の配信"
+        help: "この配信を送信した Webhook。フローからの呼び出しと、コードで宣言された Webhook(独自のレコードを持たない)の場合は空です。"
       },
       dedup_key: {
         label: "Dedup Key",

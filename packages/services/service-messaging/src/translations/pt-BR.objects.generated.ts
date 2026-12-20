@@ -351,8 +351,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       webhook_id: {
         label: "Webhook",
-        help: "O webhook que enviou esta entrega. Vazio para uma chamada de fluxo e para um webhook declarado em código, que não tem registro próprio.",
-        relatedListTitle: "Entregas recentes"
+        help: "O webhook que enviou esta entrega. Vazio para uma chamada de fluxo e para um webhook declarado em código, que não tem registro próprio."
       },
       dedup_key: {
         label: "Chave de desduplicação",
