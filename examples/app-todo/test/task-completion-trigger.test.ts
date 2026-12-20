@@ -8,7 +8,7 @@
  * `TaskCompletionFlow` declared `type: 'record_change'` and then declared
  * neither key that arms one:
  *
- *   1. no `config.triggerType`. `AutomationEngine.resolveTriggerBinding` claims
+ *   1. no `config.triggerType`. `ExtensionsModule#resolveTriggerBinding` claims
  *      a record-change flow only for a token starting with `record-`; absent,
  *      every later branch missed too and it returned `undefined`, so
  *      `activateFlowTrigger` returned without binding.

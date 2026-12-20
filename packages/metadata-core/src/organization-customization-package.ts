@@ -135,7 +135,7 @@ export function organizationCustomizationManifestRefusal(
 }
 
 /** What a type-gate refusal says was attempted. */
-export type OrganizationCustomizationTypeVerb = 'save' | 'publish' | 'install';
+export type OrganizationCustomizationTypeVerb = 'save' | 'publish' | 'install' | 'rollback';
 
 /**
  * The type gate's sentence (merge question 18): `type` is not one the
@@ -155,9 +155,12 @@ export function organizationCustomizationTypeRefusalMessage(
         ? 'Discard the draft, or save it into another writable package.'
         : verb === 'install'
             ? 'Remove it from the body, or install it in another package.'
-            : 'Save it into another writable package, or create one.';
-    const done = verb === 'publish' ? 'published' : verb === 'install' ? 'installed' : 'written';
-    return `Cannot ${verb} ${type} '${name}' into package '${ORGANIZATION_CUSTOMIZATION_PACKAGE_ID}': it is the `
+            : verb === 'rollback'
+                ? 'Delete it, or save its body into another writable package.'
+                : 'Save it into another writable package, or create one.';
+    const done = verb === 'publish' ? 'published' : verb === 'install' ? 'installed' : verb === 'rollback' ? 'restored' : 'written';
+    const act = verb === 'rollback' ? 'roll back' : verb;
+    return `Cannot ${act} ${type} '${name}' into package '${ORGANIZATION_CUSTOMIZATION_PACKAGE_ID}': it is the `
         + 'deployment\'s organization customization package (ADR-0146 D3), which takes positions and permission '
         + `sets only (types ${admitted}). ${instead} Nothing was ${done}.`;
 }

@@ -76,6 +76,7 @@ import type {
     MoveIntoPackageResponseParsed,
 } from '@objectstack/spec/api';
 import { canonicalMetaType } from './protocol-meta-type-schema.js';
+import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import { collectReferenceHits } from './protocol-reference-hits.js';
 import { REFERENCE_SITES } from './reference-sites.js';
 import { resolveCallerPackageAddress } from './protocol-exact-qualifier.js';
@@ -309,6 +310,17 @@ export class ProtocolPackageMoveInFacet {
                 });
             }
             return answerRefused();
+        }
+
+        // [#40333, ADR-0146 D3 merge question 18] The type gate, per item,
+        // before any write: the organization customization package takes
+        // positions and permission sets only. Judged here rather than left to
+        // each item's save, which would refuse only after the loose row was
+        // deleted (and the move then undone). See
+        // `organizationCustomizationTypeRefusal`.
+        for (const item of items) {
+            const wrongType = organizationCustomizationTypeRefusal(host.engine, { type: item.type, name: item.name, packageId: target }, 'save');
+            if (wrongType) refuse(judgedRefusalOf(item, wrongType));
         }
 
         // An object, by the save door's own object judges, against the target:

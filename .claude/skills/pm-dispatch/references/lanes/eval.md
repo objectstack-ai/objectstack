@@ -16,7 +16,7 @@
 - ⑤ MCP 问数日轮:开源跑分器 ask 模式问带数据集的卡;本地起应用,订阅登录,不读 cloud 仓。
 - ⑤ 以通用客户端读服务端(匹配、编译、权限、标签);② 读产品 agent,仍是标杆,节奏照旧。
 - ⑥ 技能评测:`pnpm skill-evals`(`@objectstack/scenarios`)以订阅登录跑 `skills/*/evals/*.json`。
-- ⑥ 带技能、不带技能两臂,一轮一张 `eval-run`;带技能仍败以 `finding` 报 `domain:skills`。
+- ⑥ 跑哪臂照 `scenario-eval`,一轮一张 `eval-run`;带技能仍败以 `finding` 报 `domain:skills`。
 
 ## 成本规则
 

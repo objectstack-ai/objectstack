@@ -171,6 +171,7 @@ import { validateValidationRuleOptionLabels } from './validate-validation-rule-o
 import { validateActionLocations } from './validate-action-locations.js';
 import { validateObjectActionLayout } from './validate-object-action-layout.js';
 import { validateActionObjectBinding } from './validate-action-object-binding.js';
+import { validateActionVisibleOnlyGuard } from './validate-action-visible-only-guard.js';
 import { validateFlowNodeExecutors } from './validate-flow-node-executors.js';
 import { validateFlowNotifyChannels } from './validate-flow-notify-channels.js';
 import { validateInertObjectDeclarations } from './validate-inert-object-declarations.js';
@@ -2171,6 +2172,22 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     surfaces: CLI_AND_RUNTIME,
     runtimeTypes: ['action'],
     run: (stack) => validateActionObjectBinding(stack),
+  },
+  // An `ai.exposed` action whose `visible` / `disabled` condition reads record
+  // fields no validation or hook of its object covers: the condition hides the
+  // button only, and agents and the API still run the action. Advisory: the
+  // action's own body may refuse, which no static read sees. CLI only: the
+  // per-write snapshot carries no `hooks`, and a hook counts as a guard, so the
+  // door would warn on an object a hook already guards.
+  {
+    name: 'validateActionVisibleOnlyGuard',
+    tier: 'advisory',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-action-visible-only-guard.ts',
+    surfaces: CLI_ONLY,
+    surfaceReason: RUNTIME_NEEDS_FULL_SNAPSHOT,
+    run: (stack) => validateActionVisibleOnlyGuard(stack),
   },
   // [ADR-0142 D5] An assignment rule naming a user id carries one
   // organization's data in package metadata, and one targeting a declared queue

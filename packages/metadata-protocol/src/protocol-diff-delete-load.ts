@@ -54,7 +54,8 @@ import { hasMetadataRedactor, redactMetadataItem } from './metadata-redaction.js
 import { isPairRowRemoval } from './protocol-packaged-base-refusal.js';
 import { canonicalMetaType, canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 import { boundPackageOf, servesSealedOverrideRow } from './protocol-package-bindings.js';
-import { OBJECT_EXTENSION_TYPE, storedKernelObjectExtensionLine, storedObjectExtensionInvalidLine, storedObjectExtensionNotRegisteredLine, storedObjectExtensionRefusals, type ObjectExtensionRegistry, type StoredObjectExtensionRefusal } from './protocol-object-extension-item.js';
+import { OBJECT_EXTENSION_TYPE, serveUnreadableStoredObjectExtension, storedKernelObjectExtensionLine, storedObjectExtensionInvalidLine, storedObjectExtensionNotRegisteredLine, storedObjectExtensionRefusals, unreadableStoredObjectExtensionReason, type ObjectExtensionRegistry, type StoredObjectExtensionRefusal } from './protocol-object-extension-item.js';
+import { POSITION_EXTENSION_TYPE, serveUnreadableStoredPositionExtension, unreadableStoredPositionExtensionReason, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
 import { remainingRowsPhrase } from './protocol-authoring-refusals.js';
 import { memberOption, mutationEventMember, resolveBundleMemberSelector } from './protocol-bundle-members.js';
 import { mutationEventPackage, projectorEventPackage } from './protocol-mutation-package.js';
@@ -1550,12 +1551,48 @@ export class ProtocolDiffDeleteLoadFacet {
                         }
                         if (normalizedType === 'object') continue;
                     }
-                    const data = servedFromStoredBatch(objectBatch, record) ?? host.convertStoredItem(
-                        String(record.type),
-                        typeof record.metadata === 'string'
-                            ? JSON.parse(record.metadata)
-                            : record.metadata,
-                    );
+                    // [ADR-0168 D4.7] A pair adjustment row whose body cannot be
+                    // read is served closed, never refused and never dropped:
+                    // its parse failure is read here, not thrown to the catch.
+                    const pairAdjustment = normalizedType === OBJECT_EXTENSION_TYPE || normalizedType === POSITION_EXTENSION_TYPE;
+                    let parseError: unknown;
+                    let data: ReturnType<typeof host.convertStoredItem> | undefined;
+                    try {
+                        data = servedFromStoredBatch(objectBatch, record) ?? host.convertStoredItem(
+                            String(record.type),
+                            typeof record.metadata === 'string'
+                                ? JSON.parse(record.metadata)
+                                : record.metadata,
+                        );
+                    } catch (e) {
+                        if (!pairAdjustment) throw e;
+                        parseError = e;
+                    }
+                    const unreadable = parseError !== undefined
+                        ? `its body does not parse (${parseError instanceof Error ? parseError.message : String(parseError)})`
+                        : normalizedType === OBJECT_EXTENSION_TYPE ? unreadableStoredObjectExtensionReason(data)
+                            : normalizedType === POSITION_EXTENSION_TYPE ? unreadableStoredPositionExtensionReason(data)
+                                : undefined;
+                    const registry = (host.engine as { registry?: ObjectExtensionRegistry & PositionExtensionRegistry } | undefined)?.registry;
+                    const servedClosed = unreadable === undefined ? undefined
+                        : normalizedType === OBJECT_EXTENSION_TYPE
+                            ? serveUnreadableStoredObjectExtension(registry, record.name, boundPackageOf(record.package_id), unreadable)
+                            : serveUnreadableStoredPositionExtension(registry, data, record.name, boundPackageOf(record.package_id), unreadable);
+                    if (servedClosed !== undefined) {
+                        console.error(servedClosed.line);
+                        if (servedClosed.closed) {
+                            invalid++;
+                            loaded++;
+                        } else {
+                            errors++;
+                            if (ownSlotCensus !== undefined) sealedOverlays.push(ownSlotCensus);
+                        }
+                        continue;
+                    }
+                    // A row this does not serve closed (an object extension of a
+                    // package that is not a `.custom` one) takes the path it took
+                    // before: the parse failure goes to the per-record catch.
+                    if (parseError !== undefined) throw parseError;
                     // The stored seam yields no item of this row (ADR-0160 D7: a stored action
                     // row of the retired type): nothing is registered or served for it.
                     if (data === undefined) {
