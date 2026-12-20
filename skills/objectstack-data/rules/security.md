@@ -89,8 +89,7 @@ After writing the sets, in order:
 
 The **enforced** RLS surface is a list of `rowLevelSecurity` policies on a
 **permission set**, *not* a
-CEL predicate on the object. Each policy's `using` and/or `check` is a **string**
-predicate. `using` admits rows: what a `select` policy lets the
+CEL predicate on the object. `using` admits rows: what a `select` policy lets the
 caller read, and the existing rows an `update`/`delete` policy lets it change
 or remove; on a read the applicable `using` OR-combine, then AND into the query.
 `check` is judged on every row an `insert`/`update` writes (array inserts and
@@ -361,6 +360,37 @@ requiredPermissions: ['manage_platform_settings'], // capability AND-gate → me
 > wildcard (`'*'`) read grant — the shipped `viewer_readonly`; not
 > `member_default`, which is explicit-allow — reads every row env-wide. `requiredPermissions` alone leaves a
 > tenant object whose untagged rows the wall denies to everyone (above). Posture model: ADR-0066.
+
+## An installed app's access is adjusted in Setup, in place
+
+An administrator changes three things an installed app ships without copying
+them: an object's default visibility, a permission set's cells, the sets a
+position gives. Each is stored as a difference in the app's `.custom` pair, and
+upgrades keep reaching the rest. Explain a stored one when asked; ⛔ never
+save, draft, delete or package one (the metadata requests and the pair's
+install refuse, naming Setup), never clone a set or copy a position or object
+instead. Each is changed on its Setup → Access & Sharing page, or by that
+page's request under `/api/v1/security`:
+
+- **Default visibility** (Access Overview; `sharingModel` on the pair's
+  `object_extension`): `PUT object-default-visibility/OBJECT` `{ sharingModel }`,
+  `null` restoring the app's.
+- **A set's cells** (Permission Sets → Adjust; `permission_extension`):
+  `PUT permission-sets/NAME/adjustment` `{ permissionSet }`, its `objects`,
+  `fields`, `systemPermissions` and `tabPermissions` whole. Row rules are not
+  adjusted: clone for those.
+- **A position's sets** (Positions; `position_extension`):
+  `PUT positions/NAME/adjustment` `{ addSets: [{ name }], removeSets: [name] }`,
+  the whole difference each time: read the stored one first and resend what
+  stays. Both empty restores the app's.
+
+First show who gains or loses: `POST access-impact` with one of
+`{ positionExtension: { extend, addSets, removeSets } }`,
+`{ permissionSet: { name, content } }`, `{ sharingModel: { object, sharingModel } }`
+writes nothing, like `?dryRun=true` on the set's request. A set giving its
+holders more, or a default visibility wider than the app's, needs
+`confirmWidening: true` (the latter a `changeNote` too): ⛔ send it only once
+the person has confirmed.
 
 ## Renaming or removing a shipped access item
 

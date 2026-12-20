@@ -122,6 +122,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           sending: "Test envoyé, mais le système destinataire n'a pas encore répondu. Consultez Livraisons HTTP pour le résultat."
         }
       }
+    },
+    _relatedLists: {
+      "sys_http_delivery.webhook_id": {
+        label: "Livraisons récentes"
+      }
     }
   }
 };
