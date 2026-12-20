@@ -29,9 +29,11 @@
  * {@link FLOW_DECISION_DEFAULT_BRANCH_LABEL}: the automation engine, as the
  * fall-through branch of a run (the branch a decision reports when none of its
  * declared conditions matched, and the label `traverseNext` matches out-edges
- * on); and the flow-parse pause check (`decisionDefaultUnclaimed` and its
- * refusal in `flow-concurrent-pause.ts`, applied by `objectstack validate`
- * and `registerFlow`), which models the engine's reading.
+ * on); and the flow-parse pause check (`decisionDefaultUnclaimed`, its
+ * refusal and `traversalPasses` in `flow-concurrent-pause.ts`, applied by
+ * `objectstack validate` and `registerFlow`), which models the engine's
+ * reading. The Studio flow simulator (`flow-simulator.ts`, `ui/`) imports it
+ * too, to model the same reading in a preview.
  */
 
 /** The node types `detail: business` hides. Every other node type is a business step. */
@@ -95,12 +97,15 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
  * `type: 'fault'` out-edges before branch selection, which this function does
  * not filter. In a flow whose every computed branch is claimed by an
  * out-edge, branch selection takes only edges a drawing shows. A fault edge
- * is taken on the node's failure, never as a branch (`followFaultEdge`), so a
- * `conditions` decision's fault edge, which this function answers `undefined`
- * for, is left out of the drawing and still taken when the decision fails.
- * Nor is every edge taken as it is drawn: an `isDefault` edge beside an edge
- * labelled {@link FLOW_DECISION_DEFAULT_BRANCH_LABEL} is drawn as the default
- * but never claimed as the default.
+ * is taken on the node's runtime failure, never as a branch
+ * (`followFaultEdge`): a guard refusal is never routed, and only the first
+ * fault edge declared on the node is followed, and only where its target
+ * exists. So a `conditions` decision's fault edge that this function answers
+ * `undefined` for is left out of the drawing and still taken when the
+ * decision fails. Nor is every edge taken as it is drawn: on a `conditions`
+ * decision, an `isDefault` edge beside an edge labelled
+ * {@link FLOW_DECISION_DEFAULT_BRANCH_LABEL} is drawn as the default but
+ * never claimed as the default.
  *
  * The one rule both readers apply: the docs viewer's branch list
  * (`decisionBranches`) and the i18n walk's folded branch targets
