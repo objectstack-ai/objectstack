@@ -417,13 +417,15 @@ async function bootDoors() {
   bindSecurityCatalogReader(holderEngine, catalog);
   expect(registerPermissionExtensionAgentCeilingGate(protocol, holderEngine)).toBe(true);
   /** The Setup door's one write of the row, pinned to the active row it read. */
-  const setupWrite = async (item: Row) => {
+  const setupWrite = async (item: Row, userTextLocales?: string[]) => {
     let parentVersion: string | null = null;
     try {
       const read = await protocol.getMetaItem({ type: 'permission_extension', name: SET, packageId: PAIR });
       parentVersion = read?.item && typeof read?.version === 'string' ? read.version : null;
     } catch { /* no row yet */ }
-    return protocol.writePermissionSetAdjustment({ name: SET, packageId: PAIR, item, parentVersion, note: 'test', actor: 'usr_admin' })
+    return protocol.writePermissionSetAdjustment({
+      name: SET, packageId: PAIR, item, parentVersion, note: 'test', actor: 'usr_admin', ...(userTextLocales ? { userTextLocales } : {}),
+    })
       .then(() => null, (e: unknown) => e);
   };
   const rows = () => [...(stores.get('sys_metadata')?.values() ?? [])]
@@ -487,6 +489,21 @@ describe('[ADR-0151 D3, ADR-0168 D3.3] the permission_extension doors reach the 
       expect(rig.rows()).toEqual([{ state: 'active', objects: { crm_account: { readScope: 'org' } } }]);
     }, 30_000);
   }
+
+  it('the Setup door\'s write carries the caller\'s locale: the refusal\'s userMessage is in it', async () => {
+    const rig = await bootDoors();
+    rig.tables.sys_user!.push(BOT);
+    rig.tables.sys_user_permission_set!.push(BOT_GRANT);
+    const zh = resolveThrownHttpError(await rig.setupWrite(viewAll, ['zh-CN']));
+    expect(zh).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
+    expect(zh.userMessage).toContain('Account的查看全部');
+    // CONTROL: the same refusal with no locale stated speaks English.
+    const en = resolveThrownHttpError(await rig.setupWrite(viewAll));
+    expect(en).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
+    expect(en.userMessage).toContain('Field Assistant');
+    expect(en.userMessage).not.toContain('查看全部');
+    expect(rig.rows()).toEqual([]);
+  }, 30_000);
 
   it('the same View All saves at every door when only people hold the set', async () => {
     const rig = await bootDoors();

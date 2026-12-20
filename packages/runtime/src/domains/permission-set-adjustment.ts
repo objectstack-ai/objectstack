@@ -119,6 +119,7 @@ import {
     describePermissionSetAdjustment,
     describePermissionSetHolders,
     securityCatalogReaderOf,
+    userTextLocalesOf,
     type SecurityCatalogEntry,
 } from '@objectstack/core';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
@@ -182,6 +183,7 @@ interface AdjustmentProtocol {
     /** The one write of the row (`protocol-permission-set-adjustment-write.ts`, `@objectstack/metadata-protocol`). */
     writePermissionSetAdjustment?(request: {
         name: string; packageId: string; item: AnyRecord | null; parentVersion: string | null; note?: string; actor?: string;
+        userTextLocales?: readonly string[];
     }): Promise<unknown>;
     getMetaItem?(request: AnyRecord): Promise<unknown>;
     ensureCustomizationPackage?(request: { basePackageId: string }): Promise<{ packageId: string; created: boolean }>;
@@ -551,6 +553,8 @@ export async function handlePermissionSetAdjustmentWrite(
         await protocol.writePermissionSetAdjustment({
             name, packageId: pair, item: outcome === 'deleted' ? null : row as unknown as AnyRecord, parentVersion: live.version,
             ...(note !== undefined ? { note } : {}), ...(actorId !== undefined ? { actor: actorId } : {}),
+            // A gate's refusal speaks the caller's language (`userMessage`).
+            userTextLocales: userTextLocalesOf(ec),
         });
         return { handled: true, response: deps.success(answer) };
     } catch (err: any) {

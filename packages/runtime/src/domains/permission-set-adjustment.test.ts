@@ -19,6 +19,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import '@objectstack/metadata';
 import { PermissionSetAdjustmentAnswerSchema, objectPermissionGrants, type EffectiveObjectPermission } from '@objectstack/spec/security';
 import { buildEffectiveFieldPermissions } from '@objectstack/core';
+import { validationFailure } from '@objectstack/types';
 import {
     bootAdjustmentRig, useRigHome, dropRigHome, destroyRigs, salesUserAsShipped,
     SALES_USER, CRM, CRM_PAIR, ADMIN,
@@ -352,5 +353,30 @@ describe('[ADR-0168 D3.3] the one active write is judged by every gate the save 
         expect(asked.length).toBeGreaterThan(0);
         expect(await rig.rows()).toEqual([]);
         expect(await rig.history()).toEqual([]);
+    }, 60_000);
+
+    it('the caller\'s locale reaches the gate: a refusal answers its userMessage in the request\'s language', async () => {
+        const rig = await bootAdjustmentRig();
+        // A stand-in for plugin-security's agent-ceiling gate (pinned against the
+        // real gate there): it refuses in the language the save hands it.
+        const handed: unknown[] = [];
+        rig.protocol.registerAuthoringGate('permission_extension', (ctx: { userTextLocales?: readonly string[] }) => {
+            handed.push(ctx.userTextLocales);
+            const err = validationFailure('refused', [{ field: 'objects.crm_account.allowExport', code: 'invalid_value', message: 'refused' }]) as Error & { userMessage?: string };
+            err.userMessage = ctx.userTextLocales?.[0] === 'zh-CN' ? '不能保存这个调整' : 'This adjustment cannot be saved';
+            throw err;
+        });
+        const zhAdmin = ADMIN();
+        (zhAdmin.executionContext as Record<string, unknown>).locale = 'zh-CN';
+        const res = await rig.put(SALES_USER, { permissionSet: s15(), note: 'judged' }, zhAdmin);
+        expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(400);
+        expect(JSON.stringify(res.response?.body)).toContain('VALIDATION_FAILED');
+        expect(JSON.stringify(res.response?.body)).toContain('不能保存这个调整');
+        expect(handed).toEqual([['zh-CN']]);
+        // CONTROL: no locale stated, the same refusal speaks English.
+        const en = await rig.put(SALES_USER, { permissionSet: s15(), note: 'judged' });
+        expect(en.response?.status).toBe(400);
+        expect(JSON.stringify(en.response?.body)).toContain('This adjustment cannot be saved');
+        expect(await rig.rows()).toEqual([]);
     }, 60_000);
 });

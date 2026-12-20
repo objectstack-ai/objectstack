@@ -47,6 +47,12 @@ export interface PermissionSetAdjustmentWriteRequest {
     note?: string;
     /** The user the history and audit rows record. */
     actor?: string;
+    /**
+     * The caller's language ladder (request locale, then workspace locale),
+     * handed to the save so a gate's refusal carries its `userMessage` in it
+     * (`SaveMetaItemRequestSchema.userTextLocales`). Absent: `en`.
+     */
+    userTextLocales?: readonly string[];
 }
 
 /** What the write did. */
@@ -68,7 +74,7 @@ export async function writePermissionSetAdjustment(
     this: PermissionSetAdjustmentWriteHost,
     request: PermissionSetAdjustmentWriteRequest,
 ): Promise<PermissionSetAdjustmentWriteOutcome> {
-    const { name, packageId, item, parentVersion, note, actor } = request;
+    const { name, packageId, item, parentVersion, note, actor, userTextLocales } = request;
     const address = { type: PERMISSION_EXTENSION_TYPE, name, packageId, ...(actor !== undefined ? { actor } : {}) };
     // The note goes on the one history row the write leaves, the deletion's
     // included (restoring every cell removes the row).
@@ -85,7 +91,10 @@ export async function writePermissionSetAdjustment(
     // the active row the door read (`null`: none may exist).
     // A named request: the registry-question census (`REGISTRY_QUESTION_PRODUCERS`)
     // counts a save whose argument is a request literal or variable.
-    const write = asPermissionSetAdjustmentWrite({ ...address, item, mode: 'publish' as const, parentVersion, ...noted });
+    const write = asPermissionSetAdjustmentWrite({
+        ...address, item, mode: 'publish' as const, parentVersion, ...noted,
+        ...(userTextLocales !== undefined ? { userTextLocales: [...userTextLocales] } : {}),
+    });
     await this.saveMetaItem(write);
     return { published: 'written' };
 }
