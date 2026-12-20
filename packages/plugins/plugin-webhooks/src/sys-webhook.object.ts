@@ -173,6 +173,8 @@ export const SysWebhook = ObjectSchema.create({
         'A unique name for this webhook within your organization, in lowercase letters, numbers and '
         + 'underscores. It identifies the webhook in logs and the audit trail.',
       group: 'Definition',
+      // Suggested from the display label on a create form until the admin edits it (ruling A on #39156).
+      suggestFrom: { field: 'label', transform: 'slugify' },
     }),
 
     label: Field.text({

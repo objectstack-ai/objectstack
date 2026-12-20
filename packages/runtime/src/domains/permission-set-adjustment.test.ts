@@ -183,13 +183,16 @@ describe('[ADR-0168 D3.3] acceptance 5 and the zone rule: the row lifecycle, eac
         // 1. save (S15).
         const one = await rig.put(SALES_USER, { permissionSet: s15(), note: 'step 1: no account export' }, ADMIN('usr_li'));
         expect(one.response?.status, JSON.stringify(one.response?.body)).toBe(200);
-        expect(await noted('step 1: no account export')).toEqual([expect.objectContaining({ recorded_by: 'usr_li', package_id: CRM_PAIR })]);
+        // One save, one history row: the row active in one write, with its actor and its note.
+        expect(await rig.history()).toEqual([expect.objectContaining({ change_note: 'step 1: no account export', recorded_by: 'usr_li', package_id: CRM_PAIR })]);
+        expect((await rig.rows()).map((r) => r.state)).toEqual(['active']);
 
         // 2. save again, a different edit on the same set: lead export off too.
         const two = s15();
         two.objects.crm_lead.allowExport = false;
         const second = await rig.put(SALES_USER, { permissionSet: two, note: 'step 2: no lead export either' }, ADMIN('usr_wang'));
         expect(second.response?.status, JSON.stringify(second.response?.body)).toBe(200);
+        expect(await rig.history()).toHaveLength(2);
         expect((await rig.rows())[0]!.body.objects).toEqual({ crm_account: { allowExport: false }, crm_lead: { allowExport: false } });
         const step2 = await noted('step 2: no lead export either');
         expect(step2).toEqual([expect.objectContaining({ recorded_by: 'usr_wang' })]);
@@ -207,6 +210,8 @@ describe('[ADR-0168 D3.3] acceptance 5 and the zone rule: the row lifecycle, eac
         expect(restoreOne.response?.body?.data?.widened).toEqual([expect.objectContaining({ target: 'crm_account', cell: 'allowExport' })]);
         expect((await rig.rows())[0]!.body.objects).toEqual({ crm_lead: { allowExport: false } });
         expect(await noted('step 3: account export restored')).toEqual([expect.objectContaining({ recorded_by: 'usr_li' })]);
+        // The unconfirmed request wrote nothing; the confirmed one wrote one row.
+        expect(await rig.history()).toHaveLength(3);
 
         // 4. restore all: the row is deleted, and the deletion is a history row of its actor.
         const before = (await rig.history()).length;
@@ -216,8 +221,20 @@ describe('[ADR-0168 D3.3] acceptance 5 and the zone rule: the row lifecycle, eac
         expect(await rig.rows()).toEqual([]);
         const after = await rig.history();
         expect(after.length).toBe(before + 1);
-        expect(after[after.length - 1]).toMatchObject({ operation_type: 'delete', recorded_by: 'usr_wang' });
+        expect(after[after.length - 1]).toMatchObject({ operation_type: 'delete', recorded_by: 'usr_wang', change_note: 'step 4: as the app ships it' });
         expect((await rig.served(SALES_USER))?.objects).toEqual(salesUserAsShipped().objects);
+        // Every row of the lifecycle carries its actor and its note.
+        expect(after.every((h) => typeof h.recorded_by === 'string' && typeof h.change_note === 'string' && h.change_note !== '')).toBe(true);
+
+        // 5. save again after the restore, then restore all with no note: the deletion's row says so in a sentence.
+        const again = await rig.put(SALES_USER, { permissionSet: s15(), note: 'step 5: no account export again' }, ADMIN('usr_li'));
+        expect(again.response?.status, JSON.stringify(again.response?.body)).toBe(200);
+        expect(await noted('step 5: no account export again')).toEqual([expect.objectContaining({ recorded_by: 'usr_li', operation_type: expect.not.stringMatching(/^delete$/) })]);
+        const silent = await rig.put(SALES_USER, { permissionSet: salesUserAsShipped(), confirmWidening: true }, ADMIN('usr_wang'));
+        expect(silent.response?.body?.data?.outcome).toBe('deleted');
+        const last = (await rig.history()).at(-1);
+        expect(last).toMatchObject({ operation_type: 'delete', recorded_by: 'usr_wang', change_note: `Permission set '${SALES_USER}' restored to the app's own.` });
+        expect(await rig.history()).toHaveLength(before + 3);
     }, 120_000);
 });
 
@@ -286,5 +303,54 @@ describe('[ADR-0168 D3.3] a field the app\'s set does not name follows its objec
         expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(200);
         expect(res.response?.body?.data).toMatchObject({ outcome: 'unchanged', extension: null, widened: [], confirmationRequired: false });
         expect(await rig.rows()).toEqual([]);
+    }, 60_000);
+});
+
+describe('[ADR-0168 D3.3] the one active write is judged by every gate the save asks', () => {
+    /** What a write answered: its envelope, or `ok`. */
+    const outcomeOf = async (write: () => Promise<unknown>) => {
+        try { await write(); return { ok: true }; } catch (err: any) { return { ok: false, code: err?.code, status: err?.status }; }
+    };
+    const row = (extra: Record<string, unknown> = {}) => ({ extend: SALES_USER, package: CRM, basedOn: '4.0.0', objects: { crm_account: { allowExport: false } }, ...extra });
+
+    it('the item judge: a row of another set, a row outside the pair, are refused 400 with nothing written', async () => {
+        const rig = await bootAdjustmentRig();
+        const write = (request: Record<string, unknown>) => outcomeOf(() => rig.protocol.writePermissionSetAdjustment({
+            name: SALES_USER, packageId: CRM_PAIR, item: row(), parentVersion: null, note: 'judged', actor: 'usr_li', ...request,
+        }));
+        expect(await write({ item: row({ extend: 'crm_member' }) })).toEqual({ ok: false, code: 'VALIDATION_ERROR', status: 400 });
+        expect(await write({ packageId: CRM })).toMatchObject({ ok: false, status: expect.any(Number) });
+        expect(await rig.rows()).toEqual([]);
+        expect(await rig.history()).toEqual([]);
+        // CONTROL: the same write, well formed, saves one row.
+        expect(await write({})).toEqual({ ok: true });
+        expect(await rig.history()).toHaveLength(1);
+    }, 60_000);
+
+    it('the conflict pins: a stale version and a first-write pin over a stored row are refused 409, nothing written', async () => {
+        const rig = await bootAdjustmentRig();
+        const write = (parentVersion: string | null, objects: Record<string, unknown>) => outcomeOf(() => rig.protocol.writePermissionSetAdjustment({
+            name: SALES_USER, packageId: CRM_PAIR, item: row({ objects }), parentVersion, note: 'pinned', actor: 'usr_li',
+        }));
+        expect(await write(null, { crm_account: { allowExport: false } })).toEqual({ ok: true });
+        const stored = (await rig.rows())[0]!.body;
+        expect(await write(null, { crm_lead: { allowExport: false } })).toMatchObject({ ok: false, status: 409 });
+        expect(await write('not-the-current-version', { crm_lead: { allowExport: false } })).toMatchObject({ ok: false, status: 409 });
+        expect((await rig.rows()).map((r) => r.body)).toEqual([stored]);
+        expect(await rig.history()).toHaveLength(1);
+    }, 60_000);
+
+    it.each([
+        ['the ADR-0010 per-item lock', 'assertLockAllowsWrite', async () => Object.assign(new Error('locked'), { code: 'ITEM_LOCKED', status: 403 }), 403],
+        ['the runtime authoring gate', 'runAuthoringGate', async () => { throw Object.assign(new Error('invalid'), { code: 'INVALID_METADATA', status: 422 }); }, 422],
+    ] as const)('%s is asked of the door\'s write: refused there, the door answers its status and writes nothing', async (_label, member, refuse, status) => {
+        const rig = await bootAdjustmentRig();
+        const asked: unknown[] = [];
+        rig.protocol[member] = async (...args: unknown[]) => { asked.push(args[0]); return refuse(); };
+        const res = await rig.put(SALES_USER, { permissionSet: s15(), note: 'judged' });
+        expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(status);
+        expect(asked.length).toBeGreaterThan(0);
+        expect(await rig.rows()).toEqual([]);
+        expect(await rig.history()).toEqual([]);
     }, 60_000);
 });

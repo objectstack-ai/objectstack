@@ -24,7 +24,10 @@ import { strictObject } from '../shared/strict-object';
 //  (3) a create-time suggestion only: it stops once the person edits the
 //      target, never runs on edit, and no server door reads it;
 //  (4) the description claims exactly the create surfaces that honour it —
-//      today none: the console half is its own card.
+//      the record create form the UI form renderer draws (renderer fork
+//      ruled B, record 7878869573): in a page, a dialog or a drawer, in its
+//      simple, tabbed or wizard layout; a board quick-add, a calendar quick
+//      create and a line-item row draw no such form and do not honour it.
 
 /**
  * The closed transform vocabulary. Opens with `slugify` only — the same word,

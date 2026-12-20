@@ -2578,6 +2578,9 @@ export class ProtocolSaveFacet {
                 // a lookup('sys_user'). No caller actor → NULL, never the
                 // sentinel string 'system' (which resolves to no user row).
                 actor: request.actor ?? null,
+                // The change note the history event records
+                // (`SaveMetaItemRequestSchema.message`); absent, none.
+                ...(request.message !== undefined ? { message: request.message } : {}),
                 source: writeSource,
                 intent,
                 state: mode === 'draft' ? 'draft' : 'active',

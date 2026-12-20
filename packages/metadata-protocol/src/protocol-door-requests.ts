@@ -83,6 +83,13 @@ type SaveMetaItemRequest = {
      * (`protocol-save-conflict.ts`).
      */
     createOnly?: boolean,
+    /**
+     * The change note the write's history event records
+     * (`SaveMetaItemRequestSchema.message`, `sys_metadata_history.change_note`),
+     * as a publish records its own. The Setup adjustment doors state it on
+     * their one active write. Absent, the event records none. No gate reads it.
+     */
+    message?: string,
 };
 
 /** The request of {@link ObjectStackProtocolImplementation.publishMetaItem}. */
@@ -202,6 +209,12 @@ type DeleteMetaItemRequest = {
     name: string;
     parentVersion?: string | null;
     actor?: string;
+    /**
+     * The change note the delete's history tombstone records
+     * (`DeleteMetaItemRequestSchema.message`, `sys_metadata_history.change_note`).
+     * Absent, the tombstone records none. No gate reads it.
+     */
+    message?: string;
     state?: 'active' | 'draft';
     /**
      * When true, also drop the object's physical table after the metadata

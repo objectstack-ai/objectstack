@@ -150,7 +150,9 @@ async function open(page: Page, width: number): Promise<void> {
   await page.setViewportSize({ width, height: 720 });
   await page.route(`${ORIGIN}/**`, (route) =>
     route.fulfill({
-      contentType: 'text/html',
+      // utf-8 named: the bundle inlines the non-ASCII pinyin dictionary, which a
+      // charset-less response would decode as windows-1252.
+      contentType: 'text/html; charset=utf-8',
       body: `<!doctype html><html><head><style>html,body{margin:0}</style><style>${css}</style></head><body><div id="root"></div><script type="module">${bundle}</script></body></html>`,
     }),
   );

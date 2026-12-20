@@ -1285,6 +1285,17 @@ export const SaveMetaItemRequestSchema = lazySchema(() => z.object({
     + 'caller-supplied header. Absent, the event is recorded actor-less '
     + '(null), deliberately not attributed to "system".',
   ),
+  message: z.string().optional().describe(
+    'The change note recorded on the write\'s history event '
+    + '(`sys_metadata_history.change_note`, read back as the event\'s '
+    + '`message`), as the publish and rollback requests name theirs. Stated '
+    + 'in-process by a door that keeps its own record of why a change was '
+    + 'made: the Setup adjustment doors save the row `active` in one write '
+    + 'carrying it, so one change leaves one history event with its actor and '
+    + 'its note. The `PUT /meta/:type/:name` door builds this request member '
+    + 'by member and reads no note. Absent, the event records none, exactly '
+    + 'as before; every gate judges the save the same either way.',
+  ),
   force: z.boolean().optional().describe(
     'Destructive-change acknowledgement (`?force=true` on the REST door): '
     + 'skips the safety diff that refuses an `object` save whose body drops '
@@ -2582,6 +2593,15 @@ export const DeleteMetaItemRequestSchema = lazySchema(() => z.object({
     + 'door this is the request\'s authenticated identity (one producer) '
     + '— never a caller-supplied header. Absent, the event is recorded '
     + 'actor-less (null), deliberately not attributed to "system".',
+  ),
+  message: z.string().optional().describe(
+    'The change note recorded on the delete\'s history tombstone row '
+    + '(`sys_metadata_history.change_note`, read back as the event\'s '
+    + '`message`), as a save names its own. Stated in-process by a door that '
+    + 'keeps its own record of why a change was made: the Setup adjustment '
+    + 'doors pass it when restoring every cell removes the row. The `DELETE '
+    + '/meta/:type/:name` door reads no note. Absent, the tombstone records '
+    + 'none, exactly as before.',
   ),
   state: z.enum(['active', 'draft']).optional().describe(
     'Which lifecycle row to discard: `draft` discards the pending draft '
