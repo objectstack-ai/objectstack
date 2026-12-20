@@ -69,6 +69,8 @@ interface DeliveryRow {
     id: string;
     source: string;
     ref_id: string;
+    /** [#40712] The producer's `webhookId` (plugin-webhooks' `sys_webhook` lookup extension), written at insert when set; never read back. */
+    webhook_id?: string | null;
     dedup_key: string;
     label?: string | null;
     /** [#39526] {@link httpDeliveryEventOf} of `label`, written at insert; never read back. */
@@ -191,6 +193,12 @@ export class SqlHttpOutbox implements IHttpOutbox {
             id,
             source: input.source,
             ref_id: input.refId,
+            // [#40712] The webhook's lookup, as the producer passed it; a flow
+            // call and a declared webhook name none. The column is
+            // plugin-webhooks' extension of this object, so it is written only
+            // where the registered schema carries it: a delivery recorded
+            // without its link beats one refused for an unknown field.
+            ...(input.webhookId && this.carriesWebhookLink() ? { webhook_id: input.webhookId } : {}),
             dedup_key: input.dedupKey,
             label: input.label,
             // [#39526] The label's data event, as the select Setup translates;
@@ -367,6 +375,20 @@ export class SqlHttpOutbox implements IHttpOutbox {
                 context: DISPATCHER_SYSTEM_CONTEXT,
             },
         );
+    }
+
+    /**
+     * [#40712] Does the registered `sys_http_delivery` carry `webhook_id`?
+     * plugin-webhooks contributes it as an object extension (`sys_webhook`
+     * exists only where that plugin is loaded), so it is asked of the live
+     * schema at each insert, never assumed. An engine that cannot answer
+     * (a minimal fake with no `getSchema`) is written as before.
+     */
+    private carriesWebhookLink(): boolean {
+        const engine = this.engine as InternalFieldResolvingEngine;
+        if (typeof engine.getSchema !== 'function') return true;
+        const schema = engine.getSchema(this.objectName) as { fields?: Record<string, unknown> } | undefined;
+        return schema?.fields?.webhook_id !== undefined;
     }
 
     /**

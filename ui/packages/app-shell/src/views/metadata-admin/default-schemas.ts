@@ -332,6 +332,18 @@ const SCHEMAS: Record<string, Record<string, unknown>> = {
  * `registerMetadataResource` so any prior registration (e.g. a bespoke
  * EditPage from PermissionMatrixEditor) is merged via the engine.
  */
+/**
+ * objectstack#42387 — the extension types whose identity is the item they
+ * extend (`extend`), each with that item's type: Studio's list names a row by
+ * the extended item and heads the column by its type ("Picklist", "Position",
+ * "Permission Set"). `object_extension` keeps its own "Object" header.
+ */
+export const EXTENSION_TARGET_TYPES: Readonly<Record<string, string>> = Object.freeze({
+  picklist_extension: 'picklist',
+  position_extension: 'position',
+  permission_extension: 'permission',
+});
+
 export function registerDefaultMetadataSchemas(): void {
   for (const [type, schema] of Object.entries(SCHEMAS)) {
     registerMetadataResource({
@@ -436,4 +448,13 @@ export function registerDefaultMetadataSchemas(): void {
     primaryKey: 'extend',
     searchableFields: ['extend', 'label', 'description'],
   });
+
+  // objectstack#42387 — a shared picklist's added options, a position's and a
+  // permission set's adjustments are stored the same way (ADR-0168 D3.2 /
+  // D3.3): under the extended item's name, a body with `extend` and no `name`
+  // or `label`. The same identity key, so Studio's list names each row by the
+  // picklist, position or set it extends, never "—".
+  for (const type of Object.keys(EXTENSION_TARGET_TYPES)) {
+    registerMetadataResource({ type, primaryKey: 'extend', searchableFields: ['extend'] });
+  }
 }

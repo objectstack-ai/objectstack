@@ -28,6 +28,18 @@
  * the string goes is read off the object rows, so a translation row converts
  * with the object rows of its `state` BESIDE it (as context, never changed
  * here), and the batch answers each translation row a string moved off.
+ *
+ * Stored page rows (#41948, ruling of record 7884700813): the 19 entry
+ * `master-detail-amount-field-defaulted` writes the child column an
+ * `object-master-detail-form` `details[]` entry summed as its `amountField`,
+ * read off the child object's relationship field. A page row alone holds no
+ * object, so every such entry stayed a TODO and its parent total stopped. A
+ * page row converts with the object and `object_extension` rows of its `state`
+ * BESIDE it, and the batch answers each page row whose entry it converted:
+ * an entry whose child is a stored row of the state that proves its column
+ * gets `amountField` written; the rest keep their TODO. An object row the
+ * door's reads decline ({@link StoredObjectRowsBatchOptions.declinesObjectRow})
+ * is not read beside a page.
  */
 
 import {
@@ -37,6 +49,18 @@ import {
   type ConversionTodoNotice,
 } from '@objectstack/spec';
 import { pluralToSingular } from '@objectstack/spec/shared';
+import { withDeclaredPageTypeDefault } from './protocol-view-normalization.js';
+
+/** The batch entry a page row converts under (#41948). */
+const PAGE_BATCH_CONVERSION = 'master-detail-amount-field-defaulted';
+
+/**
+ * A notice of the page batch entry on an `object-master-detail-form` detail
+ * entry: the one whose column is read off the object rows beside the page.
+ * The entry's `record:line_items` notices need no object row.
+ */
+const isDetailEntryNotice = (n: ConversionNotice): boolean =>
+  n.conversionId === PAGE_BATCH_CONVERSION && /\.details\[\d+\]\.amountField$/.test(n.path);
 
 /** What the batch answers for one row a move touches. */
 export interface StoredObjectBatchEntry {
@@ -44,6 +68,12 @@ export interface StoredObjectBatchEntry {
   readonly item: unknown;
   /** Every notice of the row's conversion (the whole chain, the move included). */
   readonly notices: readonly ConversionNotice[];
+  /**
+   * A page row's TODOs from the batch entries, which replace the one-row
+   * conversion's TODOs of those entries (#41948); absent for any other row,
+   * where a move adds no TODO.
+   */
+  readonly todos?: readonly ConversionTodoNotice[];
 }
 
 /** A stored `sys_metadata` row, as the doors read it. */
@@ -52,6 +82,18 @@ interface StoredRowLike {
   readonly state?: unknown;
   readonly name?: unknown;
   readonly metadata?: unknown;
+}
+
+/** What a door tells the batch about the rows it reads. */
+export interface StoredObjectRowsBatchOptions {
+  /**
+   * [#41948] Is a stored object row of this name one the door's reads decline
+   * (`isUnservedSealedOverlay`: a code package ships the name, and the stored
+   * row is not served)? Such a row is not read beside a page row: the column
+   * a detail entry summed is read off the object the runtime serves, never off
+   * a row it skips. Absent, every object row is read.
+   */
+  readonly declinesObjectRow?: (name: string) => boolean;
 }
 
 /**
@@ -63,13 +105,23 @@ interface StoredRowLike {
 export function storedObjectRowsBatch<R extends StoredRowLike>(
   rows: readonly R[],
   include: (row: R) => boolean = () => true,
+  options: StoredObjectRowsBatchOptions = {},
 ): Map<R, StoredObjectBatchEntry> {
   const out = new Map<R, StoredObjectBatchEntry>();
   const batches = new Map<string, Array<{ row: R; body: Record<string, unknown> }>>();
   const translationBatches = new Map<string, Array<{ row: R; body: Record<string, unknown> }>>();
+  const pageBatches = new Map<string, Array<{ row: R; body: Record<string, unknown> }>>();
+  const extensionRows = new Map<string, Array<{ row: R; body: Record<string, unknown> }>>();
+  const batchesOf: Readonly<Record<string, typeof batches>> = {
+    object: batches,
+    translation: translationBatches,
+    page: pageBatches,
+    object_extension: extensionRows,
+  };
   for (const row of rows) {
     const singular = pluralToSingular(String(row.type ?? ''));
-    if ((singular !== 'object' && singular !== 'translation') || !include(row)) continue;
+    const into = Object.prototype.hasOwnProperty.call(batchesOf, singular) ? batchesOf[singular] : undefined;
+    if (!into || !include(row)) continue;
     let body: unknown;
     try {
       body = typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata;
@@ -78,7 +130,6 @@ export function storedObjectRowsBatch<R extends StoredRowLike>(
     }
     if (body == null || typeof body !== 'object' || Array.isArray(body)) continue;
     const state = String(row.state ?? 'active');
-    const into = singular === 'object' ? batches : translationBatches;
     const batch = into.get(state) ?? [];
     batch.push({ row, body: body as Record<string, unknown> });
     into.set(state, batch);
@@ -116,6 +167,32 @@ export function storedObjectRowsBatch<R extends StoredRowLike>(
     });
     for (const i of moved) out.set(batch[i].row, { item: items[i], notices: notices[i] });
   }
+  for (const [state, batch] of pageBatches) {
+    // No object row of the state the door serves: no child can be read, and
+    // the one-row conversion leaves the same TODOs the batch would.
+    const declines = options.declinesObjectRow;
+    const objects = (batches.get(state) ?? [])
+      .filter((b) => !declines?.(String(b.row.name ?? b.body.name ?? '')))
+      .map((b) => b.body);
+    if (objects.length === 0) continue;
+    const objectExtensions = extensionRows.get(state)?.map((b) => b.body) ?? [];
+    const notices: ConversionNotice[][] = batch.map(() => []);
+    const todos: ConversionTodoNotice[][] = batch.map(() => []);
+    const converted = new Set<number>();
+    const items = applyConversionsToStoredItems('page', batch.map((b) => b.body), {
+      beside: { objects, objectExtensions },
+      onNotice: (notice, indexes) => {
+        for (const i of indexes) {
+          notices[i]?.push(notice);
+          if (notice.conversionId === PAGE_BATCH_CONVERSION) converted.add(i);
+        }
+      },
+      onTodo: (todo, i) => {
+        if (batchIds.has(todo.conversionId)) todos[i]?.push(todo);
+      },
+    });
+    for (const i of converted) out.set(batch[i].row, { item: items[i], notices: notices[i], todos: todos[i] });
+  }
   return out;
 }
 
@@ -131,7 +208,27 @@ export function servedFromStoredBatch<R extends StoredRowLike>(
 ): unknown {
   const entry = batch.get(row);
   if (!entry) return undefined;
-  const translation = pluralToSingular(String(row.type ?? '')) === 'translation';
+  const singular = pluralToSingular(String(row.type ?? ''));
+  const translation = singular === 'translation';
+  if (singular === 'page') {
+    for (const n of entry.notices) {
+      console.warn(
+        `[Protocol] stored page/${String(row.name ?? '<unnamed>')} carries a pre-protocol shape; ${n.message} `
+        + (isDetailEntryNotice(n)
+          // The child's one-row delete itself: #42392.
+          ? `The row itself is unchanged, and the column is read off the stored object rows beside it: run `
+            + `"os migrate meta --stored --apply" to persist it. A Studio edit reads the page alone, without the `
+            + `object rows, so it cannot name the column for you. Run the whole pass, pages included, before any `
+            + `edit of the child object: a Studio save of the child, or the pass's own object rewrite `
+            + `("--type object" alone), can drop the key the column is read from.`
+          // Any other notice of the row converts alone too: the one-row read's remedy (`convertStoredItem`).
+          : `The row itself is unchanged — re-save it (Studio edit → save, or run `
+            + `"os migrate meta --stored --apply") to persist the canonical shape.`),
+      );
+    }
+    // The served page as the one-row read serves it (`convertStoredItem`).
+    return withDeclaredPageTypeDefault(singular, entry.item);
+  }
   for (const n of entry.notices) {
     console.warn(
       translation
@@ -152,8 +249,9 @@ export function servedFromStoredBatch<R extends StoredRowLike>(
 /**
  * The stored pass's conversion of a row: the batch's item and notices where
  * the batch answers the row, the row's TODOs as its one-row conversion lists
- * them (the batch moves a key and adds no TODO); the one-row conversion as is
- * otherwise.
+ * them (a move adds no TODO), except that a page row's TODOs of the batch
+ * entries are the batch's (#41948: an entry it converted is no longer one);
+ * the one-row conversion as is otherwise.
  */
 export function withStoredBatch<R extends StoredRowLike>(
   batch: ReadonlyMap<R, StoredObjectBatchEntry>,
@@ -161,5 +259,10 @@ export function withStoredBatch<R extends StoredRowLike>(
   alone: { item: unknown; notices: ConversionNotice[]; todos: ConversionTodoNotice[] },
 ): { item: unknown; notices: ConversionNotice[]; todos: ConversionTodoNotice[] } {
   const entry = batch.get(row);
-  return entry ? { item: entry.item, notices: [...entry.notices], todos: alone.todos } : alone;
+  if (!entry) return alone;
+  const batchIds = new Set(storedBatchConversionIds());
+  const todos = entry.todos === undefined
+    ? alone.todos
+    : [...alone.todos.filter((t) => !batchIds.has(t.conversionId)), ...entry.todos];
+  return { item: entry.item, notices: [...entry.notices], todos };
 }

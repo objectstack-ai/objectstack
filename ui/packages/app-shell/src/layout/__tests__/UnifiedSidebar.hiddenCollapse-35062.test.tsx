@@ -33,6 +33,10 @@
  * `Sidebar`, `NavigationRenderer` and `useResponsiveSidebar`.
  */
 
+// Pays the source's first dynamic loads at collection, never inside a clocked case.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import '@testing-library/jest-dom/vitest';
 // The sidebar reaches the capability lint (via PhoneAppHome → HomePage), which
 // loads @objectstack/lint lazily: pay that load at collection, not in a case.
@@ -722,7 +726,7 @@ describe('the float carries the app menu, and its 「Design mode」 enters the d
         headers: new Headers(), ok: true,
         status: 200,
         json: async () =>
-          String(url).endsWith('/api/v1/packages')
+          String(url).endsWith('/api/v1/packages/summary')
             ? { data: { packages: [{ manifest: { id: 'com.acme.crm', name: 'CRM' }, writable: true }] } }
             : { data: [] },
       })),

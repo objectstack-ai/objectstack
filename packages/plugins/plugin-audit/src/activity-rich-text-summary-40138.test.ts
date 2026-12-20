@@ -173,6 +173,52 @@ describe('a rich text, html or markdown change is stored as plain text (#40138)'
     expect(blank.summary).toBe('Blank:');
   });
 
+  // [#39768] A side longer than its bound is read as words FIRST and the words
+  // are bounded, both in the code (1000 characters) and in the fitted stored
+  // sentence (60 characters per side): bounding the markup first left a
+  // markup-heavy value fewer words than the bound allows, and a cut inside its
+  // first tag read as a bare ellipsis.
+  describe('a side over its bound keeps its words (#39768)', () => {
+    const MENTIONS = Array.from({ length: 200 }, (_, i) => `<span class="mention-chip" data-id="${i}">w${i}</span>`).join(' ');
+    const MENTION_WORDS = fieldValuePlainText(MENTIONS, 'richtext');
+
+    it('a markup-heavy richtext side keeps every word the bound allows', async () => {
+      expect(MENTIONS.length).toBeGreaterThan(1000);
+      expect(MENTION_WORDS.length).toBeLessThan(1000);
+      const row = await updateOne({ notes: MENTIONS });
+      const change = row.changes.find((c) => c.field === 'notes');
+      expect(drawn(change.to, 'richtext')).toBe(MENTION_WORDS);
+      expect(change.to.text.length).toBeLessThanOrEqual(1000);
+      expect(row.summary.endsWith(`→ ${MENTION_WORDS.slice(0, 59)}…`)).toBe(true);
+    });
+
+    it('a side whose first tag runs past the bound reads as its words, not as an ellipsis', async () => {
+      const value = `<p style="${'color:red;'.repeat(150)}">回电要点 &lt;报价&gt;</p>`;
+      expect(value.length).toBeGreaterThan(1000);
+      const row = await updateOne({ page: value });
+      const change = row.changes.find((c) => c.field === 'page');
+      expect(drawn(change.to, 'html')).toBe('回电要点 <报价>');
+      expect(row.summary.endsWith('→ 回电要点 <报价>')).toBe(true);
+    });
+
+    it('a markdown side whose links outweigh its words keeps its words, punctuation included', async () => {
+      const value = Array.from({ length: 12 }, (_, i) => `- [List<T> & *${i}*. #x](https://example.com/${'p'.repeat(80)})`).join('\n');
+      const words = fieldValuePlainText(value, 'markdown');
+      expect(value.length).toBeGreaterThan(1000);
+      const row = await updateOne({ body: value });
+      const change = row.changes.find((c) => c.field === 'body');
+      expect(drawn(change.to, 'markdown')).toBe(words);
+    });
+
+    it('words past the bound are cut as words, with the ellipsis', async () => {
+      const words = 'word '.repeat(300).trim();
+      const row = await updateOne({ notes: `<p><b>${words}</b></p>` });
+      const change = row.changes.find((c) => c.field === 'notes');
+      expect(drawn(change.to, 'richtext')).toBe(`${words.slice(0, 999)}…`);
+      expect(change.to.text.length).toBeLessThanOrEqual(1000);
+    });
+  });
+
   it('CONTROL: a textarea holding markup-shaped text keeps it as written', async () => {
     const row = await updateOne({ memo: '<b>x</b> **y**' });
     expect(row.summary).toBe('Memo: ∅ → <b>x</b> **y**');

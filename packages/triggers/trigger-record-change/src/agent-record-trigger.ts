@@ -38,7 +38,9 @@
  *     never sits on the save's own path, a switch turned off takes effect on
  *     the next save with nothing to re-bind, and a ledger that cannot be read
  *     hands nothing over (fails closed). The host asks again at the start of
- *     the run (D3), for the time that passes after the hand-over;
+ *     the run (D3), for the time that passes after the hand-over. The switch
+ *     asked is the agent's own holder's: a package-held agent is asked by its
+ *     package (see "A name two packages hold" below);
  *  3. the write does not ask for suppression (`skipTriggers`,
  *     `skipAutomations`);
  *  4. the written object's package is not disabled — the question the
@@ -71,6 +73,17 @@
  *
  * A message a chained write starts carries that chain (`chain`), which the
  * host continues for the run it starts.
+ *
+ * ## A name two packages hold (ADR-0150 D4)
+ *
+ * Two packages may each ship an agent of one name; the activation ledger
+ * keeps one switch per holder, addressed by `(package, name)`. Each holder's
+ * trigger is bound on its own ({@link AgentTriggerBinding}'s `packageId`, the
+ * published body's `_packageId`, passed through unchanged), and each asks the
+ * switch of its own package (`agentSwitchedOff(engine, name, packageId)`), so
+ * one package's agent switched off never stops another package's agent of
+ * the same name. An agent whose body names no package is asked by its name
+ * alone, as before: off when any row of the name is off.
  *
  * ## After the commit, at most once (D3)
  *
@@ -109,6 +122,12 @@ export type AgentTriggerOn = (typeof AGENT_TRIGGER_EVENTS)[number];
 export interface AgentTriggerBinding {
     /** The agent definition's `name`. */
     readonly agent: string;
+    /**
+     * The package holding the agent: the published body's `_packageId`, the
+     * registry's holder tag, which the activation door also addresses the
+     * agent's ledger row by. Absent for a body that names no package.
+     */
+    readonly packageId?: string;
     readonly on: AgentTriggerOn;
     /**
      * The condition's CEL source, over `record` and `previous`: the bare
@@ -219,9 +238,11 @@ export function agentTriggerBindingOf(item: unknown): { binding?: AgentTriggerBi
     if (object === undefined || field === undefined) {
         return { skip: `agent '${agent}' has a trigger and no writeBack target, so there is no object to watch` };
     }
+    const packageId = nonEmpty(item._packageId);
     return {
         binding: {
             agent,
+            ...(packageId !== undefined ? { packageId } : {}),
             on: trigger.on as AgentTriggerOn,
             ...(condition !== undefined ? { condition } : {}),
             object,
@@ -241,6 +262,16 @@ export function agentChainBoundOf(chain: AgentRunChain, agent: string): AgentRun
     if (chain.agentId === agent) return 'same_agent';
     if (chain.length >= AGENT_CHAIN_MAX_RUNS) return 'chain_cap';
     return undefined;
+}
+
+/** One bound holder's key: the agent's name, under its package when one holds it. */
+function holderKey(agent: string, packageId: string | undefined): string {
+    return JSON.stringify([packageId ?? null, agent]);
+}
+
+/** An agent as the log names it: `'name'`, and its package when one holds it. */
+function agentLabel(binding: Pick<AgentTriggerBinding, 'agent' | 'packageId'>): string {
+    return binding.packageId === undefined ? `'${binding.agent}'` : `'${binding.agent}' of package '${binding.packageId}'`;
 }
 
 /** What the hook hands over after the commit: a message, or a refusal in its place. */
@@ -345,8 +376,11 @@ export class AgentRecordTrigger {
     private readonly dispatcher: IAgentRunDispatcher;
     private readonly logger: TriggerLogger;
     private readonly options: AgentRecordTriggerOptions;
-    /** agent name → its binding and the packageId its hooks carry. */
-    private readonly bound = new Map<string, { binding: AgentTriggerBinding; packageId: string; signature: string }>();
+    /**
+     * Holder ({@link holderKey}: the agent's name, under its package when one
+     * holds it) → its binding and the hook owner id its hooks carry.
+     */
+    private readonly bound = new Map<string, { binding: AgentTriggerBinding; hookOwner: string; signature: string }>();
     /** Skip reasons already logged, so a residue body is reported once per reason, not once per sync. */
     private readonly skipLogged = new Set<string>();
 
@@ -362,9 +396,9 @@ export class AgentRecordTrigger {
         this.options = options;
     }
 
-    /** The agents whose triggers are bound now, by name. */
+    /** The agents whose triggers are bound now, by name: one entry per bound holder. */
     boundAgents(): string[] {
-        return [...this.bound.keys()].sort();
+        return [...this.bound.values()].map((held) => held.binding.agent).sort();
     }
 
     /**
@@ -384,45 +418,90 @@ export class AgentRecordTrigger {
                 }
                 continue;
             }
-            if (binding !== undefined) wanted.set(binding.agent, binding);
+            if (binding !== undefined) wanted.set(holderKey(binding.agent, binding.packageId), binding);
         }
-        for (const name of [...this.bound.keys()]) {
-            if (!wanted.has(name)) this.unbind(name);
+        for (const key of [...this.bound.keys()]) {
+            if (!wanted.has(key)) this.release(key);
         }
-        for (const binding of wanted.values()) this.bind(binding);
+        // Each holder exactly: a body naming no package never stands in for a packaged one here.
+        for (const binding of wanted.values()) this.place(binding);
     }
 
-    /** Bind one agent's trigger, replacing any binding it had unless that one is identical. */
+    /**
+     * Bind one agent's trigger, replacing any binding its holder had unless
+     * that one is identical. A holder is the agent's name under its package
+     * ({@link AgentTriggerBinding}'s `packageId`), so two packages' agents of
+     * one name are bound side by side.
+     *
+     * A binding that names no package reaches as before, when the bound set
+     * was keyed by name: if no holder naming no package is bound but exactly
+     * one holder of the name is, this binding replaces that one rather than
+     * binding a second beside it. {@link sync} binds each holder exactly and
+     * never takes this path.
+     */
     bind(binding: AgentTriggerBinding): void {
-        const signature = JSON.stringify([binding.on, binding.condition ?? null, binding.object, binding.field]);
-        if (this.bound.get(binding.agent)?.signature === signature) return;
-        this.unbind(binding.agent);
-        const packageId = `${AGENT_TRIGGER_PREFIX}:${binding.agent}`;
-        const handler = (ctx: HookContext): Promise<void> => this.onSave(binding, ctx);
-        const events = agentTriggerHookEvents(binding.on);
-        for (const event of events) {
-            this.engine.registerHook(event, handler, { object: binding.object, packageId });
-        }
-        this.bound.set(binding.agent, { binding, packageId, signature });
-        this.logger.info(`[agent-trigger] bound agent '${binding.agent}' → ${events.join(' + ')} on '${binding.object}'`);
+        const reached = this.reach(binding.agent, binding.packageId);
+        if (reached !== holderKey(binding.agent, binding.packageId)) this.release(reached);
+        this.place(binding);
     }
 
-    /** Unbind one agent's trigger, if it is bound. */
-    unbind(agent: string): void {
-        const held = this.bound.get(agent);
-        if (!held) return;
-        try {
-            this.engine.unregisterHooksByPackage?.(held.packageId);
-        } catch (err) {
-            this.logger.warn(`[agent-trigger] failed to unbind agent '${agent}': ${(err as Error)?.message ?? String(err)}`);
-        }
-        this.bound.delete(agent);
-        this.logger.debug?.(`[agent-trigger] unbound agent '${agent}'`);
+    /**
+     * Unbind one agent's trigger, if it is bound: the holder `packageId`'s, or,
+     * with the package left out, the holder naming no package, and when none
+     * is bound, the name's sole bound holder (the reach this call had when the
+     * bound set was keyed by name). With two or more packaged holders and none
+     * naming no package, a call naming no package unbinds nothing.
+     */
+    unbind(agent: string, packageId?: string): void {
+        this.release(this.reach(agent, packageId));
     }
 
     /** Unbind every agent's trigger. */
     stopAll(): void {
-        for (const name of [...this.bound.keys()]) this.unbind(name);
+        for (const key of [...this.bound.keys()]) this.release(key);
+    }
+
+    /**
+     * The holder key a public call reaches: the exact holder, except that a
+     * call naming no package with no package-less holder bound falls back to
+     * the name's sole bound holder, if there is exactly one.
+     */
+    private reach(agent: string, packageId: string | undefined): string {
+        const exact = holderKey(agent, packageId);
+        if (packageId !== undefined || this.bound.has(exact)) return exact;
+        const holders = [...this.bound.entries()].filter(([, held]) => held.binding.agent === agent);
+        return holders.length === 1 ? holders[0][0] : exact;
+    }
+
+    /** Bind `binding` under its own holder key exactly, replacing that holder's binding unless identical. */
+    private place(binding: AgentTriggerBinding): void {
+        const key = holderKey(binding.agent, binding.packageId);
+        const signature = JSON.stringify([binding.on, binding.condition ?? null, binding.object, binding.field]);
+        if (this.bound.get(key)?.signature === signature) return;
+        this.release(key);
+        const hookOwner = binding.packageId === undefined
+            ? `${AGENT_TRIGGER_PREFIX}:${binding.agent}`
+            : `${AGENT_TRIGGER_PREFIX}:${binding.packageId}:${binding.agent}`;
+        const handler = (ctx: HookContext): Promise<void> => this.onSave(binding, ctx);
+        const events = agentTriggerHookEvents(binding.on);
+        for (const event of events) {
+            this.engine.registerHook(event, handler, { object: binding.object, packageId: hookOwner });
+        }
+        this.bound.set(key, { binding, hookOwner, signature });
+        this.logger.info(`[agent-trigger] bound agent ${agentLabel(binding)} → ${events.join(' + ')} on '${binding.object}'`);
+    }
+
+    /** Unbind the holder under `key` exactly, if it is bound. */
+    private release(key: string): void {
+        const held = this.bound.get(key);
+        if (!held) return;
+        try {
+            this.engine.unregisterHooksByPackage?.(held.hookOwner);
+        } catch (err) {
+            this.logger.warn(`[agent-trigger] failed to unbind agent ${agentLabel(held.binding)}: ${(err as Error)?.message ?? String(err)}`);
+        }
+        this.bound.delete(key);
+        this.logger.debug?.(`[agent-trigger] unbound agent ${agentLabel(held.binding)}`);
     }
 
     /**
@@ -476,7 +555,7 @@ export class AgentRecordTrigger {
             const handOver: HandOver = bound !== undefined && chain !== undefined
                 ? { refuse: { ...message, chain, bound } }
                 : { dispatch: message };
-            this.engine.runAfterOpenUnitsCommit(() => this.handOver(handOver));
+            this.engine.runAfterOpenUnitsCommit(() => this.handOver(binding, handOver));
         } catch (err) {
             this.logError(`[agent-trigger] agent '${binding.agent}' was not handed over: ${(err as Error)?.message ?? String(err)}`);
         }
@@ -489,14 +568,19 @@ export class AgentRecordTrigger {
      * even a refusal (its save failed line 2, so no run was stopped by a
      * bound); a ledger that cannot be read hands nothing over either, and
      * says so. A dispatcher's throw or rejection is logged, never raised.
+     *
+     * The switch asked is `binding`'s holder's: by its package when one holds
+     * the agent, so another package's switch of the same name never decides;
+     * by the name alone when none does.
      */
-    private handOver(handOver: HandOver): void {
+    private handOver(binding: AgentTriggerBinding, handOver: HandOver): void {
         const message = 'refuse' in handOver ? handOver.refuse : handOver.dispatch;
         void Promise.resolve()
             .then(async () => {
                 let off: boolean;
                 try {
-                    off = await agentSwitchedOff(this.engine, message.agent);
+                    // Left out (no package), the name's answer, as before.
+                    off = await agentSwitchedOff(this.engine, message.agent, binding.packageId);
                 } catch (err) {
                     this.logError(
                         `[agent-trigger] agent '${message.agent}': its disable switch could not be read, so the ${message.event} of `
@@ -505,7 +589,7 @@ export class AgentRecordTrigger {
                     return;
                 }
                 if (off) {
-                    this.logger.debug?.(`[agent-trigger] agent '${message.agent}' is switched off — nothing handed over`);
+                    this.logger.debug?.(`[agent-trigger] agent ${agentLabel(binding)} is switched off — nothing handed over`);
                     return;
                 }
                 if ('refuse' in handOver) {

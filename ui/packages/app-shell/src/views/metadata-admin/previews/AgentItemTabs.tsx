@@ -146,7 +146,10 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, hasDraft, act
     setShownTab(activeTab);
     if (runTabs && activeTab === 'background') setBackgroundReload((k) => k + 1);
   }
-  const activation = useAgentActivation(agentName, runTabs);
+  // The package holding the agent, read off the SERVED definition (`baseline._packageId`), never the draft: a pending
+  // draft's `_packageId` is its own row's address or an echo, and a draft-only agent has no holder to switch by package.
+  const heldBy = baseline?._packageId;
+  const activation = useAgentActivation(agentName, runTabs, typeof heldBy === 'string' && heldBy !== '' ? heldBy : undefined);
   const { state: runsState, loadMore } = useAgentRuns(agentName, runTabs && runsWanted, runsReload, readSelection);
   const { state: backgroundState, replace: setBackground } = useAgentBackground(agentName, runTabs, backgroundReload);
   const backgroundIdle = isBackgroundIdle(backgroundState);

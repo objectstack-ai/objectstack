@@ -233,11 +233,23 @@ export function applyConversionsToStoredItem<T>(
  *   `inlineTitle` onto the parent's placing group label, and a translation
  *   row's strings for them under the parent; the same two-row reason. A
  *   translation row converts with the object rows `beside` it.
+ * - `master-detail-amount-field-defaulted` (protocol 19, #41948, ruling of
+ *   record 7884700813): writes the child column an `object-master-detail-form`
+ *   `details[]` entry summed as its `amountField`, read off the CHILD object's
+ *   relationship field. A stored page row holds no object, so alone the column
+ *   is never proven and every such entry stays a TODO; a page row converts with
+ *   the object and `object_extension` rows `beside` it, so an entry whose child
+ *   is one of those rows gets its column. It is ordered before the two moves
+ *   above, so it reads the child FK's `inlineAmountField` before they take it.
  */
 const STORED_BATCH_CONVERSIONS: readonly string[] = [
   'field-inline-grid-keys-to-placing-group',
   'field-title-keys-to-parent',
+  'master-detail-amount-field-defaulted',
 ];
+
+/** The stack collections a batch is answered for: the rows a batch entry reads or writes. */
+const STORED_BATCH_COLLECTIONS: ReadonlySet<string> = new Set(['objects', 'translations', 'pages']);
 
 const ALL_CONVERSION_IDS: readonly string[] = ALL_CONVERSIONS.map((c) => c.id);
 
@@ -257,15 +269,20 @@ export interface StoredBatchConversionOptions extends Omit<StoredConversionOptio
    * once, to both: the parent row receives the value, the child row loses it.
    */
   onNotice?: (notice: ConversionNotice, itemIndexes: readonly number[]) => void;
-  /** Each TODO, with the index of the item it is about. */
+  /**
+   * Each TODO, with the index of the item it is about: the rows' own, then each
+   * one a batch entry reports over the whole batch (a page row's detail entry
+   * whose column the object rows beside it still do not prove).
+   */
   onTodo?: (todo: ConversionTodoNotice, itemIndex: number) => void;
   /**
-   * Stored object rows read beside a batch of ANOTHER type, as context: a
-   * batch entry that moves a translation row's strings under the parent reads
-   * the child's relationship and the parent's layout off them. Converted like
-   * the batch's own rows; never answered.
+   * Stored rows read beside a batch of ANOTHER type, as context: a batch entry
+   * that moves a translation row's strings under the parent reads the child's
+   * relationship and the parent's layout off the object rows, and one that
+   * writes a page row's `amountField` reads the child object and the extensions
+   * of it (#41948). Converted like the batch's own rows; never answered.
    */
-  beside?: { readonly objects?: readonly unknown[] };
+  beside?: { readonly objects?: readonly unknown[]; readonly objectExtensions?: readonly unknown[] };
 }
 
 /** The `<collection>[N]` indexes a batch notice names, in order, deduplicated. */
@@ -312,8 +329,8 @@ export function applyConversionsToStoredItems<T>(
     ...(onTodo ? { onTodo: (t: ConversionTodoNotice) => onTodo(t, index) } : {}),
   }));
   const collection = storedCollectionOf(type);
-  // Every batch entry walks `objects` (and a translation entry walks `translations` beside them).
-  if (collection !== 'objects' && collection !== 'translations') return perRow;
+  // Every batch entry walks `objects`, `translations` (objects beside) or `pages` (objects and extensions beside).
+  if (collection === undefined || !STORED_BATCH_COLLECTIONS.has(collection)) return perRow;
   const batchIds = STORED_BATCH_CONVERSIONS.filter((id) => !(rest.excludeConversionIds ?? []).includes(id));
   if (batchIds.length === 0) return perRow;
   // The stack holds only the rows that yielded an item of a dictionary shape; `at` maps back.
@@ -327,17 +344,33 @@ export function applyConversionsToStoredItems<T>(
     own.push(item);
   });
   if (own.length === 0) return perRow;
-  const besideObjects = collection === 'translations'
-    ? (beside?.objects ?? [])
-      .map((o) => applyConversionsToStoredItem('object', o, { ...rest, excludeConversionIds: exclude }))
-      .filter(isBody)
-    : [];
+  // Context rows, converted without the batch entries: a child FK keeps the keys a move takes.
+  const besideOf = (rowType: string, rows: readonly unknown[] | undefined): Record<string, unknown>[] =>
+    collection === 'objects' ? [] : (rows ?? [])
+      .map((o) => applyConversionsToStoredItem(rowType, o, { ...rest, excludeConversionIds: exclude }))
+      .filter(isBody);
+  const besideObjects = besideOf('object', beside?.objects);
+  const stack: Record<string, unknown> = collection === 'objects'
+    ? { objects: own }
+    : collection === 'translations'
+      ? { objects: besideObjects, translations: own }
+      : { objects: besideObjects, objectExtensions: besideOf('object_extension', beside?.objectExtensions), pages: own };
   const only = new Set(batchIds);
   const converted = applyConversions(
-    collection === 'objects' ? { objects: own } : { objects: besideObjects, translations: own },
+    stack,
     {
       includeRetired: true,
       excludeConversionIds: ALL_CONVERSION_IDS.filter((id) => !only.has(id)),
+      // A batch entry's TODOs only: the rows' own (refused shapes included) were reported row by row.
+      ...(onTodo
+        ? {
+            onTodo: (t: ConversionTodoNotice) => {
+              if (!only.has(t.conversionId)) return;
+              const index = at[batchIndexesOf(collection, t.path)[0] ?? -1];
+              if (index !== undefined) onTodo(t, index);
+            },
+          }
+        : {}),
       ...(onNotice
         ? {
             onNotice: (n: ConversionNotice) => {
