@@ -15,10 +15,10 @@ relationship to its parent. So the **inline-editing intent belongs on the
 relationship too**: set `inlineEdit: true` on the child's FK field, and every
 standard create/edit form for the parent auto-renders an atomic master-detail
 form. Forms **derive** the UI from metadata; they don't re-declare it.
-*(`inlineEdit: true` is retired: the parse refuses a boolean since protocol
-19, and the key left the relationship field at protocol 19.1. What inlines a
-child is a field group of the parent that names it, the 2026-12-20 note
-under the read-side table.)*
+*(`inlineEdit: true` is retired: the parse has refused a boolean since
+protocol 19, and the key left the relationship field at protocol 19.1. What
+inlines a child is a field group of the parent that names it, the 2026-12-20
+note under the read-side table.)*
 
 ---
 
@@ -642,8 +642,8 @@ a self-referential FK surfaces a "children" list.
 > *Note (2026-12-20, #41560):* this record's examples still write a boolean
 > `inlineEdit`, and neither the relationship field nor the placing group
 > takes one. The TL;DR and the first Consequences bullet write
-> `inlineEdit: true` (each now carries a pointer to this note), the
-> read-side table's Write row shows it struck through, and the 2026-10-28
+> `inlineEdit: true` (each now carries a pointer here), the read-side
+> table's Write row shows it struck through, and the 2026-10-28
 > note counts `true` among the key's arms ("any arm, `true` / `'grid'` /
 > `'form'`"). The boolean arm left the relationship field before the key
 > did, at protocol 19 (`@objectstack/spec` 19.0.0, ADR-0049
@@ -654,7 +654,7 @@ a self-referential FK surfaces a "children" list.
 > a boolean, and the conversion `field-inline-edit-boolean-removed`
 > (`packages/spec/src/conversions/entries/19/field-inline-edit-boolean-removed.ts`)
 > deletes one from stored rows and existing sources and adds no group. So
-> the move this note records finds `'grid'` or `'form'` and nothing else,
+> the move recorded above finds `'grid'` or `'form'` and nothing else,
 > and the placing group's `inlineEdit` takes those two alone. Read
 > `inlineEdit: true` in those places as the placement, not as a value to
 > carry over: a field group of the PARENT that names the child,
