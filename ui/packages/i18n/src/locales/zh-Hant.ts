@@ -3134,8 +3134,6 @@ const zhHant = {
       button: '訂閱到日曆',
       warning: '連結就是鑰匙：拿到它的人都能看到這些日程。別轉發。連結只顯示這一次。丟了的話，到“賬戶 → 日曆訂閱”裡重置。',
       exists: '你已經有這個檢視的連結了。重置可以得到新連結，舊連結會立即失效。',
-      create: '獲取我的連結',
-      reset: '重置連結',
     },
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.

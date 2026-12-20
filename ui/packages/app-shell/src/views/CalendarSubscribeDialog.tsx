@@ -211,11 +211,11 @@ export function CalendarSubscribeDialog({
               </Button>
               {step.kind === 'exists' && step.id ? (
                 <Button type="button" onClick={() => reset(step.id!)} data-testid="calendar-subscribe-reset">
-                  {t('console.calendarSubscription.reset', { defaultValue: 'Reset link' })}
+                  {t('common.reset', { defaultValue: 'Reset' })}
                 </Button>
               ) : step.kind !== 'exists' ? (
                 <Button type="button" onClick={create} disabled={working} data-testid="calendar-subscribe-create">
-                  {t('console.calendarSubscription.create', { defaultValue: 'Get my link' })}
+                  {t('common.create', { defaultValue: 'Create' })}
                 </Button>
               ) : null}
             </>
