@@ -117,11 +117,93 @@ describe('[#41801] marks', () => {
     expect(marks.get('tab:crm')).toEqual({ source: 'adjusted', appValue: 'visible' });
   });
 
-  it('marks a hidden field once (S16): an added field entry marks only the cells that differ from the defaults', () => {
+  it('marks a hidden field (S16): an added field entry marks the cells that differ from its object\'s grant', () => {
+    // crm_account lets the set's holders edit, so the unnamed field reads readable and editable; hidden differs in both.
     const edited = withFieldCells(app, app, 'crm_account', 'budget', 'none');
     const marks = marksFromEdit(app, edited);
     expect(marks.get('field:crm_account.budget:readable')).toEqual({ source: 'added', appValue: undefined });
-    expect(marks.has('field:crm_account.budget:editable')).toBe(false);
+    expect(marks.get('field:crm_account.budget:editable')).toEqual({ source: 'added', appValue: undefined });
+  });
+});
+
+describe('an unsaved mark on a field the app\'s set does not name follows the door\'s reading', () => {
+  const app = (S15 as unknown) as SetDefinition;
+  const inForce = inForceDefinitionOf(S15, adjustmentOf(S15));
+  const readOnly = (def: SetDefinition, object: string, field: string, from: SetDefinition = app) =>
+    withFieldCells(def, from, object, field, 'read');
+
+  it('on an object the set lets its holders edit, read-only marks the edit cell as added', () => {
+    const marks = marksFromEdit(app, readOnly(inForce, 'crm_account', 'region'));
+    expect(marks.get('field:crm_account.region:editable')).toEqual({ source: 'added', appValue: undefined });
+    expect(marks.has('field:crm_account.region:readable')).toBe(false);
+    expect(rowMarkOf(marks, 'field', 'crm_account.region')).toBe('added');
+  });
+
+  it('through the set\'s \'*\' entry, and through modifyAllRecords, the same', () => {
+    const wild = { name: 'ops', objects: { '*': { allowRead: true, allowEdit: true } } } as SetDefinition;
+    expect(marksFromEdit(wild, readOnly(wild, 'crm_case', 'subject', wild)).get('field:crm_case.subject:editable'))
+      .toEqual({ source: 'added', appValue: undefined });
+    const admin = { name: 'admin', objects: { crm_account: { allowRead: true, modifyAllRecords: true } } } as SetDefinition;
+    expect([...marksFromEdit(admin, readOnly(admin, 'crm_account', 'notes', admin)).keys()]).toEqual(['field:crm_account.notes:editable']);
+    // The set's own entry answers before '*': an object it only lets holders read keeps no mark.
+    const both = { name: 'both', objects: { '*': { allowRead: true, allowEdit: true }, crm_lead: { allowRead: true } } } as SetDefinition;
+    expect(marksFromEdit(both, readOnly(both, 'crm_lead', 'source', both)).size).toBe(0);
+  });
+
+  it('on an object the set only lets its holders read, read-only is no difference and marks nothing', () => {
+    expect(marksFromEdit(app, readOnly(inForce, 'crm_lead', 'source')).size).toBe(0);
+    const hidden = withFieldCells(inForce, app, 'crm_lead', 'source', 'none');
+    expect([...marksFromEdit(app, hidden).keys()]).toEqual(['field:crm_lead.source:readable']);
+  });
+
+  it('on an object the set grants nothing on, the field reads hidden: read-only marks the read cell', () => {
+    const added: SetDefinition = { ...inForce, objects: { ...inForce.objects, showcase_project: { allowRead: true } } };
+    const marks = marksFromEdit(app, readOnly(added, 'showcase_project', 'budget'));
+    expect(marks.get('field:showcase_project.budget:readable')).toEqual({ source: 'added', appValue: undefined });
+    expect(marks.has('field:showcase_project.budget:editable')).toBe(false);
+  });
+
+  /** The usage list's answer after the read-only save on crm_account.region: the door stores `{ editable: false }`. */
+  const SAVED: ServedPermissionSetUsage = {
+    ...S15,
+    _adjustment: {
+      status: 'adjusted', adjusted: true, packageId: PAIR,
+      composed: {
+        objects: (S15._adjustment as { composed: { objects: unknown } }).composed.objects,
+        fields: { 'crm_account.region': { editable: false } },
+        systemPermissions: ['crm.forecast'], tabPermissions: { crm: 'visible' },
+      },
+      cells: [
+        ...(S15._adjustment as { cells: unknown[] }).cells,
+        { kind: 'field', target: 'crm_account.region', cell: 'editable', source: 'added', value: false },
+      ],
+    },
+  } as ServedPermissionSetUsage;
+
+  it('the unsaved marks are the saved ones: the door\'s served cells after the save', () => {
+    const served = marksFromServed(adjustmentOf(SAVED));
+    expect(served.get('field:crm_account.region:editable')).toEqual({ source: 'added', appValue: undefined });
+    const unsaved = marksFromEdit(app, readOnly(inForce, 'crm_account', 'region'));
+    expect([...unsaved.entries()].sort()).toEqual([...served.entries()].sort());
+    // And on the saved state itself, drawn from the served composition.
+    expect([...marksFromEdit(app, inForceDefinitionOf(SAVED, adjustmentOf(SAVED))).entries()].sort()).toEqual([...served.entries()].sort());
+  });
+
+  it('the save dialog lists the edit cell, the change log reads it, and 恢复 takes the entry out', () => {
+    const edited = readOnly(inForce, 'crm_account', 'region');
+    expect(changedCellsBetween(inForce, edited)).toEqual([
+      { kind: 'field', target: 'crm_account.region', cell: 'editable', from: true, to: false, widened: false },
+    ]);
+    expect(loggedCellChanges(null, { fields: { 'crm_account.region': { editable: false } } }, app)).toEqual([
+      { kind: 'field', target: 'crm_account.region', cell: 'editable', from: true, to: false, widened: false },
+    ]);
+    const restored = withCellRestored(edited, app, 'field', 'crm_account.region', 'editable');
+    expect(restored.fields?.['crm_account.region']).toBeUndefined();
+    expect(marksFromEdit(app, restored).size).toBe(0);
+    // A hidden field restored to readable keeps the entry while its edit cell still differs.
+    const hidden = withFieldCells(inForce, app, 'crm_account', 'region', 'none');
+    const readable = withCellRestored(hidden, app, 'field', 'crm_account.region', 'readable');
+    expect([...marksFromEdit(app, readable).keys()]).toEqual(['field:crm_account.region:editable']);
   });
 });
 
