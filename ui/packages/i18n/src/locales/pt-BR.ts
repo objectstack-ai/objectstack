@@ -342,6 +342,7 @@ const pt = {
     image: {
       upload: "Enviar imagem",
       addMore: "Adicionar mais imagens",
+      replace: "Substituir imagem",
       uploading: "Enviando…",
       imageAlt: "Imagem {{index}}",
       crop: "Recortar a imagem {{index}}",
@@ -1560,6 +1561,8 @@ const pt = {
     editInForm: 'Editar no formulário',
     systemActor: "Sistema",
     impersonatedActor: "{{admin}} em nome de {{user}}",
+    agentActor: "Funcionário de IA {{agent}} (como {{user}})",
+    agentRun: "execução {{run}}",
     unknownUser: "Desconhecido",
     created: "Criado",
     updated: "Atualizado",

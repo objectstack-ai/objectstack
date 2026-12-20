@@ -12,8 +12,9 @@
  * a sibling entry that declares none must not be summed by a column that
  * merely happens to be named `amount`.
  *
- * Two derived entries under a parent with a tax rate: `po_line`'s FK declares
- * `inlineAmountField: 'line_total'`; `po_misc`'s FK declares nothing, yet its
+ * Two derived entries under a parent with a tax rate: the group placing
+ * `po_line` declares `amountField: 'line_total'`; the one placing `po_misc`
+ * declares nothing, yet its
  * child has an `amount` column. The line enters 100, the misc row 50, the rate
  * 10%: the stack reads 100 / 10 / 110, never 150 / 15 / 165. The same holds
  * when the sibling entry names only a `totalField` and no `amountField`: the
@@ -44,20 +45,27 @@ const PARENT_SCHEMA = {
     ref: { type: 'text', label: 'Ref' },
     tax_rate: { type: 'number', label: 'Tax Rate' },
   },
+  // The group placing `po_line` declares its amount (the FK's
+  // `inlineAmountField` before spec 19.1.0, objectstack#41414); the one
+  // placing `po_misc` declares none.
+  fieldGroups: [
+    { key: 'lines', label: 'Lines', relatedList: 'po_line', amountField: 'line_total' },
+    { key: 'misc', label: 'Misc', relatedList: 'po_misc' },
+  ],
 };
 
 const CHILDREN: Record<string, unknown> = {
   po_line: {
     name: 'po_line',
     fields: {
-      po: { type: 'master_detail', label: 'PO', reference: PARENT, inlineAmountField: 'line_total' },
+      po: { type: 'master_detail', label: 'PO', reference: PARENT },
       line_total: { type: 'number', label: 'Line Total' },
     },
   },
   po_misc: {
     name: 'po_misc',
     fields: {
-      // No `inlineAmountField`: this entry declares no amount.
+      // Its placing group names no `amountField`: this entry declares no amount.
       po: { type: 'master_detail', label: 'PO', reference: PARENT },
       amount: { type: 'number', label: 'Misc Amount' },
     },

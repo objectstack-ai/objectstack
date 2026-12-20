@@ -165,7 +165,7 @@ describe('#31328 JSON-array membership has no Oracle construct — refused', () 
 
 describe('#31328 temporal comparands bind as instants, never as text', () => {
   it('a datetime comparand is a Date (sent as TIMESTAMP WITH TIME ZONE at +00:00)', () => {
-    const { bindings } = probe().compileWhere({ seen_at: { $gt: '2026-01-10T08:00:00.000Z' } });
+    const { bindings } = probe().compileWhere({ seen_at: { $gte: '2026-01-10T08:00:00.000Z' } });
     expect(bindings[0]).toBeInstanceOf(Date);
     expect((bindings[0] as Date).toISOString()).toBe('2026-01-10T08:00:00.000Z');
   });

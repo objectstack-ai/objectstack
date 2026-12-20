@@ -125,7 +125,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         options: {
           idp_provisioned: "Vom IdP bereitgestellt",
           env_native: "Lokales Konto",
-          idp_pending: "Pending SSO Sign-In"
+          idp_pending: "Erste SSO-Anmeldung ausstehend"
         }
       },
       id: {
@@ -190,7 +190,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_user: {
         label: "Benutzer sperren",
-        description: "Diesen Benutzer sperren? Er wird abgemeldet, kann sich nicht anmelden, und seine API-Schlüssel werden bis zur Entsperrung abgelehnt, ebenso seine OAuth-Zugriffstoken und Token-Aktualisierungen. Nach der Entsperrung funktionieren die Schlüssel wieder. Die Sperre setzt außerdem die KI-Dienstkonten aus, für die der Benutzer verantwortlich ist, deaktiviert die von ihm registrierten OAuth-Anwendungen und widerruft die von ihm erstellten SCIM-Anmeldedaten; das Entsperren stellt nichts davon wieder her.",
+        description: "Diesen Benutzer sperren? Er wird abgemeldet und kann sich nicht anmelden, und seine API-Schlüssel, OAuth-Zugriffstoken und Token-Aktualisierungen werden abgelehnt, solange die Sperre besteht. Die Sperre setzt außerdem die KI-Dienstkonten aus, für die der Benutzer verantwortlich ist, deaktiviert die von ihm registrierten OAuth-Anwendungen und widerruft die von ihm erstellten SCIM-Anmeldedaten; nichts davon kommt zurück, wenn die Sperre endet.",
         successMessage: "Benutzer gesperrt",
         outcomeMessages: {
           host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
@@ -431,6 +431,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
             expires_at: "Läuft ab am"
           }
         }
+      },
+      resume_service_account: {
+        label: "KI-Dienstkonto wieder aktivieren",
+        confirmText: "Dieses KI-Dienstkonto wieder aktivieren? Seine API-Schlüssel funktionieren sofort wieder, mit den eigenen Berechtigungen des Kontos. Die verantwortliche Person muss weiterhin aktives Mitglied seiner Organisation sein.",
+        successMessage: "KI-Dienstkonto wieder aktiviert"
       },
       update_my_profile: {
         label: "Profil aktualisieren",
@@ -1145,7 +1150,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       admit_invitation: {
         label: "Direkt zur Organisation hinzufügen",
-        confirmText: "Für Personen, die sich bereits mit dieser Adresse ({{ record.email }}) registriert haben. Stellen Sie zuerst sicher, dass die Person, die dieses Konto registriert hat, die eingeladene Person ist. Sie tritt dieser Organisation mit der Rolle der Einladung bei, und die Einladung wird als angenommen markiert. Der Beitritt ändert den Bestätigungsstatus ihrer Adresse nicht; nach erneuter Anmeldung hat sie Zugriff. Gibt es noch kein Konto mit dieser Adresse, verwenden Sie stattdessen „Benutzer anlegen“.",
+        confirmText: "Für Personen, die sich bereits mit dieser Adresse ({{ record.email }}) registriert haben. Stellen Sie zuerst sicher, dass die Person, die dieses Konto registriert hat, die eingeladene Person ist. Sie tritt dieser Organisation mit der Rolle der Einladung bei, und die Einladung wird als angenommen markiert. Der Beitritt ändert den Bestätigungsstatus ihrer Adresse nicht; nach erneuter Anmeldung hat sie Zugriff. Gibt es noch kein Konto mit dieser Adresse, bitten Sie die Person stattdessen, die Einladung über ihren Link anzunehmen.",
         successMessage: "{{ result.email }} wurde der Organisation hinzugefügt. Nach erneuter Anmeldung besteht Zugriff."
       },
       accept_invitation: {

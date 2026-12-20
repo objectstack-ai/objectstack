@@ -429,6 +429,24 @@ const JOIN: Readonly<Record<string, readonly Renderer[]>> = {
       'details',
     ),
   ],
+  // #41414: a relationship field's three form-grid keys, each a `retiredKey()` tombstone naming the placing group's key.
+  'field-inline-grid-keys-to-placing-group': [
+    refusal(
+      "field.inlineEdit: 'grid'",
+      () => FieldSchema.safeParse({ type: 'master_detail', reference: 'order', inlineEdit: 'grid' }),
+      'inlineEdit',
+    ),
+    refusal(
+      'field.inlineColumns',
+      () => FieldSchema.safeParse({ type: 'master_detail', reference: 'order', inlineColumns: [{ name: 'quantity' }] }),
+      'inlineColumns',
+    ),
+    refusal(
+      'field.inlineAmountField',
+      () => FieldSchema.safeParse({ type: 'master_detail', reference: 'order', inlineAmountField: 'amount' }),
+      'inlineAmountField',
+    ),
+  ],
   'declared-index-unique-scope': [
     refusal('indexes[].unique: true', () => IndexSchema.safeParse({ fields: ['code'], unique: true })),
   ],

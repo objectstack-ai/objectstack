@@ -382,6 +382,18 @@ export function readPageObjectScope(
     names,
     bound.flatMap((name) => lookupTargetNames(first.objects.find((o: any) => o?.name === name))),
   );
+  if (namesOnly) {
+    // objectstack#42128 — a record route's lookup targets are asked without
+    // views, as an object's route asks them (objectstack#29551,
+    // `readObjectRouteNames`): a lookup cell links and names its target and
+    // reads none of its views, and a target outside the app bundle
+    // (`sys_user`) asked with views read the whole `/meta/view` list, which
+    // went out ahead of the record's own request on every open. They join
+    // the names-only scope's objects as they land.
+    const targets = lookups.filter((name) => !names.includes(name));
+    if (targets.length > 0) (readObjectScope as ReadNamesWithoutViews)({ names: targets, views: false });
+    return { scope: first, ready, failedNames: failedNamesOf(boundRead), failedAnswer: failedAnswerOf(boundRead) };
+  }
   return {
     scope: lookups.length > 0 ? read([...new Set([...names, ...lookups])]) : first,
     ready,
@@ -480,7 +492,12 @@ export interface DashboardRead {
   settled: boolean;
 }
 
-/** The page list, and whether the `page` type has answered (objectui#13046). */
+/**
+ * The pages a record page of the route's object is picked from, and whether
+ * they are in hand (objectui#13046): the object's own pages
+ * (`readRecordPages`, objectstack#42128) where the provider offers them, else
+ * the page list and whether the `page` type has answered.
+ */
 export interface PagesRead {
   pages: readonly unknown[];
   settled: boolean;
@@ -747,7 +764,7 @@ export function readAppObjectScope(
   search: string,
   hostPaths: readonly string[] = [],
   readPage?: (pageName: string) => PageRead,
-  readPages?: () => PagesRead,
+  readPages?: (objectName: string) => PagesRead,
   readDashboard?: (dashboardName: string) => DashboardRead,
   readObjectsReferencing?: (objectName: string) => BundledRead<readonly string[]>,
   /** objectstack#36150 — the viewport is a phone's (`usePhoneViewport`), as the record view reads it. */
@@ -779,7 +796,7 @@ export function readAppObjectScope(
     // either the objects the record's declared page binds, by name, or the
     // whole registry.
     if (!app) return { candidate, scope: null, ready: false, ...NOT_READ };
-    const pagesRead = readPages?.();
+    const pagesRead = readPages?.(route.objectName);
     if (!pagesRead?.settled) {
       // objectstack#35455 — the route's object starts beside the page list
       // instead of one round trip after it: both arms that read it (a declared
@@ -1054,7 +1071,7 @@ export function enterAppBundle(dataSource: unknown, appName: string | undefined)
  */
 export function useAppObjectScopePrefetch(): void {
   const metadata = useMetadata();
-  const { apps, readObjectScope, ensureType, getTypeStatus } = metadata;
+  const { apps, readObjectScope, readRecordPages, ensureType, getTypeStatus } = metadata;
   const bundledReads = useBundledReads();
   const dataSource = useAdapter() as BundleHost | null;
   const { pathname, search } = useLocation();
@@ -1068,8 +1085,12 @@ export function useAppObjectScopePrefetch(): void {
   // when `AppContent` mounts below the session's permission read: the route
   // asks it on every record route (`APP_ROUTE_METADATA_READS`), so this is
   // the same request one wave earlier, and the scope read below can start
-  // the package object list beside it.
-  const recordRoute = !!app && !!readObjectScope && matchObjectScopeRoute(subPath, [])?.recordId !== undefined;
+  // the package object list beside it. objectstack#42128 — a provider that
+  // reads an object's pages (`readRecordPages`) asks none: the scope read
+  // below reads them, from the app bundle for an object it holds, and starts
+  // the list only for one it does not.
+  const recordRoute =
+    !!app && !!readObjectScope && !readRecordPages && matchObjectScopeRoute(subPath, [])?.recordId !== undefined;
   useEffect(() => {
     if (recordRoute && ensureType) void ensureType('page');
   }, [recordRoute, ensureType]);
@@ -1137,9 +1158,10 @@ export function useAppObjectScopePrefetch(): void {
     search,
     [],
     undefined,
-    () => {
+    (objectName) => {
       // Read only when the record route asks: the provider's `pages` starts
       // the page list when read.
+      if (readRecordPages) return readRecordPages(objectName);
       const status = getTypeStatus?.('page');
       const pages = metadata.pages;
       return {

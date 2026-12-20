@@ -348,6 +348,7 @@ const ru = {
     image: {
       upload: "Загрузить изображение",
       addMore: "Добавить ещё изображения",
+      replace: "Заменить изображение",
       uploading: "Загрузка…",
       imageAlt: "Изображение {{index}}",
       crop: "Обрезать изображение {{index}}",
@@ -1598,6 +1599,8 @@ const ru = {
     editInForm: 'Изменить в форме',
     systemActor: "Система",
     impersonatedActor: "{{admin}} от имени {{user}}",
+    agentActor: "ИИ-сотрудник {{agent}} (от имени {{user}})",
+    agentRun: "запуск {{run}}",
     unknownUser: "Неизвестно",
     created: "Создано",
     updated: "Обновлено",

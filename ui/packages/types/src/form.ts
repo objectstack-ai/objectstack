@@ -20,7 +20,7 @@ import type { SelectOptionBase } from './select-option.js';
 import type { GridFieldMetadata } from './field-types.js';
 // objectui#11070 — the field-metadata members `FormField` declares by
 // reference to the spec's `FieldSchema`. Type-only: no runtime edge.
-import type { Field as SpecField, SelectOption as SpecSelectOption } from '@objectstack/spec/data';
+import type { Field as SpecField, InlineGridColumn as SpecInlineGridColumn, SelectOption as SpecSelectOption } from '@objectstack/spec/data';
 // objectui#12736 — the spec's FORM-VIEW option, read by reference to bound the
 // SDUI form-option face below. Type-only: no runtime edge.
 import type { FormSelectOption as SpecFormSelectOption } from '@objectstack/spec/ui';
@@ -2163,17 +2163,18 @@ export interface FormField {
    */
   summaryOperations?: SpecField['summaryOperations'];
   /**
-   * The columns of a `grid` field: `@objectstack/spec`'s
-   * `FieldSchema.inlineColumns`, by reference — an array of the spec's strict,
+   * The columns of a `grid` field: `@objectstack/spec`'s `InlineGridColumn`,
+   * by reference — an array of the spec's strict,
    * `name`-keyed inline grid column (`{ name, label?, type?, width?, … }`).
    * The `grid` widget reads `columns` off its metadata carrier and each column
    * by exactly the spec's keys, so a column the spec refuses (the retired
    * `field` spelling, a `title`, a `type` outside its cell controls) is
    * refused here too rather than rendered as an empty or plain-text cell. The
-   * spec spells the list `inlineColumns` on a `master_detail` field; a `grid`
+   * spec spells the list `formColumns` on the parent field group that places
+   * a child (the child FK's `inlineColumns` until spec 19.1.0); a `grid`
    * field is objectui's own type, whose key is `columns` (objectui#11070).
    */
-  columns?: SpecField['inlineColumns'];
+  columns?: SpecInlineGridColumn[];
 
   // ── The `grid` widget's field-level keys (objectui#11070 round 10) ──────
   //

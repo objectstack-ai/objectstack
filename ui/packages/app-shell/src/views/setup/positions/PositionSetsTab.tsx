@@ -35,6 +35,9 @@
  *    a revoke, which puts it under "Declined" where it can be reconsidered.
  *    Every refusal is the server's sentence.
  *  - Guest: the platform's guest set, read-only.
+ *  - Platform administrator: held through derived standing, it can always
+ *    access everything, so with no set named its empty line says that,
+ *    never the generic "only what everyone has" (objectstack#42248).
  */
 
 import * as React from 'react';
@@ -57,6 +60,7 @@ import {
   holderCountOf,
   isEveryone,
   isGuest,
+  isPlatformAdmin,
   otherPositionsUsing,
   adjustedSetRows,
   changeSummary,
@@ -180,6 +184,7 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
 
   const everyone = isEveryone(position.name);
   const guest = isGuest(position.name);
+  const platformAdmin = isPlatformAdmin(position.name);
   const declared = declaredSetsOf(position);
   const granted = grantedSetsOf(position);
   const names = adjustedRows ? adjustedRows.map((r) => r.name) : declared.length > 0 ? declared : granted ?? [];
@@ -367,7 +372,7 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
 
   const diffParts: string[] = [];
   if (adjustment?.adjusted) {
-    const quoted = (list: string[]) => list.map((n) => c('adjust.quoted', { set: setLabelOf(data.setsByName, n) })).join('');
+    const quoted = (list: string[]) => list.map((n) => c('adjust.quoted', { set: setLabelOf(data.setsByName, n) })).join(c('ops.sep'));
     const addedNames = adjustment.addedSets.map((a) => a.name);
     if (addedNames.length > 0) diffParts.push(c('adjust.bannerAdded', { sets: quoted(addedNames) }));
     if (adjustment.removedSets.length > 0) diffParts.push(c('adjust.bannerRemoved', { sets: quoted(adjustment.removedSets) }));
@@ -397,7 +402,7 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
       </h2>
       {names.length === 0 ? (
         <p className="text-sm text-muted-foreground" data-testid="position-sets-empty">
-          {c('sets.empty')}
+          {c(platformAdmin ? 'sets.emptyPlatformAdmin' : 'sets.empty')}
         </p>
       ) : (
         <div className="space-y-2">

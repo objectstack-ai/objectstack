@@ -23,7 +23,8 @@
  *       list is still held, before the record view mounts, off the definition
  *       the list held: the page's first request, byte for byte;
  *   (b) opened directly, with the app's bundle in hand: the same, off the
- *       definition the scope's read beside the page list holds;
+ *       definition the scope reads, and no page list is read at all (the
+ *       bundle answers the object's pages, objectstack#42128);
  *   (c) once per open: re-renders, the page list landing and the view
  *       mounting ask nothing again; a second open of the record asks again;
  *   (d) with no definition in hand, it waits for the definition, and asks
@@ -47,6 +48,9 @@ import '@objectstack/metadata-core';
 // The expression scope and the metadata admin's CEL authoring load these lazily: same reason.
 import '@objectstack/formula/eval-permissions';
 import '@objectstack/formula/formula-return';
+// The record view double reads its page through `@object-ui/react`'s hook,
+// imported inside its mock factory: pay that load while collecting too.
+import '@object-ui/react';
 
 vi.mock('@object-ui/plugin-designer', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@object-ui/plugin-designer')>()),
@@ -67,9 +71,25 @@ vi.mock('../../views/ObjectView', () => ({
 }));
 vi.mock('../../views/RecordDetailView', async () => {
   const { useParams } = await import('react-router-dom');
-  function RecordDetailView() {
+  const { usePageAssignment } = await import('@object-ui/react');
+  const { useEffect: useMountEffect } = await import('react');
+  function RecordDetailView({ objects }: { objects?: Array<{ name?: string }> }) {
     const params = useParams();
-    return <div data-testid="record-view">{`${params.objectName}/${params.recordId}`}</div>;
+    // objectstack#42128 — the page the real view picks, through the same hook.
+    const { page, loading } = usePageAssignment(params.objectName);
+    // objectstack#42128 — what the view's first effect finds already asked.
+    useMountEffect(() => {
+      viewMount.prefetchesAtFirstEffect ??= viewMount.prefetchCalls();
+    }, []);
+    return (
+      <div
+        data-testid="record-view"
+        data-page={loading ? 'loading' : (page?.name ?? 'none')}
+        data-objects={(objects ?? []).map((o) => o?.name).join(',')}
+      >
+        {`${params.objectName}/${params.recordId}`}
+      </div>
+    );
   }
   return { RecordDetailView };
 });
@@ -79,6 +99,12 @@ vi.mock('@object-ui/i18n', async (importOriginal) => ({
     t: (key: string, options?: Record<string, unknown>) => String(options?.defaultValue ?? key),
   }),
   useObjectLabel: () => ({ objectLabel: ({ label }: { label?: string }) => label, objectPluralLabel: () => '' }),
+}));
+
+/** What the record view double saw when its first effect ran (objectstack#42128). */
+const viewMount = vi.hoisted(() => ({
+  prefetchesAtFirstEffect: undefined as number | undefined,
+  prefetchCalls: (): number => 0,
 }));
 
 /** The adapter the route hands its views: the record page's two doors, recorded. */
@@ -142,15 +168,18 @@ function serverBundle() {
   put('app', [OPS_APP]);
   put('object', OBJECTS.filter((o) => o.name !== 'sys_user'));
   put('view', []);
-  put('page', []);
+  // objectstack#42128 — every page bound to a bundled object, as the server's bundle carries them.
+  put('page', server.pages.filter((page) => items.get('object')?.has(String(page.object))));
   put('dashboard', []);
   return items;
 }
 
-type Peek = { status: 'ready'; items: ReturnType<typeof serverBundle> };
+type Peek = { status: 'ready'; items: ReturnType<typeof serverBundle> } | { status: 'pending'; settled: Promise<unknown> };
 const server = {
   calls: [] as string[],
   peek: null as Peek | null,
+  /** The environment's pages: the `/meta/page` list. */
+  pages: [] as Doc[],
   /** While set, the page list answers once it resolves. */
   holdPages: null as Promise<void> | null,
   /** While set, the object registry answers once it resolves. */
@@ -175,12 +204,14 @@ function makeAdapter() {
             return Promise.resolve({ type, items: structuredClone(named) });
           }
           server.calls.push(options?.packageId ? `${type}?package=${options.packageId}` : type);
-          const all: Doc[] = type === 'object' ? OBJECTS : type === 'app' ? [OPS_APP] : [];
+          const all: Doc[] = type === 'object' ? OBJECTS : type === 'app' ? [OPS_APP] : type === 'page' ? server.pages : [];
           const hold = type === 'page' ? server.holdPages : type === 'object' ? server.holdRegistry : null;
           return (hold ?? Promise.resolve()).then(() => ({ type, items: structuredClone(all) }));
         },
-        getItem: (type: string, name: string) => {
+        getItem: function getItem(type: string, name: string): Promise<unknown> {
           const peek = server.peek;
+          // A by-name read waits for a bundle on the wire first (`AppBundleStore.read`).
+          if (peek?.status === 'pending') return peek.settled.then(() => getItem(type, name));
           const bundled = peek?.status === 'ready' ? peek.items.get(type)?.get(name) : undefined;
           if (bundled) return Promise.resolve(structuredClone(bundled.envelope));
           server.calls.push(`${type}/${name}`);
@@ -253,10 +284,13 @@ const prefetch = vi.fn();
 beforeEach(() => {
   server.calls = [];
   server.peek = null;
+  server.pages = [];
   server.holdPages = null;
   server.holdRegistry = null;
   prefetch.mockReset();
   dataSourceStub.prefetchRecordPage = prefetch;
+  viewMount.prefetchesAtFirstEffect = undefined;
+  viewMount.prefetchCalls = () => prefetch.mock.calls.length;
   localStorage.clear();
   sessionStorage.clear();
   ActiveOrganizationStorage.clear();
@@ -295,20 +329,19 @@ describe('objectstack#41788 — the record route starts the page’s first reque
     expect(prefetch).toHaveBeenCalledTimes(1);
   });
 
-  it('(b) opened directly with the app’s bundle in hand: on the wire while the page list is held', async () => {
+  it('(b) opened directly with the app’s bundle in hand: on the wire, and no page list is read (objectstack#42128)', async () => {
     server.peek = { status: 'ready', items: serverBundle() };
-    const pages = gate();
-    server.holdPages = pages.promise;
+    // A page list that never answers: the route does not wait for it.
+    server.holdPages = new Promise<void>(() => undefined);
     boot('/apps/ops/crm_account/record/r1');
     await waitFor(() => expect(prefetch).toHaveBeenCalledTimes(1));
-    await settle();
-
-    expect(screen.queryByTestId('record-view')).toBeNull();
     expect(prefetch).toHaveBeenCalledWith('crm_account', 'r1', ACCOUNT_FIRST_PAINT);
 
-    pages.open();
+    // objectstack#42128 — the bundle holds the object, so it answers the
+    // object's pages: the route draws without the page list.
     await waitFor(() => expect(screen.getByTestId('record-view')).toBeInTheDocument());
     await settle();
+    expect(server.calls).not.toContain('page');
     expect(prefetch).toHaveBeenCalledTimes(1);
   });
 
@@ -380,5 +413,113 @@ describe('objectstack#41788 — CONTROLs: what the route does not start', () => 
     await waitFor(() => expect(screen.getByTestId('record-view')).toBeInTheDocument());
     await settle();
     expect(prefetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('objectstack#42128 — the record route reads its object’s pages from the app bundle, not the page list', () => {
+  /** The account's record page, and a record page of an object outside the bundle. */
+  const ACCOUNT_PAGE: Doc = { name: 'account_detail', type: 'record', object: 'crm_account', isDefault: true };
+  const USER_PAGE: Doc = { name: 'user_detail', type: 'record', object: 'sys_user', isDefault: true };
+
+  beforeEach(() => {
+    server.pages = [ACCOUNT_PAGE, USER_PAGE];
+  });
+
+  it('opened from the list: no `/meta/page` read, and the bundled record page is the one drawn', async () => {
+    server.peek = { status: 'ready', items: serverBundle() };
+    boot('/apps/ops/crm_account');
+    await waitFor(() => expect(screen.getByTestId('object-view')).toHaveTextContent('crm_account'));
+    await act(async () => {
+      nav.current!('/apps/ops/crm_account/record/r1');
+    });
+    await waitFor(() => expect(screen.getByTestId('record-view')).toHaveAttribute('data-page', 'account_detail'));
+    await settle();
+
+    expect(server.calls).not.toContain('page');
+    expect(prefetch).toHaveBeenCalledWith('crm_account', 'r1', ACCOUNT_FIRST_PAINT);
+  });
+
+  it('opened directly while the bundle is on the wire: nothing waits on the page list, and none is read once it lands', async () => {
+    let land!: () => void;
+    const settled = new Promise<void>((resolve) => {
+      land = resolve;
+    });
+    server.peek = { status: 'pending', settled };
+    boot('/apps/ops/crm_account/record/r1');
+    await settle();
+    expect(server.calls).not.toContain('page');
+    expect(screen.queryByTestId('record-view')).toBeNull();
+
+    server.peek = { status: 'ready', items: serverBundle() };
+    land();
+    await waitFor(() => expect(screen.getByTestId('record-view')).toHaveAttribute('data-page', 'account_detail'));
+    await settle();
+    expect(server.calls).not.toContain('page');
+  });
+
+  it('CONTROL: a record of an object outside the bundle reads the page list, and draws its page from it', async () => {
+    server.peek = { status: 'ready', items: serverBundle() };
+    boot('/apps/ops/sys_user/record/u1');
+    await waitFor(() => expect(screen.getByTestId('record-view')).toHaveAttribute('data-page', 'user_detail'));
+    await settle();
+
+    expect(server.calls).toContain('page');
+  });
+
+  it('CONTROL: with no app bundle, the page list answers, as before', async () => {
+    boot('/apps/ops/crm_account/record/r1');
+    await waitFor(() => expect(screen.getByTestId('record-view')).toHaveAttribute('data-page', 'account_detail'));
+    await settle();
+
+    expect(server.calls).toContain('page');
+  });
+});
+
+describe('objectstack#42128 — an open the bundle answers: the first request leaves before the record view renders, and nothing goes out ahead of it', () => {
+  /** The account's record page, declared as a full page, in the bundle. */
+  const ACCOUNT_PAGE: Doc = { name: 'account_detail', type: 'record', object: 'crm_account', isDefault: true };
+
+  beforeEach(() => {
+    server.pages = [ACCOUNT_PAGE];
+    server.peek = { status: 'ready', items: serverBundle() };
+  });
+
+  /** Open the account's record from its list, once the list has settled; the reads the open sent. */
+  async function openFromList(): Promise<string[]> {
+    boot('/apps/ops/crm_account');
+    await waitFor(() => expect(screen.getByTestId('object-view')).toHaveTextContent('crm_account'));
+    await settle();
+    const before = server.calls.length;
+    await act(async () => {
+      nav.current!('/apps/ops/crm_account/record/r1');
+    });
+    await waitFor(() => expect(screen.getByTestId('record-view')).toHaveAttribute('data-page', 'account_detail'));
+    await settle();
+    return server.calls.slice(before);
+  }
+
+  it('the route draws the view in the click’s commit, and the request is already asked when the view’s first effect runs', async () => {
+    await openFromList();
+    // The route asks it while it renders, not from an effect of its own,
+    // which runs only after the whole view below it.
+    expect(viewMount.prefetchesAtFirstEffect).toBe(1);
+    expect(prefetch).toHaveBeenCalledTimes(1);
+    expect(prefetch).toHaveBeenCalledWith('crm_account', 'r1', ACCOUNT_FIRST_PAINT);
+  });
+
+  it('the declared page’s lookup target outside the bundle is asked without views: no `/meta/view` list is read, and the target joins the route’s objects', async () => {
+    const sent = await openFromList();
+    // `crm_account.owner` points at `sys_user`, which the bundle does not hold.
+    expect(sent).not.toContain('view');
+    expect(server.calls).not.toContain('view');
+    await waitFor(() => expect(screen.getByTestId('record-view').getAttribute('data-objects')!.split(',')).toContain('sys_user'));
+    expect(server.calls).not.toContain('view');
+  });
+
+  it('CONTROL: an object’s list route reads no `/meta/view` list for the same lookup target', async () => {
+    boot('/apps/ops/crm_account');
+    await waitFor(() => expect(screen.getByTestId('object-view')).toHaveTextContent('crm_account'));
+    await settle();
+    expect(server.calls).not.toContain('view');
   });
 });

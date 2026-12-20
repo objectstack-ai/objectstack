@@ -396,7 +396,7 @@
       "title": "Data-API query contract: every filter operator gives known answers; $-params, select, sort, expand honored; malformed input 400s with the exact code",
       "since": "v15",
       "status": "active",
-      "revision": 10,
+      "revision": 11,
       "priority": "P0",
       "surface": "api",
       "personas": [
@@ -417,7 +417,7 @@
         "pagination window: GET /api/v1/data/showcase_account?$orderby=name&$top=3&$skip=2 and verify it equals rows 3–5 of the locally sorted baseline; also POST body limit/offset/top equivalents",
         "selection: ?$select=name,status (and body fields: ['name','status']) — response objects carry exactly the requested keys — no system identity key is added, not even `id` (the SQL driver selects query.fields verbatim); then the dotted related column fields: ['account.name'] on showcase_invoice, which is REFUSED by design — 400 INVALID_FIELD whose message prescribes `expand` (a dotted path reaches the driver as a column name, matches none, and would fall back to every field)",
         "sort: $orderby / orderBy asc and desc on annual_revenue — full ordering compared to the locally sorted baseline, not just first row",
-        "expand: as the CONTRIBUTOR (restricted persona), POST /api/v1/data/showcase_invoice/query with expand: {contact: {object: 'showcase_contact', fields: ['name']}} on an invoice they own — contributor holds NO showcase_contact grant, so the expanded row must be withheld/masked while their own invoice row returns (15.1 §A6: expand routes through the secured find path, #2850)",
+        "expand: as the CONTRIBUTOR (restricted persona), POST /api/v1/data/showcase_invoice/query with expand: {contact: {object: 'showcase_contact', fields: ['name']}} on an invoice they own whose contact is SET. The qa-contributor-bound-member recipe's own-row invoice is created with no contact (its step 5 body names none, and contact is optional, examples/app-showcase/src/data/objects/invoice.object.ts), so first, as admin, PATCH /api/v1/data/showcase_invoice/ID {contact: CID}, CID a seeded showcase_contact whose account is the invoice's account (GET /api/v1/data/showcase_contact?account=AID; the contact lookup dependsOn account), and read the contact back non-null as admin — contributor holds NO showcase_contact grant, so the expanded row must be withheld/masked while their own invoice row returns (15.1 §A6: expand routes through the secured find path, #2850)",
         "negative shapes: POST query where {status: {$nin: 'done'}} on showcase_task (scalar comparand for a collection operator — #5869) and the AST twin ['status','not_in','done'], plus the GET twin ?$filter=[\"status\",\"not_in\",\"done\"] (the two doors answer different codes — see the clause); GET with an unknown $-param (?$pageSize=5); GET with a bare unknown key (?not_a_field=x); sort on a nonexistent field; a where clause naming a nonexistent field",
         "boundary: where {status: {$in: []}} (must match NOTHING) and {status: {$nin: []}} (must match EVERYTHING) — both documented-legitimate, never 400 (filter-comparand-shape.ts)"
       ],
@@ -449,7 +449,7 @@
         {
           "clause": "expand enforces the TARGET object's RLS/FLS on expanded rows (15.1 §A6): the restricted contributor's expand of showcase_contact returns their invoice row with the contact withheld/masked, never the foreign contact's fields",
           "oracle": "api",
-          "verify": "contributor expand response: invoice present, contact expansion absent/null/masked; the SAME query as admin returns the contact (both sides)",
+          "verify": "contributor expand response: invoice present, contact expansion absent/null/masked; the SAME query as admin returns the contact (both sides). Score it only on an invoice whose contact the admin reads non-null: on a null contact both personas read null and the clause proves nothing (QA dry-run #41864 met exactly that on the recipe's invoice), so a run that cannot set one records it blocked(fixture), never pass",
           "evidence": "both personas' responses"
         },
         {
@@ -583,7 +583,8 @@
         },
         { "revision": 8, "date": "2026-10-31", "change": "steps[1] names the prefix-form compound AST and steps[2] the case contract of the substring operators. Checklist-accuracy findings of QA run #27409 (18.3.0 sweep, wave 3, Tier 1 half A, at c4c515ad; sweep anchor #27377): the infix compound [cond, 'and', cond] answered 400 while the step showed only the single-condition form, and the substring operators matched case-exactly on the SQL driver while the step gave no case note. Re-read at base 488b3ed0: packages/spec/src/data/filter.zod.ts lowerFilterAST and the CONTAINS / NOT_CONTAINS / STARTS_WITH / ENDS_WITH / ICONTAINS descriptions. No clause changed", "ref": "#27409" },
         { "revision": 9, "date": "2026-11-01", "change": "QA run #28545 (W3-C1R) finding: the #26644 contract (an empty projection or an unrecognised $count answers 400) had no acceptance or negative row, so its recheck rested on a dispatcher note. negative[1] adds it, spelled from source: protocol.ts projectionFieldsValue / countFlagValue (400 VALIDATION_ERROR naming the spelling) and the body schema's 400 VALIDATION_FAILED, with the probe set of data-empty-projection-count-door.test.ts. #28545 observed the #26644 fix holding. A negative is added; nothing is removed. Read from source at base 6b9c1ca991. Wave anchor #27377, wave-3 accuracy slice S9 (#28641); finding parked in anchor comment 6554042054", "ref": "#28545" },
-        { "revision": 10, "date": "2026-11-15", "change": "acceptance[8].verify states the variant count. The clause said only \"every variant below\"; `variants` lists 22 operators and 8 params, 30 rows (QA runs #33784 and #33909, comments 6893243542 and 6895587997; ledger 6896511848 of #33761 rows 2 and 184, one edit). The clause is unchanged. Read at base bc6b7ffd", "ref": "#34016" }
+        { "revision": 10, "date": "2026-11-15", "change": "acceptance[8].verify states the variant count. The clause said only \"every variant below\"; `variants` lists 22 operators and 8 params, 30 rows (QA runs #33784 and #33909, comments 6893243542 and 6895587997; ledger 6896511848 of #33761 rows 2 and 184, one edit). The clause is unchanged. Read at base bc6b7ffd", "ref": "#34016" },
+        { "revision": 11, "date": "2026-12-19", "change": "steps[6] sets a contact on the contributor's own invoice before the expand, and acceptance[4].verify scores the clause only on a non-null contact: the qa-contributor-bound-member recipe's invoice carries none, which left the clause vacuous in QA dry-run #41864. Re-read against main at 4cbf301e (invoice.object.ts contact lookup, search.json recipe step 5). Parked on #41775 by comment 7828073400", "ref": "#41775" }
       ]
     },
     {
@@ -1728,7 +1729,7 @@
       "title": "A disabled packaged action is refused 409 ACTION_DISABLED at BOTH dispatch doors — after the capability gate (a 403 is never an oracle for the switch), before the param contract and the record load, durable across restart",
       "since": "v17",
       "status": "active",
-      "revision": 14,
+      "revision": 15,
       "priority": "P0",
       "surface": "api",
       "personas": [
@@ -1754,7 +1755,7 @@
         "REST door: POST /api/v1/actions/showcase_task/showcase_mark_done with {\"recordId\": \"no-such-record-0000\"}; capture status + body; then re-read a REAL seeded task and confirm no done/progress write happened anywhere",
         "param-ordering discriminator: disable showcase_action_param_gallery (POST /actions/_activation/showcase_field_zoo/showcase_action_param_gallery {\"enabled\":false}), then invoke POST /actions/showcase_field_zoo/showcase_action_param_gallery with params: {\"bogus_key\": 1} (missing required p_text AND an unknown key) plus a nonexistent recordId; capture. Re-enable and repeat the IDENTICAL request; capture the contrast",
         "403-oracle: POST /actions/showcase_field_zoo/showcase_zoo_perm_missing while it is ENABLED; capture the 403 body. Disable it via /actions/_activation/showcase_field_zoo/showcase_zoo_perm_missing, repeat the identical invocation, capture again; byte-compare the two refusals",
-        "MCP door: disable showcase_portfolio_snapshot (POST /actions/_activation/global/showcase_portfolio_snapshot {\"enabled\":false}); call the MCP run_action tool for it with { actionName: 'showcase_portfolio_snapshot' } (the argument is `actionName` — an `action` key is refused -32602 with a did-you-mean); capture the tool error envelope. Re-enable and confirm the tool call runs again",
+        "MCP door: disable showcase_portfolio_snapshot (POST /actions/_activation/global/showcase_portfolio_snapshot {\"enabled\":false}); call the MCP run_action tool for it with { actionName: 'showcase_portfolio_snapshot' } (the argument is `actionName` — an `action` key is refused as a tool error, result.isError true with code VALIDATION_ERROR and status 400, naming the key to write; not a JSON-RPC -32602 error: the closed tool input answers through the tool-error channel, packages/mcp/src/mcp-http-tools.ts, strictToolInput; QA runs #41870 and #41871, at ce0c0e20); capture the tool error envelope. Re-enable and confirm the tool call runs again",
         "restart durability: RESTART the server (hydrateActionActivations re-loads the ledger at boot, after the authored-action re-sync); wait for the serving line, then invoke showcase_mark_done again → capture; re-enable it via the activation door → invoke again → dispatches; re-read the ledger row (active true, row still present)",
         "flow-type leg (variant): disable showcase_bulk_reassign (type 'flow', target showcase_reassign_wizard) and invoke it over REST — the refusal must be the ACTION's own switch, ahead of the type branch and of any consult of the target flow's ledger row"
       ],
@@ -1917,6 +1918,12 @@
           "date": "2026-11-17",
           "change": "Setup › Packaged Actions retired (the ADR-0146 D4 amendment of 2026-11-17): a packaged action's switch is on the action, in its package in Studio. describeTurnedOffPackagedItem('action') now tells the reader an administrator can turn it on again on the action in its package in Studio. acceptance[0] (clause and verify) and acceptance[6] (verify) re-point their remedy phrase; steps, doors and codes are unchanged.",
           "ref": "#34724"
+        },
+        {
+          "revision": 15,
+          "date": "2026-12-19",
+          "change": "steps[5]: an `action` key on run_action answers an isError tool result VALIDATION_ERROR / 400, not JSON-RPC -32602. QA runs #41870 and #41871, at ce0c0e20; re-read against main at 4cbf301e (mcp-http-tools.ts strictToolInput). Parked on #41775 by comment 7828266788",
+          "ref": "#41775"
         }
       ]
     },
@@ -2253,7 +2260,7 @@
       "title": "CEL formula stdlib: all 31 bare-callable stdlib functions give known answers against the BUILT package — calendar-day timezone contract, addMonths month-end clamp, floor(-1.2)==-2, null-dropping joins, mixed int/double arithmetic, isoDate/isoDatetime text, rmbUpper capital numerals — and a formula calling an unregistered function is REFUSED at the authoring door (422), never stored to read null",
       "since": "v16",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -2264,7 +2271,7 @@
         "app": "showcase",
         "requires": [
           "the two stock formula fields for the live leg: showcase_field_zoo.f_formula (field-zoo.object.ts) and showcase_project.budget_remaining (project.object.ts)",
-          "runtime metadata authoring for the stdlib-through-the-live-door leg and the unregistered-function probe, into a WRITABLE package (the showcase package is read-only): install a scratch package that DECLARES its namespace — POST /api/v1/packages { manifest: { id: 'com.objectstack.qa.formula', name: 'QA formula fixture', version: '1.0.0', type: 'app', namespace: 'qaformula' }, enableOnInstall: true } — then PUT /api/v1/meta/object/qaformula_NAME?package=com.objectstack.qa.formula. The object name carries the namespace prefix, or the save answers 422 NAMESPACE_PREFIX (a manifest with no namespace gets one derived from the id's last segment). Every scratch object body declares a `sharingModel` (e.g. 'private'): an active-state object save without one is refused 422 security-owd-unset (packages/lint/src/validate-security-posture.ts, run on every active object publish) before any formula is judged"
+          "runtime metadata authoring for the stdlib-through-the-live-door leg and the unregistered-function probe, into a WRITABLE package (the showcase package is read-only): install a scratch package that DECLARES its namespace — POST /api/v1/packages { manifest: { id: 'com.qa.formula', name: 'QA formula fixture', version: '1.0.0', type: 'app', namespace: 'qaformula' }, enableOnInstall: true } (not an id under com.objectstack., the platform's own prefix, which POST /api/v1/packages refuses 400 INVALID_REQUEST: packages/metadata-core/src/platform-reserved-markers.ts#PLATFORM_PACKAGE_ID_PREFIX) — then PUT /api/v1/meta/object/qaformula_NAME?package=com.qa.formula. The object name carries the namespace prefix, or the save answers 422 NAMESPACE_PREFIX (a manifest with no namespace gets one derived from the id's last segment). Every scratch object body declares a `sharingModel` (e.g. 'private'): an active-state object save without one is refused 422 security-owd-unset (packages/lint/src/validate-security-posture.ts, run on every active object publish) before any formula is judged"
         ],
         "knownGaps": [
           "The stock formulas exercise only null-guard ternaries and arithmetic — NOT the stdlib catalog. The 31-function matrix therefore runs in a harness against the BUILT package (the same discipline as api-backend.formula-gates), and the live-door leg proves the same evaluator serves reads, not each function individually; a scratch formula field authored through the metadata channel carries two representative stdlib calls onto the live path. Record which oracle each function's verdict rests on."
@@ -2277,7 +2284,7 @@
         "calendar-day timezone contract (ADR-0053 Phase 2 D1): pin now to an instant whose calendar day DIFFERS between UTC and the reference zone (e.g. 2026-08-30T22:00:00Z with timezone Asia/Shanghai — locally already 08-31) and assert today() == 2026-08-31T00:00:00Z (the reference-tz calendar day expressed as UTC MIDNIGHT — never an instant carrying wall-clock time), daysFromNow/daysAgo offset from that same day; an unknown zone falls back to the UTC calendar day, never throws",
         "mixed-arithmetic overloads (registerNumericCoercions, stdlib.ts): a double-typed record field divided/multiplied by an int literal (record.amount / 100) evaluates to the promoted double instead of faulting 'no such overload' to silent null (#1928), while pure int 7/2 == 3 keeps integer-division semantics untouched",
         "live-door parity: GET a showcase_project row and confirm budget_remaining materializes (read-path evaluation); author a scratch object through the metadata channel, declaring its sharingModel (fixtures.requires[1]), whose formula field composes two stdlib calls (e.g. joinNonEmpty + upper) and read back the known answer — the stdlib reaching the LIVE read path, not just the harness",
-        "the unregistered-function probe: on a scratch object in the scratch package (fixtures.requires[1]), PUT /api/v1/meta/object/qaformula_NAME?package=com.objectstack.qa.formula at the ACTIVE door (no ?mode=draft) with a formula field calling an UNregistered function (e.g. bad_f = sqrt(4)), its body declaring a sharingModel (fixtures.requires[1]) — without one the 422 is security-owd-unset's refusal, not the expression's. Capture the 422 INVALID_METADATA and its expression-invalid issue, then GET the object and confirm the field was not stored. A ?mode=draft save of the same body is admitted (draft saves defer the gate to promotion, #4463 D1), and its draft→active promotion is refused with the same expression-invalid finding at BOTH promotion doors: the single-item POST /api/v1/meta/object/qaformula_NAME/publish answers 422 INVALID_METADATA itself (publishMetaItem), while through POST /api/v1/packages/PACKAGE/publish-drafts that refusal is an entry with outcome 'refused' inside the batch envelope, not the request's own 422 (packages/metadata-protocol/src/protocol.ts, the publish-drafts outcome union). What the door cannot see is unchanged underneath: a formula that compiles but faults at EVALUATE time, or a row stored before the gate, still reads null (applyFormulaPlan's `r.ok ? … : null`, packages/objectql/src/engine.ts), now with one warn line per (object, field) (#22031)"
+        "the unregistered-function probe: on a scratch object in the scratch package (fixtures.requires[1]), PUT /api/v1/meta/object/qaformula_NAME?package=com.qa.formula at the ACTIVE door (no ?mode=draft) with a formula field calling an UNregistered function (e.g. bad_f = sqrt(4)), its body declaring a sharingModel (fixtures.requires[1]) — without one the 422 is security-owd-unset's refusal, not the expression's. Capture the 422 INVALID_METADATA and its expression-invalid issue, then GET the object and confirm the field was not stored. A ?mode=draft save of the same body is admitted (draft saves defer the gate to promotion, #4463 D1), and its draft→active promotion is refused with the same expression-invalid finding at BOTH promotion doors: the single-item POST /api/v1/meta/object/qaformula_NAME/publish answers 422 INVALID_METADATA itself (publishMetaItem), while through POST /api/v1/packages/PACKAGE/publish-drafts that refusal is an entry with outcome 'refused' inside the batch envelope, not the request's own 422 (packages/metadata-protocol/src/protocol.ts, the publish-drafts outcome union). What the door cannot see is unchanged underneath: a formula that compiles but faults at EVALUATE time, or a row stored before the gate, still reads null (applyFormulaPlan's `r.ok ? … : null`, packages/objectql/src/engine.ts), now with one warn line per (object, field) (#22031)"
       ],
       "acceptance": [
         {
@@ -2371,7 +2378,8 @@
         },
         { "revision": 6, "date": "2026-10-31", "change": "The function count is 30, not 29, and the scratch-object legs name their writable package. Re-point of the red row QA run #27441 (18.3.0 sweep, wave 3, manual set, at c4c515ad) parked on sweep anchor #27377 §1, plus its fixture finding. (1) The registry gained label(record.f), a macro bindOptionLabel registers beside the permission predicates, and the docs table lists it, so the title, steps[0], steps[2], knownGaps[0], acceptance[0] (clause and evidence) and source[0]/[1] count 30, steps[2] adds the label() known-answer rows, and the receiver-only names outside the count are `can` and `hasCapability` (registerPermissionPredicate is now bindPermissionPredicate). (2) fixtures.requires[1] and steps[6]: a runtime object save needs a writable package and its namespace prefix as well as a sharingModel. Re-read at base 488b3ed0: packages/formula/src/stdlib.ts registerBoundStdLib and bindOptionLabel, packages/formula/src/validate.ts CEL_STDLIB_FUNCTIONS docblock ('30 added by registerStdLib'), content/docs/data-modeling/formulas.mdx, packages/metadata-protocol/src/protocol-authoring-gate.ts (NAMESPACE_PREFIX). The clause still fails on any count drift in either direction", "ref": "#27441" },
         { "revision": 7, "date": "2026-11-01", "change": "QA run #28656 (W3-RT) finding: acceptance[5] and steps[6] named only publish-drafts as the draft's promotion door. The single-item POST /api/v1/meta/object/NAME/publish refuses too, 422 INVALID_METADATA with the same expression-invalid finding: #28656 read it live at 6e11a929, publishMetaItem's refusal is pinned in packages/metadata-protocol/src/protocol.runtime-authoring-gate.test.ts (the formula field verdict block, on a draft's promotion), and the route is meta.publishItem in packages/rest/src/rest-route-ledger.ts. Both now name the two promotion doors. The clause asks for both refusals, so it is stronger, never weaker. Re-verified against source at base 1c5b1773ec. Wave anchor #27377, wave-3 accuracy slice S10 (#28701); finding parked in anchor comment 6557904764", "ref": "#28656" },
-        { "revision": 8, "date": "2026-11-16", "change": "#34332 added rmbUpper(x) to the stdlib: an amount as Chinese capital numerals, rounded to fen half away from zero on the exact decimal, empty text for null, a runtime error for a value that spells no number or for 10^16 yuan and above. registerStdLib now chains 30 registerFunction calls, so the title, knownGaps[0], steps[0] (count and list), steps[2], acceptance[0] (clause and evidence) and both source notes say 31; validate.ts's CEL_STDLIB_FUNCTIONS docblock tallies 31 added by registerStdLib, and formulas.mdx carries the new row before label(record.f). steps[2] gains the rmbUpper known answers. No clause's assertion was weakened. Counted against source at base 9e6fee19 plus the #34332 branch", "ref": "#34332" }
+        { "revision": 8, "date": "2026-11-16", "change": "#34332 added rmbUpper(x) to the stdlib: an amount as Chinese capital numerals, rounded to fen half away from zero on the exact decimal, empty text for null, a runtime error for a value that spells no number or for 10^16 yuan and above. registerStdLib now chains 30 registerFunction calls, so the title, knownGaps[0], steps[0] (count and list), steps[2], acceptance[0] (clause and evidence) and both source notes say 31; validate.ts's CEL_STDLIB_FUNCTIONS docblock tallies 31 added by registerStdLib, and formulas.mdx carries the new row before label(record.f). steps[2] gains the rmbUpper known answers. No clause's assertion was weakened. Counted against source at base 9e6fee19 plus the #34332 branch", "ref": "#34332" },
+        { "revision": 9, "date": "2026-12-19", "change": "the scratch package id is com.qa.formula, was com.objectstack.qa.formula (3 places, fixtures.requires[1] and the unregistered-function probe step). The prefix com.objectstack. is the platform's own: a package door refuses an author's id under it 400 INVALID_REQUEST (QA runs #41870 and #41871, at ce0c0e20). The last id segment is kept, so a derived namespace does not move. Re-read against main at 4cbf301e (platform-reserved-markers.ts platformReservedMarkersOf). Parked on #41775 by comment 7828266788", "ref": "#41775" }
       ]
     },
     {
@@ -3539,15 +3547,15 @@
       "title": "An action call names its holder: POST /api/v1/actions/:ns/:object/:action[/:recordId], /actions/:ns/global/:action and the _env forms run that namespace's (or the environment's) declaration, an action another package binds to an object is reachable by its namespace, and the bare call is refused 409 naming both when two packages hold the action on one object",
       "since": "v18.4",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P1",
       "surface": "api",
       "personas": ["admin (the seeded admin): every call"],
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "two scratch packages, each its own scratch app directory (never the shared examples): qa_a (manifest id com.qa.addr-a, namespace qa_a) and qa_b (manifest id com.qa.addr-b, namespace qa_b), each a defineStack({ manifest: { id, namespace, version, type: 'app' }, … }) project compiled with `objectstack build` and installed into the boot with `os package install DIR/dist/objectstack.json` (admin credentials), so the registry holds every item under its package. Neither declares a dependency on the other unless a step says so. qa_a declares the object qa_a_ticket with an embedded server action escalate and an object-less action qa_a_ping; qa_b declares a standalone action escalate bound to objectName qa_a_ticket, so qa_b's stack is `defineStack({ … }, { strict: false })`: the default strict parse refuses a standalone action whose objectName is no object of its own stack (\"Action 'escalate' references object 'qa_a_ticket' which is not defined in objects.\", packages/spec/src/stack.zod.ts), since it cannot tell another package's object from a typo. Each action's handler answers a result naming its package, so the runner can tell which ran",
-          "one qa_a_ticket record (its id is RID), and an environment object-less action qa_env_ping saved with PUT /api/v1/meta/action/qa_env_ping and no ?package="
+          "two scratch packages, each its own scratch app directory (never the shared examples): qa_a (manifest id com.qa.addr-a, namespace qa_a) and qa_b (manifest id com.qa.addr-b, namespace qa_b), each a defineStack({ manifest: { id, namespace, version, type: 'app' }, … }) project compiled with `objectstack build` and installed into the boot with `os package install DIR/dist/objectstack.json` (admin credentials), so the registry holds every item under its package. Neither declares a dependency on the other unless a step says so. qa_a declares the object qa_a_ticket with an embedded server action escalate and an object-less action qa_a_ping; qa_b declares a standalone action escalate bound to objectName qa_a_ticket, so qa_b's stack is `defineStack({ … }, { strict: false })`: the default strict parse refuses a standalone action whose objectName is no object of its own stack (\"Action 'escalate' references object 'qa_a_ticket' which is not defined in objects.\", packages/spec/src/stack.zod.ts), since it cannot tell another package's object from a typo. Each action's handler answers a result naming its package, so the runner can tell which ran. ONE COMMAND builds and installs the pair against a running boot: `node scripts/qa/qa-fixture.mjs package-pair --base-url BASE` writes both scratch apps under a /tmp run directory, runs `objectstack build` and `objectstack package install` for each (spaced for the sign-in rate limit), proves both packages and the qualified page reads, and prints the run directory; re-running it is safe, and `node scripts/qa/qa-fixture.mjs teardown --dir DIR` uninstalls both through DELETE /api/v1/marketplace/install-local/ID. Each handler is a script action whose result is { package, namespace, action }.",
+          "one qa_a_ticket record (its id is RID; package-pair finds or creates one titled 'QA address pair ticket' and prints its id as rid), and an environment object-less action qa_env_ping saved with PUT /api/v1/meta/action/qa_env_ping and no ?package=. Not staged by package-pair, and not reachable through a public door at present: a save naming no package of a new name answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1), and the same action saved into a writable package is that package's, which /_env/ refuses 409 naming it (measured on a showcase boot of 003a77e7; FOLLOW-UPS.md §21, open). The legs that need it stay blocked(fixture) until §21 is closed: steps[3]'s first call"
         ]
       },
       "steps": [
@@ -3630,6 +3638,12 @@
           "date": "2026-11-15",
           "change": "fixtures.requires[0] says qa_b's stack is defineStack(…, { strict: false }): its standalone escalate binds qa_a's object, which the default strict parse refuses as an undefined object (stack.zod.ts) (QA run #33829, comment 6893937847; ledger 6896511848 of #33761 row 21). negative[2] names the door that removes qa_b, DELETE /api/v1/marketplace/install-local/com.qa.addr-b, since DELETE /api/v1/packages/ID answers 422 WRITABLE_PACKAGE_REQUIRED for an install-local package (found while doing #33967, from the #33968 report 6897030673). No clause changed. Read at base bc6b7ffd",
           "ref": "#34016"
+        },
+        {
+          "revision": 5,
+          "date": "2026-12-20",
+          "change": "fixture-text addition, no clause change: fixtures.requires[0] names node scripts/qa/qa-fixture.mjs package-pair, which builds and installs the pair (anchor 7828073400 of #41775), and requires[1] says it prints the RID. Run live on a showcase boot of 003a77e7: the bare escalate answered 409 RESOURCE_CONFLICT naming both packages, the qa_a and qa_b addressed calls each answered 200 with its own package's result, and qa_a/global/qa_a_ping answered qa_a's. requires[1] also records that qa_env_ping cannot be staged at present: a package-less save answers 422 WRITABLE_PACKAGE_REQUIRED (FOLLOW-UPS.md §21). Steps are unchanged",
+          "ref": "#41775"
         }
       ]
     },
@@ -3638,15 +3652,15 @@
       "title": "A metadata item reads by its qualified address: GET /api/v1/meta/:type/:ns/:name and /meta/:type/_env/:name name the holder exactly, a bare read of a name two packages hold answers 409 naming both, and ?package= stays the exact qualifier",
       "since": "v18.4",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "api",
       "personas": ["admin (the seeded admin): every read", "a caller the bare item read refuses (no session): the parity leg"],
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "two scratch packages, each its own scratch app directory (never the shared examples): qa_a (manifest id com.qa.addr-a, namespace qa_a) and qa_b (manifest id com.qa.addr-b, namespace qa_b), each a defineStack({ manifest: { id, namespace, version, type: 'app' }, … }) project compiled with `objectstack build` and installed into the boot with `os package install DIR/dist/objectstack.json` (admin credentials), so the registry holds every item under its package. Neither declares a dependency on the other unless a step says so. Each holds a page named qa_home with a label that says which package it is; qa_a also holds a page qa_only_a. page is one of the nine types whose readers consult (package, name) (packages/objectql/src/package-scoped-read.ts#PACKAGE_SCOPED_READ_TYPES), and no one-holder rule covers it, so both packages may hold qa_home",
-          "an environment page qa_env_home, saved with PUT /api/v1/meta/page/qa_env_home and no ?package= (a minimal valid page body)"
+          "two scratch packages, each its own scratch app directory (never the shared examples): qa_a (manifest id com.qa.addr-a, namespace qa_a) and qa_b (manifest id com.qa.addr-b, namespace qa_b), each a defineStack({ manifest: { id, namespace, version, type: 'app' }, … }) project compiled with `objectstack build` and installed into the boot with `os package install DIR/dist/objectstack.json` (admin credentials), so the registry holds every item under its package. Neither declares a dependency on the other unless a step says so. Each holds a page named qa_home with a label that says which package it is; qa_a also holds a page qa_only_a. page is one of the nine types whose readers consult (package, name) (packages/objectql/src/package-scoped-read.ts#PACKAGE_SCOPED_READ_TYPES), and no one-holder rule covers it, so both packages may hold qa_home. ONE COMMAND builds and installs the pair against a running boot: `node scripts/qa/qa-fixture.mjs package-pair --base-url BASE` writes both scratch apps under a /tmp run directory, runs `objectstack build` and `objectstack package install` for each (spaced for the sign-in rate limit), proves both packages and the qualified page reads, and prints the run directory; re-running it is safe, and `node scripts/qa/qa-fixture.mjs teardown --dir DIR` uninstalls both through DELETE /api/v1/marketplace/install-local/ID. The pair it installs is the one all three ADR-0150 addressing items share, so it also carries api-backend.actions-namespace-address's qa_a_ticket and actions; nothing in this item reads them.",
+          "an environment page qa_env_home, saved with PUT /api/v1/meta/page/qa_env_home and no ?package= (a minimal valid page body). Not staged by package-pair, and not reachable through a public door at present: a save naming no package of a new name answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1), and the same item saved into a writable package is that package's, which /_env/ refuses 409 naming it (measured on a showcase boot of 003a77e7; FOLLOW-UPS.md §21, open). The legs that need it stay blocked(fixture) until §21 is closed: steps[3]'s first read"
         ]
       },
       "steps": [
@@ -3733,6 +3747,12 @@
           "date": "2026-11-10",
           "change": "fixture-text correction, no clause change: the scratch package ids are re-spelled with a hyphen (com.qa.addr-a, com.qa.addr-b) everywhere this item names them (fixtures, steps, acceptance and negative), because `objectstack build` refuses an underscore in a package id (packages/spec/src/kernel/manifest.zod.ts#MANIFEST_ID_PATTERN, refused with manifestIdRefusal). The namespaces qa_a and qa_b and every namespace-qualified address are unchanged. No step, clause or variant changes meaning. Found by the M4 verification run (#32316, FOLLOW-UPS §19b); card #32330",
           "ref": "#32330"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-20",
+          "change": "fixture-text addition, no clause change: fixtures.requires[0] names the one command that builds the scratch pair, node scripts/qa/qa-fixture.mjs package-pair (anchor 7828073400 of #41775: no qa-fixture subcommand built it). It was run live on a showcase boot of 003a77e7: both packages installed, the qualified reads of qa_a/qa_home and qa_b/qa_home served each package's page, the bare qa_home answered 409 naming both, and a second run reused everything. fixtures.requires[1] records that the environment page cannot be staged: a package-less save of a new name answers 422 WRITABLE_PACKAGE_REQUIRED, and the page saved into a writable package is refused at /_env/ 409 naming that package (FOLLOW-UPS.md §21). Steps are unchanged",
+          "ref": "#41775"
         }
       ]
     },
@@ -3892,7 +3912,7 @@
       "title": "The client SDK names an item's package: automation.*, actions.invoke / invokeGlobal and meta.getItem take an optional namespace, send the qualified path the server reads, send the bare path unchanged without one, refuse before sending any path the router would read as another request, and hand a 409's candidates to the caller",
       "since": "v18.4",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P2",
       "surface": "api",
       "personas": [
@@ -3902,12 +3922,12 @@
         "app": "showcase",
         "requires": [
           "a showcase boot on its own port and file DB (dogfood §0): `pnpm dev -- --fresh -p PORT` after a full `pnpm build`, which also builds packages/client/dist, the code the script imports. The showcase package (manifest id com.example.showcase, namespace showcase) is the one holder of the flow showcase_batch_reminders (autolaunched; it reads a list input tasks, so a run is sent { params: { tasks: [] } }) and of the object-less script action showcase_portfolio_snapshot (read-only: it counts accounts, projects and invoices)",
-          "two scratch packages, each in its own scratch app directory (never the shared examples), compiled with `objectstack build` and installed with `os package install DIR/dist/objectstack.json -u BASE --email … --password …`. Leave about 12 s between the two installs: each one signs in, and the sign-in rate limit answers a second one sooner with 429. qa_a (manifest id com.qa.addr-a, namespace qa_a) holds the pages qa_home and qa_only_a; qa_b (manifest id com.qa.addr-b, namespace qa_b) holds a page qa_home. Each page's label names its package ('qa_a home', 'qa_b home'). A page is { name, label, type: 'app', regions: [{ name: 'main', components: [{ type: 'page:header', properties: { title } }] }] }. A package id takes no underscore (the manifest id grammar refuses an underscore in a package id at build), so the ids are hyphenated while the namespaces keep theirs",
-          "as admin, an environment page qa_env_home (PUT /api/v1/meta/page/qa_env_home with no ?package=, a page body as above) and an environment flow qa_env_flow (POST /api/v1/automation with type autolaunched, a start node and an end node joined by one edge), so no package holds either",
+          "two scratch packages, each in its own scratch app directory (never the shared examples), compiled with `objectstack build` and installed with `os package install DIR/dist/objectstack.json -u BASE --email … --password …`. Leave about 12 s between the two installs: each one signs in, and the sign-in rate limit answers a second one sooner with 429. qa_a (manifest id com.qa.addr-a, namespace qa_a) holds the pages qa_home and qa_only_a; qa_b (manifest id com.qa.addr-b, namespace qa_b) holds a page qa_home. Each page's label names its package ('qa_a home', 'qa_b home'). A page is { name, label, type: 'app', regions: [{ name: 'main', components: [{ type: 'page:header', properties: { title } }] }] }. A package id takes no underscore (the manifest id grammar refuses an underscore in a package id at build), so the ids are hyphenated while the namespaces keep theirs. ONE COMMAND builds and installs the pair against a running boot: `node scripts/qa/qa-fixture.mjs package-pair --base-url BASE` writes both scratch apps under a /tmp run directory, runs `objectstack build` and `objectstack package install` for each (spaced for the sign-in rate limit), proves both packages and the qualified page reads, and prints the run directory; re-running it is safe, and `node scripts/qa/qa-fixture.mjs teardown --dir DIR` uninstalls both through DELETE /api/v1/marketplace/install-local/ID. The pair it installs also carries api-backend.actions-namespace-address's qa_a_ticket and actions, which this item's clauses do not read (knownGaps[0] does).",
+          "as admin, an environment page qa_env_home (PUT /api/v1/meta/page/qa_env_home with no ?package=, a page body as above) and an environment flow qa_env_flow (POST /api/v1/automation with type autolaunched, a start node and an end node joined by one edge), so no package holds either. Not staged by package-pair, and not reachable through a public door at present: a save naming no package of a new name answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1), and the same page saved into a writable package is that package's, which /_env/ refuses 409 naming it (measured on a showcase boot of 003a77e7; FOLLOW-UPS.md §21, open). The legs that need it stay blocked(fixture) until §21 is closed; POST /api/v1/automation answers 404 ENDPOINT_NOT_FOUND, so qa_env_flow is not staged either",
           "a scratch Node script (an .mjs file outside the repo) that imports ObjectStackClient from the worktree's packages/client/dist/index.mjs and constructs it with baseUrl BASE and a `fetch` (ClientConfig.fetch) that records each request's method and path, then calls the global fetch. It signs in with client.auth.login, and for each call keeps the requests that call sent and either the resolved value or the rejection's code, httpStatus, message and details.candidates"
         ],
         "knownGaps": [
-          "the /actions 409 with candidates is not staged by this item's fixture: qa_a and qa_b here declare no action. It is reachable live with the family's two-package action fixture, api-backend.actions-namespace-address fixtures.requires[0] (qa_a's embedded escalate and qa_b's standalone escalate on qa_a_ticket, whose bare call answers 409 RESOURCE_CONFLICT naming both; QA run #33829 reached it there), so a run that installs that fixture beside this one can read invoke's candidates on that call. packages/client/src/package-addressing.test.ts §4b holds it through the real dispatcher; invoke reads the candidates with the same addressCandidatesOf the /meta and /automation legs drive here",
+          "the /actions 409 with candidates is not read by this item's steps. The pair `qa-fixture.mjs package-pair` installs carries the family's two-package action fixture, api-backend.actions-namespace-address fixtures.requires[0] (qa_a's embedded escalate and qa_b's standalone escalate on qa_a_ticket, whose bare call answers 409 RESOURCE_CONFLICT naming both; QA run #33829 reached it there), so a run can read invoke's candidates on that call against the same pair. packages/client/src/package-addressing.test.ts §4b holds it through the real dispatcher; invoke reads the candidates with the same addressCandidatesOf the /meta and /automation legs drive here",
           "this item drives get, execute, trigger, runs.list and runs.get on automation. update, delete, toggle, clone, resume and getScreen, and the scoped twins on client.environment(id), build their paths with the same qualifier helpers and are held by package-addressing.test.ts §1 and §2 (24 calls, bare and qualified, each matched to a route ledger row)"
         ]
       },
@@ -4017,6 +4037,12 @@
           "date": "2026-11-15",
           "change": "fixtures.knownGaps[0] re-pointed: it said the /actions 409 with candidates is not reachable, and QA reached it live with the family's two-package action fixture (api-backend.actions-namespace-address). The gap now says this item's own fixture does not stage it and names the fixture that does (QA run #33829, comment 6893937847; ledger 6896511848 of #33761 row 20). No clause changed. Read at base bc6b7ffd",
           "ref": "#34016"
+        },
+        {
+          "revision": 6,
+          "date": "2026-12-20",
+          "change": "fixture-text addition, no clause change: fixtures.requires[1] names node scripts/qa/qa-fixture.mjs package-pair, which builds and installs the pair (anchor 7828073400 of #41775); it was run live on a showcase boot of 003a77e7, where both pages served under their namespaces and a second run reused everything. Because that one pair also carries the actions fixture, knownGaps[0] now says the /actions 409 is reachable on it. fixtures.requires[2] records that neither qa_env_home nor qa_env_flow can be staged at present (422 WRITABLE_PACKAGE_REQUIRED on a package-less save; POST /api/v1/automation answers 404; FOLLOW-UPS.md §21). Steps and clauses are unchanged",
+          "ref": "#41775"
         }
       ]
     },
@@ -4025,7 +4051,7 @@
       "title": "A business-record delete keeps its rows in the recycle bin: the delete answer names the entry, GET /api/v1/data/:object/recycle-bin lists it with its cascade and retention, and POST …/recycle-bin/:entryId/restore writes every row back under its original id",
       "since": "v18.4",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -4035,7 +4061,7 @@
         "app": "showcase",
         "requires": [
           "a showcase boot on its own port and file DB (dogfood §0), OS_PORT exported, signed in as the seeded admin; OS_RECYCLE_BIN_RETENTION_DAYS unset, so retention is the 30-day default (packages/spec/src/data/recycle-bin.zod.ts#RECYCLE_BIN_DEFAULT_RETENTION_DAYS)",
-          "a project of this run, never a seeded one: POST /api/v1/data/showcase_project with a unique name (QA-RB-<run>), then two showcase_task rows whose project (the master_detail field to showcase_project) is its id, with the task's other required fields as GET /api/v1/meta/object/showcase_task declares them. Its id is PID, the task ids T1 and T2",
+          "a project of this run, never a seeded one: POST /api/v1/data/showcase_project with a unique name (QA-RB-<run>) and its required `account`, a seeded showcase_account id read from GET /api/v1/data/showcase_account (the project's account lookup is required: true, examples/app-showcase/src/data/objects/project.object.ts, so a create without it is refused, QA dry-run #41864), then two showcase_task rows whose project (the master_detail field to showcase_project) is its id, with the task's other required fields as GET /api/v1/meta/object/showcase_task declares them. Its id is PID, the task ids T1 and T2",
           "one scratch exchange-rate row for the platform-object leg: POST /api/v1/data/sys_exchange_rate (currency EUR, a rate, effective_date 2001-01-01, source manual) — an admin writes it (packages/platform-objects/src/system/sys-exchange-rate.object.ts#SysExchangeRate); its id is XID"
         ]
       },
@@ -4056,7 +4082,7 @@
         {
           "clause": "the listing serves the entry with the master and its cascade in one snapshot, who deleted it, and when it is purged",
           "oracle": "api",
-          "verify": "the entry has id = recycleBinEntryId, object showcase_project, recordId PID, recordCount 3, rows listing the project first and then both tasks as { object, id, values }, deletedBy = the admin's user id, retentionDays 30 and purgeAfter = deletedAt + 30 days; the page answers { object, entries, hasMore }, newest first (packages/rest/src/recycle-bin-routes.ts#registerRecycleBinEndpoints, the GET door)",
+          "verify": "the recycle-bin doors answer in the nested envelope: a success is { success: true, data } and every field named here, in acceptance[2] and in acceptance[3] is read under data; a refusal is { success: false, error: { code, message, details } } (packages/types/src/response-envelope.ts#sendOk and #sendError; QA dry-run #41864 read them unwrapped first). The entry has id = recycleBinEntryId, object showcase_project, recordId PID, recordCount 3, rows listing the project first and then both tasks as { object, id, values }, deletedBy = the admin's user id, retentionDays 30 and purgeAfter = deletedAt + 30 days; the page answers { object, entries, hasMore }, newest first (packages/rest/src/recycle-bin-routes.ts#registerRecycleBinEndpoints, the GET door)",
           "evidence": "the listing body"
         },
         {
@@ -4105,6 +4131,12 @@
           "date": "2026-11-10",
           "change": "initial — ADR-0148 recycle bin: the delete answer, the listing and the restore (#31595, #31220, #30780). Scoped sweep #32020 (epic #32022 M2), read from source at 43a51b55; no live run made",
           "ref": "#32020"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-19",
+          "change": "fixtures.requires[1] gives the project its required account (QA dry-run #41864 met the create refused without it); acceptance[1].verify names the { success, data } envelope the recycle-bin doors answer, which acceptance[2] and acceptance[3] read too. Re-read against main at 4cbf301e (project.object.ts, recycle-bin-routes.ts sendOk). Parked on #41775 by comment 7828073400",
+          "ref": "#41775"
         }
       ]
     },
@@ -4113,7 +4145,7 @@
       "title": "Recycle-bin refusals and removals: a detail whose master is in the bin or purged answers 409 naming why, purge and empty remove entries for good, the listing's paging is declared, and a non-manager or anonymous caller is refused",
       "since": "v18.4",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -4125,7 +4157,7 @@
         "app": "showcase",
         "requires": [
           "a showcase boot on its own port and file DB (dogfood §0), OS_PORT exported, signed in as the seeded admin; OS_RECYCLE_BIN_RETENTION_DAYS unset, so retention is the 30-day default (packages/spec/src/data/recycle-bin.zod.ts#RECYCLE_BIN_DEFAULT_RETENTION_DAYS)",
-          "two projects of this run, each built as api-backend.recycle-bin-delete-entry-restore builds PID (a unique name, two tasks): P1 with tasks A1, A2 and P2 with tasks B1, B2"
+          "two projects of this run, each built as api-backend.recycle-bin-delete-entry-restore builds PID (a unique name, its required account, two tasks): P1 with tasks A1, A2 and P2 with tasks B1, B2"
         ],
         "provisioning": {
           "use": "search:qa-contributor-bound-member",
@@ -4148,7 +4180,7 @@
         {
           "clause": "a detail whose master is in the bin is refused, not orphaned: 409 RESTORE_PARENT_IN_RECYCLE_BIN naming the master's entry, and it restores once that entry is restored",
           "oracle": "api",
-          "verify": "the first EA1 restore answers 409 RESTORE_PARENT_IN_RECYCLE_BIN with details { object, recordId, field: 'project', entryId, parentObject: 'showcase_project', parentId: P1, parentEntryId: EP1 }; after EP1 restores, the second EA1 restore answers 200 and A1 reads back under P1 (packages/objectql/src/recycle-bin/restore.ts#parentInRecycleBinRefusal)",
+          "verify": "every recycle-bin door answers in the nested envelope: a success is { success: true, data } and the fields this item names for it are read under data; a refusal is { success: false, error: { code, message, details } }, so a code and details below are error.code and error.details (packages/types/src/response-envelope.ts#sendOk and #sendError; QA dry-run #41864 read them unwrapped first). The first EA1 restore answers 409 RESTORE_PARENT_IN_RECYCLE_BIN with details { object, recordId, field: 'project', entryId, parentObject: 'showcase_project', parentId: P1, parentEntryId: EP1 }; after EP1 restores, the second EA1 restore answers 200 and A1 reads back under P1 (packages/objectql/src/recycle-bin/restore.ts#parentInRecycleBinRefusal)",
           "evidence": "the 409 body, the EP1 receipt and the 200 receipt"
         },
         {
@@ -4205,6 +4237,12 @@
           "date": "2026-11-10",
           "change": "initial — ADR-0148 recycle bin: restore refusals, purge, empty, paging and the grant refusals (#30990, #31220, #31438, #31595). Scoped sweep #32020 (epic #32022 M2), read from source at 43a51b55; no live run made",
           "ref": "#32020"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-19",
+          "change": "acceptance[0].verify names the { success, data } envelope every recycle-bin door answers (the purge, empty and listing answers included) and the error.code / error.details a refusal carries; fixtures.requires[1] names the project's required account. QA dry-run #41864; re-read against main at 4cbf301e (recycle-bin-routes.ts sendOk / sendError). Parked on #41775 by comment 7828073400",
+          "ref": "#41775"
         }
       ]
     },

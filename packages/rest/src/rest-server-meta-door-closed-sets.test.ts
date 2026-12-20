@@ -205,6 +205,8 @@ describe('[#23072] PRESERVATION — every name each door reads still reaches its
         expect(answer.status, JSON.stringify(answer.body)).toBe(200);
         expect(protocol.getMetaItemLayered.mock.calls[0][0]).toEqual({
             type: 'email_template', name: 'acme.welcome', packageId: 'com.acme.mail',
+            // [#42072] Server-stated off the caller's context, never read from the wire.
+            userTextLocales: [],
         });
     });
 

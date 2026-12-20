@@ -257,7 +257,7 @@ describe('[#21154] a query over the activity text by a reader withheld a parent 
     expect((await find(SYS, { object_name: OPEN_PARENT, summary: { $contains: V.open2 } })).length).toBeGreaterThan(0);
   });
 
-  it("[#34699] the predicate refusal carries the user's half in the caller's language; the aggregate words mark none", async () => {
+  it("[#34699, #42105] the predicate refusal and the aggregate words each carry their user's half in the caller's language", async () => {
     const c = READER_CASES[0].cases[0];
     const zh = { ...MASKED_READER, locale: 'zh-CN' } as Ctx;
     let thrown: any = null;
@@ -268,7 +268,8 @@ describe('[#21154] a query over the activity text by a reader withheld a parent 
     let aggregate403: any = null;
     try { await grouped(zh, c); } catch (err) { aggregate403 = err; }
     expect(firstSentence(String(aggregate403?.message))).toBe(aggregateWords([c.column]));
-    expect(aggregate403.userMessage).toBeUndefined();
+    expect([aggregate403?.code, aggregate403?.status]).toEqual(['PERMISSION_DENIED', 403]);
+    expect(aggregate403.userMessage).toBe(BUILTIN_OPERATION_MESSAGES['zh-CN'].aggregate_field_not_readable);
   });
 
   // ── one block per class ─────────────────────────────────────────────────

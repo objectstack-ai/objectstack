@@ -106,6 +106,13 @@
  * `approvalRemindWait*` sentences (`{{hours}}` and `{{minutes}}` are whole
  * numbers), so the wait is worded by the same pack as the sentence around it.
  *
+ * [#42272] `approvalSendBackUnsupported` is the send-back door's refusal of a
+ * step its flow gives no revise window (`assertReviseEdge`: no `revise`
+ * out-edge, or one into a node other than `approval_revise`), as the approver
+ * reads it (the thrown error's `userMessage`, `send-back-offer.ts`). No holes.
+ * The served `viewer.can_send_back` hides Send back on such a step, so a
+ * caller meets this only through a door the page does not gate.
+ *
  * ## The record-deleted cancellation
  *
  * [#37531] `approvalAutoCancelledRecordDeleted` is the system note a pending
@@ -245,6 +252,7 @@ const enSentences = {
   approvalReassignRefusedAlreadyPendingUnnamed: 'The person you chose is already a pending approver on this step. Choose someone else.',
   approvalReassignRefusedAlreadyPendingPosition: "Position '{{position}}' is already a pending approver on this step. Choose someone else.",
   approvalRemindThrottled: 'A reminder for this request was already sent recently. You can send the next one in {{wait}}.',
+  approvalSendBackUnsupported: 'This approval step cannot be sent back for revision. Approve or reject it instead.',
   approvalRemindWaitHoursMinutes: '{{hours}} h {{minutes}} min',
   approvalRemindWaitHours: '{{hours}} h',
   approvalRemindWaitMinutes: '{{minutes}} min',
@@ -428,6 +436,7 @@ export const zhCNMessages: ApprovalMessages = {
   approvalReassignRefusedAlreadyPendingUnnamed: '您选择的人已是该步骤的待审批人，请选择其他人。',
   approvalReassignRefusedAlreadyPendingPosition: '岗位「{{position}}」已是该步骤的待审批人，请选择其他人。',
   approvalRemindThrottled: '此请求刚刚已发送过催办。{{wait}}后可再次催办。',
+  approvalSendBackUnsupported: '此审批步骤不支持退回修改。请批准或驳回。',
   approvalRemindWaitHoursMinutes: '{{hours}} 小时 {{minutes}} 分钟',
   approvalRemindWaitHours: '{{hours}} 小时',
   approvalRemindWaitMinutes: '{{minutes}} 分钟',
@@ -548,6 +557,7 @@ export const jaJPMessages: ApprovalMessages = {
   approvalReassignRefusedAlreadyPendingUnnamed: '選択した人は、すでにこのステップの承認待ちの承認者です。他の人を選んでください。',
   approvalReassignRefusedAlreadyPendingPosition: '役職「{{position}}」は、すでにこのステップの承認待ちの承認者です。他の人を選んでください。',
   approvalRemindThrottled: 'このリクエストのリマインダーは最近送信済みです。次のリマインダーは{{wait}}後に送信できます。',
+  approvalSendBackUnsupported: 'この承認ステップは差し戻しに対応していません。承認または却下してください。',
   approvalRemindWaitHoursMinutes: '{{hours}} 時間 {{minutes}} 分',
   approvalRemindWaitHours: '{{hours}} 時間',
   approvalRemindWaitMinutes: '{{minutes}} 分',
@@ -668,6 +678,7 @@ export const esESMessages: ApprovalMessages = {
   approvalReassignRefusedAlreadyPendingUnnamed: 'La persona que eligió ya figura entre los aprobadores pendientes de este paso. Elija a otra persona.',
   approvalReassignRefusedAlreadyPendingPosition: "El puesto '{{position}}' ya figura entre los aprobadores pendientes de este paso. Elija a otra persona.",
   approvalRemindThrottled: 'Ya se envió un recordatorio de esta solicitud hace poco. Podrá enviar el siguiente dentro de {{wait}}.',
+  approvalSendBackUnsupported: 'Este paso de aprobación no admite devolver la solicitud para su revisión. Apruébela o recházela.',
   approvalRemindWaitHoursMinutes: '{{hours}} h {{minutes}} min',
   approvalRemindWaitHours: '{{hours}} h',
   approvalRemindWaitMinutes: '{{minutes}} min',
@@ -788,6 +799,7 @@ export const zhHantMessages: ApprovalMessages = {
   approvalReassignRefusedAlreadyPendingUnnamed: '你選擇的人已是該步驟的待核准人，請選擇其他人。',
   approvalReassignRefusedAlreadyPendingPosition: '職位「{{position}}」已是該步驟的待核准人，請選擇其他人。',
   approvalRemindThrottled: '此請求剛剛已傳送過催辦。{{wait}}後可再次催辦。',
+  approvalSendBackUnsupported: '此核准步驟不支援退回修改。請核准或駁回。',
   approvalRemindWaitHoursMinutes: '{{hours}} 小時 {{minutes}} 分鐘',
   approvalRemindWaitHours: '{{hours}} 小時',
   approvalRemindWaitMinutes: '{{minutes}} 分鐘',
@@ -908,6 +920,7 @@ export const arMessages: ApprovalMessages = {
   approvalReassignRefusedAlreadyPendingUnnamed: 'الشخص الذي اخترته من الموافقين المعلّقين في هذه الخطوة بالفعل. اختر شخصًا آخر.',
   approvalReassignRefusedAlreadyPendingPosition: 'المنصب «{{position}}» من الموافقين المعلّقين في هذه الخطوة بالفعل. اختر شخصًا آخر.',
   approvalRemindThrottled: 'أُرسل تذكير بهذا الطلب مؤخرًا. يمكنك إرسال التذكير التالي بعد {{wait}}.',
+  approvalSendBackUnsupported: 'لا تدعم خطوة الموافقة هذه إعادة الطلب للمراجعة. وافق عليه أو ارفضه بدلًا من ذلك.',
   approvalRemindWaitHoursMinutes: '{{hours}} س {{minutes}} د',
   approvalRemindWaitHours: '{{hours}} س',
   approvalRemindWaitMinutes: '{{minutes}} د',
@@ -1028,6 +1041,7 @@ export const frMessages: ApprovalMessages = {
   approvalReassignRefusedAlreadyPendingUnnamed: 'La personne choisie fait déjà partie des approbateurs en attente de cette étape. Choisissez quelqu’un d’autre.',
   approvalReassignRefusedAlreadyPendingPosition: 'Le poste « {{position}} » fait déjà partie des approbateurs en attente de cette étape. Choisissez quelqu’un d’autre.',
   approvalRemindThrottled: 'Un rappel a déjà été envoyé récemment pour cette demande. Vous pourrez envoyer le suivant dans {{wait}}.',
+  approvalSendBackUnsupported: 'Cette étape d’approbation ne permet pas de renvoyer la demande pour révision. Approuvez-la ou rejetez-la.',
   approvalRemindWaitHoursMinutes: '{{hours}} h {{minutes}} min',
   approvalRemindWaitHours: '{{hours}} h',
   approvalRemindWaitMinutes: '{{minutes}} min',
@@ -1148,6 +1162,7 @@ export const ptBRMessages: ApprovalMessages = {
   approvalReassignRefusedAlreadyPendingUnnamed: 'A pessoa que você escolheu já está entre os aprovadores pendentes desta etapa. Escolha outra pessoa.',
   approvalReassignRefusedAlreadyPendingPosition: 'O cargo "{{position}}" já está entre os aprovadores pendentes desta etapa. Escolha outra pessoa.',
   approvalRemindThrottled: 'Um lembrete desta solicitação já foi enviado recentemente. Você poderá enviar o próximo em {{wait}}.',
+  approvalSendBackUnsupported: 'Esta etapa de aprovação não permite devolver a solicitação para revisão. Aprove-a ou rejeite-a.',
   approvalRemindWaitHoursMinutes: '{{hours}} h {{minutes}} min',
   approvalRemindWaitHours: '{{hours}} h',
   approvalRemindWaitMinutes: '{{minutes}} min',
@@ -1268,6 +1283,7 @@ export const ruMessages: ApprovalMessages = {
   approvalReassignRefusedAlreadyPendingUnnamed: 'Выбранный вами человек уже входит в число ожидающих согласующих на этом шаге. Выберите другого человека.',
   approvalReassignRefusedAlreadyPendingPosition: 'Должность «{{position}}» уже входит в число ожидающих согласующих на этом шаге. Выберите другого человека.',
   approvalRemindThrottled: 'Напоминание по этому запросу уже недавно отправлено. Следующее можно будет отправить через {{wait}}.',
+  approvalSendBackUnsupported: 'Этот шаг согласования не позволяет вернуть запрос на доработку. Одобрите или отклоните его.',
   approvalRemindWaitHoursMinutes: '{{hours}} ч {{minutes}} мин',
   approvalRemindWaitHours: '{{hours}} ч',
   approvalRemindWaitMinutes: '{{minutes}} мин',
@@ -1388,6 +1404,7 @@ export const deMessages: ApprovalMessages = {
   approvalReassignRefusedAlreadyPendingUnnamed: 'Die gewählte Person gehört bereits zu den ausstehenden Genehmigenden dieses Schritts. Wählen Sie jemand anderen.',
   approvalReassignRefusedAlreadyPendingPosition: 'Die Position „{{position}}“ gehört bereits zu den ausstehenden Genehmigenden dieses Schritts. Wählen Sie jemand anderen.',
   approvalRemindThrottled: 'Für diese Anfrage wurde kürzlich bereits eine Erinnerung gesendet. Die nächste können Sie in {{wait}} senden.',
+  approvalSendBackUnsupported: 'Dieser Genehmigungsschritt erlaubt kein Zurücksenden zur Überarbeitung. Genehmigen oder lehnen Sie die Anfrage ab.',
   approvalRemindWaitHoursMinutes: '{{hours}} Std. {{minutes}} Min.',
   approvalRemindWaitHours: '{{hours}} Std.',
   approvalRemindWaitMinutes: '{{minutes}} Min.',
@@ -1508,6 +1525,7 @@ export const koMessages: ApprovalMessages = {
   approvalReassignRefusedAlreadyPendingUnnamed: '선택한 사람은 이미 이 단계의 대기 중인 승인자입니다. 다른 사람을 선택하세요.',
   approvalReassignRefusedAlreadyPendingPosition: "직위 '{{position}}'은(는) 이미 이 단계의 대기 중인 승인자입니다. 다른 사람을 선택하세요.",
   approvalRemindThrottled: '이 요청의 알림은 최근에 이미 전송되었습니다. 다음 알림은 {{wait}} 후에 보낼 수 있습니다.',
+  approvalSendBackUnsupported: '이 승인 단계는 수정 요청을 지원하지 않습니다. 승인하거나 반려하세요.',
   approvalRemindWaitHoursMinutes: '{{hours}}시간 {{minutes}}분',
   approvalRemindWaitHours: '{{hours}}시간',
   approvalRemindWaitMinutes: '{{minutes}}분',

@@ -64,8 +64,6 @@ export const koGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "metadataForms.dashboard.sections.access.label": "5a06534d8d136ba3",
   "metadataForms.email_template.fields.fromOverride.helpText": "c5e29fa12ee1525b",
   "metadataForms.email_template.fields.variables.helpText": "27197774c2cda633",
-  "metadataForms.field.fields.inlineEdit.helpText": "35c43a5eb63bfedd",
-  "metadataForms.field.fields.inlineEdit.label": "f29ea014320f588e",
   "metadataForms.knowledge_source.fields.adapter.helpText": "9529330956105d79",
   "metadataForms.knowledge_source.fields.adapter.label": "da213009390baa11",
   "metadataForms.knowledge_source.fields.aiExposed.helpText": "308cc1b601e6601c",
@@ -287,7 +285,6 @@ export const koGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_user._actions.remove_sso_user.confirmText": "843b7846781ae0eb",
   "objects.sys_user._actions.remove_sso_user.label": "27e40f055ed9dc98",
   "objects.sys_user._actions.remove_sso_user.successMessage": "45facf16a8b5ebc7",
-  "objects.sys_user.fields.source.options.idp_pending": "3751093c5b65b072",
   "objects.sys_work_calendar.fields.id.label": "00b0385c9c152888",
   "objects.sys_work_calendar_exception.fields.id.label": "00b0385c9c152888",
 };

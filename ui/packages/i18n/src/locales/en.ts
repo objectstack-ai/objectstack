@@ -554,6 +554,8 @@ const en = {
     image: {
       upload: 'Upload image',
       addMore: 'Add more images',
+      // objectstack#41496 — a one-image field's re-pick replaces, it does not add.
+      replace: 'Replace image',
       uploading: 'Uploading…',
       imageAlt: 'Image {{index}}',
       crop: 'Crop image {{index}}',
@@ -2162,6 +2164,8 @@ const en = {
     // Activity feed actors
     systemActor: 'System',
     impersonatedActor: '{{admin}} on behalf of {{user}}',
+    agentActor: 'AI employee {{agent}} (as {{user}})',
+    agentRun: 'run {{run}}',
     unknownUser: 'Unknown',
     // Record meta footer (audit provenance). `created`/`updated` are the
     // actor-less variants — "Created by · 5m ago" dangles when created_by

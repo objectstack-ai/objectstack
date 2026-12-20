@@ -125,7 +125,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         options: {
           idp_provisioned: "IdP 開通",
           env_native: "本地帳號",
-          idp_pending: "Pending SSO Sign-In"
+          idp_pending: "待 SSO 首次登入"
         }
       },
       id: {
@@ -190,7 +190,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_user: {
         label: "停權使用者",
-        description: "要停權該使用者嗎？停權後會立即登出，在解除停權前無法再次登入，其 API 金鑰也會被拒絕，OAuth 存取權杖與權杖續期同樣被拒絕。解除停權後這些金鑰恢復可用。停權還會暫停該使用者負責的 AI 服務帳號、停用其註冊的 OAuth 應用程式並撤銷其建立的 SCIM 憑證；解除停權不會恢復這些。",
+        description: "要停權該使用者嗎？停權後會立即登出且無法登入，停權期間其 API 金鑰、OAuth 存取權杖與權杖續期都會被拒絕。停權還會暫停該使用者負責的 AI 服務帳號、停用其註冊的 OAuth 應用程式並撤銷其建立的 SCIM 憑證；停權結束後這些也不會恢復。",
         successMessage: "使用者已停權",
         outcomeMessages: {
           host_deferred: "已在本系統停用；與雲端的同步稍後完成"
@@ -431,6 +431,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
             expires_at: "到期時間"
           }
         }
+      },
+      resume_service_account: {
+        label: "恢復 AI 服務帳號",
+        confirmText: "恢復此 AI 服務帳號？其 API 金鑰會立即恢復可用，依帳號自己的授權行事。其負責人必須仍是所屬組織中的有效成員。",
+        successMessage: "AI 服務帳號已恢復"
       },
       update_my_profile: {
         label: "更新資料",
@@ -1145,7 +1150,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       admit_invitation: {
         label: "直接加入組織",
-        confirmText: "適用於已用該電子郵件（{{ record.email }}）註冊了帳號的人。請先確認註冊這個帳號的就是您邀請的人。確認後，對方依邀請中的角色直接加入本組織，這份邀請標記為已接受。加入後，對方電子郵件的驗證狀態不會改變；重新登入後即可進入組織。如果這個電子郵件還沒有註冊帳號，請改用「建立使用者」。",
+        confirmText: "適用於已用該電子郵件（{{ record.email }}）註冊了帳號的人。請先確認註冊這個帳號的就是您邀請的人。確認後，對方依邀請中的角色直接加入本組織，這份邀請標記為已接受。加入後，對方電子郵件的驗證狀態不會改變；重新登入後即可進入組織。如果這個電子郵件還沒有註冊帳號，請改為讓對方透過邀請連結接受邀請。",
         successMessage: "已將 {{ result.email }} 加入組織。對方重新登入後即可進入。"
       },
       accept_invitation: {

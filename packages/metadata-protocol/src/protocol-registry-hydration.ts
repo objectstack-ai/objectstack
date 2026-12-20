@@ -67,9 +67,9 @@ import type { ViewContainerWrite } from './protocol-package-bindings.js';
 import type { ProtocolHost } from './protocol-host.js';
 import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
 import { clientFacingFailureText } from './protocol-client-failures.js';
-import { declinesLeftoverDocRow, recordPackagelessDocRow } from './protocol-leftover-doc-heal.js';
+import { declinesLeftoverDocRow, type LeftoverDocRegistry, recordPackagelessDocRow, SEALED_SIBLING_TYPES } from './protocol-leftover-doc-heal.js';
 import { isOwnPackageItemRow, isOwnPackageItemType } from './protocol-own-package-item.js';
-import { followLentEnvelope, forgetLentEnvelope, LENT_ENVELOPE_TYPES, recordLentEnvelope } from './protocol-lent-envelope-heal.js';
+import { followLentEnvelope, forgetLentEnvelope, LENT_ENVELOPE_TYPES, recordDeclinedViewRow, recordLentEnvelope } from './protocol-lent-envelope-heal.js';
 // [#29985 codemod] `ObjectStackProtocolImplementation` here is `ObjectStackProtocolImplementationStatics` (imported AS the class): forwarders to its statics (#30147).
 import { ObjectStackProtocolImplementationStatics as ObjectStackProtocolImplementation } from './protocol.js';
 
@@ -895,7 +895,7 @@ export class ProtocolRegistryHydrationFacet {
      * anything the static map does not carry, so a runtime kind the platform
      * has never heard of can never trip this gate.
      */
-    static async hydrateOverlayIntoRegistry(host: Pick<ProtocolHost, 'anotherPackageShips' | 'declinesStoredRow' | 'engine' | 'hydrateExpandedViewItems' | 'hydrateOverlayIntoRegistry' | 'lookupArtifactItem' | 'packagedArtifactOwner' | 'registerStoredObjectExtension' | 'restoreArtifactRegistryView' | 'shippedArtifactsOf'>, type: string,
+    static async hydrateOverlayIntoRegistry(host: Pick<ProtocolHost, 'anotherPackageShips' | 'declinesStoredRow' | 'engine' | 'expandRuntimeViewContainer' | 'hydrateExpandedViewItems' | 'hydrateOverlayIntoRegistry' | 'lookupArtifactItem' | 'packagedArtifactOwner' | 'registerStoredObjectExtension' | 'restoreArtifactRegistryView' | 'shippedArtifactsOf'>, type: string,
             data: unknown,
             options: HydrationOptions,): Promise<boolean> {
         // [#9111] See the header: the mint door asserts, the caller folds.
@@ -960,6 +960,13 @@ export class ProtocolRegistryHydrationFacet {
         // judged by their own names. ⛔ View only.
         const bound = canonicalType === 'view' ? boundPackageOf(options.packageId) : undefined;
         if (bound !== undefined && host.anotherPackageShips(type, String((data as any).name), bound)) {
+            // [#42032, contract review 7845757790 M1] …and is recorded, so the
+            // uninstall of the package whose artifact answers the name, or of
+            // the row's own package, hands it back ({@link recordDeclinedViewRow}).
+            recordDeclinedViewRow(registry, {
+                host, type, canonicalType, name: String((data as any).name), member: bundleMemberOf(type, data), data,
+                options: { packageId: options.packageId, organizationId: options.organizationId },
+            });
             await host.hydrateExpandedViewItems(type, data, options);
             return true;
         }
@@ -978,7 +985,8 @@ export class ProtocolRegistryHydrationFacet {
         // it is that holder's unserved leftover (a vendor doc edited in place
         // before the seal), never the environment's own item, so it is declined
         // by the same judgment ({@link declinesLeftoverDocRow}, which the heal
-        // at a late install, enable or uninstall asks too, #40387). Registered,
+        // at a late install, enable, disable or uninstall asks too, #40387,
+        // #40496). Registered,
         // it took the bare slot under the holder's envelope, and the registry's
         // reads served its body as the holder's doc. A `doc` is no type ADR-0150
         // addresses by `(package, name)`, so the guard above never reached it.
@@ -1016,6 +1024,13 @@ export class ProtocolRegistryHydrationFacet {
                     && registry.packagelessActionsAsideOf(rowName).some(packagelessCopy));
             if (healsOwnCopy) {
                 await host.restoreArtifactRegistryView(type, rowName, null, null, bundleMemberOf(type, data));
+            }
+            // [#40496] …and a declined `doc` row, or one of a sealed sibling
+            // type, is recorded too, so the install, enable, disable or
+            // uninstall after which the judgment no longer declines it hands
+            // it back here ({@link recordPackagelessDocRow}).
+            if (leftoverDocRow || SEALED_SIBLING_TYPES.has(canonicalType)) {
+                recordPackagelessDocRow(registry, canonicalType, rowName, { host, data, registered: undefined });
             }
             return false;
         }
@@ -1222,12 +1237,15 @@ export class ProtocolRegistryHydrationFacet {
         // of the key forgets it. [#33127] A package overlay slot is another key.
         const member = bundleMemberOf(type, data);
         // [#40387, ruling 7520215027 (A)] …and a package-less `doc` row in the
-        // bare slot, so a later install, enable or uninstall that leaves one
-        // enabled holder of its name takes it down
+        // bare slot, so a later install, enable, disable or uninstall that
+        // leaves one enabled holder of its name takes it down, and [#40496]
+        // one that then leaves none or two or more puts it back
         // ({@link recordPackagelessDocRow}); any other registration of the
         // name forgets it.
-        if (canonicalType === 'doc' && !overlaySlot) {
-            recordPackagelessDocRow(registry, rowName, !options.packageId ? { host, data, registered } : undefined);
+        // [#40496] …and so is a package-less row of a sealed sibling type,
+        // which a later install of a package that ships its name declines.
+        if ((canonicalType === 'doc' || SEALED_SIBLING_TYPES.has(canonicalType)) && !overlaySlot) {
+            recordPackagelessDocRow(registry, canonicalType, rowName, !options.packageId ? { host, data, registered } : undefined);
         }
         if (!overlaySlot) recordSoleHolderEnvelope(registry, envelopeKey(type, rowName, member),
             !options.packageId && HEALED_OVERLAY_TYPES.has(canonicalType)
@@ -2093,6 +2111,16 @@ export class ProtocolRegistryHydrationFacet {
         // Only the member the removal addresses, the canonical one when none
         // is named, as the walk below reads it (record 7640265747, S8).
         forgetLentEnvelope((host.engine as { registry?: unknown } | undefined)?.registry, canonicalMetaType(type), name, bundleMemberDiscriminator(type, member));
+        // [#40496] So does the package-less row's holder-set heal record
+        // (registered or declined): a removal or rebind of that row, or one
+        // whose binding is unknown (a peer's convergence), leaves the heal
+        // nothing to lay back on a later install, enable, disable or
+        // uninstall; what remains is laid in below from the store, as a
+        // restart would. A removal bound to a package leaves the record.
+        if (packageId === null || packageId === HEAL_BINDING_UNKNOWN) {
+            const registry = (host.engine as { registry?: LeftoverDocRegistry } | undefined)?.registry;
+            if (registry) recordPackagelessDocRow(registry, canonicalMetaType(type), name, undefined);
+        }
         // [#23149, #23198] The view container's expansions, through the one
         // reconcile, with the empty set a removed row implies; it heals each
         // by this same walk. See the header. Ahead of the container's own

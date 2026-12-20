@@ -124,7 +124,7 @@ reach by its own declaration, not by the census failing to see the write.
 A **declared object** here is a top-level object declaration in a
 `*.object.ts(x)` file — `export const X = ObjectSchema.create({ name: … })` —
 and ⛔ never a literal nested inside one. The distinction is not cosmetic: the
-same `name:` key spells a grid column identity (`inlineColumns`), a validation
+same `name:` key spells a grid column identity (`formColumns`), a validation
 rule id, an action, a list view and an index, and this name set is what places
 an `any`-typed receiver's write call, so counting those would widen the
 predicate that decides whether a site is placed at all.

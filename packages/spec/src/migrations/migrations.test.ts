@@ -678,6 +678,15 @@ describe('migration chain (ADR-0087 D3)', () => {
       }
     });
 
+    // [#41414] A fixture whose surface a later MINOR of its own major retires
+    // (`conversions.test.ts`, `LATER_MINOR_RETIREMENTS`) reaches its `after`
+    // with the retiring entry applied on top, since the hop to its major
+    // carries both. Keyed by fixture id; the value is the retiring entry.
+    const RETIRED_IN_A_LATER_MINOR: Readonly<Record<string, string>> = {
+      'field-inline-edit-boolean-removed': 'field-inline-grid-keys-to-placing-group',
+      'master-detail-amount-field-defaulted': 'field-inline-grid-keys-to-placing-group',
+    };
+
     for (const conversion of replayable) {
       it(`${conversion.id}: fixture.before → fixture.after via the chain`, () => {
         const result = applyMetaMigrations(
@@ -685,7 +694,13 @@ describe('migration chain (ADR-0087 D3)', () => {
           MIGRATION_SUPPORT_FLOOR,
           conversion.toMajor,
         );
-        expect(result.stack).toEqual(conversion.fixture.after);
+        const retiringId = RETIRED_IN_A_LATER_MINOR[conversion.id];
+        const retiring = retiringId ? ALL_CONVERSIONS.find((c) => c.id === retiringId) : undefined;
+        if (retiringId) expect(retiring?.toMajor, retiringId).toBe(conversion.toMajor);
+        const expected = retiring
+          ? retiring.apply(structuredClone(conversion.fixture.after), () => {})
+          : conversion.fixture.after;
+        expect(result.stack).toEqual(expected);
       });
     }
   });

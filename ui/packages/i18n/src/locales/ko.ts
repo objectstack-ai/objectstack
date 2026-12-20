@@ -339,6 +339,7 @@ const ko = {
     image: {
       upload: "이미지 업로드",
       addMore: "이미지 더 추가",
+      replace: "이미지 교체",
       uploading: "업로드 중…",
       imageAlt: "이미지 {{index}}",
       crop: "이미지 {{index}} 자르기",
@@ -1528,6 +1529,8 @@ const ko = {
     editInForm: '폼에서 편집',
     systemActor: "시스템",
     impersonatedActor: "{{admin}}님이 {{user}}님 대신 작업",
+    agentActor: "AI 직원 {{agent}} ({{user}} 권한으로)",
+    agentRun: "실행 {{run}}",
     unknownUser: "알 수 없음",
     back: "뒤로",
     edit: "편집",

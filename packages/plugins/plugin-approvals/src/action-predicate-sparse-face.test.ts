@@ -72,9 +72,12 @@ const BINDINGS: Array<[string, Record<string, unknown>]> = [
   ['a viewer block whose flags are null', { status: 'pending', viewer: { can_act: null, can_override: null, can_override_approve: null, is_submitter: null } }],
   ['no status projected', { viewer: { can_act: true } }],
   ['status projected as null', { status: null, viewer: { can_act: true } }],
+  ['an approver row whose send-back leaf is null', { status: 'pending', viewer: { can_act: true, can_send_back: null } }],
   ['a fully populated approver row', { status: 'pending', viewer: { can_act: true, can_override: false, can_override_approve: false, is_submitter: false } }],
   ['a fully populated submitter row', { status: 'pending', viewer: { can_act: false, can_override: false, can_override_approve: false, is_submitter: true } }],
   ['a fully populated submitter-administrator row', { status: 'pending', viewer: { can_act: false, can_override: true, can_override_approve: false, is_submitter: true } }],
+  ['a submitter row on a superseded returned request', { status: 'returned', viewer: { can_act: false, can_override: false, can_override_approve: false, is_submitter: true, superseded: true } }],
+  ['a submitter row whose superseded leaf is null', { status: 'returned', viewer: { is_submitter: true, superseded: null } }],
 ];
 
 describe('#8990 — sys_approval_request decision actions never fault on a sparse binding', () => {
@@ -113,13 +116,23 @@ describe('#8990 — the fail-closed intent survives as a real false, and the lev
     }
   });
 
-  it('a current pending approver still gets approve / reject / reassign / send back / request info, and the reply', () => {
+  it('a current pending approver still gets approve / reject / reassign / request info, and the reply', () => {
     const approver = { status: 'pending', viewer: { can_act: true, can_override: false, can_override_approve: false, is_submitter: false } };
-    for (const name of ['approval_approve', 'approval_reject', 'approval_reassign', 'approval_send_back', 'approval_request_info', 'approval_comment']) {
+    for (const name of ['approval_approve', 'approval_reject', 'approval_reassign', 'approval_request_info', 'approval_comment']) {
       expect([name, evaluate(visibleOf(name), approver)]).toEqual([name, true]);
     }
     // Submitter levers stay closed for them.
     expect(evaluate(visibleOf('approval_remind'), approver)).toBe(false);
+  });
+
+  it('send back opens only on the served can_send_back, never on can_act alone (#42272)', () => {
+    // The door refuses a step whose flow has no revise window; the leaf
+    // carries that answer, and an approver row without it keeps the button shut.
+    const approver = { can_act: true, can_override: false, can_override_approve: false, is_submitter: false };
+    expect(evaluate(visibleOf('approval_send_back'), { status: 'pending', viewer: { ...approver, can_send_back: true } })).toBe(true);
+    expect(evaluate(visibleOf('approval_send_back'), { status: 'pending', viewer: { ...approver, can_send_back: false } })).toBe(false);
+    expect(evaluate(visibleOf('approval_send_back'), { status: 'pending', viewer: approver })).toBe(false);
+    expect(evaluate(visibleOf('approval_send_back'), { status: 'pending', viewer: { ...approver, can_send_back: null } })).toBe(false);
   });
 
   it('an override-only admin gets the four levers the override covers, and nothing else (#3424, +recall #12716)', () => {
@@ -200,6 +213,20 @@ describe('#8990 — the fail-closed intent survives as a real false, and the lev
     expect(evaluate(visibleOf('approval_remind'), { status: 'approved', viewer: submitter })).toBe(false);
     expect(evaluate(visibleOf('approval_recall'), { status: 'approved', viewer: submitter })).toBe(false);
     expect(evaluate(visibleOf('approval_resubmit'), { status: 'pending', viewer: submitter })).toBe(false);
+  });
+
+  it('a returned request a later round superseded offers the submitter neither recall nor resubmit (#41042)', () => {
+    // The doors refuse both (`assertLatestForRun`); the served `superseded`
+    // leaf carries that rule to the page.
+    const superseded = { status: 'returned', viewer: { can_act: false, can_override: false, can_override_approve: false, is_submitter: true, superseded: true } };
+    expect(evaluate(visibleOf('approval_recall'), superseded)).toBe(false);
+    expect(evaluate(visibleOf('approval_resubmit'), superseded)).toBe(false);
+    // Control: the live returned request, served `superseded: false`, keeps both.
+    const live = { ...superseded, viewer: { ...superseded.viewer, superseded: false } };
+    expect(evaluate(visibleOf('approval_recall'), live)).toBe(true);
+    expect(evaluate(visibleOf('approval_resubmit'), live)).toBe(true);
+    // The leaf speaks only on `returned`: a pending request keeps Recall whatever it reads.
+    expect(evaluate(visibleOf('approval_recall'), { status: 'pending', viewer: superseded.viewer })).toBe(true);
   });
 
   it('the submitter gets the reply while the request is pending, and only then', () => {

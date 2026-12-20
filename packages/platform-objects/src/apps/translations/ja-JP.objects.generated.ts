@@ -125,7 +125,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         options: {
           idp_provisioned: "IdP プロビジョニング",
           env_native: "ローカルアカウント",
-          idp_pending: "Pending SSO Sign-In"
+          idp_pending: "SSO 初回サインイン待ち"
         }
       },
       id: {
@@ -190,7 +190,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_user: {
         label: "利用停止",
-        description: "このユーザーを利用停止にしますか？利用停止になるとサインアウトされ、解除されるまでサインインできず、API キーも拒否されます。OAuth アクセストークンとトークンの更新も同様に拒否されます。解除後はキーが再び使えるようになります。利用停止により、このユーザーが責任者である AI サービスアカウントも停止され、登録した OAuth アプリケーションは無効化、発行した SCIM 認証情報は失効します。利用停止を解除してもこれらは元に戻りません。",
+        description: "このユーザーを利用停止にしますか？サインアウトされてサインインできなくなり、利用停止中は API キー、OAuth アクセストークン、トークンの更新がすべて拒否されます。利用停止により、このユーザーが責任者である AI サービスアカウントも停止され、登録した OAuth アプリケーションは無効化、発行した SCIM 認証情報は失効します。利用停止が終わってもこれらは元に戻りません。",
         successMessage: "ユーザーを利用停止にしました",
         outcomeMessages: {
           host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
@@ -431,6 +431,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
             expires_at: "有効期限"
           }
         }
+      },
+      resume_service_account: {
+        label: "AI サービスアカウントを再開",
+        confirmText: "この AI サービスアカウントを再開しますか？API キーはすぐに再び使えるようになり、アカウント自身の権限で動作します。責任者は引き続き所属組織の有効なメンバーである必要があります。",
+        successMessage: "AI サービスアカウントを再開しました"
       },
       update_my_profile: {
         label: "プロフィール更新",
@@ -1145,7 +1150,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       admit_invitation: {
         label: "組織に直接追加",
-        confirmText: "このアドレス（{{ record.email }}）ですでにアカウントを登録した人が対象です。まず、このアカウントを登録したのが招待した本人であることを確認してください。確認すると、相手は招待のロールでこの組織に参加し、招待は承認済みになります。参加しても相手のアドレスの確認状態は変わらず、再度サインインすると組織に入れます。このアドレスのアカウントがまだない場合は、「ユーザーを作成」を使ってください。",
+        confirmText: "このアドレス（{{ record.email }}）ですでにアカウントを登録した人が対象です。まず、このアカウントを登録したのが招待した本人であることを確認してください。確認すると、相手は招待のロールでこの組織に参加し、招待は承認済みになります。参加しても相手のアドレスの確認状態は変わらず、再度サインインすると組織に入れます。このアドレスのアカウントがまだない場合は、招待リンクから招待を承認するよう本人に依頼してください。",
         successMessage: "{{ result.email }} を組織に追加しました。再度サインインすると組織に入れます。"
       },
       accept_invitation: {

@@ -12,7 +12,8 @@
  *     count ('—' when it served none), the sets each row uses, the everyone
  *     row's pending suggestions, a search, and loading / failed / empty /
  *     no-match states.
- *  2. The page is a tab frame: 权限集, 成员 (not on the anchors), 能做什么,
+ *  2. The page is a tab frame: 权限集, 成员 (not on the anchors or the platform
+ *     administrator), 能做什么,
  *     each at its own absolute address.
  *  3. An app's position offers no 移除 / 添加权限集, no 编辑, no 删除; an own
  *     position offers them. Adding or removing a set, the edit dialog, a
@@ -33,7 +34,8 @@
  *     anchors, a platform position or a read-only admin), the 「已调整」
  *     mark, the comparison line, the added card, the grey removed line, and
  *     a change saved through the save dialog — what it adds and which
- *     delegates lose reach — into the pair's `position_extension` row.
+ *     delegates lose reach — sent to the server's adjustment door, the
+ *     pair's `position_extension` row's one write.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -50,7 +52,7 @@ import { SidebarProvider } from '@object-ui/components';
 import { toast } from 'sonner';
 import type { ServedPermissionSet, ServedPosition } from './positionsModel.js';
 import type { SuggestedBinding } from '../../../services/suggestedBindingsApi.js';
-import { positionsCopy } from './positionsCopy.js';
+import { fill, positionsCopy } from './positionsCopy.js';
 import { draftPublishDoor, type DraftPublishDoor } from '../../__tests__/draftPublishDoor-37440';
 
 const held = vi.hoisted(() => ({ canWrite: true, locale: 'zh-CN' }));
@@ -76,10 +78,25 @@ vi.mock('../../metadata-admin/useMetadata.js', () => ({ useMetadataClient: () =>
 vi.mock('../../metadata-admin/PackageCreateAsk.js', () => ({ usePackageCreateAsk: () => ({ ask: env.ask, dialog: null }) }));
 vi.mock('../../studio-design/packages-io.js', () => ({
   fetchPackages: async () => env.packages,
-  // objectstack#41800 — the ensure door answers the pair; the listed manifests the app's version.
+  // objectstack#41800 — the ensure door answers the pair, where the row is read.
   ensureCustomizationPackage: async (base: string) => ({ packageId: `${base}.custom` }),
   fetchListedPackageManifests: async () => new Map(),
   listedPackageVersion: () => '4.0.0',
+}));
+
+// The server's position adjustment door (`PUT /security/positions/:name/adjustment`),
+// the row's one write: over the double's state, it stores the difference with
+// the app's version as `basedOn`, or deletes the row when both lists are empty.
+const adjustDoor = vi.hoisted(() => ({
+  sent: [] as Array<[string, Record<string, unknown>]>,
+  submit: null as null | ((position: string, request: Record<string, unknown>) => Promise<unknown>),
+}));
+vi.mock('./positionWrites.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./positionWrites.js')>()),
+  submitPositionAdjustment: async (position: string, request: Record<string, unknown>) => {
+    adjustDoor.sent.push([position, request]);
+    return adjustDoor.submit!(position, request);
+  },
 }));
 
 const api = vi.hoisted(() => ({
@@ -143,6 +160,22 @@ function stubClient(): void {
     return catalog.positions;
   });
   env.client = Object.assign(door.client, { list: listReads });
+  adjustDoor.sent = [];
+  adjustDoor.submit = async (position, request) => {
+    const addSets = (request.addSets as unknown[] | undefined) ?? [];
+    const removeSets = (request.removeSets as unknown[] | undefined) ?? [];
+    if (addSets.length === 0 && removeSets.length === 0) {
+      await door.client.reset('position_extension', position, { packageId: CUSTOM });
+    } else {
+      door.seedLive('position_extension', position, CUSTOM, {
+        extend: position,
+        ...(addSets.length > 0 ? { addSets } : {}),
+        ...(removeSets.length > 0 ? { removeSets } : {}),
+        basedOn: '4.0.0',
+      });
+    }
+    return { kind: 'published' };
+  };
 }
 
 const positionReads = () => listReads.mock.calls.filter(([type]) => type === 'position').length;
@@ -758,6 +791,205 @@ describe('[#41587] the reason a people count is missing', () => {
 });
 
 /**
+ * objectstack#41764 — the platform administrator is held through derived
+ * standing, never by an organization member's assignment, so the server
+ * serves it no count by contract. Its "—" says that, not that the caller may
+ * not read the holders; its page header draws no count at all.
+ */
+describe('[#41764] the platform administrator\'s missing people count', () => {
+  const PLATFORM_ADMIN: ServedPosition = {
+    name: 'platform_admin',
+    label: '平台管理员',
+    _packageId: 'com.objectstack.identity',
+    _holderCount: null,
+  };
+  const titleOf = (position: string) =>
+    within(rows().find((r) => r.getAttribute('data-position') === position)!).getByTestId('position-people');
+
+  for (const locale of ['zh-CN', 'en-US']) {
+    it(`each uncounted kind gives its own reason: guest, platform administrator, unreadable (${locale})`, async () => {
+      held.locale = locale;
+      catalog.positions = [
+        ...POSITIONS.map((p) => (p.name === 'sales_rep' ? { ...p, _holderCount: null } : p)),
+        PLATFORM_ADMIN,
+      ];
+      await mount();
+      const copy = positionsCopy(locale);
+      const reasons = new Set([copy['people.guest'], copy['people.platform'], copy['people.unknown']]);
+      expect(reasons.size).toBe(3);
+
+      const expected: Array<[string, string, string]> = [
+        ['guest', 'guest', copy['people.guest']],
+        ['platform_admin', 'platform', copy['people.platform']],
+        ['sales_rep', 'unknown', copy['people.unknown']],
+      ];
+      for (const [position, reason, title] of expected) {
+        expect(titleOf(position), position).toHaveTextContent('—');
+        expect(titleOf(position), position).toHaveAttribute('data-reason', reason);
+        expect(titleOf(position), position).toHaveAttribute('title', title);
+      }
+    });
+  }
+
+  it('its page header draws no count', async () => {
+    catalog.positions = [...POSITIONS, PLATFORM_ADMIN];
+    await mount('/platform_admin/sets');
+    expect(screen.queryByTestId('position-page-people')).toBeNull();
+    expect(screen.queryByText(ZH['people.unknown'])).toBeNull();
+  });
+});
+
+/**
+ * objectstack#42203 — the tab set and the intro, by the position's kind. The
+ * platform administrator is held through derived standing, so, like the two
+ * audience anchors, it has no Members tab (no 添加成员, no empty-members line),
+ * and its intro says it is a platform operations identity this organization
+ * does not assign, never that the caller decides who holds it. An ordinary
+ * position keeps its Members tab and its intro. The organization identities
+ * (`org_admin` here) have no Members tab either, since objectstack#42249: each is
+ * held through the member's role, and the server refuses its assignment rows.
+ */
+describe('[#42203] the tab set and the intro by position kind', () => {
+  const PLATFORM_ADMIN: ServedPosition = {
+    name: 'platform_admin',
+    label: '平台管理员',
+    _packageId: 'com.objectstack.identity',
+    _holderCount: null,
+  };
+  const tabIds = () =>
+    within(screen.getByTestId('position-tabs'))
+      .getAllByRole('link')
+      .map((t) => t.getAttribute('data-testid')!.replace('position-tab-link-', ''));
+  const intro = () => screen.getByTestId('position-page-intro').textContent;
+
+  for (const locale of ['zh-CN', 'en-US']) {
+    const copy = positionsCopy(locale);
+    const decides = locale === 'zh-CN' ? '谁担任由你决定' : 'you decide who holds it';
+    const cases: Array<[string, string[], (text: string | null) => void]> = [
+      ['platform_admin', ['sets', 'what'], (text) => expect(text).toBe(copy['page.intro.platformAdmin'])],
+      ['guest', ['sets', 'what'], (text) => expect(text).toBe(copy['page.intro.guest'])],
+      ['everyone', ['sets', 'what'], (text) => expect(text).toBe(copy['page.intro.everyone'])],
+      ['region_mgr', ['sets', 'members', 'what'], (text) => expect(text).toContain(copy['page.intro.own'])],
+      ['org_admin', ['sets', 'what'], (text) => expect(text).toBe(copy['page.intro.platform'])],
+    ];
+    it.each(cases)(`%s: its tabs and its intro (${locale})`, async (name, tabs, introIs) => {
+      held.locale = locale;
+      catalog.positions = [...POSITIONS, PLATFORM_ADMIN];
+      await mount(`/${name}/sets`);
+      expect(tabIds()).toEqual(tabs);
+      introIs(intro());
+    });
+
+    it(`the platform administrator's intro does not say who decides, nor is it a platform position's (${locale})`, async () => {
+      held.locale = locale;
+      catalog.positions = [...POSITIONS, PLATFORM_ADMIN];
+      await mount('/platform_admin/sets');
+      expect(intro()).not.toContain(decides);
+      expect(copy['page.intro.platform']).toContain(decides);
+    });
+  }
+
+  it("the platform administrator's members address goes to its first tab and draws no members tab", async () => {
+    catalog.positions = [...POSITIONS, PLATFORM_ADMIN];
+    await mount('/platform_admin/members', '/platform_admin/sets');
+    expect(screen.queryByTestId('members-tab')).toBeNull();
+    expect(screen.queryByTestId('position-tab-link-members')).toBeNull();
+  });
+});
+
+/**
+ * objectstack#42249 — the four organization identities (owner, administrator,
+ * member, external member) are held through each member's role in the
+ * organization, and the server refuses every assignment row naming one
+ * (`reserved_identity_position`). So none has a Members tab — no 添加成员 /
+ * Add members, no member list — and its members address goes to its first tab.
+ * An admin-created position keeps its Members tab, even one whose name starts
+ * with the same prefix.
+ */
+describe('[#42249] the organization identities have no Members tab', () => {
+  const ORG_IDENTITIES: ServedPosition[] = [
+    { name: 'org_owner', label: '组织所有者', _packageId: 'com.objectstack.identity', _holderCount: 1 },
+    { name: 'org_member', label: '组织成员', _packageId: 'com.objectstack.identity', _holderCount: 4 },
+    { name: 'org_external', label: '外部成员', _packageId: 'com.objectstack.identity', _holderCount: 0 },
+  ];
+  // Admin-created positions: one of them named with the identities' prefix.
+  const OWN: ServedPosition[] = [
+    { name: 'support_lead', label: '客服主管', _packageId: CUSTOM, _holderCount: 2 },
+    { name: 'org_desk', label: '组织前台', _packageId: CUSTOM, _holderCount: 1 },
+  ];
+  const tabIds = () =>
+    within(screen.getByTestId('position-tabs'))
+      .getAllByRole('link')
+      .map((t) => t.getAttribute('data-testid')!.replace('position-tab-link-', ''));
+
+  for (const locale of ['zh-CN', 'en-US']) {
+    const copy = positionsCopy(locale);
+    const membersWord = copy['tab.members'];
+
+    it.each(['org_owner', 'org_admin', 'org_member', 'org_external'])(
+      `%s: no Members tab, and its members address goes to its first tab (${locale})`,
+      async (name) => {
+        held.locale = locale;
+        catalog.positions = [...POSITIONS, ...ORG_IDENTITIES, ...OWN];
+        await mount(`/${name}/members`, `/${name}/sets`);
+        expect(tabIds()).toEqual(['sets', 'what']);
+        expect(within(screen.getByTestId('position-tabs')).queryByText(new RegExp(membersWord))).toBeNull();
+        expect(screen.queryByTestId('members-tab')).toBeNull();
+      },
+    );
+
+    it.each(['support_lead', 'org_desk'])(`CONTROL — the admin-created %s keeps its Members tab (${locale})`, async (name) => {
+      held.locale = locale;
+      catalog.positions = [...POSITIONS, ...ORG_IDENTITIES, ...OWN];
+      const n = OWN.find((p) => p.name === name)!._holderCount!;
+      await mount(`/${name}/members`);
+      expect(tabIds()).toEqual(['sets', 'members', 'what']);
+      expect(screen.getByTestId('position-tab-link-members')).toHaveTextContent(
+        copy['tab.membersCount'].replace('{n}', String(n)),
+      );
+      expect(screen.getByTestId('members-tab')).toHaveAttribute('data-name', name);
+    });
+  }
+});
+
+/**
+ * objectstack#42248 — the Permission sets tab's empty line, by the position's
+ * kind. The platform administrator can always access everything, so with no
+ * set named its line says that, never that its holders only have what
+ * everyone has; an ordinary position with no sets keeps that line.
+ */
+describe('[#42248] the empty Permission sets line by position kind', () => {
+  const PLATFORM_ADMIN: ServedPosition = {
+    name: 'platform_admin',
+    label: '平台管理员',
+    _packageId: 'com.objectstack.identity',
+    _holderCount: null,
+  };
+  // An admin-created position nobody has given a set yet.
+  const OWN_EMPTY: ServedPosition = { name: 'support_lead', label: '客服主管', _packageId: CUSTOM, _holderCount: 0 };
+  const empty = () => screen.getByTestId('position-sets-empty').textContent;
+
+  for (const locale of ['zh-CN', 'en-US']) {
+    const copy = positionsCopy(locale);
+    it(`the platform administrator says it can access everything, an ordinary position keeps the generic line (${locale})`, async () => {
+      held.locale = locale;
+      expect(copy['sets.emptyPlatformAdmin']).not.toBe(copy['sets.empty']);
+      catalog.positions = [...POSITIONS, PLATFORM_ADMIN, OWN_EMPTY];
+      const view = await mount('/platform_admin/sets');
+      expect(empty()).toBe(copy['sets.emptyPlatformAdmin']);
+      expect(screen.queryByText(copy['sets.empty'])).toBeNull();
+      view.unmount();
+
+      for (const name of ['org_admin', 'support_lead']) {
+        const ordinary = await mount(`/${name}/sets`);
+        expect(empty(), name).toBe(copy['sets.empty']);
+        ordinary.unmount();
+      }
+    });
+  }
+});
+
+/**
  * objectstack#41585 — inside the shell with the sidebar collapsed, the
  * position page's crumb row leads with the sidebar's expand button, so the
  * shell's corner fallback (which takes no room) stays away from the crumbs.
@@ -881,28 +1113,33 @@ describe('[#41800] an app position adjusted in place', () => {
     expect(within(dialog).getByTestId('position-delegate-loss')).toHaveTextContent('「数据导出」 不在他们可分配的权限集里');
     // Nothing is written before the save.
     expect(door.calls.filter(([d]) => d === 'save')).toEqual([]);
+    expect(adjustDoor.sent).toEqual([]);
     fireEvent.click(within(dialog).getByTestId('position-confirm-ok'));
     await waitFor(() => expect(screen.queryByTestId('position-save-confirm')).toBeNull());
+    // The adjustment door is sent the difference, pinned to no stored row.
+    expect(adjustDoor.sent).toEqual([['sales_rep', { addSets: [{ name: 'crm_export', package: CRM }], parentVersion: null }]]);
     expect(door.liveOf('position_extension', 'sales_rep', `${CRM}.custom`)).toEqual({
       extend: 'sales_rep',
       addSets: [{ name: 'crm_export', package: CRM }],
       basedOn: '4.0.0',
     });
-    // ⛔ The app's position is never written.
+    // ⛔ The app's position is never written, and no item door writes the row.
     expect(door.calls.some(([, type]) => type === 'position')).toBe(false);
+    expect(door.calls.filter(([d, type]) => type === 'position_extension' && d !== 'getDraft' && d !== 'layered')).toEqual([]);
   });
 
   it('a refused save stays open with the server\'s sentence', async () => {
     catalog.positions = withAdjustment(none);
-    door.client.save = async () => {
-      throw Object.assign(new Error("'position_extension/sales_rep' is sealed"), { status: 403, code: 'NOT_OVERRIDABLE' });
-    };
+    adjustDoor.submit = async () => ({
+      kind: 'refused',
+      error: Object.assign(new Error("Position 'sales_rep' takes no adjustment"), { status: 400, code: 'VALIDATION_ERROR' }),
+    });
     await mount('/sales_rep/sets');
     fireEvent.click(screen.getByTestId('position-set-remove'));
     const dialog = await screen.findByTestId('position-save-confirm');
     expect(within(dialog).getByTestId('position-save-removed')).toHaveTextContent('移除：「CRM 销售用户」');
     fireEvent.click(within(dialog).getByTestId('position-confirm-ok'));
-    expect(await within(dialog).findByTestId('position-confirm-error')).toHaveTextContent('is sealed');
+    expect(await within(dialog).findByTestId('position-confirm-error')).toHaveTextContent('takes no adjustment');
   });
 
   it('the What tab offers 添加权限 on an adjustable position only', async () => {
@@ -914,4 +1151,52 @@ describe('[#41800] an app position adjusted in place', () => {
     await mount('/sales_rep/what');
     expect(screen.queryByTestId('position-single-add')).toBeNull();
   });
+});
+
+describe('[#42319] the adjustment banner separates the set names it lists', () => {
+  const REPORTS: ServedPermissionSet = { name: 'crm_reports', label: '报表查看', _packageId: CRM };
+  const MANAGER: ServedPermissionSet = { name: 'crm_manager', label: 'CRM 经理', _packageId: CRM };
+  const adjusted = (addedSets: string[], removedSets: string[]) =>
+    POSITIONS.map((p) =>
+      p.name === 'sales_rep'
+        ? {
+            ...p,
+            _adjustment: {
+              status: 'adjusted',
+              adjusted: true,
+              addedSets: addedSets.map((name) => ({ name, package: CRM })),
+              removedSets,
+              appPermissionSets: ['crm_sales_user', 'crm_manager'],
+            },
+          }
+        : p,
+    );
+
+  for (const locale of ['zh-CN', 'en-US']) {
+    const copy = positionsCopy(locale);
+    const q = (set: string) => fill(copy['adjust.quoted'], { set });
+    const list = (...sets: string[]) => sets.map(q).join(copy['ops.sep']);
+
+    it(`two added and two removed sets are each listed with the list separator between them (${locale})`, async () => {
+      held.locale = locale;
+      catalog.sets = [...SETS, REPORTS, MANAGER];
+      catalog.positions = adjusted(['crm_export', 'crm_reports'], ['crm_sales_user', 'crm_manager']);
+      await mount('/sales_rep/sets');
+      const banner = screen.getByTestId('position-adjust-banner');
+      expect(banner).toHaveTextContent(fill(copy['adjust.bannerAdded'], { sets: list('数据导出', '报表查看') }));
+      expect(banner).toHaveTextContent(fill(copy['adjust.bannerRemoved'], { sets: list('CRM 销售用户', 'CRM 经理') }));
+      expect(banner.textContent).not.toContain(q('数据导出') + q('报表查看'));
+      expect(banner.textContent).not.toContain(q('CRM 销售用户') + q('CRM 经理'));
+    });
+
+    it(`one added set reads as before, with no separator (${locale})`, async () => {
+      held.locale = locale;
+      catalog.sets = [...SETS, REPORTS, MANAGER];
+      catalog.positions = adjusted(['crm_export'], []);
+      await mount('/sales_rep/sets');
+      const banner = screen.getByTestId('position-adjust-banner');
+      expect(banner).toHaveTextContent(fill(copy['adjust.bannerAdded'], { sets: q('数据导出') }));
+      expect(banner.textContent).not.toContain(q('数据导出') + copy['ops.sep']);
+    });
+  }
 });

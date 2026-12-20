@@ -63,9 +63,11 @@ export function InboxApprovalItem({ request, onOpen, onDecided }: InboxApprovalI
         <div className="min-w-0 flex-1">
           <div className="text-sm font-medium leading-tight truncate">{approvalRequestTitle(request)}</div>
           {request.row && <ChangedFieldLine request={request.row} className="mt-1" />}
-          {request.createdAt && (
-            <div className="text-xs text-muted-foreground mt-1">
-              {timeAgo(request.createdAt, displayLocale)}
+          {(request.createdAt || request.organizationName) && (
+            <div className="text-xs text-muted-foreground mt-1 truncate">
+              {[request.createdAt && timeAgo(request.createdAt, displayLocale), request.organizationName]
+                .filter(Boolean)
+                .join(' · ')}
             </div>
           )}
           <div className="mt-2 flex flex-wrap items-center gap-2">

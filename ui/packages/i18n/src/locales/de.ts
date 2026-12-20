@@ -339,6 +339,7 @@ const de = {
     image: {
       upload: "Bild hochladen",
       addMore: "Weitere Bilder hinzufügen",
+      replace: "Bild ersetzen",
       uploading: "Wird hochgeladen…",
       imageAlt: "Bild {{index}}",
       crop: "Bild {{index}} zuschneiden",
@@ -1528,6 +1529,8 @@ const de = {
     editInForm: 'Im Formular bearbeiten',
     systemActor: "System",
     impersonatedActor: "{{admin}} im Auftrag von {{user}}",
+    agentActor: "KI-Mitarbeiter {{agent}} (als {{user}})",
+    agentRun: "Lauf {{run}}",
     unknownUser: "Unbekannt",
     back: "Zurück",
     edit: "Bearbeiten",

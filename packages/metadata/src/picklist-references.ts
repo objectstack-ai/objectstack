@@ -25,7 +25,9 @@
  * answers it (`unclaimedTopLevel`, `@objectstack/metadata`) — as metadata
  * only: the engine never registers them (ADR-0130 D4). One that a field names
  * is loud already: a residual object's field makes that object listed and not
- * served, and a body's field fails the boot's picklist audit. One that NO
+ * served, a residual `objectExtensions` entry's field makes the engine skip
+ * that entry with a warning naming the list, and a body's field fails the
+ * boot's picklist audit. One that NO
  * field the engine registers names would go missing from the engine with
  * nothing said, so it is refused ({@link unreferencedResidualPicklists}):
  *
@@ -40,12 +42,13 @@
  *
  * "Named" is judged off the fields the engine registers from the stack: every
  * package body's (its objects, its `objectExtensions` and its nested
- * `plugins[]`) and the residual's own objects. ⛔ Never off the whole top
- * level: in a composed stack a top-level `objectExtensions` entry, a
- * top-level copy of an object a body declares and a top-level `plugins[]`
- * entry are registered by no door, so a list only they name is dropped all
- * the same. And never off a registry, which is still filling while a boot
- * registers.
+ * `plugins[]`), the residual's own objects and the residual's own
+ * `objectExtensions` entries (type `object_extension` in the residual: the
+ * engine registers them under the stack's id). ⛔ Never off the whole top
+ * level: in a composed stack a top-level copy of an object a body declares
+ * and a top-level `plugins[]` entry are registered by no door, so a list only
+ * they name is dropped all the same. And never off a registry, which is still
+ * filling while a boot registers.
  *
  * ## Why a subpath of its own
  *
@@ -189,9 +192,8 @@ function residualPicklistWording(names: readonly string[], owner: string): Resid
     `${one ? 'Picklist' : 'Picklists'} ${listed} ${one ? 'is' : 'are'} `
     + `declared on the top level of stack '${owner}', and no package body declares `
     + `${one ? 'it' : 'them'} and no object field the engine registers names `
-    + `${one ? 'it' : 'them'} (in a composed stack, a top-level \`objectExtensions\` entry, a `
-    + 'top-level copy of an object a package body declares and a top-level `plugins[]` entry are not '
-    + 'registered). The engine registers a top-level picklist only through a package body, so this list '
+    + `${one ? 'it' : 'them'} (in a composed stack, a top-level copy of an object a package body declares `
+    + 'and a top-level `plugins[]` entry are not registered). The engine registers a top-level picklist only through a package body, so this list '
     + 'would be missing from the engine with nothing said.';
   const prescription =
     'Declare it inside the `packages[]` entry of the package whose objects use it; or name it from a field of '
@@ -221,8 +223,9 @@ export function unreferencedResidualPicklists(
     .map((entry) => ({ entry, name: String((entry.item as { name?: unknown } | undefined)?.name) }));
   if (lists.length === 0) return undefined;
   const named = new Set<string>();
-  const residualObjects = residual.items.filter((entry) => entry.type === 'object').map((entry) => entry.item);
-  for (const source of [...bodies, { objects: residualObjects }]) {
+  const residualOf = (type: string) => residual.items.filter((entry) => entry.type === type).map((entry) => entry.item);
+  const residualSource = { objects: residualOf('object'), objectExtensions: residualOf('object_extension') };
+  for (const source of [...bodies, residualSource]) {
     for (const ref of collectManifestPicklistReferences(source, undefined)) named.add(ref.picklist);
   }
   const unreferenced = lists.filter(({ name }) => !named.has(name));

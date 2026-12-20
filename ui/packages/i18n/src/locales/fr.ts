@@ -342,6 +342,7 @@ const fr = {
     image: {
       upload: "Téléverser une image",
       addMore: "Ajouter d'autres images",
+      replace: "Remplacer l'image",
       uploading: "Téléversement…",
       imageAlt: "Image {{index}}",
       crop: "Recadrer l'image {{index}}",
@@ -1560,6 +1561,8 @@ const fr = {
     editInForm: 'Modifier dans le formulaire',
     systemActor: "Système",
     impersonatedActor: "{{admin}} pour le compte de {{user}}",
+    agentActor: "Employé IA {{agent}} (en tant que {{user}})",
+    agentRun: "exécution {{run}}",
     unknownUser: "Inconnu",
     created: "Créé",
     updated: "Mis à jour",

@@ -1662,3 +1662,207 @@ describe("the checklist's copy names the Setup app by its own label in each lang
     }
   });
 });
+
+describe('objectstack#42130 — a checklist that stands aside reads nothing on a full load, until it is reopened', () => {
+  // Every read the provider can send: settings (list, localization, mail),
+  // members, invitations, connected access (authorized clients + API keys) and
+  // the first record (`sys_activity`), on a managed environment with the
+  // Connect an AI Assistant page served, so all five paths are live.
+  const ACCOUNT_APP = {
+    name: 'account',
+    navigation: [{ type: 'group', id: 'grp', children: [{ type: 'page', id: 'nav_connect_agent', pageName: 'connect_agent' }] }],
+  };
+  const SETUP_APP = { name: 'setup', _packageId: 'com.objectstack.setup', navigation: [] };
+  const OWN_APP = {
+    name: 'crm',
+    _packageId: 'app.crm',
+    navigation: [{ id: 'n_deal', type: 'object', objectName: 'deal' }],
+  };
+  const ASIDE_KEY = 'os:first-run-checklist-stood-aside:org_1:u_admin';
+  const DISMISS_KEY = 'os:first-run-checklist:org_1:u_admin';
+  let connected = false;
+
+  /**
+   * A fresh adapter per mount, as a full page load builds one: the connected
+   * access answer is shared per adapter, so reusing one would hide its reads.
+   */
+  function mountAdapter() {
+    const list = vi.fn(async () => ({
+      clients: connected
+        ? [{ id: 'c1', clientId: 'cl', name: 'Claude Desktop', scopes: [], organizationId: null, authorizedAt: null, lastUsedAt: null }]
+        : [],
+      truncated: false,
+    }));
+    const find = vi.fn(async (object: string) => ({ data: object === 'sys_activity' && connected ? [{ id: 'act_1' }] : [] }));
+    SHELL.adapter = { getClient: () => ({ oauth: { authorizedClients: { list } } }), find };
+    return { list, find };
+  }
+
+  /** The checklist's reads since the last reset, by path. */
+  function reads(adapter: ReturnType<typeof mountAdapter>) {
+    return {
+      settings: fetchMock.mock.calls.filter(([url]) => String(url).startsWith('/api/settings')).length,
+      members: AUTH.getMembers.mock.calls.length,
+      invitations: AUTH.listInvitations.mock.calls.length,
+      connectedAccess:
+        adapter.list.mock.calls.length + adapter.find.mock.calls.filter(([object]) => object === 'sys_api_key').length,
+      firstRecord: adapter.find.mock.calls.filter(([object]) => object === 'sys_activity').length,
+    };
+  }
+  const NONE = { settings: 0, members: 0, invitations: 0, connectedAccess: 0, firstRecord: 0 };
+
+  /** A full page load: a new mount with a new adapter, every read counted from zero. */
+  function reload(systemPermissions: string[] = ADMIN) {
+    cleanup();
+    fetchMock.mockClear();
+    AUTH.getMembers.mockClear();
+    AUTH.listInvitations.mockClear();
+    const adapter = mountAdapter();
+    renderAccountMenu(systemPermissions);
+    return adapter;
+  }
+
+  const allDone = () => {
+    connected = true;
+    AUTH.activeOrganization = { id: 'org_1', name: 'Acme' };
+    localizationValues = ALL_KEYS_SET();
+    mailValues = DELIVERING_MAIL();
+    AUTH.getMembers.mockResolvedValue([{ id: 'm_1' }, { id: 'm_2' }]);
+  };
+
+  beforeEach(() => {
+    connected = false;
+    AUTH.getAuthConfig.mockResolvedValue({ features: { cloudManaged: true } });
+    SHELL.apps = [SETUP_APP, OWN_APP, ACCOUNT_APP];
+  });
+
+  it('hidden on this device: the next full load sends none of the five reads, and the menu item stays', async () => {
+    let adapter = reload();
+    fireEvent.click(await screen.findByTestId('first-run-checklist-pill'));
+    // CONTROL: the first load read every path, so the counts below can see one.
+    for (const [path, n] of Object.entries(reads(adapter))) expect(n, path).toBeGreaterThan(0);
+    fireEvent.click(await screen.findByTestId('first-run-checklist-dismiss'));
+    await waitFor(() => expect(screen.queryByTestId('first-run-checklist-pill')).toBeNull());
+    expect(localStorage.getItem(ASIDE_KEY)).not.toBeNull();
+
+    adapter = reload();
+    await settle();
+    await settle();
+    expect(reads(adapter)).toEqual(NONE);
+    expect(screen.queryByTestId('first-run-checklist-pill')).toBeNull();
+    expect(within(openAccountMenu()).getByTestId('first-run-checklist-menu-item')).toBeTruthy();
+  });
+
+  it('every row done: the next full load sends none of the five reads, and the menu item stays', async () => {
+    allDone();
+    let adapter = reload();
+    await waitFor(() => expect(localStorage.getItem(ASIDE_KEY)).not.toBeNull());
+    for (const [path, n] of Object.entries(reads(adapter))) expect(n, path).toBeGreaterThan(0);
+    expect(screen.queryByTestId('first-run-checklist-pill')).toBeNull();
+    // Every row done is not a dismissal: nothing is hidden on this device.
+    expect(localStorage.getItem(DISMISS_KEY)).toBeNull();
+
+    adapter = reload();
+    await settle();
+    await settle();
+    expect(reads(adapter)).toEqual(NONE);
+    expect(within(openAccountMenu()).getByTestId('first-run-checklist-menu-item')).toBeTruthy();
+  });
+
+  it('reopening from the menu item reads, and the dialog draws the list once the reading is in', async () => {
+    allDone();
+    reload();
+    await waitFor(() => expect(localStorage.getItem(ASIDE_KEY)).not.toBeNull());
+    const adapter = reload();
+    await settle();
+    expect(reads(adapter)).toEqual(NONE);
+
+    fireEvent.click(within(openAccountMenu()).getByTestId('first-run-checklist-menu-item'));
+    const dialog = await screen.findByTestId('first-run-checklist-dialog');
+    await waitFor(() => expect(within(dialog).getByTestId('first-run-checklist')).toBeTruthy());
+    for (const [path, n] of Object.entries(reads(adapter))) expect(n, path).toBeGreaterThan(0);
+    expect(within(dialog).getByTestId('first-run-checklist-row-connect_assistant').getAttribute('data-done')).toBe('true');
+    expect(within(dialog).getByTestId('first-run-checklist-row-first_record').getAttribute('data-done')).toBe('true');
+    expect(screen.queryByTestId('first-run-checklist-pill')).toBeNull();
+    expect(puts()).toHaveLength(0);
+  });
+
+  it('reopened and a row is no longer done: the pill comes back and the device forgets it stood aside', async () => {
+    allDone();
+    reload();
+    await waitFor(() => expect(localStorage.getItem(ASIDE_KEY)).not.toBeNull());
+    // The assistant was disconnected since: the device cannot know until it reads.
+    connected = false;
+    reload();
+    await settle();
+    expect(screen.queryByTestId('first-run-checklist-pill')).toBeNull();
+
+    fireEvent.click(within(openAccountMenu()).getByTestId('first-run-checklist-menu-item'));
+    expect(await screen.findByTestId('first-run-checklist-pill')).toBeTruthy();
+    await waitFor(() => expect(localStorage.getItem(ASIDE_KEY)).toBeNull());
+  });
+
+  it('CONTROL: another capability set reads again, and a member gets no item from the record', async () => {
+    allDone();
+    reload();
+    await waitFor(() => expect(localStorage.getItem(ASIDE_KEY)).not.toBeNull());
+
+    const adapter = reload(MEMBER);
+    await settle();
+    expect(reads(adapter).settings).toBeGreaterThan(0);
+    expect(within(openAccountMenu()).queryByTestId('first-run-checklist-menu-item')).toBeNull();
+    // The server's "not shown" answer replaces the record.
+    expect(localStorage.getItem(ASIDE_KEY)).toBeNull();
+  });
+
+  it('a device that only holds the dismiss record reads once, then remembers', async () => {
+    localStorage.setItem(DISMISS_KEY, '2026-12-01T00:00:00.000Z');
+    let adapter = reload();
+    await waitFor(() => expect(localStorage.getItem(ASIDE_KEY)).not.toBeNull());
+    expect(reads(adapter).settings).toBeGreaterThan(0);
+    expect(screen.queryByTestId('first-run-checklist-pill')).toBeNull();
+
+    adapter = reload();
+    await settle();
+    await settle();
+    expect(reads(adapter)).toEqual(NONE);
+  });
+});
+
+describe('objectstack#42194 — on a phone the dialog header keeps the progress clear of the close button', () => {
+  // happy-dom lays nothing out, so the pin reads the two class lists that
+  // decide the geometry: the dialog's own X below `sm` (its inset, its size
+  // and its focus ring) and the header row's right padding inside the
+  // section. The 390 px before/after capture on the PR is the measurement.
+  const px = (n: string) => Number(n) * 4;
+  const phoneToken = (classes: string[], name: string, prefix = 'max-sm:') => {
+    const hit = classes.find((c) => c.startsWith(`${prefix}${name}-`));
+    return hit ? hit.slice(prefix.length + name.length + 1) : undefined;
+  };
+
+  it('the row reserves more than the focused X reaches, so "N of M done" stays readable', async () => {
+    localStorage.setItem('os:first-run-checklist:org_1:u_admin', '2026-12-01T00:00:00.000Z');
+    renderAccountMenu(ADMIN);
+    fireEvent.click(await within(openAccountMenu()).findByTestId('first-run-checklist-menu-item'));
+    const dialog = await screen.findByTestId('first-run-checklist-dialog');
+    const progress = within(dialog).getByTestId('first-run-checklist-progress');
+    expect(progress.textContent).toMatch(/^\d+ of \d+ done$/);
+
+    const close = within(dialog)
+      .getAllByRole('button')
+      .find((b) => b.parentElement === dialog && b.className.includes('absolute')) as HTMLElement;
+    expect(close).toBeTruthy();
+    const x = close.className.split(/\s+/);
+    const inset = px(phoneToken(x, 'right')!);
+    const size = px(phoneToken(x, 'size')!);
+    const ring = Number(phoneToken(x, 'ring', 'focus:')) + Number(phoneToken(x, 'ring-offset', 'focus:'));
+    const reach = inset + size + ring;
+
+    const card = within(dialog).getByTestId('first-run-checklist');
+    const header = card.firstElementChild as HTMLElement;
+    expect(header.contains(progress)).toBe(true);
+    const cardPad = px(card.className.split(/\s+/).find((c) => /^px-\d+$/.test(c))!.slice(3));
+    const headerPad = px(phoneToken(header.className.split(/\s+/), 'pr')!);
+    expect(cardPad + headerPad).toBeGreaterThan(reach);
+  });
+});

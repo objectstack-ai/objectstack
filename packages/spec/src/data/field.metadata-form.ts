@@ -194,9 +194,9 @@ export const fieldForm = defineMetadataForm({
             { field: 'value', label: 'Value' },
             { field: 'description', label: 'Description' },
             { field: 'color', label: 'Color' },
-            { field: 'default', label: 'Default' },
-            { field: 'visibleWhen', label: 'Visible When' },
-            { field: 'kind', label: 'Kind' },
+            { field: 'default', label: 'Default', helpText: 'Select this option on new records.' },
+            { field: 'visibleWhen', label: 'Visible When', helpText: 'Offer this option only while the condition is true; a save that picks it otherwise is refused.' },
+            { field: 'kind', label: 'Kind', helpText: 'Lifecycle category (single-value select / radio only): a step on the way, the successful end, or the unsuccessful end. Required on every option of the stage field.' },
           ],
         },
         // Reference field options
@@ -332,52 +332,11 @@ export const fieldForm = defineMetadataForm({
         // are the CHILD object's (this field's own object), and no widget here
         // reads a catalog from the field draft.
         { field: 'relatedListColumns', widget: 'string-tags', visibleWhen: "data.type in ['lookup','master_detail']", helpText: "Columns of this relationship's related list on the parent's detail page, as field names of this (the child) object, e.g. name, status. Unset: derived from the child object. Names only — labels, cell types and formatting come from the child's field definitions." },
-        // #35926 — `inlineEdit` is `'grid' | 'form'` since its boolean arm was
-        // retired, so a select now spells every value: the union that kept it
-        // off this form (ruling record 5861442317, "no registered widget spells
-        // this union") is gone. Same gate as the relationship keys above;
-        // unset is `'grid'`, whatever the child's fields.
-        { field: 'inlineEdit', type: 'select', visibleWhen: "data.type in ['lookup','master_detail']", helpText: "How the parent's form edits this child's rows when a field group of the parent names this child (fieldGroups[].relatedList). Unset: Grid, whatever this object's fields.", options: [
-          { label: 'Grid (edit rows in a table)', value: 'grid' },
-          { label: 'Form (open each row in its full form)', value: 'form' },
-        ] },
         { field: 'inlineTitle', visibleWhen: "data.type == 'master_detail'", helpText: 'Title for the inline master-detail grid on the parent record.' },
-        // #19332 (flight G2b of ruling record 5861442317) — the inline grid's
-        // explicit columns, between the grid's title and its total and behind the
-        // same gate. A repeater with declared sub-rows, the `object.metadata-form.ts`
-        // `fieldGroups` repeater's face, over a CURATED SUBSET of the twenty
-        // keys `InlineGridColumnSchema` accepts; the reconciliation ledger
-        // records the `subset` row and names what is left out and why.
-        //
-        // The subset is the entry the key's own contract recommends: `name`
-        // alone, which objectui's `hydrateColumns` completes from the child
-        // field (type, options, lookup target, rules, computed expression), plus
-        // the three keys that apply to a column of any type (`label`, `width`,
-        // `defaultHidden`). `type` is not offered because declaring it opts the
-        // column out of that hydration. The keys that apply to one cell type
-        // only are not offered because a column takes its type from the child
-        // field at render, which no sub-row `visibleWhen` here can see, so each
-        // would be offered on every column. The rules (`required`,
-        // `readonlyWhen`, `requiredWhen`) are copies of the child field's own.
-        //
-        // `name` names a field of THIS (the child) object, like
-        // `relatedListColumns` above, and no authoring door judges it: not the
-        // parse, not the publish door, not `os validate`. At render an unknown
-        // name is left unhydrated, a plain text column, which is what the help
-        // text claims.
-        {
-          field: 'inlineColumns',
-          type: 'repeater',
-          visibleWhen: "data.type == 'master_detail'",
-          helpText: 'Columns of the inline grid on the parent\'s form, in display order; used only when a field group of the parent names this child (fieldGroups[].relatedList). Unset: derived from this object\'s editable fields, and past six the rest start in the grid\'s column chooser. An entry that names only a field takes its type, options and rules from that field; the other column keys, type first, are written in source.',
-          fields: [
-            { field: 'name', label: 'Name', type: 'text', required: true, helpText: 'Field of this (the child) object that the column shows and edits (e.g. quantity). Nothing checks it when you save or publish: a name that is not a field of this object renders a plain text column.' },
-            { field: 'label', label: 'Label', type: 'text', helpText: 'Column header. Unset: the field\'s own label.' },
-            { field: 'width', label: 'Width', type: 'number', helpText: 'Fixed column width in pixels. Unset: sized by the cell type, with text columns flexing and number, date and select columns staying narrow.' },
-            { field: 'defaultHidden', label: 'Default Hidden', type: 'boolean', helpText: 'Start the column in the grid\'s column chooser instead of on screen; the user can show it. A column whose field is required is always shown.' },
-          ],
-        },
-        { field: 'inlineAmountField', visibleWhen: "data.type == 'master_detail'", helpText: 'Numeric child field summed for the inline grid total.' },
+        // #41414 — the inline grid's form factor, columns and totals column
+        // (`inlineEdit`, `inlineColumns`, `inlineAmountField`) left the field:
+        // they are the parent's layout and are written on the parent's placing
+        // field group (`object.metadata-form.ts` `fieldGroups` repeater).
       ],
     },
     {

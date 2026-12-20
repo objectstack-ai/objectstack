@@ -13,7 +13,10 @@
  *
  *  1. a **registered** origin — a host or plugin that is configured with the
  *     deployment's address says so ({@link PublicOriginService.register});
- *     `@objectstack/plugin-approvals`' `publicBaseUrl` option is one registrant;
+ *     `@objectstack/plugin-approvals`' `publicBaseUrl` option and
+ *     `@objectstack/plugin-auth`'s configured, non-loopback `baseUrl` are
+ *     registrants (a loopback `baseUrl` is no declaration and registers
+ *     nothing);
  *  2. else the deployment's configured address, in the order `os serve` reads
  *     it ({@link PUBLIC_ORIGIN_ENV_NAMES}), with `??`: a variable set to the
  *     empty string is a value, and an unusable one;
@@ -48,6 +51,18 @@
  * out and would change it, is refused with a
  * {@link PublicOriginRegistrationError}. One deployment, one origin — a second
  * address is a configuration fault to fix, never something to pick between.
+ *
+ * ## The address belongs to the kernel, the variables are its fallback
+ *
+ * A registration is the kernel's own declaration of its address, and it
+ * outranks {@link PUBLIC_ORIGIN_ENV_NAMES} without being judged against them
+ * (#40836, ruling B′). The variables are process-wide, while one process may
+ * host many kernels, each on its own origin (a multi-tenant host); judging a
+ * per-kernel registration against them would refuse every such kernel. Where
+ * one kernel disagrees with itself — `os serve` hands the variables' address
+ * to plugin-auth, which registers it unless it is loopback, beside another
+ * `publicBaseUrl` — the two registrations meet in `conflict` and the boot
+ * fails.
  */
 
 /** The kernel service slot {@link publicOriginService} keeps the resolver on. */

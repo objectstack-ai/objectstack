@@ -25,6 +25,10 @@ import type { ComponentProps } from 'react';
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { render, screen, cleanup, act, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 // Same network stubs as the sibling FlowNodeInspector suites: the engine
 // config-schema hook (the inspector then uses its hardcoded field groups), the
@@ -155,7 +159,7 @@ describe('objectui#11789 a record-triggered Start node is judged against the sco
       { triggerType: 'schedule', schedule: { expression: '0 7 * * *' }, condition: "record.status == 'done'" },
       [{ name: 'threshold', type: 'number' }],
     );
-    expect(screen.getByText('`record` is not a reference in scope at this step.')).toBeInTheDocument();
+    expect(screen.getByText('“record” is not a reference in scope at this step.')).toBeInTheDocument();
     expect(screen.queryByText(VALID)).toBeNull();
   });
 });
@@ -173,7 +177,7 @@ describe('objectui#11789 one verdict: an out-of-scope root replaces "Valid CEL"'
     const issues = await settledLint();
     // The premise: the syntax verdict on its own WOULD be "Valid CEL".
     expect(issues).toEqual([]);
-    expect(screen.getByText('`trigger` is not a reference in scope at this step.')).toBeInTheDocument();
+    expect(screen.getByText('“trigger” is not a reference in scope at this step.')).toBeInTheDocument();
     expect(screen.queryByText(VALID)).toBeNull();
   });
 

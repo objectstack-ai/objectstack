@@ -75,7 +75,7 @@ export const viewForm = defineMetadataForm({
             { field: 'sortable', label: 'Sortable' },
             { field: 'resizable', label: 'Resizable' },
             { field: 'wrap', label: 'Wrap Text' },
-            { field: 'type', label: 'Renderer Type' },
+            { field: 'type', label: 'Renderer Type', helpText: 'Show the value as another type, such as currency or date.' },
             {
               field: 'pinned',
               label: 'Pinned',
@@ -90,6 +90,7 @@ export const viewForm = defineMetadataForm({
             {
               field: 'summary',
               label: 'Summary',
+              helpText: 'A total shown under the column, such as a sum or an average.',
               options: [
                 { value: 'none', label: 'None' },
                 { value: 'count', label: 'Count' },
@@ -116,6 +117,7 @@ export const viewForm = defineMetadataForm({
             {
               field: 'prefix',
               label: 'Prefix',
+              helpText: 'Another field shown before the value in this cell.',
               type: 'composite',
               fields: [
                 { field: 'field', label: 'Field', helpText: 'The field whose value is shown before the cell value.' },
@@ -130,8 +132,8 @@ export const viewForm = defineMetadataForm({
                 },
               ],
             },
-            { field: 'link', label: 'Primary Link' },
-            { field: 'action', label: 'Click Action' },
+            { field: 'link', label: 'Primary Link', helpText: 'Make this column the link that opens the record.' },
+            { field: 'action', label: 'Click Action', helpText: 'An action to run when a cell in this column is clicked.' },
           ],
         },
         { field: 'filter', widget: 'filter-builder', dependsOn: 'data.object', helpText: 'Filter conditions — same visual builder as the list toolbar, with field-type-aware operators and value inputs' },
@@ -281,7 +283,7 @@ export const viewForm = defineMetadataForm({
                 { field: 'label', label: 'Label' },
                 { field: 'type', label: 'Type' },
                 { field: 'options', label: 'Options' },
-                { field: 'showCount', label: 'Show Count' },
+                { field: 'showCount', label: 'Show Count', helpText: 'Show how many records match each choice.' },
                 { field: 'defaultValues', label: 'Default Values' },
               ],
             },

@@ -128,7 +128,7 @@ import type { KeySetGuidance } from '../shared/suggestions.zod';
 // `FormSectionSchema` (view.zod.ts) so one mixing rule serves both escape hatches.
 import { SectionGroupKeySchema, sectionGroupReferenceRefinement } from '../shared/section-group-reference';
 // [#20928] `object-master-detail-form`'s `details[].columns` is the SAME inline
-// grid column a relationship field's `inlineColumns` takes, referenced rather
+// grid column a placing field group's `formColumns` takes, referenced rather
 // than copied: the carriers feed one objectui grid (a form view's
 // `subforms[].columns` was one more until protocol 19 retired the form's
 // `subforms`, ADR-0049). [#21464] An inline `object-form` field's metadata
@@ -2584,9 +2584,9 @@ const AMOUNT_FIELD_EMPTY =
  * (`shared/refinement-projection.ts`), so the published JSON Schema carries it
  * too and refuses what the parse refuses.
  *
- * On the detail entry the refusal holds even when the child's relationship
- * field declares `inlineAmountField`: an entry that writes a parent total names
- * the column it sums, where the parse can read it.
+ * On the detail entry the refusal holds even when the parent field group that
+ * places the child declares `amountField`: an entry that writes a parent total
+ * names the column it sums, where the parse can read it.
  *
  * Stored and built pages are rewritten by the ADR-0087 conversion
  * `master-detail-amount-field-defaulted`, which writes the column the renderer
@@ -2629,8 +2629,8 @@ function totalFieldWithoutAmountFieldRefusal(surface: string, keptColumn: string
  * declaration. The panel's lowering (`toFilterNodeSafely`) also takes the
  * MongoDB-style record and the AST forms; the contract does not.
  *
- * `columns` IS {@link InlineGridColumnSchema} — the same object a relationship
- * field's `inlineColumns` and an `object-master-detail-form` detail entry's
+ * `columns` IS {@link InlineGridColumnSchema} — the same object a placing
+ * field group's `formColumns` and an `object-master-detail-form` detail entry's
  * `columns` take, not a copy: the
  * panel hands its columns to the same objectui grid (`GridField`, whose
  * `GridColumn` declares exactly that schema's twenty-one keys and IS the spec's
@@ -2706,7 +2706,7 @@ export const RecordLineItemsProps = lazySchema(() => strictObject({
   relationshipField: z.string()
     .describe("FK on the child object pointing back to the parent record — the rows are queried as `{ [relationshipField]: parentId }`. Required: this panel does not auto-detect it"),
   columns: z.array(InlineGridColumnSchema).min(1)
-    .describe("Editable grid columns. Each entry is the strict, name-keyed inline grid column a relationship field's `inlineColumns` takes ({ name, label?, type?, options?, … } — objectui GridColumn); unknown keys and the retired `field` spelling are refused. As on the master-detail carriers, identity-only entries ({ name }) hydrate everything else from the child object's fields, `label`, `type` and `options` included, so an identity-only column is headed by the child field's label and translates with it. Declaring `type` opts a column out of hydration — supply its `label`, `options` and other extras yourself. Required, with at least one column: nothing derives them, and an empty list draws a grid with no cells"),
+    .describe("Editable grid columns. Each entry is the strict, name-keyed inline grid column a placing field group's `formColumns` takes ({ name, label?, type?, options?, … } — objectui GridColumn); unknown keys and the retired `field` spelling are refused. As on the master-detail carriers, identity-only entries ({ name }) hydrate everything else from the child object's fields, `label`, `type` and `options` included, so an identity-only column is headed by the child field's label and translates with it. Declaring `type` opts a column out of hydration — supply its `label`, `options` and other extras yourself. Required, with at least one column: nothing derives them, and an empty list draws a grid with no cells"),
   parentObject: z.string().optional()
     .describe("Parent object the `totalField` rollup is written to (default: the object of the record on the page)"),
   parentId: z.string().optional()
@@ -7108,7 +7108,7 @@ function buildObjectFormRuntimeField() {
     pattern: z.string().optional().describe('Regular expression the value must match, as a string — the native control\'s `pattern`, enforced by the browser at submit'),
     returnType: FieldSchema.shape.returnType.describe('The value type a formula field displays (number / text / boolean / date / currency / percent)'),
     summaryOperations: FieldSchema.shape.summaryOperations.describe('The roll-up a summary field displays — the object field\'s own `{ object, field, function, … }`'),
-    columns: FieldSchema.shape.inlineColumns.describe('The columns of a `grid` field — the strict, name-keyed inline grid column a relationship field\'s `inlineColumns` takes'),
+    columns: z.array(InlineGridColumnSchema).optional().describe('The columns of a `grid` field — the strict, name-keyed inline grid column a placing field group\'s `formColumns` takes'),
     // [#21768] The `grid` widget's eight field-level keys, camelCase since
     // objectstack-ai/objectui#11610 — read points and types on the builder.
     ...objectFormRuntimeFieldGridMembers(),
@@ -7490,7 +7490,8 @@ const MASTER_DETAIL_FORM_TYPE_RETIRED: ReadonlyMap<string, string> = new Map([
 /**
  * [#20928] What `details: z.array(z.unknown())` cost: the block's detail entries
  * were the third carrier of the inline grid column, beside a relationship
- * field's `inlineColumns` and a form view's `subforms[].columns`, and the only
+ * field's `inlineColumns` (a placing field group's `formColumns` since
+ * 19.1.0) and a form view's `subforms[].columns`, and the only
  * one nothing judged. An entry key the renderer does not read, a grid column
  * key the grid does not read, and `scale` on a `currency` column — refused on
  * both other carriers under ruling B on #19629 (5791803339) and remedy 乙 on
@@ -7508,8 +7509,8 @@ const MASTER_DETAIL_DETAIL_HISTORY =
  * `sortField` tombstone ({@link MASTER_DETAIL_DETAIL_SORT_FIELD_RETIRED}).
  * A key nobody reads is not declared.
  *
- * `columns` IS {@link InlineGridColumnSchema}, the same object a relationship
- * field's `inlineColumns` takes: the renderer hydrates an authored list with
+ * `columns` IS {@link InlineGridColumnSchema}, the same object a placing field
+ * group's `formColumns` takes: the renderer hydrates an authored list with
  * the same `hydrateColumns` and draws it in the same grid, so every rule the
  * column carries holds here too, with its own prescription. A column that declares no `type` takes it from the
  * child field when the grid hydrates it, which this schema cannot see;
@@ -7521,8 +7522,8 @@ const MASTER_DETAIL_DETAIL_HISTORY =
  * a child collection off a form spells it the same way here. The two it adds
  * are the renderer's own:
  * `formFields` (the per-row expand form) and `inlineMode` (the two form
- * factors a relationship field's `inlineEdit` names; absence takes the
- * relationship's own resolution only on an entry the renderer derives, and its
+ * factors a placing field group's `inlineEdit` names; absence takes the
+ * placing group's resolution only on an entry the renderer derives, and its
  * describe states both paths). The line-position field the grid stamps on
  * drag-reorder is NOT a key: the renderer derives it from the child object
  * ({@link INLINE_GRID_SORT_FIELD_LIST}), and `sortField`, the authored override
@@ -7587,10 +7588,10 @@ function masterDetailDetailEntry() {
   }, {
     childObject: z.string().describe('Child object whose records are entered inline'),
     relationshipField: z.string().optional().describe('FK on the child pointing back to the parent (auto-detected from the child\'s master_detail/lookup field when omitted)'),
-    columns: z.array(InlineGridColumnSchema).optional().describe("Editable grid columns (derived from the child object when omitted). Each entry is the strict, name-keyed inline grid column a relationship field's `inlineColumns` takes ({ name, label?, type?, … } — objectui GridColumn); identity-only entries ({ name }) hydrate everything else from the child object's fields. Unknown keys and the retired `field` spelling are refused at parse."),
+    columns: z.array(InlineGridColumnSchema).optional().describe("Editable grid columns (derived from the child object when omitted). Each entry is the strict, name-keyed inline grid column a placing field group's `formColumns` takes ({ name, label?, type?, … } — objectui GridColumn); identity-only entries ({ name }) hydrate everything else from the child object's fields. Unknown keys and the retired `field` spelling are refused at parse."),
     formFields: z.array(z.string()).optional().describe("Child field names for the per-row expand form. When omitted they are derived from the child object's fields — except on an entry that names both `relationshipField` and at least one column, which is kept as authored: nothing is derived, and the per-row form is offered only when `inlineMode` is 'form', where it draws the child object's full field list"),
-    inlineMode: z.enum(['grid', 'form']).optional().describe("Inline-edit form factor: 'grid' = editable cells; 'form' = read-only list + per-row full form. When omitted it is resolved from the relationship field's `inlineEdit`, else `'grid'` — except on an entry that names both `relationshipField` and at least one column, which is kept as authored: nothing is resolved, the collection renders as a grid, and the per-row form is offered only when `formFields` names a field that `columns` lacks, compared by field name"),
-    amountField: z.string().min(1, { error: () => AMOUNT_FIELD_EMPTY }).optional().describe("Numeric child column summed for the running total and the `totalField` rollup; an empty string is refused. A running total is drawn only where one is declared; nothing is derived from the grid's columns — not by a column's name, not by a computed column, not by the last currency or numeric column. When omitted, the renderer reads the `inlineAmountField` the child's relationship field declares — except on an entry that names `relationshipField` and at least one column and gives every column a `type`, which the renderer keeps exactly as authored and reads no declaration for. With neither declared, no running total and no tax stack is drawn. Required with `totalField`: an entry that saves a parent total sums the column it names here, never one chosen by its name, and the child's `inlineAmountField` does not stand in for it"),
+    inlineMode: z.enum(['grid', 'form']).optional().describe("Inline-edit form factor: 'grid' = editable cells; 'form' = read-only list + per-row full form. When omitted it is resolved from the `inlineEdit` of the parent field group that places the child, else `'grid'` — except on an entry that names both `relationshipField` and at least one column, which is kept as authored: nothing is resolved, the collection renders as a grid, and the per-row form is offered only when `formFields` names a field that `columns` lacks, compared by field name"),
+    amountField: z.string().min(1, { error: () => AMOUNT_FIELD_EMPTY }).optional().describe("Numeric child column summed for the running total and the `totalField` rollup; an empty string is refused. A running total is drawn only where one is declared; nothing is derived from the grid's columns — not by a column's name, not by a computed column, not by the last currency or numeric column. When omitted, the renderer reads the `amountField` the parent field group that places the child declares — except on an entry that names `relationshipField` and at least one column and gives every column a `type`, which the renderer keeps exactly as authored and reads no declaration for. With neither declared, no running total and no tax stack is drawn. Required with `totalField`: an entry that saves a parent total sums the column it names here, never one chosen by its name, and the placing group's `amountField` does not stand in for it"),
     // A tombstone: the line-position field is derived from the child object,
     // never authored — see MASTER_DETAIL_DETAIL_SORT_FIELD_RETIRED above.
     sortField: retiredKey(MASTER_DETAIL_DETAIL_SORT_FIELD_RETIRED),
@@ -7605,7 +7606,8 @@ function masterDetailDetailEntry() {
     initialRows: z.number().int().min(1).optional().describe("How many blank lines the collection starts with when the form creates a record: each starts on the child object's defaults and is neither saved nor flagged until the user edits a cell of it. Read in `create` mode only (an edit shows the stored lines and adds none), and only by a collection drawn as a grid: one drawn as a list with a per-row form ('form') starts empty. Absent: no starting lines. The console fills it from the parent's placing field group (`fieldGroups[].initialRows`)"),
   }).refine(dependentRequired({ totalField: ['amountField'] }), totalFieldWithoutAmountFieldRefusal(
     'this `object-master-detail-form` detail entry',
-    'the `inlineAmountField` the child\'s relationship field declares, when it declares one, else `amount`, '
+    'the `amountField` the parent field group placing the child declares (the child FK\'s `inlineAmountField` '
+      + 'before 19.1.0), when it declares one, else `amount`, '
       + 'keeps the column a `totalField` alone used to sum; that declaration does not stand in for `amountField` '
       + 'on an entry that saves a parent total',
   ));
@@ -7661,7 +7663,7 @@ export const ObjectMasterDetailFormPropsSchema = lazySchema(() => strictObject({
   fields: formFieldNameList().optional()
     .describe('Parent field names to draw, in order — bare names, as on `object-form`; a `{ name }` or `{ field }` object entry is refused'),
   details: z.array(masterDetailDetailEntry()).optional()
-    .describe('Detail collections — each a strict entry ({ childObject, title?, addLabel?, columns?, relationshipField?, … }) whose `columns` are the inline grid columns a relationship field\'s `inlineColumns` takes; the FK and columns auto-derive from child metadata when omitted'),
+    .describe('Detail collections — each a strict entry ({ childObject, title?, addLabel?, columns?, relationshipField?, … }) whose `columns` are the inline grid columns a placing field group\'s `formColumns` takes; the FK and columns auto-derive from child metadata when omitted'),
   title: I18nLabelSchema.optional().describe('Form title'),
   submitText: I18nLabelSchema.optional().describe('Submit button label'),
   cancelText: I18nLabelSchema.optional().describe('Cancel button label'),

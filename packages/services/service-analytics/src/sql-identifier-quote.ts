@@ -36,13 +36,26 @@
  *
  * In the ANSI SQL these compilers emit, a double-quoted token IS an identifier
  * and nothing else: every value is a bound parameter, and the few literals
- * written into the text (`''`, `'[]'`) are single-quoted. The lowering walks
- * the text with MySQL's own lexical rules for the tokens it must not touch —
- * single-quoted literals (doubled `''` and the backslash escape MySQL applies
- * by default), backtick identifiers, and comments are copied unchanged — and
- * rewrites each double-quoted identifier to a backtick one, its inner backticks
- * doubled and its doubled `""` undone. An unterminated token is a compiler
- * defect, and it is refused rather than guessed at.
+ * written into the text (`''`, `'[]'`) are single-quoted. That rests on two
+ * premises about text the compilers forward but do not write. First,
+ * `CubeSchema`'s column-reference rule (#20943): a cube member's `sql` is a
+ * column reference, so an authored cube cannot hand in a double-quoted string.
+ * Second, the in-repo driver hook: `SqlDriver#temporalFilterColumnSql`, which
+ * the host's `coerceTemporalFilterColumn` asks, wraps the column it is handed
+ * and writes no double-quoted token of its own. Text that breaks either
+ * premise (a cube that never met the parse, another host's hook) is re-spelt
+ * by the same rule.
+ *
+ * The lowering walks the text and copies unchanged the tokens it must not
+ * touch: single-quoted literals (a doubled `''`, and the backslash escape that
+ * MySQL applies under its default `sql_mode`), backtick identifiers (a doubled
+ * backtick), and comments. The comment arms are ANSI's, not MySQL's: `--`
+ * opens a comment to the end of the line with or without the whitespace MySQL
+ * requires after it, `/*` opens a block comment that ends at the first
+ * star-slash, and there is no `#` arm. No compiler here writes a comment.
+ * Each double-quoted identifier is rewritten to a backtick one, its inner
+ * backticks doubled and its doubled `""` undone. An unterminated token is a
+ * compiler defect, and it is refused rather than guessed at.
  *
  * ## What a refusal is
  *
@@ -50,6 +63,18 @@
  * envelope; its message names the token kind and its offset. The read-scope
  * compiler re-declares it in its own envelope (`READ_SCOPE_COMPILE_FAILED` /
  * 500).
+ *
+ * The message travels to the caller, so it carries nothing else from the
+ * input. An offset alone gives the operator nothing to count it in, so a
+ * caller that hands {@link lowerIdentifierQuotes} an
+ * {@link IdentifierQuoteRefusalLog} also gets ONE server-side `error` line
+ * per refusal: the subject the caller names (the object, and the alias or
+ * cube), the offset, the text's length, and an excerpt of the text from
+ * {@link REFUSAL_EXCERPT_BEFORE} characters before the offset to
+ * {@link REFUSAL_EXCERPT_AFTER} after it, JSON-quoted so a newline in the text
+ * cannot split the line. The text holds identifiers and SQL the compilers and
+ * the host composed; every value is a bound parameter, so no value reaches
+ * the line. The thrown message is the same with or without the log.
  *
  * Every dialect but MySQL gets its input back unchanged, byte for byte.
  */
@@ -59,6 +84,22 @@ import type { AnalyticsSqlDialect } from './text-match-sql.js';
 
 /** The declared code of a statement this module cannot lower (see the module header). */
 const INTERNAL_ERROR: StandardErrorCode = 'INTERNAL_ERROR';
+
+/** Characters of the refused text the log line keeps before the offset (module header). */
+export const REFUSAL_EXCERPT_BEFORE = 40;
+/** Characters of the refused text the log line keeps from the offset on (module header). */
+export const REFUSAL_EXCERPT_AFTER = 80;
+
+/**
+ * Where a refusal is written for the operator, and what the refused text is
+ * (module header, "What a refusal is").
+ */
+export interface IdentifierQuoteRefusalLog {
+  /** The server logger; absent writes no line. */
+  readonly logger: { error?(message: string): void; warn(message: string): void } | undefined;
+  /** The text named for the operator, e.g. `the statement for object "task" (cube "task")`. */
+  readonly subject: string;
+}
 
 /** Whether `dialect` reads a double-quoted token as something other than an identifier. */
 export function needsIdentifierLowering(dialect: AnalyticsSqlDialect | string | undefined | null): boolean {
@@ -78,9 +119,14 @@ export function quoteSqlIdentifier(name: string, dialect: AnalyticsSqlDialect | 
 /**
  * `sql` — a statement or fragment written with ANSI `"identifier"` quotes —
  * with every identifier quoted for `dialect` (see the module header). The
- * input comes back unchanged on every dialect but MySQL.
+ * input comes back unchanged on every dialect but MySQL. A refusal is written
+ * to `refusalLog` when one is given.
  */
-export function lowerIdentifierQuotes(sql: string, dialect: AnalyticsSqlDialect | string | undefined | null): string {
+export function lowerIdentifierQuotes(
+  sql: string,
+  dialect: AnalyticsSqlDialect | string | undefined | null,
+  refusalLog?: IdentifierQuoteRefusalLog,
+): string {
   if (!needsIdentifierLowering(dialect) || !sql.includes('"')) return sql;
   let out = '';
   let i = 0;
@@ -89,7 +135,7 @@ export function lowerIdentifierQuotes(sql: string, dialect: AnalyticsSqlDialect 
     const ch = sql[i];
     if (ch === "'" || ch === '`') {
       // A literal or an identifier already in the target spelling: copied as is.
-      const end = closingQuote(sql, i, ch, ch === "'");
+      const end = closingQuote(sql, i, ch, ch === "'", refusalLog);
       out += sql.slice(i, end + 1);
       i = end + 1;
       continue;
@@ -103,13 +149,13 @@ export function lowerIdentifierQuotes(sql: string, dialect: AnalyticsSqlDialect 
     }
     if (ch === '/' && sql[i + 1] === '*') {
       const end = sql.indexOf('*/', i + 2);
-      if (end === -1) throw unterminated('comment', i);
+      if (end === -1) throw unterminated('comment', sql, i, refusalLog);
       out += sql.slice(i, end + 2);
       i = end + 2;
       continue;
     }
     if (ch === '"') {
-      const end = closingQuote(sql, i, '"', false);
+      const end = closingQuote(sql, i, '"', false, refusalLog);
       const name = sql.slice(i + 1, end).replace(/""/g, '"');
       out += quoteSqlIdentifier(name, dialect);
       i = end + 1;
@@ -126,7 +172,13 @@ export function lowerIdentifierQuotes(sql: string, dialect: AnalyticsSqlDialect 
  * quote is an escaped one; with `backslash`, a backslash escapes the next
  * character (MySQL's default for string literals).
  */
-function closingQuote(sql: string, start: number, quote: string, backslash: boolean): number {
+function closingQuote(
+  sql: string,
+  start: number,
+  quote: string,
+  backslash: boolean,
+  refusalLog: IdentifierQuoteRefusalLog | undefined,
+): number {
   let j = start + 1;
   while (j < sql.length) {
     const c = sql[j];
@@ -143,16 +195,39 @@ function closingQuote(sql: string, start: number, quote: string, backslash: bool
     }
     j += 1;
   }
-  throw unterminated(quote === "'" ? 'string literal' : 'quoted identifier', start);
+  throw unterminated(quote === "'" ? 'string literal' : 'quoted identifier', sql, start, refusalLog);
 }
 
-/** The refusal of a statement that cannot be lowered: `INTERNAL_ERROR` / 500 (module header). */
-function unterminated(what: string, at: number): Error {
+/**
+ * The refusal of a statement that cannot be lowered: `INTERNAL_ERROR` / 500,
+ * its message bounded, and the server-side line written (module header).
+ */
+function unterminated(what: string, sql: string, at: number, refusalLog: IdentifierQuoteRefusalLog | undefined): Error {
+  const logger = refusalLog?.logger;
+  if (logger) {
+    const from = Math.max(0, at - REFUSAL_EXCERPT_BEFORE);
+    const to = Math.min(sql.length, at + REFUSAL_EXCERPT_AFTER);
+    const line =
+      `[analytics] identifier-quote refusal: ${refusalLog.subject} has an unterminated ${what} at offset ${at} ` +
+      `of ${sql.length}, so it was NOT run; the text from offset ${from} to ${to}: ${JSON.stringify(sql.slice(from, to))}`;
+    if (typeof logger.error === 'function') logger.error(line);
+    else logger.warn(line);
+  }
   const err = new Error(
     `[analytics] the compiled statement has an unterminated ${what} at offset ${at}, so its identifiers cannot ` +
       `be quoted for MySQL; the statement was NOT run`,
-  ) as Error & { code?: string; status?: number };
+  ) as IdentifierQuoteRefusal;
   err.code = INTERNAL_ERROR;
   err.status = 500;
+  err.token = what;
+  err.offset = at;
   return err;
 }
+
+/**
+ * The refusal {@link lowerIdentifierQuotes} throws: the declared code and
+ * status, and the token kind and offset its message names, so a caller that
+ * lowers something other than a whole statement (the read-scope compiler's
+ * fragment) can say so in its own sentence.
+ */
+export type IdentifierQuoteRefusal = Error & { code?: string; status?: number; token?: string; offset?: number };

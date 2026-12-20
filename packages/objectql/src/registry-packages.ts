@@ -52,6 +52,9 @@ import {
 } from './registry.js';
 import type { SchemaRegistry } from './registry.js';
 
+/** [#40496] The {@link PackagesFacet.onPackageDisabled} listeners of each registry, keyed by its packages host. */
+const packageDisabledListeners = new WeakMap<object, Set<(packageId: string) => void>>();
+
 /**
  * The `SchemaRegistry` members the bodies of {@link PackagesFacet} read — every one of
  * them, and no other. Each is typed AS the class member (an indexed access on
@@ -693,9 +696,10 @@ export class PackagesFacet {
   }
 
   /** The body of `SchemaRegistry#disablePackage`; the method's docblock there is its contract. */
-  static disablePackage(this: Pick<PackagesHost, 'getPackage' | 'invalidateAll' | 'log'>, id: string): InstalledPackage | undefined {
+  static disablePackage(this: Pick<PackagesHost, 'getPackage' | 'invalidateAll' | 'isPackageDisabled' | 'log'>, id: string): InstalledPackage | undefined {
     const pkg = this.getPackage(id);
     if (pkg) {
+      const wasEnabled = !this.isPackageDisabled(id);
       pkg.enabled = false;
       pkg.status = 'disabled';
       pkg.statusChangedAt = new Date().toISOString();
@@ -704,8 +708,55 @@ export class PackagesFacet {
       // [#24400] A disabled package's bound actions are not attached
       // ({@link boundCodeActions}), so every object's fold is re-derived.
       this.invalidateAll();
+      // [#40496] A disabled package holds no name (ADR-0150 D3): state derived
+      // from which packages hold a name is brought current at the disable.
+      if (wasEnabled) PackagesFacet.announcePackageDisabled.call(this, id);
     }
     return pkg;
+  }
+
+  /**
+   * [#40496] The body of `SchemaRegistry#onPackageDisabled`, called on the
+   * registry's packages host (one per registry, kept for its life): the
+   * listeners are kept beside it, not on it.
+   */
+  static onPackageDisabled(this: object, listener: (packageId: string) => void): () => void {
+    let listeners = packageDisabledListeners.get(this);
+    if (listeners === undefined) packageDisabledListeners.set(this, listeners = new Set());
+    const held = listeners;
+    held.add(listener);
+    return () => { held.delete(listener); };
+  }
+
+  /**
+   * [#40496] Tell every {@link onPackageDisabled} listener that
+   * {@link disablePackage} has switched ENABLED package `id` off, after its
+   * served folds are dropped; never for a package that was already disabled.
+   * A disabled package holds no name (ADR-0150 D3), so this is the mirror of
+   * `StorageFacet.announcePackageEnabled`: for state derived from which
+   * packages hold a name, brought current on every disable door at once
+   * (`PATCH /packages/:id/disable`, the protocol's disable), never per door.
+   * The protocol is the one today: a package-less stored row's entry is taken
+   * down when the disable leaves one enabled holder of its name, and put back
+   * when it leaves none.
+   *
+   * Never throws: the disable has happened, so a throwing listener must not
+   * read as a refused disable to the door that called it. It is logged at
+   * `error` instead, because that listener's state now disagrees with the
+   * holders this registry serves while everything looks healthy.
+   */
+  static announcePackageDisabled(this: object, id: string): void {
+    // `this` is the registry's packages host, the key {@link onPackageDisabled} kept the listeners under.
+    for (const listener of packageDisabledListeners.get(this) ?? []) {
+      try {
+        listener(id);
+      } catch (err) {
+        console.error(
+          `[Registry] package "${id}" was disabled, but a listener bringing state derived from the holders of its names current failed `
+            + `(${(err as Error)?.message ?? err}) — that state may still read as it did while the package was enabled, until the next restart.`,
+        );
+      }
+    }
   }
 
   /** The body of `SchemaRegistry#updatePackageManifest`; the method's docblock there is its contract. */

@@ -312,8 +312,10 @@ export const SysInvitation = ObjectSchema.create({
       // refuses there, as accept-invitation is refused), pending, and before
       // `expires_at` (the door refuses an expired row too). Every pending row
       // qualifies, account or not: the row cannot know whether an account
-      // uses the address, so the door looks it up when clicked and sends the
-      // administrator to Create User when none does. `has()` and the
+      // uses the address, so the door looks it up when clicked and, when none
+      // does, names the way out the stack offers (the invitation's link, and
+      // Create User where the admin plugin mounts it). The confirm text names
+      // only the link, which is true on every stack. `has()` and the
       // `!= null` half as on `copy_invitation_link`.
       visible: "current_user.isPlatformAdmin == true && features.cloudManaged != true && has(record.status) && record.status == 'pending' && has(record.expires_at) && record.expires_at != null && datetime(record.expires_at) > now()",
       requiresFeature: 'organization',
@@ -323,7 +325,7 @@ export const SysInvitation = ObjectSchema.create({
         'For someone who already signed up with this address ({{ record.email }}). First make sure the person who signed up for this account is the person you invited. '
         + 'They join this organization with the invitation\'s role, and the invitation is marked accepted. '
         + 'Joining does not change their address\'s verification state; they get in after signing in again. '
-        + 'If no account uses this address yet, use Create User instead.',
+        + 'If no account uses this address yet, ask the person to accept the invitation from its link instead.',
       // The door answers the admitted address as `email`.
       successMessage: '{{ result.email }} was added to the organization. They get in after signing in again.',
       refreshAfter: true,
@@ -467,11 +469,14 @@ export const SysInvitation = ObjectSchema.create({
 
     // [ADR-0079] The record title (`nameField` above). A formula is computed on
     // read and has no stored column. `email` is required, so the expression
-    // needs no null guard.
+    // needs no null guard. The address alone, with no words around it: a
+    // formula literal is no translatable leaf, so an English prefix reached
+    // every locale's record page, lookups and recent items; the object's own
+    // label already says the record is an invitation.
     display_title: Field.formula({
       label: 'Title',
       returnType: 'text',
-      expression: F`'Invitation for ' + record.email`,
+      expression: F`record.email`,
       description: 'Record title: the invited email address (computed on read)',
     }),
     

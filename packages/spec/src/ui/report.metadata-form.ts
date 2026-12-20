@@ -100,7 +100,7 @@ export const reportForm = defineMetadataForm({
             { field: 'rows', label: 'Group By' },
             { field: 'columns', label: 'Group Columns By' },
             { field: 'values', label: 'Metrics' },
-            { field: 'runtimeFilter', label: 'Runtime Filter' },
+            { field: 'runtimeFilter', label: 'Runtime Filter', helpText: 'Narrow the rows this block shows, on top of its data source.' },
             { field: 'order', label: 'Sort Order' },
           ],
         },

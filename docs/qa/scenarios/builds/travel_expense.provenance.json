@@ -2,7 +2,7 @@
   "card": "travel_expense",
   "cardSha256": "a6ae8aa6b99587408fe141c0cf0a0e9142c93fb243a811dfafb70469fe225ac9",
   "build": "travel_expense.json",
-  "sha256": "dba81bc64c769fba994eead99029c553269ce2c262ecd52f6d03483b652faef9",
+  "sha256": "7031494616510b0e782dc214a05bd52712c5aea4672293156703ca919fbf3853",
   "runner": "ec227fc7",
   "packages": "published 18.6.0",
   "built": "2026-11-18",
@@ -47,6 +47,13 @@
       "from": "cc035a919bf530a6e06bb9770f08e4d78e96c7ff914b0ecd549282058283709d",
       "what": "A field group `lines` (\"Expense Lines\", `relatedList: \"demotravel_claim_line\"`) added to `demotravel_expense_claim.fieldGroups`, between `claim` and `status`. Nothing else changed: `demotravel_claim_line.claim` keeps its `inlineEdit: \"grid\"` and `inlineTitle`.",
       "why": "The build was authored on 2026-11-18, when `inlineEdit` on a master-detail FK inlined the child in the master's form by itself. Since the #35889 ruling (ADR-0035, amended 2026-11-20) the form inlines a child only where a field group of the master names it, and `inlineEdit` only picks the form factor, so on the current tree the claim's form no longer edits its lines inline, which the card asks for (\"edited inline on the claim's form\"). The scorer followed the runtime in #37135 and reads `records-forms.master-detail-inline-edit` \"0 edited inline\" on the unamended build: the scorer is right, the build had gone stale. With the group the claim edits its lines inline again, and the build reads Build 141/141 with no roll-up charge at runner 30a8047b (`scored`); the 135/135 of `verified` is the 2026-11-18 reading, under that day's checks."
+    },
+    {
+      "on": "2026-12-19",
+      "card": "objectstack-ai/objectstack#41414",
+      "from": "dba81bc64c769fba994eead99029c553269ce2c262ecd52f6d03483b652faef9",
+      "what": "`inlineEdit: \"grid\"` moved off the `demotravel_claim_line.claim` relationship onto the master's `lines` field group, the group that places the child. Nothing else changed: the FK keeps its `inlineTitle`.",
+      "why": "@objectstack/spec 19.1.0 retires the FK's `inlineEdit` (the parse refuses it): the form factor of a placed child is the placement's, written on the placing field group. The edit is the one the ADR-0087 conversion `field-inline-grid-keys-to-placing-group` makes. No Build check reads the form factor: the master-detail inline check reads the placement, which is unchanged."
     }
   ],
   "scored": {

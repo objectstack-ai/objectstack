@@ -789,7 +789,11 @@ export function FirstRunChecklist({
       data-folded={foldable ? 'false' : undefined}
       aria-labelledby="first-run-checklist-title"
     >
-      <div className={cn('flex items-start justify-between gap-4', dialog && 'pr-8')}>
+      {/* The dialog's own X sits in this row's top-right corner. Below `sm`
+          it is a 44px target 4px off the edge, and its focus ring reaches
+          52px in from the dialog's edge, so the row keeps 56px clear
+          (`px-4` plus `max-sm:pr-10`) and the progress is never under it. */}
+      <div className={cn('flex items-start justify-between gap-4', dialog && 'pr-8 max-sm:pr-10')}>
         <div className="min-w-0">
           <h2 id="first-run-checklist-title" className="text-base font-medium tracking-tight">
             {t('console.firstRunChecklist.title')}

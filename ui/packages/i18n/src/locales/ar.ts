@@ -357,6 +357,7 @@ const ar = {
     image: {
       upload: "رفع صورة",
       addMore: "إضافة المزيد من الصور",
+      replace: "استبدال الصورة",
       uploading: "جارٍ الرفع…",
       imageAlt: "صورة {{index}}",
       crop: "قص الصورة {{index}}",
@@ -1665,6 +1666,8 @@ const ar = {
     editInForm: 'تعديل في النموذج',
     systemActor: "النظام",
     impersonatedActor: "{{admin}} نيابةً عن {{user}}",
+    agentActor: "موظف الذكاء الاصطناعي {{agent}} (بصفة {{user}})",
+    agentRun: "التشغيل {{run}}",
     unknownUser: "غير معروف",
     created: "أُنشئ",
     updated: "حُدِّث",

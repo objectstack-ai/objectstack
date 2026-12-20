@@ -21,13 +21,12 @@
  * engine for this purpose (`findPackageHeldSecurityCatalogNames`), with the
  * rows read directly, on a boot that hydrated nothing, and judges each row by
  * the boot's own per-row predicate (`findStoredSecurityCatalogRowHolders`) —
- * so it lists what the cold boot would refuse (but for the corner below), and
- * it holds no second reading of "who holds a name" nor of "which row the boot
- * refuses". One corner, measured (#42026 contract review N4): a permission set
- * bound to a holder's customization pair is judged by its base in either
- * registration order; the boot, where two namespaces' packages ship the name
- * and the base registered second, does not refuse that row, and the step
- * still lists it.
+ * so it lists what the cold boot would refuse, and it holds no second reading
+ * of "who holds a name" nor of "which row the boot refuses". A permission set
+ * bound to a holder's customization pair is judged by the envelope hydration
+ * grafts on it: where two namespaces' packages ship the name, the base's only
+ * when the base registered first, so the step lists that row in the one
+ * registration order and not the other, as the boot refuses it.
  *
  * [#42026] A permission set bound to a package that declares a namespace of
  * its own — not the holder's, not a shared one (`base`, `system`, `sys`), and

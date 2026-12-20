@@ -9,7 +9,7 @@
       "title": "The first-run authoring loop closes: package → object → record → app → publish → end-user, zero code, zero restarts",
       "since": "v16",
       "status": "active",
-      "revision": 18,
+      "revision": 19,
       "priority": "P0",
       "surface": "mixed",
       "personas": ["admin (seeded admin@objectos.ai)", "end user (same account driving the published app)"],
@@ -27,11 +27,11 @@
       },
       "steps": [
         "boot the showcase example (objectstack dev --ui --seed-admin -p <port> -d file:/tmp/<run>/data.db), sign in as admin@objectos.ai/admin123, and note the boot timestamp in the server log (the zero-restart clause reads it later). Run steps[0] to [8] once per locale leg (fixtures.requires[0]): the en leg, then the zh-CN leg, each switched with the avatar-menu language switcher right after sign-in",
-        "the app switcher (the sidebar's app menu) → Add app → 'New blank app' (新建空白应用) opens Setup → Packages with the New package dialog already open (ui/packages/app-shell/src/hooks/useAddAppEntries.ts and useNewPackageDoorPath.ts). There is no Home build chip on this path: the platform home page is retired from 768 px up (objectstack#36732), and objectstack#36908 took 'Build with AI' off that menu. Create a NEW writable package there (维修中心 / com.example.repairs, namespace repairs), leaving 'Also create an app' unticked: steps[5] creates the app. Type the identifier yourself: since #29734 a Chinese display name derives its id through pinyin (维修中心 gives com.ORG.weixiu-zhongxin, deriveCreatePackageId in ui/packages/app-shell/src/views/metadata-admin/PackageFormDialog.tsx), which is not the id the later steps name, and the namespace derives from the id you type. A sign-in without Setup access (setup.access + manage_platform_settings) is sent to Studio's All metadata area instead, which creates no package; use the dev admin. The create lands in Studio on the new package (/_console/studio/com.example.repairs/metadata/object, QA run #38417, at ff69bcab)",
+        "the app switcher (the sidebar's app menu) → Add app → 'New blank app' (新建空白应用) opens the New package dialog over the page you are on — on a fresh sign-in the Workbench home — without navigating to Setup → Packages (ui/packages/app-shell/src/hooks/useAddAppEntries.ts, useNewPackageDoorPath.ts and NewPackageDialogHost.tsx; QA runs #41870 and #41871, at ce0c0e20). There is no Home build chip on this path: the platform home page is retired from 768 px up (objectstack#36732), and objectstack#36908 took 'Build with AI' off that menu. Create a NEW writable package there (维修中心 / com.example.repairs, namespace repairs), leaving 'Also create an app' unticked: steps[5] creates the app. Type the identifier yourself: since #29734 a Chinese display name derives its id through pinyin (维修中心 gives com.ORG.weixiu-zhongxin, deriveCreatePackageId in ui/packages/app-shell/src/views/metadata-admin/PackageFormDialog.tsx), which is not the id the later steps name, and the namespace derives from the id you type. A sign-in without Setup access (setup.access + manage_platform_settings) is sent to Studio's All metadata area instead, which creates no package; use the dev admin. The create lands in Studio on the new package's Overview (/_console/studio/com.example.repairs/overview, QA runs #41870 and #41871, at ce0c0e20; QA run #38417, at ff69bcab, read …/metadata/object before the in-place dialog); open its objects from there",
         "in App Studio's left menu, New object 'Repair Ticket' (the identifier auto-suggests repair_ticket from the display name, and the dialog PREFIXES it with the package namespace, so the object is named repairs_repair_ticket — the name every later step and clause uses, framework#2694). The dialog also carries an OWD (sharing model) choice, pre-selected to the platform's recommended baseline: confirm or change it, then click 'Create' (创建), the dialog's confirm (engine.studio.createLive), which writes the object as a draft and publishes it at once, a PUT …?mode=draft followed by POST …/publish (ui/packages/app-shell/src/views/metadata-admin/MetadataListCreateDialog.tsx, publishSavedItem); the dialog has no 'Save as draft' confirm any more. Then add a picklist field Status with 3 values. The object opens on its own tabs, Records / Field layout (字段布局) / Advanced / … (engine.studio.data.tab.*; there is no menu entry named Data pillar); Add field is the Field layout tab's button (the Records grid's add-column header carries it too). Each option's stored value derives from its label as you type it — 'In Repair' stores in_repair (ui/packages/app-shell/src/views/metadata-admin/inspectors/ObjectFieldInspector.tsx OptionsEditor) — so overwrite the value wherever the run wants a different one (a short code such as wip), and note the three stored values: acceptance[1] and acceptance[2] read them. The designer does not autosave: the page's Save, drawn in the item header while an edit is unsaved, writes each edited item's draft and then that item's own publish (ui/packages/app-shell/src/views/studio-design/studioSaveBar.tsx), and it refuses, naming what is missing, while a picklist field has no option; so add the field, fill its options, then press Save",
         "confirm what is live. On this path nothing is left to publish: the object dialog's Create and the page's Save each publish the item they write, so there is no Changes panel and no 'Publish all' review sheet to drive (QA run #38417, at ff69bcab, met neither). Read the publish from the server, never from a toast: steps[7]'s GET /api/v1/meta/object/repairs_repair_ticket serves the object with its Status options",
         "create a record in the runtime-faithful Records grid with a Status value chosen",
-        "create the app 'Repair Center': App Studio's Application → New opens the generic metadata form (Name / Label / Description / Active / Is Default), which has no 'Add this package's objects as menu items' option, so the app is born with an empty navigation and its save answers the advisory app-navigation-empty. Switch Active on (QA run #38417, at ff69bcab, found it off by default) and save; then wire the entry by hand in the app's Preview → 'Add nav item' (engine.inspector.add.nav), type Object → Repair Ticket, and save again: that publish carries a navigation entry bound to repairs_repair_ticket",
+        "create the app 'Repair Center': App Studio's Application → New opens the generic metadata form (Name / Label / Description / Active / Is Default), which has no 'Add this package's objects as menu items' option, so the app is born with an empty navigation and its save answers the advisory app-navigation-empty. Active is on by default (the App schema's active defaults to true, packages/spec/src/ui/app.zod.ts; QA runs #41870 and #41871, at ce0c0e20 found it on, where QA run #38417 found it off): confirm it is on, and save. The form's Save button is titled 'Save (⌘S)' (ui/packages/app-shell/src/views/metadata-admin/ResourceEditPage.tsx), so a locator matching the exact name 'Save' can miss it; then wire the entry by hand in the app's Preview → 'Add nav item' (engine.inspector.add.nav), type Object → Repair Ticket, and save again: that publish carries a navigation entry bound to repairs_repair_ticket",
         "open the app switcher (the sidebar's app menu): it must list Repair Center beside Showcase and Setup (on a desktop the platform home page and its launcher are retired, objectstack#36732, so the switcher is where a new app shows); open it and drive the end-user list (/_console/apps/com.example.repairs/repairs_repair_ticket)",
         "verify server truth after each publish: GET /api/v1/meta/object/repairs_repair_ticket, GET /api/v1/data/repairs_repair_ticket, GET /api/v1/meta/app?id=<the new app NAME, e.g. repair_center> — ?id= matches the App document name, NOT the package id com.example.repairs; fetch /api/v1/meta/app with no query first to read the name the wizard actually minted",
         "negative probe: on the READ-ONLY com.example.showcase package no gesture writes into the base — New Object is offered there, but it creates in the base's customization pair (com.example.showcase.custom, ADR-0146 D3; ui/packages/app-shell/src/views/studio-design/StudioMetadataArea.tsx pairCreate), and a packaged object's designer saves nothing into the base — so the probe is a FORGED request: send the authoring write the gesture would have made straight to the metadata write door against that package, and capture the server response (QA run #21056 read 422 WRITABLE_PACKAGE_REQUIRED and 403 ITEM_LOCKED)"
@@ -109,6 +109,12 @@
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): steps[8] said the console hides New object on the read-only package; since ADR-0146 D3 it is offered and creates in the base's customization pair (measured on the showcase at 54f3450e: the created object opens on /studio/com.example.showcase.custom/…), so the reason the probe is forged is restated. The probe and its expected refusals are unchanged. knownGaps[0] names where the pending-changes panel is mounted today.",
           "ref": "#40018"
+        },
+        {
+          "revision": 19,
+          "date": "2026-12-19",
+          "change": "steps[1]: New blank app opens the New package dialog over the page you are on (the Workbench home on a fresh sign-in) and a created package lands on its Studio Overview; steps[5]: Application → New has Active on by default, and the form's Save is titled 'Save (⌘S)'. QA runs #41870 and #41871, at ce0c0e20; re-read against main at 4cbf301e (NewPackageDialogHost.tsx, app.zod.ts active, ResourceEditPage.tsx). Parked on #41775 by comment 7828266788",
+          "ref": "#41775"
         }
       ]
     },
@@ -4682,7 +4688,7 @@
       "title": "Authorable keys Studio has no control for still work when another door writes them: per metadata type, each key written into a package draft through the metadata API is stored, served after publish and takes its runtime effect",
       "since": "v18",
       "status": "active",
-      "revision": 13,
+      "revision": 14,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -4752,7 +4758,7 @@
         "field.useGrouping false → 12345 rendered without separators beside a sibling showing 12,345",
         "field.accept / field.maxSize (file) → the server refuses another media type (400) and an oversize file",
         "field.referenceVia → the detail renders the referenced record card",
-        "field.inlineEdit / inlineTitle / inlineColumns / inlineAmountField (master_detail) → the parent form shows the titled line-item grid with those columns and the total",
+        "field.inlineTitle (master_detail) → the parent form titles the line-item grid its placing field group draws (that group's inlineEdit / formColumns / amountField have Studio controls, so they are not rows here)",
         "field.relatedListColumns / relatedListFilter → the Related tab shows those columns and excludes rows the filter rejects",
         "field.dueLike → a past date renders as overdue",
         "field.widget 'textarea' → the field renders as a textarea",
@@ -4852,6 +4858,12 @@
           "date": "2026-12-02",
           "change": "the view.form row and fixtures.knownGaps[0] no longer name subforms as a failing row: the key is retired, so it is refused at parse (retired in @objectstack/spec 19.0.0, ADR-0049; its retiredKey tombstone in packages/spec/src/ui/view.zod.ts, and form-view-subforms-removed in packages/spec/src/conversions/registry.ts), the convention drawerSide, drawerWidth and modalSize already follow. It was the last row fixtures.knownGaps[0] listed as failing today, so that list is now empty. A source read at base 444dce61, no run yet. The clauses are unchanged",
           "ref": "#38140"
+        },
+        {
+          "revision": 14,
+          "date": "2026-12-19",
+          "change": "the field row naming inlineEdit / inlineTitle / inlineColumns / inlineAmountField keeps inlineTitle alone: @objectstack/spec 19.1.0 retires the other three (#41414; refused at parse, retiredKey tombstones in packages/spec/src/data/field.zod.ts, field-inline-grid-keys-to-placing-group in packages/spec/src/conversions/registry.ts). Their successors, a placing field group's inlineEdit / formColumns / amountField, have Studio controls (the fieldGroups repeater of packages/spec/src/data/object.metadata-form.ts), so they are not rows of this matrix. No other clause changed",
+          "ref": "#41414"
         }
       ]
     },

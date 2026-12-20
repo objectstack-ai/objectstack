@@ -142,7 +142,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fieldGroups.formColumns": {
         label: "أعمدة النموذج",
-        helpText: "أعمدة الشبكة التي ترسمها نماذج الإنشاء والتعديل للسجل الأصل للكائن الفرعي، بترتيب العرض. الإدخال الذي يسمّي حقلاً فقط يأخذ منه النوع والخيارات والقواعد؛ وتُكتب مفاتيح الأعمدة الأخرى في الشيفرة المصدرية. إن لم يُحدَّد: أعمدة حقل العلاقة في الكائن الفرعي، وإلا أعمدة مشتقة من حقوله. مسموح فقط مع القائمة المرتبطة."
+        helpText: "أعمدة الشبكة التي ترسمها نماذج الإنشاء والتعديل للسجل الأصل للكائن الفرعي، بترتيب العرض. الإدخال الذي يسمّي حقلاً فقط يأخذ منه النوع والخيارات والقواعد؛ وتُكتب مفاتيح الأعمدة الأخرى في الشيفرة المصدرية. إن لم يُحدَّد: أعمدة مشتقة من حقول الكائن الفرعي. مسموح فقط مع القائمة المرتبطة."
       },
       "fieldGroups.formColumns.name": {
         label: "الاسم",
@@ -162,7 +162,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fieldGroups.inlineEdit": {
         label: "التحرير المضمّن",
-        helpText: "كيف تعدّل نماذج السجل الأصل الكائن الفرعي: شبكة قابلة للتحرير، أو قائمة تفتح كل صف منها النموذج الكامل للكائن الفرعي. إن لم يُحدَّد: إعداد حقل العلاقة في الكائن الفرعي، وإلا الشبكة. مسموح فقط مع القائمة المرتبطة.",
+        helpText: "كيف تعدّل نماذج السجل الأصل الكائن الفرعي: شبكة قابلة للتحرير، أو قائمة تفتح كل صف منها النموذج الكامل للكائن الفرعي. إن لم يُحدَّد: الشبكة. مسموح فقط مع القائمة المرتبطة.",
         options: {
           grid: "شبكة — تحرير الصفوف في الجدول",
           form: "نموذج — فتح كل صف في نموذج الكائن الفرعي"
@@ -170,7 +170,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fieldGroups.amountField": {
         label: "حقل المبلغ",
-        helpText: "حقل الكائن الفرعي (رقمي أو عملة) الذي يجمعه الجدول أسفل صفوفه، في نماذج السجل الأصل وحالة التحرير في صفحة السجل. إن لم يُحدَّد: إعداد حقل العلاقة في الكائن الفرعي، وإلا فلا مجموع. مسموح فقط مع القائمة المرتبطة."
+        helpText: "حقل الكائن الفرعي (رقمي أو عملة) الذي يجمعه الجدول أسفل صفوفه، في نماذج السجل الأصل وحالة التحرير في صفحة السجل. إن لم يُحدَّد: لا مجموع. مسموح فقط مع القائمة المرتبطة."
       },
       "fieldGroups.collapse": {
         label: "الطي",
@@ -972,13 +972,16 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "اللون"
       },
       "options.default": {
-        label: "الافتراضي"
+        label: "الافتراضي",
+        helpText: "يختار هذا الخيار في السجلات الجديدة."
       },
       "options.visibleWhen": {
-        label: "مرئي عندما"
+        label: "مرئي عندما",
+        helpText: "يعرض هذا الخيار فقط ما دام الشرط صحيحًا؛ وإلا يُرفض الحفظ الذي يختاره."
       },
       "options.kind": {
-        label: "النوع"
+        label: "النوع",
+        helpText: "فئة دورة الحياة (للاختيار ذي القيمة الواحدة / أزرار الاختيار فقط): خطوة على الطريق، أو النهاية الناجحة، أو النهاية غير الناجحة. مطلوبة في كل خيار من خيارات حقل المرحلة."
       },
       reference: {
         label: "المرجع",
@@ -1044,41 +1047,9 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "أعمدة القائمة المرتبطة",
         helpText: "أعمدة القائمة المرتبطة الخاصة بهذه العلاقة في صفحة تفاصيل السجل الأصل، كأسماء حقول من هذا الكائن (الفرعي)، مثل name، status. عند عدم التعيين: تُشتق من الكائن الفرعي. أسماء فقط — التسميات وأنواع الخلايا والتنسيق تأتي من تعريفات حقول الكائن الفرعي."
       },
-      inlineEdit: {
-        label: "Inline Edit",
-        helpText: "How the parent's form edits this child's rows when a field group of the parent names this child (fieldGroups[].relatedList). Unset: Grid, whatever this object's fields.",
-        options: {
-          grid: "شبكة (تحرير الصفوف في جدول)",
-          form: "نموذج (فتح كل صف في نموذجه الكامل)"
-        }
-      },
       inlineTitle: {
         label: "العنوان المضمَّن",
         helpText: "عنوان الشبكة المضمَّنة الرئيسية-التفصيلية في السجل الأصل."
-      },
-      inlineColumns: {
-        label: "الأعمدة المضمَّنة",
-        helpText: "أعمدة الشبكة المضمَّنة في نموذج السجل الأصل، بترتيب العرض؛ لا تُستخدم إلا عندما تسمّي مجموعة حقول في الكائن الأصل هذا الكائن الفرعي (fieldGroups[].relatedList). عند عدم التعيين: تُشتق من الحقول القابلة للتحرير في هذا الكائن، وما زاد على ستة يبدأ في منتقي أعمدة الشبكة. الإدخال الذي لا يسمّي إلا حقلًا يأخذ نوعه وخياراته وقواعده من ذلك الحقل؛ أما مفاتيح الأعمدة الأخرى، بدءًا بـ type، فتُكتب في المصدر."
-      },
-      "inlineColumns.name": {
-        label: "الاسم",
-        helpText: "حقل هذا الكائن (الفرعي) الذي يعرضه العمود ويحرّره (مثل quantity). لا شيء يتحقق منه عند الحفظ أو النشر: الاسم الذي ليس حقلًا من هذا الكائن يُعرض عمودًا نصيًا عاديًا."
-      },
-      "inlineColumns.label": {
-        label: "التسمية",
-        helpText: "ترويسة العمود. عند عدم التعيين: تسمية الحقل نفسه."
-      },
-      "inlineColumns.width": {
-        label: "العرض",
-        helpText: "عرض ثابت للعمود بالبكسل. عند عدم التعيين: يُحدَّد الحجم حسب نوع الخلية، فتتمدد الأعمدة النصية وتبقى أعمدة الأرقام والتواريخ والاختيار ضيقة."
-      },
-      "inlineColumns.defaultHidden": {
-        label: "مخفي افتراضيًا",
-        helpText: "بدء العمود في منتقي أعمدة الشبكة بدلًا من الشاشة؛ ويمكن للمستخدم إظهاره. العمود الذي يكون حقله مطلوبًا يظهر دائمًا."
-      },
-      inlineAmountField: {
-        label: "حقل المبلغ المضمَّن",
-        helpText: "حقل رقمي فرعي يُجمع لإجمالي الشبكة المضمَّنة."
       },
       expression: {
         label: "التعبير",
@@ -1517,7 +1488,8 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "التفاف النص"
       },
       "columns.type": {
-        label: "نوع العارض"
+        label: "نوع العارض",
+        helpText: "يعرض القيمة كنوع آخر، مثل عملة أو تاريخ."
       },
       "columns.pinned": {
         label: "مثبَّت",
@@ -1528,6 +1500,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "columns.summary": {
         label: "الملخّص",
+        helpText: "إجمالي يظهر أسفل العمود، مثل مجموع أو متوسط.",
         options: {
           none: "لا شيء",
           count: "العدد",
@@ -1545,7 +1518,8 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "columns.prefix": {
-        label: "البادئة"
+        label: "البادئة",
+        helpText: "حقل آخر يظهر قبل القيمة في هذه الخلية."
       },
       "columns.prefix.field": {
         label: "الحقل",
@@ -1560,10 +1534,12 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "columns.link": {
-        label: "الرابط الأساسي"
+        label: "الرابط الأساسي",
+        helpText: "يجعل هذا العمود الرابط الذي يفتح السجل."
       },
       "columns.action": {
-        label: "إجراء النقر"
+        label: "إجراء النقر",
+        helpText: "إجراء يُشغَّل عند النقر على خلية في هذا العمود."
       },
       filter: {
         label: "عامل التصفية",
@@ -1658,7 +1634,8 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "الخيارات"
       },
       "userFilters.fields.showCount": {
-        label: "إظهار العدد"
+        label: "إظهار العدد",
+        helpText: "يعرض عدد السجلات المطابقة لكل خيار."
       },
       "userFilters.fields.defaultValues": {
         label: "القيم الافتراضية"
@@ -1875,7 +1852,8 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "المنطقة"
       },
       "regions.width": {
-        label: "العرض"
+        label: "العرض",
+        helpText: "عرض المنطقة. المنطقة الرئيسية لا تأخذ إلا العرض الكامل."
       },
       "regions.components": {
         label: "المكوّنات"
@@ -2043,7 +2021,8 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "التسمية"
       },
       "header.actions.actionUrl": {
-        label: "رابط الإجراء"
+        label: "رابط الإجراء",
+        helpText: "عنوان الويب، أو المسار داخل التطبيق الذي يبدأ بـ /، الذي يفتحه الزر."
       },
       "header.actions.actionType": {
         label: "نوع الإجراء"
@@ -2074,16 +2053,20 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "متغير اللون"
       },
       "widgets.requiresObject": {
-        label: "يتطلب كائنًا"
+        label: "يتطلب كائنًا",
+        helpText: "يُخفي هذه الأداة عندما لا يكون الكائن المحدد مثبتًا. لا يتحقق مما إذا كان المشاهد يستطيع قراءته."
       },
       "widgets.requiresService": {
-        label: "يتطلب خدمة"
+        label: "يتطلب خدمة",
+        helpText: "يُخفي هذه الأداة عندما لا تعمل خدمة المنصة المحددة."
       },
       "widgets.filter": {
-        label: "عامل التصفية"
+        label: "عامل التصفية",
+        helpText: "يضيّق السجلات التي تعرضها هذه الأداة، إضافةً إلى مجموعة بياناتها."
       },
       "widgets.compareTo": {
-        label: "المقارنة مع"
+        label: "المقارنة مع",
+        helpText: "يقارن كل قيمة بفترة سابقة، مثل الشهر الماضي."
       },
       "widgets.dataset": {
         label: "مجموعة البيانات"
@@ -2101,10 +2084,12 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "الخيارات"
       },
       "widgets.filterBindings": {
-        label: "روابط عوامل التصفية"
+        label: "روابط عوامل التصفية",
+        helpText: "لكل عامل تصفية في لوحة المعلومات، الحقل الذي يصفّيه في هذه الأداة، أو إيقاف لتجاهل ذلك العامل."
       },
       "widgets.suppressWarnings": {
-        label: "إخفاء التحذيرات"
+        label: "إخفاء التحذيرات",
+        helpText: "نتائج الفحص، حسب معرّف القاعدة، التي لا يُبلَّغ عنها لهذه الأداة."
       },
       dateRange: {
         label: "النطاق الزمني",
@@ -2146,13 +2131,15 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "عوامل تصفية يستخدمها المشاهدون لتضييق جميع عناصر الواجهة دفعة واحدة، أو العناصر التي تختارها فقط."
       },
       "globalFilters.name": {
-        label: "الاسم"
+        label: "الاسم",
+        helpText: "الاسم الذي تستخدمه الأدوات للارتباط بهذا العامل. اتركه فارغًا لاستخدام اسم الحقل."
       },
       "globalFilters.field": {
         label: "الحقل"
       },
       "globalFilters.object": {
-        label: "الكائن"
+        label: "الكائن",
+        helpText: "الكائن الذي تُسمّي ترجماته حقل هذا العامل وخياراته."
       },
       "globalFilters.label": {
         label: "التسمية"
@@ -2164,16 +2151,19 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "الخيارات"
       },
       "globalFilters.optionsFrom": {
-        label: "الخيارات من"
+        label: "الخيارات من",
+        helpText: "يحمّل الخيارات من سجلات كائن بدلًا من قائمة ثابتة."
       },
       "globalFilters.defaultValue": {
         label: "القيمة الافتراضية"
       },
       "globalFilters.scope": {
-        label: "النطاق"
+        label: "النطاق",
+        helpText: "يطبّق العامل على كل أدوات لوحة المعلومات، أو على الأدوات التي تحددها فقط."
       },
       "globalFilters.targetWidgets": {
-        label: "عناصر الواجهة المستهدفة"
+        label: "عناصر الواجهة المستهدفة",
+        helpText: "الأدوات التي يُطبَّق عليها هذا العامل، حسب معرّف الأداة، عندما يكون النطاق «أداة»."
       },
       requiredPermissions: {
         label: "Required Permissions",
@@ -2718,10 +2708,12 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "الاسم"
       },
       "params.field": {
-        label: "الحقل"
+        label: "الحقل",
+        helpText: "يأخذ هذا الإدخال من حقل في الكائن: تأتي تسميته ونوعه وخياراته من ذلك الحقل."
       },
       "params.objectOverride": {
-        label: "تجاوز الكائن"
+        label: "تجاوز الكائن",
+        helpText: "الكائن الذي يحتوي الحقل أعلاه، عندما لا يكون كائن الإجراء نفسه."
       },
       "params.label": {
         label: "التسمية"
@@ -2730,7 +2722,8 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "النوع"
       },
       "params.widget": {
-        label: "عنصر الواجهة"
+        label: "عنصر الواجهة",
+        helpText: "يعرض هذا الإدخال بعنصر إدخال مسجّل آخر، مثل منتقي مجموعة أذونات على معامل نصي. يبقى نوعه كما هو."
       },
       "params.required": {
         label: "مطلوب"
@@ -2751,25 +2744,31 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "متعدد"
       },
       "params.accept": {
-        label: "الأنواع المقبولة"
+        label: "الأنواع المقبولة",
+        helpText: "أنواع الملفات التي يقبلها الرفع، كأنواع MIME أو امتدادات (مثل image/png و.pdf). لمعاملات الملفات والصور فقط."
       },
       "params.maxSize": {
-        label: "الحد الأقصى للحجم (بايت)"
+        label: "الحد الأقصى للحجم (بايت)",
+        helpText: "أكبر حجم ملف يقبله الرفع، بالبايت. لمعاملات الملفات والصور فقط."
       },
       "params.reference": {
-        label: "الكائن المُشار إليه"
+        label: "الكائن المُشار إليه",
+        helpText: "الكائن الذي يختار منه معامل البحث سجلّه."
       },
       "params.defaultFromRow": {
-        label: "القيمة الافتراضية من الصف"
+        label: "القيمة الافتراضية من الصف",
+        helpText: "يملأ هذا الإدخال مسبقًا من الحقل نفسه في السجل الذي يعمل عليه الإجراء."
       },
       "params.carryOver": {
-        label: "الترحيل"
+        label: "الترحيل",
+        helpText: "يرسل قيمة السجل كما هي: تُعرض للقراءة فقط ولا تُحرَّر وتُرسل دائمًا. يتطلب «القيمة الافتراضية من الصف»."
       },
       "params.visible": {
         label: "مرئي عندما"
       },
       "params.requiresFeature": {
-        label: "يتطلب الميزة"
+        label: "يتطلب الميزة",
+        helpText: "يُظهر هذا الإدخال فقط عند تشغيل ميزة تسجيل الدخول المحددة."
       },
       operation: {
         label: "العملية",
@@ -3003,7 +3002,8 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "القيم"
       },
       "blocks.runtimeFilter": {
-        label: "عامل تصفية وقت التشغيل"
+        label: "عامل تصفية وقت التشغيل",
+        helpText: "يضيّق الصفوف التي تعرضها هذه الكتلة، إضافةً إلى مصدر بياناتها."
       },
       "blocks.order": {
         label: "الترتيب"
@@ -3132,10 +3132,12 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "النوع"
       },
       "dimensions.dateGranularity": {
-        label: "دقة التاريخ"
+        label: "دقة التاريخ",
+        helpText: "لحقل التاريخ: الفترة التي تُجمَّع بها الصفوف، مثل اليوم أو الشهر أو السنة."
       },
       "dimensions.nullLabel": {
-        label: "تسمية القيمة الفارغة"
+        label: "تسمية القيمة الفارغة",
+        helpText: "الاسم المعروض لمجموعة السجلات التي لا قيمة لها هنا."
       },
       "dimensions.synonyms": {
         label: "المرادفات",
@@ -3162,22 +3164,27 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "الحقل"
       },
       "measures.filter": {
-        label: "عامل التصفية"
+        label: "عامل التصفية",
+        helpText: "يحسب فقط السجلات التي تطابق عامل التصفية هذا."
       },
       "measures.format": {
-        label: "التنسيق"
+        label: "التنسيق",
+        helpText: "تنسيق الرقم، مثل 0,0.00 أو 0.0%. يأخذ المبلغ رمزه من «العملة»."
       },
       "measures.currency": {
         label: "العملة"
       },
       "measures.polarity": {
-        label: "القطبية"
+        label: "القطبية",
+        helpText: "هل الارتفاع خبر جيد (أخضر) أم خبر سيئ (أحمر) أم لا هذا ولا ذاك."
       },
       "measures.derived": {
-        label: "مشتق من"
+        label: "مشتق من",
+        helpText: "يجمع مقاييس أخرى من مجموعة البيانات هذه، مثل النسبة بين اثنين، بدلًا من تجميع حقل."
       },
       "measures.duration": {
-        label: "المدة"
+        label: "المدة",
+        helpText: "يقيس الوقت بين حقلي تاريخ ووقت في كل سجل."
       },
       "measures.synonyms": {
         label: "المرادفات",
@@ -3245,16 +3252,19 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "الموضع على لوحة الرسم"
       },
       "nodes.timeoutMs": {
-        label: "المهلة (مللي ثانية)"
+        label: "المهلة (مللي ثانية)",
+        helpText: "يوقف هذه الخطوة إذا استغرقت أكثر من هذا العدد من المللي ثانية."
       },
       "nodes.inputSchema": {
         label: "مخطط الإدخال"
       },
       "nodes.waitEventConfig": {
-        label: "حدث الانتظار"
+        label: "حدث الانتظار",
+        helpText: "ما الذي يستأنف خطوة الانتظار: حدث أو مؤقّت. مطلوب في خطوة الانتظار."
       },
       "nodes.boundaryConfig": {
-        label: "الحدث الحدّي"
+        label: "الحدث الحدّي",
+        helpText: "الخطوة التي يراقبها هذا الحدث وما الذي يطلقه. مطلوب في حدث الحدود."
       },
       edges: {
         label: "الحواف",
@@ -3270,16 +3280,19 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "إلى العقدة"
       },
       "edges.condition": {
-        label: "الشرط"
+        label: "الشرط",
+        helpText: "يسلك هذا المسار فقط عندما يكون الشرط صحيحًا."
       },
       "edges.type": {
-        label: "نوع الاتصال"
+        label: "نوع الاتصال",
+        helpText: "مسار عادي، أو مسار خطأ، أو مسار شرطي، أو حلقة رجوع إلى خطوة سابقة."
       },
       "edges.label": {
         label: "التسمية"
       },
       "edges.isDefault": {
-        label: "المسار الافتراضي"
+        label: "المسار الافتراضي",
+        helpText: "يسلك هذا المسار فقط عندما لا يطابق أي مسار شرطي من الخطوة نفسها."
       },
       variables: {
         label: "المتغيرات",
@@ -3292,16 +3305,20 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "النوع"
       },
       "variables.isInput": {
-        label: "إدخال"
+        label: "إدخال",
+        helpText: "يمكن لمن يبدأ التدفق تمرير قيمة لهذا المتغير."
       },
       "variables.isOutput": {
-        label: "إخراج"
+        label: "إخراج",
+        helpText: "يعيد التدفق قيمة هذا المتغير عند انتهائه."
       },
       "variables.defaultValue": {
-        label: "القيمة الافتراضية"
+        label: "القيمة الافتراضية",
+        helpText: "القيمة المستخدمة عندما يبدأ التدفق دون قيمة لهذا المتغير."
       },
       "variables.objectName": {
-        label: "كائن السجل"
+        label: "كائن السجل",
+        helpText: "يجعل هذا الإدخال سجلًا: قيمته معرّف سجل واحد من هذا الكائن. للمدخلات فقط."
       },
       status: {
         label: "الحالة",

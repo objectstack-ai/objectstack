@@ -54,6 +54,7 @@ import {
   type BundledRead,
   type BundledReads,
 } from './bundledReads.js';
+import { recordPagesOf } from './recordPagesRead.js';
 
 // `MetadataTypeStatus` is `@object-ui/react`'s, the one authority: the status
 // `MetadataContextValue.getTypeStatus` returns is the same four words this
@@ -768,12 +769,12 @@ const declaredInlineMode = (value: unknown): 'grid' | 'form' | undefined =>
  * `master_detail` FK not declaring `relatedList: false`, objectstack#41413). That is the same
  * test that puts its table into the record page's body, so the record page,
  * its forms and the record page's edit state carry the same tables.
- * `inlineEdit` on the FK no longer pulls a child in by itself: it only picks
- * the form factor (`'grid'` / `'form'`; absent, or anything else, is
- * `'grid'` — ruling Q2 of 7732150933 on objectstack#41407).
+ * The form factor never pulls a child in by itself: it only picks
+ * `'grid'` / `'form'` (absent, or anything else, is `'grid'` — ruling Q2 of
+ * 7732150933 on objectstack#41407).
  *
- * objectstack#41561 — a relationship that authors `inlineColumns` keeps them
- * as the grid's `columns`, exactly as authored. When the resolved mode is
+ * objectstack#41561 — a placement that authors `formColumns` keeps them as
+ * the grid's `columns`, exactly as authored. When the resolved mode is
  * `'grid'` its entry also carries the child's row-form fields
  * (`@objectstack/spec`'s `deriveInlineRowFormFields`, the rule
  * `deriveFormFields` reads). The renderer keeps an authored entry's own
@@ -785,9 +786,11 @@ const declaredInlineMode = (value: unknown): 'grid' | 'form' | undefined =>
  *
  * objectstack#41414 (ruling 7732150933 Q4/Q5) — the grid's layout is the
  * placement's: the placing group's `formColumns`, `inlineEdit` and
- * `amountField` win over the FK's `inlineColumns`, `inlineEdit` and
- * `inlineAmountField`, each key on its own; a key the group leaves out falls
- * back to the FK's, as before.
+ * `amountField` are the only place they are read. The FK's `inlineColumns`,
+ * `inlineEdit` and `inlineAmountField` were retired in spec 19.1.0 (the
+ * ADR-0087 conversion `field-inline-grid-keys-to-placing-group` moved each
+ * onto this group); a key the group leaves out takes the default: derived
+ * columns, the grid, no total.
  */
 export function attachInlineSubforms(objects: any[]): any[] {
   if (!objects?.length) return objects;
@@ -823,30 +826,29 @@ export function attachInlineSubforms(objects: any[]): any[] {
       // the form as the collection's `initialRows` (read on create only).
       const initialRows = placingGroupInitialRows(group);
       // Resolve the inline-edit form factor (grid vs per-row form) from the
-      // declared value: the placing group's `inlineEdit`, else the FK's
-      // (objectstack#41414); absent = 'grid' (ruling Q2 of 7732150933 on
-      // objectstack#41407). It is never inferred from the child's shape.
+      // declared value: the placing group's `inlineEdit` (objectstack#41414);
+      // absent = 'grid' (ruling Q2 of 7732150933 on objectstack#41407). It is
+      // never inferred from the child's shape.
       const inlineMode = resolveInlineMode(
         child,
-        declaredInlineMode(group?.inlineEdit) ?? declaredInlineMode(d.inlineEdit),
+        declaredInlineMode(group?.inlineEdit),
         { relationshipField: fname },
       );
       // objectstack#41414 — the entry columns and the totals column: the
-      // placing group's `formColumns` / `amountField` win over the FK's
-      // `inlineColumns` / `inlineAmountField`.
+      // placing group's `formColumns` / `amountField`.
       const columns = Array.isArray(group?.formColumns) && group.formColumns.length > 0
         ? group.formColumns
-        : Array.isArray(d.inlineColumns) ? d.inlineColumns : undefined;
+        : undefined;
       const amountField = typeof group?.amountField === 'string' && group.amountField
         ? group.amountField
-        : typeof d.inlineAmountField === 'string' ? d.inlineAmountField : undefined;
+        : undefined;
       (inlineByParent[parent] ||= []).push({
         childObject: child.name,
         relationshipField: fname,
         inlineMode,
         ...(d.inlineTitle ? { title: d.inlineTitle } : {}),
-        // objectstack#41561 — authored columns (the group's `formColumns`, else
-        // the FK's `inlineColumns`) stay exactly as authored. In
+        // objectstack#41561 — authored columns (the group's `formColumns`)
+        // stay exactly as authored. In
         // 'grid' mode the entry also carries the child's row-form fields,
         // which the renderer derives for no authored entry, so the row form
         // is offered when any row-form field is missing from the grid's
@@ -2256,6 +2258,26 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
     [getEntry, peekBundle, readType],
   );
 
+  // objectstack#42128 — see `MetadataContextValue.readRecordPages`; the order
+  // of its answers is `recordPagesRead.ts`'s. A bundle reloading after a
+  // refresh pulse answers with the items it last answered when they hold the
+  // object, as `viewsForObjects` does, so the pulse never unsettles a route.
+  const readRecordPages = useCallback(
+    (objectName: string) => {
+      const peek = peekBundle();
+      const answered = peek?.status === 'pending' ? answeredBundleRef.current : null;
+      const listed = getEntry('page');
+      return recordPagesOf(objectName, {
+        bundle: peek?.status === 'ready' ? peek.items : answered?.get('object')?.has(objectName) ? answered : null,
+        bundlePending: !!peek && peek.status !== 'ready',
+        listInHand: listed.status === 'ready' || (listed.status === 'loading' && listed.answered) ? listed.items : null,
+        readList: () => ({ pages: readType('page'), settled: typeAnswered(getEntry('page')) }),
+        bundledDocument: (entry) => (bundledHit(entry) as { value: unknown }).value,
+      });
+    },
+    [getEntry, peekBundle, readType],
+  );
+
   // objectui#12811 — see `MetadataContextValue.readObjectScope`. Reading it
   // starts what it needs and nothing more: the package list once, and a name
   // by name only after that list has answered without it. When the whole
@@ -2532,6 +2554,7 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
       getItem,
       getItemsByType,
       readObjectScope,
+      readRecordPages,
       // Pure read — must NOT kick a fetch, so render-phase status checks
       // can't recurse into ensureType.
       // objectstack#28645 — the registry answers once its views have too
@@ -2546,7 +2569,7 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
     };
 
     return base;
-  }, [version, initialLoading, initialError, ensureType, getItem, getEntry, refresh, invalidate, readType, readObjectScope]);
+  }, [version, initialLoading, initialError, ensureType, getItem, getEntry, refresh, invalidate, readType, readObjectScope, readRecordPages]);
   // The store answers what this render answers (objectstack#37903).
   store.setValue(value);
 

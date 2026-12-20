@@ -63,6 +63,8 @@ import { isOriginGatedType } from './packaged-base-regime.js';
 import { isServedOverrideRowOf, type ServedOverrideRow } from './served-override.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { isOwnPackageItemRow } from './protocol-own-package-item.js';
+import { PERMISSION_SET_ADJUSTMENT_LOCK_REASON, isSetupOnlyPermissionSetAdjustmentType } from './protocol-permission-set-adjustment-judge.js';
+import { POSITION_ADJUSTMENT_LOCK_REASON, isSetupOnlyPositionAdjustmentType } from './protocol-position-adjustment-judge.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
 import { servesSealedOverrideRow } from './protocol-package-bindings.js';
 import { isCodeArtifactBody } from '@objectstack/metadata-core';
@@ -114,7 +116,16 @@ export function servedLockState(
     // save and a delete addressed to that package get; a read naming no
     // package reports the name-wide verdicts, as before.
     const address = typeof readPackageId === 'string' && readPackageId !== '' ? { packageId: readPackageId } : {};
-    const editable = evaluateLockForWrite(itemLock.lock) === null
+    // [ADR-0168 D3.3] An app permission set's adjustment: every generic door
+    // refuses a change of the row, so the read says so, with Setup as the
+    // reason (`protocol-permission-set-adjustment-judge.ts`).
+    // [ADR-0168 D3.2] …and an app position's adjustment, the same way
+    // (`protocol-position-adjustment-judge.ts`).
+    const setupOnlyReason = isSetupOnlyPermissionSetAdjustmentType(canonicalMetaType(type))
+        ? PERMISSION_SET_ADJUSTMENT_LOCK_REASON
+        : isSetupOnlyPositionAdjustmentType(canonicalMetaType(type)) ? POSITION_ADJUSTMENT_LOCK_REASON : undefined;
+    const setupOnly = setupOnlyReason !== undefined;
+    const editable = !setupOnly && evaluateLockForWrite(itemLock.lock) === null
         && this.packagedBaseRefusal({ type, name, operation: 'save', ...address }) === null;
     // [ADR-0150 D2, #41347] …and the delete door judges the ROW it removes:
     // a stored row at that address whose body declares `overrides` is a
@@ -132,7 +143,7 @@ export function servedLockState(
         && addressRow.package_id === address.packageId
         && !isOwnPackageItemRow(this.engine, type, name, addressRow);
     const removalRefusal = this.packagedBaseRefusal({ type, name, operation: 'delete', ...(removesCustomizationRow ? {} : address) });
-    const deletable = evaluateLockForDelete(itemLock.lock) === null
+    const deletable = !setupOnly && evaluateLockForDelete(itemLock.lock) === null
         && (removalRefusal === null || (storedRowServed && isOriginGatedType(type)));
     const lock = MetadataLockSchema.options.find((state) =>
         (evaluateLockForWrite(state) === null) === editable
@@ -147,7 +158,7 @@ export function servedLockState(
     }
     return {
         lock,
-        lockReason: itemLock.lockReason,
+        lockReason: itemLock.lockReason ?? setupOnlyReason,
         lockSource: itemLock.lockSource,
         lockDocsUrl: itemLock.lockDocsUrl,
         provenance,

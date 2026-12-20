@@ -159,6 +159,10 @@ vi.mock('@object-ui/fields', async (importOriginal) => {
 });
 
 import { RecordDetailView } from './RecordDetailView';
+// The record page's permission reads load this evaluator through a dynamic
+// import (`evalPermissionsLoader`). Loaded here, at module top, so its first
+// load is paid during collection and never inside a case's clocked window.
+import '@objectstack/formula/eval-permissions';
 
 const OBJECT = 'os_7190_task';
 const REF = 'os_7190_person';
@@ -281,9 +285,23 @@ function tree(ds: any, objects: any[], pages: any[] = []) {
 }
 
 /**
+ * The hint an inline-editable strip chip carries as its `title`
+ * (`detail.editInlineHint`). `HeaderHighlight` draws it, and wires the chip's
+ * `onDoubleClick`, only while the field can be edited inline.
+ */
+const EDIT_INLINE_HINT = 'Double-click to edit';
+
+/**
  * Load the record page and enter inline edit off the `region` field. The strip
  * and the details body share ONE inline-edit session, so entering it anywhere
  * puts both surfaces into edit mode.
+ *
+ * The record draws BEFORE the page may edit it: the session's `canEdit` stays
+ * false while the record's write and approval reads are still answering, and a
+ * chip that cannot be edited yet has no `onDoubleClick` at all. A double-click
+ * sent in that window does nothing, and no wait afterwards brings the editor.
+ * So this waits for the chip to say it is editable (the hint above), and
+ * double-clicks that chip.
  */
 async function openInlineEdit(
   fields: Fields,
@@ -293,7 +311,12 @@ async function openInlineEdit(
   const ds = makeDataSource(fields, record);
   const { container } = render(tree(ds, objectsWith(fields, highlightFields), [stripPage(highlightFields)]));
   await screen.findByText('Task one');
-  fireEvent.doubleClick(screen.getByText('emea'));
+  const regionChip = await waitFor(() => {
+    const chip = screen.getByText('emea').closest<HTMLElement>(`[title="${EDIT_INLINE_HINT}"]`);
+    expect(chip, 'the region chip is not inline-editable yet').toBeTruthy();
+    return chip!;
+  });
+  fireEvent.doubleClick(regionChip);
   await waitFor(() => {
     expect(regionInput(container)).toBeTruthy();
   });

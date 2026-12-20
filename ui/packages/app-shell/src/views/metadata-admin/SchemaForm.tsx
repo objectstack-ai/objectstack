@@ -241,6 +241,16 @@ const KNOWN_PASSTHROUGH_WIDGETS = new Set<string>([
 ]);
 
 /**
+ * The name {@link inferWidget} gives every `type: 'object'` schema by shape
+ * alone. No widget registers it: it names the engine's own nested form, so an
+ * object that has no properties to draw (a map of free values, such as a
+ * navigation entry's `params`) falls to a plain JSON box, never to the
+ * announced "no custom renderer" fallback, which is for a widget name an author
+ * wrote (objectstack#41740).
+ */
+const INFERRED_OBJECT_WIDGET = 'object-fields';
+
+/**
  * A union member that is ITSELF nothing but a union — no `type`, no
  * `properties`, just `oneOf` / `anyOf`. Such a member accepts exactly what its
  * own members accept, so {@link unionMembers} lists those in its place.
@@ -607,7 +617,7 @@ function inferWidget(
     if (type === 'array' && schema.items?.type === 'object') return 'master-detail';
     
     // Object → object-fields
-    if (type === 'object') return 'object-fields';
+    if (type === 'object') return INFERRED_OBJECT_WIDGET;
     
     // Boolean → switch
     if (type === 'boolean') return 'switch';
@@ -1002,7 +1012,9 @@ export function resolveFieldFace({
     if (isObjectForm(effective)) return { kind: 'nested-form', effective };
     const rows = objectRowSchema(effective);
     if (rows) return { kind: 'object-rows', effective, itemSchema: rows };
-    if (!KNOWN_PASSTHROUGH_WIDGETS.has(widget)) return { kind: 'raw-json', hint: widget };
+    if (!KNOWN_PASSTHROUGH_WIDGETS.has(widget) && widget !== INFERRED_OBJECT_WIDGET) {
+      return { kind: 'raw-json', hint: widget };
+    }
   }
 
   // 3. The builtin scalar chain. Each of these branches spreads the host id onto
@@ -2189,6 +2201,13 @@ function FieldRow({
   // issue is drawn here — exact ones as their message, deeper ones (below a
   // repeater, a record map, a code widget, or a key the nested form does not
   // render) led by the trail of the rest of the path.
+  //
+  // A composite face descends the same way: its sub-rows are mounted inline,
+  // one per {@link compositeSubFields} entry, so an issue whose next segment
+  // names one is drawn on that sub-row as its message, never on this row with
+  // the sub-field's raw key in a trail. A popover composite mounts its
+  // sub-rows only while the popover is open, so it does not descend: this row
+  // keeps those issues and draws them with their trail.
   const nestedRows =
     face.kind === 'nested-form'
       ? new Set(
@@ -2200,7 +2219,9 @@ function FieldRow({
             hostScope,
           ),
         )
-      : undefined;
+      : compositeDescends(face, fieldSpec)
+        ? new Set(compositeSubFields(fieldSpec, schema).map((f) => normaliseField(f).field))
+        : undefined;
   const { handDown, kept } = splitRowIssues(formIssues ?? [], nestedRows);
   const lines = [
     ...(issues ?? []),
@@ -2298,12 +2319,13 @@ function FieldRow({
       nestedIssues={handDown}
     />
   );
-  // A nested form's rows show their issues exactly when this row does, so an
-  // issue handed down is never hidden while the host row counts as drawing
-  // its head (the inline register): a nested row's focusout bubbles here, and
-  // this row's reveal reaches every nested row (objectstack#35499).
+  // A nested form's rows (or a composite's sub-rows) show their issues exactly
+  // when this row does, so an issue handed down is never hidden while the host
+  // row counts as drawing its head (the inline register): a nested row's
+  // focusout bubbles here, and this row's reveal reaches every nested row
+  // (objectstack#35499).
   const control =
-    face.kind === 'nested-form' ? (
+    nestedRows ? (
       <DeferIssueDisplayContext.Provider value={!showsIssues}>{fieldControl}</DeferIssueDisplayContext.Provider>
     ) : (
       fieldControl
@@ -2491,8 +2513,8 @@ function FieldControl({
    */
   listElement?: boolean;
   /**
-   * The host row's issues a nested-form face draws, paths relative to it
-   * ({@link splitRowIssues}). Every other face ignores it.
+   * The host row's issues a nested-form face (or an inline composite) draws,
+   * paths relative to it ({@link splitRowIssues}). Every other face ignores it.
    */
   nestedIssues?: SchemaFormIssue[];
 }) {
@@ -2527,14 +2549,11 @@ function FieldControl({
   // (all schema.properties / items.properties) so authors don't have to
   // enumerate every sub-property by hand.
   if (face.kind === 'composite') {
-    const fields =
-      fieldSpec?.fields?.length
-        ? fieldSpec.fields
-        : derivePropertyNames(schema);
     return (
       <CompositeField
         value={value}
-        fields={fields}
+        fields={compositeSubFields(fieldSpec, schema)}
+        issues={compositeDescends(face, fieldSpec) ? nestedIssues : undefined}
         schema={schema}
         readOnly={readOnly}
         widgetContext={widgetContext}
@@ -3056,6 +3075,7 @@ export function emptyObjectRefused(schema: JsonSchema | undefined): boolean {
 function CompositeField({
   value,
   fields,
+  issues,
   schema,
   readOnly,
   widgetContext,
@@ -3066,6 +3086,12 @@ function CompositeField({
 }: {
   value: unknown;
   fields: Array<string | FormFieldSpec>;
+  /**
+   * The host row's issues whose next segment names one of these sub-rows, that
+   * prefix trimmed ({@link splitRowIssues}); each sub-row draws the ones its
+   * key heads (objectstack#35499).
+   */
+  issues?: SchemaFormIssue[];
   schema: JsonSchema;
   readOnly?: boolean;
   widgetContext?: WidgetContext;
@@ -3096,6 +3122,7 @@ function CompositeField({
         schema={subSchema}
         value={obj[spec.field]}
         required={Boolean(spec.required)}
+        formIssues={issues?.filter((i) => issuePathHead(i.path) === spec.field)}
         readOnly={readOnly || spec.readonly}
         fieldSpec={spec}
         widgetContext={widgetContext}
@@ -3198,7 +3225,8 @@ function RepeaterField({
    * member declares, and each sub-field's `visibleWhen` evaluated against THIS
    * row's values. A derived sub-field takes its requirement from the row's
    * schema (a required key with no `default`). A sub-field the form enumerated
-   * keeps its own `required` / `helpText`. Neither draws a schema description
+   * keeps its own `required` / `helpText`; on a union row, one that declares no
+   * `required` takes its member's. Neither draws a schema description
    * as help ({@link NoSchemaHelpContext}): that is the spec's developer prose,
    * not author-facing help.
    */
@@ -3207,13 +3235,19 @@ function RepeaterField({
     const rowParent = { ...schema, items: rowItems } as JsonSchema;
     const rowProps = (rowItems.properties ?? {}) as Record<string, JsonSchema>;
     const rowRequired = Array.isArray(rowItems.required) ? (rowItems.required as string[]) : [];
+    const rowRequires = (f: string) => {
+      const node = rowProps[f];
+      return rowRequired.includes(f) && !(node && typeof node === 'object' && 'default' in node);
+    };
+    // A declared child of a UNION row that states no `required` of its own
+    // takes this row's member's (objectstack#41737): members may disagree on a
+    // key (a navigation separator's `id` is optional, every other member's is
+    // required), so no single declared value is true of every row.
     const listed: FormFieldSpec[] = fieldsDeclared
-      ? specs.filter((s) => !unionRows || s.field in rowProps)
-      : derivePropertyNames(rowItems).map((f) => {
-          const node = rowProps[f];
-          const required = rowRequired.includes(f) && !(node && typeof node === 'object' && 'default' in node);
-          return required ? { field: f, required: true } : { field: f };
-        });
+      ? specs
+          .filter((s) => !unionRows || s.field in rowProps)
+          .map((s) => (unionRows && s.required === undefined && rowRequires(s.field) ? { ...s, required: true } : s))
+      : derivePropertyNames(rowItems).map((f) => (rowRequires(f) ? { field: f, required: true } : { field: f }));
     // The discriminator decides every other input the row shows, so it is
     // drawn first rather than after the members' shared inputs.
     const own = disc
@@ -4108,6 +4142,28 @@ function flatFormRowKeys(
         rowGate(readVisibility(props[k] as { visibleWhen?: VisibilityPredicate }), predicateData, hostScope, predicateData[k], props[k]) !==
         'hidden',
     );
+}
+
+/**
+ * The sub-fields a composite face renders a row for: the spec's declared
+ * `fields`, else every property of its schema. One function for the face that
+ * renders the sub-rows and for the host row that hands them their issues
+ * (objectstack#35499), so the two can never disagree.
+ */
+function compositeSubFields(
+  fieldSpec: FormFieldSpec | undefined,
+  schema: JsonSchema | undefined,
+): Array<string | FormFieldSpec> {
+  return fieldSpec?.fields?.length ? fieldSpec.fields : derivePropertyNames(schema);
+}
+
+/**
+ * Whether a composite face draws its sub-rows' issues on those sub-rows: it
+ * does when the sub-rows are mounted inline, and not behind a popover, which
+ * mounts them only while open (objectstack#35499).
+ */
+function compositeDescends(face: FieldFace, fieldSpec: FormFieldSpec | undefined): boolean {
+  return face.kind === 'composite' && fieldSpec?.disclosure !== 'popover';
 }
 
 /**

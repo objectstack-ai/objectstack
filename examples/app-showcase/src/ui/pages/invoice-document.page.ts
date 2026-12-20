@@ -62,7 +62,7 @@ export const InvoiceDocumentPage = definePage({
             childObject: 'showcase_invoice_line',
             relationshipField: 'invoice',
             // Each column declares its heading. Unlike the master-detail grid
-            // (`showcase_invoice.lines.inlineColumns`), this block does not
+            // (the `showcase_invoice` `lines` group's `formColumns`), this block does not
             // fill a column from the child field, so an identity-only
             // `{ name }` column prints its raw field name. The labels are the
             // invoice line fields' own. They read in English in every locale:

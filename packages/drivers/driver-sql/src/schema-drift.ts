@@ -266,6 +266,25 @@ export type DriftOp =
    */
   | { type: 'manual_widen_varchar_to_text'; table: string; column: string; to: 'text'; from: string }
   /**
+   * REPORT ONLY (#41874). A MySQL-family table created before the exact text
+   * collation: its default or some text columns still fold case, accents or
+   * trailing spaces (`mysql-text-collation-drift.ts` reads it and builds the
+   * one `ALTER TABLE` that converts it, shown in the finding's message).
+   * One op per TABLE, because that one statement converts it whole; `column`
+   * is the first drifting column (empty when only the table default
+   * drifts), kept so renderers keyed on it keep working, and `columns`
+   * lists them all.
+   *
+   * ⛔ There is NO reconciler arm, deliberately, as for
+   * `manual_column_type_change`: the rulings (records 7854025657 and
+   * 7868849106, 「只提示,不提供命令」) leave the conversion to the operator,
+   * who runs the shown statement against the database. `applyDriftOpInPlace`
+   * matches no case, so the artifact-pinned boot and `os migrate apply`
+   * report the entry as not applied. `needs_confirm`, so
+   * the artifact-pinned boot warns about it and still starts.
+   */
+  | { type: 'convert_text_collation'; table: string; column: string; to: string; columns: string[] }
+  /**
    * Retire the legacy platform-wide UNIQUE index on a now-tenant-scoped field
    * and put the composite `(tenantField, field)` in its place (#3696). The two
    * names differ, so the reconciler creates before it drops — uniqueness is
@@ -1535,11 +1554,10 @@ export function diffManagedTable(args: {
     // Judged only where `createColumn` would have emitted a literal itself: a
     // token (`NOW()` has its own expression, the app-resolved ones the arm
     // above), an object, a multi-value column (no scalar DEFAULT at all) and a
-    // physical EXPRESSION are left alone, and so is a column with no DEFAULT
-    // under a declared one (on MySQL a TEXT column cannot carry the literal;
-    // since #37320 a fresh one carries the EXPRESSION form, read as an
-    // expression by `physicalDefaultLiteral`, and one an earlier release
-    // created carries no DEFAULT at all).
+    // physical EXPRESSION are left alone. A column with no DEFAULT under a
+    // declared literal is reported (#41905, the arm after the literal one):
+    // `createColumn` gives every scalar column the literal it declares, so a
+    // missing one is a column an earlier declaration built.
     //
     // [#37333] Except on a MySQL TEXT column, whose only DEFAULT is that
     // expression form: `mysqlTextColumnDefault` reads `_utf8mb4\'d\'` as the
@@ -1628,13 +1646,17 @@ export function diffManagedTable(args: {
           }
         }
       }
-      // [#37333] A MySQL TEXT column with no DEFAULT under a declared
-      // literal: one an earlier release created (before #37320 no DEFAULT
-      // reached a TEXT column). An insert that omits the field stores NULL
-      // there, or is refused under NOT NULL, where a new database stores the
-      // declared value. Restating it rewrites no stored row: `safe`.
+      // [#41905] A column with no DEFAULT under a declared literal, on every
+      // dialect: one built while the field declared no default (or, for a
+      // MySQL TEXT column, before #37320 let a DEFAULT reach one — #37333).
+      // An insert that omits the field stores NULL there, or is refused under
+      // NOT NULL, where a new database stores the declared value. Restating
+      // it rewrites no stored row: `safe`. Census (#41905 §2, every dialect
+      // cell): `createColumn` gives every scalar column the literal its field
+      // declares — the multi-value JSON column (excluded here) is the one
+      // column built with none — so a fresh table reports nothing.
       if (
-        mysqlText && physical.kind === 'none' && !multiValue
+        physical.kind === 'none' && !multiValue
         && (typeof dv === 'string' || typeof dv === 'number' || typeof dv === 'boolean') && !isRuntimeDefaultValue(dv)
       ) {
         out.push({
@@ -1648,8 +1670,8 @@ export function diffManagedTable(args: {
           category: 'safe',
           op: { type: 'set_column_default', table, column: fieldName },
           message:
-            `${table}.${fieldName}: the field declares the default ${quoteDefaultForMessage(String(dv))}, but the TEXT ` +
-            `column carries no DEFAULT — every insert that omits the field stores NULL here (or is refused, on a NOT ` +
+            `${table}.${fieldName}: the field declares the default ${quoteDefaultForMessage(String(dv))}, but the ` +
+            `${mysqlText ? 'TEXT ' : ''}column carries no DEFAULT — every insert that omits the field stores NULL here (or is refused, on a NOT ` +
             `NULL column), where a new database stores the declared value. Restating the default is non-destructive ` +
             `and rewrites no stored row. ${SAFE_COLUMN_REMEDY}`,
         });

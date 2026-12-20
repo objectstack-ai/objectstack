@@ -116,13 +116,14 @@ import type { ObjectMasterDetailFormProps } from '@objectstack/spec/ui';
  *   the per-row expand form's field names (broader than `columns`: rich types
  *   included), derived likewise.
  * - `inlineMode`: `grid` = editable cells, `form` = read-only list + per-row
- *   full form; resolved from the relationship's `inlineEdit` when omitted,
- *   and `'grid'` when that is absent too (never picked from the child's shape).
+ *   full form; resolved from the parent field group that places the child
+ *   (`fieldGroups[].inlineEdit`) when omitted, and `'grid'` when that is
+ *   absent too (never picked from the child's shape).
  * - `amountField` is the CHILD column summed, and reaches the grid as its
  *   `totalField`; `totalField` is the PARENT field the sum is saved to, and is
  *   not forwarded to the grid. The sum saved to `totalField` is taken from the
- *   resolved `amountField` alone (authored, else the relationship's
- *   `inlineAmountField`): no column is summed for its name, and the spec
+ *   resolved `amountField` alone (authored, else the placing field group's
+ *   `amountField`): no column is summed for its name, and the spec
  *   refuses an entry that names `totalField` without `amountField`
  *   (objectstack#41466).
  * - `title` heads the collection's section; unset, the label of the parent
@@ -712,13 +713,19 @@ interface HeaderRecordFeed {
    * (objectstack#41075, `collectionHeading.ts`). `undefined` until then.
    */
   objectFieldGroups: unknown;
+  /**
+   * The header's own `getObjectSchema(objectName)` answer, once it asked
+   * (objectstack#41414): the collections' resolution reads the parent's field
+   * groups off it instead of asking a second time.
+   */
+  objectSchemaAnswer: Promise<unknown> | undefined;
   /** Bumped per header record read started, so only the newest answer lands. */
   seq: number;
   listeners: Set<(landed: 'record' | 'objectFields') => void>;
 }
 
 function createHeaderRecordFeed(opening: Record<string, unknown>): HeaderRecordFeed {
-  return { record: opening, objectFields: null, objectHandLock: undefined, objectClosedStates: undefined, objectFieldGroups: undefined, seq: 0, listeners: new Set() };
+  return { record: opening, objectFields: null, objectHandLock: undefined, objectClosedStates: undefined, objectFieldGroups: undefined, objectSchemaAnswer: undefined, seq: 0, listeners: new Set() };
 }
 
 /**
@@ -773,6 +780,7 @@ function observeHeaderReads(
           wrapped = (...args: unknown[]) => {
             const answer = call(args);
             if (args[0] === objectName) {
+              feed.objectSchemaAnswer = Promise.resolve(answer);
               observe(answer, (objectSchema) => {
                 const served = objectSchema as {
                   fields?: Record<string, unknown>;
@@ -1590,6 +1598,21 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
     if (!dataSource || typeof (dataSource as any).getObjectSchema !== 'function') return;
     let cancelled = false;
     (async () => {
+      // objectstack#41414 — the parent's own field groups: the group that
+      // places a child answers its form factor and totals column where the
+      // entry sets neither (the child FK's `inlineEdit` / `inlineAmountField`
+      // were retired in spec 19.1.0). Read off the header form's own schema
+      // read when it has asked (it renders first, so it usually has), else
+      // asked here; a parent schema that fails to load leaves every entry on
+      // its own keys.
+      let parentFieldGroups: unknown;
+      try {
+        const asked = headerReadRef.current?.feed.objectSchemaAnswer;
+        const parent = (await (asked ?? dataSource.getObjectSchema(schema.objectName))) as { fieldGroups?: unknown } | null | undefined;
+        parentFieldGroups = parent?.fieldGroups;
+      } catch {
+        parentFieldGroups = undefined;
+      }
       const out = await Promise.all(
         baseEntries.map(async (entry): Promise<DetailEntry> => {
           const d = entry.config;
@@ -1659,7 +1682,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
             // `columns`, `deriveDetail` keeps them: its `columns` is
             // `hydrateColumns(d.columns, childSchema)`. The amount column is
             // not picked from that set: it is an authored `amountField`, else
-            // the FK's declared `inlineAmountField`, else none (no total
+            // the placing group's `amountField`, else none (no total
             // line). The sort field is the derived one, full
             // stop: there is no authored override to weigh it against
             // (objectui#11070 round 9).
@@ -1667,6 +1690,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
               relationshipField: d.relationshipField,
               columns: d.columns,
               amountField: d.amountField,
+              parentFieldGroups,
             };
             const derived = deriveDetail(d.childObject, childSchema, schema.objectName, {
               booleanLabel: booleanLabelRef.current,
@@ -1683,7 +1707,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
             // their exact column set / order / labels (don't re-derive columns),
             // and their own `formFields` / `inlineMode`. The sort field and the
             // amount field are still taken from the derivation: a child whose
-            // relationship declares `inlineColumns` lands here, and nothing
+            // placing group declares `formColumns` lands here, and nothing
             // else supplies them (the spec has no inline sort-field key), so
             // skipping them lost the drag-reorder `position` and the running
             // total (objectui#11144).

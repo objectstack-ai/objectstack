@@ -10,7 +10,14 @@
  * pure edits of `permissionSetsModel.ts`. Without `onChange` it is read-only.
  * The tabs hold no data reads of their own beyond the registries they label
  * from (objects, capabilities, apps), so Studio's set editor can mount the
- * same tabs over its own draft (epic objectstack#41276, #41283).
+ * same tabs over its own draft (epic objectstack#41276, #41283). The one
+ * exception is asked only in 「调整」 mode: the object tab reads whether the
+ * server enforces the hierarchy depths (`useHierarchyScopesEnforced`).
+ *
+ * objectstack#41801 — an app's set passes `adjust`: changed cells are framed
+ * with the app's value and, in 「调整」 mode, offer 「恢复」; edits stay within
+ * what the adjustment door accepts (nothing the app names is taken out, no
+ * platform object added, only enforced scope depths, rules read-only).
  */
 
 import * as React from 'react';
@@ -35,6 +42,7 @@ import {
 } from '@object-ui/components';
 import { useCapabilityDescription, useCapabilityLabel } from '@object-ui/fields';
 import { ChevronDown, ChevronRight } from 'lucide-react';
+import { hasPlatformObjectPrefix } from '@objectstack/spec/browser-safe';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import type { PositionSource } from '../positions/positionsModel.js';
 import { ConfirmWriteDialog } from '../positions/ConfirmWriteDialog.js';
@@ -68,11 +76,25 @@ import {
   type SimpleRule,
 } from './permissionSetsModel.js';
 import { useObjectLabels } from './permissionSetsUi.js';
+import {
+  appCarriesField,
+  appNamesTab,
+  appSetsScope,
+  rowMarkOf,
+  scopeChoicesOf,
+  withCellRestored,
+  withFieldCells,
+  withRowRestored,
+} from './permissionSetAdjustment.js';
+import { MarkedCell, RowMarkLine, type AdjustView } from './permissionSetAdjustmentUi.js';
+import { useHierarchyScopesEnforced } from './useHierarchyScopesEnforced.js';
 
 export interface EditorTabProps {
   definition: SetDefinition;
   /** The next definition after an edit; absent: the tab is read-only. */
   onChange?: (next: SetDefinition) => void;
+  /** objectstack#41801 — an app's set: its marks, and the rules of an adjustment while editing. */
+  adjust?: AdjustView;
 }
 
 const SELECT_CLASS = 'h-8 rounded-md border border-input bg-background px-1.5 text-xs disabled:opacity-70';
@@ -113,12 +135,18 @@ function ScopeSelect({
   onChange,
   c,
   testId,
+  choices = RECORD_SCOPES,
+  offerDefault = true,
 }: {
   value: unknown;
   disabled: boolean;
   onChange: (scope: RecordScope | undefined) => void;
   c: PermissionSetsC;
   testId: string;
+  /** The depths offered (an adjustment offers only the enforced ones, risk R12). */
+  choices?: readonly RecordScope[];
+  /** Whether 「按对象默认」 is offered (not for a scope the app's set sets). */
+  offerDefault?: boolean;
 }) {
   return (
     <select
@@ -128,8 +156,8 @@ function ScopeSelect({
       onChange={(e) => onChange(e.target.value ? (e.target.value as RecordScope) : undefined)}
       data-testid={testId}
     >
-      <option value="">{c('scope.default')}</option>
-      {RECORD_SCOPES.map((s) => (
+      {(offerDefault || typeof value !== 'string') && <option value="">{c('scope.default')}</option>}
+      {choices.map((s) => (
         <option key={s} value={s}>
           {c(`scope.${s}` as PermissionSetsCopyKey)}
         </option>
@@ -142,10 +170,12 @@ function FieldRows({
   definition,
   object,
   onChange,
+  adjust,
 }: {
   definition: SetDefinition;
   object: string;
   onChange?: (next: SetDefinition) => void;
+  adjust?: AdjustView;
 }) {
   const { c } = usePermissionSetsCopy();
   const fields = useObjectFields(object);
@@ -153,7 +183,11 @@ function FieldRows({
   const labelOf = (f: string) => fields.find((x) => x.name === f)?.label ?? f;
   const unrestricted = fields.filter((f) => !rows.has(f.name));
   const [picking, setPicking] = React.useState(false);
-  const edit = (field: string, access: 'edit' | 'read' | 'none') => onChange?.(withFieldAccess(definition, object, field, access));
+  const app = adjust?.editing ? adjust.app : null;
+  const edit = (field: string, access: 'edit' | 'read' | 'none') =>
+    onChange?.(app ? withFieldCells(definition, app, object, field, access) : withFieldAccess(definition, object, field, access));
+  const restore = (field: string, cell: 'readable' | 'editable') =>
+    app && onChange?.(withCellRestored(definition, app, 'field', `${object}.${field}`, cell));
   return (
     <div className="space-y-2 py-1 pl-4" data-testid="permission-set-field-rows">
       <table className="w-full max-w-lg text-xs">
@@ -180,28 +214,44 @@ function FieldRows({
           ) : (
             [...rows.entries()].map(([field, row]) => (
               <tr key={field} data-field={field}>
-                <td className="py-1">{labelOf(field)}</td>
-                <td className="text-center">
-                  <Checkbox
-                    checked={row.readable}
-                    disabled={!onChange}
-                    aria-label={`${labelOf(field)} ${c('obj.fieldReadable')}`}
-                    onCheckedChange={(v) => edit(field, v === true ? (row.editable ? 'edit' : 'read') : 'none')}
-                  />
+                <td className="py-1">
+                  {labelOf(field)}
+                  {adjust && (
+                    <RowMarkLine
+                      mark={rowMarkOf(adjust.marks, 'field', `${object}.${field}`)}
+                      editing={!!app && !!onChange}
+                      onRestore={() => app && onChange?.(withRowRestored(definition, app, 'field', `${object}.${field}`))}
+                    />
+                  )}
                 </td>
                 <td className="text-center">
-                  <Checkbox
-                    checked={row.editable}
-                    disabled={!onChange}
-                    aria-label={`${labelOf(field)} ${c('obj.fieldEditable')}`}
-                    onCheckedChange={(v) => edit(field, v === true ? 'edit' : row.readable ? 'read' : 'none')}
-                  />
+                  <MarkedCell adjust={adjust} kind="field" target={`${object}.${field}`} cell="readable" onRestore={() => restore(field, 'readable')}>
+                    <Checkbox
+                      checked={row.readable}
+                      disabled={!onChange}
+                      aria-label={`${labelOf(field)} ${c('obj.fieldReadable')}`}
+                      onCheckedChange={(v) => edit(field, v === true ? (row.editable ? 'edit' : 'read') : 'none')}
+                    />
+                  </MarkedCell>
+                </td>
+                <td className="text-center">
+                  <MarkedCell adjust={adjust} kind="field" target={`${object}.${field}`} cell="editable" onRestore={() => restore(field, 'editable')}>
+                    <Checkbox
+                      checked={row.editable}
+                      disabled={!onChange}
+                      aria-label={`${labelOf(field)} ${c('obj.fieldEditable')}`}
+                      onCheckedChange={(v) => edit(field, v === true ? 'edit' : row.readable ? 'read' : 'none')}
+                    />
+                  </MarkedCell>
                 </td>
                 {onChange && (
                   <td className="text-right">
-                    <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => edit(field, 'edit')}>
-                      {c('obj.fieldRemove')}
-                    </Button>
+                    {/* A field entry the app's set names is restored, never taken out (the door refuses it). */}
+                    {!(app && appCarriesField(app, object, field)) && (
+                      <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => edit(field, 'edit')}>
+                        {c('obj.fieldRemove')}
+                      </Button>
+                    )}
                   </td>
                 )}
               </tr>
@@ -257,16 +307,42 @@ export function ObjectPermissionsTab({
   onChange,
   offerObject,
   addObjectHint,
+  adjust,
 }: EditorTabProps & Pick<EditorTabNarrowing, 'offerObject' | 'addObjectHint'>): React.ReactElement {
   const { c } = usePermissionSetsCopy();
   const { label, objects } = useObjectLabels();
   const [open, setOpen] = React.useState<string | null>(null);
   const [adding, setAdding] = React.useState(false);
+  const [search, setSearch] = React.useState('');
   const rows = objectGrantsOf(definition);
   const ro = !onChange;
+  const app = adjust?.editing ? adjust.app : null;
+  // ADR-0168 R12: the hierarchy depths are offered only once the server says they are enforced.
+  const hierarchyEnforced = useHierarchyScopesEnforced(app !== null);
   const columns: ObjectFlag[] = [...OBJECT_FLAG_COLUMNS];
-  const candidates = objects.filter((o) => !rows.some(([name]) => name === o.name) && (!offerObject || offerObject(o.name)));
+  // An adjustment may not add a platform object or the all-objects entry (the door refuses both).
+  const candidates = objects.filter(
+    (o) =>
+      !rows.some(([name]) => name === o.name) &&
+      (!offerObject || offerObject(o.name)) &&
+      (!app || (o.name !== '*' && !hasPlatformObjectPrefix(o.name))),
+  );
+  const needle = search.trim().toLowerCase();
+  const found = app ? candidates.filter((o) => !needle || o.label.toLowerCase().includes(needle) || o.name.toLowerCase().includes(needle)) : candidates;
   const flag = (object: string, f: ObjectFlag, on: boolean) => onChange?.(withObjectFlag(definition, object, f, on));
+  const restore = (object: string, cell: string) => app && onChange?.(withCellRestored(definition, app, 'object', object, cell));
+  const scopeSelect = (object: string, key: 'readScope' | 'writeScope', value: unknown, testId: string) => (
+    <MarkedCell adjust={adjust} kind="object" target={object} cell={key} onRestore={() => restore(object, key)}>
+      <ScopeSelect
+        value={value}
+        disabled={ro}
+        c={c}
+        testId={testId}
+        {...(app ? { choices: scopeChoicesOf(value, hierarchyEnforced), offerDefault: !appSetsScope(app, object, key) } : {})}
+        onChange={(s) => onChange?.(withObjectScope(definition, object, key, s))}
+      />
+    </MarkedCell>
+  );
 
   return (
     <div className="space-y-2" data-testid="permission-set-objects">
@@ -303,31 +379,36 @@ export function ObjectPermissionsTab({
                 const expanded = open === object;
                 const cell = (f: ObjectFlag) => (
                   <TableCell key={f} className="text-center">
-                    <Checkbox
-                      checked={grant[f] === true}
-                      disabled={ro}
-                      aria-label={`${label(object)} ${c(FLAG_KEY[f])}`}
-                      onCheckedChange={(v) => flag(object, f, v === true)}
-                      data-testid={`permission-set-flag-${f}`}
-                    />
+                    <MarkedCell adjust={adjust} kind="object" target={object} cell={f} onRestore={() => restore(object, f)}>
+                      <Checkbox
+                        checked={grant[f] === true}
+                        disabled={ro}
+                        aria-label={`${label(object)} ${c(FLAG_KEY[f])}`}
+                        onCheckedChange={(v) => flag(object, f, v === true)}
+                        data-testid={`permission-set-flag-${f}`}
+                      />
+                    </MarkedCell>
                   </TableCell>
                 );
                 return (
                   <React.Fragment key={object}>
                     <TableRow data-object={object} data-testid="permission-set-object-row">
-                      <TableCell className="font-medium">{label(object)}</TableCell>
+                      <TableCell className="font-medium">
+                        {label(object)}
+                        {adjust && (
+                          <RowMarkLine
+                            mark={rowMarkOf(adjust.marks, 'object', object)}
+                            editing={!!app && !!onChange}
+                            onRestore={() => app && onChange?.(withRowRestored(definition, app, 'object', object))}
+                          />
+                        )}
+                      </TableCell>
                       {columns.map(cell)}
                       <TableCell>
                         {grant.viewAllRecords ? (
                           <span className="text-muted-foreground">{c('obj.all')}</span>
                         ) : (
-                          <ScopeSelect
-                            value={grant.readScope}
-                            disabled={ro}
-                            c={c}
-                            testId="permission-set-read-scope"
-                            onChange={(s) => onChange?.(withObjectScope(definition, object, 'readScope', s))}
-                          />
+                          scopeSelect(object, 'readScope', grant.readScope, 'permission-set-read-scope')
                         )}
                       </TableCell>
                       <TableCell>
@@ -336,13 +417,7 @@ export function ObjectPermissionsTab({
                         ) : grant.modifyAllRecords ? (
                           <span className="text-muted-foreground">{c('obj.all')}</span>
                         ) : (
-                          <ScopeSelect
-                            value={grant.writeScope}
-                            disabled={ro}
-                            c={c}
-                            testId="permission-set-write-scope"
-                            onChange={(s) => onChange?.(withObjectScope(definition, object, 'writeScope', s))}
-                          />
+                          scopeSelect(object, 'writeScope', grant.writeScope, 'permission-set-write-scope')
                         )}
                       </TableCell>
                       {OBJECT_EXTRA_COLUMNS.map(cell)}
@@ -366,7 +441,7 @@ export function ObjectPermissionsTab({
                     {expanded && (
                       <TableRow>
                         <TableCell colSpan={columns.length + OBJECT_EXTRA_COLUMNS.length + 4}>
-                          <FieldRows definition={definition} object={object} onChange={onChange} />
+                          <FieldRows definition={definition} object={object} onChange={onChange} adjust={adjust} />
                         </TableCell>
                       </TableRow>
                     )}
@@ -377,7 +452,53 @@ export function ObjectPermissionsTab({
           </Table>
         </div>
       )}
+      {onChange && app && adding && (
+        <div className="max-w-md space-y-1 rounded-md border p-2" data-testid="permission-set-object-search">
+          <input
+            autoFocus
+            type="search"
+            className="h-8 w-full rounded-md border border-input bg-background px-2 text-sm"
+            placeholder={c('adj.addSearch')}
+            aria-label={c('adj.addSearch')}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            data-testid="permission-set-object-search-input"
+          />
+          {found.length === 0 ? (
+            <p className="px-1 text-xs text-muted-foreground">{c('adj.addNone')}</p>
+          ) : (
+            <ul className="max-h-48 overflow-auto text-sm">
+              {found.slice(0, 50).map((o) => (
+                <li key={o.name}>
+                  <button
+                    type="button"
+                    className="w-full rounded px-2 py-1 text-left hover:bg-muted"
+                    onClick={() => {
+                      onChange(withObject(definition, o.name));
+                      setAdding(false);
+                      setSearch('');
+                    }}
+                    data-testid="permission-set-object-search-option"
+                    data-object={o.name}
+                  >
+                    {o.label}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-muted-foreground" data-testid="permission-set-object-add-hint">
+              {c('adj.addHint')}
+            </span>
+            <Button type="button" size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setAdding(false)}>
+              {c('adj.addCancel')}
+            </Button>
+          </div>
+        </div>
+      )}
       {onChange &&
+        !(app && adding) &&
         (adding ? (
           <select
             autoFocus
@@ -402,7 +523,9 @@ export function ObjectPermissionsTab({
             <Button type="button" size="sm" variant="outline" onClick={() => setAdding(true)} data-testid="permission-set-object-add">
               {c('obj.add')}
             </Button>
-            {addObjectHint && <span className="text-xs text-muted-foreground">{addObjectHint}</span>}
+            {(addObjectHint ?? (app ? c('adj.addHint') : undefined)) && (
+              <span className="text-xs text-muted-foreground">{addObjectHint ?? c('adj.addHint')}</span>
+            )}
           </div>
         ))}
       <p className="text-xs text-muted-foreground">{c('obj.hint')}</p>
@@ -423,6 +546,7 @@ export function SystemFunctionsTab({
   definition,
   onChange,
   capabilities,
+  adjust,
 }: EditorTabProps & { capabilities: readonly CapabilityRow[] }): React.ReactElement {
   const { c } = usePermissionSetsCopy();
   // A platform capability is named and described from the locale pack, any other by its registry entry (objectstack#41608).
@@ -463,13 +587,20 @@ export function SystemFunctionsTab({
                 </div>
                 {cap.description && <div className="text-xs text-muted-foreground">{cap.description}</div>}
               </div>
-              <Switch
-                checked={granted.includes(cap.name)}
-                disabled={!onChange}
-                aria-label={cap.label}
-                onCheckedChange={(v) => onChange?.(withSystemPermission(definition, cap.name, v === true))}
-                data-testid="permission-set-capability-switch"
-              />
+              <MarkedCell
+                adjust={adjust}
+                kind="systemPermission"
+                target={cap.name}
+                onRestore={() => adjust?.editing && onChange?.(withCellRestored(definition, adjust.app, 'systemPermission', cap.name))}
+              >
+                <Switch
+                  checked={granted.includes(cap.name)}
+                  disabled={!onChange}
+                  aria-label={cap.label}
+                  onCheckedChange={(v) => onChange?.(withSystemPermission(definition, cap.name, v === true))}
+                  data-testid="permission-set-capability-switch"
+                />
+              </MarkedCell>
             </div>
           ))}
         </div>
@@ -607,7 +738,7 @@ function RuleDialog({
   );
 }
 
-export function RecordRulesTab({ definition, onChange }: EditorTabProps): React.ReactElement {
+export function RecordRulesTab({ definition, onChange, adjust }: EditorTabProps): React.ReactElement {
   const { c } = usePermissionSetsCopy();
   const { label } = useObjectLabels();
   const rules = recordRulesOf(definition);
@@ -621,6 +752,11 @@ export function RecordRulesTab({ definition, onChange }: EditorTabProps): React.
   return (
     <div className="space-y-2" data-testid="permission-set-rules">
       <p className="text-xs text-muted-foreground">{c('rules.hint')}</p>
+      {adjust?.editing && (
+        <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground" data-testid="permission-set-rules-read-only">
+          {c('adj.rulesReadOnly')}
+        </p>
+      )}
       {rules.length === 0 ? (
         <p className="py-2 text-sm text-muted-foreground">{c('rules.empty')}</p>
       ) : (
@@ -706,6 +842,7 @@ export function AppVisibilityTab({
   definition,
   onChange,
   offerApp,
+  adjust,
 }: EditorTabProps & Pick<EditorTabNarrowing, 'offerApp'>): React.ReactElement {
   const { c } = usePermissionSetsCopy();
   const { items } = useMetadataType('app');
@@ -734,22 +871,32 @@ export function AppVisibilityTab({
                 <TableRow key={a.name} data-app={a.name}>
                   <TableCell>{a.label}</TableCell>
                   <TableCell>
-                    <select
-                      className={cn(SELECT_CLASS, 'h-8 text-sm')}
-                      value={appVisibilityOf(definition, a.name)}
-                      disabled={!onChange}
-                      aria-label={`${a.label} ${c('apps.visibility')}`}
-                      onChange={(e) =>
-                        onChange?.(withAppVisibility(definition, a.name, e.target.value as (typeof APP_VISIBILITY)[number]))
-                      }
-                      data-testid="permission-set-app-visibility"
+                    <MarkedCell
+                      adjust={adjust}
+                      kind="tab"
+                      target={a.name}
+                      onRestore={() => adjust?.editing && onChange?.(withCellRestored(definition, adjust.app, 'tab', a.name))}
                     >
-                      {APP_VISIBILITY.map((v) => (
-                        <option key={v} value={v}>
-                          {c(`apps.${v}` as PermissionSetsCopyKey)}
-                        </option>
-                      ))}
-                    </select>
+                      <select
+                        className={cn(SELECT_CLASS, 'h-8 text-sm')}
+                        value={appVisibilityOf(definition, a.name)}
+                        disabled={!onChange}
+                        aria-label={`${a.label} ${c('apps.visibility')}`}
+                        onChange={(e) =>
+                          onChange?.(withAppVisibility(definition, a.name, e.target.value as (typeof APP_VISIBILITY)[number]))
+                        }
+                        data-testid="permission-set-app-visibility"
+                      >
+                        {APP_VISIBILITY.filter(
+                          // An app visibility the app's set names can be changed in an adjustment, not taken out.
+                          (v) => v !== 'unset' || !adjust?.editing || !appNamesTab(adjust.app, a.name) || appVisibilityOf(definition, a.name) === 'unset',
+                        ).map((v) => (
+                          <option key={v} value={v}>
+                            {c(`apps.${v}` as PermissionSetsCopyKey)}
+                          </option>
+                        ))}
+                      </select>
+                    </MarkedCell>
                   </TableCell>
                 </TableRow>
               ))}

@@ -121,11 +121,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       source: {
         label: "身份来源",
-        help: "该身份的创建方式——idp_provisioned（联合 SSO 即时开通）或 env_native（本地注册 / 应用最终用户）。系统维护，请勿编辑。",
+        help: "该身份的创建方式——idp_provisioned（联合 SSO 即时开通或 SCIM 目录同步开通）、env_native（本地注册、本地密码或应用最终用户），或 idp_pending（在托管环境中添加，正在等待通过托管组织的身份提供商首次登录）。系统维护，请勿编辑。",
         options: {
           idp_provisioned: "IdP 开通",
           env_native: "本地账号",
-          idp_pending: "Pending SSO Sign-In"
+          idp_pending: "待 SSO 首次登录"
         }
       },
       id: {
@@ -190,7 +190,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_user: {
         label: "封禁用户",
-        description: "要封禁该用户吗？封禁后会立即登出，在解除封禁前无法再次登录，其 API 密钥也会被拒绝，OAuth 访问令牌与令牌续期同样被拒绝。解除封禁后这些密钥恢复可用。封禁还会暂停该用户负责的 AI 服务账号、停用其注册的 OAuth 应用并吊销其创建的 SCIM 凭据；解除封禁不会恢复这些。",
+        description: "要封禁该用户吗？封禁后会立即登出且无法登录，封禁期间其 API 密钥、OAuth 访问令牌与令牌续期都会被拒绝。封禁还会暂停该用户负责的 AI 服务账号、停用其注册的 OAuth 应用并吊销其创建的 SCIM 凭据；封禁结束后这些也不会恢复。",
         successMessage: "用户已封禁",
         outcomeMessages: {
           host_deferred: "已在本系统停用；与云端的同步稍后完成"
@@ -431,6 +431,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
             expires_at: "过期时间"
           }
         }
+      },
+      resume_service_account: {
+        label: "恢复 AI 服务账号",
+        confirmText: "恢复该 AI 服务账号？其 API 密钥会立即恢复可用，按账号自己的授权行事。其责任人必须仍是所属组织中的有效成员。",
+        successMessage: "AI 服务账号已恢复"
       },
       update_my_profile: {
         label: "更新资料",
@@ -1145,7 +1150,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       admit_invitation: {
         label: "直接加入组织",
-        confirmText: "适用于已用该邮箱（{{ record.email }}）注册了账号的人。请先确认注册这个账号的就是您邀请的人。确认后，对方按邀请中的角色直接加入本组织，这份邀请标记为已接受。加入后，对方邮箱的验证状态不会改变；重新登录后即可进入组织。如果这个邮箱还没有注册账号，请改用“创建用户”。",
+        confirmText: "适用于已用该邮箱（{{ record.email }}）注册了账号的人。请先确认注册这个账号的就是您邀请的人。确认后，对方按邀请中的角色直接加入本组织，这份邀请标记为已接受。加入后，对方邮箱的验证状态不会改变；重新登录后即可进入组织。如果这个邮箱还没有注册账号，请改为让对方通过邀请链接接受邀请。",
         successMessage: "已将 {{ result.email }} 加入组织。对方重新登录后即可进入。"
       },
       accept_invitation: {

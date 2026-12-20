@@ -339,6 +339,7 @@ const ja = {
     image: {
       upload: "画像をアップロード",
       addMore: "画像を追加",
+      replace: "画像を変更",
       uploading: "アップロード中…",
       imageAlt: "画像 {{index}}",
       crop: "画像 {{index}} を切り抜く",
@@ -1528,6 +1529,8 @@ const ja = {
     editInForm: 'フォームで編集',
     systemActor: "システム",
     impersonatedActor: "{{admin}} が {{user}} として操作",
+    agentActor: "AI 社員 {{agent}}（{{user}} として）",
+    agentRun: "実行 {{run}}",
     unknownUser: "不明",
     back: "戻る",
     edit: "編集",

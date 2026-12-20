@@ -347,6 +347,7 @@ const es = {
     image: {
       upload: "Subir imagen",
       addMore: "Añadir más imágenes",
+      replace: "Reemplazar imagen",
       uploading: "Subiendo…",
       imageAlt: "Imagen {{index}}",
       crop: "Recortar la imagen {{index}}",
@@ -1565,6 +1566,8 @@ const es = {
     editInForm: 'Editar en el formulario',
     systemActor: "Sistema",
     impersonatedActor: "{{admin}} en nombre de {{user}}",
+    agentActor: "Empleado de IA {{agent}} (como {{user}})",
+    agentRun: "ejecución {{run}}",
     unknownUser: "Desconocido",
     back: "Volver",
     edit: "Editar",

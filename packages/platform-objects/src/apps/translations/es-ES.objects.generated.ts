@@ -125,7 +125,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         options: {
           idp_provisioned: "Aprovisionada por IdP",
           env_native: "Cuenta local",
-          idp_pending: "Pending SSO Sign-In"
+          idp_pending: "Pendiente del primer inicio de sesión SSO"
         }
       },
       id: {
@@ -190,7 +190,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_user: {
         label: "Bloquear usuario",
-        description: "¿Bloquear a este usuario? Cerrará sesión, no podrá volver a iniciarla y sus claves de API se rechazarán hasta que se desbloquee, al igual que sus tokens de acceso OAuth y sus renovaciones de token. Las claves vuelven a funcionar tras el desbloqueo. El bloqueo también suspende las cuentas de servicio de IA de las que es responsable, desactiva las aplicaciones OAuth que registró y revoca las credenciales SCIM que emitió; el desbloqueo no restaura nada de esto.",
+        description: "¿Bloquear a este usuario? Cerrará sesión y no podrá volver a iniciarla, y sus claves de API, tokens de acceso OAuth y renovaciones de token se rechazarán mientras dure el bloqueo. El bloqueo también suspende las cuentas de servicio de IA de las que es responsable, desactiva las aplicaciones OAuth que registró y revoca las credenciales SCIM que emitió; nada de esto vuelve cuando termina el bloqueo.",
         successMessage: "Usuario bloqueado",
         outcomeMessages: {
           host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
@@ -431,6 +431,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
             expires_at: "Caduca el"
           }
         }
+      },
+      resume_service_account: {
+        label: "Reanudar cuenta de servicio de IA",
+        confirmText: "¿Reanudar esta cuenta de servicio de IA? Sus claves de API vuelven a funcionar de inmediato, con los permisos propios de la cuenta. Su responsable debe seguir siendo un miembro activo de su organización.",
+        successMessage: "Cuenta de servicio de IA reanudada"
       },
       update_my_profile: {
         label: "Actualizar perfil",
@@ -1145,7 +1150,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       admit_invitation: {
         label: "Añadir directamente a la organización",
-        confirmText: "Para quien ya se ha registrado con esta dirección ({{ record.email }}). Primero, asegúrese de que quien registró esta cuenta es la persona a la que invitó. Se une a esta organización con el rol de la invitación, y la invitación se marca como aceptada. Unirse no cambia el estado de verificación de su dirección; podrá entrar tras volver a iniciar sesión. Si todavía no hay ninguna cuenta con esta dirección, use «Crear usuario».",
+        confirmText: "Para quien ya se ha registrado con esta dirección ({{ record.email }}). Primero, asegúrese de que quien registró esta cuenta es la persona a la que invitó. Se une a esta organización con el rol de la invitación, y la invitación se marca como aceptada. Unirse no cambia el estado de verificación de su dirección; podrá entrar tras volver a iniciar sesión. Si todavía no hay ninguna cuenta con esta dirección, pida a la persona que acepte la invitación desde su enlace.",
         successMessage: "Se ha añadido {{ result.email }} a la organización. Podrá entrar tras volver a iniciar sesión."
       },
       accept_invitation: {

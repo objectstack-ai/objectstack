@@ -97,7 +97,7 @@ import { metaRepresentationCaching } from './meta-representation-validator.js';
 // [#23072] The recognition sentence and the arity rule's portable halves, for
 // the by-name doors' query decision ({@link metaItemQueryRefusal}).
 import { unknownQueryParamRefusalMessage } from './query-allowlist.js';
-import { metaItemStateValueRefusalMessage } from './meta-item-state-value.js';
+import { metaItemStateValueRefusalMessage, metaPreviewValueRefusalMessage } from './meta-item-state-value.js';
 import { readSingleQueryValue, repeatedQueryParamMessage } from './query-multiplicity.js';
 import {
     metaListFilterNotServedRefusal,
@@ -1755,7 +1755,65 @@ export function docNavEntries(apps: readonly any[]): any[] {
 // ── THE gate ──────────────────────────────────────────────────────────────────
 
 const DOCS_SIGN_IN_MESSAGE = 'This documentation requires sign-in';
-const DOCS_HOLDER_MESSAGE = 'This documentation is limited to holders of a permission set you do not have';
+const DOCS_PERMISSION_SET_MESSAGE = 'This documentation is limited to holders of a permission set you do not have';
+const DOCS_CAPABILITY_MESSAGE = 'This documentation is limited to holders of a capability you do not have';
+const DOCS_EITHER_MESSAGE =
+    'This documentation is limited to holders of a permission set or a capability you do not have';
+
+/**
+ * [#41946] Which kind of gate refused a signed-in caller a book or a doc, so
+ * the refusal names the remedy that applies: a `{ permissionSet }` audience is
+ * lifted by being granted that set, a `{ systemPermission }` one by holding
+ * the capability — which any of several sets may grant, so naming "a
+ * permission set" sends the reader after the wrong thing. `either` is a gate
+ * neither kind alone explains (a doc both kinds claim, or an audience shape
+ * this server does not know). Like the permission-set text, no refusal names
+ * the set or the capability itself.
+ */
+type DocsGateKind = 'permission-set' | 'capability' | 'either';
+
+function docsHolderMessage(kind: DocsGateKind): string {
+    return kind === 'permission-set' ? DOCS_PERMISSION_SET_MESSAGE
+        : kind === 'capability' ? DOCS_CAPABILITY_MESSAGE
+            : DOCS_EITHER_MESSAGE;
+}
+
+/** [#41946] The gate kind of ONE book's own audience — what refused its reader on the book door and the tree. */
+function bookGateKind(book: unknown): DocsGateKind {
+    if (anyPermissionSetAudience([book])) return 'permission-set';
+    if (anySystemPermissionAudience([book])) return 'capability';
+    return 'either';
+}
+
+/**
+ * [#41946] The gate kind that refused `caller` the doc `identity`, asked of
+ * THE resolver ({@link resolveDocAudienceReader}) — ⛔ no second one: were the
+ * caller to hold every capability these books gate on, would the doc open?
+ * Every permission set? Exactly one of the two opening it names that kind;
+ * both (a set-gated and a capability-gated claim, either one enough) or
+ * neither: `either`. Asked only on a refusal, so the read path pays nothing.
+ */
+async function docGateKind(
+    books: readonly any[],
+    corpus: ResolverDoc[],
+    caller: AudienceCaller,
+    identity: Parameters<DocAudienceReader['doc']>[0],
+): Promise<DocsGateKind> {
+    const setGated = anyPermissionSetAudience(books);
+    const capabilityGated = anySystemPermissionAudience(books);
+    if (setGated !== capabilityGated) return setGated ? 'permission-set' : 'capability';
+    if (!setGated) return 'either';
+    const { resolveDocAudienceReader } = await import('@objectstack/spec/system');
+    const tokens = (key: 'permissionSet' | 'systemPermission'): string[] => books
+        .map((b) => (b && typeof b === 'object' && b.audience && typeof b.audience === 'object' ? b.audience[key] : undefined))
+        .filter((t): t is string => typeof t === 'string');
+    const opensWith = (who: AudienceCaller): boolean => resolveDocAudienceReader(books as any, corpus, who).doc(identity);
+    const byCapability = opensWith({
+        ...caller, systemPermissions: [...(caller.systemPermissions ?? []), ...tokens('systemPermission')],
+    });
+    const bySet = opensWith({ ...caller, permissionSets: [...(caller.permissionSets ?? []), ...tokens('permissionSet')] });
+    return byCapability === bySet ? 'either' : byCapability ? 'capability' : 'permission-set';
+}
 
 /**
  * [#20156 · #20193] THE read gate of one `/meta/:type/:name` document, for the
@@ -1857,9 +1915,9 @@ export function createMetaItemReadGate(
 ): (document: any) => Promise<MetaItemReadVerdict> {
     const serve = (document: any): MetaItemReadVerdict => ({ kind: 'serve', document });
     const refuse = (refusal: MetaItemReadRefusal): MetaItemReadVerdict => ({ kind: 'refuse', refusal });
-    const docsAudienceRefusal = (caller: AudienceCaller): MetaItemReadRefusal => (
+    const docsAudienceRefusal = (caller: AudienceCaller, kind: DocsGateKind): MetaItemReadRefusal => (
         caller.authenticated
-            ? { reason: 'docs-audience', status: 403, code: 'PERMISSION_DENIED', message: DOCS_HOLDER_MESSAGE }
+            ? { reason: 'docs-audience', status: 403, code: 'PERMISSION_DENIED', message: docsHolderMessage(kind) }
             : { reason: 'docs-audience', status: 401, code: 'UNAUTHENTICATED', message: DOCS_SIGN_IN_MESSAGE }
     );
 
@@ -2041,7 +2099,9 @@ export function createMetaItemReadGate(
         return async (document) => {
             if (document == null) return serve(document);
             const audience = await resolveDocsAudience(sources, [document]);
-            return audience.admitsBook(document) ? serve(document) : refuse(docsAudienceRefusal(audience.caller));
+            return audience.admitsBook(document)
+                ? serve(document)
+                : refuse(docsAudienceRefusal(audience.caller, bookGateKind(document)));
         };
     }
 
@@ -2051,24 +2111,38 @@ export function createMetaItemReadGate(
         // — against the books that claim it, never its content. The inputs
         // (books, corpus) are resolved once per gate; a door that hands in
         // several bodies has each judged by its own identity.
-        let reader: Promise<{ caller: AudienceCaller; canRead: DocAudienceReader }> | undefined;
+        let reader: Promise<{
+            caller: AudienceCaller;
+            canRead: DocAudienceReader;
+            /** [#41946] The gate kind behind a refusal, for its message. */
+            kindOf: (identity: Parameters<DocAudienceReader['doc']>[0]) => Promise<DocsGateKind>;
+        }> | undefined;
         const resolveReader = () => (reader ??= (async () => {
             const books = await fetchAudienceBooks(sources);
             const audience = await resolveDocsAudience(sources, books);
-            // No gated book anywhere → org suffices.
-            if (audience.allReadable) return { caller: audience.caller, canRead: READS_EVERY_DOC };
+            // No gated book anywhere → org suffices (and refuses no signed-in caller).
+            if (audience.allReadable) {
+                return { caller: audience.caller, canRead: READS_EVERY_DOC, kindOf: async () => 'either' as const };
+            }
             const read = await readDocCorpus(sources);
             if ('fault' in read) throw read.fault;
-            return { caller: audience.caller, canRead: audience.docReader(read.items) };
+            return {
+                caller: audience.caller,
+                canRead: audience.docReader(read.items),
+                kindOf: (identity: Parameters<DocAudienceReader['doc']>[0]) =>
+                    docGateKind(books, read.items, audience.caller, identity),
+            };
         })());
         return async (document) => {
             if (document == null) return serve(document);
             // [#5563] `audience` is read off the DOCUMENT, never an
             // envelope — an envelope's name-less shape would grant everyone.
-            const { caller, canRead } = await resolveReader();
+            const { caller, canRead, kindOf } = await resolveReader();
             // The doc is judged as it is SERVED: its own package and its name
             // ({@link docIdentityOf}), so a namesake's book never opens it.
-            return canRead.doc(docIdentityOf(document)) ? serve(document) : refuse(docsAudienceRefusal(caller));
+            const identity = docIdentityOf(document);
+            if (canRead.doc(identity)) return serve(document);
+            return refuse(docsAudienceRefusal(caller, caller.authenticated ? await kindOf(identity) : 'either'));
         };
     }
 
@@ -2777,7 +2851,7 @@ export interface MetaItemQueryRefusal {
     readonly code: 'VALIDATION_ERROR';
     readonly message: string;
     readonly rule: 'unknown-parameter' | 'repeated-parameter' | 'layered-member' | 'bracketed-parameter' | 'names-on-package'
-        | 'caller-package' | 'filter-not-served' | 'state-value';
+        | 'caller-package' | 'filter-not-served' | 'state-value' | 'preview-value';
 }
 
 /**
@@ -2818,6 +2892,10 @@ export interface MetaItemQueryRefusal {
  *     rather than read as an absent switch and answered with the active item.
  *     Answered at the entry, with rules 1, 2 and 4; asked after rule 4 and
  *     before rule 3.
+ *  6. **`item` only: the value of `?preview=`** ([#42057],
+ *     {@link metaPreviewValueRefusal}) — any value but `draft` (in any case),
+ *     blank included, is refused rather than read as an absent switch and
+ *     answered with the published item. Asked right after rule 5.
  *
  * `undefined` — go on, nothing sent — otherwise. A query that is not an object
  * carries no name, so it is judged by rule 3 alone (and passes it).
@@ -2863,6 +2941,9 @@ export function metaItemQueryRefusal(
         if (stateMessage !== undefined) {
             return { status: 400, code: 'VALIDATION_ERROR', message: stateMessage, rule: 'state-value' };
         }
+        // [#42057] Rule 6: a `?preview=` value the read does not understand.
+        const previewRefusal = metaPreviewValueRefusal(query);
+        if (previewRefusal) return previewRefusal;
     }
     if (door === 'item'
         && wantsMetaItemLayers(query as Readonly<Record<string, unknown>> | undefined)
@@ -3106,7 +3187,8 @@ function bracketedKeyJudgedByList(metaType: string, key: string): boolean {
  *     spelling the list judges itself ({@link bracketedKeyJudgedByList}) is
  *     left to that sentence;
  *  2. **arity** — {@link metaQueryArityRefusal} for the `list` door, which
- *     unwraps a one-element array IN PLACE.
+ *     unwraps a one-element array IN PLACE;
+ *  3. **the value of `?preview=`** ([#42057], {@link metaPreviewValueRefusal}).
  *
  * `metaType` is the FOLDED singular type. `RestServer`'s door writes the
  * answer in the nested `{ error: { code, message } }` its recognition and
@@ -3114,7 +3196,24 @@ function bracketedKeyJudgedByList(metaType: string, key: string): boolean {
  * `deps.error`, with the same `error.code` and message.
  */
 export function metaListQueryRefusal(metaType: string, query: unknown): MetaItemQueryRefusal | undefined {
-    return metaListUnknownParamRefusal(metaType, query) ?? metaQueryArityRefusal('list', query);
+    return metaListUnknownParamRefusal(metaType, query) ?? metaQueryArityRefusal('list', query)
+        ?? metaPreviewValueRefusal(query);
+}
+
+/**
+ * [#42057] The value of `?preview=` on a door that reads the draft-overlay
+ * switch — rule 6 of {@link metaItemQueryRefusal}, rule 3 of
+ * {@link metaListQueryRefusal}, and `RestServer`'s list, which asks it right
+ * after its arity and bracketed-filter gates. Any value but `draft` (in any
+ * case), blank included, is `400 VALIDATION_ERROR` naming the accepted value
+ * (`metaPreviewValueRefusalMessage`, `./meta-item-state-value.ts`), never a
+ * plain read. ⛔ Ask it after the door's arity rule, which unwraps a
+ * one-element array in place.
+ */
+export function metaPreviewValueRefusal(query: unknown): MetaItemQueryRefusal | undefined {
+    if (!query || typeof query !== 'object') return undefined;
+    const message = metaPreviewValueRefusalMessage(query as Readonly<Record<string, unknown>>);
+    return message === undefined ? undefined : { status: 400, code: 'VALIDATION_ERROR', message, rule: 'preview-value' };
 }
 
 /**
@@ -6002,7 +6101,10 @@ export async function createMetaBookTreeAnswer(
         return {
             ok: false,
             refusal: audience.caller.authenticated
-                ? { reason: 'docs-audience', status: 403, code: 'PERMISSION_DENIED', message: DOCS_HOLDER_MESSAGE }
+                ? {
+                    reason: 'docs-audience', status: 403, code: 'PERMISSION_DENIED',
+                    message: docsHolderMessage(bookGateKind(book)),
+                }
                 : { reason: 'docs-audience', status: 401, code: 'UNAUTHENTICATED', message: DOCS_SIGN_IN_MESSAGE },
         };
     }

@@ -142,7 +142,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fieldGroups.formColumns": {
         label: "양식 열",
-        helpText: "상위 레코드의 생성·편집 양식이 하위 객체에 그리는 그리드의 열(표시 순서). 필드 이름만 지정한 열은 해당 필드에서 유형, 옵션, 규칙을 가져옵니다. 다른 열 키는 소스에서 작성합니다. 미설정: 하위 객체의 관계 필드가 설정한 열, 없으면 하위 객체의 필드에서 도출한 열. 관련 목록과 함께만 사용할 수 있습니다."
+        helpText: "상위 레코드의 생성·편집 양식이 하위 객체에 그리는 그리드의 열(표시 순서). 필드 이름만 지정한 열은 해당 필드에서 유형, 옵션, 규칙을 가져옵니다. 다른 열 키는 소스에서 작성합니다. 미설정: 하위 객체의 필드에서 도출한 열. 관련 목록과 함께만 사용할 수 있습니다."
       },
       "fieldGroups.formColumns.name": {
         label: "이름",
@@ -162,7 +162,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fieldGroups.inlineEdit": {
         label: "인라인 편집",
-        helpText: "상위 레코드의 양식이 하위 객체를 편집하는 방식: 편집 가능한 그리드, 또는 각 행이 하위 객체의 전체 양식을 여는 목록. 미설정: 하위 객체 관계 필드의 설정, 없으면 그리드. 관련 목록과 함께만 사용할 수 있습니다.",
+        helpText: "상위 레코드의 양식이 하위 객체를 편집하는 방식: 편집 가능한 그리드, 또는 각 행이 하위 객체의 전체 양식을 여는 목록. 미설정: 그리드. 관련 목록과 함께만 사용할 수 있습니다.",
         options: {
           grid: "그리드 — 표에서 행을 편집",
           form: "양식 — 각 행을 하위 객체의 양식에서 열기"
@@ -170,7 +170,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fieldGroups.amountField": {
         label: "금액 필드",
-        helpText: "이 표가 행 아래에 합계하는 하위 객체의 필드(숫자 또는 통화 필드)로, 상위 레코드의 양식과 레코드 페이지의 편집 상태에서 사용됩니다. 미설정: 하위 객체 관계 필드의 설정, 없으면 합계 없음. 관련 목록과 함께만 사용할 수 있습니다."
+        helpText: "이 표가 행 아래에 합계하는 하위 객체의 필드(숫자 또는 통화 필드)로, 상위 레코드의 양식과 레코드 페이지의 편집 상태에서 사용됩니다. 미설정: 합계 없음. 관련 목록과 함께만 사용할 수 있습니다."
       },
       "fieldGroups.collapse": {
         label: "접기",
@@ -972,13 +972,16 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "색상"
       },
       "options.default": {
-        label: "기본값"
+        label: "기본값",
+        helpText: "새 레코드에서 이 옵션을 선택해 둡니다."
       },
       "options.visibleWhen": {
-        label: "표시 조건"
+        label: "표시 조건",
+        helpText: "조건이 참인 동안에만 이 옵션을 제공합니다. 그렇지 않을 때 이를 고른 저장은 거부됩니다."
       },
       "options.kind": {
-        label: "유형"
+        label: "유형",
+        helpText: "수명 주기 범주(단일 값 선택 / 라디오 전용): 진행 중인 단계, 성공 종료, 실패 종료 중 하나입니다. 단계 필드의 모든 옵션에 필수입니다."
       },
       reference: {
         label: "참조",
@@ -1044,41 +1047,9 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "관련 목록 열",
         helpText: "상위 레코드 상세 페이지에서 이 관계의 관련 목록 열로, 이(하위) 객체의 필드 이름입니다(예: name, status). 설정하지 않으면 하위 객체에서 도출됩니다. 이름만 지정하며, 레이블, 셀 유형, 서식은 하위 객체의 필드 정의에서 가져옵니다."
       },
-      inlineEdit: {
-        label: "Inline Edit",
-        helpText: "How the parent's form edits this child's rows when a field group of the parent names this child (fieldGroups[].relatedList). Unset: Grid, whatever this object's fields.",
-        options: {
-          grid: "그리드(표에서 행 편집)",
-          form: "양식(각 행을 전체 양식으로 열기)"
-        }
-      },
       inlineTitle: {
         label: "인라인 제목",
         helpText: "상위 레코드의 인라인 마스터-세부 그리드 제목입니다."
-      },
-      inlineColumns: {
-        label: "인라인 열",
-        helpText: "상위 레코드 양식의 인라인 그리드 열을 표시 순서대로 나열합니다. 상위 객체의 필드 그룹이 이 하위 객체를 지정할 때(fieldGroups[].relatedList)만 사용됩니다. 설정하지 않으면 이 객체의 편집 가능한 필드에서 도출되며, 여섯 개를 넘는 나머지는 그리드의 열 선택기에서 시작합니다. 필드만 지정한 항목은 그 필드의 유형, 옵션, 규칙을 가져오며, 유형을 비롯한 다른 열 키는 소스에 작성합니다."
-      },
-      "inlineColumns.name": {
-        label: "이름",
-        helpText: "열이 표시하고 편집하는 이(하위) 객체의 필드(예: quantity)입니다. 저장하거나 게시할 때 아무것도 확인하지 않으며, 이 객체의 필드가 아닌 이름은 일반 텍스트 열로 렌더링됩니다."
-      },
-      "inlineColumns.label": {
-        label: "레이블",
-        helpText: "열 헤더입니다. 설정하지 않으면 필드 자체의 레이블입니다."
-      },
-      "inlineColumns.width": {
-        label: "너비",
-        helpText: "고정 열 너비(픽셀)입니다. 설정하지 않으면 셀 유형에 따라 크기가 정해지며, 텍스트 열은 유동적이고 숫자, 날짜, 선택 열은 좁게 유지됩니다."
-      },
-      "inlineColumns.defaultHidden": {
-        label: "기본 숨김",
-        helpText: "열을 화면 대신 그리드의 열 선택기에서 시작합니다. 사용자가 표시할 수 있습니다. 필드가 필수인 열은 항상 표시됩니다."
-      },
-      inlineAmountField: {
-        label: "인라인 금액 필드",
-        helpText: "인라인 그리드 합계로 더해지는 숫자형 하위 필드입니다."
       },
       expression: {
         label: "식",
@@ -1517,7 +1488,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "텍스트 줄 바꿈"
       },
       "columns.type": {
-        label: "렌더러 유형"
+        label: "렌더러 유형",
+        helpText: "값을 다른 유형(통화, 날짜 등)으로 표시합니다."
       },
       "columns.pinned": {
         label: "고정됨",
@@ -1528,6 +1500,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "columns.summary": {
         label: "요약",
+        helpText: "열 아래에 표시할 집계(합계, 평균 등)입니다.",
         options: {
           none: "없음",
           count: "개수",
@@ -1545,7 +1518,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "columns.prefix": {
-        label: "접두사"
+        label: "접두사",
+        helpText: "이 셀의 값 앞에 표시할 다른 필드입니다."
       },
       "columns.prefix.field": {
         label: "필드",
@@ -1560,10 +1534,12 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "columns.link": {
-        label: "기본 링크"
+        label: "기본 링크",
+        helpText: "이 열을 레코드를 여는 링크로 만듭니다."
       },
       "columns.action": {
-        label: "클릭 작업"
+        label: "클릭 작업",
+        helpText: "이 열의 셀을 클릭할 때 실행할 작업입니다."
       },
       filter: {
         label: "필터",
@@ -1658,7 +1634,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "옵션"
       },
       "userFilters.fields.showCount": {
-        label: "개수 표시"
+        label: "개수 표시",
+        helpText: "각 선택지에 맞는 레코드 수를 표시합니다."
       },
       "userFilters.fields.defaultValues": {
         label: "기본값"
@@ -1875,7 +1852,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "구역"
       },
       "regions.width": {
-        label: "너비"
+        label: "너비",
+        helpText: "영역의 너비입니다. 기본 영역은 전체 너비만 가능합니다."
       },
       "regions.components": {
         label: "컴포넌트"
@@ -2043,7 +2021,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "레이블"
       },
       "header.actions.actionUrl": {
-        label: "작업 URL"
+        label: "작업 URL",
+        helpText: "버튼이 여는 웹 주소 또는 /로 시작하는 앱 내 경로입니다."
       },
       "header.actions.actionType": {
         label: "작업 유형"
@@ -2074,16 +2053,20 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "색상 변형"
       },
       "widgets.requiresObject": {
-        label: "필요한 객체"
+        label: "필요한 객체",
+        helpText: "지정한 개체가 설치되어 있지 않으면 이 위젯을 숨깁니다. 보는 사람이 읽을 수 있는지는 확인하지 않습니다."
       },
       "widgets.requiresService": {
-        label: "필요한 서비스"
+        label: "필요한 서비스",
+        helpText: "지정한 플랫폼 서비스가 실행 중이 아니면 이 위젯을 숨깁니다."
       },
       "widgets.filter": {
-        label: "필터"
+        label: "필터",
+        helpText: "데이터 세트에 더해 이 위젯이 표시하는 레코드를 좁힙니다."
       },
       "widgets.compareTo": {
-        label: "비교 대상"
+        label: "비교 대상",
+        helpText: "각 값을 이전 기간(예: 지난달)과 비교합니다."
       },
       "widgets.dataset": {
         label: "데이터 세트"
@@ -2101,10 +2084,12 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "옵션"
       },
       "widgets.filterBindings": {
-        label: "필터 바인딩"
+        label: "필터 바인딩",
+        helpText: "대시보드 필터마다 이 위젯의 어느 필드를 거르는지 지정하거나, 꺼서 그 필터를 무시합니다."
       },
       "widgets.suppressWarnings": {
-        label: "경고 표시 안 함"
+        label: "경고 표시 안 함",
+        helpText: "이 위젯에 대해 보고하지 않을 검사 결과(규칙 ID로 지정)입니다."
       },
       dateRange: {
         label: "날짜 범위",
@@ -2146,13 +2131,15 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "보는 사람이 모든 위젯을 한 번에, 또는 지정한 위젯만 좁혀 볼 수 있는 필터입니다."
       },
       "globalFilters.name": {
-        label: "이름"
+        label: "이름",
+        helpText: "위젯이 이 필터에 연결할 때 쓰는 이름입니다. 비워 두면 필드 이름을 씁니다."
       },
       "globalFilters.field": {
         label: "필드"
       },
       "globalFilters.object": {
-        label: "객체"
+        label: "객체",
+        helpText: "이 필터의 필드와 옵션 이름에 쓸 번역을 가진 개체입니다."
       },
       "globalFilters.label": {
         label: "레이블"
@@ -2164,16 +2151,19 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "옵션"
       },
       "globalFilters.optionsFrom": {
-        label: "옵션 출처"
+        label: "옵션 출처",
+        helpText: "고정 목록 대신 개체의 레코드에서 선택지를 불러옵니다."
       },
       "globalFilters.defaultValue": {
         label: "기본값"
       },
       "globalFilters.scope": {
-        label: "범위"
+        label: "범위",
+        helpText: "필터를 대시보드의 모든 위젯에 적용하거나, 나열한 위젯에만 적용합니다."
       },
       "globalFilters.targetWidgets": {
-        label: "대상 위젯"
+        label: "대상 위젯",
+        helpText: "범위가 '위젯'일 때 이 필터를 적용할 위젯(위젯 ID로 지정)입니다."
       },
       requiredPermissions: {
         label: "Required Permissions",
@@ -2718,10 +2708,12 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "이름"
       },
       "params.field": {
-        label: "필드"
+        label: "필드",
+        helpText: "개체의 필드에서 이 입력을 가져옵니다. 레이블, 유형, 옵션은 그 필드를 따릅니다."
       },
       "params.objectOverride": {
-        label: "객체 재정의"
+        label: "객체 재정의",
+        helpText: "위 필드가 속한 개체입니다(작업 자체의 개체가 아닐 때)."
       },
       "params.label": {
         label: "레이블"
@@ -2730,7 +2722,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "유형"
       },
       "params.widget": {
-        label: "위젯"
+        label: "위젯",
+        helpText: "등록된 다른 입력 컨트롤로 표시합니다(예: 텍스트 매개변수에 권한 세트 선택기). 유형은 그대로입니다."
       },
       "params.required": {
         label: "필수"
@@ -2751,25 +2744,31 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "다중"
       },
       "params.accept": {
-        label: "허용 유형"
+        label: "허용 유형",
+        helpText: "업로드할 수 있는 파일 형식(MIME 유형 또는 확장자, 예: image/png, .pdf). 파일 및 이미지 매개변수 전용입니다."
       },
       "params.maxSize": {
-        label: "최대 크기(바이트)"
+        label: "최대 크기(바이트)",
+        helpText: "업로드할 수 있는 최대 파일 크기(바이트)입니다. 파일 및 이미지 매개변수 전용입니다."
       },
       "params.reference": {
-        label: "참조 객체"
+        label: "참조 객체",
+        helpText: "조회 매개변수가 레코드를 고르는 개체입니다."
       },
       "params.defaultFromRow": {
-        label: "행에서 기본값 가져오기"
+        label: "행에서 기본값 가져오기",
+        helpText: "작업이 실행되는 레코드의 같은 필드로 이 입력을 미리 채웁니다."
       },
       "params.carryOver": {
-        label: "이어받기"
+        label: "이어받기",
+        helpText: "레코드의 값을 그대로 보냅니다. 읽기 전용으로 표시되고 편집할 수 없으며 항상 전송됩니다. '행에서 기본값 가져오기'가 필요합니다."
       },
       "params.visible": {
         label: "표시 조건"
       },
       "params.requiresFeature": {
-        label: "필요한 기능"
+        label: "필요한 기능",
+        helpText: "지정한 로그인 기능이 켜져 있을 때만 이 입력을 표시합니다."
       },
       operation: {
         label: "작업",
@@ -3003,7 +3002,8 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "값"
       },
       "blocks.runtimeFilter": {
-        label: "런타임 필터"
+        label: "런타임 필터",
+        helpText: "데이터 원본에 더해 이 블록이 표시하는 행을 좁힙니다."
       },
       "blocks.order": {
         label: "순서"
@@ -3132,10 +3132,12 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "유형"
       },
       "dimensions.dateGranularity": {
-        label: "날짜 단위"
+        label: "날짜 단위",
+        helpText: "날짜 필드의 경우 행을 묶는 기간(일, 월, 연도 등)입니다."
       },
       "dimensions.nullLabel": {
-        label: "Null 레이블"
+        label: "Null 레이블",
+        helpText: "여기에 값이 없는 레코드 그룹에 표시할 이름입니다."
       },
       "dimensions.synonyms": {
         label: "동의어",
@@ -3162,22 +3164,27 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "필드"
       },
       "measures.filter": {
-        label: "필터"
+        label: "필터",
+        helpText: "이 필터에 맞는 레코드만 집계합니다."
       },
       "measures.format": {
-        label: "형식"
+        label: "형식",
+        helpText: "숫자 형식(예: 0,0.00 또는 0.0%)입니다. 금액 기호는 '통화'에서 가져옵니다."
       },
       "measures.currency": {
         label: "통화"
       },
       "measures.polarity": {
-        label: "극성"
+        label: "극성",
+        helpText: "증가가 좋은 소식(녹색)인지, 나쁜 소식(빨간색)인지, 둘 다 아닌지입니다."
       },
       "measures.derived": {
-        label: "파생 원본"
+        label: "파생 원본",
+        helpText: "필드를 집계하는 대신 이 데이터 세트의 다른 측정값을 조합합니다(예: 두 값의 비율)."
       },
       "measures.duration": {
-        label: "지속 시간"
+        label: "지속 시간",
+        helpText: "각 레코드의 두 날짜/시간 필드 사이의 시간을 측정합니다."
       },
       "measures.synonyms": {
         label: "동의어",
@@ -3245,16 +3252,19 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "캔버스 위치"
       },
       "nodes.timeoutMs": {
-        label: "시간 제한(ms)"
+        label: "시간 제한(ms)",
+        helpText: "이 단계가 이 밀리초보다 오래 실행되면 멈춥니다."
       },
       "nodes.inputSchema": {
         label: "입력 스키마"
       },
       "nodes.waitEventConfig": {
-        label: "대기 이벤트"
+        label: "대기 이벤트",
+        helpText: "대기 단계를 다시 시작하는 것(이벤트 또는 타이머)입니다. 대기 단계에는 필수입니다."
       },
       "nodes.boundaryConfig": {
-        label: "경계 이벤트"
+        label: "경계 이벤트",
+        helpText: "이 이벤트가 지켜보는 단계와 이를 발생시키는 것입니다. 경계 이벤트에는 필수입니다."
       },
       edges: {
         label: "에지",
@@ -3270,16 +3280,19 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "끝 노드"
       },
       "edges.condition": {
-        label: "조건"
+        label: "조건",
+        helpText: "조건이 참일 때만 이 경로로 갑니다."
       },
       "edges.type": {
-        label: "연결 유형"
+        label: "연결 유형",
+        helpText: "일반 경로, 오류 경로, 조건 경로 또는 이전 단계로 돌아가는 루프입니다."
       },
       "edges.label": {
         label: "레이블"
       },
       "edges.isDefault": {
-        label: "기본 경로"
+        label: "기본 경로",
+        helpText: "같은 단계의 조건 경로가 하나도 맞지 않을 때만 이 경로로 갑니다."
       },
       variables: {
         label: "변수",
@@ -3292,16 +3305,20 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "유형"
       },
       "variables.isInput": {
-        label: "입력"
+        label: "입력",
+        helpText: "흐름을 시작할 때 호출하는 쪽이 이 변수에 값을 넘길 수 있습니다."
       },
       "variables.isOutput": {
-        label: "출력"
+        label: "출력",
+        helpText: "흐름이 끝날 때 이 변수의 값을 돌려줍니다."
       },
       "variables.defaultValue": {
-        label: "기본값"
+        label: "기본값",
+        helpText: "이 변수의 값 없이 흐름이 시작될 때 쓰는 값입니다."
       },
       "variables.objectName": {
-        label: "레코드 객체"
+        label: "레코드 객체",
+        helpText: "이 입력을 레코드로 만듭니다. 값은 이 개체의 레코드 하나의 ID입니다. 입력 전용입니다."
       },
       status: {
         label: "상태",

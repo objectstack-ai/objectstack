@@ -242,7 +242,7 @@ function approvalCancelledRefusal(entryId: string, row: ApprovalCancelledRow): E
   return stampRefusal(
     err,
     `This cannot be restored: the '${row.object}' record '${row.id}' it would bring back was deleted while its approval ` +
-      `was in progress, and that approval was cancelled. Create that '${row.object}' record again and submit it for approval.`,
+      `was in progress, and the delete ended that approval. Create that '${row.object}' record again and submit it for approval.`,
     `Recycle-bin entry '${entryId}' holds '${row.object}' '${row.id}', whose '${row.field}' reads the pending status of an ` +
       "approval that this entry's delete ended (a pending request cancelled with reason 'record_deleted', or an approval " +
       'between two of its steps marked abandoned). A restore writes a row back as it stood, so the record would come back ' +

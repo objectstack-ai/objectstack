@@ -1332,8 +1332,12 @@ export const FlowSchema = lazySchema(() => strictObject(
         'PERMISSION_DENIED for a run that began for a guest, for a run that names no user and carries no system ' +
         'mark (a record-change run never carries it, whatever wrote the record), for a run acting for an AI ' +
         "service account, and for a run whose user's kind cannot be read; a run for a signed-in person or with the " +
-        'system mark starts it. Declare the sub-flow user, or put the elevated steps in the entry flow itself ' +
-        '(a record-change flow declared system runs them), or start them from a schedule.',
+        'system mark starts it. Put the elevated steps in the entry flow itself (a record-change flow declared ' +
+        'system runs them), or start them from an entry a signed-in user or a schedule reaches. ' +
+        'For a run that began for a guest or names no user, a sub-flow declared user does the work only after a ' +
+        'human decision, when it runs as the decider: before one the run still names no user, and its data steps ' +
+        'are refused. A run that names a user (an AI service account, a user whose kind cannot be read) can ' +
+        'declare the sub-flow user.',
     ),
 
   /**

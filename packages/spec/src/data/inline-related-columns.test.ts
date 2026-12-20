@@ -12,10 +12,13 @@
  *
  * What is pinned here:
  *
- *   1. THE DOOR — both column lists are reached THROUGH `FieldSchema` on a
- *      real relationship field, not as standalone schemas: strictness does
- *      not recurse, so a closed parent proves nothing about a nested element.
- *   2. `inlineColumns`: the strict `name`-keyed element mirrors the objectui
+ *   1. THE DOOR — both column lists are reached THROUGH their real carrier,
+ *      not as standalone schemas: strictness does not recurse, so a closed
+ *      parent proves nothing about a nested element. The grid columns are a
+ *      placing field group's `formColumns` since 19.1.0 (#41414; a
+ *      relationship field's `inlineColumns` before), the list columns a
+ *      relationship field's `relatedListColumns`.
+ *   2. `formColumns`: the strict `name`-keyed element mirrors the objectui
  *      grid renderer's measured reads (GridField.tsx `GridColumn` +
  *      deriveMasterDetail.ts hydration). The retired `field` spelling is
  *      refused WITH the prescription naming `name` (the maintainer-ruled
@@ -41,6 +44,7 @@
 import { describe, it, expect } from 'vitest';
 
 import { FieldSchema, InlineGridColumnSchema } from './field.zod';
+import { ObjectFieldGroupSchema } from './object.zod';
 
 /** Reject `value` through `schema` and return its issues as a searchable string. */
 function reject(
@@ -75,15 +79,27 @@ const acceptField = (patch: Record<string, unknown>): unknown =>
 const rejectField = (patch: Record<string, unknown>): string =>
   reject(FieldSchema, { ...MD_FIELD, ...patch });
 
+/**
+ * [#41414] A field group placing the child — the grid column list's carrier
+ * since 19.1.0 (`formColumns`, with `inlineEdit` beside it), reached through
+ * `ObjectFieldGroupSchema` for the same reason the field door was: strictness
+ * does not recurse.
+ */
+const PLACING_GROUP = { key: 'lines', label: 'Line Items', relatedList: 'showcase_invoice_line' } as const;
+const acceptGroup = (patch: Record<string, unknown>): unknown =>
+  accept(ObjectFieldGroupSchema, { ...PLACING_GROUP, ...patch });
+const rejectGroup = (patch: Record<string, unknown>): string =>
+  reject(ObjectFieldGroupSchema, { ...PLACING_GROUP, ...patch });
+
 // ===========================================================================
-// 1. inlineColumns — the strict name-keyed grid column
+// 1. formColumns — the strict name-keyed grid column (a relationship field's
+//    `inlineColumns` until 19.1.0, #41414)
 // ===========================================================================
-describe('inlineColumns — strict name-keyed element', () => {
+describe('formColumns — strict name-keyed element', () => {
   it('accepts identity-only entries (the showcase invoice fixture form)', () => {
-    const parsed = acceptField({
+    const parsed = acceptGroup({
       inlineEdit: 'grid',
-      inlineTitle: 'Line Items',
-      inlineColumns: [
+      formColumns: [
         { name: 'product' },
         { name: 'description' },
         { name: 'service_start' },
@@ -92,15 +108,15 @@ describe('inlineColumns — strict name-keyed element', () => {
         { name: 'receipt' },
         { name: 'amount' },
       ],
-    }) as { inlineColumns: Array<{ name: string }> };
-    expect(parsed.inlineColumns).toHaveLength(7);
-    expect(parsed.inlineColumns[0]).toEqual({ name: 'product' });
+    }) as { formColumns: Array<{ name: string }> };
+    expect(parsed.formColumns).toHaveLength(7);
+    expect(parsed.formColumns[0]).toEqual({ name: 'product' });
   });
 
   it('accepts every measured renderer-read key on one column, round-tripping the values', () => {
-    const parsed = acceptField({
+    const parsed = acceptGroup({
       inlineEdit: 'grid',
-      inlineColumns: [{
+      formColumns: [{
         name: 'unit_price',
         label: 'Unit Price',
         type: 'currency',
@@ -137,20 +153,20 @@ describe('inlineColumns — strict name-keyed element', () => {
         expr: 'quantity * unit_price',
         scale: 2,
       }],
-    }) as { inlineColumns: Array<Record<string, unknown>> };
-    expect(parsed.inlineColumns[0]).toMatchObject({ name: 'unit_price', type: 'currency', width: 140, prefix: '$' });
+    }) as { formColumns: Array<Record<string, unknown>> };
+    expect(parsed.formColumns[0]).toMatchObject({ name: 'unit_price', type: 'currency', width: 140, prefix: '$' });
     // Bare-string CEL predicates normalize to the Expression envelope, exactly
     // as the field-level readonlyWhen does (same ExpressionInputSchema).
-    expect(parsed.inlineColumns[1].readonlyWhen).toEqual({ dialect: 'cel', source: "parent.status == 'paid'" });
-    expect(parsed.inlineColumns[2].requiredWhen).toMatchObject({ dialect: 'cel', source: 'record.quantity > 100' });
+    expect(parsed.formColumns[1].readonlyWhen).toEqual({ dialect: 'cel', source: "parent.status == 'paid'" });
+    expect(parsed.formColumns[2].requiredWhen).toMatchObject({ dialect: 'cel', source: 'record.quantity > 100' });
     // The computed column's expr survives as the BARE string the grid evaluator reads.
-    expect(parsed.inlineColumns[4].expr).toBe('quantity * unit_price');
+    expect(parsed.formColumns[4].expr).toBe('quantity * unit_price');
   });
 
   it('refuses the retired `field` spelling with the prescription naming `name`', () => {
-    const issues = rejectField({
+    const issues = rejectGroup({
       inlineEdit: 'grid',
-      inlineColumns: [{ field: 'amount', label: 'Amount', type: 'currency' }],
+      formColumns: [{ field: 'amount', label: 'Amount', type: 'currency' }],
     });
     expect(issues).toContain('this inline grid column');
     expect(issues).toContain('`field`');
@@ -161,59 +177,59 @@ describe('inlineColumns — strict name-keyed element', () => {
   });
 
   it('refuses an unknown key with the named surface and a distance suggestion', () => {
-    const issues = rejectField({
+    const issues = rejectGroup({
       inlineEdit: 'grid',
-      inlineColumns: [{ name: 'amount', lable: 'Amount' }],
+      formColumns: [{ name: 'amount', lable: 'Amount' }],
     });
     expect(issues).toContain('Unrecognized key(s) on this inline grid column');
     expect(issues).toContain('`lable` → `label`');
   });
 
   it('refuses a nonsense key outright (the issue repro: publish-time, not blank cells)', () => {
-    const issues = rejectField({
+    const issues = rejectGroup({
       inlineEdit: 'grid',
-      inlineColumns: [{ name: 'amount', zzz: 1 }],
+      formColumns: [{ name: 'amount', zzz: 1 }],
     });
     expect(issues).toContain('Unrecognized key(s) on this inline grid column');
     expect(issues).toContain('`zzz`');
   });
 
   it('refuses a bare string where a column object belongs', () => {
-    rejectField({ inlineEdit: 'grid', inlineColumns: ['amount'] });
+    rejectGroup({ inlineEdit: 'grid', formColumns: ['amount'] });
   });
 
   it('refuses a `type` outside the grid renderer cell-control vocabulary', () => {
-    const issues = rejectField({
+    const issues = rejectGroup({
       inlineEdit: 'grid',
-      inlineColumns: [{ name: 'notes', type: 'textarea' }],
+      formColumns: [{ name: 'notes', type: 'textarea' }],
     });
     // The refusal lands at the column's own `type` path and names the whole
     // cell-control vocabulary (the enum echoes the options, not the input).
-    expect(issues).toContain('"path":["inlineColumns",0,"type"]');
+    expect(issues).toContain('"path":["formColumns",0,"type"]');
     expect(issues).toContain('"select"');
     expect(issues).toContain('"lookup"');
   });
 
   it('refuses a CEL envelope on `expr` — the grid evaluator reads a bare arithmetic string', () => {
-    const issues = rejectField({
+    const issues = rejectGroup({
       inlineEdit: 'grid',
-      inlineColumns: [{ name: 'amount', computed: true, expr: { dialect: 'cel', source: 'quantity * unit_price' } }],
+      formColumns: [{ name: 'amount', computed: true, expr: { dialect: 'cel', source: 'quantity * unit_price' } }],
     });
     expect(issues).toContain('expr');
   });
 
   it('refuses the field-level `expression` spelling on a column, prescribing `expr`', () => {
-    const issues = rejectField({
+    const issues = rejectGroup({
       inlineEdit: 'grid',
-      inlineColumns: [{ name: 'amount', expression: 'quantity * unit_price' }],
+      formColumns: [{ name: 'amount', expression: 'quantity * unit_price' }],
     });
     expect(issues).toContain('`expression` → `expr`');
   });
 
   it('refuses a mis-keyed select option inside `options`', () => {
-    const issues = rejectField({
+    const issues = rejectGroup({
       inlineEdit: 'grid',
-      inlineColumns: [{ name: 'status', type: 'select', options: [{ text: 'Draft', value: 'draft' }] }],
+      formColumns: [{ name: 'status', type: 'select', options: [{ text: 'Draft', value: 'draft' }] }],
     });
     expect(issues).toContain('this inline grid column option');
     expect(issues).toContain('`text` → `label`');
@@ -227,13 +243,13 @@ describe('inlineColumns — strict name-keyed element', () => {
    * door, like everything else in this file.
    */
   it('refuses a computed column whose `scale` is past the renderer ceiling', () => {
-    acceptField({
+    acceptGroup({
       inlineEdit: 'grid',
-      inlineColumns: [{ name: 'amount', computed: true, expr: 'quantity * unit_price', scale: 100 }],
+      formColumns: [{ name: 'amount', computed: true, expr: 'quantity * unit_price', scale: 100 }],
     });
-    const issues = rejectField({
+    const issues = rejectGroup({
       inlineEdit: 'grid',
-      inlineColumns: [{ name: 'amount', computed: true, expr: 'quantity * unit_price', scale: 101 }],
+      formColumns: [{ name: 'amount', computed: true, expr: 'quantity * unit_price', scale: 101 }],
     });
     expect(issues).toContain('too_big');
     // The refusal names the renderer fact, so an author can check it.

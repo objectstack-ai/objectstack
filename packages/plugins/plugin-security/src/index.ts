@@ -144,6 +144,15 @@ export type {
 // retired the `sys_permission_set` data door, it is the lock's one door.
 export { registerPackagedPermissionSetLockGate } from './packaged-permission-set-lock-gate.js';
 export type { PermissionSetLockGateContext } from './packaged-permission-set-lock-gate.js';
+// [ADR-0151 D3] A save above the agent ceiling of a set an AI service account
+// holds is refused at the metadata door, composed after the lock in the one
+// `permission` authoring gate.
+export {
+  agentHeldPermissionSetEditGate,
+  agentHoldersOfPermissionSet,
+  registerPermissionSetSaveGates,
+  type AgentHolderOfSet,
+} from './agent-held-permission-set-edit-gate.js';
 export {
   OVERLAY_PAGE_LIMIT,
   detectPackagedPermissionSetOverlays,

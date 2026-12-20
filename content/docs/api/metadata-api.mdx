@@ -88,6 +88,22 @@ package's row. Only the platform's own writes keep a named exemption: customizin
 item a kernel package ships, the external-datasource import, the stored-metadata
 migrations, and platform registration at boot.
 
+**The organization customization package takes positions and permission sets only**
+([ADR-0146](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md)
+D3). `com.objectstack.organization-customization` is the deployment's one package for the
+positions and permission sets an administrator creates (its ensure door,
+`POST /packages/ensure-organization-customization`, is under Package Management below). A
+save, draft save or publish of any other type into it is refused
+`422 WRITABLE_PACKAGE_REQUIRED`, and the sentence names the two types it takes; nothing is
+written. The same refusal answers a move-in of another type
+(`POST /packages/:id/move-in`, which then moves nothing) and an item rollback
+(`POST /meta/:type/:name/rollback`) into it. A commit revert
+(`POST /packages/:id/commits/:commitId/revert`, and `POST /packages/:id/rollback`, which
+reverts through it) lists such an item under `failed[]` with that code, leaves it as it is
+and still restores the commit's other items. An item of another type already in the package
+can still be deleted. When a create naming no package is refused, the sentence names this
+package only for a position or a permission set, and there it names it first.
+
 Creates are gated per type: `MetadataTypeRegistryEntry.allowRuntimeCreate` decides
 whether a **brand-new** name may be minted under that type at all, separately from
 whether an item that already exists may be overlaid (`allowEnvironmentOverlay`). A type that
@@ -173,6 +189,36 @@ publisher tooling, not part of the app SDK surface.
 
 **Body**: `{ manifest: { id: "com.acme.helpdesk", name: "Helpdesk", version: "1.0.0", ... }, metadata: { objects: [...], views: [...], ... } }`  
 **Response**: `{ success: true, message: "...", package: { id: "com.acme.helpdesk", version: "1.0.0" } }`
+
+### `POST /packages/ensure-organization-customization`
+
+Ensure the deployment's organization customization package (ADR-0146 D3; SDK:
+`client.packages.ensureOrganizationCustomization()`): the one package per deployment,
+never one per organization, that holds the positions and permission sets an administrator
+creates. Its id is `com.objectstack.organization-customization`, its namespace
+`org_customization` and its name `Organization customization`, all fixed by the platform.
+The call answers the package, creating it when absent: `201` with `created: true` when this
+call created it, `200` with `created: false` when it was already installed, returned
+unchanged. The request carries nothing: a body key or a query parameter is refused `400`. A
+package installed under the id that does not declare the namespace is never adopted
+(`409 RESOURCE_CONFLICT`), and a namespace another package owns is refused
+`422 NAMESPACE_CONFLICT`, both before anything is written. A caller needs
+`manage_metadata`; under a `group` or `isolated` tenancy posture only the platform operator
+may call it.
+
+**Response**: `{ packageId: "com.objectstack.organization-customization", namespace: "org_customization", created: true, writable: true }`
+
+Its row on `GET /packages` and `GET /packages/:id` serves `writable: true`,
+`disableable: false`, `uninstallable: false` and `admittedTypes: ["position", "permission"]`,
+the types it takes; no other row carries `admittedTypes`. Read those verdicts from the row,
+never from the id. The package is never disabled (`PATCH /packages/:id/disable`), never
+uninstalled (`DELETE /packages/:id`), never the source of `POST /packages/:id/duplicate`,
+and its manifest is never edited (`PATCH /packages/:id`, or a `POST /packages` overwrite):
+each is refused `409 RESOURCE_CONFLICT` naming the package, and nothing changes. Enabling it
+is a no-op. `POST /packages` installs it only with the manifest the ensure door writes, and
+never with `enableOnInstall: false`. In Setup, a new position or permission set is saved into
+it without asking for a package while it is installed and writable; otherwise Setup asks
+which package to save into.
 
 ### `GET /packages/:id`
 

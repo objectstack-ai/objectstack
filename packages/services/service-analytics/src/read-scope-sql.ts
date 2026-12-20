@@ -53,7 +53,7 @@ import type { ReadScopeFilterJudge } from './strategies/types.js';
 import { type LikeShape } from './like-pattern.js';
 import { textMatchPredicateSql, normalizeSqlDialect, noJsonFunctionReason } from './text-match-sql.js';
 // [#41875] The scope leaves in the executing dialect's identifier quote.
-import { lowerIdentifierQuotes } from './sql-identifier-quote.js';
+import { lowerIdentifierQuotes, type IdentifierQuoteRefusal } from './sql-identifier-quote.js';
 import { containsMembershipSql, isJsonStoredShape } from './contains-membership-sql.js';
 import { emptyOperatorPredicateSql } from './empty-operator-sql.js';
 import { textOperatorPolarity } from './non-text-column.js';
@@ -1192,9 +1192,18 @@ export function compileScopedFilterToSql(
   // every other refusal here: `READ_SCOPE_COMPILE_FAILED` / 500.
   let scopeSql: string;
   try {
-    scopeSql = lowerIdentifierQuotes(sql, normalizeSqlDialect(options.dialect));
+    scopeSql = lowerIdentifierQuotes(sql, normalizeSqlDialect(options.dialect), {
+      logger: options.fixedReadLeafRefusal?.logger,
+      subject: `the read scope ${options.object ? `of object "${options.object}" ` : ''}under alias "${alias}"`,
+    });
   } catch (e) {
-    throw readScopeCompileError(`[read-scope-sql] ${(e as Error).message} (fail-closed).`);
+    const refusal = e as IdentifierQuoteRefusal;
+    throw readScopeCompileError(
+      typeof refusal?.token === 'string' && typeof refusal.offset === 'number'
+        ? `[read-scope-sql] the compiled read scope has an unterminated ${refusal.token} at offset ` +
+            `${refusal.offset}, so its identifiers cannot be quoted for MySQL; the query was NOT run (fail-closed).`
+        : `[read-scope-sql] ${e instanceof Error ? e.message : String(e)} (fail-closed).`,
+    );
   }
   return { sql: scopeSql, params };
 }

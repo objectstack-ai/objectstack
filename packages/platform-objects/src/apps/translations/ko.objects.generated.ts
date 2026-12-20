@@ -125,7 +125,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         options: {
           idp_provisioned: "IdP에서 프로비저닝됨",
           env_native: "로컬 계정",
-          idp_pending: "Pending SSO Sign-In"
+          idp_pending: "SSO 첫 로그인 대기"
         }
       },
       id: {
@@ -190,7 +190,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_user: {
         label: "사용자 차단",
-        description: "이 사용자를 차단하시겠습니까? 차단이 해제될 때까지 로그아웃되고 로그인할 수 없으며, API 키와 OAuth 액세스 토큰 및 토큰 갱신도 거부됩니다. 차단을 해제하면 키가 다시 작동합니다. 차단하면 이 사용자가 책임자인 AI 서비스 계정도 일시 중지되고, 등록한 OAuth 애플리케이션은 비활성화되며, 발급한 SCIM 자격 증명은 폐기됩니다. 차단을 해제해도 이들은 복원되지 않습니다.",
+        description: "이 사용자를 차단하시겠습니까? 로그아웃되어 로그인할 수 없게 되며, 차단 기간 동안 API 키와 OAuth 액세스 토큰 및 토큰 갱신이 거부됩니다. 차단하면 이 사용자가 책임자인 AI 서비스 계정도 일시 중지되고, 등록한 OAuth 애플리케이션은 비활성화되며, 발급한 SCIM 자격 증명은 폐기됩니다. 차단이 끝나도 이들은 복원되지 않습니다.",
         successMessage: "사용자 차단됨",
         outcomeMessages: {
           host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
@@ -431,6 +431,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
             expires_at: "만료 시각"
           }
         }
+      },
+      resume_service_account: {
+        label: "AI 서비스 계정 재개",
+        confirmText: "이 AI 서비스 계정을 재개할까요? API 키가 즉시 다시 작동하며 계정 자체의 권한으로 동작합니다. 책임자는 여전히 소속 조직의 활성 구성원이어야 합니다.",
+        successMessage: "AI 서비스 계정이 재개되었습니다"
       },
       update_my_profile: {
         label: "프로필 업데이트",
@@ -1145,7 +1150,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       admit_invitation: {
         label: "조직에 바로 추가",
-        confirmText: "이 주소({{ record.email }})로 이미 가입한 사람에게 사용합니다. 먼저 이 계정을 가입한 사람이 초대한 사람인지 확인하세요. 확인하면 상대방은 초대의 역할로 이 조직에 참여하고, 초대는 수락됨으로 표시됩니다. 참여해도 상대방 주소의 확인 상태는 바뀌지 않으며, 다시 로그인하면 조직에 들어올 수 있습니다. 이 주소로 가입한 계정이 아직 없다면 '사용자 만들기'를 사용하세요.",
+        confirmText: "이 주소({{ record.email }})로 이미 가입한 사람에게 사용합니다. 먼저 이 계정을 가입한 사람이 초대한 사람인지 확인하세요. 확인하면 상대방은 초대의 역할로 이 조직에 참여하고, 초대는 수락됨으로 표시됩니다. 참여해도 상대방 주소의 확인 상태는 바뀌지 않으며, 다시 로그인하면 조직에 들어올 수 있습니다. 이 주소로 가입한 계정이 아직 없다면 초대 링크에서 초대를 수락하도록 요청하세요.",
         successMessage: "{{ result.email }}을(를) 조직에 추가했습니다. 다시 로그인하면 조직에 들어올 수 있습니다."
       },
       accept_invitation: {

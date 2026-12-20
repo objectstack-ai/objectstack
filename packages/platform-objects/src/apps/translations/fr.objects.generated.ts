@@ -125,7 +125,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         options: {
           idp_provisioned: "Provisionné par l’IdP",
           env_native: "Compte local",
-          idp_pending: "Pending SSO Sign-In"
+          idp_pending: "En attente de la première connexion SSO"
         }
       },
       id: {
@@ -190,7 +190,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_user: {
         label: "Bannir l’utilisateur",
-        description: "Bannir cet utilisateur ? Il sera déconnecté, ne pourra plus se connecter et ses clés API seront refusées jusqu’à la levée du bannissement, tout comme ses jetons d’accès OAuth et leurs renouvellements. Les clés fonctionnent de nouveau après la levée du bannissement. Le bannissement suspend aussi les comptes de service IA dont il est responsable, désactive les applications OAuth qu'il a enregistrées et révoque les identifiants SCIM qu'il a émis ; la levée du bannissement ne rétablit rien de tout cela.",
+        description: "Bannir cet utilisateur ? Il sera déconnecté et ne pourra plus se connecter, et ses clés API, ses jetons d’accès OAuth et leurs renouvellements seront refusés tant que dure le bannissement. Le bannissement suspend aussi les comptes de service IA dont il est responsable, désactive les applications OAuth qu'il a enregistrées et révoque les identifiants SCIM qu'il a émis ; rien de tout cela n'est rétabli à la fin du bannissement.",
         successMessage: "Utilisateur banni",
         outcomeMessages: {
           host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
@@ -431,6 +431,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
             expires_at: "Expire le"
           }
         }
+      },
+      resume_service_account: {
+        label: "Réactiver le compte de service IA",
+        confirmText: "Réactiver ce compte de service IA ? Ses clés d'API fonctionnent de nouveau immédiatement, avec les autorisations propres du compte. Son responsable doit toujours être un membre actif de son organisation.",
+        successMessage: "Compte de service IA réactivé"
       },
       update_my_profile: {
         label: "Mettre à jour le profil",
@@ -1145,7 +1150,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       admit_invitation: {
         label: "Ajouter directement à l’organisation",
-        confirmText: "Pour une personne qui s’est déjà inscrite avec cette adresse ({{ record.email }}). Vérifiez d’abord que la personne qui a créé ce compte est bien celle que vous avez invitée. Elle rejoint cette organisation avec le rôle de l’invitation, et l’invitation est marquée comme acceptée. L’ajout ne change pas l’état de vérification de son adresse ; elle accède à l’organisation après s’être reconnectée. Si aucun compte n’utilise encore cette adresse, utilisez plutôt « Créer un utilisateur ».",
+        confirmText: "Pour une personne qui s’est déjà inscrite avec cette adresse ({{ record.email }}). Vérifiez d’abord que la personne qui a créé ce compte est bien celle que vous avez invitée. Elle rejoint cette organisation avec le rôle de l’invitation, et l’invitation est marquée comme acceptée. L’ajout ne change pas l’état de vérification de son adresse ; elle accède à l’organisation après s’être reconnectée. Si aucun compte n’utilise encore cette adresse, demandez plutôt à la personne d’accepter l’invitation depuis son lien.",
         successMessage: "{{ result.email }} a été ajouté à l’organisation. L’accès est possible après une nouvelle connexion."
       },
       accept_invitation: {

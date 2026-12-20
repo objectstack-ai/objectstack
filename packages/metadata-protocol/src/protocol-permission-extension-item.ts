@@ -8,9 +8,12 @@
  * A customer changes some cells of an installed app's permission set in
  * place: one `permission_extension` row of the app's pair, stored under the
  * set's name, whose body is `PermissionExtensionSchema` (`extend`, `package`,
- * `basedOn`, the sparse cells, no `name`). It is written through the ordinary
- * item doors (save, draft promotion, restore), each save leaving a version in
- * history; deleting it returns the app's set. The security catalog composes
+ * `basedOn`, the sparse cells, no `name`). It is written only by the Setup
+ * door (`writePermissionSetAdjustment`, `protocol-permission-set-adjustment-write.ts`),
+ * through the item doors it marks (save, draft promotion, delete), each save
+ * leaving a version in history; every other write of a changed row is refused
+ * (`protocol-permission-set-adjustment-judge.ts`). Deleting it returns the
+ * app's set, and the Setup door deletes it when no cell differs. The security catalog composes
  * it into the app's set at its read (`@objectstack/core`
  * `createSecurityCatalogReader`, `permission-set-adjustment.ts`).
  *
@@ -194,9 +197,10 @@ export function permissionExtensionItemRefusal(
 
     // 4.
     if (!changesSomeCell(item)) {
+        // The Setup door deletes the row when no cell differs, so this is
+        // reached by no write that door makes: the remedy is its.
         const message = `Permission extension '${name}' changes no cell, so it adjusts nothing. To return the set to the `
-            + `app's own, delete the row (\`DELETE /api/v1/meta/permission_extension/${name}?package=${binding}\`) instead `
-            + 'of saving it empty.';
+            + 'app\'s own, restore its cells in Setup → Permission sets, which removes the row, instead of saving it empty.';
         // A refusal of the whole body, not of one cell map: no issue path, as
         // the stack gate's twin refusal sits at the root (`path: []`).
         return refusal(message);

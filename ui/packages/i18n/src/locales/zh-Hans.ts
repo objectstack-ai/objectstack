@@ -376,6 +376,7 @@ const zh = {
     image: {
       upload: '上传图片',
       addMore: '添加更多图片',
+      replace: '更换图片',
       uploading: '上传中…',
       imageAlt: '图片 {{index}}',
       crop: '裁剪图片 {{index}}',
@@ -1842,6 +1843,8 @@ const zh = {
     // Activity feed actors
     systemActor: '系统',
     impersonatedActor: '{{admin}} 代{{user}}操作',
+    agentActor: 'AI 员工 {{agent}}（以 {{user}} 身份）',
+    agentRun: '运行 {{run}}',
     unknownUser: '未知用户',
     // Record meta footer (audit provenance)。createdBy/updatedBy 后面跟的是
     // 操作者("创建人 Dev Admin · 5 分钟前");created/updated 是无操作者时的

@@ -1681,14 +1681,16 @@ export const ObjectFieldGroupSchema = lazySchema(() => strictObject({
    * [#41414] The ENTRY columns of the grid the parent's create and edit forms
    * draw for the child this group places: strict, name-keyed grid columns
    * ({@link InlineGridColumnSchema}, the shape the child FK's `inlineColumns`
-   * takes), so an order, quote or invoice line can be entered with other
+   * took until #41414 retired it), so an order, quote or invoice line can be entered with other
    * columns than it is read with (ruling 7732150933, Q4: two sets).
    *
-   * Wins over the child FK's `inlineColumns`; absent, the grid reads that key,
-   * else derives its columns from the child's fields, as before. A group
+   * The only place the entry columns are written (the child FK's
+   * `inlineColumns` was retired in 19.1.0 and the ADR-0087 conversion
+   * `field-inline-grid-keys-to-placing-group` moves it here); absent, the grid
+   * derives its columns from the child's fields. A group
    * without `relatedList` places no grid, so it may not write `formColumns`.
    */
-  formColumns: z.array(InlineGridColumnSchema).min(1).optional().describe("The entry grid's columns for the child this group places (relatedList), on the parent's create and edit forms. Each entry is a strict, name-keyed column ({ name, label?, type?, … }); an identity-only entry ({ name }) takes everything else from the child's field. Wins over the child FK's inlineColumns; absent: that key, else columns derived from the child's fields. Refused on a group without relatedList.").meta({ title: 'Form Columns' }),
+  formColumns: z.array(InlineGridColumnSchema).min(1).optional().describe("The entry grid's columns for the child this group places (relatedList), on the parent's create and edit forms. Each entry is a strict, name-keyed column ({ name, label?, type?, … }); an identity-only entry ({ name }) takes everything else from the child's field. Absent: columns derived from the child's fields. Refused on a group without relatedList.").meta({ title: 'Form Columns' }),
 
   /**
    * [#41414] The FORM FACTOR of the child this group places, on the parent's
@@ -1696,12 +1698,13 @@ export const ObjectFieldGroupSchema = lazySchema(() => strictObject({
    * open the child's full form. The form factor is form layout and sits with
    * the placement (ruling 7732150933, Q5), as `initialRows` does.
    *
-   * Wins over the child FK's `inlineEdit`; absent, that key decides, and with
-   * neither the grid is drawn (#41410, Q2): the form factor is never picked
-   * from the child's shape. A group without `relatedList` places nothing to
+   * The only place the form factor is written (the child FK's `inlineEdit`
+   * was retired in 19.1.0 and moved here by the same conversion); absent, the
+   * grid is drawn (#41410, Q2): the form factor is never picked from the
+   * child's shape. A group without `relatedList` places nothing to
    * edit, so it may not write `inlineEdit`.
    */
-  inlineEdit: z.enum(['grid', 'form']).optional().describe("How the parent's forms edit the child this group places (relatedList): 'grid' = an editable line grid, 'form' = a list whose rows open the child's full form. Wins over the child FK's inlineEdit; absent: that key, else 'grid'. Refused on a group without relatedList.").meta({ title: 'Inline Edit' }),
+  inlineEdit: z.enum(['grid', 'form']).optional().describe("How the parent's forms edit the child this group places (relatedList): 'grid' = an editable line grid, 'form' = a list whose rows open the child's full form. Absent: 'grid'. Refused on a group without relatedList.").meta({ title: 'Inline Edit' }),
 
   /**
    * [#41414] The child column the grid of this group's child totals: the
@@ -1709,11 +1712,12 @@ export const ObjectFieldGroupSchema = lazySchema(() => strictObject({
    * state, drawn only where declared (ruling 7720512413). The totals column
    * is the placement's, beside its columns (ruling 7732150933, Q5).
    *
-   * Wins over the child FK's `inlineAmountField`; absent, that key, else no
-   * total. A group without `relatedList` places no grid, so it may not write
+   * The only place the totals column is written (the child FK's
+   * `inlineAmountField` was retired in 19.1.0 and moved here by the same
+   * conversion); absent, no total. A group without `relatedList` places no grid, so it may not write
    * `amountField`.
    */
-  amountField: z.string().min(1).optional().describe("The child field (a number or currency field) the grid of the child this group places (relatedList) totals, on the parent's forms and the record page's edit state. Wins over the child FK's inlineAmountField; absent: that key, else no total. Refused on a group without relatedList.").meta({ title: 'Amount Field' }),
+  amountField: z.string().min(1).optional().describe("The child field (a number or currency field) the grid of the child this group places (relatedList) totals, on the parent's forms and the record page's edit state. Absent: no total. Refused on a group without relatedList.").meta({ title: 'Amount Field' }),
 
   /**
    * [ADR-0085 §5] Section visibility predicate — CEL, the ADR-0089 canonical

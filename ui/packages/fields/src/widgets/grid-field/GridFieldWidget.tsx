@@ -842,7 +842,7 @@ function GridFieldBody({
     (c: GridColumn, row: Row): { readonly: boolean; required: boolean } => {
       // The child FIELD's hand-lock predicate, carried onto the column in memory
       // by `@object-ui/plugin-form`'s column derivation (never an authored
-      // `inlineColumns` key), folds into the same per-row verdict.
+      // `formColumns` key), folds into the same per-row verdict.
       // A child field's static `uiReadonly` rides the same in-memory carry
       // when an AUTHORED column names it (objectstack#36806): locked on every
       // row, no predicate to judge.
@@ -904,8 +904,8 @@ function GridFieldBody({
   // for the same reason (objectui#11070 round 8).
   const minRows: number = cfg.minRows ?? 0;
   const maxRows: number | undefined = cfg.maxRows;
-  // The CHILD column summed into the footer: the spec's `amountField` (an
-  // `inlineAmountField` / `subforms[].amountField`), which both adapters in
+  // The CHILD column summed into the footer: the spec's `amountField` (a placing
+  // field group's `amountField` / `subforms[].amountField`), which both adapters in
   // `@object-ui/plugin-form` write here. ⚠️ Same name as the spec's
   // `totalField` on those surfaces, which is the PARENT field that receives
   // the rollup on save; the grid's key names the child column. One spelling:

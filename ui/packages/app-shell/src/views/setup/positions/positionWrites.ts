@@ -28,12 +28,17 @@
  *    (`publishDetailSave`); none was pending before it, so a refused change
  *    leaves nothing pending.
  *  - A delete is the item's delete door, at the package that holds it.
- *  - objectstack#41800, ADR-0168 D3.2 — an installed app's position is
- *    adjusted through the app pair's `position_extension` row
- *    ({@link adjustPosition}) with the same pins: the row as authored (none on
- *    a first write, which is the create pin), never over a foreign draft, an
- *    edit's publish pinned to the row read; a change that leaves the row
- *    empty, and 「恢复应用默认」, delete it. ⛔ The app's `position` item is
+ *  - ADR-0168 D3.2 — an installed app's position is adjusted through the
+ *    app pair's `position_extension` row ({@link adjustPosition}), and the
+ *    row is written ONLY by the server's door
+ *    `PUT /api/v1/security/positions/:name/adjustment` with
+ *    `{ addSets?, removeSets?, parentVersion? }`: the generic item doors
+ *    refuse it. The page reads the row as authored first (never over a
+ *    foreign draft, or one it cannot read), works out the difference as
+ *    edited, and sends it whole, pinned to the version read (`null` on a
+ *    first write): a row that moved in between is refused
+ *    `409 RESOURCE_CONFLICT` with `reason: 'changed_meanwhile'` ({@link isWriteConflict}). Both lists empty,
+ *    and 「恢复应用默认」, delete the row. ⛔ The app's `position` item is
  *    never written, and the pair's id is the ensure door's answer. S11's
  *    single permission is two writes in order — the supplemental set, then
  *    the row's entry ({@link addSinglePermission}).
@@ -41,7 +46,11 @@
  * Every refusal reaches the caller with the server's error, never a guess.
  */
 
+import { actionErrorDetail } from '@object-ui/core';
+import { createAuthenticatedFetch } from '@object-ui/auth';
+import { errorCodeIs } from '@object-ui/types';
 import { authoredBuffer, extractDraftBody, type AuthoredLayers, type MetadataClient } from '@object-ui/data-objectstack';
+import { apiBase } from '../../../utils/apiBase.js';
 import { publishDetailSave } from '../../metadata-admin/detailSaveAtOnce.js';
 import {
   draftReceiptVersion,
@@ -206,10 +215,19 @@ export async function deletePosition(
   }
 }
 
-/** Whether a refusal is a concurrent edit (the version pins), told by its code, never its prose. */
+/**
+ * Whether a refusal is a concurrent edit, told by its code, never its prose:
+ * an item door's version pin (`409 METADATA_CONFLICT`), or the adjustment
+ * door's (`409 RESOURCE_CONFLICT`, `reason: 'changed_meanwhile'`).
+ */
 export function isWriteConflict(error: unknown): boolean {
-  return isDraftVersionConflict(error);
+  if (isDraftVersionConflict(error)) return true;
+  const e = error as { status?: unknown; reason?: unknown } | null | undefined;
+  return e?.status === 409 && errorCodeIs(error, 'RESOURCE_CONFLICT') && e.reason === CHANGED_MEANWHILE;
 }
+
+/** The adjustment door's reason for a row that moved after the change was read. */
+const CHANGED_MEANWHILE = 'changed_meanwhile';
 
 /** The server's sentence out of a refusal, or `''` when it gave none. */
 export function refusalSentence(error: unknown): string {
@@ -237,15 +255,24 @@ export function draftUnreadableSentence(
 /** The type of the row an adjustment writes. ⛔ The app's `position` item is never written. */
 export const POSITION_EXTENSION_TYPE = 'position_extension';
 
+/** What the adjustment door is sent: the difference as edited, whole, and the version it was made against. */
+export interface PositionAdjustmentRequest {
+  addSets?: Array<{ name: string; package?: string }>;
+  removeSets?: string[];
+  /** The stored row's version the change was made against; `null`: none was stored. Absent: not pinned. */
+  parentVersion?: string | null;
+}
+
 /**
- * What the extension writes need beside the item doors: the app's paired
+ * What the extension writes need beside the item reads: the app's paired
  * customization package — ⛔ its id is the ensure door's answer
  * (`POST /packages/:id/ensure-customization`), never a `.custom` spelled
- * here — and the app's version, recorded as `basedOn` (advice only).
+ * here — where the row is read, and the server's adjustment door, the row's
+ * one write ({@link submitPositionAdjustment}).
  */
 export interface AdjustIo {
   ensurePair: (appPackageId: string) => Promise<{ packageId: string }>;
-  appVersion: (appPackageId: string) => Promise<string | null>;
+  submit: (position: string, request: PositionAdjustmentRequest) => Promise<PositionWriteOutcome>;
 }
 
 type ExtensionClient = Pick<MetadataClient, 'save' | 'publish' | 'reset' | 'getDraft' | 'layered'>;
@@ -253,13 +280,68 @@ type ExtensionClient = Pick<MetadataClient, 'save' | 'publish' | 'reset' | 'getD
 /** What an adjustment did: written, refused, or not attempted over a pending or unreadable draft. */
 export type AdjustOutcome = PositionWriteOutcome | Extract<PositionForWrite, { kind: 'pending-draft' | 'draft-unreadable' }>;
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The adjustment door's URL for a position. The door takes no query. */
+export function positionAdjustmentDoorUrl(position: string): string {
+  return `${apiBase()}/security/positions/${encodeURIComponent(position)}/adjustment`;
+}
+
 /**
- * Change the adjustment of an app's position, with the pins the module doc
- * gives a position's edit: the row as authored (none on a first write), never
- * over a foreign pending draft, a first write pinned `If-None-Match: *` with
- * `createOnly`, an edit's publish pinned to the row read. A change that leaves
- * both lists empty deletes the row (the server refuses to store it empty), as
- * does 「恢复应用默认」: the position is the app's declaration again.
+ * Send a position's difference to the server's adjustment door. A refusal
+ * comes back as an error carrying the answer's `status`, `code` and
+ * sentence, so {@link isWriteConflict} and {@link refusalSentence} read it
+ * as they read an item door's. The door has no SDK method, so it is called
+ * as the permission-set adjustment door is (`permissionSetAdjustmentWrites.ts`).
+ */
+export async function submitPositionAdjustment(
+  position: string,
+  request: PositionAdjustmentRequest,
+  fetchImpl: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> = (input, init) =>
+    createAuthenticatedFetch()(input, init),
+): Promise<PositionWriteOutcome> {
+  try {
+    const res = await fetchImpl(positionAdjustmentDoorUrl(position), {
+      method: 'PUT',
+      credentials: 'include',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      // ⛔ Only the keys the request declares; the door refuses any other.
+      body: JSON.stringify(request),
+    });
+    const json: unknown = await res.json().catch(() => null);
+    if (res.ok && !(isRecord(json) && json.success === false)) return { kind: 'published' };
+    const error = isRecord(json) && isRecord(json.error) ? json.error : null;
+    const code = typeof error?.code === 'string' ? error.code : undefined;
+    const details = error && isRecord(error.details) ? error.details : {};
+    const reason = typeof details.reason === 'string' ? details.reason : undefined;
+    return {
+      kind: 'refused',
+      error: Object.assign(new Error(actionErrorDetail(json, '')), {
+        status: res.status,
+        ...(code ? { code } : {}),
+        ...(reason ? { reason } : {}),
+        body: json,
+      }),
+    };
+  } catch (error) {
+    return { kind: 'refused', error };
+  }
+}
+
+/** The version a read's published pin names: `null` for the first-write pin, `undefined` for none. */
+function versionOfPin(pin: DraftPin | null): string | null | undefined {
+  if (pin === null) return undefined;
+  return 'ifMatch' in pin ? pin.ifMatch : null;
+}
+
+/**
+ * Change the adjustment of an app's position: read the row as authored at the
+ * pair (none on a first write), never over a foreign pending draft or one the
+ * caller cannot read, then send the edited difference to the door pinned to
+ * the version read. A change that leaves both lists empty deletes the row
+ * (the server refuses to store it empty), as does 「恢复应用默认」: the
+ * position is the app's declaration again. The server stamps `basedOn`.
  */
 export async function adjustPosition(
   client: ExtensionClient,
@@ -271,18 +353,13 @@ export async function adjustPosition(
     const read = await readItemForWrite(client, POSITION_EXTENSION_TYPE, target.position, packageId);
     if (read.kind === 'pending-draft' || read.kind === 'draft-unreadable') return read;
     const current = read.kind === 'read' ? extensionBodyOf(read.body, target.position) : null;
-    const basedOn = target.change.kind === 'restore-all' ? null : await io.appVersion(target.appPackageId);
-    const next = nextExtension(current, target.position, target.change, basedOn);
-    if (next === null) {
-      if (current === null) return { kind: 'published' };
-      await client.reset(POSITION_EXTENSION_TYPE, target.position, { packageId });
-      return { kind: 'published' };
-    }
-    return await writeItemLive(client, POSITION_EXTENSION_TYPE, {
-      name: target.position,
-      packageId,
-      body: next as unknown as Record<string, unknown>,
-      ...(read.kind === 'read' ? { pin: read.pin, draftPin: read.draftPin } : { create: true }),
+    const next = nextExtension(current, target.position, target.change, null);
+    if (next === null && current === null) return { kind: 'published' };
+    const parentVersion = read.kind === 'read' ? versionOfPin(read.pin) : null;
+    return await io.submit(target.position, {
+      ...(next?.addSets ? { addSets: next.addSets } : {}),
+      ...(next?.removeSets ? { removeSets: next.removeSets } : {}),
+      ...(parentVersion !== undefined ? { parentVersion } : {}),
     });
   } catch (error) {
     return { kind: 'refused', error };

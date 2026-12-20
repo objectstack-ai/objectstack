@@ -770,6 +770,9 @@ describe('the served installed-package row may declare `admittedTypes`', () => {
       expect(InstalledPackageAtEitherStageSchema.safeParse(row).success).toBe(true);
       expect(InstalledPackageAtEitherStageSchema.safeParse({ ...row, admittedTypes: ['position', 'permission'] }).success).toBe(true);
       expect(InstalledPackageAtEitherStageSchema.safeParse({ ...row, admittedTypes: 'position' }).success).toBe(false);
+      // [#40333 N3] each entry is a metadata type, never a plural or another spelling.
+      expect(InstalledPackageAtEitherStageSchema.safeParse({ ...row, admittedTypes: ['positions'] }).success).toBe(false);
+      expect(InstalledPackageAtEitherStageSchema.safeParse({ ...row, admittedTypes: ['permission_set'] }).success).toBe(false);
     }
   });
 

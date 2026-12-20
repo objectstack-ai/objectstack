@@ -52,6 +52,14 @@ export const OBJECT_FIELD_REF_UNKNOWN_EXPLANATION: RuleExplanation = {
       '(one flagged `multiple: true`, or a `multiselect`, `checkboxes` or `tags` field) or a structured ' +
       'one (`json`, `address`, `location`, `repeater` and the like), because the comparand is one ' +
       'value under a scalar operator. A `$record` nested inside a literal value is not a reference and is not judged.',
+    'An action param\'s own `lookupFilters` are judged the same way, each against the object its reader ' +
+      'addresses. A `value.$record` path is read off the one row the action\'s dialog was opened on, so it ' +
+      'names a field of the action\'s object (its `objectName`, or the object that declares it), at most ' +
+      'one relationship hop from it, or a leaf of a block the object declares under `attachedOnRead` ' +
+      '(`viewer.reassign_refused_user_id`); the multi-valued and structured refusals above apply too. ' +
+      'A `field` names a column of the object the param\'s picker searches: the param\'s own `reference`, ' +
+      'else the target of the field it borrows. And a field-backed param that states no `type` and borrows ' +
+      'a field that is not a reference draws no picker, so its `lookupFilters` are refused: nothing reads them.',
     'A summary field\'s `summaryOperations.filter` is judged against the CHILD object ' +
       '`summaryOperations.object` names: the engine ANDs it with the parent-FK match and runs it as the ' +
       'query on that child, so every key (inside `$and` / `$or` / `$not` groups) is a field of the child. ' +
