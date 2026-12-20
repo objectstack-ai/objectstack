@@ -359,7 +359,8 @@ conversion yourself, table by table:
    restates each text column with the exact collation, keeping its `NOT NULL`,
    `DEFAULT` and `COMMENT`. It does not use `CONVERT TO CHARACTER SET`, which on MariaDB
    would also rewrite JSON columns. An artifact-pinned boot lists the same tables as
-   "schema change not applied" and still starts.
+   "schema change not applied" and still starts, and a `pnpm dev` / `os serve` boot logs
+   each such object table once as a `[schema-drift]` warning with the same statement.
 2. Take a backup, then run the statement shown for each table against the database.
    The stored values do not change and every index is kept. A unique index can only
    become less strict: values that differ only in case, accents or trailing spaces

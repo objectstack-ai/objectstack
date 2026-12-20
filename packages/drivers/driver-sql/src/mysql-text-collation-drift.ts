@@ -395,3 +395,35 @@ export async function detectTextCollationDriftEntries(knex: Runner, tables: Iter
   }
   return out;
 }
+
+/** Per connection, the tables whose collation finding the boot already warned. */
+const bootWarnedTables = new WeakMap<object, Set<string>>();
+
+/**
+ * [#41874] The boot's `[schema-drift]` line for one existing MySQL-family
+ * table still on a folding collation: the finding {@link detectTextCollationDriftEntries}
+ * gives `os migrate plan`, warned once per table per connection. Report-only
+ * (ruling 7868849106): nothing here, or anywhere the boot reaches, converts
+ * it. Called by the boot after the table's column and index drift; off the
+ * MySQL family it reads nothing. A read that fails is warned and the boot
+ * goes on, as a failed drift introspection is.
+ */
+export async function warnTextCollationDriftAtBoot(
+  knex: Runner,
+  logger: { warn: (msg: string, meta?: any) => void },
+  table: string,
+): Promise<void> {
+  if (!isMysqlFamilyKnex(knex)) return;
+  let warned = bootWarnedTables.get(knex);
+  if (warned?.has(table)) return;
+  let entries: ManagedDriftEntry[];
+  try {
+    entries = await detectTextCollationDriftEntries(knex, [table]);
+  } catch (e: any) {
+    logger.warn(`[schema-drift] could not read the text collations of '${table}' for drift detection`, e?.message ?? e);
+    return;
+  }
+  if (!warned) bootWarnedTables.set(knex, (warned = new Set()));
+  warned.add(table);
+  for (const d of entries) logger.warn(`[schema-drift] ${d.message}`);
+}

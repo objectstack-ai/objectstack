@@ -39,6 +39,7 @@ import { StorageNameMapping, SystemObjectName } from '@objectstack/spec/system';
 import { ExistingTableAdoptionRefusal } from './existing-table-refusal.js';
 import { implicitReferenceIndexes, indexedKeyColumns, isUniqueScopeDeclared } from './schema-drift.js';
 import { applyExactTextCollation, resolveExactTextCollation } from './mysql-text-collation.js';
+import { warnTextCollationDriftAtBoot } from './mysql-text-collation-drift.js';
 import {
   AUDIT_TIMESTAMP_COLUMNS, MYSQL_DATETIME_PRECISION, NUMERIC_SCALAR_TYPES, declaredValueShapes,
   declaresColumnNotNull, isDeferredDdlLockWaitRefusal, isMultiValuedColumn, isNowDefaultValue,
@@ -731,6 +732,9 @@ export class RotationFacet {
       // a redefined or orphaned index).
       if (exists) {
         await this.reconcileAndWarnDrift(tableName, obj.fields ?? {}, declaredIndexes);
+        // [#41874] And, on MySQL, a table still on a folding text collation:
+        // the finding `os migrate plan` shows, warned once, never converted.
+        await warnTextCollationDriftAtBoot(this.knex, this.logger, tableName);
       }
 
       // #3912: converge this table's `Field.datetime` columns on the canonical
