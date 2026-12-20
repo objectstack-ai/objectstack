@@ -5,7 +5,7 @@ description: What the open-source Community edition gives your AI over MCP, how 
 ---
 
 The Community edition (open source) brings no AI of its own: **your AI connects
-to the app.** Every deployment serves an MCP server at `/api/v1/mcp`, and any MCP
+to the app.** Every deployment serves an MCP server at `/api/v1/mcp` by default (set `OS_MCP_SERVER_ENABLED=false` to turn it off), and any MCP
 client — Claude Code, Claude Desktop, Cursor, a local model — reaches the app's
 objects, queries and the business actions you exposed to AI through it, under the
 same permissions and row-level security as the person who connected it. You bring
