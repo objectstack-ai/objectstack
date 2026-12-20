@@ -296,6 +296,8 @@ describe('[#41801] each tab in 「调整」 mode', () => {
     fireEvent.click(within(marked as HTMLElement).getByTestId('permission-set-cell-restore'));
     expect(screen.getByTestId('permission-set-field-rows').querySelector('[data-testid="permission-set-marked-cell"]')).toBeNull();
     expect(screen.getByTestId('permission-set-field-rows').querySelector('[data-cell^="field:crm_account.region"]')).toBeNull();
+    // Nothing differs from the set in force any more: no save bar.
+    expect(screen.queryByTestId('permission-set-save-bar')).toBeNull();
   });
 
   it('fields: read-only on a field of an object the app\'s set only lets holders read marks nothing', () => {

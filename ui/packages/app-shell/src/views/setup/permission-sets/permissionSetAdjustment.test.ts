@@ -200,7 +200,7 @@ describe('an unsaved mark on a field the app\'s set does not name follows the do
       { kind: 'field', target: 'crm_account.region', cell: 'editable', from: true, to: false, widened: false },
     ]);
     const restored = withCellRestored(edited, app, 'field', 'crm_account.region', 'editable');
-    expect(restored.fields?.['crm_account.region']).toBeUndefined();
+    expect(restored.fields).toBeUndefined();
     expect(fieldMarks(marksFromEdit(app, restored))).toEqual([]);
     // A hidden field restored to readable keeps the entry while its edit cell still differs.
     const hidden = withFieldCells(inForce, app, 'crm_account', 'region', 'none');

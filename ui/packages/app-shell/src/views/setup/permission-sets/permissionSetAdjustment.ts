@@ -325,7 +325,13 @@ export function withCellRestored(
   if (kind === 'field' && !isRecord(appEntry)) {
     entry[cell] = fieldValueIn(app, target, cell);
     const differs = PERMISSION_EXTENSION_FIELD_CELLS.some((c) => fieldCellValue(entry, c) !== fieldValueIn(app, target, c));
-    return { ...def, fields: differs ? { ...map, [target]: entry } : withoutKey(map, target) };
+    if (differs) return { ...def, fields: { ...map, [target]: entry } };
+    // The last entry gone: no `fields` map at all, as a set that never named one reads.
+    const rest = withoutKey(map, target);
+    if (Object.keys(rest).length > 0) return { ...def, fields: rest };
+    const out = { ...def };
+    delete out.fields;
+    return out;
   }
   if (appEntry && appEntry[cell] !== undefined) entry[cell] = appEntry[cell];
   else delete entry[cell];
