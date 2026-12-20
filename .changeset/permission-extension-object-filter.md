@@ -2,6 +2,8 @@
 '@objectstack/rest': patch
 ---
 
+fix(rest): ?object= on /meta/permission_extension filters by the keys of objects, like permission
+
 Clause-②: no
 Metadata-protocol: none
 
