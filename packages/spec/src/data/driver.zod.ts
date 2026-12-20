@@ -354,10 +354,21 @@ export const DriverCapabilitiesSchema = lazySchema(() => z.object({
    * filters): SQLite, and PostgreSQL 16 with a `C.UTF-8` database collation,
    * answer alike on every operator; PostgreSQL 16 with an ICU `en-US` database
    * collation differs only in text ordering. NOT measured: MySQL, SQL Server
-   * and Oracle. The MySQL and SQL Server default collations are
-   * case-insensitive, so equality and membership on text are expected to
-   * fold case there. Numbers, booleans, dates, datetimes and times answer
-   * alike wherever measured.
+   * and Oracle. Numbers, booleans, dates, datetimes and times answer alike
+   * wherever measured.
+   *
+   * On the MySQL family the collation is the platform's for the tables it
+   * creates: on a `utf8mb4` database a new table takes a binary NO PAD
+   * collation (`utf8mb4_0900_bin` on MySQL 8.0.17 and later,
+   * `utf8mb4_nopad_bin` on MariaDB), so equality and membership on its text
+   * columns are exact, as on SQLite, and so are a unique text field and a
+   * grouping by text; ordering its text is code-point order. A table created
+   * before that keeps the collation it was created with until the operator
+   * converts it, and a database that is not `utf8mb4`, a MySQL older than
+   * 8.0.17 and a table the platform does not create (an external datasource)
+   * keep the database's collation. The MySQL and SQL Server default
+   * collations fold case and accents, so equality and membership on text
+   * fold on those tables.
    *
    * What the engine does with it: `engine.aggregate` sends an aggregate whose
    * measures carry a filter to `driver.aggregate` only when this bit is `true`

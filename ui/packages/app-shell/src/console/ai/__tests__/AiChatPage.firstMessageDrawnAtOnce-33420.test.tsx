@@ -52,6 +52,13 @@
  * once. CONTROLS: a load that answers sends once; a 404 creates a new one.
  */
 
+// The chat surfaces reach these through the console chrome, which loads them
+// lazily: pay their first load at collection, never inside a case's clock
+// (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 // AiChatPage reads a dropped spreadsheet through `import('@object-ui/plugin-grid')`; load it
 // here so collection pays that transform, not a clocked case (check-test-source-alias).
 import '@object-ui/plugin-grid';
@@ -127,6 +134,10 @@ const state = {
   holdGet: false,
   /** The user text of every chat POST, in order. */
   sent: [] as string[],
+  /** The body of every `POST /conversations`, in order. */
+  createBodies: [] as Record<string, unknown>[],
+  /** The URL of every chat POST, in order. */
+  chatUrls: [] as string[],
 };
 
 const json = (body: unknown, status = 200) =>
@@ -155,6 +166,8 @@ beforeEach(() => {
   state.gets = [];
   state.holdGet = false;
   state.sent = [];
+  state.createBodies = [];
+  state.chatUrls = [];
   window.localStorage.clear();
   window.sessionStorage.clear();
   Object.defineProperty(navigator, 'clipboard', {
@@ -168,9 +181,11 @@ beforeEach(() => {
       const method = init?.method ?? "GET";
       if (/\/agents\/[^/]+\/chat$/.test(url) && method === 'POST') {
         state.sent.push(lastUserText(String(init?.body ?? '{}')));
+        state.chatUrls.push(url);
         return dataStreamResponse();
       }
       if (/\/conversations$/.test(url) && method === 'POST') {
+        state.createBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
         return new Promise<Response>((resolve) => state.creates.push({ answer: resolve }));
       }
       const one = /\/conversations\/([^/?]+)$/.exec(url);
@@ -289,6 +304,24 @@ describe.each([
     await answerCreate(json({ id: 'conv-1', messages: [] }));
     await waitFor(() => expect(state.sent).toEqual(['build me a library app']));
     expect(screen.queryByTestId('chat-send-error')).not.toBeInTheDocument();
+  });
+});
+
+// The create names the agent the turns run on: the same agent whose `/agents/NAME/chat` the
+// first message is posted to, so the row lists in that agent's history and counts under it
+// in the usage reading. Not the conversation key (`build` here by coincidence of name: the
+// dock's key in an app is `app:PKG:PRODUCT`, pinned in AppAskPage-37788).
+describe.each([
+  ['the full-page chat (/ai/build)', () => mount()],
+  ['the console dock', mountDock],
+])('%s — the create names the agent the turn runs on', (_host, mountHost) => {
+  it('sends agentId equal to the agent the first message is posted to', async () => {
+    mountHost();
+    await typeAndSend('add a field to account');
+    await answerCreate(json({ id: 'conv-1', agentId: 'build', messages: [] }));
+    await waitFor(() => expect(state.chatUrls).toHaveLength(1));
+    expect(state.chatUrls[0]).toMatch(/\/agents\/build\/chat$/);
+    expect(state.createBodies).toEqual([{ agentId: 'build' }]);
   });
 });
 

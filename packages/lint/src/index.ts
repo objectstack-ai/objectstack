@@ -832,6 +832,8 @@ export type { ActionNameRefFinding, ActionNameRefSeverity } from './validate-act
 
 export { validateActionLocations, ACTION_NO_PLACEMENT } from './validate-action-locations.js';
 export type { ActionLocationsFinding, ActionLocationsSeverity } from './validate-action-locations.js';
+export { validateActionVisibleOnlyGuard, ACTION_VISIBLE_ONLY_GUARD } from './validate-action-visible-only-guard.js';
+export type { ActionVisibleOnlyGuardFinding } from './validate-action-visible-only-guard.js';
 export {
   validateObjectActionLayout,
   OBJECT_ACTION_LAYOUT_UNKNOWN,

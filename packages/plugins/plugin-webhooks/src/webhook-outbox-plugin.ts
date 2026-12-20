@@ -48,6 +48,15 @@ import {
 } from './webhook-legacy-cleartext.js';
 
 /**
+ * [#40961] What the redeliver door answers, with `500 INTERNAL_ERROR`, for a
+ * failure that reached no answer: a fixed sentence, as the test-send door's
+ * {@link WEBHOOK_TEST_INTERNAL_ERROR_MESSAGE}. ⛔ The thrown error's text never
+ * goes on the answer; the door logs it on the server instead.
+ */
+export const WEBHOOK_REDELIVER_INTERNAL_ERROR_MESSAGE =
+    'The webhook delivery could not be redelivered because of a server error. The server log has the cause.';
+
+/**
  * Structural view of `@objectstack/service-messaging`'s HTTP-outbox surface
  * (ADR-0018 M3) — declared locally so this plugin doesn't take a hard runtime
  * import on the service. Webhook deliveries are enqueued onto the shared
@@ -916,9 +925,11 @@ export class WebhookOutboxPlugin implements Plugin {
             if (code === 'DELIVERY_NOT_ELIGIBLE' || code === 'DELIVERY_NEVER_SENT') {
                 return c.json({ success: false, error: { code, message: err.message } }, 409);
             }
+            // [#40961] As the test-send door: the cause is logged here and ⛔
+            // never put on the answer, which carries a fixed sentence.
             ctx.logger.error?.('[webhook-outbox] redeliver failed', err as Error);
             return c.json(
-                { success: false, error: { code: 'INTERNAL_ERROR', message: err?.message ?? String(err) } },
+                { success: false, error: { code: 'INTERNAL_ERROR', message: WEBHOOK_REDELIVER_INTERNAL_ERROR_MESSAGE } },
                 500,
             );
         }

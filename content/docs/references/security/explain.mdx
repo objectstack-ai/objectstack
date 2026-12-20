@@ -40,8 +40,8 @@ matches). Object-level requests (no `recordId`) stay byte-compatible.
 ## TypeScript Usage
 
 ```typescript
-import { AccessMatrixSchema, AccessMatrixEntrySchema, AuthzPostureSchema, ExplainDecisionSchema, ExplainLayerSchema, ExplainMatchedRuleSchema, ExplainOperationSchema, ExplainRecordAttributionSchema, ExplainRequestSchema } from '@objectstack/spec/security';
-import type { AccessMatrix, AccessMatrixEntry, AuthzPosture, ExplainDecision, ExplainLayer, ExplainMatchedRule, ExplainOperation, ExplainRecordAttribution, ExplainRequest } from '@objectstack/spec/security';
+import { AccessMatrixSchema, AccessMatrixEntrySchema, AuthzPostureSchema, ExplainAdjustmentSchema, ExplainDecisionSchema, ExplainLayerSchema, ExplainMatchedRuleSchema, ExplainOperationSchema, ExplainRecordAttributionSchema, ExplainRequestSchema } from '@objectstack/spec/security';
+import type { AccessMatrix, AccessMatrixEntry, AuthzPosture, ExplainAdjustment, ExplainDecision, ExplainLayer, ExplainMatchedRule, ExplainOperation, ExplainRecordAttribution, ExplainRequest } from '@objectstack/spec/security';
 
 // Validate data
 const result = AccessMatrixSchema.parse(data);
@@ -97,6 +97,23 @@ ADR-0095 D2 posture rung — PLATFORM_ADMIN crosses the tenant wall where object
 
 ---
 
+## ExplainAdjustment
+
+Where an answer comes from this organization's adjustment of an installed app's access, and the app's value
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **kind** | `Enum<'cell_adjusted' \| 'row_added' \| 'set_added_to_position' \| 'set_removed_from_position'>` | ✅ |  |
+| **permissionSet** | `string` | optional | The permission set whose cell or distribution is adjusted |
+| **position** | `string` | optional | set_added_to_position / set_removed_from_position: the position |
+| **cell** | `string` | optional | cell_adjusted / row_added: the deciding cell, e.g. `allowExport` or `readable` |
+| **appValue** | `any` | optional | cell_adjusted: the app's value of the deciding cell |
+
+
+---
+
 ## ExplainDecision
 
 ### Properties
@@ -131,10 +148,10 @@ ADR-0095 D2 posture rung — PLATFORM_ADMIN crosses the tenant wall where object
 | **kernelTier** | `Enum<'layer_0_tenant' \| 'layer_1_business'>` | optional | ADR-0095 kernel layer: layer_0_tenant = the always-first org wall; layer_1_business = business RLS/sharing/ownership. |
 | **verdict** | `Enum<'grants' \| 'denies' \| 'narrows' \| 'widens' \| 'neutral' \| 'not_applicable'>` | ✅ |  |
 | **detail** | `string` | ✅ |  |
-| **contributors** | `{ kind: Enum<'permission_set' \| 'position' \| 'system'>; name: string; via?: string; state?: Enum<'active' \| 'expired' \| 'deactivated'>; … }[]` | optional (default: `[]`) |  |
+| **contributors** | `{ kind: Enum<'permission_set' \| 'position' \| 'system'>; name: string; via?: string; state?: Enum<'active' \| 'expired' \| 'deactivated' \| 'removed'>; … }[]` | optional (default: `[]`) |  |
 | **scope** | `Enum<'own' \| 'own_and_reports' \| 'unit' \| 'unit_and_below' \| 'org'>` | optional | depth layer only: the effective record depth (own, own_and_reports, unit, unit_and_below, org) the detail names; present when the depth axis applies, meaningful only when the operation is allowed. |
-| **owd** | `{ model: Enum<'private' \| 'public_read' \| 'public_read_write' \| 'controlled_by_parent'> \| null; effect: Enum<'private' \| 'read' \| 'public'> }` | optional | owd_baseline layer only: the declared org-wide default (null when none of the canonical four is declared) and the baseline effect this principal meets for this operation — private, read or public. |
-| **fieldChannels** | `{ field: string; read?: object; edit?: object }[]` | optional | fls layer only: per field, the channel that cast the winning read and edit vote — own_row, other_set_row (re-opens a field another held set hides), view_all_fields (read axis only) or default (no held set names the field) — with the voting set names. |
+| **owd** | `{ model: Enum<'private' \| 'public_read' \| 'public_read_write' \| 'controlled_by_parent'> \| null; effect: Enum<'private' \| 'read' \| 'public'>; adjusted?: true; appDefault?: Enum<'private' \| 'public_read' \| 'public_read_write' \| 'controlled_by_parent'> }` | optional | owd_baseline layer only: the declared org-wide default (null when none of the canonical four is declared) and the baseline effect this principal meets for this operation — private, read or public. |
+| **fieldChannels** | `{ field: string; read?: object; edit?: object; adjustment?: object }[]` | optional | fls layer only: per field, the channel that cast the winning read and edit vote — own_row, other_set_row (re-opens a field another held set hides), view_all_fields (read axis only) or default (no held set names the field) — with the voting set names. |
 | **record** | `{ outcome: Enum<'admitted' \| 'excluded' \| 'not_evaluated'>; rowFilter?: any; matchesRecord?: boolean; rules?: object[]; … }` | optional | Row-level determination for the specific record under explanation; set only for record-grained requests. |
 
 ### Nested Shape: `ExplainDecision.record`
@@ -166,10 +183,10 @@ ADR-0095 D2 posture rung — PLATFORM_ADMIN crosses the tenant wall where object
 | **kernelTier** | `Enum<'layer_0_tenant' \| 'layer_1_business'>` | optional | ADR-0095 kernel layer: layer_0_tenant = the always-first org wall; layer_1_business = business RLS/sharing/ownership. |
 | **verdict** | `Enum<'grants' \| 'denies' \| 'narrows' \| 'widens' \| 'neutral' \| 'not_applicable'>` | ✅ |  |
 | **detail** | `string` | ✅ |  |
-| **contributors** | `{ kind: Enum<'permission_set' \| 'position' \| 'system'>; name: string; via?: string; state?: Enum<'active' \| 'expired' \| 'deactivated'>; … }[]` | optional (default: `[]`) |  |
+| **contributors** | `{ kind: Enum<'permission_set' \| 'position' \| 'system'>; name: string; via?: string; state?: Enum<'active' \| 'expired' \| 'deactivated' \| 'removed'>; … }[]` | optional (default: `[]`) |  |
 | **scope** | `Enum<'own' \| 'own_and_reports' \| 'unit' \| 'unit_and_below' \| 'org'>` | optional | depth layer only: the effective record depth (own, own_and_reports, unit, unit_and_below, org) the detail names; present when the depth axis applies, meaningful only when the operation is allowed. |
-| **owd** | `{ model: Enum<'private' \| 'public_read' \| 'public_read_write' \| 'controlled_by_parent'> \| null; effect: Enum<'private' \| 'read' \| 'public'> }` | optional | owd_baseline layer only: the declared org-wide default (null when none of the canonical four is declared) and the baseline effect this principal meets for this operation — private, read or public. |
-| **fieldChannels** | `{ field: string; read?: object; edit?: object }[]` | optional | fls layer only: per field, the channel that cast the winning read and edit vote — own_row, other_set_row (re-opens a field another held set hides), view_all_fields (read axis only) or default (no held set names the field) — with the voting set names. |
+| **owd** | `{ model: Enum<'private' \| 'public_read' \| 'public_read_write' \| 'controlled_by_parent'> \| null; effect: Enum<'private' \| 'read' \| 'public'>; adjusted?: true; appDefault?: Enum<'private' \| 'public_read' \| 'public_read_write' \| 'controlled_by_parent'> }` | optional | owd_baseline layer only: the declared org-wide default (null when none of the canonical four is declared) and the baseline effect this principal meets for this operation — private, read or public. |
+| **fieldChannels** | `{ field: string; read?: object; edit?: object; adjustment?: object }[]` | optional | fls layer only: per field, the channel that cast the winning read and edit vote — own_row, other_set_row (re-opens a field another held set hides), view_all_fields (read axis only) or default (no held set names the field) — with the voting set names. |
 | **record** | `{ outcome: Enum<'admitted' \| 'excluded' \| 'not_evaluated'>; rowFilter?: any; matchesRecord?: boolean; rules?: object[]; … }` | optional | Row-level determination for the specific record under explanation; set only for record-grained requests. |
 
 ### Nested Shape: `ExplainLayer.contributors[number]`
@@ -179,8 +196,18 @@ ADR-0095 D2 posture rung — PLATFORM_ADMIN crosses the tenant wall where object
 | **kind** | `Enum<'permission_set' \| 'position' \| 'system'>` | ✅ |  |
 | **name** | `string` | ✅ |  |
 | **via** | `string` | optional |  |
-| **state** | `Enum<'active' \| 'expired' \| 'deactivated'>` | optional |  |
+| **state** | `Enum<'active' \| 'expired' \| 'deactivated' \| 'removed'>` | optional |  |
 | **source** | `{ kind: Enum<'position' \| 'direct' \| 'baseline' \| 'external_baseline'>; position?: string; until?: string \| null }` | optional | permission_set contributors of the object_crud and vama_bypass layers only: where the granting set came from, as structure beside the `via` prose — position (a held position's definition names it; `position` names that position), direct (the user's own grant row; `position` set when a held position's definition also names it), baseline (the member baseline) or external_baseline. Present only where the channel was established: omitted when the user's direct grants were not read (unreadable, or a context with no split such as an agent, guest or system caller), when the position definitions could not be read, and when no channel the engine reads names the set (via is the bare resolved, or the set was conferred another way). For direct, `until` says when the user's own grant ends (null = no end date). |
+| **adjustment** | `{ kind: Enum<'cell_adjusted' \| 'row_added' \| 'set_added_to_position' \| …>; permissionSet?: string; position?: string; cell?: string; … }` | optional | Where the deciding cell or the set's distribution comes from this organization's adjustment, with the app's value; omitted where the answer is the app's own. |
+
+### Nested Shape: `ExplainLayer.owd`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **model** | `Enum<'private' \| 'public_read' \| 'public_read_write' \| 'controlled_by_parent'> \| null` | ✅ |  |
+| **effect** | `Enum<'private' \| 'read' \| 'public'>` | ✅ |  |
+| **adjusted** | `true` | optional | Present when the declared default visibility is this organization's adjustment of the installed app's object. |
+| **appDefault** | `Enum<'private' \| 'public_read' \| 'public_read_write' \| 'controlled_by_parent'>` | optional | With adjusted: the default visibility the app ships. |
 
 ### Nested Shape: `ExplainLayer.fieldChannels[number]`
 
@@ -189,6 +216,7 @@ ADR-0095 D2 posture rung — PLATFORM_ADMIN crosses the tenant wall where object
 | **field** | `string` | ✅ | The field name, without the object prefix. |
 | **read** | `{ channel: Enum<'own_row' \| 'other_set_row' \| 'view_all_fields' \| 'default'>; sets?: string[] }` | optional | The channel that cast the winning read vote; present when the field merge kept the read vote open and the value is served whole, absent otherwise. The object grant is the object_crud layer's answer. |
 | **edit** | `{ channel: Enum<'own_row' \| 'other_set_row' \| 'default'>; sets?: string[] }` | optional | The channel that cast the winning edit vote; present when the field merge kept the edit vote open, absent otherwise. The object grant is the object_crud layer's answer. |
+| **adjustment** | `{ kind: Enum<'cell_adjusted' \| 'row_added' \| 'set_added_to_position' \| …>; permissionSet?: string; position?: string; cell?: string; … }` | optional | Present when a held set's entry for the field is this organization's adjustment (cell_adjusted, with the app's value) or addition (row_added). |
 
 ### Nested Shape: `ExplainLayer.record`
 

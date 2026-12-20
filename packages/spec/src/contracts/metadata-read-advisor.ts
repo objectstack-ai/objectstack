@@ -50,9 +50,18 @@
  *    (`tools.2`, never `skills[0].tools.2`). An entry whose path and message a
  *    served warning already carries is not repeated.
  *
- * `code` is the advisory's rule id. The served warning carries it once
- * `_diagnostics.warnings[]` admits a `code`; until then the read serves the
- * entry's `path` and `message` only.
+ * `code` is the advisory's rule id, so a consumer can key the warning by rule
+ * rather than by sentence. The served warning carries it as
+ * `_diagnostics.warnings[].code` (`MetadataValidationResultSchema`); an
+ * advisory without one is served without one. It is a free string, as
+ * `errors[].code` is: the rules are the host's, and no framework vocabulary
+ * names them.
+ *
+ * An advisory whose path and message a served warning already carries is not
+ * repeated, whatever its `code`: the first entry for a path and message is
+ * served as it is (a protocol warning before any advisory, then the
+ * advisories in the order the advisor answered), and a later entry's `code`
+ * is not added to it or swapped in.
  */
 
 /** The services-registry key an {@link IMetadataReadAdvisor} is registered under. */
@@ -70,8 +79,8 @@ export interface MetadataReadAdvisory {
    */
   message: string;
   /**
-   * The advisory's rule id. Not served yet: the read serves `path` and
-   * `message` only until `_diagnostics.warnings[]` admits a `code`.
+   * The advisory's rule id (a free string the host names), served as the
+   * warning's `code`. Omitted, the served warning carries none.
    */
   code?: string;
 }

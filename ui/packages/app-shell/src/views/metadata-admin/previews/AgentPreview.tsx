@@ -55,6 +55,18 @@
  * is idle; it is a read of stored state and calls no model. Who may change the
  * binding and the switch is the route's answer (`canChange`), never derived
  * here.
+ *
+ * The same administrator sees the agent's on/off switch on the summary
+ * (`AgentActivationSwitch`, card #41034, ADR-0164 point 4): the activation
+ * ledger's row for the agent, written through the activation door, so a
+ * packaged agent sealed where it is installed switches the same way as one the
+ * customer authored. The page reads the ledger once (`useAgentActivation`)
+ * and both the switch and the persona pill show that one state: an agent
+ * switched off in the ledger reads "Disabled" on its pill even when its
+ * definition says `active: true`, and a definition saying `active: false`
+ * reads "Disabled" whatever the ledger says. While the ledger is being read,
+ * or cannot be read, the pill shows the definition's key alone. A platform
+ * agent has no switch (the door refuses it) and its pill is the definition's.
  */
 
 import * as React from 'react';
@@ -79,6 +91,8 @@ import { useCanAuthorMetadata } from '../../../hooks/useCanAuthorMetadata.js';
 import { PreviewShell, PreviewMessage, PreviewErrorBoundary } from './PreviewShell.js';
 import { AgentTestPanel, type AgentWriteBack } from './AgentTestPanel.js';
 import { AgentRunsPanel } from './AgentRunsPanel.js';
+import { AgentActivationSwitch } from './AgentActivationSwitch.js';
+import { useAgentActivation } from './useAgentActivation.js';
 import { AgentBackgroundPanel, readAgentTrigger } from './AgentBackgroundPanel.js';
 import {
   isBackgroundIdle,
@@ -165,7 +179,7 @@ export function AgentPreview({ name, draft, baseline, locale }: MetadataPreviewP
   const role = String(d.role ?? '');
   const avatar = (d.avatar as string | undefined) || undefined;
   const instructions = String(d.instructions ?? '');
-  const active = d.active !== false;
+  const definitionActive = d.active !== false;
   const model = (d.model ?? {}) as ModelConfig;
   const skills: string[] = Array.isArray(d.skills) ? (d.skills as string[]) : [];
   const planning = d.planning as Record<string, unknown> | undefined;
@@ -176,6 +190,10 @@ export function AgentPreview({ name, draft, baseline, locale }: MetadataPreviewP
   // The run surface needs a saved agent (`name` is empty in create mode), a
   // customer agent, and an administrator the run routes admit.
   const runTabs = !!name && !!agentName && !platform && canAuthor;
+  // The activation ledger's state, read once for the switch and the persona pill alike.
+  const activation = useAgentActivation(agentName, runTabs);
+  const ledgerOff = runTabs && activation.state.status === 'ready' && !activation.state.on;
+  const active = definitionActive && !ledgerOff;
   const { state: runsState, loadMore } = useAgentRuns(agentName, runTabs && runsWanted, runsReload, runsSelection);
   const { state: backgroundState, replace: setBackground } = useAgentBackground(agentName, runTabs, backgroundReload);
   const backgroundIdle = isBackgroundIdle(backgroundState);
@@ -319,6 +337,7 @@ export function AgentPreview({ name, draft, baseline, locale }: MetadataPreviewP
                     icon={active ? Eye : EyeOff}
                     label={tr(active ? 'engine.agentPreview.active' : 'engine.agentPreview.disabled', locale)}
                     tone={active ? 'green' : 'gray'}
+                    testId="agent-persona-active"
                   />
                   {model.model && <Pill icon={Sparkles} label={model.model} mono />}
                   {model.temperature != null && (
@@ -333,6 +352,17 @@ export function AgentPreview({ name, draft, baseline, locale }: MetadataPreviewP
                 </div>
               </div>
             </div>
+
+            {/* The activation ledger's switch: the same gate as the run surface. */}
+            {runTabs && (
+              <AgentActivationSwitch
+                key={agentName}
+                activation={activation}
+                agentName={agentName}
+                label={label}
+                locale={locale}
+              />
+            )}
 
             {/* System prompt */}
             <Section title={tr('engine.agentPreview.instructions', locale)} icon={ScrollText}>
@@ -541,11 +571,13 @@ function Pill({
   label,
   tone = 'gray',
   mono = false,
+  testId,
 }: {
   icon?: React.ComponentType<{ className?: string }>;
   label: string;
   tone?: 'gray' | 'green' | 'amber';
   mono?: boolean;
+  testId?: string;
 }) {
   const cls =
     tone === 'green'
@@ -554,7 +586,7 @@ function Pill({
         ? 'text-amber-700'
         : 'text-foreground';
   return (
-    <span className="inline-flex items-center gap-1">
+    <span className="inline-flex items-center gap-1" data-testid={testId}>
       {Icon && <Icon className="h-3 w-3 text-muted-foreground" />}
       <span className={`${cls} ${mono ? 'font-mono' : ''}`}>{label}</span>
     </span>

@@ -12,6 +12,10 @@
  *   GET  /api/v1/ai/agents/:agentName/background → fetchAgentBackground() / useAgentBackground()
  *   PUT  /api/v1/ai/agents/:agentName/background → updateAgentBackground()
  *
+ * and of the web-search availability read (`ai-agent-run.zod.ts`):
+ *
+ *   GET  /api/v1/ai/agents/:agentName/web-search → fetchAgentWebSearch() / useAgentWebSearch()
+ *
  * Each call answers one of five outcomes, so the panels never read a status
  * code themselves:
  *
@@ -51,6 +55,7 @@ import {
   AiAgentRunResponseSchema,
   AiAgentRunSkipReasonSchema,
   AiAgentRunsResponseSchema,
+  AiAgentWebSearchAvailabilitySchema,
   StandardErrorCode,
   makeAiAgentRunErrorSchema,
   type AiAgentBackground,
@@ -63,6 +68,8 @@ import {
   type AiAgentRunResponse,
   type AiAgentRunsQuery,
   type AiAgentRunsResponse,
+  type AiAgentWebSearchAvailability,
+  type AiAgentWebSearchUnavailableCause,
 } from '@objectstack/spec/api';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import { apiBase } from '../../../utils/apiBase.js';
@@ -550,4 +557,74 @@ function toBackgroundState(result: AgentRunCallResult<AiAgentBackground, AiAgent
     default:
       return { status: 'offline' };
   }
+}
+
+// ── The web-search availability read ──────────────────────────────────────
+
+/** `GET .../web-search`: whether a run of the agent can search the web here, and why not. */
+export async function fetchAgentWebSearch(
+  agentName: string,
+  signal?: AbortSignal,
+): Promise<AgentRunCallResult<AiAgentWebSearchAvailability>> {
+  try {
+    const res = await authFetch(`${agentPath(agentName)}/web-search`, {
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      signal,
+    });
+    return await classify<AiAgentWebSearchAvailability>(res, AiAgentWebSearchAvailabilitySchema);
+  } catch {
+    return { kind: 'offline' };
+  }
+}
+
+/**
+ * The availability read as the test panel uses it. Only a `ready` answer is
+ * ever acted on: an answer that is not one (no AI service, a refusal, a body
+ * the contract does not describe, no answer at all) is `unread`, which says
+ * nothing and keeps nothing off, since the run route itself still refuses a run
+ * that cannot search with `web_search_unavailable`.
+ */
+export type AgentWebSearchState =
+  | { status: 'loading' }
+  | { status: 'ready'; data: AiAgentWebSearchAvailability }
+  | { status: 'unread' };
+
+/**
+ * The agent's web-search availability, read when `enabled` first turns on and
+ * again on each `reloadKey` change. A re-read keeps the answer on screen while
+ * it is in flight; a re-read that fails replaces it with `unread`, so a stale
+ * "unavailable" never keeps Run off.
+ */
+export function useAgentWebSearch(agentName: string, enabled: boolean, reloadKey: number): AgentWebSearchState {
+  const [state, setState] = React.useState<AgentWebSearchState>({ status: 'loading' });
+
+  React.useEffect(() => {
+    if (!enabled || !agentName) return;
+    const controller = new AbortController();
+    let alive = true;
+    setState((prev) => (prev.status === 'ready' ? prev : { status: 'loading' }));
+    (async () => {
+      const result = await fetchAgentWebSearch(agentName, controller.signal);
+      if (!alive) return;
+      setState(result.kind === 'ok' ? { status: 'ready', data: result.data } : { status: 'unread' });
+    })();
+    return () => {
+      alive = false;
+      controller.abort();
+    };
+  }, [agentName, enabled, reloadKey]);
+
+  return state;
+}
+
+/**
+ * Why a run of the PUBLISHED definition cannot start, as far as web search
+ * goes: the cause when the agent asks for web search and it is not available
+ * here, otherwise `null` (it does not ask, it is available, or nothing was read).
+ */
+export function webSearchUnavailableCause(state: AgentWebSearchState): AiAgentWebSearchUnavailableCause | null {
+  if (state.status !== 'ready') return null;
+  const { data } = state;
+  return data.asks && data.available === false ? data.cause : null;
 }

@@ -60,6 +60,16 @@ const COLUMN_MIRRORS: Record<ListViewVisualization, ColumnMirror | null> = {
   timesheet: null,
 };
 
+/** The field a `columns` entry names: a bare name, or an object's `field`. */
+function columnFieldName(column: unknown): string | undefined {
+  if (typeof column === 'string') return column.length > 0 ? column : undefined;
+  if (column && typeof column === 'object') {
+    const field = (column as { field?: unknown }).field;
+    if (typeof field === 'string' && field.length > 0) return field;
+  }
+  return undefined;
+}
+
 /**
  * Build the list-view `spec` a door hands to `viewEnvelope`, from the dialog
  * payload (`{ type, label, name, [type]: block }`, or the view-config panel's
@@ -71,8 +81,16 @@ export function buildNewViewSpec(
   config: Record<string, unknown>,
   { fallbackColumns, filter }: NewViewInputs,
 ): Record<string, unknown> {
-  const columns: string[] =
+  // The top-level list keeps the payload's own spelling: `ListViewSchema.columns`
+  // takes field names or column objects (`{ field }`).
+  const columns: unknown[] =
     Array.isArray(config.columns) && config.columns.length > 0 ? config.columns : fallbackColumns;
+  // The type blocks' lists (`kanban.columns`, `gallery.visibleFields`) take
+  // field names only. The view dropdown's Add view card starts from the open
+  // view, whose columns may be objects (objectstack#41933), so they are named
+  // here, once; entries that name no field are dropped.
+  const named = columns.map(columnFieldName).filter((n): n is string => n !== undefined);
+  const fieldNames = named.length > 0 ? named : fallbackColumns;
   const spec: Record<string, unknown> = {
     ...config,
     columns,
@@ -84,7 +102,7 @@ export function buildNewViewSpec(
   // `hasOwnProperty`, not a bare index: `'toString'` is not a view type.
   if (typeof type === 'string' && Object.prototype.hasOwnProperty.call(COLUMN_MIRRORS, type)) {
     const mirror = COLUMN_MIRRORS[type as ListViewVisualization];
-    if (mirror) spec[type] = mirror((spec[type] as ViewBlock | undefined) ?? {}, columns);
+    if (mirror) spec[type] = mirror((spec[type] as ViewBlock | undefined) ?? {}, fieldNames);
   }
   return spec;
 }

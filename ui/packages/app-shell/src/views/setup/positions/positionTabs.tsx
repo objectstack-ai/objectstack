@@ -8,12 +8,13 @@
  * (ui/AGENTS.md #8).
  *
  * The everyone and guest anchors have no Members tab: nobody is added to them
- * (mockup `pos:everyone:sets`).
+ * (mockup `pos:everyone:sets`). Nor has the platform administrator: it is held
+ * through derived standing, never by the organization's assignment.
  */
 
 import * as React from 'react';
 import type { PositionsCopyKey } from './positionsCopy.js';
-import { holderCountOf, isAudienceAnchor, type PositionSource, type ServedPosition } from './positionsModel.js';
+import { holderCountOf, isAssignedPosition, type PositionSource, type ServedPosition } from './positionsModel.js';
 import { PositionSetsTab } from './PositionSetsTab.js';
 import { MembersTab } from './members/MembersTab.js';
 import { PositionWhatTab } from './PositionWhatTab.js';
@@ -42,7 +43,7 @@ export const POSITION_TABS: readonly PositionTabDefinition[] = [
       const n = holderCountOf(p);
       return n === null ? c('tab.members') : c('tab.membersCount', { n });
     },
-    visible: (p) => !isAudienceAnchor(p.name),
+    visible: (p) => isAssignedPosition(p.name),
     component: MembersTab,
   },
   { id: 'what', label: (c) => c('tab.what'), component: PositionWhatTab },

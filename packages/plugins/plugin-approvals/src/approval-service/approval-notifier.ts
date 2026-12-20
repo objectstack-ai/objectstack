@@ -427,6 +427,26 @@ export class ApprovalNotifier {
   }
 
   /**
+   * [#40977] Take the act-on notices off the bell of every approver a decision
+   * or a reassignment took off a request's slate: each concrete approver on
+   * `before` (never a `type:value` literal, which names no one) who is not on
+   * `after` and not in `keep`. An approver still on the slate keeps their
+   * notices unread. Silent: it sends nothing. Best-effort like
+   * {@link ApprovalNotifier.notifyRecall}: the slate change is durable before
+   * this runs.
+   */
+  async clearActNoticesOfLeavers(
+    requestId: string,
+    before: readonly string[],
+    after: readonly string[],
+    keep: readonly (string | null | undefined)[] = [],
+  ): Promise<void> {
+    const stays = new Set<string>([...after, ...keep.filter((k): k is string => !!k)]);
+    const left = [...new Set(before.filter((a) => a && !a.includes(':') && !stays.has(a)))];
+    await this.markActNoticesRead(requestId, left);
+  }
+
+  /**
    * [#40763] Mark every notice of {@link ACT_ON_REQUEST_TOPICS} about
    * `requestId` read for each of `people`, through the messaging service's
    * mark-read door (`MessagingService.markRead`, the
@@ -449,7 +469,7 @@ export class ApprovalNotifier {
       if (!ids.length) return;
       for (const person of people) await messaging.markRead(person, ids);
     } catch (err: any) {
-      this.logger?.warn?.('[approvals] could not mark the notices about a recalled request read', {
+      this.logger?.warn?.('[approvals] could not mark the act-on notices about a request read', {
         request: requestId, error: err?.message ?? String(err),
       });
     }

@@ -2089,6 +2089,81 @@
           "ref": "#34068"
         }
       ]
+    },
+    {
+      "id": "approvals.exclude-submitter-self-approval",
+      "title": "A step that declares excludeSubmitter refuses the submitter's own approval, and a step that does not allows it",
+      "since": "v19",
+      "status": "active",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "api",
+      "personas": [
+        "the dev admin (admin@objectos.ai): submitter of a fresh expense report, sole holder of showcase_manager, and an override actor",
+        "Ada Auditor (demo), auditor.demo@example.com, password from demo-personas.ts: the finance group's holder (showcase_auditor)"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a stock boot: seed-approval-demo.ts gives the admin showcase_manager and Ada showcase_auditor, the two groups of showcase_expense_signoff, whose dual_signoff node declares excludeSubmitter: true (examples/app-showcase/src/automation/flows/index.ts ExpenseSignoffFlow)",
+          "a FRESH report the admin submits: create a draft showcase_expense_report, add one showcase_expense_line (merchant and amount required) totalling under 5000 so showcase_committee_quorum does not also open on it, then PATCH the report's status to submitted. The seeded EXP-2001 is Mei Phone's, so it cannot show the exclusion",
+          "for the contrast leg, the seeded invoice request of showcase_invoice_signoff, submitted by the admin; that node does not declare the key"
+        ]
+      },
+      "steps": [
+        "as the admin, create and submit the fresh expense report (fixtures.requires[1]); GET /api/v1/approvals/requests?object=showcase_expense_report&recordId=<the report id> and note the pending request on it",
+        "GET /api/v1/approvals/requests/:id and record status, submitter_id and pending_approvers",
+        "as the admin, POST /api/v1/approvals/requests/:id/approve; then re-read the request",
+        "sign in as Ada and POST /api/v1/approvals/requests/:id/approve; re-read the request and the report",
+        "contrast: as the admin, approve the seeded invoice request their own submission opened, and re-read it"
+      ],
+      "acceptance": [
+        {
+          "clause": "the declared step takes the submitter off the slate and never passes on its own: the request opens pending, its submitter is the admin, and the admin is not among its pending approvers",
+          "oracle": "api",
+          "verify": "request read: status pending, submitter_id is the admin's id, pending_approvers lists Ada's id and not the admin's (the manager group, whose only holder submitted, drops off; ApprovalService.openNodeRequest withoutSubmitter in packages/plugins/plugin-approvals/src/approval-service.ts)",
+          "evidence": "request read after submit"
+        },
+        {
+          "clause": "the submitter's own approve is refused 403 with nothing written, even though the admin is an override actor",
+          "oracle": "api",
+          "verify": "the admin's approve answers 403 FORBIDDEN whose message names excludeSubmitter; the re-read shows the request still pending with the same pending_approvers and no approve on its /actions timeline",
+          "evidence": "the refused call + before/after request reads"
+        },
+        {
+          "clause": "another approver still decides it: Ada's approve finalizes the request and the report reads approved",
+          "oracle": "api",
+          "verify": "Ada's approve answers 200 finalized; the request reads approved and the report's status reads approved (the flow's mark_approved write-back)",
+          "evidence": "Ada's call + request and report reads"
+        },
+        {
+          "clause": "default off: on a step that does not declare the key, the submitter's own approve is allowed by design (ruling 6377731715 on #25496)",
+          "oracle": "api",
+          "verify": "the admin's approve on the seeded invoice request succeeds and the request reads approved",
+          "evidence": "the accepted call + request read"
+        }
+      ],
+      "negative": [
+        "the admin's approve on the declared step must not succeed through the override either: a 200 there is a fail"
+      ],
+      "traps": [
+        "wrong-persona"
+      ],
+      "source": [
+        "#35067",
+        "#25573",
+        "examples/app-showcase/src/automation/flows/index.ts (ExpenseSignoffFlow)",
+        "packages/spec/src/automation/approval.zod.ts (excludeSubmitter)",
+        "packages/plugins/plugin-approvals/src/exclude-submitter.integration.test.ts (the rule at the service, over its own fixture flow; corroborating, not scoring the showcase legs)"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-19",
+          "change": "initial item: the showcase's Expense Sign-off declares excludeSubmitter: true, and this item asserts both sides of the switch on a stock boot",
+          "ref": "#35067"
+        }
+      ]
     }
   ]
 }

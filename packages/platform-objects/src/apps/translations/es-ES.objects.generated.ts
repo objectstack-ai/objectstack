@@ -125,7 +125,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         options: {
           idp_provisioned: "Aprovisionada por IdP",
           env_native: "Cuenta local",
-          idp_pending: "Pending SSO Sign-In"
+          idp_pending: "Pendiente del primer inicio de sesión SSO"
         }
       },
       id: {
@@ -431,6 +431,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
             expires_at: "Caduca el"
           }
         }
+      },
+      resume_service_account: {
+        label: "Reanudar cuenta de servicio de IA",
+        confirmText: "¿Reanudar esta cuenta de servicio de IA? Sus claves de API vuelven a funcionar de inmediato, con los permisos propios de la cuenta. Su responsable debe seguir siendo un miembro activo de su organización.",
+        successMessage: "Cuenta de servicio de IA reanudada"
       },
       update_my_profile: {
         label: "Actualizar perfil",
@@ -1145,7 +1150,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       admit_invitation: {
         label: "Añadir directamente a la organización",
-        confirmText: "Para quien ya se ha registrado con esta dirección ({{ record.email }}). Primero, asegúrese de que quien registró esta cuenta es la persona a la que invitó. Se une a esta organización con el rol de la invitación, y la invitación se marca como aceptada. Unirse no cambia el estado de verificación de su dirección; podrá entrar tras volver a iniciar sesión. Si todavía no hay ninguna cuenta con esta dirección, use «Crear usuario».",
+        confirmText: "Para quien ya se ha registrado con esta dirección ({{ record.email }}). Primero, asegúrese de que quien registró esta cuenta es la persona a la que invitó. Se une a esta organización con el rol de la invitación, y la invitación se marca como aceptada. Unirse no cambia el estado de verificación de su dirección; podrá entrar tras volver a iniciar sesión. Si todavía no hay ninguna cuenta con esta dirección, pida a la persona que acepte la invitación desde su enlace.",
         successMessage: "Se ha añadido {{ result.email }} a la organización. Podrá entrar tras volver a iniciar sesión."
       },
       accept_invitation: {

@@ -172,10 +172,12 @@ import { fileURLToPath } from 'node:url';
 import { PLATFORM_LOCALE_TAGS } from '@objectstack/spec/system';
 import { PACK_NAMESPACE_DIRS } from './check-i18n-call-site-keys.mjs';
 import {
+  DESIGNER_NAMESPACE_HOMES,
   DESIGNER_TABLE,
   DESIGNER_TABLE_PAIRS,
   readDesignerPairs,
 } from './check-i18n-dead-keys.mjs';
+import { describeGitFailure, gitRunnerIn, prefetchMissingBlobs } from './git-blob-prefetch.mjs';
 import { isEntrypoint } from './invoked-as.mjs';
 import { revPath } from './workspace-root.mjs';
 
@@ -392,6 +394,22 @@ function gitQuiet(root, args) {
  * Anything at that path that is not a blob throws: `git show` would have
  * printed a tree listing there, which no pack parses either.
  *
+ * ## In a blobless partial clone
+ *
+ * Type Check UI reads the base side out of a `--filter=blob:none` clone, where
+ * every file at the base is a blob the clone does not hold. Left to itself the
+ * batch fetches each one from the remote in its own request, and one failed
+ * request made the whole read fail. `prefetchMissingBlobs`
+ * (`./git-blob-prefetch.mjs`) first fetches the absent ones in ONE request,
+ * retried on a timeout, so the batch reads locally; a clone that is not partial
+ * pays one `git config` read and sends nothing.
+ *
+ * A name the ref does not have is answered `missing` by the batch, with exit 0,
+ * so a batch that FAILS is never an absent file. It throws with git's own
+ * stderr (`describeGitFailure`): reading it as "every file absent" made the
+ * gate say `cannot read …en.ts — is <base> in this clone?` about a base that
+ * was in the clone, over a fetch that had failed.
+ *
  * @param {string} root
  * @param {string} ref
  * @param {string[]} rels
@@ -403,17 +421,17 @@ function showAllAt(root, ref, rels) {
   // The batch takes one object name per line, so a ref with a line break in
   // it names nothing there — as it named nothing for `git show`.
   if (specs.some((spec) => /[\r\n]/.test(spec))) return answers;
-  let out;
-  try {
-    out = execFileSync('git', ['cat-file', '--batch'], {
-      cwd: root,
-      input: `${specs.join('\n')}\n`,
-      maxBuffer: 64 * 1024 * 1024,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-  } catch {
-    return answers;
+  const prefetched = prefetchMissingBlobs(root, ref, rels);
+  if (prefetched.error !== null) {
+    throw new Error(`cannot read ${rels.length} file(s) at ${ref}: ${prefetched.error}`);
   }
+  const batch = gitRunnerIn(root)(['cat-file', '--batch'], { input: `${specs.join('\n')}\n` });
+  if (batch.status !== 0) {
+    throw new Error(
+      `cannot read ${rels.length} file(s) at ${ref}: git cat-file --batch failed: ${describeGitFailure(batch)}`,
+    );
+  }
+  const out = batch.stdout;
   let at = 0;
   for (const [i, rel] of rels.entries()) {
     const eol = out.indexOf(0x0a, at);
@@ -803,13 +821,19 @@ export const DESIGNER_FOLLOWERS = ['zh'];
  */
 export function readDesignerTables(root, ref, { require = true } = {}) {
   const label = ref === null ? DESIGNER_TABLE : revPath(ref, DESIGNER_TABLE);
+  // The table and its namespace homes in one batch, which fetches what a
+  // blobless clone lacks in one request and throws when git fails rather than
+  // answering "absent" (see {@link showAllAt}): read as absent, a failed fetch
+  // of the table at the base made every key look new and the comparison empty.
+  const atRef =
+    ref === null ? null : showAllAt(root, ref, [DESIGNER_TABLE, ...DESIGNER_NAMESPACE_HOMES.map((home) => home.file)]);
   let text;
   if (ref === null) {
     const full = join(root, DESIGNER_TABLE);
     if (!existsSync(full)) throw new Error(`${DESIGNER_TABLE} does not exist in the working tree`);
     text = readFileSync(full, 'utf8');
   } else {
-    text = gitQuiet(root, ['show', revPath(ref, DESIGNER_TABLE)]);
+    text = atRef.get(DESIGNER_TABLE);
     if (text === null) {
       if (require) throw new Error(`cannot read ${label} — is ${ref} in this clone?`);
       return { values: new Map(), fileMissing: true };
@@ -820,7 +844,7 @@ export function readDesignerTables(root, ref, { require = true } = {}) {
   // itself is not drift (`collectDesignerKeys` reads them only when the table
   // at that ref imports the namespace).
   const readHome = (file) => {
-    if (ref !== null) return gitQuiet(root, ['show', revPath(ref, file)]);
+    if (ref !== null) return atRef.get(file) ?? null;
     const full = join(root, file);
     return existsSync(full) ? readFileSync(full, 'utf8') : null;
   };

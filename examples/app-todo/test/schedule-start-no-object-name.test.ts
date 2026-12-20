@@ -4,7 +4,7 @@
  * [#24067] No schedule flow this example ships stores `objectName` on its
  * start node.
  *
- * A schedule binding carries no object. `AutomationEngine.deriveTriggerBinding`
+ * A schedule binding carries no object. `ExtensionsModule#deriveTriggerBinding`
  * lifts the start node's `config.objectName` into the record-change binding
  * (and, as a fallback behind `timeRelative.object`, into the time-relative
  * one); its `schedule` branch hands the trigger `schedule` and `organization`

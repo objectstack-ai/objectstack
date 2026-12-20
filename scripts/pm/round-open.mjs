@@ -720,7 +720,16 @@ const quiet = (fn) => (...args) => {
   }
 };
 
-export async function selfTest() {
+/**
+ * The self-test runs under an EMPTY retired-number table, never the checked-in one: a row added to
+ * `seat-numbers.mjs` for a real seat must not move a fixture's reading. A case that proves a row's
+ * effect injects its own table through `withSeatNumbers`, nested inside this one.
+ */
+export function selfTest() {
+  return withSeatNumbers([], selfTestBody);
+}
+
+async function selfTestBody() {
   const cases = [];
   const t = (name, actual, expected = true) => {
     const key = openBattery ?? UNATTRIBUTED_BATTERY;
