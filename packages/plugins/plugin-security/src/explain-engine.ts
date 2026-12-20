@@ -87,6 +87,15 @@ import { grantSetNameOf } from './grant-permission-set-name.js';
 import { conferringGrantRows, directGrantEnds } from './explain-direct-grant-ends.js';
 import { holdsExternalPosition, humanBaselineFor } from './external-baseline.js';
 import { isExternalAudienceContext, positionGrantedSets, type ReadableIdsRefusalLog } from '@objectstack/core';
+// [ADR-0168, epic phase 2] Read-only provenance: an answer the organization's adjustment decides.
+import {
+  deniedByAdjustment,
+  fieldAdjustment,
+  objectCellAdjustment,
+  objectDefaultVisibilityProvenance,
+  readExplainAdjustmentProvenance,
+  type ExplainAdjustmentProvenance,
+} from '@objectstack/core';
 import {
   batchedFixedReadLeafResolver,
   resolveFixedReadLeavesAtRecord,
@@ -749,8 +758,10 @@ function untilOfGrantRow(r: any): string | undefined {
 export interface DroppedGrant {
   kind: 'position' | 'permission_set';
   name: string;
-  state: 'expired' | 'deactivated';
+  state: 'expired' | 'deactivated' | 'removed';
   until?: string;
+  /** [ADR-0168 D3.2] For `removed`: the held position the organization's adjustment took the set off. */
+  position?: string;
 }
 
 /**
@@ -842,6 +853,17 @@ async function collectGrantProvenance(
       const disabled = await readDisabledCatalogNames(ql, Array.from(heldPositionNames), []);
       for (const n of heldPositionNames) {
         if (disabled.positions.has(n)) droppedGrants.push({ kind: 'position', name: n, state: 'deactivated' });
+      }
+      // [ADR-0168 D3.2] Beside it: a set the organization's adjustment took off
+      // a held position — the one position function's own `removed` list.
+      const catalog = securityCatalogReaderOf(ql);
+      for (const n of catalog ? heldPositionNames : []) {
+        if (disabled.positions.has(n)) continue;
+        const entry = await catalog!.resolve('position', n);
+        if (!entry) continue;
+        for (const set of (await positionGrantedSets(catalog!, entry)).removed) {
+          droppedGrants.push({ kind: 'permission_set', name: set, state: 'removed', position: n });
+        }
       }
     }
   } catch { /* table unavailable → no provenance to report */ }
@@ -1712,6 +1734,29 @@ async function positionBindingsOf(deps: ExplainEngineDeps, positions: readonly s
       }
     }
     return boundBy;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * [ADR-0168, epic phase 2] The principal's adjustment provenance
+ * (`readExplainAdjustmentProvenance`), or `undefined` when the catalog cannot
+ * be read — the adjustment fields are then left out, never guessed.
+ */
+async function adjustmentProvenanceOf(
+  deps: ExplainEngineDeps,
+  positions: readonly string[],
+  setNames: readonly string[],
+  addresses: unknown,
+): Promise<ExplainAdjustmentProvenance | undefined> {
+  try {
+    const catalog = securityCatalogReaderOf(deps.ql);
+    if (!catalog) return undefined;
+    const held = Array.isArray(addresses)
+      ? addresses.filter((a): a is { packageId: string | null; name: string } => typeof a?.name === 'string')
+      : [];
+    return await readExplainAdjustmentProvenance(catalog, positions, setNames, held);
   } catch {
     return undefined;
   }
@@ -3288,6 +3333,10 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
   const splitRead = Array.isArray(context?.directPermissions) && !directUnread;
   const directUntil: Record<string, string | null> =
     context?.directGrantUntil && typeof context.directGrantUntil === 'object' ? context.directGrantUntil : {};
+  // [ADR-0168, epic phase 2] Where an answer comes from the organization's
+  // adjustment, read from the composed catalog the enforcement reads. Output
+  // only: an unreadable catalog leaves every adjustment field out.
+  const provenance = await adjustmentProvenanceOf(deps, positions, setNames, context?.permissionSetAddresses);
   const sourceOf = (name: string): ExplainContributorSource | undefined => {
     if (baselineNames.includes(name)) return { kind: externalBaseline ? 'external_baseline' : 'baseline' };
     if (!boundBy || !splitRead) return undefined;
@@ -3381,8 +3430,14 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
         name: g.name,
         via: g.state === 'expired'
           ? (g.until ? `held until ${g.until} — expired` : 'expired')
-          : 'held — deactivated',
+          : g.state === 'removed'
+            ? `position:${g.position} — removed by this organization's adjustment`
+            : 'held — deactivated',
         state: g.state,
+        // [ADR-0168, epic phase 2] Read-only provenance of the removed case.
+        ...(g.state === 'removed' && g.position
+          ? { adjustment: { kind: 'set_removed_from_position' as const, permissionSet: g.name, position: g.position } }
+          : {}),
       })),
     ],
   });
@@ -3546,7 +3601,17 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
                     `owner, so it needs edit beside the transfer grant: the transfer grant alone transfers no record.`
                   : `No resolved permission set grants ${operation} on '${object}'` +
                   (secMeta.isPrivate ? " (object is 'private' posture — non-superuser '*' wildcards are excluded, ADR-0066 D2)." : '.'),
-    contributors: granting.map(setContributor),
+    contributors: [
+      ...granting.map((n) => {
+        const adjustment = provenance ? objectCellAdjustment(provenance, n, object, operation) : undefined;
+        return adjustment ? { ...setContributor(n), adjustment } : setContributor(n);
+      }),
+      // [ADR-0168, epic phase 2] A plain denial the app's own set would have
+      // granted: the held set whose deciding cell this organization turned off.
+      ...(!crudAllowed && provenance && !postureUnresolved && !delegatorRefused && !agentCrud
+        ? deniedByAdjustment(provenance, setNames, object, operation).map(({ set, adjustment }) => ({ ...setContributor(set), adjustment }))
+        : []),
+    ],
   });
 
   // ── 4. fls ─────────────────────────────────────────────────────────────
@@ -3645,7 +3710,12 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
           (delegatorSets ? ' (intersection of agent + delegator masks, D10).' : '.')
         : 'No field-level masking applies.') + reopenedSentence + conditionedSentence,
     contributors: [],
-    fieldChannels,
+    fieldChannels: provenance
+      ? fieldChannels.map((e) => {
+          const adjustment = fieldAdjustment(provenance, setNames, object, e.field);
+          return adjustment ? { ...e, adjustment } : e;
+        })
+      : fieldChannels,
   });
 
   // ── 5. owd_baseline ────────────────────────────────────────────────────
@@ -3669,7 +3739,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
           ? 'all rows readable org-wide, writes owner-scoped.'
           : 'rows are org-shared at this baseline.'),
     contributors: [],
-    owd: { model: owdModelOf(schema), effect: owd.effect },
+    owd: { model: owdModelOf(schema), effect: owd.effect, ...objectDefaultVisibilityProvenance(deps.ql?.registry, object) },
   });
 
   // ── 6. depth ───────────────────────────────────────────────────────────

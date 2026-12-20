@@ -431,13 +431,22 @@ function activityRowsToFeedItems(
   systemActorLabel: string,
   impersonatedActorTemplate?: string,
   unknownUserLabel?: string,
+  agentActorTemplates?: { actor?: string; run?: string },
 ): FeedItem[] {
   const mapped: FeedItem[] = [];
   for (const row of rows) {
-    const item = activityRowToFeedItem(row, systemActorLabel, impersonatedActorTemplate, unknownUserLabel);
+    const item = activityRowToFeedItem(row, systemActorLabel, impersonatedActorTemplate, unknownUserLabel, agentActorTemplates);
     if (item) mapped.push(item);
   }
   return mapped;
+}
+
+/** The translated AI-employee actor templates (objectstack#41776), placeholders kept for `activityRowToFeedItem` to fill. */
+function agentActorTemplatesOf(t: (key: string, opts: Record<string, string>) => string): { actor: string; run: string } {
+  return {
+    actor: t('detail.agentActor', { defaultValue: 'AI employee {{agent}} (as {{user}})', agent: '{{agent}}', user: '{{user}}' }),
+    run: t('detail.agentRun', { defaultValue: 'run {{run}}', run: '{{run}}' }),
+  };
 }
 
 /**
@@ -910,21 +919,33 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // two apps, the package id resolves to the first (`matchAppBySegment`), so
   // the second app's scoped page opens under its name segment only. A record
   // drawer reads the same segment: it is opened inside the host route's app.
+  //
+  // objectstack#42128 — the pages are read the way `usePageAssignment` reads
+  // them: the object's own pages (`readRecordPages`, answered from the app
+  // bundle for an object it holds) where the provider offers them. ⛔ Never
+  // `useMetadata().pages` on the record route: reading it loads the whole page
+  // list; only the named page route without that reader reads it.
   const requestedPageName = embedded ? undefined : params.pageName;
-  const { pages: metadataPages, apps: metadataApps } = useMetadata();
+  const metadata = useMetadata();
+  const metadataApps = metadata.apps;
   const routeAppName = matchAppBySegment(metadataApps, appName)?.name;
   const {
     page: resolvedPage,
     slots: resolvedSlots,
     loading: pageAssignmentLoading,
   } = usePageAssignment(objectName, requestedPageName ? { pageName: requestedPageName } : { app: routeAppName });
+  const namedPageCandidates: unknown = !requestedPageName
+    ? undefined
+    : objectName && metadata.readRecordPages
+      ? metadata.readRecordPages(objectName).pages
+      : metadata.pages;
   const namedPageState: 'none' | 'pending' | 'accepted' | 'refused' = useMemo(() => {
     if (!requestedPageName) return 'none';
     if (pageAssignmentLoading) return 'pending';
-    const pages: unknown[] = Array.isArray(metadataPages) ? metadataPages : [];
+    const pages: unknown[] = Array.isArray(namedPageCandidates) ? namedPageCandidates : [];
     const named = pages.find((p) => (p as { name?: unknown } | null)?.name === requestedPageName);
     return isRecordPageOf(named, objectName) ? 'accepted' : 'refused';
-  }, [requestedPageName, pageAssignmentLoading, metadataPages, objectName]);
+  }, [requestedPageName, pageAssignmentLoading, namedPageCandidates, objectName]);
   const namedPageBlocked = namedPageState === 'pending' || namedPageState === 'refused';
   // objectstack#26988 — a related list or rail entry the page lists for an
   // object this install does not hold is left out, by the rule `DashboardView`
@@ -3526,6 +3547,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           t('detail.systemActor', { defaultValue: 'System' }),
           t('detail.impersonatedActor', { defaultValue: IMPERSONATED_ACTOR_FALLBACK, admin: '{{admin}}', user: '{{user}}' }),
           t('detail.unknownUser', { defaultValue: 'Unknown' }),
+          agentActorTemplatesOf(t),
         );
         if (!mapped.length) return;
         // Merge by id into THIS record's slice (timeline events are
@@ -3598,6 +3620,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           t('detail.systemActor', { defaultValue: 'System' }),
           t('detail.impersonatedActor', { defaultValue: IMPERSONATED_ACTOR_FALLBACK, admin: '{{admin}}', user: '{{user}}' }),
           t('detail.unknownUser', { defaultValue: 'Unknown' }),
+          agentActorTemplatesOf(t),
         );
         if (!mapped.length) return;
         discussion.mergeRows(threadId, mapped);

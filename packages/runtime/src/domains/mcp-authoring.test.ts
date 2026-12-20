@@ -940,6 +940,25 @@ describe('save_metadata_draft saves a draft and answers with its publish verdict
     expect(served.protocolCalls.filter((c: any) => c[0] === 'saveMetaItem')).toEqual([]);
   });
 
+  it('[#40333, ADR-0146 D3 merge question 18] the refusal names the organization customization package only for a type it takes', async () => {
+    const ORG = 'com.objectstack.organization-customization';
+    const store = {
+      package: [
+        { manifest: { id: 'com.acme.crm' }, writable: true },
+        { manifest: { id: ORG, namespace: 'org_customization' }, writable: true },
+      ],
+    };
+    const { authoring } = await authorThroughDomain({ store });
+    const flow = await call(authoring, 'save_metadata_draft', { type: 'flow', name: 'lead_intake', item: FLOW_DRAFT });
+    expect(flow.body.error).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+    expect(flow.body.error.message).toContain('com.acme.crm');
+    expect(flow.body.error.message).not.toContain(ORG);
+
+    const position = await call(authoring, 'save_metadata_draft', { type: 'position', name: 'probe_clerk', item: { name: 'probe_clerk', label: 'Probe clerk' } });
+    expect(position.body.error).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+    expect(position.body.error.message).toContain(`Writable packages here: ${ORG}, com.acme.crm.`);
+  });
+
   it('under a walled tenancy posture the save is refused 403 before anything is written', async () => {
     const { authoring, served } = await authorThroughDomain({ tenancy: { posture: 'isolated' }, posture: 'TENANT_ADMIN' });
     const refused = await call(authoring, 'save_metadata_draft', { type: 'flow', name: 'lead_intake', item: FLOW_DRAFT, package: 'com.acme.crm' });

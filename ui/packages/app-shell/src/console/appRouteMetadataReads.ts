@@ -55,7 +55,10 @@ export const APP_ROUTE_METADATA_READS: ReadonlyArray<{ path: string; reads: read
   { path: ':objectName/view/:viewId', reads: OBJECT },
   { path: ':objectName/data', reads: OBJECT },
   { path: ':objectName/record/:recordId/edit', reads: OBJECT },
-  // RecordDetailView: the object definition and its page assignment.
+  // RecordDetailView: the object definition and its page assignment. Where
+  // the provider reads an object's pages (`readRecordPages`, from the app
+  // bundle for an object it holds), `AppContent` waits for that read instead
+  // of the `page` bucket (objectstack#42128).
   { path: ':objectName/record/:recordId', reads: ['object', 'page'] },
   { path: ':objectName/record/:recordId/page/:pageName', reads: ['object', 'page'] },
   // DashboardView, ReportView, PageView: their own bucket and the objects

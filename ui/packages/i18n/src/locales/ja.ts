@@ -1528,6 +1528,8 @@ const ja = {
     editInForm: 'フォームで編集',
     systemActor: "システム",
     impersonatedActor: "{{admin}} が {{user}} として操作",
+    agentActor: "AI 社員 {{agent}}（{{user}} として）",
+    agentRun: "実行 {{run}}",
     unknownUser: "不明",
     back: "戻る",
     edit: "編集",

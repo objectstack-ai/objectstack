@@ -64,7 +64,7 @@
 import process from 'node:process';
 
 import { isEntrypoint } from '../invoked-as.mjs';
-import { DEFAULT_SWEEP_REPO, labelNames, readSignatureLine } from './check-half-states.mjs';
+import { DEFAULT_SWEEP_REPO, labelNames, readSignatureLine, withSeatNumbers } from './check-half-states.mjs';
 import { ghApi, readAllPages } from './gh-pages.mjs';
 import { mailboxOwner, openMailboxesOf, seatKey } from './mailbox-open.mjs';
 import { mailboxEvents, seatSessionRoster } from './record-recognisers.mjs';
@@ -361,7 +361,15 @@ export function fixtureGet(fx, repo, seen = []) {
   };
 }
 
+/**
+ * The self-test runs under an EMPTY retired-number table, never the checked-in one: a row added to
+ * `seat-numbers.mjs` for a real seat must not move a fixture's reading.
+ */
 export function selfTest() {
+  return withSeatNumbers([], selfTestBody);
+}
+
+function selfTestBody() {
   const cases = [];
   const t = (name, actual, expected = true) => {
     const key = openBattery ?? UNATTRIBUTED_BATTERY;
