@@ -1,0 +1,346 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * objectstack#41802 — the shared "who this really affects" panel, fed by the
+ * access-impact door:
+ *
+ *  1. S23: three holders of the position, three outcomes — loses it all,
+ *     unchanged because another position carries the set, loses part and
+ *     keeps read from the everyone baseline;
+ *  2. the first page and the total, 「N 人没有变化」, the truncated notice and
+ *     「再显示一些」 asking the next page (1,000 holders: one page drawn);
+ *  3. each linkage notice code in words — S26, S28, S37, S39 (both shapes),
+ *     and a set to add that resolves nothing — and the row-level rules line;
+ *  4. a failed, refused, unparseable or slow read says the list could not be
+ *     computed, and the request sent is the change plus the page, nothing else.
+ */
+
+import '@testing-library/jest-dom/vitest';
+import * as React from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { AccessImpactAnswerSchema, type AccessImpactAnswer, type AccessImpactPerson } from '@objectstack/spec/security';
+
+const held = vi.hoisted(() => ({ locale: 'zh-CN', fetch: vi.fn() }));
+vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useMetadataLocale: () => held.locale,
+}));
+vi.mock('@object-ui/auth', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  createAuthenticatedFetch: () => held.fetch,
+}));
+
+import {
+  AccessImpactPanel,
+  IMPACT_TIMEOUT_MS,
+  readAccessImpact,
+  type AccessImpactChange,
+  type AccessImpactRead,
+} from './AccessImpactPanel';
+import { ConfirmWriteDialog } from '../positions/ConfirmWriteDialog';
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  held.locale = 'zh-CN';
+});
+
+const LABELS: Record<string, string> = {
+  crm_account: '客户',
+  crm_opportunity: '商机',
+  crm_lead: '线索',
+  showcase_contact: '联系人',
+  crm_sales_user: 'CRM 销售用户',
+  crm_readonly: 'CRM 只读',
+  crm_finance_approver: '财务审批人',
+  crm_sales_manager: '销售经理',
+  showcase_manager: '项目经理',
+  showcase_ops: 'Showcase Operations',
+  showcase_guest_portal: 'Showcase Guest Portal',
+  showcase_client_portal_user: '客户门户用户',
+  showcase_app: 'Showcase',
+  showcase_field_delegate: '外勤委派管理员',
+};
+const label = (n: string) => LABELS[n] ?? n;
+const labels = { object: label, set: label, position: label, app: label };
+
+const empty = { objects: [], fields: [], apps: [], systemPermissions: [], records: [] };
+const SALES = ['crm_account', 'crm_lead', 'crm_opportunity'];
+
+function person(over: Partial<AccessImpactPerson> & { userId: string; name: string }): AccessImpactPerson {
+  return { changed: true, lost: empty, gained: empty, remaining: [], ...over };
+}
+
+function answer(over: Partial<AccessImpactAnswer> = {}): AccessImpactAnswer {
+  return {
+    change: { kind: 'position_extension', target: 'crm_finance_approver', package: 'com.example.crm', permissionSetsRemoved: ['crm_sales_user'] },
+    total: 2,
+    counts: { holders: 3, unchanged: 1, stillAllowedByAnotherSource: 2 },
+    people: [],
+    limit: 50,
+    offset: 0,
+    truncated: false,
+    holdersComplete: true,
+    notices: [],
+    rowLevelRules: { permissionSets: [] },
+    ...over,
+  };
+}
+
+/** S23: the design's three holders of 财务审批人, as the door answers them. */
+const S23 = answer({
+  people: [
+    person({
+      userId: 'u_li',
+      name: '李娜',
+      lost: { ...empty, objects: SALES.map((object) => ({ object, cells: ['allowCreate', 'allowEdit', 'allowRead'] })) },
+    }),
+    person({
+      userId: 'u_chen',
+      name: '陈静',
+      lost: { ...empty, objects: SALES.map((object) => ({ object, cells: ['allowCreate', 'allowEdit'] })) },
+      remaining: [
+        {
+          permissionSet: 'crm_readonly',
+          source: { kind: 'baseline' },
+          objects: SALES.map((object) => ({ object, cells: ['allowRead'] })),
+          fields: [],
+          apps: [],
+          systemPermissions: [],
+        },
+      ],
+    }),
+    person({
+      userId: 'u_zhang',
+      name: '张伟',
+      changed: false,
+      remaining: [
+        {
+          permissionSet: 'crm_sales_user',
+          source: { kind: 'position', position: 'crm_sales_manager' },
+          objects: SALES.map((object) => ({ object, cells: ['allowCreate', 'allowEdit', 'allowRead'] })),
+          fields: [],
+          apps: [],
+          systemPermissions: [],
+        },
+      ],
+    }),
+  ],
+});
+
+const CHANGE: AccessImpactChange = { positionExtension: { extend: 'crm_finance_approver', removeSets: ['crm_sales_user'] } };
+
+const served = (a: AccessImpactAnswer) => vi.fn(async (): Promise<AccessImpactRead> => ({ ok: true, answer: AccessImpactAnswerSchema.parse(a) }));
+
+async function draw(a: AccessImpactAnswer, extra: Partial<React.ComponentProps<typeof AccessImpactPanel>> = {}) {
+  const read = served(a);
+  render(<AccessImpactPanel change={CHANGE} labels={labels} read={read} {...extra} />);
+  await screen.findByTestId('access-impact-total');
+  return read;
+}
+
+const lines = () => screen.queryAllByTestId('access-impact-person').map((li) => li.textContent);
+
+describe('[#41802] S23: who really loses what', () => {
+  it('every fixture is an answer the published contract accepts', () => {
+    expect(AccessImpactAnswerSchema.safeParse(S23).success).toBe(true);
+  });
+
+  it('three holders, three outcomes, each from the door\'s fields', async () => {
+    const read = await draw(S23);
+    expect(read).toHaveBeenCalledWith(CHANGE, { limit: 50, offset: 0 }, expect.anything());
+    expect(screen.getByTestId('access-impact-total')).toHaveTextContent('涉及 3 人，其中 2 人会有变化：');
+    expect(lines()).toEqual([
+      '李娜 —— 将不能查看、新建、编辑客户、线索、商机。',
+      '陈静 —— 将不能新建、编辑客户、线索、商机；仍能查看客户、线索、商机，来自全体成员的「CRM 只读」。',
+      '张伟 —— 没有变化。还担任「销售经理」，那个岗位也带这份权限集。',
+    ]);
+    expect(screen.getByTestId('access-impact-unchanged')).toHaveTextContent('1 人没有变化。');
+    expect(screen.getByTestId('access-impact-still-allowed')).toHaveTextContent('其中 2 人还能通过别的来源保有这次去掉的权限。');
+    expect(screen.queryByTestId('access-impact-truncated')).toBeNull();
+  });
+
+  it('S24, both directions: a field one person loses, and a field another set hides that a person gains', async () => {
+    await draw(
+      answer({
+        change: { kind: 'permission_set', target: 'showcase_contributor' },
+        people: [
+          person({ userId: 'u1', name: '甲', lost: { ...empty, fields: [{ field: 'showcase_project.budget', cells: ['readable'] }] } }),
+          person({
+            userId: 'u2',
+            name: '乙',
+            gained: { ...empty, fields: [{ field: 'showcase_project.budget', cells: ['readable'], overriding: ['showcase_client_liaison'] }] },
+          }),
+        ],
+      }),
+      { labels: { ...labels, field: (key) => (key === 'showcase_project.budget' ? '预算' : key) } },
+    );
+    expect(lines()).toEqual(['甲 —— 将不能看到字段「预算」。', '乙 —— 将能看到字段「预算」。']);
+  });
+});
+
+describe('[#41802] a large list: the first page and the total, never the whole list', () => {
+  const page = (offset: number, n: number) =>
+    Array.from({ length: n }, (_, i) =>
+      person({ userId: `u${offset + i}`, name: `成员${offset + i}`, lost: { ...empty, objects: [{ object: 'crm_account', cells: ['allowExport'] }] } }),
+    );
+
+  it('1,000 holders: one page drawn, the total said, the next page on demand', async () => {
+    const first = answer({ total: 1000, counts: { holders: 1000, unchanged: 0, stillAllowedByAnotherSource: 0 }, people: page(0, 50), truncated: true });
+    const second = answer({ ...first, people: page(50, 50), offset: 50 });
+    const read = vi
+      .fn<() => Promise<AccessImpactRead>>()
+      .mockResolvedValueOnce({ ok: true, answer: AccessImpactAnswerSchema.parse(first) })
+      .mockResolvedValueOnce({ ok: true, answer: AccessImpactAnswerSchema.parse(second) });
+    render(<AccessImpactPanel change={CHANGE} labels={labels} read={read} />);
+    await screen.findByTestId('access-impact-total');
+    expect(screen.getByTestId('access-impact-total')).toHaveTextContent('涉及 1000 人，其中 1000 人会有变化：');
+    expect(lines()).toHaveLength(50);
+    expect(screen.getByTestId('access-impact-truncated')).toHaveTextContent('只列出了 50 人，共 1000 人。');
+    fireEvent.click(screen.getByTestId('access-impact-more'));
+    await screen.findByText(/成员99/);
+    expect(read).toHaveBeenLastCalledWith(CHANGE, { limit: 50, offset: 50 });
+    expect(lines()).toHaveLength(100);
+    expect(lines()[0]).toBe('成员0 —— 将不能导出客户。');
+  });
+
+  it('a holder read that stopped at its ceiling says the number is a floor', async () => {
+    await draw(answer({ holdersComplete: false, truncated: true }));
+    expect(screen.getByTestId('access-impact-floor')).toHaveTextContent('人数太多，只读到了一部分，实际人数可能更多。');
+  });
+});
+
+describe('[#41802] the linkage notices, one sentence per code', () => {
+  const notice = (code: AccessImpactAnswer['notices'][number]['code'], params: Record<string, unknown>) => ({ code, params });
+
+  it('S26, S28, S37, S39 and a set to add that resolves nothing', async () => {
+    await draw(
+      answer({
+        notices: [
+          notice('sharing_rule_without_read', { rule: '关键客户合格联系人 → 经理', object: 'showcase_contact', position: 'showcase_manager', people: 4 }),
+          notice('app_still_shown', { app: 'showcase_app', permissionSets: ['crm_sales_user'], people: 2 }),
+          notice('delegated_admin_assignable', { permissionSet: 'showcase_manager', scopes: [{ permissionSet: 'showcase_field_delegate', package: null }] }),
+          notice('external_member_holders', { permissionSet: 'showcase_guest_portal', positions: [{ position: 'showcase_client_portal_user', people: 7 }] }),
+          notice('external_member_holders', { position: 'crm_finance_approver', people: 1 }),
+          notice('added_set_not_found', { permissionSet: 'showcase_contributor', package: 'com.example.showcase' }),
+        ],
+        rowLevelRules: { permissionSets: ['showcase_ops'] },
+      }),
+      { labels: { ...labels, set: (n) => (n === 'showcase_contributor' ? 'Showcase Contributor' : label(n)) } },
+    );
+    const said = screen.getAllByTestId('access-impact-notice').map((p) => [p.getAttribute('data-code'), p.textContent]);
+    expect(said).toEqual([
+      ['sharing_rule_without_read', '共享规则「关键客户合格联系人 → 经理」把联系人共享给岗位「项目经理」，去掉查看权限后这条规则对其中 4 人不再起作用。'],
+      ['app_still_shown', '2 人仍能看到应用「Showcase」，因为他们还持有显示它的权限集「CRM 销售用户」。'],
+      ['delegated_admin_assignable', '这份权限集在委派管理员可分配的清单里（「外勤委派管理员」），调整后他们能发出去的内容随之变化。'],
+      [
+        'external_member_holders',
+        '这份权限集由外部成员持有（岗位「客户门户用户」，7 人）。外部成员只能看到自己负责的或明确共享给他们的记录，默认可见范围对他们不放开。',
+      ],
+      ['external_member_holders', '这个岗位有 1 位外部成员。外部成员只能看到自己负责的或明确共享给他们的记录，默认可见范围对他们不放开。'],
+      ['added_set_not_found', '要添加的权限集「Showcase Contributor」找不到，它不会给任何人权限。'],
+    ]);
+    expect(screen.getByTestId('access-impact-row-level')).toHaveTextContent('权限集「Showcase Operations」带有行级规则，这里没有计算它们的影响。');
+  });
+
+  it('a notice the host already says in its own words is left out', async () => {
+    await draw(answer({ notices: [notice('external_member_holders', { position: 'crm_finance_approver', people: 1 })] }), {
+      omitNotices: ['external_member_holders'],
+    });
+    expect(screen.queryAllByTestId('access-impact-notice')).toHaveLength(0);
+  });
+
+  it('English copy in an English session', async () => {
+    held.locale = 'en';
+    await draw(S23);
+    expect(screen.getByTestId('access-impact-total')).toHaveTextContent('Affects 2 of the 3 people it reaches:');
+    expect(lines()[0]).toBe('李娜 — will no longer be able to view, create, edit 客户, 线索, 商机.');
+  });
+});
+
+describe('[#41802] the read never blocks: failure, refusal and slowness', () => {
+  it('a failed read says the list could not be computed', async () => {
+    render(<AccessImpactPanel change={CHANGE} read={async () => ({ ok: false, reason: 'HTTP 503' })} />);
+    const panel = await screen.findByText('没能算出会影响到谁。仍可以保存，上面的说明照旧有效。');
+    expect(panel.closest('[data-testid="access-impact"]')).toHaveAttribute('data-state', 'failed');
+  });
+
+  it('a read slower than the timeout is given up', async () => {
+    vi.useFakeTimers();
+    render(<AccessImpactPanel change={CHANGE} read={() => new Promise<AccessImpactRead>(() => {})} />);
+    expect(screen.getByTestId('access-impact')).toHaveAttribute('data-state', 'loading');
+    await act(async () => {
+      vi.advanceTimersByTime(IMPACT_TIMEOUT_MS + 1);
+    });
+    expect(screen.getByTestId('access-impact')).toHaveAttribute('data-state', 'failed');
+    expect(screen.getByTestId('access-impact')).toHaveAttribute('data-reason', 'timeout');
+  });
+
+  it('readAccessImpact sends the change and the page, and fails an answer that is refused or does not parse', async () => {
+    const fetchImpl = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ success: true, data: S23 }) }) as unknown as Response);
+    const ok = await readAccessImpact(CHANGE, { limit: 50, offset: 0 }, { fetchImpl });
+    expect(ok.ok).toBe(true);
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url.endsWith('/security/access-impact')).toBe(true);
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(String(init.body))).toEqual({ ...CHANGE, limit: 50, offset: 0 });
+
+    const refused = await readAccessImpact(CHANGE, { limit: 50, offset: 0 }, {
+      fetchImpl: async () => ({ ok: false, status: 403, json: async () => ({ success: false, error: { code: 'PERMISSION_DENIED' } }) }) as unknown as Response,
+    });
+    expect(refused).toEqual({ ok: false, reason: 'HTTP 403' });
+    const odd = await readAccessImpact(CHANGE, { limit: 50, offset: 0 }, {
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ success: true, data: { total: 'many' } }) }) as unknown as Response,
+    });
+    expect(odd.ok).toBe(false);
+    const thrown = await readAccessImpact(CHANGE, { limit: 50, offset: 0 }, { fetchImpl: async () => { throw new Error('offline'); } });
+    expect(thrown).toEqual({ ok: false, reason: 'offline' });
+  });
+
+  it('the panel in a host dialog: present for the summary, never in the way of its buttons', async () => {
+    render(
+      <div>
+        <p>summary</p>
+        <AccessImpactPanel change={CHANGE} read={async () => ({ ok: false, reason: 'HTTP 500' })} />
+        <button type="button">save</button>
+      </div>,
+    );
+    await screen.findByText(/没能算出/);
+    expect(within(document.body).getByRole('button', { name: 'save' })).toBeEnabled();
+  });
+});
+
+describe('[#41802] the save dialog the position and permission-set pages share mounts the panel', () => {
+  it('a host that hands in the proposed change gets the panel, fed with that change, and the save runs with the door down', async () => {
+    held.fetch.mockReset();
+    held.fetch.mockResolvedValue({ ok: false, status: 503, json: async () => ({ success: false, error: { code: 'SERVICE_UNAVAILABLE' } }) });
+    const onConfirm = vi.fn(async () => null);
+    const onClose = vi.fn();
+    render(
+      <ConfirmWriteDialog
+        title="t"
+        body="b"
+        confirm="保存"
+        onConfirm={onConfirm}
+        onClose={onClose}
+        changes={{ added: [], removed: ['CRM 销售用户'] }}
+        impactChange={CHANGE}
+        impactLabels={labels}
+      />,
+    );
+    expect(await screen.findByText('没能算出会影响到谁。仍可以保存，上面的说明照旧有效。')).toBeInTheDocument();
+    const [, init] = held.fetch.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({ ...CHANGE, limit: 50, offset: 0 });
+    expect(screen.getByTestId('position-save-changes')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('position-confirm-ok'));
+    await vi.waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+  });
+
+  it('a host that hands in no change gets no panel and asks nothing', () => {
+    held.fetch.mockReset();
+    render(<ConfirmWriteDialog title="t" body="b" confirm="ok" onConfirm={async () => null} onClose={() => {}} />);
+    expect(screen.queryByTestId('access-impact')).toBeNull();
+    expect(held.fetch).not.toHaveBeenCalled();
+  });
+});
