@@ -14,6 +14,7 @@ The Setup adjustment door (`PUT /security/permission-sets/:name/adjustment`) com
 - On an object the set lets its holders edit, an unnamed field made read-only is a difference: `editable: false` is stored and the field is locked. Sent readable and editable, it is no difference and no widening.
 - On an object the set lets its holders edit, an unnamed field hidden now stores both cells (`readable: false, editable: false`), where it stored `readable: false` alone. The composed set is the same.
 - On an object the set grants no read, an unnamed field sent hidden is no difference, and one sent readable is stored and reported as a widening.
-- Widening reads the set in force the same way: an unnamed field sent editable on an object the set in force lets its holders edit widens nothing.
+- Widening reads the set in force the same way: an unnamed field sent editable on an object the set in force lets its holders edit widens no edit cell.
+- A first entry for an undeclared field that votes read is a readable widening and needs confirmation. Every stored field entry votes read unless it spells `readable: false`, so a read-only save on such a field asks for `confirmWidening: true`, like every other widening; a hidden one does not.
 
 Unchanged: a field the set names is read from its entry; dropping a customer-added field entry still reports each cell it held `false` as lifted. Nothing an author can write changes.
