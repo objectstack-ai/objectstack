@@ -159,6 +159,47 @@ describe('os package install --dry-run (#30884)', () => {
     );
   });
 
+  // [ADR-0168 D2, D4] The customer's access adjustments the upgrade meets, as
+  // the runtime's plan classified them: the fail-open classes first, under a
+  // heading that asks for acknowledgement; information last; a reading that
+  // did not happen said so. One finding per class, as the plan answers them.
+  it('the access adjustments: the fail-open classes first and acknowledged, then the rest, then information', async () => {
+    const f = (o: Record<string, unknown>) => ({ package: 'com.example.crm', requiresAcknowledgement: false, ...o });
+    const accessAdjustments = [
+      f({ class: 'orphan_tightening_lost', type: 'permission_extension', name: 'crm_sales_old', missing: 'crm_sales_old', requiresAcknowledgement: true }),
+      f({ class: 'orphan_tightening_lost', type: 'position_extension', name: 'sales_manager', missing: 'sales_manager', renamedTo: 'crm_sales_manager', requiresAcknowledgement: true }),
+      f({ class: 'in_force_wider_than_app', type: 'object_extension', name: 'crm_account', cell: 'sharingModel', value: 'public_read', appValue: 'private', appValueBefore: 'public_read_write', requiresAcknowledgement: true }),
+      f({ class: 'unreadable', type: 'permission_extension', name: 'crm_lead_user', reason: 'objects.crm_lead: allowDelete requires allowRead' }),
+      f({ class: 'in_force_narrower_than_app', type: 'object_extension', name: 'crm_opportunity', cell: 'sharingModel', value: 'private', appValue: 'public_read', appValueBefore: 'private' }),
+      f({ class: 'equal_to_app', type: 'permission_extension', name: 'crm_sales_user', cell: 'objects.crm_account.allowExport', value: false, appValue: false, appValueBefore: true }),
+      f({ class: 'orphan_harmless', type: 'permission_extension', name: 'crm_sales_user', cell: 'fields.crm_account.fax.readable', value: false, missing: 'crm_account.fax' }),
+      f({ class: 'vendor_added_set', type: 'position_extension', name: 'crm_sales_rep', set: 'crm_quote_user' }),
+    ];
+    stubRuntime({ ok: true, status: 200, body: { success: true, data: { ...PLAN_ANSWER, environment: { ...PLAN_ANSWER.environment, accessAdjustments } } } });
+    const { out } = await runInstall(['--dry-run']);
+    const printed = out.split('\n');
+    const from = printed.findIndex((line) => line.startsWith('  Access adjustments that need your acknowledgement'));
+    expect(printed.slice(from, from + 12)).toEqual([
+      '  Access adjustments that need your acknowledgement (the upgrade keeps your setting; nothing is rewritten)',
+      "    Permission set 'crm_sales_old': your adjustment of crm_sales_old withheld access, and the new version no longer ships crm_sales_old under that name. If it was renamed, this tightening no longer takes effect: set it again in Setup.",
+      "    Position 'sales_manager': the app renamed sales_manager to crm_sales_manager and your adjustment stays on the old name, so this tightening no longer takes effect in the new version. Set it again on crm_sales_manager in Setup.",
+      "    Object 'crm_account', sharingModel: the app's value becomes private (was public_read_write); your public_read stays in force and is wider. Adopt the app's value or keep yours in Setup.",
+      '  Access adjustments (the upgrade keeps your setting; nothing is rewritten)',
+      "    Permission set 'crm_lead_user': the adjustment cannot be applied (objects.crm_lead: allowDelete requires allowRead), so the whole set grants nothing until it is repaired or deleted in Setup.",
+      "    Object 'crm_opportunity', sharingModel: the app's value becomes public_read (was private); your private stays in force and is narrower.",
+      "    Permission set 'crm_sales_user', objects.crm_account.allowExport: your false is now the app's value (was true); it can be cleaned up in Setup, and the upgrade leaves it in place.",
+      "    Permission set 'crm_sales_user', fields.crm_account.fax.readable: the app no longer ships crm_account.fax, so this adjustment no longer has any effect. It can be cleaned up in Setup.",
+      '  Access adjustments: information',
+      "    Position 'crm_sales_rep': the app adds the permission set crm_quote_user to this position; it is in force beside your adjustment.",
+      '',
+    ]);
+    // A reading the runtime could not make is said so; a runtime that predates the key prints nothing.
+    expect(renderUpgradePlan({ plan: {}, environment: { accessAdjustments: null } })).toContain(
+      '  Access adjustments: the customer access adjustments of this app could not be read.',
+    );
+    expect(renderUpgradePlan({ plan: {}, environment: {} })).toEqual(['  No change to objects, fields or seed datasets.']);
+  });
+
   it('a runtime that ignored --dry-run and installed is a failure, exit 1', async () => {
     stubRuntime({ ok: true, status: 200, body: { success: true, data: { manifestId: 'com.acme.crm', version: '2.0.0', hotLoaded: true } } });
     const { out, exit } = await runInstall(['--dry-run']);

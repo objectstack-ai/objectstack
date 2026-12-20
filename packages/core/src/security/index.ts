@@ -619,6 +619,26 @@ export {
   type PermissionSetComposer,
 } from './permission-set-adjustment.js';
 
+// ADR-0168 D2, D4 — what an app upgrade does to the customer's access
+// adjustments: ONE classification, read by the upgrade plan before the
+// upgrade and by the access upgrade boot report after it.
+export {
+  ACCESS_ADJUSTMENT_CLASSES,
+  ACKNOWLEDGED_ACCESS_ADJUSTMENT_CLASSES,
+  OBJECT_EXTENSION_TYPE,
+  appAccessSideOf,
+  classifyAccessAdjustments,
+  compareAccessAdjustmentFindings,
+  readAccessAdjustmentRows,
+  type AccessAdjustmentClass,
+  type AccessAdjustmentFinding,
+  type AccessAdjustmentRegistry,
+  type AccessAdjustmentRow,
+  type AccessAdjustmentRowType,
+  type AccessAdjustmentSides,
+  type AppAccessSide,
+} from './access-adjustment-findings.js';
+
 // ADR-0168 D3.3 — the save side: an edited whole set compared with the app's
 // own gives the row; who holds the set, for the audience floor and the
 // confirmation's notes (the adjustment door, `@objectstack/runtime`).
