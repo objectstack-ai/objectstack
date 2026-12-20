@@ -12,16 +12,15 @@
  * door decided, as `writePermissionSetAdjustment` does for a permission set
  * (`protocol-permission-set-adjustment-write.ts`):
  *
- *  - a row to store: saved as a draft of the pair (`parentVersion: null`, so
- *    a draft stored meanwhile answers `409`), then published with the note
- *    and the actor, pinned to the draft it wrote and to the active row it
- *    replaces (`parentVersion`). A publish that fails discards the draft it
- *    wrote, and its failure is the answer;
+ *  - a row to store: saved `active` in one write carrying the note and the
+ *    actor (`SaveMetaItemRequestSchema.message`), pinned to the active row it
+ *    replaces (`parentVersion`; `null`: none may exist), so one change leaves
+ *    one history version and it carries both. Refused, nothing is written;
  *  - no row (`item: null`): the published row is deleted, pinned to the row
- *    the door read.
+ *    the door read, and the deletion's history row carries the note too.
  *
- * Each write goes through the save, publish or delete door, so every gate
- * they ask judges it (`positionExtensionItemRefusal` among them), the history
+ * Each write goes through the save or delete door, so every gate they ask
+ * judges it (`positionExtensionItemRefusal` among them), the history
  * row and the audit row are written, and the write-through serves it at once.
  * They carry the module-private pass the generic doors' judge reads
  * (`protocol-position-adjustment-judge.ts`): any other write of a changed row
@@ -31,7 +30,6 @@
 import type { ProtocolHost } from './protocol-host.js';
 import { asPositionAdjustmentWrite } from './protocol-position-adjustment-judge.js';
 import { ProtocolDiffDeleteLoadFacet } from './protocol-diff-delete-load.js';
-import { ProtocolHistoryAndPublishFacet } from './protocol-history-and-publish.js';
 
 const POSITION_EXTENSION_TYPE = 'position_extension';
 
@@ -45,7 +43,7 @@ export interface PositionAdjustmentWriteRequest {
     item: Record<string, unknown> | null;
     /** The version token of the active row the door read (`null`: none). */
     parentVersion: string | null;
-    /** The change note the published version records. */
+    /** The change note the history row of the write records, a deletion's included. */
     note?: string;
     /** The user the history and audit rows record. */
     actor?: string;
@@ -58,7 +56,7 @@ export interface PositionAdjustmentWriteOutcome {
 
 /** The members of the protocol host this body reads (as the permission-set write's). */
 export type PositionAdjustmentWriteHost = Pick<ProtocolHost,
-    'saveMetaItem' | 'publishMetaItemUnaudited' | 'deleteMetaItemUnaudited' | 'recordMetadataAudit'>;
+    'saveMetaItem' | 'deleteMetaItemUnaudited' | 'recordMetadataAudit'>;
 
 /** The body of `ObjectStackProtocolImplementation#writePositionAdjustment`; the method's docblock there points here. */
 export async function writePositionAdjustment(
@@ -67,29 +65,19 @@ export async function writePositionAdjustment(
 ): Promise<PositionAdjustmentWriteOutcome> {
     const { name, packageId, item, parentVersion, note, actor } = request;
     const address = { type: POSITION_EXTENSION_TYPE, name, packageId, ...(actor !== undefined ? { actor } : {}) };
+    // The note goes on the one history row the write leaves, the deletion's
+    // included (restoring every cell removes the row).
+    const noted = note !== undefined ? { message: note } : {};
     if (item === null) {
         const removal = asPositionAdjustmentWrite({
-            ...address, state: 'active' as const, ...(parentVersion !== null ? { parentVersion } : {}),
+            ...address, state: 'active' as const, ...(parentVersion !== null ? { parentVersion } : {}), ...noted,
         });
         await ProtocolDiffDeleteLoadFacet.deleteMetaItem(this, removal);
         return { published: 'deleted' };
     }
-    const draftWrite = asPositionAdjustmentWrite({ ...address, item, mode: 'draft' as const, parentVersion: null });
-    const draft = await this.saveMetaItem(draftWrite) as { version?: unknown } | null | undefined;
-    const draftVersion = typeof draft?.version === 'string' ? draft.version : undefined;
-    const publication = asPositionAdjustmentWrite({
-        ...address, parentVersion, ...(note !== undefined ? { message: note } : {}),
-        ...(draftVersion !== undefined ? { draftVersion } : {}),
-    });
-    try {
-        await ProtocolHistoryAndPublishFacet.publishMetaItem(this, publication);
-    } catch (err) {
-        // The door's own draft does not outlive its failed publish. Discarding
-        // a draft is not judged, so this needs no pass.
-        try {
-            await ProtocolDiffDeleteLoadFacet.deleteMetaItem(this, { ...address, state: 'draft' });
-        } catch { /* the publish's failure is the answer */ }
-        throw err;
-    }
+    // One active save: the row and its history version, with the actor and
+    // the note, in one write, judged by every gate the save asks. Pinned to
+    // the active row the door read (`null`: none may exist).
+    await this.saveMetaItem(asPositionAdjustmentWrite({ ...address, item, mode: 'publish' as const, parentVersion, ...noted }));
     return { published: 'written' };
 }
