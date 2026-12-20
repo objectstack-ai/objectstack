@@ -14,7 +14,9 @@
  *  1. a **registered** origin — a host or plugin that is configured with the
  *     deployment's address says so ({@link PublicOriginService.register});
  *     `@objectstack/plugin-approvals`' `publicBaseUrl` option and
- *     `@objectstack/plugin-auth`'s configured `baseUrl` are registrants;
+ *     `@objectstack/plugin-auth`'s configured, non-loopback `baseUrl` are
+ *     registrants (a loopback `baseUrl` is no declaration and registers
+ *     nothing);
  *  2. else the deployment's configured address, in the order `os serve` reads
  *     it ({@link PUBLIC_ORIGIN_ENV_NAMES}), with `??`: a variable set to the
  *     empty string is a value, and an unusable one;
@@ -58,8 +60,9 @@
  * host many kernels, each on its own origin (a multi-tenant host); judging a
  * per-kernel registration against them would refuse every such kernel. Where
  * one kernel disagrees with itself — `os serve` hands the variables' address
- * to plugin-auth, which registers it, beside another `publicBaseUrl` — the
- * two registrations meet in `conflict` and the boot fails.
+ * to plugin-auth, which registers it unless it is loopback, beside another
+ * `publicBaseUrl` — the two registrations meet in `conflict` and the boot
+ * fails.
  */
 
 /** The kernel service slot {@link publicOriginService} keeps the resolver on. */

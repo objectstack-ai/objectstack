@@ -1077,8 +1077,8 @@ export class AuthPlugin implements Plugin {
 
     // Register auth service
     ctx.registerService('auth', this.authManager);
-    // [#40836] A configured `baseUrl` registers the kernel's public origin.
-    // After the `auth` registration, which stays this plugin's first.
+    // [#40836] A configured, non-loopback `baseUrl` registers the kernel's
+    // public origin. After the `auth` registration, which stays this plugin's first.
     registerAuthBaseUrl(publicOriginService(ctx), authConfig.baseUrl, this.options.baseUrlDefaulted);
 
     // ADR-0093 D4 / ADR-0105 D1 — register the `tenancy` service (single source

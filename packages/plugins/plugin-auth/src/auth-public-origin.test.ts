@@ -4,10 +4,12 @@
  * The auth service's links are built under the deployment's public origin
  * (`publicOriginService`, `@objectstack/core`), ruling B′ on the origin fold:
  *
- *  - a configured `baseUrl` option, loopback included, REGISTERS that origin:
+ *  - a configured, non-loopback `baseUrl` option REGISTERS that origin:
  *    it outranks `OS_AUTH_URL` / `BETTER_AUTH_URL` / `OS_BASE_URL`, and must
  *    agree with the approvals plugin's `publicBaseUrl`, or the boot fails
- *    naming both (F1);
+ *    naming both (F1); a loopback one (`http://localhost:PORT`, as the dev
+ *    tooling fills it in) is not a declaration and registers nothing (ruling
+ *    record 7880400551);
  *  - the links read the resolver, and only when it answers none fall back to
  *    the plugin's own reading of its option: loopback in development (F2), a
  *    bare host given `https://` (F3), a variable set empty (F4).
@@ -117,11 +119,26 @@ describe('a configured baseUrl registers the deployment origin, and the links fo
     expect(manager.getConsoleUrl('/login')).toBe('http://localhost:3000/_console/login');
   });
 
-  it('a configured loopback address is registered like any other: another registrant cannot move the issuer off it silently', async () => {
+  it('[B′ loopback] a configured loopback address is not a declaration: nothing registered, the loopback stays the fallback', async () => {
     const { manager, origins } = await initAuth({ baseUrl: 'http://localhost:4000' }, {});
-    expect(origins.resolve()).toMatchObject({ origin: 'http://localhost:4000', source: 'registered', registrant: AUTH_BASE_URL_REGISTRANT });
+    expect(origins.resolve()).toMatchObject({ origin: undefined, source: 'none' });
     expect(manager.getConsoleUrl('/login')).toBe('http://localhost:4000/_console/login');
-    expect(() => origins.register(APPROVALS, 'https://approvals.example.com')).toThrow(PublicOriginRegistrationError);
+  });
+
+  it('[B′ loopback] beside a registered publicBaseUrl a loopback baseUrl does not conflict: the boot succeeds and the links follow the registration', async () => {
+    const { manager, origins } = await initAuth(
+      { baseUrl: 'http://localhost:4000' },
+      {},
+      (o) => o.register(APPROVALS, 'https://approvals.example.com'),
+    );
+    expect(origins.resolve()).toMatchObject({ origin: 'https://approvals.example.com', source: 'registered', registrant: APPROVALS });
+    expect(manager.getConsoleUrl('/login')).toBe('https://approvals.example.com/_console/login');
+  });
+
+  it('[B′ loopback] the dev tooling\'s auto-filled localhost:PORT (no baseUrlDefaulted) does not outrank OS_BASE_URL', async () => {
+    const { manager, origins } = await initAuth({ baseUrl: 'http://127.0.0.1:5173' }, { OS_BASE_URL: 'https://base.example.com' });
+    expect(origins.resolve()).toMatchObject({ origin: 'https://base.example.com', source: 'OS_BASE_URL' });
+    expect(manager.getConsoleUrl('/login')).toBe('https://base.example.com/_console/login');
   });
 
   it('[F3] a bare host is given https:// and registered, so every reader names the same absolute address', async () => {
@@ -153,5 +170,13 @@ describe('the helpers', () => {
     const origins = createPublicOriginService({ env: () => ({}) });
     registerAuthBaseUrl(origins, 'https://crm.example.com', true);
     expect(origins.resolve().source).toBe('none');
+  });
+
+  it('registerAuthBaseUrl registers nothing for a loopback value, configured or not', () => {
+    for (const url of ['http://localhost:3000', 'http://127.0.0.1:8080', 'http://[::1]:4000', 'http://app.localhost']) {
+      const origins = createPublicOriginService({ env: () => ({}) });
+      registerAuthBaseUrl(origins, url, false);
+      expect(origins.resolve().source).toBe('none');
+    }
   });
 });

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { normalizePublicOrigin, type PublicOriginService } from '@objectstack/core';
+import { isLoopbackIssuer } from './loopback-host.js';
 
 /**
  * [#40836] The auth service's origin — the base of every Console page link it
@@ -12,10 +13,11 @@ import { normalizePublicOrigin, type PublicOriginService } from '@objectstack/co
  *
  * Two halves, ruling B′ on #40836:
  *
- *  - **Register.** A CONFIGURED `baseUrl` option — `http://localhost`
- *    included, as `AuthPluginOptions.baseUrlDefaulted` says — is one
+ *  - **Register.** A CONFIGURED, non-loopback `baseUrl` option is one
  *    registrant of that origin ({@link registerAuthBaseUrl}), in the plugin's
- *    `init()`. It outranks `OS_AUTH_URL` / `BETTER_AUTH_URL` / `OS_BASE_URL`,
+ *    `init()`. A loopback `baseUrl` (`http://localhost:PORT`, whether a host
+ *    or the dev tooling filled it) is not a declaration of the deployment's
+ *    address and registers nothing (ruling record 7880400551). It outranks `OS_AUTH_URL` / `BETTER_AUTH_URL` / `OS_BASE_URL`,
  *    which are the fallback. The resolver refuses it when another registrant
  *    (the approvals plugin's `publicBaseUrl`) names another origin, and the
  *    boot fails naming both settings: two addresses for one kernel is a
@@ -58,9 +60,11 @@ export function repairAuthBaseUrl(baseUrl: string | undefined): string {
  *    never guesses one;
  *  - a value that is not an address even after the bare-host repair.
  *
- * A configured loopback address IS registered: it is what the host said this
- * kernel is reached at, and leaving it out would let another registrant move
- * the issuer and the reset links silently.
+ *  - a loopback address (`localhost`, `127.0.0.1`, `[::1]`): ruling B′ on
+ *    #40836 says a localhost `baseUrl` is not a declaration of the
+ *    deployment's address. It stays this plugin's own fallback, so another
+ *    registrant or the variables win, and local development links keep the
+ *    loopback address only when nothing else answers.
  *
  * A refusal ({@link PublicOriginService.register} throws
  * `PublicOriginRegistrationError`) propagates and fails the boot.
@@ -72,7 +76,7 @@ export function registerAuthBaseUrl(
 ): void {
   if (!baseUrl?.trim() || baseUrlDefaulted === true) return;
   const repaired = repairAuthBaseUrl(baseUrl);
-  if (!normalizePublicOrigin(repaired)) return;
+  if (!normalizePublicOrigin(repaired) || isLoopbackIssuer(repaired)) return;
   origins.register(AUTH_BASE_URL_REGISTRANT, repaired);
 }
 

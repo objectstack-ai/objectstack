@@ -80,9 +80,10 @@ GET-executes design gets requests approved by robots.
   process-wide `OS_AUTH_URL` / `BETTER_AUTH_URL` / `OS_BASE_URL`, which
   are only its fallback; plugin-auth's configured `baseUrl` is a
   registrant, so a `publicBaseUrl` that disagrees with it fails the boot
-  as above, and the e-mail template's `{{baseUrl}}` reads the same
-  origin as these links. A
-  notification's own `actionUrl` stays relative: a channel outside the
+  as above, except a loopback `baseUrl` (`localhost`, `127.0.0.0/8`,
+  `::1`), which is no declaration of the deployment's address and
+  registers nothing; and the e-mail template's `{{baseUrl}}` reads the
+  same origin as these links. A notification's own `actionUrl` stays relative: a channel outside the
   Console makes it absolute under this origin and the Console's mount.)
 
 ## Non-goals (v1)
