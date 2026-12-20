@@ -249,6 +249,7 @@ import {
   type RestoreAt,
 } from './approval-service/prior-values-restore.js';
 import { noticeRefusedRestore } from './approval-service/restore-refused-notice.js';
+import { attachCanSendBack, sendBackNodeOf } from './approval-service/send-back-offer.js';
 import {
   type ApprovalJudgement,
   type ApprovalRunRead,
@@ -5207,10 +5208,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     const config = parseJson<ApprovalNodeConfig>(raw.node_config_json, { approvers: [], behavior: 'first_response' } as any);
     const org = raw.organization_id ?? null;
-    const nodeId: string | null = raw.flow_node_id ?? raw.current_step ?? null;
+    const nodeId: string | null = sendBackNodeOf(raw);
     const runId: string | null = raw.flow_run_id ?? null;
 
-    await this.runs.assertReviseEdge(raw, nodeId);
+    // [#42272] The refusal speaks to the approver in their language (`userMessage`).
+    await this.runs.assertReviseEdge(raw, nodeId, this.display.readerLabels(context)?.sentence);
     // A send-back exists to move the run to its revise window. If the run
     // is gone there is nothing to send back TO, so refuse before writing —
     // same reasoning as decideNode's pre-flight (#4420).
@@ -8702,6 +8704,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const labels = this.display.readerLabels(context);
     if (labels) for (const row of list) localizeRequestLabels(row, labels);
     this.attachViewers(list, context, caller, Array.isArray(rows) ? rows : []);
+    await attachCanSendBack(list, Array.isArray(rows) ? rows : [], (r, node) => this.runs.assertReviseEdge(r, node));
     return list;
   }
 
@@ -9004,6 +9007,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     await this.attachFlowSteps(row, labels, raw);
     await this.attachDecisionProgress(row, raw);
     this.attachViewers([row], context, caller, [raw]);
+    await attachCanSendBack([row], [raw], (r, node) => this.runs.assertReviseEdge(r, node));
     return row;
   }
 
@@ -9101,6 +9105,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * stored row (`raws[i]`, the row `rows[i]` was served from, for its step's
    * config snapshot) and the two flags computed here — no further read. The
    * Reassign picker filters on it.
+   *
+   * [#42272] `can_send_back` is served beside this block by both of its
+   * callers, right after it (`attachCanSendBack`, `approval-service/send-back-offer.ts`):
+   * `can_act` on a step whose flow the send-back door accepts
+   * (`assertReviseEdge`). It reads the flow, so it is not computed here.
    */
   private attachViewers(
     rows: ApprovalRequestRow[],
