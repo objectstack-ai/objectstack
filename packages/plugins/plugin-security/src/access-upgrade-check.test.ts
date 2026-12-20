@@ -281,7 +281,7 @@ describe('[ADR-0168 D2] the check lists the access adjustments the upgrade meets
     positionExtensions: [{ extend: V1.position, removeSets: [V1.set] }],
     permissionExtensions: [{ extend: V1.set, package: VENDOR, objects: { u2_deal: { allowEdit: false } } }],
   };
-  const shape = (f: Record<string, unknown>) => [f.class, f.type, f.name, f.cell ?? f.set];
+  const shape = (f: { class: string; type: string; name: string; cell?: string; set?: string }) => [f.class, f.type, f.name, f.cell ?? f.set];
 
   it('a clean upgrade answers every standing adjustment, the fail-open ones first, each with its sentence', async () => {
     const check = await boot({ installed: v1, pair });
