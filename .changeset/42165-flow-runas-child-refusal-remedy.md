@@ -2,7 +2,7 @@
 '@objectstack/spec': patch
 ---
 
-fix(spec): the flow `runAs` description now leads the elevated sub-flow refusal with remedies that hold for every refused run
+fix(spec): the flow `runAs` description now leads the elevated sub-flow refusal with remedies for a guest-origin run and a run that names no user, and keeps the `user` sub-flow for runs that name a user
 
 Clause-②: no
 Metadata-protocol: none
