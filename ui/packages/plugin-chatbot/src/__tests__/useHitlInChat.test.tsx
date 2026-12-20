@@ -117,10 +117,22 @@ describe('useHitlInChat', () => {
     expect(prompt).toContain('too risky');
   });
 
-  it('does NOT continue when execution failed', async () => {
+  it('does NOT continue when execution failed (a non-2xx carrying the spent approval, objectstack#32603)', async () => {
+    // Failures speak HTTP: an approved call whose execution is refused answers
+    // the execution's own status and envelope, and `details.pendingAction`
+    // says the approval is spent.
     decisionReply({
-      ok: true,
-      text: async () => JSON.stringify({ status: 'failed', error: 'boom' }),
+      ok: false,
+      status: 400,
+      text: async () => JSON.stringify({
+        success: false,
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'boom',
+          httpStatus: 400,
+          details: { pendingAction: { id: 'pa_42', status: 'failed' } },
+        },
+      }),
     } as Response);
 
     const continueConversation = vi.fn();
@@ -253,16 +265,12 @@ describe('useHitlInChat', () => {
     expect(continueConversation).not.toHaveBeenCalled();
   });
 
-  it('keeps treating an unrecognised status as a success chip, without continuing', async () => {
-    // The `else` fallback in `decide()`. objectui#3783 narrowed the TYPES only,
-    // and deliberately left this branch alone: `status` is read off an unparsed
+  it('draws an unrecognised 2xx status as an error, never a success, and does not continue (objectstack#32603)', async () => {
+    // The `else` fallback in `decide()`. `status` is read off an unparsed
     // `Record<string, unknown>`, so the closed enum exerts no exhaustiveness
-    // pressure on it and the branch stays reachable for a server that answers
-    // outside the spec vocabulary. Pinned as-is so a later behaviour verdict
-    // is a visible diff rather than a silent one — including the part the
-    // filing report got wrong: `succeeded` goes true, but the continuation
-    // prompt builder returns `undefined` for an unknown status, so the
-    // conversation is NOT continued.
+    // pressure and the branch stays reachable for a server that answers
+    // outside the spec vocabulary. It used to draw a green "Status: …" chip:
+    // a success the card could not vouch for.
     decisionReply({
       ok: true,
       text: async () => JSON.stringify({ status: 'quarantined' }),
@@ -277,9 +285,32 @@ describe('useHitlInChat', () => {
       await result.current.decide('tc-1', true);
     });
 
+    expect(result.current.decisions['tc-1']?.state).toBe('error');
+    expect(result.current.decisions['tc-1']?.decision).toBe('approved');
+    expect(result.current.decisions['tc-1']?.message).toContain('quarantined');
+    expect(continueConversation).not.toHaveBeenCalled();
+  });
+
+  it('draws a retired 2xx `status: failed` as an error with its reason, never a success (objectstack#32603)', async () => {
+    // The answer a host gave before failures moved to HTTP. Read as what it
+    // says, a failure, so a host that has not moved yet is never drawn green.
+    decisionReply({
+      ok: true,
+      text: async () => JSON.stringify({ status: 'failed', error: 'row locked' }),
+    } as Response);
+
+    const continueConversation = vi.fn();
+    const { result } = renderHook(() =>
+      useHitlInChat({ messages: [baseMessage('pa_42')], continueConversation }),
+    );
+
+    await act(async () => {
+      await result.current.decide('tc-1', true);
+    });
+
     expect(result.current.decisions['tc-1']).toEqual({
-      state: 'success',
-      message: 'Status: quarantined',
+      state: 'error',
+      message: 'row locked',
       decision: 'approved',
     });
     expect(continueConversation).not.toHaveBeenCalled();

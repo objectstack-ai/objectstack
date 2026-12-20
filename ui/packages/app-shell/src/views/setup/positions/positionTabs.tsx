@@ -8,8 +8,11 @@
  * (ui/AGENTS.md #8).
  *
  * The everyone and guest anchors have no Members tab: nobody is added to them
- * (mockup `pos:everyone:sets`). Nor has the platform administrator: it is held
- * through derived standing, never by the organization's assignment.
+ * (mockup `pos:everyone:sets`). Nor have the built-in identities: the platform
+ * administrator is held through derived standing, and the organization
+ * identities (owner, administrator, member, external member) through each
+ * member's role in the organization, never by the organization's assignment,
+ * which the server refuses for every one of them (`isAssignedPosition`).
  */
 
 import * as React from 'react';

@@ -324,7 +324,7 @@
     "api/AppMetadataBundleResponse:objects",
     "api/AppMetadataBundleResponse:pages",
     "api/AppMetadataBundleResponse:views",
-    "api/ApproveAiPendingActionResponse:error",
+    "api/ApproveAiPendingActionFailureDetails:pendingAction",
     "api/ApproveAiPendingActionResponse:result",
     "api/ApproveAiPendingActionResponse:status",
     "api/AssembledInstalledPackage:enabled",

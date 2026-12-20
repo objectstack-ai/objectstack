@@ -197,7 +197,13 @@ import {
   type EndpointResult,
 } from './admin-user-endpoints.js';
 import { readNameList } from './name-list-cell.js';
-import { asDuplicateUserRefusal, refuseExistingUsersOnDryRun } from './admin-import-users-existing.js';
+import {
+  asDuplicateUserRefusal,
+  PHONE_HELD_MESSAGE,
+  refuseExistingUsersOnDryRun,
+  USER_ALREADY_EXISTS,
+} from './admin-import-users-existing.js';
+import { signInPhoneNumberHeld, storeSignInPhoneNumber } from './sign-in-phone-number.js';
 import { temporaryPasswordLength } from './temporary-password-length.js';
 import { SYS_USER_IMPORT_UPDATE_FIELDS } from './sys-user-writable-fields.js';
 import { readJsonRequestBody } from './request-json-body.js';
@@ -822,10 +828,12 @@ export async function runAdminImportUsers(
 
   // A dry insert meets no better-auth duplicate refusal, so it reads the
   // match keys a user already holds (see admin-import-users-existing.ts).
+  // A phone number is read too when the rows match by email: the insert
+  // refuses a number another user signs in with (see `createData`).
   if (prepared.dryRun && mode === 'insert') {
-    await refuseExistingUsersOnDryRun({
-      engine, context: SYSTEM_CTX, field: matchBy === 'phone' ? 'phone_number' : 'email', validRows, validIndex, results,
-    });
+    for (const field of matchBy === 'phone' ? ['phone_number'] as const : ['email', 'phone_number'] as const) {
+      await refuseExistingUsersOnDryRun({ engine, context: SYSTEM_CTX, field, validRows, validIndex, results });
+    }
   }
 
   // ── Identity write protocol (the part generic import must NOT do) ────
@@ -856,18 +864,22 @@ export async function runAdminImportUsers(
    * Run one row's write and, in multi-org mode, its join as ONE unit of work.
    * A refused join throws out of the unit, which rolls the row's write back,
    * and is rethrown as the row's error: the vendor's code, the sentence that
-   * says what did not happen.
+   * says what did not happen. `seam` is the unit to run in: the join's, or for
+   * an inserted row with a phone number the host's grant seam (see `createData`).
    */
   const inRowUnit = async <T,>(
     account: 'created' | 'existing',
     write: () => Promise<T>,
     userIdOf: (written: T) => string,
+    seam: AdminCreateGrantSeam | undefined = join?.seam,
   ): Promise<T> => {
-    if (!join) return write();
+    if (!seam) return write();
     try {
-      return await join.seam.runAtomically(async () => {
+      return await seam.runAtomically(async () => {
         const written = await write();
-        await joinCurrentOrganization(joinDeps, join.addMember, userIdOf(written), join.organizationId, account);
+        if (join) {
+          await joinCurrentOrganization(joinDeps, join.addMember, userIdOf(written), join.organizationId, account);
+        }
         return written;
       });
     } catch (error) {
@@ -986,8 +998,19 @@ export async function runAdminImportUsers(
       // set-initial-password / the reset flow, which creates it on demand.
       const password = plan.kind === 'temporary' ? generateTemporaryPassword(temporaryLength) : undefined;
 
-      // The account and, in multi-org mode, its membership: one unit of work,
-      // so a refused join leaves no account behind (see "Current organization").
+      // A phone number is a sign-in identifier: one another user already signs
+      // in with refuses this row, before its account exists, as create-user
+      // refuses it. better-auth's create does not store the number (see
+      // `sign-in-phone-number.ts`), so the engine writes it once the account
+      // exists, inside the row's unit of work where the host offers one.
+      if (phone && await signInPhoneNumberHeld(engine, phone)) {
+        throw Object.assign(new Error(PHONE_HELD_MESSAGE), { code: USER_ALREADY_EXISTS, field: 'phone_number' });
+      }
+      const unit = join?.seam ?? (phone ? deps.createGrant : undefined);
+
+      // The account, its phone number and, in multi-org mode, its membership:
+      // one unit of work, so a refused join or a number that cannot be stored
+      // leaves no account behind (see "Current organization").
       const id = await inRowUnit('created', async () => {
         const created = await authApi.createUser({
           body: {
@@ -995,13 +1018,30 @@ export async function runAdminImportUsers(
             name,
             ...(password ? { password } : {}),
             ...(role ? { role } : {}),
-            ...(phone ? { data: { phoneNumber: phone } } : {}),
           },
         }).catch((error: unknown) => { throw asDuplicateUserRefusal(error); });
         const userId = created?.user?.id != null ? String(created.user.id) : undefined;
         if (!userId) throw Object.assign(new Error('better-auth returned no user id'), { code: 'CREATE_FAILED' });
+        if (phone) {
+          try {
+            await storeSignInPhoneNumber(engine, userId, phone);
+          } catch (cause) {
+            deps.logger?.warn(
+              `[AuthPlugin] import-users: the phone number for user ${userId} was not stored: ${
+                (cause as Error)?.message ?? cause
+              }`,
+            );
+            throw Object.assign(
+              new Error(unit
+                ? 'The phone number could not be stored, so no user was created for this row.'
+                : 'The user was created, but the phone number could not be stored. Add it on the user, or remove '
+                  + 'the user and import the row again.'),
+              { code: 'INTERNAL_ERROR', field: 'phone_number' },
+            );
+          }
+        }
         return userId;
-      }, (userId) => userId);
+      }, (userId) => userId, unit);
 
       // Recorded only once the row's unit committed: a row whose join was
       // refused carries no temporary password and is sent no invitation.
