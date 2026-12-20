@@ -7,7 +7,8 @@
  *
  *  - the filter-oracle guard (`403 PERMISSION_DENIED`): a query that filters,
  *    sorts or groups by a field the caller may not read →
- *    `query_field_not_readable`, naming no field;
+ *    `query_field_not_readable`, naming no field; [#42105] its aggregate
+ *    twin, a measure or group on such a field → `aggregate_field_not_readable`;
  *  - the by-id write gate's not-found (`404 RECORD_NOT_FOUND`) →
  *    `record_not_found`, naming no id and no API name;
  *  - the delegated-administration scope refusal
@@ -173,6 +174,46 @@ describe('the filter-oracle guard: a query on a field the caller may not read', 
 
   it('CONTROL: a query on readable fields is admitted', async () => {
     const rows = await engine.find('pru_deal', { where: { name: 'deal' }, context: callerOf('zh-CN') } as never);
+    expect(rows.length).toBe(1);
+  });
+});
+
+/**
+ * [#42105] The aggregate input gate (`403 PERMISSION_DENIED`, "Field read
+ * denied: not permitted to aggregate"): a measure or a group on a field the
+ * caller may not read → `aggregate_field_not_readable`, naming no field. It
+ * used to carry no `userMessage` at all, so a client had only the developer
+ * sentence, which names the field's API name.
+ */
+describe('the aggregate input gate: an aggregate over a field the caller may not read', () => {
+  const sum = (caller: unknown) =>
+    refusal(engine.aggregate('pru_deal', {
+      groupBy: ['name'],
+      aggregations: [{ function: 'sum', field: 'margin', alias: 'total' }],
+    } as never, { context: { ...(caller as object) } } as never));
+
+  it('zh-CN: the Chinese sentence, naming no field; code, status and message unchanged', async () => {
+    const e = await sum(callerOf('zh-CN'));
+    expect(e.code).toBe('PERMISSION_DENIED');
+    expect(e.statusCode ?? e.status).toBe(403);
+    expect(String(e.message)).toBe("[Security] Field read denied: not permitted to aggregate [margin] on 'pru_deal'");
+    expect(e.userMessage).toBe(ZH.aggregate_field_not_readable);
+    expect(e.userMessage).not.toContain('margin');
+  });
+
+  it('no locale: the English sentence; the REST classifier relays it to the body', async () => {
+    const e = await sum(callerOf());
+    expect(e.userMessage).toBe(EN.aggregate_field_not_readable);
+    const mapped = mapDataError(e) as { status: number; body: Record<string, unknown> };
+    expect(mapped.status).toBe(403);
+    expect(mapped.body.userMessage).toBe(EN.aggregate_field_not_readable);
+  });
+
+  it('CONTROL: an aggregate over readable fields is admitted', async () => {
+    const rows = await engine.aggregate('pru_deal', {
+      groupBy: ['name'],
+      aggregations: [{ function: 'count', alias: 'n' }],
+    } as never, { context: callerOf('zh-CN') } as never);
     expect(rows.length).toBe(1);
   });
 });
