@@ -349,10 +349,6 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Ref ID",
         help: "Partition/ordering anchor within source (webhook id, flow id, …)"
       },
-      webhook_id: {
-        label: "Webhook",
-        help: "The webhook that sent this delivery. Empty for a flow call and for a webhook declared in code, which has no record of its own."
-      },
       dedup_key: {
         label: "Dedup Key",
         help: "UNIQUE(source, dedup_key) for at-most-once enqueue"

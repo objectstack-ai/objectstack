@@ -349,10 +349,6 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "ID de référence",
         help: "Ancre de partition/ordre au sein de la source (id de webhook, id de flux, …)"
       },
-      webhook_id: {
-        label: "Webhook",
-        help: "Le webhook qui a envoyé cette livraison. Vide pour un appel de flux et pour un webhook déclaré dans le code, qui n'a pas d'enregistrement propre."
-      },
       dedup_key: {
         label: "Clé de dédoublonnage",
         help: "UNIQUE(source, dedup_key) pour une mise en file au plus une fois"

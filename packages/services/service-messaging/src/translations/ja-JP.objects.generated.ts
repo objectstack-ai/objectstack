@@ -349,10 +349,6 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "Ref ID",
         help: "Partition/ordering anchor within source (webhook id, flow id, …)"
       },
-      webhook_id: {
-        label: "Webhook",
-        help: "この配信を送信した Webhook。フローからの呼び出しと、コードで宣言された Webhook(独自のレコードを持たない)の場合は空です。"
-      },
       dedup_key: {
         label: "Dedup Key",
         help: "UNIQUE(source, dedup_key) for at-most-once enqueue"

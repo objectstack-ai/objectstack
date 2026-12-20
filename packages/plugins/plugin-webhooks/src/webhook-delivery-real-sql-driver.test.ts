@@ -33,7 +33,7 @@ import type { IRealtimeService, RealtimeEventHandler, RealtimeEventPayload } fro
 import { HttpDelivery, MessagingService, SqlHttpOutbox, type EnqueueHttpInput } from '@objectstack/service-messaging';
 import { AutoEnqueuer, WEBHOOK_DEDUP_DIGEST_PREFIX, webhookDedupKey } from './auto-enqueuer.js';
 import { DeclaredWebhookSource, declaredWebhookRefId } from './declared-webhooks.js';
-import { SysWebhook } from './sys-webhook.object.js';
+import { SysWebhook, SysHttpDeliveryWebhookLink } from './sys-webhook.object.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 
 const SYSTEM = { context: { isSystem: true } };
@@ -442,6 +442,8 @@ describe('#40712 — a stored webhook\'s deliveries link to its row on a real Sq
         engine.registry.registerObject({ name: 'probe_task', label: 'Probe Task', fields: { title: { type: 'text', label: 'Title' } } } as any, 'test');
         engine.registry.registerObject(HttpDelivery as any, 'test');
         engine.registry.registerObject(SysWebhook as any, 'test');
+        // The plugin contributes the lookup to messaging's object, as its manifest does.
+        engine.registry.registerObjectExtension(SysHttpDeliveryWebhookLink as any, 'test');
         await engine.syncSchemas();
         await installDefaultOrganization(engine);
         const realtime = new FakeRealtime();
@@ -543,18 +545,35 @@ describe('#40712 — a stored webhook\'s deliveries link to its row on a real Sq
 // lookup derives (a child's reference field draws a related list on its
 // parent unless it says `relatedList: false`): it points at THIS object, and
 // each of its columns (event, status, time, response code) is a delivery field.
+// The lookup is this plugin's extension of messaging's object, never a field
+// messaging declares: messaging is mounted for every app and `sys_webhook`
+// only where this plugin is, and a lookup into an object a deployment does not
+// register made the audit plugin's activity-text guard refuse the platform
+// admin every unpinned activity query (dogfood `activity-text-predicate`).
 describe('#40712 — the delivery lookup draws a recent-deliveries list on the webhook record', () => {
     it('references sys_webhook, keeps its related list, and names only delivery fields as its columns', () => {
-        const field: any = (HttpDelivery as any).fields.webhook_id;
+        expect(SysHttpDeliveryWebhookLink.extend).toBe(HttpDelivery.name);
+        const field: any = SysHttpDeliveryWebhookLink.fields.webhook_id;
         expect(field).toMatchObject({ type: 'lookup', reference: SysWebhook.name, deleteBehavior: 'set_null', readonly: true });
         expect(field.relatedList).not.toBe(false);
         expect(field.relatedListColumns).toEqual(['event', 'status', 'response_code', 'attempts', 'updated_at']);
         for (const column of field.relatedListColumns) expect(Object.keys((HttpDelivery as any).fields)).toContain(column);
-        expect((HttpDelivery as any).indexes).toContainEqual(expect.objectContaining({ fields: ['webhook_id'] }));
+        expect(SysHttpDeliveryWebhookLink.indexes).toContainEqual({ fields: ['webhook_id'] });
         // The title is the parent's: the webhook names the list, ahead of the others.
         expect((SysWebhook as any).relatedLists).toEqual([
             { list: 'sys_http_delivery.webhook_id', label: 'Recent deliveries' },
             '*',
         ]);
+    });
+
+    it('the registered schema carries webhook_id only once the extension is registered', async () => {
+        const engine = new ObjectQL();
+        engine.registerDriver(driverUnderTest(), true);
+        await engine.init();
+        engine.registry.registerObject(HttpDelivery as any, 'test');
+        expect((engine.getSchema('sys_http_delivery') as any)?.fields?.webhook_id).toBeUndefined();
+        engine.registry.registerObject(SysWebhook as any, 'test');
+        engine.registry.registerObjectExtension(SysHttpDeliveryWebhookLink as any, 'test');
+        expect((engine.getSchema('sys_http_delivery') as any)?.fields?.webhook_id).toMatchObject({ type: 'lookup', reference: 'sys_webhook' });
     });
 });

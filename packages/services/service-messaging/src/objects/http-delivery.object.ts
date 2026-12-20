@@ -158,32 +158,6 @@ export const HttpDelivery = ObjectSchema.create({
             description: 'Partition/ordering anchor within source (webhook id, flow id, …)',
         }),
 
-        // [#40712] The webhook this delivery was sent for, as a real reference,
-        // so the webhook's record page lists its own deliveries (the related
-        // list this lookup derives). `ref_id` cannot key that list: it is
-        // polymorphic text (a flow id, a declared webhook's `declared:…` slot).
-        // Written once, at insert, by the outbox from the producer's
-        // `EnqueueHttpInput.webhookId`: the webhook auto-enqueuer and the
-        // test-send door pass the stored `sys_webhook` row's id; a declared
-        // webhook has no row and a flow call is no webhook, so both leave it
-        // null. `readonly`: the outbox's system-context insert is the only
-        // writer. `set_null` (the default, spelled out): deleting a webhook
-        // keeps its delivery history in HTTP Deliveries, unlinked, until the
-        // 30d retention ages it out.
-        // No backfill: earlier rows still name their webhook in `ref_id`, show
-        // in HTTP Deliveries, and age out within the same 30 days, so the list
-        // fills from the upgrade onward (the `event` column's precedent below).
-        webhook_id: Field.lookup('sys_webhook', {
-            label: 'Webhook',
-            required: false,
-            readonly: true,
-            deleteBehavior: 'set_null',
-            relatedListColumns: ['event', 'status', 'response_code', 'attempts', 'updated_at'],
-            description:
-                'The webhook that sent this delivery. Empty for a flow call and for a webhook declared in code, '
-                + 'which has no record of its own.',
-        }),
-
         dedup_key: Field.text({
             label: 'Dedup Key',
             required: true,
@@ -384,8 +358,6 @@ export const HttpDelivery = ObjectSchema.create({
         // Reaper: scan stale in_flight rows by claimed_at
         { fields: ['status', 'claimed_at'] },
         { fields: ['source', 'ref_id'] },
-        // [#40712] A webhook's related list, and the `set_null` walk when one is deleted.
-        { fields: ['webhook_id'] },
     ],
 
     enable: {

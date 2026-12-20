@@ -52,7 +52,7 @@ import {
     SqlHttpOutbox,
     signHttpBody,
 } from '@objectstack/service-messaging';
-import { SysWebhook } from './sys-webhook.object.js';
+import { SysWebhook, SysHttpDeliveryWebhookLink } from './sys-webhook.object.js';
 import { serializeHeaders } from './webhook-headers.js';
 import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
 import {
@@ -147,6 +147,8 @@ async function bootDeliveryPath(opts: { egress?: 'allow-loopback' | 'default'; o
     engine.registry.registerObject(sysSecretObject as any, 'test');
     engine.registry.registerObject(SysWebhook as any, 'test');
     engine.registry.registerObject(HttpDelivery as any, 'test');
+    // [#40712] The delivery → webhook lookup, as the plugin's manifest contributes it.
+    engine.registry.registerObjectExtension(SysHttpDeliveryWebhookLink as any, 'test');
     engine.setCryptoProvider(testCrypto());
     await engine.syncSchemas();
     await installDefaultOrganization(engine);

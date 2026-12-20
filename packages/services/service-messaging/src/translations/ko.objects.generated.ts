@@ -349,10 +349,6 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "참조 ID",
         help: "출처 안의 파티션/순서 기준점(webhook ID, flow ID 등)"
       },
-      webhook_id: {
-        label: "웹훅",
-        help: "이 전송을 보낸 웹훅입니다. 플로우 호출과 코드로 선언된 웹훅(자체 레코드가 없음)은 비어 있습니다."
-      },
       dedup_key: {
         label: "중복 제거 키",
         help: "최대 한 번만 대기열에 넣기 위한 UNIQUE(source, dedup_key)"
