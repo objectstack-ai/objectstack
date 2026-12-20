@@ -136,6 +136,7 @@ import { settleDraftRead } from './draftVersionGuard.js';
 import { usePackageCreateAsk } from './PackageCreateAsk.js';
 // objectstack#36902 — Save takes effect at once; the AI draft's notice is the designers'.
 import { isAiDraft, publishDetailSave } from './detailSaveAtOnce.js';
+import { agentSaveRefusalSentence } from './agentSaveRefusal.js';
 import { StudioAiDraftNotice, aiDraftDiscardConfirmUnsaved } from '../studio-design/StudioAiDraftNotice.js';
 import { publishFailureOf, publishRefusal, type StudioRefusal } from '../studio-design/metadataError.js';
 import { publishCreated } from '../studio-design/studioSaveBar.js';
@@ -2435,6 +2436,14 @@ function MetadataResourceEditPageImpl({
             setError(createTakenSentence(type, translateMetadataType(type, locale, entry?.label ?? type), held ?? { name: savedName, label: '' }, locale));
             return;
           }
+          // A host that refused the agent's publish for its plan names the
+          // reason; it is said in the user's language, the host's own
+          // sentence behind Details.
+          const planRefusal = type === 'agent' ? agentSaveRefusalSentence(live.error, locale) : undefined;
+          if (planRefusal !== undefined) {
+            setPublishRefused({ message: planRefusal, detail: formatMetadataError(live.error) });
+            return;
+          }
           setPublishRefused(
             isPublishConflictKeptEditing(live.error)
               ? { message: live.error instanceof Error ? live.error.message : String(live.error) }
@@ -2656,7 +2665,10 @@ function MetadataResourceEditPageImpl({
           setError(tFormat('engine.validation.failed', locale, { count: mapped.length }));
         }
       } else {
-        setError(err?.message ?? String(err));
+        // A host that refused the agent's save for its plan names the reason
+        // (`details.reason`); it is said in the user's language, and any
+        // other refusal shows the host's own sentence.
+        setError((type === 'agent' ? agentSaveRefusalSentence(err, locale) : undefined) ?? err?.message ?? String(err));
       }
     } finally {
       setSaving(false);
