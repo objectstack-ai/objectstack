@@ -398,7 +398,7 @@ export function AccessImpactPanel({ change, labels, omitNotices, read = readAcce
       )}
       {answer.counts.stillAllowedByAnotherSource > 0 && (
         <p className="text-muted-foreground" data-testid="access-impact-still-allowed">
-          {c('impact.stillAllowed', { n: answer.counts.stillAllowedByAnotherSource })}
+          {c('impact.stillAllowed', { n: answer.counts.stillAllowedByAnotherSource, holders })}
         </p>
       )}
       {answer.truncated && (

@@ -159,7 +159,7 @@ describe('[#41802] S23: who really loses what', () => {
       '张伟 —— 没有变化。还担任「销售经理」，那个岗位也带这份权限集。',
     ]);
     expect(screen.getByTestId('access-impact-unchanged')).toHaveTextContent('1 人没有变化。');
-    expect(screen.getByTestId('access-impact-still-allowed')).toHaveTextContent('其中 2 人还能通过别的来源保有这次去掉的权限。');
+    expect(screen.getByTestId('access-impact-still-allowed')).toHaveTextContent('涉及的 3 人中，有 2 人还能通过别的来源保有这次去掉的部分或全部权限。');
     expect(screen.queryByTestId('access-impact-truncated')).toBeNull();
   });
 
@@ -277,6 +277,9 @@ describe('[#41802] the linkage notices, one sentence per code', () => {
     await draw(S23);
     expect(screen.getByTestId('access-impact-total')).toHaveTextContent('Affects 2 of the 3 people it reaches:');
     expect(lines()[0]).toBe('李娜 — will no longer be able to view, create, edit 客户, 线索, 商机.');
+    // The door counts every holder who keeps something taken, the unchanged included: the line names that scope.
+    expect(screen.getByTestId('access-impact-still-allowed'))
+      .toHaveTextContent('2 of the 3 people keep some or all of what this takes away through another source.');
   });
 });
 
