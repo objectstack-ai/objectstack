@@ -7,7 +7,7 @@
  * `defineStack`'s word for word.
  */
 import { describe, expect, it } from 'vitest';
-import { defineStack } from '@objectstack/spec';
+import { composeStacks, defineStack } from '@objectstack/spec';
 
 import {
   RELATED_LIST_ATTACHMENTS_OFF,
@@ -508,6 +508,36 @@ describe('an artifact reports each object extension group once', () => {
       packages: [{ manifest: { objects: [lead(), taskWithFields, note], objectExtensions: [ext] } }],
     };
     expect(validateRelatedListRefs(stack).map((f) => [f.rule, f.path])).toEqual(expected);
+  });
+
+  it('a built artifact (composeStacks, the union os build judges) reports one finding per group', () => {
+    const base = defineStack({
+      manifest: { id: 'com.example.rlo', namespace: 'rlo', name: 'rlo', version: '1.0.0', type: 'app' },
+      objects: [lead(), taskWithFields, note],
+    } as never);
+    const custom = defineStack({
+      manifest: {
+        id: 'com.example.rlo.custom', namespace: 'rlo', name: 'rlocustom', version: '1.0.0', type: 'module',
+        dependencies: { 'com.example.rlo': '^1.0.0' },
+      },
+      objectExtensions: [{
+        extend: 'rlo_lead',
+        fieldGroups: [ext.fieldGroups[0], { key: 'notes', label: 'Notes', relatedList: 'rlo_note' }],
+      }],
+    } as never);
+    const composed = composeStacks([base, custom] as never, { manifest: 'preserve' }) as unknown as Record<string, unknown> & {
+      packages: Array<{ manifest: Record<string, unknown> }>;
+    };
+    // The union `os build` judges folds the bodies' collections back to the top level, beside `packages[]`.
+    const union = {
+      ...composed,
+      objects: composed.packages.flatMap((p) => (p.manifest.objects as unknown[] | undefined) ?? []),
+      objectExtensions: composed.packages.flatMap((p) => (p.manifest.objectExtensions as unknown[] | undefined) ?? []),
+    };
+    expect(validateRelatedListRefs(union).map((f) => [f.rule, f.path])).toEqual([
+      [RELATED_LIST_COLUMN_UNKNOWN, 'packages[1].manifest.objectExtensions[0].fieldGroups[0].tableColumns[0]'],
+      [RELATED_LIST_REF_UNKNOWN, 'packages[1].manifest.objectExtensions[0].fieldGroups[1].relatedList'],
+    ]);
   });
 
   it('a stack with no packages[] reads its top level (control)', () => {
