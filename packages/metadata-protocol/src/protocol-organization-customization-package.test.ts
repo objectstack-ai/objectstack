@@ -8,11 +8,13 @@
  * in `@objectstack/runtime`.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { assertEngineDeleteDispatch, assertEngineFindOnePredicate, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 // Pays this dist-resolved dep's first load at collection, never inside a clocked case.
 import '@objectstack/lint';
 import { ensureOrganizationCustomizationPackage, type OrganizationCustomizationPackageHost } from './protocol-organization-customization-package.js';
+import { NO_PACKAGE_SCOPED_READS } from './no-package-scoped-reads.testkit.js';
 
 const ID = 'com.objectstack.organization-customization';
 const NS = 'org_customization';
@@ -148,5 +150,150 @@ describe('installPackage: an admitted install of the package (N5)', () => {
         expect(await impl.ensureOrganizationCustomizationPackage()).toMatchObject({ packageId: ID, created: true });
         expect(await impl.ensureOrganizationCustomizationPackage()).toMatchObject({ packageId: ID, created: false });
         expect(registryCalls).toHaveLength(1);
+    });
+});
+
+/**
+ * [#40333, L2 N2] The commit-revert limb of the type gate (`revertCommit` in
+ * `protocol-package-commits.ts`, the restore limb): an item of a type the
+ * package does not take is never restored into it. It lands in `failed[]` with
+ * the gate's code and sentence, nothing is written for it, and the commit's
+ * other items still revert (ADR-0067 D3).
+ *
+ * No released door puts such an item into the package, so the state is set up
+ * the way the card's review names it could arise: the commits are recorded
+ * while the package under the id is an author's (another namespace, which the
+ * gate does not hold), and the manifest then declares the package's own
+ * namespace, the one its ensure door writes.
+ */
+describe('revertCommit: the type gate in the restore limb (N2)', () => {
+    type Row = Record<string, any>;
+
+    function matches(row: Row, where: Record<string, unknown> = {}): boolean {
+        return Object.entries(where).every(([k, v]) => {
+            if (v === undefined) return true;
+            if (k === '$or') return (v as Array<Record<string, unknown>>).some((c) => matches(row, c));
+            if (v !== null && typeof v === 'object' && Array.isArray((v as { $in?: unknown }).$in)) {
+                return (v as { $in: unknown[] }).$in.includes(row[k] ?? null);
+            }
+            if (v !== null && typeof v === 'object') throw new Error(`stub engine: unsupported operator on ${k}`);
+            return (row[k] ?? null) === v;
+        });
+    }
+
+    function makeProtocol() {
+        const manifest: Record<string, unknown> = { id: ID, name: 'Organization customization', version: '0.1.0', type: 'module', namespace: 'orgcust' };
+        const tables = new Map<string, Row[]>();
+        const table = (n: string) => {
+            if (!tables.has(n)) tables.set(n, []);
+            return tables.get(n)!;
+        };
+        let nextId = 0;
+        const engine: any = {
+            manifests: new Map(),
+            async find(t: string, q?: { where?: Record<string, unknown>; limit?: number }) {
+                const rows = table(t).filter((r) => matches(r, q?.where));
+                return typeof q?.limit === 'number' ? rows.slice(0, q.limit) : rows;
+            },
+            async findOne(t: string, q: { where: Record<string, unknown> }) {
+                assertEngineFindOnePredicate(t, q);
+                return table(t).find((r) => matches(r, q.where)) ?? null;
+            },
+            async insert(t: string, data: Row) {
+                nextId += 1;
+                const row = { id: `r_${nextId}`, ...data };
+                table(t).push(row);
+                return { ...row };
+            },
+            async update(t: string, data: Row, q?: { where?: Record<string, unknown> }) {
+                assertEngineUpdateDispatch(data, q);
+                const hit = table(t).filter((r) => matches(r, q?.where));
+                for (const r of hit) Object.assign(r, data);
+                return { id: hit[0]?.id ?? null };
+            },
+            async delete(t: string, q?: { where?: Record<string, unknown> }) {
+                assertEngineDeleteDispatch(q);
+                const keep = table(t).filter((r) => !matches(r, q?.where));
+                const deleted = table(t).length - keep.length;
+                tables.set(t, keep);
+                return { deleted };
+            },
+            async transaction<T>(cb: (ctx: unknown, info: { owned: boolean }) => Promise<T>): Promise<T> {
+                return cb(undefined, { owned: true });
+            },
+            async syncObjectSchema() { return true; },
+            registry: {
+                ...NO_PACKAGE_SCOPED_READS,
+                registerItem: () => {},
+                registerObject: () => {},
+                unregisterItem: () => {},
+                listItems: () => [],
+                getItem: () => undefined,
+                getObject: () => undefined,
+                getPackage: (id: string) => (id === ID ? { manifest } : undefined),
+                getAllPackages: () => [{ manifest }],
+                isPackageDisabled: () => false,
+                getArtifactItem: () => undefined,
+                applyNavContributions: (a: unknown) => a,
+            },
+        };
+        const protocol = new ObjectStackProtocolImplementation(engine, () => new Map(), 'env_1') as any;
+        const labelOf = (type: string, name: string) => table('sys_metadata')
+            .filter((r) => r.type === type && r.name === name && r.state === 'active')
+            .map((r) => JSON.parse(r.metadata).label);
+        return { protocol, manifest, labelOf };
+    }
+
+    /** Each commit a second apart, so the commits read an order. */
+    let clock = Date.parse('2026-12-20T00:00:00.000Z');
+    const tick = () => { clock += 1000; vi.setSystemTime(clock); };
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    /** One commit into the package: a position and a dashboard, both labelled `label`. */
+    async function commit(protocol: any, label: string): Promise<string> {
+        tick();
+        for (const [type, item] of [
+            ['position', { name: 'sales_rep', label }],
+            ['dashboard', { name: 'left_board', label, widgets: [] }],
+        ] as const) {
+            expect(await protocol.saveMetaItem({ type, name: item.name, item, packageId: ID, mode: 'draft' })).toMatchObject({ success: true });
+        }
+        const published = await protocol.publishPackageDrafts({ packageId: ID });
+        expect(published, JSON.stringify(published)).toMatchObject({ success: true });
+        return published.commitId;
+    }
+
+    it('the dashboard lands in failed[] with the gate\'s code and sentence, unchanged; the position still reverts', async () => {
+        const { protocol, manifest, labelOf } = makeProtocol();
+        await commit(protocol, 'First');
+        const edit = await commit(protocol, 'Second');
+        // The package under the id is now the organization customization package.
+        manifest.namespace = NS;
+
+        tick();
+        const result = await protocol.revertCommit({ commitId: edit, packageId: ID, actor: 'admin' });
+
+        expect(result).toMatchObject({ success: false, revertedCount: 1, failedCount: 1 });
+        expect(result.reverted).toEqual([expect.objectContaining({ type: 'position', name: 'sales_rep', action: 'restored' })]);
+        expect(result.failed).toEqual([expect.objectContaining({ type: 'dashboard', name: 'left_board', code: 'WRITABLE_PACKAGE_REQUIRED' })]);
+        expect(result.failed[0].error).toMatch(
+            /^Cannot roll back dashboard 'left_board' into package 'com\.objectstack\.organization-customization'.*Nothing was restored\.$/,
+        );
+        expect(labelOf('position', 'sales_rep')).toEqual(['First']);
+        expect(labelOf('dashboard', 'left_board')).toEqual(['Second']);
+    });
+
+    it('CONTROL: while the package under the id is an author\'s, the same revert restores both', async () => {
+        const { protocol, labelOf } = makeProtocol();
+        await commit(protocol, 'First');
+        const edit = await commit(protocol, 'Second');
+
+        tick();
+        const result = await protocol.revertCommit({ commitId: edit, packageId: ID, actor: 'admin' });
+
+        expect(result).toMatchObject({ success: true, revertedCount: 2, failed: [] });
+        expect(labelOf('position', 'sales_rep')).toEqual(['First']);
+        expect(labelOf('dashboard', 'left_board')).toEqual(['First']);
     });
 });
