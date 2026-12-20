@@ -405,7 +405,26 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
             : left !== undefined
                 ? `it answers as its row states it, without the envelope of package '${left}'`
                 : 'it answers as it did before';
-        layAgain(row, left, until);
+        // [#42032, contract review 7878068717 S3] …and, where the slot gave
+        // the row's own entry to a package's artifact, the package-less row
+        // the record carried ({@link LentEnvelopeRow.beneath}): the next boot
+        // lays it there before it declines this one.
+        const handedOver: readonly LentEnvelopeRow[] = lifted && row.beneath !== undefined ? [row, row.beneath] : [row];
+        for (const laid of handedOver) {
+            let hydration: Promise<boolean>;
+            try {
+                hydration = laid.host.hydrateOverlayIntoRegistry(laid.type, laid.data, laid.options);
+            } catch (err) {
+                hydration = Promise.reject(err);
+            }
+            hydration.catch((err: unknown) => {
+                console.warn(
+                    `[Metadata] the stored ${laid.type} '${laid.name}' could not be laid into the registry again after `
+                        + `${left === undefined ? 'an install or enable' : `package '${left}' was uninstalled`} `
+                        + `(${(err as Error)?.message ?? err}); ${laid === row ? until : 'it answers the item the package ships'} until the next restart.`,
+                );
+            });
+        }
         // [#42032, contract review 7878068717 S3] The hydrator's record of the
         // row it just laid over `under` took the place of `under`'s record:
         // the row's record carries it, so the door that gives the slot to a
@@ -416,10 +435,6 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
                 records.rows.set(slot, { ...recorded, beneath: under });
             }
         }
-        // …and that door: the slot gave the row's own entry to a package's
-        // artifact. The package-less row it carried is laid, as the next boot
-        // lays it before it declines this one.
-        if (lifted && row.beneath !== undefined) layAgain(row.beneath, left, 'it answers the item the package ships');
         // The bare-slot registration above ran before the hydrator's first
         // await. Wearing an envelope, the hydrator recorded it itself; wearing
         // none, or declined and answered by another package's artifact, it is
@@ -446,27 +461,6 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
                 : { ...row, lender: undefined, registered: rebuilt, declined: undefined });
         }
     }
-}
-
-/**
- * Hand `row` back to the hydrator, the composition a restart runs. Its
- * bare-slot registration is synchronous; a failure is warned, and `until`
- * says what the slot answers until the next restart.
- */
-function layAgain(row: LentEnvelopeRow, left: string | undefined, until: string): void {
-    let hydration: Promise<boolean>;
-    try {
-        hydration = row.host.hydrateOverlayIntoRegistry(row.type, row.data, row.options);
-    } catch (err) {
-        hydration = Promise.reject(err);
-    }
-    hydration.catch((err: unknown) => {
-        console.warn(
-            `[Metadata] the stored ${row.type} '${row.name}' could not be laid into the registry again after `
-                + `${left === undefined ? 'an install or enable' : `package '${left}' was uninstalled`} `
-                + `(${(err as Error)?.message ?? err}); ${until} until the next restart.`,
-        );
-    });
 }
 
 /**
