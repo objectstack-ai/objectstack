@@ -17,16 +17,21 @@ import { AppHeader } from '../../../layout/AppHeader.js';
 import { CONSOLE_TOP_BAR } from '../../../layout/consoleTopBar.js';
 import { CONSOLE_FULL_HEIGHT } from '../../../layout/chromeBannerHost.js';
 import { HostOrganizationsGate } from '../../hostMenuTarget.js';
+import { OrganizationNamespaceGate } from './OrganizationNamespaceGate.js';
 
 /**
  * Where the host serves its own organization entries, none of this is drawn
  * and the slug is never made active: the gate sends the person to the host's
- * organizations page (objectstack#40181).
+ * organizations page (objectstack#40181). Otherwise its strings are the lazy
+ * `organization` i18n namespace's, so the layout renders under
+ * `OrganizationNamespaceGate` (objectstack#42238).
  */
 export function OrganizationLayout() {
   return (
     <HostOrganizationsGate>
-      <LegacyOrganizationLayout />
+      <OrganizationNamespaceGate>
+        <LegacyOrganizationLayout />
+      </OrganizationNamespaceGate>
     </HostOrganizationsGate>
   );
 }

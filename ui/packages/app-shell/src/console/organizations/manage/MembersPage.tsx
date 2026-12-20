@@ -35,6 +35,7 @@ import { InviteMemberDialog } from './InviteMemberDialog.js';
 import { canInviteMembers, canRemoveMembers } from './orgCapabilities.js';
 import { resolveOrgRoleLabel } from '../orgRoleLabel.js';
 import { resolveOrgErrorMessage } from '../orgErrorMessage.js';
+import { OrganizationNamespaceGate } from './OrganizationNamespaceGate.js';
 
 function getMemberInitials(name?: string): string {
   if (!name) return '?';
@@ -46,7 +47,19 @@ function getMemberInitials(name?: string): string {
     .slice(0, 2);
 }
 
+/**
+ * Its strings are the lazy `organization` i18n namespace's, so the page body
+ * renders under `OrganizationNamespaceGate` (objectstack#42238).
+ */
 export function MembersPage() {
+  return (
+    <OrganizationNamespaceGate>
+      <MembersPageBody />
+    </OrganizationNamespaceGate>
+  );
+}
+
+function MembersPageBody() {
   const { t } = useObjectTranslation();
   // Dates and numbers on this surface read the display locale; a bare
   // `toLocale*()` call used the MACHINE's locale (objectui#9909).

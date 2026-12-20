@@ -1420,6 +1420,10 @@ export const PACK_NAMESPACE_FRAMES = Object.freeze({
   ]),
   // `timesheet.*`, read under `ObjectTimesheet`'s own namespace frame.
   'packages/i18n/src/namespaces/timesheet/': Object.freeze(['packages/plugin-timesheet/src/']),
+  // objectstack#42238: the organization management pages' part of
+  // `organization.*`, read under app-shell's `OrganizationNamespaceGate` by
+  // every page in `console/organizations/manage/`.
+  'packages/i18n/src/namespaces/organization/': Object.freeze(['packages/app-shell/src/console/organizations/manage/']),
 });
 
 /** The pack-shaped namespace directories: the keys of {@link PACK_NAMESPACE_FRAMES}. */

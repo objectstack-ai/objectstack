@@ -491,7 +491,21 @@ table tag holding only these two groups, `useDeveloperNamespace()` answering
 `DeveloperNamespaceGate` as the frame every reader renders under, and the
 all-packs door handing out each language complete.
 
-Both namespaces are built by one runtime, `createPackNamespace()` in
+## The `organization` namespace — the organization management pages' strings
+
+The keys only the organization management pages read — `organization.tabs.*`,
+`organization.members.*`, `organization.invitations.*` (bar `expiresAt`),
+`organization.settings.*`, `organization.accept.*` and the not-found state —
+live in [`src/namespaces/organization/`](./src/namespaces/organization/index.ts),
+reached through the `@object-ui/i18n/namespaces/organization` subpath, shaped
+and gated like `developer`: `useOrganizationNamespace()`, and app-shell's
+`OrganizationNamespaceGate` as the frame every page in
+`console/organizations/manage/` renders under. The rest of `organization.*`
+(roles, the create dialog's errors, the organizations list's pending
+invitations, the workspace switcher) is read outside those pages and stays in
+the packs; the namespace module's header lists it.
+
+Every pack-shaped namespace is built by one runtime, `createPackNamespace()` in
 [`src/namespaces/packNamespace.ts`](./src/namespaces/packNamespace.ts). A new
 pack-shaped namespace is a directory of catalogues, one call to it, a row in
 `PACK_NAMESPACE_FRAMES` (`ui/scripts/check-i18n-call-site-keys.mjs`) naming the

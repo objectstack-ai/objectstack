@@ -30,6 +30,7 @@ import { canCancelInvitations, canInviteMembers, canListInvitations } from './or
 import { resolveConsoleUrl } from '../resolveHomeUrl.js';
 import { resolveOrgRoleLabel } from '../orgRoleLabel.js';
 import { resolveOrgErrorMessage } from '../orgErrorMessage.js';
+import { OrganizationNamespaceGate } from './OrganizationNamespaceGate.js';
 
 type StatusFilter = 'all' | 'pending' | 'accepted' | 'rejected' | 'canceled';
 
@@ -72,7 +73,19 @@ function isListInvitationsRefusal(err: unknown): boolean {
   );
 }
 
+/**
+ * Its strings are the lazy `organization` i18n namespace's, so the page body
+ * renders under `OrganizationNamespaceGate` (objectstack#42238).
+ */
 export function InvitationsPage() {
+  return (
+    <OrganizationNamespaceGate>
+      <InvitationsPageBody />
+    </OrganizationNamespaceGate>
+  );
+}
+
+function InvitationsPageBody() {
   const { t } = useObjectTranslation();
   // Dates and numbers on this surface read the display locale; a bare
   // `toLocale*()` call used the MACHINE's locale (objectui#9909).
