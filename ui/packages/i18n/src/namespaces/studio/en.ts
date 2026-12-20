@@ -3365,6 +3365,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentActivation.confirmTitle': 'Switch off {name}?',
   'engine.agentActivation.confirmBody': 'Every run of this agent is refused until it is switched back on, background runs included. Its definition is not changed.',
   'engine.agentActivation.confirmOff': 'Switch off',
+  'engine.agentActivation.definitionOff': 'Its definition is set inactive (Active, in the form below), so this agent is marked off whatever this switch says. It counts as on only when both are on.',
+  'engine.agentActivation.ledgerOff': 'Switched off by the switch at the top of this page, so this agent is marked off whatever Active says. The run route honours the switch once the host reads it.',
   // objectstack#40905 — the test-run panel and the run history of a customer
   // agent (`AgentTestPanel`, `AgentRunsPanel`), on the run routes of
   // `@objectstack/spec/api` `ai-agent-run.zod.ts`.
