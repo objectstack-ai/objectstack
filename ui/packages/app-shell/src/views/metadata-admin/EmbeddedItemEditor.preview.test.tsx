@@ -39,6 +39,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { z } from 'zod';
 import { ObjectSchema } from '@objectstack/spec/data';
+// The served rule form mounts the CEL condition widget, whose authoring helpers
+// load these lazily: paid here, at collection, never inside a clocked case
+// (`pnpm check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 /**
  * What the server actually serves for this path (objectstack#42365): there is
