@@ -565,7 +565,10 @@ async function handleRead(req: IHttpRequest, res: IHttpResponse, deps: CalendarF
   res.header('Cache-Control', 'no-store');
   res.header('Content-Disposition', 'inline; filename="calendar.ics"');
   res.header('X-Content-Type-Options', 'nosniff');
-  await res.send(feed.body);
+  // Bytes, not a string: the Hono adapter sends a string as `text/html`,
+  // replacing the content type set above (measured at the wire by
+  // calendar-feed.dogfood.test.ts); bytes keep the headers as written.
+  await res.send(new TextEncoder().encode(feed.body));
 }
 
 /** Mount the calendar feed doors on `http`. Nothing on `deps` is called until a request arrives. */

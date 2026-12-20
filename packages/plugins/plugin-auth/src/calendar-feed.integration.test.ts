@@ -171,12 +171,13 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
   const feed = (raw: string) => readCalendarFeed(deps(), raw);
 
   async function call(method: string, route: string, req: Record<string, unknown>) {
-    const answer: { status: number; body: any; headers: Record<string, string>; sent?: string } = { status: 200, body: undefined, headers: {} };
+    const answer: { status: number; body: any; headers: Record<string, string>; sent?: string; sentBytes?: boolean } = { status: 200, body: undefined, headers: {} };
     const res: any = {
       status(code: number) { answer.status = code; return res; },
       header(name: string, value: string) { answer.headers[name.toLowerCase()] = value; return res; },
       json(body: unknown) { answer.body = body; },
-      send(body: string) { answer.sent = body; },
+      // The feed is sent as bytes: a string would go out as `text/html` on the Hono adapter.
+      send(body: string | Uint8Array) { answer.sentBytes = body instanceof Uint8Array; answer.sent = typeof body === 'string' ? body : new TextDecoder().decode(body); },
     };
     await routes.get(`${method} ${route}`)!({ method, params: {}, query: {}, headers: {}, ...req }, res);
     return answer;
@@ -346,6 +347,7 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
     expect(ok.headers['content-type']).toBe('text/calendar; charset=utf-8');
     expect(ok.headers['cache-control']).toBe('no-store');
     expect(ok.sent).toContain('BEGIN:VCALENDAR');
+    expect(ok.sentBytes, 'sent as bytes, so the adapter keeps text/calendar').toBe(true);
 
     const missing = await call('GET', CALENDAR_FEED_READ_ROUTE, { params: { token: generateCalendarFeedToken().raw } });
     const malformed = await call('GET', CALENDAR_FEED_READ_ROUTE, { params: { token: 'nope' } });
