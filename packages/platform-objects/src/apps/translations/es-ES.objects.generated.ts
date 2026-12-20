@@ -4811,7 +4811,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Todos",
         emptyState: {
           title: "Aún no hay festivos ni días laborables trasladados",
-          message: "Añade una fila por cada festivo o día laborable de recuperación, o importa un año de ellos desde un archivo."
+          message: "Cada fila pertenece a un calendario laboral: si aún no hay ninguno, crea uno primero en Calendarios laborales o desde el selector Calendario al añadir una fila. Después añade una fila por cada festivo o día laborable de recuperación, o importa un año de ellos desde un archivo."
         }
       }
     }
