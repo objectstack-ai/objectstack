@@ -5,7 +5,7 @@
 
 feat(app-shell): Studio hides agents, tool records and skills on a deployment with no AI service
 
-Clause-②: no
+Clause-②: yes (widening) — the published `@object-ui/i18n` built-in packs gain the keys `connectAgent.upgrade.text` and `connectAgent.upgrade.link` (developer namespace, all 11 locales) and `engine.aiService.absent.title` and `engine.aiService.absent.body` (studio namespace, en and zh)
 Metadata-protocol: none
 
 On a deployment where nothing inside the product runs AI (the open edition, or an Enterprise image without a licence), Studio no longer offers agents, tool records and skills: they leave Studio's menu, its command palette, the type directory and the Studio app's navigation, and an address of one (a bookmark, a typed URL) shows one sentence, "This deployment has no AI service", instead of the list, the form, or its test and background panels. The metadata itself is untouched: it still loads, validates and packages, packages that carry it still install, `/meta` and the MCP draft door write it as before, and an AI assistant connected over MCP still gets the skills as prompts.
