@@ -72,10 +72,8 @@
  *    set's `'*'` entry, when it has one — each bit or scope that gives more;
  *  - a customer-added field entry dropped: the field follows the object grant
  *    again, so each of its cells the set in force holds `false` is lifted
- *    (`to` absent: no such cell). Judged without reading the object on
- *    purpose: the entry also votes in the field merge of a holder's other
- *    sets, where its lock binds a field another set's object grant opens;
- *    dropping it lifts that lock whatever this set grants on the object;
+ *    (`to` absent: no such cell); a first entry on a field the set did not
+ *    declare counts as a read widening and needs confirmation;
  *  - a record scope dropped from an entry (`to` absent);
  *  - a customer-added tab dropped while it hides the app: an app no set names
  *    is shown (`/me/apps` hides only `hidden`).
