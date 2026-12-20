@@ -287,7 +287,7 @@ function moveToParent(
           + (split
             ? ` (the entry '${split.entry}' named ${split.parts.map((p) => `'${p}'`).join(', ')}, and one entry's columns `
               + `apply to every list it names: it is split into one entry per relationship, in field order, at its `
-              + `position, so no tab moves and each list keeps its own columns)`
+              + `position, so the lists keep their places and each keeps its own columns)`
             : ''),
         at: `objects[${parentIndex}].relatedLists`,
       });
