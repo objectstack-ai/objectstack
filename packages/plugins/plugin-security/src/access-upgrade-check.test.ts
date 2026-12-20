@@ -361,6 +361,66 @@ describe('[ADR-0168 D2] the check lists the access adjustments the upgrade meets
 });
 
 /**
+ * [M1, contract review 7888817074] A multi-package artifact: every member's
+ * pair is read, each base judged against its own body on both sides, as the
+ * upgrade plan reads them. Before, only the artifact id's pair was read, so a
+ * changed fail-open adjustment in another member's pair installed unasked.
+ */
+describe('[ADR-0168 D2] a multi-package artifact: the check reads every member\'s pair', () => {
+  const MEMBER = 'com.acme.u2helper';
+  const memberBody = (version: string, sharingModel: string) => ({
+    id: MEMBER, name: 'U2 helper', version, type: 'app', namespace: 'u2h',
+    objects: [{ name: 'u2h_note', label: 'Note', sharingModel, fields: { title: { type: 'text' } } }],
+  });
+  const bundle = (version: string, memberModel: string) => ({
+    ...vendorBody(version, V1),
+    packages: [{ manifest: { ...vendorBody(version, V1), sharingRules: [] } }, { manifest: memberBody(version, memberModel) }],
+  });
+  const memberPair = {
+    id: `${MEMBER}.custom`, name: `${MEMBER}.custom`, version: '0.1.0', type: 'app', namespace: 'u2h_custom',
+    dependencies: { [MEMBER]: '^1' },
+    objectExtensions: [{ extend: 'u2h_note', sharingModel: 'public_read_write' }],
+  };
+  async function bootBundle() {
+    const check = await boot({ pair: memberPair });
+    (engines[engines.length - 1] as any).registerApp(memberBody('1.0.0', 'public_read'));
+    return check;
+  }
+  const shape = (f: { class: string; type: string; name: string; package: string; cell?: string }) => [f.class, f.type, f.package, f.name, f.cell];
+
+  it('a member\'s changed wider adjustment is listed and asked: the answer is findings, its token covers it', async () => {
+    const check = await bootBundle();
+    const result = await check.check({ packageId: VENDOR, manifest: bundle('2.0.0', 'private'), previousManifest: bundle('1.0.0', 'public_read') });
+    expect(result.outcome).toBe('findings');
+    if (result.outcome !== 'findings') return;
+    expect(result.findings.adjustments.map(shape)).toEqual([['in_force_wider_than_app', 'object_extension', MEMBER, 'u2h_note', 'sharingModel']]);
+    expect(result.findings.adjustments[0]).toMatchObject({ value: 'public_read_write', appValue: 'private', appValueBefore: 'public_read' });
+    expect(result.findingSet).toBe(accessUpgradeDedupKey(result.findings));
+  });
+
+  it('CONTROL: the member\'s app value unchanged — listed, never asked; the answer is clean', async () => {
+    const check = await bootBundle();
+    const result = await check.check({ packageId: VENDOR, manifest: bundle('2.0.0', 'public_read'), previousManifest: bundle('1.0.0', 'public_read') });
+    expect(result.outcome).toBe('clean');
+    if (result.outcome !== 'clean') return;
+    expect(result.adjustments?.map(shape)).toEqual([['in_force_wider_than_app', 'object_extension', MEMBER, 'u2h_note', 'sharingModel']]);
+    expect(result.adjustments?.[0].acknowledgement?.required).toBe(false);
+  });
+
+  it('a member new in this upgrade, with no installed body anywhere: every fail-open finding of it is asked', async () => {
+    const check = await bootBundle();
+    const previous = { ...vendorBody('1.0.0', V1), packages: [{ manifest: { ...vendorBody('1.0.0', V1), sharingRules: [] } }] };
+    const registry = (engines[engines.length - 1] as any).registry;
+    const getPackage = registry.getPackage.bind(registry);
+    vi.spyOn(registry, 'getPackage').mockImplementation((id: unknown) => (id === MEMBER ? undefined : getPackage(id)));
+    const result = await check.check({ packageId: VENDOR, manifest: bundle('2.0.0', 'public_read'), previousManifest: previous });
+    expect(result.outcome).toBe('findings');
+    if (result.outcome !== 'findings') return;
+    expect(result.findings.adjustments.map(shape)).toEqual([['in_force_wider_than_app', 'object_extension', MEMBER, 'u2h_note', 'sharingModel']]);
+  });
+});
+
+/**
  * [ruling 7882563871] "New or changed against the installed version", exactly:
  * a fail-open finding is asked unless the same rows judged against the
  * installed version hold a finding with its identity (package, row type, row

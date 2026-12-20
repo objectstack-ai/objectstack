@@ -82,6 +82,8 @@ interface AccessState {
     failLedger?: boolean;
     /** [ADR-0168 D3] The adjustment rows of the vendor's pair, as the registry serves them. */
     pair?: { positionExtensions?: Row[]; permissionExtensions?: Row[]; objectExtensions?: Row[] };
+    /** [M1] The pair of another member of a multi-package artifact, as the registry serves it. */
+    memberPair?: { member: string; positionExtensions?: Row[]; objectExtensions?: Row[] };
 }
 
 const PAIR = `${VENDOR}.custom`;
@@ -113,13 +115,22 @@ function accessEngine(state: AccessState, installed: Row) {
         if (!items.has(type)) items.set(type, new Map());
         for (const row of rows) items.get(type)!.set(row.extend as string, { name: row.extend, ...row, _packageId: PAIR });
     }
+    const memberPairId = state.memberPair ? `${state.memberPair.member}.custom` : undefined;
+    for (const row of state.memberPair?.positionExtensions ?? []) {
+        items.get('position_extension')!.set(`${memberPairId}:${row.extend}`, { name: row.extend, ...row, _packageId: memberPairId });
+    }
+    const members = new Map(((installed.packages as Row[] | undefined) ?? []).map((e) => [(e.manifest as Row).id as string, e.manifest]));
     const registry = {
         getItem: (type: string, name: string) => items.get(type)?.get(name),
         listItems: (type: string) => [...(items.get(type)?.values() ?? [])],
-        getObjectExtensionsOf: (id: string) => (id === PAIR ? state.pair?.objectExtensions ?? [] : []),
-        getAllPackages: () => (state.pair ? [{ manifest: { id: PAIR } }] : []),
+        getObjectExtensionsOf: (id: string) => (id === PAIR ? state.pair?.objectExtensions ?? []
+            : id === memberPairId ? state.memberPair?.objectExtensions ?? [] : []),
+        getAllPackages: () => [
+            ...(state.pair ? [{ manifest: { id: PAIR } }] : []),
+            ...(memberPairId ? [{ manifest: { id: memberPairId } }] : []),
+        ],
         isPackageDisabled: () => false,
-        getPackage: (id: string) => (id === VENDOR ? { manifest: installed } : undefined),
+        getPackage: (id: string) => (id === VENDOR ? { manifest: installed } : members.has(id) ? { manifest: members.get(id) } : undefined),
     };
     const tables: Record<string, Row[]> = { sys_metadata_activation: state.ledger, sys_sharing_rule: [] };
     return {
@@ -199,9 +210,9 @@ type Caller = 'administrator' | 'operator' | 'tenant-administrator';
  */
 async function mountWithV1(
     state: AccessState,
-    options: { posture?: 'single' | 'isolated' | 'group'; caller?: Caller; withCheck?: boolean } = {},
+    options: { posture?: 'single' | 'isolated' | 'group'; caller?: Caller; withCheck?: boolean; installed?: Row } = {},
 ) {
-    const installed = vendorBody('1.0.0', V1);
+    const installed = options.installed ?? vendorBody('1.0.0', V1);
     const { check } = accessCheck(state, installed);
     const register = vi.fn();
     const rawApp = makeRawApp();
@@ -705,5 +716,80 @@ describe('[ADR-0168 D2] install-local asks an acknowledgement only for the fail-
             ['vendor_added_set', undefined],
         ]);
         expect(ledgerEntry()?.accessUpgradeConfirmation).toBeUndefined();
+    });
+});
+
+/**
+ * [M1, contract review 7888817074] A multi-package artifact through the door:
+ * a changed fail-open adjustment in another member's pair is asked like the
+ * artifact id's own, and the S32 record of a member's position resolves to the
+ * artifact's ledger entry, so the boot report does not read the member as
+ * loaded from code.
+ */
+describe('[ADR-0168 D2] install-local reads every member\'s pair of a multi-package artifact', () => {
+    const MEMBER = 'com.acme.helper';
+    const memberBody = (version: string, sharingModel: string, positionSets: string[] = ['helper_user']): Row => ({
+        id: MEMBER, namespace: 'helper', version, type: 'app', name: 'Helper',
+        objects: [{ name: 'helper_note', label: 'Note', sharingModel, fields: { title: { type: 'text' } } }],
+        permissions: [
+            { name: 'helper_user', label: 'Helper user', objects: { helper_note: { allowRead: true } } },
+            ...(positionSets.includes('helper_editor') ? [{ name: 'helper_editor', label: 'Helper editor', objects: { helper_note: { allowRead: true, allowEdit: true } } }] : []),
+        ],
+        positions: [{ name: 'helper_lead', label: 'Helper lead', permissionSets: positionSets }],
+    });
+    const bundle = (version: string, member: Row): Row => {
+        const vendor = { ...vendorBody(version, V1), type: 'app', name: 'Acme', sharingRules: [] };
+        return { ...vendor, packages: [{ manifest: vendor }, { manifest: member }] };
+    };
+    const memberPair = {
+        member: MEMBER,
+        objectExtensions: [{ extend: 'helper_note', sharingModel: 'public_read_write' }],
+        positionExtensions: [{ extend: 'helper_lead', removeSets: ['helper_retired'] }],
+    };
+    const ident = (f: Row) => [f.class, f.type, f.package, f.name, f.cell ?? f.set ?? null];
+
+    it('a member\'s CHANGED wider adjustment refuses the upgrade 409 naming it; its token installs', async () => {
+        const v1 = bundle('1.0.0', memberBody('1.0.0', 'public_read'));
+        const { install, register } = await mountWithV1({ ledger: [], customerSets: [], memberPair }, { installed: v1 });
+        const v2 = bundle('2.0.0', memberBody('2.0.0', 'private'));
+        const res = await install(makeC({ manifest: v2 }));
+        expect(res.status, JSON.stringify(res.payload).slice(0, 800)).toBe(409);
+        const asked = (res.payload.error.details.findings as Row[]).filter((f) => f.kind === 'access-adjustment');
+        expect(asked.map(ident)).toEqual([['in_force_wider_than_app', 'object_extension', MEMBER, 'helper_note', 'sharingModel']]);
+        expect(register).not.toHaveBeenCalled();
+        const ok = await install(makeC({ manifest: v2, confirmAccessUpgrade: res.payload.error.details.findingSet }));
+        expect(ok.status).toBe(200);
+    });
+
+    it('CONTROL: the member\'s app value unchanged installs with no acknowledgement, the adjustment listed', async () => {
+        const v1 = bundle('1.0.0', memberBody('1.0.0', 'public_read'));
+        const { install, register } = await mountWithV1({ ledger: [], customerSets: [], memberPair }, { installed: v1 });
+        const res = await install(makeC({ manifest: bundle('2.0.0', memberBody('2.0.0', 'public_read')) }));
+        expect(res.status, JSON.stringify(res.payload).slice(0, 800)).toBe(200);
+        expect(register).toHaveBeenCalledTimes(1);
+        const listed = res.payload.data.accessAdjustments as Row[];
+        expect(listed.map((f) => [...ident(f), (f.acknowledgement as Row | undefined)?.required ?? null])).toEqual([
+            ['orphan_tightening_lost', 'position_extension', MEMBER, 'helper_lead', 'removeSets.helper_retired', false],
+            ['in_force_wider_than_app', 'object_extension', MEMBER, 'helper_note', 'sharingModel', false],
+        ]);
+    });
+
+    it('S32: a set the upgrade adds to a member\'s adjusted position is recorded under that member, and its record answers', async () => {
+        const v1 = bundle('1.0.0', memberBody('1.0.0', 'public_read'));
+        const { install, plugin } = await mountWithV1({ ledger: [], customerSets: [], memberPair }, { installed: v1 });
+        const res = await install(makeC({ manifest: bundle('2.0.0', memberBody('2.0.0', 'public_read', ['helper_user', 'helper_editor'])) }));
+        expect(res.status, JSON.stringify(res.payload).slice(0, 800)).toBe(200);
+        expect(new LocalManifestSource(dir).read(VENDOR).entry?.accessUpgradeVendorAddedSets)
+            .toEqual([{ position: 'helper_lead', set: 'helper_editor', package: MEMBER }]);
+        const registered: Record<string, any> = {};
+        await plugin.init({
+            registerService: (name: string, service: unknown) => { registered[name] = service; },
+            getService: (name: string) => { throw new Error(`no ${name}`); },
+            logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+        } as any);
+        const record = registered['marketplace.accessUpgradeRecord'];
+        expect(record.vendorAddedSets(MEMBER)).toEqual([{ position: 'helper_lead', set: 'helper_editor' }]);
+        expect(record.vendorAddedSets(VENDOR)).toEqual([]);
+        expect(record.vendorAddedSets('com.acme.from_code')).toBeUndefined();
     });
 });

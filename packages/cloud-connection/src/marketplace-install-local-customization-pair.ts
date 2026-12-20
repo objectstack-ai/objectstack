@@ -340,6 +340,12 @@ export function pairReplacedAdjustmentsSentence(pairId: string, replaced: readon
 export interface PairInstalledApp {
     /** The installed app's `manifest.version`. */
     readonly version: string;
+    /**
+     * The app's package id, when known: a row or an added set that names
+     * another package's content is not this app's version gap (no version of
+     * the app ships it).
+     */
+    readonly id?: string;
     hasObject(name: string): boolean;
     hasField(object: string, field: string): boolean;
     hasPermissionSet(name: string): boolean;
@@ -379,6 +385,11 @@ const ADJUSTMENT_COLLECTIONS: ReadonlyArray<readonly [string, PairVersionGap['ty
     ['positionExtensions', PAIR_POSITION_EXTENSION_TYPE],
 ];
 
+/** Does `pkg` name a package other than the installed app (so not the app's version to upgrade)? */
+function isOtherPackage(pkg: unknown, app: PairInstalledApp): boolean {
+    return app.id !== undefined && typeof pkg === 'string' && pkg !== '' && pkg !== app.id;
+}
+
 /** What one adjustment row names that `app` does not have, in the row's order. */
 function missingOf(type: PairVersionGap['type'], row: Record<string, unknown>, target: string, app: PairInstalledApp): string[] {
     const missing: string[] = [];
@@ -398,6 +409,7 @@ function missingOf(type: PairVersionGap['type'], row: Record<string, unknown>, t
         if (!app.hasPosition(target)) missing.push(target);
         for (const added of Array.isArray(row.addSets) ? row.addSets : []) {
             const set = isPlainRecord(added) ? added.name : added;
+            if (isPlainRecord(added) && isOtherPackage(added.package, app)) continue;
             if (typeof set === 'string' && set !== '' && !app.hasPermissionSet(set)) missing.push(set);
         }
         return missing;
@@ -420,8 +432,11 @@ function missingOf(type: PairVersionGap['type'], row: Record<string, unknown>, t
  * installed here does not have: what is missing, and the app version the row
  * was written on when it records one. A row whose recorded version is not
  * newer than the installed one names content the app no longer has, which no
- * upgrade brings back, so it is not a version gap. Pure; a body the planner
- * refuses for its shape is read as far as it can be.
+ * upgrade brings back, so it is not a version gap. A permission set row, or a
+ * position's added set, that names another package (`package`) is that
+ * package's content, which no version of the app ships, so it is not the
+ * app's version gap either. Pure; a body the planner refuses for its shape is
+ * read as far as it can be.
  */
 export function pairVersionGaps(body: Record<string, unknown>, app: PairInstalledApp): PairVersionGap[] {
     const out: PairVersionGap[] = [];
@@ -430,6 +445,8 @@ export function pairVersionGaps(body: Record<string, unknown>, app: PairInstalle
         if (!Array.isArray(rows)) continue;
         rows.forEach((row: unknown, index) => {
             if (!isPlainRecord(row) || typeof row.extend !== 'string' || row.extend === '') return;
+            // A permission set of another package is that package's to ship, not this app's.
+            if (type === PAIR_PERMISSION_EXTENSION_TYPE && isOtherPackage(row.package, app)) return;
             const basedOn = typeof row.basedOn === 'string' && row.basedOn !== '' ? row.basedOn : undefined;
             if (basedOn !== undefined && (compareVersions(basedOn, app.version) ?? 1) <= 0) return;
             const missing = missingOf(type, row, row.extend, app);
@@ -537,6 +554,7 @@ export function pairInstalledAppOf(
     };
     return {
         version,
+        id: baseId,
         hasObject: (name) => !judgesObjects || objectOf(name) !== undefined,
         hasField: (object, field) => {
             if (!judgesObjects) return true;
@@ -560,8 +578,14 @@ export function pairVersionGapNoticeOf(
     baseId: string,
     body: Record<string, unknown>,
 ): PairVersionGapNotice | undefined {
-    const app = pairInstalledAppOf(registry, baseId);
-    return app ? pairVersionGapNotice(pairVersionGaps(body, app), app.version) : undefined;
+    // The notice only explains a refusal: a reading that throws names no gap,
+    // and never turns the install into another answer.
+    try {
+        const app = pairInstalledAppOf(registry, baseId);
+        return app ? pairVersionGapNotice(pairVersionGaps(body, app), app.version) : undefined;
+    } catch {
+        return undefined;
+    }
 }
 
 /** Is `item` one of the rows `notice` names? */

@@ -20,6 +20,7 @@ import { describe, it, expect } from 'vitest';
 import {
     pairVersionGapNotice,
     pairVersionGaps,
+    pairVersionGapNoticeOf,
     planCustomizationPairInstall,
     type PairInstalledApp,
 } from './marketplace-install-local-customization-pair.js';
@@ -242,6 +243,27 @@ describe('pairVersionGaps / pairVersionGapNotice — what the installed app lack
             { type: 'object_extension', name: 'crm_forecast', path: 'objectExtensions[1]', missing: ['crm_forecast'] },
         ]);
         expect(pairVersionGaps({ objectExtensions: [{ extend: 'crm_account', fieldPatches: { name: { label: 'Account name' } } }] }, app)).toEqual([]);
+    });
+
+    it('another package\'s set, named by its `package`, is not the app\'s version gap; the app\'s own is', () => {
+        const own: PairInstalledApp = { ...app, id: 'com.example.crm' };
+        expect(pairVersionGaps({
+            permissionExtensions: [{ extend: 'showcase_contributor', package: 'com.example.showcase', basedOn: '4.1.0', objects: { crm_forecast: { allowRead: true } } }],
+            positionExtensions: [{ extend: 'crm_rep', addSets: [{ name: 'showcase_contributor', package: 'com.example.showcase' }] }],
+        }, own)).toEqual([]);
+        // CONTROL: the same rows naming the app's own package are its gap.
+        expect(pairVersionGaps({
+            permissionExtensions: [{ extend: 'crm_forecast_user', package: 'com.example.crm', basedOn: '4.1.0' }],
+            positionExtensions: [{ extend: 'crm_rep', addSets: [{ name: 'crm_forecast_user', package: 'com.example.crm' }] }],
+        }, own)).toEqual([
+            { type: 'permission_extension', name: 'crm_forecast_user', path: 'permissionExtensions[0]', missing: ['crm_forecast_user'], basedOn: '4.1.0' },
+            { type: 'position_extension', name: 'crm_rep', path: 'positionExtensions[0]', missing: ['crm_forecast_user'] },
+        ]);
+    });
+
+    it('a registry reading that throws names no gap: the notice is absent, never an error', () => {
+        const registry = { getPackage: () => { throw new Error('registry offline'); } };
+        expect(pairVersionGapNoticeOf(registry, 'com.example.crm', { permissionExtensions: [{ extend: 'crm_forecast_user' }] })).toBeUndefined();
     });
 
     it('CONTROL: rows naming only what the app has are no gap', () => {

@@ -845,11 +845,43 @@ type AccessFinding = Record<string, any>;
  * [ADR-0168 D2, S32] The `vendor_added_set` findings of the adjustments step
  * 2c listed, as the ledger entry records them; no key when there is none.
  */
-function vendorAddedSetsOf(adjustments: AccessFinding[] | null | undefined): Pick<InstalledManifestEntry, 'accessUpgradeVendorAddedSets'> {
+function vendorAddedSetsOf(
+    adjustments: AccessFinding[] | null | undefined,
+    manifestId: string,
+): Pick<InstalledManifestEntry, 'accessUpgradeVendorAddedSets'> {
+    // A member of a multi-package artifact other than the artifact's own id
+    // names its package, so the record resolves to that member.
     const added = (adjustments ?? [])
         .filter((f) => f?.class === 'vendor_added_set' && typeof f.name === 'string' && typeof f.set === 'string')
-        .map((f) => ({ position: f.name as string, set: f.set as string }));
+        .map((f) => ({
+            position: f.name as string,
+            set: f.set as string,
+            ...(typeof f.package === 'string' && f.package !== manifestId ? { package: f.package as string } : {}),
+        }));
     return added.length > 0 ? { accessUpgradeVendorAddedSets: added } : {};
+}
+
+/**
+ * [ADR-0168 D2, S32] The sets the last install of `packageId` added to a
+ * position the customer adjusted, off the ledger: its own entry, or, for a
+ * member of a multi-package artifact, the entry of the artifact that carries
+ * it (the members are registered under their own ids, the ledger keys the
+ * artifact). `undefined` when no entry installed it: an app loaded from code.
+ */
+function accessUpgradeRecordOf(
+    ledger: Pick<LocalManifestSource, 'read' | 'list'>,
+    packageId: string,
+): Array<{ position: string; set: string }> | undefined {
+    const pick = (entry: InstalledManifestEntry, ownId: string) => (entry.accessUpgradeVendorAddedSets ?? [])
+        .filter((s) => (s.package ?? ownId) === packageId)
+        .map(({ position, set }) => ({ position, set }));
+    const own = ledger.read(packageId).entry;
+    if (own) return pick(own, packageId);
+    for (const entry of ledger.list().entries) {
+        const members = Array.isArray(entry?.manifest?.packages) ? entry.manifest.packages : [];
+        if (members.some((m: any) => m?.manifest?.id === packageId)) return pick(entry, entry.manifestId);
+    }
+    return undefined;
 }
 
 /** The check's answer, as this door reads it (`access-upgrade-check.ts` declares it). */
@@ -2252,10 +2284,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // the customer adjusted, read off this door's ledger for the boot's
         // access upgrade report ({@link ACCESS_UPGRADE_RECORD_SERVICE}).
         ctx.registerService?.(ACCESS_UPGRADE_RECORD_SERVICE, {
-            vendorAddedSets: (packageId: string): Array<{ position: string; set: string }> | undefined => {
-                const entry = this.ledger.read(packageId).entry;
-                return entry ? [...(entry.accessUpgradeVendorAddedSets ?? [])] : undefined;
-            },
+            vendorAddedSets: (packageId: string): Array<{ position: string; set: string }> | undefined =>
+                accessUpgradeRecordOf(this.ledger, packageId),
         });
 
         // [#31801, cloud#3862] The declared-rename planner, read-only, as its
@@ -4384,7 +4414,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             // [ADR-0168 D2, ruling 7877990623 (S32)] The sets this upgrade added
             // to an adjusted position, as step 2c listed them: the boot report
             // replays them until the next install replaces this entry.
-            ...vendorAddedSetsOf(accessAdjustments),
+            ...vendorAddedSetsOf(accessAdjustments, manifestId),
         };
         try {
             this.ledger.write(entry);

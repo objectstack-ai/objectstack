@@ -742,6 +742,17 @@ describe('[S43] install-local — an adjustment naming content the installed app
         expect(res.payload.error.details).not.toHaveProperty('versionGap');
     });
 
+    it('a position adding another package\'s set, absent here: refused for Setup only — no version of the app ships it, so no gap', async () => {
+        const h = await mountReal();
+        const res = await h.install(pair({
+            positionExtensions: [{ extend: 'showcase_rep', addSets: [{ name: 'helper_contributor', package: 'com.example.helper' }] }],
+        }));
+        expect(res.status).toBe(422);
+        expect(res.payload.error.message).toContain('Setup → Positions');
+        expect(res.payload.error.message).not.toContain('Upgrade the app first');
+        expect(res.payload.error.details).not.toHaveProperty('versionGap');
+    });
+
     it('an extension of an object the installed app lacks: the save door refuses it, and the answer names the gap', async () => {
         const h = await mountReal();
         const res = await h.install(pair({ objectExtensions: [{ extend: 'showcase_forecast', fields: { region__c: { type: 'text', label: 'Region' } } }] }));

@@ -126,9 +126,10 @@ export interface InstalledManifestEntry {
      * the door can compute. The boot's access upgrade report replays them
      * (`ACCESS_UPGRADE_RECORD_SERVICE`). Each install writes its own entry, so
      * the line stands until the next install replaces it; absent when the
-     * install found none.
+     * install found none. `package` names a member of a multi-package
+     * artifact other than the artifact's own id.
      */
-    accessUpgradeVendorAddedSets?: Array<{ position: string; set: string }>;
+    accessUpgradeVendorAddedSets?: Array<{ position: string; set: string; package?: string }>;
 }
 
 /**

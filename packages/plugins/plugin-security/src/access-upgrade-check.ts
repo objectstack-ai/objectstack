@@ -44,9 +44,11 @@
  *
  * The boot report's item 6 (the customer's access adjustments, ADR-0168 D2) is
  * left out of both runs above. It is read once, on its own
- * ({@link readDoorAdjustments}): every adjustment row of the package's pair,
- * each cell judged against the INCOMING body, with the previous body as the
- * installed version — the classification the upgrade plan reads
+ * ({@link readDoorAdjustments}): every adjustment row of the pairs of the
+ * packages the upgrade carries (every member of a multi-package artifact, as
+ * the plan reads them), each cell judged against its base's INCOMING body, with
+ * that base's previous body as the installed version — the classification the
+ * upgrade plan reads
  * (`classifyAccessAdjustments`, `@objectstack/core`), so the door lists what
  * the plan lists, `vendor_added_set` included. It answers every standing
  * adjustment, not only those this upgrade moved, the fail-open classes
@@ -92,8 +94,10 @@ import {
   classifyAccessAdjustments,
   createSecurityCatalogReader,
   readAccessAdjustmentRows,
+  stackPackageBodies,
   type AccessAdjustmentFinding,
   type AccessAdjustmentRegistry,
+  type AppAccessSide,
   type SecurityCatalogEntry,
   type SecurityCatalogReader,
 } from '@objectstack/core';
@@ -142,7 +146,7 @@ export interface AccessAdjustmentAcknowledgement {
 export type DoorAccessAdjustment = AccessAdjustmentFinding & { describe: string; acknowledgement?: AccessAdjustmentAcknowledgement };
 
 export type AccessUpgradeCheckResult =
-  /** `adjustments`: every standing adjustment of the package's pair; `null` when they could not be read. */
+  /** `adjustments`: every standing adjustment of the pairs of the packages the upgrade carries; `null` when they could not be read. */
   | { outcome: 'clean'; adjustments: DoorAccessAdjustment[] | null }
   /**
    * `findings` holds only what this upgrade would create, and in `adjustments`
@@ -362,10 +366,33 @@ interface DoorAdjustments {
 }
 
 /**
- * The package's pair's adjustment rows, each judged against `incoming`, with
- * `previous` as the installed version, and the subset to acknowledge (module
- * doc). `null` when the registry holds no rows to read; a read that threw
- * throws: an unread row is never "no adjustment".
+ * Each package body of an artifact by its id, for the bases the door reads:
+ * every member of a `packages[]` bundle (the upgrade plan's reading,
+ * `package-upgrade-environment.ts`), and the artifact's own id. A one-package
+ * body is the artifact's own id's body whatever id it carries, and an artifact
+ * id no member carries is judged against the whole artifact, as before.
+ */
+function packageBodiesById(artifact: unknown, packageId: string): Map<string, unknown> {
+  const out = new Map<string, unknown>();
+  if (artifact === undefined) return out;
+  for (const body of stackPackageBodies(artifact)) {
+    if (typeof body.id === 'string' && body.id !== '' && !out.has(body.id)) out.set(body.id, body);
+  }
+  if (!out.has(packageId)) out.set(packageId, artifact);
+  return out;
+}
+
+/**
+ * The adjustment rows of the pairs of every package the upgrade carries, each
+ * judged against its own base's incoming body, with that base's installed body
+ * as the previous version, and the subset to acknowledge (module doc). A
+ * multi-package artifact's members are read as the upgrade plan reads them
+ * (`package-upgrade-environment.ts`): the union of the installed and incoming
+ * artifacts' package ids, each base against its own body on both sides. A
+ * base with no installed body (neither the artifact's nor the registry's
+ * record) has every fail-open finding asked. `null` when the registry holds no
+ * rows to read; a read that threw throws: an unread row is never "no
+ * adjustment".
  */
 function readDoorAdjustments(
   engine: AccessUpgradeCheckEngine,
@@ -375,12 +402,30 @@ function readDoorAdjustments(
 ): DoorAdjustments | null {
   const registry = engine.registry as Partial<AccessAdjustmentRegistry> | undefined;
   if (typeof registry?.listItems !== 'function') return null;
-  const rows = readAccessAdjustmentRows(registry as AccessAdjustmentRegistry, [packageId]);
-  const current = appAccessSideOf(incoming);
-  const before = previous === undefined ? undefined : appAccessSideOf(previous);
-  const findings = classifyAccessAdjustments(rows, { current: () => current, previous: () => before });
-  const installed = before === undefined ? undefined : classifyAccessAdjustments(rows, { current: () => before });
-  const asked = new Set(accessAdjustmentsToAcknowledge(findings, installed));
+  const after = packageBodiesById(incoming, packageId);
+  const before = packageBodiesById(previous, packageId);
+  const bases = new Set([packageId, ...after.keys(), ...before.keys()]);
+  const sides = new Map<string, AppAccessSide | undefined>();
+  const sideOf = (key: string, body: () => unknown): AppAccessSide | undefined => {
+    if (!sides.has(key)) {
+      const read = body();
+      sides.set(key, read === undefined ? undefined : appAccessSideOf(read));
+    }
+    return sides.get(key);
+  };
+  const currentOf = (base: string) => sideOf(`after\u0000${base}`, () => after.get(base));
+  const previousOf = (base: string) => sideOf(`before\u0000${base}`, () => before.get(base) ?? registeredManifest(engine, base));
+  const rows = readAccessAdjustmentRows(registry as AccessAdjustmentRegistry, bases);
+  const findings = classifyAccessAdjustments(rows, { current: currentOf, previous: previousOf });
+  // [ruling 7882563871] Per base: against what the installed version of that
+  // base found, or, with no installed version of it, every fail-open finding.
+  const compared = rows.filter((row) => previousOf(row.base) !== undefined);
+  const installed = classifyAccessAdjustments(compared, { current: previousOf });
+  const unbaselined = new Set([...bases].filter((base) => previousOf(base) === undefined));
+  const asked = new Set([
+    ...accessAdjustmentsToAcknowledge(findings.filter((f) => !unbaselined.has(f.package)), installed),
+    ...accessAdjustmentsToAcknowledge(findings.filter((f) => unbaselined.has(f.package)), undefined),
+  ]);
   const listed = findings.map((f): DoorAccessAdjustment => ({
     ...f,
     describe: accessAdjustmentSentence(f),
