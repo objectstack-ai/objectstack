@@ -43,6 +43,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { DEFAULT_METADATA_TYPE_REGISTRY, getMetadataTypeSchema } from '@objectstack/spec/kernel';
 import { ExternalCatalogSchema, ObjectExtensionSchema, PicklistExtensionSchema } from '@objectstack/spec/data';
+import { PermissionExtensionSchema } from '@objectstack/spec/security';
 import { META_URL_TO_SINGULAR, PLURAL_TO_SINGULAR, canonicalMetaUrlType } from '@objectstack/spec/shared';
 // Pays `@objectstack/objectql`'s first load at collection, never inside a clocked case
 // (the source under test imports it lazily; `check:test-source-alias`).
@@ -354,6 +355,7 @@ describe('[#39708] a type whose items reach no object refuses ?object=, before a
             if (type === 'object_extension') return ObjectExtensionSchema as unknown as z.ZodType;
             if (type === 'picklist_extension') return PicklistExtensionSchema as unknown as z.ZodType;
             if (type === 'external_catalog') return ExternalCatalogSchema as unknown as z.ZodType;
+            if (type === 'permission_extension') return PermissionExtensionSchema as unknown as z.ZodType;
             return getMetadataTypeSchema(type === 'data' ? 'seed' : type);
         };
         const pathsOf = (type: string): string[] => {
