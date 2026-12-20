@@ -121,6 +121,7 @@ import {
 // sentence here and each reader's on the read side.
 import {
   ACTIVITY_SUMMARY_MESSAGE_KEY,
+  boundedChangeSide,
   composeStoredSummary,
   hasPlainTextReading,
   englishBooleanWord,
@@ -1172,13 +1173,13 @@ function renderTrackedChangeSummary(
     const titlesFor = reference ? lookupTitles?.get(reference) : undefined;
     changes.push({
       field: key,
-      from: boundedChangeValue(summaryValueOf(field, oldVals ? oldVals[key] : undefined, titlesFor), MAX_CHANGE_VALUE_TEXT),
-      to: boundedChangeValue(summaryValueOf(field, newVals[key], titlesFor), MAX_CHANGE_VALUE_TEXT),
+      from: boundedChangeSide(field, summaryValueOf(field, oldVals ? oldVals[key] : undefined, titlesFor), MAX_CHANGE_VALUE_TEXT),
+      to: boundedChangeSide(field, summaryValueOf(field, newVals[key], titlesFor), MAX_CHANGE_VALUE_TEXT),
     });
   }
   if (changes.length === 0) return null;
   const message: ActivitySummaryMessage = { key: 'fieldChanges', object: objectName, changes };
-  return { text: fitStoredChangeSummary(message, locale, maxLength), fields: changes.map((c) => c.field), message };
+  return { text: fitStoredChangeSummary(message, fields, locale, maxLength), fields: changes.map((c) => c.field), message };
 }
 
 /**
@@ -1227,24 +1228,20 @@ const MAX_CHANGE_VALUE_TEXT = 1000;
  */
 const FITTED_CHANGE_VALUE_TEXT = 60;
 
-/** `value` with its text cut to `max` characters (an ellipsis marks the cut). */
-function boundedChangeValue(value: ActivitySummaryValue, max: number): ActivitySummaryValue {
-  if (value.text.length <= max) return value;
-  return { ...value, text: `${value.text.slice(0, Math.max(0, max - 1))}…` };
-}
-
 /**
  * [#36290] The stored sentence for a field-change code, fitted to
  * `sys_activity.summary`'s `maxLength` (the SQL driver sizes the column
  * `varchar(n)` from it, so an over-long text fails the whole activity insert).
  * With values on by default one save can change many fields, or one long
  * text, so the tracked branch is fitted as the changed-fields branch is: first
- * each side is cut to {@link FITTED_CHANGE_VALUE_TEXT} characters, then
+ * each side is cut to {@link FITTED_CHANGE_VALUE_TEXT} characters (of its
+ * words, for a rich side: `boundedChangeSide`, #39768), then
  * trailing changes are left out, then the sentence itself is cut. The code
  * keeps every change, so a reader's language re-composes the whole of it.
  */
 function fitStoredChangeSummary(
   message: Extract<ActivitySummaryMessage, { key: 'fieldChanges' }>,
+  fields: Record<string, any>,
   locale: ActivitySummaryLocale,
   maxLength: number | undefined,
 ): string {
@@ -1252,8 +1249,8 @@ function fitStoredChangeSummary(
   if (maxLength === undefined || full.length <= maxLength) return full;
   const cut = message.changes.map((c) => ({
     field: c.field,
-    from: boundedChangeValue(c.from, FITTED_CHANGE_VALUE_TEXT),
-    to: boundedChangeValue(c.to, FITTED_CHANGE_VALUE_TEXT),
+    from: boundedChangeSide(fields[c.field], c.from, FITTED_CHANGE_VALUE_TEXT),
+    to: boundedChangeSide(fields[c.field], c.to, FITTED_CHANGE_VALUE_TEXT),
   }));
   for (let shown = cut.length; shown >= 1; shown -= 1) {
     const text = composeStoredSummary({ ...message, changes: cut.slice(0, shown) }, locale);
