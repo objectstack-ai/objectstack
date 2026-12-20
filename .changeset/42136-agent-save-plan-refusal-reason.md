@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@objectstack/types': patch
 '@objectstack/rest': patch
 '@object-ui/data-objectstack': patch
@@ -10,7 +10,7 @@
 feat(studio): an agent save or publish a host refuses for its plan is said in the user's language
 
 Clause-②: yes
-Metadata-protocol: none
+Metadata-protocol: added
 
 A host that refuses to save or publish a customer-built agent for its plan (the Free plan, on a hosted stack) can now name the reason instead of only an English sentence. `@objectstack/spec` exports `AiAgentSaveRefusalReasonSchema` (today `free_plan`, spelled as the background switch's refusal spells it) and `AiAgentSaveRefusalErrorSchema`, the 403 `PERMISSION_DENIED` envelope with `details.reason`.
 
