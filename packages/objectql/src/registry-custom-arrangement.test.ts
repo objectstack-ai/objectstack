@@ -262,6 +262,26 @@ describe('ADR-0146 D10 — `.custom` relatedLists replaces the tab list whole', 
     expect(served(one).relatedLists).toEqual(['crm_note', 'crm_task.converted_lead', 'crm_task.lead_id', 'crm_event']);
   });
 
+  it('[#41414 PR 2b] an entry that shows a list and authors no label keeps the owner\'s label for that exact list', () => {
+    const base = vendorLead({ relatedLists: [{ list: 'crm_task', label: 'To do', columns: ['name'] }, 'crm_event', 'crm_note'] });
+    // Bare, and object form with no label: the owner's title stays (the FK
+    // title the 19.1 conversion moved onto the owner entry is not lost).
+    expect(served(customize(withBase(base), { relatedLists: ['crm_event', 'crm_task'] })).relatedLists)
+      .toEqual(['crm_event', { list: 'crm_task', label: 'To do' }, 'crm_note']);
+    expect(served(customize(withBase(base), { relatedLists: [{ list: 'crm_task', columns: ['subject'] }] })).relatedLists)
+      .toEqual([{ list: 'crm_task', columns: ['subject'], label: 'To do' }, 'crm_event', 'crm_note']);
+    // Its own label wins; a hidden entry carries nothing.
+    expect(served(customize(withBase(base), { relatedLists: [{ list: 'crm_task', label: 'Tasks' }] })).relatedLists)
+      .toEqual([{ list: 'crm_task', label: 'Tasks' }, 'crm_event', 'crm_note']);
+    expect(served(customize(withBase(base), { relatedLists: [{ list: 'crm_task', hidden: true }] })).relatedLists)
+      .toEqual(['crm_event', 'crm_note']);
+  });
+
+  it('[#41414 PR 2b] a bare child over an owner `child.field` entry carries no label: the served list would not be the translated one', () => {
+    const base = vendorLead({ relatedLists: [{ list: 'crm_task.lead_id', label: 'Lead tasks' }, 'crm_event'] });
+    expect(served(customize(withBase(base), { relatedLists: ['crm_task'] })).relatedLists).toEqual(['crm_task', 'crm_event']);
+  });
+
   it('over the AUTOMATIC tab list (the base declares none): the read says every unnamed list still shows', () => {
     const { relatedLists: _none, ...automatic } = vendorLead();
     const reg = customize(withBase(automatic), { relatedLists: ['crm_event', { list: 'crm_note', hidden: true }] });

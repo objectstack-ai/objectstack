@@ -1039,17 +1039,9 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "依赖字段",
         helpText: "此字段的可选项所依赖的同一记录上的字段：在它们都有值之前，表单会暂缓此字段，任一变化时重新计算。lookup 用它们筛选候选记录——写字段名时筛选被引用对象上同名的字段，{field, param} 则指定另一个字段。选项类字段在此列出父字段名；逐项规则写在各选项的 visibleWhen 中。"
       },
-      relatedListTitle: {
-        label: "关联列表标题",
-        helpText: "该关系在父记录详情页上关联列表的标题。"
-      },
       relatedListColumns: {
         label: "相关列表列",
         helpText: "父记录详情页上此关系的相关列表的列，写作本对象（即子对象）的字段名，例如 name、status。未设置：从子对象推导。只写名称——标签、单元格类型和格式都来自子对象的字段定义。"
-      },
-      inlineTitle: {
-        label: "内嵌表格标题",
-        helpText: "父记录上内嵌主从表格的标题。"
       },
       expression: {
         label: "表达式",
@@ -3776,7 +3768,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       skills: {
         label: "技能",
-        helpText: "这个 AI 智能体使用的技能。只列出它所在应用能用的技能；标出原因的技能会让它运行失败。"
+        helpText: "这个 AI 智能体使用的技能。只列出它所在应用能用的技能；标出原因的技能会让它运行失败。工具来自所关联的技能；知识依据在指令中描述。"
       },
       webSearch: {
         label: "联网搜索",

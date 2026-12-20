@@ -156,11 +156,13 @@ describe('showcase_task record action locations have a stock host (#22030)', () 
       expect(taskActions.filter(declares('record_related')).length).toBeGreaterThan(0);
     });
 
-    it('repeats the FK\'s relatedListTitle / relatedListColumns verbatim', () => {
+    it('repeats the synthesized list\'s title (the child\'s plural label) and the FK\'s relatedListColumns verbatim', () => {
       // Both sides must exist: two absent values would compare equal.
-      expect(typeof fk?.relatedListTitle).toBe('string');
+      // [#41414] The FK's `relatedListTitle` retired in 19.1: a list no
+      // `relatedLists` entry titles is headed by the child's plural label.
+      expect(typeof Task.pluralLabel).toBe('string');
       expect(Array.isArray(fk?.relatedListColumns)).toBe(true);
-      expect(props.title).toBe(fk?.relatedListTitle);
+      expect(props.title).toBe(Task.pluralLabel);
       expect(props.columns).toEqual(fk?.relatedListColumns);
     });
 

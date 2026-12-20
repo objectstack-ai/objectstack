@@ -1039,17 +1039,9 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "의존 필드",
         helpText: "이 필드의 선택지가 의존하는 같은 레코드의 필드입니다. 양식은 각 필드가 설정될 때까지 이 필드를 보류하고, 하나가 바뀌면 다시 평가합니다. 조회 필드는 이 필드들로 후보를 거릅니다. 이름은 참조된 객체의 같은 이름 필드를 거르고, {field, param}은 다른 필드를 지정합니다. 옵션 필드에서는 상위 필드 이름을 나열하며, 옵션별 규칙은 각 옵션의 visibleWhen에 있습니다."
       },
-      relatedListTitle: {
-        label: "관련 목록 제목",
-        helpText: "상위 레코드 상세 페이지에서 이 관계의 관련 목록 제목입니다."
-      },
       relatedListColumns: {
         label: "관련 목록 열",
         helpText: "상위 레코드 상세 페이지에서 이 관계의 관련 목록 열로, 이(하위) 객체의 필드 이름입니다(예: name, status). 설정하지 않으면 하위 객체에서 도출됩니다. 이름만 지정하며, 레이블, 셀 유형, 서식은 하위 객체의 필드 정의에서 가져옵니다."
-      },
-      inlineTitle: {
-        label: "인라인 제목",
-        helpText: "상위 레코드의 인라인 마스터-세부 그리드 제목입니다."
       },
       expression: {
         label: "식",

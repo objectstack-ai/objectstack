@@ -1039,17 +1039,9 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Depende de",
         helpText: "Campos do mesmo registro dos quais as escolhas deste campo dependem: o formulário retém este campo até que cada um seja definido e o reavalia quando um deles muda. Um lookup filtra seus candidatos por eles — um nome filtra o campo de mesmo nome do objeto referenciado, {field, param} nomeia outro. Em um campo de opções, liste os nomes dos campos pai; a regra por opção fica no visibleWhen de cada opção."
       },
-      relatedListTitle: {
-        label: "Título da lista relacionada",
-        helpText: "Título da lista relacionada deste relacionamento na página de detalhes do pai."
-      },
       relatedListColumns: {
         label: "Colunas da lista relacionada",
         helpText: "Colunas da lista relacionada deste relacionamento na página de detalhes do pai, como nomes de campos deste objeto (o filho), por exemplo name, status. Não definido: derivadas do objeto filho. Apenas nomes — rótulos, tipos de célula e formatação vêm das definições de campo do filho."
-      },
-      inlineTitle: {
-        label: "Título embutido",
-        helpText: "Título da grade mestre-detalhe embutida no registro pai."
       },
       expression: {
         label: "Expressão",

@@ -86,4 +86,38 @@ describe('storedObjectRowsBatch', () => {
     const elsewhere = row({ name: 'x', label: 'X', fields: {} });
     expect(withStoredBatch(batch, elsewhere, alone)).toBe(alone);
   });
+
+  describe('stored translation rows (#41414 PR 2b)', () => {
+    const TITLED_CHILD = {
+      name: 'sb_order_line',
+      label: 'Order Line',
+      fields: { order: { type: 'master_detail', reference: 'sb_order', inlineTitle: 'Line Items' } },
+    };
+    const tRow = (name: string, bundle: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+      type: 'translation', state: 'active', name, metadata: JSON.stringify(bundle), ...extra,
+    });
+    const ZH = { name: 'zh', locale: 'zh-CN', objects: { sb_order_line: { fields: { order: { label: '订单', inlineTitle: '明细' } } } } };
+
+    it('moves a translation row\'s FK title string onto the parent\'s section key, read off the object rows beside it', () => {
+      const p = row(parent([LINES]));
+      const c = row(TITLED_CHILD);
+      const t = tRow('zh', ZH);
+      const batch = storedObjectRowsBatch([p, c, t]);
+      const served = servedFromStoredBatch(batch, t) as any;
+      expect(served.objects.sb_order._sections.lines.label).toBe('明细');
+      expect(served.objects.sb_order_line.fields.order).toEqual({ label: '订单' });
+      // The object rows are context: the parent's group takes the FK's title.
+      expect((servedFromStoredBatch(batch, p) as any).fieldGroups[0].label).toBe('Line Items');
+      const lines = (console.warn as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((x) => String(x[0]));
+      expect(lines.some((l) => l.startsWith('[Protocol] stored translation/zh') && l.includes('os migrate meta --stored --apply'))).toBe(true);
+    });
+
+    it('answers no translation row when no object row of its state stands beside it', () => {
+      const t = tRow('zh', ZH);
+      expect(storedObjectRowsBatch([t]).size).toBe(0);
+      const draftParent = row(parent([LINES]), { state: 'draft' });
+      const draftChild = row(TITLED_CHILD, { state: 'draft' });
+      expect(storedObjectRowsBatch([draftParent, draftChild, t]).has(t)).toBe(false);
+    });
+  });
 });

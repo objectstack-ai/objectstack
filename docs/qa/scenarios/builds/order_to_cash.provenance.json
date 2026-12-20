@@ -2,7 +2,7 @@
   "card": "order_to_cash",
   "cardSha256": "59d025785d751605e27290c311a6bf813af5722841ac6102e6ad6b2b6957bce0",
   "build": "order_to_cash.json",
-  "sha256": "c82f06e129382fb4fd5513b3329c9fe08b92a3d3529241e2d8477687c166e0c1",
+  "sha256": "77e72310ab99bdd88b3c1a8017b5a54686fa51492c59257afc874b6dcb911849",
   "runner": "b620c4b2",
   "packages": "workspace @ b620c4b2 (unreleased; the working tree also held this PR's docs and test edits, none of them in a packed file)",
   "built": "2026-11-27",
@@ -34,6 +34,13 @@
       "from": "5d1696c818d542480819ddb67b970337e01ee94c224c99479f8cc9319797fcea",
       "what": "`inlineEdit: \"grid\"` moved off the `demoorder_order_line.order` relationship onto the master's `lines` field group, the group that places the child. Nothing else changed: the FK keeps its `inlineTitle`.",
       "why": "@objectstack/spec 19.1.0 retires the FK's `inlineEdit` (the parse refuses it): the form factor of a placed child is the placement's, written on the placing field group. The edit is the one the ADR-0087 conversion `field-inline-grid-keys-to-placing-group` makes. No Build check reads the form factor: the master-detail inline check reads the placement, which is unchanged."
+    },
+    {
+      "on": "2026-12-20",
+      "card": "objectstack-ai/objectstack#41414",
+      "from": "c82f06e129382fb4fd5513b3329c9fe08b92a3d3529241e2d8477687c166e0c1",
+      "what": "`inlineTitle: \"Order Lines\"` deleted off the `demoorder_order_line.order` relationship. The master's `lines` field group, which places the child and holds no other field, is already labelled \"Order Lines\", so the heading is unchanged.",
+      "why": "@objectstack/spec 19.1.0 retires the FK's `inlineTitle` (the parse refuses it): a placed table's heading is the label of the field group that places it. The edit is the one the ADR-0087 conversion `field-title-keys-to-parent` makes (it writes the group label, here the same text). No Build check reads the heading."
     }
   ],
   "scored": {

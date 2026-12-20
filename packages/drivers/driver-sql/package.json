@@ -40,7 +40,7 @@
     "mysql2": "^3.25.0",
     "oracledb": ">=6.0.0",
     "pg": "^8.0.0",
-    "tedious": "^18.0.0"
+    "tedious": "^18.0.0 || ^20.4.1"
   },
   "peerDependenciesMeta": {
     "mysql2": {
@@ -61,6 +61,7 @@
     "@types/node": "^26.6.5",
     "better-sqlite3": "^13.0.3",
     "oracledb": "^6.10.0",
+    "tedious": "^20.4.1",
     "typescript": "^6.0.3",
     "vitest": "^4.1.11"
   },

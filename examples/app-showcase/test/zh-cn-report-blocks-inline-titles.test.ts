@@ -7,19 +7,21 @@
  *  - the joined report `showcase_task_overview` — its title was translated
  *    while its block headings ("Open Tasks", "Completed Tasks") stayed English;
  *  - the inline line-item grids on the invoice and expense-report create forms,
- *    headed by the child field's `inlineTitle` ("Line Items", "Expense Lines").
+ *    headed ("Line Items", "Expense Lines") by the label of the parent's field
+ *    group that places them. Until 19.1 the heading was the child field's
+ *    `inlineTitle`; #41414 retired it, so the key is the parent's
+ *    `_sections.<group>.label` and the console reads it like any section.
  *
- * Both reach the console as the served document: the joined report renderer
- * draws `block.label` off `GET /meta/report`, and the console's inline-subform
- * pass copies the child field's `inlineTitle` off `GET /meta/object`. So the
- * pin is the translator applied to the app's own metadata with the app's own
- * bundle, exactly what the REST boundary does per request locale.
+ * The joined report reaches the console as the served document (the renderer
+ * draws `block.label` off `GET /meta/report`), so that pin is the translator
+ * applied to the app's own report with the app's own bundle. The grid
+ * headings are pinned as the placing group and its bundle key.
  */
 import { describe, expect, it } from 'vitest';
 import { translateMetadataDocument, type TranslationBundle } from '@objectstack/spec/system';
 import { TaskOverviewReport } from '../src/ui/reports/index.js';
-import { InvoiceLine } from '../src/data/objects/invoice.object.js';
-import { ExpenseLine } from '../src/data/objects/expense-report.object.js';
+import { Invoice } from '../src/data/objects/invoice.object.js';
+import { ExpenseReport } from '../src/data/objects/expense-report.object.js';
 import { ShowcaseTranslationBundle } from '../src/system/translations/index.js';
 
 const bundle = ShowcaseTranslationBundle as unknown as TranslationBundle;
@@ -35,17 +37,20 @@ describe('showcase under zh-CN — authored headings with a slot of their own', 
     ]);
   });
 
-  it('serves the invoice and expense-report inline grid headings translated', () => {
-    const invoiceLine = translateMetadataDocument('object', InvoiceLine, bundle, zh);
-    expect(invoiceLine.fields.invoice.inlineTitle).toBe('发票明细');
-    const expenseLine = translateMetadataDocument('object', ExpenseLine, bundle, zh);
-    expect(expenseLine.fields.expense_report.inlineTitle).toBe('费用明细');
+  it('heads the invoice and expense-report inline grids by the placing group, translated at its section key', () => {
+    const zhObjects = (ShowcaseTranslationBundle as any)['zh-CN'].objects;
+    for (const [parent, child, label, zhLabel] of [
+      [Invoice, 'showcase_invoice_line', 'Line Items', '发票明细'],
+      [ExpenseReport, 'showcase_expense_line', 'Expense Lines', '费用明细'],
+    ] as const) {
+      const group = (parent.fieldGroups ?? []).find((g: { relatedList?: string }) => g.relatedList === child);
+      expect(group, `${parent.name} places ${child}`).toMatchObject({ key: 'lines', label });
+      expect(zhObjects[parent.name]._sections.lines.label).toBe(zhLabel);
+    }
   });
 
   it('leaves the authored English in place for a locale the bundle does not carry', () => {
     const out = translateMetadataDocument('report', TaskOverviewReport, bundle, { locale: 'en' });
     expect(out.blocks.map((b: { label: unknown }) => b.label)).toEqual(['Open Tasks', 'Completed Tasks']);
-    expect(translateMetadataDocument('object', InvoiceLine, bundle, { locale: 'en' }).fields.invoice.inlineTitle)
-      .toBe('Line Items');
   });
 });

@@ -69,7 +69,8 @@ export default defineStack({
 |:---|:---|
 | Object label / plural / description | `objects.<name>.label` / `pluralLabel` / `description` |
 | Field labels, help text, placeholders | `objects.<name>.fields.<field>.label` / `help` / `placeholder` |
-| Inline child-grid heading of a master-detail field (drawn on the parent's form) | `objects.<child>.fields.<field>.inlineTitle` — keyed on the child object that owns the field; untranslated it keeps its authored text, with no fallback to the child's plural label |
+| Inline child-grid heading (drawn on the parent's form) | `objects.<parent>._sections.<group>.label` — the label of the parent's field group that places the child. The child field's `inlineTitle` key retired in 19.1 |
+| A related list's title on the parent's record page | `objects.<parent>._relatedLists.<list>.label` — the `label` of the parent's `relatedLists` entry. The child field's `relatedListTitle` key retired in 19.1 |
 | Picklist option labels | `objects.<name>.fields.<field>.options.<value>` |
 | Shared picklist label / description / option labels | `picklists.<name>.label` / `description` / `options.<value>` — keyed by the picklist's `name`. Overlaid on the served picklist, which Studio's picklist page draws beside the source text; every field that names the list with `picklist:` inherits the option labels, an option another package adds with `picklistExtensions` included, and a field's own `objects.<object>.fields.<field>.options.<value>` entry wins over them. A node carries `options`, `{}` when it translates no option |
 | View labels, descriptions, empty states | `objects.<name>._views.<view>.label` / `description` / `emptyState` |

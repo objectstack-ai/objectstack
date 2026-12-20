@@ -124,10 +124,13 @@ describe('_relatedLists over the served (folded) parent', () => {
       PAIR, undefined, 'extend', 200,
     );
     const served = reg.getObject(OBJ);
-    expect(titles(served)).toEqual(['Notes', 'crm_task']);
+    // [#41414 PR 2b] The bare `crm_task` keeps the owner's label for that
+    // exact list (ADR-0146 D10's one carried field).
+    expect(titles(served)).toEqual(['Notes', 'Tasks']);
     const packagedBase = packagedBaseOf(OBJ);
     // The arrangement is the customization layer: never part of the packaged base.
     expect(titles(packagedBase)).toEqual(['Tasks', 'crm_note']);
-    expect(titles(read(served, packagedBase, PAIR_BUNDLE))).toEqual(['笔记', 'crm_task']);
+    // The kept label equals the packaged one, so the deployment's translation reads it.
+    expect(titles(read(served, packagedBase, PAIR_BUNDLE))).toEqual(['笔记', '任务']);
   });
 });
