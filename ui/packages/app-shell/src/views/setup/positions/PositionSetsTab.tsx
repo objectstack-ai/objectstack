@@ -66,7 +66,6 @@ import {
   changeSummary,
   delegatesLosingReach,
   distributedSetsOf,
-  nextExtension,
   rowsAfter,
   supplementalSetName,
   type ExtensionChange,
@@ -92,7 +91,7 @@ import {
   writePositionLive,
 } from './positionWrites.js';
 import { AddPermissionSetDialog, SinglePermissionFlow } from './AddPermissionSetDialog.js';
-import { ConfirmWriteDialog, positionImpactLabels } from './ConfirmWriteDialog.js';
+import { ConfirmWriteDialog } from './ConfirmWriteDialog.js';
 import type { PositionTabProps } from './positionTabs.js';
 
 interface SetCardProps {
@@ -335,13 +334,6 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
       offList: loss.offList.map((n) => setLabelOf(data.setsByName, n)),
     }));
     const adding = added.length > 0 && removed.length === 0;
-    // [objectstack#41802] The row this save would leave, unsaved, for the impact panel (S23); no row left: the app's own.
-    const current = {
-      extend: position.name,
-      ...(adjustment.addedSets.length > 0 ? { addSets: adjustment.addedSets } : {}),
-      ...(adjustment.removedSets.length > 0 ? { removeSets: adjustment.removedSets } : {}),
-    };
-    const proposed = nextExtension(current, position.name, change, null);
     return (
       <ConfirmWriteDialog
         testId="position-save-confirm"
@@ -354,8 +346,6 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
           removed: removed.map((n) => setLabelOf(data.setsByName, n)),
         }}
         delegateLosses={losses}
-        impactChange={{ positionExtension: proposed ?? { extend: position.name } }}
-        impactLabels={positionImpactLabels(data)}
         onClose={() => setPendingChange(null)}
         onConfirm={async () => {
           const outcome = await adjustPosition(client, ADJUST_IO, {

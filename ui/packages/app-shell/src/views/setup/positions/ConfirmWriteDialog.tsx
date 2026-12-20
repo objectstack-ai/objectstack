@@ -39,18 +39,6 @@ import {
 import { AlertTriangle } from 'lucide-react';
 import { usePositionsCopy } from './positionsCopy.js';
 import { AccessImpactPanel, type AccessImpactChange, type AccessImpactNoticeCode, type ImpactLabels } from '../accessOverview/AccessImpactPanel.js';
-import type { SetupPositionsData } from './useSetupPositions.js';
-
-const servedLabel = (item: { label?: unknown } | undefined, name: string): string =>
-  typeof item?.label === 'string' && item.label ? item.label : name;
-
-/** The words the positions pages name sets and positions by in the impact list: served labels, else the name. */
-export function positionImpactLabels(data: Pick<SetupPositionsData, 'positions' | 'setsByName'>): Partial<ImpactLabels> {
-  return {
-    set: (name) => servedLabel(data.setsByName.get(name), name),
-    position: (name) => servedLabel(data.positions.find((p) => p.name === name), name),
-  };
-}
 
 /** One delegate set a change takes out of reach, as the dialog names it. */
 export interface DelegateReachLossShown {
