@@ -183,13 +183,16 @@ describe('[ADR-0168 D3.3] acceptance 5 and the zone rule: the row lifecycle, eac
         // 1. save (S15).
         const one = await rig.put(SALES_USER, { permissionSet: s15(), note: 'step 1: no account export' }, ADMIN('usr_li'));
         expect(one.response?.status, JSON.stringify(one.response?.body)).toBe(200);
-        expect(await noted('step 1: no account export')).toEqual([expect.objectContaining({ recorded_by: 'usr_li', package_id: CRM_PAIR })]);
+        // One save, one history row: the row active in one write, with its actor and its note.
+        expect(await rig.history()).toEqual([expect.objectContaining({ change_note: 'step 1: no account export', recorded_by: 'usr_li', package_id: CRM_PAIR })]);
+        expect((await rig.rows()).map((r) => r.state)).toEqual(['active']);
 
         // 2. save again, a different edit on the same set: lead export off too.
         const two = s15();
         two.objects.crm_lead.allowExport = false;
         const second = await rig.put(SALES_USER, { permissionSet: two, note: 'step 2: no lead export either' }, ADMIN('usr_wang'));
         expect(second.response?.status, JSON.stringify(second.response?.body)).toBe(200);
+        expect(await rig.history()).toHaveLength(2);
         expect((await rig.rows())[0]!.body.objects).toEqual({ crm_account: { allowExport: false }, crm_lead: { allowExport: false } });
         const step2 = await noted('step 2: no lead export either');
         expect(step2).toEqual([expect.objectContaining({ recorded_by: 'usr_wang' })]);
@@ -207,6 +210,8 @@ describe('[ADR-0168 D3.3] acceptance 5 and the zone rule: the row lifecycle, eac
         expect(restoreOne.response?.body?.data?.widened).toEqual([expect.objectContaining({ target: 'crm_account', cell: 'allowExport' })]);
         expect((await rig.rows())[0]!.body.objects).toEqual({ crm_lead: { allowExport: false } });
         expect(await noted('step 3: account export restored')).toEqual([expect.objectContaining({ recorded_by: 'usr_li' })]);
+        // The unconfirmed request wrote nothing; the confirmed one wrote one row.
+        expect(await rig.history()).toHaveLength(3);
 
         // 4. restore all: the row is deleted, and the deletion is a history row of its actor.
         const before = (await rig.history()).length;
@@ -216,8 +221,20 @@ describe('[ADR-0168 D3.3] acceptance 5 and the zone rule: the row lifecycle, eac
         expect(await rig.rows()).toEqual([]);
         const after = await rig.history();
         expect(after.length).toBe(before + 1);
-        expect(after[after.length - 1]).toMatchObject({ operation_type: 'delete', recorded_by: 'usr_wang' });
+        expect(after[after.length - 1]).toMatchObject({ operation_type: 'delete', recorded_by: 'usr_wang', change_note: 'step 4: as the app ships it' });
         expect((await rig.served(SALES_USER))?.objects).toEqual(salesUserAsShipped().objects);
+        // Every row of the lifecycle carries its actor and its note.
+        expect(after.every((h) => typeof h.recorded_by === 'string' && typeof h.change_note === 'string' && h.change_note !== '')).toBe(true);
+
+        // 5. save again after the restore, then restore all with no note: the deletion's row says so in a sentence.
+        const again = await rig.put(SALES_USER, { permissionSet: s15(), note: 'step 5: no account export again' }, ADMIN('usr_li'));
+        expect(again.response?.status, JSON.stringify(again.response?.body)).toBe(200);
+        expect(await noted('step 5: no account export again')).toEqual([expect.objectContaining({ recorded_by: 'usr_li', operation_type: expect.not.stringMatching(/^delete$/) })]);
+        const silent = await rig.put(SALES_USER, { permissionSet: salesUserAsShipped(), confirmWidening: true }, ADMIN('usr_wang'));
+        expect(silent.response?.body?.data?.outcome).toBe('deleted');
+        const last = (await rig.history()).at(-1);
+        expect(last).toMatchObject({ operation_type: 'delete', recorded_by: 'usr_wang', change_note: `Permission set '${SALES_USER}' restored to the app's own.` });
+        expect(await rig.history()).toHaveLength(before + 3);
     }, 120_000);
 });
 

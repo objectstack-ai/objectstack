@@ -528,7 +528,7 @@ export async function handlePermissionSetAdjustmentWrite(
         }
         const note = request.note?.trim() || (outcome === 'deleted' ? `Permission set '${name}' restored to the app's own.` : `Permission set '${name}' adjusted: ${describeCells(
             summary.cells.filter((c) => c.source !== 'app').map((c) => ({ kind: c.kind, target: c.target, ...(c.cell ? { cell: c.cell } : {}), from: undefined, to: c.value })),
-        )}.`;
+        )}.`);
         // The protocol's one write of the row: the generic item doors refuse
         // any other write of it (ADR-0168 D3.3), so this is the only one.
         await protocol.writePermissionSetAdjustment({

@@ -234,18 +234,38 @@ describe('[ADR-0168 D3.1] the door sets an installed app\'s object default visib
         expect(Object.keys((rig.engine.registry.getObject(OPPORTUNITY) as any).fields)).not.toContain('region__c');
     }, 60_000);
 
-    it('acceptance 7: a widening without the confirmation writes nothing; with it, it saves', async () => {
+    it('acceptance 7: a widening without the confirmation and a note writes nothing; with both, it saves and the history row carries the note', async () => {
         const rig = await boot();
+        const fieldsOf = (res: any) => (res.response?.body?.error?.details?.fields ?? []).map((f: any) => `${f.field}:${f.code}`);
         const refused = await rig.call('PUT', '/crm_case', { sharingModel: 'public_read' });
         expect(refused.response?.status).toBe(400);
         expect(refused.response?.body?.error?.code).toBe('VALIDATION_FAILED');
-        expect(JSON.stringify(refused.response?.body)).toContain('confirmWidening');
+        expect(fieldsOf(refused)).toEqual(['confirmWidening:required', 'changeNote:required']);
         expect(await rig.rows()).toEqual([]);
         expect(rig.served('crm_case')).toBe('private');
 
-        const confirmed = await rig.call('PUT', '/crm_case', { sharingModel: 'public_read', confirmWidening: true });
+        // Confirmed, but no note (a blank one is none): refused naming the note alone, nothing written.
+        for (const body of [{ sharingModel: 'public_read', confirmWidening: true }, { sharingModel: 'public_read', confirmWidening: true, changeNote: '  ' }]) {
+            const noNote = await rig.call('PUT', '/crm_case', body);
+            expect(noNote.response?.status).toBe(400);
+            expect(noNote.response?.body?.error?.code).toBe('VALIDATION_FAILED');
+            expect(fieldsOf(noNote)).toEqual(['changeNote:required']);
+        }
+        // A note with no confirmation is still refused naming the confirmation.
+        const noConfirm = await rig.call('PUT', '/crm_case', { sharingModel: 'public_read', changeNote: 'support reads every case' });
+        expect(fieldsOf(noConfirm)).toEqual(['confirmWidening:required']);
+        const badNote = await rig.call('PUT', '/crm_case', { sharingModel: 'public_read', confirmWidening: true, changeNote: 42 });
+        expect(badNote.response?.status).toBe(400);
+        expect(fieldsOf(badNote)).toEqual(['changeNote:invalid_type']);
+        expect(await rig.rows()).toEqual([]);
+        expect(rig.served('crm_case')).toBe('private');
+
+        const confirmed = await rig.call('PUT', '/crm_case', { sharingModel: 'public_read', confirmWidening: true, changeNote: 'support reads every case' });
         expect(confirmed.response?.status, JSON.stringify(confirmed.response?.body)).toBe(200);
         expect(rig.served('crm_case')).toBe('public_read');
+        const events = (await rig.protocol.historyMetaItem({ type: TYPE, name: 'crm_case' })).events as Array<{ message?: string; actor?: string | null }>;
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({ message: 'support reads every case' });
         // A tightening needs no confirmation.
         const tightened = await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'public_read' });
         expect(tightened.response?.status).toBe(200);
