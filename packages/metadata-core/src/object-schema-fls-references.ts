@@ -11,7 +11,7 @@
  * (`validations`, `indexes`, `activityMilestones`), role pointers
  * (`nameField`, `stageField`, …), name lists (`highlightFields`, …),
  * expressions (`titleFormat`, field-group `visibleWhen`, …), and the
- * definitions of the fields that STAY (`relatedListColumns`, `dependsOn`, the
+ * definitions of the fields that STAY (`lookupAutofill`, `dependsOn`, the
  * formula `expression`, `visibleWhen` / `readonlyWhen` / `requiredWhen`, …).
  * This module removes those references, for the one caller being served.
  *
@@ -53,8 +53,11 @@
  * computes from or predicates on — is read against the caller's readable set on
  * the child, failing closed when that set is unknown (see
  * {@link scrubPlacedTableKeys}). A key emptied that way is deleted, and the
- * readers fall back to the child relationship field's own key, which is
- * scrubbed against the child where it is served.
+ * table falls back to what the list's tab draws: the `columns` of the
+ * parent's `relatedLists` entry (kept here, the child's own projection
+ * governs them), else the child's derived columns. The relationship field
+ * carries no columns key of its own since `relatedListColumns` retired in
+ * @objectstack/spec 19.1.0 (#41415).
  *
  * ## Fail-safe by construction
  *
@@ -756,9 +759,11 @@ function placedFormColumn(readable: (field: string) => boolean): Scrub {
  * denied set). An unreadable `tableColumns` name and `formColumns` entry are
  * filtered out, an unreadable `amountField` is deleted, and a list emptied that
  * way is deleted. When the child's set is unknown — undetermined, or not
- * related — all three keys are deleted: fail closed. A deleted key leaves the
- * readers on the child relationship field's own key, which the child's
- * projection scrubs. Same reference when nothing changed.
+ * related — all three keys are deleted: fail closed. A deleted key leaves
+ * the table on what it draws without it; for `tableColumns`, the list's tab
+ * columns (the parent's `relatedLists` entry `columns`, else derived: the
+ * relationship field's own `relatedListColumns` retired in 19.1.0). Same
+ * reference when nothing changed.
  */
 function scrubPlacedTableKeys(group: Record<string, unknown>, denied: ReadonlySet<string>, scope: MaskScope): Record<string, unknown> {
     if (!PLACED_TABLE_KEYS.some((key) => group[key] !== undefined)) return group;

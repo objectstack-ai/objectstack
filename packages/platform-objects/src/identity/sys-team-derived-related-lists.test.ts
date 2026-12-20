@@ -121,6 +121,24 @@ describe("sys_team_member's related lists name their columns on each parent (Set
   });
 });
 
+/**
+ * #41415 — `sys_user` names its Teams list's columns as the 19.1 conversion
+ * writes them: the lists drawn before Teams named bare ahead of it, then
+ * `'*'`, so no tab of a page that derives the user's lists moves.
+ */
+describe("sys_user's Teams entry keeps the tab order", () => {
+  it('names only lists a relationship into sys_user derives ahead of Teams, and closes with the remainder', () => {
+    const entries = (SysUser.relatedLists ?? []) as unknown[];
+    const names = entries.map((e) => (typeof e === 'string' ? e : (e as { list?: string }).list));
+    const teams = names.indexOf('sys_team_member');
+    expect(names.slice(teams + 1)).toEqual(['*']);
+    const derived = derivedRelatedLists('sys_user');
+    for (const name of names.slice(0, teams)) {
+      expect(derived.some((l) => l === name || l.startsWith(`${name}.`)), name).toBe(true);
+    }
+  });
+});
+
 describe("the user's own Sessions related list is unchanged", () => {
   it('SysUserDetailPage lists sys_session by user_id', () => {
     const lists: Array<{ objectName?: string; relationshipField?: string }> = [];

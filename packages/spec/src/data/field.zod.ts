@@ -1768,8 +1768,8 @@ const FIELD_RELATED_LIST_COLUMNS_RETIRED =
   + 'the child has several relationships to the parent; add `\'*\'` after it to keep the other lists), or '
   + '`tableColumns` on the field group of the parent that places the child as a table with no tab. A child '
   + 'another package brings declares them on that package\'s object extension of the parent: '
-  + '`place: [{ list, columns }]`. Columns equal to the child\'s `highlightFields` need no key: the list derives '
-  + 'them. Move the value; the field names are unchanged. '
+  + '`place: [{ list, columns }]`. Columns equal to the child\'s `highlightFields`, led by its name field, need no '
+  + 'key: the list derives them. Move the value; the field names are unchanged. '
   + MIGRATE_18_SENTENCE;
 
 /**

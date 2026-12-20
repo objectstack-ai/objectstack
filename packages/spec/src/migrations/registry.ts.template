@@ -3782,7 +3782,8 @@ const step19: MigrationStep = {
     + 'list\'s columns are the `columns` of the parent\'s `relatedLists` entry, the `tableColumns` of the field '
     + 'group that places a table with no tab, or a list placement\'s `columns` on the extension of a parent another '
     + 'package defines. The D2 conversion `field-related-list-columns-to-parent` moves them there, naming the lists '
-    + 'drawn before a new entry ahead of it so no tab moves. Its D3 record is the semantic entry '
+    + 'drawn before a new entry ahead of it so none of the lists the stack carries moves (a list placement another '
+    + 'package writes with no anchor, or on a parent the pass turns declared, can). Its D3 record is the semantic entry '
     + '`field-related-list-columns-retired`.',
   // Derived, not listed, as step 18's are: every major-19 conversion graduates
   // into this step in the order `CONVERSIONS_BY_MAJOR[19]` applies them. Add a
