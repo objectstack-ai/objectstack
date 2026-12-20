@@ -392,4 +392,73 @@ describe('a placing field group names fields of the child it places (tableColumn
   it('a group naming a child outside the stack leaves its names unjudged (control)', () => {
     expect(run(group({ relatedList: 'rlo_elsewhere', tableColumns: ['nope'], amountField: 'nope' }))).toEqual([]);
   });
+
+  it('formColumns[].name and amountField take a plain child field: a dotted path is refused even where it resolves', () => {
+    // The same path passes as a read column (control), so only the plain-field requirement refuses it.
+    expect(run(group({ relatedList: 'rlo_task.lead_id', tableColumns: ['lead_id.name'] }))).toEqual([]);
+    expect(run(group({ relatedList: 'rlo_task.lead_id', formColumns: [{ name: 'qty' }, { name: 'lead_id.name' }], amountField: 'lead_id.name' }))).toEqual([
+      [RELATED_LIST_COLUMN_UNKNOWN, 'objects[0].fieldGroups[0].formColumns[1].name'],
+      [RELATED_LIST_COLUMN_UNKNOWN, 'objects[0].fieldGroups[0].amountField'],
+    ]);
+    const [cell, total] = validateRelatedListRefs({
+      objects: [group({ formColumns: [{ name: 'lead_id.name' }], amountField: 'lead_id.name' }), taskWithFields],
+    });
+    expect(cell.severity).toBe('error');
+    expect(cell.message).toContain("Object 'rlo_lead' fieldGroups[0] 'tasks'.formColumns[0].name 'lead_id.name' is a dotted path, not a field of 'rlo_task'");
+    expect(total.message).toContain("Object 'rlo_lead' fieldGroups[0] 'tasks'.amountField 'lead_id.name' is a dotted path, not a field of 'rlo_task'");
+    // A keyless group is named by its position, not by its owner's subject quoted again.
+    const [keyless] = validateRelatedListRefs({ objects: [group({ key: undefined, amountField: 'lead_id.name' }), taskWithFields] });
+    expect(keyless.message).toContain("Object 'rlo_lead' fieldGroups[0].amountField 'lead_id.name' is a dotted path");
+    expect(keyless.message).toContain('the child whose rows the group at fieldGroups[0] places');
+  });
+});
+
+describe("an object extension's placing groups are judged against the child, the extended object as parent", () => {
+  const taskWithFields = {
+    name: 'rlo_task',
+    label: 'Task',
+    fields: {
+      lead_id: { type: 'lookup', label: 'Lead', reference: 'rlo_lead' },
+      qty: { type: 'number', label: 'Qty' },
+      price: { type: 'currency', label: 'Price' },
+    },
+  };
+  const placing = (extra: Record<string, unknown>) => ({ key: 'tasks', label: 'Tasks', relatedList: 'rlo_task', ...extra });
+  const run = (extension: Record<string, unknown>, topLevel = true) => {
+    const ext = { extend: 'rlo_lead', ...extension };
+    const stack = topLevel
+      ? { objects: [lead(), taskWithFields], objectExtensions: [ext] }
+      : { objects: [lead(), taskWithFields], packages: [{ manifest: { objectExtensions: [ext] } }] };
+    return validateRelatedListRefs(stack).map((f) => [f.rule, f.path]);
+  };
+
+  it('fieldGroups: child fields pass; a name that is no field, or a dotted entry or total column, is refused', () => {
+    expect(run({ fieldGroups: [placing({ tableColumns: ['qty', 'lead_id.name'], formColumns: [{ name: 'qty' }], amountField: 'price' })] })).toEqual([]);
+    expect(run({ fieldGroups: [placing({ tableColumns: ['nope'], formColumns: [{ name: 'lead_id.name' }], amountField: 'nope' })] })).toEqual([
+      [RELATED_LIST_COLUMN_UNKNOWN, 'objectExtensions[0].fieldGroups[0].tableColumns[0]'],
+      [RELATED_LIST_COLUMN_UNKNOWN, 'objectExtensions[0].fieldGroups[0].formColumns[0].name'],
+      [RELATED_LIST_COLUMN_UNKNOWN, 'objectExtensions[0].fieldGroups[0].amountField'],
+    ]);
+    const [f] = validateRelatedListRefs({
+      objects: [lead(), taskWithFields],
+      objectExtensions: [{ extend: 'rlo_lead', fieldGroups: [placing({ tableColumns: ['nope'] })] }],
+    });
+    expect(f.severity).toBe('error');
+    expect(f.message).toContain("Object extension of 'rlo_lead' fieldGroups[0] 'tasks'.tableColumns[0] 'nope' is not a field of 'rlo_task'");
+  });
+
+  it('place[].group: child fields pass; a name that is no field is refused, in a package body too', () => {
+    expect(run({ place: [{ group: placing({ tableColumns: ['qty'], amountField: 'price' }), after: 'basic' }] })).toEqual([]);
+    expect(run({ place: [{ group: placing({ amountField: 'nope' }), after: 'basic' }] })).toEqual([
+      [RELATED_LIST_COLUMN_UNKNOWN, 'objectExtensions[0].place[0].group.amountField'],
+    ]);
+    expect(run({ place: [{ group: placing({ formColumns: [{ name: 'lead_id.name' }] }) }] }, false)).toEqual([
+      [RELATED_LIST_COLUMN_UNKNOWN, 'packages[0].manifest.objectExtensions[0].place[0].group.formColumns[0].name'],
+    ]);
+  });
+
+  it('a group naming no inbound relationship of the extended object, or a child outside the stack, is unjudged here (control)', () => {
+    expect(run({ extend: 'rlo_other', fieldGroups: [placing({ tableColumns: ['nope'] })] })).toEqual([]);
+    expect(run({ fieldGroups: [placing({ relatedList: 'rlo_elsewhere', amountField: 'nope' })] })).toEqual([]);
+  });
 });

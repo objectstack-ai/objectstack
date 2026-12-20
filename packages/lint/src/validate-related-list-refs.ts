@@ -86,8 +86,17 @@
  * and `amountField`. Each is judged as an entry's `columns` are (same rule,
  * `related-list-column-unknown`, same path resolution for a dotted name, the
  * same unjudged-child rule); the message names the parent, the group's key and
- * the name. An object extension's `fieldGroups` are not walked (this rule
- * reads an extension's list placements only).
+ * the name.
+ *
+ *  - `formColumns[].name` and `amountField` must be a PLAIN field of the child
+ *    (or an injected column), never a dotted path, even one that resolves: an
+ *    entry cell writes the child row's own field, and the total sums
+ *    `row[amountField]`, so a value over a relationship hop is a cell nobody
+ *    saves and a total nobody computes. `tableColumns` are read columns, and a
+ *    dotted one keeps the path resolution above (ruling 7732150933, Q4/Q5).
+ *  - An object extension's groups are judged the same way, with the extended
+ *    object as the parent: its `fieldGroups` and each `place[].group`, at the
+ *    top level and in each package body.
  *
  * ## The built-in tabs and an entry's own columns (#35897, #35899)
  *
@@ -285,28 +294,40 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
     });
   };
 
+  /** A group's owner and position in a message: `Object 'x' fieldGroups[0] 'lines'`. */
+  const groupSubject = (owner: string, at: string, group: AnyRec): string =>
+    typeof group.key === 'string' ? `${owner} ${at} '${group.key}'` : `${owner} ${at}`;
+
   /**
    * The child field names a placing field group writes (`tableColumns`,
    * `formColumns[].name`, `amountField`) are judged against the child(ren) the
    * group's `relatedList` names, as a `relatedLists` entry's columns are; the
-   * message names the parent, the group's key and the name.
+   * message names the parent, the group's key and the name. `owner` and
+   * `position` place the group (`Object 'x'`, `fieldGroups[0]`); a keyless
+   * group is named by its position (`the group at fieldGroups[0]`).
    */
   const judgeGroupNames = (
-    group: AnyRec, i: number, named: readonly NamedInboundRelationship[], where: string, path: string, parentName: string,
+    group: AnyRec, owner: string, position: string, named: readonly NamedInboundRelationship[], where: string, path: string,
   ): void => {
-    const names: Array<[string, unknown]> = [];
-    if (Array.isArray(group.tableColumns)) group.tableColumns.forEach((n, c) => names.push([`tableColumns[${c}]`, n]));
+    const subject = groupSubject(owner, position, group);
+    // [key, name, plain]: `plain` = the name must be a field of the child itself (no path).
+    const names: Array<[string, unknown, boolean]> = [];
+    if (Array.isArray(group.tableColumns)) group.tableColumns.forEach((n, c) => names.push([`tableColumns[${c}]`, n, false]));
     if (Array.isArray(group.formColumns)) {
-      group.formColumns.forEach((col, c) => names.push([`formColumns[${c}].name`, isRec(col) ? col.name : undefined]));
+      group.formColumns.forEach((col, c) => names.push([`formColumns[${c}].name`, isRec(col) ? col.name : undefined, true]));
     }
-    if (group.amountField !== undefined) names.push(['amountField', group.amountField]);
+    if (group.amountField !== undefined) names.push(['amountField', group.amountField, true]);
     if (names.length === 0) return;
-    const label = typeof group.key === 'string' ? `fieldGroups[${i}] '${group.key}'` : `fieldGroups[${i}]`;
+    const shows = typeof group.key === 'string' ? `the group '${group.key}' places` : `the group at ${position} places`;
     for (const child of new Set(named.map((r) => r.child))) {
-      for (const [key, name] of names) {
-        const message = unknownNameMessage(
-          child, name, `Object '${parentName}' ${label}.${key}`, `the group '${group.key ?? i}' places`,
-        );
+      for (const [key, name, plain] of names) {
+        const at = `${subject}.${key}`;
+        const message = plain && typeof name === 'string' && name.includes('.') && fieldsByObject.has(child)
+          ? `${at} '${name}' is a dotted path, not a field of '${child}', the child whose rows ${shows}: ` +
+            (key === 'amountField'
+              ? 'the total sums a field of the child row itself, so there would be no total.'
+              : 'an entry cell writes a field of the child row itself, so the cell would never be saved.')
+          : unknownNameMessage(child, name, at, shows);
         if (message === undefined) continue;
         findings.push({
           severity: 'error',
@@ -315,7 +336,8 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
           path: `${path}.${key}`,
           message,
           hint:
-            `Name a field of '${child}' (a placing group's table, form and total columns are fields of the child object), ` +
+            `Name a field of '${child}' (a placing group's table, form and total columns are fields of the child object` +
+            `${plain ? '; form and total columns are its own fields, never a dotted path' : ''}), ` +
             `or remove ${key.replace(/\[.*$/, '')} from the group and let it derive.`,
         });
       }
@@ -342,6 +364,25 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
     }
   }
 
+  /** Every inbound relationship of `parentName`: its FKs, then the record pointers. */
+  const relationshipsOf = (parentName: string): NamedInboundRelationship[] => [...(inbound.get(parentName) ?? []), ...pointers];
+
+  /**
+   * The inbound relationships of `parentName` an entry names: the one
+   * `object.field`, or every FK of a bare child. [#40888] A bare child with no
+   * FK to this object names its pointers; one with an FK keeps naming its FKs alone.
+   */
+  const namedByFor = (parentName: string, entry: string): NamedInboundRelationship[] => {
+    const dot = entry.indexOf('.');
+    if (dot !== -1) {
+      const child = entry.slice(0, dot);
+      const field = entry.slice(dot + 1);
+      return relationshipsOf(parentName).filter((r) => r.child === child && r.field === field);
+    }
+    const own = (inbound.get(parentName) ?? []).filter((r) => r.child === entry);
+    return own.length > 0 ? own : pointers.filter((r) => r.child === entry);
+  };
+
   // Walk the raw collection so reported positions count what the author wrote.
   const raw = stack.objects;
   const entries: Array<[string, unknown]> = Array.isArray(raw)
@@ -353,22 +394,8 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
   for (const [objPath, obj] of entries) {
     if (!isRec(obj) || typeof obj.name !== 'string' || obj.name.length === 0) continue;
     const parentName = obj.name;
-    const fks = inbound.get(parentName) ?? [];
-    const relationships = [...fks, ...pointers];
-
-    // The inbound relationships an entry names: the one `object.field`, or
-    // every FK of a bare child. [#40888] A bare child with no FK to this
-    // object names its pointers; one with an FK keeps naming its FKs alone.
-    const namedBy = (entry: string): NamedInboundRelationship[] => {
-      const dot = entry.indexOf('.');
-      if (dot !== -1) {
-        const child = entry.slice(0, dot);
-        const field = entry.slice(dot + 1);
-        return relationships.filter((r) => r.child === child && r.field === field);
-      }
-      const own = fks.filter((r) => r.child === entry);
-      return own.length > 0 ? own : pointers.filter((r) => r.child === entry);
-    };
+    const relationships = relationshipsOf(parentName);
+    const namedBy = (entry: string): NamedInboundRelationship[] => namedByFor(parentName, entry);
     const judge = (entry: unknown, subject: string, key: string, path: string): void => {
       if (typeof entry !== 'string' || entry.length === 0) return;
       const child = entry.includes('.') ? entry.slice(0, entry.indexOf('.')) : entry;
@@ -440,7 +467,7 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
         judge(group.relatedList, `fieldGroups[${i}].relatedList`, 'fieldGroups', path);
         if (typeof group.relatedList !== 'string' || group.relatedList.length === 0) return;
         const named = namedBy(group.relatedList);
-        judgeGroupNames(group, i, named, `object "${parentName}" › fieldGroups`, `${objPath}.fieldGroups[${i}]`, parentName);
+        judgeGroupNames(group, `Object '${parentName}'`, `fieldGroups[${i}]`, named, `object "${parentName}" › fieldGroups`, `${objPath}.fieldGroups[${i}]`);
         // [#40888] A group naming only record pointers: never a body table.
         const pointerMessage = fieldGroupPointerListRefusal(parentName, i, group.relatedList, named);
         const message = pointerMessage ?? fieldGroupBodyTableRefusal(parentName, i, group.relatedList, named);
@@ -461,7 +488,9 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
   // [#35901] An object extension's list placement carries `columns` as a
   // `relatedLists` entry does, and they are judged the same way, against the
   // child the placement names (its package's own, so in view where the
-  // extension is authored). The top level and each package body.
+  // extension is authored). Its placing groups (`fieldGroups`, `place[].group`)
+  // are judged as an object's are, the extended object as the parent. The top
+  // level and each package body.
   const extensionBodies: Array<[string, unknown]> = [
     ['', stack.objectExtensions],
     ...(Array.isArray(stack.packages)
@@ -474,14 +503,29 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
   for (const [at, extensions] of extensionBodies) {
     if (!Array.isArray(extensions)) continue;
     extensions.forEach((ext, j) => {
-      if (!isRec(ext) || typeof ext.extend !== 'string' || !Array.isArray(ext.place)) return;
+      if (!isRec(ext) || typeof ext.extend !== 'string') return;
       const target = ext.extend;
+      const owner = `Object extension of '${target}'`;
+      // A placing group the extension adds, judged with the extended object as its parent.
+      const judgeExtensionGroup = (group: unknown, position: string, key: string): void => {
+        if (!isRec(group) || typeof group.relatedList !== 'string' || group.relatedList.length === 0) return;
+        judgeGroupNames(
+          group, owner, position, namedByFor(target, group.relatedList),
+          `object extension of "${target}" › ${key}`, `${at}objectExtensions[${j}].${position}`,
+        );
+      };
+      if (Array.isArray(ext.fieldGroups)) {
+        ext.fieldGroups.forEach((group, i) => judgeExtensionGroup(group, `fieldGroups[${i}]`, 'fieldGroups'));
+      }
+      if (!Array.isArray(ext.place)) return;
       ext.place.forEach((entry, k) => {
-        if (!isRec(entry) || typeof entry.list !== 'string' || !Array.isArray(entry.columns)) return;
+        if (!isRec(entry)) return;
+        if (isRec(entry.group)) judgeExtensionGroup(entry.group, `place[${k}].group`, 'place');
+        if (typeof entry.list !== 'string' || !Array.isArray(entry.columns)) return;
         const list = entry.list;
         const child = list.includes('.') ? list.slice(0, list.indexOf('.')) : list;
         const path = `${at}objectExtensions[${j}].place[${k}]`;
-        judgeColumns(child, entry.columns, list, `Object extension of '${target}' place[${k}]`, `object extension of "${target}" › place`, path);
+        judgeColumns(child, entry.columns, list, `${owner} place[${k}]`, `object extension of "${target}" › place`, path);
       });
     });
   }
