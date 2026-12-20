@@ -2,8 +2,8 @@
   "number": 42034,
   "kind": "issue",
   "title": "service-analytics: on MySQL, ObjectQLStrategy's SQL echo mixes a backtick read scope into an ANSI statement",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:data",
     "bug",
     "domain:data",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T16:18:30Z",
-  "updated_at": "2026-12-19T20:11:10Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-19T20:35:52Z",
+  "closed_at": "2026-12-19T20:33:26Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42034",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvXh3NayDq6TDxX263\n\nFiling gate: ① (product defect, read in the tree) · Source: fleet (L2 record 7838281732 on PR #41900 for #41875, nit N1)\nType: Bug · area:data · Grade: p3 — Impeded × developers reading the analytics SQL echo on MySQL: the echoed statement is not valid SQL for either quoting style; it is a rendering only, never executed.\nIf-never-done: customer-visible — on MySQL, a read-scoped analytics query served by the engine shows an echoed SQL text that mixes backtick and double-quote identifiers, so pasting it into a MySQL client fails.\nreach: in-tree reading at merge dc69f0dd: `packages/services/service-analytics/src/strategies/objectql-strategy.ts` `generateSql` passes the dialect to the read-scope lowering (around line 1252) but builds the rest of its echo ANSI (around line 1289).\nDedupe: `generateSql echo MySQL`, `objectql-strategy backtick` — no open card.\n\n## Done when\n- On MySQL the echo of a read-scoped query is one dialect throughout (lower the echo at its exit), or a pin records that the echo is ANSI by design and the read-scope fragment is lowered to match. A test covers the MySQL echo of a read-scoped query.\n\nReader: ot-data zone (os-tesla seat)."

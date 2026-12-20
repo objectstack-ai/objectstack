@@ -13,7 +13,6 @@
   "labels": [
     "area:ai",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,7 +21,7 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-19T13:57:56Z",
-  "updated_at": "2026-12-19T19:38:44Z",
+  "updated_at": "2026-12-19T20:47:32Z",
   "closed_at": "2026-12-19T19:38:44Z",
   "closed_by": {
     "login": "objectstack-fleet[bot]",
@@ -30,7 +29,7 @@
     "type": "Bot"
   },
   "merged_at": null,
-  "comments": 8,
+  "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42188",
   "body": "repo:objectstack@os-bob · os-bob · session_012dn2AfhmWQh8sumr4FEaNA\n\nFiling gate: ① product defect with a named landing point (a named producer that never sends a field the contract declares) · Source: fleet — cloud dev report on objectstack-ai/cloud#5920 / PR objectstack-ai/cloud#5978, report objectstack-ai/cloud#5978 comment 7866480907 (summary caveat, open_questions 1, out_of_scope_findings 1).\nGrading: area:ai · Bug · suggested p2 (wrong data on a reading: per-agent AI usage puts console ask/build chat under 对话, not under its agent; the history list shows every agent's chats on each agent's surface) · size S.\nreach: named producer — `ui/packages/app-shell/src/hooks/useChatConversation.ts` `createConversation` (origin/main line 903) POSTs `/api/v1/ai/conversations` with `metadata` and `packageId` only. The hosted conversation store writes `agent_id: options.agentId ?? null` (cloud `packages/service-ai/src/conversation/objectql-conversation-service.ts:474`), and the chat turn stamps only conversations it creates itself (cloud `ai-service.ts` autoCreateConversation). So every console chat conversation has `ai_conversations.agent_id` null. Read at cloud `89168df43` / framework pin `15a0e9ed` by the cloud dev seat; re-read at framework origin/main `86102ab842a`.\n\n## What is wrong (origin/main `86102ab842a`)\n- `ui/packages/app-shell/src/hooks/useChatConversation.ts:903-919` — `createConversation(apiBase, metadata, packageId)` builds the body without `agentId`, though the hook holds the agent as `scope` (`AiChatPage.tsx:218-228` passes `scope: chatScope`; `ChatDockConversation.tsx:318` the same).\n- The contract declares the field: `packages/spec/src/api/protocol.zod.ts:4796` (`CreateAiConversationRequestSchema.agentId`, \"Agent to bind the conversation to\"). The hosted route passes the body through to `conversationService.create` (cloud `routes/ai-routes.ts:1111`).\n- Framework readers of the missing value:\n  - `ui/packages/app-shell/src/console/ai/ConversationsSidebar.tsx:235-239` keeps every conversation with no `agentId` in every agent's list. The comment says \"freshly created, pre-first-message\", so it expects an agent to be stamped later, and that never happens. `:252-258` then opens such a row on the current surface, not its own.\n  - `AiChatPage.tsx:315-325` (legacy `/ai/:id` redirect) falls back to the default agent.\n- Hosted reader: the AI usage page (cloud `ai-usage-by-user.ts`, PR cloud#5978) attributes chat rows by `ai_conversations.agent_id`, so console ask/build chat shows as 对话. The cloud PR deliberately did not guess from `ai_messages.turn_kind` (a consumer fallback AGENTS.md forbids).\n\n## Fix direction\n- [ ] `createConversation` sends `agentId` = the hook's `scope` (the agent name the conversation is keyed by) when one is set; the hook already waits for the agent before resolving, so the first create knows it.\n- [ ] Rows created before the fix stay null; no backfill here (the usage page keeps them under 对话). State it in the PR.\n- [ ] Pins: the create body carries `agentId` for an agent-scoped hook, and none for a scopeless one; the sidebar shows a new ask conversation only on the ask surface.\n- [ ] Not in this card: the hosted service stamping `agent_id` at the first chat turn for conversations made by other clients is cloud's half. If wanted, it goes to objectstack-ai/cloud (objectstack-ai/cloud#5920's open question 1 recommends a separate producer card).\n\n## Premise re-check\n```\ngit show origin/main:ui/packages/app-shell/src/hooks/useChatConversation.ts | sed -n '/^async function createConversation/,/^}/p' | grep -n agentId\ngit show origin/main:packages/spec/src/api/protocol.zod.ts | grep -n \"Agent to bind the conversation to\"\n```\nIf the first prints a line, this card is done.\n\nDedupe: open objectstack issues `conversation agentId createConversation`, `conversation agent_id null`, `useChatConversation agent` — no card on it. The nearest is a line in sweep #39771 (#41730 L2 N3: move the chat hooks onto `client.ai.conversations`). It is a refactor of the same create body and does not add the agent. The landing seat can do both in one PR if that line is still open.\nReader: the `repo:objectstack` seat that takes `area:ai` cards; one PR in `ui/packages/app-shell`.\n\nSource: fleet — seat repo:objectstack@os-bob, from objectstack-ai/cloud#5920 / objectstack-ai/cloud#5978 (report comment 7866480907).\n\n<!-- signed: repo:objectstack@os-bob · os-bob · session_012dn2AfhmWQh8sumr4FEaNA -->"

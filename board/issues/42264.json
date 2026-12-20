@@ -1,0 +1,35 @@
+{
+  "number": 42264,
+  "kind": "pull_request",
+  "title": "test(app-shell): the 7190 record-page cases double-click the region chip only once it is inline-editable",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T23:55:02Z",
+  "updated_at": "2026-12-20T00:51:36Z",
+  "closed_at": "2026-12-20T00:51:35Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T00:51:35Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42264",
+  "body": "Fixes #42180\nFixes #42118\nPart of #42252 (that card closes after the next green 4-hourly run on `main`; this PR removes the one red it names)\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:只改了一个记录详情页的界面测试,产品代码一字未动。\n- 为什么做:这个测试偶发失败,接连把无关的合并请求踢出合并队列,并让主干的四小时全量检查变红。\n- 出错会怎样:只影响这一个测试文件,可直接撤回;最坏情况是偶发失败重新出现。\n- 要你做什么:无。\n\n## What changes\n\n`RecordDetailView.lookupDependsOn-7190.test.tsx` only.\n\n- **Root cause (measured, not inferred).** The record page draws the record before it may edit it: the inline-edit session's `canEdit` is false while the record's write and approval reads are still answering, and `HeaderHighlight` wires a chip's `onDoubleClick` only when `canInlineEditField` holds. `openInlineEdit` waited only for the record title, double-clicked `emea` at once, then waited the default 1000 ms for the region editor. When the double-click landed in that window it did nothing, and no later wait could bring the editor: the failure is always the editor wait timing out at about 1050 ms. A temporary probe (not committed) recorded, at the moment of the double-click, whether the region chip carried the editable hint: across 25 runs on main, both failing entries had `editable at double-click = false` and `editable after the timeout = true`; all 323 passing entries had `editable at double-click = true`.\n- **Fix.** `openInlineEdit` now waits until the region chip says it is inline-editable (the `title` the product draws on an editable chip, `detail.editInlineHint`, \"Double-click to edit\"), and double-clicks that chip. Nothing is skipped, quarantined or retried, and no timeout is raised: the waits keep their defaults.\n- **Gate repair the edit brought with it.** `check:test-source-alias` judges every test file a change edits; this file reaches `import('@objectstack/formula/eval-permissions')` through the record page's permission loader, so it now imports that module at module top, as the gate prescribes (the same line `currentUserCan-failClosed-11212.render.test.tsx` carries).\n\n## Tests\n\nWhole-file loops, `cd ui && pnpm exec vitest run packages/app-shell/src/views/RecordDetailView.lookupDependsOn-7190.test.tsx`, one fresh vitest process per run, under `scripts/pm/os-verify-lock.sh` on a shared 4-core container. \"Load\" = 4 busy-loop processes pinning all 4 cores for the whole loop.\n\n| Tree | Load | Runs | Failed |\n|---|---|---|---|\n| main (base 80ce956b9), unmodified | none | 41 | **7** (each an `openInlineEdit` editor wait, about 1050 ms) |\n| main + the non-committed diagnostic probe | none | 25 | 2 (both: chip not editable at the double-click) |\n| main, unmodified | 4 cores busy | 14 | 0 |\n| fix, first commit 65ad5002 | none | 44 | 0 |\n| fix, first commit 65ad5002 | 4 cores busy | 14 | 0 |\n| **fix, final head 17800fb6** | none | **44** | **0** |\n| **fix, final head 17800fb6** | 4 cores busy | **14** | **0** |\n\nThe CPU-load loop did not reproduce the failure on main (0 of 14), so the load runs only show the fix holds under load; they are no evidence about the trigger. The failing cases on main varied between runs (`HIGHLIGHTS STRIP control: an ADMISSIBLE stored value is never pruned`, `DETAILS BODY: the same inadmissible record settles after exactly ONE prune per field`), always inside `openInlineEdit`.\n\n## Acceptance notes\n\n- The wait reads the product's own editability signal (the chip's edit hint); it does not pin the hint as a contract. If that hint text ever changes, this helper fails loudly on its first wait (\"the region chip is not inline-editable yet\"), never flakily.\n- `tsc -p tsconfig.test.json` for app-shell was NOT MEASURED locally: it needs the built `@object-ui/*` declarations, which this container did not build. CI typecheck owns it.\n\n## Verification\n\nRead first: the `openInlineEdit` helper and its doc comment (the only behavioural hunk).\n\nTwo-minute check: run the loop row above for 20 runs on main and on this branch; expect roughly 1 to 4 failures on main and none here.\n\n<details><summary>Local gates (dispatch-gates --commands, 27 families)</summary>\n\nAll 27 derived families ran locally, every one exit 0 on the final head or on 65ad5002 (the only later change is the module-top import, after which `check:test-source-alias`, `check:undeclared-dep-imports`, `check:nul-bytes`, `check:cross-package-test-inputs` and `check:refd-timer-probe` were re-run on 17800fb6, all exit 0). `pnpm --dir ui exec vitest run scripts/`: 175 files passed, 2 skipped. `--ran` reconciliation: 27 derived, 27 run, 0 NOT-MEASURED, 0 UNRUN.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cxjywR278DDQfXSGZB\n\nClaims: #42180 7875754612 · #42118 7877067140 (both name `claude/issue-42180-wip`).\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxjywR278DDQfXSGZB -->\n"
+}

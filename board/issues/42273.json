@@ -1,0 +1,31 @@
+{
+  "number": 42273,
+  "kind": "issue",
+  "title": "Post-deploy re-measure: console boot and record-open speed targets of six merged ux cards",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:on-hold",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T01:47:47Z",
+  "updated_at": "2026-12-20T02:14:35Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42273",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1D7dvykSdNSjhd8Yy\n\n2026-12-20T01:54Z · On the maintainer's word (Elon, seat thread decision card of 2026-12-20: 「先关卡,重测合并成一张总卡」), six ux cards whose code has merged and whose only remaining acceptance is a reading on a deployed build are closed, and their targets move here verbatim. Any target that misses on staging becomes a new card filed from this one, citing the reading.\n\n## Targets (each copied from the closed card's Acceptance)\n- [ ] #41787 — the record page's explain part alone: `runtime;dur` ≤ 250 ms on the same record (was 650–710), and ≤ 2 KB decoded with the verdict-only form. Edit / Delete / Transfer enablement and disabled reasons unchanged for an editable and a non-editable record.\n- [ ] #41808 — full reload: no wave-2 boot read starts later than the first wave-1 answer (except those its PR names with a reason). On the maintainer's network (or rtt ≥ 600 ms, ≤ 0.2 Mbps): API-done of the full reload at least 1.5 s below the same-day reading of the build before the change, measured together.\n- [ ] #41809 — a full reload of a HotCRM list page and of a record page sends no `GET /api/v1/meta/object` without a name and at most one object-metadata request beyond the bundle. Setup's first open transfers at least 1 MB less metadata (decoded) than the pre-change reading. Lookups, related lists and record actions still draw their target object's labels.\n- [ ] #41788 — maintainer's network (or rtt ≥ 600 ms, ≤ 0.2 Mbps), list → crm_lead detail: field values visible within 1.2 s of the click (was ~1.9 s); the first request's `runtime;dur` ≤ 300 ms. Header actions stay disabled-with-reason until their verdicts arrive.\n- [ ] #42128 — in-app list → record: `/data/<object>/<id>/page` is the first request the open sends (no `/meta/page` before it) when the page is in the bundle. Throttled: the record's fields paint at least one round trip (≥ 0.6 s) earlier than the pre-change build (ruling 7868133750).\n- [ ] #41789 — one record open = one `/page` request and zero `GET /data/{object}?…` reads of that record. Maintainer's network: the last request of a list → detail open ends by 3 s (was 4.4 s); the stepper's next record opens from prefetch after the preference write. Its Ask 1 (a HAR from the maintainer's network) is still owed and is taken here.\n\n## How\n- Once the merged builds are on staging, measure each line on staging with the method its closed card names, before and after where the card asks for a same-day comparison; post one reading per line here.\n- A line that meets its target is ticked with the reading's id. A line that misses: file a new card at p2, area:ux, citing the reading and the closed card.\n- Close this card when every line is ticked or carried by a new card.\n\nRestart-when: `gh api repos/objectstack-ai/objectstack/deployments?environment=staging&per_page=1 --jq \".[0].sha\"` names a commit that contains the merge commits of PRs #42038, #41957, #42101, #42206, #42244 (staging runs the merged code)\n"
+}

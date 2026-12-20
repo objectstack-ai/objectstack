@@ -2,8 +2,8 @@
   "number": 42128,
   "kind": "issue",
   "title": "Record open: the record route waits for a separate /meta/page read before /page, although the app bundle already carries the app's pages",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,22 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:queue",
+    "lean-close",
     "priority:p1"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-19T10:23:45Z",
-  "updated_at": "2026-12-19T19:52:06Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T01:52:29Z",
+  "closed_at": "2026-12-20T01:52:29Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 12,
+  "comments": 13,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42128",
   "body": "director#1 · hotlong · session_f4c42f815d5e47b39de5e9fb0d6d7864\n\nCategory: ③ maintainer-directed task · Source: maintainer (in session, 2026-12-19: after the staging re-measure of #41786–#41809, Fable's analysis proposed A/B/D/F; maintainer: 「立这 4 张」)\nReader: the objectstack lane that holds `ui/packages/app-shell` (`console/appRouteMetadataReads.ts`, `console/appObjectScope.ts`, the MetadataProvider bucket seeding) (domain:ui); widened by ruling 7868133750 to `ui/packages/react/src/context/AppShellContext.tsx`, `ui/packages/react/src/hooks/usePageAssignment.ts`, `ui/packages/app-shell/src/views/RecordDetailView.tsx`.\nDedupe: `record page metadata page seed bundle` → 1298 hits, `meta/page record open serial` → 290; none open on this read. Nearest: #41788 (open, `/page` paints in parts — server side of the same open), #41809 (open, routes read every object's metadata), #35416 (closed: started `/meta/page` beside the permissions read on a full-page record open — this card is the in-app record open, where it is still serial).\nGrading: area:ux · Bug · priority:p1 (maintainer 2026-12-19: 「相关卡片立卡后交给 elon 优先处理」 — handed to `repo:objectstack@os-elon-musk` first)\n\n## 维护者速读\n从列表点开一条记录，控制台先单独请求页面定义（`/meta/page`），回来后才请求记录本身（`/page`）。应用包里本来就带着这个应用的页面定义，可以直接用；没带的再在列表页空闲时预取。第一次打开详情能快约 1.4 秒。\n\n## Facts\n- Measured 2026-12-19 on staging `os-4s63kc.objectos.app` (cloud `adfd5d67`, framework pin `45eca0c5`, HotCRM 7.1.0) from the maintainer's network (rtt ~600–650 ms; real throughput ~190 KB/s). Readings: #41786 comment 7859652282. Code read at objectstack `origin/main` 2026-12-19.\n- In-app open of a HotCRM lead record: `/api/v1/meta/page?…` first (Server-Timing `guard 490, probe 168` on the first open after idle), then `/api/v1/data/crm_lead/<id>/page`. Record open total 1.4–2.3 s; the serial `/meta/page` step ≈ 1.4 s on this link (one round trip ≥ 0.6 s plus server time).\n- `appRouteMetadataReads.ts:59`: `{ path: ':objectName/record/:recordId', reads: ['object', 'page'] }` — the route does not render until the `page` bucket answers. The MetadataProvider does not seed the `page` bucket from the app bundle, which already lists the app's pages.\n\n## Ask\nThe record route's `page` bucket is answered from the app bundle when the bundle carries that object's page(s); otherwise it is prefetched while the list is idle (hover or idle time), so opening a record does not start with a metadata round trip. A page that may differ per caller from the bundle's copy (if any) — the PR says how it is handled.\n\n## How to verify (lane-run)\nThe lane verifies this itself; the PR does not wait for the director. Post the before/after numbers in the PR body, measured on the same machine, same day, `main` vs the branch. Local setup: run the framework with the console and `examples/app-crm` (or HotCRM if the lane has it), Server-Timing enabled (`packages/observability`); for network shape use Chrome DevTools custom throttling **rtt 600 ms, 0.2 Mbps** (the maintainer's link). After merge and the next cloud pin bump the director re-reads staging as a confirmation only; a miss there is a new card, not a reopen.\n- Tests: opening a record whose page is in the bundle issues no `/meta/page`; one whose page is absent still reads it.\n- Local, throttled: list → record in-app; record the requests before `/data/<object>/<id>/page` and its start time.\n\n## Acceptance (from the lane's own readings in the PR)\n- In-app list → record: `/data/<object>/<id>/page` is the first request the open sends (no `/meta/page` before it) when the page is in the bundle.\n- Throttled, in-app list → record: the record's fields paint at least one round trip (≥ 0.6 s) earlier than on `main` (restated 2026-12-19, ruling 7868133750; since #42101 `/page` already starts at the click).\n"

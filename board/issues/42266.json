@@ -1,0 +1,33 @@
+{
+  "number": 42266,
+  "kind": "issue",
+  "title": "metadata-protocol: the object_extension sharingModel refusal names the wrong app default",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-20T00:07:46Z",
+  "updated_at": "2026-12-20T02:19:18Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42266",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxjywR278DDQfXSGZB\n\nFiling gate: ① defect seen and not fixed (found in a live run for #41803, os-dev-report 7875723435; L1 7877188788 on PR #42258 asks for the card) · Source: fleet.\nIf-never-done: customer-visible — an admin who tries to set an object's default visibility the wrong way is told the app's default is \"no value\" when the app declares one, so the refusal sends them looking for a setting that does not exist.\n\n## 维护者速读\n- 是什么：对一个对象直接写 `object_extension.sharingModel` 被拒时，错误信息说应用的默认值是「(no value)」，但应用其实声明了值（本例为 `public_read_write`），访问总览接口返回的也是这个值。\n- 为什么：拒绝信息就是要告诉管理员去哪里改、改成什么，说错了就误导人。\n- 要你做什么：无。\n\n## Facts\n- Measured on a local runtime with examples/app-crm 4.0.0 installed (dev report 7875723435):\n  - `PUT /api/v1/meta/object_extension/crm_account?package=com.example.crm.custom` with `sharingModel: public_read` is refused with 400 \"…would change the object's default visibility (`sharingModel`) from the app's default (no value) to public_read…\".\n  - On the same runtime, `PUT /api/v1/security/object-default-visibility/crm_account` answers `appDefault: 'public_read_write'`.\n- Source: `packages/metadata-protocol/src/protocol-object-default-visibility-judge.ts`.\n- Re-check: `grep -n \"app's default\" packages/metadata-protocol/src/protocol-object-default-visibility-judge.ts`\n\n## Expected\nThe refusal names the app's declared default, read the same way the object-default-visibility door reads it.\n\nDedupe: searched `object_extension sharingModel refusal` (0 open), `app's default (no value)` (0), `default visibility judge` (0 open)."
+}

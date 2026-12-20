@@ -2,16 +2,15 @@
   "number": 42217,
   "kind": "pull_request",
   "title": "fix(pm): reviewFace reads every Clause-② line of each text, not the first",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
     "type": "Bot"
   },
   "labels": [
-    "pm:awaiting-merge",
     "size/s",
     "skip-changeset"
   ],
@@ -21,10 +20,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-19T15:21:58Z",
-  "updated_at": "2026-12-19T16:40:01Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-20T01:43:45Z",
+  "closed_at": "2026-12-20T01:42:16Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-20T01:42:16Z",
   "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/42217",

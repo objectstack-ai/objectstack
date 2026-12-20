@@ -1,0 +1,36 @@
+{
+  "number": 42256,
+  "kind": "pull_request",
+  "title": "fix(console): the platform administrator's Permission sets tab no longer says its holders only have what everyone has",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "huangyiirene"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-19T21:09:04Z",
+  "updated_at": "2026-12-19T22:34:41Z",
+  "closed_at": "2026-12-19T22:34:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-19T22:34:39Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42256",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"huangyiirene\"} -->\n_Requested by **Irene** · [project thread](https://claude.ai/code/project/chan_01TJXtQ1tVD26ecLDZxFS67x?thread=cmsg_01TJXtQ1tVD26ecLDZxFS67xNq7Wb4mgY6szZDkiDy6tUp)_\n\nFixes #42248\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：系统管理员在设置 → 岗位 → 平台管理员 → 权限集，看到「这里没有权限集：平台管理员始终可以访问一切。」，不再看到「只有全体成员的权限」这句错话；其他没有权限集的岗位照旧。\n- 为什么做：属于访问设置专题（岗位页面不说假话），这是岗位页上同一类错误文字的又一处。\n- 出错会怎样：最坏只是这一行文字不对，不影响任何人的实际权限，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n- `PositionSetsTab.tsx`: when the position names no permission set, the empty line now branches on position kind. The platform administrator (`isPlatformAdmin`) gets the new `sets.emptyPlatformAdmin` line. Every other position keeps `sets.empty`.\n- `positionsCopy.ts`: one new key per locale. en: \"No permission sets here: platform administrators can always access everything.\" zh: 「这里没有权限集：平台管理员始终可以访问一切。」 The wording follows `what.platformAdmin` on the What they can do tab.\n- Nothing else changes: authorization, the catalog and the `holderCount` contract stay as they are. The tab already offers the platform administrator no add or remove control, because its source is the platform and so neither `editable` nor `adjustable` holds. No server write path is involved.\n\nRead first:\n1. `ui/packages/app-shell/src/views/setup/positions/PositionSetsTab.tsx`: the empty-line hunk (the `platformAdmin` ternary).\n2. `ui/packages/app-shell/src/views/setup/positions/SetupPositionsPage.test.tsx`: the new `[#42248]` describe.\n\nTwo-minute check: start a fresh showcase, sign in as `admin@objectos.ai`, then open Setup → 岗位 → 平台管理员 → 权限集. Expect 「这里没有权限集：平台管理员始终可以访问一切。」\n\n## Tests\nAll measured at head `49059213`.\n<details><summary>Pin by position kind and its ablation</summary>\n\n- `npx vitest run --maxWorkers=2 packages/app-shell/src/views/setup/positions/` (from `ui/`): Test Files 7 passed (7), Tests 241 passed (241).\n- The new pin (zh-CN and en-US) checks three things. The platform administrator draws `sets.emptyPlatformAdmin` and never `sets.empty`. A platform position with no sets (`org_admin`) keeps `sets.empty`. So does an own position with no sets (`support_lead`).\n- Ablation: with `PositionSetsTab.tsx` changed on disk back to the unconditional `c('sets.empty')`, both cases fail (`expected '还没有权限集。担任这个岗位的人目前只有全体成员的权限。' to be '这里没有权限集：平台管理员始终可以访问一切。'`, and the en equivalent). Restored with `git checkout HEAD --`; porcelain clean.\n</details>\n<details><summary>Typecheck</summary>\n\n- NOT MEASURED: `pnpm --filter @object-ui/app-shell type-check`. Reason: without the `ui/` workspace's declaration outputs built, the local run gives 2714 errors across the whole package, nearly all unresolved `@object-ui/*` modules. CI's `Type Check UI` owns this. The new key is typed through `PositionsCopyKey` (EN) and a Record keyed by `PositionsCopyKey` (ZH), so a missing locale entry would fail there.\n</details>\n\n## Acceptance notes\n- Live run on a fresh showcase (backend `--fresh`, Console Vite proxied to it) as the seeded admin, in zh-CN and in en (localStorage `os:boot:lang` and `objectui-locale-seed`). The platform administrator's tab draws the new line in both locales. The admin-created ordinary position 客服主管 (made through 新建岗位, which first asked for a package; one was created through 新建软件包) still draws today's line and its 添加权限集 button.\n- Not changed, noted only: the section header 「这个岗位的人拿到下面所有权限集之和」 / \"Holders of this position get the sum of all the permission sets below\" still sits above the platform administrator's empty line. It is not false, but nothing is \"below\" it.\n\n## Screenshots\nSaved under `/mnt/project-files/hy-access/42248-shots/`:\n- `zh-1440-platform-admin-sets.png`: zh-CN, 1440 desktop at DPR 2. 平台管理员 → 权限集 shows 「这里没有权限集：平台管理员始终可以访问一切。」\n- `zh-iphone13-platform-admin-sets.png`: zh-CN, iPhone 13. Same line, wraps cleanly, nothing cut off.\n- `en-1440-platform-admin-sets.png`: en, 1440. Platform Admin → Permission sets shows \"No permission sets here: platform administrators can always access everything.\"\n- `zh-1440-own-position-no-sets.png`: zh-CN, 1440. The admin-created 客服主管 keeps 「还没有权限集。担任这个岗位的人目前只有全体成员的权限。」 and 添加权限集.\n- `en-1440-own-position-no-sets.png`: en, 1440. The same position keeps \"No permission sets yet. Holders of this position only have what everyone has.\"\n\n## Verification\n<details><summary>Local derived gates at 49059213</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --commands` derived 38 commands. All 38 ran and every one exited 0. `--ran` (with an exit code recorded per line) answers: \"38 derived famil(ies) accounted for — 38 run, 0 NOT-MEASURED (a DERIVED zero …)\".\n- This includes `pnpm --dir ui exec vitest run scripts/` (Test Files 175 passed, 2 skipped; Tests 5256 passed, 2 skipped), `pnpm check:nul-bytes`, `check:empty-changeset`, `check:adr-0087-registration` and `check:changeset-no-major`.\n- Left to CI: Type Check UI, Lint UI, Test UI, Build & E2E UI, and the repo-wide lint and type-check lanes.\n</details>\n\nrepo:objectstack@huangyiirene · huangyiirene · session_01J8VVAk4dRYBeTcaCUFZE1f\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01J8VVAk4dRYBeTcaCUFZE1f\n"
+}

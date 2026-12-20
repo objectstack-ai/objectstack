@@ -13,18 +13,20 @@
   "labels": [
     "area:workflow",
     "domain:spec",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "sunhaolin"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-19T15:24:00Z",
-  "updated_at": "2026-12-19T16:18:17Z",
+  "updated_at": "2026-12-20T01:16:06Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42218",
   "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP\n\n## Problem\n\n#38905 split AutomationEngine into modules: RunModule, ExtensionsModule, FlowCatalogModule, EnablementModule, SuspensionModule, and free functions in FlowEvaluation. Comments and TSDoc across the repo still name the moved members as `AutomationEngine.X`. Card #40482's PR covers only the service-automation, cli, verify and app-todo sites. The sites below were left out because other in-flight claims held those files on 2026-12-19. The line numbers come from that re-measure on origin/main 50a737f4.\n\n- `packages/spec/src/automation/`: flow.zod.ts:1038, flow.zod.ts:1112, flow-trigger-kind.ts:7, flow-template-token.ts:156, flow-value-slot-template.ts:158, flow-text-slot-template.ts:158. These are published-schema prose and need a contract L2.\n- `packages/lint/src/`: validate-flow-trigger-readiness.ts:381 and :1526, its test at :1051, flow-cel-root-scope.ts:9, validate-expressions.flow-cel-root.test.ts:6, flow-variable-scope.ts:18, validate-expressions.ts:136.\n- `packages/formula/src/`: validate.ts:1456, validate-nonstring-source.test.ts:8, stdlib-timestamp-text.test.ts:21.\n- `packages/metadata-protocol/src/`: runtime-authoring-gate.ts:263, protocol.platform-schedule-org-gate.test.ts:289.\n- `packages/metadata-core/`: flow-cycle.ts:9.\n- `packages/plugins/plugin-approvals/src/approval-service/`: approval-runs.ts:699.\n- `packages/qa/`: dogfood schedule-acting-organization.dogfood.test.ts:14 and :360.\n\nLeave `docs/adr/0044` and spec migration entry 17 alone. They are historical records.\n\n## Ask\n\nPoint each site at the member's new module. This is comments only, with no behaviour change. Dispatch it once the claims on those files have landed, and re-measure first because line numbers drift.\n\nRefs #40482 #38905"

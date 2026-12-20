@@ -23,11 +23,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-19T17:04:10Z",
-  "updated_at": "2026-12-19T20:10:21Z",
+  "updated_at": "2026-12-20T01:38:49Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 7,
+  "comments": 12,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42237",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nSource: fleet. Out-of-scope observation from PR #42227 (#42035), measured by zone ot-data-b on main. Filed by the seat. One note was sent privately to the seat with the measurement and the fix shape. The claimer gets it from the seat in-session.\n\nGrade: area:data · Bug · priority:p2 (reach read as stack-code authors today; the seat raises it to p1 if the claim's step 0 measures a wider reach) · Filing gate: ① (named landing: `packages/services/service-analytics/src/native-sql-strategy.ts`)\n\n## What is missing\n`packages/services/service-analytics` native SQL strategy (`native-sql-strategy.ts`) writes cube dimension names into the statements it generates. The seat's private note names the hardening owed there, at the spec for cube dimension keys (`packages/spec/src/data/analytics.zod.ts`), and at the service's query admission.\n\n## Done when\nThe private note is answered in code with pins on PostgreSQL and SQLite, and each fix leg has a red ablation. The changeset states the rule that then holds for dimension names.\n\nRe-check: read the dimension alias site in `native-sql-strategy.ts` on main against the seat's private note.\n"

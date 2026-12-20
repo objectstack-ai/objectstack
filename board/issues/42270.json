@@ -1,0 +1,33 @@
+{
+  "number": 42270,
+  "kind": "pull_request",
+  "title": "docs(workflow): point engine-split comments in lint, formula, metadata and dogfood at the owning module",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T01:28:20Z",
+  "updated_at": "2026-12-20T01:29:50Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42270",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsKTqmAhKvKZ8RFRmNtnFscZ)_\n\nPart of #42218 (part 1: lint, formula tests, metadata-protocol, metadata-core and the qa dogfood test; the spec, `formula/src/validate.ts` and plugin-approvals sites are part 2)\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：没有。只改代码注释：引擎拆分后已经搬到各模块的方法，注释里还写着 `AutomationEngine.xxx`，现在改成方法真正所在的模块。\n- 为什么做：开发者顺着注释去 `engine.ts` 找方法会找不到；改对后直接指向所在文件。\n- 出错会怎样：最坏是某句注释仍指错位置；不影响任何运行行为，可直接撤回。\n- 要你做什么：批准并合并。\n\n## What changes\n\nComments only, no behaviour change. Re-measured on `origin/main` f3f0b9dde; each member was located on main before its citation was changed (claim 7878101112):\n\n- `FlowCatalogModule.validateApiTriggerSecret` (`engine-flow-catalog.ts`): `lint/src/validate-flow-trigger-readiness.ts:381`, whose file path now names `engine-flow-catalog.ts` instead of `engine.ts`.\n- `ExtensionsModule.resolveTriggerBinding` (`engine-extensions.ts`): `validate-flow-trigger-readiness.ts:1526`, its test `:1051`, `metadata-protocol/src/runtime-authoring-gate.ts:263` (file path now `engine-extensions.ts`), `protocol.platform-schedule-org-gate.test.ts:289`.\n- `FlowEvaluation.celScope` (`engine-evaluation.ts`): `lint/src/flow-cel-root-scope.ts:9`, `validate-expressions.flow-cel-root.test.ts:6`, `formula/src/stdlib-timestamp-text.test.ts:21`.\n- `FlowEvaluation.seedRunVariables`: `lint/src/flow-variable-scope.ts:18` (the quoted \"so bare references\" sentence is still in that method's docblock).\n- `FlowEvaluation.valueEnvelopeRefusals`: `lint/src/validate-expressions.ts:136`.\n- `FlowCatalogModule.validateFlowExpressions`: `formula/src/validate-nonstring-source.test.ts:8`.\n- `FlowCatalogModule.detectCycles`: `metadata-core/src/flow-cycle.ts:9`.\n- `RunModule.recordLog` (`engine-run.ts`): `qa/dogfood/test/schedule-acting-organization.dogfood.test.ts:14` and `:360`.\n\n**Left as written:** `AutomationEngine.registerFlow` is still a public facade method on the engine (`engine.ts:1255`, delegating to `FlowCatalogModule.registerFlow`), so its three citations stay: `lint/src/validate-expressions.ts:147` and `:2502`, `validate-flow-trigger-readiness.test.ts:1360`.\n\nChangeset: `patch` for `@objectstack/lint`, `@objectstack/metadata-protocol` and `@objectstack/metadata-core`, whose `src` comments publish. The formula and qa edits are test files only.\n"
+}

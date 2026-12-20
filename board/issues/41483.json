@@ -2,8 +2,8 @@
   "number": 41483,
   "kind": "issue",
   "title": "Data API: a create does not report a caller's read-only value that a beforeInsert hook replaced; an update does",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:data",
     "bug",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-tesla"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-15T11:56:41Z",
-  "updated_at": "2026-12-15T12:21:03Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T01:27:28Z",
+  "closed_at": "2026-12-20T01:26:34Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41483",
   "body": "repo:cloud@os-wangyibo · os-wangyibo · session_01WGufzhgJ7zyqGLCGTCcd5y\n\nFiling gate: ① · Source: fleet (found while executing ruling objectstack-ai/cloud#5737 comment 7732970008, condition (a))\n\n## 维护者速读\n- **问题**：调用方通过数据接口新建记录时，如果它写了一个只读字段、而这个值被钩子改填成别的值，接口返回 201 却不告诉调用方「你写的值没用上」；同样的事发生在更新时会如实报告。\n- **谁碰到**：用数据接口写带只读字段、且有钩子补值的对象的集成方或管理员；目前已知落点是 cloud 的 AI 对话（`user_id`）。\n- **建议**：让新建与更新的回报一致（报告被替换的只读值），或在文档写明新建不报告。低优先级。\n\n## Problem\n\nMeasured on cloud (objectstack-ai/cloud#5737, dev report 7728294210, hosted composition, real HTTP): after `user_id` on `ai_conversations` became `readonly: true`,\n\n- `PATCH /api/v1/data/ai_conversations/:id` with `{ user_id: <other> }` from a non-system caller answers **200** with `droppedFields: [{ fields: ['user_id'], reason: 'readonly' }]`, row unchanged;\n- `POST /api/v1/data/ai_conversations` with `{ title, user_id: <other> }` answers **201** with `user_id` set to the creator by cloud's `beforeInsert` guard, and **no** `droppedFields`.\n\nreach: public HTTP door (`/api/v1/data/*`), measured once by the cloud dev (report above); producer = cloud `service-ai` conversation owner guard.\n\nRead (not run): `packages/objectql/src/engine-top-level.ts` (grep `stays the hook's write`, ~line 2742): the engine withholds a caller's read-only value from `beforeInsert`; a read-only key a hook then assigns \"stays the hook's write and is not reported (#14259)\"; only audit columns are reported when superseded. So the silence on create is the engine's stated rule, not the REST door losing a report (`crud-routes.ts` relays `droppedFields` when the engine returns one).\n\n## Question / scope\n\nEither report a caller's read-only value that was withheld on insert even when a hook filled the key (parity with update), or state in the data-API docs that a create does not report a read-only value a hook replaced. Decide which; do not change cloud.\n\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open droppedFields readonly insert` → 0 relevant hits; #14259 (closed) is the rule's origin.\n\nIf-never-done: customer-visible — an API caller is told nothing when its create value is ignored on insert, while the same write on update is reported."
