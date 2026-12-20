@@ -26,7 +26,8 @@
  * still moves it. The one declaring site is `registerItem`, for a
  * registration that would store, in the slot it targets, a body structurally
  * equal to the one already there, with none of its side bookkeeping to do
- * ({@link isUnchangedItemRegistration}): the list read's overlay hydration
+ * ({@link isUnchangedItemRegistration}); the slot still takes the caller's
+ * object, equal to the one it replaces. The list read's overlay hydration
  * registers every stored row again on every call, and a counter that moved
  * there would make every cache keyed on it miss on a deployment with stored
  * rows. The counter is bumped AFTER the call, never before: a reader inside

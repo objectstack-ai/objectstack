@@ -4341,13 +4341,18 @@ export class SchemaRegistry {
       if (shadowed) console.warn(storedRowCollisionWarning(type, baseName, shadowed, ownKey !== undefined && shadowed === collection.get(ownKey) ? rowPackage : undefined));
     }
 
-    // [ADR-0156 D2] A registration of the body the slot already holds changes
-    // nothing, so it leaves `revision` where it was (`registry-revision.ts`):
-    // the list read's overlay hydration registers every stored row again.
+    // [ADR-0156 D2] A registration of a body equal to the one the slot already
+    // holds changes no answer, so it leaves `revision` where it was
+    // (`registry-revision.ts`): the list read's overlay hydration registers
+    // every stored row again. The slot still takes the caller's object, as
+    // every registration does (a caller may hold it and heal it later); the
+    // derived caches below stay, since what they fold is equal.
     if (isUnchangedItemRegistration(collection, storageKey, item, {
       packagelessActionName: type === 'action' && !packageId && rowPackage === undefined ? bareKey : undefined,
       recordsPackageBody: packageId !== undefined && this.openPackageBody?.packageId === packageId,
     })) {
+      this.noteItem(type, storageKey);
+      collection.set(storageKey, item);
       markWriteUnchanged(this);
       this.log(`[Registry] Unchanged ${type}: ${storageKey}`);
       return;
