@@ -3,13 +3,15 @@
 /**
  * [ADR-0168, epic phase 2] The pure halves of `access-impact.ts`: a proposed
  * `position_extension` read through the one position function, and the
- * explain provenance read off a set's per-cell sources. The per-person
- * computation is pinned over HTTP on a real engine
+ * explain provenance read off a set's per-cell sources; and what a change
+ * takes (`remaining`, `counts.stillAllowedByAnotherSource`) over a fake engine.
+ * The rest of the per-person computation is pinned over HTTP on a real engine
  * (`packages/runtime/src/access-impact-door.http.pin.test.ts`).
  */
 
 import { describe, it, expect } from 'vitest';
 import {
+  computeAccessImpact,
   deniedByAdjustment,
   fieldAdjustment,
   objectCellAdjustment,
@@ -18,6 +20,8 @@ import {
 } from './access-impact.js';
 import { positionGrantedSets } from './position-granted-sets.js';
 import type { SecurityCatalogEntry, SecurityCatalogReader } from './security-catalog.js';
+import { makeRecordingQl } from './__tests__/resolve-authz-context.batch-equivalence.testkit.js';
+import { bindStaticSecurityCatalog, createStaticSecurityCatalog } from './__tests__/security-catalog.testkit.js';
 
 const POSITION: SecurityCatalogEntry = {
   type: 'position', name: 'finance_approver', source: 'registry', packageId: 'com.acme.crm',
@@ -82,5 +86,108 @@ describe('explain provenance off the per-cell sources', () => {
     expect(fieldAdjustment(provenance, ['sales_user'], 'project', 'budget'))
       .toEqual({ kind: 'cell_adjusted', permissionSet: 'sales_user', cell: 'readable', appValue: true });
     expect(fieldAdjustment(provenance, ['sales_user'], 'project', 'name')).toBeUndefined();
+  });
+});
+
+// ───────────────────────────────────────────────────────────────────────────
+// What the change TAKES: remaining[] and counts.stillAllowedByAnotherSource
+// ───────────────────────────────────────────────────────────────────────────
+
+/**
+ * `counts.stillAllowedByAnotherSource` is declared as "Holders who keep
+ * something the change takes from the changed source, through another
+ * source". A permission-set edit takes only the cells whose value it changes
+ * from granting to not granting — not every cell the edited set names — and a
+ * position that only gains a set takes nothing. A holder whose other set
+ * overlaps the edited set in a cell the edit leaves alone keeps nothing the
+ * change takes, so `remaining` names nothing for them and they are not counted.
+ */
+describe('computeAccessImpact: remaining and the count name only what the change takes', () => {
+  const ORG = 'org_impact';
+  const MEMBER = {
+    name: 'pin_member',
+    objects: { pin_project: { allowRead: true, allowEdit: true } },
+    fields: { 'pin_project.budget': { readable: true, editable: false } },
+  };
+  const definitions = {
+    permissions: [
+      MEMBER,
+      // Overlaps the edited set only in the cells the edit leaves alone.
+      { name: 'pin_reader', objects: { pin_project: { allowRead: true, allowEdit: true } } },
+      // Overlaps the edited set in the cell the edit takes.
+      { name: 'pin_finance', fields: { 'pin_project.budget': { readable: true, editable: false } } },
+      { name: 'pin_auditor', objects: { pin_project: { allowRead: true } } },
+    ],
+    positions: [
+      { name: 'pin_member_role', permissionSets: ['pin_member'] },
+      { name: 'pin_audit_role', permissionSets: [] },
+    ],
+  };
+  const people: Array<{ id: string; positions: string[]; direct: string[] }> = [
+    // Lose the budget read; nothing else gives it.
+    { id: 'u_plain_1', positions: ['pin_member_role'], direct: [] },
+    { id: 'u_plain_2', positions: ['pin_member_role'], direct: [] },
+    // Lose the budget read; their other set gives only cells the edit does not change.
+    { id: 'u_reader_1', positions: ['pin_member_role'], direct: ['pin_reader'] },
+    { id: 'u_reader_2', positions: ['pin_member_role'], direct: ['pin_reader'] },
+    // Keep the budget read through their own set: unchanged.
+    { id: 'u_finance', positions: ['pin_member_role'], direct: ['pin_finance'] },
+    // Gains the auditor set through a position; already reads projects through their own set.
+    { id: 'u_audit', positions: ['pin_audit_role'], direct: ['pin_reader'] },
+  ];
+
+  function engine() {
+    const byName = new Map(definitions.permissions.map((d) => [d.name, d] as const));
+    const ql = bindStaticSecurityCatalog(makeRecordingQl({
+      sys_user: people.map((p) => ({ id: p.id, name: p.id, email: `${p.id}@example.com` })),
+      sys_member: people.map((p) => ({ id: `m_${p.id}`, user_id: p.id, organization_id: ORG, role: 'member' })),
+      sys_user_position: people.flatMap((p) => p.positions.map((position) => ({ id: `up_${p.id}_${position}`, user_id: p.id, position, organization_id: ORG }))),
+      sys_position: [],
+      sys_position_permission_set: [],
+      sys_user_permission_set: people.flatMap((p) => p.direct.map((set) => ({ id: `ups_${p.id}_${set}`, user_id: p.id, permission_set: set, organization_id: ORG }))),
+      sys_permission_set: [],
+      sys_metadata_activation: [],
+    }), definitions);
+    const resolveSets = async (ctx: Record<string, any>) =>
+      (ctx.permissions as string[]).map((n) => byName.get(n)).filter((d) => d !== undefined);
+    return { ql, resolveSets };
+  }
+
+  it('a set edit: holders whose other set overlaps only the cells the edit leaves alone keep nothing it takes', async () => {
+    const { ql, resolveSets } = engine();
+    const after = { ...MEMBER, fields: { 'pin_project.budget': { readable: false, editable: false } } };
+    const answer = await computeAccessImpact({
+      ql, tenantId: ORG, resolveSets, limit: 50, offset: 0,
+      plan: { kind: 'permission_set', name: 'pin_member', packageId: null, before: MEMBER, after },
+    });
+    expect(answer.total).toBe(4);
+    expect(answer.counts).toEqual({ holders: 5, unchanged: 1, stillAllowedByAnotherSource: 1 });
+    const person = (id: string) => answer.people.find((p) => p.userId === id)!;
+    for (const id of ['u_reader_1', 'u_reader_2', 'u_plain_1']) {
+      expect(person(id).changed).toBe(true);
+      expect(person(id).lost.fields).toEqual([{ field: 'pin_project.budget', cells: ['readable'] }]);
+      expect(person(id).remaining).toEqual([]);
+    }
+    expect(person('u_finance').changed).toBe(false);
+    expect(person('u_finance').remaining).toEqual([{
+      permissionSet: 'pin_finance', source: { kind: 'direct' },
+      objects: [], fields: [{ field: 'pin_project.budget', cells: ['readable'] }], apps: [], systemPermissions: [],
+    }]);
+  });
+
+  it('a position that only gains a set takes nothing: no remaining, no count', async () => {
+    const { ql, resolveSets } = engine();
+    const reader = createStaticSecurityCatalog(definitions);
+    const position = (await reader.resolve('position', 'pin_audit_role'))!;
+    const answer = await computeAccessImpact({
+      ql, tenantId: ORG, resolveSets, limit: 50, offset: 0,
+      plan: {
+        kind: 'position_extension', position,
+        before: await positionGrantedSets(reader, position),
+        after: await proposedPositionGrantedSets(reader, position, { packageId: 'com.acme.custom', addSets: [{ name: 'pin_auditor' }] }),
+      },
+    });
+    expect(answer.counts).toEqual({ holders: 1, unchanged: 1, stillAllowedByAnotherSource: 0 });
+    expect(answer.people[0]).toMatchObject({ userId: 'u_audit', changed: false, remaining: [] });
   });
 });
