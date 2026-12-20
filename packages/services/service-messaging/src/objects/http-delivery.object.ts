@@ -178,7 +178,6 @@ export const HttpDelivery = ObjectSchema.create({
             required: false,
             readonly: true,
             deleteBehavior: 'set_null',
-            relatedListTitle: 'Recent deliveries',
             relatedListColumns: ['event', 'status', 'response_code', 'attempts', 'updated_at'],
             description:
                 'The webhook that sent this delivery. Empty for a flow call and for a webhook declared in code, '

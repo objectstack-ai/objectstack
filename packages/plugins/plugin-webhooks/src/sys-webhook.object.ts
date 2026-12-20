@@ -65,6 +65,16 @@ export const SysWebhook = ObjectSchema.create({
   nameField: 'name', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['name', 'object_name', 'url', 'active', 'updated_at'],
 
+  // [#40712] The webhook's own deliveries, newest first (the child's default
+  // list sort), through `sys_http_delivery.webhook_id`, the lookup the outbox
+  // writes on each delivery of a stored webhook. Its columns are the FK's
+  // `relatedListColumns`; the title is the parent's to say. `'*'` keeps every
+  // other list (the record's built-in tabs) after it, in default order.
+  relatedLists: [
+    { list: 'sys_http_delivery.webhook_id', label: 'Recent deliveries' },
+    '*',
+  ],
+
   // [#40711] "Send test" on a webhook's record: one test delivery to its URL
   // through the delivery queue, so an administrator can check the receiving
   // system before a real record change fires (item 1 of the ruling on #39526).

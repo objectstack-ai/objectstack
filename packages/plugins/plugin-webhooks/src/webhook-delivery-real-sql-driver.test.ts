@@ -551,5 +551,10 @@ describe('#40712 — the delivery lookup draws a recent-deliveries list on the w
         expect(field.relatedListColumns).toEqual(['event', 'status', 'response_code', 'attempts', 'updated_at']);
         for (const column of field.relatedListColumns) expect(Object.keys((HttpDelivery as any).fields)).toContain(column);
         expect((HttpDelivery as any).indexes).toContainEqual(expect.objectContaining({ fields: ['webhook_id'] }));
+        // The title is the parent's: the webhook names the list, ahead of the others.
+        expect((SysWebhook as any).relatedLists).toEqual([
+            { list: 'sys_http_delivery.webhook_id', label: 'Recent deliveries' },
+            '*',
+        ]);
     });
 });
