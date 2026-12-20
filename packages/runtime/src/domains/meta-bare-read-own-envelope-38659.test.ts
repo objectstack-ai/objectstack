@@ -995,7 +995,7 @@ describe('[#40496] every holder-set change after the hydration answers as a fres
 
 /**
  * [#40496] The sealed sibling types of `doc` (ADR-0131 D6): a package-less
- * stored `app`, `page` or `book` row hydrated while no package shipped its name is
+ * stored `app`, `page`, `dataset`, `book` or `mapping` row hydrated while no package shipped its name is
  * declined by the reads' own judgment once a package that ships the name is
  * installed, and served again once that package is uninstalled. Right after
  * each registry verb, every read naming no package (the plain read on the
@@ -1012,6 +1012,8 @@ describe.each([
     { type: 'app', name: 'shared_app', row: { name: 'shared_app', label: 'environment app' }, shipped: { apps: [{ name: 'shared_app', label: 'alpha app' }] } },
     { type: 'page', name: 'shared_page', row: { name: 'shared_page', label: 'environment page', type: 'app', regions: [] }, shipped: { pages: [{ name: 'shared_page', label: 'alpha page', type: 'app', regions: [] }] } },
     { type: 'book', name: 'shared_book', row: { name: 'shared_book', label: 'environment book', groups: [] }, shipped: { books: [{ name: 'shared_book', label: 'alpha book', groups: [] }] } },
+    { type: 'dataset', name: 'shared_dataset', row: { name: 'shared_dataset', label: 'environment dataset', object: 'sys_metadata', dimensions: [{ name: 'kind', label: 'Kind', field: 'type', type: 'string' }], measures: [] }, shipped: { datasets: [{ name: 'shared_dataset', label: 'alpha dataset', object: 'sys_metadata', dimensions: [{ name: 'kind', label: 'Kind', field: 'type', type: 'string' }], measures: [] }] } },
+    { type: 'mapping', name: 'shared_mapping', row: { name: 'shared_mapping', label: 'environment mapping', sourceFormat: 'csv', targetObject: 'sys_metadata', fieldMapping: [] }, shipped: { mappings: [{ name: 'shared_mapping', label: 'alpha mapping', sourceFormat: 'csv', targetObject: 'sys_metadata', fieldMapping: [] }] } },
 ])('[#40496] a package-less stored $type row across a late install, a disable, an enable and an uninstall of a package that ships its name', ({ type, name, row, shipped }) => {
     let booted: Booted | undefined;
 
