@@ -4014,6 +4014,30 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             }, 409);
         }
 
+        // 2·. [M3, contract review 7890281103] ⭐ ONE PACKAGE, ONE INSTALL
+        //     UNIT. An artifact that delivers a package another install unit
+        //     holds here (another ledger entry, as its own id or a member of
+        //     its artifact; local code; an unrecorded install) is refused
+        //     `409 MANIFEST_CONFLICT` before any write. Two units holding one
+        //     id would each keep a body of it, so an upgrade through either
+        //     would be compared with a version that may no longer be in force,
+        //     and its access upgrade record would land in one unit and be read
+        //     from the other.
+        const heldElsewhere = this.packagesHeldElsewhere(ctx, manifestId, converted);
+        if (heldElsewhere.length > 0) {
+            return c.json({
+                success: false,
+                error: {
+                    code: 'MANIFEST_CONFLICT',
+                    message: `Package '${manifestId}' cannot be installed: it delivers `
+                        + heldElsewhere.map((h) => `'${h.package}', which ${h.heldBy} holds`).join('; ')
+                        + '. A package is held by one install at a time. Install it through the install that holds it, '
+                        + 'or uninstall that one first. Nothing was installed or written.',
+                    details: { manifestId, heldElsewhere },
+                },
+            }, 409);
+        }
+
         // 2a. [#28039] The package's datasources are registered as code and
         //     connected in step 4b′, so a name another holder already owns —
         //     the host's `default`, a datasource created in Setup or another
@@ -4161,11 +4185,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //     above); under `single`, a `manage_metadata` holder.
         let accessUpgradeConfirmation: InstalledEntry['accessUpgradeConfirmation'];
         let accessAdjustments: AccessFinding[] | null | undefined;
-        // [M2] An artifact whose own id is new here can still deliver, in
-        // `packages[]`, a package an earlier install put here: that is an
-        // upgrade of it, and is checked as one (its baseline is the registry's
-        // record of it).
-        if (conflict === 'marketplace' || this.deliversInstalledMember(ctx, manifestId, converted)) {
+        if (conflict === 'marketplace') {
             const access = await this.evaluateAccessUpgradeGate(ctx, manifestId, converted, previousEntry, body, userId);
             if (access.refusal) return c.json(access.refusal.body, access.refusal.status);
             accessUpgradeConfirmation = access.confirmation;
@@ -7347,17 +7367,40 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
     };
 
     /**
-     * [M2, contract review 7889587738] Does the artifact deliver, as a member
-     * other than its own id, a package an earlier marketplace install holds
-     * here ({@link findConflict} answers `marketplace` for it)? Then the install
-     * upgrades that package, and the access upgrade check runs as for any
-     * re-install, whatever the artifact's own id.
+     * [M2/M3, contract reviews 7889587738 and 7890281103] Each package this
+     * artifact delivers (its own id and every `packages[]` member) that
+     * ANOTHER install unit holds here: another ledger entry (its own id, or an
+     * artifact that carries it as a member), this runtime's local code, or a
+     * registered package no ledger entry accounts for. A package id belongs to
+     * one install unit, so the access upgrade check always has one installed
+     * version to compare and the S32 record one entry to land in. The unit
+     * this artifact re-installs (its own ledger entry, with the members it
+     * stored) is not another. An unreadable `packages[]` names nothing here:
+     * the resolver's refusal at the steps before answers it.
      */
-    private deliversInstalledMember = (ctx: PluginContext, manifestId: string, converted: unknown): boolean => {
-        let bodies: Array<Record<string, unknown>>;
-        try { bodies = stackPackageBodies(converted); } catch { return true; /* unreadable: the check runs, and stops on it */ }
-        return bodies.some((member) => typeof member.id === 'string' && member.id !== manifestId
-            && this.findConflict(ctx, member.id) === 'marketplace');
+    private packagesHeldElsewhere = (
+        ctx: PluginContext,
+        manifestId: string,
+        converted: unknown,
+    ): Array<{ package: string; heldBy: string }> => {
+        let members: Array<Record<string, unknown>>;
+        try { members = stackPackageBodies(converted); } catch { return []; }
+        const delivered = [...new Set([manifestId, ...members.map((m) => m.id).filter((id): id is string => typeof id === 'string' && id !== '')])];
+        const memberIdsOf = (manifest: any): string[] => (Array.isArray(manifest?.packages) ? manifest.packages : [])
+            .map((m: any) => m?.manifest?.id).filter((id: unknown): id is string => typeof id === 'string');
+        const own = this.ledger.read(manifestId).entry;
+        const ownUnit = new Set<string>(own ? [manifestId, ...memberIdsOf(own.manifest)] : [manifestId]);
+        const others = this.ledger.list().entries.filter((e) => e?.manifestId !== manifestId);
+        const held: Array<{ package: string; heldBy: string }> = [];
+        for (const id of delivered) {
+            const carrier = others.find((e) => e.manifestId === id || memberIdsOf(e.manifest).includes(id));
+            if (carrier) { held.push({ package: id, heldBy: `the install of '${carrier.manifestId}'` }); continue; }
+            if (ownUnit.has(id)) continue;
+            const known = this.findConflict(ctx, id);
+            if (known === 'user-code') held.push({ package: id, heldBy: "this runtime's local code" });
+            else if (known === 'marketplace') held.push({ package: id, heldBy: 'an earlier install whose record this runtime no longer holds' });
+        }
+        return held;
     };
 
     /**

@@ -774,37 +774,42 @@ describe('[ADR-0168 D2] install-local reads every member\'s pair of a multi-pack
         ]);
     });
 
-    // [M2, contract review 7889587738] The member, installed on its own, arrives inside a suite whose id is new here.
+    // [M3, contract review 7890281103] One package, one install unit: an artifact that delivers a package
+    // another install holds is refused before any write, so no package has two installed bodies.
     const SUITE = 'com.acme.suite';
     const suite = (member: Row): Row => ({ id: SUITE, namespace: 'suite', version: '1.0.0', type: 'app', name: 'Suite', packages: [{ manifest: member }] });
 
-    it('[M2] an installed package delivered inside a new artifact is checked as an upgrade: its changed adjustment refuses 409', async () => {
+    it('[M3] a new artifact delivering a package installed on its own id is refused 409 MANIFEST_CONFLICT before any write, naming both', async () => {
         const { install, register, check } = await mountWithV1({ ledger: [], customerSets: [], memberPair }, { installed: memberBody('1.0.0', 'public_read') });
         const res = await install(makeC({ manifest: suite(memberBody('2.0.0', 'private')) }));
-        expect(res.status, JSON.stringify(res.payload).slice(0, 800)).toBe(409);
-        expect(check).toHaveBeenCalledTimes(1);
-        const asked = (res.payload.error.details.findings as Row[]).filter((f) => f.kind === 'access-adjustment');
-        expect(asked.map(ident)).toEqual([['in_force_wider_than_app', 'object_extension', MEMBER, 'helper_note', 'sharingModel']]);
+        expect(res.status).toBe(409);
+        expect(res.payload.error.code).toBe('MANIFEST_CONFLICT');
+        expect(res.payload.error.message).toBe(`Package '${SUITE}' cannot be installed: it delivers '${MEMBER}', which the install of `
+            + `'${MEMBER}' holds. A package is held by one install at a time. Install it through the install that holds it, `
+            + 'or uninstall that one first. Nothing was installed or written.');
+        expect(res.payload.error.details).toEqual({ manifestId: SUITE, heldElsewhere: [{ package: MEMBER, heldBy: `the install of '${MEMBER}'` }] });
+        expect(check).not.toHaveBeenCalled();
         expect(register).not.toHaveBeenCalled();
-        const ok = await install(makeC({ manifest: suite(memberBody('2.0.0', 'private')), confirmAccessUpgrade: res.payload.error.details.findingSet }));
-        expect(ok.status).toBe(200);
+        expect(new LocalManifestSource(dir).read(SUITE).entry).toBeNull();
     });
 
-    it('[M2] CONTROL: the same delivery leaving the member\'s app value unchanged installs, listed, no acknowledgement', async () => {
-        const { install, register, check } = await mountWithV1({ ledger: [], customerSets: [], memberPair }, { installed: memberBody('1.0.0', 'public_read') });
-        const res = await install(makeC({ manifest: suite(memberBody('2.0.0', 'public_read')) }));
-        expect(res.status, JSON.stringify(res.payload).slice(0, 800)).toBe(200);
-        expect(check).toHaveBeenCalledTimes(1);
-        expect(register).toHaveBeenCalledTimes(1);
-        expect((res.payload.data.accessAdjustments as Row[]).map((f) => (f.acknowledgement as Row | undefined)?.required ?? null)).toEqual([false, false]);
+    it('[M3] a package a bundle carries, installed again on its own id, is refused naming the bundle\'s install', async () => {
+        const v1 = bundle('1.0.0', memberBody('1.0.0', 'public_read'));
+        const { install, register } = await mountWithV1({ ledger: [], customerSets: [], memberPair }, { installed: v1 });
+        const res = await install(makeC({ manifest: memberBody('2.0.0', 'private') }));
+        expect(res.status).toBe(409);
+        expect(res.payload.error.code).toBe('MANIFEST_CONFLICT');
+        expect(res.payload.error.details.heldElsewhere).toEqual([{ package: MEMBER, heldBy: `the install of '${VENDOR}'` }]);
+        expect(register).not.toHaveBeenCalled();
+        expect(new LocalManifestSource(dir).read(MEMBER).entry).toBeNull();
     });
 
-    it('[M2] CONTROL: a new artifact delivering no installed package is a fresh install, unchecked', async () => {
-        const { install, check } = await mountWithV1({ ledger: [], customerSets: [] }, { installed: memberBody('1.0.0', 'public_read') });
+    it('[M3] CONTROL: a new artifact delivering no package another install holds installs', async () => {
+        const { install, register } = await mountWithV1({ ledger: [], customerSets: [] }, { installed: memberBody('1.0.0', 'public_read') });
         const other = { ...memberBody('1.0.0', 'public_read'), id: 'com.acme.other', namespace: 'other', objects: [], permissions: [], positions: [] };
         const res = await install(makeC({ manifest: suite(other) }));
         expect(res.status, JSON.stringify(res.payload).slice(0, 800)).toBe(200);
-        expect(check).not.toHaveBeenCalled();
+        expect(register).toHaveBeenCalledTimes(1);
     });
 
     it('S32: a set the upgrade adds to a member\'s adjusted position is recorded under that member, and its record answers', async () => {

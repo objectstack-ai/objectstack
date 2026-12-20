@@ -407,7 +407,7 @@ describe('[ADR-0168 D2] a multi-package artifact: the check reads every member\'
     expect(result.adjustments?.[0].acknowledgement?.required).toBe(false);
   });
 
-  it('[M2] an installed member arriving in an artifact whose own id is not installed: baselined on the registry, only the changed adjustment asked', async () => {
+  it('a member with no stored artifact body (the artifact id has no installed record): baselined on the registry, only the changed adjustment asked', async () => {
     const check = await bootBundle();
     const suite = { ...bundle('2.0.0', 'private'), id: 'com.acme.suite', name: 'Suite' };
     const result = await check.check({ packageId: 'com.acme.suite', manifest: suite });
@@ -419,21 +419,11 @@ describe('[ADR-0168 D2] a multi-package artifact: the check reads every member\'
     expect(rest).toEqual({ orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], absent: expect.any(Array) });
   });
 
-  it('[M2] CONTROL: the same artifact leaving the installed member\'s app value unchanged is clean', async () => {
+  it('CONTROL: the same reading with the member\'s app value unchanged is clean', async () => {
     const check = await bootBundle();
     const suite = { ...bundle('2.0.0', 'public_read'), id: 'com.acme.suite', name: 'Suite' };
     const result = await check.check({ packageId: 'com.acme.suite', manifest: suite });
     expect(result.outcome, JSON.stringify(result).slice(0, 1500)).toBe('clean');
-  });
-
-  it('[M2] a member installed on its own id since: the registry\'s record (the version in force) is its baseline, not the stored artifact\'s', async () => {
-    const check = await bootBundle(); // the registry holds the member at public_read
-    // The stored artifact still says private; against it the upgrade would read unchanged.
-    const result = await check.check({ packageId: VENDOR, manifest: bundle('2.0.0', 'private'), previousManifest: bundle('1.0.0', 'private') });
-    expect(result.outcome).toBe('findings');
-    if (result.outcome !== 'findings') return;
-    expect(result.findings.adjustments.map(shape)).toEqual([['in_force_wider_than_app', 'object_extension', MEMBER, 'u2h_note', 'sharingModel']]);
-    expect(result.findings.adjustments[0]).toMatchObject({ appValueBefore: 'public_read' });
   });
 
   it('[N7] a member the stored artifact lacks is baselined on the registry\'s record: unchanged there, clean', async () => {
