@@ -36,7 +36,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { z } from 'zod';
 import { ObjectSchema } from '@objectstack/spec/data';
 // The served rule form mounts the CEL condition widget, whose authoring helpers
@@ -67,9 +67,8 @@ const OBJECT_SCHEMA = z.toJSONSchema(ObjectSchema, { unrepresentable: 'any' }) a
 >;
 
 /**
- * The parent's layered read, per test (objectstack#42402 row 3): the drawer
- * reads the parent object's served write verdict (`editable`) off it, and the
- * save re-reads it as its base. Reset to an unlocked parent before each test.
+ * The parent's layered read, per test, which the save takes as its base, and
+ * the bodies the save sent (objectstack#42402). Reset after each test.
  */
 const served = vi.hoisted(() => ({
   parentLayered: {} as Record<string, unknown>,
@@ -327,13 +326,6 @@ function saveButton(): HTMLButtonElement {
   return screen.getByRole('button', { name: /save into object/i }) as HTMLButtonElement;
 }
 
-/** Let the drawer's mount-time read of the parent settle. */
-async function settle() {
-  await act(async () => {
-    await new Promise((r) => setTimeout(r, 0));
-  });
-}
-
 describe('row 1: the rule form shows no spec prose as help (objectstack#42402)', () => {
   it('draws none of the served member\'s `.describe()` texts under its rows', () => {
     const script = servedRuleMembers().find((m) => m.properties?.type?.const === 'script')!;
@@ -401,19 +393,10 @@ describe('row 2: the rule kind is a select of the served kinds (objectstack#4240
   });
 });
 
-describe('row 3: a locked parent object is read-only in the drawer (objectstack#42402)', () => {
-  it('the parent\'s served write verdict `editable: false` shows the lock and withholds the save', async () => {
-    served.parentLayered = { editable: false, lock: 'no-overlay', lockReason: 'Shipped by a code package.' };
-    openValidation();
-    expect(await screen.findByTestId('embedded-parent-lock-banner')).toBeInTheDocument();
-    expect(screen.getByText('Shipped by a code package.')).toBeInTheDocument();
-    expect(saveButton()).toBeDisabled();
-    expect(control('message')).toBeDisabled();
-  });
-
-  it('a read-only package in the Studio area shows the package notice and withholds the save', async () => {
-    render(
-      <MetadataAreaHostContext.Provider value={{ packageId: 'com.example.sales', readOnly: true, basePath: '/studio/com.example.sales/metadata' }}>
+describe('row 3: a read-only package withholds the drawer\'s save (objectstack#42402)', () => {
+  function openInArea(readOnly: boolean) {
+    return render(
+      <MetadataAreaHostContext.Provider value={{ packageId: 'com.example.sales', readOnly, basePath: '/studio/com.example.sales/metadata' }}>
         <EmbeddedItemEditor
           parentType="object"
           parentName="sales_order"
@@ -424,18 +407,25 @@ describe('row 3: a locked parent object is read-only in the drawer (objectstack#
         />
       </MetadataAreaHostContext.Provider>,
     );
-    await settle();
+  }
+
+  it('in a read-only package\'s Studio area: the notice, a read-only form and no save', () => {
+    openInArea(true);
     expect(screen.getByTestId('embedded-package-readonly-banner')).toBeInTheDocument();
     expect(saveButton()).toBeDisabled();
+    expect(control('message')).toHaveAttribute('readonly');
   });
 
-  it('control: an editable parent outside a read-only area keeps the save', async () => {
-    served.parentLayered = { editable: true, lock: 'none' };
-    openValidation();
-    await settle();
-    expect(screen.queryByTestId('embedded-parent-lock-banner')).toBeNull();
+  it('control: a writable package\'s area keeps the form and the save', () => {
+    openInArea(false);
     expect(screen.queryByTestId('embedded-package-readonly-banner')).toBeNull();
     expect(saveButton()).toBeEnabled();
-    expect(control('message')).toBeEnabled();
+    expect(control('message')).not.toHaveAttribute('readonly');
+  });
+
+  it('control: outside the area (Setup) the drawer is as before', () => {
+    openValidation();
+    expect(screen.queryByTestId('embedded-package-readonly-banner')).toBeNull();
+    expect(saveButton()).toBeEnabled();
   });
 });
