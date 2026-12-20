@@ -31,6 +31,7 @@ Skills-docs: follow-up #41416
 - **Studio.** The field form no longer offers the key (all 11 locales). The object form's `relatedLists` entries and field-group repeater carry the columns.
 - **Platform objects.** `sys_team_member`'s two lookups lose their columns; `sys_team` and `sys_user` declare them on their `relatedLists` entries instead. `sys_user`'s entry is written as the conversion writes it: the lists the user page draws before Teams are named ahead of it and `'*'` closes the list, so no tab of a page that derives the user's lists moves.
 - **Webhooks.** `sys_webhook`'s Recent deliveries list declares its columns (event, status, response code, attempts, last update) on its `relatedLists` entry, and the delivery's `webhook_id` lookup no longer carries them. The list shows the same columns.
+- **Served object schema.** A `relatedLists` entry's `columns` are read on the child object the entry names, as a placing field group's `tableColumns` are, so column names a caller can't read stay withheld, as before. Where the caller's access to the child can't be determined, the entry is served without `columns` and its tab shows the child's derived columns.
 - **Comments and tests only.** `@object-ui/plugin-detail`, `@object-ui/plugin-grid` and `@object-ui/types` change comments. `@objectstack/metadata-core`'s FLS classification and the SQL driver's column map keep the key, because a stored body may still carry it until it is converted.
 
 Fix: move the columns onto the parent:

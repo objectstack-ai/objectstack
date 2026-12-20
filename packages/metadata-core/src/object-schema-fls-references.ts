@@ -54,10 +54,14 @@
  * the child, failing closed when that set is unknown (see
  * {@link scrubPlacedTableKeys}). A key emptied that way is deleted, and the
  * table falls back to what the list's tab draws: the `columns` of the
- * parent's `relatedLists` entry (kept here, the child's own projection
- * governs them), else the child's derived columns. The relationship field
- * carries no columns key of its own since `relatedListColumns` retired in
- * @objectstack/spec 19.1.0 (#41415).
+ * parent's `relatedLists` entry, else the child's derived columns.
+ *
+ * A `relatedLists` entry's `columns` are judged the same way, on the child the
+ * entry's `list` names, failing closed (see {@link relatedListEntries}): since
+ * `relatedListColumns` retired from the relationship field in
+ * @objectstack/spec 19.1.0 (#41415), the parent's entry — and, folded onto it,
+ * an object extension's list placement — is where a list's columns are
+ * written, and column names a caller can't read stay withheld, as before.
  *
  * ## Fail-safe by construction
  *
@@ -548,7 +552,8 @@ const actionParams: EntryRead = (value, denied, scope) => (
  * under an `objectOverride` naming another object ({@link actionParamReadsDenied}),
  * and [#41414] each child field a placing field group's table keys read on the
  * child it places ({@link placedTableFields}, judged by
- * {@link scrubPlacedTableKeys}). The objects named here are the ones the caller
+ * {@link scrubPlacedTableKeys}), and [#41415] each child column a `relatedLists`
+ * object entry names ({@link relatedListEntries}). The objects named here are the ones the caller
  * is related on, and an unreadable read changes the served body, so it enters
  * the fingerprint. In document order, duplicates kept.
  */
@@ -564,6 +569,17 @@ export function objectOverrideReads(document: unknown): Array<{ object: string; 
             // fields: judged against the denied set, not related.
             if (child === undefined || child === rec.name) continue;
             for (const field of placedTableFields(group as Record<string, unknown>)) reads.push({ object: child, field });
+        }
+    }
+    if (Array.isArray(rec.relatedLists)) {
+        for (const entry of rec.relatedLists) {
+            if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+            const { columns } = entry as Record<string, unknown>;
+            const child = relatedListEntryChild(entry as Record<string, unknown>);
+            // A list of this object's own children reads this object's fields:
+            // judged against the denied set, not related.
+            if (child === undefined || child === rec.name || !Array.isArray(columns)) continue;
+            for (const name of columns) if (typeof name === 'string') reads.push({ object: child, field: fieldRoot(name) });
         }
     }
     if (!Array.isArray(rec.actions)) return reads;
@@ -767,14 +783,7 @@ function placedFormColumn(readable: (field: string) => boolean): Scrub {
  */
 function scrubPlacedTableKeys(group: Record<string, unknown>, denied: ReadonlySet<string>, scope: MaskScope): Record<string, unknown> {
     if (!PLACED_TABLE_KEYS.some((key) => group[key] !== undefined)) return group;
-    const child = placedChild(group.relatedList);
-    let readable: (field: string) => boolean;
-    if (child !== undefined && child === scope.objectName) {
-        readable = (field) => !denied.has(field);
-    } else {
-        const set = child === undefined ? undefined : scope.related.get(child);
-        readable = (field) => set?.has(field) === true;
-    }
+    const readable = childReadable(placedChild(group.relatedList), denied, scope);
     const scrubs: Readonly<Record<(typeof PLACED_TABLE_KEYS)[number], Scrub>> = {
         tableColumns: (value) => {
             if (!Array.isArray(value)) return REMOVE;
@@ -799,6 +808,58 @@ function scrubPlacedTableKeys(group: Record<string, unknown>, denied: ReadonlySe
     }
     return changed ? out : group;
 }
+
+/**
+ * Whether the caller reads a field of `child`, the object a list or a placing
+ * group names: a child that is this object reads the denied set; any other
+ * reads the caller's readable set on it ({@link MaskScope.related}), and a set
+ * that is unknown (undetermined, not related, or no child named) reads
+ * nothing: fail closed.
+ */
+function childReadable(child: string | undefined, denied: ReadonlySet<string>, scope: MaskScope): (field: string) => boolean {
+    if (child !== undefined && child === scope.objectName) return (field) => !denied.has(field);
+    const set = child === undefined ? undefined : scope.related.get(child);
+    return (field) => set?.has(field) === true;
+}
+
+/** The child object a `relatedLists` object entry names (`list`: a child, or `object.field`). */
+function relatedListEntryChild(entry: Record<string, unknown>): string | undefined {
+    return placedChild(entry.list);
+}
+
+/**
+ * [#41415] The `relatedLists` entries. A bare entry (a child, `object.field`,
+ * a built-in tab, `'*'`) names an object, never a field of this object, so it
+ * is served as written (#27069). An object entry's `columns` name fields of the
+ * CHILD its `list` names, so each is judged as a placing group's `tableColumns`
+ * is ({@link scrubPlacedTableKeys}): against the caller's readable set on that
+ * child, filtered out when unreadable, and the key deleted when the list is
+ * emptied or the child's set is unknown (fail closed). A deleted `columns`
+ * leaves the tab on the child's derived columns, which the child's own
+ * projection governs. Column names a caller can't read stay withheld, as they
+ * were while they lived on the child's relationship field. The entry's `label`
+ * is author text and is kept. Same reference when nothing changed.
+ */
+const relatedListEntries: Scrub = (value, denied, scope = NO_RELATED) => {
+    if (!Array.isArray(value)) return value;
+    let changed = false;
+    const out = value.map((entry) => {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
+        const rec = entry as Record<string, unknown>;
+        if (rec.columns === undefined) return entry;
+        const readable = childReadable(relatedListEntryChild(rec), denied, scope);
+        const columns = rec.columns;
+        const kept = Array.isArray(columns)
+            ? columns.filter((name) => typeof name === 'string' && readable(fieldRoot(name)))
+            : [];
+        if (Array.isArray(columns) && kept.length === columns.length) return entry;
+        changed = true;
+        if (kept.length > 0) return { ...rec, columns: kept };
+        const { columns: _dropped, ...rest } = rec;
+        return rest;
+    });
+    return changed ? out : value;
+};
 
 /** A `fieldGroups` entry: its keys by `table`, then its placed table keys judged on the child. */
 function fieldGroupEntry(table: Readonly<Record<string, Scrub>>): Scrub {
@@ -1096,11 +1157,12 @@ export const OBJECT_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
     // `object.field` for one of that child's FKs to this object, never a field
     // of this object, so nothing here is this object's to deny. Read as
     // unclassified it would over-mask an entry whose child shares a denied
-    // field's name. [#35899] An object entry's `columns` name fields of that
-    // CHILD, so they are kept like `lookupColumns`: the child's own projection
-    // governs them, and the list's rows are read through it. Its `label` is
-    // author text, and the built-in tab names (`sys_attachment`, …) name objects.
-    relatedLists: keep,
+    // field's name. [#35899 · #41415] An object entry's `columns` name fields
+    // of that CHILD: never judged against THIS object's denied set, but against
+    // the caller's readable set on the child, fail closed (`relatedListEntries`).
+    // Its `label` is author text, and the built-in tab names (`sys_attachment`,
+    // …) name objects.
+    relatedLists: relatedListEntries,
     // Expressions.
     titleFormat: expression,
     uiReadonlyWhen: objectHandLock,
