@@ -338,7 +338,7 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       'blocks.rows': { label: '分组' },
       'blocks.columns': { label: '列分组' },
       'blocks.values': { label: '指标' },
-      'blocks.runtimeFilter': { label: '运行时筛选' },
+      'blocks.runtimeFilter': { label: '运行时筛选', helpText: '在数据来源之上进一步缩小此分块显示的行。' },
       'blocks.order': { label: '排序' },
       // ⟨36373⟩ follows the English (objectstack#36838); the platform's zh-CN row is
       // the ledger-pinned rendering of the older render-time / AND sentence.
@@ -489,7 +489,7 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       'userFilters.fields.label': { label: '显示名称' },
       'userFilters.fields.type': { label: '类型' },
       'userFilters.fields.options': { label: '选项' },
-      'userFilters.fields.showCount': { label: '显示计数' },
+      'userFilters.fields.showCount': { label: '显示计数', helpText: '显示每个选项匹配的记录数。' },
       'userFilters.fields.defaultValues': { label: '默认值' },
       appearance: { label: '外观', helpText: 'allowedVisualizations：允许用户切换的渲染器' },
       'appearance.showDescription': { label: '显示描述', helpText: '显示视图的描述文字' },
@@ -664,7 +664,7 @@ export const ZH_CN_SPEC_FORMS: NonNullable<TranslationData['metadataForms']> = {
       'variables.source': { label: '写入组件', helpText: '写入该变量的组件（按 id 指定），如 element:record_picker' },
       regions: { label: '区域', helpText: '布局区域（header、main、sidebar、footer）及其组件' },
       'regions.name': { label: '区域' },
-      'regions.width': { label: '宽度' },
+      'regions.width': { label: '宽度', helpText: '区域的宽度。主区域只能为全宽。' },
       'regions.components': { label: '组件' },
       interfaceConfig: { label: 'Interface 配置', helpText: '页面本身就是视图：source 选择对象，columns/filterBy 直接在这里定义；appearance.allowedVisualizations 限定可用的渲染器（只有一项即锁定）；userActions 控制工具栏开关。' },
       'interfaceConfig.source': { label: '数据来源', helpText: '此页面读取数据的对象' },

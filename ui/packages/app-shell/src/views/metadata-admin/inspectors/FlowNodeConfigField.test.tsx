@@ -17,6 +17,10 @@ import { render, screen, cleanup } from '@testing-library/react';
 import { FlowNodeConfigField } from './FlowNodeConfigField';
 import { fieldsForNodeType, type FlowConfigField } from './flow-node-config';
 import type { ScopeGroup } from './useFlowScope';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 afterEach(cleanup);
 
@@ -51,7 +55,7 @@ describe('FlowNodeConfigField — expression validation gating', () => {
         scopeGroups={scope(['leadList'])}
       />,
     );
-    expect(screen.getByRole('alert').textContent).toContain('`leadList`');
+    expect(screen.getByRole('alert').textContent).toContain('“leadList”');
   });
 
   it('control: the bare name in scope is clean', () => {

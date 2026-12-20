@@ -972,13 +972,16 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Цвет"
       },
       "options.default": {
-        label: "По умолчанию"
+        label: "По умолчанию",
+        helpText: "Выбирает этот вариант в новых записях."
       },
       "options.visibleWhen": {
-        label: "Видимо, когда"
+        label: "Видимо, когда",
+        helpText: "Предлагает вариант, только пока условие истинно; иначе сохранение с ним отклоняется."
       },
       "options.kind": {
-        label: "Тип"
+        label: "Тип",
+        helpText: "Категория жизненного цикла (только для выбора одного значения / переключателя): шаг на пути, успешное завершение или неуспешное завершение. Обязательна для каждого варианта поля стадии."
       },
       reference: {
         label: "Ссылка",
@@ -1485,7 +1488,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Перенос текста"
       },
       "columns.type": {
-        label: "Тип отрисовщика"
+        label: "Тип отрисовщика",
+        helpText: "Показывает значение как другой тип, например валюту или дату."
       },
       "columns.pinned": {
         label: "Закреплён",
@@ -1496,6 +1500,7 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "columns.summary": {
         label: "Сводка",
+        helpText: "Итог под столбцом, например сумма или среднее.",
         options: {
           none: "Нет",
           count: "Количество",
@@ -1513,7 +1518,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "columns.prefix": {
-        label: "Префикс"
+        label: "Префикс",
+        helpText: "Другое поле, показываемое перед значением в ячейке."
       },
       "columns.prefix.field": {
         label: "Поле",
@@ -1528,10 +1534,12 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "columns.link": {
-        label: "Основная ссылка"
+        label: "Основная ссылка",
+        helpText: "Делает этот столбец ссылкой, открывающей запись."
       },
       "columns.action": {
-        label: "Действие по щелчку"
+        label: "Действие по щелчку",
+        helpText: "Действие при щелчке по ячейке этого столбца."
       },
       filter: {
         label: "Фильтр",
@@ -1626,7 +1634,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Варианты фильтра"
       },
       "userFilters.fields.showCount": {
-        label: "Показывать количество"
+        label: "Показывать количество",
+        helpText: "Показывает, сколько записей подходит под каждый вариант."
       },
       "userFilters.fields.defaultValues": {
         label: "Значения по умолчанию"
@@ -1843,7 +1852,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Область"
       },
       "regions.width": {
-        label: "Ширина"
+        label: "Ширина",
+        helpText: "Ширина области. Основная область может быть только во всю ширину."
       },
       "regions.components": {
         label: "Компоненты"
@@ -2011,7 +2021,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Метка"
       },
       "header.actions.actionUrl": {
-        label: "URL действия"
+        label: "URL действия",
+        helpText: "Веб-адрес или путь в приложении, начинающийся с /, который открывает кнопка."
       },
       "header.actions.actionType": {
         label: "Тип действия"
@@ -2042,16 +2053,20 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Цветовой вариант"
       },
       "widgets.requiresObject": {
-        label: "Требует объект"
+        label: "Требует объект",
+        helpText: "Скрывает виджет, если указанный объект не установлен. Не проверяет, может ли зритель его читать."
       },
       "widgets.requiresService": {
-        label: "Требует сервис"
+        label: "Требует сервис",
+        helpText: "Скрывает виджет, если указанная служба платформы не запущена."
       },
       "widgets.filter": {
-        label: "Фильтр"
+        label: "Фильтр",
+        helpText: "Сужает записи, которые показывает виджет, поверх его набора данных."
       },
       "widgets.compareTo": {
-        label: "Сравнить с"
+        label: "Сравнить с",
+        helpText: "Сравнивает каждое значение с более ранним периодом, например с прошлым месяцем."
       },
       "widgets.dataset": {
         label: "Набор данных"
@@ -2069,10 +2084,12 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Параметры виджета"
       },
       "widgets.filterBindings": {
-        label: "Привязки фильтров"
+        label: "Привязки фильтров",
+        helpText: "Для каждого фильтра панели — поле этого виджета, которое он фильтрует, или «выкл.», чтобы игнорировать фильтр."
       },
       "widgets.suppressWarnings": {
-        label: "Подавлять предупреждения"
+        label: "Подавлять предупреждения",
+        helpText: "Результаты проверок (по ID правила), о которых не сообщать для этого виджета."
       },
       dateRange: {
         label: "Диапазон дат",
@@ -2114,13 +2131,15 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Фильтры, которыми пользователи могут сузить сразу все виджеты или только выбранные вами."
       },
       "globalFilters.name": {
-        label: "Имя"
+        label: "Имя",
+        helpText: "Имя, по которому виджеты привязываются к фильтру. Оставьте пустым, чтобы использовать имя поля."
       },
       "globalFilters.field": {
         label: "Поле"
       },
       "globalFilters.object": {
-        label: "Объект"
+        label: "Объект",
+        helpText: "Объект, переводы которого дают названия полю фильтра и его вариантам."
       },
       "globalFilters.label": {
         label: "Метка"
@@ -2132,16 +2151,19 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Варианты фильтра"
       },
       "globalFilters.optionsFrom": {
-        label: "Варианты из"
+        label: "Варианты из",
+        helpText: "Загружает варианты из записей объекта вместо фиксированного списка."
       },
       "globalFilters.defaultValue": {
         label: "Значение по умолчанию"
       },
       "globalFilters.scope": {
-        label: "Область доступа"
+        label: "Область доступа",
+        helpText: "Применяет фильтр ко всем виджетам панели или только к перечисленным."
       },
       "globalFilters.targetWidgets": {
-        label: "Целевые виджеты"
+        label: "Целевые виджеты",
+        helpText: "Виджеты, к которым применяется фильтр (по ID виджета), когда область — «виджет»."
       },
       requiredPermissions: {
         label: "Required Permissions",
@@ -2686,10 +2708,12 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Имя"
       },
       "params.field": {
-        label: "Поле"
+        label: "Поле",
+        helpText: "Берёт это поле ввода из поля объекта: подпись, тип и варианты берутся из этого поля."
       },
       "params.objectOverride": {
-        label: "Переопределение объекта"
+        label: "Переопределение объекта",
+        helpText: "Объект, которому принадлежит поле выше, если это не объект самого действия."
       },
       "params.label": {
         label: "Метка"
@@ -2698,7 +2722,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Тип параметра"
       },
       "params.widget": {
-        label: "Элемент ввода"
+        label: "Элемент ввода",
+        helpText: "Показывает это поле другим зарегистрированным элементом, например выбором набора разрешений для текстового параметра. Тип не меняется."
       },
       "params.required": {
         label: "Обязательный"
@@ -2719,25 +2744,31 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Множественный выбор"
       },
       "params.accept": {
-        label: "Допустимые типы"
+        label: "Допустимые типы",
+        helpText: "Типы файлов для загрузки: MIME-типы или расширения (например, image/png, .pdf). Только для параметров файла и изображения."
       },
       "params.maxSize": {
-        label: "Максимальный размер (байт)"
+        label: "Максимальный размер (байт)",
+        helpText: "Наибольший размер загружаемого файла в байтах. Только для параметров файла и изображения."
       },
       "params.reference": {
-        label: "Связанный объект"
+        label: "Связанный объект",
+        helpText: "Объект, из которого параметр-ссылка выбирает запись."
       },
       "params.defaultFromRow": {
-        label: "По умолчанию из строки"
+        label: "По умолчанию из строки",
+        helpText: "Заполняет это поле значением того же поля записи, для которой выполняется действие."
       },
       "params.carryOver": {
-        label: "Переносить"
+        label: "Переносить",
+        helpText: "Отправляет значение записи как есть: только для чтения, не редактируется, отправляется всегда. Требует «По умолчанию из строки»."
       },
       "params.visible": {
         label: "Видимо, когда"
       },
       "params.requiresFeature": {
-        label: "Требует функцию"
+        label: "Требует функцию",
+        helpText: "Показывает это поле, только когда указанная функция входа включена."
       },
       operation: {
         label: "Операция",
@@ -2971,7 +3002,8 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Значения"
       },
       "blocks.runtimeFilter": {
-        label: "Фильтр при выполнении"
+        label: "Фильтр при выполнении",
+        helpText: "Сужает строки, которые показывает блок, поверх его источника данных."
       },
       "blocks.order": {
         label: "Порядок"
@@ -3100,10 +3132,12 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Тип измерения"
       },
       "dimensions.dateGranularity": {
-        label: "Гранулярность дат"
+        label: "Гранулярность дат",
+        helpText: "Для поля даты: период группировки строк, например день, месяц или год."
       },
       "dimensions.nullLabel": {
-        label: "Метка для пустых значений"
+        label: "Метка для пустых значений",
+        helpText: "Название группы записей без значения здесь."
       },
       "dimensions.synonyms": {
         label: "Синонимы",
@@ -3130,22 +3164,27 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Поле"
       },
       "measures.filter": {
-        label: "Фильтр"
+        label: "Фильтр",
+        helpText: "Учитывает только записи, подходящие под этот фильтр."
       },
       "measures.format": {
-        label: "Формат"
+        label: "Формат",
+        helpText: "Формат числа, например 0,0.00 или 0.0%. Сумма берёт символ из «Валюты»."
       },
       "measures.currency": {
         label: "Валюта"
       },
       "measures.polarity": {
-        label: "Полярность"
+        label: "Полярность",
+        helpText: "Рост — хорошая новость (зелёный), плохая (красный) или ни то ни другое."
       },
       "measures.derived": {
-        label: "Производная от"
+        label: "Производная от",
+        helpText: "Объединяет другие показатели этого набора данных, например отношение двух, вместо агрегирования поля."
       },
       "measures.duration": {
-        label: "Длительность"
+        label: "Длительность",
+        helpText: "Измеряет время между двумя полями даты и времени каждой записи."
       },
       "measures.synonyms": {
         label: "Синонимы",
@@ -3213,16 +3252,19 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Положение на холсте"
       },
       "nodes.timeoutMs": {
-        label: "Тайм-аут (мс)"
+        label: "Тайм-аут (мс)",
+        helpText: "Останавливает шаг, если он выполняется дольше указанного числа миллисекунд."
       },
       "nodes.inputSchema": {
         label: "Схема ввода"
       },
       "nodes.waitEventConfig": {
-        label: "Ожидаемое событие"
+        label: "Ожидаемое событие",
+        helpText: "Что возобновляет шаг ожидания: событие или таймер. Обязательно для шага ожидания."
       },
       "nodes.boundaryConfig": {
-        label: "Граничное событие"
+        label: "Граничное событие",
+        helpText: "Шаг, за которым следит событие, и что его запускает. Обязательно для граничного события."
       },
       edges: {
         label: "Связи",
@@ -3238,16 +3280,19 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "В узел"
       },
       "edges.condition": {
-        label: "Условие связи"
+        label: "Условие связи",
+        helpText: "Переход по этому пути только при истинном условии."
       },
       "edges.type": {
-        label: "Тип соединения"
+        label: "Тип соединения",
+        helpText: "Обычный путь, путь ошибки, условный путь или возврат к более раннему шагу."
       },
       "edges.label": {
         label: "Метка"
       },
       "edges.isDefault": {
-        label: "Путь по умолчанию"
+        label: "Путь по умолчанию",
+        helpText: "Переход по этому пути, только если ни один условный путь того же шага не подошёл."
       },
       variables: {
         label: "Переменные",
@@ -3260,16 +3305,20 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Тип переменной"
       },
       "variables.isInput": {
-        label: "Вход"
+        label: "Вход",
+        helpText: "Вызывающий может передать значение этой переменной при запуске потока."
       },
       "variables.isOutput": {
-        label: "Выход"
+        label: "Выход",
+        helpText: "Поток возвращает значение этой переменной по завершении."
       },
       "variables.defaultValue": {
-        label: "Значение по умолчанию"
+        label: "Значение по умолчанию",
+        helpText: "Значение, если поток запущен без значения этой переменной."
       },
       "variables.objectName": {
-        label: "Объект записи"
+        label: "Объект записи",
+        helpText: "Делает этот вход записью: значение — ID одной записи этого объекта. Только для входов."
       },
       status: {
         label: "Статус",

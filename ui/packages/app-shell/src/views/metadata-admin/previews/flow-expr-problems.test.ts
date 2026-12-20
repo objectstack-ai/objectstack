@@ -37,7 +37,7 @@ describe('flowExpressionProblems', () => {
     const warn = ps.find((p) => p.level === 'warning');
     expect(warn).toBeDefined();
     expect(warn!.target).toEqual({ kind: 'node', nodeId: 'd' });
-    expect(warn!.message).toMatch(/did you mean `lead_score`/);
+    expect(warn!.message).toMatch(/did you mean “lead_score”/);
   });
 
   it('does NOT flag bare trigger fields on the START node (skipped)', () => {
@@ -176,7 +176,7 @@ describe("a screen field's visibleWhen is judged over the screen's declared fiel
     expect(ps).toHaveLength(1);
     expect(ps[0]).toMatchObject({ level: 'warning', target: { kind: 'node', nodeId: 'review' } });
     expect(ps[0].message).toMatch(/^Note: /);
-    expect(ps[0].message).toMatch(/`needsApproval` is not a field on this screen/);
+    expect(ps[0].message).toMatch(/“needsApproval” is not a field on this screen/);
   });
 
   it('a {var} brace in the column is still the brace error, ahead of the scope', () => {
@@ -195,7 +195,7 @@ describe("a screen field's visibleWhen is judged over the screen's declared fiel
     const ps = flowExpressionProblems(draft(undefined, [unknown], [{ source: 'review', target: 'd' }]));
     expect(ps).toHaveLength(1);
     expect(ps[0]).toMatchObject({ level: 'warning', target: { kind: 'node', nodeId: 'd' } });
-    expect(ps[0].message).toMatch(/did you mean `needsApproval`/);
+    expect(ps[0].message).toMatch(/did you mean “needsApproval”/);
   });
 });
 

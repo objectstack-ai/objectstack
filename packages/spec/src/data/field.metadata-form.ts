@@ -194,9 +194,9 @@ export const fieldForm = defineMetadataForm({
             { field: 'value', label: 'Value' },
             { field: 'description', label: 'Description' },
             { field: 'color', label: 'Color' },
-            { field: 'default', label: 'Default' },
-            { field: 'visibleWhen', label: 'Visible When' },
-            { field: 'kind', label: 'Kind' },
+            { field: 'default', label: 'Default', helpText: 'Select this option on new records.' },
+            { field: 'visibleWhen', label: 'Visible When', helpText: 'Offer this option only while the condition is true; a save that picks it otherwise is refused.' },
+            { field: 'kind', label: 'Kind', helpText: 'Lifecycle category (single-value select / radio only): a step on the way, the successful end, or the unsuccessful end. Required on every option of the stage field.' },
           ],
         },
         // Reference field options

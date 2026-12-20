@@ -117,3 +117,31 @@ describe('studio namespace — language resolution', () => {
     expect(studioString('designer.no.such.key', 'de')).toBeUndefined();
   });
 });
+
+/**
+ * objectstack#41613 — no value carries markdown backticks. Every surface that
+ * shows a studio string renders it as text, so a code span written as
+ * backticks reaches the screen as literal backtick characters. Name a code
+ * token in quotes, or leave a `{hole}` the surface fills with a code chip
+ * (`withNodes`). No value needs one today; an exception would be listed here
+ * by key, with the surface that renders markdown.
+ */
+describe('studio namespace — no markdown backticks in a value (objectstack#41613)', () => {
+  const RENDERS_MARKDOWN: ReadonlySet<string> = new Set();
+  const withBacktick = (catalogue: Record<string, string>) =>
+    Object.entries(catalogue)
+      .filter(([key, value]) => value.includes('`') && !RENDERS_MARKDOWN.has(key))
+      .map(([key]) => key);
+
+  it('control: the check finds a backtick', () => {
+    expect(withBacktick({ 'x.y': 'requires the `manage_metadata` capability' })).toEqual(['x.y']);
+  });
+
+  it('en', () => {
+    expect(withBacktick(STUDIO_EN as Record<string, string>)).toEqual([]);
+  });
+
+  it('zh', () => {
+    expect(withBacktick(STUDIO_ZH as Record<string, string>)).toEqual([]);
+  });
+});

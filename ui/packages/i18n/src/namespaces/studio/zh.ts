@@ -203,7 +203,7 @@ const STUDIO_ZH: Record<string, string> = {
   // 由代码包提供的权限集。
   'perm.readOnly.walled': '只读（此目录由平台运营方定义）',
   // objectui#13011 — 见 EN 表同键注释。
-  'perm.readOnly.capability': '只读（需要 `manage_metadata` 能力）',
+  'perm.readOnly.capability': '只读（需要「管理元数据」权限）',
   'perm.readOnly.artifact': '只读（该权限集由代码包提供）',
   // objectui#5987 — 见 EN 表同键注释：裁定的路径（新建类似）放在最前。
   'perm.readOnly.artifact.hint':
@@ -342,11 +342,11 @@ const STUDIO_ZH: Record<string, string> = {
   'designer.field.picklistOwnValues': '以上是选项列表自身的取值；其他软件包或您的定制包为它追加的取值同样可选。',
   'designer.field.optMalformed': '此选项无法在这里编辑',
   'designer.field.optMalformed.notAnObject': '它不是一个选项对象。',
-  'designer.field.optMalformed.valueNotText': '它的 `value` 缺失或不是文本。',
-  'designer.field.optMalformed.valueEmpty': '它的 `value` 为空。',
-  'designer.field.optMalformed.labelNotText': '它的 `label` 不是文本。',
-  'designer.field.optMalformed.colorNotText': '它的 `color` 不是文本。',
-  'designer.field.optMalformed.kindNotValid': '它的 `kind` 不是 open、won 或 lost。',
+  'designer.field.optMalformed.valueNotText': '它的“value”缺失或不是文本。',
+  'designer.field.optMalformed.valueEmpty': '它的“value”为空。',
+  'designer.field.optMalformed.labelNotText': '它的“label”不是文本。',
+  'designer.field.optMalformed.colorNotText': '它的“color”不是文本。',
+  'designer.field.optMalformed.kindNotValid': '它的“kind”不是 open、won 或 lost。',
   'designer.field.optMalformedHint': '它按原样保留。请在 JSON 源码中修复,或在此处删除。',
   'designer.field.addValue': '添加选项',
   'designer.field.optValue': '值',
@@ -1187,7 +1187,7 @@ const STUDIO_ZH: Record<string, string> = {
   // are zh-only on purpose: the en text is the producer's own and is read
   // through `tOptional`.
   'engine.edit.capabilityReadOnly':
-    '您的账号只能查看：修改此条目需要 `manage_metadata` 能力，该能力由平台管理员持有。',
+    '您的账号只能查看：修改此条目需要「管理元数据」权限，该权限由平台管理员持有。',
   'engine.edit.save': '保存',
   'engine.edit.publish': '发布',
   'engine.edit.publishBlockedDirty': '请先保存再发布。',
@@ -1741,7 +1741,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.form.skillRefusedHint.not-found': '本环境中没有这个技能。请先创建或发布它，或把它从列表中移除。',
   'engine.form.skillRefusedHint.inactive': '这个技能在智能体所属的应用中已停用（不属于任何应用的智能体，则是在本环境中停用），AI 智能体运行时会失败。请重新启用它，或把它移除。',
   'engine.form.skillRefusedHint.outside-closure': '本应用用不到这个技能：它不在本应用、本应用依赖的应用或内置技能里。如果它来自另一个应用，请让本应用依赖那个应用；否则请改选本应用能用的技能。',
-  'engine.form.skillRefusedHint.ambiguous-in-closure': '本应用能用的范围里有不止一个同名技能，运行时无法确定用哪一个。请只保留一个，或改选其他技能。',
+  'engine.form.skillRefusedHint.ambiguous-in-closure': '智能体能用的范围里有不止一个同名技能（即它所属的应用及该应用依赖的应用；不属于任何应用的智能体，则是本环境），运行时无法确定用哪一个。请只保留一个，或改选其他技能。',
   'engine.form.skillRefusedHint.wrong-surface': '这个技能只用于搭建应用，AI 智能体只能使用问答类技能。请改选其他技能。',
   'engine.form.skillRefusedHint.unreadable': '暂时读不到应用列表，无法确认这个技能能否使用。请稍后刷新页面再试。',
   'engine.form.addCapabilityPlain': '添加能力',
@@ -3330,7 +3330,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.appPreview.homeNone': '首页：尚无可生成路由的导航项',
   'engine.appPreview.empty': '没有顶层导航项。在“表单”标签页中添加 {navigation} 条目，即可填充应用的导航。',
   'engine.appPreview.unnamed': '（未命名）',
-  'engine.appPreview.noTypeTitle': '每个导航项都需要 `type` 判别字段 —— 此条目将在保存时被拒绝。',
+  'engine.appPreview.noTypeTitle': '每个导航项都需要类型 —— 此条目将在保存时被拒绝。',
   'engine.appPreview.noType': '无类型',
   'engine.appPreview.areas': '区域',
   'engine.emailTemplatePreview.empty': '在“表单”标签页中填写主题 / 正文，即可查看预览。',
@@ -3432,7 +3432,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.picklistPreview.addedByPair': '在您的定制包 {package} 中追加',
   'engine.objectPreview.renderFailed': '无法渲染表单设计器。请检查“表单”标签页。',
   'engine.datasetPreview.pickObject': '选择一个基础对象',
-  'engine.datasetPreview.pickObjectHint': '设置数据集的 `object`，即可用实时数据预览它。',
+  'engine.datasetPreview.pickObjectHint': '设置数据集的对象，即可用实时数据预览它。',
   'engine.datasetPreview.addMeasure': '添加一个度量',
   'engine.datasetPreview.addMeasureHint': '数据集至少需要一个度量（例如 revenue = sum(amount)）才能预览。',
   'engine.datasetPreview.run': '运行预览',
@@ -3447,7 +3447,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.datasetPreview.noRowsHint': '数据集在当前范围内没有返回任何数据行。',
   'engine.datasetPreview.chartFailed': '无法为此结果渲染图表 —— 下方表格仍会显示数据。',
   'engine.datasetPreview.ratioAxis': '比率度量（{measures}）使用右侧坐标轴。',
-  'engine.viewPreview.schemaFailed': '该视图的 `type` 可能尚未注册，或缺少必填字段。',
+  'engine.viewPreview.schemaFailed': '该视图的类型可能尚未注册，或缺少必填字段。',
   'engine.viewPreview.noObject': '此视图尚未绑定对象。请在右侧面板中设置绑定的 {object}，以获取实时数据和字段选项。',
   'engine.viewPreview.listFailed': '视图引用了无法解析的对象或字段。',
   'engine.viewPreview.listHeldForColumns': '列表预览已暂停：只要有列引用了对象中不存在的字段，服务器就会拒绝它的查询。修正或移除上方的列后即可预览列表。',
@@ -3475,11 +3475,11 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.validationPreview.noMessage': '未设置消息',
   'engine.validationPreview.tags': '标签',
   'engine.validationPreview.removed.unique':
-    '唯一性是唯一索引（INDEX），不是校验规则：请在对象上声明为 `indexes: [{ fields: [...], unique: \'organization\' }]`（每个组织一个持有者），或用 `unique: \'global\'` 表示整个安装唯一（或在字段上设置 `unique: true`）。先 SELECT 再 INSERT 的规则天生存在竞态（TOCTOU）；数据库约束则不会。',
+    '唯一性是唯一索引（INDEX），不是校验规则：请在对象上声明为 {orgIndex}（每个组织一个持有者），或用 {globalIndex} 表示整个安装唯一（或在字段上设置 {fieldUnique}）。先 SELECT 再 INSERT 的规则天生存在竞态（TOCTOU）；数据库约束则不会。',
   'engine.validationPreview.removed.async':
     '远程/异步校验属于表单层的职责 —— 放在服务端写入路径上会带来 SSRF 与延迟风险。请把它留在表单中，或用唯一索引或生命周期钩子来强制其背后的约束。',
   'engine.validationPreview.removed.custom':
-    '任意校验代码应放在 `beforeInsert` / `beforeUpdate` 生命周期钩子中 —— 那是有类型、受支持的扩展点。',
+    '任意校验代码应放在 {beforeInsert} / {beforeUpdate} 生命周期钩子中 —— 那是有类型、受支持的扩展点。',
   'engine.validationPreview.notARule': '不是校验规则',
   'engine.validationPreview.removedType': '{type} 已从 ValidationRuleSchema 中移除 —— 此规则无法保存。',
   'engine.validationPreview.condition': '条件',
@@ -4288,14 +4288,14 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.catalog.deactivate.countFailed': '无法读取持有此权限的用户数：{message}',
   'engine.catalog.deactivate.confirm': '停用',
   'engine.catalog.readOnly.single':
-    '您的账号只能查看。{type}由平台管理员定义（需要 `manage_metadata` 能力）；您的组织负责分配。',
+    '您的账号只能查看。{type}由平台管理员定义（需要「管理元数据」权限）；您的组织负责分配。',
   'engine.catalog.readOnly.walled':
     '组织管理员只能查看。此部署中由平台运营方在应用搭建中为所有组织定义{type}；您的组织负责分配。',
   'engine.catalog.declaredOnly.hint.sharing_rule':
     '这些共享规则由已安装的软件包声明，只读。可以停用某条规则，或将其克隆为您组织自己的规则。您组织编写的规则在「组织规则」页面中。',
   'engine.catalog.declaredOnly.authoredLink.sharing_rule': '组织规则',
   'engine.catalog.declaredOnly.switchReadOnly':
-    '您的账号只能查看：启用或停用已声明的条目需要 `manage_metadata` 能力。',
+    '您的账号只能查看：启用或停用已声明的条目需要「管理元数据」权限。',
   'engine.sharingRule.clone.action': '克隆',
   'engine.sharingRule.clone.title': '克隆共享规则',
   'engine.sharingRule.clone.body':
@@ -4650,7 +4650,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.docPreview.sourcePlaceholder': '# 标题\n\n在此编写 Markdown…',
   'engine.celLint.invalidCel': '这个表达式无法按原样计算：有内容缺失、多余、位置不对，或与旁边的值不匹配。下方的 ^ 标记指出了出问题的位置。',
   'engine.celLint.notTheRow':
-    '`{identifier}` 在此处不是记录行：行条件只把记录绑定为 `{canonical}`，别无其他。CEL 作用域词汇仍接受 `{identifier}`，所以这里不会阻止保存，但运行时表达式会以 `Unknown variable: {identifier}` 报错，规则永远不会触发。请改为以 `{canonical}` 为根引用。',
+    '“{identifier}” 在此处不是记录行：行条件只把记录绑定为 “{canonical}”，别无其他。CEL 作用域词汇仍接受 “{identifier}”，所以这里不会阻止保存，但运行时表达式会以 “Unknown variable: {identifier}” 报错，规则永远不会触发。请改为以 “{canonical}” 为根引用。',
   'engine.pageBlockCanvas.renderFailed': '“{type}” 无法以当前配置渲染 —— 请检查它的属性。',
   'engine.pageBlockCanvas.itemN': '第 {n} 项',
   'engine.pageBlockCanvas.body': '主体',
@@ -4751,18 +4751,18 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.flowValidate.nodeUnreachable': '节点 “{name}”（{id}）从入口不可达。',
   'engine.flowValidate.cycleDetected': '检测到环({cycle})。将闭合该环的连线标记为回边(连接类型 → 回边)以声明这是有意的退回 / 返工环。',
   // 未知引用(作用域)告警(flow-ref-check)—— 问题面板 + 表达式字段内联提示。
-  'engine.flowRef.unknownWithSuggestion': '未知引用 `{token}` —— 是否想用 `{suggestion}`?',
-  'engine.flowRef.notInScope': '`{token}` 在当前步骤的作用域中不是有效引用。',
+  'engine.flowRef.unknownWithSuggestion': '未知引用 “{token}” —— 是否想用 “{suggestion}”?',
+  'engine.flowRef.notInScope': '“{token}” 在当前步骤的作用域中不是有效引用。',
   'engine.flowRef.notInScopeMulti': '不在作用域内:{tokens}。',
-  'engine.flowRef.notAScreenField': '`{token}` 不是此页面上的字段',
-  'engine.flowRef.notAScreenFieldWithSuggestion': '`{token}` 不是此页面上的字段(是否想用 `{suggestion}`?)',
-  'engine.flowExpr.templateDialect': '此处应为文本模板，但得到的是 `{dialect}` 表达式。',
-  'engine.flowExpr.singleBraceTemplate': '单花括号 `{{ref}}` 不是有效的模板占位 —— 请使用双花括号：`{{ {ref} }}`。',
-  'engine.flowExpr.celDialect': '此处应为 CEL 表达式，但得到的是 `{dialect}` 方言。',
+  'engine.flowRef.notAScreenField': '“{token}” 不是此页面上的字段',
+  'engine.flowRef.notAScreenFieldWithSuggestion': '“{token}” 不是此页面上的字段(是否想用 “{suggestion}”?)',
+  'engine.flowExpr.templateDialect': '此处应为文本模板，但得到的是 “{dialect}” 表达式。',
+  'engine.flowExpr.singleBraceTemplate': '单花括号 “{{ref}}” 不是有效的模板占位 —— 请使用双花括号：“{{ {ref} }}”。',
+  'engine.flowExpr.celDialect': '此处应为 CEL 表达式，但得到的是 “{dialect}” 方言。',
   'engine.flowExpr.braceInCondition':
-    '条件中似乎用了模板花括号 `{{ref}}` —— `{…}` 会被解析为 CEL 映射字面量而失败。请直接写引用本身，例如 `{ref}`。条件是裸 CEL（例如 `record.rating >= 4`）。',
-  'engine.flowExpr.unbalancedParens': '`{source}` 中的圆括号不配对。',
-  'engine.flowExpr.unbalancedBrackets': '`{source}` 中的方括号不配对。',
+    '条件中似乎用了模板花括号 “{{ref}}” —— “{…}” 会被解析为 CEL 映射字面量而失败。请直接写引用本身，例如 “{ref}”。条件是裸 CEL（例如 “record.rating >= 4”）。',
+  'engine.flowExpr.unbalancedParens': '“{source}” 中的圆括号不配对。',
+  'engine.flowExpr.unbalancedBrackets': '“{source}” 中的方括号不配对。',
   'engine.flowScope.picker.insert': '插入引用',
   'engine.flowScope.picker.search': '搜索引用…',
   'engine.flowScope.picker.empty': '没有匹配的引用。',
