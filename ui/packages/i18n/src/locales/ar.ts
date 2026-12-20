@@ -357,6 +357,7 @@ const ar = {
     image: {
       upload: "رفع صورة",
       addMore: "إضافة المزيد من الصور",
+      replace: "استبدال الصورة",
       uploading: "جارٍ الرفع…",
       imageAlt: "صورة {{index}}",
       crop: "قص الصورة {{index}}",

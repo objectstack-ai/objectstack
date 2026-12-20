@@ -376,6 +376,7 @@ const zh = {
     image: {
       upload: '上传图片',
       addMore: '添加更多图片',
+      replace: '更换图片',
       uploading: '上传中…',
       imageAlt: '图片 {{index}}',
       crop: '裁剪图片 {{index}}',

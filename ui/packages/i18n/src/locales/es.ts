@@ -347,6 +347,7 @@ const es = {
     image: {
       upload: "Subir imagen",
       addMore: "Añadir más imágenes",
+      replace: "Reemplazar imagen",
       uploading: "Subiendo…",
       imageAlt: "Imagen {{index}}",
       crop: "Recortar la imagen {{index}}",
