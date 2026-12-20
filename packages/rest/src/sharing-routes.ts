@@ -467,6 +467,21 @@ export function registerSharingEndpoints(this: SharingRouteHost, basePath: strin
     // change (`update`). `OBJECT_DATA_ROUTE_API_GATES` (`discovery-routes.ts`)
     // carries the same three rows, so `openapi.json` leaves out exactly what
     // these refuse. Answers `true` when it sent the refusal.
+    //
+    // The gate's verdicts — 404 `OBJECT_API_DISABLED`, 405
+    // `OBJECT_API_METHOD_NOT_ALLOWED`, and the 403 `PERMISSION_DENIED` it
+    // gives an API-key caller writing `sys_api_key` — are the gate's own and
+    // are not re-derived here. Only the DIALECT moves: the gate writes the
+    // flat `/data` body, and this family answers every refusal through
+    // `respondError` at the nested ADR-0112 D5 position, so the gate writes
+    // into a capturing response and its status, code and sentence are
+    // re-dressed (the rest of its flat body — `object`, the 405's `allowed`
+    // — rides `error.details`).
+    //
+    // A protocol that cannot be resolved asks no exposure question here:
+    // `resolveService` below already answers that deployment 501, as it did
+    // before this gate existed, and a missing object read fails open on the
+    // CRUD gate too.
     const refuseUnexposed = async (
         req: any,
         res: any,
@@ -474,8 +489,30 @@ export function registerSharingEndpoints(this: SharingRouteHost, basePath: strin
         context: unknown,
         operation: 'get' | 'update',
     ): Promise<boolean> => {
-        const p = await this.resolveProtocol(environmentId, req);
-        return this.enforceApiAccess(req, res, p, environmentId, operation, context);
+        let p: Awaited<ReturnType<SharingRouteHost['resolveProtocol']>>;
+        try {
+            p = await this.resolveProtocol(environmentId, req);
+        } catch {
+            return false;
+        }
+        const verdict: { status: number; body: any } = { status: 200, body: undefined };
+        const capture: any = {
+            status(code: number) { verdict.status = code; return capture; },
+            json(body: unknown) { verdict.body = body; return capture; },
+        };
+        if (!(await this.enforceApiAccess(req, capture, p, environmentId, operation, context))) return false;
+        const flat = (verdict.body ?? {}) as Record<string, unknown>;
+        const nested = flat.error && typeof flat.error === 'object' ? flat.error as Record<string, unknown> : undefined;
+        const code = (typeof flat.code === 'string' ? flat.code : nested?.code) as ErrorCode | undefined;
+        const message = typeof flat.error === 'string' ? flat.error
+            : typeof nested?.message === 'string' ? nested.message
+            : typeof flat.message === 'string' ? flat.message : '';
+        const { error: _error, code: _code, message: _message, ...details } = flat;
+        respondError(
+            res, verdict.status, code ?? standardErrorCodeForHttpStatus(verdict.status), message,
+            Object.keys(details).length > 0 ? { details } : undefined,
+        );
+        return true;
     };
 
     // GET — list shares on a record. [ADR-0111 D5] Management-gated in the
