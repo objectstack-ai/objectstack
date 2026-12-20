@@ -584,6 +584,25 @@ describe('a dashboard global filter default', () => {
     expect(validateFilterTokens(dashboardWith([{ name: 'week', field: 'cost_week', type: 'text', defaultValue }]))).toEqual([]);
   });
 
+  // [#40809] The `${...}` spelling of a context token is accepted in a text
+  // default, as it is inside a filter value (whole-string placeholders only).
+  it('the ${...} spelling of a context token raises no finding', () => {
+    expect(
+      validateFilterTokens(
+        dashboardWith([{ name: 'owner', field: 'owner_id', type: 'text', defaultValue: '${current_user_id}' }]),
+      ),
+    ).toEqual([]);
+  });
+
+  // [#40809] A date macro is a resolvable placeholder in a text default.
+  it('a date macro raises no finding as a text default', () => {
+    expect(
+      validateFilterTokens(
+        dashboardWith([{ name: 'since', field: 'cost_day', type: 'text', defaultValue: '{today}' }]),
+      ),
+    ).toEqual([]);
+  });
+
   it('a default with no declared type is judged like a text one', () => {
     const findings = validateFilterTokens(dashboardWith([{ name: 'week', field: 'cost_week', defaultValue: '{current_iso_wek}' }]));
     expect(findings.map((f) => f.path)).toEqual(['dashboards[0].globalFilters[0].defaultValue']);
