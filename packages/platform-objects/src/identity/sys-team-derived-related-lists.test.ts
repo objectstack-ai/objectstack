@@ -136,6 +136,18 @@ describe("sys_user's Teams entry keeps the tab order", () => {
     for (const name of names.slice(0, teams)) {
       expect(derived.some((l) => l === name || l.startsWith(`${name}.`)), name).toBe(true);
     }
+    // Exactly the seven lists drawn ahead of Teams, in the order plugin-auth registers
+    // their objects; plugin-auth's `sys-user-related-lists-order.test.ts` derives the
+    // same list from its registration order with the 19.1 conversion itself.
+    expect(names.slice(0, teams)).toEqual([
+      'sys_user.accountable_user_id',
+      'sys_user.manager_id',
+      'sys_session.user_id',
+      'sys_session.impersonated_by',
+      'sys_account',
+      'sys_member',
+      'sys_invitation',
+    ]);
   });
 });
 

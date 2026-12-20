@@ -26,7 +26,9 @@ import {
     LOOKUP_AUTOFILL_PAIR_POSITIONS,
     OBJECT_REFERENCE_POSITIONS,
     ACTION_NOTICE_POSITIONS,
+    UNATTRIBUTED_READ,
     mentionsDenied,
+    objectOverrideReads,
 } from './object-schema-fls-references.js';
 import {
     FLS_CONTRACT_OBJECT,
@@ -432,6 +434,32 @@ describe('[ADR-0106 D1] references to a denied field — object level', () => {
             const related = await relateObjectSchemaMaskPosture(posture, document);
             expect(asked).toEqual(['task']);
             expect([...(related as any).related.get('task')]).toEqual(['subject']);
+        });
+
+        it('removes an entry\'s columns the scrub cannot attribute even when nothing else starts the walk (L2 N7)', async () => {
+            // No `list`, `columns` that is no list, a column that is no string: the
+            // scrub removes them whatever the caller reads, so the reads list names
+            // the unattributed read, which is never asked about and always unreadable.
+            const odd = [{ columns: ['subject'] }, { list: 'task', columns: 'subject' }, { list: 'thing.parent_id', columns: [7, 'title'] }];
+            const document = { name: 'thing', fields: fieldsWith({}), relatedLists: odd };
+            expect(objectOverrideReads(document)).toEqual([UNATTRIBUTED_READ, UNATTRIBUTED_READ, UNATTRIBUTED_READ]);
+            const asked: string[] = [];
+            const posture = await relateObjectSchemaMaskPosture({
+                kind: 'project', readable: new Set(['id', 'title', 'secret_score']),
+                relate: async (object) => { asked.push(object); return new Set(['subject']); },
+            }, document);
+            expect(asked).toEqual([]);
+            const result = applyObjectSchemaMask(document, posture);
+            expect(result.denied).toEqual([]);
+            expect(result.fingerprint).not.toBe('');
+            expect((result.document as any).relatedLists).toEqual([{}, { list: 'task' }, { list: 'thing.parent_id', columns: ['title'] }]);
+        });
+
+        it('reads a dotted column on the child by its root field', () => {
+            const document = { name: 'thing', fields: fieldsWith({}), relatedLists: [{ list: 'task', columns: ['owner.name', 'due'] }] };
+            expect(objectOverrideReads(document)).toEqual([{ object: 'task', field: 'owner' }, { object: 'task', field: 'due' }]);
+            const result = maskWithChild(document, ['owner']);
+            expect((result.document as any).relatedLists).toEqual([{ list: 'task', columns: ['owner.name'] }]);
         });
 
         it('judges a list of this object\'s own children against THIS object\'s denied set', () => {

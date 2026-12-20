@@ -224,6 +224,49 @@ describe('field-related-list-columns-to-parent — a parent in the stack', () =>
   });
 });
 
+describe("field-related-list-columns-to-parent — a stack's own extension of its own object (L2 N9)", () => {
+  it('takes the lookup it adds after the object\'s own fields, as defineStack merges them, and names both lists child.field', () => {
+    const stack = {
+      objects: [
+        account(),
+        { name: 'deal', fields: { name: { type: 'text' }, acct: { type: 'lookup', reference: 'acct', relatedListColumns: ['name'] } } },
+      ],
+      objectExtensions: [{ extend: 'deal', fields: { partner: { type: 'lookup', reference: 'acct', relatedListColumns: ['status'] } } }],
+    };
+    const { out } = run(stack);
+    expect(out.objects![0]!.relatedLists).toEqual([
+      { list: 'deal.acct', columns: ['name'] },
+      { list: 'deal.partner', columns: ['status'] },
+      '*',
+    ]);
+    expect(out.objects![1]!.fields.acct).toEqual({ type: 'lookup', reference: 'acct' });
+    expect(out.objectExtensions![0]!.fields.partner).toEqual({ type: 'lookup', reference: 'acct' });
+  });
+
+  it('a bare entry naming the merged object splits in merged field order', () => {
+    const stack = {
+      objects: [
+        account({ relatedLists: ['deal', '*'] }),
+        { name: 'deal', fields: { name: { type: 'text' }, acct: { type: 'lookup', reference: 'acct' } } },
+      ],
+      objectExtensions: [{ extend: 'deal', fields: { partner: { type: 'lookup', reference: 'acct', relatedListColumns: ['status'] } } }],
+    };
+    const { out } = run(stack);
+    expect(out.objects![0]!.relatedLists).toEqual(['deal.acct', { list: 'deal.partner', columns: ['status'] }, '*']);
+  });
+
+  it('a lookup it adds to an object whose data API is off derives no list: deleted', () => {
+    const stack = {
+      objects: [account(), { name: 'deal', enable: { apiEnabled: false }, fields: { name: { type: 'text' } } }],
+      objectExtensions: [{ extend: 'deal', fields: { acct: { type: 'lookup', reference: 'acct', relatedListColumns: ['name'] } } }],
+    };
+    const { out, notices } = run(stack);
+    expect(out.objectExtensions![0]!.fields.acct).toEqual({ type: 'lookup', reference: 'acct' });
+    expect(out.objects![0]!.relatedLists).toBeUndefined();
+    expect(notices[0]!.to).toContain('derives no related list');
+  });
+});
+
 describe('field-related-list-columns-to-parent — a parent another package defines', () => {
   it('adds a list placement on a new extension of the parent, in sources, and the notice says when it applies', () => {
     const { out, notices } = run({ objects: [childOf('memo', { relatedListColumns: ['status'] })] });
@@ -301,6 +344,23 @@ describe('field-related-list-columns-to-parent — a parent another package defi
       { extend: 'expense', fields: { acct: { type: 'lookup', reference: 'acct' } } },
       { extend: 'acct', place: [{ list: 'expense.acct', columns: ['amount'] }] },
     ]);
+  });
+
+  it("a lookup added to another package's child under a bare placement of that child: the columns go on a child.field placement of their own, not on the shared one", () => {
+    const stack = {
+      objectExtensions: [
+        { extend: 'expense', fields: { acct: { type: 'lookup', reference: 'acct', relatedListColumns: ['amount'] } } },
+        { extend: 'acct', place: [{ list: 'expense', after: 'contact', label: 'Expenses' }] },
+      ],
+    };
+    const { out, notices } = run(stack);
+    expect(out.objectExtensions![1]!.place).toEqual([
+      { list: 'expense.acct', columns: ['amount'] },
+      { list: 'expense', after: 'contact', label: 'Expenses' },
+    ]);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]!.to).toContain("written before the placement 'expense'");
+    expect(notices[0]!.to).not.toContain('declares its own columns');
   });
 
   it('at rest, deletes the columns with a notice naming what to write (the one-row seam adds no extension)', () => {

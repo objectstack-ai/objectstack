@@ -556,6 +556,12 @@ const actionParams: EntryRead = (value, denied, scope) => (
  * object entry names ({@link relatedListEntries}). The objects named here are the ones the caller
  * is related on, and an unreadable read changes the served body, so it enters
  * the fingerprint. In document order, duplicates kept.
+ *
+ * An object entry with `columns` the scrub removes whatever the caller reads
+ * (no `list` naming a child, `columns` that is no list, a column that is no
+ * string) adds the {@link UNATTRIBUTED_READ} read, which no caller is related
+ * on, so the walk that removes it always runs and the removal enters the
+ * fingerprint: fail closed, as {@link relatedListEntries} judges it.
  */
 export function objectOverrideReads(document: unknown): Array<{ object: string; field: string }> {
     if (!document || typeof document !== 'object' || Array.isArray(document)) return [];
@@ -575,11 +581,18 @@ export function objectOverrideReads(document: unknown): Array<{ object: string; 
         for (const entry of rec.relatedLists) {
             if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
             const { columns } = entry as Record<string, unknown>;
+            if (columns === undefined) continue;
             const child = relatedListEntryChild(entry as Record<string, unknown>);
-            // A list of this object's own children reads this object's fields:
-            // judged against the denied set, not related.
-            if (child === undefined || child === rec.name || !Array.isArray(columns)) continue;
-            for (const name of columns) if (typeof name === 'string') reads.push({ object: child, field: fieldRoot(name) });
+            if (child === undefined || !Array.isArray(columns)) {
+                reads.push(UNATTRIBUTED_READ);
+                continue;
+            }
+            for (const name of columns) {
+                if (typeof name !== 'string') reads.push(UNATTRIBUTED_READ);
+                // A list of this object's own children reads this object's fields:
+                // judged against the denied set, not related.
+                else if (child !== rec.name) reads.push({ object: child, field: fieldRoot(name) });
+            }
         }
     }
     if (!Array.isArray(rec.actions)) return reads;
@@ -596,6 +609,17 @@ export function objectOverrideReads(document: unknown): Array<{ object: string; 
     }
     return reads;
 }
+
+/**
+ * [#41415] The read a `relatedLists` object entry the scrub removes whatever
+ * the caller reads adds to {@link objectOverrideReads}: an object no name can
+ * be, which the relate step never asks about, so no caller is related on it
+ * and the read is always unreadable.
+ */
+export const UNATTRIBUTED_READ: Readonly<{ object: string; field: string }> = Object.freeze({
+    object: '(unattributed related list)',
+    field: 'columns',
+});
 
 /** Apply `table` to every key of `rec`; same reference when nothing changed. */
 function scrubRecord(

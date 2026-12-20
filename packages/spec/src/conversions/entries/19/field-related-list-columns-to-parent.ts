@@ -32,7 +32,9 @@ import { findPlacingGroup, groupAt, groupPath, namesList, withGroupAt } from './
  *    order, as the stack can know it: the lists a lookup this stack's
  *    extension adds to another package's child brings (that child registers
  *    first), in extension order, then the children of `objects[]`, each
- *    child's relationship fields in field order. A child the stack does not
+ *    child's relationship fields in field order, those this stack's own
+ *    extensions of the child add after its own (as `defineStack` merges
+ *    them). A child the stack does not
  *    carry is not known here; its list stays at `'*'`, after the lists named
  *    ahead, even where its package registers first, and the children the
  *    stack's extensions reach are taken in extension order, which need not be
@@ -54,8 +56,11 @@ import { findPlacingGroup, groupAt, groupPath, namesList, withGroupAt } from './
  *    columns move onto this stack's object extension of the parent as a list
  *    placement `place: [{ list, columns }]` (on the first extension of the
  *    parent naming the list, else its first extension, which is added when
- *    the stack has none; a bare placement naming several lists of the child
- *    is split as above), and onto a group any extension of the parent places
+ *    the stack has none; a bare placement naming several lists of a child
+ *    this stack defines is split as above, and one naming another package's
+ *    child, which names lists this stack does not carry, is left as it is:
+ *    the columns go on a `child.field` placement of their own, written
+ *    before it), and onto a group any extension of the parent places
  *    for the list as its `tableColumns`. A new placement has no anchor, so
  *    it stands at the end of the parent's named tabs, ahead of the other
  *    packages' lists no entry names. A placement's columns apply where
@@ -118,10 +123,33 @@ function derivesList(owner: Dict, name: string, def: Dict): boolean {
   return !(isDict(owner.enable) && owner.enable.apiEnabled === false);
 }
 
-/** The name an entry gives the list `child.field`: the bare child when it is the only relationship of the child to the parent. */
-function listNameOf(collection: ListSite['collection'], owner: Dict, child: string, field: string, parent: string): string {
+/**
+ * The object `objects[]` defines as `name`, with the fields this stack's own
+ * extensions of it add folded in after its own (as `defineStack` merges a
+ * stack's extension of its own object), or `undefined` for an object the
+ * stack does not define.
+ */
+function mergedObject(stack: Dict, name: string): Dict | undefined {
+  const objects = Array.isArray(stack.objects) ? stack.objects : [];
+  const own = objects.find((o) => isDict(o) && o.name === name);
+  if (!isDict(own)) return undefined;
+  let fields: Dict = isDict(own.fields) ? { ...own.fields } : {};
+  for (const ext of Array.isArray(stack.objectExtensions) ? stack.objectExtensions : []) {
+    if (isDict(ext) && ext.extend === name && isDict(ext.fields)) fields = { ...fields, ...ext.fields };
+  }
+  return { ...own, fields };
+}
+
+/**
+ * The name an entry gives the list `child.field`: the bare child when it is
+ * the only relationship of the child to the parent, counting the fields this
+ * stack's own extensions of the child add; `child.field` for a field an
+ * extension adds.
+ */
+function listNameOf(stack: Dict, collection: ListSite['collection'], child: string, field: string, parent: string): string {
   if (collection === 'objectExtensions') return `${child}.${field}`;
-  return relationshipsTo(owner, parent).length > 1 ? `${child}.${field}` : child;
+  const merged = mergedObject(stack, child);
+  return merged && relationshipsTo(merged, parent).length > 1 ? `${child}.${field}` : child;
 }
 
 /** The name an entry of `relatedLists` writes (bare string or `{ list }`). */
@@ -188,26 +216,42 @@ function equalsDerivedColumns(childDef: unknown, columns: unknown): boolean {
   return highlights[0] === nameField;
 }
 
-/** Every FK list of `parent` this stack carries, in registration order as the stack knows it. */
+/**
+ * Every FK list of `parent` this stack carries, in registration order as the
+ * stack knows it: the lists a lookup this stack's extension adds to another
+ * package's child brings, in extension order, then each object of
+ * `objects[]`'s lists in merged field order (its own fields, then those this
+ * stack's own extensions of it add, as `defineStack` merges them).
+ */
 function listsOf(stack: Dict, parent: string): ListSite[] {
   const out: ListSite[] = [];
-  for (const collection of ['objectExtensions', 'objects'] as const) {
-    const owners = stack[collection];
-    if (!Array.isArray(owners)) continue;
-    owners.forEach((owner, ownerIndex) => {
-      if (!isDict(owner) || !isDict(owner.fields)) return;
-      const child = collection === 'objects' ? owner.name : owner.extend;
-      if (typeof child !== 'string' || child.length === 0) return;
-      for (const [field, def] of Object.entries(owner.fields)) {
-        if (!isDict(def) || def.reference !== parent || !derivesList(owner, field, def)) continue;
-        out.push({
-          collection, ownerIndex, child, field,
-          list: listNameOf(collection, owner, child, field, parent),
-          ...(KEY in def ? { columns: def[KEY] } : {}),
-        });
-      }
+  const objects = Array.isArray(stack.objects) ? stack.objects : [];
+  const extensions = Array.isArray(stack.objectExtensions) ? stack.objectExtensions : [];
+  const defined = new Set(objects.flatMap((o) => (isDict(o) && typeof o.name === 'string' ? [o.name] : [])));
+  const push = (collection: ListSite['collection'], ownerIndex: number, child: string, holder: Dict, fields: Dict) => {
+    for (const [field, def] of Object.entries(fields)) {
+      if (!isDict(def) || def.reference !== parent || !derivesList(holder, field, def)) continue;
+      out.push({
+        collection, ownerIndex, child, field,
+        list: listNameOf(stack, collection, child, field, parent),
+        ...(KEY in def ? { columns: def[KEY] } : {}),
+      });
+    }
+  };
+  extensions.forEach((ext, ownerIndex) => {
+    if (!isDict(ext) || !isDict(ext.fields) || typeof ext.extend !== 'string' || ext.extend.length === 0) return;
+    if (!defined.has(ext.extend)) push('objectExtensions', ownerIndex, ext.extend, ext, ext.fields);
+  });
+  objects.forEach((owner, ownerIndex) => {
+    if (!isDict(owner) || typeof owner.name !== 'string' || owner.name.length === 0) return;
+    const name = owner.name;
+    push('objects', ownerIndex, name, owner, isDict(owner.fields) ? owner.fields : {});
+    // The fields the stack's own extensions add to its own object follow the object's own,
+    // judged on the object (its `enable`).
+    extensions.forEach((ext, extIndex) => {
+      if (isDict(ext) && ext.extend === name && isDict(ext.fields)) push('objectExtensions', extIndex, name, owner, ext.fields);
     });
-  }
+  });
   return out;
 }
 
@@ -411,8 +455,7 @@ function moveToPlacement(
   columns: unknown,
   emit: (detail: ConversionApplication) => void,
 ): Dict {
-  const owner = (stack[collection] as unknown[])[ownerIndex] as Dict;
-  const list = listNameOf(collection, owner, child, field, parent);
+  const list = listNameOf(stack, collection, child, field, parent);
   const id = `${child}.${field}`;
   const from = `${collection}[${ownerIndex}].fields.${field}.${KEY}`;
   let next = withoutKey(stack, collection, ownerIndex, field);
@@ -449,10 +492,18 @@ function moveToPlacement(
       return next;
     }
     // A bare placement naming several lists of the child is split (one entry's columns reach every list it names).
-    const parts = entry.list === child && collection === 'objects'
-      ? relationshipsTo(owner, parent).filter((f) => derivesList(owner, f, (owner.fields as Dict)[f] as Dict))
+    const merged = entry.list === child ? mergedObject(next, child) : undefined;
+    const parts = merged
+      ? relationshipsTo(merged, parent).filter((f) => derivesList(merged, f, (merged.fields as Dict)[f] as Dict))
       : [];
-    if (parts.length > 1) {
+    if (entry.list === child && !merged) {
+      // Another package's child: the bare placement names lists this stack does not carry, and its columns
+      // would reach every one of them, so this list's columns go on a `child.field` placement of their own.
+      place.splice(found.at, 0, { list: id, columns });
+      to = `the list placement { list: '${id}', columns } on objectExtensions[${extIndex}], written before the placement `
+        + `'${child}' (which names every list of '${child}' on '${parent}', and one placement's columns apply to every list `
+        + `it names; ${caveat})`;
+    } else if (parts.length > 1) {
       const split = parts.map((f) => (f === field ? { ...entry, list: `${child}.${f}`, columns } : { ...entry, list: `${child}.${f}` }));
       place.splice(found.at, 1, ...split);
       to = `columns of the list placement '${id}' on objectExtensions[${extIndex}] (the placement '${child}' named `
@@ -539,7 +590,9 @@ const fieldRelatedListColumnsToParent: MetadataConversion = {
             drop('not a relationship, the key listed nothing');
             continue;
           }
-          if (!derivesList(owner, field, def)) {
+          // A field the stack's extension adds to its own object is judged on that object (its `enable`).
+          const holder = collection === 'objectExtensions' && objectIndex.has(child) ? objects[objectIndex.get(child)!] as Dict : owner;
+          if (!derivesList(holder, field, def)) {
             drop(`'${child}.${field}' derives no related list (relatedList: false, an audit relationship, or a child the data API does not expose), so the columns showed nowhere`);
             continue;
           }
@@ -555,7 +608,7 @@ const fieldRelatedListColumnsToParent: MetadataConversion = {
           }
           if (atRest) {
             drop(`the parent '${parent}' is not in this row; write { list, columns } on its relatedLists, or a list placement `
-              + `{ list: '${listNameOf(collection, owner, child, field, parent)}', columns } on the extension of '${parent}' `
+              + `{ list: '${listNameOf(next, collection, child, field, parent)}', columns } on the extension of '${parent}' `
               + `of the package that brings '${child}'`);
             continue;
           }
