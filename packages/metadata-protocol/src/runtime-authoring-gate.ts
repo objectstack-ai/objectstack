@@ -260,8 +260,8 @@ export function flowCallsAnotherFlow(body: unknown, ownName: string): boolean {
 /**
  * Does this flow bind to the SCHEDULE trigger?
  *
- * Mirrors `AutomationEngine.resolveTriggerBinding`
- * (`packages/services/service-automation/src/engine.ts`) branch for branch,
+ * Mirrors `ExtensionsModule.resolveTriggerBinding`
+ * (`packages/services/service-automation/src/engine-extensions.ts`) branch for branch,
  * INCLUDING its precedence — a start node carrying `timeRelative` binds to the
  * `time_relative` trigger even though it also carries a `schedule` cadence, and
  * a `record-*` `triggerType` binds to record-change whatever else it declares.
