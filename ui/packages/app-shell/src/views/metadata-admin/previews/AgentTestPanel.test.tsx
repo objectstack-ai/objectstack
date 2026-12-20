@@ -244,7 +244,9 @@ describe('#41985 AgentTestPanel — the draft is offered only while one is pendi
     expect(calls[0].body).toEqual({ recordId: 'T-1024', dryRun: true, version: 'published' });
   });
 
-  it('in Chinese: the hint names the AI assistant\'s draft and no 保存草稿 button', () => {
+  it('in Chinese: the hint names the AI assistant\'s draft and no 保存草稿 button', async () => {
+    // The studio namespace fetches its zh catalogue on demand; a Chinese Studio session has it loaded.
+    await loadStudioCatalogue('zh');
     renderPanel({ draftPending: true, locale: 'zh-CN' });
     fireEvent.click(screen.getByRole('button', { name: /草稿/ }));
     const hint = screen.getByTestId('agent-test-draft-hint').textContent ?? '';
