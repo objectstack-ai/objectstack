@@ -170,6 +170,10 @@ export const enUpgradeReportTopicMessages = {
     "{{kind}} '{{name}}': your adjustment of {{missing}} no longer has any effect, because the app no longer ships it. It can be cleaned up in Setup.",
   securityAccessUpgradeItemAdjustmentVendorAddedSet:
     "{{kind}} '{{name}}': the new version of the app adds the permission set {{set}} to it, and it is in force beside your adjustment. No action is needed.",
+  securityAccessUpgradeAdjustmentAcknowledgeRequired:
+    "This upgrade changes it compared with the installed version, so the upgrade needs your acknowledgement of it.",
+  securityAccessUpgradeAdjustmentAcknowledgeUnchanged:
+    "It is unchanged from the installed version, so it needs no acknowledgement.",
 } as const satisfies Messages;
 
 /** One text id of the catalog. */
@@ -284,6 +288,10 @@ export const zhCNUpgradeReportTopicMessages: LocaleMessages = {
     '{{kind}}「{{name}}」：你对 {{missing}} 的调整不再起作用，因为应用已不再提供它。可以在系统设置中清理。',
   securityAccessUpgradeItemAdjustmentVendorAddedSet:
     '{{kind}}「{{name}}」：新版本的应用为它添加了权限集 {{set}}，它与你的调整一同生效。无需处理。',
+  securityAccessUpgradeAdjustmentAcknowledgeRequired:
+    '与已安装的版本相比，本次升级改变了它，因此升级需要你的确认。',
+  securityAccessUpgradeAdjustmentAcknowledgeUnchanged:
+    '它与已安装的版本相比没有变化，因此无需确认。',
 };
 
 export const zhHantUpgradeReportTopicMessages: LocaleMessages = {
@@ -393,6 +401,10 @@ export const zhHantUpgradeReportTopicMessages: LocaleMessages = {
     '{{kind}}「{{name}}」：你對 {{missing}} 的調整不再起作用，因為應用程式已不再提供它。可以在系統設定中清理。',
   securityAccessUpgradeItemAdjustmentVendorAddedSet:
     '{{kind}}「{{name}}」：新版本的應用程式為它新增了權限集 {{set}}，它與你的調整一同生效。不需處理。',
+  securityAccessUpgradeAdjustmentAcknowledgeRequired:
+    '與已安裝的版本相比，本次升級改變了它，因此升級需要你的確認。',
+  securityAccessUpgradeAdjustmentAcknowledgeUnchanged:
+    '它與已安裝的版本相比沒有變化，因此不需確認。',
 };
 
 export const jaJPUpgradeReportTopicMessages: LocaleMessages = {
@@ -507,6 +519,10 @@ export const jaJPUpgradeReportTopicMessages: LocaleMessages = {
     '{{kind}}「{{name}}」：アプリが {{missing}} を提供しなくなったため、{{missing}} に対する調整はもう効果がありません。セットアップで整理できます。',
   securityAccessUpgradeItemAdjustmentVendorAddedSet:
     '{{kind}}「{{name}}」：新しいバージョンのアプリがこれに権限セット {{set}} を追加しました。この権限セットはあなたの調整と並んで有効です。対応は不要です。',
+  securityAccessUpgradeAdjustmentAcknowledgeRequired:
+    'インストール済みのバージョンと比べてこのアップグレードで変わるため、アップグレードにはあなたの確認が必要です。',
+  securityAccessUpgradeAdjustmentAcknowledgeUnchanged:
+    'インストール済みのバージョンから変わっていないため、確認は不要です。',
 };
 
 export const esESUpgradeReportTopicMessages: LocaleMessages = {
@@ -624,6 +640,10 @@ export const esESUpgradeReportTopicMessages: LocaleMessages = {
     '{{kind}} «{{name}}»: su ajuste de {{missing}} ya no tiene ningún efecto, porque la aplicación ya no lo incluye. Puede limpiarlo en Configuración.',
   securityAccessUpgradeItemAdjustmentVendorAddedSet:
     '{{kind}} «{{name}}»: la nueva versión de la aplicación le añade el conjunto de permisos {{set}}, que está vigente junto con su ajuste. No se requiere ninguna acción.',
+  securityAccessUpgradeAdjustmentAcknowledgeRequired:
+    'Esta actualización lo cambia respecto de la versión instalada, por lo que la actualización necesita su confirmación.',
+  securityAccessUpgradeAdjustmentAcknowledgeUnchanged:
+    'No cambia respecto de la versión instalada, por lo que no necesita confirmación.',
 };
 
 export const frUpgradeReportTopicMessages: LocaleMessages = {
@@ -741,6 +761,10 @@ export const frUpgradeReportTopicMessages: LocaleMessages = {
     '{{kind}} « {{name}} » : votre ajustement de {{missing}} n’a plus aucun effet, car l’application ne le fournit plus. Vous pouvez le nettoyer dans Configuration.',
   securityAccessUpgradeItemAdjustmentVendorAddedSet:
     '{{kind}} « {{name}} » : la nouvelle version de l’application y ajoute l’ensemble d’autorisations {{set}}, qui est en vigueur à côté de votre ajustement. Aucune action n’est requise.',
+  securityAccessUpgradeAdjustmentAcknowledgeRequired:
+    'Cette mise à niveau le modifie par rapport à la version installée ; elle nécessite donc votre confirmation.',
+  securityAccessUpgradeAdjustmentAcknowledgeUnchanged:
+    'Il est inchangé par rapport à la version installée ; il ne nécessite donc aucune confirmation.',
 };
 
 export const ptBRUpgradeReportTopicMessages: LocaleMessages = {
@@ -858,6 +882,10 @@ export const ptBRUpgradeReportTopicMessages: LocaleMessages = {
     "{{kind}} '{{name}}': seu ajuste de {{missing}} não tem mais nenhum efeito, porque o aplicativo não o fornece mais. Ele pode ser limpo em Configuração.",
   securityAccessUpgradeItemAdjustmentVendorAddedSet:
     "{{kind}} '{{name}}': a nova versão do aplicativo adiciona a ele o conjunto de permissões {{set}}, que está em vigor ao lado do seu ajuste. Nenhuma ação é necessária.",
+  securityAccessUpgradeAdjustmentAcknowledgeRequired:
+    "Esta atualização o altera em relação à versão instalada, por isso a atualização precisa da sua confirmação.",
+  securityAccessUpgradeAdjustmentAcknowledgeUnchanged:
+    "Ele não mudou em relação à versão instalada, por isso não precisa de confirmação.",
 };
 
 export const deUpgradeReportTopicMessages: LocaleMessages = {
@@ -975,6 +1003,10 @@ export const deUpgradeReportTopicMessages: LocaleMessages = {
     '{{kind}} „{{name}}“: Ihre Anpassung von {{missing}} hat keine Wirkung mehr, weil die App es nicht mehr liefert. Sie können sie im Setup bereinigen.',
   securityAccessUpgradeItemAdjustmentVendorAddedSet:
     '{{kind}} „{{name}}“: Die neue Version der App fügt ihr den Berechtigungssatz {{set}} hinzu; er gilt neben Ihrer Anpassung. Keine Aktion erforderlich.',
+  securityAccessUpgradeAdjustmentAcknowledgeRequired:
+    'Dieses Upgrade ändert sie gegenüber der installierten Version, daher benötigt das Upgrade Ihre Bestätigung.',
+  securityAccessUpgradeAdjustmentAcknowledgeUnchanged:
+    'Sie ist gegenüber der installierten Version unverändert und benötigt daher keine Bestätigung.',
 };
 
 export const ruUpgradeReportTopicMessages: LocaleMessages = {
@@ -1092,6 +1124,10 @@ export const ruUpgradeReportTopicMessages: LocaleMessages = {
     '{{kind}} «{{name}}»: ваша настройка для {{missing}} больше не действует, потому что приложение его больше не поставляет. Её можно очистить в разделе «Настройка».',
   securityAccessUpgradeItemAdjustmentVendorAddedSet:
     '{{kind}} «{{name}}»: новая версия приложения добавляет к ней набор разрешений {{set}}, и он действует наряду с вашей настройкой. Действий не требуется.',
+  securityAccessUpgradeAdjustmentAcknowledgeRequired:
+    'Это обновление изменяет её по сравнению с установленной версией, поэтому обновлению требуется ваше подтверждение.',
+  securityAccessUpgradeAdjustmentAcknowledgeUnchanged:
+    'Она не изменилась по сравнению с установленной версией, поэтому подтверждение не требуется.',
 };
 
 export const koUpgradeReportTopicMessages: LocaleMessages = {
@@ -1207,6 +1243,10 @@ export const koUpgradeReportTopicMessages: LocaleMessages = {
     "{{kind}} '{{name}}': 앱이 더 이상 {{missing}}을(를) 제공하지 않으므로 이에 대한 조정은 더 이상 효과가 없습니다. 설정에서 정리할 수 있습니다.",
   securityAccessUpgradeItemAdjustmentVendorAddedSet:
     "{{kind}} '{{name}}': 새 버전의 앱이 여기에 권한 집합 {{set}}을(를) 추가했으며, 이 권한 집합은 조정과 함께 적용됩니다. 조치는 필요하지 않습니다.",
+  securityAccessUpgradeAdjustmentAcknowledgeRequired:
+    "이 업그레이드는 설치된 버전과 비교해 이 항목을 변경하므로 업그레이드에 확인이 필요합니다.",
+  securityAccessUpgradeAdjustmentAcknowledgeUnchanged:
+    "설치된 버전과 비교해 변경되지 않았으므로 확인이 필요하지 않습니다.",
 };
 
 export const arUpgradeReportTopicMessages: LocaleMessages = {
@@ -1323,4 +1363,8 @@ export const arUpgradeReportTopicMessages: LocaleMessages = {
     '{{kind}} «{{name}}»: لم يعد لتعديلك على {{missing}} أي أثر، لأن التطبيق لم يعد يوفّره. يمكن تنظيفه في الإعداد.',
   securityAccessUpgradeItemAdjustmentVendorAddedSet:
     '{{kind}} «{{name}}»: يضيف الإصدار الجديد من التطبيق إليه مجموعة الأذونات {{set}}، وهي سارية إلى جانب تعديلك. لا حاجة إلى أي إجراء.',
+  securityAccessUpgradeAdjustmentAcknowledgeRequired:
+    'تغيّر هذه الترقية هذا العنصر مقارنةً بالإصدار المثبّت، لذا تحتاج الترقية إلى تأكيدك.',
+  securityAccessUpgradeAdjustmentAcknowledgeUnchanged:
+    'لم يتغيّر هذا العنصر مقارنةً بالإصدار المثبّت، لذا لا يحتاج إلى تأكيد.',
 };

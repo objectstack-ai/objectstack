@@ -144,7 +144,10 @@
  *          same check lists the customer's access adjustments the upgrade
  *          meets, every standing one with the fail-open classes first, in the
  *          refusal's `details.adjustments` and the answer's
- *          `accessAdjustments`; listed, never part of the confirmation.
+ *          `accessAdjustments`. [ruling 7882563871] A fail-open one this
+ *          upgrade changes against the installed version is also a finding:
+ *          it refuses the upgrade and is in the token; an unchanged one is
+ *          listed, never asked.
  *
  *          [epic cloud#3652 D3, #30885] After that check, a field rename the
  *          package declares (`renamedFrom`) is read against the physical
@@ -858,6 +861,8 @@ type AccessUpgradeCheckAnswer =
             collisions: AccessFinding[];
             brokenReferences: AccessFinding[];
             uncoveredDenies: AccessFinding[];
+            /** [ruling 7882563871] The listed adjustments this upgrade asks an acknowledgement for; absent from an older check. */
+            adjustments?: AccessFinding[];
         };
     }
     | { outcome: 'stopped'; stop?: string; reading: string; error?: string };
@@ -917,8 +922,19 @@ function describeAccessFindings(report: Extract<AccessUpgradeCheckAnswer, { outc
                 + 'for it, so the field stays open through it.',
         });
     }
+    // [ruling 7882563871] An adjustment this upgrade changes, as the check
+    // listed it: its sentence, and the one that says it needs acknowledging.
+    for (const a of report.adjustments ?? []) {
+        out.push({
+            kind: 'access-adjustment', ...a,
+            describe: `${String(a.describe ?? '')}${a.acknowledgement?.describe ? ` ${a.acknowledgement.describe}` : ''}`,
+        });
+    }
     return out;
 }
+
+/** `type 'name', cell` — how the refusal names a listed adjustment. */
+const adjustmentLabel = (f: AccessFinding): string => `${f.type} '${f.name}'${f.cell ? `, ${f.cell}` : ''}`;
 
 /**
  * [ADR-0131 D6] The one verb the `unmanaged` install mode calls: the
@@ -5470,8 +5486,16 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * adjustments the upgrade meets — every standing one, the fail-open
      * classes first, each with its sentence — as `adjustments` (`null`: they
      * could not be read). The refusal carries them in `details.adjustments`
-     * and the install's answer as `accessAdjustments`. They are listed, never
-     * confirmed: none makes a refusal and none is in the token.
+     * and the install's answer as `accessAdjustments`.
+     *
+     * [ruling 7882563871, 「全部列出,只确认有变化的」] A fail-open adjustment
+     * (`orphan_tightening_lost`, `in_force_wider_than_app`) this upgrade
+     * changes against the installed version is also among the findings
+     * (`findings.adjustments`, `kind: 'access-adjustment'`): it refuses, and
+     * the token covers it, so a token issued before it changed is stale. The
+     * refusal names each one, and names the listed fail-open adjustments that
+     * are unchanged and so need no acknowledgement. Every other adjustment is
+     * listed only.
      */
     private evaluateAccessUpgradeGate = async (
         ctx: PluginContext,
@@ -5546,12 +5570,21 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         }
         const findings = describeAccessFindings(answer.findings);
         const adjustments = 'adjustments' in listed ? listed.adjustments : undefined;
+        const asked = findings.filter((f) => f.kind === 'access-adjustment').length;
+        const unchanged = (adjustments ?? []).filter((f) => f?.acknowledgement?.required === false);
         const adjustmentNote = adjustments === null
             ? ' The customer\'s access adjustments this upgrade meets could not be read.'
             : adjustments !== undefined
                 ? ` ${adjustments.length} access adjustment(s) made in this system stand beside the upgrade, listed in `
-                    + '`details.adjustments` (those that need review first); the upgrade keeps each, and none of them is '
-                    + 'part of this confirmation.'
+                    + '`details.adjustments` (those that need review first); the upgrade keeps each. '
+                    + (asked > 0
+                        ? `${asked} of them this upgrade changes compared with the installed version: they are among the `
+                            + 'findings above, and this confirmation covers them.'
+                        : 'None of them is part of this confirmation.')
+                    + (unchanged.length > 0
+                        ? ` Unchanged from the installed version, so needing no acknowledgement: `
+                            + `${unchanged.map(adjustmentLabel).join('; ')}.`
+                        : '')
                 : '';
         const stale = token !== undefined
             ? ' The confirmation sent does not confirm these findings: a confirmation is the finding set\'s token from '

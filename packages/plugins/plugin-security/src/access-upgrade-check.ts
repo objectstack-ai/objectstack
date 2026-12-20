@@ -40,28 +40,46 @@
  *   in (the door's ledger entry) or, without one, the registry's own record of
  *   the package.
  *
- * ## The access adjustments: listed, never part of the delta
+ * ## The access adjustments: every one listed, the changed ones acknowledged
  *
  * The boot report's item 6 (the customer's access adjustments, ADR-0168 D2) is
- * left out of both runs above, so it never enters the delta or its token. It
- * is read once, on its own ({@link readDoorAdjustments}): every adjustment row
- * of the package's pair, each cell judged against the INCOMING body, with the
- * previous body as the installed version — the classification the upgrade
- * plan reads (`classifyAccessAdjustments`, `@objectstack/core`), so the door
- * lists what the plan lists, `vendor_added_set` included. It answers every
- * standing adjustment, not only those this upgrade moved, the fail-open
- * classes (`orphan_tightening_lost`, `in_force_wider_than_app`) first, each
- * with the boot notice's sentence ({@link DoorAccessAdjustment}); `null` when
- * the rows could not be read, never "none". The door records the
- * `vendor_added_set` ones in its ledger entry, and the boot report replays
+ * left out of both runs above. It is read once, on its own
+ * ({@link readDoorAdjustments}): every adjustment row of the package's pair,
+ * each cell judged against the INCOMING body, with the previous body as the
+ * installed version — the classification the upgrade plan reads
+ * (`classifyAccessAdjustments`, `@objectstack/core`), so the door lists what
+ * the plan lists, `vendor_added_set` included. It answers every standing
+ * adjustment, not only those this upgrade moved, the fail-open classes
+ * (`orphan_tightening_lost`, `in_force_wider_than_app`) first, each with the
+ * boot notice's sentence ({@link DoorAccessAdjustment}); `null` when the
+ * registry holds no adjustment rows to read (as the boot report reads it:
+ * absent, not judged). A read that threw stops the check. The door records
+ * the `vendor_added_set` ones in its ledger entry, and the boot report replays
  * them from there (S32, ruling 7877990623).
  *
- * Listing them asks for nothing: no adjustment makes the answer `findings`,
- * and none is in `findingSet`. The acknowledgement the fail-open classes need
- * is a separate decision; its seam is here — the subset to acknowledge is
- * read off these findings (`requiresAcknowledgement`, and `appValueBefore`
- * where only the cells this upgrade moved are asked), and joins the delta and
- * its token when that gate is built.
+ * [ruling 7882563871, option A 「全部列出,只确认有变化的」] Of those, the
+ * upgrade asks an acknowledgement only for the fail-open findings it CHANGES
+ * against the installed version ({@link accessAdjustmentsToAcknowledge}):
+ *
+ * - the same rows are classified a second time against the installed version
+ *   alone — what the boot report found while that version was installed;
+ * - a finding is identified by its package, row type, row name, cell and set;
+ *   it is compared on its class, the customer's value, the app's value, and
+ *   what the orphan misses, is renamed to, or why (`missing`, `renamedTo`,
+ *   `reason`);
+ * - a fail-open finding needs the acknowledgement when no finding with its
+ *   identity was there before (new), or when one was but differs on any of
+ *   those (changed: its class moved, or the app's value moved);
+ * - a fail-open finding identical to the one before is unchanged: listed,
+ *   never asked. No other class is ever asked;
+ * - with no installed version to compare (neither the door's ledger entry nor
+ *   the registry's record holds one), nothing can be shown unchanged, so every
+ *   fail-open finding is asked.
+ *
+ * That subset joins the delta as its `adjustments`, so it makes the answer
+ * `findings` and is in `findingSet` — the one token the door's confirmation
+ * reads. A token issued for another subset no longer matches. Each listed
+ * fail-open finding says which it is (`acknowledgement`).
  *
  * ## What it does not do
  *
@@ -90,6 +108,7 @@ import {
   type DeclaredRuleLike,
   type DeclaredSharingRuleReader,
 } from './access-upgrade-report.js';
+import { enUpgradeReportTopicMessages as EN } from './translations/upgrade-report-topics.js';
 
 /** The service name the check is registered under. */
 export const ACCESS_UPGRADE_CHECK_SERVICE = 'security.accessUpgradeCheck';
@@ -104,13 +123,31 @@ export interface AccessUpgradeCheckRequest {
   previousManifest?: unknown;
 }
 
-/** One access adjustment as the door lists it: the finding, and the sentence that says it. */
-export type DoorAccessAdjustment = AccessAdjustmentFinding & { describe: string };
+/**
+ * [ruling 7882563871] Whether a listed fail-open finding needs this upgrade's
+ * acknowledgement — `required`: this upgrade changes it against the installed
+ * version — with the sentence that says so and its catalog key (`messages.<id>`,
+ * every locale of the access upgrade notice).
+ */
+export interface AccessAdjustmentAcknowledgement {
+  required: boolean;
+  key: string;
+  describe: string;
+}
+
+/**
+ * One access adjustment as the door lists it: the finding, and the sentence
+ * that says it; a fail-open one also says whether it needs acknowledging.
+ */
+export type DoorAccessAdjustment = AccessAdjustmentFinding & { describe: string; acknowledgement?: AccessAdjustmentAcknowledgement };
 
 export type AccessUpgradeCheckResult =
   /** `adjustments`: every standing adjustment of the package's pair; `null` when they could not be read. */
   | { outcome: 'clean'; adjustments: DoorAccessAdjustment[] | null }
-  /** `findings` holds only what this upgrade would create; `findingSet` is its digest. */
+  /**
+   * `findings` holds only what this upgrade would create, and in `adjustments`
+   * the listed findings it asks an acknowledgement for; `findingSet` is its digest.
+   */
   | { outcome: 'findings'; findings: AccessUpgradeReport; findingSet: string; adjustments: DoorAccessAdjustment[] | null }
   | { outcome: 'stopped'; stop: AccessUpgradeReportStop | 'unbound'; reading: string; error?: string };
 
@@ -228,8 +265,8 @@ const key = (value: unknown): string => JSON.stringify(value);
 /**
  * A report as `accessUpgradeDelta` takes it: `adjustments` may be left out (a
  * report a caller builds by hand, written before item 6 existed). Absent reads
- * as no adjustment finding; the delta never carries them either way (see "Not
- * yet: the access adjustments" above).
+ * as no adjustment finding; the delta never computes them either way: the
+ * check sets the subset to acknowledge on it afterwards (module doc).
  */
 type AccessUpgradeDeltaInput = Omit<AccessUpgradeReport, 'adjustments'> & {
   adjustments?: AccessUpgradeReport['adjustments'];
@@ -239,7 +276,7 @@ type AccessUpgradeDeltaInput = Omit<AccessUpgradeReport, 'adjustments'> & {
  * What `after` finds that `before` does not. A finding that only GREW — a new
  * re-enablement candidate, a new missing name in an item that already had
  * one, a new uncovered field — is kept with its new parts only. The answer
- * always carries `adjustments`, empty.
+ * always carries `adjustments`, empty; the check fills it.
  */
 export function accessUpgradeDelta(before: AccessUpgradeDeltaInput, after: AccessUpgradeDeltaInput): AccessUpgradeReport {
   const orphans = new Set(before.orphans.map(key));
@@ -280,28 +317,76 @@ function registeredManifest(engine: AccessUpgradeCheckEngine, packageId: string)
   return typeof registry?.getPackage === 'function' ? registry.getPackage(packageId)?.manifest : undefined;
 }
 
+/** What identifies a finding across the two classifications: the cell of the row. */
+const findingIdentity = (f: AccessAdjustmentFinding): string => key([f.package, f.type, f.name, f.cell ?? null, f.set ?? null]);
+/** What an acknowledgement covers of it: its class and the values it was judged on. */
+const findingJudgement = (f: AccessAdjustmentFinding): string =>
+  key([f.class, f.value ?? null, f.appValue ?? null, f.missing ?? null, f.renamedTo ?? null, f.reason ?? null]);
+
+/**
+ * [ruling 7882563871] The fail-open findings of `incoming` (the rows judged
+ * against the incoming version) this upgrade changes: those `installed` (the
+ * same rows judged against the installed version) holds no identical finding
+ * for — new at that cell, or with another class or value (module doc). Every
+ * fail-open finding when there is no installed version (`undefined`). Pure;
+ * in `incoming`'s order.
+ */
+export function accessAdjustmentsToAcknowledge<T extends AccessAdjustmentFinding>(
+  incoming: readonly T[],
+  installed: readonly AccessAdjustmentFinding[] | undefined,
+): T[] {
+  const asked = incoming.filter((f) => f.requiresAcknowledgement);
+  if (installed === undefined) return asked;
+  const before = new Map<string, Set<string>>();
+  for (const f of installed) {
+    const id = findingIdentity(f);
+    if (!before.has(id)) before.set(id, new Set());
+    before.get(id)!.add(findingJudgement(f));
+  }
+  return asked.filter((f) => {
+    const held = before.get(findingIdentity(f));
+    return held === undefined || !held.has(findingJudgement(f));
+  });
+}
+
+/** The acknowledgement a listed fail-open finding carries (module doc). */
+export function accessAdjustmentAcknowledgement(required: boolean): AccessAdjustmentAcknowledgement {
+  const id = required ? 'securityAccessUpgradeAdjustmentAcknowledgeRequired' : 'securityAccessUpgradeAdjustmentAcknowledgeUnchanged';
+  return { required, key: `messages.${id}`, describe: EN[id] };
+}
+
+/** The listing, and the part of it this upgrade asks an acknowledgement for. */
+interface DoorAdjustments {
+  listed: DoorAccessAdjustment[];
+  acknowledge: DoorAccessAdjustment[];
+}
+
 /**
  * The package's pair's adjustment rows, each judged against `incoming`, with
- * `previous` as the installed version (module doc). `null` when the registry
- * reads no rows or the read threw: an unread row is never "no adjustment".
+ * `previous` as the installed version, and the subset to acknowledge (module
+ * doc). `null` when the registry holds no rows to read; a read that threw
+ * throws: an unread row is never "no adjustment".
  */
 function readDoorAdjustments(
   engine: AccessUpgradeCheckEngine,
   packageId: string,
   incoming: unknown,
   previous: unknown,
-): DoorAccessAdjustment[] | null {
+): DoorAdjustments | null {
   const registry = engine.registry as Partial<AccessAdjustmentRegistry> | undefined;
   if (typeof registry?.listItems !== 'function') return null;
-  try {
-    const rows = readAccessAdjustmentRows(registry as AccessAdjustmentRegistry, [packageId]);
-    const current = appAccessSideOf(incoming);
-    const before = previous === undefined ? undefined : appAccessSideOf(previous);
-    return classifyAccessAdjustments(rows, { current: () => current, previous: () => before })
-      .map((f) => ({ ...f, describe: accessAdjustmentSentence(f) }));
-  } catch {
-    return null;
-  }
+  const rows = readAccessAdjustmentRows(registry as AccessAdjustmentRegistry, [packageId]);
+  const current = appAccessSideOf(incoming);
+  const before = previous === undefined ? undefined : appAccessSideOf(previous);
+  const findings = classifyAccessAdjustments(rows, { current: () => current, previous: () => before });
+  const installed = before === undefined ? undefined : classifyAccessAdjustments(rows, { current: () => before });
+  const asked = new Set(accessAdjustmentsToAcknowledge(findings, installed));
+  const listed = findings.map((f): DoorAccessAdjustment => ({
+    ...f,
+    describe: accessAdjustmentSentence(f),
+    ...(f.requiresAcknowledgement ? { acknowledgement: accessAdjustmentAcknowledgement(asked.has(f)) } : {}),
+  }));
+  return { listed, acknowledge: listed.filter((f) => f.acknowledgement?.required === true) };
 }
 
 const stoppedBy = (report: AccessUpgradeReport): AccessUpgradeCheckResult => ({
@@ -341,7 +426,15 @@ export function createAccessUpgradeCheck(sources: AccessUpgradeCheckSources): Ac
       });
       if (after.stopped) return stoppedBy(after);
       const delta = accessUpgradeDelta(before, after);
-      const adjustments = readDoorAdjustments(engine, request.packageId, request.manifest, previous);
+      let read: DoorAdjustments | null;
+      try {
+        read = readDoorAdjustments(engine, request.packageId, request.manifest, previous);
+      } catch (e) {
+        return { outcome: 'stopped', stop: 'adjustments-unreadable', reading: 'the access adjustments in the registry', error: (e as Error)?.message };
+      }
+      const adjustments = read?.listed ?? null;
+      // [ruling 7882563871] The subset to acknowledge joins the delta, and so its token.
+      delta.adjustments = read?.acknowledge ?? [];
       if (!hasAccessUpgradeFindings(delta)) return { outcome: 'clean', adjustments };
       return { outcome: 'findings', findings: delta, findingSet: accessUpgradeDedupKey(delta), adjustments };
     },
