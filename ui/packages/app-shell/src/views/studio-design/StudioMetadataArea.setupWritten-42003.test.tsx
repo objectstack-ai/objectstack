@@ -20,6 +20,9 @@ import '@testing-library/jest-dom/vitest';
 // The source under test reaches a dynamic `@objectstack/lint` import; its first
 // load is paid here, at collection (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';

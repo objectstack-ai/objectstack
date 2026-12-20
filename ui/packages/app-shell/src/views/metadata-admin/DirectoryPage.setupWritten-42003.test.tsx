@@ -10,6 +10,9 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The source under test reaches a dynamic `@objectstack/spec/kernel` import;
+// its first load is paid here, at collection (`check:test-source-alias`).
+import '@objectstack/spec/kernel';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';

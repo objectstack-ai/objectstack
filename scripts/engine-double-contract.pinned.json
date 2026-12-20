@@ -412,6 +412,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol-meta-diagnostics.extension-types-42003.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol-object-extension-item.kernel-owner.test.ts",
       "verb": "findOne",
       "pinned": 1
