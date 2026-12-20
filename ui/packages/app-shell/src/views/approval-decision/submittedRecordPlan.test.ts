@@ -14,7 +14,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { distinctLabels, planSubmittedRecord, valuesDiffer } from './submittedRecordPlan';
+import { distinctLabels, planSubmittedRecord, submittedDisplay, submittedValues, valuesDiffer } from './submittedRecordPlan';
 
 const FIELDS: Record<string, Record<string, unknown>> = {
   name: { type: 'text', label: 'Name' },
@@ -132,5 +132,45 @@ describe('distinctLabels (objectui#12483)', () => {
       .toEqual(['X (a)', 'X (b)', 'Y']);
     expect(distinctLabels([{ key: 'a', label: 'X' }, { key: 'b', label: 'X' }, { key: 'c', label: 'X (a)' }]))
       .toEqual(['X (a)', 'X (b)', 'X (a) (c)']);
+  });
+});
+
+describe('a later round draws the values its own request was submitted with (objectstack#40819)', () => {
+  // Round one submitted 900; the approver sent it back; the submitter resubmitted 450.
+  const START_COPY = { name: 'Trip', amount: 900, account: 'acc_1', total_cost: 990 };
+  const ROUND_TWO_OPENING = { name: 'Trip', amount: 450, account: 'acc_2' };
+
+  it('draws each field the opening reading holds from it, and every other field from the snapshot', () => {
+    expect(submittedValues(START_COPY, ROUND_TWO_OPENING)).toEqual({
+      name: 'Trip',
+      amount: 450,
+      account: 'acc_2',
+      // A computed field is not in the opening reading: the snapshot's stays.
+      total_cost: 990,
+    });
+  });
+
+  it('draws the snapshot alone when no opening reading is served, or what is served is not a record', () => {
+    for (const reading of [undefined, null, [], 'x']) {
+      expect(submittedValues(START_COPY, reading)).toEqual(START_COPY);
+    }
+  });
+
+  it('marks changed only an edit made after this request opened, never the resubmitted value', () => {
+    const submitted = submittedValues(START_COPY, ROUND_TWO_OPENING);
+    const plan = planSubmittedRecord(SECTIONS, FIELDS, submitted, { ...ROUND_TWO_OPENING, name: 'Trip to Oslo' });
+    const all = plan.sections.flatMap((s) => s.fields);
+    expect(all.find((f) => f.key === 'amount')).toEqual({ key: 'amount', value: 450, changed: false, current: undefined });
+    expect(all.find((f) => f.key === 'name')).toMatchObject({ value: 'Trip', changed: true, current: 'Trip to Oslo' });
+    expect(plan.changedCount).toBe(1);
+  });
+
+  it('drops a display name resolved from the snapshot where the drawn value is not the snapshot\'s', () => {
+    const submitted = submittedValues(START_COPY, ROUND_TWO_OPENING);
+    expect(submittedDisplay({ account: 'Contoso', name: 'Trip' }, START_COPY, submitted, FIELDS)).toEqual({ name: 'Trip' });
+    // Round one, or a reading equal to the snapshot: every name stays.
+    const same = submittedValues(START_COPY, { account: { id: 'acc_1', name: 'Contoso' } });
+    expect(submittedDisplay({ account: 'Contoso' }, START_COPY, same, FIELDS)).toEqual({ account: 'Contoso' });
+    expect(submittedDisplay(undefined, START_COPY, submitted, FIELDS)).toBeUndefined();
   });
 });
