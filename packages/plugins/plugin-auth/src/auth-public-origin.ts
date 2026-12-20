@@ -17,7 +17,8 @@ import { isLoopbackIssuer } from './loopback-host.js';
  *    registrant of that origin ({@link registerAuthBaseUrl}), in the plugin's
  *    `init()`. A loopback `baseUrl` (`http://localhost:PORT`, whether a host
  *    or the dev tooling filled it) is not a declaration of the deployment's
- *    address and registers nothing (ruling record 7880400551). It outranks `OS_AUTH_URL` / `BETTER_AUTH_URL` / `OS_BASE_URL`,
+ *    address and registers nothing (ruling record 7880400551). A registered
+ *    `baseUrl` outranks `OS_AUTH_URL` / `BETTER_AUTH_URL` / `OS_BASE_URL`,
  *    which are the fallback. The resolver refuses it when another registrant
  *    (the approvals plugin's `publicBaseUrl`) names another origin, and the
  *    boot fails naming both settings: two addresses for one kernel is a
