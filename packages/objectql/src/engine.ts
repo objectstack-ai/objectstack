@@ -5439,8 +5439,7 @@ export class ObjectQL implements IObjectQLEngine {
   }
 
   /** [#37705] Run work the caller does not await outside every open unit; contract: `runOutsideOpenUnits`, `unit-detach.ts`. */ runOutsideOpenUnits<T>(body: () => T): T { return runOutsideOpenUnits(this.txStore, undefined, body); }
-  /** [#37705] Run a signal about a row the open unit just wrote once that unit commits; contract: `runAfterOpenUnitsCommit`, `unit-detach.ts`. */ runAfterOpenUnitsCommit(body: () => void): void { runAfterOpenUnitsCommit(this.txStore, body); }
-  /** [#42430] Report how the unit of work a write just ran in ended — committed, rolled back, or `unknown` for a handle this engine never opened; contract: `runWhenOpenUnitSettles`, `unit-detach.ts`. */ runWhenOpenUnitSettles(settled: (outcome: UnitSettlement) => void, transaction?: unknown): void { runWhenOpenUnitSettles(this.txStore, this.openedUnits, transaction, settled); }
+  /** [#37705] Run a signal about a row the open unit just wrote once that unit commits; contract: `runAfterOpenUnitsCommit`, `unit-detach.ts`. */ runAfterOpenUnitsCommit(body: () => void): void { runAfterOpenUnitsCommit(this.txStore, body); } /** [#42430] Report how the unit of work a write just ran in ended — committed, rolled back, or `unknown` for a handle this engine never opened; contract: `runWhenOpenUnitSettles`, `unit-detach.ts`. */ runWhenOpenUnitSettles(settled: (outcome: UnitSettlement) => void, transaction?: unknown): void { runWhenOpenUnitSettles(this.txStore, this.openedUnits, transaction, settled); }
   private runOpenedUnit<T>(trx: unknown, owner: IDataDriver, body: () => Promise<T>, commitQueue?: UnitCommitQueue): Promise<T> {
     // [#29986 codemod] The body moved to `engine-transactions-section.ts`, its docblock with it (see `TransactionsSectionHost`).
     return (TransactionsSectionFacet.runOpenedUnit<T>).call(transactionsSectionHost.of(this), trx, owner, body, commitQueue);
