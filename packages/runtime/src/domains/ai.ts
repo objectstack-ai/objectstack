@@ -287,6 +287,14 @@ export async function handleAIRequest(deps: DomainHandlerDeps, subPath: string, 
         // Both keys are ABSENT, never `undefined`, when there is nothing to
         // say, so `'impersonatedBy' in user` answers "an administrator is
         // acting" with no second reading.
+        //
+        // [ADR-0090 D10 · ADR-0151] `principalKind` and `onBehalfOf` —
+        // `ec.principalKind` / `ec.onBehalfOf` as the identity step set them,
+        // carried as is, so a host's AI route copies them onto the tool
+        // execution context beside the actor (the tool context's members of
+        // the same name) instead of re-deriving the kind from the credential
+        // or the user record. Absent when the context stated none, by the
+        // same absent-not-undefined rule.
         let user: AIRouteUser | undefined;
         if (ec?.userId) {
             const actor = actorUserFromExecutionContext(
@@ -302,6 +310,17 @@ export async function handleAIRequest(deps: DomainHandlerDeps, subPath: string, 
                 ...actor,
                 ...(impersonatedBy ? { impersonatedBy } : {}),
                 ...(credential ? { credential } : {}),
+                ...(ec.principalKind !== undefined ? { principalKind: ec.principalKind } : {}),
+                ...(typeof ec.onBehalfOf?.userId === 'string'
+                    ? {
+                        onBehalfOf: {
+                            userId: ec.onBehalfOf.userId,
+                            ...(ec.onBehalfOf.principalKind !== undefined
+                                ? { principalKind: ec.onBehalfOf.principalKind }
+                                : {}),
+                        },
+                    }
+                    : {}),
             };
         }
 

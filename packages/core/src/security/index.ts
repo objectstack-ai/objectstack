@@ -631,6 +631,24 @@ export {
   type PermissionSetHolderAddress,
 } from './permission-set-adjustment-diff.js';
 
+// [ADR-0168, epic phase 2] The impact of a proposed access change, per person,
+// worked out with the one position function and the composed catalog; and the
+// provenance explain reads for an answer the organization's adjustment decides.
+export {
+  computeAccessImpact,
+  proposedPositionGrantedSets,
+  readExplainAdjustmentProvenance,
+  objectCellAdjustment,
+  deniedByAdjustment,
+  fieldAdjustment,
+  objectDefaultVisibilityProvenance,
+  ACCESS_IMPACT_HOLDER_CEILING,
+  ACCESS_IMPACT_READ_PAGE_ROWS,
+  type AccessImpactPlan,
+  type AccessImpactInput,
+  type ExplainAdjustmentProvenance,
+} from './access-impact.js';
+
 // ADR-0150 D8 — a grant whose package no longer serves its set confers nothing
 // beside a grant of the same user, set and organization bound to the holder it
 // reads: the authorization resolver and the boot report ask the one rule.

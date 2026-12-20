@@ -11,8 +11,9 @@
  * - A person's row is offered Deactivate User (`deactivate_managed_user`),
  *   whose confirmation names the hosting organization's consequence, and once
  *   deactivated Reactivate (Resend Invitation) (`reactivate_managed_user`).
- *   The plain Ban / Unban pair is hidden there, and stays on an AI service
- *   account's row.
+ *   The plain Ban / Unban pair is hidden there; Ban stays on an AI service
+ *   account's row, which is offered Resume AI Service Account in place of
+ *   Unban (below).
  * - CONTROL: off a managed environment nothing changes: the plain pair, and
  *   none of the three.
  *
@@ -27,6 +28,9 @@ import { SysUser } from './sys-user.object.js';
 
 const ADMIN = { id: 'u_admin', email: 'admin@example.com', positions: ['org_owner'], isPlatformAdmin: true };
 const ORG_OWNER = { id: 'u_owner', email: 'owner@example.com', positions: ['org_owner'], isPlatformAdmin: false };
+const ORG_ADMIN = { id: 'u_oadmin', email: 'oadmin@example.com', positions: ['org_admin'], isPlatformAdmin: false };
+const PLATFORM_ONLY = { id: 'u_padmin', email: 'padmin@example.com', positions: [], isPlatformAdmin: true };
+const MEMBER = { id: 'u_member', email: 'member@example.com', positions: ['org_member'], isPlatformAdmin: false };
 
 const MANAGED = { organization: true, admin: false, cloudManaged: true };
 const SELF_HOSTED = { organization: true, admin: true, cloudManaged: false };
@@ -88,9 +92,9 @@ describe('[#41302] Setup → Users on a managed environment offers the actions e
     expect(offeredOn({ ...PENDING, banned: true }, MANAGED)).toEqual(['reactivate_managed_user', 'remove_sso_user']);
   });
 
-  it('an AI service account keeps the plain Ban / Unban pair', () => {
+  it('an AI service account keeps Ban User, and is offered no lifecycle action once suspended (Resume is, below)', () => {
     expect(offeredOn(AGENT, MANAGED)).toEqual(['ban_user']);
-    expect(offeredOn({ ...AGENT, banned: true }, MANAGED)).toEqual(['unban_user']);
+    expect(offeredOn({ ...AGENT, banned: true }, MANAGED)).toEqual([]);
   });
 
   it('CONTROL: self-hosted, flag off or never served, is unchanged: the plain pair only', () => {
@@ -176,5 +180,77 @@ describe('[ADR-0151] the person-only admin actions are not offered on an AI serv
 
   it('CONTROL: an organization owner without platform-admin standing is offered none of them on a person row', () => {
     expect(personOnlyOn({ ...PERSON, source: 'env_native' }, SELF_HOSTED, ORG_OWNER)).toEqual([]);
+  });
+});
+
+/**
+ * ADR-0151 D6: a suspended AI service account is resumed through
+ * `POST /api/v1/auth/service-account/resume` (plugin-auth
+ * `service-account-lifecycle.ts`), whose caller rule is an administrator of
+ * the account's organization or a platform administrator, never the
+ * accountable owner. Unban User, whose door refuses every AI service account,
+ * is not offered on that row (pinned above and in
+ * `action-state-visibility.test.ts`); Resume AI Service Account is, and only
+ * there. Every verdict is EVALUATED, as above.
+ */
+describe('[ADR-0151] a suspended AI service account is offered Resume AI Service Account, never Unban User', () => {
+  const SUSPENDED = { ...AGENT, banned: true, accountable_user_id: 'u_owner_of_agent' };
+  const resumeOffered = (record: Record<string, unknown>, features: Record<string, unknown>, subject: Record<string, unknown>) => {
+    const v = offered('resume_service_account', record, features, subject as typeof ADMIN);
+    if (typeof v === 'string') throw new Error(`resume_service_account on ${JSON.stringify(record)}: ${v}`);
+    return v;
+  };
+
+  it('posts the row id as userId to the resume door, refreshes the record and carries no ai block', () => {
+    expect(action('resume_service_account')).toMatchObject({
+      type: 'api',
+      target: '/api/v1/auth/service-account/resume',
+      recordIdParam: 'userId',
+      locations: ['record'],
+      refreshAfter: true,
+    });
+    expect(action('resume_service_account').params ?? []).toEqual([]);
+    expect(action('resume_service_account').ai).toBeUndefined();
+  });
+
+  it.each([
+    ['a platform administrator who is also an owner', ADMIN],
+    ['a platform administrator with no organization grade', PLATFORM_ONLY],
+    ["an owner of the current organization", ORG_OWNER],
+    ["an admin of the current organization", ORG_ADMIN],
+  ])('is offered on a suspended AI service account to %s, managed or not', (_who, subject) => {
+    for (const features of [SELF_HOSTED, NO_FLAG, MANAGED]) {
+      expect(resumeOffered(SUSPENDED, features, subject), JSON.stringify(features)).toBe(true);
+    }
+  });
+
+  it('CONTROL: a member is not offered it, nor is the accountable owner by ownership alone', () => {
+    const owner = { ...MEMBER, id: 'u_owner_of_agent' };
+    for (const subject of [MEMBER, owner]) {
+      expect(resumeOffered(SUSPENDED, SELF_HOSTED, subject), subject.id).toBe(false);
+    }
+  });
+
+  it('CONTROL: not on an account that is not suspended, nor on a row that does not carry `banned`', () => {
+    expect(resumeOffered(AGENT, SELF_HOSTED, ADMIN)).toBe(false);
+    expect(resumeOffered({ ...AGENT, banned: null }, SELF_HOSTED, ADMIN)).toBe(false);
+    const { banned: _dropped, ...sparse } = SUSPENDED;
+    expect(resumeOffered(sparse, SELF_HOSTED, ADMIN)).toBe(false);
+  });
+
+  it("CONTROL: never on a person's banned row, which keeps Unban User (or the managed Reactivate)", () => {
+    for (const record of [REMOVED, { ...REMOVED, source: 'env_native', principal_kind: 'human' }, { ...REMOVED, source: 'env_native' }]) {
+      for (const features of [SELF_HOSTED, MANAGED]) {
+        expect(resumeOffered(record, features, ADMIN), JSON.stringify([record, features])).toBe(false);
+      }
+    }
+    expect(offeredOn(REMOVED, SELF_HOSTED)).toEqual(['unban_user']);
+  });
+
+  it('a suspended AI service account is offered Resume and not Unban, managed or not', () => {
+    for (const features of [SELF_HOSTED, NO_FLAG, MANAGED]) {
+      expect(offered('unban_user', SUSPENDED, features), JSON.stringify(features)).toBe(false);
+      expect(resumeOffered(SUSPENDED, features, ADMIN), JSON.stringify(features)).toBe(true);
+    }
   });
 });

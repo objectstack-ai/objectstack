@@ -39,7 +39,7 @@
  * failure is not routable); a sequential one failed the parent at once, or
  * routed through that `fault` edge and read as success.
  *
- * A caller is re-judged by {@link AutomationEngine.rejudgeSubflowCallers}
+ * A caller is re-judged by `EnablementModule#rejudgeSubflowCallers`
  * whenever a flow its calls reach is registered, so a child or grandchild
  * that registers, or starts to suspend, after the caller armed un-arms it.
  * Not reached here, and met only by the run-time refusal, which fails such a

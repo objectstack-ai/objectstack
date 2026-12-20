@@ -889,7 +889,9 @@ describe('feature-gate lowering matrix (#2874)', () => {
     // row: a person's row is offered the managed pair there (#41302; truth
     // table in `identity/managed-user-lifecycle-visibility.test.ts`).
     ['SysUser', SysUser, 'ban_user', `${STANDING} && has(record.banned) && record.banned != true && ${PLAIN_PAIR_ROW}`],
-    ['SysUser', SysUser, 'unban_user', `${STANDING} && has(record.banned) && record.banned == true && ${PLAIN_PAIR_ROW}`],
+    // …and Unban never on an AI service account's row, whose door refuses it:
+    // that row is offered Resume AI Service Account instead.
+    ['SysUser', SysUser, 'unban_user', `${STANDING} && has(record.banned) && record.banned == true && ${PLAIN_PAIR_ROW} && !(${AGENT_ROW})`],
     ['SysUser', SysUser, 'unlock_user', `${STANDING} && ((has(record.locked_until) && record.locked_until != null) || (has(record.two_factor_enabled) && record.two_factor_enabled == true))`],
     // …and Set Password is not offered on a row SSO-only mode refuses (#34225;
     // truth table in `identity/sso-only-set-password-visibility.test.ts`).

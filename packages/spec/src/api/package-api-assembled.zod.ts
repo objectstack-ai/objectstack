@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { BaseResponseSchema } from './contract.zod';
 import { InstalledPackageSchema } from '../kernel/package-registry.zod';
+import { MetadataTypeSchema } from '../kernel/metadata-plugin.zod';
 import { lazySchema } from '../shared/lazy-schema';
 import { RecordStagePackageBodySchema } from '../stack.zod';
 import {
@@ -170,7 +171,10 @@ export type AssembledInstalledPackageParsed = z.infer<typeof AssembledInstalledP
  *   predicate `DELETE /packages/:id` asks before it uninstalls the package.
  *   `true` for a writable base; `false` for a read-only package and for the
  *   organization customization package, which is writable and never
- *   uninstalled. A client offers Delete from it, never from `writable`.
+ *   uninstalled. A client offers Delete from it, never from `writable`. The
+ *   duplicate-source door (`POST /packages/:id/duplicate`) and the
+ *   manifest-edit door (`PATCH /packages/:id`) answer the same verdict
+ *   (#40333), so a client offers Duplicate and Edit package info from it too.
  *
  * ⛔ `writable` and the row's `source` are two statements, neither derived from
  * the other: `source` says where the package came from, `writable` what this
@@ -179,7 +183,8 @@ export type AssembledInstalledPackageParsed = z.infer<typeof AssembledInstalledP
  * not `writable` (it may be switched off, never authored into), so a client
  * offers Disable / Enable from `disableable` and authoring from `writable`.
  * - `admittedTypes` — the metadata types the package takes (#40333, ADR-0146
- *   D3 merge question 18), present only on a package that restricts them:
+ *   D3 merge question 18), each a `MetadataTypeSchema` member, present only on
+ *   a package that restricts them:
  *   the organization customization package takes `position` and
  *   `permission`. Absent, the package restricts no type. A create offers a
  *   package for a type only where this admits it; a save, a publish or an
@@ -192,8 +197,8 @@ export type AssembledInstalledPackageParsed = z.infer<typeof AssembledInstalledP
 const SERVED_ROW_VERDICTS = {
   writable: z.boolean().describe('Whether this server lets an org author into and manage this package (a writable base); false for a read-only package. Computed per read by the server\'s own predicate, never stored'),
   disableable: z.boolean().describe('Whether this server lets an org disable this package: the disable door\'s own verdict, true for a writable base and for a module of an installed app, false for every other read-only package and for the organization customization package, which is never disabled. A client offers Disable / Enable from it, never from writable. Computed per read by the server\'s own predicate, never stored'),
-  uninstallable: z.boolean().describe('Whether this server lets an org uninstall (delete) this package: the uninstall door\'s own verdict, true for a writable base, false for a read-only package and for the organization customization package, which is writable and never uninstalled. A client offers Delete from it, never from writable. Computed per read by the server\'s own predicate, never stored'),
-  admittedTypes: z.array(z.string()).optional().describe('The metadata types this package takes, present only on a package that restricts them: the organization customization package takes position and permission. Absent, the package restricts no type. A create offers this package for a type only where this admits it; the server refuses a save, publish or install of any other type into it. Computed per read, never stored'),
+  uninstallable: z.boolean().describe('Whether this server lets an org uninstall (delete) this package: the uninstall door\'s own verdict, true for a writable base, false for a read-only package and for the organization customization package, which is writable and never uninstalled. A client offers Delete from it, never from writable. The duplicate-source door and the manifest-edit door answer the same verdict, so a client also offers Duplicate and Edit package info from it. Computed per read by the server\'s own predicate, never stored'),
+  admittedTypes: z.array(MetadataTypeSchema).optional().describe('The metadata types this package takes, present only on a package that restricts them: the organization customization package takes position and permission. Absent, the package restricts no type. A create offers this package for a type only where this admits it; the server refuses a save, publish or install of any other type into it. Computed per read, never stored'),
 };
 
 /**

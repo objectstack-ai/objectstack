@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { normalizeSchemaReferenceKeys } from '@object-ui/core';
-import { findRelationshipField, deriveColumns, deriveDetail, deriveFormFields, resolveInlineMode, fieldTypeToColumnType, hydrateColumns } from './deriveMasterDetail';
+import { findRelationshipField, deriveColumns, deriveDetail, deriveFormFields, resolveInlineMode, fieldTypeToColumnType, hydrateColumns, placingGroupOverrides } from './deriveMasterDetail';
 import { en } from '@object-ui/i18n';
 import { deriveInlineGridSortField } from '@objectstack/spec/data';
 
@@ -739,5 +739,53 @@ describe('deriveDetail draws a total only where it is declared', () => {
     const d = deriveDetail('inv_line', lineSchema({ inlineAmountField: 'unit_price' }), 'inv', { booleanLabel, amountField: 'amount' });
     expect(d.amountField).toBe('amount');
     expect(deriveDetail('inv_line', lineSchema(), 'inv', { booleanLabel, amountField: 'line_total' }).amountField).toBe('line_total');
+  });
+});
+
+describe('placingGroupOverrides — the placing group\'s form factor and totals column (objectstack#41414)', () => {
+  const lineSchema = (fk: Record<string, unknown> = {}) => ({
+    fields: {
+      invoice: { type: 'master_detail', reference: 'inv', ...fk },
+      product: { type: 'text', label: 'Product' },
+      unit_price: { type: 'currency', label: 'Unit Price' },
+      amount: { type: 'currency', label: 'Amount' },
+    },
+  });
+  const groups = [
+    { key: 'basic', label: 'Basic', fields: ['customer'] },
+    { key: 'lines', label: 'Lines', relatedList: 'inv_line', inlineEdit: 'form', amountField: 'amount' },
+  ];
+
+  it('reads the first group placing child.field: a bare child name or object.field', () => {
+    expect(placingGroupOverrides(groups, 'inv_line', 'invoice')).toEqual({ inlineEdit: 'form', amountField: 'amount' });
+    const byField = [{ key: 'lines', relatedList: 'inv_line.invoice', amountField: 'amount' }];
+    expect(placingGroupOverrides(byField, 'inv_line', 'invoice')).toEqual({ amountField: 'amount' });
+    expect(placingGroupOverrides(byField, 'inv_line', 'other_fk')).toEqual({});
+  });
+
+  it('returns only declared values: no group, or a group declaring neither, gives nothing', () => {
+    expect(placingGroupOverrides(undefined, 'inv_line', 'invoice')).toEqual({});
+    expect(placingGroupOverrides([{ key: 'lines', relatedList: 'inv_line' }], 'inv_line', 'invoice')).toEqual({});
+    expect(placingGroupOverrides([{ key: 'lines', relatedList: 'inv_line', inlineEdit: true, amountField: '' }], 'inv_line', 'invoice')).toEqual({});
+  });
+
+  it('as deriveDetail overrides, the group wins over the FK\'s inlineEdit and inlineAmountField', () => {
+    const d = deriveDetail('inv_line', lineSchema({ inlineEdit: 'grid', inlineAmountField: 'unit_price' }), 'inv', {
+      booleanLabel,
+      relationshipField: 'invoice',
+      ...placingGroupOverrides(groups, 'inv_line', 'invoice'),
+    });
+    expect(d.mode).toBe('form');
+    expect(d.amountField).toBe('amount');
+  });
+
+  it('a key the group leaves out still reads the FK\'s', () => {
+    const d = deriveDetail('inv_line', lineSchema({ inlineEdit: 'form', inlineAmountField: 'unit_price' }), 'inv', {
+      booleanLabel,
+      relationshipField: 'invoice',
+      ...placingGroupOverrides([{ key: 'lines', relatedList: 'inv_line' }], 'inv_line', 'invoice'),
+    });
+    expect(d.mode).toBe('form');
+    expect(d.amountField).toBe('unit_price');
   });
 });

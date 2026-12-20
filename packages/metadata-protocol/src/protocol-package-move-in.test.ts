@@ -8,6 +8,7 @@
  * middle of a move, an undo that fails, a refusal with no code of its own.
  */
 
+import '@objectstack/lint';
 import { describe, it, expect, vi } from 'vitest';
 import { ProtocolPackageMoveInFacet } from './protocol-package-move-in.js';
 
@@ -228,5 +229,44 @@ describe('the move door facet (#38150)', () => {
         const undoDeletes = host.facade.deleteMetaItem.mock.calls.map((c: any[]) => c[0]).filter((d: any) => d.packageId === TARGET);
         expect(undoDeletes.map((d: any) => d.name)).toEqual(['f2', 'f1']);
         expect(host.runMutationProjector.mock.calls.map((c: any[]) => `${c[0].name}:${c[0].state}`)).toEqual(['f1:active']);
+    });
+});
+
+/**
+ * [#40333, L2 N1 on #41700] Move-in judges the organization customization
+ * package's type gate per item in phase 0, before any write: a loose item of
+ * another type is refused there, with the save door's code, and nothing is
+ * deleted; a loose position moves in.
+ */
+describe('move-in into the organization customization package: the type gate before any write', () => {
+    const ORG = 'com.objectstack.organization-customization';
+    const orgHost = (rows: ReadonlyArray<Record<string, unknown>>) => {
+        const stubbed = stubHost(rows);
+        (stubbed.host.engine as any).registry.getPackage = (id: string) =>
+            id === ORG ? { manifest: { id: ORG, namespace: 'org_customization' } } : undefined;
+        return stubbed;
+    };
+    const positionRow = (name: string) => ({
+        id: `row-${name}`, type: 'position', name, state: 'active', package_id: null, member: null, checksum: null,
+        metadata: JSON.stringify({ name, label: name }),
+    });
+    const moveInto = (host: unknown, items: Array<{ type: string; name: string }>) =>
+        ProtocolPackageMoveInFacet.moveIntoPackage(host as never, { targetPackageId: ORG, items });
+
+    it('a loose flow is refused WRITABLE_PACKAGE_REQUIRED in phase 0; nothing is deleted or saved', async () => {
+        const { host } = orgHost([flowRow('f1'), positionRow('rep')]);
+        const answer = await moveInto(host, [{ type: 'flow', name: 'f1' }, { type: 'position', name: 'rep' }]);
+        expect(answer.outcome).toBe('refused');
+        expect(answer.refused.map((r) => `${r.type}/${r.name}:${r.code}`)).toEqual(['flow/f1:WRITABLE_PACKAGE_REQUIRED']);
+        expect(answer.refused[0].error).toMatch(/takes positions and permission sets only/);
+        expect(host.facade.deleteMetaItem).not.toHaveBeenCalled();
+        expect(host.saveMetaItem).not.toHaveBeenCalled();
+    });
+
+    it('a loose position moves in', async () => {
+        const { host } = orgHost([positionRow('rep')]);
+        const answer = await moveInto(host, [{ type: 'position', name: 'rep' }]);
+        expect(answer.outcome).toBe('moved');
+        expect(host.saveMetaItem).toHaveBeenCalledWith(expect.objectContaining({ type: 'position', name: 'rep', packageId: ORG }));
     });
 });

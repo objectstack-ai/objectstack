@@ -20,6 +20,13 @@ import { zhCNObjects } from '../apps/translations/zh-CN.objects.generated';
 import { jaJPObjects } from '../apps/translations/ja-JP.objects.generated';
 import { esESObjects } from '../apps/translations/es-ES.objects.generated';
 import { enObjects } from '../apps/translations/en.objects.generated';
+import { zhHantObjects } from '../apps/translations/zh-Hant.objects.generated';
+import { koObjects } from '../apps/translations/ko.objects.generated';
+import { frObjects } from '../apps/translations/fr.objects.generated';
+import { deObjects } from '../apps/translations/de.objects.generated';
+import { ptBRObjects } from '../apps/translations/pt-BR.objects.generated';
+import { ruObjects } from '../apps/translations/ru.objects.generated';
+import { arObjects } from '../apps/translations/ar.objects.generated';
 
 type Option = { value: string; label: string };
 
@@ -54,5 +61,35 @@ describe('sys_user.source identity-source labels', () => {
     ['es-ES', esESObjects, 'Cuenta local'],
   ])('the %s bundle carries the matching words', (_locale, bundle, expected) => {
     expect(bundleOptionLabel(bundle as Record<string, unknown>, 'env_native')).toBe(expected);
+  });
+
+  // A translated pack that echoes the English option label shows it as is on
+  // that language's console: the Users column, its filter and its picklist.
+  it.each([
+    ['zh-CN', zhCNObjects],
+    ['zh-Hant', zhHantObjects],
+    ['ja-JP', jaJPObjects],
+    ['ko', koObjects],
+    ['es-ES', esESObjects],
+    ['fr', frObjects],
+    ['de', deObjects],
+    ['pt-BR', ptBRObjects],
+    ['ru', ruObjects],
+    ['ar', arObjects],
+  ])('the %s bundle echoes no English option label', (_locale, bundle) => {
+    for (const { value, label } of sourceField.options) {
+      const translated = bundleOptionLabel(bundle as Record<string, unknown>, value);
+      expect(typeof translated, value).toBe('string');
+      expect(translated, value).not.toBe(label);
+    }
+  });
+
+  it('the zh-CN help names every stored value the English help names', () => {
+    const help = (bundle: Record<string, unknown>) =>
+      String((bundle.sys_user as { fields: Record<string, { help?: string }> }).fields.source.help);
+    for (const { value } of sourceField.options) {
+      expect(help(enObjects as Record<string, unknown>), value).toContain(value);
+      expect(help(zhCNObjects as Record<string, unknown>), value).toContain(value);
+    }
   });
 });

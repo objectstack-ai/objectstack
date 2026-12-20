@@ -20,7 +20,7 @@ import '@objectstack/spec/security';
 import '@objectstack/lint';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { StudioAccessSetsData } from './useStudioAccessSets.js';
 
@@ -146,11 +146,48 @@ describe('the set page', () => {
 
   it('does not write over another author: says so and reads again', async () => {
     writes.saveSetDraft.mockResolvedValue({ kind: 'refused', error: Object.assign(new Error('conflict'), { status: 409, code: 'METADATA_CONFLICT' }) });
+    // The order is the test's, not the scheduler's: the re-read notes the sentence on screen the
+    // moment it starts, and lands only when the test says so.
+    let landReread: (read: unknown) => void = () => {};
+    let saidWhenRereadStarted: HTMLElement | null = null;
+    writes.readSetForDraft
+      .mockResolvedValueOnce({ kind: 'read', body: REP, pin: { ifNoneMatch: '*' }, fromDraft: false })
+      .mockImplementationOnce(() => {
+        saidWhenRereadStarted = screen.queryByTestId('studio-access-set-save-error');
+        return new Promise((resolve) => {
+          landReread = resolve;
+        });
+      });
     renderPage();
     fireEvent.click(await screen.findByTestId('studio-access-suggest-switch'));
     fireEvent.click(await screen.findByTestId('studio-access-set-save'));
     await waitFor(() => expect(writes.readSetForDraft).toHaveBeenCalledTimes(2));
-    expect(await screen.findByTestId('studio-access-set-save-error')).toBeInTheDocument();
+    await act(async () => {});
+
+    // It says so, and the sentence stays on screen while the set is read again.
+    const said = saidWhenRereadStarted as HTMLElement | null;
+    expect(said).not.toBeNull();
+    expect(said).toBeInTheDocument();
+    expect(said).toHaveAttribute('role', 'alert');
+    expect(screen.getByTestId('studio-access-set-body')).toHaveAttribute('aria-busy', 'true');
+
+    // It reads again: the other author's draft is what the page now holds, and the same sentence still says so.
+    await act(async () => {
+      landReread({ kind: 'read', body: REP, pin: { ifMatch: 'v9' }, fromDraft: true });
+    });
+    expect(await screen.findByTestId('studio-access-set-draft-line')).toBeInTheDocument();
+    expect(screen.getByTestId('studio-access-set-body')).toHaveAttribute('aria-busy', 'false');
+    expect(said).toBeInTheDocument();
+    expect(screen.getAllByTestId('studio-access-set-save-error')).toEqual([said]);
+    expect(screen.getByTestId('studio-access-suggest-switch')).toHaveAttribute('aria-checked', 'false');
+
+    // Until the author acts: an edit clears it, and the next save carries the pin of the re-read.
+    fireEvent.click(screen.getByTestId('studio-access-suggest-switch'));
+    expect(screen.queryByTestId('studio-access-set-save-error')).toBeNull();
+    fireEvent.click(screen.getByTestId('studio-access-set-save'));
+    await waitFor(() => expect(writes.saveSetDraft).toHaveBeenCalledTimes(2));
+    const [, again] = writes.saveSetDraft.mock.calls[1] as [unknown, { pin: unknown }];
+    expect(again.pin).toEqual({ ifMatch: 'v9' });
   });
 
   it('refuses the suggestion while the set holds a bit everyone may not hold', async () => {

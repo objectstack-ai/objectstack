@@ -220,8 +220,8 @@ const SHOWN_WHEN_ON: ReadonlyArray<[string, PublicAuthFeatureName]> = [
 const ROW_SCOPED_HIDES: ReadonlyArray<[string, PublicAuthFeatureName]> = [
   ['sys_user.actions.set_user_password', 'ssoEnforced'],
   // [#41302] the plain Ban / Unban pair: hidden on a person's row on a
-  // cloud-managed environment (the managed pair replaces it there), kept on
-  // an AI service account's row; pinned in
+  // cloud-managed environment (the managed pair replaces it there), Ban kept
+  // on an AI service account's row; pinned in
   // `identity/managed-user-lifecycle-visibility.test.ts`.
   ['sys_user.actions.ban_user', 'cloudManaged'],
   ['sys_user.actions.unban_user', 'cloudManaged'],

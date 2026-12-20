@@ -185,6 +185,33 @@ describe('the row serves the verdicts the doors ask', () => {
     });
 });
 
+describe('[O-2] the served `uninstallable` is the verdict the duplicate-source, manifest-edit and uninstall doors answer', () => {
+    const refusedBy = (r: any) => r.response.status === 409 && r.response.body?.error?.code === 'RESOURCE_CONFLICT';
+
+    it('the organization customization package: uninstallable false, and all three doors refuse it', async () => {
+        const d = await withPackage();
+        const row = (await call(d, `/${ID}`, 'GET')).response.body.data;
+        expect(row.uninstallable).toBe(false);
+        expect(refusedBy(await call(d, `/${ID}/duplicate`, 'POST', { targetPackageId: 'com.acme.copy' }))).toBe(true);
+        expect(refusedBy(await call(d, `/${ID}`, 'PATCH', { name: 'Renamed' }))).toBe(true);
+        expect(refusedBy(await call(d, `/${ID}`, 'DELETE'))).toBe(true);
+    });
+
+    it('an ordinary writable package: uninstallable true, and none of the three doors refuses it as held', async () => {
+        const d = door();
+        await call(d, '', 'POST', { manifest: { id: 'com.acme.notes', name: 'Notes', version: '1.0.0', type: 'module' } });
+        const row = (await call(d, '/com.acme.notes', 'GET')).response.body.data;
+        expect(row.uninstallable).toBe(true);
+        for (const r of [
+            await call(d, '/com.acme.notes/duplicate', 'POST', { targetPackageId: 'com.acme.copy' }),
+            await call(d, '/com.acme.notes', 'PATCH', { name: 'Renamed' }),
+            await call(d, '/com.acme.notes', 'DELETE'),
+        ]) {
+            expect(JSON.stringify(r.response.body)).not.toContain('organization customization package');
+        }
+    });
+});
+
 describe('the id under another namespace is not the package: every act stays open', () => {
     it('a hand-installed package under the id (namespace orgcust) disables and deletes as any author package', async () => {
         const d = door();

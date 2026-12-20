@@ -19,6 +19,12 @@
  *   device, for this organization, user and capability set, within the last
  *   day (`wasAnsweredNotShown`, objectstack#37182): the list request that
  *   finds that out would otherwise go out on every console open;
+ * - not at all, either, while the checklist stands aside for this
+ *   organization, user and capability set on this device (`wasStoodAside`):
+ *   hidden here, or every row done, it draws nothing in the sidebar or on
+ *   Home, so none of its reads (settings, members, invitations, connected
+ *   access, first record) go out until the administrator reopens it from the
+ *   account menu's 「Initial setup」 item ({@link useFirstRunChecklistEntry});
  * - each answer is stored with the identity it was read for (organization,
  *   user, capability set), so an answer read for another one is never drawn.
  *
@@ -48,14 +54,18 @@ import {
   dismissRecordKey,
   hasInvitedColleagues,
   LOCALIZATION_NAMESPACE,
+  clearStoodAside,
   markAnsweredNotShown,
   markDismissed,
+  markStoodAside,
   notShownRecordKey,
   organizationBasics,
   readBrowserAnswers,
   readChecklistSettings,
+  stoodAsideRecordKey,
   wasAnsweredNotShown,
   wasDismissed,
+  wasStoodAside,
   type BrowserAnswers,
   type ChecklistCompletion,
   type ChecklistSettingsState,
@@ -154,6 +164,20 @@ export interface FirstRunChecklistData {
 
 const FirstRunChecklistContext = createContext<FirstRunChecklistData | null>(null);
 
+/** The way back to a checklist that stands aside: what the account menu's item and its dialog need. */
+export interface FirstRunChecklistEntry {
+  /**
+   * The checklist stands aside for this session: hidden on this device or
+   * every row done, whether that is this load's reading or the device's record
+   * of the last one (`wasStoodAside`, when nothing has been read).
+   */
+  standsAside: boolean;
+  /** Read the checklist now, for the dialog that reopens it: a no-op once it is read. */
+  reopen: () => void;
+}
+
+const FirstRunChecklistEntryContext = createContext<FirstRunChecklistEntry | null>(null);
+
 /**
  * The checklist for this session, or `null` when it is not shown to it: a
  * member, a session whose answers have not all arrived, or no provider
@@ -161,6 +185,11 @@ const FirstRunChecklistContext = createContext<FirstRunChecklistData | null>(nul
  */
 export function useFirstRunChecklist(): FirstRunChecklistData | null {
   return useContext(FirstRunChecklistContext);
+}
+
+/** The way back to the checklist, or `null` with no provider mounted. */
+export function useFirstRunChecklistEntry(): FirstRunChecklistEntry | null {
+  return useContext(FirstRunChecklistEntryContext);
 }
 
 /** Reads the checklist once and hands it to every place it is drawn. */
@@ -184,6 +213,12 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
   const heldKey = Array.isArray(systemPermissions) ? systemPermissions.join('\n') : null;
   const identity = userId && orgId && heldKey !== null ? [orgId, userId, heldKey].join('\u0000') : null;
   const recordKey = userId && orgId ? dismissRecordKey(orgId, userId) : null;
+  const asideKey = userId && orgId ? stoodAsideRecordKey(orgId, userId) : null;
+  // The identity the administrator reopened the checklist for: its reads go
+  // out even though the device remembers it standing aside.
+  const [reopenedFor, setReopenedFor] = useState<string | null>(null);
+  const recordedAside = asideKey !== null && heldKey !== null && wasStoodAside(deviceStorage(), asideKey, heldKey);
+  const quiet = recordedAside && (identity === null || reopenedFor !== identity);
 
   const [loaded, setLoaded] = useState<{ identity: string; settings: ChecklistSettingsState } | null>(null);
   // `colleagues: null` is a read that failed: settled, and the row left out.
@@ -222,6 +257,8 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
     // nothing (objectstack#37182).
     const notShownKey = notShownRecordKey(orgId, userId);
     if (wasAnsweredNotShown(deviceStorage(), notShownKey, heldKey)) return;
+    // It stood aside the last time it was read, and nobody has reopened it.
+    if (quiet) return;
 
     let cancelled = false;
     whenBootPainted()
@@ -232,6 +269,7 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
           // An answer, not a failure (a failed read throws past this): keep it
           // so the next open does not ask again.
           markAnsweredNotShown(deviceStorage(), notShownKey, heldKey);
+          if (asideKey) clearStoodAside(deviceStorage(), asideKey);
           return;
         }
         setLoaded({ identity, settings: found });
@@ -253,9 +291,9 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
     };
     // `getMembers` / `listInvitations` are the provider's stable callbacks;
     // the reads re-run on who is signed in, where, and what they may do, all
-    // of which `identity` carries.
+    // of which `identity` carries, and once a quiet checklist is reopened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [identity]);
+  }, [identity, quiet]);
 
   const settings = loaded && loaded.identity === identity ? loaded.settings : null;
   const colleaguesRead = invited && invited.identity === identity ? invited : null;
@@ -361,5 +399,29 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
     };
   })();
 
-  return <FirstRunChecklistContext.Provider value={data}>{children}</FirstRunChecklistContext.Provider>;
+  // Remember, from this load's reading, whether the checklist stood aside, so
+  // the next full load asks nothing (`wasStoodAside`). Keyed on the answer's
+  // primitives, never on `data`'s identity (AGENTS.md #10).
+  const readAside = data ? data.dismissed || data.completion.allDone : null;
+  useEffect(() => {
+    if (readAside === null || !asideKey || heldKey === null) return;
+    if (readAside) markStoodAside(deviceStorage(), asideKey, heldKey);
+    else clearStoodAside(deviceStorage(), asideKey);
+  }, [readAside, asideKey, heldKey]);
+
+  const notShown =
+    orgId && userId && heldKey !== null ? wasAnsweredNotShown(deviceStorage(), notShownRecordKey(orgId, userId), heldKey) : false;
+  const entry: FirstRunChecklistEntry = {
+    standsAside: readAside ?? (recordedAside && !notShown),
+    // Already read on this load: the dialog draws that reading.
+    reopen: () => {
+      if (!data && identity && reopenedFor !== identity) setReopenedFor(identity);
+    },
+  };
+
+  return (
+    <FirstRunChecklistEntryContext.Provider value={entry}>
+      <FirstRunChecklistContext.Provider value={data}>{children}</FirstRunChecklistContext.Provider>
+    </FirstRunChecklistEntryContext.Provider>
+  );
 }

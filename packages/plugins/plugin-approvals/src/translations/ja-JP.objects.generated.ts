@@ -383,7 +383,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Title",
-        help: "Record title: the delegator and the delegate (computed on read)"
+        help: "レコードのタイトル：委任者と代理人の名前（読み取り時に計算）"
       },
       delegator_id: {
         label: "Delegator",
