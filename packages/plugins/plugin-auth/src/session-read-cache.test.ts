@@ -408,6 +408,26 @@ describe('a write inside a unit of work (the row is final when the unit ends)', 
     expect(cache.serve('tok-1')).toBeDefined();
   });
 
+  it('a row inserted inside a unit is held until the unit ends; with no unit open an insert holds nothing', async () => {
+    const unit = unitEngine();
+    const cache = createSessionReadCache({ engine: unit.engine, ttlMs: 60_000 })!;
+    // No unit: an insert is final at once, and an earlier read of another session still stores.
+    const earlier = cache.open('tok-0');
+    await unit.engine.write('sys_session', { operation: 'insert', data: { id: 's0', token: 'tok-0', user_id: 'u0' } });
+    cache.store(earlier, row({ id: 's0', token: 'tok-0', user_id: 'u0' }), 's0', 'u0');
+    expect(cache.serve('tok-0')).toBeDefined();
+    // In a unit: the new session, read on the unit's handle, is not stored while the unit is open.
+    unit.open();
+    await unit.engine.write('sys_session', { operation: 'insert', data: { token: 'tok-9', user_id: 'u9' }, result: { id: 's9' } });
+    cache.store(cache.open('tok-9'), row({ id: 's9', token: 'tok-9', user_id: 'u9' }), 's9', 'u9');
+    expect(cache.serve('tok-9')).toBeUndefined();
+    const inside = cache.open('tok-9');
+    unit.rollback();
+    cache.store(inside, row({ id: 's9', token: 'tok-9', user_id: 'u9' }), 's9', 'u9');
+    expect(cache.serve('tok-9'), 'a read made inside the rolled-back unit is not kept').toBeUndefined();
+    expect(cache.serve('tok-0'), 'other sessions are untouched').toBeDefined();
+  });
+
   it("the write's own transaction handle reaches the engine, and a handle the engine never opened holds for the TTL", async () => {
     let now = 1_000_000;
     const unit = unitEngine();

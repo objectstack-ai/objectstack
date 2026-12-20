@@ -284,10 +284,10 @@ export type UnitSettlement = 'committed' | 'rolled-back' | 'unknown';
  * [#42430] Call `settled` once the unit of work a write just ran in has
  * ended, whichever way it ended, outside every unit, in the async context of
  * the call: at its commit, at its rollback (or failed commit), or at once
- * when no unsettled unit is open. The unit is the ambient one, else the one
- * the write's own `threaded` handle names (an engine-opened unit or a
- * `beginTransaction` trio unit), so a write that carries its handle
- * explicitly from another async context is still followed. A handle no
+ * when no unsettled unit is open. The unit is the one the write's own
+ * `threaded` handle names while it is open (an engine-opened unit or a
+ * `beginTransaction` trio unit) — the unit the write rode, even from another
+ * async context or beside another ambient unit — else the ambient one. A handle no
  * record of this engine knows answers `unknown` at once. For a cache that
  * must hold what an open unit wrote until the unit is over, either way —
  * {@link runAfterOpenUnitsCommit} never reports a rollback. `settled` must
@@ -299,7 +299,13 @@ export function runWhenOpenUnitSettles(
   threaded: unknown,
   settled: (outcome: UnitSettlement) => void,
 ): void {
-  const queue = unsettledUnitQueue(txStore, openedUnits, threaded);
+  // The write's own handle first: a write that names an open unit rides that
+  // unit (explicit wins in the driver options), even when another unit is
+  // ambient. Else the ambient unit, as `unsettledUnitQueue` finds it.
+  const named = threaded !== null && (typeof threaded === 'object' || typeof threaded === 'function') && !isDetachedUnitHandle(threaded)
+    ? (openedUnits?.get(threaded)?.commitQueue ?? trioQueues.get(threaded))
+    : undefined;
+  const queue = named?.pending ? named : unsettledUnitQueue(txStore, openedUnits, threaded);
   if (!queue) {
     const foreign = threaded !== null && (typeof threaded === 'object' || typeof threaded === 'function')
       && !isDetachedUnitHandle(threaded)

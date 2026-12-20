@@ -860,6 +860,26 @@ describe('#42430 — runWhenOpenUnitSettles reports how the open unit ended', ()
     expect(fired).toEqual(['committed']);
   });
 
+  it('a write naming another open unit\'s handle follows THAT unit, not the ambient one', async () => {
+    const { engine } = await makeEngine();
+    const fired: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    let handleB: unknown;
+    const unitB = engine.transaction(async (trx) => {
+      handleB = (trx as { transaction?: unknown }).transaction;
+      await gate;
+    });
+    await new Promise((r) => setImmediate(r));
+    await engine.transaction(async () => {
+      engine.runWhenOpenUnitSettles((outcome) => fired.push(outcome), handleB);
+    });
+    expect(fired, 'the ambient unit committed; the named one is still open').toEqual([]);
+    release();
+    await unitB;
+    expect(fired).toEqual(['committed']);
+  });
+
   it('with no unit open it reports `committed` at once; a handle the engine never opened reports `unknown`', async () => {
     const { engine } = await makeEngine();
     const fired: string[] = [];

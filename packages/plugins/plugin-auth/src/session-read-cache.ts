@@ -204,7 +204,7 @@ export interface SessionReadOpening {
   readonly readAtMs: number;
 }
 
-type Middleware = (ctx: { operation?: unknown; data?: any; options?: any; context?: any }, next: () => Promise<void>) => Promise<void>;
+type Middleware = (ctx: { operation?: unknown; data?: any; options?: any; context?: any; result?: any }, next: () => Promise<void>) => Promise<void>;
 
 function scalarId(value: unknown): string | undefined {
   if (typeof value === 'string' && value !== '') return value;
@@ -391,8 +391,16 @@ export class SessionReadCache {
     return async (ctx, next) => {
       const operation = ctx?.operation;
       if (typeof operation === 'string' && READ_OPERATIONS.has(operation)) return next();
-      // A new row changes no entry: no cached read answers for a row that did not exist.
-      if (operation === 'insert') return next();
+      // A new row changes no entry: no cached read answers for a row that did
+      // not exist. Inside a unit of work, though, a read on the unit's own
+      // handle can see the new row before it is final, so the row is held
+      // until that unit ends, like any other write (nothing is held when no
+      // unit is open).
+      if (operation === 'insert') {
+        await next();
+        this.holdUntilSettled(++this.nextWrite, insertedTargetOf(object, ctx), ctx?.context?.transaction, true);
+        return;
+      }
       const heartbeat = object === SESSION_OBJECT ? heartbeatOf(ctx) : undefined;
       if (heartbeat) {
         await next();
@@ -425,17 +433,28 @@ export class SessionReadCache {
     };
   }
 
-  private holdUntilSettled(write: number, target: SessionReadTarget, transaction: unknown): void {
+  /**
+   * Hold `target` until the unit of work the write ran in ends. `onlyInUnit`
+   * (an insert): with no unit open the write is final at once, and nothing
+   * is held, marked or dropped.
+   */
+  private holdUntilSettled(write: number, target: SessionReadTarget, transaction: unknown, onlyInUnit = false): void {
     if (!this.whenUnitSettles) return;
-    this.pendingSettle.set(write, { target });
+    if (!onlyInUnit) this.pendingSettle.set(write, { target });
+    let inCall = true;
     let ran = false;
     const settled = (outcome: UnitSettlement) => {
       if (ran) return;
       ran = true;
+      if (onlyInUnit && inCall && outcome === 'committed') return;
       if (outcome === 'unknown') {
         // A unit this engine never opened: it is never reported, so the hold
         // lasts as long as an entry could (the TTL), then releases.
         this.pendingSettle.set(write, { target, until: this.now() + this.ttlMs });
+        if (onlyInUnit) {
+          this.mark(target);
+          this.drop(target);
+        }
         return;
       }
       this.release(write, target);
@@ -444,6 +463,12 @@ export class SessionReadCache {
       this.whenUnitSettles(settled, transaction);
     } catch {
       settled('unknown');
+    }
+    inCall = false;
+    if (onlyInUnit && !ran) {
+      this.pendingSettle.set(write, { target });
+      this.mark(target);
+      this.drop(target);
     }
   }
 
@@ -537,6 +562,17 @@ function matches(target: SessionReadTarget, entry: Entry): boolean {
 /** The row a write names by id: `data.id` (update by id) or a scalar `where.id`. */
 function writtenId(ctx: { data?: any; options?: any }): string | undefined {
   return scalarId(ctx?.data?.id) ?? scalarId(ctx?.options?.where?.id) ?? scalarId(ctx?.options?.id);
+}
+
+/** The row an insert into `object` created, as narrowly as the insert names it. */
+function insertedTargetOf(object: string, ctx: { data?: any; options?: any; result?: any }): SessionReadTarget {
+  const data = ctx?.data;
+  if (Array.isArray(data)) return { kind: 'all' };
+  const id = scalarId(ctx?.result?.id) ?? scalarId(data?.id);
+  if (object === USER_OBJECT) return id ? { kind: 'user', id } : { kind: 'all' };
+  if (id) return { kind: 'session', id };
+  const token = scalarId(data?.token);
+  return token ? { kind: 'token', hash: sessionTokenHash(token) } : { kind: 'all' };
 }
 
 /** What a write to `object` can change, as narrowly as the write itself names it. */
