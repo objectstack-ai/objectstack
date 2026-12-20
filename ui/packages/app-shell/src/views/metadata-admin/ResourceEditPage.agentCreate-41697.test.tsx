@@ -380,7 +380,7 @@ describe("New AI Agent: a host's plan refusal is said in the reader's language",
     fireEvent.click(screen.getByTestId('resource-save'));
   }
 
-  const ZH_SENTENCE = '免费版不含 AI 员工，不能保存或发布。升级套餐后即可使用 AI 员工。';
+  const ZH_SENTENCE = '免费版不含 AI 员工，升级套餐前不能保存或发布。';
 
   it('zh-CN: a save refused with details.reason free_plan shows the Chinese sentence, not the host\'s English', async () => {
     server.refuse = { at: 'save', reason: 'free_plan' };
