@@ -948,7 +948,9 @@ stays parked. A recall is asked too, as `recall`, whoever recalls: the
 submitter, a system context or an admin override on a pending request, and the
 submitter on a returned one. The flow's owner decides whether a request may be
 withdrawn, and by whom. A refused recall leaves the request as it was. A check
-written only for decisions admits a `recall` by reading `decision`.
+written only for decisions admits a `recall` by reading `decision`. The
+platform's own endings of a request, such as cancelling it when its record is
+deleted, call no door and ask no check.
 
 A decision may carry **file attachments** — `attachments: string[]` of `sys_file`
 ids — recorded on its audit row (e.g. a signed contract on the approve):

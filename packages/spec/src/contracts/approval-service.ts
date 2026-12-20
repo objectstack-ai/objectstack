@@ -1089,10 +1089,12 @@ export interface ApprovalDecisionInput {
  * asked as `reject`, never as `revise`.
  *
  * ⛔ Not every end of an open request is asked. The platform's own endings
- * call no door and ask no check: deleting the record cancels its pending
- * requests (audit kind `cancel`) and cancels their run, and a request whose
- * run is already over is abandoned as `recalled` with an audit row of kind
- * `recall` and no actor. Neither runs an owning node, so neither can leave a
+ * call no door and ask no check. Among them: deleting the record cancels its
+ * pending requests (audit kind `cancel`) and cancels their run; a request
+ * whose run is already over is abandoned as `recalled` with an audit row of
+ * kind `recall` and no actor; and an approval's first request is voided as
+ * `cancelled` when the app's own rule or hook refuses its opening, failing
+ * the run at that step. None of them runs an owning node, so none can leave a
  * request recorded and then refused by its flow.
  */
 export type ApprovalDecisionVerb = Extract<ApprovalActionKind, 'approve' | 'reject' | 'revise' | 'recall'>;
