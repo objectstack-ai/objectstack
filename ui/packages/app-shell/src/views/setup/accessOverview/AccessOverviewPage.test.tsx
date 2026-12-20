@@ -690,3 +690,19 @@ describe('[#41795] who sees records by default, set through the default visibili
     await waitFor(() => expect(puts()).toEqual([{ url: `${DOOR}/crm_opportunity`, body: { sharingModel: 'private' } }]));
   });
 });
+
+describe('[#41802] a position the organization adjusted is marked where the overview names it', () => {
+  it('the chip of a position whose served adjustment says so reads 已调整; the others do not', async () => {
+    held.extraPositions = [
+      { name: 'sales_rep', label: '销售代表', _adjustment: { status: 'adjusted', adjusted: true, addedSets: [], removedSets: ['crm_sales_user'], appPermissionSets: ['crm_sales_user'] } },
+    ];
+    held.describe.mockResolvedValue(answer());
+    renderPage();
+    await screen.findByTestId('access-overview-table');
+    const chips = within(row('crm_account')).getAllByTestId('access-overview-chip');
+    const rep = chips.find((c) => c.getAttribute('data-position') === 'sales_rep')!;
+    const manager = chips.find((c) => c.getAttribute('data-position') === 'sales_manager')!;
+    expect(within(rep).getByTestId('access-overview-chip-adjusted')).toHaveTextContent('已调整');
+    expect(within(manager).queryByTestId('access-overview-chip-adjusted')).toBeNull();
+  });
+});

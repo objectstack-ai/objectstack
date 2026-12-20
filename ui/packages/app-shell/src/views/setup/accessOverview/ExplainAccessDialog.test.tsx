@@ -436,7 +436,7 @@ describe('[#41802] an adjusted answer is marked as adjusted', () => {
       const zh = say(d, object, op);
       expect([zh.headline, ...zh.lines].join('').replace(labels, '')).not.toMatch(/[A-Za-z_]/);
       const en = say(d, object, op, 'en');
-      expect([en.headline, ...en.lines].join('').replace(labels, '').replace(/[客户任务商机]/g, '')).not.toMatch(/[\u4e00-\u9fff]/);
+      expect([en.headline, ...en.lines].join('').replace(labels, '').replace(/[客户任务商机王芳]/g, '')).not.toMatch(/[\u4e00-\u9fff]/);
     }
     const zhTable = accessOverviewCopy('zh-CN');
     const enTable = accessOverviewCopy('en');
