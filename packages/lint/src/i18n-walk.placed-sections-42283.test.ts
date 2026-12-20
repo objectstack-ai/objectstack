@@ -65,6 +65,74 @@ describe('collectExpectedEntries — a field group an extension places (#42283)'
       .toContainEqual(['objects.account._sections.tax.label', 'Tax', 'Tax']);
   });
 
+  it('does not move a field the extension does not own (an earlier extension declares it)', () => {
+    const first = {
+      extend: 'account',
+      priority: 100,
+      fields: { tax_id: { label: 'Tax ID', type: 'text', group: 'basics' } },
+    };
+    const second = {
+      extend: 'account',
+      priority: 200,
+      fields: { tax_id: { label: 'Tax ID', type: 'text', group: 'basics' } },
+      place: [{ group: { key: 'tax', label: 'Tax' } }, { field: 'tax_id', group: 'tax' }],
+    };
+    const stack = {
+      objects: [ACCOUNT],
+      packages: [
+        { manifest: { id: 'com.acme.crm', objects: [ACCOUNT] } },
+        { manifest: { id: 'com.acme.first', objectExtensions: [first] } },
+        { manifest: { id: 'com.acme.second', objectExtensions: [second] } },
+      ],
+    };
+    expect(sections(stack)).toEqual([
+      ['objects.account._sections.basics.label', 'Basic Information', 'Basic Information'],
+    ]);
+  });
+
+  it('leaves a field where it is when the placement names a group the object is not served with', () => {
+    const ext = {
+      extend: 'account',
+      fields: { tax_id: { label: 'Tax ID', type: 'text', group: 'basics' } },
+      place: [{ field: 'tax_id', group: 'nowhere' }],
+    };
+    const bare = { ...ACCOUNT, fields: { industry: { label: 'Industry' } } };
+    expect(sections({ objects: [bare], objectExtensions: [ext] })).toEqual([
+      ['objects.account._sections.basics.label', 'Basic Information', 'Basic Information'],
+    ]);
+  });
+
+  it('does not file a field into a placed group that places a related list', () => {
+    const ext = {
+      extend: 'account',
+      fields: { tax_id: { label: 'Tax ID', type: 'text' } },
+      place: [{ group: { key: 'contracts', label: 'Contracts', relatedList: 'contract' } }, { field: 'tax_id', group: 'contracts' }],
+    };
+    expect(sections({ objects: [ACCOUNT], objectExtensions: [ext] })).toEqual([
+      ['objects.account._sections.basics.label', 'Basic Information', 'Basic Information'],
+    ]);
+  });
+
+  it('expects an owner group whose only visible members are fields an extension adds', () => {
+    const owner = { ...ACCOUNT, fields: { name: { label: 'Name' } } };
+    const ext = { extend: 'account', fields: { tax_id: { label: 'Tax ID', type: 'text', group: 'basics' } } };
+    expect(sections({ objects: [owner] })).toEqual([]);
+    expect(sections({ objects: [owner], objectExtensions: [ext] })).toEqual([
+      ['objects.account._sections.basics.label', 'Basic Information', 'Basic Information'],
+    ]);
+  });
+
+  it('reads a .custom arrangement: its groups are expected, the owner groups it drops are not', () => {
+    const custom = {
+      extend: 'account',
+      fields: { tax_id: { label: 'Tax ID', type: 'text', group: 'main' } },
+      fieldGroups: [{ key: 'main', label: 'Main' }],
+    };
+    expect(sections({ objects: [ACCOUNT], objectExtensions: [custom] })).toEqual([
+      ['objects.account._sections.main.label', 'Main', 'Main'],
+    ]);
+  });
+
   it('emits nothing for a placement the registry does not apply (target declares no fieldGroups)', () => {
     const bare = { name: 'account', label: 'Account', fields: { name: { label: 'Name' } } };
     expect(sections({ objects: [bare], objectExtensions: [TAX_EXTENSION] })).toEqual([]);

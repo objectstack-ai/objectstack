@@ -420,8 +420,9 @@ export interface VisibleObjectExtension {
   placedGroups: AnyRec[];
   /**
    * [#42283] The field placements of its `place` entries (`[]` when none):
-   * each `{ field, group }` pair, the group the registry files that field
-   * under on the served copy (`applyExtensionPlacements`, step 2).
+   * each `{ field, group }` pair as written, applied or not. Whether the
+   * registry applies one (`applyExtensionPlacements`, step 2) is the reader's
+   * question: a field the extension owns, into a served group with no list.
    */
   placedFields: Array<{ field: string; group: string }>;
   /**

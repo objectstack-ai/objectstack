@@ -1223,11 +1223,23 @@ function sectionSourceAsServed(
       if (typeof field.name === 'string') fields[field.name] = field;
     }
   }
-  // The registry moves only a field the extension itself adds.
+  // A field placement as `applyExtensionPlacements` applies it (step 2): only
+  // a field the extension OWNS (one neither the owner nor an extension folded
+  // earlier declares, `placementContributorsOf`), only into a group the object
+  // is served with, never into a group that places a related list.
+  const servedGroups = groups ?? (Array.isArray(obj.fieldGroups) ? obj.fieldGroups : []);
+  const fieldGroupKeys = new Set(
+    servedGroups
+      .filter((g: any) => g && typeof g === 'object' && typeof g.key === 'string' && typeof g.relatedList !== 'string' && !(g.relatedList && typeof g.relatedList === 'object'))
+      .map((g: any) => g.key as string),
+  );
+  const claimed = new Set(recordsOf(obj.fields).map((field) => field.name));
   for (const ext of exts) {
-    const adds = new Set(ext.fields.map((field) => field.name));
+    const declared = ext.fields.map((field) => field.name);
+    const owns = new Set(declared.filter((name) => !claimed.has(name)));
+    for (const name of declared) claimed.add(name);
     for (const { field, group } of ext.placedFields) {
-      if (adds.has(field) && fields[field]) fields[field] = { ...fields[field], group };
+      if (owns.has(field) && fieldGroupKeys.has(group) && fields[field]) fields[field] = { ...fields[field], group };
     }
   }
   return { ...obj, fields, fieldGroups: groups ?? obj.fieldGroups };
