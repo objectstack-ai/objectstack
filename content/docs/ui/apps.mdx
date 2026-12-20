@@ -840,6 +840,10 @@ Tasks and Notes.
 - **Editable.** It carries no lock: an administrator customizes it, its menu
   included, through its paired customization package
   ([how](/docs/concepts/metadata-lifecycle#customizing-an-installed-package-the-paired-custom-override-adr-0146)).
+  An override of the app replaces the whole app document, its menu included:
+  a menu item the platform adds to the workbench in a later version does not
+  appear under the override until you add it there by hand. Deleting the
+  override brings back the default app, menu and all.
 - **Hideable, with no switch that turns it off.** It declares no
   `requiredPermissions`, so everyone is offered it.
   `tabPermissions: { workbench: 'hidden' }` on a permission set takes it out of
