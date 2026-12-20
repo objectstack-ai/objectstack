@@ -22,6 +22,7 @@ import { lazySchema } from '../shared/lazy-schema';
 import { strictObject } from '../shared/strict-object';
 import { enumWithRetiredValues, retiredKey } from '../shared/retired-key';
 import {
+  ANALYTICS_BASE_COLUMN,
   ANALYTICS_COLUMN_PATH,
   ANALYTICS_COLUMN_REFERENCE,
   rowWildcardOutsideCount,
@@ -627,6 +628,33 @@ const CUBE_REFRESH_KEY_REMOVED =
   + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 /**
+ * The key rule of a cube's two member records, `measures` and `dimensions`: a
+ * member key is an identifier — letters, digits and underscores, not starting
+ * with a digit (`region`, `ownerRegion`, `_sum`). The key IS the member's name:
+ * it is published and queried as `<cube>.<key>` and written as a name in the
+ * statements the analytics strategies generate. The pattern is the one bare
+ * identifier of `./analytics-column-reference.ts` (`ANALYTICS_BASE_COLUMN`),
+ * not a second spelling of it. A related field keeps a flat key over its path
+ * (`owner_region` with `sql: 'owner.region'`), the shape a compiled dataset
+ * dimension already has.
+ *
+ * Declared on the record's KEY schema, so the published JSON Schema carries it
+ * as `propertyNames.pattern`; the record's `error` lifts the key schema's
+ * sentence onto the `invalid_key` issue the author reads, in place of zod's bare
+ * "Invalid key in record" (the flow `assignments` precedent).
+ */
+function cubeMemberKeyRule(kind: 'dimension' | 'measure'): string {
+  return `A cube ${kind} key must be an identifier: letters, digits and underscores, not starting with a digit.`;
+}
+
+function cubeMemberRecord<T extends z.ZodType>(kind: 'dimension' | 'measure', member: T) {
+  const rule = cubeMemberKeyRule(kind);
+  return z.record(z.string().regex(ANALYTICS_BASE_COLUMN, { message: rule }), member, {
+    error: (issue) => (issue.code === 'invalid_key' ? rule : undefined),
+  });
+}
+
+/**
  * Cube Schema
  * A logical data model representing a business entity or process for analysis.
  * Maps physical tables to business metrics and dimensions.
@@ -670,13 +698,15 @@ export const CubeSchema = lazySchema(() => strictObject(
     sql: z.string().describe('Base SQL statement or Table Name'),
 
     /** Semantic Definitions */
-    measures: z.record(z.string(), MetricSchema).describe(
+    measures: cubeMemberRecord('measure', MetricSchema).describe(
       'Quantitative metrics, keyed by metric name: the record key IS the metric\'s name, published and '
-      + 'queried as `<cube>.<key>`. A metric declares no inner `name`.',
+      + 'queried as `<cube>.<key>`. A metric declares no inner `name`. A key is an identifier: letters, '
+      + 'digits and underscores, not starting with a digit.',
     ),
-    dimensions: z.record(z.string(), DimensionSchema).describe(
+    dimensions: cubeMemberRecord('dimension', DimensionSchema).describe(
       'Qualitative attributes, keyed by dimension name: the record key IS the dimension\'s name, published '
-      + 'and queried as `<cube>.<key>`. A dimension declares no inner `name`.',
+      + 'and queried as `<cube>.<key>`. A dimension declares no inner `name`. A key is an identifier: '
+      + 'letters, digits and underscores, not starting with a digit.',
     ),
 
     /** Relationships */
