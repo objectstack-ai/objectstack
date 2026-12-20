@@ -4,7 +4,8 @@
  * [ADR-0168, epic phase 2] The pure halves of `access-impact.ts`: a proposed
  * `position_extension` read through the one position function, and the
  * explain provenance read off a set's per-cell sources; and what a change
- * takes (`remaining`, `counts.stillAllowedByAnotherSource`) over a fake engine.
+ * takes (`remaining`, `counts.unchangedStillAllowed` / `counts.changedStillAllowed`)
+ * over a fake engine.
  * The rest of the per-person computation is pinned over HTTP on a real engine
  * (`packages/runtime/src/access-impact-door.http.pin.test.ts`).
  */
@@ -90,13 +91,13 @@ describe('explain provenance off the per-cell sources', () => {
 });
 
 // ───────────────────────────────────────────────────────────────────────────
-// What the change TAKES: remaining[] and counts.stillAllowedByAnotherSource
+// What the change TAKES: remaining[] and the two keeper counts
 // ───────────────────────────────────────────────────────────────────────────
 
 /**
- * `counts.stillAllowedByAnotherSource` is declared as "Holders who keep
- * something the change takes from the changed source, through another
- * source". A permission-set edit takes only the cells whose value it changes
+ * The keeper counts are declared as the unchanged and the changed holders who
+ * keep something the change takes from the changed source, through another
+ * source. A permission-set edit takes only the cells whose value it changes
  * from granting to not granting — not every cell the edited set names — and a
  * position that only gains a set takes nothing. A holder whose other set
  * overlaps the edited set in a cell the edit leaves alone keeps nothing the
@@ -161,7 +162,7 @@ describe('computeAccessImpact: remaining and the count name only what the change
       plan: { kind: 'permission_set', name: 'pin_member', packageId: null, before: MEMBER, after },
     });
     expect(answer.total).toBe(4);
-    expect(answer.counts).toEqual({ holders: 5, unchanged: 1, stillAllowedByAnotherSource: 1 });
+    expect(answer.counts).toEqual({ holders: 5, unchanged: 1, unchangedStillAllowed: 1, changedStillAllowed: 0 });
     const person = (id: string) => answer.people.find((p) => p.userId === id)!;
     for (const id of ['u_reader_1', 'u_reader_2', 'u_plain_1']) {
       expect(person(id).changed).toBe(true);
@@ -187,7 +188,64 @@ describe('computeAccessImpact: remaining and the count name only what the change
         after: await proposedPositionGrantedSets(reader, position, { packageId: 'com.acme.custom', addSets: [{ name: 'pin_auditor' }] }),
       },
     });
-    expect(answer.counts).toEqual({ holders: 1, unchanged: 1, stillAllowedByAnotherSource: 0 });
+    expect(answer.counts).toEqual({ holders: 1, unchanged: 1, unchangedStillAllowed: 0, changedStillAllowed: 0 });
     expect(answer.people[0]).toMatchObject({ userId: 'u_audit', changed: false, remaining: [] });
+  });
+});
+
+/**
+ * A field edit takes cells, not the field: an edit that closes only `editable`
+ * takes nothing from a holder whose other set gives only `readable` of that
+ * field. That holder loses the edit and keeps the read, but the read was never
+ * taken, so `remaining` names nothing for them and no keeper count holds them.
+ * A holder whose other set gives `editable` keeps the taken cell, and only it.
+ */
+describe('computeAccessImpact: a field edit takes cells, not the field', () => {
+  const ORG = 'org_cells';
+  const EDITOR = { name: 'cell_editor', fields: { 'cell_project.budget': { readable: true, editable: true } } };
+  const definitions = {
+    permissions: [
+      EDITOR,
+      { name: 'cell_reader', fields: { 'cell_project.budget': { readable: true, editable: false } } },
+      { name: 'cell_writer', fields: { 'cell_project.budget': { readable: true, editable: true } } },
+    ],
+    positions: [{ name: 'cell_role', permissionSets: ['cell_editor'] }],
+  };
+  const people = [
+    { id: 'u_reads_elsewhere', direct: ['cell_reader'] },
+    { id: 'u_writes_elsewhere', direct: ['cell_writer'] },
+  ];
+
+  it('closing only editable: a holder whose other set gives only readable keeps nothing the edit takes', async () => {
+    const byName = new Map(definitions.permissions.map((d) => [d.name, d] as const));
+    const ql = bindStaticSecurityCatalog(makeRecordingQl({
+      sys_user: people.map((p) => ({ id: p.id, name: p.id, email: `${p.id}@example.com` })),
+      sys_member: people.map((p) => ({ id: `m_${p.id}`, user_id: p.id, organization_id: ORG, role: 'member' })),
+      sys_user_position: people.map((p) => ({ id: `up_${p.id}`, user_id: p.id, position: 'cell_role', organization_id: ORG })),
+      sys_position: [],
+      sys_position_permission_set: [],
+      sys_user_permission_set: people.flatMap((p) => p.direct.map((set) => ({ id: `ups_${p.id}_${set}`, user_id: p.id, permission_set: set, organization_id: ORG }))),
+      sys_permission_set: [],
+      sys_metadata_activation: [],
+    }), definitions);
+    const resolveSets = async (ctx: Record<string, any>) =>
+      (ctx.permissions as string[]).map((n) => byName.get(n)).filter((d) => d !== undefined);
+    const after = { ...EDITOR, fields: { 'cell_project.budget': { readable: true, editable: false } } };
+    const answer = await computeAccessImpact({
+      ql, tenantId: ORG, resolveSets, limit: 50, offset: 0,
+      plan: { kind: 'permission_set', name: 'cell_editor', packageId: null, before: EDITOR, after },
+    });
+    const person = (id: string) => answer.people.find((p) => p.userId === id)!;
+    expect(person('u_reads_elsewhere')).toMatchObject({
+      changed: true, lost: { fields: [{ field: 'cell_project.budget', cells: ['editable'] }] }, remaining: [],
+    });
+    expect(person('u_writes_elsewhere')).toMatchObject({
+      changed: false,
+      remaining: [{
+        permissionSet: 'cell_writer', source: { kind: 'direct' },
+        objects: [], fields: [{ field: 'cell_project.budget', cells: ['editable'] }], apps: [], systemPermissions: [],
+      }],
+    });
+    expect(answer.counts).toEqual({ holders: 2, unchanged: 1, unchangedStillAllowed: 1, changedStillAllowed: 0 });
   });
 });
