@@ -30,7 +30,11 @@ afterEach(destroyRigs);
 
 const BUDGET = 'crm_account.budget';
 
-/** The app's set with the budget column hidden — the customer's S16 row. */
+/**
+ * The app's set with the budget column hidden — the customer's S16 row. The
+ * app's set does not name the field, so it follows the account, which the set
+ * lets its holders edit: hidden, both of its cells differ and both are stored.
+ */
 const budgetHidden = () => ({ ...salesUserAsShipped(), fields: { [BUDGET]: { readable: false } } });
 
 /** The draft row of the pair, if one is pending. */
@@ -42,7 +46,7 @@ describe('[ADR-0168 D3.3] a widening by omission needs confirmation', () => {
         const rig = await bootAdjustmentRig();
         const hide = await rig.put(SALES_USER, { permissionSet: budgetHidden(), note: 'budget is finance-only' });
         expect(hide.response?.status, JSON.stringify(hide.response?.body)).toBe(200);
-        expect((await rig.rows())[0]!.body.fields).toEqual({ [BUDGET]: { readable: false } });
+        expect((await rig.rows())[0]!.body.fields).toEqual({ [BUDGET]: { readable: false, editable: false } });
         const versions = (await rig.history()).length;
 
         const ask = await rig.put(SALES_USER, { permissionSet: salesUserAsShipped() });
@@ -53,7 +57,7 @@ describe('[ADR-0168 D3.3] a widening by omission needs confirmation', () => {
             expect.objectContaining({ kind: 'field', target: BUDGET, cell: 'readable', from: false }),
         );
         expect(ask.response?.body?.error?.message).toContain(`${BUDGET}.readable`);
-        expect((await rig.rows())[0]!.body.fields).toEqual({ [BUDGET]: { readable: false } });
+        expect((await rig.rows())[0]!.body.fields).toEqual({ [BUDGET]: { readable: false, editable: false } });
         expect((await rig.history()).length).toBe(versions);
 
         const all = await rig.put(SALES_USER, { permissionSet: salesUserAsShipped(), confirmWidening: true, note: 'budget shown again' });

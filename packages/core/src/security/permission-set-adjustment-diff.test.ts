@@ -9,7 +9,9 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { objectPermissionGrants, type EffectiveObjectPermission } from '@objectstack/spec/security';
 import { derivePermissionSetAdjustment } from './permission-set-adjustment-diff.js';
+import { fieldPermissionVote } from './effective-object-permissions.js';
 
 /** `crm_sales_user` as `examples/app-crm` ships it, trimmed to what the cases read. */
 const APP = {
@@ -92,13 +94,13 @@ describe('the cells that differ from the app\'s set are the row', () => {
     expect(derive(reordered)).toMatchObject({ ok: true, derivation: { empty: true } });
   });
 
-  it('a field the app does not name, edited to the default, is no difference; hidden is one', () => {
+  it('a field the app does not name, on an object it lets its holders edit: readable and editable is no difference; hidden is one', () => {
     const edited = asEdited();
-    edited.fields['crm_account.owner_notes'] = { readable: true, editable: false };
-    expect(derive(edited)).toMatchObject({ ok: true, derivation: { empty: true } });
+    edited.fields['crm_account.owner_notes'] = { readable: true, editable: true };
+    expect(derive(edited)).toMatchObject({ ok: true, derivation: { empty: true, widened: [] } });
     edited.fields['crm_account.owner_notes'] = { readable: false };
     const out = derive(edited);
-    expect(out.ok && out.derivation.cells).toEqual({ fields: { 'crm_account.owner_notes': { readable: false } } });
+    expect(out.ok && out.derivation.cells).toEqual({ fields: { 'crm_account.owner_notes': { readable: false, editable: false } } });
   });
 });
 
@@ -242,5 +244,201 @@ describe('refused, with the reason', () => {
     const scopeOff = asEdited();
     delete scopeOff.objects.crm_lead.readScope;
     expect(derive(scopeOff)).toMatchObject({ ok: false, refusal: { reason: 'left_out', path: 'objects.crm_lead.readScope' } });
+  });
+});
+
+describe('a field the set does not name follows its object, as authorization reads it', () => {
+  /**
+   * One app set, four fields: two it names (one editable, one read-only), and
+   * two it does not name — one on an object it lets its holders edit, one on
+   * an object it only lets them read.
+   */
+  const FOUR = {
+    name: 'crm_four',
+    objects: {
+      crm_account: { allowRead: true, allowEdit: true },
+      crm_lead: { allowRead: true },
+    },
+    fields: {
+      'crm_account.named_editable': { readable: true, editable: true },
+      'crm_account.named_read_only': { readable: true, editable: false },
+    },
+  };
+  const edit = (key: string, cells: { readable: boolean; editable: boolean }) => {
+    const edited = JSON.parse(JSON.stringify({ objects: FOUR.objects, fields: FOUR.fields }));
+    edited.fields[key] = cells;
+    return derivePermissionSetAdjustment({ name: FOUR.name, app: FOUR, inForce: FOUR, edited });
+  };
+  /**
+   * May a holder of `set` alone edit field `key`? Authorization's own two
+   * halves: the object gate (`objectPermissionGrants` over the set's entry)
+   * and the field merge's vote (`fieldPermissionVote`), where a field no entry
+   * names casts no vote and so restricts nothing.
+   */
+  const holderEdits = (set: any, key: string): boolean => {
+    const object = key.slice(0, key.indexOf('.'));
+    const entry = (set.objects?.[object] ?? set.objects?.['*']) as EffectiveObjectPermission | undefined;
+    if (!objectPermissionGrants(entry, 'allowEdit')) return false;
+    const row = set.fields?.[key];
+    return row === undefined ? true : fieldPermissionVote(row, 'matched')?.editable === true;
+  };
+  /**
+   * The set's edit cell for field `key`, read as authorization reads it: the
+   * entry's vote when the set names the field, otherwise the object's edit
+   * grant (a field no entry names follows its object).
+   */
+  const editCell = (set: any, key: string): boolean => {
+    const row = set.fields?.[key];
+    if (row !== undefined) return fieldPermissionVote(row, 'matched')?.editable === true;
+    const object = key.slice(0, key.indexOf('.'));
+    return objectPermissionGrants((set.objects?.[object] ?? set.objects?.['*']) as EffectiveObjectPermission | undefined, 'allowEdit');
+  };
+  const READ_ONLY = { readable: true, editable: false };
+  const EDITABLE = { readable: true, editable: true };
+
+  // A widened cell: `editable` from false; `readable` of a first entry for an
+  // undeclared field, from absent (no such cell).
+  const widenedCell = (key: string, cell: 'readable' | 'editable') =>
+    ({ kind: 'field', target: key, cell, from: cell === 'editable' ? false : undefined, to: true });
+
+  const cases: Array<[string, string, 'ro' | 'ed', Record<string, unknown> | undefined, Array<'readable' | 'editable'>]> = [
+    // [case, field, request, stored cells (undefined: no row), widened cells]
+    ['named editable, made read-only', 'crm_account.named_editable', 'ro', { editable: false }, []],
+    ['named editable, kept editable', 'crm_account.named_editable', 'ed', undefined, []],
+    ['named read-only, kept read-only', 'crm_account.named_read_only', 'ro', undefined, []],
+    ['named read-only, made editable', 'crm_account.named_read_only', 'ed', { editable: true }, ['editable']],
+    ['unnamed on an editable object, made read-only', 'crm_account.unnamed', 'ro', { editable: false }, ['readable']],
+    ['unnamed on an editable object, sent editable', 'crm_account.unnamed', 'ed', undefined, []],
+    ['unnamed on a read-only object, sent read-only', 'crm_lead.unnamed', 'ro', undefined, []],
+    ['unnamed on a read-only object, made editable', 'crm_lead.unnamed', 'ed', { editable: true }, ['readable', 'editable']],
+  ];
+
+  it.each(cases)('%s', (_label, key, request, stored, widens) => {
+    const out = edit(key, request === 'ro' ? READ_ONLY : EDITABLE);
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    const { cells, empty, composed, widened } = out.derivation;
+    expect(cells.fields?.[key]).toEqual(stored);
+    expect(empty).toBe(stored === undefined);
+    expect(widened).toEqual(widens.map((cell) => widenedCell(key, cell)));
+    // After the save the set reads the field's edit cell as the request asked.
+    expect(editCell(composed, key)).toBe(request === 'ed');
+    // A request is a difference exactly when the app's set reads the cell otherwise.
+    expect(empty).toBe(editCell(FOUR, key) === (request === 'ed'));
+    // A read-only request leaves no holder of the set able to edit the field.
+    if (request === 'ro') expect(holderEdits(composed, key)).toBe(false);
+  });
+
+  it('an unnamed field reached through the \'*\' entry follows it', () => {
+    const app = { name: 'crm_ops', objects: { '*': { allowRead: true, allowEdit: true } } };
+    const out = derivePermissionSetAdjustment({
+      name: app.name, app, inForce: app,
+      edited: { objects: app.objects, fields: { 'crm_case.subject': READ_ONLY } },
+    });
+    expect(out.ok && out.derivation.cells).toEqual({ fields: { 'crm_case.subject': { editable: false } } });
+    expect(out.ok && holderEdits(out.derivation.composed, 'crm_case.subject')).toBe(false);
+  });
+
+  it('modifyAllRecords lets holders edit the object, so its unnamed field made read-only is stored', () => {
+    const app = { name: 'crm_admin', objects: { crm_account: { allowRead: true, modifyAllRecords: true } } };
+    const out = derivePermissionSetAdjustment({
+      name: app.name, app, inForce: app,
+      edited: { objects: app.objects, fields: { 'crm_account.notes': READ_ONLY } },
+    });
+    expect(out.ok && out.derivation.cells).toEqual({ fields: { 'crm_account.notes': { editable: false } } });
+  });
+
+  it('on an object the set grants no read, an unnamed field sent hidden is no difference; sent readable it is one, and widens', () => {
+    const hidden = edit('crm_case.unnamed', { readable: false, editable: false });
+    expect(hidden).toMatchObject({ ok: true, derivation: { empty: true, widened: [] } });
+    const shown = edit('crm_case.unnamed', READ_ONLY);
+    expect(shown.ok && shown.derivation.cells).toEqual({ fields: { 'crm_case.unnamed': { readable: true } } });
+    expect(shown.ok && shown.derivation.widened).toEqual([{ kind: 'field', target: 'crm_case.unnamed', cell: 'readable', from: false, to: true }]);
+  });
+
+  it('widening reads the set in force: an unnamed field sent editable where the customer made the object editable widens no edit cell', () => {
+    const inForce = { ...FOUR, objects: { ...FOUR.objects, crm_lead: { allowRead: true, allowEdit: true } } };
+    const edited = JSON.parse(JSON.stringify({ objects: inForce.objects, fields: FOUR.fields }));
+    edited.fields['crm_lead.unnamed'] = EDITABLE;
+    const out = derivePermissionSetAdjustment({ name: FOUR.name, app: FOUR, inForce, edited });
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    // The app's set does not let its holders edit the lead, so the field's edit grant is the customer's and is stored.
+    expect(out.derivation.cells.fields).toEqual({ 'crm_lead.unnamed': { editable: true } });
+    // No edit cell widens; the stored entry is a first entry for an undeclared field that votes read.
+    expect(out.derivation.widened).toEqual([widenedCell('crm_lead.unnamed', 'readable')]);
+  });
+
+  it('save, save again, restore: stored, unchanged, and the lock lifted again is a widening', () => {
+    const saved = edit('crm_account.unnamed', READ_ONLY);
+    expect(saved.ok).toBe(true);
+    if (!saved.ok) return;
+    const inForce = saved.derivation.composed;
+    const again = derivePermissionSetAdjustment({
+      name: FOUR.name, app: FOUR, inForce,
+      edited: { objects: FOUR.objects, fields: { ...FOUR.fields, 'crm_account.unnamed': READ_ONLY } } as any,
+    });
+    expect(again.ok && again.derivation).toMatchObject({ cells: saved.derivation.cells, widened: [] });
+    const restored = derivePermissionSetAdjustment({
+      name: FOUR.name, app: FOUR, inForce, edited: { objects: FOUR.objects, fields: FOUR.fields } as any,
+    });
+    expect(restored.ok && restored.derivation).toMatchObject({
+      empty: true,
+      widened: [{ kind: 'field', target: 'crm_account.unnamed', cell: 'editable', from: false, to: undefined }],
+    });
+    expect(restored.ok && holderEdits(restored.derivation.composed, 'crm_account.unnamed')).toBe(true);
+  });
+});
+
+describe('a first entry for an undeclared field that votes read is a readable widening and needs confirmation', () => {
+  /** Two objects the set lets its holders edit; one declared field. */
+  const SET = {
+    name: 'crm_first',
+    objects: {
+      crm_account: { allowRead: true, allowEdit: true },
+      crm_lead: { allowRead: true, allowEdit: true },
+    },
+    fields: { 'crm_account.declared': { readable: true, editable: true } },
+  };
+  const F = 'crm_lead.undeclared';
+  const editOf = (cells: Record<string, unknown>) =>
+    ({ objects: SET.objects, fields: { ...SET.fields, [F]: cells } }) as any;
+  const derive = (cells: Record<string, unknown>, inForce: Record<string, unknown> = SET) =>
+    derivePermissionSetAdjustment({ name: SET.name, app: SET, inForce, edited: editOf(cells) });
+
+  it('first entry for an undeclared field asks to confirm: stored as { editable: false }, it widens readable', () => {
+    const out = derive({ readable: true, editable: false });
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.derivation.cells).toEqual({ fields: { [F]: { editable: false } } });
+    expect(out.derivation.widened).toEqual([{ kind: 'field', target: F, cell: 'readable', from: undefined, to: true }]);
+  });
+
+  it('a first entry that spells readable: false votes no read and widens nothing', () => {
+    const out = derive({ readable: false, editable: false });
+    expect(out.ok && out.derivation.cells).toEqual({ fields: { [F]: { readable: false, editable: false } } });
+    expect(out.ok && out.derivation.widened).toEqual([]);
+  });
+
+  it('an entry the set in force already carries is no first entry', () => {
+    const first = derive({ readable: true, editable: false });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    const again = derive({ readable: true, editable: false }, first.derivation.composed);
+    expect(again.ok && again.derivation).toMatchObject({ cells: first.derivation.cells, widened: [] });
+  });
+
+  it('a field the app\'s set declares is no first entry', () => {
+    const out = derivePermissionSetAdjustment({
+      name: SET.name, app: SET, inForce: SET,
+      edited: { objects: SET.objects, fields: { 'crm_account.declared': { readable: true, editable: false } } } as any,
+    });
+    expect(out.ok && out.derivation.cells).toEqual({ fields: { 'crm_account.declared': { editable: false } } });
+    expect(out.ok && out.derivation.widened).toEqual([]);
+  });
+
+  it('nothing stored, nothing widened: an undeclared field sent as its object reads it', () => {
+    const out = derive({ readable: true, editable: true });
+    expect(out).toMatchObject({ ok: true, derivation: { empty: true, widened: [] } });
   });
 });
