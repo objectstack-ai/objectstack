@@ -865,12 +865,14 @@ export interface AuthManagerOptions extends Partial<AuthConfig> {
 
   /**
    * The kernel's public-origin resolver (`publicOriginService`,
-   * `@objectstack/core`), which `AuthPlugin` hands over (`setPublicOrigin`). When it answers an
-   * origin, every Console page link and better-auth's `baseURL` are built
-   * under it; absent (a manager built outside a kernel), the `baseUrl` option
-   * alone, as before. See `auth-public-origin.ts`.
+   * `@objectstack/core`), as an accessor `AuthPlugin` hands over
+   * (`setPublicOrigin`) and the manager calls only when it builds a link or
+   * the better-auth instance. When it answers an origin, every Console page
+   * link and better-auth's `baseURL` are built under it; absent (a manager
+   * built outside a kernel), the `baseUrl` option alone, as before. See
+   * `auth-public-origin.ts`.
    */
-  publicOrigin?: PublicOriginService;
+  publicOrigin?: () => PublicOriginService;
 
   /**
    * Optional callback invoked AFTER an organization is created via better-auth's
@@ -2516,10 +2518,11 @@ export class AuthManager {
    * [#40836] Hand the manager the kernel's public-origin resolver: from now on
    * every Console page link and better-auth's `baseURL` are built under its
    * answer, the `baseUrl` option serving only when it answers none
-   * (`auth-public-origin.ts`). `AuthPlugin` calls it in `init()`, before any
-   * request builds the better-auth instance.
+   * (`auth-public-origin.ts`). `AuthPlugin` calls it in `init()`, before it
+   * binds the private route table, so both route tables read one origin; the
+   * accessor is called at request time, never in `init()`.
    */
-  setPublicOrigin(origins: PublicOriginService): void {
+  setPublicOrigin(origins: () => PublicOriginService): void {
     this.config = { ...this.config, publicOrigin: origins };
   }
 

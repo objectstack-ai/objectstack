@@ -20,15 +20,9 @@ describe('registerPublicBaseUrlOption', () => {
   const noEnv = () => createPublicOriginService({ env: () => ({}) });
 
   it('a usable option becomes the origin every reader is answered, under this plugin\'s name, normalised', () => {
-    const origins = createPublicOriginService({ env: () => ({ OS_AUTH_URL: 'https://opt.example.test', OS_BASE_URL: 'https://base.example.test' }) });
+    const origins = createPublicOriginService({ env: () => ({ OS_AUTH_URL: 'https://auth.example.test', OS_BASE_URL: 'https://base.example.test' }) });
     expect(registerPublicBaseUrlOption(origins, ' https://Opt.Example.test/ ')).toBeUndefined();
     expect(origins.resolve()).toEqual({ origin: 'https://opt.example.test', source: 'registered', registrant: PUBLIC_BASE_URL_REGISTRANT });
-  });
-
-  it('a usable option that disagrees with the environment\'s address is refused, naming the variable: it does not outrank it', () => {
-    const origins = createPublicOriginService({ env: () => ({ OS_AUTH_URL: 'https://auth.example.test' }) });
-    expect(() => registerPublicBaseUrlOption(origins, 'https://opt.example.test')).toThrow(PublicOriginRegistrationError);
-    expect(origins.resolve()).toEqual({ origin: 'https://auth.example.test', source: 'OS_AUTH_URL' });
   });
 
   it('no option, or a blank one, registers nothing: the deployment\'s configured address stands', () => {

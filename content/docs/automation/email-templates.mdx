@@ -233,10 +233,10 @@ with two keys unless the send passes its own:
   `appName`, then `ObjectStack`).
 - `{{baseUrl}}` — the deployment's public address, never ending in a slash:
   the one origin every link that leaves the Console is built under (sign-in,
-  invitation and approval mails, the Slack DM). It is `OS_AUTH_URL`, then
-  `OS_BASE_URL` (or the approval plugin's `publicBaseUrl`, which must name the
-  same address or the server refuses to start), then
-  `config.email.defaultTemplateContext.baseUrl`. With none of them set it is
+  invitation and approval mails, the Slack DM). It is the address the server
+  is configured with — `OS_AUTH_URL`, then `OS_BASE_URL`, or the approval
+  plugin's `publicBaseUrl`, which must name the same address or the server
+  refuses to start — then `config.email.defaultTemplateContext.baseUrl`. With none of them set it is
   empty: a local server's `localhost` address is never put in a mail. Set
   `OS_AUTH_URL` to the public origin and the mail's links follow it.
 

@@ -7,9 +7,9 @@
  * `serve` hands `resolveAuthBaseUrl`'s value to `AuthPlugin` as its `baseUrl`,
  * which the plugin registers as the deployment's public origin; the resolver
  * (`resolveEnvPublicOrigin`, `@objectstack/core`) reads the variables itself
- * and refuses a registration that disagrees with them. If the two chains
- * drifted — a variable added, renamed or reordered in one — a served boot
- * would refuse its own configuration. Every row drives both over the same
+ * where nothing registered. If the two chains drifted — a variable added,
+ * renamed or reordered in one — a served kernel and a host that leaves auth
+ * unconfigured would name different addresses for the same environment. Every row drives both over the same
  * environment; the e-mail template's `{{baseUrl}}` and the Slack DM read the
  * resolver, so this is the one parity left to pin.
  */

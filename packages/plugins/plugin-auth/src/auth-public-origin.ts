@@ -1,7 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { normalizePublicOrigin, type PublicOriginService } from '@objectstack/core';
-import { isLoopbackIssuer } from './loopback-host.js';
 
 /**
  * [#40836] The auth service's origin — the base of every Console page link it
@@ -11,16 +10,21 @@ import { isLoopbackIssuer } from './loopback-host.js';
  * `@objectstack/core`; ADR-0043, URL clause as amended 2026-12-11), so an
  * invitation e-mail, an approval e-mail and a Slack DM name the same address.
  *
- * Two halves, ruling B on #40836 (record 7867387324):
+ * Two halves, ruling B′ on #40836:
  *
- *  - **Register.** A CONFIGURED `baseUrl` option is one registrant of that
- *    origin ({@link registerAuthBaseUrl}), in the plugin's `init()`. The
- *    resolver refuses it when it disagrees with another registrant (the
- *    approvals plugin's `publicBaseUrl`) or with the address `OS_AUTH_URL` /
- *    `BETTER_AUTH_URL` / `OS_BASE_URL` names, and the boot fails naming both
- *    settings: two addresses for one deployment is a configuration fault, and
- *    silently picking one would move the OAuth issuer and every reset link.
- *  - **Read.** {@link authCanonicalOrigin} answers the resolver's origin, and
+ *  - **Register.** A CONFIGURED `baseUrl` option — `http://localhost`
+ *    included, as `AuthPluginOptions.baseUrlDefaulted` says — is one
+ *    registrant of that origin ({@link registerAuthBaseUrl}), in the plugin's
+ *    `init()`. It outranks `OS_AUTH_URL` / `BETTER_AUTH_URL` / `OS_BASE_URL`,
+ *    which are the fallback. The resolver refuses it when another registrant
+ *    (the approvals plugin's `publicBaseUrl`) names another origin, and the
+ *    boot fails naming both settings: two addresses for one kernel is a
+ *    configuration fault, and silently picking one would move the OAuth
+ *    issuer and every reset link.
+ *  - **Read.** {@link authCanonicalOrigin} answers the resolver's origin, read
+ *    when a link or the better-auth instance is built, never in `init()` (a
+ *    read there would turn a later plugin's registration into a `late`
+ *    refusal), and
  *    only when it answers none falls back to what this plugin always did with
  *    its own option: a bare host repaired to `https://`, else the loopback
  *    address of this process (whose port `kernel:listening` corrects). That
@@ -50,11 +54,13 @@ export function repairAuthBaseUrl(baseUrl: string | undefined): string {
  *
  * Registers nothing for:
  *  - no option, or one the host filled from its own loopback fallback
- *    (`baseUrlDefaulted`): nobody configured an address;
- *  - a loopback address (`http://localhost:<port>`, `127.0.0.1`, `[::1]`):
- *    the address this process listens on, never one another reader may hand
- *    a person outside it (the resolver's "never a guessed localhost");
+ *    (`baseUrlDefaulted`): nobody configured an address, and the resolver
+ *    never guesses one;
  *  - a value that is not an address even after the bare-host repair.
+ *
+ * A configured loopback address IS registered: it is what the host said this
+ * kernel is reached at, and leaving it out would let another registrant move
+ * the issuer and the reset links silently.
  *
  * A refusal ({@link PublicOriginService.register} throws
  * `PublicOriginRegistrationError`) propagates and fails the boot.
@@ -66,7 +72,7 @@ export function registerAuthBaseUrl(
 ): void {
   if (!baseUrl?.trim() || baseUrlDefaulted === true) return;
   const repaired = repairAuthBaseUrl(baseUrl);
-  if (!normalizePublicOrigin(repaired) || isLoopbackIssuer(repaired)) return;
+  if (!normalizePublicOrigin(repaired)) return;
   origins.register(AUTH_BASE_URL_REGISTRANT, repaired);
 }
 
@@ -76,6 +82,6 @@ export function registerAuthBaseUrl(
  * `baseUrl` ({@link repairAuthBaseUrl}). With no resolver (an `AuthManager`
  * built outside a kernel) it is that reading alone, as before.
  */
-export function authCanonicalOrigin(origins: PublicOriginService | undefined, baseUrl: string | undefined): string {
-  return origins?.resolve().origin ?? repairAuthBaseUrl(baseUrl);
+export function authCanonicalOrigin(origins: (() => PublicOriginService) | undefined, baseUrl: string | undefined): string {
+  return origins?.().resolve().origin ?? repairAuthBaseUrl(baseUrl);
 }

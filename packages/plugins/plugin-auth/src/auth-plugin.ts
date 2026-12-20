@@ -1063,6 +1063,10 @@ export class AuthPlugin implements Plugin {
     this.authManager.setSsoProviderDeleteFloor((providerId, locale) =>
       ssoProviderDeleteRefusal(floorDeps, providerId, locale),
     );
+    // [#40836] The manager builds its links under the kernel's public origin,
+    // read through this accessor at request time, never here: set before the
+    // private table is bound, so it and the host table read one origin.
+    this.authManager.setPublicOrigin(() => publicOriginService(ctx));
     // [#32637] `auth.handleRequest` serves this plugin's WHOLE auth surface: the
     // route registration that fills the self-hosted mount, run once more on a
     // private table bound to the manager before the service is published, so
@@ -1073,12 +1077,9 @@ export class AuthPlugin implements Plugin {
 
     // Register auth service
     ctx.registerService('auth', this.authManager);
-    // [#40836] A configured `baseUrl` registers the deployment's public origin,
-    // and the manager builds its links under the resolver's answer. After the
-    // `auth` registration, which stays this plugin's first.
-    const publicOrigin = publicOriginService(ctx);
-    registerAuthBaseUrl(publicOrigin, authConfig.baseUrl, this.options.baseUrlDefaulted);
-    this.authManager.setPublicOrigin(publicOrigin);
+    // [#40836] A configured `baseUrl` registers the kernel's public origin.
+    // After the `auth` registration, which stays this plugin's first.
+    registerAuthBaseUrl(publicOriginService(ctx), authConfig.baseUrl, this.options.baseUrlDefaulted);
 
     // ADR-0093 D4 / ADR-0105 D1 — register the `tenancy` service (single source
     // of truth for the tenancy POSTURE). Registered AFTER `auth` so `auth` stays

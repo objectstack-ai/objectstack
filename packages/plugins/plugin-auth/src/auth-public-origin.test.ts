@@ -2,11 +2,12 @@
 
 /**
  * The auth service's links are built under the deployment's public origin
- * (`publicOriginService`, `@objectstack/core`), ruling B on the origin fold:
+ * (`publicOriginService`, `@objectstack/core`), ruling B′ on the origin fold:
  *
- *  - a configured `baseUrl` option REGISTERS that origin, so it agrees with
- *    the approvals plugin's `publicBaseUrl` and with `OS_AUTH_URL` /
- *    `BETTER_AUTH_URL` / `OS_BASE_URL`, or the boot fails naming both (F1);
+ *  - a configured `baseUrl` option, loopback included, REGISTERS that origin:
+ *    it outranks `OS_AUTH_URL` / `BETTER_AUTH_URL` / `OS_BASE_URL`, and must
+ *    agree with the approvals plugin's `publicBaseUrl`, or the boot fails
+ *    naming both (F1);
  *  - the links read the resolver, and only when it answers none fall back to
  *    the plugin's own reading of its option: loopback in development (F2), a
  *    bare host given `https://` (F3), a variable set empty (F4).
@@ -38,9 +39,10 @@ async function initAuth(
   options: AuthPluginOptions,
   env: PublicOriginEnv,
   before?: (origins: PublicOriginService) => void,
-): Promise<{ manager: AuthManager; origins: PublicOriginService }> {
+): Promise<{ manager: AuthManager; origins: PublicOriginService; readsDuringInit: number }> {
   const origins = createPublicOriginService({ env: () => env });
   before?.(origins);
+  const resolve = vi.spyOn(origins, 'resolve');
   const registered = new Map<string, unknown>([[PUBLIC_ORIGIN_SERVICE, origins]]);
   const ctx: any = {
     registerService: vi.fn((name: string, svc: unknown) => registered.set(name, svc)),
@@ -57,7 +59,9 @@ async function initAuth(
     getKernel: vi.fn(),
   };
   await new AuthPlugin({ secret: SECRET, ...options }).init(ctx);
-  return { manager: registered.get('auth') as AuthManager, origins };
+  const readsDuringInit = resolve.mock.calls.length;
+  resolve.mockRestore();
+  return { manager: registered.get('auth') as AuthManager, origins, readsDuringInit };
 }
 
 /** What `initAuth` threw, as a registration refusal. */
@@ -84,9 +88,18 @@ describe('a configured baseUrl registers the deployment origin, and the links fo
     });
   });
 
-  it('[F1] a host option that disagrees with OS_AUTH_URL fails the boot naming the variable', async () => {
-    const refusal = await refusalOf(initAuth({ baseUrl: 'https://option.example.com' }, { OS_AUTH_URL: 'https://crm.example.com' }));
-    expect(refusal).toMatchObject({ reason: 'environment', standing: { source: 'OS_AUTH_URL', origin: 'https://crm.example.com' } });
+  it('[B′] a configured address outranks a process-wide variable that names another (one kernel of a multi-tenant host)', async () => {
+    const { manager, origins } = await initAuth({ baseUrl: 'https://tenant.example.com' }, { OS_BASE_URL: 'https://control.example.com' });
+    expect(origins.resolve()).toMatchObject({ origin: 'https://tenant.example.com', source: 'registered' });
+    expect(manager.getConsoleUrl('/login')).toBe('https://tenant.example.com/_console/login');
+  });
+
+  it('nothing is read in init(): both route tables read the origin when a request comes, and a later registrant is not `late`', async () => {
+    const { manager, readsDuringInit, origins } = await initAuth({ baseUrl: 'http://localhost:3000', baseUrlDefaulted: true }, {});
+    expect(readsDuringInit).toBe(0);
+    // A plugin whose init() runs after auth's still registers.
+    origins.register(APPROVALS, 'https://approvals.example.com');
+    expect(manager.getConsoleUrl('/login')).toBe('https://approvals.example.com/_console/login');
   });
 
   it('only the approvals option set: the auth links follow it, where they used to say localhost', async () => {
@@ -104,10 +117,11 @@ describe('a configured baseUrl registers the deployment origin, and the links fo
     expect(manager.getConsoleUrl('/login')).toBe('http://localhost:3000/_console/login');
   });
 
-  it('[F2] a configured loopback address is not registered: it is this process\'s address, not one to hand another reader', async () => {
+  it('a configured loopback address is registered like any other: another registrant cannot move the issuer off it silently', async () => {
     const { manager, origins } = await initAuth({ baseUrl: 'http://localhost:4000' }, {});
-    expect(origins.resolve().source).toBe('none');
+    expect(origins.resolve()).toMatchObject({ origin: 'http://localhost:4000', source: 'registered', registrant: AUTH_BASE_URL_REGISTRANT });
     expect(manager.getConsoleUrl('/login')).toBe('http://localhost:4000/_console/login');
+    expect(() => origins.register(APPROVALS, 'https://approvals.example.com')).toThrow(PublicOriginRegistrationError);
   });
 
   it('[F3] a bare host is given https:// and registered, so every reader names the same absolute address', async () => {
@@ -132,6 +146,7 @@ describe('the helpers', () => {
 
   it('authCanonicalOrigin without a resolver is that reading alone', () => {
     expect(authCanonicalOrigin(undefined, 'cloud.example.com')).toBe('https://cloud.example.com');
+    expect(authCanonicalOrigin(() => createPublicOriginService({ env: () => ({}) }), 'cloud.example.com')).toBe('https://cloud.example.com');
   });
 
   it('registerAuthBaseUrl registers nothing for a host-defaulted value', () => {

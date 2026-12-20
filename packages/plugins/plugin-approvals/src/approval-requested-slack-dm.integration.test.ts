@@ -287,19 +287,8 @@ describe('the approval e-mail and the Slack DM link the request under one origin
     expect(t.warnings.filter((w) => w.includes('public base URL') || w.includes('publicBaseUrl'))).toEqual([]);
   });
 
-  it('publicBaseUrl beside a different address in the environment: the boot fails naming both, and no link is sent', async () => {
-    // One deployment, one origin: the option may not silently outrank the
-    // variable the sign-in and invitation links are built under.
-    await expect(boot('confirmed', { publicBaseUrl: OPTION_ORIGIN })).rejects.toMatchObject({
-      name: 'PublicOriginRegistrationError',
-      reason: 'environment',
-      origin: OPTION_ORIGIN,
-      standing: { source: 'OS_BASE_URL', origin: ORIGIN },
-    });
-  });
-
-  it('publicBaseUrl naming the environment\'s own address: both carry it', async () => {
-    const t = await boot('confirmed', { publicBaseUrl: `${OPTION_ORIGIN}/`, env: OPTION_ORIGIN });
+  it('publicBaseUrl beside a different address in the environment: both carry the option\'s origin', async () => {
+    const t = await boot('confirmed', { publicBaseUrl: OPTION_ORIGIN });
     const got = await links(t);
     expect(got.mail).toBe(`${OPTION_ORIGIN}${t.page}`);
     expect(got.dm).toBe(got.mail);

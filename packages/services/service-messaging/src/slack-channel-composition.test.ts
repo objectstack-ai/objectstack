@@ -205,11 +205,8 @@ describe('the composed slack channel links the DM under the Console mount', () =
             .toBe('*<https://app.example.com/_console/system/approvals?request=r1|Approve PO-7>*');
     });
 
-    it('[#35844] a registered origin naming the environment\'s address in another spelling: one normalised origin', async () => {
-        // A registration that names ANOTHER address than the environment is
-        // refused at registration (core `public-origin.test.ts`), so the two
-        // can only meet when they agree.
-        expect(await postedText(underConsoleMount, { registered: 'https://APP.example.com:443/', env: 'https://app.example.com' }))
+    it('[#35844] a registered origin wins over the address the environment names', async () => {
+        expect(await postedText(underConsoleMount, { registered: 'https://app.example.com' }))
             .toBe('*<https://app.example.com/_console/system/approvals?request=r1|Approve PO-7>*');
     });
 
