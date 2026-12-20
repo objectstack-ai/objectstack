@@ -177,31 +177,51 @@ export function workbenchHomeBlock(type: unknown): WorkbenchHomeBlock | undefine
 /** The block types the home draws. */
 export const WORKBENCH_HOME_BLOCK_TYPES: readonly string[] = Object.freeze(Object.keys(BLOCKS));
 
+/**
+ * One block of a region, as the home draws it: the component's type, and its
+ * `visibleWhen` when the page writes one (objectstack#39891).
+ *
+ * `visibleWhen` is the page component's one show predicate
+ * (`PageComponentSchema`, ADR-0089). The home evaluates it against the
+ * console's predicate scope (`current_user`, with its `positions`), so an
+ * enterprise's override of `workbench_home` can give each position its own
+ * arrangement — a block written `visibleWhen: "'sales_rep' in
+ * current_user.positions"` draws for that position only. A predicate that
+ * cannot be evaluated hides its block (fail closed, as `SchemaRenderer` does).
+ */
+export interface WorkbenchHomeBlockEntry {
+  type: string;
+  visibleWhen?: unknown;
+}
+
 /** One region of the served page, as the home draws it. */
 export interface WorkbenchHomeRegion {
   name: string;
-  /** The block types, in drawing order. */
-  blocks: string[];
+  /** The blocks, in drawing order. */
+  blocks: WorkbenchHomeBlockEntry[];
 }
 
 const GREETING = 'workbench:greeting';
 const APPS = 'workbench:apps';
 
 /**
- * The served page's regions and their block types, in drawing order: the
- * page's own order, with the phone's one rearrangement (the apps block right
- * under the greeting, when one region holds both).
+ * The served page's regions and their blocks, in drawing order: the page's own
+ * order, with the phone's one rearrangement (the apps block right under the
+ * greeting, when one region holds both). Each block keeps the `visibleWhen`
+ * the page writes for it.
  */
 export function workbenchHomeLayout(page: unknown, phone: boolean): WorkbenchHomeRegion[] {
   const regions = (page as { regions?: unknown } | null | undefined)?.regions;
   if (!Array.isArray(regions)) return [];
   return regions.map((region: any) => {
-    const blocks: string[] = (Array.isArray(region?.components) ? region.components : [])
-      .map((c: any) => c?.type)
-      .filter((type: unknown): type is string => typeof type === 'string');
-    if (phone && blocks.includes(GREETING) && blocks.includes(APPS)) {
-      const rest = blocks.filter((type) => type !== APPS);
-      rest.splice(rest.indexOf(GREETING) + 1, 0, APPS);
+    const blocks: WorkbenchHomeBlockEntry[] = (Array.isArray(region?.components) ? region.components : [])
+      .filter((c: any) => typeof c?.type === 'string')
+      .map((c: any) => (c.visibleWhen === undefined ? { type: c.type } : { type: c.type, visibleWhen: c.visibleWhen }));
+    const types = blocks.map((b) => b.type);
+    if (phone && types.includes(GREETING) && types.includes(APPS)) {
+      const apps = blocks.filter((b) => b.type === APPS);
+      const rest = blocks.filter((b) => b.type !== APPS);
+      rest.splice(rest.findIndex((b) => b.type === GREETING) + 1, 0, ...apps);
       return { name: String(region?.name ?? ''), blocks: rest };
     }
     return { name: String(region?.name ?? ''), blocks };

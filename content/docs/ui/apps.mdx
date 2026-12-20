@@ -855,6 +855,20 @@ Tasks and Notes.
   the scenario apps the platform offers, each installed with its sample data in
   one click and then opened. With no scenario to offer, the wizard shows the
   add-app entries alone.
+- **A home of your own.** Home draws the page `workbench_home`, a page of
+  blocks in two regions: `header` (`workbench:greeting`, `workbench:ask`,
+  `workbench:apps`) and `main` (`workbench:today`, `workbench:recent`,
+  `workbench:start`, `workbench:drafts`, `workbench:activity`,
+  `workbench:connect-assistant`). An administrator overrides that page in the
+  workbench's paired customization package, like any item of an installed
+  package: reorder the blocks, leave some out, or give a block a `visibleWhen`
+  so it draws only for some people. The predicate reads `current_user`, so
+  `'sales_rep' in current_user.positions` shows a block to that position alone;
+  a predicate that cannot be evaluated hides its block and is reported in the
+  browser console. The menu and the workbench's other pages are untouched by
+  the override. Leaving out `workbench:start` hides the start wizard for
+  everyone; removing the override brings back the default home, wizard
+  included.
 
 ## Landing per audience
 

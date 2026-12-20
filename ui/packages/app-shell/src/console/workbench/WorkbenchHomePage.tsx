@@ -23,6 +23,11 @@
  * once, which fills the task column, the ask slot's overdue chip and the
  * greeting's task count (objectstack#39873).
  *
+ * Each block may carry the page component's `visibleWhen`; the home draws it
+ * only where the predicate holds, so an enterprise's `.custom` override of
+ * `workbench_home` (ADR-0146) can reorder, hide and gate the blocks per
+ * position (objectstack#39891).
+ *
  * The page is read by name, in parallel with the launcher's `/me/apps` read
  * the home already holds for. An environment that does not serve it draws the
  * page-not-found state, as any app page that does not resolve does: the
@@ -36,6 +41,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { Empty, EmptyDescription, EmptyTitle } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useWorkspaceAdminStatus } from '@object-ui/auth';
+import { toPredicateInput, useCondition } from '@object-ui/react';
 import { FileText } from 'lucide-react';
 import { useMetadata } from '../../providers/MetadataProvider.js';
 import { useHomeInbox } from '../../hooks/useHomeInbox.js';
@@ -57,11 +63,19 @@ import { WORKBENCH_APP_PACKAGE_ID } from '../workbenchApp.js';
 import { workbenchServesApprovals } from './workbenchApp.js';
 import { useWorkbenchTasks, type WorkbenchTasksReading } from './WorkbenchTaskColumn.js';
 import { overdueTaskCount } from './workbenchAskSuggestions.js';
-import { workbenchHomeBlock, workbenchHomeLayout, type WorkbenchHomeData } from './workbenchHomeBlocks.js';
+import {
+  workbenchHomeBlock,
+  workbenchHomeLayout,
+  type WorkbenchHomeBlockEntry,
+  type WorkbenchHomeData,
+} from './workbenchHomeBlocks.js';
 import { resolveSetupAppPath } from '../ConsoleShell.js';
 
 /** The served page the home draws (`@objectstack/platform-objects/pages`). */
 export const WORKBENCH_HOME_PAGE_NAME = 'workbench_home';
+
+/** A block's predicate binds no row: the console's scope alone (one object, AGENTS.md #10). */
+const NO_PREDICATE_CONTEXT: Record<string, unknown> = {};
 
 /** The region drawn as the home's one full-width column. */
 const MAIN_REGION = 'main';
@@ -158,11 +172,8 @@ export function WorkbenchHomePage() {
     setupPath: resolveSetupAppPath(activeApps),
   };
 
-  const drawBlocks = (blocks: string[]) =>
-    blocks.map((type, index) => {
-      const block = workbenchHomeBlock(type);
-      return block ? <Fragment key={`${type}:${index}`}>{block(data)}</Fragment> : null;
-    });
+  const drawBlocks = (blocks: WorkbenchHomeBlockEntry[]) =>
+    blocks.map((entry, index) => <WorkbenchHomeBlockSlot key={`${entry.type}:${index}`} entry={entry} data={data} />);
 
   return (
     <div className="relative min-h-full bg-background" data-testid="workbench-home">
@@ -187,6 +198,25 @@ export function WorkbenchHomePage() {
       </div>
     </div>
   );
+}
+
+/**
+ * One block of the served page, drawn when its `visibleWhen` holds
+ * (objectstack#39891): an enterprise's override of `workbench_home` gates a
+ * block per position (`'sales_rep' in current_user.positions`) through the
+ * console's predicate scope. A block with no predicate always draws; a
+ * predicate that cannot be evaluated hides the block and is reported once
+ * (fail closed, as `SchemaRenderer` gates a page component).
+ */
+function WorkbenchHomeBlockSlot({ entry, data }: { entry: WorkbenchHomeBlockEntry; data: WorkbenchHomeData }) {
+  const gated = entry.visibleWhen !== undefined;
+  const shown = useCondition(gated ? toPredicateInput(entry.visibleWhen as any) : true, NO_PREDICATE_CONTEXT, {
+    throwOnError: true,
+    label: `workbench home block "${entry.type}" (visibleWhen)`,
+  });
+  const block = workbenchHomeBlock(entry.type);
+  if (!block || !shown) return null;
+  return <>{block(data)}</>;
 }
 
 /**
