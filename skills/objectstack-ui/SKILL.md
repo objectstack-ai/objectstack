@@ -47,8 +47,8 @@ Two more: [List Views](#list-views), [Actions](#actions).
    beside `required: true`): [Forms](./rules/list-views.md#forms).
 2. **A record entered with its line items is a parent field group naming the
    child** (`fieldGroups: [{ key: 'lines', label: 'Lines', relatedList:
-   'invoice_line' }]`), before any custom page; without it nothing changes:
-   the child is a tab and the form has no lines, whatever `inlineEdit` says.
+   'invoice_line' }]`), before any custom page; without it the child is a tab
+   and the form has no lines. `inlineEdit` is the group's, never the child's.
    Its grid needs no "Add line" button. A parent or child declaring
    `enable.apiMethods` must list `'bulk'`, or the save is refused `405`
    ([Master-Detail Forms](./rules/list-views.md#master-detail-forms-parent--child-line-items)).
