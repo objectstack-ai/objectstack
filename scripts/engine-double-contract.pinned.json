@@ -397,6 +397,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol-authoring-gate.withheld-field-readers.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol-authoring-gate.withheld-field-readers.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol-authoring-gate.withheld-field-readers.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol-object-extension-item.kernel-owner.test.ts",
       "verb": "findOne",
       "pinned": 1
