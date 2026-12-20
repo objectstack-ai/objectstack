@@ -4,9 +4,9 @@
 
 fix(core): the access-impact answer reports only what the change takes, so "still keeps it through another source" is true
 
-Clause-②: no
+Clause-②: yes
 Metadata-protocol: none
 
-- **A permission-set edit** sent to `POST /api/v1/security/access-impact` carries the set whole. The door now works out what the edit takes, cell by cell: what the set gives before and does not give after. Each person's `remaining` lists only those cells, and `counts.stillAllowedByAnotherSource` counts only holders who keep one of them. Before, every cell the set named was treated as taken. A holder of any other set that overlaps the edited one was then listed and counted as keeping what the change took away, even where the edit left those cells alone. For example, hiding one field reported 65 of 66 holders as keeping it, while 59 were unchanged.
+- **A permission-set edit** sent to `POST /api/v1/security/access-impact` carries the set whole. The door now works out what the edit takes, cell by cell: what the set gives before and does not give after. Each person's `remaining` lists only those cells, and the keeper counts (`counts.unchangedStillAllowed`, `counts.changedStillAllowed`) count only holders who keep one of them. Before, every cell the set named was treated as taken. A holder of any other set that overlaps the edited one was then listed and counted as keeping what the change took away, even where the edit left those cells alone. For example, hiding one field reported 65 of 66 holders as keeping it, while 59 were unchanged.
 - **A position that only gains a set** now takes nothing. Before, a holder whose other set gave the same cells was counted as keeping something the change took.
 - `lost`, `gained`, `total` and `counts.unchanged` are unchanged.
