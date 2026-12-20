@@ -42,7 +42,17 @@ const PROBE_ORG = {
     label: 'Probe',
     fields: { ...fields, organization_id: { name: 'organization_id', type: 'text', label: 'Organization' } },
 };
-const OBJECTS: Record<string, unknown> = { probe_add: PROBE, probe_add_org: PROBE_ORG };
+/** An object with a column the read path masks (`password`). */
+const PROBE_MASKED = {
+    name: 'probe_add_masked',
+    label: 'Probe',
+    fields: {
+        name: fields.name,
+        token: { name: 'token', type: 'password', label: 'Token' },
+        organization_id: PROBE_ORG.fields.organization_id,
+    },
+};
+const OBJECTS: Record<string, unknown> = { probe_add: PROBE, probe_add_org: PROBE_ORG, probe_add_masked: PROBE_MASKED };
 
 const A_ID = 'com.example.additive.a';
 const B_ID = 'com.example.additive.b';
@@ -97,12 +107,13 @@ async function openEngine() {
     process.env.OS_INLINE_SEED_BUDGET_MS = '60000';
     const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
     openDrivers.push(driver);
-    await driver.initObjects([PROBE as any, PROBE_ORG as any]);
+    await driver.initObjects([PROBE as any, PROBE_ORG as any, PROBE_MASKED as any]);
     const engine = new ObjectQL();
     engine.registerDriver(driver as any, true);
     await engine.init();
     engine.registry.registerObject(PROBE as any, 'test');
     engine.registry.registerObject(PROBE_ORG as any, 'test');
+    engine.registry.registerObject(PROBE_MASKED as any, 'test');
     const writes = { count: 0 };
     const insert = engine.insert.bind(engine);
     const update = engine.update.bind(engine);
@@ -226,6 +237,52 @@ describe('[#42071] the load names both packages of an additive artifact', () => 
         expect(refusals()).toHaveLength(1);
         expect(refusals()[0]).toContain(`of package '${B_ID}' was NOT loaded`);
         expect(refusals()[0]).toContain(`of package '${A_ID}', ahead of this one in this load`);
+    });
+});
+
+describe('[#42071] the narrowing: a masked column two packages of one additive artifact set on one key', () => {
+    /**
+     * Before this card the two packages were one source to the loader, and a
+     * masked column is never compared inside one source: both records loaded,
+     * the row was rewritten on every load. With each package's stamp the
+     * cross-package rule (ruling 7868097295) applies: the later package's
+     * record is refused without comparing values, naming the column alone.
+     */
+    const maskedArtifact = (): any => {
+        const masked = (token: string) => ({
+            object: 'probe_add_masked', mode: 'upsert', externalId: 'name', records: [{ name: 'e', token }],
+        });
+        const bodyA = { id: A_ID, name: 'additive_a', version: '1.0.0', type: 'app', objects: [PROBE_MASKED], data: [masked('alpha-secret')] };
+        const bodyB = {
+            id: B_ID, name: 'additive_b', version: '1.0.0', type: 'module',
+            dependencies: { [A_ID]: '^1.0.0' }, data: [masked('beta-secret')],
+        };
+        return JSON.parse(JSON.stringify({
+            manifest: { id: A_ID, name: 'additive_a', version: '1.0.0', type: 'app' },
+            objects: [PROBE_MASKED],
+            data: [...bodyA.data, ...bodyB.data],
+            packages: [{ manifest: bodyA }, { manifest: bodyB }],
+        }));
+    };
+
+    it('per-organization replay of the built artifact: B\'s record is refused, naming the column and both packages, no value shown', async () => {
+        const artifact = maskedArtifact();
+        await register(artifact);
+        const { engine } = await openEngine();
+        const { ctx, services, refusals } = contextOver(engine, 'isolated');
+        await new AppPlugin(artifact).start(ctx);
+        const replayer = services.get('seed-replayer') as (org: string) => Promise<{ errors: any[] }>;
+
+        const result = await replayer('org_additive42071m');
+
+        expect(result.errors).toHaveLength(1);
+        expect(result.errors[0]).toMatchObject({ sourceObject: 'probe_add_masked', field: 'token', recordIndex: 0 });
+        expect(result.errors[0].attemptedValue).toBeUndefined();
+        expect(result.errors[0].message).toContain(`of package '${B_ID}' was NOT loaded`);
+        expect(result.errors[0].message).toContain(`of package '${A_ID}', ahead of this one in this load`);
+        expect(result.errors[0].message).toContain("'token' (a masked column both packages set: not compared, no value shown)");
+        expect(result.errors[0].message).not.toMatch(/alpha-secret|beta-secret/);
+        expect(refusals().join('\n')).not.toMatch(/alpha-secret|beta-secret/);
     });
 });
 
