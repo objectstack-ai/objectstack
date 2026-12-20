@@ -16,41 +16,58 @@ import { findPlacingGroup, groupAt, groupPath, namesList, withGroupAt } from './
  *    key: deleted. Equal names in another order, or a set the list would lead
  *    with a name column the key leaves out, are moved as below.
  *  - A parent in `objects[]` whose `relatedLists` has an entry naming the list
- *    (`child`, or `child.field`): the entry takes the columns (a bare entry
- *    becomes `{ list, columns }`); an entry with its own `columns` keeps them
- *    (the readers already preferred them), and the FK's are deleted.
+ *    (`child`, or `child.field`; the first entry naming it, as the reader
+ *    takes it): the entry takes the columns (a bare entry becomes
+ *    `{ list, columns }`); an entry with its own `columns` keeps them (the
+ *    readers already preferred them), and the FK's are deleted. A bare child
+ *    entry naming several lists of the child, one of which carries columns,
+ *    is split into one `child.field` entry per list, in field order, at its
+ *    position, so each list keeps its own columns (the reader applies one
+ *    entry's columns to every list it names).
  *  - A parent with no `relatedLists`, or one holding `'*'`, and no entry for
  *    the list: the list is a tab drawn in registration order. The entry
  *    `{ list, columns }` is written with the lists the parent draws before it,
- *    in that order, as bare entries ahead of it and `'*'` after, so no tab
- *    moves (correction 7732180845). Registration order, as the stack can
- *    know it: the lists a lookup this stack's extension adds to another
- *    package's child brings (that child registers first), in extension
- *    order, then the children of `objects[]`, each child's relationship
- *    fields in field order. A child the stack does not carry is not known
- *    here; its list stays at `'*'`.
+ *    in that order, as bare entries ahead of it and `'*'` after, so none of
+ *    the lists this stack carries moves (correction 7732180845). Registration
+ *    order, as the stack can know it: the lists a lookup this stack's
+ *    extension adds to another package's child brings (that child registers
+ *    first), in extension order, then the children of `objects[]`, each
+ *    child's relationship fields in field order. A child the stack does not
+ *    carry is not known here; its list stays at `'*'`. Two tabs CAN move,
+ *    and the notice names each: a list placement another package writes on
+ *    the parent with no anchor stands right before `'*'`, so after the lists
+ *    named here; and a parent this pass turns from undeclared to declared
+ *    starts applying the list placements other packages write on it.
  *  - A parent whose `relatedLists` is declared without `'*'` and names no
  *    entry for the list: the list has no tab. A table a field group of the
  *    parent places takes the columns on that group's `tableColumns` (naming
  *    it in `relatedLists` would add a tab); a list a lookup of another
- *    package's child brings still shows after the named tabs, so its entry is
- *    appended; any other list is not drawn at all, and the columns showed
- *    nowhere: deleted.
+ *    package's child brings still shows after the named tabs, before a
+ *    trailing run of `sys_approval_request` / `sys_activity` entries, so its
+ *    entry is written there, with the other such lists drawn ahead of it
+ *    named bare in registration order; any other list is not drawn at all,
+ *    and the columns showed nowhere: deleted.
  *  - A parent another package defines (not in `objects[]`): in sources the
  *    columns move onto this stack's object extension of the parent as a list
- *    placement `place: [{ list, columns }]` (the extension is added when the
- *    stack has none), and onto a group this extension places for the list as
- *    its `tableColumns`. A placement's columns apply where the parent
- *    declares `relatedLists`; where it declares none, the tab draws the
- *    child's derived columns, which the notice says (the D3 entry carries
- *    that residue). At rest (a stored row read alone, a built artifact) the
- *    columns are deleted with a notice naming what to write: the one-row seam
- *    cannot add an extension row. Stored object rows read together convert
- *    as one batch (`STORED_BATCH_CONVERSIONS`), so a stored child's columns
- *    land on the stored parent row by the rules above.
+ *    placement `place: [{ list, columns }]` (on the first extension of the
+ *    parent naming the list, else its first extension, which is added when
+ *    the stack has none; a bare placement naming several lists of the child
+ *    is split as above), and onto a group any extension of the parent places
+ *    for the list as its `tableColumns`. A placement's columns apply where
+ *    the parent declares `relatedLists` and no entry there only covers the
+ *    list (the bare child for `child.field`, or a relationship of the child
+ *    for the bare child: that entry keeps its own display); where it declares
+ *    none, the tab draws the child's derived columns. The notice says both
+ *    (the D3 entry carries that residue). At rest (a stored row read alone, a
+ *    built artifact) the columns are deleted with a notice naming what to
+ *    write: the one-row seam cannot add an extension row. Stored object rows
+ *    read together convert as one batch (`STORED_BATCH_CONVERSIONS`), so a
+ *    stored child's columns land on the stored parent row by the rules above.
  *  - On a field that is not a `lookup` / `master_detail`, an audit
- *    relationship (`created_by`, `updated_by`, `owner_id`) or one that
- *    declares `relatedList: false`, no list is derived: deleted.
+ *    relationship (`created_by`, `updated_by`, `owner_id`), one that declares
+ *    `relatedList: false`, or one of a child that declares
+ *    `enable.apiEnabled: false` (the data API does not expose it), no list is
+ *    derived: deleted.
  *
  * Applies after `field-related-list-placement-removed` (order 6.5), which may
  * add the group a former `'primary'` list needs, and before the 19.1 moves
@@ -63,6 +80,8 @@ import { findPlacingGroup, groupAt, groupPath, namesList, withGroupAt } from './
 const RELATIONSHIP_TYPES: ReadonlySet<unknown> = new Set(['lookup', 'master_detail']);
 const AUDIT_FK_FIELDS: ReadonlySet<string> = new Set(['created_by', 'updated_by', 'owner_id']);
 const REMAINDER = '*';
+/** The built-in tabs a trailing run of which closes the strip, after a list no entry names. */
+const TRAILING_TABS: ReadonlySet<string> = new Set(['sys_approval_request', 'sys_activity']);
 const KEY = 'relatedListColumns';
 
 /** One FK list of a parent, as this stack knows it, in registration order. */
@@ -104,11 +123,53 @@ function listNameOf(collection: ListSite['collection'], owner: Dict, child: stri
 const entryName = (entry: unknown): string | undefined =>
   typeof entry === 'string' ? entry : isDict(entry) && typeof entry.list === 'string' ? entry.list : undefined;
 
-/** The index of the entry of `lists` that names `child.field` (`child.field` exactly, or the bare child), or -1. */
+/**
+ * The index of the FIRST entry of `lists` that names `child.field` (`child.field`
+ * exactly, or the bare child), or -1: the reader takes the first naming entry,
+ * whichever form it has, and ignores every later one.
+ */
 function namingIndex(lists: readonly unknown[], child: string, field: string): number {
-  const exact = lists.findIndex((e) => entryName(e) === `${child}.${field}`);
-  if (exact !== -1) return exact;
-  return lists.findIndex((e) => entryName(e) === child);
+  return lists.findIndex((e) => {
+    const name = entryName(e);
+    return name === `${child}.${field}` || name === child;
+  });
+}
+
+/** `entry` renamed to `list`, in its own form (a bare name stays bare). */
+const renamedEntry = (entry: unknown, list: string): unknown => (isDict(entry) ? { ...entry, list } : list);
+
+/**
+ * Split each bare child entry of `lists` that is the first to name several of
+ * `known`'s lists, one of which carries columns, into one `child.field` entry
+ * per list, in field order, at its position: the reader applies one entry's
+ * columns to every list it names, so a set written on the shared entry would
+ * reach a sibling list that drew derived columns. The entry's own keys (a
+ * label) go on each part; an entry that declares its own columns already
+ * applies them to every list it names, and is left whole. Returns the lists
+ * and, per split list id, the entry it came from with its parts.
+ */
+function splitSharedEntries(
+  lists: readonly unknown[],
+  known: readonly ListSite[],
+): { lists: unknown[]; splitFrom: Map<string, { entry: string; parts: string[] }> } {
+  const splitFrom = new Map<string, { entry: string; parts: string[] }>();
+  const out: unknown[] = [];
+  lists.forEach((entry, index) => {
+    const name = entryName(entry);
+    const covered = name === undefined || name.includes('.') || (isDict(entry) && entry.columns !== undefined)
+      ? []
+      : known.filter((l) => l.child === name && namingIndex(lists, l.child, l.field) === index);
+    if (covered.length < 2 || !covered.some((l) => l.columns !== undefined)) {
+      out.push(entry);
+      return;
+    }
+    const parts = covered.map((l) => `${l.child}.${l.field}`);
+    for (const part of parts) {
+      splitFrom.set(part, { entry: name!, parts });
+      out.push(renamedEntry(entry, part));
+    }
+  });
+  return { lists: out, splitFrom };
 }
 
 /** Is the list `child.field` the lead of what the child derives from its `highlightFields`? */
@@ -194,13 +255,14 @@ function moveToParent(
   }
   // An empty list reads as none declared (the record page's own reading).
   const declared = Array.isArray(declaredRaw) && declaredRaw.length > 0 ? [...declaredRaw] : undefined;
-  const lists: unknown[] = declared ? [...declared] : [REMAINDER];
+  const known = listsOf(stack, parent);
+  // One bare entry naming several lists of a child is split, so each list keeps its own columns.
+  const { lists, splitFrom } = splitSharedEntries(declared ? declared : [REMAINDER], known);
   const hasRemainder = lists.includes(REMAINDER);
-  /** Entry index → the FK whose columns this pass wrote there. */
-  const writtenBy = new Map<number, string>();
   /** The lists to name before `'*'`, with their columns. */
   const toInsert = new Map<string, unknown>();
-  const appended: unknown[] = [];
+  /** The drawn lists no entry names, under a list declared without `'*'`, with their columns. */
+  const toAppend = new Map<string, unknown>();
   const moved: Array<{ site: ListSite; to: string; at: string }> = [];
 
   for (const s of sites) {
@@ -209,17 +271,6 @@ function moveToParent(
     next = withoutKey(next, s.collection, s.ownerIndex, s.field);
     if (at !== -1) {
       const entry = lists[at];
-      const first = writtenBy.get(at);
-      if (first !== undefined) {
-        emit({
-          from: describeColumns(s.columns),
-          to: `(removed: the relatedLists entry '${entryName(entry)}' of '${parent}' names both '${first}' and '${id}'; `
-            + `one entry carries one set of columns, and the set from '${first}' stands — to keep this one, write `
-            + `{ list: '${id}', columns } as its own entry)`,
-          path: pathOf(s),
-        });
-        continue;
-      }
       if (isDict(entry) && entry.columns !== undefined) {
         emit({
           from: describeColumns(s.columns),
@@ -229,8 +280,17 @@ function moveToParent(
         continue;
       }
       lists[at] = isDict(entry) ? { ...entry, columns: s.columns } : { list: entry, columns: s.columns };
-      writtenBy.set(at, id);
-      moved.push({ site: s, to: `columns of the relatedLists entry '${entryName(entry)}' of '${parent}'`, at: `objects[${parentIndex}].relatedLists` });
+      const split = splitFrom.get(id);
+      moved.push({
+        site: s,
+        to: `columns of the relatedLists entry '${entryName(entry)}' of '${parent}'`
+          + (split
+            ? ` (the entry '${split.entry}' named ${split.parts.map((p) => `'${p}'`).join(', ')}, and one entry's columns `
+              + `apply to every list it names: it is split into one entry per relationship, in field order, at its `
+              + `position, so no tab moves and each list keeps its own columns)`
+            : ''),
+        at: `objects[${parentIndex}].relatedLists`,
+      });
       continue;
     }
     if (hasRemainder) {
@@ -251,9 +311,8 @@ function moveToParent(
       continue;
     }
     if (s.collection === 'objectExtensions') {
-      // Another package's child: its list is not hidden by the parent's list, and shows after the named tabs.
-      appended.push({ list: s.list, columns: s.columns });
-      moved.push({ site: s, to: `the relatedLists entry { list: '${s.list}', columns } appended to '${parent}' (the list shows after the named tabs)`, at: `objects[${parentIndex}].relatedLists` });
+      // Another package's child: its list is not hidden by the parent's list; it shows after the named tabs.
+      toAppend.set(id, s.columns);
       continue;
     }
     emit({
@@ -264,36 +323,72 @@ function moveToParent(
     });
   }
 
-  if (toInsert.size > 0) {
-    // Name, before '*', every list '*' would draw ahead of the last one that
-    // carries columns, in registration order, so no tab moves.
-    const remainder = listsOf(stack, parent).filter((l) => namingIndex(lists, l.child, l.field) === -1);
+  // Where '*' or the end of the tabs draws a list no entry names, the lists
+  // drawn there ahead of the last one that carries columns are named too, in
+  // registration order, so none of the lists this stack carries moves.
+  const nameRun = (drawn: readonly ListSite[], columnsOf: ReadonlyMap<string, unknown>): unknown[] => {
     let last = -1;
-    remainder.forEach((l, i) => { if (toInsert.has(`${l.child}.${l.field}`)) last = i; });
+    drawn.forEach((l, i) => { if (columnsOf.has(`${l.child}.${l.field}`)) last = i; });
     const written: unknown[] = [];
     const named = new Set<string>();
-    for (const l of remainder.slice(0, last + 1)) {
+    for (const l of drawn.slice(0, last + 1)) {
       if (named.has(l.list)) continue;
       named.add(l.list);
-      const columns = toInsert.get(`${l.child}.${l.field}`);
+      const columns = columnsOf.get(`${l.child}.${l.field}`);
       written.push(columns === undefined ? l.list : { list: l.list, columns });
     }
-    lists.splice(lists.indexOf(REMAINDER), 0, ...written);
-    const before = written.filter((e) => typeof e === 'string');
+    return written;
+  };
+  const reportRun = (columnsOf: ReadonlyMap<string, unknown>, written: readonly unknown[], where: string, caveat: string) => {
+    const around = written.filter((e) => typeof e === 'string');
     for (const s of sites) {
-      if (!toInsert.has(`${s.child}.${s.field}`)) continue;
-      const how = [declared ? `before '${REMAINDER}'` : `written with '${REMAINDER}' after it`];
-      if (before.length > 0) how.push(`with ${before.map((b) => `'${b}'`).join(', ')} named around it so no tab moves`);
+      if (!columnsOf.has(`${s.child}.${s.field}`)) continue;
+      const how = [where];
+      if (around.length > 0) how.push(`with ${around.map((b) => `'${b}'`).join(', ')} named around it so none of the lists this stack carries moves`);
       moved.push({
         site: s,
-        to: `the relatedLists entry { list: '${s.list}', columns } of '${parent}' (${how.join(', ')})`,
+        to: `the relatedLists entry { list: '${s.list}', columns } of '${parent}' (${how.join(', ')}; ${caveat})`,
         at: `objects[${parentIndex}].relatedLists`,
       });
     }
+  };
+
+  if (toInsert.size > 0) {
+    const written = nameRun(known.filter((l) => namingIndex(lists, l.child, l.field) === -1), toInsert);
+    lists.splice(lists.indexOf(REMAINDER), 0, ...written);
+    reportRun(
+      toInsert,
+      written,
+      declared ? `before '${REMAINDER}'` : `written with '${REMAINDER}' after it`,
+      declared
+        ? `a list placement another package writes on '${parent}' with no anchor stands right before '${REMAINDER}', `
+          + 'so it now stands after the lists named here'
+        : `'${parent}' now declares relatedLists, so the list placements other packages write on it start to apply, `
+          + `each at its anchor or, with none, right before '${REMAINDER}'`,
+    );
   }
-  lists.push(...appended);
+  if (toAppend.size > 0) {
+    // The reader draws a list no entry names (another package's child) after
+    // the named tabs, before a trailing run of approvals / stream entries, in
+    // registration order: the entries go there, in that order.
+    const drawn = known.filter((l) => l.collection === 'objectExtensions'
+      && namingIndex(lists, l.child, l.field) === -1
+      && !findPlacingGroup(next, parent, parentIndex, l.child, l.field));
+    const written = nameRun(drawn, toAppend);
+    let tail = lists.length;
+    while (tail > 0 && TRAILING_TABS.has(entryName(lists[tail - 1]) ?? '')) tail -= 1;
+    lists.splice(tail, 0, ...written);
+    reportRun(
+      toAppend,
+      written,
+      tail < lists.length - written.length
+        ? `after the named tabs, before the trailing ${lists.slice(tail + written.length).map((e) => `'${entryName(e)}'`).join(', ')}, where the list shows`
+        : 'after the named tabs, where the list shows',
+      'a list another package\'s child brings that this stack does not carry is drawn after these',
+    );
+  }
   if (moved.length === 0) return next;
-  next = withOwner(next, 'objects', parentIndex, { ...parentObj(), relatedLists: declared || toInsert.size > 0 || appended.length > 0 ? lists : declaredRaw });
+  next = withOwner(next, 'objects', parentIndex, { ...parentObj(), relatedLists: declared || toInsert.size > 0 || toAppend.size > 0 ? lists : declaredRaw });
   for (const m of moved) {
     emit({ from: `${pathOf(m.site)}: ${describeColumns(m.site.columns)}`, to: m.to, path: m.at });
   }
@@ -313,44 +408,82 @@ function moveToPlacement(
 ): Dict {
   const owner = (stack[collection] as unknown[])[ownerIndex] as Dict;
   const list = listNameOf(collection, owner, child, field, parent);
+  const id = `${child}.${field}`;
   const from = `${collection}[${ownerIndex}].fields.${field}.${KEY}`;
   let next = withoutKey(stack, collection, ownerIndex, field);
-  const extensions = Array.isArray(next.objectExtensions) ? next.objectExtensions : [];
-  let extIndex = extensions.findIndex((e) => isDict(e) && e.extend === parent);
-  if (extIndex === -1) {
-    next = { ...next, objectExtensions: [...extensions, { extend: parent, place: [] }] };
-    extIndex = extensions.length;
+  const extensionsOf = (): number[] => {
+    const all = Array.isArray(next.objectExtensions) ? next.objectExtensions : [];
+    return all.flatMap((e, i) => (isDict(e) && e.extend === parent ? [i] : []));
+  };
+  const placeOf = (extIndex: number): unknown[] => {
+    const ext = (next.objectExtensions as unknown[])[extIndex] as Dict;
+    return Array.isArray(ext.place) ? [...ext.place] : [];
+  };
+  const withPlace = (extIndex: number, place: unknown[]) => {
+    const ext = (next.objectExtensions as unknown[])[extIndex] as Dict;
+    next = withOwner(next, 'objectExtensions', extIndex, { ...ext, place });
+  };
+  const caveat = `applied where '${parent}' declares relatedLists, unless an entry there only covers the list `
+    + `(the bare child for '${id}', or a relationship of the child for the bare child), which keeps its own display `
+    + `and leaves these columns unapplied; where '${parent}' declares none, its tab draws the child's derived columns`;
+  // The first list placement naming the list, across every extension of the parent this stack carries.
+  let found: { extIndex: number; at: number } | undefined;
+  for (const extIndex of extensionsOf()) {
+    const at = placeOf(extIndex).findIndex((p) => isDict(p) && typeof p.list === 'string' && (p.list === list || p.list === id || p.list === child));
+    if (at !== -1) { found = { extIndex, at }; break; }
   }
-  const ext = (next.objectExtensions as unknown[])[extIndex] as Dict;
-  const place = Array.isArray(ext.place) ? [...ext.place] : [];
-  const extPath = `objectExtensions[${extIndex}]`;
-  const caveat = `applied where '${parent}' declares relatedLists; where it declares none, its tab draws the child's derived columns`;
-  const at = place.findIndex((p) => isDict(p) && typeof p.list === 'string' && (p.list === list || p.list === `${child}.${field}` || p.list === child));
+  let extIndex: number;
   let to: string;
-  if (at !== -1) {
-    const entry = place[at] as Dict;
+  if (found) {
+    extIndex = found.extIndex;
+    const place = placeOf(extIndex);
+    const entry = place[found.at] as Dict;
     if (entry.columns !== undefined) {
-      emit({ from: describeColumns(columns), to: `(removed: the list placement '${String(entry.list)}' on the extension of '${parent}' declares its own columns, which stand)`, path: from });
+      emit({ from: describeColumns(columns), to: `(removed: the list placement '${String(entry.list)}' on objectExtensions[${extIndex}], the extension of '${parent}', declares its own columns, which stand)`, path: from });
       return next;
     }
-    place[at] = { ...entry, columns };
-    to = `columns of the list placement '${String(entry.list)}' on ${extPath} (${caveat})`;
+    // A bare placement naming several lists of the child is split (one entry's columns reach every list it names).
+    const parts = entry.list === child && collection === 'objects'
+      ? relationshipsTo(owner, parent).filter((f) => derivesList(owner, f, (owner.fields as Dict)[f] as Dict))
+      : [];
+    if (parts.length > 1) {
+      const split = parts.map((f) => (f === field ? { ...entry, list: `${child}.${f}`, columns } : { ...entry, list: `${child}.${f}` }));
+      place.splice(found.at, 1, ...split);
+      to = `columns of the list placement '${id}' on objectExtensions[${extIndex}] (the placement '${child}' named `
+        + `${parts.map((f) => `'${child}.${f}'`).join(', ')}, and one placement's columns apply to every list it names: it is `
+        + `split into one placement per relationship, in field order, at its position; ${caveat})`;
+    } else {
+      place[found.at] = { ...entry, columns };
+      to = `columns of the list placement '${String(entry.list)}' on objectExtensions[${extIndex}] (${caveat})`;
+    }
+    withPlace(extIndex, place);
   } else {
-    place.push({ list, columns });
-    to = `the list placement { list: '${list}', columns } on ${extPath}, the extension of '${parent}' (${caveat})`;
+    const existing = extensionsOf();
+    if (existing.length > 0) {
+      extIndex = existing[0]!;
+    } else {
+      const all = Array.isArray(next.objectExtensions) ? next.objectExtensions : [];
+      next = { ...next, objectExtensions: [...all, { extend: parent, place: [] }] };
+      extIndex = all.length;
+    }
+    withPlace(extIndex, [...placeOf(extIndex), { list, columns }]);
+    to = `the list placement { list: '${list}', columns } on objectExtensions[${extIndex}], the extension of '${parent}' (${caveat})`;
   }
-  // A table this extension's group places for the list keeps the columns whatever the parent declares.
-  const groupAt = place.findIndex((p) => isDict(p) && isDict(p.group) && namesList(p.group, child, field));
-  if (groupAt !== -1) {
-    const holder = place[groupAt] as Dict;
+  // A table a group of this stack's extensions places for the list keeps the columns whatever the parent declares.
+  for (const groupExt of extensionsOf()) {
+    const place = placeOf(groupExt);
+    const groupIndex = place.findIndex((p) => isDict(p) && isDict(p.group) && namesList(p.group, child, field));
+    if (groupIndex === -1) continue;
+    const holder = place[groupIndex] as Dict;
     const group = holder.group as Dict;
     if (group.tableColumns === undefined) {
-      place[groupAt] = { ...holder, group: { ...group, tableColumns: columns } };
-      to += `, and tableColumns on the group it places at ${extPath}.place[${groupAt}].group`;
+      place[groupIndex] = { ...holder, group: { ...group, tableColumns: columns } };
+      withPlace(groupExt, place);
+      to += `, and tableColumns on the group it places at objectExtensions[${groupExt}].place[${groupIndex}].group`;
     }
+    break;
   }
-  next = withOwner(next, 'objectExtensions', extIndex, { ...ext, place });
-  emit({ from: `${from}: ${describeColumns(columns)}`, to, path: `${extPath}.place` });
+  emit({ from: `${from}: ${describeColumns(columns)}`, to, path: `objectExtensions[${extIndex}].place` });
   return next;
 }
 
@@ -363,7 +496,9 @@ const fieldRelatedListColumnsToParent: MetadataConversion = {
   summary:
     "relationship field 'relatedListColumns' moved to the parent: the related list's columns are the columns of "
     + "the parent's relatedLists entry { list, columns } (written with the lists drawn before it as bare entries and "
-    + "'*' after it where the parent declares no entry, so no tab moves), the tableColumns of the field group that "
+    + "'*' after it where the parent declares no entry, so none of the lists the stack carries moves, though another "
+    + "package's list placement can: an unanchored one stands right before '*', and a parent turned declared starts "
+    + "to apply them), the tableColumns of the field group that "
     + 'places a table with no tab, or, for a parent another package defines, a list placement { list, columns } on '
     + "this package's extension of it; columns equal to what the list derives from the child's highlightFields, and "
     + 'columns of a list nothing draws, are deleted; at rest a parent outside the row is deleted with a notice',

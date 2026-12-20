@@ -201,7 +201,7 @@ describe('applyConversionsToStoredItems — the related list columns (#41415)', 
       const { out, notices } = run(order.map((i) => rows[i]));
       const parentOut = out[order.indexOf(0)] as any;
       const childOut = out[order.indexOf(1)] as any;
-      // No entry named the list: it is written with '*' after it, so no tab moves.
+      // No entry named the list: it is written with '*' after it, so none of the stored lists moves.
       expect(parentOut.relatedLists).toEqual([{ list: 'sb_order_line', columns: ['qty', 'name'] }, '*']);
       expect(childOut.fields.order).toEqual({ type: 'master_detail', reference: 'sb_order' });
       // The move is reported to both rows.
