@@ -767,8 +767,9 @@ drive this MCP server. Same word, different layer.
   field. That caller's own field permission still decides
   what they read: records leave out a field they may not read and name it in
   `withheldFields`, and a filter, sort, group or aggregate on it is refused
-  `403 PERMISSION_DENIED`. Such a refusal names the fields it is about in
-  `withheldFields` when the caller's schema lists them, and never says they
+  `403 PERMISSION_DENIED`. Such a refusal names, in `withheldFields`, the
+  fields the call sent that field-level security withholds from them (when
+  the caller's schema lists them), and never says they
   are not recorded (`notRecorded` is served only beside a refusal that is not
   a `403`). `list_actions` follows
   the same projection: an action that object door withholds from the caller

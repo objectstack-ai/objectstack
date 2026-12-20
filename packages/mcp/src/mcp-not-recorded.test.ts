@@ -580,7 +580,10 @@ describe('[#42105] a forbidden record read never says the data is not recorded',
       expect([answer.payload.error.code, answer.payload.error.status]).toEqual(['PERMISSION_DENIED', 403]);
       expect(Object.keys(answer.payload)).toEqual(['error', 'withheldFields', 'withheldFieldsNote']);
       expect(answer.payload.withheldFields).toEqual(['salary']);
-      expect(answer.payload.withheldFieldsNote).toMatch(/^The fields in withheldFields exist on this object, but field-level security does not let you read them, so this call was refused/);
+      expect(answer.payload.withheldFieldsNote).toMatch(/^The fields in withheldFields exist on this object, and field-level security withholds them from you\./);
+      // The 403 may be for something else (object-level, API exposure): the
+      // note must not say these fields caused it.
+      expect(answer.payload.withheldFieldsNote).not.toMatch(/\bso this call was refused|because|caused/i);
       expect(answer.payload.withheldFieldsNote).toMatch(/Say they are not visible to you; never say they are not recorded/);
     },
   );

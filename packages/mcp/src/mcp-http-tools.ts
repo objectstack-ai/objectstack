@@ -2107,11 +2107,13 @@ type RecordReadRefusalMembers = Partial<NotRecordedMembers> & Partial<WithheldRe
 /**
  * [#42105] The sentence served beside `withheldFields` on a refusal: the read
  * path's {@link WITHHELD_FIELDS_NOTE}, for an answer that serves no records.
- * It names no field: the list beside it does the naming.
+ * It names no field: the list beside it does the naming. It never says those
+ * fields caused the refusal: the list is every sent field the caller's schema
+ * shows and field-level security withholds, whatever the `403` was for.
  */
 const WITHHELD_FIELDS_REFUSAL_NOTE =
-  'The fields in withheldFields exist on this object, but field-level security does not let you read them, '
-  + 'so this call was refused and nothing was read. Say they are not visible to you; never say they are not recorded, '
+  'The fields in withheldFields exist on this object, and field-level security withholds them from you. '
+  + 'This call was refused and nothing was read. Say they are not visible to you; never say they are not recorded, '
   + 'and never report 0 or an empty result for them.';
 
 /**
