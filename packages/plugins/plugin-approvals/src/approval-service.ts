@@ -4806,7 +4806,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // for every caller the gate above admits: on `pending` the submitter, a
     // system context and the override alike; on `returned` the submitter
     // alone, since neither the override nor the system arm reaches it
-    // (#12775). `viaOverride` is the arm taken: the override admitted
+    // (#12775; a system call only by naming the submitter as its actor,
+    // and then as the submitter). `viaOverride` is the arm taken: the override admitted
     // someone who is not the submitter, so it is never `true` on `returned`.
     await this.decisionAdmissions.admit(raw, {
       decision: 'recall', actorId: recordedActor(context),

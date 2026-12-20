@@ -954,7 +954,8 @@ and by whom. Every recall the door admits is asked as the verb `recall`, after r
 refusals and before its audit row, for every caller the door admits: on a `pending` request the
 submitter, a system context and the administrator override alike; on a `returned` request (a
 recall from the ADR-0044 revise window) the submitter alone, because neither the override nor the
-system arm reaches `returned` (#12775). A refused recall writes nothing, so no value the
+system arm reaches `returned` (#12775); a system call reaches it only by naming the submitter as its
+actor, and is then judged as the submitter. A refused recall writes nothing, so no value the
 2026-12-11 amendment puts back on a recall is written either. A check written for the other verbs reads `decision` and admits a `recall` it
 does not mean to judge; a verb-blind check judges recalls by the same rule.
 
