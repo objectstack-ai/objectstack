@@ -282,6 +282,17 @@ describe('a field the set does not name follows its object, as authorization rea
     const row = set.fields?.[key];
     return row === undefined ? true : fieldPermissionVote(row, 'matched')?.editable === true;
   };
+  /**
+   * The set's edit cell for field `key`, read as authorization reads it: the
+   * entry's vote when the set names the field, otherwise the object's edit
+   * grant (a field no entry names follows its object).
+   */
+  const editCell = (set: any, key: string): boolean => {
+    const row = set.fields?.[key];
+    if (row !== undefined) return fieldPermissionVote(row, 'matched')?.editable === true;
+    const object = key.slice(0, key.indexOf('.'));
+    return objectPermissionGrants((set.objects?.[object] ?? set.objects?.['*']) as EffectiveObjectPermission | undefined, 'allowEdit');
+  };
   const READ_ONLY = { readable: true, editable: false };
   const EDITABLE = { readable: true, editable: true };
 
@@ -305,10 +316,12 @@ describe('a field the set does not name follows its object, as authorization rea
     expect(cells.fields?.[key]).toEqual(stored);
     expect(empty).toBe(stored === undefined);
     expect(widened).toEqual(widens ? [{ kind: 'field', target: key, cell: 'editable', from: false, to: true }] : []);
-    // After the save a holder may edit the field exactly when the request asked for it.
-    expect(holderEdits(composed, key)).toBe(request === 'ed');
-    // A request is a difference exactly when it changes what a holder may do.
-    expect(empty).toBe(holderEdits(FOUR, key) === (request === 'ed'));
+    // After the save the set reads the field's edit cell as the request asked.
+    expect(editCell(composed, key)).toBe(request === 'ed');
+    // A request is a difference exactly when the app's set reads the cell otherwise.
+    expect(empty).toBe(editCell(FOUR, key) === (request === 'ed'));
+    // A read-only request leaves no holder of the set able to edit the field.
+    if (request === 'ro') expect(holderEdits(composed, key)).toBe(false);
   });
 
   it('an unnamed field reached through the \'*\' entry follows it', () => {

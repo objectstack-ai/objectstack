@@ -17,7 +17,8 @@
 
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import '@objectstack/metadata';
-import { PermissionSetAdjustmentAnswerSchema } from '@objectstack/spec/security';
+import { PermissionSetAdjustmentAnswerSchema, objectPermissionGrants, type EffectiveObjectPermission } from '@objectstack/spec/security';
+import { buildEffectiveFieldPermissions } from '@objectstack/core';
 import {
     bootAdjustmentRig, useRigHome, dropRigHome, destroyRigs, salesUserAsShipped,
     SALES_USER, CRM, CRM_PAIR, ADMIN,
@@ -218,4 +219,59 @@ describe('[ADR-0168 D3.3] acceptance 5 and the zone rule: the row lifecycle, eac
         expect(after[after.length - 1]).toMatchObject({ operation_type: 'delete', recorded_by: 'usr_wang' });
         expect((await rig.served(SALES_USER))?.objects).toEqual(salesUserAsShipped().objects);
     }, 120_000);
+});
+
+describe('[ADR-0168 D3.3] a field the app\'s set does not name follows its object', () => {
+    const NOTES = 'crm_account.notes';
+    /**
+     * May a holder of the served set edit `crm_account.notes`? Authorization's
+     * two halves: the object gate (`objectPermissionGrants`) and the field merge
+     * (`buildEffectiveFieldPermissions`), where a field no entry names is absent
+     * and restricts nothing.
+     */
+    const holderEdits = (served: Record<string, any> | undefined): boolean => {
+        if (!objectPermissionGrants(served?.objects?.crm_account as EffectiveObjectPermission | undefined, 'allowEdit')) return false;
+        const merged = buildEffectiveFieldPermissions([served as any]);
+        return merged[NOTES] === undefined ? true : merged[NOTES]!.editable;
+    };
+    const readOnlyNotes = () => ({ ...salesUserAsShipped(), fields: { [NOTES]: { readable: true, editable: false } } });
+
+    it('read-only on an editable account: saved and locked; again: unchanged; the cell deleted: a widening, then editable again', async () => {
+        const rig = await bootAdjustmentRig();
+        expect(holderEdits(await rig.served(SALES_USER))).toBe(true);
+
+        const save = await rig.put(SALES_USER, { permissionSet: readOnlyNotes(), note: 'notes are written by the account team' });
+        expect(save.response?.status, JSON.stringify(save.response?.body)).toBe(200);
+        expect(save.response?.body?.data).toMatchObject({ outcome: 'saved', widened: [], confirmationRequired: false });
+        expect(save.response?.body?.data?.extension?.fields).toEqual({ [NOTES]: { editable: false } });
+        expect((await rig.rows())[0]!.body.fields).toEqual({ [NOTES]: { editable: false } });
+        expect(holderEdits(await rig.served(SALES_USER))).toBe(false);
+
+        const again = await rig.put(SALES_USER, { permissionSet: readOnlyNotes(), note: 'saved twice' });
+        expect(again.response?.status, JSON.stringify(again.response?.body)).toBe(200);
+        expect(again.response?.body?.data).toMatchObject({ outcome: 'unchanged', widened: [] });
+        expect(holderEdits(await rig.served(SALES_USER))).toBe(false);
+
+        const ask = await rig.put(SALES_USER, { permissionSet: salesUserAsShipped() });
+        expect(ask.response?.status).toBe(400);
+        expect(ask.response?.body?.error?.code).toBe('VALIDATION_FAILED');
+        expect(ask.response?.body?.error?.details?.widened).toEqual([
+            expect.objectContaining({ kind: 'field', target: NOTES, cell: 'editable', from: false }),
+        ]);
+        expect(holderEdits(await rig.served(SALES_USER))).toBe(false);
+
+        const restore = await rig.put(SALES_USER, { permissionSet: salesUserAsShipped(), confirmWidening: true, note: 'notes editable again' });
+        expect(restore.response?.status, JSON.stringify(restore.response?.body)).toBe(200);
+        expect(restore.response?.body?.data).toMatchObject({ outcome: 'deleted', extension: null });
+        expect(await rig.rows()).toEqual([]);
+        expect(holderEdits(await rig.served(SALES_USER))).toBe(true);
+    }, 60_000);
+
+    it('sent readable and editable on an editable account: no row, no widening (control)', async () => {
+        const rig = await bootAdjustmentRig();
+        const res = await rig.put(SALES_USER, { permissionSet: { ...salesUserAsShipped(), fields: { [NOTES]: { readable: true, editable: true } } } });
+        expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(200);
+        expect(res.response?.body?.data).toMatchObject({ outcome: 'unchanged', extension: null, widened: [], confirmationRequired: false });
+        expect(await rig.rows()).toEqual([]);
+    }, 60_000);
 });

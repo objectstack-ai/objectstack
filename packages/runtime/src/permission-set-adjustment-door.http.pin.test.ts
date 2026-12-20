@@ -157,3 +157,66 @@ describe('[ADR-0168 D3.3] the permission-set adjustment door over HTTP', () => {
     expect(res.body?.error?.code).toBe('PERMISSION_DENIED');
   });
 });
+
+describe('[ADR-0168 D3.3] a field the set does not name follows its object, over HTTP, for a holder', () => {
+  const FIELD = `${OBJECT}.title`;
+  const sys = { context: { isSystem: true } } as any;
+  let recordId: string;
+
+  /** The member's update of the record's title, as the member. */
+  const retitle = (title: string) => as(memberToken, 'PATCH', `/data/${OBJECT}/${recordId}`, { title });
+
+  beforeAll(async () => {
+    // The member holds the set in the administrator's organization, and acts there.
+    const engine: any = await kernel.getServiceAsync('objectql');
+    const admin = await engine.findOne('sys_user', { where: { email: ADMIN.email }, ...sys });
+    const adminSessions = await engine.find('sys_session', { where: { user_id: admin.id }, ...sys });
+    let org: string | undefined = adminSessions.map((x: any) => x.active_organization_id).find((o: unknown) => typeof o === 'string' && o !== '');
+    if (!org) org = (await engine.find('sys_organization', { limit: 1, ...sys }))[0]?.id;
+    if (!org) throw new Error('precondition: no organization to hold the set in');
+    const member = await engine.findOne('sys_user', { where: { email: MEMBER.email }, ...sys });
+    const membership = await engine.findOne('sys_member', { where: { organization_id: org, user_id: member.id }, ...sys });
+    if (!membership) await engine.insert('sys_member', { organization_id: org, user_id: member.id, role: 'member' }, sys);
+    await engine.insert('sys_user_permission_set', { user_id: member.id, permission_set: SET, organization_id: org }, sys);
+    for (const x of await engine.find('sys_session', { where: { user_id: member.id }, ...sys })) {
+      await engine.update('sys_session', { active_organization_id: org }, { where: { id: x.id }, ...sys });
+    }
+    const created = await as(memberToken, 'POST', `/data/${OBJECT}`, { title: 'first' });
+    if (created.status !== 200 && created.status !== 201) throw new Error(`precondition: the holder cannot create a record: ${created.status} ${JSON.stringify(created.body)}`);
+    recordId = created.body?.data?.id ?? created.body?.id ?? created.body?.data?._id;
+    if (!recordId) throw new Error(`precondition: no record id in ${JSON.stringify(created.body)}`);
+  }, BOOT_TIMEOUT);
+
+  it('read-only on an editable object: saved, the holder\'s write refused; again: unchanged; the cell deleted: confirmed, the holder writes again', async () => {
+    const before = await retitle('before the lock');
+    expect(before.status, JSON.stringify(before.body)).toBe(200);
+
+    const readOnly = { objects: { [OBJECT]: DEAL }, fields: { [FIELD]: { readable: true, editable: false } } };
+    const save = await as(adminToken, 'PUT', DOOR, { permissionSet: readOnly, note: 'pin: title is read-only' });
+    expect(save.status, JSON.stringify(save.body)).toBe(200);
+    expect(save.body?.data).toMatchObject({ outcome: 'saved', widened: [], extension: { extend: SET, fields: { [FIELD]: { editable: false } } } });
+
+    const locked = await retitle('after the lock');
+    expect(locked.status, JSON.stringify(locked.body)).toBe(403);
+    // The data write's refusal, as `/data` serves it: the code beside the sentence.
+    expect(locked.body?.code, JSON.stringify(locked.body)).toBe('PERMISSION_DENIED');
+    expect(String(locked.body?.error)).toContain('[title]');
+
+    const again = await as(adminToken, 'PUT', DOOR, { permissionSet: readOnly, note: 'pin: saved twice' });
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    expect(again.body?.data).toMatchObject({ outcome: 'unchanged', widened: [] });
+    expect((await retitle('still locked')).status).toBe(403);
+
+    const unconfirmed = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: { [OBJECT]: DEAL } } });
+    expect(unconfirmed.status, JSON.stringify(unconfirmed.body)).toBe(400);
+    expect(unconfirmed.body?.error?.code).toBe('VALIDATION_FAILED');
+    expect(unconfirmed.body?.error?.details?.widened).toEqual([expect.objectContaining({ kind: 'field', target: FIELD, cell: 'editable', from: false })]);
+
+    const restored = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: { [OBJECT]: DEAL } }, confirmWidening: true, note: 'pin: title editable again' });
+    expect(restored.status, JSON.stringify(restored.body)).toBe(200);
+    expect(restored.body?.data).toMatchObject({ outcome: 'deleted', extension: null });
+
+    const after = await retitle('after the restore');
+    expect(after.status, JSON.stringify(after.body)).toBe(200);
+  });
+});
