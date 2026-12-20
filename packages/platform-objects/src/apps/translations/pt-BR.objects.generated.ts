@@ -4811,7 +4811,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Todas",
         emptyState: {
           title: "Nenhum feriado ou dia útil compensado ainda",
-          message: "Adicione uma linha por feriado ou dia útil de compensação, ou importe um ano deles de um arquivo."
+          message: "Cada linha pertence a um calendário de trabalho: se ainda não houver nenhum, crie um primeiro em Calendários de trabalho ou no seletor Calendário ao adicionar uma linha. Depois adicione uma linha por feriado ou dia útil de compensação, ou importe um ano deles de um arquivo."
         }
       }
     }
