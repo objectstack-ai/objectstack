@@ -713,6 +713,30 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
         await p.hydrate('view');
         expect(p.entry(all), 'after the next list read').toEqual(restarted.entry(all));
       });
+      // [#42032, contract review 7878068717 S3] …and A installed again, with
+      // no list read of views between. FROM, package-less first: the bound
+      // row, laid over the package-less one at the uninstall, took the place
+      // of that row's record, so the reinstall handed back only the bound
+      // row, which it declined, and the name answered A's shipped list until
+      // the next list read of views. TO: the name answers a restart with A.
+      it(`S3: a view item named account.all_accounts saved without a package beside one bound to C, ${order}: A uninstalled and installed again, the name equals a restart with A`, async () => {
+        const pair = [itemOf(null, 'env item'), itemOf(C, 'env item c')];
+        const rows = order === 'package-less first' ? pair : [...pair].reverse();
+        const p = bootC(rows);
+        p.installA();
+        await p.hydrate('view');
+        p.registry.uninstallPackage(A);
+        await settle();
+        p.installA();
+        const withA = await restartWith(rows, ['A']);
+        const all = 'account.all_accounts';
+        expect(withA.entry(all), 'PREMISE: a restart with A answers the package-less item, A\'s envelope').toMatchObject({ label: 'env item', _packageId: A, _provenance: 'package' });
+        expect(p.entry(all), 'in the install\'s own turn').toEqual(withA.entry(all));
+        await settle();
+        expect(p.entry(all)).toEqual(withA.entry(all));
+        await p.hydrate('view');
+        expect(p.entry(all), 'after the next list read').toEqual(withA.entry(all));
+      });
       it(`S2: a package-less container beside a container of that name bound to A, under a container name B ships, ${order}: after A's uninstall each name equals a restart with B`, async () => {
         const free = rowsOf(null)[0]!;
         const bound = { ...rowsOf(A)[0]!, id: 'view_bound', metadata: JSON.stringify({ name: 'account', ...container('bound', { admin_added: grid('bound admin') }) }) };

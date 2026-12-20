@@ -109,6 +109,17 @@ export interface LentEnvelopeRow {
      * {@link layHandedBackExpansions} only.
      */
     readonly expanded?: readonly string[];
+    /**
+     * [#42032, contract review 7878068717 S3] The record of a row saved
+     * without a package that held the slot when the heal laid this row, one
+     * bound to a package by its own column, over it at an uninstall (the
+     * store keeps one row per package for a name, and the row it returns last
+     * holds the name). The hydrator's record of this row took that record's
+     * place. Handed back where this row's own hand-back gives the slot to a
+     * package's artifact (its name shipped again): a restart lays the
+     * package-less row there and declines this one.
+     */
+    readonly beneath?: LentEnvelopeRow;
 }
 
 interface Records {
@@ -358,11 +369,22 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
         // this walk laid (a kept container's list, under the served
         // package's envelope) is another row's: the slot's entry is then the
         // one a restart with the same packages answers there.
+        const slot = slotKey(row.type, row.name, row.member);
+        let lifted = false;
+        let under: LentEnvelopeRow | undefined;
         if (declined) {
             if (row.declined !== true && registry.getItem?.(row.type, row.name, undefined, row.member) === row.registered) {
                 registry.removeRuntimeShadow?.(row.type, row.name, row.member);
+                lifted = true;
             }
         } else if (left !== undefined) {
+            // [#42032, contract review 7878068717 S3] A row bound to a package
+            // laid over the record of a package-less row that holds the slot:
+            // that record is carried on the bound row's ({@link LentEnvelopeRow.beneath}).
+            const sitting = key === slot ? undefined : records.rows.get(slot);
+            if (sitting !== undefined && sitting.declined !== true && boundPackageOf(sitting.options.packageId) === undefined
+                && boundPackageOf(row.options.packageId) !== undefined
+                && stillHolds(registry.getItem?.(row.type, row.name, undefined, row.member), sitting)) under = sitting;
             registry.registerItem(row.type, stateTenantAuthorship(withRowBinding(row.data, row.options.packageId)), 'name');
         }
         // [#41033] …and so is each expansion of a view container that the
@@ -373,12 +395,6 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
         // read it as `left`'s artifact. A name the other package ships stays
         // that package's ({@link layHandedBackExpansions}).
         if (left !== undefined) layHandedBackExpansions(registry, records, row, left);
-        let hydration: Promise<boolean>;
-        try {
-            hydration = row.host.hydrateOverlayIntoRegistry(row.type, row.data, row.options);
-        } catch (err) {
-            hydration = Promise.reject(err);
-        }
         // [#41033, record 7845757790 N3] What the slot answers once the
         // hydration failed, said as it is: at an uninstall the row (and a
         // container's expansions under the gone package's names) was already
@@ -389,19 +405,31 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
             : left !== undefined
                 ? `it answers as its row states it, without the envelope of package '${left}'`
                 : 'it answers as it did before';
-        hydration.catch((err: unknown) => {
-            console.warn(
-                `[Metadata] the stored ${row.type} '${row.name}' could not be laid into the registry again after `
-                    + `${left === undefined ? 'an install or enable' : `package '${left}' was uninstalled`} `
-                    + `(${(err as Error)?.message ?? err}); ${until} until the next restart.`,
-            );
-        });
+        layAgain(row, left, until);
+        // [#42032, contract review 7878068717 S3] The hydrator's record of the
+        // row it just laid over `under` took the place of `under`'s record:
+        // the row's record carries it, so the door that gives the slot to a
+        // package's artifact again lays it, as a restart does.
+        if (under !== undefined) {
+            const recorded = records.rows.get(slot);
+            if (recorded !== undefined && recorded !== under && recordsRow(recorded, row, registry.getItem?.(row.type, row.name, undefined, row.member))) {
+                records.rows.set(slot, { ...recorded, beneath: under });
+            }
+        }
+        // …and that door: the slot gave the row's own entry to a package's
+        // artifact. The package-less row it carried is laid, as the next boot
+        // lays it before it declines this one.
+        if (lifted && row.beneath !== undefined) layAgain(row.beneath, left, 'it answers the item the package ships');
         // The bare-slot registration above ran before the hydrator's first
         // await. Wearing an envelope, the hydrator recorded it itself; wearing
         // none, or declined and answered by another package's artifact, it is
         // kept here for the install or enable that serves a holder again.
         const rebuilt = registry.getItem?.(row.type, row.name, undefined, row.member);
-        if (!records.rows.has(key) && rebuilt !== undefined) {
+        // [#42032, contract review 7878068717 N4] Nor where the hydrator's
+        // record of the row sits under the slot's key and this is a declined
+        // row's key: it would keep a second record of the row.
+        const slotRecord = key === slot ? undefined : records.rows.get(slot);
+        if (!records.rows.has(key) && rebuilt !== undefined && !(slotRecord !== undefined && recordsRow(slotRecord, row, rebuilt))) {
             // The package the kept entry names: the artifact a declined row's
             // name is left to, or, where the hydrator did not get to record an
             // entry wearing an envelope (it threw), that envelope's package
@@ -418,6 +446,36 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
                 : { ...row, lender: undefined, registered: rebuilt, declined: undefined });
         }
     }
+}
+
+/**
+ * Hand `row` back to the hydrator, the composition a restart runs. Its
+ * bare-slot registration is synchronous; a failure is warned, and `until`
+ * says what the slot answers until the next restart.
+ */
+function layAgain(row: LentEnvelopeRow, left: string | undefined, until: string): void {
+    let hydration: Promise<boolean>;
+    try {
+        hydration = row.host.hydrateOverlayIntoRegistry(row.type, row.data, row.options);
+    } catch (err) {
+        hydration = Promise.reject(err);
+    }
+    hydration.catch((err: unknown) => {
+        console.warn(
+            `[Metadata] the stored ${row.type} '${row.name}' could not be laid into the registry again after `
+                + `${left === undefined ? 'an install or enable' : `package '${left}' was uninstalled`} `
+                + `(${(err as Error)?.message ?? err}); ${until} until the next restart.`,
+        );
+    });
+}
+
+/**
+ * Whether `recorded` is the hydrator's record of `row`'s stored row: the same
+ * binding (the store keeps one row per package for a name) and the entry the
+ * slot answers now.
+ */
+function recordsRow(recorded: LentEnvelopeRow, row: LentEnvelopeRow, current: unknown): boolean {
+    return recorded.registered === current && boundPackageOf(recorded.options.packageId) === boundPackageOf(row.options.packageId);
 }
 
 /**
