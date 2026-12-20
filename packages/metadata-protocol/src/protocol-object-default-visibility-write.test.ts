@@ -8,6 +8,9 @@
  * `packages/runtime/src/domains/object-default-visibility.test.ts`.
  */
 
+// The write reaches the delete door, whose diagnostics load `@objectstack/lint`
+// on first call: paid here, at collection, never inside a case's window.
+import '@objectstack/lint';
 import { describe, expect, it } from 'vitest';
 import { writeObjectDefaultVisibility, type ObjectDefaultVisibilityWriteHost } from './protocol-object-default-visibility-write.js';
 
