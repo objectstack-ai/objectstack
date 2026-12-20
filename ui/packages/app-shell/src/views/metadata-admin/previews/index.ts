@@ -18,8 +18,6 @@ import { AppPreview } from './AppPreview.js';
 import { ObjectPreview } from './ObjectPreview.js';
 import { EmailTemplatePreview } from './EmailTemplatePreview.js';
 import { FlowPreview } from './FlowPreview.js';
-import { useAgentItemTabs } from './AgentItemTabs.js';
-import { registerItemTypeTabs } from '../../item-tools/itemTypeTabs.js';
 import { ToolPreview } from './ToolPreview.js';
 import { PermissionPreview } from './PermissionPreview.js';
 import { ActionPreview } from './ActionPreview.js';
@@ -76,9 +74,8 @@ export function registerBuiltinPreviews(): void {
   // and side-effecting automation is a Flow. No standalone workflow preview.
   registerMetadataPreview('job', JobPreview);
   // AI
-  // The agent has no canvas: its run surfaces are tabs of its item page
-  // (objectstack#41899, ADR-0146 D1's note of 2026-12-19).
-  registerItemTypeTabs('agent', useAgentItemTabs);
+  // No `agent` preview: the agent has no canvas, its run surfaces are tabs of
+  // its item page (objectstack#41899, `../builtin-item-type-tabs.ts`).
   registerMetadataPreview('tool', ToolPreview);
   registerMetadataPreview('skill', SkillPreview);
   // Security & Identity

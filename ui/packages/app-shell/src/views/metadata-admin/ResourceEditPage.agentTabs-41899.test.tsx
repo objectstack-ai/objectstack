@@ -28,6 +28,11 @@ import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import '@objectstack/spec/identity';
+// The agent's panels load lazily with their tabs (`AgentItemTabs.tsx`): paid at collection.
+import './previews/AgentActivationSwitch';
+import './previews/AgentTestPanel';
+import './previews/AgentRunsPanel';
+import './previews/AgentBackgroundPanel';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -107,11 +112,11 @@ vi.mock('./useMetadata', async (importOriginal) => {
 
 import { MetadataResourceEditPage } from './ResourceEditPage';
 import { registerDefaultMetadataSchemas } from './default-schemas';
-import { registerBuiltinPreviews } from './previews';
 
 client.current = new MetadataClient({ baseUrl: '', fetch: vi.fn(serve) as unknown as typeof fetch });
 registerDefaultMetadataSchemas();
-registerBuiltinPreviews();
+// No `registerBuiltinPreviews()`: in the console the designers arrive in a later chunk,
+// and the page registers the agent's tabs itself before its first render.
 
 beforeEach(() => {
   // The run panels and the activation switch read through the global fetch.

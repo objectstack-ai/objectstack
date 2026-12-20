@@ -45,11 +45,8 @@ import { AGENT_ALIAS_GROUPS, agentRouteName } from '@object-ui/plugin-chatbot/co
 import { t as tr } from '../i18n.js';
 import { useCanAuthorMetadata } from '../../../hooks/useCanAuthorMetadata.js';
 import type { ItemTypeTabs, ItemTypeTabsContext } from '../../item-tools/itemTypeTabs.js';
-import { AgentTestPanel, type AgentWriteBack } from './AgentTestPanel.js';
-import { AgentRunsPanel } from './AgentRunsPanel.js';
-import { AgentActivationSwitch } from './AgentActivationSwitch.js';
+import type { AgentWriteBack } from './AgentTestPanel.js';
 import { useAgentActivation } from './useAgentActivation.js';
-import { AgentBackgroundPanel, readAgentTrigger } from './AgentBackgroundPanel.js';
 import {
   isBackgroundIdle,
   useAgentBackground,
@@ -94,6 +91,33 @@ function readWriteBack(value: unknown): AgentWriteBack | undefined {
 }
 
 const ALL_RUNS: AgentRunsSelection = { filter: 'all' };
+
+// The panels load with the tab that shows them: this module is registered when
+// the item page loads (`builtin-item-type-tabs.ts`), and stays light.
+const AgentTestPanel = React.lazy(() => import('./AgentTestPanel.js').then((m) => ({ default: m.AgentTestPanel })));
+const AgentRunsPanel = React.lazy(() => import('./AgentRunsPanel.js').then((m) => ({ default: m.AgentRunsPanel })));
+const AgentActivationSwitch = React.lazy(() =>
+  import('./AgentActivationSwitch.js').then((m) => ({ default: m.AgentActivationSwitch })),
+);
+/** The Background panel, reading the published and the draft trigger it compares. */
+const AgentBackgroundTab = React.lazy(() =>
+  import('./AgentBackgroundPanel.js').then((m) => ({
+    default: ({
+      publishedTrigger,
+      draftTrigger,
+      ...props
+    }: Omit<React.ComponentProps<typeof m.AgentBackgroundPanel>, 'publishedTrigger' | 'draftTrigger'> & {
+      publishedTrigger: unknown;
+      draftTrigger: unknown;
+    }) => (
+      <m.AgentBackgroundPanel
+        {...props}
+        publishedTrigger={publishedTrigger === undefined ? undefined : m.readAgentTrigger(publishedTrigger)}
+        draftTrigger={m.readAgentTrigger(draftTrigger)}
+      />
+    ),
+  })),
+);
 
 /** The three run tabs' ids: their `?tab=` addresses. */
 export const AGENT_RUN_TABS = ['test', 'runs', 'background'] as const;
@@ -141,8 +165,8 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, activeTab, se
   const label = String(draft.label ?? agentName);
   const writeBack = readWriteBack(draft.writeBack);
   // A background run uses the PUBLISHED definition (ADR-0165 D2); the draft is compared against it.
-  const publishedTrigger = baseline ? readAgentTrigger(baseline.trigger) : undefined;
-  const draftTrigger = readAgentTrigger(draft.trigger);
+  const publishedTrigger = baseline ? baseline.trigger ?? null : undefined;
+  const draftTrigger = draft.trigger;
   const publishedWriteBack = baseline ? readWriteBack(baseline.writeBack) : undefined;
   const showRuns = (selection: AgentRunsSelection) => {
     setRunsSelection(selection);
@@ -153,13 +177,16 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, activeTab, se
   return {
     aliases: ALIASES,
     detailsTop: (
-      <AgentActivationSwitch key={agentName} activation={activation} agentName={agentName} label={label} locale={locale} />
+      <React.Suspense fallback={null}>
+        <AgentActivationSwitch key={agentName} activation={activation} agentName={agentName} label={label} locale={locale} />
+      </React.Suspense>
     ),
     tabs: [
       {
         id: 'test',
         label: tr('engine.agentRun.tab.test', locale),
         render: () => (
+          <React.Suspense fallback={null}>
           <div data-testid="item-tab-panel-test" className="flex flex-wrap items-start gap-4">
             <div className="min-w-0 flex-[999_1_480px]">
               <AgentTestPanel
@@ -177,12 +204,14 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, activeTab, se
               </div>
             )}
           </div>
+          </React.Suspense>
         ),
       },
       {
         id: 'runs',
         label: tr('engine.agentRun.tab.runs', locale),
         render: () => (
+          <React.Suspense fallback={null}>
           <div data-testid="item-tab-panel-runs">
             <AgentRunsPanel
               state={runsState}
@@ -194,6 +223,7 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, activeTab, se
               locale={locale}
             />
           </div>
+          </React.Suspense>
         ),
       },
       {
@@ -202,8 +232,9 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, activeTab, se
         mark: backgroundIdle ? tr('engine.agentBackground.tabIdle', locale) : undefined,
         markTestId: 'agent-background-tab-idle',
         render: () => (
+          <React.Suspense fallback={null}>
           <div data-testid="item-tab-panel-background">
-            <AgentBackgroundPanel
+            <AgentBackgroundTab
               agentName={agentName}
               agentLabel={label}
               writeBack={publishedWriteBack ?? writeBack}
@@ -215,6 +246,7 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, activeTab, se
               locale={locale}
             />
           </div>
+          </React.Suspense>
         ),
       },
     ],

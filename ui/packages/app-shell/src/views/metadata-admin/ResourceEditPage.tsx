@@ -90,6 +90,7 @@ import {
   type ItemTabId,
 } from '../item-tools/ItemToolTabs.js';
 import { hasItemTypeTabs, useItemTypeTabs } from '../item-tools/itemTypeTabs.js';
+import { registerBuiltinItemTypeTabs } from './builtin-item-type-tabs.js';
 import { MetadataTypeActions } from './MetadataTypeActions.js';
 import { computeDraftChangeCount } from './DraftReviewPanel.js';
 import { DraftReviewSheet } from './DraftReviewSheet.js';
@@ -196,6 +197,9 @@ import { RefusalMessage } from '../../components/RefusalMessage.js';
 import { authoredBuffer, authoredPublished, editsAuthoredLayers, type AuthoredLayers } from './authoredObjectBuffer.js';
 import { clearPublishChecksShown, markPublishChecksShown } from '../../preview/publishChecksShown.js';
 import { boundObjectEdited, boundObjectNameOf, clearFieldsMissingFrom, fieldPickerRows } from './boundObjectRebind.js';
+
+// The built-in types' tabs, registered before this page first renders (`item-tools/itemTypeTabs.ts`).
+registerBuiltinItemTypeTabs();
 
 /** What an environment section is handed: the item's name and its definition on screen. */
 interface EnvironmentSectionProps {

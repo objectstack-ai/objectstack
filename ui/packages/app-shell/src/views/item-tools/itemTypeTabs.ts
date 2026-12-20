@@ -14,15 +14,16 @@
  * Every registered hook is called on every render, in registration order,
  * with `enabled` true only for the page's own type. The hooks therefore run in
  * the same order whatever type the page shows, and a type that changes under a
- * mounted page never reorders them. Registration happens when the registering
- * module is imported, before any page renders.
+ * mounted page never reorders them. Register when a module the page imports
+ * loads (`metadata-admin/builtin-item-type-tabs.ts`), before the page renders:
+ * a page reads the registry once, when it mounts.
  *
  * `aliases` maps an address the type retired to the tabs it now opens, in
  * order of preference: an agent's old `?tab=preview` opens Test run where it
  * is offered, and Details otherwise.
  */
 
-import type * as React from 'react';
+import * as React from 'react';
 import type { ItemTabId, ItemTabLabel } from './ItemToolTabs.js';
 
 /** What the page hands a type's hook. */
@@ -84,10 +85,14 @@ export function hasItemTypeTabs(type: string): boolean {
  * hook order never depends on the type (see the file header).
  */
 export function useItemTypeTabs(type: string, context: Omit<ItemTypeTabsContext, 'enabled'> & { enabled?: boolean }): ItemTypeTabs {
+  // The registry as this page first saw it: a registration after the first
+  // render (a lazily loaded chunk) applies to pages mounted after it, never
+  // reorders the hooks of a mounted one.
+  const [entries] = React.useState(() => registry.slice());
   let own: ItemTypeTabs = NONE;
-  for (const entry of registry) {
+  for (const entry of entries) {
     const mine = entry.type === type;
-    // The registry is fixed before the first render and every entry is called on every render, in order.
+    // Every entry is called on every render, in the order frozen above.
     const answer = entry.useTabs({ ...context, enabled: mine && context.enabled !== false });
     if (mine) own = answer;
   }

@@ -15,6 +15,8 @@ import { AiAgentBackgroundErrorSchema } from '@objectstack/spec/api';
 // `catalog-activation.ts` dynamic-imports this specifier (`audienceAnchorsOf`); paid in the import phase.
 import '@objectstack/spec/identity';
 import { useAgentItemTabs } from './AgentItemTabs';
+// The switch loads lazily behind the Details tab (`AgentItemTabs.tsx`): its first load is paid at collection.
+import './AgentActivationSwitch';
 import { isAgentActive } from '../catalog-activation';
 
 const canAuthor = vi.hoisted(() => ({ value: true }));
