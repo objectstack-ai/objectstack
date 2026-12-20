@@ -100,7 +100,7 @@ describe('CelPredicateField reads its advisories in the designer locale (objectu
       mount(lang, source, { scope: 'record' });
       const text = tFormat(key, LOCALE[lang], vars);
       // The runtime's fault text is quoted as written, in every locale.
-      expect(text).toContain('`Unknown variable: data`');
+      expect(text).toContain('“Unknown variable: data”');
       expect(await screen.findByText(text, {}, { timeout: 3000 })).toBeTruthy();
       if (lang === 'zh') zhRow(key);
     });

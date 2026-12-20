@@ -318,10 +318,10 @@ describe('unevaluableVisibleWhen — the names a screen predicate may reference 
 
   it('a comprehension does not hide an undeclared root inside its body, nor the same name used bare outside it', () => {
     expect(unevaluableVisibleWhen(withPredicate('["a","b"].exists(t, t == tags)')).map((u) => u.error)).toEqual([
-      expect.stringMatching(/`tags` is not a field on this screen/),
+      expect.stringMatching(/“tags” is not a field on this screen/),
     ]);
     const outer = unevaluableVisibleWhen(withPredicate('t == 1 && ["a"].exists(t, t == note)'));
-    expect(outer.map((u) => u.error)).toEqual([expect.stringMatching(/`t` is not a field on this screen/)]);
+    expect(outer.map((u) => u.error)).toEqual([expect.stringMatching(/“t” is not a field on this screen/)]);
   });
 
   it('one rule: the roots are the keys of the renderer\'s own predicate scope plus record', () => {

@@ -462,7 +462,7 @@ describe('PermissionMatrixEditPage — no clone prompt where the artifact tier i
     await renderRouted();
 
     expect(cloneButtons()).toHaveLength(0);
-    expect(screen.getByTestId('perm-capability-readonly')).toHaveTextContent(/manage_metadata/);
+    expect(screen.getByTestId('perm-capability-readonly')).toHaveTextContent(/Manage Metadata/);
   });
 
   it('an org-owned set (no code layer) is writable and shows no clone prompt', async () => {

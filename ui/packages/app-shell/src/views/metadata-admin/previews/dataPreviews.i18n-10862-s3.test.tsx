@@ -697,14 +697,33 @@ describe('ValidationPreview reads the designer locale (objectui#10862)', () => {
     });
 
     pin(`${lang}: the three removed rule types redirect in the designer's words`, () => {
+      // The code each redirect names is a code chip in a hole, not markdown in the row (objectstack#41613).
+      const CODE: Record<string, Record<string, string>> = {
+        unique: {
+          orgIndex: "indexes: [{ fields: [...], unique: 'organization' }]",
+          globalIndex: "unique: 'global'",
+          fieldUnique: 'unique: true',
+        },
+        custom: { beforeInsert: 'beforeInsert', beforeUpdate: 'beforeUpdate' },
+      };
       for (const type of ['unique', 'async', 'custom']) {
+        const code = CODE[type] ?? {};
         mountRule(lang, { name: 'r', type });
         expectSites(lang, [
           { key: 'engine.validationPreview.notARule' },
           { key: 'engine.validationPreview.removedType', around: (r) => r.replace('{type}', type) },
-          { key: `engine.validationPreview.removed.${type}` },
+          {
+            key: `engine.validationPreview.removed.${type}`,
+            around: (r) => r.replace(/\{(\w+)\}/g, (hole, name: string) => code[name] ?? hole),
+          },
         ]);
         expectEqual('the code span', document.body.querySelector('code')?.textContent, type);
+        expectEqual(
+          'the code chips',
+          JSON.stringify(Array.from(document.body.querySelectorAll('code')).slice(1).map((c) => c.textContent)),
+          JSON.stringify(Object.values(code)),
+        );
+        expectEqual('no backtick on screen', String(document.body.textContent?.includes('`')), 'false');
         cleanup();
       }
     });

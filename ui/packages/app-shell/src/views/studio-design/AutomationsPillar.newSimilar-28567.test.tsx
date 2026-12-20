@@ -327,7 +327,7 @@ describe('Automations — New similar on a flow (#28567)', () => {
     await openMenu();
     const item = await screen.findByTestId('auto-item-new-similar');
     expect(item).toHaveAttribute('data-disabled');
-    expect(item).toHaveAttribute('title', expect.stringContaining('manage_metadata'));
+    expect(item).toHaveAttribute('title', expect.stringContaining('Manage Metadata'));
     fireEvent.click(item);
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByTestId('auto-new-similar-dialog')).toBeNull();
@@ -354,7 +354,7 @@ describe('Automations — New similar on a flow (#28567)', () => {
     const item = await screen.findByTestId('auto-item-new-similar');
     if (disabled) {
       expect(item).toHaveAttribute('data-disabled');
-      expect(item).toHaveAttribute('title', expect.stringContaining('manage_metadata'));
+      expect(item).toHaveAttribute('title', expect.stringContaining('Manage Metadata'));
     } else {
       expect(item).not.toHaveAttribute('data-disabled');
     }

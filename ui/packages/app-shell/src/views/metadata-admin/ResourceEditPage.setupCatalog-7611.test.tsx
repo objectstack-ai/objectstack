@@ -81,7 +81,7 @@ describe('the caller gate (#22621 → A)', () => {
   it('a caller without manage_metadata gets the read-only page and the reason', async () => {
     canAuthor = false;
     await mount('position', '?scope=environment');
-    expect(await screen.findByTestId('capability-readonly-banner')).toHaveTextContent(/manage_metadata/);
+    expect(await screen.findByTestId('capability-readonly-banner')).toHaveTextContent(/Manage Metadata/);
   });
 
   it('a holder does not (control)', async () => {

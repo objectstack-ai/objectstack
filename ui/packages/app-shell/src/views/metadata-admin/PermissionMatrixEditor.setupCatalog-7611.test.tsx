@@ -101,7 +101,7 @@ describe('the caller gate (#22621 → A)', () => {
     canAuthor = false;
     await mount('?scope=environment');
     expect(save()).toBeNull();
-    expect(screen.getByTestId('perm-capability-readonly')).toHaveTextContent(/manage_metadata/);
+    expect(screen.getByTestId('perm-capability-readonly')).toHaveTextContent(/Manage Metadata/);
   });
 });
 
