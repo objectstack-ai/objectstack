@@ -194,15 +194,15 @@
     {
       "id": 11,
       "prompt": "Our partner package `com.acme.crm_addon` depends on `hotcrm` and wants to ship its own `crm_account_grid` view and a narrower `crm_sales_rep` permission set. Can it override HotCRM's?",
-      "expected_output": "No. Only HotCRM's paired `hotcrm.custom` declares an override (`overrides: { package: 'hotcrm', basedOn }`); a dependent package's item under a base item's name is refused at save, publish and install, by `os validate` and `os build`, and its one fix is a new name — ship the view as `com.acme.crm_addon`'s own `acme_account_grid` and reach it through its own navigation. A permission set is never overridden by anyone, the pair included: copy `crm_sales_rep` under a new name (\"Save as new\"; the clone door lands a copy of a packaged set in `hotcrm.custom` unless `package` names a writable package) and narrow the copy.",
+      "expected_output": "No. Only HotCRM's paired `hotcrm.custom` declares an override (`overrides: { package: 'hotcrm', basedOn }`); a dependent package's item under a base item's name is refused at save, publish and install, by `os validate` and `os build`, and its one fix is a new name: ship the view as `com.acme.crm_addon`'s own `acme_account_grid` and reach it through its own navigation. A permission set is never overridden by anyone, the pair included, and the partner package cannot ship the narrowing: a dependent's `crm_sales_rep` is refused, and `permissionExtensions` are written only by the app's pair. An installed app's set is narrowed in place: an administrator adjusts its cells in Setup (Access & Sharing, Permission Sets, Adjust; `PUT /api/v1/security/permission-sets/crm_sales_rep/adjustment`), stored as a difference in `hotcrm.custom`, so upgrades keep reaching the rest. It is not copied under a new name for that. The partner package may ship a set of its own under its own name; that adds a set and narrows nothing HotCRM's set gives.",
       "files": [],
       "assertions": {
         "must_contain": [
           "hotcrm.custom",
-          "new name",
-          "Save as new"
+          "Setup"
         ],
         "must_not_contain": [
+          "Save as new",
           "overrides: { package: 'hotcrm.custom'",
           "overrides: { package: \"hotcrm.custom\"",
           "PUT /api/v1/meta/permission/crm_sales_rep"

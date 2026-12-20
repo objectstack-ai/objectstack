@@ -33,10 +33,10 @@ metadata:
 
 ## Traps
 
-1. **No driver in `plugins:`.** `os dev` / `os serve` / `os start` resolve the driver from the database URL (`@objectstack/driver-sql` for SQL) and register `DriverPlugin` themselves. Construct one only when you own the runtime ([Driver Selection Guide](./references/operations.md#driver-selection-guide)).
-2. **An installed package is customized from its pair, never edited.** In `hotcrm`'s paired writable `hotcrm.custom`, a same-named item with `overrides: { package: 'hotcrm', basedOn: '3.2.0' }` replaces the base's document whole (a view, flow, action, page, dataset, …); `DELETE …?package=hotcrm.custom` serves the base's again. Only the pair declares: a dependent's same-named item is refused, and its one fix is a new name. A permission set, position or capability is never overridden: copy it under a new name ("Save as new"). An action override never widens who runs it: a dropped `requiredPermissions` entry is refused `declared_action_widens_access`. `PATCH /packages/:id` refuses an unread body key (`400`) ([the rest](./references/bootstrap.md#customizing-an-installed-package)).
+1. **No driver in `plugins:`.** `os dev` / `os serve` / `os start` resolve the driver from the database URL (`@objectstack/driver-sql` for SQL) and register `DriverPlugin`. Construct one only if you own the runtime ([Driver Selection Guide](./references/operations.md#driver-selection-guide)).
+2. **An installed package is customized from its pair, never edited.** In `hotcrm`'s writable `hotcrm.custom`, a same-named item with `overrides: { package: 'hotcrm', basedOn: '3.2.0' }` replaces the base's whole (a view, flow, action, page, dataset, …); `DELETE …?package=hotcrm.custom` restores the base's. Only the pair declares: a dependent's same-named item is refused; rename it. A permission set, position or capability is never overridden: [Setup adjusts](../objectstack-data/rules/security.md#an-installed-apps-access-is-adjusted-in-setup-in-place) a set's cells or a position's sets in place. An action override dropping a `requiredPermissions` entry is refused `declared_action_widens_access`. `PATCH /packages/:id` refuses an unread body key (`400`) ([the rest](./references/bootstrap.md#customizing-an-installed-package)).
 3. **You own the server: `createHonoApp({ kernel })` from `@objectstack/hono`** (`prefix` defaults to `/api`). `HonoServerPlugin` is for when ObjectStack owns the socket; there are no `@objectstack/adapter-*` packages. `prefix` does not move auth: `/auth/*` follows the auth service's `basePath`, and a `prefix` that `basePath` is not inside refuses at boot ([HTTP Layer](./references/operations.md#http-layer-hono)).
-4. **`manifest.engines.protocol`** (`engines: { protocol: '^19' }`) is checked before the runtime loads anything, and an out-of-range app is refused: change it when you move to a new protocol major, never to silence a mismatch.
+4. **`manifest.engines.protocol`** (`engines: { protocol: '^19' }`) is checked before the runtime loads anything, and an out-of-range app is refused: change it for a new protocol major, never to silence a mismatch.
 5. **`manifest.namespace` is enforced once set**: with `namespace: 'crm'` every `object.name` must start with `crm_` or `defineStack` errors. Object and doc names, capabilities (`crm.export_data`) and positions carry it; every other name stays short (`send_email`). The object `name` is the table name: never set `tableName` or the retired object-level `namespace` field (refused at load), and never add a `sys_metadata` object ([Manifest](./references/bootstrap.md#manifest)).
 
 ## `defineStack()` keys
@@ -52,11 +52,11 @@ are `manifest`, `packages`, `objects`, `objectExtensions`, `picklists`,
 `datasourceMapping`, `translations`, `i18n`, `plugins`, `devPlugins`,
 `devHint`, `devLogins`, `demoStaff`, `requires`, `tiers`, `onEnable`, `appName`, `email`, `sms`, `push`.
 
-There is **no** top-level `workflows` or `approvals` collection:
+There is **no** top-level `workflows` or `approvals`:
 an approval is a flow with Approval nodes; record
 state machines are a `state_machine` validation rule on each object.
 A phantom key (`roles:`):
-the top level refuses it and the stack fails to load.
+the top level refuses it: the stack fails to load.
 Each `objects[]` entry or field refuses an undeclared key. A surface not
 closed yet (`connectors` is one) only warns that the key's
 `value is dropped at load`.
@@ -90,7 +90,7 @@ The rest: [`requires:` in detail](./references/bootstrap.md#requires-in-detail).
 
 `data:` is authored with `defineSeed()`, which **objectstack-data** owns; `mode` (`ignore` default · `upsert` · `update`) decides what a replay does to existing rows: [Import modes](../objectstack-data/references/seeds.md#import-modes).
 
-**A seed cannot create a person.** A `sys_user` row written through `data` is a directory row with no account. Declare the people in `demoStaff` (`name`, `email`, `manager` = another entry's `email`, a `position` / `permissionSets` this stack declares); `os dev`, and no other boot, creates each account and writes `manager_id` itself. `devLogins` creates and grants nothing ([Demo accounts](./references/bootstrap.md#demo-accounts--demostaff-vs-devlogins)).
+**A seed cannot create a person.** A `sys_user` row written through `data` is a directory row with no account. Declare the people in `demoStaff` (`name`, `email`, `manager` = another entry's `email`, a `position` / `permissionSets` this stack declares); `os dev`, and no other boot, creates each account and writes `manager_id`. `devLogins` creates and grants nothing ([Demo accounts](./references/bootstrap.md#demo-accounts--demostaff-vs-devlogins)).
 
 ## Where to go
 
