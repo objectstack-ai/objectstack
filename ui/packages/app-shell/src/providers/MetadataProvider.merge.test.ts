@@ -314,7 +314,7 @@ describe('attachInlineSubforms — a parent field group places the child (object
       name: 'invoice_line',
       fields: {
         amount: { type: 'number' },
-        invoice: { type: 'master_detail', reference: 'invoice', inlineEdit: 'grid', inlineTitle: 'Lines' },
+        invoice: { type: 'master_detail', reference: 'invoice', inlineEdit: 'grid' },
       },
     },
     {
@@ -341,9 +341,10 @@ describe('attachInlineSubforms — a parent field group places the child (object
     expect(invoice.groupSubforms?.[0]).toMatchObject({
       childObject: 'invoice_line',
       relationshipField: 'invoice',
-      title: 'Lines',
       inlineMode: 'grid',
     });
+    // objectstack#41414 — the heading is the placing group's label (collectionHeading); no FK title rides the entry.
+    expect(invoice.groupSubforms?.[0]).not.toHaveProperty('title');
     expect(invoice.groupSubforms?.[1]).toMatchObject({ childObject: 'invoice_part', relationshipField: 'invoice' });
     expect(['grid', 'form']).toContain(invoice.groupSubforms?.[1]?.inlineMode);
   });

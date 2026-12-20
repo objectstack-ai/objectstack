@@ -84,7 +84,7 @@ export function addOwnerRelatedLists(titles: RelatedListTitles, entries: unknown
  *    in `@objectstack/objectql`): each entry REPLACES every entry it covers
  *    (`relatedListNameCovers`: the same list, or a bare child for each list of
  *    that child). A labelled entry titles the tab; a bare name or an unlabelled
- *    entry leaves it the child FK's `relatedListTitle`; `{ list, hidden: true }`
+ *    entry leaves it the child object's plural label; `{ list, hidden: true }`
  *    leaves no tab. Two passes per arrangement, as the registry reads one: its
  *    entries first drop what they cover, then add their own labels and hidden
  *    lists, so one entry never strips what a sibling entry of the SAME

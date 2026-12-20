@@ -498,9 +498,9 @@
       "note": "vector field — objectui @b9814b334 packages/fields/src/widgets/VectorField.tsx#VectorField reads the flat `dimensions` prop (`vectorField?.dimensions`, the value's length when unset; re-read 2026-10-15; first cited by line, sha-less, here and in packages/spec/src/data/field.zod.ts beside the declaration — moved out of spec source, #23434). The live authoring path; `Field.vector(n)` emits this. (The dead nested `vectorConfig` block was removed in 16.0, #2377.)"
     },
     "inlineTitle": {
-      "status": "live",
-      "evidence": "ui/packages/app-shell/src/providers/MetadataProvider.tsx + plugin-form/deriveMasterDetail.ts",
-      "note": "LIVE via objectui renderer — the 2026-06 audit mis-classified as dead (renderer side not re-verified). Corrected after checking ../objectui."
+      "status": "dead",
+      "verifiedAt": "2026-12-20",
+      "note": "REMOVED 2026-12-20 (ADR-0049 enforce-or-remove, #41414; the layout ruling 7732150933 Q4/Q5 on #41407) — tombstoned at the schema (retiredKey carries the prescription; authoring it is a tsc error and a parse error), and its translation key with it (FieldTranslationSchema), and moved off stored and source metadata by the protocol-19 conversion `field-title-keys-to-parent` (the D3 entry `field-title-keys-to-parent-retired`) onto the parent as the `label` of the field group that places the child, where that group holds the table alone (a group that holds other fields keeps its label and the title is dropped with a notice). The entry stays because retiredKey keeps the key in the walked shape (the externalSharingModel precedent). No reader is left: MetadataProvider#attachInlineSubforms no longer copies it onto the placed table, translateObject no longer overlays it, and the i18n walk no longer extracts it. The tombstone is packages/spec/src/data/field.zod.ts#FieldSchema."
     },
     "inlineColumns": {
       "status": "dead",
@@ -520,11 +520,9 @@
       "note": "RE-CITED 2026-08-10 (#7133/#7142): the old split citation's RecordDetailView half went to prose — every `relatedList` occurrence in that file is now a comment (:1013, :1847, :1857, :1864). The working half is deriveRelatedLists, which is what branches on the value. RecordDetailView is kept, explicitly labelled as the consumer of the DERIVED list, so the next re-audit does not read its zero key-hits as rot a second time. Verdict unchanged: LIVE. 2026-10-28 (#27069): 'primary' re-read as PLACEMENT (the record's main content: a body table, its own tab on the tabbed page) rather than order — the parent object's `relatedLists` orders the lists now — and an absent relatedList on an inline-edited master_detail FK is 'primary' by default (`isMainContentList`). Re-cited to the moved lines; verdict unchanged: LIVE. 2026-10-29 (#27478): the body-table rule moved into the spec as `isBodyTableRelationship`, the one predicate the record page (deriveRelatedLists isPrimary, RecordDetailView isBody), Studio and the refusal of a field group naming a side card read; RecordDetailView's own copy, which drew an inline-edited master_detail declaring relatedList: true as a body table, is gone. Verdict unchanged: LIVE. NARROWED 2026-12-16 (#41413, layout ruling of #41407): where a child's table sits is the parent's declaration, so the layout arms leave — 'primary' (a body table with no group) and true (a tab no group could place) are refused at parse with the prescription and stripped (or turned into a parent field group) by the protocol-19 conversion field-related-list-placement-removed. Every lookup / master_detail list a parent field group names is a body table. Verdict for the surviving value false (this relationship derives no related list): LIVE."
     },
     "relatedListTitle": {
-      "status": "live",
-      "verifiedAt": "2026-08-10",
-      "evidenceScope": "in-repo",
-      "evidence": "ui/packages/app-shell/src/utils/deriveRelatedLists.ts:378-379 uses relatedListTitle as the related-list title when it is a non-empty string, falling back to a label derived from the child object; ui/packages/app-shell/src/views/RecordDetailView.tsx:1959 renders the derived list — measured objectui @11c1e71e",
-      "note": "RE-CITED 2026-08-10 (#7133/#7142): same repair as `relatedList` — the RecordDetailView half of the old split citation is comments only (:1847 describes the rule it no longer implements), while deriveRelatedLists is the reader that applies the value. Verdict unchanged: LIVE."
+      "status": "dead",
+      "verifiedAt": "2026-12-20",
+      "note": "REMOVED 2026-12-20 (ADR-0049 enforce-or-remove, #41414; the layout ruling 7732150933 Q4/Q5 on #41407) — tombstoned at the schema (retiredKey carries the prescription; authoring it is a tsc error and a parse error), and its translation key with it (FieldTranslationSchema), and moved off stored and source metadata by the protocol-19 conversion `field-title-keys-to-parent` (the D3 entry `field-title-keys-to-parent-retired`) onto the parent as the `label` of the parent's `relatedLists` entry `{ list, label }` (written with `'*'` after it where the parent declares none). The entry stays because retiredKey keeps the key in the walked shape (the externalSharingModel precedent). No reader is left: deriveRelatedLists#deriveRelatedLists titles a list from the parent's entry label or the child's plural label, translateObject no longer overlays it, and the i18n walk no longer extracts it. The tombstone is packages/spec/src/data/field.zod.ts#FieldSchema."
     },
     "relatedListColumns": {
       "status": "live",

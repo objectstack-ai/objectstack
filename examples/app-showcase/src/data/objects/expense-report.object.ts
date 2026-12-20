@@ -180,7 +180,6 @@ export const ExpenseLine = ObjectSchema.create({
       label: 'Report',
       required: true,
       deleteBehavior: 'cascade',
-      inlineTitle: 'Expense Lines',
     }),
     merchant: Field.text({ label: 'Merchant', required: true, maxLength: 120 }),
     category: Field.select({

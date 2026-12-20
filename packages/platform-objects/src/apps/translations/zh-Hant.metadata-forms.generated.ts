@@ -1036,17 +1036,9 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "相依欄位",
         helpText: "此欄位的可選項所依賴的同一記錄上的欄位：在它們都有值之前，表單會暫緩此欄位，任一變化時重新計算。lookup 用它們篩選候選記錄——寫欄位名時篩選被參照物件上同名的欄位，{field, param} 則指定另一個欄位。選項類欄位在此列出父欄位名；逐項規則寫在各選項的 visibleWhen 中。"
       },
-      relatedListTitle: {
-        label: "關聯清單標題",
-        helpText: "該關係在父記錄詳細資料頁面上關聯清單的標題。"
-      },
       relatedListColumns: {
         label: "相關清單欄",
         helpText: "父記錄詳細資料頁面上此關係的相關清單的欄，寫作本物件（即子物件）的欄位名，例如 name、status。未設定：從子物件推導。只寫名稱——標籤、儲存格類型和格式都來自子物件的欄位定義。"
-      },
-      inlineTitle: {
-        label: "內嵌表格標題",
-        helpText: "父記錄上內嵌主從表格的標題。"
       },
       expression: {
         label: "運算式",

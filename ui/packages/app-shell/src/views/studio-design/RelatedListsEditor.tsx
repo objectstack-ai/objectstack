@@ -30,8 +30,9 @@
  *    with nothing listed (the greyed rows below say so). The add picker
  *    offers it while it is not listed; it takes no title or columns.
  *  - A relationship row's Edit opens its own title and columns (the entry's
- *    object form, `{ list, label?, columns? }`), which win over the child FK's
- *    `relatedListTitle` / `relatedListColumns`; clearing both writes the bare
+ *    object form, `{ list, label?, columns? }`): the label is the list's title,
+ *    and the columns win over the child FK's `relatedListColumns`; clearing
+ *    both writes the bare
  *    name again. A built-in takes neither.
  *  - Every write is checked first ({@link acceptTabListEntries}): an entry
  *    that names no inbound relationship and no built-in never enters the

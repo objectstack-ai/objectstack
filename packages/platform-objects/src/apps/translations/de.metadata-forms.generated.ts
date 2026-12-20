@@ -1036,17 +1036,9 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Hängt ab von",
         helpText: "Felder desselben Datensatzes, von denen die Auswahlmöglichkeiten dieses Felds abhängen: Das Formular hält dieses Feld zurück, bis jedes gesetzt ist, und wertet es neu aus, wenn sich eines ändert. Ein Lookup filtert seine Kandidaten danach – ein Name filtert das gleichnamige Feld des referenzierten Objekts, {field, param} nennt ein anderes. Bei einem Optionsfeld die Namen der übergeordneten Felder auflisten; die Regel pro Option steht im visibleWhen jeder Option."
       },
-      relatedListTitle: {
-        label: "Titel der verknüpften Liste",
-        helpText: "Titel der verknüpften Liste dieser Beziehung auf der Detailseite des übergeordneten Datensatzes."
-      },
       relatedListColumns: {
         label: "Spalten der verknüpften Liste",
         helpText: "Spalten der verknüpften Liste dieser Beziehung auf der Detailseite des übergeordneten Datensatzes, als Feldnamen dieses (untergeordneten) Objekts, z. B. name, status. Nicht gesetzt: vom untergeordneten Objekt abgeleitet. Nur Namen – Bezeichnungen, Zelltypen und Formatierung stammen aus den Felddefinitionen des untergeordneten Objekts."
-      },
-      inlineTitle: {
-        label: "Inline-Titel",
-        helpText: "Titel des Inline-Master-Detail-Rasters im übergeordneten Datensatz."
       },
       expression: {
         label: "Ausdruck",

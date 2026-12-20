@@ -1036,17 +1036,9 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Dépend de",
         helpText: "Champs du même enregistrement dont dépendent les choix de ce champ : le formulaire bloque ce champ tant que chacun n’est pas renseigné, et le réévalue lorsque l’un d’eux change. Une recherche filtre ses candidats en fonction d’eux — un nom filtre le champ de même nom de l’objet référencé, {field, param} en désigne un autre. Sur un champ à options, indiquez les noms des champs parents ; la règle par option se trouve dans le visibleWhen de chaque option."
       },
-      relatedListTitle: {
-        label: "Titre de la liste associée",
-        helpText: "Titre de la liste associée de cette relation sur la page de détail du parent."
-      },
       relatedListColumns: {
         label: "Colonnes de la liste associée",
         helpText: "Colonnes de la liste associée de cette relation sur la page de détail du parent, sous forme de noms de champs de cet objet (l’enfant), par ex. name, status. Non défini : dérivées de l’objet enfant. Noms uniquement — les libellés, types de cellule et formats proviennent des définitions de champs de l’enfant."
-      },
-      inlineTitle: {
-        label: "Titre en ligne",
-        helpText: "Titre de la grille maître-détail en ligne sur l’enregistrement parent."
       },
       expression: {
         label: "Expression",
