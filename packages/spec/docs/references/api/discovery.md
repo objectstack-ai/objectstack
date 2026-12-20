@@ -139,6 +139,7 @@ Which optional better-auth route families are mounted under routes.auth
 | **ai** | `{ enabled: boolean; features?: Record<string, boolean>; description?: string }` | ✅ | Whether the backend serves the AI surface (NLQ, chat, agents, suggest) |
 | **notifications** | `{ enabled: boolean; features?: Record<string, boolean>; description?: string }` | ✅ | Whether the backend serves the notification surface (inbox, delivery) |
 | **i18n** | `{ enabled: boolean; features?: Record<string, boolean>; description?: string }` | ✅ | Whether the backend serves the i18n surface (translations, locale negotiation) |
+| **hierarchyScopes** | `{ enabled: boolean; features?: Record<string, boolean>; description?: string }` | ✅ | Whether the hierarchy record-scope depths (unit, unit_and_below, own_and_reports) are enforced: true exactly when a hierarchy scope resolver is mounted. Without one such a grant is enforced as own (owner-only), and the publish gate and the permission-set adjustment door refuse it. |
 
 ### Nested Shape: `Discovery.schemaDiscovery`
 
@@ -316,6 +317,7 @@ Well-known capability flags for frontend intelligent adaptation
 | **ai** | `boolean` | ✅ | Whether the backend serves the AI surface (NLQ, chat, agents, suggest) |
 | **notifications** | `boolean` | ✅ | Whether the backend serves the notification surface (inbox, delivery) |
 | **i18n** | `boolean` | ✅ | Whether the backend serves the i18n surface (translations, locale negotiation) |
+| **hierarchyScopes** | `boolean` | ✅ | Whether the hierarchy record-scope depths (unit, unit_and_below, own_and_reports) are enforced: true exactly when a hierarchy scope resolver is mounted. Without one such a grant is enforced as own (owner-only), and the publish gate and the permission-set adjustment door refuse it. |
 
 
 ---

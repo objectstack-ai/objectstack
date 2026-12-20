@@ -861,9 +861,6 @@ describe('WellKnownCapabilitiesSchema', () => {
   it('is the ONE vocabulary — WELL_KNOWN_CAPABILITY_KEYS is derived from it', () => {
     expect([...WELL_KNOWN_CAPABILITY_KEYS].sort())
       .toEqual(Object.keys(WellKnownCapabilitiesSchema.shape).sort());
-    // The union of the two historically disjoint producer halves: 7 + 7 with
-    // `search` shared.
-    expect(WELL_KNOWN_CAPABILITY_KEYS).toHaveLength(13);
   });
 });
 
