@@ -136,6 +136,42 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Lignes initiales",
         helpText: "Nombre de lignes vides dont le tableau dispose à l’ouverture du formulaire de création de l’enregistrement parent, par exemple 1 pour une commande qui a toujours besoin d’une ligne. Chaque ligne part des valeurs par défaut de l’objet enfant et n’est enregistrée que si quelqu’un la remplit. Le formulaire de modification affiche les lignes enregistrées et n’en ajoute aucune. Autorisé uniquement avec « Liste associée »."
       },
+      "fieldGroups.tableColumns": {
+        label: "Colonnes du tableau",
+        helpText: "Les colonnes du tableau sur la page de détail de l'enregistrement, en noms de champs de l'objet enfant, dans l'ordre (par ex. product, quantity, amount). Les libellés et formats viennent des champs de l'enfant. L'onglet de la liste garde les colonnes définies dans Listes associées. Non défini : ces colonnes, sinon celles de l'enfant. Autorisé uniquement avec Liste associée."
+      },
+      "fieldGroups.formColumns": {
+        label: "Colonnes du formulaire",
+        helpText: "Les colonnes de la grille que les formulaires de création et de modification du parent dessinent pour l'enfant, dans l'ordre d'affichage. Une entrée qui ne nomme qu'un champ en reprend le type, les options et les règles ; les autres clés de colonne s'écrivent dans le code source. Non défini : les colonnes du champ de relation de l'enfant, sinon celles dérivées des champs de l'enfant. Autorisé uniquement avec Liste associée."
+      },
+      "fieldGroups.formColumns.name": {
+        label: "Nom",
+        helpText: "Champ de l'objet enfant que la colonne affiche et modifie (par ex. quantity)."
+      },
+      "fieldGroups.formColumns.label": {
+        label: "Libellé",
+        helpText: "En-tête de colonne. Non défini : le libellé du champ."
+      },
+      "fieldGroups.formColumns.width": {
+        label: "Largeur",
+        helpText: "Largeur fixe de la colonne en pixels. Non défini : selon le type de cellule."
+      },
+      "fieldGroups.formColumns.defaultHidden": {
+        label: "Masqué par défaut",
+        helpText: "La colonne commence dans le sélecteur de colonnes de la grille plutôt qu'à l'écran ; l'utilisateur peut l'afficher. La colonne d'un champ obligatoire est toujours affichée."
+      },
+      "fieldGroups.inlineEdit": {
+        label: "Modification en ligne",
+        helpText: "Comment les formulaires du parent modifient l'enfant : une grille modifiable, ou une liste dont les lignes ouvrent le formulaire complet de l'enfant. Non défini : le réglage du champ de relation de l'enfant, sinon la grille. Autorisé uniquement avec Liste associée.",
+        options: {
+          grid: "Grille — modifier les lignes dans le tableau",
+          form: "Formulaire — ouvrir chaque ligne dans le formulaire de l'enfant"
+        }
+      },
+      "fieldGroups.amountField": {
+        label: "Champ de montant",
+        helpText: "Le champ de l'enfant (numérique ou devise) que le tableau totalise sous ses lignes, dans les formulaires du parent et l'état de modification de la page d'enregistrement. Non défini : le réglage du champ de relation de l'enfant, sinon aucun total. Autorisé uniquement avec Liste associée."
+      },
       "fieldGroups.collapse": {
         label: "Réduire",
         helpText: "Indique si la section peut être réduite. Le formulaire de saisie applique le réglage tel quel. Sur la page d’enregistrement par défaut, le lecteur peut réduire chaque groupe titré ; le réglage n’y fixe que l’état initial : Collapsed commence réduit, les autres ouverts. Non défini : non.",
@@ -1461,7 +1497,12 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Largeur (px)"
       },
       "columns.align": {
-        label: "Alignement"
+        label: "Alignement",
+        options: {
+          left: "Gauche",
+          center: "Centre",
+          right: "Droite"
+        }
       },
       "columns.hidden": {
         label: "Masquée"
@@ -1479,10 +1520,29 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Type de rendu"
       },
       "columns.pinned": {
-        label: "Épinglée"
+        label: "Épinglée",
+        options: {
+          left: "Gauche",
+          right: "Droite"
+        }
       },
       "columns.summary": {
-        label: "Résumé"
+        label: "Résumé",
+        options: {
+          none: "Aucun",
+          count: "Nombre",
+          count_empty: "Nombre de vides",
+          count_filled: "Nombre de remplis",
+          count_unique: "Nombre de valeurs uniques",
+          percent_empty: "Pourcentage vide",
+          percent_filled: "Pourcentage rempli",
+          count_true: "Nombre de Oui",
+          count_false: "Nombre de Non",
+          sum: "Somme",
+          avg: "Moyenne",
+          min: "Minimum",
+          max: "Maximum"
+        }
       },
       "columns.prefix": {
         label: "Préfixe"
@@ -3551,6 +3611,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   position_extension: {
     label: "Extension de poste",
     description: "Ensembles d’autorisations qu’un client ajoute au poste d’une application installée ou en retire"
+  },
+  permission_extension: {
+    label: "Extension d’ensemble d’autorisations",
+    description: "Les cellules qu’un client a modifiées dans l’ensemble d’autorisations d’une application installée"
   },
   capability: {
     label: "Capacité",

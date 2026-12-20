@@ -34,13 +34,14 @@ describe('recycleBinRestoreRefusalText (objectstack#30239)', () => {
       'NOT_IMPLEMENTED',
       'PERMISSION_DENIED',
       'RECORD_NOT_FOUND',
+      'RESTORE_APPROVAL_CANCELLED',
       'RESTORE_PACKAGE_UNINSTALLED',
       'RESTORE_PARENT_IN_RECYCLE_BIN',
       'RESTORE_PARENT_PURGED',
       'RESTORE_UNIQUE_VALUE_TAKEN',
     ]);
-    // Seven codes, seven distinct sentences.
-    expect(new Set(Object.values(RECYCLE_BIN_RESTORE_REFUSAL_KEYS)).size).toBe(7);
+    // One distinct sentence per code.
+    expect(new Set(Object.values(RECYCLE_BIN_RESTORE_REFUSAL_KEYS)).size).toBe(Object.keys(RECYCLE_BIN_RESTORE_REFUSAL_KEYS).length);
   });
 
   it.each([
@@ -52,6 +53,9 @@ describe('recycleBinRestoreRefusalText (objectstack#30239)', () => {
       'recycleBin.refusal.packageUninstalled {"object":"pkg_gone","parent":"","field":""}'],
     ['RESTORE_PARENT_IN_RECYCLE_BIN', { object: 'crm_lead', parentObject: 'crm_account', parentEntryId: 'rb0' },
       'recycleBin.refusal.parentInRecycleBin {"object":"Lead","parent":"Account","field":""}'],
+    // The status field it names is the approval's machinery, not the user's remedy: the sentence names the object.
+    ['RESTORE_APPROVAL_CANCELLED', { object: 'crm_lead', recordId: 'l1', field: 'approval_status', entryId: 'rb1' },
+      'recycleBin.refusal.approvalCancelled {"object":"Lead","parent":"","field":"approval_status"}'],
     ['RECORD_NOT_FOUND', { object: 'crm_lead', entryId: 'rb9' },
       'recycleBin.refusal.notFound {"object":"Lead","parent":"","field":""}'],
     ['PERMISSION_DENIED', undefined, 'recycleBin.refusal.permissionDenied {"object":"","parent":"","field":""}'],

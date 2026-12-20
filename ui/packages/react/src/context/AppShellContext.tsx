@@ -132,6 +132,25 @@ export interface MetadataContextValue extends MetadataCacheState {
     missing: readonly string[];
     settled: boolean;
   };
+  /**
+   * The pages bound to one object (`PageSchema.object === objectName`), the
+   * pages a record page of that object is picked from (objectstack#42128).
+   * Answered from the app bundle when the bundle in hand holds the object: the
+   * bundle carries every page bound to an object it holds, each as
+   * `GET /meta/page/{name}` answers this caller, so no `/meta/page` list is
+   * read. Otherwise it is cut from the `page` list, which reading it starts.
+   * `settled` is true once the answer is in hand: the bundle that holds the
+   * object, or the page list (loaded or failed). While the bundle is still to
+   * answer it is `false` and nothing is read.
+   *
+   * Optional, as `readObjectScope` is: a hand-rolled context without it has
+   * nothing narrower to offer, and its readers read `pages`, which keeps its
+   * meaning (the whole page list) everywhere.
+   */
+  readRecordPages?: (objectName: string) => {
+    pages: any[];
+    settled: boolean;
+  };
 }
 
 export const MetadataCtx = createContext<MetadataContextValue | null>(null);

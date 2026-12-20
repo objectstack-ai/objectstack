@@ -1,0 +1,441 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * objectstack#41801 — adjusting an installed app's set on Setup's page and
+ * list, over a served catalog (data hook stubbed, the door a spy): the saved
+ * marks and header from the served cells (R1); who gets 「调整」 (S37); each
+ * tab in 「调整」 mode (R12 scopes, 添加对象 and S17, read-only rules); the save
+ * (dry run, S15 dialog, widening confirm S18/S39, a missed confirm, a refusal
+ * at its cell); 全部恢复 and the change log (S42).
+ */
+
+import '@testing-library/jest-dom/vitest';
+import '@objectstack/spec/identity';
+import '@objectstack/spec/security';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import * as React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import type { SetupPermissionSetsData } from './useSetupPermissionSets.js';
+import type { ServedPermissionSetUsage } from './permissionSetsModel.js';
+import type { PackageFacts, ServedPosition } from '../positions/positionsModel.js';
+import { permissionSetsCopy } from './permissionSetsCopy.js';
+
+const held = vi.hoisted(() => ({ canWrite: true, locale: 'zh-CN' }));
+
+vi.mock('../../../hooks/useCanAuthorMetadata.js', () => ({ useCanAuthorMetadata: () => held.canWrite }));
+vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useMetadataLocale: () => held.locale,
+}));
+vi.mock('../../../providers/MetadataProvider.js', () => ({
+  useMetadataType: (type: string) => ({
+    items:
+      type === 'object'
+        ? [
+            { name: 'crm_account', label: '客户', fields: { name: { label: '名称' }, region: { label: '区域' } } },
+            { name: 'crm_lead', label: '线索' },
+            { name: 'showcase_project', label: '项目' },
+            { name: 'sys_user', label: '用户' },
+          ]
+        : type === 'app'
+          ? [{ name: 'crm', label: '客户管理' }]
+          : [],
+  }),
+}));
+const client = vi.hoisted(() => ({ history: vi.fn(), diff: vi.fn() }));
+vi.mock('../../metadata-admin/useMetadata.js', () => ({ useMetadataClient: () => client }));
+vi.mock('../../item-tools/historyActors.js', () => ({
+  useHistoryActorNames: () => new Map([['u1', { kind: 'resolved', name: '张伟' }], ['u2', { kind: 'resolved', name: '李娜' }]]),
+}));
+vi.mock('../../metadata-admin/PackageCreateAsk.js', () => ({ usePackageCreateAsk: () => ({ ask: vi.fn(), dialog: null }) }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
+vi.mock('../../metadata-admin/permission-set-clone.js', () => ({ clonePermissionSet: vi.fn() }));
+const writes = vi.hoisted(() => ({ readSetForWrite: vi.fn(), writeSetLive: vi.fn(), deleteSet: vi.fn() }));
+vi.mock('./permissionSetWrites.js', () => writes);
+const door = vi.hoisted(() => ({ submitAdjustment: vi.fn() }));
+vi.mock('./permissionSetAdjustmentWrites.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  submitAdjustment: door.submitAdjustment,
+}));
+
+const CRM = 'com.example.crm';
+const PAIR = 'com.example.crm.custom';
+const ORG = 'com.objectstack.organization-customization';
+const PACKAGES = new Map<string, PackageFacts>([
+  [CRM, { id: CRM, name: 'CRM', writable: false }],
+  [ORG, { id: ORG, name: '组织定制', writable: true }],
+]);
+
+const APP_OBJECTS = {
+  crm_account: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowExport: true, readScope: 'own' },
+  crm_lead: { allowRead: true },
+};
+/** CRM's sales set after S15: `crm_account × 导出` turned off by the organization. */
+const SALES: ServedPermissionSetUsage = {
+  name: 'crm_sales_user', label: 'CRM 销售用户', _packageId: CRM,
+  objects: APP_OBJECTS, systemPermissions: ['crm.forecast'], tabPermissions: { crm: 'visible' },
+  rowLevelSecurity: [{ name: 'own_region', object: 'crm_account', operation: 'select', using: 'region == current_user.region' }],
+  _usedByPositions: ['sales_rep', 'sales_mgr', 'finance_approver'], _holderCount: 18, _directHolderCount: 0,
+  _adjustment: {
+    status: 'adjusted', adjusted: true, packageId: PAIR,
+    composed: {
+      objects: { ...APP_OBJECTS, crm_account: { ...APP_OBJECTS.crm_account, allowExport: false } },
+      systemPermissions: ['crm.forecast'], tabPermissions: { crm: 'visible' },
+    },
+    cells: [
+      { kind: 'object', target: 'crm_account', cell: 'allowRead', source: 'app', value: true },
+      { kind: 'object', target: 'crm_account', cell: 'allowExport', source: 'adjusted', value: false, appValue: true },
+      { kind: 'systemPermission', target: 'crm.forecast', source: 'app', value: true },
+      { kind: 'tab', target: 'crm', source: 'app', value: 'visible' },
+    ],
+  },
+};
+const SETS: ServedPermissionSetUsage[] = [
+  SALES,
+  { name: 'own_set', label: '自建', _packageId: ORG, objects: { crm_lead: { allowRead: true } }, _usedByPositions: [], _holderCount: 0 },
+  { name: 'position_sales_rep_extra', label: '销售代表 · 补充权限', _packageId: ORG, objects: { crm_lead: { allowEdit: true } }, _usedByPositions: ['sales_rep'], _holderCount: 5 },
+  { name: 'platform_admin', label: '平台管理', _packageId: 'com.objectstack.identity', systemPermissions: ['manage_users'], _usedByPositions: [], _holderCount: 1 },
+];
+const POSITIONS: ServedPosition[] = [
+  { name: 'sales_rep', label: '销售代表', _packageId: CRM, _holderCount: 10, _adjustment: { status: 'adjusted', adjusted: true, addedSets: [{ name: 'position_sales_rep_extra', package: ORG }], removedSets: [], appPermissionSets: ['crm_sales_user'] } },
+  { name: 'sales_mgr', label: '销售经理', _packageId: CRM, _holderCount: 5 },
+  { name: 'finance_approver', label: '财务审批人', _packageId: CRM, _holderCount: 3 },
+  { name: 'showcase_client_portal_user', label: '客户门户用户', _holderCount: 7 },
+];
+
+let data: SetupPermissionSetsData;
+const refresh = vi.fn(async () => {});
+vi.mock('./useSetupPermissionSets.js', () => ({ useSetupPermissionSets: () => data }));
+
+function served(over: Partial<SetupPermissionSetsData> = {}): SetupPermissionSetsData {
+  return {
+    loading: false, error: null, sets: SETS, positions: POSITIONS, packages: PACKAGES, declaredCapabilities: [], refresh,
+    positionsByName: new Map(POSITIONS.map((p) => [p.name, p])),
+    capabilities: [{ name: 'crm.forecast', label: '销售预测', _packageId: CRM }, { name: 'crm.export_all', label: '全部导出', _packageId: CRM }],
+    ...over,
+  };
+}
+
+import { SetupPermissionSetsPage } from './SetupPermissionSetsPage';
+
+const BASE = '/apps/com.objectstack.setup/component/security/access-directory/permission';
+const ZH = permissionSetsCopy('zh-CN');
+const fill = (s: string, v: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (_, k) => String(v[k]));
+
+function mount(path = '') {
+  return render(
+    <MemoryRouter initialEntries={[`${BASE}${path}`]}>
+      <Routes>
+        <Route path={`${BASE}/*`} element={<SetupPermissionSetsPage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+const rowOf = (object: string) =>
+  screen.getAllByTestId('permission-set-object-row').find((r) => r.getAttribute('data-object') === object)!;
+const flagOf = (object: string, flag: string) => within(rowOf(object)).getByTestId(`permission-set-flag-${flag}`);
+const HOLDERS = { anchors: [], guestDoorRequested: false, externalMembers: { held: false, positions: [] }, delegatedAdmins: { assignable: false, scopes: [] } };
+const savedAnswer = (over: Record<string, unknown> = {}) =>
+  ({ kind: 'saved', outcome: 'saved', cells: [], widened: [], holders: HOLDERS, dryRun: true, ...over });
+
+beforeEach(() => {
+  held.canWrite = true;
+  held.locale = 'zh-CN';
+  data = served();
+  door.submitAdjustment.mockReset();
+  refresh.mockClear();
+  client.history.mockReset();
+  client.diff.mockReset();
+});
+afterEach(cleanup);
+
+describe('[#41801] the saved adjustment is shown from the served cells', () => {
+  it('the list says 「已调整 1 项」 and 「仅此岗位使用」', () => {
+    mount();
+    const rows = screen.getAllByTestId('setup-permission-set-row');
+    const sales = rows.find((r) => r.getAttribute('data-set') === 'crm_sales_user')!;
+    expect(within(sales).getByTestId('permission-set-list-adjusted')).toHaveTextContent(fill(ZH['list.adjusted'], { n: 1 }));
+    const extra = rows.find((r) => r.getAttribute('data-set') === 'position_sales_rep_extra')!;
+    expect(within(extra).getByTestId('permission-set-list-position-only')).toHaveTextContent(ZH['list.positionOnly']);
+    const own = rows.find((r) => r.getAttribute('data-set') === 'own_set')!;
+    expect(within(own).queryByTestId('permission-set-list-position-only')).toBeNull();
+    expect(within(own).queryByTestId('permission-set-list-adjusted')).toBeNull();
+  });
+
+  it('the page draws the set in force, marks the changed cell, and says 「已调整 1 处 · 对照应用默认 · 全部恢复」', () => {
+    mount('/crm_sales_user/objects');
+    expect(screen.getByTestId('permission-set-adjusted-badge')).toHaveTextContent(fill(ZH['adj.badge'], { n: 1 }));
+    const header = screen.getByTestId('permission-set-adjusted-header');
+    expect(header).toHaveTextContent(fill(ZH['adj.header'], { n: 1 }));
+    expect(header).toHaveTextContent(ZH['adj.compare']);
+    expect(header).toHaveTextContent(ZH['adj.restoreAll']);
+    expect(screen.getByTestId('permission-set-page-intro')).toHaveTextContent(fill(ZH['adj.intro'], { app: 'CRM', n: 1 }));
+    // R1: the cell in force, not the app's item.
+    expect(flagOf('crm_account', 'allowExport')).not.toBeChecked();
+    const marked = flagOf('crm_account', 'allowExport').closest('[data-testid="permission-set-marked-cell"]')!;
+    expect(marked).toHaveAttribute('title', '应用默认：允许');
+    expect(marked).toHaveAttribute('data-adjusted', 'adjusted');
+    expect(within(rowOf('crm_account')).getByTestId('permission-set-row-mark')).toHaveTextContent(ZH['adj.row.adjusted']);
+    // Read-only until 调整: no restore buttons.
+    expect(screen.queryByTestId('permission-set-cell-restore')).toBeNull();
+  });
+
+  it('对照应用默认 lists only the differing cells, in force beside the app default', () => {
+    mount('/crm_sales_user/objects');
+    fireEvent.click(screen.getByTestId('permission-set-compare-open'));
+    const rows = within(screen.getByTestId('permission-set-compare')).getAllByTestId('permission-set-compare-row');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent('客户 × 导出');
+    expect(rows[0]).toHaveTextContent('不允许');
+    expect(rows[0]).toHaveTextContent(/允许$/);
+  });
+});
+
+describe('[#41801 · S37] who is offered 「调整」', () => {
+  it('a metadata author on an app\'s set', () => {
+    mount('/crm_sales_user/objects');
+    expect(screen.getByTestId('permission-set-adjust')).toBeInTheDocument();
+  });
+
+  it('not a caller who may not author (a delegated admin), not the platform\'s set, not an own set', () => {
+    held.canWrite = false;
+    mount('/crm_sales_user/objects');
+    expect(screen.queryByTestId('permission-set-adjust')).toBeNull();
+    expect(screen.queryByTestId('permission-set-restore-all-open')).toBeNull();
+    cleanup();
+    held.canWrite = true;
+    mount('/platform_admin/objects');
+    expect(screen.queryByTestId('permission-set-adjust')).toBeNull();
+    cleanup();
+    mount('/own_set/objects');
+    expect(screen.queryByTestId('permission-set-adjust')).toBeNull();
+    expect(screen.queryByTestId('permission-set-tab-link-history')).toBeNull();
+  });
+});
+
+describe('[#41801] each tab in 「调整」 mode', () => {
+  function adjust(path: string) {
+    mount(path);
+    fireEvent.click(screen.getByTestId('permission-set-adjust'));
+  }
+
+  it('objects: the banner, a cell edit marks and restores, a row restores', () => {
+    adjust('/crm_sales_user/objects');
+    expect(screen.getByTestId('permission-set-adjust-banner')).toHaveTextContent(fill(ZH['adj.banner'], { app: 'CRM' }));
+    expect(screen.queryByTestId('permission-set-read-only-line')).toBeNull();
+    fireEvent.click(flagOf('crm_account', 'allowEdit'));
+    expect(flagOf('crm_account', 'allowEdit').closest('[data-testid="permission-set-marked-cell"]')).toHaveAttribute('title', '应用默认：允许');
+    expect(screen.getByTestId('permission-set-save-bar')).toHaveTextContent(fill(ZH['save.dirty'], { n: 18 }));
+    // The per-cell restore puts the app's value back.
+    const editCell = flagOf('crm_account', 'allowEdit').closest('[data-testid="permission-set-marked-cell"]')!;
+    fireEvent.click(within(editCell as HTMLElement).getByTestId('permission-set-cell-restore'));
+    expect(flagOf('crm_account', 'allowEdit')).toBeChecked();
+    // The row restore puts back the saved export cell too: nothing differs from the app, which still differs from in force.
+    fireEvent.click(within(rowOf('crm_account')).getByTestId('permission-set-row-restore'));
+    expect(flagOf('crm_account', 'allowExport')).toBeChecked();
+    expect(within(rowOf('crm_account')).queryByTestId('permission-set-row-mark')).toBeNull();
+  });
+
+  it('objects: a scope the app sets offers no 「按对象默认」, and only enforced depths (R12)', () => {
+    adjust('/crm_sales_user/objects');
+    const select = within(rowOf('crm_account')).getByTestId('permission-set-read-scope') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).toEqual(['own', 'org']);
+  });
+
+  it('objects: 添加对象 searches by label, offers no platform object, and says the S17 hint', () => {
+    adjust('/crm_sales_user/objects');
+    fireEvent.click(screen.getByTestId('permission-set-object-add'));
+    const search = screen.getByTestId('permission-set-object-search');
+    expect(within(search).getByTestId('permission-set-object-add-hint')).toHaveTextContent(ZH['adj.addHint']);
+    const offered = within(search).getAllByTestId('permission-set-object-search-option').map((o) => o.getAttribute('data-object'));
+    expect(offered).toContain('showcase_project');
+    expect(offered).not.toContain('sys_user');
+    fireEvent.change(within(search).getByTestId('permission-set-object-search-input'), { target: { value: '项目' } });
+    const options = within(search).getAllByTestId('permission-set-object-search-option');
+    expect(options).toHaveLength(1);
+    fireEvent.click(options[0]);
+    expect(within(rowOf('showcase_project')).getByTestId('permission-set-row-mark')).toHaveTextContent(ZH['adj.row.added']);
+    expect(within(rowOf('showcase_project')).getByTestId('permission-set-row-mark')).toHaveTextContent(ZH['adj.row.remove']);
+  });
+
+  it('fields: a field hidden (S16) is marked and can be taken out', () => {
+    adjust('/crm_sales_user/objects');
+    fireEvent.click(within(rowOf('crm_account')).getByTestId('permission-set-fields-toggle'));
+    fireEvent.click(screen.getByText(ZH['obj.restrictField']));
+    fireEvent.change(screen.getByTestId('permission-set-field-pick'), { target: { value: 'region' } });
+    const rows = screen.getByTestId('permission-set-field-rows');
+    fireEvent.click(within(rows).getByLabelText(`区域 ${ZH['obj.fieldReadable']}`));
+    expect(within(rows).getByTestId('permission-set-row-mark')).toHaveTextContent(ZH['adj.row.added']);
+    expect(within(rows).getByText(ZH['obj.fieldRemove'])).toBeInTheDocument();
+  });
+
+  it('system functions: turning off the app\'s function is marked and restores', () => {
+    adjust('/crm_sales_user/system');
+    const row = screen.getAllByTestId('permission-set-capability-switch').find((s) => s.closest('[data-capability="crm.forecast"]'))!;
+    fireEvent.click(row);
+    const marked = row.closest('[data-testid="permission-set-marked-cell"]')!;
+    expect(marked).toHaveAttribute('title', '应用默认：允许');
+    fireEvent.click(within(marked as HTMLElement).getByTestId('permission-set-cell-restore'));
+    expect(screen.queryByTestId('permission-set-save-bar')).toBeNull();
+  });
+
+  it('app visibility: an app the app\'s set names can be changed, not unset', () => {
+    adjust('/crm_sales_user/apps');
+    const select = screen.getByTestId('permission-set-app-visibility') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.value)).not.toContain('unset');
+    fireEvent.change(select, { target: { value: 'hidden' } });
+    expect(select.closest('[data-testid="permission-set-marked-cell"]')).toHaveAttribute('title', '应用默认：显示');
+  });
+
+  it('record access rules stay read-only, with one line saying so', () => {
+    adjust('/crm_sales_user/rules');
+    expect(screen.getByTestId('permission-set-rules-read-only')).toHaveTextContent(ZH['adj.rulesReadOnly']);
+    expect(screen.queryByTestId('permission-set-rule-add')).toBeNull();
+    expect(screen.queryByText(ZH['rules.remove'])).toBeNull();
+  });
+});
+
+describe('[#41801] the save asks the door, then confirms', () => {
+  function editAndSave() {
+    mount('/crm_sales_user/objects');
+    fireEvent.click(screen.getByTestId('permission-set-adjust'));
+    fireEvent.click(flagOf('crm_account', 'allowDelete'));
+    fireEvent.click(screen.getByTestId('permission-set-save'));
+  }
+
+  it('a tightening (S15): a dry run, the dialog with who it reaches and the two-step tip, then the save with the note', async () => {
+    door.submitAdjustment.mockImplementation(async (_t: unknown, _d: unknown, o: { dryRun?: boolean }) => savedAnswer({ dryRun: !!o.dryRun }));
+    mount('/crm_sales_user/objects');
+    fireEvent.click(screen.getByTestId('permission-set-adjust'));
+    fireEvent.click(flagOf('crm_account', 'allowEdit'));
+    fireEvent.click(screen.getByTestId('permission-set-save'));
+    const dialog = await screen.findByTestId('permission-set-adjust-save');
+    expect(door.submitAdjustment.mock.calls[0][2]).toEqual({ dryRun: true });
+    expect(dialog).toHaveTextContent('这份权限集被 3 个岗位使用：销售代表、销售经理、财务审批人，共 18 人。');
+    expect(dialog).toHaveTextContent(ZH['adj.save.split']);
+    expect(within(dialog).getByTestId('permission-set-adjust-change')).toHaveTextContent('「客户 × 编辑」允许 → 不允许');
+    expect(within(dialog).getByTestId('permission-set-adjust-change')).not.toHaveAttribute('data-widened');
+    expect(within(dialog).getByTestId('position-confirm-ok')).toHaveTextContent(ZH['save.save']);
+    fireEvent.change(within(dialog).getByTestId('permission-set-adjust-note'), { target: { value: '合规要求' } });
+    fireEvent.click(within(dialog).getByTestId('position-confirm-ok'));
+    await waitFor(() => expect(door.submitAdjustment).toHaveBeenCalledTimes(2));
+    const [target, edited, opts] = door.submitAdjustment.mock.calls[1];
+    expect(target).toEqual({ name: 'crm_sales_user', packageId: CRM });
+    expect(opts).toEqual({ note: '合规要求', confirmWidening: false });
+    // The edited set, whole: the app's other cells and the saved adjustment ride along.
+    expect(edited.objects.crm_account).toMatchObject({ allowEdit: false, allowExport: false, allowRead: true, readScope: 'own' });
+    expect(edited.objects.crm_lead).toEqual({ allowRead: true });
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+  });
+
+  it('a widening (S18/S39): bold with 「放宽」, the external-member and delegated sentences, and the button confirms', async () => {
+    door.submitAdjustment.mockImplementation(async (_t: unknown, _d: unknown, opts: { dryRun?: boolean }) =>
+      opts.dryRun
+        ? savedAnswer({
+            widened: [{ kind: 'object', target: 'crm_account', cell: 'allowDelete', from: false, to: true }],
+            holders: { ...HOLDERS, externalMembers: { held: true, positions: [{ position: 'showcase_client_portal_user', people: 7 }] },
+              delegatedAdmins: { assignable: true, scopes: [{ permissionSet: 'crm_sales_user', package: null }] } },
+          })
+        : savedAnswer({ dryRun: false }),
+    );
+    editAndSave();
+    const dialog = await screen.findByTestId('permission-set-adjust-save');
+    const change = within(dialog).getByTestId('permission-set-adjust-change');
+    expect(change).toHaveAttribute('data-widened', 'true');
+    expect(change).toHaveTextContent(ZH['adj.save.widened']);
+    expect(within(dialog).getByTestId('permission-set-adjust-external')).toHaveTextContent(
+      '这份权限集由外部成员持有（岗位「客户门户用户」，7 人）。外部成员只能看到自己负责的或明确共享给他们的记录，默认可见范围对他们不放开。',
+    );
+    expect(within(dialog).getByTestId('permission-set-adjust-delegated')).toHaveTextContent(ZH['adj.save.delegated']);
+    expect(within(dialog).getByTestId('position-confirm-ok')).toHaveTextContent(ZH['adj.save.confirmWiden']);
+    fireEvent.click(within(dialog).getByTestId('position-confirm-ok'));
+    await waitFor(() => expect(door.submitAdjustment).toHaveBeenCalledTimes(2));
+    expect(door.submitAdjustment.mock.calls[1][2]).toEqual({ note: '', confirmWidening: true });
+  });
+
+  it('a widening the dry run did not see is asked in the same dialog, then resubmitted with the flag', async () => {
+    door.submitAdjustment
+      .mockResolvedValueOnce(savedAnswer())
+      .mockResolvedValueOnce({ kind: 'confirm', message: 'This change gives the holders more than they have now.',
+        widened: [{ kind: 'object', target: 'crm_account', cell: 'allowDelete', from: false, to: true }], holders: null })
+      .mockResolvedValueOnce(savedAnswer({ dryRun: false }));
+    editAndSave();
+    const dialog = await screen.findByTestId('permission-set-adjust-save');
+    fireEvent.click(within(dialog).getByTestId('position-confirm-ok'));
+    expect(await within(dialog).findByTestId('position-confirm-error')).toHaveTextContent('more than they have now');
+    expect(within(dialog).getByTestId('position-confirm-ok')).toHaveTextContent(ZH['adj.save.confirmWiden']);
+    fireEvent.click(within(dialog).getByTestId('position-confirm-ok'));
+    await waitFor(() => expect(door.submitAdjustment).toHaveBeenCalledTimes(3));
+    expect(door.submitAdjustment.mock.calls[2][2]).toMatchObject({ confirmWidening: true });
+  });
+
+  it('a refusal is shown beside the cell it names, and nothing opens', async () => {
+    door.submitAdjustment.mockResolvedValue({ kind: 'refused', status: 400, code: 'VALIDATION_ERROR', reason: 'left_out',
+      path: 'objects.crm_account.allowDelete', message: 'The server refused this cell.' });
+    editAndSave();
+    const refusal = await screen.findByTestId('permission-set-cell-refused');
+    expect(refusal).toHaveTextContent('The server refused this cell.');
+    expect(within(rowOf('crm_account')).getByTestId('permission-set-cell-refused')).toBe(refusal);
+    expect(screen.getByTestId('permission-set-save-error')).toHaveTextContent('The server refused this cell.');
+    expect(screen.queryByTestId('permission-set-adjust-save')).toBeNull();
+  });
+});
+
+describe('[#41801] 全部恢复 and the change log', () => {
+  it('全部恢复 lists the adjusted cells and sends the app\'s own set', async () => {
+    door.submitAdjustment.mockResolvedValue(savedAnswer({ outcome: 'deleted', dryRun: false }));
+    mount('/crm_sales_user/objects');
+    fireEvent.click(screen.getByTestId('permission-set-restore-all-open'));
+    const dialog = screen.getByTestId('permission-set-restore-all');
+    expect(dialog).toHaveTextContent('你调整的 1 项改回应用的默认：「客户 × 导出」。使用它的 18 人立即按应用默认生效');
+    fireEvent.click(within(dialog).getByTestId('position-confirm-ok'));
+    await waitFor(() => expect(door.submitAdjustment).toHaveBeenCalledTimes(1));
+    const [, edited, opts] = door.submitAdjustment.mock.calls[0];
+    expect(edited.objects).toEqual(APP_OBJECTS);
+    expect(opts).toEqual({ confirmWidening: true });
+  });
+
+  it('the change log reads the pair\'s versions: who, when, cell by cell, the note, widenings in bold (S42)', async () => {
+    client.history.mockResolvedValue({
+      events: [
+        { seq: 1, op: 'create', version: 1, actor: 'u1', ts: '2026-12-20T11:12:00' },
+        { seq: 2, op: 'publish', version: 2, actor: 'u1', message: '合规要求', ts: '2026-12-20T11:12:00' },
+        { seq: 3, op: 'update', version: 3, actor: 'u2', ts: '2026-12-20T15:40:00' },
+        { seq: 4, op: 'publish', version: 4, actor: 'u2', message: "Permission set 'crm_sales_user' adjusted: x.", ts: '2026-12-20T15:40:00' },
+        { seq: 5, op: 'delete', version: 5, actor: 'u1', ts: '2026-12-21T09:00:00' },
+      ],
+    });
+    client.diff.mockImplementation(async (_t: string, _n: string, _f: unknown, to: number) =>
+      to === 2
+        ? { added: [{ path: 'objects', value: { crm_account: { allowExport: false } } }], removed: [], changed: [] }
+        : { added: [], removed: [], changed: [{ path: 'objects', from: { crm_account: { allowExport: false } },
+            to: { crm_account: { allowExport: false }, crm_lead: { allowEdit: true } } }] },
+    );
+    mount('/crm_sales_user/history');
+    const entries = await screen.findAllByTestId('permission-set-log-entry');
+    // The row's history is the name's alone (not stored per package): no `?package=`. The door's drafts are not listed.
+    expect(client.history).toHaveBeenCalledWith('permission_extension', 'crm_sales_user', { limit: 100 });
+    expect(client.diff).toHaveBeenCalledWith('permission_extension', 'crm_sales_user', undefined, 2);
+    expect(client.diff).toHaveBeenCalledTimes(2);
+    expect(entries).toHaveLength(3);
+    expect(entries[0]).toHaveTextContent('张伟：全部恢复为应用默认。');
+    expect(entries[1]).toHaveTextContent('2026-12-20 15:40李娜：「线索 × 编辑」不允许 → 允许放宽。');
+    expect(within(entries[1]).getByText('放宽').tagName).toBe('B');
+    // The door's own note is not a person's note.
+    expect(entries[1]).not.toHaveTextContent('说明');
+    expect(entries[2]).toHaveTextContent('2026-12-20 11:12张伟：「客户 × 导出」允许 → 不允许。说明：合规要求');
+  });
+
+  it('a set never adjusted has an empty log', async () => {
+    client.history.mockResolvedValue({ events: [] });
+    data = served({ sets: [{ ...SALES, _adjustment: { status: 'none', adjusted: false, cells: [] } }] });
+    mount('/crm_sales_user/history');
+    expect(await screen.findByTestId('permission-set-log-empty')).toHaveTextContent(ZH['adj.history.empty']);
+    expect(client.history).toHaveBeenCalledWith('permission_extension', 'crm_sales_user', { limit: 100 });
+  });
+});

@@ -136,6 +136,42 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Initial Rows",
         helpText: "How many blank lines the table starts with when the parent's create form opens, e.g. 1 for an order that always needs a line. Each starts on the child's defaults and is not saved until someone fills it in. The edit form shows the stored lines and adds none. Only allowed with Related List."
       },
+      "fieldGroups.tableColumns": {
+        label: "Table Columns",
+        helpText: "The columns of the table on the record detail page, as field names of the child object, in order (e.g. product, quantity, amount). Labels and formats come from the child's fields. The list's tab keeps the columns set in Related Lists. Unset: those columns, else the child's own. Only allowed with Related List."
+      },
+      "fieldGroups.formColumns": {
+        label: "Form Columns",
+        helpText: "Columns of the grid the parent's create and edit forms draw for the child, in display order. An entry that names only a field takes its type, options and rules from that field; the other column keys are written in source. Unset: the columns the child's relationship field sets, else ones derived from the child's fields. Only allowed with Related List."
+      },
+      "fieldGroups.formColumns.name": {
+        label: "Name",
+        helpText: "Field of the child object that the column shows and edits (e.g. quantity)."
+      },
+      "fieldGroups.formColumns.label": {
+        label: "Label",
+        helpText: "Column header. Unset: the field's own label."
+      },
+      "fieldGroups.formColumns.width": {
+        label: "Width",
+        helpText: "Fixed column width in pixels. Unset: sized by the cell type."
+      },
+      "fieldGroups.formColumns.defaultHidden": {
+        label: "Default Hidden",
+        helpText: "Start the column in the grid's column chooser instead of on screen; the user can show it. A column whose field is required is always shown."
+      },
+      "fieldGroups.inlineEdit": {
+        label: "Inline Edit",
+        helpText: "How the parent's forms edit the child: an editable grid, or a list whose rows open the child's full form. Unset: what the child's relationship field sets, else the grid. Only allowed with Related List.",
+        options: {
+          grid: "Grid — edit the lines in the table",
+          form: "Form — open each line in the child's form"
+        }
+      },
+      "fieldGroups.amountField": {
+        label: "Amount Field",
+        helpText: "The child field (a number or currency field) the table totals under its lines, on the parent's forms and the record page's edit state. Unset: what the child's relationship field sets, else no total. Only allowed with Related List."
+      },
       "fieldGroups.collapse": {
         label: "Collapse",
         helpText: "Whether the section can be collapsed. The entry form follows it as set. The default record page lets the reader fold every titled group, so there it only sets the first state: Collapsed starts closed, the others start open. Unset: none.",
@@ -1461,7 +1497,12 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Width (px)"
       },
       "columns.align": {
-        label: "Alignment"
+        label: "Alignment",
+        options: {
+          left: "Left",
+          center: "Center",
+          right: "Right"
+        }
       },
       "columns.hidden": {
         label: "Hidden"
@@ -1479,10 +1520,29 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Renderer Type"
       },
       "columns.pinned": {
-        label: "Pinned"
+        label: "Pinned",
+        options: {
+          left: "Left",
+          right: "Right"
+        }
       },
       "columns.summary": {
-        label: "Summary"
+        label: "Summary",
+        options: {
+          none: "None",
+          count: "Count",
+          count_empty: "Count empty",
+          count_filled: "Count filled",
+          count_unique: "Count unique",
+          percent_empty: "Percent empty",
+          percent_filled: "Percent filled",
+          count_true: "Count of Yes",
+          count_false: "Count of No",
+          sum: "Sum",
+          avg: "Average",
+          min: "Min",
+          max: "Max"
+        }
       },
       "columns.prefix": {
         label: "Prefix"
@@ -3551,6 +3611,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
   position_extension: {
     label: "Position Extension",
     description: "Permission sets a customer adds to or removes from an installed app's position"
+  },
+  permission_extension: {
+    label: "Permission Set Extension",
+    description: "The cells a customer changed on an installed app's permission set"
   },
   capability: {
     label: "Capability",

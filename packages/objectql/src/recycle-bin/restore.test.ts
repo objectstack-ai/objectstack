@@ -610,7 +610,7 @@ describe('re-linking a READ-ONLY reference the delete cleared (ADR-0148 D2)', ()
   });
 });
 
-describe('the four refusals (409, ADR-0148 D2): nothing is written and the entry stays', () => {
+describe('the refusals (409, ADR-0148 D2): nothing is written and the entry stays', () => {
   it('RESTORE_PACKAGE_UNINSTALLED: an object of the entry is no longer registered', async () => {
     const { engine, driver } = await makeEngine();
     const entryId = await deleteAcme(engine, driver);
@@ -747,12 +747,13 @@ describe('the four refusals (409, ADR-0148 D2): nothing is written and the entry
     });
   });
 
-  it('answers with exactly the four codes the spec spells', () => {
+  it('answers with exactly the codes the spec spells', () => {
     expect(Object.values(RECYCLE_BIN_RESTORE_REFUSAL_CODES)).toEqual([
       'RESTORE_UNIQUE_VALUE_TAKEN',
       'RESTORE_PARENT_PURGED',
       'RESTORE_PACKAGE_UNINSTALLED',
       'RESTORE_PARENT_IN_RECYCLE_BIN',
+      'RESTORE_APPROVAL_CANCELLED',
     ]);
     expect(RECYCLE_BIN_RESTORE_REFUSAL_STATUS).toBe(409);
   });
@@ -922,5 +923,88 @@ describe('RESTORE_UNIQUE_VALUE_TAKEN names an organization-scoped unique field a
 
     expect(failure).toMatchObject({ code: 'RESTORE_UNIQUE_VALUE_TAKEN', status: 409, field: 'code' });
     expect(failure).not.toHaveProperty('fieldLabel');
+  });
+});
+
+describe('RESTORE_APPROVAL_CANCELLED: the approvals judge, read off the engine slot (ADR-0148 D2 risk list)', () => {
+  /** The key `@objectstack/plugin-approvals` fills; spelled by value, as the plugin spells it. */
+  const SLOT = Symbol.for('objectstack.objectql.approvalCancelledRestoreJudge');
+  type Asked = { rows: Array<{ object: string; id: string; values: Record<string, unknown> }>; deletedAt: string | undefined };
+
+  function bindJudge(engine: ObjectQL, answer: (asked: Asked) => Array<{ object: string; id: string; field: string }>) {
+    const asked: Asked[] = [];
+    Object.defineProperty(engine, SLOT, {
+      configurable: true,
+      value: async (rows: Asked['rows'], deletedAt: string | undefined) => {
+        asked.push({ rows, deletedAt });
+        return answer({ rows, deletedAt });
+      },
+    });
+    return asked;
+  }
+
+  it('refuses 409 with the code, naming the first refused row in snapshot order; nothing is written and the entry stays', async () => {
+    const { engine, driver } = await makeEngine();
+    const entryId = await deleteAcme(engine, driver);
+    const asked = bindJudge(engine, () => [
+      { object: 'contact', id: 'c2', field: 'approval_status' },
+      { object: 'contact', id: 'c1', field: 'approval_status' },
+    ]);
+
+    await expect(engine.restore(entryId, ORG1_USER)).rejects.toMatchObject({
+      code: 'RESTORE_APPROVAL_CANCELLED', status: 409, httpStatus: 409,
+      object: 'contact', recordId: 'c1', field: 'approval_status', entryId,
+    });
+    expect(RECYCLE_BIN_RESTORE_REFUSAL_CODES.approvalCancelled).toBe('RESTORE_APPROVAL_CANCELLED');
+    expect(driver.rowsOf('account')).toHaveLength(0);
+    expect(driver.rowsOf('contact')).toHaveLength(0);
+    expect(entriesOf(driver)).toHaveLength(1);
+    // Every row of the entry is judged, with the entry's own delete instant.
+    expect(asked).toHaveLength(1);
+    expect(asked[0].rows.map((r) => `${r.object}/${r.id}`)).toEqual(['account/acc1', 'contact/c1', 'contact/c2']);
+    expect(asked[0].deletedAt).toBe(entryOf(driver, 'acc1').deleted_at);
+    expect(asked[0].rows[0].values).toMatchObject({ name: 'Acme', code: 'ACME' });
+  });
+
+  it('control: a judge that refuses no row lets the entry back', async () => {
+    const { engine, driver } = await makeEngine();
+    const entryId = await deleteAcme(engine, driver);
+    bindJudge(engine, () => []);
+
+    await expect(engine.restore(entryId, ORG1_USER)).resolves.toMatchObject({ recordId: 'acc1' });
+    expect(driver.rowsOf('contact')).toHaveLength(2);
+    expect(entriesOf(driver)).toHaveLength(0);
+  });
+
+  it('control: with no judge bound (no approvals plugin) there is no such refusal', async () => {
+    const { engine, driver } = await makeEngine();
+    const entryId = await deleteAcme(engine, driver);
+
+    await expect(engine.restore(entryId, ORG1_USER)).resolves.toMatchObject({ recordId: 'acc1' });
+    expect(entriesOf(driver)).toHaveLength(0);
+  });
+
+  it('a judge that cannot answer fails the restore: nothing is written, the entry stays, no refusal is invented', async () => {
+    const { engine, driver } = await makeEngine();
+    const entryId = await deleteAcme(engine, driver);
+    bindJudge(engine, () => { throw new Error('bookkeeping read failed'); });
+
+    await expect(engine.restore(entryId, ORG1_USER)).rejects.toThrow('bookkeeping read failed');
+    expect(driver.rowsOf('account')).toHaveLength(0);
+    expect(entriesOf(driver)).toHaveLength(1);
+  });
+
+  it('is permanent, so it wins over RESTORE_PARENT_IN_RECYCLE_BIN', async () => {
+    const { engine, driver } = await makeEngine();
+    driver.seed('account', ACME);
+    driver.seed('contact', { id: 'c1', name: 'Ann', account: 'acc1', organization_id: 'org_1' });
+    await engine.delete('contact', { where: { id: 'c1' }, ...ORG1_USER });
+    await engine.delete('account', { where: { id: 'acc1' }, ...ORG1_USER });
+    const contactEntry = entryOf(driver, 'c1').id as string;
+    bindJudge(engine, ({ rows }) => rows.filter((r) => r.id === 'c1').map((r) => ({ object: r.object, id: r.id, field: 'stage' })));
+
+    await expect(engine.restore(contactEntry, ORG1_USER)).rejects.toMatchObject({
+      code: 'RESTORE_APPROVAL_CANCELLED', status: 409, object: 'contact', recordId: 'c1', field: 'stage',
+    });
   });
 });

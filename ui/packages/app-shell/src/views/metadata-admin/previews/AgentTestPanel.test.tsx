@@ -11,18 +11,28 @@
  * (frame 3), no AI service (frame 4), and no write-back field (ruling F6).
  */
 
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 import {
   ApiErrorSchema,
   AiAgentRunErrorSchema,
+  AiAgentRunRefusalReasonSchema,
   AiAgentRunRequestSchema,
   AiAgentRunResponseSchema,
+  AiAgentWebSearchAvailabilitySchema,
+  AiAgentWebSearchUnavailableCauseSchema,
   makeAiAgentRunErrorSchema,
   type AiAgentRun,
 } from '@objectstack/spec/api';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
-import { AgentTestPanel, allowanceSpentUntil, buildRunRequest, formatAllowanceResetsAt } from './AgentTestPanel';
+import {
+  AgentTestPanel,
+  allowanceSpentUntil,
+  buildRunRequest,
+  formatAllowanceResetsAt,
+  refusalReasonText,
+  webSearchCauseText,
+} from './AgentTestPanel';
 import type { AgentRunsState } from './agent-run-api';
 
 afterEach(() => {
@@ -51,12 +61,22 @@ const baseRun = (over: Partial<AiAgentRun> = {}): AiAgentRun => ({
   ...over,
 });
 
-/** A fake `POST .../run`: answers `status` with `body`, and records each request. */
-function fakeRunEndpoint(status: number, body: unknown) {
+/** The open edition's answer to the web-search read: the `/ai/**` door serves no such route. */
+const WEB_SEARCH_NOT_SERVED = { status: 404, body: { success: false, error: { code: 'ROUTE_NOT_FOUND', message: 'Route Not Found' } } };
+
+/**
+ * A fake `POST .../run`: answers `status` with `body`, and records each request.
+ * The panel's `GET .../web-search` read is answered by `webSearch` instead and
+ * is not recorded in the returned list.
+ */
+function fakeRunEndpoint(status: number, body: unknown, webSearch: { status: number; body: unknown } = WEB_SEARCH_NOT_SERVED) {
   const calls: Array<{ url: string; method: string; body: unknown }> = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (/\/web-search$/.test(String(input))) {
+        return new Response(JSON.stringify(webSearch.body), { status: webSearch.status, headers: { 'Content-Type': 'application/json' } });
+      }
       calls.push({ url: String(input), method: init?.method ?? 'GET', body: init?.body ? JSON.parse(String(init.body)) : undefined });
       return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
     }),
@@ -85,6 +105,11 @@ function renderPanel(props: Partial<React.ComponentProps<typeof AgentTestPanel>>
   );
   return { onRunEnded };
 }
+
+// The panel reads web-search availability when it opens: a test that fakes no route meets the open edition's answer.
+beforeEach(() => {
+  fakeRunEndpoint(WEB_SEARCH_NOT_SERVED.status, WEB_SEARCH_NOT_SERVED.body);
+});
 
 const runButton = () => screen.getByTestId('agent-test-run') as HTMLButtonElement;
 const typeRecord = (id: string) => fireEvent.change(screen.getByLabelText(/record of support_ticket/i), { target: { value: id } });
@@ -258,6 +283,26 @@ describe('#40905 AgentTestPanel — refused (frame 3)', () => {
     expect(box.textContent).not.toContain('This agent declares no writeBack');
   });
 
+  it('#41499 an agent set to search the web where this environment cannot give the run a search: named in words, with the way out', async () => {
+    fakeRunEndpoint(
+      409,
+      fail({
+        code: 'RESOURCE_CONFLICT',
+        message: 'This agent is set to search the web, and web search is off in this environment (Setup › AI agents), so the run was refused.',
+        details: { reason: 'web_search_unavailable' },
+      }),
+    );
+    const { onRunEnded } = renderPanel();
+    typeRecord('T-1');
+    fireEvent.click(runButton());
+    const box = await screen.findByTestId('agent-run-refused');
+    expect(box.textContent).toContain('Not run: this agent is set to search the web, and this environment cannot give the run a web search');
+    expect(box.textContent).not.toContain('the request was refused');
+    expect(box.textContent).toMatch(/Setup › AI agents/);
+    expect(box.textContent).toMatch(/model was not called/i);
+    expect(onRunEnded).toHaveBeenCalledTimes(1);
+  });
+
   it('a reason the spec enum does not list is not called "Not run": outcome unknown, with the producer sentence', async () => {
     // A newer producer can send a reason before the enum names it. The
     // run-route schema refuses that body, so it is parsed as the generic
@@ -278,6 +323,24 @@ describe('#40905 AgentTestPanel — refused (frame 3)', () => {
     expect(screen.getByTestId('agent-run-unknown-message').textContent).toBe('This agent is busy with another run.');
     expect(screen.queryByTestId('agent-run-refused')).toBeNull();
   });
+});
+
+describe('every refusal reason the run contract names has words of its own', () => {
+  // A reason the contract names is a named refusal (`isNamedRefusal`), so the
+  // producer's sentence is not shown in its place: a reason with no case of its
+  // own would read only "the request was refused", with no why at all.
+  for (const locale of ['en', 'zh-CN']) {
+    it(`in ${locale}`, async () => {
+      await loadStudioCatalogue('zh');
+      const other = refusalReasonText(409, null, WRITE_BACK, locale);
+      for (const reason of AiAgentRunRefusalReasonSchema.options) {
+        const error = AiAgentRunErrorSchema.parse({ code: 'RESOURCE_CONFLICT', message: 'refused', details: { reason } });
+        const text = refusalReasonText(409, error, WRITE_BACK, locale);
+        expect(text, reason).not.toBe(other);
+        expect(text, reason).not.toMatch(/^engine\.agentRun\./);
+      }
+    });
+  }
 });
 
 describe('#40905 AgentTestPanel — outcome unknown (an answer the contract does not describe)', () => {
@@ -509,5 +572,151 @@ describe('#40905 AgentTestPanel — offline', () => {
     expect(await screen.findByTestId('agent-run-offline')).toBeTruthy();
     await waitFor(() => expect(runButton().disabled).toBe(false));
     expect(onRunEnded).not.toHaveBeenCalled();
+  });
+});
+
+describe('#42089 AgentTestPanel — web search, said before the run (ruling A)', () => {
+  /** A web-search answer the contract describes, parsed by its own schema first. */
+  const availability = (data: unknown) => ({ status: 200, body: { success: true, data: AiAgentWebSearchAvailabilitySchema.parse(data) } });
+  const unavailable = (cause: string, asks = true) =>
+    availability({ asks, available: false, cause, message: 'Web search is off in this environment, so the run was refused.' });
+  const runOk = ok({ run: baseRun({ dryRun: true, writeBack: 'preview' }) });
+
+  const EN: Record<string, RegExp> = {
+    setting_off: /Turn on the Allow web search switch in Setup › AI agents/,
+    setting_unreadable: /could not be read just now\. Try again/,
+    provider_unsupported: /Choose a model whose provider offers web search/,
+  };
+  const ZH: Record<string, RegExp> = {
+    setting_off: /请在「设置 › AI 智能体」中打开「允许联网搜索」/,
+    setting_unreadable: /暂时读不到当前环境是否允许联网搜索，请重试/,
+    provider_unsupported: /请换用供应商支持联网搜索的模型/,
+  };
+
+  it('has words of its own for every cause the contract names, in English and Chinese', async () => {
+    await loadStudioCatalogue('zh');
+    for (const cause of AiAgentWebSearchUnavailableCauseSchema.options) {
+      expect(webSearchCauseText(cause, 'en'), cause).toMatch(EN[cause]);
+      expect(webSearchCauseText(cause, 'zh-CN'), cause).toMatch(ZH[cause]);
+    }
+  });
+
+  for (const cause of AiAgentWebSearchUnavailableCauseSchema.options) {
+    it(`asks + unavailable (${cause}): says which fix applies and how to run without it, and keeps Run off`, async () => {
+      const calls = fakeRunEndpoint(200, runOk, unavailable(cause));
+      renderPanel();
+      typeRecord('T-1024');
+      const box = await screen.findByTestId('agent-test-web-search-unavailable');
+      expect(box.textContent).toMatch(/Web search is not available to this agent here/);
+      expect(box.textContent).toMatch(EN[cause]);
+      expect(box.textContent).toMatch(/turn web search off in the Capabilities section of the form/);
+      // The host's sentence is worded for a refused run: the panel never shows it here.
+      expect(box.textContent).not.toMatch(/so the run was refused/);
+      expect(runButton().disabled).toBe(true);
+      fireEvent.click(runButton());
+      expect(calls).toHaveLength(0);
+    });
+  }
+
+  it('words the line in Chinese in a Chinese UI', async () => {
+    await loadStudioCatalogue('zh');
+    fakeRunEndpoint(200, runOk, unavailable('provider_unsupported'));
+    renderPanel({ locale: 'zh-CN' });
+    const box = await screen.findByTestId('agent-test-web-search-unavailable');
+    expect(box.textContent).toMatch(/当前环境无法为这个 AI 员工提供联网搜索/);
+    expect(box.textContent).toMatch(ZH.provider_unsupported);
+    expect(box.textContent).toMatch(/在表单的能力区关闭它后发布/);
+  });
+
+  it('asks: false shows nothing and keeps Run on, even when web search is unavailable here', async () => {
+    const calls = fakeRunEndpoint(200, runOk, unavailable('setting_off', false));
+    renderPanel();
+    typeRecord('T-1024');
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByTestId('agent-test-web-search-unavailable')).toBeNull();
+    expect(runButton().disabled).toBe(false);
+    fireEvent.click(runButton());
+    await screen.findByTestId('agent-run-preview');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('available: nothing is said and Run stays on', async () => {
+    fakeRunEndpoint(200, runOk, availability({ asks: true, available: true }));
+    renderPanel();
+    typeRecord('T-1024');
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByTestId('agent-test-web-search-unavailable')).toBeNull();
+    expect(runButton().disabled).toBe(false);
+  });
+
+  // The run route still refuses a run that cannot search (`web_search_unavailable`), so a read that fails holds nothing.
+  it.each([
+    ['a body the contract does not describe (a fourth cause)', { status: 200, body: { success: true, data: { asks: true, available: false, cause: 'quota_exhausted', message: 'No.' } } }],
+    ['a 500 with no envelope', { status: 500, body: null }],
+    ['a refusal', { status: 403, body: { success: false, error: { code: 'PERMISSION_DENIED', message: 'Not allowed' } } }],
+    ['the open edition (404 ROUTE_NOT_FOUND)', WEB_SEARCH_NOT_SERVED],
+  ])('a read that fails or does not parse keeps Run on: %s', async (_label, answer) => {
+    const calls = fakeRunEndpoint(200, runOk, answer);
+    renderPanel();
+    typeRecord('T-1024');
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByTestId('agent-test-web-search-unavailable')).toBeNull();
+    expect(runButton().disabled).toBe(false);
+    fireEvent.click(runButton());
+    await screen.findByTestId('agent-run-preview');
+    expect(calls).toHaveLength(1);
+  });
+
+  it('a read that throws (no answer at all) keeps Run on', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
+    renderPanel();
+    typeRecord('T-1024');
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByTestId('agent-test-web-search-unavailable')).toBeNull();
+    expect(runButton().disabled).toBe(false);
+  });
+
+  it('a draft run is not held: the answer is about the published definition', async () => {
+    fakeRunEndpoint(200, runOk, unavailable('setting_off'));
+    renderPanel();
+    typeRecord('T-1024');
+    await screen.findByTestId('agent-test-web-search-unavailable');
+    fireEvent.click(screen.getByRole('button', { name: /draft/i }));
+    expect(screen.queryByTestId('agent-test-web-search-unavailable')).toBeNull();
+    expect(runButton().disabled).toBe(false);
+  });
+
+  it('"Check again" re-reads, and Run comes back once web search is available', async () => {
+    let answer = unavailable('setting_unreadable');
+    const reads: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        reads.push(String(input));
+        return new Response(JSON.stringify(answer.body), { status: answer.status });
+      }),
+    );
+    renderPanel();
+    typeRecord('T-1024');
+    await screen.findByTestId('agent-test-web-search-unavailable');
+    expect(reads).toHaveLength(1);
+    expect(reads[0]).toMatch(/\/api\/v1\/ai\/agents\/ticket_summarizer\/web-search$/);
+    answer = availability({ asks: true, available: true });
+    fireEvent.click(screen.getByRole('button', { name: /check again/i }));
+    await waitFor(() => expect(screen.queryByTestId('agent-test-web-search-unavailable')).toBeNull());
+    expect(reads).toHaveLength(2);
+    expect(runButton().disabled).toBe(false);
+  });
+
+  it('does not read web search when the deployment serves no AI', () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    renderPanel({ runsState: { status: 'not_configured' } });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('agent-test-web-search-unavailable')).toBeNull();
   });
 });

@@ -220,6 +220,39 @@ export function useCapabilityLabel(): (name: string, registryLabel?: string) => 
   );
 }
 
+/**
+ * What a capability permits, as it is shown under or beside its label
+ * (objectstack#41608): the permission-set editor's system-functions tab and this
+ * picker's hover text. A curated platform capability reads
+ * `capability.description.<name>` from the locale pack; any other keeps the
+ * description its registry declaration carries, or none.
+ *
+ * Same membership and key alphabet as {@link capabilityLabelOf}; ⛔ never
+ * restate either at a call site.
+ */
+export function capabilityDescriptionOf(
+  t: CapabilityLabelTranslate,
+  name: string,
+  registryDescription?: string,
+): string | undefined {
+  const norm = name.replace(/\./g, '_');
+  if (!CURATED_CAPABILITY_LABELS.has(norm)) return registryDescription;
+  // Provider-less (no pack mounted), the registry's English stands in, as it does
+  // for the label; a curated name the registry did not serve has nothing to show
+  // (the translate function answers the bare key then).
+  const text = t(`capability.description.${norm}`, { defaultValue: registryDescription });
+  return text === `capability.description.${norm}` ? registryDescription : text;
+}
+
+/** {@link capabilityDescriptionOf} bound to the field-widget translation, as {@link useCapabilityLabel} is. */
+export function useCapabilityDescription(): (name: string, registryDescription?: string) => string | undefined {
+  const { t } = useFieldTranslation();
+  return React.useCallback(
+    (name: string, registryDescription?: string) => capabilityDescriptionOf(t, name, registryDescription),
+    [t],
+  );
+}
+
 export function CapabilityMultiSelectField({
   value,
   onChange,
@@ -298,6 +331,7 @@ export function CapabilityMultiSelectField({
   // Curated platform caps get a localized label (objectui#2600 B5); everything
   // else keeps the registry-served label.
   const labelFor = (name: string) => capabilityLabelOf(t, name, byName.get(name)?.label);
+  const descriptionFor = (name: string) => capabilityDescriptionOf(t, name, byName.get(name)?.description);
 
   // Group options by scope for the editable grid. Computed BEFORE the readonly
   // early-return so the hook order stays stable regardless of `readonly`.
@@ -325,7 +359,7 @@ export function CapabilityMultiSelectField({
     return (
       <div className="flex flex-wrap gap-1">
         {selected.map((name) => (
-          <Badge key={name} variant="outline" title={byName.get(name)?.description}>
+          <Badge key={name} variant="outline" title={descriptionFor(name)}>
             {labelFor(name)}
           </Badge>
         ))}
@@ -360,7 +394,7 @@ export function CapabilityMultiSelectField({
                   onClick={() => toggle(cap.name)}
                   disabled={disabled}
                   aria-pressed={active}
-                  title={cap.description || undefined}
+                  title={descriptionFor(cap.name) || undefined}
                   className={cn(
                     'rounded-full border px-3 py-1 text-sm transition-colors disabled:opacity-50',
                     active

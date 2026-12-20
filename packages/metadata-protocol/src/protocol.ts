@@ -391,6 +391,8 @@ import { deletePackage, recordPackageUninstall, runUninstallGuards } from './pro
 // ADR-0146 D3 — the ensure door of a base's paired `.custom` package, and the
 // pair-shaped-id predicate the duplicate asks before it reads a row.
 import { ensureCustomizationPackage } from './protocol-customization-package.js';
+import { writeObjectDefaultVisibility, type ObjectDefaultVisibilityWriteOutcome, type ObjectDefaultVisibilityWriteRequest } from './protocol-object-default-visibility-write.js';
+import { writePermissionSetAdjustment, type PermissionSetAdjustmentWriteOutcome, type PermissionSetAdjustmentWriteRequest } from './protocol-permission-set-adjustment-write.js';
 // [#40333] ADR-0146 D3 — the ensure door of the organization customization package.
 import { ensureOrganizationCustomizationPackage } from './protocol-organization-customization-package.js';
 // [#25467 cut 35] The unmanaged import: the names it would collide with, and the rollback of a failed one.
@@ -1609,38 +1611,7 @@ export class ObjectStackProtocolImplementation implements
         return formTypeWriteRefusal(protocolHost(this), type, item, name, binding);
     }
 
-    /**
-     * [#21470] What a restore passes to `repo.restoreVersion` as
-     * `deriveRestoredBody`: the divergent `name` refusal FIRST, then
-     * {@link restoredBodyDerivation}. A version stored before `saveMetaItem`
-     * judged every type can carry a `name` that is not its row's; written back,
-     * the write-through registers the row under that `name` and under none by
-     * its own. `restoreVersion` calls this on the very history body it read,
-     * before it reads the active row and before `put` — so a refused version
-     * writes nothing, the position the credential strip already has. The
-     * refusal is the save door's judge and envelope (`VALIDATION_ERROR` / 400):
-     * `rollbackMetaItem` rethrows it, `revertCommit` reports it per item in
-     * `failed[]`. A body that passes comes out of the strip, or byte for byte
-     * where the type has no credential channel.
-     *
-     * [ADR-0086 D3] …and, second, the permission set's owner judge
-     * ({@link permissionSetOwnerBindingRefusal}), with the same envelope: a
-     * version stored before the save door judged `packageId` can carry one that
-     * disagrees with the row it is restored into, and restoring it would make it
-     * active with an owner nobody reads. `binding` is the active row's
-     * `package_id`, which both callers read before the restore and which
-     * `restoreVersion` → `put` keeps on the row it writes, so the judge and the
-     * write read one binding.
-     *
-     * [#25278] …and, third, the save door's refusal family that runs after its
-     * schema gate ({@link refuseRestoredBodyTheSaveDoorRefuses}), on the same
-     * body and in the same position, so a refused version writes nothing.
-     *
-     * @param type The canonical (singular) type the row is restored under.
-     * @param name The name the row is restored under.
-     * @param binding The package binding of the active row the version is restored into (`null`: none).
-     * @param source The restoring door, as the history row and the audit row record it.
-     */
+    /** Docblock: {@link restoredBodyWriter} in `protocol-authoring-gate.ts`, beside its body. */
     private restoredBodyWriter(type: string, name: string, binding: string | null, source: string): (historyBody: unknown) => Promise<unknown> {
         // [#25467 cut 8] The body moved to `protocol-authoring-gate.ts` (see `AuthoringGateHost`).
         const engine = this.engine;
@@ -1648,6 +1619,7 @@ export class ObjectStackProtocolImplementation implements
             engine,
             formRestoreRefusal: (...a) => this.formRestoreRefusal(...a),
             objectExtensionItemRefusal: (...a) => this.objectExtensionItemRefusal(...a),
+            readItemActiveRows: (...a) => this.readItemActiveRows(...a),
             refuseRestoredBodyTheSaveDoorRefuses: (...a) => this.refuseRestoredBodyTheSaveDoorRefuses(...a),
             restoredBodyDerivation: (...a) => this.restoredBodyDerivation(...a),
         };
@@ -9960,13 +9932,14 @@ export class ObjectStackProtocolImplementation implements
      */
     private async applySeedBodies(
         bodies: unknown[],
+        packageId?: string | null,
     ): Promise<{
         success: boolean; inserted: number; updated: number; error?: string; errors?: unknown[];
         issues?: Array<{ path: string; message: string; code?: string | undefined }>;
         landed?: SeedAppliedLandedParsed[];
     }> {
         // [#30020 codemod] The body moved to `protocol-publish-batch.ts`; it runs on this class's host (`protocol-host.ts`) as `this`.
-        return applySeedBodiesOnHost.call(protocolHost(this), bodies);
+        return applySeedBodiesOnHost.call(protocolHost(this), bodies, packageId);
     }
 
     /**
@@ -11507,6 +11480,14 @@ export class ObjectStackProtocolImplementation implements
         return ensureCustomizationPackage.call(host, request);
     }
 
+    /** [ADR-0168 D3.1] The Setup door's audited write of an object's default visibility: `protocol-object-default-visibility-write.ts`. */
+    writeObjectDefaultVisibility(request: ObjectDefaultVisibilityWriteRequest): Promise<ObjectDefaultVisibilityWriteOutcome> {
+        return writeObjectDefaultVisibility.call(protocolHost(this), request);
+    }
+    /** [ADR-0168 D3.3] The Setup door's audited write of an app permission set's adjustment: `protocol-permission-set-adjustment-write.ts`. */
+    writePermissionSetAdjustment(request: PermissionSetAdjustmentWriteRequest): Promise<PermissionSetAdjustmentWriteOutcome> {
+        return writePermissionSetAdjustment.call(protocolHost(this), request);
+    }
     /**
      * [#40333] ADR-0146 D3 (as amended 2026-12-09) — ensure the deployment's
      * one organization customization package

@@ -1,11 +1,14 @@
 {
   "title": "Security Protocol",
   "pages": [
+    "access-impact",
     "explain",
     "misc",
     "permission",
+    "permission-extension",
     "queue",
     "rls",
+    "set-adjustment-door",
     "sharing"
   ]
 }

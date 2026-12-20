@@ -55,7 +55,10 @@ export const APP_ROUTE_METADATA_READS: ReadonlyArray<{ path: string; reads: read
   { path: ':objectName/view/:viewId', reads: OBJECT },
   { path: ':objectName/data', reads: OBJECT },
   { path: ':objectName/record/:recordId/edit', reads: OBJECT },
-  // RecordDetailView: the object definition and its page assignment.
+  // RecordDetailView: the object definition and its page assignment. Where
+  // the provider reads an object's pages (`readRecordPages`, from the app
+  // bundle for an object it holds), `AppContent` waits for that read instead
+  // of the `page` bucket (objectstack#42128).
   { path: ':objectName/record/:recordId', reads: ['object', 'page'] },
   { path: ':objectName/record/:recordId/page/:pageName', reads: ['object', 'page'] },
   // DashboardView, ReportView, PageView: their own bucket and the objects
@@ -136,4 +139,28 @@ export function metadataReadsForAppRoute(
   ];
   const matches = matchRoutes(routes, `/${subPath.replace(/^\/+/, '')}`);
   return matches ? matches[matches.length - 1].route.reads : ALL_LAZY_METADATA_TYPES;
+}
+
+/** objectstack#41788 — the routes whose element is a record's page (`RecordDetailView`). */
+const RECORD_PAGE_ROUTES: readonly string[] = [':objectName/record/:recordId', ':objectName/record/:recordId/page/:pageName'];
+
+/**
+ * objectstack#41788 — the record the route at `subPath` (below
+ * `/apps/:appName`) opens as a page, or `undefined` on every other route.
+ * Matched against the same table as the reads, so a host route or a more
+ * specific static route is never taken for a record.
+ */
+export function recordPageRouteRecord(
+  subPath: string,
+  hostPaths: readonly string[] = [],
+): { objectName: string; recordId: string } | undefined {
+  const routes = [
+    ...APP_ROUTE_METADATA_READS,
+    ...hostPaths.map((path) => ({ path, reads: ALL_LAZY_METADATA_TYPES })),
+  ];
+  const matches = matchRoutes(routes, `/${subPath.replace(/^\/+/, '')}`);
+  const match = matches?.[matches.length - 1];
+  if (!match || !RECORD_PAGE_ROUTES.includes(match.route.path)) return undefined;
+  const { objectName, recordId } = match.params;
+  return objectName && recordId ? { objectName, recordId } : undefined;
 }

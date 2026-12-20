@@ -173,4 +173,26 @@ describe('planCustomizationPairInstall — the items of an exported pair', () =>
         if (plan.ok) return;
         expect(plan.problems).toEqual(['`positionExtensions[0]` has no name']);
     });
+
+    // [#41797, ADR-0168 D3.3] …and its `permission_extension` items travel as
+    // its `permissionExtensions`, but an app's permission set is adjusted only
+    // in Setup: a body carrying any is refused whole, naming each set, before
+    // anything is written (the save door would refuse each item).
+    it('refuses a body carrying permission extensions, naming each set and Setup', () => {
+        const entry = { extend: 'crm_sales_user', package: 'com.example.crm', objects: { crm_account: { allowExport: false } } };
+        const other = { extend: 'crm_member', package: 'com.example.crm', objects: { crm_case: { allowRead: false } } };
+        const plan = planCustomizationPairInstall(exportedPair({ permissionExtensions: [entry, other] }));
+        expect(plan.ok).toBe(false);
+        if (plan.ok) return;
+        expect(plan.problems).toHaveLength(1);
+        expect(plan.problems[0]).toContain("`permissionExtensions` carries adjustments of the app's permission sets ('crm_sales_user', 'crm_member')");
+        expect(plan.problems[0]).toContain('Setup → Permission sets');
+    });
+
+    it('CONTROL: an empty `permissionExtensions` carries nothing and installs the rest', () => {
+        const plan = planCustomizationPairInstall(exportedPair({ permissionExtensions: [] }));
+        expect(plan.ok, JSON.stringify(plan)).toBe(true);
+        if (!plan.ok) return;
+        expect(plan.items.filter((i) => i.type === 'permission_extension')).toEqual([]);
+    });
 });

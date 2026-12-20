@@ -23,6 +23,8 @@ import {
 import { entry as sequentialEntry } from '../migrations/entries/semantic/19.flow-sequential-branch-durable-pause-refused';
 import { entry as concurrentEntry } from '../migrations/entries/semantic/19.flow-concurrent-branch-durable-pause-refused';
 import { entry as questionMarkEntry } from '../migrations/entries/semantic/19.book-include-question-mark-refused';
+import { entry as widgetIdEntry } from '../migrations/entries/semantic/19.ui-dashboard-widget-duplicate-id-refused';
+import { DASHBOARD_WIDGET_DUPLICATE_ID_RULE_ID } from '../ui/duplicate-widget-ids';
 
 const screen = (id: string) => ({ id, type: 'screen', label: id, config: { fields: [{ name: 'note', label: 'Note', type: 'text' }] } });
 
@@ -55,10 +57,15 @@ const RULES = [
   ['concurrent (#38838)', 'unconditional', FLOW_CONCURRENT_PAUSE_RULE_ID, 'edges.2'],
 ] as const;
 
-describe('the at-rest-tolerated set is the three named rules, named by their D3 entries', () => {
-  it('holds exactly the sequential and the concurrent durable-pause rules and the book `include` pattern rule', () => {
+describe('the at-rest-tolerated set is the four named rules, named by their D3 entries', () => {
+  it('holds exactly the two durable-pause rules, the book `include` pattern rule and the dashboard widget-id rule', () => {
     expect([...AT_REST_TOLERATED_RULES].sort()).toEqual(
-      [BOOK_INCLUDE_QUESTION_MARK_RULE_ID, FLOW_CONCURRENT_PAUSE_RULE_ID, FLOW_SEQUENTIAL_PAUSE_RULE_ID].sort(),
+      [
+        BOOK_INCLUDE_QUESTION_MARK_RULE_ID,
+        DASHBOARD_WIDGET_DUPLICATE_ID_RULE_ID,
+        FLOW_CONCURRENT_PAUSE_RULE_ID,
+        FLOW_SEQUENTIAL_PAUSE_RULE_ID,
+      ].sort(),
     );
   });
 
@@ -66,6 +73,7 @@ describe('the at-rest-tolerated set is the three named rules, named by their D3 
     expect(FLOW_SEQUENTIAL_PAUSE_RULE_ID).toBe(sequentialEntry.id);
     expect(FLOW_CONCURRENT_PAUSE_RULE_ID).toBe(concurrentEntry.id);
     expect(BOOK_INCLUDE_QUESTION_MARK_RULE_ID).toBe(questionMarkEntry.id);
+    expect(DASHBOARD_WIDGET_DUPLICATE_ID_RULE_ID).toBe(widgetIdEntry.id);
   });
 });
 

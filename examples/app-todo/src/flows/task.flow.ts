@@ -50,7 +50,7 @@ export const TaskReminderFlow: Flow = {
 
   nodes: [
     // [#24067] No `objectName` on a schedule start node: the schedule binding
-    // carries no object (`AutomationEngine.deriveTriggerBinding` lifts
+    // carries no object (`ExtensionsModule#deriveTriggerBinding` lifts
     // `objectName` into the record-change binding only), so the key would be
     // stored and never read. The sweep names its object where it reads, on the
     // `get_record` step below.
@@ -300,7 +300,7 @@ export const TaskCompletionFlow: Flow = {
     // #6882 — this start node declared NEITHER of the two keys that arm a
     // record-change flow, so the flow was registered and never bound:
     //
-    //   • no `triggerType` at all. `AutomationEngine.resolveTriggerBinding`
+    //   • no `triggerType` at all. `ExtensionsModule#resolveTriggerBinding`
     //     claims a record-change flow only for a token starting with `record-`;
     //     with the key absent every later branch missed too (`timeRelative`,
     //     `config.schedule`, `flow.type === 'schedule'|'api'`) and the method

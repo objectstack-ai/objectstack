@@ -12,9 +12,12 @@
  * declaration shows, or enforces, something authorization does not.
  *
  * The scan reads every non-test source file of the packages that read the
- * security catalog, for the spellings a definition read takes
- * (`definition.permissionSets`, `definition?.permissionSets`,
- * `definition['permissionSets']`, `[POSITION_SETS_KEY]`). Each remaining hit is
+ * security catalog, and of the registry (`@objectstack/objectql`, whose
+ * caller-less reading names a set a position's difference adds, #42002), for
+ * the spellings a definition read takes (`definition.permissionSets`,
+ * `definition?.permissionSets`, `definition['permissionSets']`,
+ * `[POSITION_SETS_KEY]`) and the same spellings off a `position`
+ * (`position.permissionSets`, `position?.permissionSets`). Each remaining hit is
  * listed below with the reason it is not a grant reading; a new hit reddens
  * here until it reads through the function or is listed with its reason.
  */
@@ -31,10 +34,11 @@ const CORE_SRC = resolve(HERE, '../../../core/src');
 const REST_SRC = resolve(HERE, '../../../rest/src');
 const RUNTIME_SRC = resolve(HERE, '../../../runtime/src');
 const METADATA_PROTOCOL_SRC = resolve(HERE, '../../../metadata-protocol/src');
+const OBJECTQL_SRC = resolve(HERE, '../../../objectql/src');
 const PLUGINS = resolve(HERE, '../..');
-const ROOTS = [CORE_SRC, REST_SRC, RUNTIME_SRC, METADATA_PROTOCOL_SRC, PLUGINS];
+const ROOTS = [CORE_SRC, REST_SRC, RUNTIME_SRC, METADATA_PROTOCOL_SRC, OBJECTQL_SRC, PLUGINS];
 
-const DEFINITION_READ = /definition\??\.permissionSets\b|definition\??\[\s*['"]permissionSets['"]\s*\]|\[POSITION_SETS_KEY\]/;
+const DEFINITION_READ = /(?:definition|position)\??\.permissionSets\b|(?:definition|position)\??\[\s*['"]permissionSets['"]\s*\]|\[POSITION_SETS_KEY\]/;
 
 /** Each remaining reader, and why it is not a reading of what a position grants. */
 const NOT_A_GRANT_READING: Record<string, string> = {
@@ -85,5 +89,7 @@ describe('ADR-0168 R1 — a position\'s granted sets are read through positionGr
   it('the scan sees the readers it must (positive control)', () => {
     expect(found.has('packages/core/src/security/position-granted-sets.ts')).toBe(true);
     expect(DEFINITION_READ.test('const bound = entry.definition?.permissionSets;')).toBe(true);
+    expect(DEFINITION_READ.test('if (Array.isArray(position.permissionSets)) anchors.add(position.name);')).toBe(true);
+    expect(ROOTS).toContain(OBJECTQL_SRC);
   });
 });

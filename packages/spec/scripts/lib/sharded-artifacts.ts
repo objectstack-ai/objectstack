@@ -679,6 +679,58 @@ function prefetchMissingBlobs(git: GitRun, rev: string, dirName: string): string
   );
 }
 
+/** Whether a commit is readable here, and when it is not, why the fetch did not make it so. */
+export type CommitPresence = { present: true } | { present: false; why: string };
+
+/**
+ * Make one commit READABLE in this checkout, fetching it when the tree does not
+ * hold it yet (#5235, factored out for #6452's second caller; it lives here,
+ * beside the blob prefetch, so its retry can be tested without spawning the
+ * generator).
+ *
+ * `--depth=1` is the whole point rather than a compromise: the commit is wanted
+ * for its TREE — the shards under it — never for a walk, and every consumer
+ * already treats a truncated walk as "no answer" rather than as a verdict. A
+ * deeper fetch would be a bounded workaround for the truncation instead of a read
+ * of the one commit the gate names, which #6452 rejected in as many words ("把
+ * 「永远走不通」换成「偶尔走不通」,更难诊断").
+ *
+ * A fetch the runner killed at its time limit is tried again, up to
+ * `BLOB_PREFETCH_ATTEMPTS` times: the remedy `prefetchMissingBlobs` above and
+ * `fetch-history.sh` apply, for the same stall (a shallow merge-queue shard ran
+ * into the limit once, untried a second time, while its three siblings fetched
+ * the same commit in seconds). A fetch git ANSWERED — the remote refused, or no
+ * remote — is not retried: asking again gets the same answer.
+ *
+ * Not present means neither the checkout nor the remote produced it: an offline
+ * container, a rev nothing upstream advertises, or a remote that stalled on every
+ * attempt. `why` says which, in `describeGitFailure`'s words, so the caller's
+ * message can name a timeout as one. Callers decide what absence costs them;
+ * none of them may treat it as a pass.
+ */
+export function ensureCommitPresent(git: GitRun, rev: string): CommitPresence {
+  const readable = (): boolean => git('cat-file', '-e', `${rev}^{commit}`).status === 0;
+  if (readable()) return { present: true };
+  // Shallow checkout (CI's typecheck and dogfood jobs): ask the remote for that one commit.
+  let fetch: GitRunResult | undefined;
+  for (let attempt = 1; attempt <= BLOB_PREFETCH_ATTEMPTS; attempt++) {
+    fetch = git('fetch', '--quiet', '--depth=1', 'origin', rev);
+    if (!gitTimedOut(fetch)) break;
+  }
+  if (readable()) return { present: true };
+  const last = fetch!;
+  if (gitTimedOut(last)) {
+    return {
+      present: false,
+      why: `the fetch timed out on all ${BLOB_PREFETCH_ATTEMPTS} attempts: ${describeGitFailure(last)}`,
+    };
+  }
+  if (last.status === 0) {
+    return { present: false, why: 'the fetch exited 0, yet the commit is still not readable here' };
+  }
+  return { present: false, why: describeGitFailure(last) };
+}
+
 /** Which layout a historical revision turned out to carry. */
 export type BaselineLayout = 'sharded' | 'legacy';
 

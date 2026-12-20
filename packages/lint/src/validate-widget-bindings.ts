@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { packageResolutionClosure, type PackageClosureRegistry } from '@objectstack/metadata-core';
-import { isIncoherentAggregate } from '@objectstack/spec/data';
+import { CALENDAR_DATE_TYPES, INSTANT_TYPES, isIncoherentAggregate } from '@objectstack/spec/data';
 import { ChartTypeSchema } from '@objectstack/spec/ui';
 
 import { walkFilterFieldKeys } from './filter-walk.js';
@@ -65,7 +65,15 @@ import type { UserTextParams } from './finding-user-text.js';
  *   field (`account.signed_at`) is walked hop by hop rather than skipped, and a
  *   bare name is judged against the object's OWN injected columns rather than
  *   the object-independent `SYSTEM_FIELDS` union — see "What #14275 closed"
- *   below for why each half was a hole rather than a nicety.
+ *   below for why each half was a hole rather than a nicety. The same id
+ *   refuses a DATE filter (the built-in `dateRange`, or a `globalFilters` entry
+ *   of `type: 'date'`) whose effective field resolves to a column of a declared
+ *   type other than date or datetime: the runtime compares it against a window
+ *   of ISO dates, so a field holding no date (select, number, relationship, …)
+ *   matches no row and the widget reads zero with no error, and a `text` field
+ *   holding ISO date text counts right only by its text order, so it is
+ *   refused too and re-typed to `date`. Judged only on a declared type; date
+ *   and datetime pass.
  * - `dashboard-filter-field-not-included` (#14275) — the effective field
  *   RESOLVES, but its relationship prefix is not declared in the bound
  *   dataset's `include`, so ADR-0021 compiles no join for it and the column is
@@ -673,6 +681,27 @@ interface DashFilterDef {
   targetWidgets?: string[];
   /** The filter's user-sentence name: its plain-string `label`, else {@link name} ({@link userTextName}). */
   shown: string;
+  /**
+   * The filter compares its field against a date window: the built-in
+   * `dateRange`, or a `globalFilters` entry of `type: 'date'`. Both lower to
+   * `{ $gte, $lte }` over ISO dates at the runtime (objectui
+   * `buildFilterCondition`), so the field must hold a date
+   * ({@link isDateFilterFieldType}).
+   */
+  date: boolean;
+}
+
+/**
+ * The field types a date filter can be bound to: a calendar day or an instant
+ * (ADR-0053), read from the spec's own value classes rather than a local list.
+ * Any other declared type is compared against ISO dates as whatever it holds:
+ * a select, number or relationship column matches no row (the widget answers
+ * zero with no error), and a `text` column matches by text order, right only
+ * while every value is fixed-width ISO date text. `time` is a wall-clock
+ * value, not a date, so it is not one of them.
+ */
+function isDateFilterFieldType(type: string): boolean {
+  return CALENDAR_DATE_TYPES.has(type) || INSTANT_TYPES.has(type);
 }
 
 /**
@@ -700,7 +729,7 @@ function dashboardFilterDefs(dash: AnyRec): DashFilterDef[] {
   if (dateRange && typeof dateRange === 'object') {
     const declared = (dateRange as AnyRec).field;
     const field = typeof declared === 'string' && declared ? declared : DATE_RANGE_DEFAULT_FIELD;
-    byName.set(DATE_RANGE_FILTER_NAME, { name: DATE_RANGE_FILTER_NAME, field, shown: DATE_RANGE_FILTER_NAME });
+    byName.set(DATE_RANGE_FILTER_NAME, { name: DATE_RANGE_FILTER_NAME, field, shown: DATE_RANGE_FILTER_NAME, date: true });
   }
 
   for (const f of recordsOf(dash.globalFilters)) {
@@ -709,7 +738,7 @@ function dashboardFilterDefs(dash: AnyRec): DashFilterDef[] {
     const targetWidgets = Array.isArray(f.targetWidgets)
       ? f.targetWidgets.filter((w): w is string => typeof w === 'string')
       : undefined;
-    byName.set(name, { name, field: f.field, targetWidgets, shown: userTextName(f.label, name) });
+    byName.set(name, { name, field: f.field, targetWidgets, shown: userTextName(f.label, name), date: f.type === 'date' });
   }
 
   return [...byName.values()];
@@ -1501,7 +1530,41 @@ export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
               continue;
             }
 
-            // [#14275] The field RESOLVES. Second clause: a dotted path is only
+            // The field RESOLVES. A date filter (the built-in `dateRange`, or a
+            // `globalFilters` entry of `type: 'date'`) compares it against a
+            // date window, so a leaf whose declared type holds no date (a select,
+            // number or relationship column) matches no row and the widget
+            // reads zero with no error; a `text` leaf holding ISO date text
+            // counts by text order, and is refused on its declared type all
+            // the same (re-type it to `date`). Same rule id: the binding names a field
+            // the filter cannot use, and the fix is the same edit (point the
+            // binding elsewhere, or opt out). A leaf of no declared type is not
+            // judged.
+            const leafType = verdict.meta?.type;
+            if (def.date && leafType !== undefined && !isDateFilterFieldType(leafType)) {
+              push({
+                severity: 'error',
+                rule: DASHBOARD_FILTER_FIELD_UNKNOWN,
+                message:
+                  `${provenance}\`${field}\` is a \`${leafType}\` field: ` +
+                  (leafType === 'text'
+                    ? `a date filter needs a date or datetime field, and matches ISO date text only by text order`
+                    : `a date filter matches no row on it, so the widget reads zero`),
+                hint:
+                  leafType === 'text'
+                    ? `Re-type \`${field}\` to date if it holds ISO date text, point ` +
+                      `filterBindings: { ${def.name}: '<field>' } at a date field, or opt out with ` +
+                      `filterBindings: { ${def.name}: false }.`
+                    : eff.explicit
+                      ? `Point filterBindings: { ${def.name}: '<field>' } at a date or datetime field of ` +
+                        `\`${datasetObject}\`, or opt out with filterBindings: { ${def.name}: false }.`
+                      : `Set filterBindings: { ${def.name}: false } on this widget to opt out, or re-target ` +
+                        `to a date or datetime field with filterBindings: { ${def.name}: '<field>' }.`,
+              });
+              continue;
+            }
+
+            // [#14275] Second clause: a dotted path is only
             // in this query's reach if its relationship prefix is declared —
             // `assertDeclared` never sees a `runtimeFilter`, so there is no
             // runtime door in front of this one either.

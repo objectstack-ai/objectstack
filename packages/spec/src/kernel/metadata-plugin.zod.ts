@@ -170,6 +170,7 @@ export const MetadataTypeSchema = lazySchema(() => z.enum([
   'permission',  // Permission sets (PermissionSetSchema)
   'position',    // Positions — flat capability-distribution groups (ADR-0090 D3)
   'position_extension', // Sets a customer adds to or removes from an app's position, in the app's paired `.custom` package (PositionExtensionSchema; ADR-0168 D3.2)
+  'permission_extension', // The cells a customer changed on an app's permission set, in the app's paired `.custom` package (PermissionExtensionSchema; ADR-0168 D3.3)
   // [#5961] `capability` was ENFORCED BUT UNDECLARED — the same mirror of
   // `declared ≠ enforced` that #5271 closed for `api`. `PLURAL_TO_SINGULAR`
   // has mapped `capabilities` → `capability` since #5870, `AppPlugin`
@@ -560,6 +561,7 @@ export const MetadataValidationResultSchema = lazySchema(() => z.object({
   warnings: z.array(z.object({
     path: z.string().describe('JSON path to the field'),
     message: z.string().describe('Warning description'),
+    code: z.string().optional().describe('Warning code'),
   })).optional().describe('Validation warnings'),
 }));
 
@@ -1305,6 +1307,19 @@ export const DEFAULT_METADATA_TYPE_REGISTRY: MetadataTypeRegistryEntryParsed[] =
   // overlay-closed (an extension is its own item, never an overlay of one).
   // Loaded after the positions it adjusts.
   { type: 'position_extension', label: 'Position Extension', description: 'Permission sets a customer adds to or removes from an installed app\'s position', filePatterns: ['**/*.position-extension.ts'], supportsOverlay: false, allowEnvironmentOverlay: false, allowRuntimeCreate: true, supportsVersioning: true, executionPinned: false, loadOrder: 16, domain: 'security' },
+  // [ADR-0168 D3.3] `permission_extension`: the customer's difference on an
+  // installed app's permission set — only the cells the customer changed —
+  // the twin of `position_extension` for the set's content. A stored item of
+  // the app's paired `.custom` package, one per set, filed under the set's
+  // name; its body is `PermissionExtensionSchema` (`extend`, `package`,
+  // `basedOn`, the sparse cells, no `name`), judged by the item doors
+  // (`protocol-permission-extension-item.ts`) and composed at the security
+  // catalog read. A code `.custom` package may declare `permissionExtensions`
+  // too, which `registerApp` registers as items of this type.
+  // Runtime-creatable (that is how a customer writes one), versioned (each
+  // save leaves history), overlay-closed (an extension is its own item, never
+  // an overlay of one). Loaded after the sets it adjusts.
+  { type: 'permission_extension', label: 'Permission Set Extension', description: 'The cells a customer changed on an installed app\'s permission set', filePatterns: ['**/*.permission-extension.ts'], supportsOverlay: false, allowEnvironmentOverlay: false, allowRuntimeCreate: true, supportsVersioning: true, executionPinned: false, loadOrder: 16, domain: 'security' },
   // [#5961] Package-declared authorization capabilities (ADR-0066 D1).
   //
   // RUNTIME-CREATABLE, OVERLAY-CLOSED (#35157). ADR-0066 D1 says a package

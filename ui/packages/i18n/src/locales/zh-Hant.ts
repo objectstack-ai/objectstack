@@ -44,6 +44,20 @@ const zhHant = {
       manage_sharing: '管理共享',
       view_all_audit_log: '檢視全部審計日誌',
     },
+    description: {
+      manage_users: '在整個平台建立、編輯和停用使用者。',
+      manage_org_users: '管理呼叫者所在組織內的成員。',
+      manage_metadata: '編寫並發布物件、檢視、流程及其他中繼資料。',
+      manage_platform_settings: '配置平台全域設定(郵件、儲存、AI、許可等)以及僅平台可用的 Setup 頁面。',
+      setup_access: '進入 Setup 應用。',
+      setup_write: '儲存租戶及 Setup 設定頁面的更改。',
+      studio_access: '進入應用搭建的中繼資料設計介面。',
+      manage_sharing: '管理記錄共享:編寫並評估共享規則,並管理自己記錄以外的單條記錄共享。',
+      view_all_audit_log: '越過父記錄讀取門禁,讀取持有人的審計日誌授權與行範圍所及的每一行合規審計記錄(sys_audit_log):包括已刪除記錄、已結束會話以及持有人無法開啟的記錄的相關行。在組織隔離下,組織讀者的行範圍是有關其組織的行(tenant_id);平台管理員可讀取每一行,包括部署級行。在單租戶模式下同樣如此:雖不強制隔離,部署級行(無 tenant_id)仍只提供給平台管理員。欄位級安全仍會收窄每行的變更前後快照。',
+      manage_mailboxes: '管理收件郵箱:讀取郵箱目錄,並越過郵件讀取門禁,讀取持有人所在組織內每封映像收件及其記錄關聯,包括未關聯池(沒有匹配到任何記錄的郵件)。沒有此能力時,一封郵件只提供給其郵箱的所有者,以及能讀取其關聯記錄的呼叫者。',
+      manage_connector_connections: '連線、重新連線和撤銷持有人所在組織對某個 OAuth2 聯結器實例的連線,並讀取其狀態。連線授權平台代表組織呼叫供應商;持有人永遠看不到任何令牌。',
+      manage_knowledge_sources: '建立、修改和刪除知識源,需同時持有“管理中繼資料”。知識源會把它列出的欄位、它選中的每條記錄傳送給嵌入服務商,並啟動一次可能計費的索引構建。',
+    },
   },
   lookup: {
     recentlyUsed: '最近使用',
@@ -1828,6 +1842,8 @@ const zhHant = {
     // Activity feed actors
     systemActor: '系統',
     impersonatedActor: '{{admin}} 代{{user}}操作',
+    agentActor: 'AI 員工 {{agent}}（以 {{user}} 身份）',
+    agentRun: '執行 {{run}}',
     unknownUser: '未知使用者',
     // Record meta footer (audit provenance)。createdBy/updatedBy 後面跟的是
     // 操作者("建立人 Dev Admin · 5 分鐘前");created/updated 是無操作者時的
@@ -4604,6 +4620,9 @@ const zhHant = {
         position_extension: '職位擴充 {{count}}',
         position_extension_one: '職位擴充 {{count}}',
         position_extension_other: '職位擴充 {{count}}',
+        permission_extension: '權限集擴充 {{count}}',
+        permission_extension_one: '權限集擴充 {{count}}',
+        permission_extension_other: '權限集擴充 {{count}}',
         capability: '能力 {{count}}',
         capability_one: '能力 {{count}}',
         capability_other: '能力 {{count}}',
@@ -4728,6 +4747,7 @@ const zhHant = {
       parentPurged: '無法恢復：它所屬的{{parent}}記錄已被永久刪除。',
       packageUninstalled: '無法恢復：提供「{{object}}」的軟體包已被解除安裝。',
       parentInRecycleBin: '暫時無法恢復：它所屬的{{parent}}記錄也在回收站中。請先恢復那條記錄。',
+      approvalCancelled: '無法恢復：要恢復的內容中有一條{{object}}記錄是在審批進行中被刪除的，那次審批已隨之取消。請重新建立這條{{object}}記錄並提交審批。',
       notFound: '這條記錄已不在回收站中，可能已被清除。',
       permissionDenied: '您沒有恢復這條記錄的權限。',
       notAvailable: '此部署未啟用回收站。',

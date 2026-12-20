@@ -262,6 +262,18 @@ export interface PositionExtensionFinding {
   reason: string;
 }
 
+/** [ADR-0168 D3.3, D4.7] One `permission_extension` row that is not served as the customer's difference. */
+export interface PermissionSetExtensionFinding {
+  /** The permission set the row is filed under. */
+  permissionSet: string;
+  /** `unreadable`: the set grants nothing; `skipped`: not the pair's difference; `orphan`: the app ships no such set. */
+  status: 'unreadable' | 'skipped' | 'orphan';
+  /** The package that wrote the row (`null`: none). */
+  packageId: string | null;
+  /** What the read said. */
+  reason: string;
+}
+
 /** [ADR-0150 D3] One permission-set name a position cannot resolve, and why: every candidate named, none picked. */
 export interface PositionSetRefusal {
   permissionSet: string;
@@ -291,6 +303,13 @@ export interface CatalogReferenceReport {
    * target. Absent when none.
    */
   positionExtensions?: PositionExtensionFinding[];
+  /**
+   * [ADR-0168 D3.3, D4.7] `permission_extension` rows not served as the
+   * customer's difference: the pair's row that cannot be read or composed
+   * (the set grants NOTHING until it is repaired or deleted), rows skipped,
+   * and rows naming a set the app no longer ships. Absent when none.
+   */
+  permissionExtensions?: PermissionSetExtensionFinding[];
   /** [ADR-0150 D3, ruling 2026-12-11] Names resolved with no package that two or more packages hold — absent when none. */
   callerlessDoubleHolders?: CallerlessPermissionSetDoubleHolder[];
   /** The objects this composition does not provision; their part of the report was not read. */
@@ -632,6 +651,23 @@ export async function collectCatalogReferences(
       });
     }
     if (extensionFindings.length > 0) report.positionExtensions = extensionFindings;
+    // [ADR-0168 D4.7] Named by the catalog's own composer — the one reader of
+    // the rows — never re-derived here.
+    let setFindings: ReturnType<NonNullable<SecurityCatalogReader['permissionExtensionFindings']>> = [];
+    try {
+      setFindings = deps.catalog.permissionExtensionFindings?.() ?? [];
+    } catch (e) {
+      throw new ReportStop('catalog-unreadable', 'the security catalog', e);
+    }
+    const served = setFindings.filter((f) => f.status !== 'adjusted');
+    if (served.length > 0) {
+      report.permissionExtensions = served.map((f) => ({
+        permissionSet: f.permissionSet,
+        status: f.status as PermissionSetExtensionFinding['status'],
+        packageId: f.packageId,
+        reason: f.reason ?? '',
+      }));
+    }
   } catch (e) {
     if (!(e instanceof ReportStop)) throw e;
     report.stopped = e.stop;
@@ -640,6 +676,7 @@ export async function collectCatalogReferences(
     report.organizations = [];
     report.positions = [];
     delete report.positionExtensions;
+    delete report.permissionExtensions;
     return report;
   }
 
@@ -832,6 +869,24 @@ function logReport(report: CatalogReferenceReport, logger?: CatalogReferenceRepo
     );
   }
 
+  const setFindings = report.permissionExtensions ?? [];
+  if (setFindings.length > 0) {
+    logError(
+      logger,
+      `[security] ${setFindings.length} permission set adjustment(s) (\`permission_extension\`) are not served as the ` +
+        "customer's difference. An unreadable row of an app's paired `.custom` package makes that permission set " +
+        "grant NOTHING — not the app's cells either — until the row is repaired or deleted (ADR-0168 D4.7); who " +
+        'holds the set is unchanged. A skipped row was written by another package or aims at a set no adjustment ' +
+        'may target; an orphan row names a set the app no longer ships; both change nothing. Fix: correct or ' +
+        'delete each row in Setup, or delete it from the package that wrote it.',
+      {
+        count: setFindings.length,
+        permissionSets: [...new Set(setFindings.filter((f) => f.status === 'unreadable').map((f) => f.permissionSet))].sort(),
+        permissionExtensions: listed(setFindings.map((f) => ({ ...f }))),
+      },
+    );
+  }
+
   const doubles = report.callerlessDoubleHolders ?? [];
   if (doubles.length > 0) {
     logError(
@@ -851,7 +906,7 @@ function logReport(report: CatalogReferenceReport, logger?: CatalogReferenceRepo
   }
 
   const clean = report.organizations.length === 0 && report.positions.length === 0 && doubles.length === 0
-    && extensionFindings.length === 0;
+    && extensionFindings.length === 0 && setFindings.length === 0;
   // A composition with neither object has no assignment or grant to report on.
   if (clean && report.absent.length < 2) {
     logger?.info?.(

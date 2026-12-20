@@ -1884,6 +1884,18 @@ export const ExpenseSignoffFlow = defineFlow({
         behavior: 'per_group',
         minApprovals: 1,
         lockRecord: true,
+        // [#35067] Segregation of duties: nobody signs off their own expenses.
+        // The submitter is taken off the slate at open, and their own approve
+        // is refused 403 even through the admin override (approval.zod.ts
+        // `excludeSubmitter`; default off, so every other showcase approval
+        // still allows self-approval by design). The seeded demo still works:
+        // EXP-2001 is submitted by Mei Phone, who holds no approver position,
+        // so the admin (manager) and Ada (finance) decide it as before. When
+        // the dev admin submits a report themselves, the manager group, whose
+        // only holder they are, drops off the slate and Ada alone decides it;
+        // the request never passes on its own. No `onEmptyApprovers: 'auto_approve'`
+        // here: the spec refuses it beside this key (#25635).
+        excludeSubmitter: true,
       },
     },
     {

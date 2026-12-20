@@ -20,6 +20,7 @@ import {
   deriveInlineGridColumns,
   deriveInlineGridSortField,
   deriveInlineRowFormFields,
+  fieldGroupsPlaceRelationship,
 } from '@objectstack/spec/browser-safe';
 import type { Field as SpecField } from '@objectstack/spec/data';
 import { summaryDeclaresCurrency, type BooleanValueLabel, type GridColumn } from '@object-ui/fields';
@@ -720,6 +721,30 @@ function declaredAmountField(
   return typeof declared === 'string' && declared.length > 0 ? declared : undefined;
 }
 
+/**
+ * The placing group's own grid keys (objectstack#41414, ruling 7732150933
+ * Q4/Q5): the first of the PARENT's field groups that places `child.field`
+ * (`fieldGroupsPlaceRelationship`: a bare child name names every FK of that
+ * child, `object.field` one), read as {@link deriveDetail}'s overrides. Only a
+ * declared value is returned; a key the group leaves out is absent, so the
+ * FK's `inlineEdit` / `inlineAmountField` still answer for it.
+ */
+export function placingGroupOverrides(
+  parentFieldGroups: unknown,
+  childObject: string,
+  relationshipField: string,
+): { inlineEdit?: InlineMode; amountField?: string } {
+  if (!Array.isArray(parentFieldGroups)) return {};
+  const group = parentFieldGroups.find((g) => fieldGroupsPlaceRelationship([g], childObject, relationshipField)) as
+    | { inlineEdit?: unknown; amountField?: unknown }
+    | undefined;
+  if (!group) return {};
+  return {
+    ...(group.inlineEdit === 'grid' || group.inlineEdit === 'form' ? { inlineEdit: group.inlineEdit } : {}),
+    ...(typeof group.amountField === 'string' && group.amountField.length > 0 ? { amountField: group.amountField } : {}),
+  };
+}
+
 export interface DerivedDetail {
   childObject: string;
   relationshipField: string;
@@ -730,7 +755,8 @@ export interface DerivedDetail {
   mode: InlineMode;
   /**
    * The child column summed for the running total: the caller's `amountField`
-   * (a page `subforms[].amountField`), else the FK's declared
+   * (a page `subforms[].amountField`, or the placing group's `amountField`,
+   * {@link placingGroupOverrides}), else the FK's declared
    * `inlineAmountField` ({@link declaredAmountField}). Absent = no total.
    */
   amountField?: string;

@@ -228,12 +228,22 @@ export interface BuildPageOptions {
    * - `objectName` and `relationshipField` are required.
    * - `title` overrides the default child-object label.
    * - `columns` / `limit` / `icon` / `sort` are forwarded to the renderer.
+   * - `tableColumns` (objectstack#41414) replaces `columns` on the list's
+   *   BODY TABLE only (the overview's and a field tab's); its tab keeps
+   *   `columns`.
    */
   related?: Array<{
     title?: string;
     objectName: string;
     relationshipField: string;
     columns?: any[];
+    /**
+     * objectstack#41414 — the body table's own columns, from the placing field
+     * group's `tableColumns` (ruling 7732150933 Q4: a group-placed table reads
+     * the group's columns, a tab reads the `relatedLists` entry's). Absent: the
+     * body table reads `columns`, as its tab does.
+     */
+    tableColumns?: any[];
     limit?: number;
     icon?: string;
     /**
@@ -1180,6 +1190,11 @@ function synthTabs(
       // badge and the rows asking one question.
       ...(rel.filter ? { filter: rel.filter } : {}),
     });
+  // objectstack#41414 — a body table (the overview's, or a field tab's) reads
+  // the placing group's `tableColumns` where the host supplied them; the
+  // list's tab keeps `columns`.
+  const asBodyTable = (rel: NonNullable<BuildPageOptions['related']>[number]) =>
+    Array.isArray(rel.tableColumns) && rel.tableColumns.length > 0 ? { ...rel, columns: rel.tableColumns } : rel;
   // objectstack#27055, Target 8 — a list that is the record's own body
   // (`isBody`, else `isPrimary`) is a table section of the Details tab, after
   // the record's own open field sections (objectstack#35742); every
@@ -1224,7 +1239,7 @@ function synthTabs(
   }
   const bodies = related
     .filter((rel) => isBody(rel) && !inFieldTab.has(rel))
-    .map((rel) => relatedNode(rel, BODY_TABLE_PAGE_SIZE));
+    .map((rel) => relatedNode(asBodyTable(rel), BODY_TABLE_PAGE_SIZE));
   // objectstack#35889 (item 4) — a body table a field group of this object
   // MAKES one (`keepsTab`, set by the host for a list a group names) keeps
   // its tab too, with its count: the group adds it to the overview, it does
@@ -1271,7 +1286,7 @@ function synthTabs(
         continue;
       }
       closeRun();
-      for (const rel of tablesOfSlot.get(slot) ?? []) children.push(relatedNode(rel, BODY_TABLE_PAGE_SIZE));
+      for (const rel of tablesOfSlot.get(slot) ?? []) children.push(relatedNode(asBodyTable(rel), BODY_TABLE_PAGE_SIZE));
     }
     closeRun();
     if (children.length === 0) continue;

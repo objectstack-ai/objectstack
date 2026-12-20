@@ -1188,7 +1188,7 @@
       "title": "A non-admin reaches the full Approvals Inbox from the workbench's Approvals entry",
       "since": "v17",
       "status": "active",
-      "revision": 12,
+      "revision": 13,
       "priority": "P0",
       "surface": "browser",
       "personas": ["a NON-ADMIN business user who is a pending approver and has no Setup access"],
@@ -1250,7 +1250,7 @@
         {
           "clause": "zh-CN wording is consistent: the nav entry reads 审批 (the destination) and the inbox's tab / status vocabulary reads 待我审批 / 待审批",
           "oracle": "screenshot",
-          "verify": "set the console language to 简体中文 through the avatar (user) menu's Preferences › Language row — not a top-bar globe (ui/packages/app-shell/src/layout/AppHeader.tsx). The picker offers the platform locale table's tags (packages/spec/src/system/platform-locales.ts: zh-Hans, labelled 简体中文) and stores the user locale as zh-Hans; the showcase's own zh-CN (objectstack.config.ts supportedLocales) resolves to that tag, so there is no 中文（中国） or zh-CN entry — and screenshot the nav entry and the inbox; nav label 审批, tab 待我审批, status badge 待审批",
+          "verify": "set the console language to 简体中文 through the avatar (user) menu's Language row, which opens a language dialog (ui/packages/app-shell/src/layout/AccountMenu.tsx, LanguageDialog) — there is no Preferences › Language submenu (QA runs #41870 and #41871, at ce0c0e20) and no top-bar globe (ui/packages/app-shell/src/layout/AppHeader.tsx). The dialog offers the platform locale table's tags (packages/spec/src/system/platform-locales.ts: zh-Hans, labelled 简体中文) and stores the user locale as zh-Hans; the showcase's own zh-CN (objectstack.config.ts supportedLocales) resolves to that tag, so there is no 中文（中国） or zh-CN entry — and screenshot the nav entry and the inbox; nav label 审批, tab 待我审批, status badge 待审批",
           "evidence": "zh screenshots of nav + inbox"
         }
       ],
@@ -1308,7 +1308,8 @@
         { "revision": 9, "date": "2026-11-08", "change": "The invite step presents the invitation: under invite_only a self-serve sign-up is admitted only by the invitation it presents, so the sign-up sends the id invite-member answered as invitationId beside the email, and the address alone answers 403 SELF_REGISTRATION_CLOSED. Prose only; no clause changed" },
         { "revision": 10, "date": "2026-11-14", "change": "steps[2] and acceptance[3], [4], [6] (verify) re-pointed (stale spec, card #33332; QA run #32953 R1 record comment 6840055541 and body checklist-accuracy notes, #33087 comment 6850382730). Since objectstack#32667 a request opens under the app that owns its record (objectHostAppSegment, read by ApprovalsInboxPage's requestPagePath): an invoice sign-off opens under com.example.showcase, not the inbox's com.objectstack.account, so acceptance[3] and [4] name that app. acceptance[6]'s picker entry is 简体中文 stored as zh-Hans (the platform locale table), not 中文（中国） zh-CN. steps[2] says the single-app persona lands in Showcase after sign-in, not on /home (RootLandingRedirect rule 2). The record-link clause acceptance[5] is unchanged: recordHref keeps the inbox's own app. No clause changed. Read from source at base fca5f89c", "ref": "#33332" },
         { "revision": 11, "date": "2026-11-29", "change": "acceptance[3].verify re-pointed, and acceptance[4].verify's cross-reference to it (stale text, card #38426; QA run #38417, at ff69bcab, its clause-3 note). Since objectstack#35412 a queue row opens in the app the inbox is mounted in (ApprovalsInboxPage.tsx openRequest), so from the account app an invoice sign-off opens under com.objectstack.account, not com.example.showcase; only an inbox with no app segment, and the ?request= deep link of acceptance[4], go to the record's host app (objectHostAppSegment, objectstack#32667). No clause changed: the decision still has to render and move the request. Read from source at base 0c1b2ffe; no product change", "ref": "#38426" },
-        { "revision": 12, "date": "2026-12-08", "change": "Re-hosted on the workbench (objectstack#39886): the Account app's Approvals entry is removed so the inbox has one menu home, the workbench's Approvals entry (nav_workbench_approvals, /_console/apps/com.objectstack.workbench/component/approvals/inbox). title, steps[2] (landing and the meta/app read), steps[3] (reach it from the app switcher, not the avatar menu), acceptance[2], [3], [5] and [6] (segments com.objectstack.workbench / workbench; zh nav label 审批, the destination, while the tab keeps 待我审批), negative[1] plus a new negative[2] (no Account Approvals entry), and source re-pointed (workbench.app.ts; approvals-nav-entry.test.ts, renamed from account-approvals-nav.test.ts). The id keeps its historical slug so run records stay attached", "ref": "#39886" }
+        { "revision": 12, "date": "2026-12-08", "change": "Re-hosted on the workbench (objectstack#39886): the Account app's Approvals entry is removed so the inbox has one menu home, the workbench's Approvals entry (nav_workbench_approvals, /_console/apps/com.objectstack.workbench/component/approvals/inbox). title, steps[2] (landing and the meta/app read), steps[3] (reach it from the app switcher, not the avatar menu), acceptance[2], [3], [5] and [6] (segments com.objectstack.workbench / workbench; zh nav label 审批, the destination, while the tab keeps 待我审批), negative[1] plus a new negative[2] (no Account Approvals entry), and source re-pointed (workbench.app.ts; approvals-nav-entry.test.ts, renamed from account-approvals-nav.test.ts). The id keeps its historical slug so run records stay attached", "ref": "#39886" },
+        { "revision": 13, "date": "2026-12-19", "change": "acceptance[6].verify: the avatar menu has a direct Language row that opens a dialog, not a Preferences › Language submenu. QA runs #41870 and #41871, at ce0c0e20; re-read against main at 4cbf301e (AccountMenu.tsx). Parked on #41775 by comment 7828266788", "ref": "#41775" }
       ]
     },
     {
@@ -2087,6 +2088,81 @@
           "date": "2026-11-15",
           "change": "acceptance[0].verify names `--reporter=tree`, the reporter that prints the one line per pin file this is scored on: in a runner's non-TTY shell vitest's default reporter prints the run's totals only (RUNNER.md's environment facts; QA run #33784's note 10, comment 6893243542). No clause or threshold changed. Card #33969",
           "ref": "#34068"
+        }
+      ]
+    },
+    {
+      "id": "approvals.exclude-submitter-self-approval",
+      "title": "A step that declares excludeSubmitter refuses the submitter's own approval, and a step that does not allows it",
+      "since": "v19",
+      "status": "active",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "api",
+      "personas": [
+        "the dev admin (admin@objectos.ai): submitter of a fresh expense report, sole holder of showcase_manager, and an override actor",
+        "Ada Auditor (demo), auditor.demo@example.com, password from demo-personas.ts: the finance group's holder (showcase_auditor)"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a stock boot: seed-approval-demo.ts gives the admin showcase_manager and Ada showcase_auditor, the two groups of showcase_expense_signoff, whose dual_signoff node declares excludeSubmitter: true (examples/app-showcase/src/automation/flows/index.ts ExpenseSignoffFlow)",
+          "a FRESH report the admin submits: create a draft showcase_expense_report, add one showcase_expense_line (merchant and amount required) totalling under 5000 so showcase_committee_quorum does not also open on it, then PATCH the report's status to submitted. The seeded EXP-2001 is Mei Phone's, so it cannot show the exclusion",
+          "for the contrast leg, the seeded invoice request of showcase_invoice_signoff, submitted by the admin; that node does not declare the key"
+        ]
+      },
+      "steps": [
+        "as the admin, create and submit the fresh expense report (fixtures.requires[1]); GET /api/v1/approvals/requests?object=showcase_expense_report&recordId=<the report id> and note the pending request on it",
+        "GET /api/v1/approvals/requests/:id and record status, submitter_id and pending_approvers",
+        "as the admin, POST /api/v1/approvals/requests/:id/approve; then re-read the request",
+        "sign in as Ada and POST /api/v1/approvals/requests/:id/approve; re-read the request and the report",
+        "contrast: as the admin, approve the seeded invoice request their own submission opened, and re-read it"
+      ],
+      "acceptance": [
+        {
+          "clause": "the declared step takes the submitter off the slate and never passes on its own: the request opens pending, its submitter is the admin, and the admin is not among its pending approvers",
+          "oracle": "api",
+          "verify": "request read: status pending, submitter_id is the admin's id, pending_approvers lists Ada's id and not the admin's (the manager group, whose only holder submitted, drops off; ApprovalService.openNodeRequest withoutSubmitter in packages/plugins/plugin-approvals/src/approval-service.ts)",
+          "evidence": "request read after submit"
+        },
+        {
+          "clause": "the submitter's own approve is refused 403 with nothing written, even though the admin is an override actor",
+          "oracle": "api",
+          "verify": "the admin's approve answers 403 FORBIDDEN whose message names excludeSubmitter; the re-read shows the request still pending with the same pending_approvers and no approve on its /actions timeline",
+          "evidence": "the refused call + before/after request reads"
+        },
+        {
+          "clause": "another approver still decides it: Ada's approve finalizes the request and the report reads approved",
+          "oracle": "api",
+          "verify": "Ada's approve answers 200 finalized; the request reads approved and the report's status reads approved (the flow's mark_approved write-back)",
+          "evidence": "Ada's call + request and report reads"
+        },
+        {
+          "clause": "default off: on a step that does not declare the key, the submitter's own approve is allowed by design (ruling 6377731715 on #25496)",
+          "oracle": "api",
+          "verify": "the admin's approve on the seeded invoice request succeeds and the request reads approved",
+          "evidence": "the accepted call + request read"
+        }
+      ],
+      "negative": [
+        "the admin's approve on the declared step must not succeed through the override either: a 200 there is a fail"
+      ],
+      "traps": [
+        "wrong-persona"
+      ],
+      "source": [
+        "#35067",
+        "#25573",
+        "examples/app-showcase/src/automation/flows/index.ts (ExpenseSignoffFlow)",
+        "packages/spec/src/automation/approval.zod.ts (excludeSubmitter)",
+        "packages/plugins/plugin-approvals/src/exclude-submitter.integration.test.ts (the rule at the service, over its own fixture flow; corroborating, not scoring the showcase legs)"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-19",
+          "change": "initial item: the showcase's Expense Sign-off declares excludeSubmitter: true, and this item asserts both sides of the switch on a stock boot",
+          "ref": "#35067"
         }
       ]
     }

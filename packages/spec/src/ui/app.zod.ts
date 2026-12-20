@@ -471,12 +471,12 @@ const BaseNavItemSchema = z.object({
    * binding's selected value here as `data` (`data.total == 1`) — the page
    * element's own reading of its API binding in its `visibleWhen`, one dialect
    * (CEL, the bare string normalised to `{ dialect: 'cel', source }`) and one
-   * root name. PLANNED, not yet rendered: see that key. An entry with no
+   * root name; the console reads the binding (see that key). An entry with no
    * `dataSource` has no `data` to read, and a `visible` that reads `data` on
    * such an entry is REFUSED at parse, at this key, with the fix
    * ({@link navItemVisibleDataNeedsDataSource}).
    */
-  visible: EvaluatedExpressionInputSchema.optional().describe('Visibility predicate (CEL). e.g. P`\'org_admin\' in current_user.positions`. An entry that declares `dataSource` reads that binding\'s selected value here as `data`, e.g. `data.total == 1` (planned: no console renders `dataSource` yet); an entry with no `dataSource` has no `data` to read, and a `visible` that reads `data` there is refused at parse: declare `dataSource` on the entry, or drop the `data.*` read.').meta({ title: 'Visible' }),
+  visible: EvaluatedExpressionInputSchema.optional().describe('Visibility predicate (CEL). e.g. P`\'org_admin\' in current_user.positions`. An entry that declares `dataSource` reads that binding\'s selected value here as `data`, e.g. `data.total == 1`, and is hidden until that read answers; an entry with no `dataSource` has no `data` to read, and a `visible` that reads `data` there is refused at parse: declare `dataSource` on the entry, or drop the `data.*` read.').meta({ title: 'Visible' }),
 
   /**
    * One API data source for this entry — the page element's API binding,
@@ -517,17 +517,19 @@ const BaseNavItemSchema = z.object({
    * `visible` is a base key, and the console's item guard asks it of every
    * branch, a `group` included.
    *
-   * ## Planned, not yet rendered
+   * ## Who reads it
    *
-   * No console reads this key: objectui's navigation gates evaluate `visible`
-   * against the shell's ambient scope, with no `data` in it. The reader is the
-   * objectui renderer half, filed when this lands; the liveness row is
-   * `liveness/app.json` → `navigation.children.dataSource` (`planned`, with an
-   * author warning). When that half ships, the `[PLANNED — not yet rendered]`
-   * marker leaves this describe and the row flips to `live`.
+   * The console's navigation gates (`ui/packages/app-shell/src/hooks/useNavMemberGates.ts`,
+   * the one evaluator the sidebar, the landing, the command palette and the
+   * `nav:menu` block share) read every binding an app's navigation declares,
+   * at every group depth, through the page element's own reader, and bind the
+   * value `path` selects as `data` for the entry's `visible`. While the read
+   * is pending, after it fails, or when `path` selects nothing, the entry is
+   * hidden. The liveness row is `liveness/app.json` →
+   * `navigation.children.dataSource` (`live`).
    */
   dataSource: ElementApiDataSourceSchema.optional().describe(
-    '[PLANNED — not yet rendered] One API data source for this navigation entry, the page element\'s API binding by reference: `{ provider: \'api\', read: { url }, path? }` reads one same-origin endpoint with the console\'s signed-in fetch and binds the value `path` selects, which this entry\'s `visible` reads as `data` (e.g. `data.total == 1`). Only `visible` reads it: `label` and the target keys (`recordId`, `filters`, `params`) take no `data` read, and the binding is not published to `children`. The same refusals as the page element\'s binding apply: `read.url` must be a same-origin API path, `method` is `GET` alone, and no credential key is written. No console renders it yet, so until the navigation renderer reads it, a `visible` that reads `data` has nothing to read.',
+    'One API data source for this navigation entry, the page element\'s API binding by reference: `{ provider: \'api\', read: { url }, path? }` reads one same-origin endpoint with the console\'s signed-in fetch and binds the value `path` selects, which this entry\'s `visible` reads as `data` (e.g. `data.total == 1`). Only `visible` reads it: `label` and the target keys (`recordId`, `filters`, `params`) take no `data` read, and the binding is not published to `children`. The same refusals as the page element\'s binding apply: `read.url` must be a same-origin API path, `method` is `GET` alone, and no credential key is written. The console reads the binding and hides the entry while the read is pending, after it fails, or when `path` selects nothing.',
   ).meta({ title: 'Data Source' }),
 
   /** Permissions required to see/access this navigation item */

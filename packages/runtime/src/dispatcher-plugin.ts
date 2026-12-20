@@ -2404,6 +2404,42 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
                         errorResponse(err, res);
                     }
                 });
+                // [ADR-0168 D3.3, #41798] The permission-set adjustment door
+                // (`domains/permission-set-adjustment.ts`), mounted beside the
+                // clone door for its reason: its arm lives in the dispatcher's
+                // `/security` domain, and the REST server mounts nothing under
+                // `/security/permission-sets`. Unmounted, it answers
+                // `404 ENDPOINT_NOT_FOUND` on the wire.
+                server!.put(`${base}/security/permission-sets/:name/adjustment`, async (req: any, res: any) => {
+                    try {
+                        const result = await dispatcher.dispatch(
+                            'PUT',
+                            `/security/permission-sets/${encodeURIComponent(req.params.name)}/adjustment`,
+                            deferRequestBody(req),
+                            req.query,
+                            { request: req },
+                        );
+                        sendResult(result, res);
+                    } catch (err: any) {
+                        errorResponse(err, res);
+                    }
+                });
+                // [ADR-0168, epic phase 2] The access-impact door
+                // (`domains/access-impact.ts`), mounted beside the adjustment
+                // door for its reason: its arm lives in the dispatcher's
+                // `/security` domain, and the REST server mounts nothing under
+                // `/security/access-impact`. Unmounted, it answers
+                // `404 ENDPOINT_NOT_FOUND` on the wire.
+                server!.post(`${base}/security/access-impact`, async (req: any, res: any) => {
+                    try {
+                        const result = await dispatcher.dispatch(
+                            'POST', '/security/access-impact', deferRequestBody(req), req.query, { request: req },
+                        );
+                        sendResult(result, res);
+                    } catch (err: any) {
+                        errorResponse(err, res);
+                    }
+                });
             };
 
             const enableProjectScoping = config.scoping?.enableProjectScoping ?? false;

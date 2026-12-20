@@ -1623,6 +1623,8 @@ const STUDIO_ZH: Record<string, string> = {
     '这个列表没有加载成功,因此它并不表示不存在可选项。请重新加载编辑器后再试。',
   'engine.form.none': '— 无 —',
   'engine.form.notInObject': '（不在对象中）',
+  'engine.form.fieldTypeNotAccepted': '（此处不接受该类型）',
+  'engine.form.noAcceptedField': '没有可选类型的字段',
   // The zh half of the unknown-value flags (objectui#9652). No space in
   // `flaggedValue`: every flag opens with a full-width bracket.
   'engine.form.notFound': '（未找到）',
@@ -1737,7 +1739,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.form.skillRefused.unreadable': '（暂时无法检查）',
   'engine.form.skillFlagged': '{skill}：{hint}',
   'engine.form.skillRefusedHint.not-found': '本环境中没有这个技能。请先创建或发布它，或把它从列表中移除。',
-  'engine.form.skillRefusedHint.inactive': '这个技能在本应用中已停用，AI 智能体运行时会失败。请重新启用它，或把它移除。',
+  'engine.form.skillRefusedHint.inactive': '这个技能在智能体所属的应用中已停用（不属于任何应用的智能体，则是在本环境中停用），AI 智能体运行时会失败。请重新启用它，或把它移除。',
   'engine.form.skillRefusedHint.outside-closure': '本应用用不到这个技能：它不在本应用、本应用依赖的应用或内置技能里。如果它来自另一个应用，请让本应用依赖那个应用；否则请改选本应用能用的技能。',
   'engine.form.skillRefusedHint.ambiguous-in-closure': '本应用能用的范围里有不止一个同名技能，运行时无法确定用哪一个。请只保留一个，或改选其他技能。',
   'engine.form.skillRefusedHint.wrong-surface': '这个技能只用于搭建应用，AI 智能体只能使用问答类技能。请改选其他技能。',
@@ -3020,6 +3022,19 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.agentPreview.permissions': '权限',
   'engine.agentPreview.defaults': '使用默认设置。',
   'engine.agentPreview.noValues': '未设置任何值。',
+  'engine.agentActivation.title': '启用开关',
+  'engine.agentActivation.reading': '正在读取此智能体是否启用…',
+  'engine.agentActivation.unknown': '无法读取此智能体是否启用：{message}',
+  'engine.agentActivation.on': '已启用',
+  'engine.agentActivation.off': '已停用',
+  'engine.agentActivation.onHint': '此智能体可以运行。',
+  'engine.agentActivation.offHint': '在管理员重新启用之前，此智能体的每次运行都会被拒绝。',
+  'engine.agentActivation.switchOff': '停用此智能体',
+  'engine.agentActivation.switchOn': '启用此智能体',
+  'engine.agentActivation.failed': '未能切换此智能体：{message}',
+  'engine.agentActivation.confirmTitle': '停用 {name}？',
+  'engine.agentActivation.confirmBody': '重新启用之前，此智能体的每次运行都会被拒绝，包括后台运行。它的定义不会改变。',
+  'engine.agentActivation.confirmOff': '停用',
   'engine.agentRun.tab.overview': '概要',
   'engine.agentRun.tab.test': '试运行',
   'engine.agentRun.tab.runs': '运行记录',
@@ -5089,6 +5104,18 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.landing.envCustomizations.type.report': '报表',
   'engine.studio.landing.envCustomizations.type.action': '动作',
   'engine.studio.landing.envCustomizations.rowTitle': '在 {app} 里打开 {name}',
+  // AI 员工联网搜索(agent 的 webSearch):运行列表的搜索次数与测试运行的拒绝原因。
+  'engine.agentRun.runs.col.webSearches': '搜索次数',
+  'engine.agentRun.runs.webSearchesN': '联网搜索 {count} 次',
+  'engine.agentRun.reason.webSearchUnavailable': '这个 AI 员工设为联网搜索，但当前环境无法为这次运行提供联网搜索',
+  'engine.agentRun.reason.webSearchUnavailableHint': '联网搜索需要在「设置 › AI 智能体」中打开「允许联网搜索」，且所用模型的供应商支持联网搜索。若不需要，可在表单的能力区关闭联网搜索后再运行。',
+  // 运行前:已发布的定义要求联网搜索,而当前环境无法提供。
+  'engine.agentRun.webSearch.unavailableTitle': '当前环境无法为这个 AI 员工提供联网搜索，暂时不能运行',
+  'engine.agentRun.webSearch.cause.settingOff': '当前环境关闭了联网搜索。请在「设置 › AI 智能体」中打开「允许联网搜索」。',
+  'engine.agentRun.webSearch.cause.settingUnreadable': '暂时读不到当前环境是否允许联网搜索，请重试。',
+  'engine.agentRun.webSearch.cause.providerUnsupported': '这个 AI 员工所用模型的供应商在当前环境不提供联网搜索。请换用供应商支持联网搜索的模型。',
+  'engine.agentRun.webSearch.runWithout': '若不需要联网搜索，可在表单的能力区关闭它后发布，或改为测试已保存的草稿。',
+  'engine.agentRun.webSearch.recheck': '重新检查',
 };
 
 export default STUDIO_ZH;

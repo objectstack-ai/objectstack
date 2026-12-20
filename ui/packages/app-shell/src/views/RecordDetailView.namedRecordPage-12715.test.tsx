@@ -35,6 +35,12 @@ import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vite
 import { render, waitFor, cleanup, screen } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { MetadataCtx } from '@object-ui/react';
+// The view's chrome loads these lazily: pay those loads while the file is
+// collected, never inside a case's timeout (`check:test-source-alias`).
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -288,6 +294,87 @@ describe('the named record page route (objectui#12715)', () => {
     expect(container.querySelector('[data-page-type]')).toBeNull();
     expect(printRoot(container)).toBeNull();
     expect(screen.queryByTestId('record-page-not-found')).toBeNull();
+    expect(ds.findOne).not.toHaveBeenCalled();
+  });
+});
+
+describe('objectstack#42128 — a provider that reads an object’s pages (`readRecordPages`)', () => {
+  /**
+   * The metadata of a provider whose app bundle holds the invoice: the
+   * invoice's pages come from `readRecordPages`, and the page list is a
+   * counted getter, with `ensureType` recorded.
+   */
+  function makeBundledMetadata() {
+    const listReads = { pages: 0 };
+    const ensured: string[] = [];
+    const value = {
+      objects: [], loading: false, error: null,
+      get pages() {
+        listReads.pages += 1;
+        return PAGES;
+      },
+      refresh: async () => {}, invalidate: () => {},
+      ensureType: async (type: string) => {
+        ensured.push(type);
+        return PAGES;
+      },
+      getItem: async () => null,
+      getItemsByType: () => PAGES,
+      readRecordPages: (objectName: string) => ({
+        pages: PAGES.filter((p) => (p as { object?: unknown }).object === objectName),
+        settled: true,
+      }),
+    };
+    return { value: value as never, listReads, ensured };
+  }
+
+  function mountBundled(url: string) {
+    const { ds, release } = makeDataSource();
+    const metadata = makeBundledMetadata();
+    const view = <RecordDetailView dataSource={ds as never} objects={[objectDef] as never} onEdit={() => {}} />;
+    render(
+      <MemoryRouter initialEntries={[url]}>
+        <MetadataCtx.Provider value={metadata.value}>
+          <NavigationProvider>
+            <Routes>
+              <Route path="/apps/:appName">
+                <Route path=":objectName/record/:recordId" element={view} />
+                <Route path={RECORD_NAMED_PAGE_ROUTE} element={view} />
+              </Route>
+            </Routes>
+          </NavigationProvider>
+        </MetadataCtx.Provider>
+      </MemoryRouter>,
+    );
+    return { ds, release, ...metadata };
+  }
+
+  it('the record route opens the default record page and never reads the page list', async () => {
+    const { ds, release, listReads, ensured } = mountBundled(`/apps/demo/${OBJECT}/record/${REC}`);
+
+    await waitFor(() => expect(ds.findOne).toHaveBeenCalledWith(OBJECT, REC));
+    release();
+    await screen.findByText('PAGE:invoice_record');
+    expect(listReads.pages).toBe(0);
+    expect(ensured).not.toContain('page');
+  });
+
+  it('the named route renders a record page of the object from the same read, and never reads the page list', async () => {
+    const { ds, release, listReads, ensured } = mountBundled(`/apps/demo/${OBJECT}/record/${REC}/page/invoice_document`);
+
+    await waitFor(() => expect(ds.findOne).toHaveBeenCalledWith(OBJECT, REC));
+    release();
+    await screen.findByText('PAGE:invoice_document');
+    expect(screen.queryByTestId('record-page-not-found')).toBeNull();
+    expect(listReads.pages).toBe(0);
+    expect(ensured).not.toContain('page');
+  });
+
+  it("another object's record page is still refused, visibly", async () => {
+    const { ds } = mountBundled(`/apps/demo/${OBJECT}/record/${REC}/page/${OTHER_OBJECT_PAGE.name}`);
+
+    await screen.findByTestId('record-page-not-found');
+    for (const p of PAGES) expect(screen.queryByText(`PAGE:${p.name}`)).toBeNull();
     expect(ds.findOne).not.toHaveBeenCalled();
   });
 });

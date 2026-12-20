@@ -383,7 +383,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Title",
-        help: "Record title: the delegator and the delegate (computed on read)"
+        help: "Título del registro: los nombres del delegante y del delegado (calculado al leer)"
       },
       delegator_id: {
         label: "Delegator",

@@ -27,7 +27,10 @@
  * implementing order named: the sequential and the concurrent durable-pause
  * rules of `flow-concurrent-pause.ts`; and, added by #41264, the book
  * `include` pattern rule (`?` is not part of the doc-name pattern grammar),
- * refused at publish, not at load. Each id is the id of the rule's D3
+ * refused at publish, not at load; and, added by ruling record 7859140568
+ * (#41940, option A), the dashboard widget-id rule (two widgets of one
+ * dashboard under one `id`), refused at save, publish, `os validate` and
+ * `os build`, not at load. Each id is the id of the rule's D3
  * semantic migration entry, so a finding, the upgrade guide and the stored
  * preview's TODO line share one name. A later rule joins by reporting through
  * {@link reportAtRestToleratedRule} under its own entry's id and adding that id
@@ -62,6 +65,7 @@
  */
 
 import type { z } from 'zod';
+import { DASHBOARD_WIDGET_DUPLICATE_ID_RULE_ID } from '../ui/duplicate-widget-ids';
 
 /**
  * The sequential durable-pause rule (#38875): a branch that parks the run,
@@ -83,14 +87,17 @@ export const BOOK_INCLUDE_QUESTION_MARK_RULE_ID = 'book-include-question-mark-re
 
 /**
  * The tightening rules a body at rest is loaded past with a finding — exactly
- * these: the two flow rules the ruling's implementing order named, and the
- * book `include` pattern rule (see the module header). Each is a D3 semantic
- * migration entry's id.
+ * these: the two flow rules the ruling's implementing order named, the book
+ * `include` pattern rule, and the dashboard widget-id rule, whose id
+ * (`ui-dashboard-widget-duplicate-id-refused`) is declared beside its
+ * predicate in `ui/duplicate-widget-ids.ts` (see the module header). Each is a
+ * D3 semantic migration entry's id.
  */
 export const AT_REST_TOLERATED_RULES = Object.freeze([
   FLOW_SEQUENTIAL_PAUSE_RULE_ID,
   FLOW_CONCURRENT_PAUSE_RULE_ID,
   BOOK_INCLUDE_QUESTION_MARK_RULE_ID,
+  DASHBOARD_WIDGET_DUPLICATE_ID_RULE_ID,
 ] as const);
 
 /** One rule of {@link AT_REST_TOLERATED_RULES}. */
@@ -220,7 +227,8 @@ export function parseWithPosture<S extends z.ZodType>(
  * What loading a body carrying the rule means. For a flow, what the engine's
  * run-time guard does: the sequential shape is judged at the pause itself,
  * the concurrent one by a watch on the branches still running, which holds
- * only in process memory. For a book, that it loads.
+ * only in process memory. For a book, that it loads. For a dashboard, that it
+ * loads with both widgets and what the shared id leaves ambiguous.
  */
 const RUN_TIME_GUARD: Readonly<Record<AtRestToleratedRuleId, string>> = {
   [FLOW_SEQUENTIAL_PAUSE_RULE_ID]:
@@ -233,6 +241,9 @@ const RUN_TIME_GUARD: Readonly<Record<AtRestToleratedRuleId, string>> = {
     + 'first pause and the later branch keeps the old behaviour (the run stays parked and the later branch\'s work '
     + 'is lost without a word).',
   [BOOK_INCLUDE_QUESTION_MARK_RULE_ID]: 'The book is loaded.',
+  [DASHBOARD_WIDGET_DUPLICATE_ID_RULE_ID]:
+    'The dashboard is loaded and both widgets render, but everything that names a widget by its id (a global '
+    + 'filter\'s `targetWidgets`, the translation keys, the designer\'s selection) cannot tell them apart.',
 };
 
 /** What a finding's warning tells its author to rewrite, by the body the rule judges. */
@@ -240,6 +251,7 @@ const REWRITE: Readonly<Record<AtRestToleratedRuleId, string>> = {
   [FLOW_SEQUENTIAL_PAUSE_RULE_ID]: 'Rewrite the flow',
   [FLOW_CONCURRENT_PAUSE_RULE_ID]: 'Rewrite the flow',
   [BOOK_INCLUDE_QUESTION_MARK_RULE_ID]: 'Rewrite the pattern',
+  [DASHBOARD_WIDGET_DUPLICATE_ID_RULE_ID]: 'Rename the repeated widget id',
 };
 
 /**

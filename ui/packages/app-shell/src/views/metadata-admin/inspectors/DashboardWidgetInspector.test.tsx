@@ -22,14 +22,43 @@ const catalogStub = vi.hoisted(() => {
   const initial = [{ name: 'sales_pipeline', label: 'Sales Pipeline', dimensions: [], measures: [] }];
   return { initial, datasets: initial as Array<Record<string, unknown>> };
 });
+// The bound dataset's dimensions; a case that needs others swaps the list and
+// restores `initial` after.
+const semanticsStub = vi.hoisted(() => {
+  const initial: Array<Record<string, unknown>> = [{ name: 'stage', type: 'string' }];
+  return { initial, dimensions: initial };
+});
+// The Studio's New dataset entry beside the picker: off unless a case turns
+// it on. On, the stub does what the real entry does on Create — reload the
+// picker's catalog, then hand the new name to `onCreated` at once.
+const createStub = vi.hoisted(() => ({
+  on: false,
+  reload: undefined as undefined | (() => void),
+}));
+vi.mock('../../studio-design/datasetCreate', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useStudioDatasetAuthoring: () => (createStub.on ? { packageId: 'crm' } : null),
+  useDatasetPublishAuthoring: () => null,
+  DatasetCreateEntry: ({ catalog, onCreated }: { catalog: { reload?: () => void }; onCreated: (name: string) => void }) => (
+    <button
+      type="button"
+      data-testid="stub-create-dataset"
+      onClick={() => {
+        catalog.reload?.();
+        onCreated('repair_orders');
+      }}
+    />
+  ),
+}));
 vi.mock('../previews/useDatasetCatalog', () => ({
   useDatasetCatalog: () => ({
     datasets: catalogStub.datasets,
     loading: false,
     error: null,
+    ...(createStub.reload ? { reload: createStub.reload } : {}),
   }),
   useDatasetSemantics: () => ({
-    dimensions: [{ name: 'stage', type: 'string' }],
+    dimensions: semanticsStub.dimensions,
     measures: [{ name: 'revenue', aggregate: 'sum' }],
     loading: false,
     error: null,
@@ -39,8 +68,10 @@ vi.mock('../previews/useDatasetCatalog', () => ({
 // Pay the dynamic `@objectstack/formula` / `@objectstack/lint` load at collection, never inside a case's
 // clocked window (`check:test-source-alias`).
 import '@objectstack/formula';
-import { validateWidgetBindings, WIDGET_DIMENSION_UNKNOWN, WIDGET_MEASURE_UNKNOWN } from '@objectstack/lint';
-import { DashboardWidgetInspector, datasetSwitchPatch } from './DashboardWidgetInspector';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
+import { DASHBOARD_FILTER_FIELD_UNKNOWN, validateWidgetBindings, WIDGET_DIMENSION_UNKNOWN, WIDGET_MEASURE_UNKNOWN } from '@objectstack/lint';
+import { DashboardWidgetInspector, datasetSwitchPatch, filterBindingFieldOptions } from './DashboardWidgetInspector';
 // The inspector's `engine.inspector.*` rows live in `@object-ui/i18n`'s `studio`
 // namespace, whose `zh` catalogue is fetched on demand (objectstack#25922).
 // Resident before any case, so the zh rows below read synchronously.
@@ -247,6 +278,55 @@ describe('DashboardWidgetInspector — switching the dataset re-validates its pi
       dataset: 'support_cases',
       values: ['record_count'],
     });
+  });
+});
+
+describe('DashboardWidgetInspector — a dataset made with New dataset keeps the picks it offers', () => {
+  const SALES = {
+    name: 'sales_pipeline',
+    label: 'Sales Pipeline',
+    dimensions: [{ name: 'stage' }, { name: 'owner' }],
+    measures: [{ name: 'revenue', aggregate: 'sum' }, { name: 'record_count', aggregate: 'count' }],
+  };
+  /** What the Create saved: the catalog lists it only once it is re-read. */
+  const CREATED = {
+    name: 'repair_orders',
+    label: 'Repair orders',
+    dimensions: [{ name: 'owner' }],
+    measures: [{ name: 'record_count', aggregate: 'count' }],
+  };
+  const BOUND = { dataset: 'sales_pipeline', dimensions: ['stage', 'owner'], values: ['revenue', 'record_count'] };
+
+  beforeEach(() => {
+    catalogStub.datasets = [SALES];
+    createStub.on = true;
+    // The reload starts a re-read; it lands later, in the case below.
+    createStub.reload = vi.fn();
+  });
+  afterEach(() => {
+    catalogStub.datasets = catalogStub.initial;
+    createStub.on = false;
+    createStub.reload = undefined;
+  });
+
+  it('create then pick: judged against the re-read catalog, not the one that did not hold it yet', () => {
+    const onPatch = vi.fn();
+    const draft = { widgets: [widget(BOUND)] };
+    const view = () => (
+      <DashboardWidgetInspector {...baseProps} draft={draft} selection={{ kind: 'widget', id: 'w1' }} onPatch={onPatch} />
+    );
+    const { rerender } = render(view());
+    fireEvent.click(screen.getByTestId('stub-create-dataset'));
+    expect(createStub.reload).toHaveBeenCalledTimes(1);
+    // The catalog this render holds does not list the new dataset: nothing is judged on it.
+    expect(onPatch).not.toHaveBeenCalled();
+    // The re-read arrives, with the new dataset in it.
+    catalogStub.datasets = [SALES, CREATED];
+    rerender(view());
+    expect(onPatch).toHaveBeenCalledTimes(1);
+    expect((onPatch.mock.calls[0][0] as { widgets: unknown[] }).widgets[0]).toEqual(
+      widget({ dataset: 'repair_orders', dimensions: ['owner'], values: ['record_count'] }),
+    );
   });
 });
 
@@ -574,5 +654,138 @@ describe('DashboardWidgetInspector — map-valued title write-back (#5428)', () 
     // `layout` (objectui#11388): re-entering the shown value fires no change.
     fireEvent.change(screen.getByLabelText('Height'), { target: { value: '2' } });
     expect(patchedTitle(onPatch)).toBe(MAP_TITLE);
+  });
+});
+
+describe('DashboardWidgetInspector — a date filter offers date fields only', () => {
+  const dims = [
+    { name: 'industry', label: 'Industry', type: 'string' },
+    { name: 'employees', label: 'Employees', type: 'number' },
+    { name: 'untyped' },
+    { name: 'signed_on', label: 'Customer Since', type: 'date' },
+  ];
+
+  it('the date range and a date-typed global filter get the date dimensions; any other filter gets every dimension', () => {
+    expect(filterBindingFieldOptions(dims, { type: 'dateRange' })).toEqual([{ value: 'signed_on', label: 'Customer Since' }]);
+    expect(filterBindingFieldOptions(dims, { type: 'date' })).toEqual([{ value: 'signed_on', label: 'Customer Since' }]);
+    expect(filterBindingFieldOptions(dims, { type: 'select' }).map((o) => o.value)).toEqual(['industry', 'employees', 'untyped', 'signed_on']);
+  });
+
+  beforeEach(() => { semanticsStub.dimensions = dims; });
+  afterEach(() => { semanticsStub.dimensions = semanticsStub.initial; });
+
+  it('the Date row picker lists Customer Since and not Industry; the Region row lists both', async () => {
+    const user = userEvent.setup();
+    render(
+      <DashboardWidgetInspector
+        {...baseProps}
+        draft={{
+          dateRange: { field: 'signed_on', defaultRange: 'last_90_days' },
+          globalFilters: [{ name: 'region', field: 'industry', label: 'Region', type: 'select' }],
+          widgets: [widget({ dataset: 'sales_pipeline' })],
+        }}
+        selection={{ kind: 'widget', id: 'w1' }}
+        onPatch={vi.fn()}
+      />,
+    );
+    await user.click(within(screen.getByTestId('widget-filter-binding-dateRange')).getByRole('combobox'));
+    let options = screen.getAllByRole('option').map((o) => o.textContent ?? '');
+    expect(options.some((t) => t.includes('Customer Since'))).toBe(true);
+    expect(options.some((t) => t.includes('Industry'))).toBe(false);
+    await user.keyboard('{Escape}');
+    await user.click(within(screen.getByTestId('widget-filter-binding-region')).getByRole('combobox'));
+    options = screen.getAllByRole('option').map((o) => o.textContent ?? '');
+    expect(options.some((t) => t.includes('Industry'))).toBe(true);
+    expect(options.some((t) => t.includes('Customer Since'))).toBe(true);
+  });
+});
+
+/**
+ * objectstack#42097 — a filter row stores the OBJECT FIELD a dimension reads,
+ * not the dimension's name. A binding resolves against the dataset's object
+ * (`globalFilters[].field`'s spec text), so where a dimension is named apart
+ * from its field (HotCRM's `close_quarter` over `close_date`, `period_week`
+ * and `period_month` over `entry_date`) the name Studio used to store was
+ * refused at publish as an unknown field.
+ */
+describe('DashboardWidgetInspector — a filter row stores the field a dimension reads (objectstack#42097)', () => {
+  const dims = [
+    { name: 'close_quarter', label: 'Close Quarter', type: 'date', field: 'close_date' },
+    { name: 'period_week', label: 'Week', type: 'date', field: 'entry_date' },
+    { name: 'period_month', label: 'Month', type: 'date', field: 'entry_date' },
+    { name: 'owner_hired', label: 'Owner Hired', type: 'date', field: 'owner.hired_on' },
+    { name: 'sector', label: 'Sector', type: 'string', field: 'industry' },
+    { name: 'region' },
+  ];
+
+  /** The server's verdict on a board whose widget binds `dateRange` to `field`. */
+  const dateBindingRefusals = (field: string) =>
+    validateWidgetBindings({
+      objects: [
+        { name: 'crm_owner', fields: [{ name: 'name', type: 'text' }, { name: 'hired_on', type: 'date' }] },
+        { name: 'crm_deal', fields: [
+          { name: 'close_date', type: 'date' },
+          { name: 'entry_date', type: 'date' },
+          { name: 'industry', type: 'select' },
+          { name: 'region', type: 'text' },
+          { name: 'owner', type: 'lookup', reference: 'crm_owner' },
+        ] },
+      ],
+      datasets: [{
+        name: 'deal_metrics', object: 'crm_deal', include: ['owner'],
+        dimensions: dims.map(({ name, field, type }) => ({ name, ...(field ? { field } : {}), ...(type === 'date' ? { type } : {}) })),
+        measures: [{ name: 'deal_count', aggregate: 'count' }],
+      }],
+      dashboards: [{
+        name: 'deals',
+        dateRange: { field: 'close_date', defaultRange: 'last_90_days' },
+        widgets: [{ id: 'w1', type: 'metric', dataset: 'deal_metrics', values: ['deal_count'], filterBindings: { dateRange: field } }],
+      }],
+    }).filter((f) => f.rule === DASHBOARD_FILTER_FIELD_UNKNOWN);
+
+  it('every row offers the object field, once per field; a dimension of no field offers its name', () => {
+    expect(filterBindingFieldOptions(dims, { type: 'dateRange' })).toEqual([
+      { value: 'close_date', label: 'Close Quarter' },
+      { value: 'entry_date', label: 'Week' },
+      { value: 'owner.hired_on', label: 'Owner Hired' },
+    ]);
+    expect(filterBindingFieldOptions(dims, { type: 'select' }).map((o) => o.value)).toEqual([
+      'close_date', 'entry_date', 'owner.hired_on', 'industry', 'region',
+    ]);
+  });
+
+  it('each Date-row value the picker offers draws no finding from the publish rule; the dimension name it used to store does', () => {
+    for (const { value } of filterBindingFieldOptions(dims, { type: 'dateRange' })) {
+      expect(dateBindingRefusals(value), value).toEqual([]);
+    }
+    // Firing control: the dimension name is no field of the object.
+    expect(dateBindingRefusals('close_quarter')).toHaveLength(1);
+  });
+
+  beforeEach(() => { semanticsStub.dimensions = dims; });
+  afterEach(() => { semanticsStub.dimensions = semanticsStub.initial; });
+
+  it('picking Close Quarter on the Date row writes filterBindings.dateRange = close_date', async () => {
+    const user = userEvent.setup();
+    const onPatch = vi.fn();
+    render(
+      <DashboardWidgetInspector
+        {...baseProps}
+        draft={{
+          dateRange: { field: 'entry_date', defaultRange: 'last_90_days' },
+          widgets: [widget({ dataset: 'sales_pipeline' })],
+        }}
+        selection={{ kind: 'widget', id: 'w1' }}
+        onPatch={onPatch}
+      />,
+    );
+    await user.click(within(screen.getByTestId('widget-filter-binding-dateRange')).getByRole('combobox'));
+    const options = screen.getAllByRole('option').map((o) => o.textContent ?? '');
+    expect(options.filter((t) => t.includes('Sector'))).toEqual([]);
+    await user.click(screen.getAllByRole('option').find((o) => (o.textContent ?? '').includes('Close Quarter'))!);
+    expect(onPatch).toHaveBeenLastCalledWith({
+      widgets: [expect.objectContaining({ id: 'w1', filterBindings: { dateRange: 'close_date' } })],
+    });
+    expect(dateBindingRefusals('close_date')).toEqual([]);
   });
 });

@@ -51,6 +51,7 @@ import { permissionSetOwnerBindingRefusal, runtimeHookWithoutBodyRefusal } from 
 import { objectBodyExtensionFieldSuffixRefusal } from './protocol-extension-field-suffix.js';
 import { picklistExtensionItemRefusal } from './protocol-picklist-extension-item.js';
 import { positionExtensionItemRefusal, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
+import { permissionExtensionItemRefusal, type PermissionExtensionRegistry } from './protocol-permission-extension-item.js';
 import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
 import { datasourceCredentialsRefSaveRefusal } from './protocol-datasource-credentials-ref.js';
 import { storedFlowVerdictBody } from './protocol-flow-save-replay.js';
@@ -71,6 +72,8 @@ import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { StoredObjectExtension } from '@objectstack/lint/runtime';
 import { ownPackageExtensionFieldsOf } from './object-write-own-extensions.js';
+import { objectDefaultVisibilityDoorRefusal } from './protocol-object-default-visibility-judge.js';
+import { permissionSetAdjustmentDoorRefusal } from './protocol-permission-set-adjustment-judge.js';
 import type { PackageClosureRegistry } from '@objectstack/metadata-core';
 
 /**
@@ -98,6 +101,7 @@ export interface AuthoringGateHost {
     hierarchyResolverMounted: ObjectStackProtocolImplementation['hierarchyResolverMounted'];
     isArtifactBacked: ObjectStackProtocolImplementation['isArtifactBacked'];
     objectExtensionItemRefusal: ObjectStackProtocolImplementation['objectExtensionItemRefusal'];
+    readItemActiveRows: ObjectStackProtocolImplementation['readItemActiveRows'];
     orgWallEnforced: ObjectStackProtocolImplementation['orgWallEnforced'];
     permissionSetNameCollisionRefusal: ObjectStackProtocolImplementation['permissionSetNameCollisionRefusal'];
     refuseRestoredBodyTheSaveDoorRefuses: ObjectStackProtocolImplementation['refuseRestoredBodyTheSaveDoorRefuses'];
@@ -132,9 +136,50 @@ export function restoredBodyDerivation(
     return channel ? (body) => channel.strip(body) : undefined;
 }
 
-/** The body of `ObjectStackProtocolImplementation#restoredBodyWriter`; the method's docblock there is its contract. */
+/**
+ * The body of `ObjectStackProtocolImplementation#restoredBodyWriter`, and its contract.
+ *
+ * [#21470] What a restore passes to `repo.restoreVersion` as
+ * `deriveRestoredBody`: the divergent `name` refusal FIRST, then
+ * {@link restoredBodyDerivation}. A version stored before `saveMetaItem`
+ * judged every type can carry a `name` that is not its row's; written back,
+ * the write-through registers the row under that `name` and under none by
+ * its own. `restoreVersion` calls this on the very history body it read,
+ * before it reads the active row and before `put` — so a refused version
+ * writes nothing, the position the credential strip already has. The
+ * refusal is the save door's judge and envelope (`VALIDATION_ERROR` / 400):
+ * `rollbackMetaItem` rethrows it, `revertCommit` reports it per item in
+ * `failed[]`. A body that passes comes out of the strip, or byte for byte
+ * where the type has no credential channel.
+ *
+ * [ADR-0086 D3] …and, second, the permission set's owner judge
+ * ({@link permissionSetOwnerBindingRefusal}), with the same envelope: a
+ * version stored before the save door judged `packageId` can carry one that
+ * disagrees with the row it is restored into, and restoring it would make it
+ * active with an owner nobody reads. `binding` is the active row's
+ * `package_id`, which both callers read before the restore and which
+ * `restoreVersion` → `put` keeps on the row it writes, so the judge and the
+ * write read one binding.
+ *
+ * [#25278] …and, third, the save door's refusal family that runs after its
+ * schema gate ({@link AuthoringGateHost.refuseRestoredBodyTheSaveDoorRefuses}), on the same
+ * body and in the same position, so a refused version writes nothing.
+ *
+ * [ADR-0168 D3.1] …and an `object_extension` version whose default
+ * visibility differs from the published row's is refused
+ * ({@link objectDefaultVisibilityDoorRefusal}): only the Setup door moves it.
+ *
+ * [ADR-0168 D3.3] …and a `permission_extension` version that differs from the
+ * published row is refused ({@link permissionSetAdjustmentDoorRefusal}): only
+ * the Setup door writes an app permission set's adjustment.
+ *
+ * @param type The canonical (singular) type the row is restored under.
+ * @param name The name the row is restored under.
+ * @param binding The package binding of the active row the version is restored into (`null`: none).
+ * @param source The restoring door, as the history row and the audit row record it.
+ */
 export function restoredBodyWriter(
-    this: Pick<AuthoringGateHost, 'engine' | 'formRestoreRefusal' | 'objectExtensionItemRefusal' | 'refuseRestoredBodyTheSaveDoorRefuses' | 'restoredBodyDerivation'>,
+    this: Pick<AuthoringGateHost, 'engine' | 'formRestoreRefusal' | 'objectExtensionItemRefusal' | 'readItemActiveRows' | 'refuseRestoredBodyTheSaveDoorRefuses' | 'restoredBodyDerivation'>,
     type: string, name: string, binding: string | null, source: string): (historyBody: unknown) => Promise<unknown> {
     const derive = this.restoredBodyDerivation(type);
     return async (historyBody) => {
@@ -148,6 +193,9 @@ export function restoredBodyWriter(
         // [#28574] An `object_extension` version against its address, on the same binding.
         const extensionRefusal = this.objectExtensionItemRefusal(type, historyBody, name, binding);
         if (extensionRefusal) throw extensionRefusal;
+        // [ADR-0168 D3.1] …and its default visibility, which only the Setup door moves.
+        const visibilityRefusal = await objectDefaultVisibilityDoorRefusal(this, { type, name, binding, next: historyBody, door: 'restore', pass: false });
+        if (visibilityRefusal) throw visibilityRefusal;
         // [#39536] …and a `picklist_extension` version, against the list as it stands now.
         const picklistRefusal = picklistExtensionItemRefusal(pluralToSingular(type), {
             item: historyBody, name, binding,
@@ -160,6 +208,19 @@ export function restoredBodyWriter(
             registry: (this.engine as { registry?: PositionExtensionRegistry } | undefined)?.registry,
         });
         if (positionRefusal) throw positionRefusal;
+        // [ADR-0168 D3.3] …and a `permission_extension` version that changes the
+        // published row at all, FIRST: only the Setup door writes an app set's
+        // adjustment, so the restore hears that before the item judge's remedies.
+        const adjustmentRefusal = await permissionSetAdjustmentDoorRefusal(this, {
+            type: pluralToSingular(type), name, binding, next: historyBody, door: 'restore', pass: false,
+        });
+        if (adjustmentRefusal) throw adjustmentRefusal;
+        // …and a `permission_extension` version, against the app's set as it stands now.
+        const permissionExtensionRefusal = permissionExtensionItemRefusal(pluralToSingular(type), {
+            item: historyBody, name, binding,
+            registry: (this.engine as { registry?: PermissionExtensionRegistry } | undefined)?.registry,
+        });
+        if (permissionExtensionRefusal) throw permissionExtensionRefusal;
         // [ADR-0159 card ② items 5 and 7] …and the save door's two `form`-type
         // refusals: a package-less view whose restored body would store a list
         // at the name a read-only package authors as a `form`

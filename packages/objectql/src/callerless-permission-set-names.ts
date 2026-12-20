@@ -34,7 +34,14 @@
  *    and the declaration in an install claimant's manifest (a claim registers
  *    no item).
  *  - **`anchor`** — the `everyone` and `guest` definitions in the registry
- *    whose `permissionSets` name it.
+ *    whose `permissionSets` name it (no difference adjusts an anchor).
+ *  - **`added-set`** — every other position whose difference
+ *    (`position_extension`, ADR-0168 D3.2) adds the name with no package: the
+ *    set is read as the environment's reference, with no caller. The
+ *    difference is read through `readPositionAdjustment` (`@objectstack/core`),
+ *    the reading `positionGrantedSets` composes, and an entry counts as that
+ *    function counts it: the first entry of the name decides, and a name the
+ *    app declares stays the app's.
  *  - **`packageless-grants`** — the grant rows the security plugin bound to
  *    this registry (`packagelessGrantRowCount`, `packagelessGrantRowsNaming`,
  *    `@objectstack/core`): a count, and the ids of a handful of them.
@@ -49,8 +56,8 @@
  */
 
 import { AUDIENCE_ANCHOR_POSITIONS } from '@objectstack/spec/identity';
-import { packagelessGrantRowCount, packagelessGrantRowsNaming } from '@objectstack/core';
-import type { CallerlessPermissionSetUse, SecurityCatalogType } from '@objectstack/core';
+import { declaredPositionSetNames, packagelessGrantRowCount, packagelessGrantRowsNaming, readPositionAdjustment } from '@objectstack/core';
+import type { CallerlessPermissionSetUse, SecurityCatalogEntry, SecurityCatalogRegistry, SecurityCatalogType } from '@objectstack/core';
 import { parseOverlaySlotKey } from './registry-top-level.js';
 
 /** What the reading needs of a registry — `SchemaRegistry` satisfies it through its own members. */
@@ -95,6 +102,21 @@ function slotPackageOf(key: string, item: unknown, name: string): string | undef
 }
 
 /**
+ * Does the difference on the non-anchor `position` add `name` with no package?
+ * `bound` is the registry the differences are listed from; one with no
+ * `listItems` has no differences to read, as a catalog with no
+ * `positionAdjustment` has none in `positionGrantedSets`.
+ */
+function differenceAddsWithNoPackage(bound: object, position: SecurityCatalogEntry, name: string): boolean {
+  if (typeof (bound as Partial<SecurityCatalogRegistry>).listItems !== 'function') return false;
+  const adjustment = readPositionAdjustment(bound as SecurityCatalogRegistry, position);
+  if (adjustment.status !== 'adjusted') return false;
+  if (declaredPositionSetNames(position.definition).includes(name)) return false;
+  const entry = adjustment.addSets.find((added) => added.name === name);
+  return entry !== undefined && entry.package === undefined;
+}
+
+/**
  * Every use that resolves the permission-set `name` with no caller, read off
  * `source` (and the grant rows bound to `bound`, the registry itself) — `[]`
  * when the name may have a holder per namespace. Holders in sorted order, so a
@@ -112,12 +134,27 @@ export function callerlessPermissionSetUsesOf(source: CallerlessUseSource, bound
   }
   for (const packageId of [...declarers].sort()) uses.push({ kind: 'default-set', packageId });
   const anchors = new Set<string>();
+  const adjusted = new Set<string>();
   for (const item of source.metadata.get('position')?.values() ?? []) {
-    const position = item as { name?: unknown; permissionSets?: unknown } | null | undefined;
-    if (typeof position?.name !== 'string' || !(AUDIENCE_ANCHOR_POSITIONS as readonly string[]).includes(position.name)) continue;
-    if (Array.isArray(position.permissionSets) && position.permissionSets.includes(name)) anchors.add(position.name);
+    if (!item || typeof item !== 'object') continue;
+    const definition = item as Readonly<Record<string, unknown>>;
+    if (typeof definition.name !== 'string') continue;
+    if ((AUDIENCE_ANCHOR_POSITIONS as readonly string[]).includes(definition.name)) {
+      if (declaredPositionSetNames(definition).includes(name)) anchors.add(definition.name);
+      continue;
+    }
+    const owner = definition._packageId;
+    const position: SecurityCatalogEntry = {
+      type: 'position',
+      name: definition.name,
+      definition,
+      source: 'registry',
+      ...(typeof owner === 'string' && owner !== '' ? { packageId: owner } : {}),
+    };
+    if (differenceAddsWithNoPackage(bound, position, name)) adjusted.add(definition.name);
   }
   for (const anchor of [...anchors].sort()) uses.push({ kind: 'anchor', anchor });
+  for (const position of [...adjusted].sort()) uses.push({ kind: 'added-set', position });
   const count = packagelessGrantRowCount(bound, name);
   if (count > 0) {
     const rows = packagelessGrantRowsNaming(bound, name);

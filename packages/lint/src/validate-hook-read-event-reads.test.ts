@@ -106,15 +106,63 @@ describe('[#33529] the read\'s request, bound as `record` on a read event, stays
         expect(allFindings(hookWith([event], condition, '*'))).toEqual([]);
       });
     }
-    it(`\`${condition}\` on a named target earns no read-event finding`, () => {
-      expect(readEventFindings(hookWith(['beforeFind'], condition))).toEqual([]);
-    });
+    // [#41007] The same verdict as on `'*'`: the walk's field-existence check passes the request too.
+    for (const object of ['crm_task', ['crm_task'], ['crm_task', 'crm_case']]) {
+      it(`\`${condition}\` on a named target (${JSON.stringify(object)}) publishes clean, as on \`object: '*'\``, () => {
+        expect(allFindings(hookWith(['beforeFind'], condition, object))).toEqual([]);
+        expect(allFindings(hookWith(['afterFind'], condition, object))).toEqual([]);
+      });
+    }
   }
 
   it('a condition reading the request AND a record field names only the field', () => {
     const found = readEventFindings(hookWith(['beforeFind'], "record.options.limit == 5 && record.status == 'open'", '*'));
     expect(found).toHaveLength(1);
     expect(found[0].message).toContain('the condition reads `record.status`, but');
+  });
+});
+
+describe('[#41007] the request members against the walk\'s field-existence check on a named target', () => {
+  const own = {
+    name: 'crm_own',
+    label: 'Own',
+    fields: {
+      options: { type: 'multiselect', label: 'Options', options: [{ label: 'A', value: 'a' }] },
+      ast: { type: 'number', label: 'Ast' },
+    },
+  };
+  const ownFindings = (hook: Record<string, unknown>) => validateStackExpressions({ objects: [own], hooks: [hook] });
+
+  it('a read AND a write event keeps the verdict: on the write event `record.options` reads the row, which lacks it', () => {
+    const found = allFindings(hookWith(['beforeFind', 'beforeUpdate'], 'record.options.limit == 5'));
+    expect(found).toHaveLength(1);
+    expect(found[0].message).toContain('unknown field `options` on `crm_task`');
+  });
+
+  it('a misspelt request member is still refused, and the request member is suggested', () => {
+    const found = allFindings(hookWith(['beforeFind'], 'record.optoins.limit == 5'));
+    expect(found.map((i) => i.message).filter((m) => m.includes('unknown field `optoins`'))).toHaveLength(1);
+    expect(found.find((i) => i.message.includes('unknown field `optoins`'))!.message).toContain('`options`');
+  });
+
+  it('a `previous.options` read earns the read-event finding alone', () => {
+    const found = allFindings(hookWith(['beforeFind'], 'previous.options.limit == 5'));
+    expect(found).toHaveLength(1);
+    expect(found[0].message).toContain('the condition reads `previous.options`');
+  });
+
+  it('an own `options` / `ast` column: on read events alone the request wins, so no column verdict applies', () => {
+    for (const condition of ['record.options.limit == 5', "record.options == 'a'", "record.ast.object == 'x'"]) {
+      expect(ownFindings(hookWith(['beforeFind'], condition, 'crm_own'))).toEqual([]);
+    }
+  });
+
+  it('CONTROL: an own list-valued `options` column on a write event keeps its list-equality verdict', () => {
+    for (const events of [['beforeUpdate'], ['beforeFind', 'beforeUpdate']]) {
+      const found = ownFindings(hookWith(events, "record.options == 'a'", 'crm_own'));
+      expect(found).toHaveLength(1);
+      expect(found[0].message).toContain('`record.options` holds a list');
+    }
   });
 });
 

@@ -136,6 +136,42 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "初期行数",
         helpText: "親レコードの新規作成フォームを開いたとき、この表があらかじめ持つ空白行の数です。たとえば注文に必ず明細が 1 行要る場合は 1 にします。各行は子オブジェクトの既定値で始まり、だれかが入力するまで保存されません。編集フォームは保存済みの行だけを表示し、行を追加しません。「関連リスト」と一緒にのみ指定できます。"
       },
+      "fieldGroups.tableColumns": {
+        label: "テーブル列",
+        helpText: "レコード詳細ページでこの表に表示する列。子オブジェクトの項目名を順に指定します（例: product、quantity、amount）。ラベルと書式は子の項目から取ります。リストのタブは「関連リスト」で設定した列のままです。未設定: それらの列、なければ子オブジェクト自身の列。「関連リスト」と一緒にのみ指定できます。"
+      },
+      "fieldGroups.formColumns": {
+        label: "フォーム列",
+        helpText: "親の作成・編集フォームが子に描くグリッドの列（表示順）。項目名だけの列は、型・選択肢・ルールをその項目から取ります。その他の列キーはソースで記述します。未設定: 子のリレーション項目が設定した列、なければ子の項目から導出した列。「関連リスト」と一緒にのみ指定できます。"
+      },
+      "fieldGroups.formColumns.name": {
+        label: "名前",
+        helpText: "この列が表示・編集する子オブジェクトの項目（例: quantity）。"
+      },
+      "fieldGroups.formColumns.label": {
+        label: "ラベル",
+        helpText: "列見出し。未設定: 項目自身のラベル。"
+      },
+      "fieldGroups.formColumns.width": {
+        label: "幅",
+        helpText: "列の固定幅（ピクセル）。未設定: セルの型に応じた幅。"
+      },
+      "fieldGroups.formColumns.defaultHidden": {
+        label: "初期非表示",
+        helpText: "画面に出さず、グリッドの列選択に置いた状態で始めます。ユーザーは表示できます。必須項目の列は常に表示されます。"
+      },
+      "fieldGroups.inlineEdit": {
+        label: "インライン編集",
+        helpText: "親のフォームで子をどう編集するか: 編集可能なグリッド、または各行で子の完全なフォームを開くリスト。未設定: 子のリレーション項目の設定、なければグリッド。「関連リスト」と一緒にのみ指定できます。",
+        options: {
+          grid: "グリッド — 表の中で行を編集",
+          form: "フォーム — 各行を子のフォームで開く"
+        }
+      },
+      "fieldGroups.amountField": {
+        label: "金額項目",
+        helpText: "この表が行の下で合計する子の項目（数値または通貨項目）。親のフォームとレコードページの編集状態で使われます。未設定: 子のリレーション項目の設定、なければ合計なし。「関連リスト」と一緒にのみ指定できます。"
+      },
       "fieldGroups.collapse": {
         label: "折りたたみ",
         helpText: "セクションを折りたためるかどうか。入力フォームは設定どおりに動作します。既定のレコードページでは閲覧者がタイトル付きのグループをすべて折りたためるため、そこでは初期状態だけを決めます。collapsed は閉じた状態、それ以外は開いた状態で始まります。未設定の場合は none です。",
@@ -1461,7 +1497,12 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "幅（ピクセル）"
       },
       "columns.align": {
-        label: "配置"
+        label: "配置",
+        options: {
+          left: "左揃え",
+          center: "中央揃え",
+          right: "右揃え"
+        }
       },
       "columns.hidden": {
         label: "非表示"
@@ -1479,10 +1520,29 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "レンダラータイプ"
       },
       "columns.pinned": {
-        label: "固定"
+        label: "固定",
+        options: {
+          left: "左",
+          right: "右"
+        }
       },
       "columns.summary": {
-        label: "集計"
+        label: "集計",
+        options: {
+          none: "なし",
+          count: "件数",
+          count_empty: "空欄の件数",
+          count_filled: "入力済みの件数",
+          count_unique: "一意の件数",
+          percent_empty: "空の割合",
+          percent_filled: "入力済みの割合",
+          count_true: "「はい」の件数",
+          count_false: "「いいえ」の件数",
+          sum: "合計",
+          avg: "平均",
+          min: "最小",
+          max: "最大"
+        }
       },
       "columns.prefix": {
         label: "プレフィックス"
@@ -3551,6 +3611,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   position_extension: {
     label: "ポジション拡張",
     description: "顧客がインストール済みアプリのポジションに追加または削除する権限セット"
+  },
+  permission_extension: {
+    label: "権限セット拡張",
+    description: "インストール済みアプリの権限セットで顧客が変更したセル"
   },
   capability: {
     label: "ケイパビリティ",

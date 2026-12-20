@@ -301,7 +301,7 @@ export const NON_DISPATCH_MOUNT_PREFIXES = [
 /**
  * The ledger.
  *
- * CENSUS (generated): this list holds 164 rows.
+ * CENSUS (generated): this list holds 166 rows.
  *
  * ⛔ THAT NUMBER IS WRITTEN BY A TOOL — never by hand.
  * `pnpm check:route-ledger-census` counts the rows below and fails when the two
@@ -507,6 +507,33 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
       + 'saved; a platform object, a `controlled_by_parent` detail (the sentence names its master) or an object with no owner field '
       + 'is 400 `VALIDATION_ERROR` with `reason`. After the write the object\'s sharing rules are reconciled (`reconciledRules`). '
       + 'Same authority and caller as the GET rows above' },
+  // [ADR-0168 D3.3] The permission-set adjustment door, beside the clone door.
+  { route: 'PUT /security/permission-sets/:name/adjustment', domain: '/security', disposition: 'server-only',
+    note: 'ADR-0168 D3.3 — an installed app\'s permission set as the administrator edited it. Body `{ permissionSet: { objects?, '
+      + 'fields?, systemPermissions?, tabPermissions? }, confirmWidening?, note? }` (`PermissionSetAdjustmentRequestSchema`), the '
+      + 'content WHOLE; `?package=` names the set\'s package (the exact qualifier) and `?dryRun=true` writes nothing; the query set is '
+      + 'closed. The server reads the app\'s own set (`getArtifactItem`), stores only the cells that differ as the set\'s '
+      + '`permission_extension` row in the app\'s paired `.custom` package (saved as a draft and published with `note` and the caller, '
+      + 'so the history version carries both), and deletes the row when nothing differs. 400 `VALIDATION_ERROR` with `reason`: a '
+      + 'composed entry the set\'s shape check refuses, a platform object entry the app\'s set does not carry, content left out, a set '
+      + 'no adjustment targets, and `audience_floor` for a set bound to everyone or guest (or requested by a guest door) whose '
+      + 'composed content that audience may not hold. Any other widening without `confirmWidening: true` is 400 `VALIDATION_FAILED` '
+      + 'on `confirmWidening` with `widened` and `holders`, nothing saved. Answer `PermissionSetAdjustmentAnswerSchema`. ⚑ '
+      + '`manage_metadata` (`metaWriteCapabilityVerdict`; a delegated administrator is refused 403) and the walled catalog '
+      + 'refusal; the anonymous floor answers 401 first. NOT JS-SDK surface: its caller is Setup\'s permission-set editor. Pinned in '
+      + '`domains/permission-set-adjustment*.test.ts`' },
+  // [ADR-0168, epic phase 2] The access-impact door, beside the adjustment door.
+  { route: 'POST /security/access-impact', domain: '/security', disposition: 'server-only',
+    note: 'ADR-0168 epic phase 2 — who a proposed access change takes something from or gives something to, per person, before it '
+      + 'is saved. Body `AccessImpactRequestSchema`: exactly one of `positionExtension` (a proposed `position_extension` body), '
+      + '`permissionSet: { name, package?, content }` (the set as edited, whole — the adjustment door\'s `permissionSet` body) or '
+      + '`sharingModel: { object, sharingModel }`, and the page `limit` (default 50, at most 200) / `offset`. Answer '
+      + '`AccessImpactAnswerSchema`: `total` people changed, `counts`, the page of `people` (lost, gained, remaining sources), '
+      + '`truncated`, `holdersComplete`, `notices`, `rowLevelRules`. READ-ONLY: POST only because the proposal is a body; it writes '
+      + 'no metadata row, history row or cache entry. 400 `VALIDATION_ERROR` with `reason` for a proposal no saving door would take; '
+      + '404 for an unknown position, set or object. ⚑ `manage_metadata` (`metaWriteCapabilityVerdict`) and the walled catalog '
+      + 'refusal, both 403; the anonymous floor answers 401 first. The query set is closed and empty. NOT JS-SDK surface: its caller '
+      + 'is Setup\'s save dialogs. Pinned over HTTP in `access-impact-door.http.pin.test.ts`' },
 
   // ── keys ──────────────────────────────────────────────────────────────────
   { route: 'POST /keys', domain: '/keys', disposition: 'sdk', client: 'keys.create',
@@ -789,7 +816,7 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
 
   // ── print door (the hosted door) ──────────────────────────────────────────
   { route: 'POST /print/records', domain: '/print', disposition: 'server-only',
-    note: 'the print door: print a record\'s print page to a PDF as the caller and answer the PDF itself as a download, storing nothing. A declared type:\'api\' action that targets it is forwarded in-process by the /actions door, which relays the PDF byte for byte as an attachment (MCP run_action answers it 502). Forwarded with its body UNREAD to the REQUEST kernel\'s print service (IPrintDoorService.handlePrintDoor; service-print builds it in init), read per request and never from the host kernel\'s scoped fallback, and the member\'s Response returned as it is: the member runs the very registration the self-hosted mount runs, so the caller, every refusal (an unconfigured print engine is the door\'s own 503 SERVICE_UNAVAILABLE) and every answer are the mount\'s. Same credential, preamble-gate, absence and body notes as the personal-view row: a kernel that composes no print service answers 501 NOT_IMPLEMENTED, never the dispatcher\'s 404 ROUTE_NOT_FOUND. This is the door for a kernel with no http.server; a self-hosted kernel serves the same path from service-print\'s own mount on its http.server. NOT JS-SDK surface here: the mount\'s own ledger row (service-print print-route-ledger.ts) carries the disposition. Pinned in `domains/own-door-bridge.test.ts`' },
+    note: 'the print door: print a record\'s print page to a PDF as the caller and answer the PDF itself as a download, storing nothing. A declared type:\'api\' action that targets it is forwarded in-process by the /actions door, which relays the PDF byte for byte as an attachment (MCP run_action and the host door dispatchAction carry no file and answer it 502). Forwarded with its body UNREAD to the REQUEST kernel\'s print service (IPrintDoorService.handlePrintDoor; service-print builds it in init), read per request and never from the host kernel\'s scoped fallback, and the member\'s Response returned as it is: the member runs the very registration the self-hosted mount runs, so the caller, every refusal (an unconfigured print engine is the door\'s own 503 SERVICE_UNAVAILABLE) and every answer are the mount\'s. Same credential, preamble-gate, absence and body notes as the personal-view row: a kernel that composes no print service answers 501 NOT_IMPLEMENTED, never the dispatcher\'s 404 ROUTE_NOT_FOUND. This is the door for a kernel with no http.server; a self-hosted kernel serves the same path from service-print\'s own mount on its http.server. NOT JS-SDK surface here: the mount\'s own ledger row (service-print print-route-ledger.ts) carries the disposition. Pinned in `domains/own-door-bridge.test.ts`' },
 
   // ── ai (dynamic route table, owned by another repo) ───────────────────────
   { route: '* /ai/**', domain: '/ai', disposition: 'dynamic',

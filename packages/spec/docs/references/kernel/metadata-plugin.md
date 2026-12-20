@@ -173,7 +173,7 @@ const result = MetadataBulkResultSchema.parse(data);
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **types** | `Enum<'object' \| 'object_extension' \| 'field' \| 'hook' \| 'seed' \| 'mapping' \| 'picklist' \| 'picklist_extension' \| 'view' \| 'form' \| 'page' \| 'dashboard' \| 'app' \| 'action' \| 'report' \| 'dataset' \| 'flow' \| 'job' \| 'datasource' \| 'external_catalog' \| 'translation' \| 'api' \| 'email_template' \| 'doc' \| 'book' \| 'permission' \| 'position' \| 'position_extension' \| 'capability' \| 'sharing_rule' \| 'queue' \| 'assignment_rule' \| 'agent' \| 'tool' \| 'skill' \| 'ai_context' \| 'knowledge_source'>[]` | optional | Filter by metadata types |
+| **types** | `Enum<'object' \| 'object_extension' \| 'field' \| 'hook' \| 'seed' \| 'mapping' \| 'picklist' \| 'picklist_extension' \| 'view' \| 'form' \| 'page' \| 'dashboard' \| 'app' \| 'action' \| 'report' \| 'dataset' \| 'flow' \| 'job' \| 'datasource' \| 'external_catalog' \| 'translation' \| 'api' \| 'email_template' \| 'doc' \| 'book' \| 'permission' \| 'position' \| 'position_extension' \| 'permission_extension' \| 'capability' \| 'sharing_rule' \| 'queue' \| 'assignment_rule' \| 'agent' \| 'tool' \| 'skill' \| 'ai_context' \| 'knowledge_source'>[]` | optional | Filter by metadata types |
 | **namespaces** | `string[]` | optional | Filter by namespaces |
 | **packageId** | `string` | optional | Filter by owning package |
 | **search** | `string` | optional | Full-text search query |
@@ -247,6 +247,7 @@ const result = MetadataBulkResultSchema.parse(data);
 * `permission`
 * `position`
 * `position_extension`
+* `permission_extension`
 * `capability`
 * `sharing_rule`
 * `queue`
@@ -266,7 +267,7 @@ const result = MetadataBulkResultSchema.parse(data);
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **type** | `Enum<'object' \| 'object_extension' \| 'field' \| 'hook' \| 'seed' \| 'mapping' \| 'picklist' \| 'picklist_extension' \| 'view' \| 'form' \| 'page' \| 'dashboard' \| 'app' \| … +24 more>` | ✅ | Metadata type identifier |
+| **type** | `Enum<'object' \| 'object_extension' \| 'field' \| 'hook' \| 'seed' \| 'mapping' \| 'picklist' \| 'picklist_extension' \| 'view' \| 'form' \| 'page' \| 'dashboard' \| 'app' \| … +25 more>` | ✅ | Metadata type identifier |
 | **label** | `string` | ✅ | Display label for the metadata type |
 | **description** | `string` | optional | Description of the metadata type |
 | **filePatterns** | `string[]` | ✅ | Glob patterns to discover files of this type |
@@ -310,6 +311,7 @@ const result = MetadataBulkResultSchema.parse(data);
 * `permission`
 * `position`
 * `position_extension`
+* `permission_extension`
 * `capability`
 * `sharing_rule`
 * `queue`
@@ -393,7 +395,7 @@ const result = MetadataBulkResultSchema.parse(data);
 | :--- | :--- | :--- | :--- |
 | **valid** | `boolean` | ✅ | Whether the metadata is valid |
 | **errors** | `{ path: string; message: string; code?: string }[]` | optional | Validation errors |
-| **warnings** | `{ path: string; message: string }[]` | optional | Validation warnings |
+| **warnings** | `{ path: string; message: string; code?: string }[]` | optional | Validation warnings |
 
 ### Nested Shape: `MetadataValidationResult.errors[number]`
 
@@ -409,6 +411,7 @@ const result = MetadataBulkResultSchema.parse(data);
 | :--- | :--- | :--- | :--- |
 | **path** | `string` | ✅ | JSON path to the field |
 | **message** | `string` | ✅ | Warning description |
+| **code** | `string` | optional | Warning code |
 
 
 ---

@@ -5479,6 +5479,7 @@ export class RestServer {
             loadOpenApiSpec: (...a) => this.loadOpenApiSpec(...a),
             getRoutes: (...a) => this.getRoutes(...a),
             resolveProtocol: (...a) => this.resolveProtocol(...a),
+            metaListSource: (...a) => this.metaListSource(...a),
             resolveEndpointMatchAuthority: (...a) => this.resolveEndpointMatchAuthority(...a),
             notifyMissingEndpointAuthority: (...a) => this.notifyMissingEndpointAuthority(...a),
             overlayDocumentationInfo: (...a) => RestServer.overlayDocumentationInfo(...a),

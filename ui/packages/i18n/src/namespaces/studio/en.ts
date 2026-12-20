@@ -1834,6 +1834,11 @@ const STUDIO_EN: Record<string, string> = {
     'This list did not load, so it is not a statement that no options exist. Reload the editor to ask again.',
   'engine.form.none': '— None —',
   'engine.form.notInObject': '(not in object)',
+  // objectstack#41517 — a field picker row that declares accepted field types:
+  // the flag on a stored field of another type, and the empty placeholder when
+  // the bound object has fields but none of those types.
+  'engine.form.fieldTypeNotAccepted': '(type not accepted here)',
+  'engine.form.noAcceptedField': 'No field of an accepted type',
   // The flags a designer picker puts on a STORED value its roster does not
   // offer (objectui#9652). Each is a bare suffix, like `notInObject` above,
   // which `widgets.tsx` draws in a muted span of its own. A picker that shows
@@ -1965,7 +1970,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.form.skillRefused.unreadable': '(could not be checked)',
   'engine.form.skillFlagged': '{skill}: {hint}',
   'engine.form.skillRefusedHint.not-found': 'No skill of this name exists here. Create or publish it first, or remove it.',
-  'engine.form.skillRefusedHint.inactive': "This skill is switched off in this app, so the agent's runs fail. Switch it back on, or remove it.",
+  'engine.form.skillRefusedHint.inactive': "This skill is switched off in the agent's own app (for an agent in no app, in this environment), so the agent's runs fail. Switch it back on, or remove it.",
   'engine.form.skillRefusedHint.outside-closure': "This app cannot use this skill: it is not in this app, an app this app depends on, or the built-in skills. If another app ships it, add that app as a dependency of this app; otherwise pick a skill this app can use.",
   'engine.form.skillRefusedHint.ambiguous-in-closure': "More than one skill of this name is within this app's reach, so a run cannot tell which to use. Keep one, or pick another skill.",
   'engine.form.skillRefusedHint.wrong-surface': 'This skill is for building apps; an agent can use only question-answering skills. Pick another skill.',
@@ -3364,6 +3369,19 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentPreview.permissions': 'Permissions',
   'engine.agentPreview.defaults': 'Defaults in use.',
   'engine.agentPreview.noValues': 'No values set.',
+  'engine.agentActivation.title': 'Agent switch',
+  'engine.agentActivation.reading': 'Reading whether this agent is switched on…',
+  'engine.agentActivation.unknown': 'Whether this agent is switched on could not be read: {message}',
+  'engine.agentActivation.on': 'On',
+  'engine.agentActivation.off': 'Off',
+  'engine.agentActivation.onHint': 'This agent can run.',
+  'engine.agentActivation.offHint': 'Every run of this agent is refused until an administrator switches it back on.',
+  'engine.agentActivation.switchOff': 'Switch this agent off',
+  'engine.agentActivation.switchOn': 'Switch this agent on',
+  'engine.agentActivation.failed': 'The agent was not switched: {message}',
+  'engine.agentActivation.confirmTitle': 'Switch off {name}?',
+  'engine.agentActivation.confirmBody': 'Every run of this agent is refused until it is switched back on, background runs included. Its definition is not changed.',
+  'engine.agentActivation.confirmOff': 'Switch off',
   // objectstack#40905 — the test-run panel and the run history of a customer
   // agent (`AgentTestPanel`, `AgentRunsPanel`), on the run routes of
   // `@objectstack/spec/api` `ai-agent-run.zod.ts`.
@@ -5619,6 +5637,18 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.landing.envCustomizations.type.report': 'Report',
   'engine.studio.landing.envCustomizations.type.action': 'Action',
   'engine.studio.landing.envCustomizations.rowTitle': 'Open {name} in {app}',
+  // Agent web search (the agent's webSearch): the Runs list's count and the test run's refusal.
+  'engine.agentRun.runs.col.webSearches': 'Web searches',
+  'engine.agentRun.runs.webSearchesN': 'Web searches: {count}',
+  'engine.agentRun.reason.webSearchUnavailable': 'this agent is set to search the web, and this environment cannot give the run a web search',
+  'engine.agentRun.reason.webSearchUnavailableHint': 'Web search needs the Allow web search switch on in Setup › AI agents, and a model whose provider offers web search. To run without it, turn web search off in the Capabilities section of the form.',
+  // Before a run: the agent's published definition asks for web search, and this environment cannot give it.
+  'engine.agentRun.webSearch.unavailableTitle': 'Web search is not available to this agent here, so a run cannot start',
+  'engine.agentRun.webSearch.cause.settingOff': 'Web search is switched off for this environment. Turn on the Allow web search switch in Setup › AI agents.',
+  'engine.agentRun.webSearch.cause.settingUnreadable': 'Whether this environment allows web search could not be read just now. Try again.',
+  'engine.agentRun.webSearch.cause.providerUnsupported': 'The model this agent runs on comes from a provider that offers no web search here. Choose a model whose provider offers web search.',
+  'engine.agentRun.webSearch.runWithout': 'To run without it, turn web search off in the Capabilities section of the form and publish, or test the saved draft.',
+  'engine.agentRun.webSearch.recheck': 'Check again',
 };
 
 export default STUDIO_EN;

@@ -87,6 +87,19 @@ export {
     type PositionExtensionItemSubject,
     type StoredPositionExtensionReads,
 } from './protocol-position-extension-item.js';
+// [ADR-0168 D3.3] The `permission_extension` item: its type, its manifest collection, the doors' judge
+// and the registration every sync makes (the CLI, the pair install and the tests read them).
+export {
+    PERMISSION_EXTENSION_TYPE,
+    PERMISSION_EXTENSIONS_KEY,
+    PERMISSION_EXTENSION_ITEM_SCHEMA,
+    permissionExtensionItemRefusal,
+    registerStoredPermissionExtension,
+    resyncStoredPermissionExtensions,
+    type PermissionExtensionRegistry,
+    type PermissionExtensionItemSubject,
+    type StoredPermissionExtensionReads,
+} from './protocol-permission-extension-item.js';
 export { PAIR_VALIDATION_RULE_RENAME_ID, renameStoredPairValidationRules, withStoredPairRuleRenames, type StoredPairRuleRenameRegistry, type StoredPairRuleRenameResult, type StoredPairRuleRenameSubject } from './protocol-stored-pair-validation-rule-rename.js';
 // [#39738] Each served validation rule's package, and the `.custom` copies the fold holds: the
 // registry fold writes it on the object it serves, the served object read reads it.
