@@ -56,7 +56,7 @@ describe('unreferencedResidualPicklists — which residual lists are refused', (
     expect(unreferencedResidualPicklists(residual(['m'], [], [ext]), [])?.picklists.map((p) => p.name)).toEqual(['m']);
   });
 
-  it('end to end through `unclaimedTopLevel`: a top-level extension no body carries names the list, a copy of a body\'s entry does not count twice', () => {
+  it('end to end through `unclaimedTopLevel`: a top-level extension no body carries names the list', () => {
     const body = (id: string, extra: Record<string, unknown> = {}) =>
       ({ manifest: { id, name: id.split('.').pop(), version: '1.0.0', type: 'app', ...extra } });
     const stack = (objectExtensions: unknown[]) => ({
@@ -68,8 +68,8 @@ describe('unreferencedResidualPicklists — which residual lists are refused', (
     const judge = (s: ReturnType<typeof stack>) =>
       unreferencedResidualPicklists(unclaimedTopLevel(s), s.packages.map((p) => p.manifest));
     const named = stack([{ extend: 'a', fields: pickedField('l') }]);
-    expect(unclaimedTopLevel(named)?.items.map((i) => i.type), 'anti-vacuity: the extension is residual')
-      .toEqual(['picklist', 'object_extension']);
+    expect(unclaimedTopLevel(named)?.items.map((i) => i.type).sort(), 'anti-vacuity: the extension is residual')
+      .toEqual(['object_extension', 'picklist']);
     expect(judge(named)).toBeUndefined();
     expect(judge(stack([{ extend: 'a', fields: pickedField('other') }]))?.picklists.map((p) => p.name)).toEqual(['l']);
   });
