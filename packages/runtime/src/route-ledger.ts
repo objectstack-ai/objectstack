@@ -301,7 +301,7 @@ export const NON_DISPATCH_MOUNT_PREFIXES = [
 /**
  * The ledger.
  *
- * CENSUS (generated): this list holds 167 rows.
+ * CENSUS (generated): this list holds 168 rows.
  *
  * ⛔ THAT NUMBER IS WRITTEN BY A TOOL — never by hand.
  * `pnpm check:route-ledger-census` counts the rows below and fails when the two
@@ -549,6 +549,17 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
       + '404 for an unknown position, set or object. ⚑ `manage_metadata` (`metaWriteCapabilityVerdict`) and the walled catalog '
       + 'refusal, both 403; the anonymous floor answers 401 first. The query set is closed and empty. NOT JS-SDK surface: its caller '
       + 'is Setup\'s save dialogs. Pinned over HTTP in `access-impact-door.http.pin.test.ts`' },
+  // [ADR-0168 D2, #41803 scope 8] The access adjustment findings door, beside the access-impact door.
+  { route: 'GET /security/access-adjustment-findings', domain: '/security', disposition: 'server-only',
+    note: 'ADR-0168 D2 — every cell of every access adjustment row of every app\'s paired `.custom` package (`object_extension` '
+      + '`sharingModel`, `position_extension`, `permission_extension`), classified by the one classification the upgrade plan and the '
+      + 'boot report read (`classifyAccessAdjustments`) against the app body installed now. Answer `{ findings, apps }`: findings in '
+      + 'listing order, the fail-open classes first with `requiresAcknowledgement`; `apps` names each app with an adjustment and the '
+      + 'version judged against. READ-ONLY: writes, cleans and re-targets nothing. 503 '
+      + '`SERVICE_UNAVAILABLE` when the registry is absent or its read throws. ⚑ `manage_metadata` (`metaWriteCapabilityVerdict`) and '
+      + 'the walled catalog refusal, both 403; the anonymous floor answers 401 first. The query set is closed and empty. NOT JS-SDK '
+      + 'surface: its caller is Setup\'s upgrade notices. Pinned in `domains/access-adjustment-findings.test.ts` and over '
+      + 'HTTP in `access-adjustment-findings-door.http.pin.test.ts`' },
 
   // ── keys ──────────────────────────────────────────────────────────────────
   { route: 'POST /keys', domain: '/keys', disposition: 'sdk', client: 'keys.create',

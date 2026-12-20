@@ -2458,6 +2458,20 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
                         errorResponse(err, res);
                     }
                 });
+                // [ADR-0168 D2, #41803 scope 8] The access adjustment findings
+                // door (`domains/access-adjustment-findings.ts`), mounted beside
+                // the access-impact door for its reason. Unmounted, it answers
+                // `404 ENDPOINT_NOT_FOUND` on the wire.
+                server!.get(`${base}/security/access-adjustment-findings`, async (req: any, res: any) => {
+                    try {
+                        const result = await dispatcher.dispatch(
+                            'GET', '/security/access-adjustment-findings', undefined, req.query, { request: req },
+                        );
+                        sendResult(result, res);
+                    } catch (err: any) {
+                        errorResponse(err, res);
+                    }
+                });
             };
 
             const enableProjectScoping = config.scoping?.enableProjectScoping ?? false;
