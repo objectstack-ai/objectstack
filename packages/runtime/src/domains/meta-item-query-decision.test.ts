@@ -32,7 +32,7 @@ import '@objectstack/metadata';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { RestServer } from '@objectstack/rest';
 import { ObjectQL } from '@objectstack/objectql';
-import { InMemoryDriver } from '@objectstack/driver-memory';
+import { SqlDriver } from '@objectstack/driver-sql';
 import { METADATA_READ_ADVISOR_SERVICE, type MetadataReadAdvisorInput } from '@objectstack/spec/contracts';
 import { SysMetadata } from '@objectstack/platform-objects/metadata';
 import { HttpDispatcher } from '../http-dispatcher.js';
@@ -583,8 +583,8 @@ describe('[#42072] the dispatcher states the caller\'s user-text locales on the 
  * advisor's advisories in the caller's locales. It read the registry first,
  * whose bare schema carries none of them.
  *
- * The rig is real where the answer is made: an `ObjectQL` engine over the
- * memory driver holding one object, and a real `ObjectStackProtocolImplementation`
+ * The rig is real where the answer is made: an `ObjectQL` engine over
+ * better-sqlite3 `:memory:` holding one object, and a real `ObjectStackProtocolImplementation`
  * over it whose services registry holds a stub advisor listing `object`. Both
  * transports read that one protocol, for the same caller and locales.
  */
@@ -605,7 +605,11 @@ describe('[#42291] GET /meta/object/:name on an unscoped kernel: the dispatcher 
     async function bootStack() {
         const engine = new ObjectQL();
         engines.push(engine);
-        engine.registerDriver(new InMemoryDriver(), true);
+        engine.registerDriver(new SqlDriver({
+            client: 'better-sqlite3',
+            connection: { filename: ':memory:' },
+            useNullAsDefault: true,
+        }), true);
         await engine.init();
         engine.registry.registerObject(OBJECT as any, 'parity-test');
         // The metadata store the served read reads its stored rows from (none here).
