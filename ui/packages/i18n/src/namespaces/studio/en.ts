@@ -5631,6 +5631,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentRun.webSearch.recheck': 'Check again',
   // An agent save or publish the host refused for its plan, named by `details.reason`.
   'engine.agentSave.refused.freePlan': 'The Free plan does not include AI agents, so this agent cannot be saved or published until the plan is upgraded.',
+  // objectstack#42404 — an address of an agent, tool record or skill on a deployment with no AI service.
+  'engine.aiService.absent.title': 'This deployment has no AI service',
+  'engine.aiService.absent.body': 'AI agents, tools and skills are used only by an AI service, so Studio does not show them here. Packages that carry them still install, and an AI assistant you connect still gets the skills.',
 };
 
 export default STUDIO_EN;
