@@ -107,10 +107,16 @@
  *  - `app/ID` where `ID` is a package the registry holds now, by any
  *    announcer: the positions of that package. The marketplace install-local
  *    door announces this after a hot install or upgrade has registered the
- *    package. Its uninstall announces the same spelling after the package is
- *    withdrawn, so the registry no longer holds it and nothing is judged: a
- *    withdrawal carries nothing. publish-drafts names each app it unhid as
- *    `app/NAME`, which counts only when `NAME` is also a held package id;
+ *    package, as do the runtime's install (`POST /packages`) and enable
+ *    (`PATCH /packages/:id/enable`) doors. The runtime's disable door
+ *    (`PATCH /packages/:id/disable`) announces it too: the registry still
+ *    holds a disabled package, so its positions are judged, and a claim of
+ *    theirs is refused `claimant-disabled`, moving nothing. The install-local
+ *    door's uninstall and the runtime's `DELETE /packages/:id` announce the
+ *    same spelling after the registry has withdrawn the package, so it names
+ *    nothing and nothing is judged: a withdrawal carries nothing.
+ *    publish-drafts names each app it unhid as `app/NAME`, which counts only
+ *    when `NAME` is also a held package id;
  *  - `position/NAME` where `NAME` is in the position-name grammar: the claims
  *    whose new name is `NAME` (a name no position serves has none). The
  *    per-item publish (`ObjectQLPlugin`) and the package publish-drafts route
