@@ -888,6 +888,37 @@ describe('#42430 — runWhenOpenUnitSettles reports how the open unit ended', ()
     expect(fired).toEqual(['committed', 'unknown']);
   });
 
+  it('a `beginTransaction` trio unit: `committed` at its commit, and `rolled-back` when its commit throws', async () => {
+    const { engine, driver } = await makeEngine();
+    const api = new ScopedContext({ isSystem: true } as any, engine as any);
+    const fired: string[] = [];
+    const ok = (await api.beginTransaction())!;
+    await ok.ctx.object('rec').insert({ name: 'r1' });
+    engine.runWhenOpenUnitSettles((outcome) => fired.push(`ok:${outcome}`), ok.handle);
+    await api.commitTransaction(ok.handle);
+    const bad = (await api.beginTransaction())!;
+    await bad.ctx.object('rec').insert({ name: 'r2' });
+    engine.runWhenOpenUnitSettles((outcome) => fired.push(`bad:${outcome}`), bad.handle);
+    const realCommit = driver.commit.bind(driver);
+    driver.commit = async () => { throw new Error('commit refused'); };
+    await expect(api.commitTransaction(bad.handle)).rejects.toThrow('commit refused');
+    driver.commit = realCommit;
+    expect(fired).toEqual(['ok:committed', 'bad:rolled-back']);
+  });
+
+  it('a trio rollback is reported after the driver has rolled back', async () => {
+    const { engine, driver } = await makeEngine();
+    const api = new ScopedContext({ isSystem: true } as any, engine as any);
+    const events: string[] = [];
+    const unit = (await api.beginTransaction())!;
+    await unit.ctx.object('rec').insert({ name: 'r1' });
+    engine.runWhenOpenUnitSettles((outcome) => events.push(outcome), unit.handle);
+    const realRollback = driver.rollback.bind(driver);
+    driver.rollback = async (h: object) => { await realRollback(h); events.push('driver rolled back'); };
+    await api.rollbackTransaction(unit.handle);
+    expect(events).toEqual(['driver rolled back', 'rolled-back']);
+  });
+
   it('a handle the engine never opened reports `unknown` even inside an open unit', async () => {
     const { engine } = await makeEngine();
     const fired: string[] = [];

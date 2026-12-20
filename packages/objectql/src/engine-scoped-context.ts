@@ -381,29 +381,32 @@ export class ScopedContextFacet {
   static async commitTransaction(this: Pick<ScopedContextHost, 'releaseJoinedHandle' | 'txDriver'>, handle: unknown): Promise<void> {
     if (this.releaseJoinedHandle(handle)) return;
     // [#35028] Closed either way: a handle whose commit threw is no open unit.
+    // [#42430] And settled either way: a commit that threw is reported as a
+    // rollback, so work waiting on this unit is never left waiting.
+    let committed = false;
     try {
       const driver = this.txDriver();
-      if (!driver) return;
-      if (driver.commit) await driver.commit(handle);
-      else if (driver.commitTransaction) await driver.commitTransaction(handle);
+      if (driver?.commit) await driver.commit(handle);
+      else if (driver?.commitTransaction) await driver.commitTransaction(handle);
+      committed = true;
     } finally {
       closeTrioTransactionScope(handle);
+      settleTrioCommitQueue(handle, committed);
     }
-    settleTrioCommitQueue(handle, true);
   }
 
   /** The body of `ScopedContext#rollbackTransaction`; the method's docblock there is its contract. */
   static async rollbackTransaction(this: Pick<ScopedContextHost, 'releaseJoinedHandle' | 'txDriver'>, handle: unknown): Promise<void> {
     if (this.releaseJoinedHandle(handle)) return;
-    settleTrioCommitQueue(handle, false);
-    // [#35028] Closed either way, as on the commit face.
+    // [#35028] Closed either way, as on the commit face. [#42430] Settled
+    // after the driver's rollback, so work told of the end finds it over.
     try {
       const driver = this.txDriver();
-      if (!driver) return;
-      if (driver.rollback) await driver.rollback(handle);
-      else if (driver.rollbackTransaction) await driver.rollbackTransaction(handle);
+      if (driver?.rollback) await driver.rollback(handle);
+      else if (driver?.rollbackTransaction) await driver.rollbackTransaction(handle);
     } finally {
       closeTrioTransactionScope(handle);
+      settleTrioCommitQueue(handle, false);
     }
   }
 

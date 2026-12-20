@@ -290,8 +290,10 @@ export type UnitSettlement = 'committed' | 'rolled-back' | 'unknown';
  * async context or beside another ambient unit — else the ambient one. A handle no
  * record of this engine knows answers `unknown` at once. For a cache that
  * must hold what an open unit wrote until the unit is over, either way —
- * {@link runAfterOpenUnitsCommit} never reports a rollback. `settled` must
- * not throw: at the settle, a throw is swallowed (`settleUnitCommitQueue`).
+ * {@link runAfterOpenUnitsCommit} never reports a rollback. A trio unit
+ * whose `commitTransaction` throws is reported `rolled-back`. Only an object
+ * handle can name a unit; a primitive one follows the ambient unit. `settled`
+ * must not throw: at the settle, a throw is swallowed (`settleUnitCommitQueue`).
  */
 export function runWhenOpenUnitSettles(
   txStore: Pick<AsyncLocalStorage<QueuedUnitEntry | undefined>, 'getStore' | 'exit'> | undefined,
@@ -302,9 +304,14 @@ export function runWhenOpenUnitSettles(
   // The write's own handle first: a write that names an open unit rides that
   // unit (explicit wins in the driver options), even when another unit is
   // ambient. Else the ambient unit, as `unsettledUnitQueue` finds it.
-  const named = threaded !== null && (typeof threaded === 'object' || typeof threaded === 'function') && !isDetachedUnitHandle(threaded)
-    ? (openedUnits?.get(threaded)?.commitQueue ?? trioQueues.get(threaded))
+  // A named engine unit whose callback has settled is closed: the driver
+  // options treat its handle as absent, so the write rides the ambient unit.
+  const namedEntry = threaded !== null && (typeof threaded === 'object' || typeof threaded === 'function') && !isDetachedUnitHandle(threaded)
+    ? openedUnits?.get(threaded)
     : undefined;
+  const named = namedEntry !== undefined
+    ? (namedEntry.transaction !== undefined ? namedEntry.commitQueue : undefined)
+    : (threaded !== null && (typeof threaded === 'object' || typeof threaded === 'function') && !isDetachedUnitHandle(threaded) ? trioQueues.get(threaded) : undefined);
   // A handle no record of this engine knows: the write rode a unit this
   // engine is never told the end of, whatever unit is ambient.
   const foreign = threaded !== null && (typeof threaded === 'object' || typeof threaded === 'function')
