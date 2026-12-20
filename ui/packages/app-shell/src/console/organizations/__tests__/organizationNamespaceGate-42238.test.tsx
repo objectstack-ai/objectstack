@@ -166,11 +166,11 @@ describe('the organization management pages wait for their strings (objectstack#
   // language shows the skeleton first and no page text. Each case takes a
   // language no earlier case loaded, so its catalogue is still to be fetched.
   it.each([
-    ['OrganizationLayout', OrganizationLayout, 'ja'],
-    ['MembersPage', MembersPage, 'de'],
-    ['InvitationsPage', InvitationsPage, 'fr'],
-    ['SettingsPage', SettingsPage, 'es'],
-  ] as const)('%s renders under the frame (%s)', (_name, Page, language) => {
+    ['OrganizationLayout', 'ja', OrganizationLayout],
+    ['MembersPage', 'de', MembersPage],
+    ['InvitationsPage', 'fr', InvitationsPage],
+    ['SettingsPage', 'es', SettingsPage],
+  ] as const)('%s renders under the frame (%s)', (_name, language, Page) => {
     const view = renderRecording(Page, language);
     expect(screen.getByTestId('organization-namespace-loading')).toBeInTheDocument();
     expect(view.container.textContent ?? '').toBe('');
