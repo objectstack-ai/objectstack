@@ -7052,16 +7052,6 @@
       "pinned": 1
     },
     {
-      "file": "packages/services/service-settings/src/localization-currency-record.test.ts",
-      "verb": "delete",
-      "pinned": 1
-    },
-    {
-      "file": "packages/services/service-settings/src/localization-currency-record.test.ts",
-      "verb": "update",
-      "pinned": 1
-    },
-    {
       "file": "packages/services/service-settings/src/settings-engine-id-fold-wins.test.ts",
       "verb": "update",
       "pinned": 1

@@ -31,8 +31,8 @@ a row or a number here — fix the code, or the census, and regenerate.
 | Threading a decidably elevated (`isSystem`) context | 5 |
 | Threading a decidably non-elevated context | 0 |
 | Threading a context of undecidable elevation | 8 |
-| Receiver carried a readable engine type | 4 |
-| Receiver erased, placed by the object NAME | 6 |
+| Receiver carried a readable engine type | 3 |
+| Receiver erased, placed by the object NAME | 7 |
 | Receiver erased, placed by an `object: string` PARAMETER | 0 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 3 |
 
