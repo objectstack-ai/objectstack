@@ -66,6 +66,7 @@ import { AuthManager } from './auth-manager.js';
 import { AuthPlugin } from './auth-plugin.js';
 import { authIdentityObjects } from './manifest.js';
 import { setOperatorPassword } from './operator-password-reset.js';
+import { revokeSessionsAndApiKeys, SSO_PROVIDER_DELETED_REVOKE_REASON } from './forced-reset-revocation.js';
 import { runAdminSetUserPassword, type AdminUserEndpointDeps } from './admin-user-endpoints.js';
 import { registerServiceAccountRowGuard } from './service-account-identity.js';
 import { registerServiceAccountOwnerLeavesTrigger } from './service-account-owner-leaves.js';
@@ -1478,6 +1479,19 @@ describe('every reset deletes the calendar links the account owns; a password ch
 
     expect(outcome).toMatchObject({ outcome: 'set', calendarLinksDeleted: 2, revocationComplete: true });
     expect(await linkIds(s)).toEqual(['cal_admin']);
+  }, 60_000);
+
+  it("a deleted SSO provider's suspension keeps them: it ends access the owner can restore, and a deleted link cannot be", async () => {
+    const s = await stage();
+    await links(s);
+
+    const outcome = await revokeSessionsAndApiKeys(s.engine as never, s.userId, {
+      reason: SSO_PROVIDER_DELETED_REVOKE_REASON,
+      accessOnly: true,
+    });
+
+    expect(outcome).toMatchObject({ calendarLinks: 0, failed: 0, complete: true });
+    expect(await linkIds(s)).toEqual(ALL);
   }, 60_000);
 
   it('a password change keeps them', async () => {

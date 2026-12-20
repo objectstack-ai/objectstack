@@ -333,9 +333,40 @@ describe('leaving development mode retires what the development seed issued', ()
     const retired = outcome.mode === 'production' ? outcome.retired : [];
     expect(retired.map((r) => r.userId).sort()).toEqual([issued.ids.admin, issued.ids.staff].sort());
     for (const account of retired) {
-      expect(account).toMatchObject({ sessions: 0, cachedSessions: 0, apiKeys: 0, signInAccounts: 0, authorizedApps: 0, ownedApps: 0, scimCredentials: 0 });
+      expect(account).toMatchObject({ sessions: 0, cachedSessions: 0, apiKeys: 0, signInAccounts: 0, authorizedApps: 0, ownedApps: 0, scimCredentials: 0, calendarLinks: 0 });
     }
     expect(await answers(second, issued, 'control')).toEqual({ session: issued.ids.control, key: 'admitted', resetLinks: 1 });
+  });
+
+  it("a seed account's calendar links are deleted and counted; an administrator-created account keeps its own", async () => {
+    const issued = await seedInDevelopment();
+    const server = await boot(PRODUCTION);
+    // A link as the create door writes one (`calendar-feed-routes.ts`): a hash and a prefix, never the token.
+    const link = (id: string, owner: string) =>
+      server.ql.insert(
+        'sys_calendar_feed',
+        {
+          id,
+          organization_id: 'org_seed',
+          user_id: owner,
+          label: 'Tasks',
+          object_name: 'task',
+          view_source: 'package',
+          view_name: 'task.calendar',
+          token_prefix: `osc_${id}`.slice(0, 12),
+          token_hash: `${id}`.padEnd(64, '0'),
+        },
+        { context: SYS } as never,
+      );
+    await link('cal_seed', issued.ids.admin);
+    await link('cal_control', issued.ids.control);
+
+    const outcome = await retireDevSeedCredentials({ engine: server.ql as never, authContext: () => server.manager.getAuthContext() });
+
+    const retired = outcome.mode === 'production' ? outcome.retired : [];
+    expect(retired.find((r) => r.userId === issued.ids.admin)).toMatchObject({ calendarLinks: 1 });
+    expect(retired.find((r) => r.userId === issued.ids.staff)).toMatchObject({ calendarLinks: 0 });
+    expect((await server.rows('sys_calendar_feed', {})).map((row) => row.id)).toEqual(['cal_control']);
   });
 
   it('a retirement that cannot complete fails the boot, naming the account and the remedy', async () => {

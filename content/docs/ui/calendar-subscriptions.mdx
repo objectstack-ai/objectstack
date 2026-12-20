@@ -47,6 +47,7 @@ Making, resetting and deleting a link are recorded in the audit trail.
 A link stops serving (the calendar app reports it can't be reached, or keeps the last copy it fetched) when:
 
 - it was reset or deleted;
+- its owner's password was reset (by the owner through a reset email or text, or by an administrator), which deletes every link the owner made; a password change keeps them;
 - its owner was deactivated, or left the organization;
 - the view was deleted or is no longer a calendar view;
 - an administrator switched calendar subscriptions off for the organization.

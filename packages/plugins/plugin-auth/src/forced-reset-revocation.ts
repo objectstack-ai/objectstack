@@ -272,7 +272,13 @@ async function endRegistrations(
  * land, or a link that survives its delete, which the outcome counts in
  * `failed` instead. The links deleted before the failure are counted all the
  * same. A link reads the user's calendar with no sign-in, as a key does, so it
- * ends on every revocation, `accessOnly` included.
+ * ends on every revocation but `accessOnly`. That one is a deleted SSO
+ * provider's suspension of a user it left with no sign-in method, who is
+ * neither banned nor at fault: its keys are suspended there so the owner can
+ * restore them after signing in again, and a deleted link cannot be restored,
+ * only made anew and subscribed to again in every calendar app. The link stays
+ * and keeps reading what its owner may read; a ban (directory deactivation)
+ * stops it at the feed door, and a reset or the owner deletes it.
  */
 async function endCalendarLinks(
   outcome: ForcedResetRevocationOutcome,
@@ -649,8 +655,9 @@ export async function revokeSessionsAndApiKeys(
     reason?: ForcedRevocationReason;
     /**
      * Leave the user's linked sign-in accounts, the OAuth applications it
-     * registered and the SCIM credentials it minted as they are, and end only
-     * its sessions, API keys and OAuth grants: a deleted SSO provider's
+     * registered, the SCIM credentials it minted and the calendar links it
+     * made as they are, and end only its sessions, API keys and OAuth grants
+     * (see {@link endCalendarLinks} for why the links stay): a deleted SSO provider's
      * suspension of a user it left with no sign-in method
      * (`sso-provider-lifecycle.ts`), which suspends that user's access
      * without touching what it set up for others.
@@ -716,7 +723,8 @@ export async function revokeSessionsAndApiKeys(
   if (!opts.accessOnly) await endRegistrations(outcome, engine as Parameters<typeof endRegistrations>[1], userId, opts);
 
   // ── Calendar links: a read with no sign-in, ended as a key is ──────────
-  await endCalendarLinks(outcome, engine as Parameters<typeof endCalendarLinks>[1], userId);
+  // A suspension (`accessOnly`) leaves them: see endCalendarLinks.
+  if (!opts.accessOnly) await endCalendarLinks(outcome, engine as Parameters<typeof endCalendarLinks>[1], userId);
 
   outcome.complete = !incomplete && outcome.failed === 0;
   if (!outcome.complete) {
