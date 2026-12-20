@@ -315,6 +315,7 @@ import {
   type GraphField,
   type ObjectGraph,
 } from './object-graph.js';
+import { judgeActionParamLookupFilters } from './validate-object-field-refs.action-params.js';
 import {
   classifyDottedFilterHead,
   isMultiValueField,
@@ -1169,6 +1170,10 @@ export function validateObjectFieldRefs(stack: AnyRec): ObjectFieldRefFinding[] 
       }
     }
   }
+
+  // ── actions[].params[].lookupFilters — a param's own picker filters ──
+  // The walk lives in the sibling module; the judges are this rule's.
+  judgeActionParamLookupFilters(stack, graph, { judge, refuseKey, multiValuedSegment });
 
   return findings;
 }
