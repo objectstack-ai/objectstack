@@ -13,6 +13,12 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The source this file reaches loads these lazily: paid here, at collection,
+// never inside a clocked case (`pnpm check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
