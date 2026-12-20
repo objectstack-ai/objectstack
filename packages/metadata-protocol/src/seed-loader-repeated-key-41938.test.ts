@@ -563,14 +563,14 @@ describe('[#41986] two writing datasets of one object that set one key different
     expect(perLoad.map((l) => l.errors)).toEqual([[], [], []]);
   });
 
-  it('S4: datasets of two packages are never judged together, also where they clash, and the row is still rewritten on every load', async () => {
+  it('S4, since #42086: datasets of two packages in one load are judged too; the earlier keeps its value', async () => {
     const { perLoad, rows } = await loadThrice([
       crossDataset('upsert', [{ name: 'e', n: 10 }], { _packageId: 'com.example.base' }),
       crossDataset('upsert', [{ name: 'e', n: 20 }], { _packageId: 'com.example.addon' }),
     ]);
-    expect(perLoad.map((l) => l.errors)).toEqual([[], [], []]);
-    expect(perLoad.map((l) => l.writes)).toEqual([2, 2, 2]);
-    expect(rows[0].n).toBe(20);
+    expect(perLoad.map((l) => l.errors.map((e) => e.field))).toEqual([['n'], ['n'], ['n']]);
+    expect(perLoad.map((l) => l.writes)).toEqual([1, 0, 0]);
+    expect(rows[0].n).toBe(10);
   });
 
   it('S4: datasets of one package (one `_packageId`) are judged', async () => {

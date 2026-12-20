@@ -14,7 +14,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { resetPlatformAdminEmailMemo, type SecurityCatalogEntry, type SecurityCatalogReader } from '@objectstack/core';
+import { resetPlatformAdminEmailMemo, type AccessAdjustmentFinding, type SecurityCatalogEntry, type SecurityCatalogReader } from '@objectstack/core';
 import {
   ACCESS_UPGRADE_TOPIC,
   accessUpgradeDedupKey,
@@ -27,6 +27,8 @@ import {
   ACCESS_UPGRADE_NOTICE_LISTED_LIMIT,
   accessUpgradeNotice,
 } from './access-upgrade-report.js';
+import { ObjectKernel } from '@objectstack/core';
+import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SetupAppTranslations } from '@objectstack/platform-objects/apps';
 import { SecurityTranslations } from './translations/index.js';
 
@@ -63,7 +65,8 @@ function fakeEngine(fake: Fake) {
   const getObject = (name: string) =>
     fake.objects[name] ? { name, fields: Object.fromEntries(fake.objects[name].map((f) => [f, { type: 'text' }])) } : undefined;
   return {
-    registry: { getObject },
+    // The engine registry, as the report reads it: no access adjustment rows here (item 6 is pinned below).
+    registry: { getObject, listItems: () => [] },
     getObject,
     async find(object: string, options: Record<string, any>): Promise<Row[]> {
       if (fake.failOn === object) throw new Error(`${object} is unreachable`);
@@ -515,7 +518,7 @@ describe('criteria fields', () => {
 // server log).
 describe('[#40643] the access upgrade notice', () => {
   const report = (over: Partial<AccessUpgradeReport>): AccessUpgradeReport => ({
-    orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], absent: [], ...over,
+    orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], adjustments: [], absent: [], ...over,
   });
   const SETUP_EN = "The full findings are in this notification's event under Setup › Notifications › Notification Events.";
 
@@ -630,5 +633,167 @@ describe('[#40643] the access upgrade notice', () => {
         expect(messages[id], `${locale} ${id}`).not.toMatch(/server log|\[security\]|日志|日誌|ログ|registro del servidor/);
       }
     }
+  });
+});
+
+// ── Item 6: the customer's access adjustments, after the upgrade ─────────────
+
+/**
+ * [ADR-0168 D2, D4] The pair's adjustment rows judged against the app as the
+ * boot installed it, by the one classification the upgrade plan read before
+ * the upgrade (`classifyAccessAdjustments`, `@objectstack/core`). The app and
+ * its code pair are registered into a REAL engine registry; the plan is the
+ * real `planPackageUpgrade` over the installed version's registry.
+ */
+describe('item 6: the access adjustments after the upgrade are the plan\'s findings', () => {
+  const CRM = 'com.example.crm';
+  const PAIR = 'com.example.crm.custom';
+  const text = { type: 'text' };
+  const app = (version: string, extra: Record<string, unknown>) => ({ id: CRM, name: CRM, version, type: 'app', namespace: 'crm', ...extra });
+  const V400 = app('4.0.0', {
+    objects: [
+      { name: 'crm_account', sharingModel: 'public_read_write', fields: { name: text, phone: text } },
+      { name: 'crm_opportunity', sharingModel: 'private', fields: { name: text } },
+    ],
+    positions: [
+      { name: 'crm_sales_rep', label: 'Sales rep', permissionSets: ['crm_sales_user'] },
+      { name: 'sales_manager', label: 'Sales manager', permissionSets: ['crm_sales_user', 'crm_manager'] },
+    ],
+    permissions: [
+      { name: 'crm_sales_user', objects: { crm_account: { allowRead: true, allowExport: true }, crm_opportunity: { allowRead: true } } },
+      { name: 'crm_manager', objects: { crm_account: { allowRead: true } } },
+      { name: 'crm_quote_user', objects: { crm_account: { allowRead: true } } },
+    ],
+  });
+  const V410 = app('4.1.0', {
+    objects: [
+      { name: 'crm_account', sharingModel: 'private', fields: { name: text, mobile: { type: 'text', renamedFrom: ['phone'] } } },
+      { name: 'crm_opportunity', sharingModel: 'public_read', fields: { name: text } },
+    ],
+    positions: [
+      { name: 'crm_sales_rep', label: 'Sales rep', permissionSets: ['crm_sales_user', 'crm_quote_user'] },
+      { name: 'crm_sales_manager', label: 'Sales manager', renamedFrom: ['sales_manager'], permissionSets: ['crm_sales_user', 'crm_manager'] },
+    ],
+    permissions: [
+      { name: 'crm_sales_user', objects: { crm_account: { allowRead: true, allowExport: false } } },
+      { name: 'crm_manager', objects: { crm_account: { allowRead: true } } },
+      { name: 'crm_quote_user', objects: { crm_account: { allowRead: true } } },
+    ],
+  });
+  const PAIR_BODY = {
+    id: PAIR, name: PAIR, version: '1.0.0', type: 'app', namespace: 'crm_custom', dependencies: { [CRM]: '^4.0.0' },
+    objectExtensions: [{ extend: 'crm_account', sharingModel: 'public_read' }, { extend: 'crm_opportunity', sharingModel: 'private' }],
+    positionExtensions: [
+      { extend: 'crm_sales_rep', addSets: [{ name: 'showcase_contributor', package: 'com.example.showcase' }] },
+      { extend: 'sales_manager', removeSets: ['crm_manager'] },
+    ],
+    permissionExtensions: [
+      {
+        extend: 'crm_sales_user', package: CRM,
+        // S36 (export off), S35 case 3 (delete without read once the app drops the row), S34 (a renamed field hidden).
+        objects: { crm_account: { allowExport: false } }, fields: { 'crm_account.phone': { readable: false } },
+      },
+    ],
+  };
+
+  async function engineAt(version: Record<string, unknown>) {
+    const ql = new ObjectQL();
+    (ql.registry as { logLevel?: string }).logLevel = 'silent';
+    ql.registerApp(version as any);
+    ql.registerApp(PAIR_BODY as any);
+    return ql;
+  }
+  const rowsOf = (ql: { registry: any }) => JSON.stringify([
+    ql.registry.listItems('position_extension'), ql.registry.listItems('permission_extension'), ql.registry.getObjectExtensionsOf(PAIR),
+  ]);
+  const shape = (f: AccessAdjustmentFinding) => [f.class, f.type, f.name, f.cell ?? null];
+
+  it('the boot report lists the plan\'s findings (less the plan-only information line), and the rows are untouched', async () => {
+    // The installed version, booted with the engine plugin: its `manifest` service answers the plan.
+    const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false } as any);
+    await kernel.use(new ObjectQLPlugin({ registerProtocol: false } as any));
+    await kernel.bootstrap();
+    let plan: AccessAdjustmentFinding[];
+    let before: string;
+    try {
+      const installed = kernel.getService<ObjectQL>('objectql');
+      (installed.registry as { logLevel?: string }).logLevel = 'silent';
+      installed.registerApp(V400 as any);
+      installed.registerApp(PAIR_BODY as any);
+      before = rowsOf(installed);
+      const manifest = kernel.getService<{ planUpgrade(a: unknown, b: unknown): Promise<{ environment: { accessAdjustments: AccessAdjustmentFinding[] } }> }>('manifest');
+      plan = (await manifest.planUpgrade(V400, V410)).environment.accessAdjustments;
+    } finally {
+      await kernel.shutdown();
+    }
+    expect(plan.filter((f) => f.class === 'vendor_added_set').map((f) => f.set)).toEqual(['crm_quote_user']);
+
+    const upgraded = await engineAt(V410);
+    const d = deployment({});
+    (d.engine as any).registry = upgraded.registry;
+    const report = await collectAccessUpgradeFindings(d.engine, d);
+    expect(report.adjustments.map(shape)).toEqual(plan.filter((f) => f.class !== 'vendor_added_set').map(shape));
+    expect(report.adjustments.map(shape)).toEqual([
+      ['orphan_tightening_lost', 'permission_extension', 'crm_sales_user', 'fields.crm_account.phone.readable'],
+      ['orphan_tightening_lost', 'position_extension', 'sales_manager', null],
+      ['in_force_wider_than_app', 'object_extension', 'crm_account', 'sharingModel'],
+      ['in_force_wider_than_app', 'position_extension', 'crm_sales_rep', 'addSets.showcase_contributor'],
+      ['in_force_narrower_than_app', 'object_extension', 'crm_opportunity', 'sharingModel'],
+      ['equal_to_app', 'permission_extension', 'crm_sales_user', 'objects.crm_account.allowExport'],
+    ]);
+    expect(rowsOf(upgraded)).toBe(before);
+  });
+
+  it('S35 case 3 at boot: the app dropped the row the patch composes over, so the whole set is named unreadable', async () => {
+    const v420 = { ...V410, version: '4.2.0', permissions: [{ name: 'crm_sales_user', objects: {} }, ...((V410 as any).permissions as any[]).slice(1)] };
+    const pair = structuredClone(PAIR_BODY);
+    (pair.permissionExtensions[0] as any).objects = { crm_opportunity: { allowDelete: true } };
+    const ql = new ObjectQL();
+    (ql.registry as { logLevel?: string }).logLevel = 'silent';
+    ql.registerApp(v420 as any);
+    ql.registerApp(pair as any);
+    const d = deployment({});
+    (d.engine as any).registry = ql.registry;
+    const unreadable = (await collectAccessUpgradeFindings(d.engine, d)).adjustments.filter((f) => f.class === 'unreadable');
+    expect(unreadable).toEqual([expect.objectContaining({ type: 'permission_extension', name: 'crm_sales_user', reason: expect.stringMatching(/^objects\.crm_opportunity/) })]);
+    expect(unreadable[0].cell).toBeUndefined();
+  });
+
+  it('a pair whose app is not registered at all is not reported: no app ships its targets, so no upgrade left one behind', async () => {
+    const ql = new ObjectQL();
+    (ql.registry as { logLevel?: string }).logLevel = 'silent';
+    ql.registerApp(PAIR_BODY as any);
+    expect(ql.registry.listItems('permission_extension').length).toBeGreaterThan(0); // the row is there to be read
+    const d = deployment({});
+    (d.engine as any).registry = ql.registry;
+    expect((await collectAccessUpgradeFindings(d.engine, d)).adjustments).toEqual([]);
+  });
+
+  it('one delivery for the whole set, the fail-open items first, each a keyed message pointing to Setup; the next boot carries the same key', async () => {
+    const upgraded = await engineAt(V410);
+    const run = async () => {
+      const d = deployment({});
+      (d.engine as any).registry = upgraded.registry;
+      return boot(d, 'single');
+    };
+    const first = await run();
+    expect(first.messaging.emit).toHaveBeenCalledTimes(1);
+    const call = first.messaging.emit.mock.calls[0][0];
+    expect((call.payload.findings as any).adjustments).toHaveLength(6);
+    const keys = (call as any).keyedText.params.findings.list.map((item: { key: string }) => item.key);
+    expect(keys).toEqual([
+      'messages.securityAccessUpgradeItemAdjustmentTighteningLostRenamed',
+      'messages.securityAccessUpgradeItemAdjustmentTighteningLostRenamed',
+      'messages.securityAccessUpgradeItemAdjustmentWider',
+      'messages.securityAccessUpgradeItemAdjustmentWider',
+      'messages.securityAccessUpgradeItemAdjustmentNarrower',
+      'messages.securityAccessUpgradeItemAdjustmentEqual',
+    ]);
+    const notice = accessUpgradeNotice(first.report);
+    expect(notice.keyedText.bodyKey).toBe('messages.securityAccessUpgradeNoticeBody');
+    expect(notice.body).toContain("Object 'crm_account', sharingModel: the app's value is private; your setting public_read is still in force and is wider than the app's. Review it in Setup");
+    expect(notice.body).toContain("Position 'sales_manager': the app renamed sales_manager to crm_sales_manager, and your adjustment stays on the old name, so this tightening no longer takes effect in the new version.");
+    const second = await run();
+    expect(second.messaging.emit.mock.calls[0][0].dedupKey).toBe(call.dedupKey);
   });
 });

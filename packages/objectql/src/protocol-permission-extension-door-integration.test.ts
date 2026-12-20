@@ -7,9 +7,10 @@
  * The door (`packages/runtime/src/domains/permission-set-adjustment.ts`) takes
  * the set as edited, whole, works out the differing cells against the app's
  * own item (`derivePermissionSetAdjustment`, `@objectstack/core`) and writes
- * the row through the `permission_extension` item doors (a draft save, then a
- * publish carrying the change note). This file runs that same derivation and
- * those same two doors over the real protocol and the real `ObjectQL` engine
+ * the row through the protocol's `writePermissionSetAdjustment` (a draft save,
+ * then a publish carrying the change note, or the delete), the one write of
+ * the row the item doors let through. This file runs that same derivation and
+ * that same write over the real protocol and the real `ObjectQL` engine
  * (an in-memory driver), with the app shaped as the #41797 enforcement suite
  * ships it (`plugins/plugin-security/src/permission-extension-authz.test.ts`).
  *
@@ -133,13 +134,14 @@ async function adjust(rig: Awaited<ReturnType<typeof boot>>, edited: Record<stri
   const derived = derivePermissionSetAdjustment({ name: SET, app, inForce: entry!.definition, edited });
   if (!derived.ok) throw new Error(`refused: ${derived.refusal.message}`);
   const { cells, empty } = derived.derivation;
-  if (empty) {
-    await rig.protocol.deleteMetaItem({ type: TYPE, name: SET, packageId: PAIR, actor: 'usr_admin' });
-    return null;
-  }
-  const row = { extend: SET, package: CRM, basedOn: '4.0.0', ...cells };
-  await rig.protocol.saveMetaItem({ type: TYPE, name: SET, item: row, packageId: PAIR, mode: 'draft', actor: 'usr_admin' });
-  await rig.protocol.publishMetaItem({ type: TYPE, name: SET, packageId: PAIR, message: note, actor: 'usr_admin' });
+  // The door's one write of the row, pinned to the active row it read.
+  let parentVersion: string | null = null;
+  try {
+    const read = await rig.protocol.getMetaItem({ type: TYPE, name: SET, packageId: PAIR });
+    parentVersion = read?.item && typeof read?.version === 'string' ? read.version : null;
+  } catch { /* no row yet */ }
+  const row = empty ? null : { extend: SET, package: CRM, basedOn: '4.0.0', ...cells };
+  await rig.protocol.writePermissionSetAdjustment({ name: SET, packageId: PAIR, item: row, parentVersion, note, actor: 'usr_admin' });
   return row;
 }
 

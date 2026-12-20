@@ -44,6 +44,7 @@ import {
   ListAiPendingActionsRequestSchema,
   ListAiPendingActionsResponseSchema,
   ApproveAiPendingActionResponseSchema,
+  ApproveAiPendingActionFailureDetailsSchema,
   AiPendingActionStatusSchema,
   RejectAiPendingActionResponseSchema,
   AiChatResponseSchema,
@@ -474,11 +475,29 @@ describe('ObjectStack Protocol', () => {
       'status is the persisted lifecycle enum, not free text',
     ).toBe(false);
     expect(ListAiPendingActionsRequestSchema.safeParse({ status: 'pending', limit: 20 }).success).toBe(true);
-    // Approval and execution are separate outcomes on one 200 response: a tool
-    // that fails after approval is `status: 'failed'`, NOT an HTTP error. A
-    // caller reading only `res.ok` reports a failed write as a success.
+    // Failures speak HTTP (#32603, record 6837307082): an approved call whose
+    // execution fails is a non-2xx with the execution's own envelope, never a
+    // 2xx `status: 'failed'` that a caller reading only `res.ok` takes for a
+    // success.
     expect(ApproveAiPendingActionResponseSchema.safeParse({ status: 'executed', result: { id: 'a_1' } }).success).toBe(true);
-    expect(ApproveAiPendingActionResponseSchema.safeParse({ status: 'failed', error: 'row locked' }).success).toBe(true);
+    expect(
+      ApproveAiPendingActionResponseSchema.safeParse({ status: 'failed', error: 'row locked' }).success,
+      'a failed execution is a non-2xx answer, not a 2xx status',
+    ).toBe(false);
+    // Its `error.details`: the execution's own details plus the item's state,
+    // the marker that the approval is spent.
+    expect(ApproveAiPendingActionFailureDetailsSchema.safeParse({
+      fields: [{ field: 'amount', message: 'must be positive' }],
+      pendingAction: { id: 'pa_1', status: 'failed', decided_by: 'usr_1', decided_at: '2026-12-19T00:00:00Z' },
+    }).success).toBe(true);
+    expect(
+      ApproveAiPendingActionFailureDetailsSchema.safeParse({ fields: [] }).success,
+      'without pendingAction a caller cannot tell a spent approval from a refusal that decided nothing',
+    ).toBe(false);
+    expect(
+      ApproveAiPendingActionFailureDetailsSchema.safeParse({ pendingAction: { id: 'pa_1', status: 'pending' } }).success,
+      'after a failed execution the item is terminal',
+    ).toBe(false);
     // A write a host policy holds for an approver outside the conversation is
     // `held`, a 200 where nothing was written, never `executed`.
     expect(ApproveAiPendingActionResponseSchema.safeParse({ status: 'held', result: { code: 'AI_WRITE_HELD' } }).success).toBe(true);

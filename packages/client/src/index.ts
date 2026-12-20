@@ -8144,10 +8144,17 @@ export class ObjectStackClient {
       /**
        * Approve AND execute.
        *
-       * CHECK THE RETURNED `status`: a tool that fails after approval comes
-       * back `{ status: 'failed', error }` with HTTP 200, because the approval
-       * succeeded even though the execution did not. Treating 2xx as "the write
-       * happened" reports a failed write as a success.
+       * Resolves with `executed` or `held`; CHECK THE RETURNED `status`, because
+       * `held` means nothing was written yet (a host policy holds the write for
+       * an approval outside the conversation).
+       *
+       * A call that fails after approval REJECTS, like any failed request: the
+       * error carries the execution's own `code`, `httpStatus` (a refused write
+       * `4xx`, a crash `5xx`) and message, and `err.details.pendingAction`
+       * (`{ id, status: 'failed', … }`) says the approval is spent: the item is
+       * `failed` and approving it again does not run it again. A refusal that
+       * decided nothing (another person, an API key, a lapsed item) carries no
+       * `pendingAction`.
        *
        * Only the person the call ran as approves, on their own signed-in
        * session; an API key, a token or an AI identity is refused.

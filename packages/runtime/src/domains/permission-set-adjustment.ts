@@ -42,8 +42,12 @@
  * writes nothing. `?dryRun=true` answers what a save would do, a widening
  * included, and writes nothing.
  *
- * ## The write — through the item doors
+ * ## The write — the protocol's one write of the row, through the item doors
  *
+ * The door calls the protocol's `writePermissionSetAdjustment`
+ * (`@objectstack/metadata-protocol`), the only write of the row the generic
+ * item doors let through: any other save, publish, restore, delete or commit
+ * revert of a changed row is refused there and pointed here (ADR-0168 D3.3).
  * A row to store is saved as a draft of the pair and published with the
  * request's `note` and the caller as actor, so the version the publish
  * writes to `sys_metadata_history` carries both (`change_note`,
@@ -51,7 +55,8 @@
  * (`permissionExtensionItemRefusal`). An emptied row is deleted through the
  * delete door. A pending draft of the row the door did not write is never
  * published over nor left behind a deletion: the request is refused `409`
- * until it is published or discarded.
+ * until it is discarded (a generic publish of it is refused unless it changes
+ * nothing).
  *
  * Every write is pinned (ADR-0008) to the row the difference was worked out
  * against: the pair's active row is read back and must carry the cells the
@@ -153,9 +158,10 @@ interface AdjustmentRegistry {
 
 /** The protocol members the write uses. */
 interface AdjustmentProtocol {
-    saveMetaItem?(request: AnyRecord): Promise<unknown>;
-    publishMetaItem?(request: AnyRecord): Promise<unknown>;
-    deleteMetaItem?(request: AnyRecord): Promise<unknown>;
+    /** The one write of the row (`protocol-permission-set-adjustment-write.ts`, `@objectstack/metadata-protocol`). */
+    writePermissionSetAdjustment?(request: {
+        name: string; packageId: string; item: AnyRecord | null; parentVersion: string | null; note?: string; actor?: string;
+    }): Promise<unknown>;
     getMetaItem?(request: AnyRecord): Promise<unknown>;
     ensureCustomizationPackage?(request: { basePackageId: string }): Promise<{ packageId: string; created: boolean }>;
 }
@@ -435,11 +441,10 @@ export async function handlePermissionSetAdjustmentWrite(
 
         // ── the write, through the item doors ───────────────────────────────
         const protocol: AdjustmentProtocol | undefined = await deps.resolveServiceOrLoud(context, 'protocol');
-        if (typeof protocol?.saveMetaItem !== 'function' || typeof protocol.publishMetaItem !== 'function'
-            || typeof protocol.deleteMetaItem !== 'function') {
+        if (typeof protocol?.writePermissionSetAdjustment !== 'function') {
             return { handled: true, response: deps.error('The metadata protocol is not available, so nothing can be saved.', 503, { code: 'SERVICE_UNAVAILABLE' }) };
         }
-        const actor = typeof ec?.userId === 'string' && ec.userId !== '' ? { actor: ec.userId as string } : {};
+        const actorId = typeof ec?.userId === 'string' && ec.userId !== '' ? ec.userId as string : undefined;
         const pairInstalled = registry.getPackage?.(pair) !== undefined;
         if (!pairInstalled && outcome !== 'deleted') {
             if (typeof protocol.ensureCustomizationPackage !== 'function') {
@@ -453,7 +458,7 @@ export async function handlePermissionSetAdjustmentWrite(
                 handled: true,
                 response: deps.error(
                     `A pending draft of the adjustment of permission set '${name}' is stored in '${pair}', and this door does not `
-                    + `publish a draft it did not write. Publish or discard it (\`/meta/${PERMISSION_EXTENSION_TYPE}/${name}?package=${pair}\`), `
+                    + `publish a draft it did not write. Discard it (\`DELETE /meta/${PERMISSION_EXTENSION_TYPE}/${name}?package=${pair}&state=draft\`), `
                     + 'then send the request again. Nothing was saved.',
                     409, { code: 'RESOURCE_CONFLICT' },
                 ),
@@ -464,31 +469,15 @@ export async function handlePermissionSetAdjustmentWrite(
         if (stored?.status !== 'unreadable' && !sameCells(live.item, stored?.status === 'adjusted' ? stored.extension : null)) {
             return changedMeanwhile(deps, name, pair);
         }
-        if (outcome === 'deleted') {
-            await protocol.deleteMetaItem({
-                type: PERMISSION_EXTENSION_TYPE, name, packageId: pair, ...(live.version !== null ? { parentVersion: live.version } : {}), ...actor,
-            });
-            return { handled: true, response: deps.success(answer) };
-        }
-        const note = request.note?.trim() || `Permission set '${name}' adjusted: ${describeCells(
+        const note = outcome === 'deleted' ? undefined : request.note?.trim() || `Permission set '${name}' adjusted: ${describeCells(
             summary.cells.filter((c) => c.source !== 'app').map((c) => ({ kind: c.kind, target: c.target, ...(c.cell ? { cell: c.cell } : {}), from: undefined, to: c.value })),
         )}.`;
-        const draft = await protocol.saveMetaItem({
-            type: PERMISSION_EXTENSION_TYPE, name, item: row, packageId: pair, mode: 'draft', parentVersion: null, ...actor,
-        }) as AnyRecord | null | undefined;
-        const draftVersion = isRecord(draft) && typeof draft.version === 'string' ? draft.version : undefined;
-        try {
-            await protocol.publishMetaItem({
-                type: PERMISSION_EXTENSION_TYPE, name, packageId: pair, message: note, parentVersion: live.version,
-                ...(draftVersion !== undefined ? { draftVersion } : {}), ...actor,
-            });
-        } catch (err) {
-            // The door's own draft does not outlive its failed publish (module doc).
-            try {
-                await protocol.deleteMetaItem({ type: PERMISSION_EXTENSION_TYPE, name, packageId: pair, state: 'draft', ...actor });
-            } catch { /* the publish's failure is the answer */ }
-            throw err;
-        }
+        // The protocol's one write of the row: the generic item doors refuse
+        // any other write of it (ADR-0168 D3.3), so this is the only one.
+        await protocol.writePermissionSetAdjustment({
+            name, packageId: pair, item: outcome === 'deleted' ? null : row as unknown as AnyRecord, parentVersion: live.version,
+            ...(note !== undefined ? { note } : {}), ...(actorId !== undefined ? { actor: actorId } : {}),
+        });
         return { handled: true, response: deps.success(answer) };
     } catch (err: any) {
         return { handled: true, response: deps.errorFromThrown(err, 500) };

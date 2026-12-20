@@ -76,8 +76,21 @@ export async function applySeedBodies(
     this: Pick<PublishBatchHost, 'engine' | 'getMetaItem'> & {
         /** [#25779] The `field-files` service a seed file is stored through, read from the kernel's registry. */
         getFieldFiles?: () => IFieldFileService | null | undefined;
+        /**
+         * [#42086] The kernel's shared `seed-datasets` list (the environment's
+         * load order), read from its registry: the published seeds are judged
+         * against the packages it loads ahead of theirs.
+         */
+        getSharedSeedDatasets?: () => unknown;
     },
     bodies: unknown[],
+    /**
+     * [#42086] L2 S1: the package the published seeds are bound to (the
+     * draft's binding). The save door strips `_packageId` from a stored body,
+     * so a published body arrives unstamped: this names the load's source and
+     * finds the package's slot on the shared list.
+     */
+    packageId?: string | null,
 ): Promise<{
     success: boolean; inserted: number; updated: number; error?: string; errors?: unknown[];
     issues?: Array<{ path: string; message: string; code?: string | undefined }>;
@@ -87,9 +100,12 @@ export async function applySeedBodies(
     // loader module is imported, which no write precedes.
     let partialWritesOf: ((e: unknown) => SeedLoadPartialWrites | undefined) | undefined;
     try {
+        const boundPackage = typeof packageId === 'string' && packageId !== '' ? packageId : undefined;
         const seeds = bodies.filter(
             (b: any) => b && typeof b.object === 'string' && Array.isArray(b.records),
-        );
+        // [#42086] L2 S1: stamped with the binding where the body carries no
+        // stamp of its own (a copy: the stored body is not changed).
+        ).map((b: any) => (boundPackage !== undefined && typeof b._packageId !== 'string' ? { ...b, _packageId: boundPackage } : b));
         if (seeds.length === 0) {
             return { success: false, inserted: 0, updated: 0, error: 'seed apply: no readable seed bodies' };
         }
@@ -130,7 +146,14 @@ export async function applySeedBodies(
             },
         });
         if (!parsedRequest.success) throw seedRequestValidationError(parsedRequest.error.issues);
-        const r = await loader.load(parsedRequest.data);
+        // [#42086] A publish loads one package's seed items, so the packages
+        // the environment loads ahead of it are handed in: a published record
+        // whose key one of them writes with a value that does not settle is
+        // refused, naming both packages, and the earlier value stays (ruling
+        // 7865226946). Nothing on the list (a kernel without one): none ahead.
+        const shared = this.getSharedSeedDatasets?.();
+        const ahead = SeedLoaderService.datasetsAhead(Array.isArray(shared) ? shared : undefined, seeds, boundPackage);
+        const r = await loader.load(parsedRequest.data, { ahead });
         return {
             success: r.success,
             inserted: r.summary.totalInserted,
@@ -314,6 +337,7 @@ export async function collectBatchPendingDeclarations(
 export async function applySeedBodiesOnHost(
     this: Pick<ProtocolHost, 'engine' | 'getMetaItem' | 'getServicesRegistry'>,
     bodies: unknown[],
+    packageId?: string | null,
 ): Promise<{
     success: boolean; inserted: number; updated: number; error?: string; errors?: unknown[];
     issues?: Array<{ path: string; message: string; code?: string | undefined }>;
@@ -327,6 +351,9 @@ export async function applySeedBodiesOnHost(
         // [#25779] The `field-files` service, so a published seed's files
         // are stored as the boot seed's are.
         getFieldFiles: () => this.getServicesRegistry?.().get(FIELD_FILE_SERVICE) as IFieldFileService | undefined,
+        // [#42086] The shared `seed-datasets` list, so a publish is judged
+        // against the packages loaded ahead of the one it publishes.
+        getSharedSeedDatasets: () => this.getServicesRegistry?.().get('seed-datasets'),
     };
-    return applySeedBodies.call(host, bodies);
+    return applySeedBodies.call(host, bodies, packageId);
 }
