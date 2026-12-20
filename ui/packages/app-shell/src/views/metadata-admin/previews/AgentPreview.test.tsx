@@ -303,6 +303,19 @@ describe('#40905 AgentPreview — the run tabs of a customer agent', () => {
     expect(screen.queryByRole('tab')).toBeNull();
     expect(spy).not.toHaveBeenCalled();
   });
+
+  it('#41985 the test run offers the draft only when the page says a draft is pending', async () => {
+    const { unmount } = render(<AgentPreview type="agent" name="ticket_summarizer" draft={CUSTOMER} />);
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Test run' }), { button: 0 });
+    await screen.findByTestId('agent-test-run');
+    expect(screen.queryByTestId('agent-test-version')).toBeNull();
+    unmount();
+
+    render(<AgentPreview type="agent" name="ticket_summarizer" draft={CUSTOMER} hasDraft />);
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Test run' }), { button: 0 });
+    await screen.findByTestId('agent-test-run');
+    expect(screen.getByTestId('agent-test-version').textContent).toContain('Draft (unpublished changes)');
+  });
 });
 
 describe('#40917 AgentPreview — the Background tab', () => {
