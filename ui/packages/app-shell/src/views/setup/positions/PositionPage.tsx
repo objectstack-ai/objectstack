@@ -33,6 +33,7 @@ import { isZhLocale } from '../../metadata-admin/schema-field-label.js';
 import { fill, positionsCopy, usePositionsCopy } from './positionsCopy.js';
 import {
   holderCountOf,
+  isBuiltinIdentityPosition,
   isEditableSource,
   isEveryone,
   isGuest,
@@ -76,7 +77,18 @@ function introOf(
     source.kind === 'app'
       ? c(adjustable ? 'page.intro.appAdjust' : canWrite ? 'page.intro.app' : 'page.intro.appReadOnly', { app: source.app })
       : source.kind === 'platform'
-        ? c(canWrite ? 'page.intro.platform' : 'page.intro.platformReadOnly')
+        ? c(
+            !canWrite
+              ? 'page.intro.platformReadOnly'
+              : // An organization identity (owner, administrator, member,
+                // external member) is held through each member's role and has
+                // no Members tab (objectstack#42249), so the page does not say
+                // the caller decides who holds it here: it names where a
+                // member's role changes instead.
+                isBuiltinIdentityPosition(position.name)
+                ? 'page.intro.orgIdentity'
+                : 'page.intro.platform',
+          )
         : c(canWrite ? 'page.intro.own' : 'page.intro.ownReadOnly');
   // A description's closing full stop is dropped: the intro follows it after a dot.
   const description = typeof position.description === 'string' ? position.description.trim().replace(/[。.]+$/u, '') : '';

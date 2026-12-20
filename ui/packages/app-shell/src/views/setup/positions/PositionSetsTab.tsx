@@ -38,9 +38,14 @@
  *  - Platform administrator: held through derived standing, it can always
  *    access everything, so with no set named its empty line says that,
  *    never the generic "only what everyone has" (objectstack#42248).
+ *  - Organization owner and administrator: their organization administrator
+ *    set comes from the member's role, so their empty line says that
+ *    (objectstack#42263). The organization member keeps the generic line;
+ *    the external member's tab lists the baseline set its identity names.
  */
 
 import * as React from 'react';
+import { BUILTIN_IDENTITY_ORG_ADMIN, BUILTIN_IDENTITY_ORG_OWNER } from '@objectstack/spec/identity';
 import { Button, Card } from '@object-ui/components';
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import { toast } from 'sonner';
@@ -94,6 +99,17 @@ import {
 import { AddPermissionSetDialog, SinglePermissionFlow } from './AddPermissionSetDialog.js';
 import { ConfirmWriteDialog, usePositionImpactLabels } from './ConfirmWriteDialog.js';
 import type { PositionTabProps } from './positionTabs.js';
+
+/**
+ * The organization owner and administrator identities: each holder's member
+ * role (`owner` / `admin`) is what grants them an organization administrator
+ * set (`auto-org-admin-grant.ts` in plugin-security; the resolver derives the
+ * `TENANT_ADMIN` rung from that grant, ADR-0095 D2/D3), never a set this
+ * position names. So with no set named, their empty line says where their
+ * access comes from, never that they only have what everyone has
+ * (objectstack#42263). The spec's names, matched exactly.
+ */
+const ORG_ADMIN_IDENTITIES: ReadonlySet<string> = new Set<string>([BUILTIN_IDENTITY_ORG_OWNER, BUILTIN_IDENTITY_ORG_ADMIN]);
 
 interface SetCardProps {
   name: string;
@@ -187,6 +203,7 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
   const everyone = isEveryone(position.name);
   const guest = isGuest(position.name);
   const platformAdmin = isPlatformAdmin(position.name);
+  const orgAdminIdentity = ORG_ADMIN_IDENTITIES.has(position.name);
   const declared = declaredSetsOf(position);
   const granted = grantedSetsOf(position);
   const names = adjustedRows ? adjustedRows.map((r) => r.name) : declared.length > 0 ? declared : granted ?? [];
@@ -413,7 +430,7 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
       </h2>
       {names.length === 0 ? (
         <p className="text-sm text-muted-foreground" data-testid="position-sets-empty">
-          {c(platformAdmin ? 'sets.emptyPlatformAdmin' : 'sets.empty')}
+          {c(platformAdmin ? 'sets.emptyPlatformAdmin' : orgAdminIdentity ? 'sets.emptyOrgAdmin' : 'sets.empty')}
         </p>
       ) : (
         <div className="space-y-2">
