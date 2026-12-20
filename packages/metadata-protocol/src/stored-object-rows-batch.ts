@@ -215,11 +215,12 @@ export function servedFromStoredBatch<R extends StoredRowLike>(
       console.warn(
         `[Protocol] stored page/${String(row.name ?? '<unnamed>')} carries a pre-protocol shape; ${n.message} `
         + (isDetailEntryNotice(n)
+          // The child's one-row delete itself: #42392.
           ? `The row itself is unchanged, and the column is read off the stored object rows beside it: run `
             + `"os migrate meta --stored --apply" to persist it. A Studio edit reads the page alone, without the `
             + `object rows, so it cannot name the column for you. Run the whole pass, pages included, before any `
             + `edit of the child object: a Studio save of the child, or the pass's own object rewrite `
-            + `("--type object" alone), can drop the key the column is read from (#42392).`
+            + `("--type object" alone), can drop the key the column is read from.`
           // Any other notice of the row converts alone too: the one-row read's remedy (`convertStoredItem`).
           : `The row itself is unchanged — re-save it (Studio edit → save, or run `
             + `"os migrate meta --stored --apply") to persist the canonical shape.`),
