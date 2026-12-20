@@ -40,6 +40,9 @@ import { lintCelPredicate, type CelSchemaHint } from './celAuthoring';
 // namespace, whose `zh` catalogue is fetched on demand (objectstack#25922).
 // Resident before any case, so the zh rows below read synchronously.
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+import '@object-ui/core';
+import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
 await loadStudioCatalogue('zh');
 
 afterEach(cleanup);

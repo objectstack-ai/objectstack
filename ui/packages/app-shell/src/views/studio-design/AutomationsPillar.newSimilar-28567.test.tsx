@@ -35,6 +35,8 @@ import '@objectstack/lint';
 import '@objectstack/metadata-core';
 // objectstack#29727 — the zh pins read the studio zh catalogue, which loads lazily.
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 await loadStudioCatalogue('zh');
 
 const BASE = 'com.acme.crm';

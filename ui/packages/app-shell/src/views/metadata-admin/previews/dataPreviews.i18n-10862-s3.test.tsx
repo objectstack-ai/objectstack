@@ -47,6 +47,9 @@ import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, act, fireEvent, screen } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 
 const state = vi.hoisted(() => ({
   schema: 'draw' as 'draw' | 'throw',

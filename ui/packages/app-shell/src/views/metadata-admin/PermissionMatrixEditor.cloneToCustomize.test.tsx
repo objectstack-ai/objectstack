@@ -48,6 +48,8 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import '@objectstack/formula/formula-return';
+import '@objectstack/spec/kernel';
 
 const BASE_SET = 'showcase_contributor';
 const CLONE_NAME = 'my_clone';

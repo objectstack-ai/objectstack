@@ -6,6 +6,7 @@ import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 // `BooleanField` through a `React.lazy` factory inside `@object-ui/fields`;
 // importing the barrel here resolves that factory before any `findBy` budget.
 import '@object-ui/fields';
+import '@objectstack/formula/eval-permissions';
 
 // Capture the schema ObjectForm receives so object-form mode can be asserted
 // without standing up the real plugin-form runtime.

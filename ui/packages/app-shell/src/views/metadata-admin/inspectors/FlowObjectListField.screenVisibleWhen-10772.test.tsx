@@ -31,6 +31,10 @@ import { resolveFlowScope } from './flow-scope';
 import type { ScopeGroup } from './useFlowScope';
 import { flowExpressionProblems } from '../previews/flow-expr-problems';
 import { screenPredicateRoots } from '../previews/screen-spec';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 afterEach(cleanup);
 

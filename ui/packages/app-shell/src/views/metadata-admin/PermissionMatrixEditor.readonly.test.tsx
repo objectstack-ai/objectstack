@@ -57,6 +57,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
+import '@objectstack/formula/formula-return';
+import '@objectstack/spec/kernel';
 
 // ── Fake metadata client (same shape as the scope suite's fixture) ──────────
 const server = {

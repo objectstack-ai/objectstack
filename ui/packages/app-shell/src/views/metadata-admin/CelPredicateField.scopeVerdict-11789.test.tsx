@@ -25,6 +25,10 @@ import type { ComponentProps } from 'react';
 import { describe, it, expect, vi, afterEach, beforeAll } from 'vitest';
 import { render, screen, cleanup, act, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 // Same network stubs as the sibling FlowNodeInspector suites: the engine
 // config-schema hook (the inspector then uses its hardcoded field groups), the
