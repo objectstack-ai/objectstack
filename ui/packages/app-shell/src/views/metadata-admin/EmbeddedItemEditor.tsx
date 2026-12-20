@@ -33,7 +33,7 @@
  */
 
 import * as React from 'react';
-import { Loader2, Save, AlertTriangle } from 'lucide-react';
+import { Loader2, Save, AlertTriangle, Lock } from 'lucide-react';
 import { Button } from '@object-ui/components';
 import {
   SchemaForm,
@@ -62,6 +62,14 @@ export interface EmbeddedItemEditorProps {
   initialRaw: Record<string, unknown>;
   /** Called after a successful save with the freshly-saved item. */
   onSaved?: (item: Record<string, unknown>) => void;
+  /**
+   * The hosting page will not write the parent (objectstack#42402): its
+   * package lock, the caller's capability, a read-only area. The item is
+   * saved by a PUT of the parent, so the parent's verdict is the item's.
+   */
+  readOnly?: boolean;
+  /** The hosting page's sentence for that verdict, shown as the notice. */
+  readOnlyReason?: string;
 }
 
 /**
@@ -87,6 +95,8 @@ export function EmbeddedItemEditor({
   editAs,
   initialRaw,
   onSaved,
+  readOnly: parentReadOnly = false,
+  readOnlyReason,
 }: EmbeddedItemEditorProps) {
   const locale = useMetadataLocale();
   const client = useMetadataClient();
@@ -133,10 +143,26 @@ export function EmbeddedItemEditor({
     setSavedAt(null);
   }, [initialRaw, itemName, parentType, parentName]);
 
-  const readOnly =
+  const subTypeReadOnly =
     subEntry != null && !subEntry.allowEnvironmentOverlay && !subEntry.allowRuntimeCreate;
 
+  // The hosting page's answer for the parent, never a read of our own: the
+  // page has the layered read and the caller's gates (objectstack#42402).
+  const parentNotice = parentReadOnly ? (
+    <div
+      data-testid="embedded-item-readonly-notice"
+      className="text-xs text-warning-subtle-foreground border border-warning/30 bg-warning-subtle rounded-md px-3 py-2.5 flex items-start gap-2.5"
+    >
+      <Lock className="h-3.5 w-3.5 mt-0.5 shrink-0 opacity-80" />
+      <div className="flex-1 min-w-0 [overflow-wrap:anywhere]">
+        <div className="font-medium">{t('engine.embedded.readOnly', locale)}</div>
+        {readOnlyReason && <div className="mt-0.5 opacity-90">{readOnlyReason}</div>}
+      </div>
+    </div>
+  ) : null;
+
   async function doSave() {
+    if (parentReadOnly) return;
     if (!embeddedPath) {
       setError(t('engine.embedded.saveNoPath', locale));
       return;
@@ -247,6 +273,7 @@ export function EmbeddedItemEditor({
   if (!schema) {
     return (
       <div className="p-4 space-y-3">
+        {parentNotice}
         <div className="text-xs text-muted-foreground">
           {tFormat('engine.embedded.noSchema', locale, {
             type: editAs ?? 'this item',
@@ -256,6 +283,7 @@ export function EmbeddedItemEditor({
         <textarea
           className="w-full h-[60vh] font-mono text-xs border rounded p-3 bg-muted/30"
           value={JSON.stringify(draft, null, 2)}
+          readOnly={parentReadOnly}
           onChange={(e) => {
             try {
               setDraft(JSON.parse(e.target.value));
@@ -271,7 +299,7 @@ export function EmbeddedItemEditor({
           </div>
         )}
         <div className="flex justify-end">
-          <Button onClick={doSave} disabled={saving || !embeddedPath}>
+          <Button onClick={doSave} disabled={saving || !embeddedPath || parentReadOnly}>
             {saving ? (
               <Loader2 className="h-4 w-4 mr-1 animate-spin" />
             ) : (
@@ -296,7 +324,8 @@ export function EmbeddedItemEditor({
           {t('engine.embedded.saved', locale)}
         </div>
       )}
-      {readOnly && (
+      {parentNotice}
+      {subTypeReadOnly && !parentReadOnly && (
         <div className="text-xs text-amber-800 border border-amber-300 bg-amber-50 rounded p-2">
           {t('engine.embedded.readOnlyParent', locale)}
         </div>
@@ -327,10 +356,16 @@ export function EmbeddedItemEditor({
         value={draft}
         onChange={setDraft}
         issues={issues}
+        // objectstack#42402 — a schema read off the parent is the spec's own
+        // derivation: its `.describe()` prose is developer documentation, so
+        // it is not drawn as help. The served sub-type entry and the inline
+        // copy keep theirs.
+        schemaHelp={!fromParent}
+        readOnly={parentReadOnly}
       />
 
       <div className="flex justify-end gap-2 pt-2 border-t">
-        <Button onClick={doSave} disabled={saving || !embeddedPath}>
+        <Button onClick={doSave} disabled={saving || !embeddedPath || parentReadOnly}>
           {saving ? (
             <Loader2 className="h-4 w-4 mr-1 animate-spin" />
           ) : (
