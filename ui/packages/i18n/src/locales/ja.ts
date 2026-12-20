@@ -2973,7 +2973,6 @@ const ja = {
       cascadeReadFailure: '{{object}}（{{field}}）: 関連レコードを読み込めませんでした: {{message}}',
       gridOnly: '複数のレコードの所有者をまとめて変更するには、グリッドビューに切り替えてください。',
     },
-    // objectstack#39920 — a saved calendar view's private subscription link.
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

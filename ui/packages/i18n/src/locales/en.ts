@@ -3642,7 +3642,6 @@ const en = {
       cascadeReadFailure: '{{object}} ({{field}}): the related records could not be read: {{message}}',
       gridOnly: 'To change the owner of several records at once, switch to a grid view.',
     },
-    // objectstack#39920 — a saved calendar view's private subscription link.
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

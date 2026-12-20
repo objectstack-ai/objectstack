@@ -3042,7 +3042,6 @@ const pt = {
       cascadeReadFailure: '{{object}} ({{field}}): não foi possível ler os registros relacionados: {{message}}',
       gridOnly: 'Para alterar o proprietário de vários registros de uma vez, mude para uma visualização em grade.',
     },
-    // objectstack#39920 — a saved calendar view's private subscription link.
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

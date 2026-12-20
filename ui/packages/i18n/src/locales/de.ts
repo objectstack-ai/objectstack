@@ -2971,7 +2971,6 @@ const de = {
       cascadeReadFailure: '{{object}} ({{field}}): Die zugehörigen Datensätze konnten nicht gelesen werden: {{message}}',
       gridOnly: 'Um den Besitzer mehrerer Datensätze auf einmal zu ändern, wechseln Sie zu einer Rasteransicht.',
     },
-    // objectstack#39920 — a saved calendar view's private subscription link.
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

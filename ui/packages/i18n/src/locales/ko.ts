@@ -2971,7 +2971,6 @@ const ko = {
       cascadeReadFailure: '{{object}} ({{field}}): 관련 레코드를 읽을 수 없습니다: {{message}}',
       gridOnly: '여러 레코드의 소유자를 한 번에 변경하려면 그리드 보기로 전환하세요.',
     },
-    // objectstack#39920 — a saved calendar view's private subscription link.
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

@@ -3125,7 +3125,6 @@ const ru = {
       cascadeReadFailure: '{{object}} ({{field}}): не удалось прочитать связанные записи: {{message}}',
       gridOnly: 'Чтобы сменить владельца сразу нескольких записей, переключитесь на табличное представление.',
     },
-    // objectstack#39920 — a saved calendar view's private subscription link.
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

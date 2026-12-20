@@ -3267,7 +3267,6 @@ const ar = {
       cascadeReadFailure: '{{object}} ({{field}}): تعذّرت قراءة السجلات المرتبطة: {{message}}',
       gridOnly: 'لتغيير مالك عدة سجلات دفعة واحدة، انتقل إلى عرض الشبكة.',
     },
-    // objectstack#39920 — a saved calendar view's private subscription link.
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

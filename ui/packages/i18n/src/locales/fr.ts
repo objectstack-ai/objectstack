@@ -3043,7 +3043,6 @@ const fr = {
       cascadeReadFailure: '{{object}} ({{field}}) : impossible de lire les enregistrements liés : {{message}}',
       gridOnly: 'Pour changer le propriétaire de plusieurs enregistrements à la fois, passez à une vue en grille.',
     },
-    // objectstack#39920 — a saved calendar view's private subscription link.
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

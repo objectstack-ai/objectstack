@@ -3130,7 +3130,6 @@ const zhHant = {
       cascadeReadFailure: '{{object}}（{{field}}）：無法讀取相關記錄：{{message}}',
       gridOnly: '如需一次更改多條記錄的負責人，請切換到表格檢視。',
     },
-    // objectstack#39920 — a saved calendar view's private subscription link.
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

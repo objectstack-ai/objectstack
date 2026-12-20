@@ -3047,7 +3047,6 @@ const es = {
       cascadeReadFailure: '{{object}} ({{field}}): no se pudieron leer los registros relacionados: {{message}}',
       gridOnly: 'Para cambiar el propietario de varios registros a la vez, cambia a una vista de cuadrícula.',
     },
-    // objectstack#39920 — a saved calendar view's private subscription link.
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {
