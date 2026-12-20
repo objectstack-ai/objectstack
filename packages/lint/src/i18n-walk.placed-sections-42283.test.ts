@@ -90,6 +90,71 @@ describe('collectExpectedEntries — a field group an extension places (#42283)'
     ]);
   });
 
+  it('keeps only owned names in a placed group\'s own fields list (an earlier extension declares the field)', () => {
+    const first = {
+      extend: 'account',
+      priority: 100,
+      fields: { tax_id: { label: 'Tax ID', type: 'text', group: 'ids' } },
+      place: [{ group: { key: 'ids', label: 'Identifiers' } }],
+    };
+    const second = {
+      extend: 'account',
+      priority: 200,
+      fields: { tax_id: { label: 'Tax ID', type: 'text', group: 'ids' } },
+      place: [{ group: { key: 'tax', label: 'Tax', fields: ['tax_id'] } }],
+    };
+    const stack = {
+      objects: [ACCOUNT],
+      packages: [
+        { manifest: { id: 'com.acme.crm', objects: [ACCOUNT] } },
+        { manifest: { id: 'com.acme.first', objectExtensions: [first] } },
+        { manifest: { id: 'com.acme.second', objectExtensions: [second] } },
+      ],
+    };
+    expect(sections(stack)).toEqual([
+      ['objects.account._sections.basics.label', 'Basic Information', 'Basic Information'],
+      ['objects.account._sections.ids.label', 'Identifiers', 'Identifiers'],
+    ]);
+  });
+
+  it('under a .custom arrangement, a field placed into a group the arrangement drops shows ungrouped', () => {
+    const placing = {
+      extend: 'account',
+      fields: { tax_id: { label: 'Tax ID', type: 'text', group: 'basics' } },
+      place: [{ group: { key: 'tax', label: 'Tax' } }, { field: 'tax_id', group: 'tax' }],
+    };
+    const custom = { extend: 'account', priority: 300, fieldGroups: [{ key: 'basics', label: 'Basic Information' }] };
+    const owner = { ...ACCOUNT, fields: { industry: { label: 'Industry' } } };
+    const stack = {
+      objects: [owner],
+      packages: [
+        { manifest: { id: 'com.acme.crm', objects: [owner] } },
+        { manifest: { id: 'com.acme.tax', objectExtensions: [placing] } },
+        { manifest: { id: 'com.acme.crm.custom', objectExtensions: [custom] } },
+      ],
+    };
+    expect(sections(stack)).toEqual([]);
+  });
+
+  it('under a .custom arrangement, a placement into a key only the arrangement carries is not applied', () => {
+    const placing = {
+      extend: 'account',
+      fields: { tax_id: { label: 'Tax ID', type: 'text' } },
+      place: [{ field: 'tax_id', group: 'main' }],
+    };
+    const custom = { extend: 'account', priority: 300, fieldGroups: [{ key: 'main', label: 'Main' }] };
+    const owner = { ...ACCOUNT, fields: { industry: { label: 'Industry' } } };
+    const stack = {
+      objects: [owner],
+      packages: [
+        { manifest: { id: 'com.acme.crm', objects: [owner] } },
+        { manifest: { id: 'com.acme.tax', objectExtensions: [placing] } },
+        { manifest: { id: 'com.acme.crm.custom', objectExtensions: [custom] } },
+      ],
+    };
+    expect(sections(stack)).toEqual([]);
+  });
+
   it('leaves a field where it is when the placement names a group the object is not served with', () => {
     const ext = {
       extend: 'account',

@@ -1016,8 +1016,14 @@ function placedListChild(relatedList: unknown): string | undefined {
  * Positions are not computed: an answer lists the served groups, the placed
  * ones after the owner's. Each declared object appears once, its first
  * declaration read; an object with no groups at any layer maps to `[]`.
+ *
+ * [#42283] `{ arrangement: false }` answers layers 1–2 only: the groups the
+ * registry places fields against before a `.custom` arrangement replaces them.
  */
-export function servedFieldGroupsByObject(stack: unknown): Map<string, AnyRec[]> {
+export function servedFieldGroupsByObject(
+  stack: unknown,
+  options: { arrangement?: boolean } = {},
+): Map<string, AnyRec[]> {
   const out = new Map<string, AnyRec[]>();
   if (!isRec(stack)) return out;
   const extensions = objectExtensionsByTarget(stack);
@@ -1055,7 +1061,7 @@ export function servedFieldGroupsByObject(stack: unknown): Map<string, AnyRec[]>
     }
     let arrangement: AnyRec[] | undefined;
     for (const ext of exts) if (ext.fieldGroupArrangement !== undefined) arrangement = ext.fieldGroupArrangement;
-    out.set(name, arrangement ?? served);
+    out.set(name, options.arrangement === false ? served : arrangement ?? served);
   }
   return out;
 }

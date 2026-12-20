@@ -1200,17 +1200,35 @@ function addSectionEntries(index: SectionEntryIndex, sections: unknown, objectNa
   }
 }
 
+/** A group record that places a related list (and so holds no fields), as the registry reads one. */
+function placesRelatedList(group: any): boolean {
+  return typeof group?.relatedList === 'string' || (group?.relatedList !== null && typeof group?.relatedList === 'object');
+}
+
 /**
  * [#42283] The parts of an object {@link deriveFieldGroupLayout} reads, as the
- * registry serves them once its extensions fold in: the served field groups
- * (the owner's, the groups extensions place, or a `.custom` arrangement), the
- * fields extensions add (a later writer replacing the whole field), and the
- * `group` a field placement files an extension's own field under. An object
- * nothing extends is returned as authored.
+ * registry serves them once its extensions fold in, in the registry's order
+ * (`foldExtendersOntoDefinition` in `@objectstack/objectql`):
+ *
+ *  1. fields: the owner's, then each extension's (a later writer replacing the
+ *     whole field);
+ *  2. placements (`applyExtensionPlacements`), against the groups before any
+ *     `.custom` arrangement (`placedGroups`, layers 1–2 of
+ *     {@link servedFieldGroupsByObject}). An extension places only what it
+ *     OWNS: a field neither the owner nor an extension folded earlier declares
+ *     (`placementContributorsOf`). So a placed group's `fields` list keeps only
+ *     the placing extension's own names, and a `{ field, group }` placement
+ *     applies only to an owned field, into a group present at this step that
+ *     places no related list;
+ *  3. a `.custom` arrangement (`applyCustomArrangement`) replaces the groups
+ *     whole, and takes the `group` off a field it does not declare whose group
+ *     the arrangement drops, lists elsewhere, or makes a table group.
+ *
+ * An object nothing extends is returned as authored.
  */
 function sectionSourceAsServed(
   obj: any,
-  groups: readonly Record<string, unknown>[] | undefined,
+  placedGroups: readonly Record<string, unknown>[] | undefined,
   exts: readonly VisibleObjectExtension[],
 ): any {
   if (exts.length === 0) return obj;
@@ -1223,26 +1241,60 @@ function sectionSourceAsServed(
       if (typeof field.name === 'string') fields[field.name] = field;
     }
   }
-  // A field placement as `applyExtensionPlacements` applies it (step 2): only
-  // a field the extension OWNS (one neither the owner nor an extension folded
-  // earlier declares, `placementContributorsOf`), only into a group the object
-  // is served with, never into a group that places a related list.
-  const servedGroups = groups ?? (Array.isArray(obj.fieldGroups) ? obj.fieldGroups : []);
-  const fieldGroupKeys = new Set(
-    servedGroups
-      .filter((g: any) => g && typeof g === 'object' && typeof g.key === 'string' && typeof g.relatedList !== 'string' && !(g.relatedList && typeof g.relatedList === 'object'))
-      .map((g: any) => g.key as string),
-  );
+
+  // Step 2. Ownership, in fold order: every extension claims what it declares.
   const claimed = new Set(recordsOf(obj.fields).map((field) => field.name));
+  const ownsByExt = new Map<VisibleObjectExtension, Set<unknown>>();
   for (const ext of exts) {
     const declared = ext.fields.map((field) => field.name);
-    const owns = new Set(declared.filter((name) => !claimed.has(name)));
+    ownsByExt.set(ext, new Set(declared.filter((name) => !claimed.has(name))));
     for (const name of declared) claimed.add(name);
+  }
+  // A placed group lists only the fields its placing extension owns. The
+  // served list holds the placed group's own record, so identity finds it.
+  const placer = new Map<unknown, VisibleObjectExtension>();
+  for (const ext of exts) for (const group of ext.placedGroups) placer.set(group, ext);
+  const groupsAtPlacement = (placedGroups ?? (Array.isArray(obj.fieldGroups) ? obj.fieldGroups : [])).map((group: any) => {
+    const ext = placer.get(group);
+    if (!ext || !Array.isArray(group.fields)) return group;
+    const owns = ownsByExt.get(ext)!;
+    return { ...group, fields: group.fields.filter((name: unknown) => owns.has(name)) };
+  });
+  const fieldGroupKeys = new Set(
+    groupsAtPlacement
+      .filter((g: any) => g && typeof g === 'object' && typeof g.key === 'string' && !placesRelatedList(g))
+      .map((g: any) => g.key as string),
+  );
+  for (const ext of exts) {
+    const owns = ownsByExt.get(ext)!;
     for (const { field, group } of ext.placedFields) {
       if (owns.has(field) && fieldGroupKeys.has(group) && fields[field]) fields[field] = { ...fields[field], group };
     }
   }
-  return { ...obj, fields, fieldGroups: groups ?? obj.fieldGroups };
+
+  // Step 3. The last `.custom` writer's arrangement replaces the groups.
+  let arranger: VisibleObjectExtension | undefined;
+  for (const ext of exts) if (ext.fieldGroupArrangement !== undefined) arranger = ext;
+  if (arranger === undefined) return { ...obj, fields, fieldGroups: groupsAtPlacement };
+  const arrangement = arranger.fieldGroupArrangement!;
+  const arrangedKeys = new Set(arrangement.map((g) => g.key).filter((key): key is string => typeof key === 'string'));
+  const listingKeys = new Set<string>();
+  const tableKeys = new Set<string>();
+  for (const g of arrangement) {
+    if (typeof g.key !== 'string') continue;
+    if (Array.isArray(g.fields)) listingKeys.add(g.key);
+    if (placesRelatedList(g)) tableKeys.add(g.key);
+  }
+  const arrangerDeclares = new Set(arranger.fields.map((field) => field.name));
+  for (const [name, field] of Object.entries(fields)) {
+    if (typeof field.group !== 'string') continue;
+    const replaced = !arrangedKeys.has(field.group) || listingKeys.has(field.group);
+    if (tableKeys.has(field.group) || (replaced && !arrangerDeclares.has(name))) {
+      const { group: _dropped, ...rest } = field;
+      fields[name] = rest;
+    }
+  }
+  return { ...obj, fields, fieldGroups: arrangement };
 }
 
 /**
@@ -1268,11 +1320,11 @@ function walkObjectSections(config: any, out: ExpectedEntry[]): void {
   //     read ({@link servedFieldGroupsByObject}) — top-level and `packages[]`
   //     carriers alike, only the placements the registry applies.
   const objects: any[] = Array.isArray(config?.objects) ? config.objects : [];
-  const servedGroups = servedFieldGroupsByObject(config);
+  const placementGroups = servedFieldGroupsByObject(config, { arrangement: false });
   const extensionsByTarget = objectExtensionsByTarget(config);
   for (const obj of objects) {
     if (!obj?.name) continue;
-    const served = sectionSourceAsServed(obj, servedGroups.get(obj.name), extensionsByTarget.get(obj.name) ?? []);
+    const served = sectionSourceAsServed(obj, placementGroups.get(obj.name), extensionsByTarget.get(obj.name) ?? []);
     const derived = deriveFieldGroupLayout(served);
     if (!derived) continue;
     // The derivation substitutes the key for a missing label; read the
