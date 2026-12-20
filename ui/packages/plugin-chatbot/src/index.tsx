@@ -458,6 +458,7 @@ export type {
   UseHitlInChatOptions,
   UseHitlInChatReturn,
   ContinueContext,
+  DecisionFailureOutcome,
 } from './useHitlInChat';
 // objectstack#30223 — the marker on the continuation turn `useHitlInChat`
 // sends after 确认 / 取消; readers skip such a turn instead of showing it as
