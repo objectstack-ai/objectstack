@@ -23,6 +23,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import { HttpDispatcher } from '../http-dispatcher.js';
 
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/metadata';
+
 const DISABLED = 'demo_widget';
 const HEALTHY = 'healthy_widget';
 
