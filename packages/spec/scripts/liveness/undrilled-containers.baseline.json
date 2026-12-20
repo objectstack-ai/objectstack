@@ -6,6 +6,11 @@
   "_issue": "https://github.com/objectstack-ai/objectstack/issues/4956",
   "deferred": [
     {
+      "container": "object/fieldGroups.formColumns",
+      "to": "field/inlineColumns",
+      "why": "fieldGroups[].formColumns[] IS InlineGridColumnSchema, the element of the FK's inlineColumns, and the parent's form draws both through one path (MetadataProvider attachInlineSubforms -> MasterDetailForm -> GridField): field/inlineColumns classifies every key."
+    },
+    {
       "container": "object/fields",
       "to": "field",
       "why": "object.fields[] IS FieldSchema — the `field` type is separately governed and classifies all of its keys."

@@ -396,7 +396,7 @@
       "title": "Data-API query contract: every filter operator gives known answers; $-params, select, sort, expand honored; malformed input 400s with the exact code",
       "since": "v15",
       "status": "active",
-      "revision": 10,
+      "revision": 11,
       "priority": "P0",
       "surface": "api",
       "personas": [
@@ -417,7 +417,7 @@
         "pagination window: GET /api/v1/data/showcase_account?$orderby=name&$top=3&$skip=2 and verify it equals rows 3–5 of the locally sorted baseline; also POST body limit/offset/top equivalents",
         "selection: ?$select=name,status (and body fields: ['name','status']) — response objects carry exactly the requested keys — no system identity key is added, not even `id` (the SQL driver selects query.fields verbatim); then the dotted related column fields: ['account.name'] on showcase_invoice, which is REFUSED by design — 400 INVALID_FIELD whose message prescribes `expand` (a dotted path reaches the driver as a column name, matches none, and would fall back to every field)",
         "sort: $orderby / orderBy asc and desc on annual_revenue — full ordering compared to the locally sorted baseline, not just first row",
-        "expand: as the CONTRIBUTOR (restricted persona), POST /api/v1/data/showcase_invoice/query with expand: {contact: {object: 'showcase_contact', fields: ['name']}} on an invoice they own — contributor holds NO showcase_contact grant, so the expanded row must be withheld/masked while their own invoice row returns (15.1 §A6: expand routes through the secured find path, #2850)",
+        "expand: as the CONTRIBUTOR (restricted persona), POST /api/v1/data/showcase_invoice/query with expand: {contact: {object: 'showcase_contact', fields: ['name']}} on an invoice they own whose contact is SET. The qa-contributor-bound-member recipe's own-row invoice is created with no contact (its step 5 body names none, and contact is optional, examples/app-showcase/src/data/objects/invoice.object.ts), so first, as admin, PATCH /api/v1/data/showcase_invoice/ID {contact: CID}, CID a seeded showcase_contact whose account is the invoice's account (GET /api/v1/data/showcase_contact?account=AID; the contact lookup dependsOn account), and read the contact back non-null as admin — contributor holds NO showcase_contact grant, so the expanded row must be withheld/masked while their own invoice row returns (15.1 §A6: expand routes through the secured find path, #2850)",
         "negative shapes: POST query where {status: {$nin: 'done'}} on showcase_task (scalar comparand for a collection operator — #5869) and the AST twin ['status','not_in','done'], plus the GET twin ?$filter=[\"status\",\"not_in\",\"done\"] (the two doors answer different codes — see the clause); GET with an unknown $-param (?$pageSize=5); GET with a bare unknown key (?not_a_field=x); sort on a nonexistent field; a where clause naming a nonexistent field",
         "boundary: where {status: {$in: []}} (must match NOTHING) and {status: {$nin: []}} (must match EVERYTHING) — both documented-legitimate, never 400 (filter-comparand-shape.ts)"
       ],
@@ -449,7 +449,7 @@
         {
           "clause": "expand enforces the TARGET object's RLS/FLS on expanded rows (15.1 §A6): the restricted contributor's expand of showcase_contact returns their invoice row with the contact withheld/masked, never the foreign contact's fields",
           "oracle": "api",
-          "verify": "contributor expand response: invoice present, contact expansion absent/null/masked; the SAME query as admin returns the contact (both sides)",
+          "verify": "contributor expand response: invoice present, contact expansion absent/null/masked; the SAME query as admin returns the contact (both sides). Score it only on an invoice whose contact the admin reads non-null: on a null contact both personas read null and the clause proves nothing (QA dry-run #41864 met exactly that on the recipe's invoice), so a run that cannot set one records it blocked(fixture), never pass",
           "evidence": "both personas' responses"
         },
         {
@@ -583,7 +583,8 @@
         },
         { "revision": 8, "date": "2026-10-31", "change": "steps[1] names the prefix-form compound AST and steps[2] the case contract of the substring operators. Checklist-accuracy findings of QA run #27409 (18.3.0 sweep, wave 3, Tier 1 half A, at c4c515ad; sweep anchor #27377): the infix compound [cond, 'and', cond] answered 400 while the step showed only the single-condition form, and the substring operators matched case-exactly on the SQL driver while the step gave no case note. Re-read at base 488b3ed0: packages/spec/src/data/filter.zod.ts lowerFilterAST and the CONTAINS / NOT_CONTAINS / STARTS_WITH / ENDS_WITH / ICONTAINS descriptions. No clause changed", "ref": "#27409" },
         { "revision": 9, "date": "2026-11-01", "change": "QA run #28545 (W3-C1R) finding: the #26644 contract (an empty projection or an unrecognised $count answers 400) had no acceptance or negative row, so its recheck rested on a dispatcher note. negative[1] adds it, spelled from source: protocol.ts projectionFieldsValue / countFlagValue (400 VALIDATION_ERROR naming the spelling) and the body schema's 400 VALIDATION_FAILED, with the probe set of data-empty-projection-count-door.test.ts. #28545 observed the #26644 fix holding. A negative is added; nothing is removed. Read from source at base 6b9c1ca991. Wave anchor #27377, wave-3 accuracy slice S9 (#28641); finding parked in anchor comment 6554042054", "ref": "#28545" },
-        { "revision": 10, "date": "2026-11-15", "change": "acceptance[8].verify states the variant count. The clause said only \"every variant below\"; `variants` lists 22 operators and 8 params, 30 rows (QA runs #33784 and #33909, comments 6893243542 and 6895587997; ledger 6896511848 of #33761 rows 2 and 184, one edit). The clause is unchanged. Read at base bc6b7ffd", "ref": "#34016" }
+        { "revision": 10, "date": "2026-11-15", "change": "acceptance[8].verify states the variant count. The clause said only \"every variant below\"; `variants` lists 22 operators and 8 params, 30 rows (QA runs #33784 and #33909, comments 6893243542 and 6895587997; ledger 6896511848 of #33761 rows 2 and 184, one edit). The clause is unchanged. Read at base bc6b7ffd", "ref": "#34016" },
+        { "revision": 11, "date": "2026-12-19", "change": "steps[6] sets a contact on the contributor's own invoice before the expand, and acceptance[4].verify scores the clause only on a non-null contact: the qa-contributor-bound-member recipe's invoice carries none, which left the clause vacuous in QA dry-run #41864. Re-read against main at 4cbf301e (invoice.object.ts contact lookup, search.json recipe step 5). Parked on #41775 by comment 7828073400", "ref": "#41775" }
       ]
     },
     {
@@ -1728,7 +1729,7 @@
       "title": "A disabled packaged action is refused 409 ACTION_DISABLED at BOTH dispatch doors — after the capability gate (a 403 is never an oracle for the switch), before the param contract and the record load, durable across restart",
       "since": "v17",
       "status": "active",
-      "revision": 14,
+      "revision": 15,
       "priority": "P0",
       "surface": "api",
       "personas": [
@@ -1754,7 +1755,7 @@
         "REST door: POST /api/v1/actions/showcase_task/showcase_mark_done with {\"recordId\": \"no-such-record-0000\"}; capture status + body; then re-read a REAL seeded task and confirm no done/progress write happened anywhere",
         "param-ordering discriminator: disable showcase_action_param_gallery (POST /actions/_activation/showcase_field_zoo/showcase_action_param_gallery {\"enabled\":false}), then invoke POST /actions/showcase_field_zoo/showcase_action_param_gallery with params: {\"bogus_key\": 1} (missing required p_text AND an unknown key) plus a nonexistent recordId; capture. Re-enable and repeat the IDENTICAL request; capture the contrast",
         "403-oracle: POST /actions/showcase_field_zoo/showcase_zoo_perm_missing while it is ENABLED; capture the 403 body. Disable it via /actions/_activation/showcase_field_zoo/showcase_zoo_perm_missing, repeat the identical invocation, capture again; byte-compare the two refusals",
-        "MCP door: disable showcase_portfolio_snapshot (POST /actions/_activation/global/showcase_portfolio_snapshot {\"enabled\":false}); call the MCP run_action tool for it with { actionName: 'showcase_portfolio_snapshot' } (the argument is `actionName` — an `action` key is refused -32602 with a did-you-mean); capture the tool error envelope. Re-enable and confirm the tool call runs again",
+        "MCP door: disable showcase_portfolio_snapshot (POST /actions/_activation/global/showcase_portfolio_snapshot {\"enabled\":false}); call the MCP run_action tool for it with { actionName: 'showcase_portfolio_snapshot' } (the argument is `actionName` — an `action` key is refused as a tool error, result.isError true with code VALIDATION_ERROR and status 400, naming the key to write; not a JSON-RPC -32602 error: the closed tool input answers through the tool-error channel, packages/mcp/src/mcp-http-tools.ts, strictToolInput; QA runs #41870 and #41871, at ce0c0e20); capture the tool error envelope. Re-enable and confirm the tool call runs again",
         "restart durability: RESTART the server (hydrateActionActivations re-loads the ledger at boot, after the authored-action re-sync); wait for the serving line, then invoke showcase_mark_done again → capture; re-enable it via the activation door → invoke again → dispatches; re-read the ledger row (active true, row still present)",
         "flow-type leg (variant): disable showcase_bulk_reassign (type 'flow', target showcase_reassign_wizard) and invoke it over REST — the refusal must be the ACTION's own switch, ahead of the type branch and of any consult of the target flow's ledger row"
       ],
@@ -1917,6 +1918,12 @@
           "date": "2026-11-17",
           "change": "Setup › Packaged Actions retired (the ADR-0146 D4 amendment of 2026-11-17): a packaged action's switch is on the action, in its package in Studio. describeTurnedOffPackagedItem('action') now tells the reader an administrator can turn it on again on the action in its package in Studio. acceptance[0] (clause and verify) and acceptance[6] (verify) re-point their remedy phrase; steps, doors and codes are unchanged.",
           "ref": "#34724"
+        },
+        {
+          "revision": 15,
+          "date": "2026-12-19",
+          "change": "steps[5]: an `action` key on run_action answers an isError tool result VALIDATION_ERROR / 400, not JSON-RPC -32602. QA runs #41870 and #41871, at ce0c0e20; re-read against main at 4cbf301e (mcp-http-tools.ts strictToolInput). Parked on #41775 by comment 7828266788",
+          "ref": "#41775"
         }
       ]
     },
@@ -2253,7 +2260,7 @@
       "title": "CEL formula stdlib: all 31 bare-callable stdlib functions give known answers against the BUILT package — calendar-day timezone contract, addMonths month-end clamp, floor(-1.2)==-2, null-dropping joins, mixed int/double arithmetic, isoDate/isoDatetime text, rmbUpper capital numerals — and a formula calling an unregistered function is REFUSED at the authoring door (422), never stored to read null",
       "since": "v16",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -2264,7 +2271,7 @@
         "app": "showcase",
         "requires": [
           "the two stock formula fields for the live leg: showcase_field_zoo.f_formula (field-zoo.object.ts) and showcase_project.budget_remaining (project.object.ts)",
-          "runtime metadata authoring for the stdlib-through-the-live-door leg and the unregistered-function probe, into a WRITABLE package (the showcase package is read-only): install a scratch package that DECLARES its namespace — POST /api/v1/packages { manifest: { id: 'com.objectstack.qa.formula', name: 'QA formula fixture', version: '1.0.0', type: 'app', namespace: 'qaformula' }, enableOnInstall: true } — then PUT /api/v1/meta/object/qaformula_NAME?package=com.objectstack.qa.formula. The object name carries the namespace prefix, or the save answers 422 NAMESPACE_PREFIX (a manifest with no namespace gets one derived from the id's last segment). Every scratch object body declares a `sharingModel` (e.g. 'private'): an active-state object save without one is refused 422 security-owd-unset (packages/lint/src/validate-security-posture.ts, run on every active object publish) before any formula is judged"
+          "runtime metadata authoring for the stdlib-through-the-live-door leg and the unregistered-function probe, into a WRITABLE package (the showcase package is read-only): install a scratch package that DECLARES its namespace — POST /api/v1/packages { manifest: { id: 'com.qa.formula', name: 'QA formula fixture', version: '1.0.0', type: 'app', namespace: 'qaformula' }, enableOnInstall: true } (not an id under com.objectstack., the platform's own prefix, which POST /api/v1/packages refuses 400 INVALID_REQUEST: packages/metadata-core/src/platform-reserved-markers.ts#PLATFORM_PACKAGE_ID_PREFIX) — then PUT /api/v1/meta/object/qaformula_NAME?package=com.qa.formula. The object name carries the namespace prefix, or the save answers 422 NAMESPACE_PREFIX (a manifest with no namespace gets one derived from the id's last segment). Every scratch object body declares a `sharingModel` (e.g. 'private'): an active-state object save without one is refused 422 security-owd-unset (packages/lint/src/validate-security-posture.ts, run on every active object publish) before any formula is judged"
         ],
         "knownGaps": [
           "The stock formulas exercise only null-guard ternaries and arithmetic — NOT the stdlib catalog. The 31-function matrix therefore runs in a harness against the BUILT package (the same discipline as api-backend.formula-gates), and the live-door leg proves the same evaluator serves reads, not each function individually; a scratch formula field authored through the metadata channel carries two representative stdlib calls onto the live path. Record which oracle each function's verdict rests on."
@@ -2277,7 +2284,7 @@
         "calendar-day timezone contract (ADR-0053 Phase 2 D1): pin now to an instant whose calendar day DIFFERS between UTC and the reference zone (e.g. 2026-08-30T22:00:00Z with timezone Asia/Shanghai — locally already 08-31) and assert today() == 2026-08-31T00:00:00Z (the reference-tz calendar day expressed as UTC MIDNIGHT — never an instant carrying wall-clock time), daysFromNow/daysAgo offset from that same day; an unknown zone falls back to the UTC calendar day, never throws",
         "mixed-arithmetic overloads (registerNumericCoercions, stdlib.ts): a double-typed record field divided/multiplied by an int literal (record.amount / 100) evaluates to the promoted double instead of faulting 'no such overload' to silent null (#1928), while pure int 7/2 == 3 keeps integer-division semantics untouched",
         "live-door parity: GET a showcase_project row and confirm budget_remaining materializes (read-path evaluation); author a scratch object through the metadata channel, declaring its sharingModel (fixtures.requires[1]), whose formula field composes two stdlib calls (e.g. joinNonEmpty + upper) and read back the known answer — the stdlib reaching the LIVE read path, not just the harness",
-        "the unregistered-function probe: on a scratch object in the scratch package (fixtures.requires[1]), PUT /api/v1/meta/object/qaformula_NAME?package=com.objectstack.qa.formula at the ACTIVE door (no ?mode=draft) with a formula field calling an UNregistered function (e.g. bad_f = sqrt(4)), its body declaring a sharingModel (fixtures.requires[1]) — without one the 422 is security-owd-unset's refusal, not the expression's. Capture the 422 INVALID_METADATA and its expression-invalid issue, then GET the object and confirm the field was not stored. A ?mode=draft save of the same body is admitted (draft saves defer the gate to promotion, #4463 D1), and its draft→active promotion is refused with the same expression-invalid finding at BOTH promotion doors: the single-item POST /api/v1/meta/object/qaformula_NAME/publish answers 422 INVALID_METADATA itself (publishMetaItem), while through POST /api/v1/packages/PACKAGE/publish-drafts that refusal is an entry with outcome 'refused' inside the batch envelope, not the request's own 422 (packages/metadata-protocol/src/protocol.ts, the publish-drafts outcome union). What the door cannot see is unchanged underneath: a formula that compiles but faults at EVALUATE time, or a row stored before the gate, still reads null (applyFormulaPlan's `r.ok ? … : null`, packages/objectql/src/engine.ts), now with one warn line per (object, field) (#22031)"
+        "the unregistered-function probe: on a scratch object in the scratch package (fixtures.requires[1]), PUT /api/v1/meta/object/qaformula_NAME?package=com.qa.formula at the ACTIVE door (no ?mode=draft) with a formula field calling an UNregistered function (e.g. bad_f = sqrt(4)), its body declaring a sharingModel (fixtures.requires[1]) — without one the 422 is security-owd-unset's refusal, not the expression's. Capture the 422 INVALID_METADATA and its expression-invalid issue, then GET the object and confirm the field was not stored. A ?mode=draft save of the same body is admitted (draft saves defer the gate to promotion, #4463 D1), and its draft→active promotion is refused with the same expression-invalid finding at BOTH promotion doors: the single-item POST /api/v1/meta/object/qaformula_NAME/publish answers 422 INVALID_METADATA itself (publishMetaItem), while through POST /api/v1/packages/PACKAGE/publish-drafts that refusal is an entry with outcome 'refused' inside the batch envelope, not the request's own 422 (packages/metadata-protocol/src/protocol.ts, the publish-drafts outcome union). What the door cannot see is unchanged underneath: a formula that compiles but faults at EVALUATE time, or a row stored before the gate, still reads null (applyFormulaPlan's `r.ok ? … : null`, packages/objectql/src/engine.ts), now with one warn line per (object, field) (#22031)"
       ],
       "acceptance": [
         {
@@ -2371,7 +2378,8 @@
         },
         { "revision": 6, "date": "2026-10-31", "change": "The function count is 30, not 29, and the scratch-object legs name their writable package. Re-point of the red row QA run #27441 (18.3.0 sweep, wave 3, manual set, at c4c515ad) parked on sweep anchor #27377 §1, plus its fixture finding. (1) The registry gained label(record.f), a macro bindOptionLabel registers beside the permission predicates, and the docs table lists it, so the title, steps[0], steps[2], knownGaps[0], acceptance[0] (clause and evidence) and source[0]/[1] count 30, steps[2] adds the label() known-answer rows, and the receiver-only names outside the count are `can` and `hasCapability` (registerPermissionPredicate is now bindPermissionPredicate). (2) fixtures.requires[1] and steps[6]: a runtime object save needs a writable package and its namespace prefix as well as a sharingModel. Re-read at base 488b3ed0: packages/formula/src/stdlib.ts registerBoundStdLib and bindOptionLabel, packages/formula/src/validate.ts CEL_STDLIB_FUNCTIONS docblock ('30 added by registerStdLib'), content/docs/data-modeling/formulas.mdx, packages/metadata-protocol/src/protocol-authoring-gate.ts (NAMESPACE_PREFIX). The clause still fails on any count drift in either direction", "ref": "#27441" },
         { "revision": 7, "date": "2026-11-01", "change": "QA run #28656 (W3-RT) finding: acceptance[5] and steps[6] named only publish-drafts as the draft's promotion door. The single-item POST /api/v1/meta/object/NAME/publish refuses too, 422 INVALID_METADATA with the same expression-invalid finding: #28656 read it live at 6e11a929, publishMetaItem's refusal is pinned in packages/metadata-protocol/src/protocol.runtime-authoring-gate.test.ts (the formula field verdict block, on a draft's promotion), and the route is meta.publishItem in packages/rest/src/rest-route-ledger.ts. Both now name the two promotion doors. The clause asks for both refusals, so it is stronger, never weaker. Re-verified against source at base 1c5b1773ec. Wave anchor #27377, wave-3 accuracy slice S10 (#28701); finding parked in anchor comment 6557904764", "ref": "#28656" },
-        { "revision": 8, "date": "2026-11-16", "change": "#34332 added rmbUpper(x) to the stdlib: an amount as Chinese capital numerals, rounded to fen half away from zero on the exact decimal, empty text for null, a runtime error for a value that spells no number or for 10^16 yuan and above. registerStdLib now chains 30 registerFunction calls, so the title, knownGaps[0], steps[0] (count and list), steps[2], acceptance[0] (clause and evidence) and both source notes say 31; validate.ts's CEL_STDLIB_FUNCTIONS docblock tallies 31 added by registerStdLib, and formulas.mdx carries the new row before label(record.f). steps[2] gains the rmbUpper known answers. No clause's assertion was weakened. Counted against source at base 9e6fee19 plus the #34332 branch", "ref": "#34332" }
+        { "revision": 8, "date": "2026-11-16", "change": "#34332 added rmbUpper(x) to the stdlib: an amount as Chinese capital numerals, rounded to fen half away from zero on the exact decimal, empty text for null, a runtime error for a value that spells no number or for 10^16 yuan and above. registerStdLib now chains 30 registerFunction calls, so the title, knownGaps[0], steps[0] (count and list), steps[2], acceptance[0] (clause and evidence) and both source notes say 31; validate.ts's CEL_STDLIB_FUNCTIONS docblock tallies 31 added by registerStdLib, and formulas.mdx carries the new row before label(record.f). steps[2] gains the rmbUpper known answers. No clause's assertion was weakened. Counted against source at base 9e6fee19 plus the #34332 branch", "ref": "#34332" },
+        { "revision": 9, "date": "2026-12-19", "change": "the scratch package id is com.qa.formula, was com.objectstack.qa.formula (3 places, fixtures.requires[1] and the unregistered-function probe step). The prefix com.objectstack. is the platform's own: a package door refuses an author's id under it 400 INVALID_REQUEST (QA runs #41870 and #41871, at ce0c0e20). The last id segment is kept, so a derived namespace does not move. Re-read against main at 4cbf301e (platform-reserved-markers.ts platformReservedMarkersOf). Parked on #41775 by comment 7828266788", "ref": "#41775" }
       ]
     },
     {
@@ -4025,7 +4033,7 @@
       "title": "A business-record delete keeps its rows in the recycle bin: the delete answer names the entry, GET /api/v1/data/:object/recycle-bin lists it with its cascade and retention, and POST …/recycle-bin/:entryId/restore writes every row back under its original id",
       "since": "v18.4",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -4035,7 +4043,7 @@
         "app": "showcase",
         "requires": [
           "a showcase boot on its own port and file DB (dogfood §0), OS_PORT exported, signed in as the seeded admin; OS_RECYCLE_BIN_RETENTION_DAYS unset, so retention is the 30-day default (packages/spec/src/data/recycle-bin.zod.ts#RECYCLE_BIN_DEFAULT_RETENTION_DAYS)",
-          "a project of this run, never a seeded one: POST /api/v1/data/showcase_project with a unique name (QA-RB-<run>), then two showcase_task rows whose project (the master_detail field to showcase_project) is its id, with the task's other required fields as GET /api/v1/meta/object/showcase_task declares them. Its id is PID, the task ids T1 and T2",
+          "a project of this run, never a seeded one: POST /api/v1/data/showcase_project with a unique name (QA-RB-<run>) and its required `account`, a seeded showcase_account id read from GET /api/v1/data/showcase_account (the project's account lookup is required: true, examples/app-showcase/src/data/objects/project.object.ts, so a create without it is refused, QA dry-run #41864), then two showcase_task rows whose project (the master_detail field to showcase_project) is its id, with the task's other required fields as GET /api/v1/meta/object/showcase_task declares them. Its id is PID, the task ids T1 and T2",
           "one scratch exchange-rate row for the platform-object leg: POST /api/v1/data/sys_exchange_rate (currency EUR, a rate, effective_date 2001-01-01, source manual) — an admin writes it (packages/platform-objects/src/system/sys-exchange-rate.object.ts#SysExchangeRate); its id is XID"
         ]
       },
@@ -4056,7 +4064,7 @@
         {
           "clause": "the listing serves the entry with the master and its cascade in one snapshot, who deleted it, and when it is purged",
           "oracle": "api",
-          "verify": "the entry has id = recycleBinEntryId, object showcase_project, recordId PID, recordCount 3, rows listing the project first and then both tasks as { object, id, values }, deletedBy = the admin's user id, retentionDays 30 and purgeAfter = deletedAt + 30 days; the page answers { object, entries, hasMore }, newest first (packages/rest/src/recycle-bin-routes.ts#registerRecycleBinEndpoints, the GET door)",
+          "verify": "the recycle-bin doors answer in the nested envelope: a success is { success: true, data } and every field named here, in acceptance[2] and in acceptance[3] is read under data; a refusal is { success: false, error: { code, message, details } } (packages/types/src/response-envelope.ts#sendOk and #sendError; QA dry-run #41864 read them unwrapped first). The entry has id = recycleBinEntryId, object showcase_project, recordId PID, recordCount 3, rows listing the project first and then both tasks as { object, id, values }, deletedBy = the admin's user id, retentionDays 30 and purgeAfter = deletedAt + 30 days; the page answers { object, entries, hasMore }, newest first (packages/rest/src/recycle-bin-routes.ts#registerRecycleBinEndpoints, the GET door)",
           "evidence": "the listing body"
         },
         {
@@ -4105,6 +4113,12 @@
           "date": "2026-11-10",
           "change": "initial — ADR-0148 recycle bin: the delete answer, the listing and the restore (#31595, #31220, #30780). Scoped sweep #32020 (epic #32022 M2), read from source at 43a51b55; no live run made",
           "ref": "#32020"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-19",
+          "change": "fixtures.requires[1] gives the project its required account (QA dry-run #41864 met the create refused without it); acceptance[1].verify names the { success, data } envelope the recycle-bin doors answer, which acceptance[2] and acceptance[3] read too. Re-read against main at 4cbf301e (project.object.ts, recycle-bin-routes.ts sendOk). Parked on #41775 by comment 7828073400",
+          "ref": "#41775"
         }
       ]
     },
@@ -4113,7 +4127,7 @@
       "title": "Recycle-bin refusals and removals: a detail whose master is in the bin or purged answers 409 naming why, purge and empty remove entries for good, the listing's paging is declared, and a non-manager or anonymous caller is refused",
       "since": "v18.4",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -4125,7 +4139,7 @@
         "app": "showcase",
         "requires": [
           "a showcase boot on its own port and file DB (dogfood §0), OS_PORT exported, signed in as the seeded admin; OS_RECYCLE_BIN_RETENTION_DAYS unset, so retention is the 30-day default (packages/spec/src/data/recycle-bin.zod.ts#RECYCLE_BIN_DEFAULT_RETENTION_DAYS)",
-          "two projects of this run, each built as api-backend.recycle-bin-delete-entry-restore builds PID (a unique name, two tasks): P1 with tasks A1, A2 and P2 with tasks B1, B2"
+          "two projects of this run, each built as api-backend.recycle-bin-delete-entry-restore builds PID (a unique name, its required account, two tasks): P1 with tasks A1, A2 and P2 with tasks B1, B2"
         ],
         "provisioning": {
           "use": "search:qa-contributor-bound-member",
@@ -4148,7 +4162,7 @@
         {
           "clause": "a detail whose master is in the bin is refused, not orphaned: 409 RESTORE_PARENT_IN_RECYCLE_BIN naming the master's entry, and it restores once that entry is restored",
           "oracle": "api",
-          "verify": "the first EA1 restore answers 409 RESTORE_PARENT_IN_RECYCLE_BIN with details { object, recordId, field: 'project', entryId, parentObject: 'showcase_project', parentId: P1, parentEntryId: EP1 }; after EP1 restores, the second EA1 restore answers 200 and A1 reads back under P1 (packages/objectql/src/recycle-bin/restore.ts#parentInRecycleBinRefusal)",
+          "verify": "every recycle-bin door answers in the nested envelope: a success is { success: true, data } and the fields this item names for it are read under data; a refusal is { success: false, error: { code, message, details } }, so a code and details below are error.code and error.details (packages/types/src/response-envelope.ts#sendOk and #sendError; QA dry-run #41864 read them unwrapped first). The first EA1 restore answers 409 RESTORE_PARENT_IN_RECYCLE_BIN with details { object, recordId, field: 'project', entryId, parentObject: 'showcase_project', parentId: P1, parentEntryId: EP1 }; after EP1 restores, the second EA1 restore answers 200 and A1 reads back under P1 (packages/objectql/src/recycle-bin/restore.ts#parentInRecycleBinRefusal)",
           "evidence": "the 409 body, the EP1 receipt and the 200 receipt"
         },
         {
@@ -4205,6 +4219,12 @@
           "date": "2026-11-10",
           "change": "initial — ADR-0148 recycle bin: restore refusals, purge, empty, paging and the grant refusals (#30990, #31220, #31438, #31595). Scoped sweep #32020 (epic #32022 M2), read from source at 43a51b55; no live run made",
           "ref": "#32020"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-19",
+          "change": "acceptance[0].verify names the { success, data } envelope every recycle-bin door answers (the purge, empty and listing answers included) and the error.code / error.details a refusal carries; fixtures.requires[1] names the project's required account. QA dry-run #41864; re-read against main at 4cbf301e (recycle-bin-routes.ts sendOk / sendError). Parked on #41775 by comment 7828073400",
+          "ref": "#41775"
         }
       ]
     },

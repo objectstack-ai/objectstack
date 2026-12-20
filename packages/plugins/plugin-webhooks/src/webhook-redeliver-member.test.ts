@@ -37,7 +37,11 @@ import type { Plugin, PluginContext } from '@objectstack/core';
 import type { IWebhookService } from '@objectstack/spec/contracts';
 import { assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 import { MemoryHttpOutbox, MessagingService } from '@objectstack/service-messaging';
-import { WebhookOutboxPlugin, type WebhookOutboxPluginOptions } from './webhook-outbox-plugin.js';
+import {
+    WEBHOOK_REDELIVER_INTERNAL_ERROR_MESSAGE,
+    WebhookOutboxPlugin,
+    type WebhookOutboxPluginOptions,
+} from './webhook-outbox-plugin.js';
 import { webhookAdministrationSecurity } from './redeliver-entitlement.testkit.js';
 
 const PATH = '/api/v1/webhooks/redeliver';
@@ -328,6 +332,24 @@ describe('[#22756] handleRedeliver — the redeliver door from a Request, on a k
         const answer = await snapshot(await member(redeliver({ deliveryId: 'del_1' })));
         expect(answer.status).toBe(500);
         expect(json(answer)).toMatchObject({ success: false, error: { code: 'INTERNAL_ERROR' } });
+    });
+
+    it('[#40961] a failure that reached no answer: 500 with the fixed message on both faces, the thrown text only in the log', async () => {
+        const LEAK_MARKER = 'leak-marker-40961 db://admin:hunter2@10.0.0.7';
+        const { fixture, member, plugin } = await boot({ server: 'canonical' });
+        vi.spyOn(fixture.messaging, 'redeliverHttp').mockRejectedValue(new Error(LEAK_MARKER));
+        for (const via of [member, (r: Request) => fixture.canonicalApp.request(r) as Promise<Response>]) {
+            const answer = await snapshot(await via(redeliver({ deliveryId: 'del_1' })));
+            expect(answer.status).toBe(500);
+            expect(json(answer)).toEqual({
+                success: false,
+                error: { code: 'INTERNAL_ERROR', message: WEBHOOK_REDELIVER_INTERNAL_ERROR_MESSAGE },
+            });
+            expect(new TextDecoder().decode(answer.body)).not.toContain(LEAK_MARKER);
+        }
+        // Control: the marker reached the door (and its log), so its absence above is the rule.
+        expect(fixture.messaging.redeliverHttp).toHaveBeenCalledTimes(2);
+        expect(plugin.lines('error', 'redeliver failed')).toHaveLength(2);
     });
 
     it('reads the caller\'s session by the in-process rule: a cookie request reads without renewal', async () => {

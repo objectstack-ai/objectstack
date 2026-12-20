@@ -14,6 +14,13 @@
  * and `AiUnavailable` (the page's job is to render it, not what it draws).
  */
 
+// The chat surfaces reach these through the console chrome, which loads them
+// lazily: pay their first load at collection, never inside a case's clock
+// (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import '@testing-library/jest-dom/vitest';
 // AiChatPage reads a dropped spreadsheet through `import('@object-ui/plugin-grid')`; load it
 // here so collection pays that transform, not a clocked case (check-test-source-alias).
@@ -181,6 +188,8 @@ describe('AppAskPage (objectstack#37788)', () => {
     expect(JSON.parse(String((creates()[0][1] as RequestInit).body))).toEqual({
       metadata: { activePackageId: PKG },
       packageId: PKG,
+      // The agent the turn runs on, not the page's conversation key (`app:PKG:ask`).
+      agentId: 'ask',
     });
     // The address names the conversation once it exists.
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?c=conv-1'));

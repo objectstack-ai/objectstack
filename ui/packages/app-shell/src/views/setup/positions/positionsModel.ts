@@ -19,7 +19,12 @@
  * order, the search, and the words of each permission set's one-line summary.
  */
 
-import { EVERYONE_POSITION, GUEST_POSITION } from '@objectstack/spec/identity';
+import {
+  BUILTIN_IDENTITY_NAMES,
+  BUILTIN_IDENTITY_PLATFORM_ADMIN,
+  EVERYONE_POSITION,
+  GUEST_POSITION,
+} from '@objectstack/spec/identity';
 import { ORGANIZATION_CUSTOMIZATION_PACKAGE_ID } from '@objectstack/spec/browser-safe';
 import type { SuggestedBinding } from '../../../services/suggestedBindingsApi.js';
 
@@ -82,6 +87,65 @@ export function isEveryone(name: string): boolean {
 
 export function isGuest(name: string): boolean {
   return name === GUEST_POSITION;
+}
+
+/**
+ * Whether the position is the platform administrator: held through derived
+ * standing (the deployment's administrator list or an unscoped full-access
+ * grant, ADR-0095 D3), never by assignment to a member of the organization.
+ */
+export function isPlatformAdmin(name: string): boolean {
+  return name === BUILTIN_IDENTITY_PLATFORM_ADMIN;
+}
+
+/** The ADR-0068 D2 built-in identity names, read from the spec constant that declares them. */
+const BUILTIN_IDENTITIES: ReadonlySet<string> = new Set<string>(BUILTIN_IDENTITY_NAMES);
+
+/**
+ * Whether the position is a built-in identity (ADR-0068 D2): the platform
+ * administrator or one of the organization identities (owner, administrator,
+ * member, external member). Each is a projection of its own source — the
+ * unscoped full-access grant, or the person's role in the organization
+ * (`sys_member.role`) — so the server refuses every assignment row that names
+ * one (`sys_user_position`'s `reserved_identity_position` rule).
+ *
+ * The names are the spec's closed enumeration, matched exactly: ⛔ never a
+ * retyped copy, and ⛔ never a pattern (`org_` would take in every position an
+ * administrator happens to name that way).
+ */
+export function isBuiltinIdentityPosition(name: string): boolean {
+  return BUILTIN_IDENTITIES.has(name);
+}
+
+/**
+ * Whether the organization assigns its members to the position: every position
+ * but the two audience anchors (every signed-in member holds one, visitors who
+ * are not signed in the other) and the built-in identities (the platform
+ * administrator, held through derived standing, and the organization
+ * identities, held through the member's role; {@link isBuiltinIdentityPosition}).
+ * Only these have a Members tab, and only these are offered when a member is
+ * moved to another position.
+ */
+export function isAssignedPosition(name: string): boolean {
+  return !isAudienceAnchor(name) && !isBuiltinIdentityPosition(name);
+}
+
+/**
+ * Why a position served with no people count has none (`PositionGrantSummary.holderCount`
+ * of `@objectstack/spec/contracts` is `null` for each):
+ *  - `guest`: the anonymous principal holds it, so nobody holds it by name;
+ *  - `platform`: it is held through derived standing ({@link isPlatformAdmin}),
+ *    so the organization's assignments never count it;
+ *  - `unknown`: anything else, the caller may not read the holders, no
+ *    organization is active, or the read came back truncated.
+ */
+export type PeopleCountReason = 'guest' | 'platform' | 'unknown';
+
+/** The reason a `null` people count is drawn with, by the position's kind. */
+export function peopleCountReasonOf(name: string): PeopleCountReason {
+  if (isGuest(name)) return 'guest';
+  if (isPlatformAdmin(name)) return 'platform';
+  return 'unknown';
 }
 
 function packageIdOf(item: { _packageId?: string | null }): string | null {

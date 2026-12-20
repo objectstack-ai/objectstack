@@ -80,7 +80,7 @@ function containerAt(flow: FlowParsed, path: readonly (string | number)[]): { id
  * Every `subflow` / `map` node of `flow` that names a flow, on the top-level
  * graph and in every region body `collectFlowGraphs` (`@objectstack/spec`)
  * reaches, in that walk's order. The one reading
- * {@link AutomationEngine.subflowTargets} and the region half share (#28846,
+ * `EnablementModule#subflowTargets` and the region half share (#28846,
  * #28897), so no second region walk exists.
  */
 export function subflowCalls(flow: FlowParsed): SubflowCall[] {

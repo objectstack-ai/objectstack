@@ -181,6 +181,8 @@
     "AppMetadataBundleResponse (type)",
     "AppMetadataBundleResponseParsed (type)",
     "AppMetadataBundleResponseSchema (const)",
+    "ApproveAiPendingActionFailureDetails (type)",
+    "ApproveAiPendingActionFailureDetailsSchema (const)",
     "ApproveAiPendingActionResponse (type)",
     "ApproveAiPendingActionResponseSchema (const)",
     "AuditMetaItemRequest (type)",

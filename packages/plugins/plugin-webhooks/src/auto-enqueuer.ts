@@ -427,16 +427,52 @@ export class AutoEnqueuer {
 
         await this.refresh();
 
+        // [#41930] Each handler below runs once the unit of work open at the
+        // publish commits, outside every unit, and never when that unit rolls
+        // back: the engine's `runAfterOpenUnitsCommit` (`@objectstack/objectql`,
+        // `unit-detach.ts`, #37705); at once when no unit is open or the engine
+        // offers no such seam (an engine double). The engine publishes where the
+        // write runs, so inside its unit when one is open: the one the write
+        // door opens for a blocking `after*` hook that can abort (#22782, the
+        // showcase's REST by-id update) or a caller's `transaction()`. The
+        // in-process fan-out runs these handlers in that async context, so the
+        // fire-and-forget outbox write (and the refresh read) took the unit's
+        // handle ambiently (ADR-0034) and ran after the commit: "Transaction
+        // query already complete", no `sys_http_delivery` row, the event LOST.
+        // Nothing here is atomic with the write (the enqueue is never awaited),
+        // so it belongs after the commit, which also keeps a rolled-back write
+        // from being delivered. The knowledge record sync and the agent record
+        // trigger defer through the same seam; the publish stays where the
+        // write is, for subscribers that must run inside the unit. A throw at
+        // the commit is swallowed unlogged by the unit's queue, so it is
+        // reported here, as the realtime fan-out absorbed it before.
+        const afterPublishingUnit = (event: RealtimeEventPayload, handle: () => void): void => {
+            const run = () => {
+                try {
+                    handle();
+                } catch (err) {
+                    this.logger?.warn?.('[webhook-auto-enqueuer] handling a data event failed', {
+                        type: event.type,
+                        object: event.object,
+                        err,
+                    });
+                }
+            };
+            const engine = this.engine as { runAfterOpenUnitsCommit?(body: () => void): void };
+            if (typeof engine.runAfterOpenUnitsCommit === 'function') engine.runAfterOpenUnitsCommit(run);
+            else run();
+        };
+
         // Main subscription: every data event → match → enqueue.
         this.subId = await this.realtime.subscribe(
             'webhook-auto-enqueuer',
-            (event) => this.handleEvent(event),
+            (event) => afterPublishingUnit(event, () => this.handleEvent(event)),
         );
 
         // Self-healing: any change to sys_webhook refreshes the cache.
         this.subIdSelfHeal = await this.realtime.subscribe(
             'webhook-auto-enqueuer-self-heal',
-            (event) => this.handleSelfHealEvent(event),
+            (event) => afterPublishingUnit(event, () => this.handleSelfHealEvent(event)),
             { object: this.subscriptionsObject },
         );
 
@@ -447,7 +483,7 @@ export class AutoEnqueuer {
         if (this.declared) {
             this.subIdLedger = await this.realtime.subscribe(
                 'webhook-auto-enqueuer-activation',
-                (event) => this.handleLedgerEvent(event),
+                (event) => afterPublishingUnit(event, () => this.handleLedgerEvent(event)),
                 { object: METADATA_ACTIVATION_TABLE },
             );
         }

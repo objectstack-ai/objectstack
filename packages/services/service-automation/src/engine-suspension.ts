@@ -1146,7 +1146,7 @@ export class SuspensionModule {
      *
      * The ONE answer the disable direction of the subflow guard takes, for its
      * verdict and for its refusal text alike
-     * ({@link AutomationEngine.refuseUnderReachingCallers}), so the runs a refusal names
+     * (`EnablementModule#refuseUnderReachingCallers`), so the runs a refusal names
      * are exactly the runs that made it refuse.
      *
      * Read through {@link SuspensionModule.readSuspendedRuns}, the same merge

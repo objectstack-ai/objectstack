@@ -25,6 +25,7 @@
  * not move.
  */
 
+import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import { isOwnPackageItemRow } from './protocol-own-package-item.js';
 import { ImportUnmanagedPackageRequestSchema } from '@objectstack/spec/api';
 import type {
@@ -107,6 +108,7 @@ import type { ImportUnmanagedPackageAnswer, InstallPackageStoredRowHook, StoredP
 import { refuseAmbiguousExtensionRollback } from './protocol-extension-rollback-refusal.js';
 import { claimUnmanagedImportBase } from './unmanaged-import-base-claim.js';
 import { objectDefaultVisibilityChange, objectDefaultVisibilityChangeRefusal } from './protocol-object-default-visibility-judge.js';
+import { permissionSetAdjustmentChanges, permissionSetAdjustmentDoorRefusalError } from './protocol-permission-set-adjustment-judge.js';
 
 /**
  * [#30319] The grant keys of a stored permission set's `objects` map: what a
@@ -1597,6 +1599,14 @@ export class ProtocolPackageCommitsFacet {
                         failed.push({ type: it.type, name: it.name, error: refusal.message, code: refusal.code });
                         continue;
                     }
+                    // [ADR-0168 D3.3] …and removing a permission extension's row
+                    // removes an app permission set's adjustment, which only the
+                    // Setup door writes: refused the same way.
+                    if (current && singularPlanType(it) === 'permission_extension' && permissionSetAdjustmentChanges(undefined, current.body)) {
+                        const refusal = permissionSetAdjustmentDoorRefusalError('revert', it.name, commitPackageId);
+                        failed.push({ type: it.type, name: it.name, error: refusal.message, code: refusal.code });
+                        continue;
+                    }
                     // Created by this commit → soft-remove (metadata only; table stays).
                     //
                     // [#6620] The write INTENT is derived per item, exactly as
@@ -1858,6 +1868,15 @@ export class ProtocolPackageCommitsFacet {
                         'rollback',
                     );
                     if (namedBase) throw namedBase;
+                    // [#40333] …and the type gate, as {@link rollbackMetaItem}
+                    // asks it: into `failed[]`, nothing written, the commit's
+                    // other items still revert.
+                    const wrongType = organizationCustomizationTypeRefusal(
+                        host.engine,
+                        { type: PLURAL_TO_SINGULAR[it.type] ?? it.type, name: it.name, packageId: restorePackageId },
+                        'rollback',
+                    );
+                    if (wrongType) throw wrongType;
                     // [#33564] The version this restore replaces, or none when
                     // the row was deleted since and the restore writes it
                     // again: reverting the revert then removes it.
@@ -2390,6 +2409,15 @@ export class ProtocolPackageCommitsFacet {
                 'rollback',
             );
             if (namedBase) throw namedBase;
+            // [#40333, ADR-0146 D3 merge question 18] …and the type gate: a
+            // rollback writes the row its binding names, so a leftover item of
+            // another type in the organization customization package is not
+            // restored there — it stays delete-only. See
+            // `organizationCustomizationTypeRefusal`.
+            const wrongType = organizationCustomizationTypeRefusal(
+                host.engine, { type: singularType, name: request.name, packageId: rollbackPackageId }, 'rollback',
+            );
+            if (wrongType) throw wrongType;
         }
         // [ADR-0150 D3, the 2026-11-26 note] A rollback naming no package
         // that restores the package-unbound row of a name only disabled

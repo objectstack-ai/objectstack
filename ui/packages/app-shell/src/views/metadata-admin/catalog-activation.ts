@@ -228,6 +228,17 @@ export async function writeCatalogActivation(
 ): Promise<boolean> {
   if (!hasCatalogActivation(type)) throw new Error(`No activation for metadata type '${type}'`);
   const query = type === 'permission' ? packageQuery(packageId) : '';
+  return postActivation(type, name, enabled, query);
+}
+
+/**
+ * The door's one write, `POST /security/_activation/:type/:name` with
+ * `{ enabled }`: the state the server reports (the requested one when it
+ * reports none), or a rejection carrying the server's own sentence. A `409`
+ * naming a permission set's holders rejects with a
+ * {@link PermissionSetHolderConflict}.
+ */
+async function postActivation(type: string, name: string, enabled: boolean, query: string): Promise<boolean> {
   const res = await authFetch(
     `${apiBase()}/security/_activation/${encodeURIComponent(type)}/${encodeURIComponent(name)}${query}`,
     {
@@ -247,6 +258,81 @@ export async function writeCatalogActivation(
   }
   const reported = envelopeData(json).enabled;
   return typeof reported === 'boolean' ? reported : enabled;
+}
+
+/**
+ * [ADR-0164 point 4, ADR-0126 §4] The ledger's `metadata_type` of an agent's
+ * row — `AGENT_ACTIVATION_TYPE` in `@objectstack/core`, restated because this
+ * package does not depend on that one.
+ *
+ * An agent is not a Setup catalog type ({@link hasCatalogActivation} answers
+ * `false`, and no environment-scope list draws a switch column for it): its
+ * one switch is drawn on the agent's own page (`AgentActivationSwitch`). The
+ * door and the ledger are the catalog's, so the reads and the write below
+ * share this module's.
+ */
+export const AGENT_ACTIVATION_TYPE = 'agent';
+
+/**
+ * Is the agent `name` switched on, by the ledger's rows? Core's reading
+ * (`agentSwitchedOff`): ANY row of the name that is off (`false`, or a
+ * driver's `0`) switches it off; no row means ON. Rows of every other type
+ * are skipped.
+ */
+export function isAgentActive(records: readonly Record<string, unknown>[], name: string): boolean {
+  return !records.some(
+    (row) =>
+      row?.metadata_type === AGENT_ACTIVATION_TYPE &&
+      row?.name === name &&
+      (row.active === false || row.active === 0),
+  );
+}
+
+/**
+ * The data door's filter for one agent's ledger rows: the type and the name,
+ * pushed down so the database answers the agent's own row(s) — every holder's,
+ * when packages share the name — never the whole ledger. Core's reader for the
+ * same question pushes the same two keys into its `find` (`listNamed`, read by
+ * `agentSwitchedOff`).
+ */
+export function agentLedgerFilter(name: string): { metadata_type: string; name: string } {
+  return { metadata_type: AGENT_ACTIVATION_TYPE, name };
+}
+
+/**
+ * Is the agent `name` switched on in this deployment? One read of the agent's
+ * own ledger rows ({@link agentLedgerFilter}), so a ledger of any size answers.
+ * A refused read, or a page the server reports as truncated, rejects: a
+ * missing row reads as ON, so the caller shows the state as unknown, never as
+ * "on".
+ */
+export async function readAgentActivation(name: string, signal?: AbortSignal): Promise<boolean> {
+  const query = new URLSearchParams({ filter: JSON.stringify(agentLedgerFilter(name)), top: String(LEDGER_PAGE_SIZE) });
+  const res = await authFetch(`${apiBase()}/data/sys_metadata_activation?${query.toString()}`, {
+    credentials: 'include',
+    headers: JSON_HEADERS,
+    cache: 'no-store',
+    signal,
+  });
+  const json = await res.json().catch(() => null);
+  if (!res.ok || envelopeRefused(json)) throw new Error(actionErrorDetail(json, `HTTP ${res.status}`));
+  if (ledgerPageTruncated(json)) {
+    throw new Error(`the activation ledger answered more than ${LEDGER_PAGE_SIZE} rows for agent ${name}`);
+  }
+  return isAgentActive(readDataRecords(json), name);
+}
+
+/**
+ * Switch the agent `name` on or off through the door,
+ * `POST /security/_activation/agent/:name`. Resolves to the state the server
+ * reports. Every refusal rejects with the server's own sentence, shown as
+ * sent: `403` without `manage_metadata`, `400`
+ * `PLATFORM_AGENT_NOT_SWITCHABLE` for a platform agent, `404` for a name with
+ * no definition, `409` for a name two packages hold (no `?package=` address
+ * for an agent yet).
+ */
+export async function writeAgentActivation(name: string, enabled: boolean): Promise<boolean> {
+  return postActivation(AGENT_ACTIVATION_TYPE, name, enabled, '');
 }
 
 /**

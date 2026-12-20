@@ -23,7 +23,7 @@
  * call inside a region body cannot suspend the run, because a region cannot
  * carry a durable pause and the run fails at its boundary instead (#28846).
  * The re-judge finds its callers through
- * {@link AutomationEngine.subflowTargets}, which reads every region depth, so
+ * `EnablementModule#subflowTargets`, which reads every region depth, so
  * it re-asks a superset of the flows this reading can move.
  */
 

@@ -79,6 +79,8 @@ import {
   feedTypesAdmitComments,
   warnWithheldCommentComposer,
   IMPERSONATED_ACTOR_FALLBACK,
+  AGENT_ACTOR_FALLBACK,
+  AGENT_RUN_FALLBACK,
   type SysActivityRow,
 } from './recordActivityFeed';
 import { useRecordAriaProps } from './recordComponentAria';
@@ -258,6 +260,9 @@ export const RecordActivityRenderer: React.FC<RecordActivityRendererProps> = ({
   const systemActorLabel = tt('detail.systemActor', 'System');
   const impersonatedActorTemplate = tt('detail.impersonatedActor', IMPERSONATED_ACTOR_FALLBACK);
   const unknownUserLabel = tt('detail.unknownUser', 'Unknown');
+  // An AI employee's write names the agent and the run (objectstack#41776).
+  const agentActorTemplate = tt('detail.agentActor', AGENT_ACTOR_FALLBACK);
+  const agentRunTemplate = tt('detail.agentRun', AGENT_RUN_FALLBACK);
 
   React.useEffect(() => {
     if (!canSelfFetch) return;
@@ -286,7 +291,10 @@ export const RecordActivityRenderer: React.FC<RecordActivityRendererProps> = ({
         const rows: SysActivityRow[] = Array.isArray(raw) ? (raw as SysActivityRow[]) : [];
         const mapped: FeedItem[] = [];
         for (const row of rows) {
-          const item = activityRowToFeedItem(row, systemActorLabel, impersonatedActorTemplate, unknownUserLabel);
+          const item = activityRowToFeedItem(row, systemActorLabel, impersonatedActorTemplate, unknownUserLabel, {
+            actor: agentActorTemplate,
+            run: agentRunTemplate,
+          });
           if (item) mapped.push(item);
         }
         setFetchedHasMore(rows.length > Math.max(1, pageSize));
@@ -311,7 +319,7 @@ export const RecordActivityRenderer: React.FC<RecordActivityRendererProps> = ({
         if (!cancelled) setSelfLoading(false);
       });
     return () => { cancelled = true; };
-  }, [canSelfFetch, dataSource, objectName, recordId, pageSize, systemActorLabel, impersonatedActorTemplate, unknownUserLabel]);
+  }, [canSelfFetch, dataSource, objectName, recordId, pageSize, systemActorLabel, impersonatedActorTemplate, unknownUserLabel, agentActorTemplate, agentRunTemplate]);
 
   // objectstack#27055, Target 3 — on the synthesized default record page this
   // block IS the 动态 stream: ONE stream of the discussion, the activity and

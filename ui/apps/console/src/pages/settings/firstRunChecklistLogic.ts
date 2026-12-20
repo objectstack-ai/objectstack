@@ -221,7 +221,7 @@ export function dismissRecordKey(orgId: string, userId: string): string {
   return `${DISMISS_RECORD_PREFIX}:${orgId}:${userId}`;
 }
 
-export type ChecklistStorage = Pick<Storage, 'getItem' | 'setItem'>;
+export type ChecklistStorage = Pick<Storage, 'getItem' | 'setItem'> & Partial<Pick<Storage, 'removeItem'>>;
 
 /** The device's `localStorage`, or `undefined` where reading it throws (a private window). */
 export function deviceStorage(): ChecklistStorage | undefined {
@@ -339,6 +339,78 @@ export function markAnsweredNotShown(
     return true;
   } catch {
     return false;
+  }
+}
+
+/**
+ * Where "this administrator's checklist stood aside" lives, per workspace and
+ * per user: `os:first-run-checklist-stood-aside:<orgId>:<userId>`.
+ *
+ * The checklist stands aside from the sidebar and Home once it is hidden on
+ * this device ({@link wasDismissed}) or every row it draws is done; only the
+ * account menu's 「Initial setup」 item still leads to it. Reading every row
+ * again on each full page load, to draw nothing, costs the administrator a
+ * burst of requests beside their own first ones. So the provider remembers
+ * that it stood aside, the way it remembers the server's "not shown" answer,
+ * and asks nothing until the administrator reopens it from that item:
+ *
+ * - with the capability set it was read for: any change to it is a different
+ *   session as far as the checklist goes, and it reads again (a member who
+ *   was an administrator when it stood aside never gets the item from this
+ *   record);
+ * - with no expiry: a row that stops being done (a provider removed) shows
+ *   again when the administrator reopens the checklist, which reads every
+ *   row; nothing else reads it.
+ *
+ * Written only from a read the administrator was shown: an answer, never a
+ * failure. The record fails toward reading again: storage that cannot be
+ * read, or a record that does not parse, reads.
+ */
+export const STOOD_ASIDE_RECORD_PREFIX = 'os:first-run-checklist-stood-aside';
+
+export function stoodAsideRecordKey(orgId: string, userId: string): string {
+  return `${STOOD_ASIDE_RECORD_PREFIX}:${orgId}:${userId}`;
+}
+
+/**
+ * Did the checklist stand aside for this user in this workspace, holding
+ * exactly `held` (the capability list, newline-joined), when it was last read?
+ */
+export function wasStoodAside(storage: ChecklistStorage | undefined, key: string, held: string): boolean {
+  if (!storage) return false;
+  try {
+    const raw = storage.getItem(key);
+    if (raw === null) return false;
+    const record = JSON.parse(raw) as { held?: unknown } | null;
+    return Boolean(record) && record?.held === held;
+  } catch {
+    return false;
+  }
+}
+
+/** Record that the checklist stood aside for `held`. Returns `false` when it could not be written. */
+export function markStoodAside(
+  storage: ChecklistStorage | undefined,
+  key: string,
+  held: string,
+  now: number = Date.now(),
+): boolean {
+  if (!storage) return false;
+  try {
+    storage.setItem(key, JSON.stringify({ held, at: now }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Forget that the checklist stood aside: a read found a row to draw, or the server answered "not shown". */
+export function clearStoodAside(storage: ChecklistStorage | undefined, key: string): void {
+  if (!storage?.removeItem) return;
+  try {
+    storage.removeItem(key);
+  } catch {
+    // Unwritable: the next read finds the same answer and clears it again.
   }
 }
 

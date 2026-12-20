@@ -9,6 +9,7 @@ import { INVITE_USER_OUTCOME_MESSAGES, MAIL_NOT_DELIVERED_NOTICES, INVITE_OUTCOM
 import { BAN_USER_OUTCOME_MESSAGES, BAN_USER_OUTCOME_SEVERITY } from './ban-outcome-messages.js';
 import { MEMBERSHIP_ROLE_PARAM_HELP } from './membership-role-help.js';
 import { INVITE_PLACEMENT_AI_CLAUSE, INVITE_PLACEMENT_PARAMS } from './invite-placement-params.js';
+import { resumeServiceAccountAction } from './service-account-resume-action.js';
 
 /**
  * The BCP-47 shape `sys_user.locale` accepts — a 2–3 letter language subtag
@@ -88,8 +89,10 @@ const MANAGED_REMOVE_PENDING_PERSON_VISIBLE =
 /**
  * [#41302] An AI service account's row. It is no member of the hosting
  * organization, so the managed deactivate / reactivate pair below, which
- * speak of that organization, is not offered on it; the plain Ban / Unban
- * pair stays offered there.
+ * speak of that organization, is not offered on it; the plain Ban User stays
+ * offered there. Unban User is not: `admin/unban-user` refuses every AI
+ * service account, which is resumed with Resume AI Service Account
+ * (`service-account-resume-action.ts`) instead.
  *
  * ADR-0151: surfaces that mean people, not principals, filter by
  * `principal_kind`. So the person-only admin actions are not offered on this
@@ -103,7 +106,8 @@ const AGENT_ROW = `has(record.principal_kind) && record.principal_kind == "agent
 
 /**
  * [#41302] Who is offered the plain Ban / Unban pair: everywhere off a
- * cloud-managed environment, and on one only on an AI service account's row.
+ * cloud-managed environment, and on one only on an AI service account's row
+ * (where Unban User adds `!(AGENT_ROW)`, so only Ban User is offered there).
  * A person's row on a managed environment is offered the managed pair
  * instead, whose words name the hosting organization: the host removes a
  * deactivated person from it and invites a reactivated one again
@@ -369,7 +373,9 @@ export const SysUser = ObjectSchema.create({
       // block header above.
       // [#41302] On a cloud-managed environment a person's row is offered
       // `reactivate_managed_user` below instead (`PLAIN_BAN_PAIR_ROW`).
-      visible: `current_user.isPlatformAdmin == true && has(record.banned) && record.banned == true && ${PLAIN_BAN_PAIR_ROW}`,
+      // Never on an AI service account's row, whose stop its door refuses to
+      // lift: that row is offered `resume_service_account` instead.
+      visible: `current_user.isPlatformAdmin == true && has(record.banned) && record.banned == true && ${PLAIN_BAN_PAIR_ROW} && !(${AGENT_ROW})`,
       recordIdParam: 'userId',
       successMessage: 'User unbanned',
       refreshAfter: true,
@@ -378,7 +384,7 @@ export const SysUser = ObjectSchema.create({
       ai: {
         exposed: true,
         description:
-          'Lift the ban on a banned user (the record), so they can sign in again. It resumes no AI service account, enables no OAuth application and restores no SCIM credential the ban ended. On the record of an AI service account it is refused and changes nothing: tell the person that an AI service account is resumed only by an administrator through POST /api/v1/auth/service-account/resume (the Console has no action for it), and only while its accountable owner\'s account is active. Platform administrators only. Ask the human to confirm before calling.',
+          'Lift the ban on a banned user (the record), so they can sign in again. It resumes no AI service account, enables no OAuth application and restores no SCIM credential the ban ended. On the record of an AI service account it is refused and changes nothing: tell the person that an AI service account is resumed only by an administrator of its organization or a platform administrator, with the Resume AI Service Account action on the account\'s record in the Console, and only while its accountable owner is an active member of its organization. Platform administrators only. Ask the human to confirm before calling.',
         requiresConfirmation: true,
       },
     },
@@ -1081,11 +1087,12 @@ export const SysUser = ObjectSchema.create({
     //
     // An AI service account is a `sys_user` row of kind `agent`: a registered
     // principal of its own that acts only through its own API keys, under the
-    // agent ceiling, and never signs in. These two actions are its
-    // registration and its key mint (plugin-auth `service-account-doors.ts`).
-    // Each door reads the caller from the session and judges them itself;
-    // `visible` is display only. No `ai` block: an account and its keys are
-    // a person's decision, so both stay human-only.
+    // agent ceiling, and never signs in. These actions are its registration
+    // and its key mint (plugin-auth `service-account-doors.ts`), and the
+    // resume of a suspended account (`service-account-lifecycle.ts`). Each
+    // door reads the caller from the session and judges them itself;
+    // `visible` is display only. No `ai` block: an account, its keys and its
+    // stop are a person's decision, so all three stay human-only.
     {
       name: 'register_service_account',
       label: 'Register AI Service Account',
@@ -1158,6 +1165,7 @@ export const SysUser = ObjectSchema.create({
         ],
       },
     },
+    resumeServiceAccountAction(AGENT_ROW, SERVICE_ACCOUNT_ADMIN_VISIBLE),
 
     // ── Self-service actions (the row owner only) ─────────────────────
     //

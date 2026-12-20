@@ -24,6 +24,13 @@
  * list with a stub for every one of its pins.
  */
 
+// The chat surfaces reach these through the console chrome, which loads them
+// lazily: pay their first load at collection, never inside a case's clock
+// (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 // AiChatPage reads a dropped spreadsheet through `import('@object-ui/plugin-grid')`; load it
 // here so collection pays that transform, not a clocked case (check-test-source-alias).
 import '@object-ui/plugin-grid';
@@ -296,13 +303,14 @@ describe("the drawer history lists the app's conversations, with an All switch (
     renderConsole('/apps/app.crm');
     fireEvent.click(await screen.findByTestId('pane-send'));
     await waitFor(() => expect(creates).toHaveLength(1));
-    expect(creates[0]).toEqual({ packageId: 'app.crm' });
+    // The create also names the agent the turn runs on (the ask agent here).
+    expect(creates[0]).toEqual({ packageId: 'app.crm', agentId: 'ask' });
     cleanup();
     window.localStorage.clear();
 
     renderConsole('/apps/setup');
     fireEvent.click(await screen.findByTestId('pane-send'));
     await waitFor(() => expect(creates).toHaveLength(2));
-    expect(creates[1]).toEqual({});
+    expect(creates[1]).toEqual({ agentId: 'ask' });
   });
 });

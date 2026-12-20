@@ -37,7 +37,8 @@
   spec surfaces; see [D5](#d5--the-readers-that-will-exist-and-the-keys-that-stay-retired)), `@objectstack/objectql`
   (snapshot, restore, purge, empty, the TTL reap on the LifecycleService, the operation vocabulary pin — #30237),
   `@objectstack/plugin-security` (the restore and bin-admin grants enforced, the fail-closed destructive backstop
-  mapped — #30237), `@objectstack/rest` (the doors the Console calls — #30237), the Console under `ui/` (the admin page
+  mapped — #30237), `@objectstack/rest` (the doors the Console calls — #30237), `@objectstack/plugin-approvals` (the
+  judgement behind the fifth restore refusal, `RESTORE_APPROVAL_CANCELLED` — #41580), the Console under `ui/` (the admin page
   and the toast — #30239), and `objectstack-ai/cloud` as the one caller of the retention hook (its own card, per the
   ruling).
 
@@ -190,10 +191,27 @@ its master comes back with its master.
 - the **object's package was uninstalled** — the object no longer exists in the registry;
 - the **parent is in the bin** — the row's master-detail parent is not live but is the record of another entry; the
   refusal names that entry, and restoring it first lets this one through (added 2026-11-07 by the maintainer's ruling
-  on #30237, record [`6710220841`](https://github.com/objectstack-ai/objectstack/issues/30237#issuecomment-6710220841)).
+  on #30237, record [`6710220841`](https://github.com/objectstack-ai/objectstack/issues/30237#issuecomment-6710220841));
+- the **delete ended an approval the record is still marked as in** — a row of the entry is the record of an approval
+  the delete ended (a pending request cancelled `record_deleted`, or an approval between two of its steps marked
+  abandoned, as [ADR-0162 D5](./0162-an-object-declares-its-closed-states-the-record-and-its-lines-are-closed-to-change.md#d5--who-is-bound-every-caller-a-system-context-is-not)
+  defines both), and the snapshot row still reads `pending` in the field the approval node names as its
+  `approvalStatusField`; the refusal is `RESTORE_APPROVAL_CANCELLED` and names that row. An approval whose node names
+  no `approvalStatusField` is not judged: the platform judges only the status it writes, and an app that writes its
+  own status leaves the record true before the delete starts, writing it back to a value that holds without the
+  approval (a Draft, say) in the `beforeDelete` of the record the delete names — the record's own when it is deleted
+  itself; when it leaves through a cascade, the hook of the record that delete names, however many levels above it,
+  because the bin snapshots every cascade member before any member's own `beforeDelete` runs. The approvals plugin
+  supplies the judgement, through an internal engine slot the restore reads; a composition without it never answers
+  this code (added 2026-12-19, recording the maintainer's rulings of 2026-12-18 on #41580, records
+  [`7837998442`](https://github.com/objectstack-ai/objectstack/issues/41580#issuecomment-7837998442), the refusal's
+  own reason and the approvals plugin as its judge, and
+  [`7853980586`](https://github.com/objectstack-ai/objectstack/issues/41580#issuecomment-7853980586), only the
+  platform-written status judged and the code's spelling; the abandoned-mark ending is the seat's call under
+  7853980586's delegation, and the cascade clause states an engine fact).
 
-Each refusal is a named code in the ADR-0112 envelope (#30235 names them; #30237 answers them and pins one test per
-refusal), so the Console and an AI caller read the reason, not a generic failure.
+Each refusal is a named code in the ADR-0112 envelope (#30235 names the first three and #30237 the fourth; #30237
+answers those four and pins one test per refusal; #41580 names, answers and pins the fifth (PR #42006)), so the Console and an AI caller read the reason, not a generic failure.
 
 **Lookups.** A reference that `set_null` cleared at delete is **re-linked on restore only if nothing has changed it
 since** (Salesforce: 「only restores lookup relationships that have not been replaced」). A reference somebody has since
@@ -295,7 +313,7 @@ with the card that lands it. Every row below is new; none is a tombstoned spelli
 | the host retention resolver hook — answers days, never a plan | the engine's delete path, which stamps the deadline from the answer; the cloud distribution is its caller | #30235 (contract; its body lists the hook); #30237 (reader); the cloud card (caller) |
 | the `restore`, `purge` and `empty` operations and the REST doors the Console calls | the engine; `packages/plugins/plugin-security/src/permission-evaluator.ts#DESTRUCTIVE_OPERATIONS` already lists `restore` and `purge`, and `packages/plugins/plugin-security/src/permission-evaluator.ts#OPERATION_TO_PERMISSION` must map them to the new grants, or the fail-closed backstop denies them; the operation vocabulary pin (an objectql test) gains the verbs | #30237 (engine, doors, mapping, the vocabulary pin) |
 | the restore and bin-admin grants — new permission keys: a person restores what they deleted, an admin sees all | the permission evaluator in `@objectstack/plugin-security` | #30235 declares — this record adds the grant keys to that card, whose body does not list them, because the permission shape is a spec surface; #30237 enforces |
-| the restore refusal codes — unique value taken, parent purged, package uninstalled | the engine answers them in the ADR-0112 envelope; the Console reads them in its language | #30235 names (its body lists the codes); #30237 answers; #30239 shows |
+| the restore refusal codes — unique value taken, parent purged, package uninstalled | the engine answers them in the ADR-0112 envelope; the Console reads them in its language | #30235 names (its body lists the codes); #30237 answers; #30239 shows. D2's fourth and fifth: #30237 names, answers and pins the fourth; #41580 names, answers and pins the fifth (PR #42006) |
 | the `restored` event | automation (a record-created trigger does not fire; enrollments are not restored), audit, rollups | #30235 names — this record adds the event's name to that card, whose body does not list it, because the event vocabulary is a spec surface; #30237 emits |
 | the admin recycle-bin page and the 「已删除 · 撤销」 toast | the Console | #30239 |
 
@@ -394,9 +412,13 @@ of days and a default; the plan that maps to those days lives in the host that c
 - **One extra read and one extra write per delete** (the snapshot), visible on hosted Turso. Bounded by one snapshot
   write per operation; bulk delete is a later item with its own cap.
 - **Bin storage** is real storage until purge, counted and shown separately.
-- **Restore is best-effort by design**: the three refusals are permanent for that entry (a taken unique value, a
-  purged parent, an uninstalled package) and the person is told why rather than given a forced write. The fourth, a
-  parent that is in the bin, is not: it names the parent's entry, and restoring that entry first clears it.
+- **Restore is best-effort by design**: of D2's five refusals, the first three are permanent for that entry (a taken
+  unique value, a purged parent, an uninstalled package) and the person is told why rather than given a forced write.
+  The fourth, a parent that is in the bin, is not: it names the parent's entry, and restoring that entry first clears
+  it. The fifth, an approval the delete ended (`RESTORE_APPROVAL_CANCELLED`, added by the maintainer's rulings on
+  #41580, records [`7837998442`](https://github.com/objectstack-ai/objectstack/issues/41580#issuecomment-7837998442)
+  and [`7853980586`](https://github.com/objectstack-ai/objectstack/issues/41580#issuecomment-7853980586)), is
+  permanent for that entry like the first three: it names the row whose snapshot still reads `pending`.
 - **Forward-only**: nothing deleted before the engine slice lands is in the bin.
 - A restore brings a record back without its secret-channel values until the later item holds them.
 

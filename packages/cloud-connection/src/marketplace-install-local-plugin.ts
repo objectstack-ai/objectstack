@@ -6601,7 +6601,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 userId,
                 door: door === 'install' ? 'unmanaged install' : 'reseed of an unmanaged copy',
                 none: 'the request names no person',
-            });
+            }, targetPackageId);
             ctx.logger?.info?.(
                 `[MarketplaceInstallLocal] sample data of the unmanaged copy '${targetPackageId}'${door === 'reseed' ? ' (reseed)' : ''}`
                 + `${organizationId ? ` (org=${organizationId})` : ''}: `
@@ -8768,7 +8768,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                             userId: opts.userId ?? null,
                             door: opts.door ?? 'install',
                             none: 'the request names no person',
-                        });
+                        }, appId);
                         // The whole run, failures included: the console's install
                         // result lists `errorList` (each record or link that did
                         // not load) beside the `errors` and `droppedRefs` counts.
@@ -8933,6 +8933,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         organizationId?: string,
         localeFrom: { userId?: string; app?: unknown } = {},
         owner: SeedOwnerOfLoad = { userId: null, door: 'seed', none: 'no person named' },
+        sourceId?: string,
     ): Promise<{ inserted: number; updated: number; skipped: number; errors: number; errorList: any[]; droppedRefs: number; errorSample?: string; objects: SeedObjectTally[] }> => {
         const ql: any = ctx.getService('objectql');
         let metadata: any;
@@ -8963,9 +8964,23 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         const seedLoader = new (SeedLoaderService as any)(ql, metadata, ctx.logger, { landedKeys, getFieldFiles });
         // [#34613] `loadStored`: a stored dataset declaring a retired `mode`
         // is refused alone, as an error of the result; the rest load.
+        // [#42086] The packages this environment loads ahead of this one: the
+        // shared list's entries before this package's slot (found by its
+        // entries, then by `sourceId`, the id its merge is filed under, then
+        // by its `_packageId`). A record whose key one of them writes with a
+        // value that does not settle is refused, naming both packages, and the
+        // earlier value stays (ruling 7865226946). The per-organization replay
+        // loads the whole list, so nothing is ahead of it: its own order judges.
+        const datasetsAhead = (SeedLoaderService as any).datasetsAhead as
+            | ((list: unknown[] | undefined, own: unknown[], owner?: string) => unknown[])
+            | undefined;
+        const ahead = typeof datasetsAhead === 'function'
+            ? datasetsAhead(this.readSharedSeedDatasets(ctx), datasets, sourceId)
+            : [];
         const result = await seedLoader.loadStored({
             // ADR-0036 / seed rename: the field is `seeds` (was `datasets`).
             seeds: datasets,
+            ahead,
             config: {
                 // [#30081] No mode of its own: an install, an upgrade or a
                 // reseed inserts the rows a dataset is missing and leaves the

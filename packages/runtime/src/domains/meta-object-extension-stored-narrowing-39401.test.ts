@@ -192,10 +192,6 @@ describe('[#39401] a stored object_extension row a v19 FieldSchema narrowing ref
             label: 'a field with no `type` (the registry refuses the whole contribution)',
             body: { extend: TARGET, fields: { region__c: { type: 'text', label: 'Region' }, score__c: { label: 'Score', precision: 0 } } },
         },
-        {
-            label: 'a body with no `extend` (no object to register it under)',
-            body: { fields: { region__c: { type: 'text', label: 'Region' } } },
-        },
     ] as const;
     for (const c of NOT_REGISTERED) {
         it(`a row the registry does not take — ${c.label} — prints ONE not-registered error line and no receipt`, async () => {
@@ -217,6 +213,27 @@ describe('[#39401] a stored object_extension row a v19 FieldSchema narrowing ref
             expect(named[0]).toContain(`PUT /api/v1/meta/${TYPE}/${TARGET}`);
         }, 60_000);
     }
+
+    // [ADR-0168 D4.7] A pair row with no `extend` is not dropped as not
+    // registered: its target is the row's name, and it is served closed.
+    it('a pair row with no `extend` is served closed under its row name: one unreadable error line, no receipt, its fields absent', async () => {
+        const rig = await boot();
+        await rig.storeLegacyRow({ fields: { region__c: { type: 'text', label: 'Region' } } });
+        const { errorLines, warnLines } = captureConsole();
+
+        const result = await rig.protocol.loadMetaFromDb();
+
+        expect(result).toMatchObject({ errors: 0, invalid: 1 });
+        expect(rig.extenders()).toEqual([PAIR]);
+        expect(Object.keys(rig.registryFields())).not.toContain('region__c');
+        expect((rig.engine.registry.getObject(TARGET) as any)?.sharingModel).toBe('private');
+        const named = [...errorLines, ...warnLines].filter((l) => l.includes(`${TYPE}/${TARGET}`));
+        expect(named, [...errorLines, ...warnLines].join('\n')).toHaveLength(1);
+        expect(errorLines.filter((l) => l.includes(`${TYPE}/${TARGET}`))).toHaveLength(1);
+        expect(named[0]).toContain('[metadata_extension_unreadable]');
+        expect(named[0]).not.toContain('Registered anyway');
+        expect(named[0]).toContain(`DELETE /api/v1/meta/${TYPE}/${TARGET}`);
+    }, 60_000);
 
     // [#39401 S2] Writes stay gated, a restore included: a rollback to a stored
     // version the current schema refuses is not served by the write-through.

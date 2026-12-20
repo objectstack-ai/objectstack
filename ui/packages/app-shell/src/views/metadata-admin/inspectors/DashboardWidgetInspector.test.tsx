@@ -28,11 +28,34 @@ const semanticsStub = vi.hoisted(() => {
   const initial: Array<Record<string, unknown>> = [{ name: 'stage', type: 'string' }];
   return { initial, dimensions: initial };
 });
+// The Studio's New dataset entry beside the picker: off unless a case turns
+// it on. On, the stub does what the real entry does on Create — reload the
+// picker's catalog, then hand the new name to `onCreated` at once.
+const createStub = vi.hoisted(() => ({
+  on: false,
+  reload: undefined as undefined | (() => void),
+}));
+vi.mock('../../studio-design/datasetCreate', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useStudioDatasetAuthoring: () => (createStub.on ? { packageId: 'crm' } : null),
+  useDatasetPublishAuthoring: () => null,
+  DatasetCreateEntry: ({ catalog, onCreated }: { catalog: { reload?: () => void }; onCreated: (name: string) => void }) => (
+    <button
+      type="button"
+      data-testid="stub-create-dataset"
+      onClick={() => {
+        catalog.reload?.();
+        onCreated('repair_orders');
+      }}
+    />
+  ),
+}));
 vi.mock('../previews/useDatasetCatalog', () => ({
   useDatasetCatalog: () => ({
     datasets: catalogStub.datasets,
     loading: false,
     error: null,
+    ...(createStub.reload ? { reload: createStub.reload } : {}),
   }),
   useDatasetSemantics: () => ({
     dimensions: semanticsStub.dimensions,
@@ -255,6 +278,55 @@ describe('DashboardWidgetInspector — switching the dataset re-validates its pi
       dataset: 'support_cases',
       values: ['record_count'],
     });
+  });
+});
+
+describe('DashboardWidgetInspector — a dataset made with New dataset keeps the picks it offers', () => {
+  const SALES = {
+    name: 'sales_pipeline',
+    label: 'Sales Pipeline',
+    dimensions: [{ name: 'stage' }, { name: 'owner' }],
+    measures: [{ name: 'revenue', aggregate: 'sum' }, { name: 'record_count', aggregate: 'count' }],
+  };
+  /** What the Create saved: the catalog lists it only once it is re-read. */
+  const CREATED = {
+    name: 'repair_orders',
+    label: 'Repair orders',
+    dimensions: [{ name: 'owner' }],
+    measures: [{ name: 'record_count', aggregate: 'count' }],
+  };
+  const BOUND = { dataset: 'sales_pipeline', dimensions: ['stage', 'owner'], values: ['revenue', 'record_count'] };
+
+  beforeEach(() => {
+    catalogStub.datasets = [SALES];
+    createStub.on = true;
+    // The reload starts a re-read; it lands later, in the case below.
+    createStub.reload = vi.fn();
+  });
+  afterEach(() => {
+    catalogStub.datasets = catalogStub.initial;
+    createStub.on = false;
+    createStub.reload = undefined;
+  });
+
+  it('create then pick: judged against the re-read catalog, not the one that did not hold it yet', () => {
+    const onPatch = vi.fn();
+    const draft = { widgets: [widget(BOUND)] };
+    const view = () => (
+      <DashboardWidgetInspector {...baseProps} draft={draft} selection={{ kind: 'widget', id: 'w1' }} onPatch={onPatch} />
+    );
+    const { rerender } = render(view());
+    fireEvent.click(screen.getByTestId('stub-create-dataset'));
+    expect(createStub.reload).toHaveBeenCalledTimes(1);
+    // The catalog this render holds does not list the new dataset: nothing is judged on it.
+    expect(onPatch).not.toHaveBeenCalled();
+    // The re-read arrives, with the new dataset in it.
+    catalogStub.datasets = [SALES, CREATED];
+    rerender(view());
+    expect(onPatch).toHaveBeenCalledTimes(1);
+    expect((onPatch.mock.calls[0][0] as { widgets: unknown[] }).widgets[0]).toEqual(
+      widget({ dataset: 'repair_orders', dimensions: ['owner'], values: ['record_count'] }),
+    );
   });
 });
 

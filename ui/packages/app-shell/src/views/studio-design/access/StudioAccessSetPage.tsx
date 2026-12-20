@@ -22,6 +22,10 @@
  *    While a draft is pending the page shows it, says so, and offers
  *    「放弃草稿」 (asked first). Leaving the set with unsaved edits asks first; moving
  *    between its tabs does not.
+ *  - A save refused because another author wrote first says so, drops the edit
+ *    and reads the set again. The page stays on screen through that re-read
+ *    (only a set's first read shows the skeleton), so the sentence is shown once
+ *    and stays until the author edits or saves again.
  *  - Read-only (installed, declared in code, or a caller who may not author):
  *    the same page with no write control and one line saying why.
  */
@@ -93,10 +97,13 @@ import { discardSetDraft, readSetForDraft, saveSetDraft } from './studioAccessWr
 import { DraftChip, StudioAccessReadOnlyLine, type StudioAccessReadOnly } from './StudioAccessSetsSection.js';
 import type { StudioAccessItem, StudioAccessSetsData } from './useStudioAccessSets.js';
 
-/** What the page holds of the set: the body it edits, the pin its next save carries, whether that body is a draft. */
+/**
+ * What the page holds of the set: the body it edits, the pin its next save carries, whether that body is a
+ * draft, and which set it read (`of`) — a re-read of that same set keeps the page on screen.
+ */
 type Loaded =
   | { kind: 'loading' }
-  | { kind: 'read'; body: SetDefinition; pin: DraftPin | null; fromDraft: boolean }
+  | { kind: 'read'; of: string; body: SetDefinition; pin: DraftPin | null; fromDraft: boolean }
   | { kind: 'missing' }
   | { kind: 'unreadable' }
   | { kind: 'failed'; reason: string };
@@ -132,6 +139,7 @@ export function StudioAccessSetPage({
 
   const [loaded, setLoaded] = React.useState<Loaded>({ kind: 'loading' });
   const [readNonce, setReadNonce] = React.useState(0);
+  const [reading, setReading] = React.useState(false);
   const [edit, setEdit] = React.useState<SetDefinition | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [saveError, setSaveError] = React.useState<string | null>(null);
@@ -141,23 +149,31 @@ export function StudioAccessSetPage({
   // again after every write and every publish (the list's refresh key).
   const listed = data.sets.find((s) => s.name === name) ?? null;
   const listedKey = listed ? `${listed.draft}:${listed.published}` : 'none';
+  const readOf = `${packageId}/${name}`;
   React.useEffect(() => {
     let cancelled = false;
-    setLoaded({ kind: 'loading' });
+    // The first read of a set shows the skeleton. A re-read of the same set keeps the page, and any
+    // sentence on it, on screen until the new read lands; nothing on it can be saved or edited meanwhile.
+    setLoaded((prev) => (prev.kind === 'read' && prev.of === readOf ? prev : { kind: 'loading' }));
+    setReading(true);
     readSetForDraft(client, name, packageId).then(
       (read) => {
         if (cancelled) return;
-        if (read.kind === 'read') setLoaded({ kind: 'read', body: read.body as SetDefinition, pin: read.pin, fromDraft: read.fromDraft });
-        else setLoaded(read);
+        setReading(false);
+        if (read.kind === 'read') {
+          setLoaded({ kind: 'read', of: readOf, body: read.body as SetDefinition, pin: read.pin, fromDraft: read.fromDraft });
+        } else setLoaded(read);
       },
       (err: unknown) => {
-        if (!cancelled) setLoaded({ kind: 'failed', reason: refusalSentence(err) });
+        if (cancelled) return;
+        setReading(false);
+        setLoaded({ kind: 'failed', reason: refusalSentence(err) });
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [client, name, packageId, readNonce, listedKey]);
+  }, [client, name, packageId, readOf, readNonce, listedKey]);
 
   // A re-read starts from what it read; a conflict's sentence stays until the next edit or save.
   React.useEffect(() => {
@@ -260,14 +276,17 @@ export function StudioAccessSetPage({
     t === 'usage' ? c('tab.usage', { n: used.length }) : c(`tab.${t}` as const);
 
   async function save() {
-    if (!edit || loaded.kind !== 'read') return;
+    if (!edit || loaded.kind !== 'read' || reading) return;
     setSaving(true);
     setSaveError(null);
     const outcome = await saveSetDraft(client, { name, packageId, body: edit, pin: loaded.pin });
     setSaving(false);
     if (outcome.kind === 'refused') {
       if (isWriteConflict(outcome.error)) {
+        // The edit is dropped now, not when the re-read lands, so the sentence is shown once, in the
+        // one place it stays until the author edits or saves again.
         setSaveError(c('save.conflict'));
+        setEdit(null);
         setReadNonce((n) => n + 1);
         await data.refresh();
       } else {
@@ -312,7 +331,7 @@ export function StudioAccessSetPage({
           {loaded.fromDraft && <DraftChip />}
           {canWrite && (
             <div className="ml-auto flex items-center gap-1.5">
-              <Button size="sm" variant="outline" onClick={() => setDialog('edit')} data-testid="studio-access-set-edit">
+              <Button size="sm" variant="outline" disabled={reading} onClick={() => setDialog('edit')} data-testid="studio-access-set-edit">
                 {c('set.edit')}
               </Button>
             </div>
@@ -340,7 +359,7 @@ export function StudioAccessSetPage({
           ))}
         </nav>
       </div>
-      <div className="flex-1 space-y-3 p-4 sm:p-6">
+      <div className="flex-1 space-y-3 p-4 sm:p-6" inert={reading} aria-busy={reading} data-testid="studio-access-set-body">
         <StudioAccessReadOnlyLine reason={readOnlyReason} />
         {customized && (
           <div className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground" data-testid="studio-access-set-customized-line">
@@ -404,7 +423,7 @@ export function StudioAccessSetPage({
           <Button size="sm" variant="outline" disabled={saving} onClick={() => setEdit(null)} data-testid="studio-access-set-discard">
             {c('save.discard')}
           </Button>
-          <Button size="sm" disabled={saving} onClick={() => void save()} data-testid="studio-access-set-save">
+          <Button size="sm" disabled={saving || reading} onClick={() => void save()} data-testid="studio-access-set-save">
             {saving ? c('save.saving') : c('save.save')}
           </Button>
         </div>

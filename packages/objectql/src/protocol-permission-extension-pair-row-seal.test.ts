@@ -3,28 +3,34 @@
 /**
  * [ADR-0168 D3.3 / D4.7, ADR-0131 D6] A `permission_extension` row of an
  * app's paired `.custom` package is environment authoring, not managed
- * content: it is saved, saved again and deleted through the item door, as the
- * pair's `position_extension` row is
- * (`protocol-position-extension-pair-row-seal.test.ts`). Through the real
- * protocol over the real `ObjectQL` engine (its `SchemaRegistry`) and an
- * in-memory driver.
+ * content, and only the Setup door writes it: its write is the protocol's
+ * `writePermissionSetAdjustment`, which saves, saves again and deletes the
+ * pair's row through the item doors. Every other write of a changed row is
+ * refused at those doors and pointed to Setup
+ * (`protocol-permission-set-adjustment-judge.ts`). Through the real protocol
+ * over the real `ObjectQL` engine (its `SchemaRegistry`) and an in-memory
+ * driver.
  *
  * Every sync registers a stored `permission_extension` row as a registry item
  * of its type, under the set's name, stamped with the pair that wrote it
  * (`registerStoredPermissionExtension`), and marks it `_storedRow: true`; a
- * holder so marked ships nothing (`isArtifactBacked`), so the read answers
- * `lock: 'none'` and the second save and the delete are the pair's own.
+ * holder so marked ships nothing (`isArtifactBacked`).
  *
  * ## What this file pins
  *
- *  - save, save again, delete of the pair's row all succeed; the read between
- *    them answers `lock: 'none'`; the registration is marked a stored row;
- *    after the delete the catalog serves the app's own set again.
+ *  - the Setup write's save, save again and delete of the pair's row all
+ *    succeed; the registration is marked a stored row; after the delete the
+ *    catalog serves the app's own set again. The read between them answers
+ *    `lock: 'full'` (`editable: false`, `deletable: false`) with Setup as the
+ *    reason, the doors' answer to any other writer: a generic save of a
+ *    changed body and a generic delete are refused, a save of the row
+ *    unchanged writes nothing new and passes.
  *  - the item doors judge the body composed with the app's set: a body whose
  *    composition fails the set's own shape check (`allowRead: false` where the
  *    app's entry carries `allowEdit: true`) is refused `VALIDATION_ERROR` /
- *    400 with the shape check's sentence at the save, the publish and the
- *    restore, nothing written; a body whose composition holds still saves.
+ *    400 with the shape check's sentence at the save (the Setup write's
+ *    included), the publish and the restore, nothing written; a body whose
+ *    composition holds still saves through the Setup write.
  *
  * Test-path resolution: the protocol is `@objectstack/metadata-protocol`'s
  * `dist/`, so a change there is read here after that package is rebuilt.
@@ -144,9 +150,18 @@ const SHAPE_SENTENCE = 'allowEdit: true is refused without read on the same obje
 
 const save = (protocol: any, item: Record<string, unknown>, mode?: 'draft') =>
   protocol.saveMetaItem({ type: TYPE, name: SET, packageId: PAIR, item, ...(mode ? { mode } : {}) });
+/** The Setup door's write of the row (`null`: delete), pinned to the active row as the door pins it. */
+const setupWrite = async (protocol: any, item: Record<string, unknown> | null) => {
+  let parentVersion: string | null = null;
+  try {
+    const read = await protocol.getMetaItem({ type: TYPE, name: SET, packageId: PAIR });
+    parentVersion = read?.item && typeof read?.version === 'string' ? read.version : null;
+  } catch { /* no row yet */ }
+  return protocol.writePermissionSetAdjustment({ name: SET, packageId: PAIR, item, parentVersion, note: 'pin' });
+};
 const lockOf = async (protocol: any) => {
   const read = await protocol.getMetaItem({ type: TYPE, name: SET, packageId: PAIR });
-  return { lock: read?.lock, editable: read?.editable, deletable: read?.deletable };
+  return { lock: read?.lock, editable: read?.editable, deletable: read?.deletable, setupReason: String(read?.lockReason ?? '').includes('Setup → Permission sets') };
 };
 const activeRows = (stores: Map<string, Map<string, Record<string, unknown>>>) =>
   Array.from(stores.get('sys_metadata')?.values() ?? []).filter((r) => r.type === TYPE && r.package_id === PAIR && r.state === 'active');
@@ -159,25 +174,34 @@ const catalogRead = async (engine: ObjectQL) => {
 };
 const registrations = (registry: any) =>
   (registry.listItems(TYPE) as any[]).filter((i) => i?.name === SET).map((i) => ({ packageId: i._packageId, storedRow: i._storedRow === true }));
-const UNLOCKED = { lock: 'none', editable: true, deletable: true };
+const SETUP_ONLY = { lock: 'full', editable: false, deletable: false, setupReason: true };
+/** The generic doors' refusal of a changed row: the envelope and the pointer to Setup. */
+const refusedToSetup = (o: Awaited<ReturnType<typeof outcome>>) => {
+  expect(verdict(o)).toEqual({ ok: false, code: 'VALIDATION_ERROR', status: 400 });
+  expect((o as { message: string }).message).toContain('Only Setup → Permission sets adjusts an app\'s set');
+};
 
-describe('a pair\'s `permission_extension` row is editable and deletable, as its `position_extension` row is', () => {
-  it('save, save again, delete: each succeeds, the read answers unlocked, and the delete restores the app\'s set', async () => {
+describe('a pair\'s `permission_extension` row is written by the Setup write alone', () => {
+  it('save, save again, delete: each succeeds, the read answers Setup-only, and the delete restores the app\'s set', async () => {
     const { engine, registry, protocol, stores } = await boot();
     expect(await catalogRead(engine), 'precondition: the app\'s own set').toEqual({ adjustment: 'none', account: V1 });
 
-    expect(verdict(await outcome(() => save(protocol, S15))), 'first save').toEqual({ ok: true });
+    expect(verdict(await outcome(() => setupWrite(protocol, S15))), 'first save').toEqual({ ok: true });
     expect(registrations(registry), 'the registration is marked a stored row').toEqual([{ packageId: PAIR, storedRow: true }]);
     expect(await catalogRead(engine), 'the adjustment is composed').toEqual({ adjustment: 'adjusted', account: { ...V1, allowExport: false } });
-    expect(await lockOf(protocol), 'the saved row reads unlocked').toEqual(UNLOCKED);
+    expect(await lockOf(protocol), 'the saved row reads Setup-only').toEqual(SETUP_ONLY);
 
-    // Byte-identical, then changed: both are saves of the pair's own row.
-    expect(verdict(await outcome(() => save(protocol, S15))), 'second save, identical').toEqual({ ok: true });
-    expect(verdict(await outcome(() => save(protocol, NO_READ))), 'third save, changed').toEqual({ ok: true });
+    // The generic doors: the row unchanged passes, a change and a delete are refused.
+    expect(verdict(await outcome(() => save(protocol, S15))), 'generic save, identical').toEqual({ ok: true });
+    refusedToSetup(await outcome(() => save(protocol, NO_READ)));
+    refusedToSetup(await outcome(() => protocol.deleteMetaItem({ type: TYPE, name: SET, packageId: PAIR })));
+    expect(storedBodies(stores)).toEqual([expect.objectContaining({ objects: S15.objects })]);
+
+    expect(verdict(await outcome(() => setupWrite(protocol, NO_READ))), 'second save, changed').toEqual({ ok: true });
     expect(await catalogRead(engine)).toEqual({ adjustment: 'adjusted', account: { ...V1, allowRead: false } });
-    expect(await lockOf(protocol)).toEqual(UNLOCKED);
+    expect(await lockOf(protocol)).toEqual(SETUP_ONLY);
 
-    expect(verdict(await outcome(() => protocol.deleteMetaItem({ type: TYPE, name: SET, packageId: PAIR }))), 'delete').toEqual({ ok: true });
+    expect(verdict(await outcome(() => setupWrite(protocol, null))), 'delete').toEqual({ ok: true });
     expect(activeRows(stores), 'no row is left').toEqual([]);
     expect(await catalogRead(engine), 'the app\'s own set is served again').toEqual({ adjustment: 'none', account: V1 });
   });
@@ -189,48 +213,51 @@ describe('the item doors judge the body composed with the app\'s set', () => {
     expect((o as { message: string }).message).toContain(SHAPE_SENTENCE);
   };
 
-  it('save: a body whose composition fails the set\'s shape check is refused, nothing stored', async () => {
+  it('save: a body whose composition fails the set\'s shape check is refused, the Setup write with the shape sentence, nothing stored', async () => {
     const { engine, protocol, stores } = await boot(V2);
-    refusedWithTheShapeSentence(await outcome(() => save(protocol, NO_READ)));
+    // The generic save hears the Setup sentence first: only Setup writes the row at all.
+    refusedToSetup(await outcome(() => save(protocol, NO_READ)));
+    refusedWithTheShapeSentence(await outcome(() => setupWrite(protocol, NO_READ)));
     expect(activeRows(stores)).toEqual([]);
     expect(await catalogRead(engine)).toEqual({ adjustment: 'none', account: V2 });
   });
 
-  it('save: a body whose composition holds still saves (control)', async () => {
+  it('save: a body whose composition holds still saves through the Setup write (control)', async () => {
     const { engine, protocol } = await boot(V2);
     const noReadNoEdit = { ...NO_READ, objects: { crm_account: { allowRead: false, allowEdit: false } } };
-    expect(verdict(await outcome(() => save(protocol, noReadNoEdit)))).toEqual({ ok: true });
+    expect(verdict(await outcome(() => setupWrite(protocol, noReadNoEdit)))).toEqual({ ok: true });
     expect(await catalogRead(engine)).toEqual({ adjustment: 'adjusted', account: { ...V2, allowRead: false, allowEdit: false } });
   });
 
-  it('publish: a draft saved over the app\'s set is refused at publish once the set it composes with fails the check', async () => {
+  it('publish: a draft equal to the published row is refused at publish once the set it composes with fails the check', async () => {
     const { engine, protocol, stores } = await boot(V1);
-    expect(verdict(await outcome(() => save(protocol, NO_READ, 'draft'))), 'the draft composes clean over v1').toEqual({ ok: true });
+    expect(verdict(await outcome(() => setupWrite(protocol, NO_READ))), 'the row composes clean over v1').toEqual({ ok: true });
+    expect(verdict(await outcome(() => save(protocol, NO_READ, 'draft'))), 'a draft that changes nothing is stored').toEqual({ ok: true });
     engine.registerApp(crmApp(V2, '1.1.0') as any);
-    expect(await catalogRead(engine), 'precondition: the upgraded set is in force').toEqual({ adjustment: 'none', account: V2 });
     refusedWithTheShapeSentence(await outcome(() => protocol.publishMetaItem({ type: TYPE, name: SET, packageId: PAIR })));
-    expect(activeRows(stores), 'nothing was published').toEqual([]);
+    expect(storedBodies(stores), 'the published row is unchanged').toEqual([expect.objectContaining({ objects: NO_READ.objects })]);
   });
 
-  it('restore: a version saved over the app\'s set is refused once the set it composes with fails the check', async () => {
+  it('restore: a version saved over the app\'s set is refused to Setup once the set it composes with fails the check', async () => {
     const { engine, protocol, stores } = await boot(V1);
-    expect(verdict(await outcome(() => save(protocol, NO_READ))), 'v1 composes clean').toEqual({ ok: true });
-    expect(verdict(await outcome(() => save(protocol, S15))), 'v2').toEqual({ ok: true });
+    expect(verdict(await outcome(() => setupWrite(protocol, NO_READ))), 'v1 composes clean').toEqual({ ok: true });
+    expect(verdict(await outcome(() => setupWrite(protocol, S15))), 'v2').toEqual({ ok: true });
     const events = (await protocol.historyMetaItem({ type: TYPE, name: SET })).events as Array<{ version: number }>;
     const first = Math.min(...events.map((e) => e.version));
     engine.registerApp(crmApp(V2, '1.1.0') as any);
-    refusedWithTheShapeSentence(await outcome(() => protocol.rollbackMetaItem({ type: TYPE, name: SET, toVersion: first })));
+    // The version changes the row, so the Setup sentence answers before the shape check.
+    refusedToSetup(await outcome(() => protocol.rollbackMetaItem({ type: TYPE, name: SET, toVersion: first })));
     expect(storedBodies(stores), 'the stored row is unchanged').toEqual([expect.objectContaining({ objects: S15.objects })]);
   });
 
-  it('restore: the same rollback restores the version while the set it composes with holds (control)', async () => {
+  it('restore: the same rollback while the set it composes with holds is refused too, pointed to Setup', async () => {
     const { engine, protocol, stores } = await boot(V1);
-    expect(verdict(await outcome(() => save(protocol, NO_READ)))).toEqual({ ok: true });
-    expect(verdict(await outcome(() => save(protocol, S15)))).toEqual({ ok: true });
+    expect(verdict(await outcome(() => setupWrite(protocol, NO_READ)))).toEqual({ ok: true });
+    expect(verdict(await outcome(() => setupWrite(protocol, S15)))).toEqual({ ok: true });
     const events = (await protocol.historyMetaItem({ type: TYPE, name: SET })).events as Array<{ version: number }>;
     const first = Math.min(...events.map((e) => e.version));
-    expect(verdict(await outcome(() => protocol.rollbackMetaItem({ type: TYPE, name: SET, toVersion: first })))).toEqual({ ok: true });
-    expect(storedBodies(stores)).toEqual([expect.objectContaining({ objects: NO_READ.objects })]);
-    expect(await catalogRead(engine)).toEqual({ adjustment: 'adjusted', account: { ...V1, allowRead: false } });
+    refusedToSetup(await outcome(() => protocol.rollbackMetaItem({ type: TYPE, name: SET, toVersion: first })));
+    expect(storedBodies(stores)).toEqual([expect.objectContaining({ objects: S15.objects })]);
+    expect(await catalogRead(engine)).toEqual({ adjustment: 'adjusted', account: { ...V1, allowExport: false } });
   });
 });
