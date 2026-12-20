@@ -3369,6 +3369,19 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentPreview.permissions': 'Permissions',
   'engine.agentPreview.defaults': 'Defaults in use.',
   'engine.agentPreview.noValues': 'No values set.',
+  'engine.agentActivation.title': 'Agent switch',
+  'engine.agentActivation.reading': 'Reading whether this agent is switched on…',
+  'engine.agentActivation.unknown': 'Whether this agent is switched on could not be read: {message}',
+  'engine.agentActivation.on': 'On',
+  'engine.agentActivation.off': 'Off',
+  'engine.agentActivation.onHint': 'This agent can run.',
+  'engine.agentActivation.offHint': 'Every run of this agent is refused until an administrator switches it back on.',
+  'engine.agentActivation.switchOff': 'Switch this agent off',
+  'engine.agentActivation.switchOn': 'Switch this agent on',
+  'engine.agentActivation.failed': 'The agent was not switched: {message}',
+  'engine.agentActivation.confirmTitle': 'Switch off {name}?',
+  'engine.agentActivation.confirmBody': 'Every run of this agent is refused until it is switched back on, background runs included. Its definition is not changed.',
+  'engine.agentActivation.confirmOff': 'Switch off',
   // objectstack#40905 — the test-run panel and the run history of a customer
   // agent (`AgentTestPanel`, `AgentRunsPanel`), on the run routes of
   // `@objectstack/spec/api` `ai-agent-run.zod.ts`.
