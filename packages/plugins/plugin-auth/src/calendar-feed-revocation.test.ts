@@ -16,10 +16,12 @@ function store(rows: Array<{ id: string; user_id: string }>, keep: ReadonlySet<s
   const held = [...rows];
   return {
     held,
-    async find(object: string, query?: unknown) {
-      if (object !== CALENDAR_FEED_REVOKE_OBJECT) return [];
-      const { where, limit } = query as { where: { user_id: string }; limit: number };
-      return held.filter((row) => row.user_id === where.user_id).slice(0, limit).map((row) => ({ id: row.id }));
+    async find(object: string, opts?: { where?: Record<string, unknown>; limit?: number }) {
+      if (object !== 'sys_calendar_feed') return [];
+      const where = Object.entries(opts?.where ?? {});
+      const rows = held.filter((row) => where.every(([key, value]) => (row as Record<string, unknown>)[key] === value));
+      const page = typeof opts?.limit === 'number' ? rows.slice(0, opts.limit) : rows;
+      return page;
     },
     async delete(object: string, options?: unknown) {
       const id = (options as { where: { id: string } }).where.id;
