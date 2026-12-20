@@ -18,8 +18,8 @@ export const entry: SemanticMigration = {
     + '`manageRecycleBin` on an `objects` entry (the wildcard `*` included), a non-empty `systemPermissions` or an '
     + '`adminScope`, while an AI service account (a `sys_user` of `principal_kind` agent) holds the set directly or '
     + 'through a position. Refused with 400 `VALIDATION_FAILED`, one `invalid_value` entry per item at its path, '
-    + 'naming the holding accounts. A set only people hold, a set built into an artifact, and a body within the '
-    + 'ceiling are not judged. The same refusal answers a save of a `permission_extension` item (the adjustment of '
+    + 'naming the holding accounts. A set only people hold, a set built into an artifact at the `permission` door, '
+    + 'and a body within the ceiling are not judged. The same refusal answers a save of a `permission_extension` item (the adjustment of '
     + 'an installed app\'s permission set, Setup → Permission sets included: draft save, active save, restore) when '
     + 'the app\'s set composed with the item\'s cells carries such an item while an AI service account holds the '
     + 'app\'s set',

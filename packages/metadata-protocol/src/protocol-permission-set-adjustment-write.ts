@@ -25,6 +25,16 @@
  * (`protocol-permission-set-adjustment-judge.ts`), which no request shape and
  * no published type declares: any other write of a changed row is refused
  * there.
+ *
+ * `judgeOnly: true` writes nothing: a row to store is asked of the type's
+ * registered authoring gate exactly as the save asks it (same row, same
+ * pair, `active`, the caller's locales, skipped on the package author's
+ * channel as the save skips it), and its refusal is thrown as the save would
+ * throw it. The Setup door asks this before it asks for a confirmation or
+ * ensures the app's pair, on a save and a dry run alike, so a refusal the
+ * save would answer is answered first and leaves nothing behind (plugin-security's
+ * agent-ceiling gate is the type's gate). Deleting the row is never judged:
+ * the delete door runs no authoring gate.
  */
 
 import type { ProtocolHost } from './protocol-host.js';
@@ -53,11 +63,16 @@ export interface PermissionSetAdjustmentWriteRequest {
      * (`SaveMetaItemRequestSchema.userTextLocales`). Absent: `en`.
      */
     userTextLocales?: readonly string[];
+    /**
+     * Judge the row as the save would (the type's authoring gate) and write
+     * nothing (module note). Absent: write.
+     */
+    judgeOnly?: boolean;
 }
 
-/** What the write did. */
+/** What the write did (`judged`: `judgeOnly`, nothing refused, nothing written). */
 export interface PermissionSetAdjustmentWriteOutcome {
-    published: 'written' | 'deleted';
+    published: 'written' | 'deleted' | 'judged';
 }
 
 /**
@@ -67,7 +82,7 @@ export interface PermissionSetAdjustmentWriteOutcome {
  * method forwards to), so each records its refusal audit as that door does.
  */
 export type PermissionSetAdjustmentWriteHost = Pick<ProtocolHost,
-    'saveMetaItem' | 'deleteMetaItemUnaudited' | 'recordMetadataAudit'>;
+    'saveMetaItem' | 'deleteMetaItemUnaudited' | 'recordMetadataAudit' | 'runAuthoringGate' | 'authoringChannel'>;
 
 /** The body of `ObjectStackProtocolImplementation#writePermissionSetAdjustment`; the method's docblock there points here. */
 export async function writePermissionSetAdjustment(
@@ -75,6 +90,17 @@ export async function writePermissionSetAdjustment(
     request: PermissionSetAdjustmentWriteRequest,
 ): Promise<PermissionSetAdjustmentWriteOutcome> {
     const { name, packageId, item, parentVersion, note, actor, userTextLocales } = request;
+    if (request.judgeOnly === true) {
+        // The gate the save asks (`protocol-save.ts`), on the row the save
+        // would store, with nothing written; a deletion is never judged.
+        if (item !== null && this.authoringChannel !== 'package-author') {
+            await this.runAuthoringGate({
+                type: PERMISSION_EXTENSION_TYPE, name, state: 'active', body: item, packageId,
+                ...(userTextLocales !== undefined ? { userTextLocales } : {}),
+            });
+        }
+        return { published: 'judged' };
+    }
     const address = { type: PERMISSION_EXTENSION_TYPE, name, packageId, ...(actor !== undefined ? { actor } : {}) };
     // The note goes on the one history row the write leaves, the deletion's
     // included (restoring every cell removes the row).
