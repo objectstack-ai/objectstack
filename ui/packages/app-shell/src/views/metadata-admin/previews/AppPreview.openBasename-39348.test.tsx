@@ -53,8 +53,14 @@ function openLink(): HTMLAnchorElement {
   return screen.getByText('Open').closest('a') as HTMLAnchorElement;
 }
 
+/** The route link whose text is `text` (the text sits in a truncating span inside it, objectstack#42366). */
 function linkByText(text: string): HTMLAnchorElement {
-  return screen.getByText(text, { selector: 'a' }) as HTMLAnchorElement;
+  const links = screen
+    .getAllByText(text)
+    .map((el) => el.closest('a'))
+    .filter((a): a is HTMLAnchorElement => a !== null);
+  expect(links).toHaveLength(1);
+  return links[0];
 }
 
 describe('AppPreview links under the console basename (objectstack#39348)', () => {

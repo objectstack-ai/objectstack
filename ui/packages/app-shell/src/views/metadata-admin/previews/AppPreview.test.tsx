@@ -256,3 +256,32 @@ describe('AppNavCanvas (design mode) reads the same union', () => {
     expect(cardTargets()).toContain('https://docs.example.com');
   });
 });
+
+/**
+ * objectstack#42366 — at a 1280 px window the canvas is about 600 px wide, and
+ * every row drew its label, kind, target and full route on one line. The route
+ * link could not shrink, so the label and the target split what was left and
+ * the label read "Capabili…". The label now keeps its width (up to a share of
+ * the row) and the target and the route give way first. jsdom does no layout,
+ * so the pin is on the classes that decide which item shrinks.
+ */
+describe('AppPreview keeps the navigation label readable in a narrow canvas', () => {
+  it('does not let the label shrink before the target and the route', () => {
+    renderPreview(VALID_DRAFT);
+    const label = screen.getByText('Sales Orders');
+    expect(label.className).toContain('shrink-0');
+    expect(label.className).toContain('truncate');
+    // A label long enough to truncate still reads in full on hover.
+    expect(label.getAttribute('title')).toBe('Sales Orders');
+
+    const target = screen.getByText('sales_order');
+    expect(target.className).toContain('min-w-0');
+    expect(target.className).toContain('truncate');
+
+    const route = screen.getByText('/apps/crm/sales_order/view/open_orders');
+    expect(route.className).toContain('truncate');
+    const link = route.closest('a');
+    expect(link?.className).toContain('min-w-0');
+    expect(link?.getAttribute('title')).toBe('/apps/crm/sales_order/view/open_orders');
+  });
+});
