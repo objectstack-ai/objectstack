@@ -42,6 +42,7 @@ export const AiAgentSaveRefusalReasonSchema = lazySchema(() => z.enum([
 /** The `error` of an agent save or publish a host refused for its plan. */
 export const AiAgentSaveRefusalErrorSchema = lazySchema(() => ApiErrorSchema.extend({
   code: StandardErrorCode.extract(['PERMISSION_DENIED']).describe('Error code'),
+  httpStatus: z.literal(403).optional().describe('HTTP status of the response carrying this error'),
   details: z.object({
     reason: AiAgentSaveRefusalReasonSchema.describe('The named refusal'),
   }).describe('The reason the host refused the write'),

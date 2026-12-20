@@ -34,9 +34,14 @@ describe('AiAgentSaveRefusalErrorSchema', () => {
     ).toBe(false);
   });
 
-  it('spells the plan reason as the background switch spells it', () => {
-    for (const reason of AiAgentSaveRefusalReasonSchema.options) {
-      expect(AiAgentBackgroundRefusalReasonSchema.options, reason).toContain(reason);
-    }
+  it('names one reason, the plan, spelled as the background switch spells it', () => {
+    expect(AiAgentSaveRefusalReasonSchema.options).toEqual(['free_plan']);
+    expect(AiAgentBackgroundRefusalReasonSchema.options).toContain('free_plan');
+  });
+
+  it('refuses a status other than 403', () => {
+    expect(
+      AiAgentSaveRefusalErrorSchema.safeParse({ code: 'PERMISSION_DENIED', message: 'x', httpStatus: 409, details: { reason: 'free_plan' } }).success,
+    ).toBe(false);
   });
 });

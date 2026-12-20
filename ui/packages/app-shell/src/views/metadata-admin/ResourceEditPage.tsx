@@ -2402,7 +2402,7 @@ function MetadataResourceEditPageImpl({
           // A host that refused the agent's publish for its plan names the
           // reason; it is said in the user's language, the host's own
           // sentence behind Details.
-          const planRefusal = agentSaveRefusalSentence(live.error, locale);
+          const planRefusal = type === 'agent' ? agentSaveRefusalSentence(live.error, locale) : undefined;
           if (planRefusal !== undefined) {
             setPublishRefused({ message: planRefusal, detail: formatMetadataError(live.error) });
             return;
@@ -2631,7 +2631,7 @@ function MetadataResourceEditPageImpl({
         // A host that refused the agent's save for its plan names the reason
         // (`details.reason`); it is said in the user's language, and any
         // other refusal shows the host's own sentence.
-        setError(agentSaveRefusalSentence(err, locale) ?? err?.message ?? String(err));
+        setError((type === 'agent' ? agentSaveRefusalSentence(err, locale) : undefined) ?? err?.message ?? String(err));
       }
     } finally {
       setSaving(false);

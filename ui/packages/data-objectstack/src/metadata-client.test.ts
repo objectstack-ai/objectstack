@@ -178,8 +178,8 @@ describe('MetadataClient', () => {
     await expect(refusing({ error: message, code: 'PERMISSION_DENIED', details: { reason: 'free_plan' } })
       .save('agent', 'triage', {})).rejects.toMatchObject({ status: 403, message, reason: 'free_plan' });
     // CONTROL: no reason named.
-    const plain = await refusing({ success: false, error: { message, code: 'PERMISSION_DENIED' } })
-      .save('agent', 'triage', {}).catch((e) => e);
+    const plain = (await refusing({ success: false, error: { message, code: 'PERMISSION_DENIED' } })
+      .save('agent', 'triage', {}).catch((e: unknown) => e)) as { reason?: string };
     expect(plain.reason).toBeUndefined();
   });
 
