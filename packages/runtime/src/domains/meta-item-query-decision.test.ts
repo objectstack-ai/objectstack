@@ -26,11 +26,15 @@
  * lookup's `catch` and answered by a name-keyed fallback.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterAll } from 'vitest';
 // The dispatcher's package store loads the metadata service lazily; pay that load at collection, never in a clocked case.
 import '@objectstack/metadata';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { RestServer } from '@objectstack/rest';
+import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { METADATA_READ_ADVISOR_SERVICE, type MetadataReadAdvisorInput } from '@objectstack/spec/contracts';
+import { SysMetadata } from '@objectstack/platform-objects/metadata';
 import { HttpDispatcher } from '../http-dispatcher.js';
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -566,5 +570,124 @@ describe('[#42072] the dispatcher states the caller\'s user-text locales on the 
         const protocol = protocolDouble();
         expect((await bootDispatcher({ protocol }).call('GET', ITEM, { package: 'com.acme.mail' })).status).toBe(200);
         expect(protocol.getMetaItem.mock.calls.at(-1)![0].userTextLocales).toEqual([]);
+    });
+});
+
+// ── The object read's served face, on an UNSCOPED kernel ([#42291]) ─────────
+
+/**
+ * [#42291, ruling 7882932162 (route D)] On a kernel whose protocol names no
+ * environment, the dispatcher's by-name object read asks `getMetaItem` first,
+ * as `RestServer`'s plain read does, so the object it serves carries the SAME
+ * served face: the `_diagnostics` verdict, the lock envelope and a host read
+ * advisor's advisories in the caller's locales. It read the registry first,
+ * whose bare schema carries none of them.
+ *
+ * The rig is real where the answer is made: an `ObjectQL` engine over
+ * better-sqlite3 `:memory:` holding one object, and a real `ObjectStackProtocolImplementation`
+ * over it whose services registry holds a stub advisor listing `object`. Both
+ * transports read that one protocol, for the same caller and locales.
+ */
+describe('[#42291] GET /meta/object/:name on an unscoped kernel: the dispatcher serves the face RestServer serves', () => {
+    const OBJECT = {
+        name: 'parity_invoice',
+        label: 'Invoice',
+        fields: { title: { name: 'title', type: 'text', label: 'Title' } },
+    };
+    const LOCALIZED = { ...AUTHOR, locale: 'zh-CN', workspaceLocale: 'en' };
+    const engines: ObjectQL[] = [];
+    afterAll(async () => {
+        while (engines.length) {
+            try { await engines.pop()?.destroy(); } catch { /* noop */ }
+        }
+    });
+
+    async function bootStack() {
+        const engine = new ObjectQL();
+        engines.push(engine);
+        engine.registerDriver(new SqlDriver({
+            client: 'better-sqlite3',
+            connection: { filename: ':memory:' },
+            useNullAsDefault: true,
+        }), true);
+        await engine.init();
+        engine.registry.registerObject(OBJECT as any, 'parity-test');
+        // The metadata store the served read reads its stored rows from (none here).
+        engine.registry.registerObject(SysMetadata as any, 'parity-test');
+        await engine.syncSchemas();
+        const advise = vi.fn(async (input: MetadataReadAdvisorInput) => [{
+            path: 'label', message: `Advice in ${input.userTextLocales?.[0] ?? 'none'}`, code: 'parity_advice',
+        }]);
+        const services = new Map<string, unknown>([[METADATA_READ_ADVISOR_SERVICE, { types: ['object'], advise }]]);
+        const protocol = new ObjectStackProtocolImplementation(engine as never, () => services);
+        return { engine, protocol, advise };
+    }
+
+    async function restRead(protocol: unknown) {
+        const server = {
+            get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn(), patch: vi.fn(), use: vi.fn(),
+            listen: vi.fn().mockResolvedValue(undefined), close: vi.fn().mockResolvedValue(undefined),
+        };
+        const rest: any = new RestServer(server as any, protocol as any, { api: { requireAuth: false }, metadata: { enableCache: false } } as any);
+        rest.resolveExecCtx = async () => ({ ...LOCALIZED });
+        rest.registerRoutes();
+        const route = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === '/api/v1/meta/:type/:name');
+        const res: any = { statusCode: 200, headers: {} };
+        res.status = (c: number) => { res.statusCode = c; return res; };
+        res.json = (b: unknown) => { res.body = b; return res; };
+        res.header = (k: string, v: string) => { res.headers[k] = v; return res; };
+        res.send = () => res; res.setHeader = () => res; res.write = () => true; res.end = () => res;
+        await route.handler({
+            method: 'GET', path: `/api/v1/meta/object/${OBJECT.name}`, params: { type: 'object', name: OBJECT.name },
+            query: {}, headers: {}, body: {},
+        }, res);
+        return { status: res.statusCode as number, body: res.body };
+    }
+
+    /** The envelope each transport serves: the dispatcher wraps it in `{ success, data }`. */
+    const envelopeOf = (body: any) => (body && typeof body === 'object' && 'data' in body && 'success' in body ? body.data : body);
+
+    it('one object read by name: the WHOLE `_diagnostics` and the served body shape agree, advisories in the caller\'s locales', async () => {
+        const { engine, protocol, advise } = await bootStack();
+        // The rig is the topology under test: a protocol that names no environment.
+        expect((protocol as unknown as { environmentId?: unknown }).environmentId).toBeUndefined();
+
+        const dispatched = await bootDispatcher({ protocol, objectql: engine }, LOCALIZED).call('GET', `/object/${OBJECT.name}`);
+        expect(dispatched.status, JSON.stringify(dispatched.body)).toBe(200);
+        const reference = await restRead(protocol);
+        expect(reference.status, JSON.stringify(reference.body)).toBe(200);
+
+        const viaDispatcher = envelopeOf(dispatched.body);
+        const viaRest = envelopeOf(reference.body);
+        // The advisor was asked on both transports, with the caller's ladder.
+        expect(advise).toHaveBeenCalledTimes(2);
+        const [first, second] = advise.mock.calls.map(([input]) => input);
+        expect(first.userTextLocales?.[0]).toMatch(/^zh/);
+        expect(second.userTextLocales).toEqual(first.userTextLocales);
+        expect(viaDispatcher.item._diagnostics.warnings).toContainEqual(
+            expect.objectContaining({ path: 'label', code: 'parity_advice' }),
+        );
+        // The protocol's served face answered, never the registry's bare
+        // schema, which carries no verdict at all.
+        expect(viaDispatcher.item._diagnostics).toEqual(expect.objectContaining({ valid: expect.any(Boolean) }));
+        // The whole verdict, not only the advisories: `valid` and `errors` are
+        // the served face's schema judgement on both transports.
+        expect(viaDispatcher.item._diagnostics).toEqual(viaRest.item._diagnostics);
+        // …and the same envelope around the same body.
+        expect(Object.keys(viaDispatcher).sort()).toEqual(Object.keys(viaRest).sort());
+        expect(Object.keys(viaDispatcher.item).sort()).toEqual(Object.keys(viaRest.item).sort());
+        expect(viaDispatcher.lock).toEqual(viaRest.lock);
+    });
+
+    it('CONTROL — a host whose protocol has no `getMetaItem` is still served the registry\'s object, wrapped and unadvised', async () => {
+        const { engine, advise } = await bootStack();
+        const answer = await bootDispatcher({ protocol: {}, objectql: engine }, LOCALIZED).call('GET', `/object/${OBJECT.name}`);
+        expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+        const envelope = envelopeOf(answer.body);
+        expect(envelope).toMatchObject({ type: 'object', name: OBJECT.name });
+        expect(envelope.item.label).toBe('Invoice');
+        // The registry's bare schema carries no verdict, so no advisory is folded onto it.
+        expect(envelope.item._diagnostics).toBeUndefined();
+        expect(advise).not.toHaveBeenCalled();
     });
 });
