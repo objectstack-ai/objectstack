@@ -167,6 +167,12 @@ const taskAdapter = { find: taskFind };
 vi.mock('../../../providers/AdapterProvider', () => ({ useAdapter: () => taskAdapter }));
 
 import '@objectstack/lint';
+// Paid at collection, never inside a clocked case: the home's reach (the
+// builtin components' metadata-admin pages, the expression provider) loads
+// these dynamically (check:test-source-alias, the source reach).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { PredicateScopeProvider } from '@object-ui/react';
 import { WorkbenchHomePage } from '../WorkbenchHomePage';
 import { WorkbenchAskSlot } from '../WorkbenchAskSlot';
