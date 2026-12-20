@@ -218,8 +218,12 @@ describe('[ADR-0168 D3.1] the door sets an installed app\'s object default visib
         await rig.protocol.saveMetaItem({ type: TYPE, name: OPPORTUNITY, item: studio, mode: 'draft', packageId: PAIR });
         const before = (await rig.rows()).find((r) => r.state === 'draft')!.body;
 
-        const res = await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'private' });
+        const note = 'deals stay with their owners';
+        const res = await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'private', changeNote: note });
         expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(200);
+        // Each write leaves a history row, the draft's too, and each carries the note.
+        const events = (await rig.protocol.historyMetaItem({ type: TYPE, name: OPPORTUNITY })).events as Array<{ op?: string; message?: string }>;
+        expect(events.map((e) => [e.op, e.message])).toEqual([['create', undefined], ['update', note], ['create', note]]);
 
         const after = await rig.rows();
         const draft = after.find((r) => r.state === 'draft')!.body;
@@ -234,18 +238,38 @@ describe('[ADR-0168 D3.1] the door sets an installed app\'s object default visib
         expect(Object.keys((rig.engine.registry.getObject(OPPORTUNITY) as any).fields)).not.toContain('region__c');
     }, 60_000);
 
-    it('acceptance 7: a widening without the confirmation writes nothing; with it, it saves', async () => {
+    it('acceptance 7: a widening without the confirmation and a note writes nothing; with both, it saves and the history row carries the note', async () => {
         const rig = await boot();
+        const fieldsOf = (res: any) => (res.response?.body?.error?.details?.fields ?? []).map((f: any) => `${f.field}:${f.code}`);
         const refused = await rig.call('PUT', '/crm_case', { sharingModel: 'public_read' });
         expect(refused.response?.status).toBe(400);
         expect(refused.response?.body?.error?.code).toBe('VALIDATION_FAILED');
-        expect(JSON.stringify(refused.response?.body)).toContain('confirmWidening');
+        expect(fieldsOf(refused)).toEqual(['confirmWidening:required', 'changeNote:required']);
         expect(await rig.rows()).toEqual([]);
         expect(rig.served('crm_case')).toBe('private');
 
-        const confirmed = await rig.call('PUT', '/crm_case', { sharingModel: 'public_read', confirmWidening: true });
+        // Confirmed, but no note (a blank one is none): refused naming the note alone, nothing written.
+        for (const body of [{ sharingModel: 'public_read', confirmWidening: true }, { sharingModel: 'public_read', confirmWidening: true, changeNote: '  ' }]) {
+            const noNote = await rig.call('PUT', '/crm_case', body);
+            expect(noNote.response?.status).toBe(400);
+            expect(noNote.response?.body?.error?.code).toBe('VALIDATION_FAILED');
+            expect(fieldsOf(noNote)).toEqual(['changeNote:required']);
+        }
+        // A note with no confirmation is still refused naming the confirmation.
+        const noConfirm = await rig.call('PUT', '/crm_case', { sharingModel: 'public_read', changeNote: 'support reads every case' });
+        expect(fieldsOf(noConfirm)).toEqual(['confirmWidening:required']);
+        const badNote = await rig.call('PUT', '/crm_case', { sharingModel: 'public_read', confirmWidening: true, changeNote: 42 });
+        expect(badNote.response?.status).toBe(400);
+        expect(fieldsOf(badNote)).toEqual(['changeNote:invalid_type']);
+        expect(await rig.rows()).toEqual([]);
+        expect(rig.served('crm_case')).toBe('private');
+
+        const confirmed = await rig.call('PUT', '/crm_case', { sharingModel: 'public_read', confirmWidening: true, changeNote: 'support reads every case' });
         expect(confirmed.response?.status, JSON.stringify(confirmed.response?.body)).toBe(200);
         expect(rig.served('crm_case')).toBe('public_read');
+        const events = (await rig.protocol.historyMetaItem({ type: TYPE, name: 'crm_case' })).events as Array<{ message?: string; actor?: string | null }>;
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({ message: 'support reads every case' });
         // A tightening needs no confirmation.
         const tightened = await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'public_read' });
         expect(tightened.response?.status).toBe(200);
@@ -548,5 +572,27 @@ describe('[ADR-0168 D3.1] the generic doors do not move an object\'s default vis
         expect(back.response?.status, JSON.stringify(back.response?.body)).toBe(200);
         expect(await active(rig)).toBeUndefined();
         expect(rig.served(OPPORTUNITY)).toBe('public_read_write');
+    }, 60_000);
+});
+
+describe('the save and delete requests\' change note (`message`) on the generic item doors', () => {
+    const FIELD = { region__c: { type: 'text', label: 'Region' } };
+    const events = async (rig: Awaited<ReturnType<typeof boot>>) =>
+        (await rig.protocol.historyMetaItem({ type: TYPE, name: OPPORTUNITY })).events as Array<{ op?: string; message?: string; actor?: string | null }>;
+
+    it('without a note a save and a delete record none, as before; with one, each history row carries it', async () => {
+        const rig = await boot();
+        const at = { type: TYPE, name: OPPORTUNITY, packageId: PAIR };
+        await rig.protocol.saveMetaItem({ ...at, mode: 'publish', item: { extend: OPPORTUNITY, fields: FIELD }, actor: 'usr_li' });
+        await rig.protocol.deleteMetaItem({ ...at, state: 'active', actor: 'usr_li' });
+        const plain = await events(rig);
+        expect(plain).toHaveLength(2);
+        expect(plain.map((e) => e.message)).toEqual([undefined, undefined]);
+
+        await rig.protocol.saveMetaItem({ ...at, mode: 'publish', item: { extend: OPPORTUNITY, fields: FIELD }, actor: 'usr_wang', message: 'region column for the field team' });
+        await rig.protocol.deleteMetaItem({ ...at, state: 'active', actor: 'usr_wang', message: 'region column retired' });
+        const noted = (await events(rig)).slice(2);
+        expect(noted.map((e) => e.message).sort()).toEqual(['region column for the field team', 'region column retired']);
+        expect(noted.every((e) => e.actor === 'usr_wang')).toBe(true);
     }, 60_000);
 });

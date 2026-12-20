@@ -499,6 +499,8 @@ interface LogEvent {
   actor?: string | null;
   message?: string;
   ts?: string;
+  /** The stored body's version token (`null` for a deletion). */
+  hash?: string | null;
 }
 
 interface AdjustmentLogEntry {
@@ -518,21 +520,41 @@ export function logTime(ts: string | undefined): string {
 }
 
 /**
- * The events a save or a restore leaves: the door saves a draft (`create` /
- * `update`) and publishes it, so the published version is the save; a deletion
- * is a 「全部恢复」. The drafts are not listed.
+ * The events a save or a restore leaves. The door saves the row active in one
+ * write, so a save is its `create` / `update`; a version restored from the log
+ * is a `revert` / `rollback`; a deletion is a 「全部恢复」. Rows the door wrote
+ * before it saved in one write are a draft (`create` / `update`) followed by
+ * the `publish` that promoted it: the publish is the save, and its draft is
+ * not listed ({@link isPromotedDraft}).
  */
-const LOGGED_OPS = new Set(['publish', 'revert', 'rollback', 'delete']);
+const LOGGED_OPS = new Set(['create', 'update', 'publish', 'revert', 'rollback', 'delete']);
 
-/** The note the door writes when the caller gave none; the log shows only a person's own note. */
+/**
+ * A draft's save that the next event of the log published: a `create` /
+ * `update` followed at once by a `publish` of the same body (the same version
+ * token, when both carry one).
+ */
+function isPromotedDraft(event: LogEvent, next: LogEvent | undefined): boolean {
+  if (event.op !== 'create' && event.op !== 'update') return false;
+  if (next?.op !== 'publish') return false;
+  return typeof event.hash !== 'string' || typeof next.hash !== 'string' || event.hash === next.hash;
+}
+
+/**
+ * The log shows only a person's own note: the sentences the door writes when
+ * the caller gave none (a save's 「adjusted: …」, a deletion's 「restored to
+ * the app's own.」) are left out.
+ */
 function personsNote(message: string | undefined, setName: string): string | null {
   const text = typeof message === 'string' ? message.trim() : '';
-  if (!text || text.startsWith(`Permission set '${setName}' adjusted:`)) return null;
+  if (!text) return null;
+  if (text.startsWith(`Permission set '${setName}' adjusted:`)) return null;
+  if (text === `Permission set '${setName}' restored to the app's own.`) return null;
   return text;
 }
 
 /**
- * The set's change log: each published version of its `permission_extension`
+ * The set's change log: each saved version of its `permission_extension`
  * row, newest first, with who saved it, when, the note, and
  * cell by cell what changed (the server's comparison of the version with the
  * one before); a deletion is a 「全部恢复」. A change that gives more is in
@@ -573,10 +595,12 @@ export function AdjustmentLogTab({
       try {
         // `?package=` only for a type stored per package: the doors refuse it on any other, whose log is the name's alone.
         const result = await client.history<any>(PERMISSION_EXTENSION_TYPE, setName, { limit: 100 });
-        const list: LogEvent[] = (Array.isArray(result) ? result : Array.isArray(result?.events) ? result.events : []).filter(
-          (e: unknown): e is LogEvent => !!e && typeof e === 'object' && LOGGED_OPS.has((e as LogEvent).op),
+        const all: LogEvent[] = (Array.isArray(result) ? result : Array.isArray(result?.events) ? result.events : []).filter(
+          (e: unknown): e is LogEvent => !!e && typeof e === 'object' && typeof (e as LogEvent).op === 'string',
         );
-        const sorted = [...list].sort((a, b) => (b.seq ?? 0) - (a.seq ?? 0));
+        const chronological = [...all].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+        const list = chronological.filter((e, i) => LOGGED_OPS.has(e.op) && !isPromotedDraft(e, chronological[i + 1]));
+        const sorted = [...list].reverse();
         const out: AdjustmentLogEntry[] = [];
         for (const event of sorted) {
           if (event.op === 'delete') {

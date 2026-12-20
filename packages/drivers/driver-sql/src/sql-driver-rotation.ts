@@ -179,6 +179,18 @@ export interface RotationHost {
 
 /** The bodies of the "Data-lifecycle rotation (ADR-0057 P2)" section of `SqlDriver`: a stateless facet, called by the class's stubs. */
 export class RotationFacet {
+  /**
+   * [#41874] The body of `SqlDriver#textCollationForNewTables`: the exact text
+   * collation a table this driver creates now names (the gate in
+   * `mysql-text-collation.ts`, read per call and never cached; its fallback is
+   * warned once), or `null` off the MySQL family. Public so `service-package`,
+   * which creates `sys_packages` with its own DDL and depends on no driver,
+   * reads the one verdict structurally, as it reads `dialectName`.
+   */
+  static textCollationForNewTables(this: Pick<RotationHost, 'isMysql' | 'knex' | 'logger'>): Promise<string | null> {
+    return this.isMysql ? resolveExactTextCollation(this.knex, this.logger) : Promise.resolve(null);
+  }
+
   /** The body of `SqlDriver#rotationShardsOf`; the method's docblock there is its contract. */
   static rotationShardsOf(this: Pick<RotationHost, 'rotationStateByTable'>, object: string): string[] | undefined {
     return this.rotationStateByTable.get(object)?.shards;

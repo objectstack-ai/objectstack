@@ -34,6 +34,8 @@
     "api/AiAgentRunsQuery",
     "api/AiAgentRunsResponse",
     "api/AiAgentRunsTriggerFilter",
+    "api/AiAgentSaveRefusalError",
+    "api/AiAgentSaveRefusalReason",
     "api/AiAgentSummary",
     "api/AiAgentWebSearchAvailability",
     "api/AiAgentWebSearchUnavailableCause",

@@ -201,10 +201,10 @@
     },
     {
       "file": "packages/drivers/driver-sql/src/sql-driver.ts",
-      "baseLines": 9971,
-      "baseCommit": "63db7240aa",
-      "maxLines": 10071,
-      "ruling": "6897467376"
+      "baseLines": 10071,
+      "baseCommit": "eba7f83b73",
+      "maxLines": 10076,
+      "ruling": "7883776007"
     },
     {
       "file": "packages/objectql/src/registry.ts",

@@ -925,6 +925,13 @@ export interface MetadataError extends Error {
   body?: unknown;
   /** Structured spec-validation issues, when the failure was a validation error. */
   issues?: MetadataValidationIssue[];
+  /**
+   * The refusal's named reason, `details.reason`, when it carried one: a
+   * reason a client words in the user's language instead of showing
+   * `message` (a host's plan refusal of an agent save,
+   * `AiAgentSaveRefusalReasonSchema`). Absent when the refusal named none.
+   */
+  reason?: string;
 }
 
 const META_PREFIX = '/meta';
@@ -1031,6 +1038,12 @@ async function parseError(res: Response): Promise<MetadataError> {
     (errNode && typeof errNode === 'object' ? errNode.code : undefined) ??
     bodyObj?.code;
   if (code != null) err.code = String(code);
+  // The named reason: under `error.details` on the dispatcher's envelope, under
+  // the top-level `details` on the REST door's flat body.
+  const reason =
+    (details && typeof details === 'object' ? details.reason : undefined) ??
+    (bodyObj?.details && typeof bodyObj.details === 'object' ? bodyObj.details.reason : undefined);
+  if (typeof reason === 'string' && reason !== '') err.reason = reason;
   return err;
 }
 

@@ -4811,7 +4811,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "All",
         emptyState: {
           title: "No holidays or workday swaps yet",
-          message: "Add one row per holiday or make-up workday, or import a year of them from a file."
+          message: "Each row belongs to a working calendar: if there is none yet, create one first under Working Calendars, or from the Calendar picker as you add a row. Then add one row per holiday or make-up workday, or import a year of them from a file."
         }
       }
     }

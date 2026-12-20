@@ -370,6 +370,7 @@ const ARRANGEMENT = [
   'field-group-shadowed-six-highlights',
   'related-lists-declared-is-tab-list',
   'object-extension-place-and-cross-package-lists',
+  'placing-group-entry-and-total-columns-plain-child-field',
 ];
 const VALIDATION = [
   'validation-condition-option-label-refused',

@@ -28,6 +28,7 @@
 import { useObjectTranslation, useDisplayLocale } from '@object-ui/i18n';
 import type { PendingApprovalRequest } from '../hooks/sharedUserFeeds.js';
 import { DeclaredActionsBar } from '../views/DeclaredActionsBar.js';
+import { ChangedFieldLine } from '../views/approval-decision/ChangedFields.js';
 import { timeAgo } from '../utils/relativeTime.js';
 
 /** The object whose declared actions decide a request. */
@@ -61,6 +62,7 @@ export function InboxApprovalItem({ request, onOpen, onDecided }: InboxApprovalI
         <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden />
         <div className="min-w-0 flex-1">
           <div className="text-sm font-medium leading-tight truncate">{approvalRequestTitle(request)}</div>
+          {request.row && <ChangedFieldLine request={request.row} className="mt-1" />}
           {(request.createdAt || request.organizationName) && (
             <div className="text-xs text-muted-foreground mt-1 truncate">
               {[request.createdAt && timeAgo(request.createdAt, displayLocale), request.organizationName]

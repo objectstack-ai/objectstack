@@ -40,7 +40,12 @@ import {
 import { buildConfigChangeAuditSink } from './config-change-audit.js';
 import { buildDeploymentNoticeDoor, DEPLOYMENT_NOTICE_SERVICE } from './deployment-notice.js';
 import { registerLocalizationCurrencyLock, type CurrencyUsageEngine } from './localization-currency-lock.js';
-import { HomeCurrencyRecord, type HomeCurrencyRecordEngine } from './localization-currency-record.js';
+import {
+  HomeCurrencyRecord,
+  offerHomeCurrencyUninstallCleanup,
+  type HomeCurrencyRecordEngine,
+  type HomeCurrencyUninstallRegistry,
+} from './localization-currency-record.js';
 import { currencyLockObjectLabels } from './currency-lock-object-labels.js';
 import { registerLocalizationLocaleOptions, type LocaleListService } from './localization-locale-options.js';
 import { USER_OBJECT, assertUserReferenceResolves, registeredLabel } from './actor-reference.js';
@@ -354,6 +359,10 @@ export class SettingsServicePlugin implements Plugin {
       // pin that differs from a record, then record the home currency where it
       // is used and nothing is recorded.
       await this.homeCurrency?.judgeAtBoot();
+      // …and lift a record at the end of an uninstall that leaves no stored amount using it.
+      let protocol: HomeCurrencyUninstallRegistry | undefined;
+      try { protocol = ctx.getService<HomeCurrencyUninstallRegistry>('protocol'); } catch { protocol = undefined; }
+      offerHomeCurrencyUninstallCleanup(protocol, () => this.homeCurrency);
     });
 
     ctx.hook('kernel:ready', async () => {

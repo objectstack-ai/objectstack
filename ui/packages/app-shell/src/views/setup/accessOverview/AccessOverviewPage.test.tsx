@@ -563,7 +563,13 @@ describe('[#41795] who sees records by default, set through the default visibili
     expect(save).toBeEnabled();
     fireEvent.click(save);
     await waitFor(() => expect(screen.queryByTestId('owd-dialog')).toBeNull());
-    expect(puts()).toEqual([{ url: `${DOOR}/showcase_contact`, body: { sharingModel: 'public_read', confirmWidening: true } }]);
+    expect(puts()).toEqual([{
+      url: `${DOOR}/showcase_contact`,
+      body: {
+        sharingModel: 'public_read', confirmWidening: true,
+        changeNote: "Default visibility of 'showcase_contact' set to 'public_read' (wider than the app's 'private'), confirmed in Setup (Access overview).",
+      },
+    }]);
     // After S5, restoring tightens: no widening said on it.
     const restore = within(cell('showcase_contact')).getByTestId('access-overview-owd-restore');
     expect(restore.getAttribute('data-widens')).toBe('false');
@@ -584,7 +590,26 @@ describe('[#41795] who sees records by default, set through the default visibili
     fireEvent.click(within(confirm).getByRole('checkbox'));
     fireEvent.click(within(dialog).getByTestId('owd-save'));
     await waitFor(() => expect(screen.queryByTestId('owd-dialog')).toBeNull());
-    expect(puts().map((p) => p.body)).toEqual([{ sharingModel: 'public_read' }, { sharingModel: 'public_read', confirmWidening: true }]);
+    expect(puts().map((p) => p.body)).toEqual([
+      { sharingModel: 'public_read' },
+      { sharingModel: 'public_read', confirmWidening: true, changeNote: "Default visibility of 'crm_account' set to 'public_read' (wider than the app's), confirmed in Setup (Access overview)." },
+    ]);
+  });
+
+  it('a value wider than the app\'s but narrower than the current one: the note states the new value and the app\'s, never "widened"', async () => {
+    // The app ships private; the customer opened it to everyone; now it goes back to read-only for everyone.
+    fakeDoor([{ ...SEED[2]!, effective: 'public_read_write', adjusted: true }, ...SEED.filter((e) => e.object !== 'showcase_contact')]);
+    await openPage();
+    const dialog = await change('showcase_contact', 'public_read');
+    fireEvent.click(within(within(dialog).getByTestId('owd-confirm')).getByRole('checkbox'));
+    fireEvent.click(within(dialog).getByTestId('owd-save'));
+    await waitFor(() => expect(screen.queryByTestId('owd-dialog')).toBeNull());
+    const [sent] = puts();
+    expect(sent!.body).toEqual({
+      sharingModel: 'public_read', confirmWidening: true,
+      changeNote: "Default visibility of 'showcase_contact' set to 'public_read' (wider than the app's 'private'), confirmed in Setup (Access overview).",
+    });
+    expect(sent!.body.changeNote).not.toMatch(/widen/);
   });
 
   it('S6, S7 and a platform object take no picker and say why; 跟随「商机」 moves to the 商机 row', async () => {

@@ -27,6 +27,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { BUILTIN_OPERATION_MESSAGES } from '@objectstack/spec/system';
 import { MULTI_REPLICA_PACKAGE_CHANGE_REFUSED } from '@objectstack/service-cluster';
 import { installedManifestsOf, pairOf } from '@objectstack/metadata-core';
+import { ORGANIZATION_CUSTOMIZATION_NAMESPACE, ORGANIZATION_CUSTOMIZATION_PACKAGE_ID } from '@objectstack/spec/kernel';
 
 import { HttpDispatcher } from '../http-dispatcher.js';
 import type { HttpProtocolContext } from '../http-dispatcher.js';
@@ -117,7 +118,17 @@ interface BootOptions {
      */
     appMember?: boolean;
     legacyMemberPair?: boolean;
+    /**
+     * [#40333] Installs a package under the organization customization
+     * package's id: `'installed'` with its own namespace (the package the
+     * ensure door writes), `'impostor'` with another namespace (an author's
+     * package that only shares the id).
+     */
+    organizationCustomization?: 'installed' | 'impostor';
 }
+
+/** [#40333] A set already in the organization customization package, granting on `account` (an object `crm` owns). */
+const ORG_SET = { name: 'org_sales_reader', label: 'Org Sales Reader', objects: { account: { allowRead: true } }, _packageId: ORGANIZATION_CUSTOMIZATION_PACKAGE_ID };
 
 /** [cloud#3814 D1] A set a read-only member of an installed App ships. */
 const SUITE_APP = 'com.acme.suite';
@@ -132,6 +143,13 @@ function boot(opts: BootOptions = {}) {
     // ZERO `sys_permission_set` rows: every data read throws, so the door
     // passing proves it reads no row.
     const packages: Record<string, { manifest: Record<string, unknown> }> = structuredClone(PACKAGES);
+    if (opts.organizationCustomization) {
+        packages[ORGANIZATION_CUSTOMIZATION_PACKAGE_ID] = { manifest: {
+            id: ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
+            namespace: opts.organizationCustomization === 'installed' ? ORGANIZATION_CUSTOMIZATION_NAMESPACE : 'acme_org',
+            version: '0.1.0',
+        } };
+    }
     if (opts.appMember) {
         packages[SUITE_APP] = { manifest: { id: SUITE_APP, type: 'app', namespace: 'suite', version: '2.0.0' } };
         packages[SUITE_MEMBER] = { manifest: { id: SUITE_MEMBER, type: 'module', namespace: 'suitecrm', version: '2.0.0', dependencies: { [SUITE_APP]: '^2' } } };
@@ -155,7 +173,12 @@ function boot(opts: BootOptions = {}) {
     if (opts.catalogError) {
         bindTestSecurityCatalog(engine, () => { throw opts.catalogError; });
     } else if (!opts.unbound) {
-        bindTestSecurityCatalog(engine, opts.appMember ? { permissions: [...(CATALOG.permissions ?? []), SUITE_SET, SUITE_LEAD_SET] } : CATALOG);
+        const permissions = [
+            ...(CATALOG.permissions ?? []),
+            ...(opts.appMember ? [SUITE_SET, SUITE_LEAD_SET] : []),
+            ...(opts.organizationCustomization ? [ORG_SET] : []),
+        ];
+        bindTestSecurityCatalog(engine, opts.appMember || opts.organizationCustomization ? { permissions } : CATALOG);
     }
     const saves: Saved[] = [];
     const ensures: string[] = [];
@@ -775,6 +798,78 @@ describe('an explicit `package` naming an App member\'s pair — the target rule
         expect(String((res as any)?.response?.body?.error?.message)).toContain('[new_similar_target_outside_closure]');
         expect(h.ensures).toEqual([]);
         expect(h.saves).toHaveLength(0);
+    });
+});
+
+// [#40333, ADR-0146 D3, ruling record 7882924148] Every Setup copy names the
+// organization customization package, and that package's save admits a set
+// granting on any installed app's objects. So a target that IS that package
+// (its id AND its namespace) asks neither closure question; only the
+// installed and writable questions remain. A package that only shares the id
+// is an author's, and keeps both questions.
+describe('[#40333] an explicit `package` naming the organization customization package asks no closure question', () => {
+    const ORG = ORGANIZATION_CUSTOMIZATION_PACKAGE_ID;
+
+    it('a copy of an app-shipped set lands there: 200, saved into the package, no ensure', async () => {
+        // PACKAGED is `crm`'s and grants on `account`, which `crm` owns; the
+        // package declares no dependency on `crm`.
+        const h = boot({ organizationCustomization: 'installed' });
+
+        const res = await clone(h, HOLDER(), PACKAGED.name, { name: 'senior_sales_rep', label: 'Senior Sales Rep', package: ORG });
+
+        expect(statusOf(res), JSON.stringify((res as any)?.response?.body)).toBe(200);
+        expect(h.saves).toHaveLength(1);
+        expect(h.saves[0].packageId).toBe(ORG);
+        expect(h.saves[0].createOnly).toBe(true);
+        expect(h.saves[0].item.objects).toEqual(PACKAGED.objects);
+        expect(h.saves[0].item).not.toHaveProperty('_packageId');
+        expect(h.ensures).toEqual([]);
+        expect((res as any).response.body.data.package).toBe(ORG);
+    });
+
+    it('a copy of a set already in the package that grants on an app object lands there: 200', async () => {
+        const h = boot({ organizationCustomization: 'installed' });
+
+        const res = await clone(h, HOLDER(), ORG_SET.name, { name: 'org_sales_reader_copy', label: 'Org Sales Reader Copy', package: ORG });
+
+        expect(statusOf(res), JSON.stringify((res as any)?.response?.body)).toBe(200);
+        expect(h.saves.map((s) => s.packageId)).toEqual([ORG]);
+        expect(h.saves[0].item.objects).toEqual(ORG_SET.objects);
+        expect(h.ensures).toEqual([]);
+    });
+
+    it('a kernel-shipped or environment-authored set granting on an app object lands there too: the objects question is not asked', async () => {
+        for (const source of [KERNEL_SET.name, ENV_SET.name]) {
+            const h = boot({ organizationCustomization: 'installed' });
+
+            const res = await clone(h, HOLDER(), source, { name: 'org_copy', label: 'Org Copy', package: ORG });
+
+            expect(statusOf(res), JSON.stringify((res as any)?.response?.body)).toBe(200);
+            expect(h.saves.map((s) => s.packageId), source).toEqual([ORG]);
+        }
+    });
+
+    it('CONTROL — a package under the same id with another namespace is an author\'s: still 409 outside the closure, no save', async () => {
+        for (const source of [PACKAGED.name, ENV_SET.name]) {
+            const h = boot({ organizationCustomization: 'impostor' });
+
+            const res = await clone(h, HOLDER(), source, { name: 'x_copy', label: 'X', package: ORG });
+
+            expect(statusOf(res), source).toBe(409);
+            expect(codeOf(res), source).toBe('RESOURCE_CONFLICT');
+            expect(String((res as any)?.response?.body?.error?.message), source).toContain('[new_similar_target_outside_closure]');
+            expect(h.saves, source).toEqual([]);
+        }
+    });
+
+    it('CONTROL — the installed question still stands: absent, the package is 422 WRITABLE_PACKAGE_REQUIRED, no save', async () => {
+        const h = boot();
+
+        const res = await clone(h, HOLDER(), PACKAGED.name, { name: 'x_copy', label: 'X', package: ORG });
+
+        expect(statusOf(res)).toBe(422);
+        expect(codeOf(res)).toBe('WRITABLE_PACKAGE_REQUIRED');
+        expect(h.saves).toEqual([]);
     });
 });
 
