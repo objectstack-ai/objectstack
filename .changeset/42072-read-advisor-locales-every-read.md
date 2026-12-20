@@ -14,4 +14,4 @@ A host's read advisor (`IMetadataReadAdvisor`) adds warnings to `_diagnostics.wa
 
 The REST door and the runtime dispatcher now state the caller's user-text locales (the request's locale, then the workspace default) on every by-name read, the active one included, and on the layered read (`/meta/:type/:name/layers`). `GetMetaItemCachedRequestSchema` and `GetMetaItemLayeredRequestSchema` gain an optional `userTextLocales` member, and the cached read hands it to the by-name read it delegates to. The advisories ride the item the cached read hashes, so a body composed in another language answers another `ETag`, never a `304` for the first language's validator.
 
-Nothing an author writes changes. A host with no advisor, and an in-process reader that states no locales, are served exactly as before.
+The two added keys are request members the door states; no metadata item gains a key. A host with no advisor, and an in-process reader that states no locales, are served exactly as before.
