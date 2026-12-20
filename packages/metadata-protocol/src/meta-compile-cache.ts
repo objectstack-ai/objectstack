@@ -216,6 +216,14 @@ interface CompileBucket {
     /** The confirmation in flight, shared by every reader that crosses the bound while it runs. */
     confirming: Promise<void> | undefined;
     readonly entries: Map<string, CompileEntry>;
+    /**
+     * [#42127] What a door's validator memo reads in place of the overlay
+     * generation while this bucket's stamp holds ({@link readServedAnswerStamp}):
+     * replaced whenever a confirmation finds the store moved or cannot read it,
+     * and never by a confirmation that found nothing moved, which retires the
+     * overlay row cache (moving its generation) without any change behind it.
+     */
+    token: object;
 }
 
 /** One bucket per engine: the engine owns the rows and the registry every entry was compiled from. */
@@ -387,6 +395,7 @@ async function confirm(engine: object, bucket: CompileBucket, ttlMs: number, now
     const mark = await readConfirmationMark(engine, bucket.stamp.metadataService);
     if (mark === undefined || bucket.mark !== mark) {
         bucket.entries.clear();
+        bucket.token = {};
     } else {
         // Renewed only when the bound it opens still ends within the cap.
         const maxAge = META_COMPILE_CACHE_MAX_AGE_BOUNDS * ttlMs;
@@ -404,6 +413,15 @@ async function confirm(engine: object, bucket: CompileBucket, ttlMs: number, now
     }
     bucket.mark = mark;
     bucket.confirmedUntil = now + ttlMs;
+}
+
+/**
+ * One confirmation per bound per engine: a reader crossing the bound while one
+ * runs waits for it, and a failure reaches every waiter.
+ */
+function confirmBucket(engine: object, bucket: CompileBucket, ttlMs: number): Promise<void> {
+    bucket.confirming ??= confirm(engine, bucket, ttlMs, Date.now()).finally(() => { bucket.confirming = undefined; });
+    return bucket.confirming;
 }
 
 /**
@@ -444,16 +462,12 @@ export async function readThroughMetaCompileCache<T>(
             const overlay = retireMetaOverlayCache(engine);
             if (overlay !== undefined) stamp = { ...stamp, overlay };
         }
-        bucket = { stamp, mark: undefined, confirmedUntil, confirming: undefined, entries: new Map() };
+        bucket = { stamp, mark: undefined, confirmedUntil, confirming: undefined, entries: new Map(), token: {} };
         buckets.set(engine, bucket);
     }
     if (Date.now() >= bucket.confirmedUntil) {
-        // One confirmation per bound per engine: a reader crossing the bound
-        // while one runs waits for it, and a failure reaches every waiter.
-        const open = bucket;
-        open.confirming ??= confirm(engine, open, ttlMs, Date.now()).finally(() => { open.confirming = undefined; });
-        await open.confirming;
-        stamp = open.stamp;
+        await confirmBucket(engine, bucket, ttlMs);
+        stamp = bucket.stamp;
     }
 
     const key = entryKey(request);
@@ -482,6 +496,25 @@ export interface ServedAnswerStamp {
     readonly readings: readonly unknown[];
     /** This cache's time bound ({@link metaCompileCacheTtlMs}), always above `0`. */
     readonly boundMs: number;
+    /**
+     * [#42127, ADR-0156 D3 as amended, D5] Until when this cache's last
+     * confirmation stands, while the readings are the ones that confirmation
+     * kept; `undefined` when this engine has no open bucket at the readings
+     * (nothing confirmed them). A memo entry outlives its bound only up to
+     * here, and never past {@link maxAgeMs} from its build.
+     */
+    readonly confirmedUntil: number | undefined;
+    /** The age cap no entry outlives, renewed or not: {@link META_COMPILE_CACHE_MAX_AGE_BOUNDS} bounds. */
+    readonly maxAgeMs: number;
+    /**
+     * Run this cache's confirmation when its bound has passed (one store
+     * reading, shared with every reader crossing the bound), so that
+     * {@link confirmedUntil} and the readings are read again after it.
+     * Absent when there is nothing to confirm (no open bucket at the
+     * readings, or the bound has not passed). A rejection is the store's
+     * fault: the memo declines.
+     */
+    readonly confirm?: () => Promise<void>;
 }
 
 /**
@@ -514,10 +547,19 @@ export function readServedAnswerStamp(host: Pick<MetaCompileCacheHost, 'engine' 
     } catch {
         return undefined;
     }
+    // [#42127, D5] While this engine's bucket stands at these counters, the
+    // overlay generation is read as the bucket's token: a confirmation that
+    // found nothing moved retires the overlay row cache (moving the
+    // generation) and keeps the token, so a memo entry is renewed with the
+    // cache's own entries, and with nothing else.
+    const engine = host.engine as object;
+    const bucket = buckets.get(engine);
+    const standing = bucket !== undefined && sameStamp(bucket.stamp, stamp) ? bucket : undefined;
+    const now = Date.now();
     return {
         readings: [
             host.engine,
-            stamp.overlay,
+            standing !== undefined ? standing.token : stamp.overlay,
             stamp.objectRevision,
             stamp.registryRevision,
             stamp.metadataService,
@@ -525,6 +567,11 @@ export function readServedAnswerStamp(host: Pick<MetaCompileCacheHost, 'engine' 
             disabledActions,
         ],
         boundMs,
+        confirmedUntil: standing?.confirmedUntil,
+        maxAgeMs: META_COMPILE_CACHE_MAX_AGE_BOUNDS * boundMs,
+        ...(standing !== undefined && now >= standing.confirmedUntil
+            ? { confirm: () => confirmBucket(engine, standing, boundMs) }
+            : {}),
     };
 }
 

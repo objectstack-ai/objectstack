@@ -36,8 +36,13 @@
  * - **Bound**: the compiled-answer cache's (`OS_METADATA_COMPILE_CACHE_TTL_MS`,
  *   ADR-0156 D6), handed over by the protocol with its readings
  *   (`readServedAnswerStamp`, `@objectstack/metadata-protocol`): an entry
- *   stands one bound from when its build began and is never renewed, so it is
- *   inside that cache's age cap by construction. At `0` the protocol hands no
+ *   stands one bound from when its build began. [ADR-0156 D5] It outlives
+ *   that bound only through the cache's own confirmation: while the readings
+ *   are the ones a confirmation kept (a confirmation that finds the store
+ *   moved, or cannot read it, moves them) and that confirmation still stands
+ *   (`confirmedUntil`), and never past the cache's age cap (`maxAgeMs`,
+ *   `META_COMPILE_CACHE_MAX_AGE_BOUNDS` bounds from the build). A lookup
+ *   alone never renews an entry. At `0` the protocol hands no
  *   readings and nothing is remembered.
  *
  * The memo is this process's own: after a restart, on another replica, or
@@ -70,20 +75,41 @@ export function sameReadings(a: readonly unknown[], b: readonly unknown[]): bool
     return true;
 }
 
+/** How long an entry stands at one lookup: the bound, the confirmation and the age cap. */
+export interface MetaValidatorMemoBounds {
+    /** One bound from the build (`readServedAnswerStamp().boundMs`). */
+    readonly boundMs: number;
+    /** Until when the cache's last confirmation stands at the current readings, if one does. */
+    readonly confirmedUntil?: number;
+    /** No entry is answered from past this age, confirmed or not. */
+    readonly maxAgeMs?: number;
+}
+
 /**
  * A door's memo: a bounded map, oldest entry evicted first. Lookups never
- * extend an entry's life: its bound runs from its build.
+ * extend an entry's life: its bound runs from its build, and only a
+ * confirmation the caller hands in ({@link MetaValidatorMemoBounds}) carries
+ * it past that bound.
  */
 export class MetaValidatorMemo {
     private readonly entries = new Map<string, MetaValidatorMemoEntry>();
 
     constructor(private readonly maxEntries: number = META_VALIDATOR_MEMO_MAX_ENTRIES) {}
 
-    /** The entry for `key` while it is inside `boundMs` of its build at `now`; an expired one is dropped. */
-    get(key: string, boundMs: number, now: number): MetaValidatorMemoEntry | undefined {
+    /**
+     * The entry for `key` while it stands at `now`: inside one bound of its
+     * build, or past it inside a confirmation that still stands, and inside
+     * the age cap either way. An entry that no longer stands is dropped.
+     */
+    get(key: string, bounds: number | MetaValidatorMemoBounds, now: number): MetaValidatorMemoEntry | undefined {
         const entry = this.entries.get(key);
         if (entry === undefined) return undefined;
-        if (boundMs <= 0 || now - entry.builtAt >= boundMs) {
+        const { boundMs, confirmedUntil, maxAgeMs } = typeof bounds === 'number' ? { boundMs: bounds } as MetaValidatorMemoBounds : bounds;
+        const age = now - entry.builtAt;
+        const inBound = age < boundMs;
+        const confirmed = confirmedUntil !== undefined && now < confirmedUntil;
+        const inCap = maxAgeMs === undefined || age < maxAgeMs;
+        if (boundMs <= 0 || !inCap || !(inBound || confirmed)) {
             this.entries.delete(key);
             return undefined;
         }
