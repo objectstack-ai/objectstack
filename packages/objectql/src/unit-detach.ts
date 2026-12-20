@@ -68,6 +68,7 @@
  */
 
 import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks';
+import { isClosedTrioHandle } from './engine-execute-transactions.js';
 
 /** The unit handles the current run was detached from, accumulated across nested detached runs. */
 const detachedHandles = new AsyncLocalStorage<ReadonlySet<unknown>>();
@@ -276,7 +277,10 @@ export function runAfterOpenUnitsCommit(
  * How the unit of work a write ran in ended, as {@link runWhenOpenUnitSettles}
  * reports it: `committed` (or no unit was open, so the write is final),
  * `rolled-back`, or `unknown` — the write named a transaction handle this
- * engine never opened, so it is never told when that unit ends.
+ * engine never opened, so it is never told when that unit ends. On a
+ * commit that threw, `rolled-back` means the commit was not confirmed: the
+ * unit is over, but its writes may still have landed, so a consumer reads
+ * the store again and never takes it as proof they are absent.
  */
 export type UnitSettlement = 'committed' | 'rolled-back' | 'unknown';
 
@@ -318,7 +322,8 @@ export function runWhenOpenUnitSettles(
     && !isDetachedUnitHandle(threaded)
     && txStore?.getStore()?.transaction !== threaded
     && openedUnits?.get(threaded) === undefined
-    && !trioQueues.has(threaded);
+    && !trioQueues.has(threaded)
+    && !isClosedTrioHandle(threaded);
   const queue = foreign ? undefined : named?.pending ? named : unsettledUnitQueue(txStore, openedUnits, threaded);
   if (!queue) {
     runOutsideOpenUnits(txStore, undefined, () => settled(foreign ? 'unknown' : 'committed'));

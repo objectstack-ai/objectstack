@@ -919,6 +919,50 @@ describe('#42430 — runWhenOpenUnitSettles reports how the open unit ended', ()
     expect(events).toEqual(['driver rolled back', 'rolled-back']);
   });
 
+  it('engine.transaction and ScopedContext.transaction report a rollback after the driver has rolled back', async () => {
+    const { engine, driver } = await makeEngine();
+    const api = new ScopedContext({ isSystem: true } as any, engine as any);
+    const events: string[] = [];
+    const realRollback = driver.rollback.bind(driver);
+    driver.rollback = async (h: object) => { await realRollback(h); events.push('driver rolled back'); };
+    await expect(engine.transaction(async (trx) => {
+      await engine.insert('rec', { name: 'r1' }, { context: trx });
+      engine.runWhenOpenUnitSettles((outcome) => events.push(`engine:${outcome}`));
+      throw new Error('fails');
+    })).rejects.toThrow('fails');
+    await expect(api.transaction(async (ctx: any) => {
+      await ctx.object('rec').insert({ name: 'r2' });
+      engine.runWhenOpenUnitSettles((outcome) => events.push(`scoped:${outcome}`));
+      throw new Error('fails');
+    })).rejects.toThrow('fails');
+    expect(events).toEqual(['driver rolled back', 'engine:rolled-back', 'driver rolled back', 'scoped:rolled-back']);
+  });
+
+  it('a named engine unit whose callback has settled (commit pending) yields to the ambient unit', async () => {
+    const { engine, driver } = await makeEngine();
+    const fired: string[] = [];
+    let handleB: unknown;
+    let releaseCommit!: () => void;
+    const commitGate = new Promise<void>((r) => { releaseCommit = r; });
+    let commitStarted!: () => void;
+    const started = new Promise<void>((r) => { commitStarted = r; });
+    const realCommit = driver.commit.bind(driver);
+    driver.commit = async (h: object) => {
+      if (h === handleB) { commitStarted(); await commitGate; }
+      await realCommit(h);
+    };
+    const unitB = engine.transaction(async (trx) => { handleB = (trx as { transaction?: unknown }).transaction; });
+    await started;
+    // B's callback has settled; its commit is still pending. A write naming B's handle rides the ambient unit A.
+    await engine.transaction(async () => {
+      engine.runWhenOpenUnitSettles((outcome) => fired.push(outcome), handleB);
+    });
+    expect(fired, 'reported at the ambient unit\'s commit, not B\'s').toEqual(['committed']);
+    releaseCommit();
+    await unitB;
+    expect(fired).toEqual(['committed']);
+  });
+
   it('a handle the engine never opened reports `unknown` even inside an open unit', async () => {
     const { engine } = await makeEngine();
     const fired: string[] = [];

@@ -285,9 +285,13 @@ export class ScopedContextFacet {
       if (driver.commit) await driver.commit(trx);
       else if (driver.commitTransaction) await driver.commitTransaction(trx);
     } catch (error) {
-      settleUnitCommitQueue(commitQueue, false);
-      if (driver.rollback) await driver.rollback(trx);
-      else if (driver.rollbackTransaction) await driver.rollbackTransaction(trx);
+      // [#42430] Reported once the driver's rollback has returned or thrown.
+      try {
+        if (driver.rollback) await driver.rollback(trx);
+        else if (driver.rollbackTransaction) await driver.rollbackTransaction(trx);
+      } finally {
+        settleUnitCommitQueue(commitQueue, false);
+      }
       // [#21274] The engine surface's twin (`ObjectQL.transaction`), the
       // stale-roll-up conversion included.
       throw redactPropagatedDriverFault(rolledBackRefusal(error));
@@ -386,9 +390,8 @@ export class ScopedContextFacet {
     let committed = false;
     try {
       const driver = this.txDriver();
-      if (driver?.commit) await driver.commit(handle);
-      else if (driver?.commitTransaction) await driver.commitTransaction(handle);
-      committed = true;
+      if (driver?.commit) { await driver.commit(handle); committed = true; }
+      else if (driver?.commitTransaction) { await driver.commitTransaction(handle); committed = true; }
     } finally {
       closeTrioTransactionScope(handle);
       settleTrioCommitQueue(handle, committed);
