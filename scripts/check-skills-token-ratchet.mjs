@@ -3376,7 +3376,16 @@ export const CEILINGS = new Map([
   // ruling, verbatim and untranslated: 「A:先削重复,余额按实测提高」 (ruling record
   // 6513306068 on #27847, letter B).
   //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(16129 / 4)
-  ['skills/objectstack-platform/references/operations.md', 4033],
+  // 4033 -> 4129 (#42208): a public-origin mismatch now fails the boot (#40836, PR #42200): the
+  // port-sync list adds an approvals `publicBaseUrl` beside `OS_AUTH_URL`, and a pitfalls row
+  // names `PublicOriginRegistrationError`, the two settings and the fix, which eval 25 of this
+  // bundle asks for. 16129 -> 16515 bytes (+386 net: -72 cut, the Setup / Studio row's
+  // `usr_system` sentence restating "only to the first registered **human**" the same row
+  // says; +458 added); headroom was 0, so the remainder, +96 measured, raises the row, pinned
+  // AT the measurement. Maintainer ruling, verbatim and untranslated: 「A:先削重复,余额按实测提高」
+  // (ruling record 6513306068 on #27847, letter B).
+  //   ceil($(wc -c < skills/objectstack-platform/references/operations.md) / 4) == ceil(16515 / 4)
+  ['skills/objectstack-platform/references/operations.md', 4129],
   // 3127 -> 2840 (#34770): LOWERED, the deletion that pays part of the two rows above. Two
   // blocks restated a sibling file and are now one pointer each: the `Plugin` interface
   // (`rules/plugin-lifecycle.md` § Plugin Interface carries the same block) and the hook
