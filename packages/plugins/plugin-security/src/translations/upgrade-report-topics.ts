@@ -149,6 +149,10 @@ export const enUpgradeReportTopicMessages = {
   securityAccessUpgradeItemUncoveredEditDeny:
     "Permission set '{{name}}': it grants editing {{object}}, while set '{{managedSet}}' of package {{package}} makes its fields {{fields}} read-only; this set has no entry for them, so they stay editable through it. If this set was copied from '{{managedSet}}', add entries that make those fields read-only.",
   securityAccessUpgradeItemMore: '{{count}} more item(s) are not listed here.',
+  securityAccessUpgradeAgentCeilingClampsVariable:
+    'How many permission sets a package ships carry permissions an AI service account never receives, while AI service accounts hold them.',
+  securityAccessUpgradeItemAgentCeilingClamp:
+    "Permission set '{{name}}' of package {{package}}: AI service accounts hold it ({{accounts}}), and it now carries {{items}}, which an AI service account never receives, so they get less than the set says. The upgrade was not refused. To let them read every record of an object, set that object's read scope to Entire organization for this set in Setup, and leave View All off.",
   securityAccessUpgradeKindObject: 'Object',
   securityAccessUpgradeItemAdjustmentTighteningLost:
     "{{kind}} '{{name}}': your adjustment of {{missing}} withheld access, and the new version of the app no longer ships {{missing}} under that name. If it was renamed, this tightening no longer takes effect in the new version: set it again in Setup.",
@@ -261,6 +265,10 @@ export const zhCNUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemUncoveredEditDeny:
     '权限集「{{name}}」：它授予了{{object}}的编辑权限，而软件包 {{package}} 的权限集「{{managedSet}}」将该对象的字段 {{fields}} 设为只读；此权限集没有这些字段的条目，因此通过它仍能编辑这些字段。如果此权限集是从「{{managedSet}}」复制而来，请添加将这些字段设为只读的条目。',
   securityAccessUpgradeItemMore: '另有 {{count}} 项未在此列出。',
+  securityAccessUpgradeAgentCeilingClampsVariable:
+    '软件包提供的权限集中，有多少带有 AI 服务账号永远不会获得的权限，同时又被 AI 服务账号持有。',
+  securityAccessUpgradeItemAgentCeilingClamp:
+    '软件包 {{package}} 的权限集「{{name}}」：AI 服务账号持有它（{{accounts}}），而它现在带有 {{items}}，AI 服务账号永远不会获得这些权限，因此它们实际得到的比权限集写的少。升级没有被拒绝。若要让它们读取某个对象的全部记录，请在设置中把此权限集上该对象的读取范围设为「全组织」，并保持「查看全部」关闭。',
   securityAccessUpgradeKindObject: '对象',
   securityAccessUpgradeItemAdjustmentTighteningLost:
     '{{kind}}「{{name}}」：你对 {{missing}} 的调整是一处收紧，而应用的新版本已不再以这个名称提供 {{missing}}。如果它被改了名，这处收紧在新版本里不再生效，请在系统设置中重新设置。',
@@ -368,6 +376,10 @@ export const zhHantUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemUncoveredEditDeny:
     '權限集「{{name}}」：它授予了{{object}}的編輯權，而套件 {{package}} 的權限集「{{managedSet}}」將該物件的欄位 {{fields}} 設為唯讀；此權限集沒有這些欄位的項目，因此透過它仍能編輯這些欄位。如果此權限集是從「{{managedSet}}」複製而來，請新增將這些欄位設為唯讀的項目。',
   securityAccessUpgradeItemMore: '另有 {{count}} 項未在此列出。',
+  securityAccessUpgradeAgentCeilingClampsVariable:
+    '套件提供的權限集中，有多少帶有 AI 服務帳號永遠不會獲得的權限，同時又被 AI 服務帳號持有。',
+  securityAccessUpgradeItemAgentCeilingClamp:
+    '套件 {{package}} 的權限集「{{name}}」：AI 服務帳號持有它（{{accounts}}），而它現在帶有 {{items}}，AI 服務帳號永遠不會獲得這些權限，因此它們實際得到的比權限集寫的少。升級沒有被拒絕。若要讓它們讀取某個物件的全部記錄，請在設定中把此權限集上該物件的讀取範圍設為「全組織」，並保持「檢視全部」關閉。',
   securityAccessUpgradeKindObject: '物件',
   securityAccessUpgradeItemAdjustmentTighteningLost:
     '{{kind}}「{{name}}」：你對 {{missing}} 的調整是一處收緊，而應用程式的新版本已不再以這個名稱提供 {{missing}}。如果它被改了名，這處收緊在新版本中不再生效，請在系統設定中重新設定。',
@@ -480,6 +492,10 @@ export const jaJPUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemUncoveredEditDeny:
     '権限セット「{{name}}」：{{object}} の編集を付与していますが、パッケージ {{package}} の権限セット「{{managedSet}}」はその項目 {{fields}} を読み取り専用にしています。この権限セットにはそれらの項目のエントリがないため、この権限セットを通じて編集できるままです。この権限セットを「{{managedSet}}」からコピーした場合は、それらの項目を読み取り専用にするエントリを追加してください。',
   securityAccessUpgradeItemMore: 'ほかに {{count}} 件はここに表示していません。',
+  securityAccessUpgradeAgentCeilingClampsVariable:
+    'パッケージ提供の権限セットのうち、AI サービスアカウントが受け取らない権限を含み、かつ AI サービスアカウントが保持しているものの数。',
+  securityAccessUpgradeItemAgentCeilingClamp:
+    'パッケージ {{package}} の権限セット「{{name}}」：AI サービスアカウントが保持しています（{{accounts}}）。このセットには現在 {{items}} が含まれますが、AI サービスアカウントはこれらを受け取らないため、セットの記載より少ない権限しか与えられません。アップグレードは拒否されていません。オブジェクトのすべてのレコードを読ませるには、設定でこのセットの当該オブジェクトの読み取り範囲を「組織全体」にし、「すべて表示」はオフのままにしてください。',
   securityAccessUpgradeKindObject: 'オブジェクト',
   securityAccessUpgradeItemAdjustmentTighteningLost:
     '{{kind}}「{{name}}」：{{missing}} に対する調整はアクセスを制限するものでしたが、アプリの新しいバージョンはその名前で {{missing}} を提供しなくなりました。名前が変更された場合、この制限は新しいバージョンでは有効になりません。セットアップで設定し直してください。',
@@ -595,6 +611,10 @@ export const esESUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemUncoveredEditDeny:
     "Conjunto de permisos '{{name}}': concede la edición de {{object}}, mientras que el conjunto '{{managedSet}}' del paquete {{package}} deja sus campos {{fields}} como de solo lectura; este conjunto no tiene entradas para ellos, así que siguen editables a través de él. Si este conjunto se copió de '{{managedSet}}', añada entradas que dejen esos campos como de solo lectura.",
   securityAccessUpgradeItemMore: 'Hay {{count}} elementos más que no se muestran aquí.',
+  securityAccessUpgradeAgentCeilingClampsVariable:
+    'Cuántos conjuntos de permisos incluidos en un paquete llevan permisos que una cuenta de servicio de IA nunca recibe, mientras cuentas de servicio de IA los tienen.',
+  securityAccessUpgradeItemAgentCeilingClamp:
+    "Conjunto de permisos '{{name}}' del paquete {{package}}: lo tienen cuentas de servicio de IA ({{accounts}}) y ahora incluye {{items}}, que una cuenta de servicio de IA nunca recibe, así que obtienen menos de lo que dice el conjunto. La actualización no se rechazó. Para que lean todos los registros de un objeto, establezca en Configuración el alcance de lectura de ese objeto en Toda la organización para este conjunto y deje Ver todo desactivado.",
   securityAccessUpgradeKindObject: 'Objeto',
   securityAccessUpgradeItemAdjustmentTighteningLost:
     '{{kind}} «{{name}}»: su ajuste de {{missing}} restringía el acceso, y la nueva versión de la aplicación ya no incluye {{missing}} con ese nombre. Si se le cambió el nombre, esta restricción deja de aplicarse en la nueva versión: vuelva a configurarla en Configuración.',
@@ -710,6 +730,10 @@ export const frUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemUncoveredEditDeny:
     'Ensemble d’autorisations « {{name}} » : il accorde la modification de {{object}}, alors que l’ensemble « {{managedSet}} » du package {{package}} met ses champs {{fields}} en lecture seule ; cet ensemble n’a pas d’entrée pour eux, donc ils restent modifiables à travers lui. Si cet ensemble a été copié de « {{managedSet}} », ajoutez des entrées qui mettent ces champs en lecture seule.',
   securityAccessUpgradeItemMore: '{{count}} autre(s) élément(s) ne sont pas listés ici.',
+  securityAccessUpgradeAgentCeilingClampsVariable:
+    'Combien d’ensembles d’autorisations fournis par un package portent des autorisations qu’un compte de service IA ne reçoit jamais, alors que des comptes de service IA les détiennent.',
+  securityAccessUpgradeItemAgentCeilingClamp:
+    "Ensemble d’autorisations '{{name}}' du package {{package}} : des comptes de service IA le détiennent ({{accounts}}), et il porte désormais {{items}}, qu’un compte de service IA ne reçoit jamais ; ils obtiennent donc moins que ce que dit l’ensemble. La mise à niveau n’a pas été refusée. Pour qu’ils lisent tous les enregistrements d’un objet, définissez dans Configuration la portée de lecture de cet objet sur Toute l’organisation pour cet ensemble, et laissez Tout afficher désactivé.",
   securityAccessUpgradeKindObject: 'Objet',
   securityAccessUpgradeItemAdjustmentTighteningLost:
     '{{kind}} « {{name}} » : votre ajustement de {{missing}} restreignait l’accès, et la nouvelle version de l’application ne fournit plus {{missing}} sous ce nom. S’il a été renommé, cette restriction ne s’applique plus dans la nouvelle version : définissez-la à nouveau dans Configuration.',
@@ -825,6 +849,10 @@ export const ptBRUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemUncoveredEditDeny:
     'Conjunto de permissões "{{name}}": ele concede a edição de {{object}}, enquanto o conjunto "{{managedSet}}" do pacote {{package}} torna seus campos {{fields}} somente leitura; este conjunto não tem entradas para eles, então eles continuam editáveis por meio dele. Se este conjunto foi copiado de "{{managedSet}}", adicione entradas que tornem esses campos somente leitura.',
   securityAccessUpgradeItemMore: 'Mais {{count}} item(ns) não estão listados aqui.',
+  securityAccessUpgradeAgentCeilingClampsVariable:
+    'Quantos conjuntos de permissões fornecidos por um pacote trazem permissões que uma conta de serviço de IA nunca recebe, enquanto contas de serviço de IA os detêm.',
+  securityAccessUpgradeItemAgentCeilingClamp:
+    "Conjunto de permissões '{{name}}' do pacote {{package}}: contas de serviço de IA o detêm ({{accounts}}), e ele agora traz {{items}}, que uma conta de serviço de IA nunca recebe, então elas recebem menos do que o conjunto diz. A atualização não foi recusada. Para que leiam todos os registros de um objeto, defina em Configuração o escopo de leitura desse objeto como Toda a organização para este conjunto e deixe Ver tudo desativado.",
   securityAccessUpgradeKindObject: 'Objeto',
   securityAccessUpgradeItemAdjustmentTighteningLost:
     "{{kind}} '{{name}}': seu ajuste de {{missing}} restringia o acesso, e a nova versão do aplicativo não fornece mais {{missing}} com esse nome. Se ele foi renomeado, essa restrição deixa de valer na nova versão: defina-a novamente em Configuração.",
@@ -940,6 +968,10 @@ export const deUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemUncoveredEditDeny:
     'Berechtigungssatz „{{name}}“: Er gewährt das Bearbeiten von {{object}}, während der Satz „{{managedSet}}“ des Pakets {{package}} dessen Felder {{fields}} schreibgeschützt macht; dieser Satz hat keine Einträge für sie, daher bleiben sie über ihn bearbeitbar. Wenn dieser Satz aus „{{managedSet}}“ kopiert wurde, fügen Sie Einträge hinzu, die diese Felder schreibgeschützt machen.',
   securityAccessUpgradeItemMore: '{{count}} weitere Element(e) sind hier nicht aufgeführt.',
+  securityAccessUpgradeAgentCeilingClampsVariable:
+    'Wie viele von einem Paket gelieferte Berechtigungssätze Berechtigungen tragen, die ein KI-Dienstkonto nie erhält, während KI-Dienstkonten sie halten.',
+  securityAccessUpgradeItemAgentCeilingClamp:
+    "Berechtigungssatz '{{name}}' des Pakets {{package}}: KI-Dienstkonten halten ihn ({{accounts}}), und er trägt jetzt {{items}}, was ein KI-Dienstkonto nie erhält; sie bekommen also weniger, als der Satz sagt. Das Upgrade wurde nicht abgelehnt. Damit sie alle Datensätze eines Objekts lesen, setzen Sie in der Einrichtung den Lesebereich dieses Objekts für diesen Satz auf Gesamte Organisation und lassen Alle anzeigen aus.",
   securityAccessUpgradeKindObject: 'Objekt',
   securityAccessUpgradeItemAdjustmentTighteningLost:
     '{{kind}} „{{name}}“: Ihre Anpassung von {{missing}} hat den Zugriff eingeschränkt, und die neue Version der App liefert {{missing}} nicht mehr unter diesem Namen. Wurde es umbenannt, gilt diese Einschränkung in der neuen Version nicht mehr: Legen Sie sie im Setup erneut fest.',
@@ -1055,6 +1087,10 @@ export const ruUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemUncoveredEditDeny:
     'Набор разрешений «{{name}}»: он даёт право изменять {{object}}, а набор «{{managedSet}}» пакета {{package}} делает его поля {{fields}} доступными только для чтения; в этом наборе нет записей для них, поэтому через него они остаются изменяемыми. Если этот набор скопирован из «{{managedSet}}», добавьте записи, делающие эти поля доступными только для чтения.',
   securityAccessUpgradeItemMore: 'Ещё {{count}} элемент(ов) здесь не показаны.',
+  securityAccessUpgradeAgentCeilingClampsVariable:
+    'Сколько поставляемых пакетом наборов разрешений содержат разрешения, которые служебная учётная запись ИИ никогда не получает, при этом их держат служебные учётные записи ИИ.',
+  securityAccessUpgradeItemAgentCeilingClamp:
+    "Набор разрешений '{{name}}' пакета {{package}}: его держат служебные учётные записи ИИ ({{accounts}}), и теперь он содержит {{items}}, которые служебная учётная запись ИИ никогда не получает, поэтому они получают меньше, чем написано в наборе. Обновление не было отклонено. Чтобы они читали все записи объекта, задайте в настройке для этого набора область чтения этого объекта «Вся организация» и оставьте «Просмотр всех» выключенным.",
   securityAccessUpgradeKindObject: 'Объект',
   securityAccessUpgradeItemAdjustmentTighteningLost:
     '{{kind}} «{{name}}»: ваша настройка для {{missing}} ограничивала доступ, а новая версия приложения больше не поставляет {{missing}} под этим именем. Если его переименовали, это ограничение в новой версии больше не действует: задайте его заново в разделе «Настройка».',
@@ -1168,6 +1204,10 @@ export const koUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemUncoveredEditDeny:
     "권한 집합 '{{name}}': {{object}} 편집을 부여하지만, 패키지 {{package}}의 집합 '{{managedSet}}'은(는) 그 필드 {{fields}}을(를) 읽기 전용으로 만듭니다. 이 집합에는 해당 필드 항목이 없어 이 집합을 통해서는 계속 편집할 수 있습니다. 이 집합을 '{{managedSet}}'에서 복사했다면 해당 필드를 읽기 전용으로 만드는 항목을 추가하세요.",
   securityAccessUpgradeItemMore: '{{count}}개 항목은 여기에 표시되지 않았습니다.',
+  securityAccessUpgradeAgentCeilingClampsVariable:
+    '패키지가 제공하는 권한 집합 중 AI 서비스 계정이 절대 받지 않는 권한을 포함하면서 AI 서비스 계정이 보유한 집합 수.',
+  securityAccessUpgradeItemAgentCeilingClamp:
+    "패키지 {{package}}의 권한 집합 '{{name}}': AI 서비스 계정이 보유하고 있으며({{accounts}}), 이 집합에는 이제 {{items}}이(가) 포함되어 있습니다. AI 서비스 계정은 이 권한을 절대 받지 않으므로 집합에 적힌 것보다 적게 받습니다. 업그레이드는 거부되지 않았습니다. 개체의 모든 레코드를 읽게 하려면 설정에서 이 집합의 해당 개체 읽기 범위를 '전체 조직'으로 설정하고 '모두 보기'는 끈 상태로 두세요.",
   securityAccessUpgradeKindObject: '개체',
   securityAccessUpgradeItemAdjustmentTighteningLost:
     "{{kind}} '{{name}}': {{missing}}에 대한 조정은 액세스를 제한했는데, 앱의 새 버전은 더 이상 그 이름으로 {{missing}}을(를) 제공하지 않습니다. 이름이 바뀐 경우 이 제한은 새 버전에서 더 이상 적용되지 않습니다. 설정에서 다시 지정하세요.",
@@ -1282,6 +1322,10 @@ export const arUpgradeReportTopicMessages: LocaleMessages = {
   securityAccessUpgradeItemUncoveredEditDeny:
     'مجموعة الأذونات «{{name}}»: تمنح تعديل {{object}}، بينما تجعل المجموعة «{{managedSet}}» من الحزمة {{package}} حقوله {{fields}} للقراءة فقط؛ وليس لهذه المجموعة إدخالات لها، لذا تبقى قابلة للتعديل من خلالها. إن نُسخت هذه المجموعة من «{{managedSet}}» فأضف إدخالات تجعل هذه الحقول للقراءة فقط.',
   securityAccessUpgradeItemMore: 'هناك {{count}} عنصرًا آخر غير مدرج هنا.',
+  securityAccessUpgradeAgentCeilingClampsVariable:
+    'عدد مجموعات الأذونات التي توفرها حزمة وتحمل أذونات لا يتلقاها حساب خدمة الذكاء الاصطناعي أبدًا، بينما تحملها حسابات خدمة الذكاء الاصطناعي.',
+  securityAccessUpgradeItemAgentCeilingClamp:
+    "مجموعة الأذونات '{{name}}' من الحزمة {{package}}: تحملها حسابات خدمة الذكاء الاصطناعي ({{accounts}})، وهي تحمل الآن {{items}}، التي لا يتلقاها حساب خدمة الذكاء الاصطناعي أبدًا، لذا تحصل هذه الحسابات على أقل مما تنص عليه المجموعة. لم تُرفض الترقية. لكي تقرأ كل سجلات كائن ما، اضبط في الإعداد نطاق القراءة لذلك الكائن على المؤسسة بأكملها لهذه المجموعة، واترك عرض الكل معطلًا.",
   securityAccessUpgradeKindObject: 'الكائن',
   securityAccessUpgradeItemAdjustmentTighteningLost:
     '{{kind}} «{{name}}»: كان تعديلك على {{missing}} يقيّد الوصول، ولم يعد الإصدار الجديد من التطبيق يوفّر {{missing}} بهذا الاسم. إن أُعيدت تسميته فلم يعد هذا التقييد ساريًا في الإصدار الجديد: اضبطه من جديد في الإعداد.',

@@ -518,7 +518,7 @@ describe('criteria fields', () => {
 // server log).
 describe('[#40643] the access upgrade notice', () => {
   const report = (over: Partial<AccessUpgradeReport>): AccessUpgradeReport => ({
-    orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], adjustments: [], absent: [], ...over,
+    orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], adjustments: [], agentCeilingClamps: [], absent: [], ...over,
   });
   const SETUP_EN = "The full findings are in this notification's event under Setup › Notifications › Notification Events.";
 

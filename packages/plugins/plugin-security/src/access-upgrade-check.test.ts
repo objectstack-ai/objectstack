@@ -255,7 +255,7 @@ describe('[ADR-0126 §6 wall 3] security.accessUpgradeCheck, as SecurityPlugin r
 
 describe('accessUpgradeDelta', () => {
   const empty = (): AccessUpgradeReport => ({
-    orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], adjustments: [], absent: [],
+    orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], adjustments: [], agentCeilingClamps: [], absent: [],
   });
 
   it('keeps only what grew: a new candidate, a new missing name, a new uncovered field', () => {

@@ -62,6 +62,7 @@ export const UPGRADE_REPORT_NOTIFICATION_TOPICS: readonly UpgradeReportTopicDesc
       variable('counts.collisions', 'securityAccessUpgradeCollisionsVariable'),
       variable('counts.brokenReferences', 'securityAccessUpgradeBrokenReferencesVariable'),
       variable('counts.uncoveredDenies', 'securityAccessUpgradeUncoveredDeniesVariable'),
+      variable('counts.agentCeilingClamps', 'securityAccessUpgradeAgentCeilingClampsVariable'),
     ],
   },
   {
