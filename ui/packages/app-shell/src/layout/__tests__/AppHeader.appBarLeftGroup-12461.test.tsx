@@ -226,7 +226,7 @@ beforeEach(() => {
       headers: new Headers(), ok: true,
       status: 200,
       json: async () =>
-        String(url).endsWith('/api/v1/packages')
+        String(url).endsWith('/api/v1/packages/summary')
           ? { data: { packages: [{ manifest: { id: 'com.example.crm', name: 'CRM' }, writable: true }] } }
           : { data: [] },
     })),

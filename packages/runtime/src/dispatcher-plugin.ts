@@ -1694,6 +1694,10 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
                 // `/:id` so the literal segment wins; `export` is never a
                 // package id (two dot-separated segments at least).
                 mountPackagesRoute('get', '/export', () => '/export');
+                // [#42129] The slim summary listing, ahead of `/:id` for the
+                // same reason: the mount, not the domain's branch order, says
+                // what answers `/packages/summary`.
+                mountPackagesRoute('get', '/summary', () => '/summary');
                 mountPackagesRoute('get', '/:id/export', (req) => `/${req.params.id}/export`);
                 // ADR-0146 D8 item 4 — what this deployment changed on an
                 // installed base (overrides, extensions, switched-off items).
