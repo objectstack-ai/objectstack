@@ -236,7 +236,7 @@ async function mountWithV1(
     const posture = options.posture ?? 'single';
     if (posture !== 'single') process.env[POSTURE_ENV] = posture;
     if (options.caller !== 'tenant-administrator') restoreOwner = declareInstallerPlatformOwner(INSTALLER);
-    return { install, register, check, logger };
+    return { install, register, check, logger, plugin };
 }
 
 const ledgerVersion = (): string | undefined => new LocalManifestSource(dir).read(VENDOR).entry?.version;
@@ -509,5 +509,62 @@ describe('[ADR-0168 D2] install-local lists the access adjustments an upgrade me
         const res = await install(makeC({ manifest: v2() }));
         expect(res.status).toBe(200);
         expect(res.payload.data).not.toHaveProperty('accessAdjustments');
+    });
+
+    /**
+     * [ruling 7877990623, S32 = B] The door records the plan's
+     * `vendor_added_set` findings in the package's ledger entry, and serves
+     * them read-only to the boot's access upgrade report under the name that
+     * report asks for (plugin-security's `ACCESS_UPGRADE_RECORD_SERVICE`; the
+     * replay itself is pinned in `access-upgrade-report.test.ts` and, wired, in
+     * `access-upgrade-report.wiring.test.ts`).
+     */
+    type UpgradeRecord = { vendorAddedSets(id: string): Array<{ position: string; set: string }> | undefined };
+    async function recordService(plugin: MarketplaceInstallLocalPlugin): Promise<UpgradeRecord> {
+        const registered: Record<string, unknown> = {};
+        await plugin.init({
+            registerService: (name: string, service: unknown) => { registered[name] = service; },
+            getService: (name: string) => { throw new Error(`no ${name}`); },
+            logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+        } as any);
+        expect(plugin.providesServices).toContain('marketplace.accessUpgradeRecord');
+        return registered['marketplace.accessUpgradeRecord'] as UpgradeRecord;
+    }
+    const recorded = () => new LocalManifestSource(dir).read(VENDOR).entry?.accessUpgradeVendorAddedSets;
+    /** Deep-frozen, so a write to a stored adjustment row would throw; the bytes are compared too. */
+    const frozen = <T>(value: T): T => {
+        if (value && typeof value === 'object') { Object.values(value).forEach(frozen); Object.freeze(value); }
+        return value;
+    };
+
+    it('S32: the upgrade records the plan\'s information line in the ledger entry, and the record answers it; the rows stay byte-identical', async () => {
+        const frozenPair = frozen(structuredClone(pair));
+        const rowsBefore = JSON.stringify(frozenPair);
+        const { install, plugin } = await mountV1({ ledger: [], customerSets: [], pair: frozenPair });
+        expect(recorded()).toBeUndefined(); // a fresh install has no previous version, so no such line
+        const res = await install(makeC({ manifest: v2() }));
+        expect(res.status).toBe(200);
+        const listed = (res.payload.data.accessAdjustments as Row[]).filter((f) => f.class === 'vendor_added_set');
+        expect(recorded()).toEqual(listed.map((f) => ({ position: f.name, set: f.set })));
+        expect(recorded()).toEqual([{ position: V1.position, set: 'acme_quote_user' }]);
+        const record = await recordService(plugin);
+        expect(record.vendorAddedSets(VENDOR)).toEqual([{ position: V1.position, set: 'acme_quote_user' }]);
+        // An app the door never installed (loaded from code) has no record.
+        expect(record.vendorAddedSets('com.acme.from_code')).toBeUndefined();
+        expect(JSON.stringify(frozenPair)).toBe(rowsBefore);
+    });
+
+    it('S32: the next upgrade replaces the line — with its own sets, or with none', async () => {
+        const { install, plugin } = await mountV1({ ledger: [], customerSets: [], pair });
+        expect((await install(makeC({ manifest: v2() }))).status).toBe(200);
+        expect(recorded()).toEqual([{ position: V1.position, set: 'acme_quote_user' }]);
+
+        const v3 = withAccess({ ...v2(), version: '3.0.0' }, 'private', 'acme_export_user');
+        expect((await install(makeC({ manifest: v3 }))).status).toBe(200);
+        expect(recorded()).toEqual([{ position: V1.position, set: 'acme_export_user' }]);
+
+        expect((await install(makeC({ manifest: { ...v3, version: '3.1.0' } }))).status).toBe(200);
+        expect(recorded()).toBeUndefined();
+        expect((await recordService(plugin)).vendorAddedSets(VENDOR)).toEqual([]);
     });
 });
