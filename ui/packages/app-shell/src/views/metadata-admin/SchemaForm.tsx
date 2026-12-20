@@ -3213,7 +3213,8 @@ function RepeaterField({
    * member declares, and each sub-field's `visibleWhen` evaluated against THIS
    * row's values. A derived sub-field takes its requirement from the row's
    * schema (a required key with no `default`). A sub-field the form enumerated
-   * keeps its own `required` / `helpText`. Neither draws a schema description
+   * keeps its own `required` / `helpText`; on a union row, one that declares no
+   * `required` takes its member's. Neither draws a schema description
    * as help ({@link NoSchemaHelpContext}): that is the spec's developer prose,
    * not author-facing help.
    */
@@ -3222,13 +3223,19 @@ function RepeaterField({
     const rowParent = { ...schema, items: rowItems } as JsonSchema;
     const rowProps = (rowItems.properties ?? {}) as Record<string, JsonSchema>;
     const rowRequired = Array.isArray(rowItems.required) ? (rowItems.required as string[]) : [];
+    const rowRequires = (f: string) => {
+      const node = rowProps[f];
+      return rowRequired.includes(f) && !(node && typeof node === 'object' && 'default' in node);
+    };
+    // A declared child of a UNION row that states no `required` of its own
+    // takes this row's member's (objectstack#41737): members may disagree on a
+    // key (a navigation separator's `id` is optional, every other member's is
+    // required), so no single declared value is true of every row.
     const listed: FormFieldSpec[] = fieldsDeclared
-      ? specs.filter((s) => !unionRows || s.field in rowProps)
-      : derivePropertyNames(rowItems).map((f) => {
-          const node = rowProps[f];
-          const required = rowRequired.includes(f) && !(node && typeof node === 'object' && 'default' in node);
-          return required ? { field: f, required: true } : { field: f };
-        });
+      ? specs
+          .filter((s) => !unionRows || s.field in rowProps)
+          .map((s) => (unionRows && s.required === undefined && rowRequires(s.field) ? { ...s, required: true } : s))
+      : derivePropertyNames(rowItems).map((f) => (rowRequires(f) ? { field: f, required: true } : { field: f }));
     // The discriminator decides every other input the row shows, so it is
     // drawn first rather than after the members' shared inputs.
     const own = disc
