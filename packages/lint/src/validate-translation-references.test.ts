@@ -1193,11 +1193,12 @@ describe('validateTranslationReferences — objectExtensions-injected surfaces (
 
   /**
    * ⛔ The fold reaches `fields.*`, `_validations.*` and the `_sections` of a
-   * `fieldGroups` arrangement, and no other rung, because
-   * `ObjectExtensionSchema` reaches no further: an author cannot contribute a
-   * view, a filter-preset tab or an action through an extension at all, and a
-   * section its `fieldGroups` does not declare is not one either, so a key
-   * for one is an orphan exactly as it was.
+   * `fieldGroups` arrangement or of a group a `place` entry adds (#40925),
+   * and no other rung, because `ObjectExtensionSchema` reaches no further: an
+   * author cannot contribute a view, a filter-preset tab or an action through
+   * an extension at all, and a section that neither its `fieldGroups` nor its
+   * `place` groups declare is not one either, so a key for one is an orphan
+   * exactly as it was.
    */
   it('folds no other rung — an extended object still reports its ghost view, section, tab and action', () => {
     const findings = validateTranslationReferences(
