@@ -52,7 +52,7 @@ import { SidebarProvider } from '@object-ui/components';
 import { toast } from 'sonner';
 import type { ServedPermissionSet, ServedPosition } from './positionsModel.js';
 import type { SuggestedBinding } from '../../../services/suggestedBindingsApi.js';
-import { positionsCopy } from './positionsCopy.js';
+import { fill, positionsCopy } from './positionsCopy.js';
 import { draftPublishDoor, type DraftPublishDoor } from '../../__tests__/draftPublishDoor-37440';
 
 const held = vi.hoisted(() => ({ canWrite: true, locale: 'zh-CN' }));
@@ -1174,8 +1174,8 @@ describe('[#42319] the adjustment banner separates the set names it lists', () =
 
   for (const locale of ['zh-CN', 'en-US']) {
     const copy = positionsCopy(locale);
-    const q = (set: string) => copy('adjust.quoted', { set });
-    const list = (...sets: string[]) => sets.map(q).join(copy('ops.sep'));
+    const q = (set: string) => fill(copy['adjust.quoted'], { set });
+    const list = (...sets: string[]) => sets.map(q).join(copy['ops.sep']);
 
     it(`two added and two removed sets are each listed with the list separator between them (${locale})`, async () => {
       held.locale = locale;
@@ -1183,8 +1183,8 @@ describe('[#42319] the adjustment banner separates the set names it lists', () =
       catalog.positions = adjusted(['crm_export', 'crm_reports'], ['crm_sales_user', 'crm_manager']);
       await mount('/sales_rep/sets');
       const banner = screen.getByTestId('position-adjust-banner');
-      expect(banner).toHaveTextContent(copy('adjust.bannerAdded', { sets: list('数据导出', '报表查看') }));
-      expect(banner).toHaveTextContent(copy('adjust.bannerRemoved', { sets: list('CRM 销售用户', 'CRM 经理') }));
+      expect(banner).toHaveTextContent(fill(copy['adjust.bannerAdded'], { sets: list('数据导出', '报表查看') }));
+      expect(banner).toHaveTextContent(fill(copy['adjust.bannerRemoved'], { sets: list('CRM 销售用户', 'CRM 经理') }));
       expect(banner.textContent).not.toContain(q('数据导出') + q('报表查看'));
       expect(banner.textContent).not.toContain(q('CRM 销售用户') + q('CRM 经理'));
     });
@@ -1195,8 +1195,8 @@ describe('[#42319] the adjustment banner separates the set names it lists', () =
       catalog.positions = adjusted(['crm_export'], []);
       await mount('/sales_rep/sets');
       const banner = screen.getByTestId('position-adjust-banner');
-      expect(banner).toHaveTextContent(copy('adjust.bannerAdded', { sets: q('数据导出') }));
-      expect(banner.textContent).not.toContain(q('数据导出') + copy('ops.sep'));
+      expect(banner).toHaveTextContent(fill(copy['adjust.bannerAdded'], { sets: q('数据导出') }));
+      expect(banner.textContent).not.toContain(q('数据导出') + copy['ops.sep']);
     });
   }
 });
