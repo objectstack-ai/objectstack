@@ -60,6 +60,11 @@ function matches(r: Record<string, any>, where: Record<string, unknown>): boolea
     for (const [k, v] of Object.entries(where)) {
         if (v === undefined) continue;
         if (k.startsWith('$')) throw new Error(`fake driver: unsupported operator ${k}`);
+        // `{ $in: [...] }`: the type spellings a single-item read asks for.
+        if (v !== null && typeof v === 'object' && Array.isArray((v as { $in?: unknown }).$in)) {
+            if (!(v as { $in: unknown[] }).$in.includes(r[k] ?? null)) return false;
+            continue;
+        }
         if ((r[k] ?? null) !== v) return false;
     }
     return true;
@@ -346,5 +351,90 @@ describe('a stored page row\'s detail entry converts beside the stored object ro
         expect(result.errors).toBe(0);
         expect(detailsOf(pages.get('bp_order_desk'))).toEqual([{ ...PROVEN, amountField: 'line_total' }, UNPROVEN]);
         expect(stored()).toEqual(before);
+    });
+});
+
+describe('a stored child read alone and saved before the stored pass (#42392)', () => {
+    beforeEach(() => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    /** What Studio's object editor sends: the `/meta` item read, edited, PUT back whole. */
+    const studioEdit = async (protocol: ObjectStackProtocolImplementation, name: string, mode?: 'draft') => {
+        const read: any = await protocol.getMetaItem({ type: 'object', name });
+        const item = { ...read.item, label: `${read.item.label} (edited)`, sharingModel: 'private' };
+        return protocol.saveMetaItem({ type: 'object', name, item, ...(mode ? { mode } : {}) });
+    };
+    const refusalOf = async (attempt: Promise<unknown>) => attempt.then(() => undefined, (e: any) => e);
+
+    it('the save is refused 409 with the row unchanged, and the pass then places the value on the parent\'s group', async () => {
+        const { engine, stored } = makeEngine([
+            { name: 'bp_order_line', body: CHILD_BODY, packageId: null },
+            { name: 'bp_order', body: parentBody([LINES]), packageId: null },
+        ]);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        const before = stored();
+
+        // The read alone drops the keys; the save built from it is refused.
+        const read: any = await protocol.getMetaItem({ type: 'object', name: 'bp_order_line' });
+        expect(read.item.fields.order).not.toHaveProperty('inlineAmountField');
+        const err = await refusalOf(studioEdit(protocol, 'bp_order_line'));
+        expect(err?.code).toBe('RESOURCE_CONFLICT');
+        expect(err?.status).toBe(409);
+        expect(err?.details?.paths).toEqual([
+            'fields.order.inlineEdit',
+            'fields.order.inlineColumns',
+            'fields.order.inlineAmountField',
+        ]);
+        expect(stored()).toEqual(before);
+
+        const applied = await protocol.migrateStoredMetadata({ apply: true });
+        expect(applied.failed).toBe(0);
+        expect(stored().get('bp_order').fieldGroups[0]).toEqual({ ...LINES, ...MOVED });
+
+        // The other way: once the pass has run, the same edit saves, and the parent keeps the value.
+        await studioEdit(protocol, 'bp_order_line');
+        expect(stored().get('bp_order_line').label).toBe('Order Line (edited)');
+        expect(stored().get('bp_order').fieldGroups[0]).toEqual({ ...LINES, ...MOVED });
+    });
+
+    it('a draft save is judged with the active row it replaces on publish', async () => {
+        const { engine, stored } = makeEngine([
+            { name: 'bp_order_line', body: CHILD_BODY, packageId: null },
+            { name: 'bp_order', body: parentBody([LINES]), packageId: null },
+        ]);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        const err = await refusalOf(studioEdit(protocol, 'bp_order_line', 'draft'));
+        expect(err?.code).toBe('RESOURCE_CONFLICT');
+        expect(err?.details?.state).toBe('active');
+        expect([...stored().keys()]).toEqual(['bp_order_line', 'bp_order']);
+    });
+
+    it('a page beside the child keeps the column the child declared: the pass writes it after the refused save', async () => {
+        const LINE_CHILD = {
+            name: 'bp_order_line',
+            label: 'Order Line',
+            fields: {
+                line_total: { type: 'currency', label: 'Line Total' },
+                amount: { type: 'currency', label: 'Amount' },
+                order: { type: 'master_detail', label: 'Order', reference: 'bp_order', inlineAmountField: 'line_total' },
+            },
+        };
+        const ENTRY = { childObject: 'bp_order_line', totalField: 'total_amount' };
+        const DESK = {
+            name: 'bp_order_desk',
+            label: 'Order Desk',
+            type: 'app',
+            regions: [{ name: 'main', components: [{ type: 'object-master-detail-form', properties: { objectName: 'bp_order', details: [ENTRY] } }] }],
+        };
+        const { engine, stored } = makeEngine([
+            { name: 'bp_order_line', body: LINE_CHILD, packageId: null },
+            { name: 'bp_order_desk', body: DESK, packageId: null, type: 'page' },
+        ]);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        expect((await refusalOf(studioEdit(protocol, 'bp_order_line')))?.code).toBe('RESOURCE_CONFLICT');
+        await protocol.migrateStoredMetadata({ apply: true });
+        expect(stored().get('bp_order_desk').regions[0].components[0].properties.details).toEqual([{ ...ENTRY, amountField: 'line_total' }]);
     });
 });

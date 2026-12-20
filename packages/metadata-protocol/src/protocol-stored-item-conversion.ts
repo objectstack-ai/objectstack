@@ -37,7 +37,7 @@
  * surface does not move.
  */
 
-import { applyConversionsToStoredItem, type ConversionNotice, type ConversionTodoNotice } from '@objectstack/spec';
+import { applyConversionsToStoredItem, storedBatchConversionIds, type ConversionNotice, type ConversionTodoNotice } from '@objectstack/spec';
 import { pluralToSingular } from '@objectstack/spec/shared';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import { withDeclaredPageTypeDefault } from './protocol.js';
@@ -72,8 +72,18 @@ export function convertStoredItem(
         this.storedConversionWarned.add(key);
         console.warn(
             `[Protocol] stored ${singular}/${String(name ?? '<unnamed>')} carries a pre-protocol shape; ` +
-            `${n.message} The row itself is unchanged — re-save it (Studio edit → save, or run ` +
-            `"os migrate meta --stored --apply") to persist the canonical shape.`,
+            `${n.message} ` +
+            // [#42392] A batch entry's notice on a row read alone: the value
+            // belongs on another row, which only the whole pass holds, so a
+            // re-save of this row persists the loss; the save door refuses
+            // one on an object row until the pass has run.
+            (storedBatchConversionIds().includes(n.conversionId)
+                ? `The row itself is unchanged, and this read holds no other row to place the value on. Run ` +
+                  `"os migrate meta --stored --apply" over every type (no --type) before any edit of this ` +
+                  `row: the pass reads the rows together and places it. A save of this row alone would drop it, ` +
+                  `so the save door refuses an object save over such a row until the pass has run.`
+                : `The row itself is unchanged — re-save it (Studio edit → save, or run ` +
+                  `"os migrate meta --stored --apply") to persist the canonical shape.`),
         );
     }).item;
     return withDeclaredPageTypeDefault(singular, converted);

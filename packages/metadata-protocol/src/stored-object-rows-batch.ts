@@ -43,6 +43,7 @@
  */
 
 import {
+  applyConversionsToStoredItem,
   applyConversionsToStoredItems,
   storedBatchConversionIds,
   type ConversionNotice,
@@ -218,9 +219,9 @@ export function servedFromStoredBatch<R extends StoredRowLike>(
           // The child's one-row delete itself: #42392.
           ? `The row itself is unchanged, and the column is read off the stored object rows beside it: run `
             + `"os migrate meta --stored --apply" to persist it. A Studio edit reads the page alone, without the `
-            + `object rows, so it cannot name the column for you. Run the whole pass, pages included, before any `
-            + `edit of the child object: a Studio save of the child, or the pass's own object rewrite `
-            + `("--type object" alone), can drop the key the column is read from.`
+            + `object rows, so it cannot name the column for you. Run the whole pass, pages included (no --type), `
+            + `before any edit of the child object: the save door refuses a save of the child until then, and the `
+            + `pass's own object rewrite ("--type object" alone) drops the key the column is read from.`
           // Any other notice of the row converts alone too: the one-row read's remedy (`convertStoredItem`).
           : `The row itself is unchanged — re-save it (Studio edit → save, or run `
             + `"os migrate meta --stored --apply") to persist the canonical shape.`),
@@ -238,9 +239,10 @@ export function servedFromStoredBatch<R extends StoredRowLike>(
           + `a save reads it alone, without the object rows, so it drops the string instead of moving it.`
         : `[Protocol] stored object/${String(row.name ?? '<unnamed>')} carries a pre-protocol shape; `
           + `${n.message} The row itself is unchanged, and this move spans two rows (the child that gives the value `
-          + `and the parent that receives it): run "os migrate meta --stored --apply" to persist it on both. Do not `
-          + `re-save either row in Studio first: Studio reads one row at a time, so a save of the child drops the `
-          + `value before the parent holds it, and a save of the parent does not carry it.`,
+          + `and the parent that receives it): run "os migrate meta --stored --apply" over every type (no --type) `
+          + `to persist it on both. Do not edit either row in Studio first: Studio reads one row at a time, so the `
+          + `save door refuses a save of the child until the pass has run, and a save of the parent does not carry `
+          + `the value.`,
     );
   }
   return entry.item;
@@ -265,4 +267,76 @@ export function withStoredBatch<R extends StoredRowLike>(
     ? alone.todos
     : [...alone.todos.filter((t) => !batchIds.has(t.conversionId)), ...entry.todos];
   return { item: entry.item, notices: [...entry.notices], todos };
+}
+
+/** A field type whose value names another object: the kind a batch entry moves keys off. */
+const RELATIONSHIP_TYPES: ReadonlySet<unknown> = new Set(['lookup', 'master_detail']);
+
+/** A one-row notice about a key of a field of the row itself: `objects[0].fields.FIELD.KEY`. */
+const OWN_FIELD_KEY = /^objects\[0\]\.fields\.([^.]+)\.([^.]+)$/;
+
+/**
+ * The keys of a stored object row that only the stored pass can place, as
+ * `fields.FIELD.KEY` paths; empty when there are none (#42392).
+ *
+ * A batch entry ({@link storedBatchConversionIds}) moves a key off a child's
+ * relationship field onto ANOTHER row (the parent's placing field group, the
+ * parent's related-list title), and a stored master-detail page reads the
+ * child FK's `inlineAmountField` for the column it summed. A read of the row
+ * alone (`convertStoredItem`, the `/meta` item read Studio's object editor
+ * saves from) has no other row, so the same entries delete those keys. A save
+ * built from that read stores the row without them, and the pass that runs
+ * after it has nothing left to move: the parent's group loses the grid and its
+ * total, and a page beside the child is converted to sum another column.
+ *
+ * Read off the one-row seam itself, so the list follows the entries: each
+ * notice of a batch entry about a key of the row's own relationship field.
+ * A field whose `reference` is the row itself is left out, since the one-row
+ * read holds the parent then and converts it as the batch does.
+ */
+export function storedKeysAwaitingBatchPass(body: unknown): string[] {
+  if (body == null || typeof body !== 'object' || Array.isArray(body)) return [];
+  const own = body as { name?: unknown; fields?: unknown };
+  const fields = own.fields;
+  if (fields == null || typeof fields !== 'object' || Array.isArray(fields)) return [];
+  const batchIds = new Set(storedBatchConversionIds());
+  const out: string[] = [];
+  applyConversionsToStoredItem('object', body, {
+    onNotice: (notice) => {
+      if (!batchIds.has(notice.conversionId)) return;
+      const match = OWN_FIELD_KEY.exec(notice.path);
+      if (!match) return;
+      const def = (fields as Record<string, unknown>)[match[1]] as { type?: unknown; reference?: unknown } | undefined;
+      if (!def || !RELATIONSHIP_TYPES.has(def.type) || typeof def.reference !== 'string') return;
+      if (def.reference === own.name) return;
+      const path = `fields.${match[1]}.${match[2]}`;
+      if (!out.includes(path)) out.push(path);
+    },
+  });
+  return out;
+}
+
+/**
+ * The save door's refusal of a write over a stored object row that still
+ * carries {@link storedKeysAwaitingBatchPass} (#42392): `RESOURCE_CONFLICT`,
+ * 409, a refusal from the stored state rather than from the body, which is
+ * canonical. It names the keys and the one remedy, the whole stored pass; the
+ * same save then succeeds.
+ */
+export function storedBatchPassPendingRefusal(
+  name: string,
+  state: 'active' | 'draft',
+  paths: readonly string[],
+): Error & { code: string; status: number; details: { paths: readonly string[]; state: string } } {
+  const err = new Error(
+    `object/${name} cannot be saved yet: its stored ${state} row still carries ${paths.join(', ')}, which the `
+    + `stored-metadata pass places on the parent object (its placing field group or its related list) and `
+    + `which a stored master-detail page reads its summed column from. A save writes this row alone, so it `
+    + `would drop them before they are placed, and the pass would find nothing to move. Run `
+    + `"os migrate meta --stored --apply" over every type (no --type) first, then save again.`,
+  ) as Error & { code: string; status: number; details: { paths: readonly string[]; state: string } };
+  err.code = 'RESOURCE_CONFLICT';
+  err.status = 409;
+  err.details = { paths: [...paths], state };
+  return err;
 }

@@ -86,3 +86,26 @@ describe('[#29596] a stored conversion notice names the item by its identity', (
         expect(subjects()).toEqual(['object/<unnamed>']);
     });
 });
+
+describe('[#42392] a one-row read of a stored child names the whole stored pass as its remedy', () => {
+    /** The warn line of each conversion notice, in order. */
+    const lines = () => warn.mock.calls.map((c) => String(c[0])).filter((line) => line.includes('carries a pre-protocol shape'));
+
+    it('a batch entry\'s notice says to run the pass over every type first, never to re-save the row', () => {
+        convertStoredItem.call(host(), 'object', {
+            name: 'crm_invoice_line',
+            fields: { invoice: { type: 'master_detail', reference: 'crm_invoice', inlineAmountField: 'amount' } },
+        });
+        const [line] = lines();
+        expect(line).toContain("conversion 'field-inline-grid-keys-to-placing-group'");
+        expect(line).toContain('"os migrate meta --stored --apply" over every type (no --type) before any edit of this row');
+        expect(line).not.toContain('re-save it');
+    });
+
+    it('CONTROL — any other notice keeps the one-row remedy', () => {
+        convertStoredItem.call(host(), 'object', { name: 'shift', fields: { opens_at: { type: 'time', defaultValue: '12:00Z' } } });
+        const [line] = lines();
+        expect(line).toContain('re-save it (Studio edit → save');
+        expect(line).not.toContain('over every type');
+    });
+});
