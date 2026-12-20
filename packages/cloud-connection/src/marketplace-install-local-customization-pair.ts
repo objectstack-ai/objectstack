@@ -434,7 +434,9 @@ export function pairVersionGaps(body: Record<string, unknown>, app: PairInstalle
 /**
  * The two sentences a version gap is said in, the catalog's English record
  * (`@objectstack/plugin-security`, `translations/upgrade-report-topics.ts`,
- * every locale there under the same ids; a test here pins the two equal).
+ * every locale there under the same ids). This package does not depend on
+ * that one at run time, so the English is held here too: each package pins the
+ * same text, and an edit of one is an edit of both.
  */
 export const PAIR_VERSION_GAP_MESSAGES = {
     securityPairInstallVersionGapNewer:

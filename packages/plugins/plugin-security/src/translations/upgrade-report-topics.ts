@@ -29,8 +29,9 @@
  * paired customization package adds to a refusal of an adjustment naming
  * content the app installed here lacks (`securityPairInstallVersionGap*`):
  * the door answers the English record, which `@objectstack/cloud-connection`
- * holds as `PAIR_VERSION_GAP_MESSAGES` (a test there pins the two equal), and
- * names the catalog key beside it for every other locale.
+ * holds as `PAIR_VERSION_GAP_MESSAGES` (each package pins the same English;
+ * nothing reads one against the other), and names the catalog key and holes
+ * beside it for every other locale.
  *
  * HAND-AUTHORED. The English record is the one source: each descriptor's
  * fallback IS its entry here, so the catalog and the fallback cannot drift.

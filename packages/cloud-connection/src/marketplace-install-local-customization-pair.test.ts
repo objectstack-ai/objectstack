@@ -17,10 +17,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
-    PAIR_VERSION_GAP_MESSAGES,
     pairVersionGapNotice,
     pairVersionGaps,
     planCustomizationPairInstall,
@@ -278,24 +275,4 @@ describe('pairVersionGaps / pairVersionGapNotice — what the installed app lack
         expect(pairVersionGapNotice([], '4.0.0')).toBeUndefined();
     });
 
-    // The door answers the English record it holds; the catalog of
-    // `@objectstack/plugin-security` holds every locale under the same ids.
-    // Read from that package's SOURCE, the file the bundle is built from.
-    it('the English sentences are the security catalog\'s, and all eleven locales carry both ids with the same holes', async () => {
-        const here = dirname(fileURLToPath(import.meta.url));
-        const catalogPath = resolve(here, '../../plugins/plugin-security/src/translations/upgrade-report-topics.ts');
-        const catalog = await import(pathToFileURL(catalogPath).href) as Record<string, Record<string, string>>;
-        const locales = Object.keys(catalog).filter((k) => k.endsWith('UpgradeReportTopicMessages'));
-        expect(locales).toHaveLength(11);
-        const holes = (text: string) => [...text.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]).sort();
-        for (const [id, english] of Object.entries(PAIR_VERSION_GAP_MESSAGES)) {
-            expect(catalog.enUpgradeReportTopicMessages![id], id).toBe(english);
-            for (const locale of locales) {
-                const text = catalog[locale]![id];
-                expect(typeof text, `${locale} ${id}`).toBe('string');
-                expect(holes(text!), `${locale} ${id}`).toEqual(holes(english));
-                if (locale !== 'enUpgradeReportTopicMessages') expect(text, `${locale} ${id}`).not.toBe(english);
-            }
-        }
-    });
 });

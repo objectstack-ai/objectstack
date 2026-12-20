@@ -77,3 +77,38 @@ describe('the upgrade reports\' notification topics', () => {
     });
   }
 });
+
+// [S43, ruling A] The two sentences the pair install door of
+// `@objectstack/cloud-connection` adds to a refusal of an adjustment naming
+// content the installed app lacks. The door answers English and names the
+// key and holes (`details.versionGap`); a reader renders them in its locale
+// through the i18n service this bundle is loaded into.
+describe('the pair install version-gap sentences', () => {
+  const NEWER = 'messages.securityPairInstallVersionGapNewer';
+  const MISSING = 'messages.securityPairInstallVersionGapMissing';
+  const params = { madeOn: '4.1.0', installed: '4.0.0', missing: "'crm_forecast_user'" };
+
+  it('the English record is the sentence the door answers', () => {
+    expect(enUpgradeReportTopicMessages.securityPairInstallVersionGapNewer).toBe(
+      'This customization was made on version {{madeOn}} of the app; version {{installed}} is installed here and '
+        + 'does not have {{missing}}. Upgrade the app first, to {{madeOn}} or later.');
+    expect(enUpgradeReportTopicMessages.securityPairInstallVersionGapMissing).toBe(
+      'The app version installed here ({{installed}}) does not have {{missing}}, which this customization points at. '
+        + 'Upgrade the app first, to a version that has it.');
+  });
+
+  for (const locale of LOCALES) {
+    it(`renders in ${locale} with every hole filled`, () => {
+      const i18n = loadedI18n();
+      for (const key of [NEWER, MISSING]) {
+        const text = i18n.t(key, locale, params);
+        expect(text, `${locale} ${key}`).not.toBe(key);
+        expect(text).not.toMatch(/\{\{/);
+        expect(text).toContain('4.0.0');
+        expect(text).toContain("'crm_forecast_user'");
+        if (key === NEWER) expect(text).toContain('4.1.0');
+        if (locale !== 'en') expect(text).not.toBe(i18n.t(key, 'en', params));
+      }
+    });
+  }
+});
