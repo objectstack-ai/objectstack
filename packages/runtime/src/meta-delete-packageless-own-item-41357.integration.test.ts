@@ -369,7 +369,8 @@ describe('CONTROL: a flow delete naming no package answers as before', () => {
  *    row, as before;
  *  - crm's own customization of X (a row bound to crm) and the
  *    environment's overlay of X (a package-unbound row) are no second
- *    holder: the read naming no package serves it.
+ *    holder: the read naming no package serves it, and the delete naming
+ *    no package removes it.
  */
 const OVERLAY_TYPES: readonly string[] = REGISTRY
   .filter((entry) => entry.allowEnvironmentOverlay === true && (PACKAGE_SCOPED_TYPES as readonly string[]).includes(entry.type))
@@ -457,7 +458,7 @@ describe('[#42012] CONTROL: an overlay-type delete naming no package where hr al
   }
 });
 
-describe('[#42012] CONTROL: crm\'s customization and the environment\'s overlay of a shipped overlay-type item are no second holder', () => {
+describe('[#42012] CONTROL: crm\'s customization and the environment\'s overlay of a shipped overlay-type item are no second holder: the bare read serves it and the bare delete removes it', () => {
   for (const type of OVERLAY_TYPES) {
     for (const [kernel, environmentId] of KERNELS) {
       for (const [row, packageId] of [['crm\'s customization (bound to crm)', CRM], ['the environment\'s overlay (package-unbound)', undefined]] as const) {
@@ -468,6 +469,16 @@ describe('[#42012] CONTROL: crm\'s customization and the environment\'s overlay 
           await (p.protocol as any).saveMetaItem({ type, name: X, item: overlayBodyOf(type, 'customized'), ...(packageId ? { packageId } : {}) });
 
           expect(await settleRead((p.protocol as any).getMetaItem({ type, name: X }))).toMatchObject({ label: 'customized' });
+        }, 60_000);
+        it(`${type} · ${kernel} · ${row}: the delete naming no package removes it (success, reset), the row gone`, async () => {
+          const p = await boot(newDir(), { protocolEnvironmentId: environmentId });
+          await p.protocol.installPackage({ manifest: { id: CRM, name: 'crm', version: '1.0.0', type: 'app', namespace: 'crm' } } as any);
+          p.engine.registry.registerItem(type as any, overlayBodyOf(type, 'Shipped by crm') as any, 'name' as any, CRM);
+          await (p.protocol as any).saveMetaItem({ type, name: X, item: overlayBodyOf(type, 'customized'), ...(packageId ? { packageId } : {}) });
+          expect(await p.metadataRows({ name: X }), 'precondition: the customization row is stored').toHaveLength(1);
+
+          expect(await settle((p.protocol as any).deleteMetaItem({ type, name: X }))).toEqual({ success: true, reset: true });
+          expect(await p.metadataRows({ name: X })).toEqual([]);
         }, 60_000);
       }
     }

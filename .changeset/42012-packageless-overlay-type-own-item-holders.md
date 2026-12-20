@@ -1,5 +1,6 @@
 ---
 '@objectstack/metadata-protocol': minor
+'@objectstack/spec': patch
 ---
 
 fix(metadata-protocol)!: a dashboard, report or email_template read or delete naming no package is refused beside another package's own item, whatever the registration order
