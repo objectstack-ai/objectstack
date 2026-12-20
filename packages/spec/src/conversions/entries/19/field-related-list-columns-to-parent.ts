@@ -33,7 +33,10 @@ import { findPlacingGroup, groupAt, groupPath, namesList, withGroupAt } from './
  *    extension adds to another package's child brings (that child registers
  *    first), in extension order, then the children of `objects[]`, each
  *    child's relationship fields in field order. A child the stack does not
- *    carry is not known here; its list stays at `'*'`. Two tabs CAN move,
+ *    carry is not known here; its list stays at `'*'`, after the lists named
+ *    ahead, even where its package registers first, and the children the
+ *    stack's extensions reach are taken in extension order, which need not be
+ *    the order their packages register in. Other packages' tabs CAN move,
  *    and the notice names each: a list placement another package writes on
  *    the parent with no anchor stands right before `'*'`, so after the lists
  *    named here; and a parent this pass turns from undeclared to declared
@@ -53,7 +56,9 @@ import { findPlacingGroup, groupAt, groupPath, namesList, withGroupAt } from './
  *    parent naming the list, else its first extension, which is added when
  *    the stack has none; a bare placement naming several lists of the child
  *    is split as above), and onto a group any extension of the parent places
- *    for the list as its `tableColumns`. A placement's columns apply where
+ *    for the list as its `tableColumns`. A new placement has no anchor, so
+ *    it stands at the end of the parent's named tabs, ahead of the other
+ *    packages' lists no entry names. A placement's columns apply where
  *    the parent declares `relatedLists` and no entry there only covers the
  *    list (the bare child for `child.field`, or a relationship of the child
  *    for the bare child: that entry keeps its own display); where it declares
@@ -423,7 +428,8 @@ function moveToPlacement(
     const ext = (next.objectExtensions as unknown[])[extIndex] as Dict;
     next = withOwner(next, 'objectExtensions', extIndex, { ...ext, place });
   };
-  const caveat = `applied where '${parent}' declares relatedLists, unless an entry there only covers the list `
+  const caveat = `with no anchor it stands at the end of the named tabs of '${parent}', ahead of other packages' lists no `
+    + `entry names; its columns are applied where '${parent}' declares relatedLists, unless an entry there only covers the list `
     + `(the bare child for '${id}', or a relationship of the child for the bare child), which keeps its own display `
     + `and leaves these columns unapplied; where '${parent}' declares none, its tab draws the child's derived columns`;
   // The first list placement naming the list, across every extension of the parent this stack carries.

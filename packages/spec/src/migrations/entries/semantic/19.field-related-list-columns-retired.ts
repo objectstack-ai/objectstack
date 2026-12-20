@@ -26,8 +26,11 @@ export const entry: SemanticMigration = {
     + 'child for `child.field`, or a relationship of the child for the bare child) that entry keeps its own display '
     + 'and the placement\'s columns stay unapplied; two tabs can move: a list placement another package writes with '
     + 'no anchor stands right before `\'*\'`, so after the lists this pass names there, and a parent this pass turns '
-    + 'from undeclared to declared starts applying the list placements other packages write on it; a list of another package\'s child that this stack does not '
-    + 'carry keeps its place at `\'*\'`; and a stored row read alone, whose parent is not beside it, has its columns '
+    + 'from undeclared to declared starts applying the list placements other packages write on it; the '
+    + 'registration order is the stack\'s view, so a list of another package\'s child that this stack does not carry '
+    + 'stays at `\'*\'`, after the lists named ahead of it, even where its package registers first, and the lists '
+    + 'this stack\'s extensions add to other packages\' children are taken in extension order; a new list placement '
+    + 'with no anchor stands at the end of the named tabs, ahead of the other packages\' lists no entry names; and a stored row read alone, whose parent is not beside it, has its columns '
     + 'deleted with a notice. Code that builds object definitions must stop emitting the key.',
   acceptanceCriteria: 'No field carries `relatedListColumns`, and the parse refuses it with its prescription. Every '
     + 'related list and placed table that drew the FK\'s columns draws the same columns, with every list the stack '
