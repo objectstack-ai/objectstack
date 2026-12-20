@@ -45,7 +45,9 @@ import { findPlacingGroup, groupAt, groupPath, namesList, withGroupAt } from './
  *    child's derived columns, which the notice says (the D3 entry carries
  *    that residue). At rest (a stored row read alone, a built artifact) the
  *    columns are deleted with a notice naming what to write: the one-row seam
- *    cannot add an extension row.
+ *    cannot add an extension row. Stored object rows read together convert
+ *    as one batch (`STORED_BATCH_CONVERSIONS`), so a stored child's columns
+ *    land on the stored parent row by the rules above.
  *  - On a field that is not a `lookup` / `master_detail`, an audit
  *    relationship (`created_by`, `updated_by`, `owner_id`) or one that
  *    declares `relatedList: false`, no list is derived: deleted.

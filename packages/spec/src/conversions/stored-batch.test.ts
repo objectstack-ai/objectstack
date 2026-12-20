@@ -122,7 +122,7 @@ describe('the batch entries run AFTER the rest of the chain', () => {
   // after a batch entry reads or writes the keys it moves.
   it('no entry after a batch entry touches the moved keys', () => {
     // The batch set is one unit: its own entries run in registry order among themselves.
-    const keys = /fieldGroups|inlineEdit|inlineColumns|inlineAmountField|formColumns|amountField|relatedListTitle|inlineTitle|relatedLists|_relatedLists|_sections|totalField|details|childObject|relationshipField|object-master-detail-form/;
+    const keys = /relatedListColumns|tableColumns|highlightFields|fieldGroups|inlineEdit|inlineColumns|inlineAmountField|formColumns|amountField|relatedListTitle|inlineTitle|relatedLists|_relatedLists|_sections|totalField|details|childObject|relationshipField|object-master-detail-form/;
     const batch = new Set(storedBatchConversionIds());
     for (const id of batch) {
       const at = ALL_CONVERSIONS.findIndex((c) => c.id === id);
@@ -187,6 +187,52 @@ describe('applyConversionsToStoredItems — the layout titles (#41414 PR 2b)', (
     expect(applyConversionsToStoredItems('translation', [bundle])).toEqual([
       { 'zh-CN': { objects: { sb_order_line: { fields: { order: { label: '订单' } } } } } },
     ]);
+  });
+});
+
+describe('applyConversionsToStoredItems — the related list columns (#41415)', () => {
+  const columnsFk = { type: 'master_detail', reference: 'sb_order', relatedListColumns: ['qty', 'name'] };
+  const columnsChild = (fk: Record<string, unknown> = columnsFk) => child({ order: JSON.parse(JSON.stringify(fk)) });
+  const bareParent = () => ({ name: 'sb_order', label: 'Order', fields: { name: { type: 'text', label: 'Name' } } });
+
+  it('a stored child row\'s columns land on the stored parent row\'s relatedLists entry, child first or parent first', () => {
+    for (const order of [[0, 1], [1, 0]] as const) {
+      const rows = [bareParent(), columnsChild()];
+      const { out, notices } = run(order.map((i) => rows[i]));
+      const parentOut = out[order.indexOf(0)] as any;
+      const childOut = out[order.indexOf(1)] as any;
+      // No entry named the list: it is written with '*' after it, so no tab moves.
+      expect(parentOut.relatedLists).toEqual([{ list: 'sb_order_line', columns: ['qty', 'name'] }, '*']);
+      expect(childOut.fields.order).toEqual({ type: 'master_detail', reference: 'sb_order' });
+      // The move is reported to both rows.
+      const moves = notices.filter((n) => n.notice.conversionId === 'field-related-list-columns-to-parent');
+      expect(moves).toHaveLength(1);
+      expect([...moves[0].indexes].sort()).toEqual([0, 1]);
+    }
+  });
+
+  it('a list the parent row gives no tab, placed by a group: the group\'s tableColumns', () => {
+    const p = { ...parent([placing]), relatedLists: ['sb_note'] };
+    const { out } = run([p, columnsChild()]);
+    expect((out[0] as any).relatedLists).toEqual(['sb_note']);
+    expect((out[0] as any).fieldGroups[0]).toEqual({ ...placing, tableColumns: ['qty', 'name'] });
+    expect((out[1] as any).fields.order).toEqual({ type: 'master_detail', reference: 'sb_order' });
+  });
+
+  it('runs before the title move, which labels the entry it wrote', () => {
+    const { out } = run([bareParent(), columnsChild({ ...columnsFk, relatedListTitle: 'Order Lines' })]);
+    expect((out[0] as any).relatedLists).toEqual([
+      { list: 'sb_order_line', columns: ['qty', 'name'], label: 'Order Lines' },
+      '*',
+    ]);
+    expect((out[1] as any).fields.order).toEqual({ type: 'master_detail', reference: 'sb_order' });
+  });
+
+  it('parent not in the batch: the columns are deleted with a notice (the one-row answer)', () => {
+    const { out, notices } = run([columnsChild()]);
+    expect(out).toEqual([applyConversionsToStoredItem('object', columnsChild())]);
+    expect((out[0] as any).fields.order).toEqual({ type: 'master_detail', reference: 'sb_order' });
+    expect(notices.map((n) => n.notice.to).join('\n')).toContain("the parent 'sb_order' is not in this row");
   });
 });
 
