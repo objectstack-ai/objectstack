@@ -116,6 +116,7 @@ import {
   calendarDayOf,
   exceptionDayOf,
   isWorkingTime,
+  formatValue,
   parseWorkPeriods,
   workingDaysBetween,
 } from '@objectstack/formula';
@@ -311,6 +312,26 @@ function hasOwn(row: Row, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(row, key);
 }
 
+/**
+ * A calendar day as the writer reads dates: the template engine's `date:medium`
+ * formatter, the one validation-rule refusals and mail render with, in the hook session's
+ * locale (the request's `Accept-Language`, else the `localization` settings).
+ * A writer that states no locale (a seed, an import, a bare API call) keeps
+ * the ISO day. The day goes in as a host-local midnight: the formatter prints
+ * in the host's zone, and a UTC midnight prints as the day before west of UTC.
+ */
+function readerDay(day: string, ctx: any): string {
+  const locale = ctx?.session?.locale;
+  if (typeof locale !== 'string' || locale.length === 0) return day;
+  const [year, month, date] = day.split('-').map(Number);
+  try {
+    return formatValue('date', new Date(year!, month! - 1, date!), 'medium', { locale }) || day;
+  } catch {
+    // A tag the host's Intl cannot read: the ISO day, never a lost refusal.
+    return day;
+  }
+}
+
 /** One period column's refusal, or none (ADR-0157 D7, D10). */
 function periodsRefusal(field: string, value: unknown): FieldRefusal | undefined {
   const parsed = parseWorkPeriods(value);
@@ -371,7 +392,7 @@ async function judgeCalendar(
       problems.push({
         field: 'maintained_through',
         code: 'invalid_value',
-        message: `maintained_through (${through}) is before maintained_from (${from}).`,
+        message: `maintained_through (${readerDay(through, ctx)}) is before maintained_from (${readerDay(from, ctx)}).`,
         value: through,
       });
     }
