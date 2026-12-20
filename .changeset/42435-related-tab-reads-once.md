@@ -5,7 +5,7 @@
 
 fix(record page): a record page that opens on a related tab reads that list once
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 Opening a record whose page shows a related tab read the tab's list twice: the page's follow-up request asked it at a compact card's three rows, and the tab then read its own first 50 rows beside it. The follow-up now asks the list the page opens as a tab at the tab's window, and the tab draws its first rows from that answer, so each open sends one request fewer and the tab no longer competes with the follow-up on a slow link.
