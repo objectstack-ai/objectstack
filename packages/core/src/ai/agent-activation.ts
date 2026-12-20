@@ -50,7 +50,7 @@
  * off when ANY row of the name is off. That is exact while one package holds
  * the name, and the conservative answer when two do; a consult point that
  * knows the agent's package passes it.
- */
+ *
  * ## The platform's own agents have no switch
  *
  * `ask` and `build` (ADR-0063 §1), and the retired spellings that resolve to
