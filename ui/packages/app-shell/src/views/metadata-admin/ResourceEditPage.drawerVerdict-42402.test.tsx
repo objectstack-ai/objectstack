@@ -14,7 +14,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 const drawerProps = vi.hoisted(() => ({ all: [] as Array<Record<string, unknown>> }));
@@ -103,9 +103,12 @@ describe('the page hands its write verdict to the related-item drawer (objectsta
     expect(reason).toContain('Shipped by com.example.base.');
   });
 
-  it('control: a document this page can write reaches the drawer writable', async () => {
-    await mount({ editable: true, lock: 'none' });
-    await waitFor(() => expect(drawerProps.all.at(-1)?.parentReadOnly).toBe(false));
+  it('control: a lock that still lets this page write reaches the drawer writable', async () => {
+    // `no-delete` draws the lock banner, which also says the layered read has
+    // landed, and leaves the document editable.
+    await mount({ editable: true, deletable: false, lock: 'no-delete' });
+    await screen.findByTestId('lock-banner-title');
+    expect(drawerProps.all.at(-1)?.parentReadOnly).toBe(false);
     expect(drawerProps.all.at(-1)!.parentReadOnlyReason).toBeUndefined();
   });
 });
