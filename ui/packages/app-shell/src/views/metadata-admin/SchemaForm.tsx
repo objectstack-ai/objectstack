@@ -1015,7 +1015,13 @@ export function resolveFieldFace({
     return { kind: 'scalar', effective: { ...effective, type: 'string' }, numberLiteral };
   }
   const effectiveType = effective?.type as string | undefined;
-  const hasOptions = Array.isArray(fieldSpec?.options) && fieldSpec.options.length > 0;
+  // Declared options name scalar values. On a union whose stored value is the
+  // OBJECT arm (`ListColumn.summary`: a function name or `{ type, field }`),
+  // they do not apply: that value keeps its nested form (step 4), never a
+  // picker that cannot show it and would overwrite it with a bare string.
+  const objectArmValue =
+    value != null && typeof value === 'object' && !Array.isArray(value) && isObjectForm(effective);
+  const hasOptions = Array.isArray(fieldSpec?.options) && fieldSpec.options.length > 0 && !objectArmValue;
   const hasEnum = Array.isArray(effective?.enum) && (effective.enum as unknown[]).length > 0;
   if (
     hasOptions ||
@@ -2183,6 +2189,13 @@ function FieldRow({
   // issue is drawn here — exact ones as their message, deeper ones (below a
   // repeater, a record map, a code widget, or a key the nested form does not
   // render) led by the trail of the rest of the path.
+  //
+  // A composite face descends the same way: its sub-rows are mounted inline,
+  // one per {@link compositeSubFields} entry, so an issue whose next segment
+  // names one is drawn on that sub-row as its message, never on this row with
+  // the sub-field's raw key in a trail. A popover composite mounts its
+  // sub-rows only while the popover is open, so it does not descend: this row
+  // keeps those issues and draws them with their trail.
   const nestedRows =
     face.kind === 'nested-form'
       ? new Set(
@@ -2194,7 +2207,9 @@ function FieldRow({
             hostScope,
           ),
         )
-      : undefined;
+      : compositeDescends(face, fieldSpec)
+        ? new Set(compositeSubFields(fieldSpec, schema).map((f) => normaliseField(f).field))
+        : undefined;
   const { handDown, kept } = splitRowIssues(formIssues ?? [], nestedRows);
   const lines = [
     ...(issues ?? []),
@@ -2292,12 +2307,13 @@ function FieldRow({
       nestedIssues={handDown}
     />
   );
-  // A nested form's rows show their issues exactly when this row does, so an
-  // issue handed down is never hidden while the host row counts as drawing
-  // its head (the inline register): a nested row's focusout bubbles here, and
-  // this row's reveal reaches every nested row (objectstack#35499).
+  // A nested form's rows (or a composite's sub-rows) show their issues exactly
+  // when this row does, so an issue handed down is never hidden while the host
+  // row counts as drawing its head (the inline register): a nested row's
+  // focusout bubbles here, and this row's reveal reaches every nested row
+  // (objectstack#35499).
   const control =
-    face.kind === 'nested-form' ? (
+    nestedRows ? (
       <DeferIssueDisplayContext.Provider value={!showsIssues}>{fieldControl}</DeferIssueDisplayContext.Provider>
     ) : (
       fieldControl
@@ -2485,8 +2501,8 @@ function FieldControl({
    */
   listElement?: boolean;
   /**
-   * The host row's issues a nested-form face draws, paths relative to it
-   * ({@link splitRowIssues}). Every other face ignores it.
+   * The host row's issues a nested-form face (or an inline composite) draws,
+   * paths relative to it ({@link splitRowIssues}). Every other face ignores it.
    */
   nestedIssues?: SchemaFormIssue[];
 }) {
@@ -2521,14 +2537,11 @@ function FieldControl({
   // (all schema.properties / items.properties) so authors don't have to
   // enumerate every sub-property by hand.
   if (face.kind === 'composite') {
-    const fields =
-      fieldSpec?.fields?.length
-        ? fieldSpec.fields
-        : derivePropertyNames(schema);
     return (
       <CompositeField
         value={value}
-        fields={fields}
+        fields={compositeSubFields(fieldSpec, schema)}
+        issues={compositeDescends(face, fieldSpec) ? nestedIssues : undefined}
         schema={schema}
         readOnly={readOnly}
         widgetContext={widgetContext}
@@ -3050,6 +3063,7 @@ export function emptyObjectRefused(schema: JsonSchema | undefined): boolean {
 function CompositeField({
   value,
   fields,
+  issues,
   schema,
   readOnly,
   widgetContext,
@@ -3060,6 +3074,12 @@ function CompositeField({
 }: {
   value: unknown;
   fields: Array<string | FormFieldSpec>;
+  /**
+   * The host row's issues whose next segment names one of these sub-rows, that
+   * prefix trimmed ({@link splitRowIssues}); each sub-row draws the ones its
+   * key heads (objectstack#35499).
+   */
+  issues?: SchemaFormIssue[];
   schema: JsonSchema;
   readOnly?: boolean;
   widgetContext?: WidgetContext;
@@ -3090,6 +3110,7 @@ function CompositeField({
         schema={subSchema}
         value={obj[spec.field]}
         required={Boolean(spec.required)}
+        formIssues={issues?.filter((i) => issuePathHead(i.path) === spec.field)}
         readOnly={readOnly || spec.readonly}
         fieldSpec={spec}
         widgetContext={widgetContext}
@@ -4102,6 +4123,28 @@ function flatFormRowKeys(
         rowGate(readVisibility(props[k] as { visibleWhen?: VisibilityPredicate }), predicateData, hostScope, predicateData[k], props[k]) !==
         'hidden',
     );
+}
+
+/**
+ * The sub-fields a composite face renders a row for: the spec's declared
+ * `fields`, else every property of its schema. One function for the face that
+ * renders the sub-rows and for the host row that hands them their issues
+ * (objectstack#35499), so the two can never disagree.
+ */
+function compositeSubFields(
+  fieldSpec: FormFieldSpec | undefined,
+  schema: JsonSchema | undefined,
+): Array<string | FormFieldSpec> {
+  return fieldSpec?.fields?.length ? fieldSpec.fields : derivePropertyNames(schema);
+}
+
+/**
+ * Whether a composite face draws its sub-rows' issues on those sub-rows: it
+ * does when the sub-rows are mounted inline, and not behind a popover, which
+ * mounts them only while open (objectstack#35499).
+ */
+function compositeDescends(face: FieldFace, fieldSpec: FormFieldSpec | undefined): boolean {
+  return face.kind === 'composite' && fieldSpec?.disclosure !== 'popover';
 }
 
 /**

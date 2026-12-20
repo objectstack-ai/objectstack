@@ -201,6 +201,8 @@ const servedHolders = () =>
       .map((r) => r.user_id),
   ).size;
 const pageReads = { n: 0 };
+/** Positions the page serves beside the fixed ones below (objectstack#42249). */
+let extraPositions: Array<{ name: string; label?: string; _packageId?: string; _holderCount?: number | null }> = [];
 
 /**
  * The positions page above the tab: its data's `refresh` re-reads the served
@@ -220,9 +222,11 @@ function PageDouble({ children }: { children: React.ReactNode }): React.ReactEle
         error: null,
         positions: [
           { name: 'everyone', label: 'Everyone' },
+          { name: 'platform_admin', label: 'Platform administrator', _holderCount: null },
           { name: 'sales_mgr', label: 'Sales manager', _holderCount: count },
           { name: 'sales_rep', label: 'Sales rep' },
           { name: 'sales_vp', label: 'Sales VP' },
+          ...extraPositions,
         ],
         sets: [],
         setsByName: new Map(),
@@ -270,6 +274,7 @@ beforeEach(() => {
   batchRefusal = null;
   toasts.length = 0;
   pageReads.n = 0;
+  extraPositions = [];
 });
 
 afterEach(() => {
@@ -766,7 +771,7 @@ describe('objectstack#41805 — Edit, Move and Add again', () => {
     const option = (position: string) =>
       screen.getAllByTestId('position-members-move-option').find((o) => o.getAttribute('data-position') === position)!;
 
-    it('offers every other position but the audience anchors, and moves the person in one batch', async () => {
+    it('offers every other position but the audience anchors and the platform administrator, and moves the person in one batch', async () => {
       await mount();
       await openMove('u_1');
       expect(screen.getAllByTestId('position-members-move-option').map((o) => o.getAttribute('data-position'))).toEqual([
@@ -887,4 +892,38 @@ describe('objectstack#41805 — Edit, Move and Add again', () => {
     fireEvent.click(screen.getByTestId('position-members-filter-ended'));
     expect(within(rowOf('u_5')).getAllByRole('button').map((b) => b.textContent)).toEqual(['重新添加']);
   });
+});
+
+/**
+ * objectstack#42249 — the organization identities (owner, administrator,
+ * member, external member) are held through each member's role, and the server
+ * refuses an assignment row naming one (`reserved_identity_position`), so a
+ * member is never offered a move to one. An admin-created position is offered,
+ * even one named with the same prefix, and its tab keeps Add members.
+ */
+describe('[#42249] Move never offers an organization identity', () => {
+  const IDENTITY = 'com.objectstack.identity';
+  const CUSTOM = 'com.example.crm.custom';
+
+  for (const [lang, addWord] of [
+    ['en', 'Add members'],
+    ['zh-CN', '添加成员'],
+  ] as const) {
+    it(`lists the admin-created positions and none of the four identities (${lang})`, async () => {
+      locale.value = lang;
+      extraPositions = [
+        { name: 'org_owner', label: 'Organization owner', _packageId: IDENTITY, _holderCount: 1 },
+        { name: 'org_admin', label: 'Organization administrator', _packageId: IDENTITY, _holderCount: 1 },
+        { name: 'org_desk', label: 'Front desk', _packageId: CUSTOM, _holderCount: 0 },
+        { name: 'org_member', label: 'Organization member', _packageId: IDENTITY, _holderCount: 4 },
+        { name: 'org_external', label: 'External member', _packageId: IDENTITY, _holderCount: 0 },
+      ];
+      await mount();
+      expect(screen.getByTestId('position-members-add')).toHaveTextContent(addWord);
+      fireEvent.click(within(rowOf('u_1')).getByTestId('position-members-move'));
+      await screen.findByTestId('position-members-move-dialog');
+      const offered = (await screen.findAllByTestId('position-members-move-option')).map((o) => o.getAttribute('data-position'));
+      expect(offered).toEqual(['sales_rep', 'sales_vp', 'org_desk']);
+    });
+  }
 });

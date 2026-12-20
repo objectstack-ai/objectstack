@@ -89,6 +89,8 @@ import { JobSchema } from './system/job.zod';
 // Security Protocol
 import { PositionSchema } from './identity/position.zod';
 import { PositionExtensionSchema } from './identity/position-extension.zod';
+import { PermissionExtensionSchema } from './security/permission-extension.zod';
+import { applyPermissionExtensionPairGate } from './security/permission-extension-stack-gate';
 import { AUDIENCE_ANCHOR_POSITIONS } from './identity/position.zod';
 import { BUILTIN_IDENTITY_NAMES } from './identity/builtin-identity-names';
 import { refuseDishonestPositionRenamedFrom } from './identity/position-renamed-from';
@@ -1135,6 +1137,24 @@ const STACK_DEFINITION_COLLECTIONS_SHAPE = {
    */
   permissions: z.array(PermissionSetSchema).optional().describe('Permission Sets — the ADR-0090 collection half of `permissions`; at the manifest/authoring stage the same key is the ADR-0025 capability grant instead (`ManifestSchema.permissions`)'),
   /**
+   * [ADR-0168 D3.3] Permission Extensions: the cells a customer changed on an
+   * installed app's permission set, carried by the app's paired `.custom`
+   * package (one entry per set, keyed by `extend`). Only the pair declares
+   * them; any other package is refused at the build and at the install.
+   *
+   * @example
+   * ```ts
+   * permissionExtensions: [{
+   *   extend: 'crm_sales_user',
+   *   package: 'com.example.crm',
+   *   objects: { crm_account: { allowExport: false } },
+   * }]
+   * ```
+   */
+  permissionExtensions: z.array(PermissionExtensionSchema).optional().describe(
+    'Cells changed on installed apps\' permission sets (the app\'s paired `.custom` package only)',
+  ),
+  /**
    * [ADR-0066 D1] Authorization capabilities this package DEFINES.
    *
    * The formal, EXPLICIT declaration entry point (`defineCapability`) — the
@@ -1850,6 +1870,7 @@ export const COMPOSE_KEY_DISPOSITIONS = Object.freeze({
   books: 'concat',
   positions: 'concat',
   positionExtensions: 'concat',
+  permissionExtensions: 'concat',
   permissions: 'concat',
   capabilities: 'concat',
   sharingRules: 'concat',
@@ -2566,7 +2587,8 @@ export const ObjectStackDefinitionSchema = lazySchema(() => strictObject({
   .superRefine(applyCollectionItemOwnerStampGate)
   .superRefine(refuseAuthoredToolPlatformStamp)
   .superRefine(applyControlledByParentExtensionGate)
-  .superRefine(applyPositionExtensionPairGate));
+  .superRefine(applyPositionExtensionPairGate)
+  .superRefine(applyPermissionExtensionPairGate));
 
 export type ObjectStackDefinition = z.input<typeof ObjectStackDefinitionSchema>;
 /** Post-parse shape of {@link ObjectStackDefinition} — defaults applied, transforms run (ADR-0122). */
@@ -3485,7 +3507,8 @@ function collectDuplicateFunctionNameErrors(config: ObjectStackDefinition): stri
  * The identity is the string the registrars key an entry by: `name` for 26
  * collections, the `(name, locale)` pair for `emailTemplates` (an i18n bundle
  * is one name across several locales), the extended object (`extend`) for
- * `objectExtensions`, the adjusted position (`extend`) for `positionExtensions`, and for `views` the slot every registrar files the entry
+ * `objectExtensions`, the adjusted position (`extend`) for `positionExtensions`, the adjusted
+ * permission set (`extend`) for `permissionExtensions`, and for `views` the slot every registrar files the entry
  * under — an aggregated container under the object it binds to
  * ({@link deriveViewContainerObject}), any other entry under its own `name`,
  * falling back to the same derivation.
@@ -3673,6 +3696,18 @@ const SAME_STACK_ENTRY_IDENTITY = Object.freeze({
       'The runtime keeps one adjustment of a position per package, so only the last of these entries '
       + 'is applied and the others are silently dropped.',
     remedy: (position) => `Merge them into a single \`positionExtensions\` entry for '${position}'.`,
+  },
+  permissionExtensions: {
+    identity: (entry) => {
+      if (!entry || typeof entry !== 'object') return undefined;
+      const extend = (entry as { extend?: unknown }).extend;
+      return typeof extend === 'string' && extend ? extend : undefined;
+    },
+    subject: (set) => `Permission extension of '${set}'`,
+    consequence: () =>
+      'The runtime keeps one adjustment of a permission set per package, so only the last of these entries '
+      + 'is applied and the others are silently dropped.',
+    remedy: (set) => `Merge them into a single \`permissionExtensions\` entry for '${set}'.`,
   },
 } satisfies Partial<Record<keyof ObjectStackDefinition, SameStackEntryIdentity>>);
 
@@ -4918,8 +4953,8 @@ function collectPermissionGrantObjectErrors(
  * Read from the renderer, not decided here: its column hydration leaves a
  * column that declares a `type` alone and otherwise derives the column type
  * from the child field's type, whose only `currency` arm is the `currency`
- * field type (the read point is recorded in `packages/spec/liveness/field.json`,
- * row `inlineColumns`). Today the column
+ * field type (the read point is recorded in `packages/spec/liveness/object.json`,
+ * row `fieldGroups.formColumns`). Today the column
  * schema's one type-conditional rule is the `currency` refusal of `scale`, so
  * `currency` is the one row; a new type-conditional rule on the column adds its
  * row here, and `inline-grid-column-carriers.test.ts` reds until it does.
@@ -5335,8 +5370,10 @@ function collectExtensionPlacementErrors(config: ObjectStackDefinition): string[
  * was the fourth until protocol 19 tombstoned `subforms`, ADR-0049: the parse
  * refuses the key, so no parsed stack carries one):
  *
- * - a relationship field's `inlineColumns` — the field sits on the CHILD
- *   object, so a column names a field of the object that owns the field;
+ * - [#41414] a placing field group's `formColumns` — the group sits on the
+ *   PARENT (`objects` or `objectExtensions`), so a column names a field of the
+ *   child its `relatedList` names (`child` or `child.field`). Until 19.1.0 the
+ *   carrier was the child FK's `inlineColumns`, which the parse now refuses;
  * - [#20928] an `object-master-detail-form` page block's `details[].columns`,
  *   wherever the block sits on a page ({@link forEachPageComponent}) — a column
  *   names a field of the detail entry's `childObject`;
@@ -5385,11 +5422,21 @@ function collectHydratedInlineColumnErrors(config: ObjectStackDefinition): strin
     });
   };
 
-  for (const obj of config.objects ?? []) {
-    if (!isRecord(obj) || !isRecord(obj.fields)) continue;
-    for (const [fieldName, field] of Object.entries(obj.fields)) {
-      if (!isRecord(field)) continue;
-      judge(field.inlineColumns, obj.name, `Object '${obj.name}' field '${fieldName}' inlineColumns`);
+  const placingGroupCarriers: ReadonlyArray<readonly [unknown, string]> = [
+    [config.objects, 'Object'],
+    [(config as { objectExtensions?: unknown }).objectExtensions, 'Object extension'],
+  ];
+  for (const [list, noun] of placingGroupCarriers) {
+    if (!Array.isArray(list)) continue;
+    for (const obj of list) {
+      if (!isRecord(obj) || !Array.isArray(obj.fieldGroups)) continue;
+      const owner = typeof obj.name === 'string' ? obj.name : typeof obj.extend === 'string' ? obj.extend : '(unnamed)';
+      obj.fieldGroups.forEach((group: unknown, g: number) => {
+        if (!isRecord(group) || typeof group.relatedList !== 'string') return;
+        const childObject = group.relatedList.split('.')[0];
+        const key = typeof group.key === 'string' ? group.key : String(g);
+        judge(group.formColumns, childObject, `${noun} '${owner}' field group '${key}' formColumns`);
+      });
     }
   }
 

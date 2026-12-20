@@ -362,7 +362,7 @@ class SharedFeed<T> {
 
   /**
    * Register a consumer. `key` identifies *whose* feed this is (the approver
-   * identity list / the adapter instance); a different key means the previous
+   * id / the adapter instance); a different key means the previous
    * value belongs to someone else and is dropped rather than shown.
    *
    * Every consumer of a given feed derives its key from the same auth/adapter
@@ -381,7 +381,7 @@ class SharedFeed<T> {
       // so does the fact that it was an answer — back to `idle`, not `ready`.
       this.publish(this.empty, 'idle');
     }
-    // Freshest closure wins — it holds the current adapter / identities.
+    // Freshest closure wins — it holds the current adapter / approver id.
     this.runner = runner;
     this.consumers += 1;
     if (this.consumers === 1) {
@@ -837,6 +837,14 @@ export interface PendingApprovalRequest {
   processName?: string;
   createdAt?: string;
   /**
+   * The request's organization, named only when it is not the reader's
+   * current one: a platform administrators' request another organization
+   * opened (objectstack#34302, ruling 7626577500 letter A). The server serves
+   * the name (`organization_name`); the console cannot read a non-member's
+   * organization itself.
+   */
+  organizationName?: string;
+  /**
    * The request row as the approvals list served it, carrying the
    * server-computed `viewer` block (`can_act`, `can_override`). It is the
    * dispatch record the inbox panel hands `DeclaredActionsBar`, so an inline
@@ -884,46 +892,27 @@ function str(v: unknown): string | undefined {
 }
 
 /**
- * The identities the endpoint matches a pending approver against: the user id,
- * their email, and `position:<p>` for each POSITION the session carries. Sent
- * as one comma-separated `approverId` so this is ONE request rather than one
- * per identity.
+ * Whose requests the approvals feed asks for: the signed-in user's own id, and
+ * nothing else (objectstack#34302, ruling 7626577500 letter A).
  *
- * `position:<p>` is the spelling the SERVER stores: a `pending_approvers` slot
- * routed to a position nobody held when the request opened keeps the literal
- * `position:<p>` (the `type:value` fallback of plugin-approvals'
- * `resolveApproverSpec`). `role:<p>` is the framework ADR-0090 D3 deprecated
- * spelling of the same address, which the server keeps only for 15.x-era
- * slots; its `approver-address.ts` names `position:` the canonical prefix.
- * Deciding needs the stored spelling — an approve that names `role:<p>` on a
- * `position:<p>` slot is refused — so the console sends the canonical one
- * (objectui#11455).
+ * The server reads an `approverId` naming the caller's own id as every address
+ * the caller acts under (plugin-approvals' `foldOwnApproverId` over
+ * `actingAddresses`): their id, their email, each position they hold, and the
+ * platform administrators' slot `platform_admin:*` while they hold platform
+ * standing, whichever organization the request lives in. So the console asks
+ * for the caller's own inbox and the server decides what is in it.
  *
- * ⛔ No `role:<p>` is sent beside it as a fallback: the console names the
- * position once, in the spelling the server stores, and the server retires
- * its `role:` arm once a console that does this is pinned (objectstack#21387).
- *
- * The names come from `positions`. This read was `user.roles` until
- * objectui#5424, and the protocol-17 session face emits no `roles` key at all
- * (framework ADR-0090 D3 renamed it to `positions` with no deprecation window;
- * measured on a live 17.1.0 server in objectui#5389). So the loop ran over an
- * always-empty array and NO position identity was ever sent: approvals
- * addressed to a position rather than to a person vanished from the bell
- * badge, the Approvals tab and Home's To-do card, with no error anywhere.
- * Business position names (`manager`, and every other name an approval can be
- * addressed to) survive only in `positions`.
- *
- * Deliberately NOT paired with `roles` as a fallback — reviving the retired
- * spelling as an alias is what ADR-0090 D3 forbids, and `packages/auth/src/
- * types.ts` says so on the declaration itself.
+ * This used to be a client-built identity list (id, email, `position:<p>` per
+ * session position; objectui#5424, objectui#11455). A list built here can only
+ * name what the session payload carries, and it never carried the platform
+ * slot: a platform administrator's badge, Approvals tab and Home To-do left out
+ * every request routed to the platform administrators. ⛔ Do not rebuild a list
+ * here, and do not add a `platform_admin:*` guess beside the id: standing is the
+ * server's to read, at the moment of the read.
  */
-export function approverIdentities(user: unknown): string[] {
-  const u = user as { id?: string; email?: string; positions?: string[] } | null | undefined;
-  const identities: string[] = [];
-  if (u?.id) identities.push(u.id);
-  if (u?.email) identities.push(u.email);
-  for (const position of u?.positions ?? []) if (position) identities.push(`position:${position}`);
-  return identities;
+export function approverInboxId(user: unknown): string | null {
+  const id = (user as { id?: unknown } | null | undefined)?.id;
+  return typeof id === 'string' && id ? id : null;
 }
 
 /**
@@ -985,12 +974,12 @@ export function useSharedPendingApprovalRequests(): SharedFeedSnapshot<{
   total: number;
 }> {
   const { user } = useAuth();
-  const identities = approverIdentities(user);
-  // `user?.id` is the sign-in gate; identities is what the query needs.
-  const key = user?.id && identities.length > 0 ? identities.join(',') : null;
+  // The sign-in gate and the whole query: the caller's own inbox (objectstack#34302).
+  const key = approverInboxId(user);
 
   return useSharedFeed(approvalsFeed, key, async ({ markUnavailable, markFailed }) => {
-    const answer = await fetchPendingApprovalPage(identities, APPROVALS_PAGE_ROWS);
+    if (!key) return undefined;
+    const answer = await fetchPendingApprovalPage(key, APPROVALS_PAGE_ROWS);
     if (answer.status === 'unavailable') {
       markUnavailable();
       return undefined;
@@ -1010,7 +999,8 @@ export type PendingApprovalPageAnswer =
   | { status: 'failed' };
 
 /**
- * One page of the requests waiting on `identities`, newest first, with the
+ * One page of the requests waiting on the user `approverId` names — their own
+ * inbox, as the server folds it (see {@link approverInboxId}) — newest first, with the
  * route's exact `total` — the read the shared feed polls with a page of
  * `APPROVALS_PAGE_ROWS`, and the full-page inbox (objectstack#36741) with a
  * page of its own size. `unavailable` is the approvals service missing (404),
@@ -1018,13 +1008,13 @@ export type PendingApprovalPageAnswer =
  * count (how many are waiting is then unknown).
  */
 export async function fetchPendingApprovalPage(
-  identities: readonly string[],
+  approverId: string,
   limit: number,
 ): Promise<PendingApprovalPageAnswer> {
   const serverUrl = (import.meta.env?.VITE_SERVER_URL || '').replace(/\/$/, '');
   const qs = new URLSearchParams({
     status: 'pending',
-    approverId: identities.join(','),
+    approverId,
     limit: String(limit),
   });
   let res: Response;
@@ -1059,6 +1049,7 @@ export async function fetchPendingApprovalPage(
       recordTitle: str(row.record_title),
       processName: str(row.process_name),
       createdAt: str(row.created_at),
+      organizationName: str(row.organization_name),
       row,
     });
   }

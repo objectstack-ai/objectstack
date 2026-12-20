@@ -9,7 +9,8 @@
  * the answer is the PARENT's field groups: a group whose `relatedList` names the
  * child (any `lookup` / `master_detail` FK that is not `relatedList: false`,
  * #41413) inlines it,
- * and the FK's `inlineEdit` only picks the form factor. So R5 stays silent on a
+ * and the placing group's `inlineEdit` only picks the form factor (the FK's
+ * until spec 19.1.0 retired it, objectstack#41414). So R5 stays silent on a
  * placed line-item child and suggests a group otherwise, whatever `inlineEdit`
  * says; R6 warns on a placed association and is silent otherwise.
  *
@@ -31,14 +32,18 @@ const R6 = 'relationship/association-inline-edit';
 const INLINE_VALUES = [undefined, true, 'grid', 'form'] as const;
 
 /**
- * A parent plus one child whose `master_detail` back to it carries `inlineEdit`
- * (omitted when `undefined`); `placed` adds a parent field group naming the child.
+ * A parent plus one child with a `master_detail` back to it; `placed` adds a
+ * parent field group naming the child, carrying `inlineEdit` (omitted when
+ * `undefined`). [#41414] The form factor is the placing group's; with no group
+ * there is nowhere to write it.
  */
 const stack = (child: string, inlineEdit: unknown, placed: boolean): any[] => [
   {
     name: 'order',
     fields: { name: { type: 'text' } },
-    ...(placed ? { fieldGroups: [{ key: 'lines', relatedList: child }] } : {}),
+    ...(placed
+      ? { fieldGroups: [{ key: 'lines', relatedList: child, ...(inlineEdit === undefined ? {} : { inlineEdit }) }] }
+      : {}),
   },
   {
     name: child,
@@ -48,7 +53,6 @@ const stack = (child: string, inlineEdit: unknown, placed: boolean): any[] => [
         reference: 'order',
         required: true,
         deleteBehavior: 'cascade',
-        ...(inlineEdit === undefined ? {} : { inlineEdit }),
       },
     },
   },
@@ -116,10 +120,10 @@ describe('R16 relationship/placed-child-form-factor — a placed long-text / JSO
     const [issue, ...rest] = hits(stackWith('order_line', undefined, true, extra), R16);
     expect(rest).toEqual([]);
     expect(issue?.severity).toBe('suggestion');
-    expect(issue?.path).toBe('objects[1].fields.order.inlineEdit');
+    expect(issue?.path).toBe('objects[0].fieldGroups[0].inlineEdit');
   });
 
-  it.each(['grid', 'form'])("is silent once the FK declares inlineEdit: '%s'", (inlineEdit) => {
+  it.each(['grid', 'form'])("is silent once the placing group declares inlineEdit: '%s'", (inlineEdit) => {
     expect(hits(stackWith('order_line', inlineEdit, true, { notes: { type: 'textarea' } }), R16)).toEqual([]);
   });
 

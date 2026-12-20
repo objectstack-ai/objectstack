@@ -50,6 +50,10 @@ export {
 export type { MetadataProtocolPluginOptions, AssembleMetadataProtocolOptions } from './plugin.js';
 // [#20312] The service key a host registers its SDUI component manifest under, read by the save door per publish.
 export { SDUI_MANIFEST_SERVICE } from './runtime-authoring-gate.js';
+// [ADR-0057 D1, ADR-0168 R12] The hierarchy-scope rule's service key, rule id and sentence, exported for
+// the permission-set adjustment door (`@objectstack/runtime`), which refuses a changed hierarchy depth on a
+// runtime that cannot enforce it with the same words the publish gate uses.
+export { HIERARCHY_SCOPE_CAPABILITY_REQUIRED, HIERARCHY_SCOPE_RESOLVER_SERVICE, hierarchyScopeUnenforcedSentence } from './runtime-authoring-gate.js';
 // [#6710] The declared authoring channel — the explicit expression of ADR-0005's
 // "package author's own bootstrap channel", replacing the `environmentId ===
 // undefined` proxy the #4463 gate used to key its activation off.
@@ -87,6 +91,19 @@ export {
     type PositionExtensionItemSubject,
     type StoredPositionExtensionReads,
 } from './protocol-position-extension-item.js';
+// [ADR-0168 D3.3] The `permission_extension` item: its type, its manifest collection, the doors' judge
+// and the registration every sync makes (the CLI, the pair install and the tests read them).
+export {
+    PERMISSION_EXTENSION_TYPE,
+    PERMISSION_EXTENSIONS_KEY,
+    PERMISSION_EXTENSION_ITEM_SCHEMA,
+    permissionExtensionItemRefusal,
+    registerStoredPermissionExtension,
+    resyncStoredPermissionExtensions,
+    type PermissionExtensionRegistry,
+    type PermissionExtensionItemSubject,
+    type StoredPermissionExtensionReads,
+} from './protocol-permission-extension-item.js';
 export { PAIR_VALIDATION_RULE_RENAME_ID, renameStoredPairValidationRules, withStoredPairRuleRenames, type StoredPairRuleRenameRegistry, type StoredPairRuleRenameResult, type StoredPairRuleRenameSubject } from './protocol-stored-pair-validation-rule-rename.js';
 // [#39738] Each served validation rule's package, and the `.custom` copies the fold holds: the
 // registry fold writes it on the object it serves, the served object read reads it.

@@ -916,6 +916,10 @@ const TYPE_COUNT: Readonly<Record<string, (t: Translate, count: number) => strin
   // customer adds to or removes from an app's position, in its `.custom` package.
   position_extension: (t, count) =>
     t('preview.changes.typeCount.position_extension', { count, defaultValue: '{{count}} position extensions' }),
+  // ADR-0168 D3.3 — its twin for a permission set: the cells a customer changed
+  // on an app's permission set, in its `.custom` package.
+  permission_extension: (t, count) =>
+    t('preview.changes.typeCount.permission_extension', { count, defaultValue: '{{count}} permission set extensions' }),
   capability: (t, count) =>
     t('preview.changes.typeCount.capability', { count, defaultValue: '{{count}} capabilities' }),
   tool: (t, count) => t('preview.changes.typeCount.tool', { count, defaultValue: '{{count}} AI tools' }),

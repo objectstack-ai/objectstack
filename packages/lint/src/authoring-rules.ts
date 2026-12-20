@@ -171,6 +171,7 @@ import { validateValidationRuleOptionLabels } from './validate-validation-rule-o
 import { validateActionLocations } from './validate-action-locations.js';
 import { validateObjectActionLayout } from './validate-object-action-layout.js';
 import { validateActionObjectBinding } from './validate-action-object-binding.js';
+import { validateActionVisibleOnlyGuard } from './validate-action-visible-only-guard.js';
 import { validateFlowNodeExecutors } from './validate-flow-node-executors.js';
 import { validateFlowNotifyChannels } from './validate-flow-notify-channels.js';
 import { validateInertObjectDeclarations } from './validate-inert-object-declarations.js';
@@ -2172,6 +2173,22 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     runtimeTypes: ['action'],
     run: (stack) => validateActionObjectBinding(stack),
   },
+  // An `ai.exposed` action whose `visible` / `disabled` condition reads record
+  // fields no validation or hook of its object covers: the condition hides the
+  // button only, and agents and the API still run the action. Advisory: the
+  // action's own body may refuse, which no static read sees. CLI only: the
+  // per-write snapshot carries no `hooks`, and a hook counts as a guard, so the
+  // door would warn on an object a hook already guards.
+  {
+    name: 'validateActionVisibleOnlyGuard',
+    tier: 'advisory',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-action-visible-only-guard.ts',
+    surfaces: CLI_ONLY,
+    surfaceReason: RUNTIME_NEEDS_FULL_SNAPSHOT,
+    run: (stack) => validateActionVisibleOnlyGuard(stack),
+  },
   // [ADR-0142 D5] An assignment rule naming a user id carries one
   // organization's data in package metadata, and one targeting a declared queue
   // with no member parks every row it matches. Advisory: the engine never
@@ -2376,8 +2393,18 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // both over the one row the key finds. The load now keeps the first and
   // refuses the rest; this rule refuses the dataset when it is published.
   // `ignore` (the default) never writes a matched row and is not judged. GATING on all three commands and
-  // on the runtime `seed` door. Reads the dataset's own records alone, so it
-  // judges a `seed` write at the door exactly as on the CLI.
+  // on the runtime `seed` door. [#41986] It also judges two writing datasets of
+  // one object in one package that name one key and set a column both name to
+  // different values (they rewrote the row on every load). On a composed
+  // multi-package stack a dataset a package body carries is judged in the
+  // per-package pass only: the union run leaves it to that pass, recognising
+  // it by content (the flattened copy of an additive stack included), so two
+  // packages are never judged against each other here and every door answers
+  // alike; top-level datasets no body carries are judged together by the
+  // union run. It needs the package's other
+  // datasets, so the runtime door, which sees the one `seed` item being
+  // written, cannot judge it: there the load refuses it instead, for datasets
+  // of one source (one `_packageId`, or none).
   {
     name: 'validateSeedRepeatedKeys',
     tier: 'gating',
@@ -3700,7 +3727,7 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // [#39792] Ruling 7500722162 (option A): the same entry judges the display
   // rules under a third id (`display-rule-option-label`): object and field
   // `uiReadonlyWhen`, `settledWhen`, `fieldGroups[].visibleWhen` (object and
-  // extension entry) and a `master_detail` field's `inlineColumns[]`
+  // extension entry) and a placing field group's `formColumns[]`
   // `readonlyWhen` / `requiredWhen`, whose `parent.F` reads the header's
   // options; and a field rule's `parent.F` under its own id. No new entry.
   //

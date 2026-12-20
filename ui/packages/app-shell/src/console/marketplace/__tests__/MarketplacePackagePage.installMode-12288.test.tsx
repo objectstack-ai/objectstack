@@ -39,6 +39,8 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The permission loader's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -172,7 +174,10 @@ async function boot(installLocal = true, cloudUrl = '') {
         }
         if (path === INSTALL_PATH && method === 'GET') return answer(200, { success: true, data: { items: [], total: 0 } });
         if (path === INSTALL_PATH && method === 'POST') {
-          posts.push(JSON.parse(init?.body ?? '{}'));
+          // objectstack#40908 — each local install sends a fresh `progressId` (pinned in
+          // MarketplacePackagePage.installProgress-41380); these pins read the rest of the body.
+          const { progressId: _progressId, ...sent } = JSON.parse(init?.body ?? '{}');
+          posts.push(sent);
           return answer(wire.install.status, wire.install.body);
         }
         if (path === MANIFEST_PATH && method === 'GET') {

@@ -125,7 +125,10 @@ export function entryLink(menu: Locator, label: string): Locator {
  * plugins), and the console's object-read prune for an `object` entry.
  */
 export interface RoleExpectation {
-  /** The group labels the role is shown, in the ruled order, and no other. */
+  /**
+   * The group labels the role is shown, in the ruled order, and no other but
+   * the desktop's Recent group (`recentOnDesktop`).
+   */
   groups: string[];
   /**
    * Entries the role is shown, by group, in their order inside the group (other
@@ -138,6 +141,23 @@ export interface RoleExpectation {
   notShown: string[];
   /** Whether the pinned System Overview entry is drawn above the groups. */
   overview: boolean;
+  /**
+   * Whether the desktop sidebar draws its Recent group after the groups. The
+   * group lists this app's own recent visits on a desktop (`UnifiedSidebar`,
+   * objectstack#36112) and the route the role lands on is itself recorded as a
+   * visit (`useTrackRouteAsRecent`: a dashboard, an object's list view), so a
+   * role whose landing is recorded has one on its very first visit. The phone's
+   * app home draws no Recent group.
+   */
+  recentOnDesktop: boolean;
+}
+
+/** The desktop sidebar's recent-visits group (`sidebar.recent`). */
+export const RECENT_GROUP = 'Recent';
+
+/** The group labels the role's menu draws at the viewport, in order. */
+export function viewportGroups(role: RoleExpectation, kind: Viewport): string[] {
+  return kind === 'desktop' && role.recentOnDesktop ? [...role.groups, RECENT_GROUP] : role.groups;
 }
 
 /** The ten groups, in the ruled order (epic ruling D1, `setup.app.ts`). */
@@ -194,6 +214,8 @@ export const ROLES = {
    */
   admin: {
     overview: true,
+    // Lands on the System Overview dashboard, a recorded visit.
+    recentOnDesktop: true,
     groups: ALL_GROUPS,
     sees: {
       'Users & Organization': ['Company Information', 'Users', 'Invitations', 'Teams', 'Business Units'],
@@ -232,6 +254,11 @@ export const ROLES = {
    */
   auditor: {
     overview: false,
+    // Lands on the Users list's All Users view as the department
+    // administrator does, a recorded visit. It used to go unlisted: the saved
+    // recent list, arriving after the landing drew, replaced it
+    // (objectstack#42241).
+    recentOnDesktop: true,
     groups: [
       'Users & Organization',
       'Audit & Data',
@@ -264,6 +291,8 @@ export const ROLES = {
    */
   deptAdmin: {
     overview: false,
+    // Lands on the Users list's All Users view, a recorded visit.
+    recentOnDesktop: true,
     groups: [
       'Users & Organization',
       'Audit & Data',
@@ -325,15 +354,17 @@ export async function menuDrawn(menu: Locator, firstGroup: string): Promise<void
  * Assert the role's Setup menu: its groups in order, then (every group opened)
  * the entries it must list, in order, and the ones it must not list anywhere.
  */
-export async function expectRoleMenu(menu: Locator, role: RoleExpectation): Promise<void> {
-  await menuDrawn(menu, role.groups[0]);
+export async function expectRoleMenu(menu: Locator, role: RoleExpectation, kind: Viewport): Promise<void> {
+  const groups = viewportGroups(role, kind);
+  await menuDrawn(menu, groups[0]);
   // Retried, not read once: the admin's phone menu is drawn in two stages (see
-  // `menuDrawn`), and its first frame holds only the first four groups.
-  await expect.poll(() => groupLabels(menu)).toEqual(role.groups);
+  // `menuDrawn`), and its first frame holds only the first four groups; on a
+  // desktop the Recent group follows the landing's recorded visit.
+  await expect.poll(() => groupLabels(menu)).toEqual(groups);
   if (role.overview) await expect(entryLink(menu, 'System Overview')).toBeVisible();
   else await expect(entryLink(menu, 'System Overview')).toHaveCount(0);
 
-  await openGroups(menu, role.groups);
+  await openGroups(menu, groups);
   for (const [group, wanted] of Object.entries(role.sees)) {
     const listed = await entryLabels(menu, group);
     if (role.exact.includes(group)) {
@@ -439,7 +470,7 @@ export function defineSetupNavSuite(kind: Viewport): void {
     test.describe(`Setup navigation, ${role}, ${kind}`, () => {
       test('shows the groups and entries its gates allow, and none they withhold', async ({ browser, request }) => {
         const page = await openSetupAs(kind, role, browser, request);
-        await expectRoleMenu(setupMenu(page, kind), expected);
+        await expectRoleMenu(setupMenu(page, kind), expected, kind);
         await page.context().close();
       });
 

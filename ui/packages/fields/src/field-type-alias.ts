@@ -184,7 +184,7 @@ export function mapFieldTypeToFormType(
     // editor. `repeater` used to alias the line-items grid, which draws only
     // declared columns and so showed a stored array as bare numbered rows,
     // its content neither visible nor editable. A list that needs typed
-    // columns is a child object edited with `inlineEdit: 'grid'`.
+    // columns is a child object a parent field group places (`inlineEdit: 'grid'`).
     object: 'field:object',
     composite: 'field:object', // embedded object
     record: 'field:object', // name-keyed map

@@ -235,13 +235,22 @@ describe('#22238 — translation coverage and extraction read the package union'
   }, 300_000);
 
   const MISSING = { rule: 'i18n/missing-object', path: 'translations.zh-CN.objects.unr_note.pluralLabel' };
+  const UNKNOWN_PACKAGE_KEY = {
+    rule: 'translation-package-key-unknown',
+    path: `translations[1]["zh-CN"].packages["${SVC_ID}"]`,
+  };
 
   it('`os lint --strict --i18n-strict` fails on the missing translation in both shapes', () => {
     for (const key of ['lintTwo', 'lintOne']) {
       const run = r[key];
       expect(run.code, `${key}\n${run.stdout}\n${run.stderr}`).toBe(1);
       const issues = payloadOf(run).issues as Array<{ rule: string; path: string; severity: string }>;
-      expect(issues.map(({ rule, path }) => ({ rule, path })), key).toEqual([MISSING]);
+      // The one-package control folds the service package into the app, so its
+      // zh-CN `packages.<svc id>` row names no package of that stack and is
+      // reported as `translation-package-key-unknown` (#37993). The two-package
+      // shape declares that id in `packages[]`, so the row resolves there.
+      const expected = key === 'lintOne' ? [UNKNOWN_PACKAGE_KEY, MISSING] : [MISSING];
+      expect(issues.map(({ rule, path }) => ({ rule, path })), key).toEqual(expected);
     }
   });
 

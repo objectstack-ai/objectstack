@@ -18,7 +18,7 @@
 
 import { z } from 'zod';
 import { aliasKeyRefusal, handlerKeyRefusal, neitherContentChannelGuidance, retirementTombstone } from './tombstone.zod.js';
-import { FieldSchema as SpecFieldSchema, SelectOptionSchema as SpecSelectOptionSchema } from '@objectstack/spec/data';
+import { FieldSchema as SpecFieldSchema, InlineGridColumnSchema as SpecInlineGridColumnSchema, SelectOptionSchema as SpecSelectOptionSchema } from '@objectstack/spec/data';
 import { FormSelectOptionSchema as SpecFormSelectOptionSchema } from '@objectstack/spec/ui';
 import { BaseSchema, SchemaNodeSchema } from './base.zod.js';
 // The predicate wire shape (`string | { dialect?, source }`, #2212) was a
@@ -1175,10 +1175,12 @@ export const FormFieldSchema = z.looseObject({
   // `summary_field`) are retired and stay undeclared (objectui#11070).
   returnType: stripImportedDefaults(SpecFieldSchema).shape.returnType,
   summaryOperations: stripImportedDefaults(SpecFieldSchema).shape.summaryOperations,
-  // The `grid` widget's columns: the spec's `inlineColumns` list (its strict,
-  // `name`-keyed inline grid column), by reference. objectui's `grid` field
-  // type spells the list `columns` (objectui#11070).
-  columns: stripImportedDefaults(SpecFieldSchema).shape.inlineColumns,
+  // The `grid` widget's columns: a list of the spec's strict, `name`-keyed
+  // inline grid column, by reference — the column a placing field group's
+  // `formColumns` takes (the child FK's `inlineColumns` until spec 19.1.0,
+  // objectstack#41414). objectui's `grid` field type spells the list
+  // `columns` (objectui#11070).
+  columns: z.array(stripImportedDefaults(SpecInlineGridColumnSchema)).optional(),
   // objectui#11070 round 10 — the `grid` widget's field-level keys, which it
   // reads off a `fields[]` entry of `type: 'grid'` (its metadata carrier). They
   // are `GridFieldMetadata`'s members, which the TS twin carries by reference;

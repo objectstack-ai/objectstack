@@ -1,0 +1,265 @@
+---
+title: Access Impact — Security Protocol reference
+navTitle: Access Impact
+description: "The access-impact door's contract — what POST /api/v1/security/access-impact takes and answers."
+---
+
+{/* ⚠️  AUTO-GENERATED — DO NOT EDIT. Run build-docs.ts to regenerate. Hand-written docs live in the module folders under content/docs/. */}
+
+[ADR-0168, epic phase 2] The access-impact door's contract — what
+`POST /api/v1/security/access-impact` takes and answers.
+
+Before an access change is saved, Setup asks who actually loses or gains
+what. Access is a union: a set taken off a position still reaches a person
+who holds it through another position, a personal exception or the member
+baseline, and a field one set hides stays readable through a set that says
+readable. The door answers per person, before and after, with the sources
+that still give what the change touches.
+
+The request names exactly ONE proposed change, none of it saved:
+
+ - `positionExtension` — a proposed `position_extension` body for an
+   installed app's position (`PositionExtensionSchema`);
+ - `permissionSet` — an installed app's permission set as edited, WHOLE:
+   `content` is the body the adjustment door takes as `permissionSet`
+   (`PermissionSetAdjustmentContentSchema`);
+ - `sharingModel` — a proposed default visibility for an installed app's
+   object (`null`: the app's value), as the object default visibility door
+   takes it.
+
+The door writes nothing: no metadata row, no history row, no cache entry.
+
+<Callout type="info">
+**Source:** `packages/spec/src/security/access-impact.zod.ts`
+</Callout>
+
+## TypeScript Usage
+
+```typescript
+import { AccessImpactAnswerSchema, AccessImpactDeltaSchema, AccessImpactPersonSchema, AccessImpactRequestSchema, AccessImpactSourceSchema } from '@objectstack/spec/security';
+import type { AccessImpactAnswer, AccessImpactDelta, AccessImpactPerson, AccessImpactRequest, AccessImpactSource } from '@objectstack/spec/security';
+
+// Validate data
+const result = AccessImpactAnswerSchema.parse(data);
+```
+
+---
+
+## AccessImpactAnswer
+
+Who a proposed access change takes something from or gives something to, per person
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **change** | `{ kind: Enum<'position_extension' \| 'permission_set' \| 'sharing_model'>; target: string; package?: string; permissionSetsRemoved?: string[]; … }` | ✅ |  |
+| **total** | `integer` | ✅ | How many people the change takes something from or gives something to |
+| **counts** | `{ holders: integer; unchanged: integer; stillAllowedByAnotherSource: integer }` | ✅ |  |
+| **people** | `{ userId: string; name?: string; email?: string; changed: boolean; … }[]` | ✅ | The page: the people changed first, then the unchanged, each in name order |
+| **limit** | `integer` | ✅ |  |
+| **offset** | `integer` | ✅ |  |
+| **truncated** | `boolean` | ✅ | The page does not list every holder: ask the next page with `offset` |
+| **holdersComplete** | `boolean` | ✅ | Every holder was read; false when the holder read stopped at its ceiling, so the counts are a floor |
+| **notices** | `{ code: Enum<'sharing_rule_without_read' \| 'delegated_admin_assignable' \| …>; params: Record<string, any> }[]` | ✅ |  |
+| **rowLevelRules** | `{ permissionSets: string[] }` | ✅ |  |
+
+### Nested Shape: `AccessImpactAnswer.change`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **kind** | `Enum<'position_extension' \| 'permission_set' \| 'sharing_model'>` | ✅ |  |
+| **target** | `string` | ✅ | The position, permission set or object the change is to |
+| **package** | `string` | optional | The installed app package that ships it |
+| **permissionSetsRemoved** | `string[]` | optional | position_extension: the sets the position stops distributing |
+| **permissionSetsAdded** | `string[]` | optional | position_extension: the sets the position starts distributing |
+
+### Nested Shape: `AccessImpactAnswer.counts`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **holders** | `integer` | ✅ | The people the change reaches: every holder of the position or the set, or every member who reads the object |
+| **unchanged** | `integer` | ✅ | Holders the change leaves exactly as they are |
+| **stillAllowedByAnotherSource** | `integer` | ✅ | Holders who keep something the change takes from the changed source, through another source |
+
+### Nested Shape: `AccessImpactAnswer.people[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **userId** | `string` | ✅ |  |
+| **name** | `string` | optional |  |
+| **email** | `string` | optional |  |
+| **changed** | `boolean` | ✅ | The change takes something away or gives something |
+| **lost** | `{ objects: object[]; fields: object[]; apps: object[]; systemPermissions: string[]; … }` | ✅ | What one person loses or gains |
+| **gained** | `{ objects: object[]; fields: object[]; apps: object[]; systemPermissions: string[]; … }` | ✅ | What one person loses or gains |
+| **remaining** | `{ permissionSet: string; source: object; objects: object[]; fields: object[]; … }[]` | ✅ | Every other source that still gives what the change touches, with what it gives |
+
+### Nested Shape: `AccessImpactAnswer.rowLevelRules`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **permissionSets** | `string[]` | ✅ | The sets the change touches that carry row-level rules; this answer does not evaluate them |
+
+
+---
+
+## AccessImpactDelta
+
+What one person loses or gains
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **objects** | `{ object: string; cells: string[] }[]` | ✅ |  |
+| **fields** | `{ field: string; cells: Enum<'readable' \| 'editable'>[]; overriding?: string[] }[]` | ✅ |  |
+| **apps** | `{ app: string; from: string \| null; to: string \| null }[]` | ✅ |  |
+| **systemPermissions** | `string[]` | ✅ |  |
+| **records** | `{ object: string; from: Enum<'private' \| 'read' \| 'public'>; to: Enum<'private' \| 'read' \| 'public'> }[]` | ✅ | The record baseline the person meets on the object, for a default visibility change |
+
+### Nested Shape: `AccessImpactDelta.objects[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **object** | `string` | ✅ |  |
+| **cells** | `string[]` | ✅ | The object-permission bits, e.g. `allowRead`, `allowEdit` |
+
+### Nested Shape: `AccessImpactDelta.fields[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **field** | `string` | ✅ | `object.field` |
+| **cells** | `Enum<'readable' \| 'editable'>[]` | ✅ |  |
+| **overriding** | `string[]` | optional | For a gained cell: the held sets whose own entry closes the field, which the change outvotes |
+
+### Nested Shape: `AccessImpactDelta.apps[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **app** | `string` | ✅ |  |
+| **from** | `string \| null` | ✅ | The app's visibility before the change (null: no set names it) |
+| **to** | `string \| null` | ✅ | The app's visibility after it (null: no set names it) |
+
+
+---
+
+## AccessImpactPerson
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **userId** | `string` | ✅ |  |
+| **name** | `string` | optional |  |
+| **email** | `string` | optional |  |
+| **changed** | `boolean` | ✅ | The change takes something away or gives something |
+| **lost** | `{ objects: object[]; fields: object[]; apps: object[]; systemPermissions: string[]; … }` | ✅ | What one person loses or gains |
+| **gained** | `{ objects: object[]; fields: object[]; apps: object[]; systemPermissions: string[]; … }` | ✅ | What one person loses or gains |
+| **remaining** | `{ permissionSet: string; source: object; objects: object[]; fields: object[]; … }[]` | ✅ | Every other source that still gives what the change touches, with what it gives |
+
+### Nested Shape: `AccessImpactPerson.lost`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **objects** | `{ object: string; cells: string[] }[]` | ✅ |  |
+| **fields** | `{ field: string; cells: Enum<'readable' \| 'editable'>[]; overriding?: string[] }[]` | ✅ |  |
+| **apps** | `{ app: string; from: string \| null; to: string \| null }[]` | ✅ |  |
+| **systemPermissions** | `string[]` | ✅ |  |
+| **records** | `{ object: string; from: Enum<'private' \| 'read' \| 'public'>; to: Enum<'private' \| 'read' \| 'public'> }[]` | ✅ | The record baseline the person meets on the object, for a default visibility change |
+
+### Nested Shape: `AccessImpactPerson.gained`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **objects** | `{ object: string; cells: string[] }[]` | ✅ |  |
+| **fields** | `{ field: string; cells: Enum<'readable' \| 'editable'>[]; overriding?: string[] }[]` | ✅ |  |
+| **apps** | `{ app: string; from: string \| null; to: string \| null }[]` | ✅ |  |
+| **systemPermissions** | `string[]` | ✅ |  |
+| **records** | `{ object: string; from: Enum<'private' \| 'read' \| 'public'>; to: Enum<'private' \| 'read' \| 'public'> }[]` | ✅ | The record baseline the person meets on the object, for a default visibility change |
+
+
+---
+
+## AccessImpactRequest
+
+A proposed access change, not saved — exactly one of positionExtension, permissionSet or sharingModel — and the page of people to answer
+
+### Union Options
+
+This schema accepts one of the following structures:
+
+#### Option 1
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **positionExtension** | `{ extend: string; addSets?: object[]; removeSets?: string[]; basedOn?: string }` | ✅ | A proposed position_extension body for an installed app's position; `extend` names the position |
+| **limit** | `integer` | optional | How many people the page lists (default 50) |
+| **offset** | `integer` | optional | How many people the page skips |
+
+### Nested Shape: `AccessImpactRequest[option 1].positionExtension`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **extend** | `string` | ✅ | Name of the app position (declared by an installed app package) to adjust |
+| **addSets** | `{ name: string; package?: string }[]` | optional | Permission sets the position distributes in addition to the app's, each read from its own package |
+| **removeSets** | `string[]` | optional | Names of permission sets the app's position declares that it no longer distributes |
+| **basedOn** | `string` | optional | The app's version when the adjustment was written — advice for the upgrade notice only |
+
+---
+
+#### Option 2
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **permissionSet** | `{ name: string; package?: string; content: object }` | ✅ | An installed app's permission set as edited, whole |
+| **limit** | `integer` | optional | How many people the page lists (default 50) |
+| **offset** | `integer` | optional | How many people the page skips |
+
+### Nested Shape: `AccessImpactRequest[option 2].permissionSet`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **name** | `string` | ✅ | The installed app's permission set |
+| **package** | `string` | optional | The package that ships it, when two packages ship one name |
+| **content** | `{ objects?: Record<string, Record<string, any>>; fields?: Record<string, Record<string, any>>; systemPermissions?: string[]; tabPermissions?: Record<string, Enum<'hidden' \| 'default_off' \| 'visible' \| 'default_on'>> }` | ✅ | The set's adjustable content as edited, whole — the adjustment door's `permissionSet` body |
+
+---
+
+#### Option 3
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **sharingModel** | `{ object: string; sharingModel: Enum<'private' \| 'public_read' \| 'public_read_write'> \| null }` | ✅ | A proposed default visibility for an installed app's object |
+| **limit** | `integer` | optional | How many people the page lists (default 50) |
+| **offset** | `integer` | optional | How many people the page skips |
+
+### Nested Shape: `AccessImpactRequest[option 3].sharingModel`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **object** | `string` | ✅ | The installed app's object |
+| **sharingModel** | `Enum<'private' \| 'public_read' \| 'public_read_write'> \| null` | ✅ | The proposed default visibility; null: the app's value |
+
+---
+
+
+---
+
+## AccessImpactSource
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **kind** | `Enum<'position' \| 'direct' \| 'baseline' \| 'derived'>` | ✅ | `position`: a held position distributes it; `direct`: the person's own grant (a personal exception); `baseline`: the everyone baseline every member holds; `derived`: the person's standing confers it |
+| **position** | `string` | optional | For `position`: the position |
+
+
+---
+

@@ -347,6 +347,40 @@ describe('install-local — a pair install refused before any write', () => {
         expectNoCodeInstall(h);
     });
 
+    // [ADR-0168 D3.3] An adjustment of an app's permission set is written only
+    // in Setup: a pair body carrying any is refused whole, before the ensure
+    // door and before any save, naming each set and Setup.
+    it('refuses a pair carrying permission extensions, naming each set and Setup; nothing is written', async () => {
+        const h = await mount(dir);
+        const res = await h.install(exportedPair({
+            permissionExtensions: [{ extend: 'showcase_member_default', package: BASE, objects: { showcase_inquiry: { allowDelete: true } } }],
+        }));
+        expect(res.status).toBe(422);
+        expect(res.payload.error.code).toBe('VALIDATION_ERROR');
+        expect(res.payload.error.details.problems).toHaveLength(1);
+        expect(res.payload.error.details.problems[0]).toContain("('showcase_member_default')");
+        expect(res.payload.error.details.problems[0]).toContain('Setup → Permission sets');
+        expect(h.ensureCustomizationPackage).not.toHaveBeenCalled();
+        expect(h.saveMetaItem).not.toHaveBeenCalled();
+        expectNoCodeInstall(h);
+    });
+
+    // [ADR-0168 D3.2] …and so is an adjustment of an app's position.
+    it('refuses a pair carrying position extensions, naming each position and Setup; nothing is written', async () => {
+        const h = await mount(dir);
+        const res = await h.install(exportedPair({
+            positionExtensions: [{ extend: 'showcase_member', addSets: [{ name: 'showcase_contributor' }] }],
+        }));
+        expect(res.status).toBe(422);
+        expect(res.payload.error.code).toBe('VALIDATION_ERROR');
+        expect(res.payload.error.details.problems).toHaveLength(1);
+        expect(res.payload.error.details.problems[0]).toContain("('showcase_member')");
+        expect(res.payload.error.details.problems[0]).toContain('Setup → Positions');
+        expect(h.ensureCustomizationPackage).not.toHaveBeenCalled();
+        expect(h.saveMetaItem).not.toHaveBeenCalled();
+        expectNoCodeInstall(h);
+    });
+
     it('refuses a pair manifest the ensure door would not write', async () => {
         const h = await mount(dir);
         const res = await h.install(exportedPair({ dependencies: {} }));

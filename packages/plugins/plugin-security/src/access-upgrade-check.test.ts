@@ -255,7 +255,7 @@ describe('[ADR-0126 §6 wall 3] security.accessUpgradeCheck, as SecurityPlugin r
 
 describe('accessUpgradeDelta', () => {
   const empty = (): AccessUpgradeReport => ({
-    orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], absent: [],
+    orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], adjustments: [], absent: [],
   });
 
   it('keeps only what grew: a new candidate, a new missing name, a new uncovered field', () => {
@@ -284,5 +284,20 @@ describe('accessUpgradeDelta', () => {
     report.collisions.push({ rule: 'r', packageId: 'p', rowId: '1', organizationId: 'o' });
     const delta = accessUpgradeDelta(report, report);
     expect([delta.orphans, delta.collisions, delta.reEnablements, delta.brokenReferences, delta.uncoveredDenies]).toEqual([[], [], [], [], []]);
+  });
+
+  it('a report built by hand without `adjustments` is still taken, and the answer carries them empty', () => {
+    // The shape a caller wrote before item 6 existed: no `adjustments` key at all.
+    const handBuilt = (): Parameters<typeof accessUpgradeDelta>[0] => ({
+      orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], absent: ['sys_sharing_rule'],
+    });
+    const before = handBuilt();
+    const after = handBuilt();
+    after.orphans.push({ type: 'position', name: 'x', packageId: null, switchedOff: true });
+    expect('adjustments' in after).toBe(false);
+    const delta = accessUpgradeDelta(before, after);
+    expect(delta.orphans).toEqual([{ type: 'position', name: 'x', packageId: null, switchedOff: true }]);
+    expect(delta.adjustments).toEqual([]);
+    expect(delta.absent).toEqual(['sys_sharing_rule']);
   });
 });

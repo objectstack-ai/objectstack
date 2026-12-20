@@ -29,11 +29,12 @@
  *    changes what the read serves.
  *  - It is looked up in the services registry on every such read, never cached
  *    at boot, so an advisor registered after the protocol started is asked.
- *  - The read's user-text locales, where the read has them. Today only the
- *    draft read carries them over REST (`?state=draft`, the request's
- *    locale then the workspace default); the active by-name read and the
- *    layered read hand none, so an advisor answers those in its own default
- *    language.
+ *  - The read's user-text locales, where the read has them: the request's
+ *    locale then the workspace default. Over REST and the runtime dispatcher
+ *    the by-name read (active and draft alike) and the layered read hand
+ *    them; an in-process reader that states none (a seed publish's lookups,
+ *    the build probes) hands none, and the advisor answers that read in its
+ *    own default language.
  *
  * **What the advisor owes the reads.**
  *
@@ -50,9 +51,18 @@
  *    (`tools.2`, never `skills[0].tools.2`). An entry whose path and message a
  *    served warning already carries is not repeated.
  *
- * `code` is the advisory's rule id. The served warning carries it once
- * `_diagnostics.warnings[]` admits a `code`; until then the read serves the
- * entry's `path` and `message` only.
+ * `code` is the advisory's rule id, so a consumer can key the warning by rule
+ * rather than by sentence. The served warning carries it as
+ * `_diagnostics.warnings[].code` (`MetadataValidationResultSchema`); an
+ * advisory without one is served without one. It is a free string, as
+ * `errors[].code` is: the rules are the host's, and no framework vocabulary
+ * names them.
+ *
+ * An advisory whose path and message a served warning already carries is not
+ * repeated, whatever its `code`: the first entry for a path and message is
+ * served as it is (a protocol warning before any advisory, then the
+ * advisories in the order the advisor answered), and a later entry's `code`
+ * is not added to it or swapped in.
  */
 
 /** The services-registry key an {@link IMetadataReadAdvisor} is registered under. */
@@ -64,14 +74,13 @@ export interface MetadataReadAdvisory {
   path: string;
   /**
    * The sentence the author is shown, in the language of
-   * {@link MetadataReadAdvisorInput.userTextLocales} when the read hands them.
-   * Only the draft read does today; the active by-name read and the layered
-   * read hand none, and the advisor answers those in its default language.
+   * {@link MetadataReadAdvisorInput.userTextLocales} when the read hands them,
+   * else in the advisor's default language.
    */
   message: string;
   /**
-   * The advisory's rule id. Not served yet: the read serves `path` and
-   * `message` only until `_diagnostics.warnings[]` admits a `code`.
+   * The advisory's rule id (a free string the host names), served as the
+   * warning's `code`. Omitted, the served warning carries none.
    */
   code?: string;
 }
@@ -87,10 +96,10 @@ export interface MetadataReadAdvisorInput {
   /** The package the served item belongs to; `null` for an item bound to none. */
   packageId: string | null;
   /**
-   * The read's user-text locales, most preferred first. Present only on the
-   * draft read today (over REST `?state=draft`: the request's locale, then
-   * the workspace default); the active by-name read and the layered read
-   * hand none.
+   * The read's user-text locales, most preferred first: the request's
+   * locale, then the workspace default. Handed by the REST and dispatcher
+   * by-name reads (active and draft) and layered reads; absent when the
+   * reader states none (an in-process reader such as a seed publish).
    */
   userTextLocales?: readonly string[];
 }

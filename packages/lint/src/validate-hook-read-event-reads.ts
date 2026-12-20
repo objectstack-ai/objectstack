@@ -25,7 +25,8 @@
  * (any read) or a member of `record` other than the request's own `ast` and
  * `options`, is refused, naming the hook, the read event and each read. The
  * request reads ({@link REQUEST_MEMBERS}) are left to the walk's existing
- * field-existence check. One rule at every door: the `hook` write at the
+ * field-existence check, which on a hook whose every event is a read event
+ * passes them on any target ({@link readEventRecordSchema}). One rule at every door: the `hook` write at the
  * publish gate runs the hook `condition` walk this sits beside, and
  * `os build` / `os validate` / `os lint` run the same registry entry.
  *
@@ -78,6 +79,36 @@ export function hookHasReadEvent(rawEvents: unknown): boolean {
 export function hookRunsOnReadEventsOnly(rawEvents: unknown): boolean {
   const { readEvents, writeEvents } = eventsOf(rawEvents);
   return readEvents.length > 0 && writeEvents.length === 0;
+}
+
+/** The object schema a hook `condition`'s `record` reads are judged against: the shared validator's hint fields. */
+export interface RecordReadSchema {
+  readonly fields: readonly string[] | undefined;
+  readonly fieldTypes: Readonly<Record<string, string>> | undefined;
+  readonly multiValueFields: readonly string[] | undefined;
+}
+
+/**
+ * [#41007] The schema a hook `condition` is judged against, given the hook's
+ * `events` (absent off a hook). On a hook whose every event is a read event
+ * `record` is the read's request, so `record.ast…` and `record.options…`
+ * ({@link REQUEST_MEMBERS}) evaluate on any target: each is added to the
+ * declared fields, so the field-existence check passes it as it does on
+ * `object: '*'`, and dropped from the typed and list-valued fields, since a
+ * column of that name is not what the gate reads there. Every other read is
+ * still judged, and refused by {@link hookReadEventConditionIssues}. A hook
+ * that also lists a write event keeps the object's schema: on that event
+ * `record.options` reads the row, where an undeclared column faults.
+ * Otherwise `schema` is returned as it was.
+ */
+export function readEventRecordSchema(rawEvents: readonly string[] | undefined, schema: RecordReadSchema): RecordReadSchema {
+  if (!schema.fields || !hookRunsOnReadEventsOnly(rawEvents)) return schema;
+  const notRequest = (name: string) => !REQUEST_MEMBERS.has(name);
+  return {
+    fields: [...new Set([...schema.fields, ...REQUEST_MEMBERS])],
+    fieldTypes: schema.fieldTypes && Object.fromEntries(Object.entries(schema.fieldTypes).filter(([name]) => notRequest(name))),
+    multiValueFields: schema.multiValueFields?.filter(notRequest),
+  };
 }
 
 const ticked = (names: readonly string[], joiner: string): string => names.map((e) => `\`${e}\``).join(joiner);

@@ -160,16 +160,43 @@ describe('lintLivenessProperties', () => {
 
   /**
    * A stack authoring a drilled row the shipped ledger still holds `planned` +
-   * `authorWarn` (an app navigation entry's `dataSource`): the control that
-   * the walk below reaches a planned row at all.
+   * `authorWarn` (a mapping's `connectorSource.paging`): the control that
+   * the walk below reaches a planned row at all. It held an app navigation
+   * entry's `dataSource` until #39904 flipped that row `live` with its
+   * console reader.
    */
-  const PLANNED_NAV_DATA_SOURCE = {
+  const PLANNED_CONNECTOR_PAGING = {
+    mappings: [{
+      name: 'crm_account_pull',
+      label: 'Account pull',
+      sourceFormat: 'json',
+      targetObject: 'crm_account',
+      mode: 'upsert',
+      fieldMapping: [{ source: 'id', target: 'external_id', transform: 'none' }],
+      connectorSource: { connector: 'crm_api', action: 'request', paging: { style: 'none' } },
+    }],
+  };
+
+  /** The fixture that control held before #39904: an app navigation entry that declares `dataSource`. */
+  const NAV_DATA_SOURCE = {
     apps: [{
       name: 'crm',
       label: 'CRM',
       navigation: [{ id: 'accounts', type: 'object', label: 'Accounts', objectName: 'crm_account', dataSource: { provider: 'api', read: { url: '/api/v1/crm/summary' } } }],
     }],
   };
+
+  // #24332 declared a navigation entry's `dataSource` before any console read
+  // it (`planned` + `authorWarn`). The console's navigation gates now read it
+  // (ui/packages/app-shell/src/hooks/useNavMemberGates.ts), and #39904 flipped
+  // the row `live` and dropped the warning, so the SAME entry draws nothing.
+  it('no longer warns on a navigation entry that declares `dataSource` — live since the console reads it (#39904)', () => {
+    const findings = lintLivenessProperties(NAV_DATA_SOURCE);
+    expect(ruleOf(findings, 'navigation.dataSource')).toBeUndefined();
+    expect(findings.filter((f) => f.message.includes('dataSource'))).toEqual([]);
+    // CONTROL: the same walk still warns on a drilled `planned` + authorWarn row.
+    expect(ruleOf(lintLivenessProperties(PLANNED_CONNECTOR_PAGING), 'connectorSource.paging')).toBe('liveness-planned-property');
+  });
 
   // #29442 declared `flow.variables[].objectName` before any start door read
   // it (`planned` + `authorWarn`, pinned here as a warning). #29425 gave it its
@@ -197,7 +224,7 @@ describe('lintLivenessProperties', () => {
     // CONTROL: the same walk still warns on a drilled `planned` + authorWarn
     // row elsewhere in the shipped ledger, so the silence above is this row's
     // verdict, not a walk that reaches nothing.
-    expect(ruleOf(lintLivenessProperties(PLANNED_NAV_DATA_SOURCE), 'navigation.dataSource')).toBe('liveness-planned-property');
+    expect(ruleOf(lintLivenessProperties(PLANNED_CONNECTOR_PAGING), 'connectorSource.paging')).toBe('liveness-planned-property');
   });
 
   // #30259 declared `action.params[].widget` before any reader (`planned` +
@@ -224,7 +251,7 @@ describe('lintLivenessProperties', () => {
     // CONTROL: the same walk still warns on a drilled `planned` + authorWarn
     // row elsewhere in the shipped ledger, so the silence above is the
     // widget row's verdict, not a walk that reaches nothing.
-    expect(ruleOf(lintLivenessProperties(PLANNED_NAV_DATA_SOURCE), 'navigation.dataSource')).toBe('liveness-planned-property');
+    expect(ruleOf(lintLivenessProperties(PLANNED_CONNECTOR_PAGING), 'connectorSource.paging')).toBe('liveness-planned-property');
   });
 
   it('warns on an experimental prop with no authorWarn of its own (tool.outputSchema)', () => {
@@ -1916,7 +1943,12 @@ describe('the object/field walk, against a synthetic ledger directory (#19268)',
     // reads it). It parses, so it is a stable subject the block above could take
     // back; this block keeps its synthetic slot so it does not move with the
     // next verdict. The synthetic slot below is warned by nothing shipped.
-    expect([...authorWarnedProperties('field')]).toEqual(['externalId']);
+    // [#41414] `inlineEdit`, `inlineColumns` and `inlineAmountField` joined as
+    // `dead` tombstone rows in 19.1.0, in ledger order around `externalId`. As
+    // with `conditionalRequired`, the parse refuses each first, so none is a
+    // subject the block above could take; they leave when the tombstones age
+    // out of the shape.
+    expect([...authorWarnedProperties('field')]).toEqual(['inlineEdit', 'externalId', 'inlineColumns', 'inlineAmountField']);
     expect(
       lintLivenessProperties({
         objects: [{ name: 'widget', fields: [{ name: 'a', synthWarnedSlot: true }] }],

@@ -378,8 +378,8 @@ export const FLOW_TRIGGER_UNROUTABLE = 'flow-trigger-unroutable';
  * The judgement lives twice in the runtime, on purpose (each package has no
  * dependency on the other, and each protects a host the other does not):
  *
- *   - `AutomationEngine.validateApiTriggerSecret`
- *     (`packages/services/service-automation/src/engine.ts`), called from
+ *   - `FlowCatalogModule.validateApiTriggerSecret`
+ *     (`packages/services/service-automation/src/engine-flow-catalog.ts`), called from
  *     `registerFlow` — the publish-time refusal an author sees;
  *   - `ApiTrigger.start()` (`packages/triggers/trigger-api/src/api-trigger.ts`)
  *     — the arm-time refusal, for a host that binds without that engine.
@@ -1523,7 +1523,7 @@ export function validateFlowTriggerReadiness(
     //     measured rather than assumed, because the card's word for it
     //     ("silently degrades") is a summary and a diagnostic has to be true:
     //
-    //       - `AutomationEngine.resolveTriggerBinding` tests the authored token
+    //       - `ExtensionsModule.resolveTriggerBinding` tests the authored token
     //         with a literal `startsWith('record-')`, then tries the array form,
     //         `timeRelative`, `config.schedule`/`flow.type === 'schedule'`, and
     //         `flow.type === 'api'`/`triggerType === 'api'`. A token matching

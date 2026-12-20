@@ -9,6 +9,8 @@
  * - MySQL (8.0.13+) builds the functional key part over the digest; same
  *   answers. MariaDB builds a UNIQUE key over an INVISIBLE generated column
  *   carrying that digest; same answers, and the column stays out of `SELECT *`.
+ *   A second boot of one database finds the index in the catalog and sends no
+ *   DDL, so the server refuses nothing and the driver logs no DATABASE_ERROR.
  *
  * The columns are TEXT, as `SqlDriver` creates the ledger's `text` fields on
  * MySQL, because TEXT is why the plain partial and CASE forms are refused there.
@@ -33,6 +35,7 @@ import mysql from 'mysql2/promise';
 import {
     ACTIVATION_LEDGER_PACKAGELESS_INDEX_NAME,
     ACTIVATION_LEDGER_TABLE,
+    buildActivationLedgerPackagelessIndexPresenceSql,
     ensureActivationLedgerPackagelessIndex,
 } from './activation-ledger-packageless-index.js';
 import { currentLiveMysqlDatabase } from './live-mysql-database.testkit.js';
@@ -182,8 +185,47 @@ describe.skipIf(!MYSQL_URL)('activation ledger package-less index on a LIVE MySQ
         expect(await insert('b', null)).toBe(false);
         expect(await insert('p1', 'com.acme.alpha')).toBe(true);
         expect(await insert('p2', 'com.acme.beta')).toBe(true);
-        // A second boot meets ER_DUP_KEYNAME, which is the index being in place.
-        expect(await ensureActivationLedgerPackagelessIndex(exec, log, { client: 'mysql2' })).toEqual({ status: 'created' });
         expect(log.error).not.toHaveBeenCalled();
+    });
+
+    // The second boot of one database: the driver writes every statement the
+    // server refuses as a raw DATABASE_ERROR line (`rawStatementFault` in
+    // driver-sql), so a refused statement here is exactly a line a real boot
+    // prints. The index is found in `information_schema.statistics` and no
+    // DDL is sent, so there is none: not ER_DUP_KEYNAME on MySQL, not
+    // ER_DUP_FIELDNAME / ER_DUP_KEYNAME on MariaDB.
+    it('boots twice: the second boot finds the index in the catalog, sends no DDL, and the server refuses nothing', async () => {
+        const boot = async () => {
+            const seen: string[] = [];
+            const refused: string[] = [];
+            const recording: IndexExec = async (sql: string) => {
+                seen.push(sql);
+                try {
+                    return await exec(sql);
+                } catch (err) {
+                    refused.push(sql);
+                    throw err;
+                }
+            };
+            const log = quietLogger();
+            const result = await ensureActivationLedgerPackagelessIndex(recording, log, { client: 'mysql2' });
+            return { result, seen, refused, log };
+        };
+
+        const first = await boot();
+        expect(first.result).toEqual({ status: 'created' });
+        expect(first.refused).toEqual([]);
+        const presence = buildActivationLedgerPackagelessIndexPresenceSql('mysql2')!;
+        expect((await exec(presence) as unknown[]).length).toBeGreaterThan(0);
+
+        const second = await boot();
+        expect(second.result).toEqual({ status: 'created' });
+        expect(second.seen).toContain(presence);
+        expect(second.seen.filter((sql) => /^\s*(CREATE|ALTER|DROP)\b/i.test(sql))).toEqual([]);
+        expect(second.refused).toEqual([]);
+        expect(second.log.error).not.toHaveBeenCalled();
+        // The index still guards after the second boot.
+        expect(await insert('a', null)).toBe(true);
+        expect(await insert('b', null)).toBe(false);
     });
 });

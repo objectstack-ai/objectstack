@@ -15,6 +15,13 @@
  *     locks the switch on, and the request is the contract's draft arm
  *     (`version: 'draft'`, `dryRun: true`). The run reads the SAVED draft, never
  *     the form (reading 7643814747 F1), and the panel says so.
+ *   - **The draft is offered only while one is pending** (objectstack#41985,
+ *     the maintainer's "Accept the gap" decision of 2026-12-18): a person's
+ *     Save publishes at once, so a pending agent draft is one the AI assistant
+ *     (copilot or MCP) saved. With none pending (`draftPending` false or
+ *     absent) the panel draws no version choice and runs the published
+ *     version; a person's edit is tried after Save makes it live. The hint
+ *     under the choice names the AI draft and never a Save-draft button.
  *   - **No write-back field, no run** (ruling 7652931504, F6): the panel asks the
  *     administrator to set one first, preview included.
  *   - **No AI service, said up front**: the runs read the host makes when the
@@ -40,10 +47,21 @@
  * button off until `resetsAt`; with either, a credit pack or an upgrade can free
  * the week sooner, so Run stays available (a retry against a still-spent week
  * is refused before the model, at no cost).
+ *
+ * Web search, said before the run (ruling A on objectstack#42089): the panel
+ * reads `GET .../web-search` (`AiAgentWebSearchAvailabilitySchema`). When the
+ * published definition asks for web search and this environment cannot give
+ * it, a published run is not offered: the panel says which fix applies,
+ * worded from `cause` (the answer's `message` is worded for a refused run), and
+ * how to run without it. Only an answer the contract describes is acted on: a
+ * read that fails or does not parse keeps nothing off, because the run route
+ * still refuses such a run with `web_search_unavailable`. A draft run is never
+ * held here: the answer is about the published definition, and the route
+ * judges the draft's own setting when it runs.
  */
 
 import * as React from 'react';
-import { AlertTriangle, Ban, CheckCircle2, ChevronsUpDown, CircleHelp, Loader2, Lock, Play, ServerOff, XCircle } from 'lucide-react';
+import { AlertTriangle, Ban, CheckCircle2, ChevronsUpDown, CircleHelp, Globe, Loader2, Lock, Play, ServerOff, XCircle } from 'lucide-react';
 import { Button, Input, Switch, cn } from '@object-ui/components';
 import { RecordPickerDialog } from '@object-ui/fields';
 import { useAdapter } from '@object-ui/react';
@@ -55,6 +73,7 @@ import {
   type AiAgentRunRequest,
   type AiAgentRunResponse,
   type AiAgentRun,
+  type AiAgentWebSearchUnavailableCause,
 } from '@objectstack/spec/api';
 import { t as tr, tFormat } from '../i18n.js';
 import { isZhLocale } from '../schema-field-label.js';
@@ -62,6 +81,9 @@ import {
   formatRunSeconds,
   isAllowanceRefusal,
   runAgent,
+  useAgentWebSearch,
+  useReloadOnReturn,
+  webSearchUnavailableCause,
   type AgentRunCallResult,
   type AgentRunRefusal,
   type AgentRunsState,
@@ -82,6 +104,11 @@ export interface AgentTestPanelProps {
   onRunEnded?: () => void;
   /** Switches the page to its Runs tab (offered when a run's outcome is unknown). */
   onShowRuns?: () => void;
+  /**
+   * Whether the agent has a saved, unpublished draft (the edit page's own
+   * draft read). Only then is the draft offered; absent ⇒ none is pending.
+   */
+  draftPending?: boolean;
   locale?: string;
 }
 
@@ -97,9 +124,19 @@ export function buildRunRequest(version: Version, recordId: string, previewOnly:
     : { recordId, dryRun: previewOnly, version: 'published' };
 }
 
-export function AgentTestPanel({ agentName, writeBack, runsState, onRunEnded, onShowRuns, locale }: AgentTestPanelProps) {
+export function AgentTestPanel({
+  agentName,
+  writeBack,
+  runsState,
+  onRunEnded,
+  onShowRuns,
+  draftPending = false,
+  locale,
+}: AgentTestPanelProps) {
   const adapter = useAdapter() as unknown;
-  const [version, setVersion] = React.useState<Version>('published');
+  const [picked, setPicked] = React.useState<Version>('published');
+  // With no draft pending there is nothing to choose: the published version runs (also after the draft is published or discarded).
+  const version: Version = draftPending ? picked : 'published';
   const [recordId, setRecordId] = React.useState('');
   const [previewSwitch, setPreviewSwitch] = React.useState(true);
   const [pickerOpen, setPickerOpen] = React.useState(false);
@@ -122,7 +159,15 @@ export function AgentTestPanel({ agentName, writeBack, runsState, onRunEnded, on
   const isDraft = version === 'draft';
   const previewOnly = isDraft || previewSwitch;
   const notConfigured = runsState.status === 'not_configured';
-  const canRun = !!writeBack && !notConfigured && !running && spentUntil == null && recordId.trim().length > 0;
+  // Bumped to re-read web-search availability: after a run, on "Check again", and on coming back to the page.
+  const [webSearchReload, setWebSearchReload] = React.useState(0);
+  const webSearchState = useAgentWebSearch(agentName, !!writeBack && !notConfigured, webSearchReload);
+  const webSearchCause = isDraft ? null : webSearchUnavailableCause(webSearchState);
+  const recheckWebSearch = React.useCallback(() => setWebSearchReload((n) => n + 1), []);
+  // The fixes are made elsewhere (Setup, the form), so a held run re-reads when the person comes back.
+  useReloadOnReturn(webSearchCause != null, recheckWebSearch);
+  const canRun =
+    !!writeBack && !notConfigured && !running && spentUntil == null && webSearchCause == null && recordId.trim().length > 0;
 
   const onRun = async () => {
     if (!canRun) return;
@@ -133,7 +178,10 @@ export function AgentTestPanel({ agentName, writeBack, runsState, onRunEnded, on
     setRunning(false);
     setOutcome({ result, recordId: id });
     setSpentUntil(result.kind === 'refused' ? allowanceSpentUntil(result.error) : null);
-    if (result.kind !== 'offline') onRunEnded?.();
+    if (result.kind !== 'offline') {
+      onRunEnded?.();
+      recheckWebSearch();
+    }
   };
 
   if (!writeBack) {
@@ -152,28 +200,30 @@ export function AgentTestPanel({ agentName, writeBack, runsState, onRunEnded, on
 
   return (
     <PanelCard>
-      {/* Which definition runs */}
-      <div className="space-y-2">
-        <div className="text-[13px] font-semibold" id="agent-test-version">
-          {tr('engine.agentRun.version.label', locale)}
+      {/* Which definition runs: a choice only while a draft is pending */}
+      {draftPending && (
+        <div className="space-y-2" data-testid="agent-test-version">
+          <div className="text-[13px] font-semibold" id="agent-test-version">
+            {tr('engine.agentRun.version.label', locale)}
+          </div>
+          <div role="group" aria-labelledby="agent-test-version" className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+            {/* Phone width carries the short label (frame 6), so two buttons share one row. */}
+            <PickButton pressed={!isDraft} onClick={() => setPicked('published')}>
+              <span className="sm:hidden">{tr('engine.agentRun.runs.version.published', locale)}</span>
+              <span className="hidden sm:inline">{tr('engine.agentRun.version.published', locale)}</span>
+            </PickButton>
+            <PickButton pressed={isDraft} onClick={() => setPicked('draft')}>
+              <span className="sm:hidden">{tr('engine.agentRun.runs.version.draft', locale)}</span>
+              <span className="hidden sm:inline">{tr('engine.agentRun.version.draft', locale)}</span>
+            </PickButton>
+          </div>
+          {isDraft && (
+            <p className="text-xs text-muted-foreground" data-testid="agent-test-draft-hint">
+              {tr('engine.agentRun.version.draftHint', locale)}
+            </p>
+          )}
         </div>
-        <div role="group" aria-labelledby="agent-test-version" className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-          {/* Phone width carries the short label (frame 6), so two buttons share one row. */}
-          <PickButton pressed={!isDraft} onClick={() => setVersion('published')}>
-            <span className="sm:hidden">{tr('engine.agentRun.runs.version.published', locale)}</span>
-            <span className="hidden sm:inline">{tr('engine.agentRun.version.published', locale)}</span>
-          </PickButton>
-          <PickButton pressed={isDraft} onClick={() => setVersion('draft')}>
-            <span className="sm:hidden">{tr('engine.agentRun.runs.version.draft', locale)}</span>
-            <span className="hidden sm:inline">{tr('engine.agentRun.version.draft', locale)}</span>
-          </PickButton>
-        </div>
-        {isDraft && (
-          <p className="text-xs text-muted-foreground" data-testid="agent-test-draft-hint">
-            {tr('engine.agentRun.version.draftHint', locale)}
-          </p>
-        )}
-      </div>
+      )}
 
       {/* The record */}
       <div className="space-y-2">
@@ -242,6 +292,10 @@ export function AgentTestPanel({ agentName, writeBack, runsState, onRunEnded, on
           </p>
         )}
       </div>
+
+      {webSearchCause && !notConfigured && (
+        <WebSearchUnavailableNotice cause={webSearchCause} onRecheck={recheckWebSearch} locale={locale} />
+      )}
 
       {/* Run */}
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
@@ -349,6 +403,43 @@ export function NotConfiguredNotice({ locale }: { locale?: string }) {
       title={tr('engine.agentRun.notConfigured.title', locale)}
       body={tr('engine.agentRun.notConfigured.body', locale)}
     />
+  );
+}
+
+const WEB_SEARCH_CAUSE_KEY: Record<AiAgentWebSearchUnavailableCause, string> = {
+  setting_off: 'engine.agentRun.webSearch.cause.settingOff',
+  setting_unreadable: 'engine.agentRun.webSearch.cause.settingUnreadable',
+  provider_unsupported: 'engine.agentRun.webSearch.cause.providerUnsupported',
+};
+
+/** The panel's own words for why web search is not available, from `cause` (never the host's refusal `message`). */
+export function webSearchCauseText(cause: AiAgentWebSearchUnavailableCause, locale?: string): string {
+  return tr(WEB_SEARCH_CAUSE_KEY[cause], locale);
+}
+
+/** Before a run: the published definition asks for web search and this environment cannot give it. */
+function WebSearchUnavailableNotice({
+  cause,
+  onRecheck,
+  locale,
+}: {
+  cause: AiAgentWebSearchUnavailableCause;
+  onRecheck: () => void;
+  locale?: string;
+}) {
+  return (
+    <Notice
+      testId="agent-test-web-search-unavailable"
+      icon={Globe}
+      tone="amber"
+      title={tr('engine.agentRun.webSearch.unavailableTitle', locale)}
+      body={webSearchCauseText(cause, locale)}
+    >
+      <p className="text-sm leading-relaxed text-muted-foreground">{tr('engine.agentRun.webSearch.runWithout', locale)}</p>
+      <Button type="button" variant="outline" size="sm" className="mt-1 h-9" onClick={onRecheck}>
+        {tr('engine.agentRun.webSearch.recheck', locale)}
+      </Button>
+    </Notice>
   );
 }
 
@@ -488,6 +579,8 @@ export function refusalReasonText(
       return tr('engine.agentRun.reason.agentHasNoWriteBack', locale);
     case 'record_not_of_write_back_object':
       return tFormat('engine.agentRun.reason.recordNotOfWriteBackObject', locale, { object: writeBack.object });
+    case 'web_search_unavailable':
+      return tr('engine.agentRun.reason.webSearchUnavailable', locale);
     default:
       break;
   }
@@ -578,6 +671,9 @@ function RefusedNotice({
       )}
       {reason === 'agent_has_no_write_back' && (
         <p className="text-[13px] text-muted-foreground">{tr('engine.agentRun.reason.agentHasNoWriteBackHint', locale)}</p>
+      )}
+      {reason === 'web_search_unavailable' && (
+        <p className="text-sm text-muted-foreground">{tr('engine.agentRun.reason.webSearchUnavailableHint', locale)}</p>
       )}
       {list && list.length > 0 && (
         <ul className="list-disc space-y-0.5 pl-5 text-[13px] text-muted-foreground" data-testid="agent-run-refused-list">

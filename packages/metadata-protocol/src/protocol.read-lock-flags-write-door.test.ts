@@ -315,6 +315,9 @@ describe('[#21670] packaged items read locked, org-owned items read editable', (
     }
 });
 
+/** [ADR-0168 D3.3, D3.2] The types whose rows only a Setup door changes. */
+const SETUP_ONLY_TYPES: ReadonlySet<string> = new Set(['permission_extension', 'position_extension']);
+
 describe('[#21670] every metadata type: the read envelope agrees with its write doors', () => {
     const table: Row[] = [];
     const cases: Array<{ kernel: Kernel; arm: Arm; type: string }> = [];
@@ -335,8 +338,15 @@ describe('[#21670] every metadata type: the read envelope agrees with its write 
     for (const c of cases) {
         it(`${c.type} (${c.arm}, ${c.kernel} kernel)`, () => {
             const r = row(c);
-            expect({ editable: r.read.editable, deletable: r.read.deletable })
-                .toEqual({ editable: r.save === 'admitted', deletable: r.del === 'admitted' });
+            // [ADR-0168 D3.3] An app permission set's adjustment: past the
+            // `_lock` gate this file measures, every generic door refuses a
+            // change of the row and points to Setup
+            // (`protocol-permission-set-adjustment-judge.ts`), so the read
+            // reports that answer, not the lock gate's.
+            const doorAnswer = SETUP_ONLY_TYPES.has(c.type)
+                ? { editable: false, deletable: false }
+                : { editable: r.save === 'admitted', deletable: r.del === 'admitted' };
+            expect({ editable: r.read.editable, deletable: r.read.deletable }).toEqual(doorAnswer);
             // The spec's own algebra for the three fields (`MetadataProtectionEnvelopeFields`):
             // `editable` is false iff `lock` is `no-overlay` or `full`, `deletable` iff `no-delete` or `full`.
             expect(r.read.editable).toBe(!['no-overlay', 'full'].includes(r.read.lock as string));

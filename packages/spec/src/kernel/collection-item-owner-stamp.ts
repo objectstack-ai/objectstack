@@ -99,7 +99,8 @@ export interface CollectionItemOwnerStampRefusal {
  * them — refused for any other package before the stamp is asked — and their
  * schema carries no `_packageId` for the build door to judge; the
  * registration door refuses a pair's body stamped for another package itself,
- * ADR-0168 D3), and `datasources`, `datasourceMapping`
+ * ADR-0168 D3), `permissionExtensions` (the same, filed as
+ * `permission_extension` items, ADR-0168 D3.3), and `datasources`, `datasourceMapping`
  * and `translations` (configuration, not registry items).
  */
 export const OWNER_STAMP_JUDGED_COLLECTIONS = Object.freeze([

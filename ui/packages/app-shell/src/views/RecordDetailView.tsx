@@ -59,8 +59,11 @@ import {
   RECORD_PAGE_ATTACHMENT_ROWS,
   recordPageActivity,
   recordPageComments,
+  recordPageAsksFieldAccess,
+  recordPageFirstPaintRequestOf,
+  recordPageFollowUpRequestOf,
+  recordPageRecordExpandOf,
   recordPageRelatedLists,
-  recordPageRequestOf,
   recordPageStreamsRequestOf,
   recordPageTimeline,
   seedRecordPageReaders,
@@ -89,7 +92,7 @@ import { launchConsoleFlow, withAnnouncedUpdateDroppedFields } from '../utils/fl
 import type { TranslateFn } from '@object-ui/i18n';
 import { apiActionRefusalResult } from '../utils/flowResponse.js';
 import { invitationVerifyEmailPromptPath, isAcceptNeedsVerifiedEmail } from '../console/organizations/orgErrorMessage.js';
-import { findDeclaredApiAction, isSameOriginApiTarget, readApiActionDoorSuccess, sendApiActionThroughDoor } from '../utils/apiActionDoor.js';
+import { findDeclaredApiAction, isAttachmentAnswer, isSameOriginApiTarget, readApiActionDoorSuccess, saveAttachmentAnswer, sendApiActionThroughDoor } from '../utils/apiActionDoor.js';
 import { useNavigationContext, useRecordBreadcrumbTitle } from '../context/NavigationContext.js';
 // Audit provenance renders as the one-line <RecordMetaFooter>; the other
 // framework-injected bookkeeping columns are hidden from the body outright.
@@ -428,13 +431,22 @@ function activityRowsToFeedItems(
   systemActorLabel: string,
   impersonatedActorTemplate?: string,
   unknownUserLabel?: string,
+  agentActorTemplates?: { actor?: string; run?: string },
 ): FeedItem[] {
   const mapped: FeedItem[] = [];
   for (const row of rows) {
-    const item = activityRowToFeedItem(row, systemActorLabel, impersonatedActorTemplate, unknownUserLabel);
+    const item = activityRowToFeedItem(row, systemActorLabel, impersonatedActorTemplate, unknownUserLabel, agentActorTemplates);
     if (item) mapped.push(item);
   }
   return mapped;
+}
+
+/** The translated AI-employee actor templates (objectstack#41776), placeholders kept for `activityRowToFeedItem` to fill. */
+function agentActorTemplatesOf(t: (key: string, opts: Record<string, string>) => string): { actor: string; run: string } {
+  return {
+    actor: t('detail.agentActor', { defaultValue: 'AI employee {{agent}} (as {{user}})', agent: '{{agent}}', user: '{{user}}' }),
+    run: t('detail.agentRun', { defaultValue: 'run {{run}}', run: '{{run}}' }),
+  };
 }
 
 /**
@@ -907,21 +919,33 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // two apps, the package id resolves to the first (`matchAppBySegment`), so
   // the second app's scoped page opens under its name segment only. A record
   // drawer reads the same segment: it is opened inside the host route's app.
+  //
+  // objectstack#42128 — the pages are read the way `usePageAssignment` reads
+  // them: the object's own pages (`readRecordPages`, answered from the app
+  // bundle for an object it holds) where the provider offers them. ⛔ Never
+  // `useMetadata().pages` on the record route: reading it loads the whole page
+  // list; only the named page route without that reader reads it.
   const requestedPageName = embedded ? undefined : params.pageName;
-  const { pages: metadataPages, apps: metadataApps } = useMetadata();
+  const metadata = useMetadata();
+  const metadataApps = metadata.apps;
   const routeAppName = matchAppBySegment(metadataApps, appName)?.name;
   const {
     page: resolvedPage,
     slots: resolvedSlots,
     loading: pageAssignmentLoading,
   } = usePageAssignment(objectName, requestedPageName ? { pageName: requestedPageName } : { app: routeAppName });
+  const namedPageCandidates: unknown = !requestedPageName
+    ? undefined
+    : objectName && metadata.readRecordPages
+      ? metadata.readRecordPages(objectName).pages
+      : metadata.pages;
   const namedPageState: 'none' | 'pending' | 'accepted' | 'refused' = useMemo(() => {
     if (!requestedPageName) return 'none';
     if (pageAssignmentLoading) return 'pending';
-    const pages: unknown[] = Array.isArray(metadataPages) ? metadataPages : [];
+    const pages: unknown[] = Array.isArray(namedPageCandidates) ? namedPageCandidates : [];
     const named = pages.find((p) => (p as { name?: unknown } | null)?.name === requestedPageName);
     return isRecordPageOf(named, objectName) ? 'accepted' : 'refused';
-  }, [requestedPageName, pageAssignmentLoading, metadataPages, objectName]);
+  }, [requestedPageName, pageAssignmentLoading, namedPageCandidates, objectName]);
   const namedPageBlocked = namedPageState === 'pending' || namedPageState === 'refused';
   // objectstack#26988 — a related list or rail entry the page lists for an
   // object this install does not hold is left out, by the rule `DashboardView`
@@ -1147,7 +1171,14 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const recordPageRead = useRef<{
     recordKey: string;
     generation: number;
+    /** objectstack#41788 — the first request's answer: the record, its field projection and its data lock. */
     payload: Promise<RecordPagePayload | null>;
+    /**
+     * objectstack#41788 — the follow-up's answer: every other part the open
+     * asked (the related lists, the verdicts, the approvals and the streams),
+     * sent once `payload` answered.
+     */
+    parts: Promise<RecordPagePayload | null>;
     /**
      * objectstack#28470 — the feed's record (`object:id`, the thread id) and
      * which of its reads the payload answers: the feed effect takes those
@@ -1257,12 +1288,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // leaves it as it was reads nothing again (objectui#11699). Pinned in
   // `RecordDetailView.expandFls-7230.test.tsx` and
   // `RecordDetailView.recordOpenRequests-11699.test.tsx`.
-  const expandable = buildExpandFields(objectDef?.fields);
-  const pageRecordExpand = JSON.stringify(
-    !objectName || !perms?.isLoaded
-      ? expandable
-      : expandable.filter((f) => perms.checkField(objectName, f, 'read')),
-  );
+  // objectstack#41788 — one helper computes it here and where the record route
+  // starts the page's first request (`recordRouteFirstPaintRequestOf`), so the
+  // page's request is the route's, and joins it.
+  const pageRecordExpand = JSON.stringify(recordPageRecordExpandOf(objectName, objectDef, perms));
 
   useEffect(() => {
     let cancelled = false;
@@ -1861,6 +1890,14 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           let errBody: any = null;
           try { errBody = await res.json(); } catch { /* response body not JSON */ }
           return refused(res, errBody);
+        }
+        // A file (a print PDF, an export) is saved as a download, never read
+        // as an empty JSON success (objectstack#39179 item 8): the same guard
+        // the shared runtime's direct fetch runs.
+        if (isAttachmentAnswer(res)) {
+          await saveAttachmentAnswer(res);
+          if (action.refreshAfter === true) notifyViewChanged();
+          return { success: true, reload: action.refreshAfter === true };
         }
         const data = await res.json().catch(() => ({}));
         if (action.refreshAfter === true) notifyViewChanged();
@@ -2490,18 +2527,32 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     perms,
     userId: perms.userId,
   });
-  const recordWriteAllowed = useRecordEditable(
+  //
+  // objectstack#41788 — the verdicts are parts of the open's follow-up request,
+  // which the page sends after the record has painted. While a verdict is on
+  // the wire for the first time (`'checking'`), or the approval read the same
+  // affordances read has not answered, Edit and Delete are drawn disabled with
+  // a reason and the fields offer no in-place edit: an affordance is never
+  // offered and then withdrawn. Every other uncertainty still fails open.
+  const recordWriteVerdict = useRecordEditable(
     objectDef?.name,
     pureRecordId,
     'update',
     !!objectDef?.name && !!pureRecordId && !editOffByObject,
+    'checking',
   );
-  const recordDeleteAllowed = useRecordEditable(
+  const recordDeleteVerdict = useRecordEditable(
     objectDef?.name,
     pureRecordId,
     'delete',
     !!objectDef?.name && !!pureRecordId && !deleteOffByObject && !deletesThroughOwnDoor,
+    'checking',
   );
+  const recordWriteAllowed = recordWriteVerdict !== false;
+  const recordDeleteAllowed = recordDeleteVerdict !== false;
+  const approvalsChecking = approvals.loading && !approvals.answered;
+  const recordWriteChecking = recordWriteVerdict === 'checking' || approvalsChecking;
+  const recordDeleteChecking = recordDeleteVerdict === 'checking' || approvalsChecking;
 
   // [objectstack ADR-0142 D4] Claim — a record that SITS IN an ownership queue
   // (`owner_id` empty, `queue` set) offers its queue's members a Claim button.
@@ -2533,6 +2584,11 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // (`seedRecordPageReaders`) instead of asking. The record-load effect above
   // takes the record from it. Keyed on the plan's CONTENT (AGENTS.md #10).
   // An adapter without `getRecordPage` leaves every reader asking on its own.
+  // objectstack#41788 — the read is two requests of that route: the first
+  // carries the record, its field projection and its data lock, which is all
+  // the first paint waits on; the follow-up, sent once the first answered,
+  // carries every other part (`recordPagePayload.ts` says which reader joins
+  // which answer).
   //
   // objectstack#28546 — so does an approval request's OWN page. The payload is
   // the data API's read (`POST /data/{object}/{id}/page`), and a request is not
@@ -2595,7 +2651,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       expand: JSON.parse(pageRecordExpand) as string[],
       related: recordPageRelatedLists(effectivePage, assignedPage ? undefined : childRelations, relatedExpand),
       explain,
-      fieldAccess: typeof dataSource.getRecordFieldAccess === 'function',
+      fieldAccess: recordPageAsksFieldAccess(dataSource),
       approvals: true,
       // objectstack#37773 — the data layer's lock (ADR-0162 D9) rides the same
       // request: Edit and Delete read it, and a closed record is known without
@@ -2652,11 +2708,23 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       return;
     }
     const plan = { ...JSON.parse(recordPagePlan), ...recordPageStreamsRef.current };
-    const payload = dataSource.getRecordPage(objectName, pureRecordId, recordPageRequestOf(plan));
+    // objectstack#41788 — the first paint waits on the first request alone:
+    // the record, its field projection and its data lock, the three cheapest
+    // reads on the server. Every other part is the follow-up's, sent once the
+    // first answered, so the first has the server and the link to itself (a
+    // page answer sent beside other requests on a slow link took several times
+    // as long). A record the first answers no row for (`null`, the record
+    // read's 404) is asked nothing more; a refused first refuses the parts too.
+    const payload: Promise<RecordPagePayload | null> = dataSource.getRecordPage(objectName, pureRecordId, recordPageFirstPaintRequestOf(plan));
+    const followUpRequest = recordPageFollowUpRequestOf(plan);
+    const parts: Promise<RecordPagePayload | null> = followUpRequest
+      ? payload.then((page) => (page ? dataSource.getRecordPage!(objectName, pureRecordId, followUpRequest) : null))
+      : payload;
     recordPageRead.current = {
       recordKey: JSON.stringify([objectName, pureRecordId, JSON.stringify(plan.expand)]),
       generation: recordPageGenerationRef.current,
       payload,
+      parts,
       feedKey: `${objectName}:${pureRecordId}`,
       discussion: plan.discussion === true,
       activity: plan.activity !== undefined,
@@ -2664,7 +2732,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       timeline: plan.timeline !== undefined,
       streams: { discussion: plan.discussion, activity: plan.activity, timeline: plan.timeline },
     };
-    seedRecordPageReaders({ payload, objectName, recordId: pureRecordId, principal: recordPagePrincipal, ...plan });
+    seedRecordPageReaders({ payload, followUp: parts, objectName, recordId: pureRecordId, principal: recordPagePrincipal, ...plan });
   }, [recordPagePlan, objectName, pureRecordId, dataSource, recordPagePrincipal]);
 
   // The records a pane step shows (objectstack#27056's `upcoming`; both
@@ -2687,12 +2755,18 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     if (typeof dataSource?.prefetchRecordPage !== 'function') return;
     let cancelled = false;
     // A neighbour's page asks the streams this one asks, so its prefetch does too.
-    const request = recordPageRequestOf({ ...JSON.parse(recordPagePlan), ...JSON.parse(recordPageStreamsKey) });
+    // objectstack#41788 — both of its open's requests, asked once this
+    // record's follow-up answered, so no prefetch shares the link with this
+    // open's own reads.
+    const plan = { ...JSON.parse(recordPagePlan), ...JSON.parse(recordPageStreamsKey) };
+    const requests = [recordPageFirstPaintRequestOf(plan), recordPageFollowUpRequestOf(plan)].filter((r) => r !== null);
     const prefetch = () => {
       if (cancelled) return;
-      for (const upcomingId of upcomingKey.split('\n')) dataSource.prefetchRecordPage!(objectName, upcomingId, request);
+      for (const upcomingId of upcomingKey.split('\n')) {
+        for (const request of requests) dataSource.prefetchRecordPage!(objectName, upcomingId, request);
+      }
     };
-    opened.payload.then(prefetch, prefetch);
+    opened.parts.then(prefetch, prefetch);
     return () => {
       cancelled = true;
     };
@@ -3365,7 +3439,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           ? held.payload
           : dataSource.getRecordPage(objectName, pureRecordId, recordPageStreamsRequestOf(openedHere.streams));
         feedStreamsReread.current = { feedKey: threadId, generation, payload };
-        fromPage = { ...openedHere, payload };
+        fromPage = { ...openedHere, parts: payload };
       } else {
         fromPage = null;
       }
@@ -3392,7 +3466,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     // when this open asked it, else directly.
     const commentsRead = !feedsEnabled || (retrying && !retrying.has('comments'))
       ? null
-      : discussion.readComments(fromPage?.discussion ? recordPageComments(fromPage.payload) : null);
+      : discussion.readComments(fromPage?.discussion ? recordPageComments(fromPage.parts) : null);
     if (commentsRead) inFlight.push(commentsRead);
 
     // M10.11: Fetch sys_activity rows for this record and merge into the
@@ -3435,7 +3509,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         // objectstack#28470 — the payload's activity: the newest rows it
         // asked (the window, or the 动态 panel's, objectstack#28737), the
         // actor expanded.
-        ? recordPageActivity(fromPage.payload)
+        ? recordPageActivity(fromPage.parts)
         : dataSource.find('sys_activity', activityWindowQuery(objectName, pureRecordId));
     // objectstack#28737 — the stream's count, when the payload asked it.
     // Collected with the reads, so the panel leaves its loading state with the
@@ -3444,7 +3518,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     if (retrying) {
       // A Retry keeps the stream's count as it stands.
     } else if (fromPage?.timeline) {
-      inFlight.push(recordPageTimeline(fromPage.payload).then((count) => {
+      inFlight.push(recordPageTimeline(fromPage.parts).then((count) => {
         setTimelineCountByRecord(prev => ({ ...prev, [threadId]: count }));
       }));
     } else {
@@ -3473,6 +3547,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           t('detail.systemActor', { defaultValue: 'System' }),
           t('detail.impersonatedActor', { defaultValue: IMPERSONATED_ACTOR_FALLBACK, admin: '{{admin}}', user: '{{user}}' }),
           t('detail.unknownUser', { defaultValue: 'Unknown' }),
+          agentActorTemplatesOf(t),
         );
         if (!mapped.length) return;
         // Merge by id into THIS record's slice (timeline events are
@@ -3545,6 +3620,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           t('detail.systemActor', { defaultValue: 'System' }),
           t('detail.impersonatedActor', { defaultValue: IMPERSONATED_ACTOR_FALLBACK, admin: '{{admin}}', user: '{{user}}' }),
           t('detail.unknownUser', { defaultValue: 'Unknown' }),
+          agentActorTemplatesOf(t),
         );
         if (!mapped.length) return;
         discussion.mergeRows(threadId, mapped);
@@ -3613,7 +3689,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         sections?: Array<Record<string, any>>;
         highlightFields?: string[];
         headerActions?: ActionDef[];
-        related?: Array<{ title?: string; objectName: string; relationshipField: string; columns?: any[]; icon?: string; isPrimary?: boolean; isBody?: boolean; keepsTab?: boolean }>;
+        related?: Array<{ title?: string; objectName: string; relationshipField: string; columns?: any[]; tableColumns?: string[]; icon?: string; isPrimary?: boolean; isBody?: boolean; keepsTab?: boolean }>;
         approvals?: { count?: number; node?: Record<string, any> };
       };
     }
@@ -3712,7 +3788,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       ...childRelations.filter((relation) => relation.isPrimary),
       ...childRelations.filter((relation) => !relation.isPrimary),
     ];
-    const related = orderedRelations.map(({ childObject, childLabel, referenceField, title: titleOverride, columns: columnsOverride, isPrimary, keepsTab, byFieldOnly, sort: inheritedSort, filter: declaredFilter }) => {
+    const related = orderedRelations.map(({ childObject, childLabel, referenceField, title: titleOverride, columns: columnsOverride, tableColumns, isPrimary, keepsTab, byFieldOnly, sort: inheritedSort, filter: declaredFilter }) => {
       const childObjectDef = objects.find((o: any) => o.name === childObject);
       // objectstack#27055, Target 8 — the record's own BODY: a `lookup` or
       // `master_detail` list (its FK not declaring `relatedList: false`) that
@@ -3740,6 +3816,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         ...(Array.isArray(columnsOverride) && columnsOverride.length > 0
           ? { columns: columnsOverride }
           : {}),
+        // objectstack#41414 — the placing group's `tableColumns`: the body
+        // table draws them, its tab keeps `columns`.
+        ...(tableColumns ? { tableColumns } : {}),
         // Row order inherited from the child object's default list view
         // (objectui#5795, ruled direction 1 on objectstack#11345). Already
         // normalized to the array arm by `deriveRelatedLists` — the ListView
@@ -4351,6 +4430,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     }
     if (affordances.edit && (!approvalLocked || recordClosed) && !recordEditState) {
       const editOff = approvalLocked || recordClosed || editDisabledByPredicate || editLockedByState;
+      // objectstack#41788 — off, with its reason, while the verdicts it reads
+      // are on their way; any other reason for "off" speaks first.
+      const editChecking = recordWriteChecking && !editOff;
       // objectstack#35135 — the reason a predicate-disabled Edit gives. The
       // approval band and the state-lock badge explain their own locks, so
       // the generic sentence is spoken only when `edit.disabledWhen` is what
@@ -4360,7 +4442,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         ? closedLockReason
         : editDisabledByPredicate && !approvalLocked && !editLockedByState
           ? predicateDisabledReason
-          : undefined;
+          : editChecking
+            ? String(t('grid.readOnlyReason.checking', { defaultValue: 'Checking whether this record can be edited…' }))
+            : undefined;
       // Single primary Edit CTA → opens the full record form. Inline editing
       // is no longer a standalone header button; it is entered by
       // double-clicking a field (or its hover pencil) in the record body,
@@ -4414,7 +4498,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         // edit form is a third reason for the same off, explained beside the
         // header by the `editLockedByState` badge, as the lock band explains
         // the approval lock.
-        disabled: editOff,
+        disabled: editOff || editChecking,
         // `page:header` draws a host action's own `disabledReason` as the
         // button's tooltip and accessible description, and as the second
         // line of its `⋯` entry (the phone bar's, where an off Edit goes).
@@ -4584,6 +4668,11 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         // the only thing that greys Delete, so it carries the same generic
         // reason as Edit (objectstack#35135).
         ...(deleteDisabledByPredicate ? { disabled: true, disabledReason: predicateDisabledReason } : null),
+        // objectstack#41788 — off, with its reason, while the verdict and the
+        // lock it reads are on their way.
+        ...(!deleteDisabledByPredicate && recordDeleteChecking
+          ? { disabled: true, disabledReason: String(t('actionDialog.preflight.loading', { defaultValue: 'Checking with the server…' })) }
+          : null),
         onClick: async () => {
           // objectui#11695 — the list's delete copy, from the one shared core
           // (`recordDelete.confirmCopy`): the title names this record by the
@@ -5314,6 +5403,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
           canEdit={
             resolveRecordHeaderActionGates(objectDef, perms).edit
             && recordWriteAllowed
+            && !recordWriteChecking
             && !approvalLocked
             && !recordClosed
             && editVisible

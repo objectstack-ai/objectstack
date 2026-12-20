@@ -5,7 +5,7 @@
  * ## The acceptance test is not "it no longer throws"
  *
  * `validateExpression`'s own docblock promises it never throws, and every
- * consumer is built on that promise: `AutomationEngine.validateFlowExpressions`
+ * consumer is built on that promise: `FlowCatalogModule.validateFlowExpressions`
  * collects LOCATED findings and throws one assembled error naming the flow, the
  * node, the slot and the source (ADR-0032 §1d), and `@objectstack/lint`'s stack
  * walk attributes each finding to the hook / sharing rule / action it came from.

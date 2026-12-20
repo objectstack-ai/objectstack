@@ -998,6 +998,11 @@ export const DYNAMIC_KEY_FAMILIES = [
     vocabulary: { module: 'packages/fields/src/widgets/CapabilityMultiSelectField.tsx', name: 'CURATED_CAPABILITY_LABELS', kind: 'set' },
   },
   {
+    // objectstack#41608 — the same curated set names the description keys.
+    head: 'capability.description.',
+    vocabulary: { module: 'packages/fields/src/widgets/CapabilityMultiSelectField.tsx', name: 'CURATED_CAPABILITY_LABELS', kind: 'set' },
+  },
+  {
     head: 'chatbot.tool.',
     // Reached through the KEY-BUILDER leg, not a call site: `toolTitleKey()` in
     // packages/plugin-chatbot/src/tool-display.ts builds the key and the module
@@ -1130,6 +1135,11 @@ export const DYNAMIC_KEY_FAMILIES = [
   {
     head: 'marketplace.disclosure.runtime.',
     vocabulary: { module: 'packages/app-shell/src/console/marketplace/PluginDisclosure.tsx', name: 'RUNTIME_FALLBACK', kind: 'objectKeys' },
+  },
+  {
+    // objectstack#40908 — the phase a running local install has reached, as the runtime names it.
+    head: 'marketplace.install.progressPhase.',
+    vocabulary: { module: 'packages/app-shell/src/console/marketplace/installLocalProgress.ts', name: 'INSTALL_LOCAL_PHASES', kind: 'array' },
   },
   {
     head: 'marketplace.industry.',

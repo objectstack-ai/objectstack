@@ -79,6 +79,16 @@
  * `relatedLists` entries are not judged this way: they order body tables and
  * side cards alike.
  *
+ * ## A placing group's own child field names
+ *
+ * A group that places a child (`fieldGroups[i].relatedList`, `child` or
+ * `child.fk`) names that child's fields in `tableColumns`, `formColumns[].name`
+ * and `amountField`. Each is judged as an entry's `columns` are (same rule,
+ * `related-list-column-unknown`, same path resolution for a dotted name, the
+ * same unjudged-child rule); the message names the parent, the group's key and
+ * the name. An object extension's `fieldGroups` are not walked (this rule
+ * reads an extension's list placements only).
+ *
  * ## The built-in tabs and an entry's own columns (#35897, #35899)
  *
  * A `relatedLists` entry is a bare name or `{ list, label?, columns? }`; the
@@ -232,29 +242,36 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
   }
 
   /**
+   * The sentence for a name that is no field of `child` (an authored field, an
+   * injected column, or a relationship path from it that resolves), or
+   * `undefined` when it is one or the child's fields are not known.
+   */
+  const unknownNameMessage = (child: string, column: unknown, at: string, shows: string): string | undefined => {
+    const fields = fieldsByObject.get(child);
+    if (!fields || typeof column !== 'string' || fields.has(column)) return undefined;
+    if ((injectedByObject.get(child) ?? new Set<string>()).has(column)) return undefined;
+    if (!column.includes('.')) {
+      return `${at} '${column}' is not a field of '${child}', the child whose rows ${shows}, so the column would draw empty.`;
+    }
+    // A relationship path from the child, judged as `relatedListColumns` judges one.
+    graph ??= indexServedObjectGraph(stack);
+    const verdict = resolveFieldPath(graph, child, column);
+    if (!verdict || isUnjudgeable(verdict)) return undefined;
+    const account = describeFieldPathVerdict(verdict, column, at);
+    if (!account) return undefined; // the path resolves
+    return `${account.message} The path is walked from '${child}', the child whose rows ${shows}, so the column would draw empty.`;
+  };
+
+  /**
    * [#35899] A list entry's own `columns`, judged against the child whose rows
    * the list shows (a `relatedLists` object entry, and since #35901 an object
    * extension's list placement): each must be a field of the child, an
    * injected column, or a relationship path from it that resolves.
    */
   const judgeColumns = (child: string, columns: readonly unknown[], name: string, subject: string, where: string, path: string): void => {
-    const fields = fieldsByObject.get(child);
-    if (!fields) return;
-    const injected = injectedByObject.get(child) ?? new Set<string>();
     columns.forEach((column, c) => {
-      if (typeof column !== 'string' || fields.has(column) || injected.has(column)) return;
-      let message =
-        `${subject}.columns[${c}] '${column}' is not a field of '${child}', ` +
-        `the child whose rows the list '${name}' shows, so the column would draw empty.`;
-      if (column.includes('.')) {
-        // A relationship path from the child, judged as `relatedListColumns` judges one.
-        graph ??= indexServedObjectGraph(stack);
-        const verdict = resolveFieldPath(graph, child, column);
-        if (!verdict || isUnjudgeable(verdict)) return;
-        const account = describeFieldPathVerdict(verdict, column, `${subject}.columns[${c}]`);
-        if (!account) return; // the path resolves
-        message = `${account.message} The path is walked from '${child}', the child whose rows the list '${name}' shows, so the column would draw empty.`;
-      }
+      const message = unknownNameMessage(child, column, `${subject}.columns[${c}]`, `the list '${name}' shows`);
+      if (message === undefined) return;
       findings.push({
         severity: 'error',
         rule: RELATED_LIST_COLUMN_UNKNOWN,
@@ -266,6 +283,43 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
           'or drop the entry\'s columns and let them derive.',
       });
     });
+  };
+
+  /**
+   * The child field names a placing field group writes (`tableColumns`,
+   * `formColumns[].name`, `amountField`) are judged against the child(ren) the
+   * group's `relatedList` names, as a `relatedLists` entry's columns are; the
+   * message names the parent, the group's key and the name.
+   */
+  const judgeGroupNames = (
+    group: AnyRec, i: number, named: readonly NamedInboundRelationship[], where: string, path: string, parentName: string,
+  ): void => {
+    const names: Array<[string, unknown]> = [];
+    if (Array.isArray(group.tableColumns)) group.tableColumns.forEach((n, c) => names.push([`tableColumns[${c}]`, n]));
+    if (Array.isArray(group.formColumns)) {
+      group.formColumns.forEach((col, c) => names.push([`formColumns[${c}].name`, isRec(col) ? col.name : undefined]));
+    }
+    if (group.amountField !== undefined) names.push(['amountField', group.amountField]);
+    if (names.length === 0) return;
+    const label = typeof group.key === 'string' ? `fieldGroups[${i}] '${group.key}'` : `fieldGroups[${i}]`;
+    for (const child of new Set(named.map((r) => r.child))) {
+      for (const [key, name] of names) {
+        const message = unknownNameMessage(
+          child, name, `Object '${parentName}' ${label}.${key}`, `the group '${group.key ?? i}' places`,
+        );
+        if (message === undefined) continue;
+        findings.push({
+          severity: 'error',
+          rule: RELATED_LIST_COLUMN_UNKNOWN,
+          where,
+          path: `${path}.${key}`,
+          message,
+          hint:
+            `Name a field of '${child}' (a placing group's table, form and total columns are fields of the child object), ` +
+            `or remove ${key.replace(/\[.*$/, '')} from the group and let it derive.`,
+        });
+      }
+    }
   };
 
   // Parent name → its inbound relationships, in child then field order.
@@ -386,6 +440,7 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
         judge(group.relatedList, `fieldGroups[${i}].relatedList`, 'fieldGroups', path);
         if (typeof group.relatedList !== 'string' || group.relatedList.length === 0) return;
         const named = namedBy(group.relatedList);
+        judgeGroupNames(group, i, named, `object "${parentName}" › fieldGroups`, `${objPath}.fieldGroups[${i}]`, parentName);
         // [#40888] A group naming only record pointers: never a body table.
         const pointerMessage = fieldGroupPointerListRefusal(parentName, i, group.relatedList, named);
         const message = pointerMessage ?? fieldGroupBodyTableRefusal(parentName, i, group.relatedList, named);

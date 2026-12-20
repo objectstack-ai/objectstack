@@ -2101,14 +2101,14 @@
       "title": "A shipped driver's datasource credential can never be authored inline NOR read back: every inline-credential door refuses at publish, and BOTH read doors redact, including legacy alias spellings already sitting in stored rows. A plugin driver's config is its author's to keep credential-free; the platform redacts only its fixed credential spellings there and does not guess",
       "since": "v17",
       "status": "active",
-      "revision": 10,
+      "revision": 11,
       "priority": "P0",
       "surface": "mixed",
       "personas": ["seeded admin", "authenticated non-admin", "anonymous"],
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "the ability to author/publish a datasource (os build and/or POST /api/v1/datasources). A minimal scratch project for the os build door must declare `sharingModel` on its object, or the build stops at security-owd-unset before the credential check is visible (QA run #33909)",
+          "the ability to author/publish a datasource (os build and/or POST /api/v1/datasources). The runtime door saves a create into a writable package, named by the body's `package` (the showcase package is read-only, so install a scratch one: POST /api/v1/packages with a reverse-domain id not under com.objectstack.); a create naming none answers 422 WRITABLE_PACKAGE_REQUIRED and stores nothing (packages/services/service-datasource/src/admin-routes.ts, the create door; QA runs #41870 and #41871, at ce0c0e20), which is not a credential refusal. A minimal scratch project for the os build door must declare `sharingModel` on its object, or the build stops at security-owd-unset before the credential check is visible (QA run #33909)",
           "the ability to write a stored sys_metadata datasource row directly, to plant a legacy alias spelling that no current parse would produce"
         ],
         "knownGaps": [
@@ -2122,7 +2122,7 @@
       },
       "steps": [
         "enumerate the inline-credential refusal doors from packages/spec/src/migrations/entries/semantic/ — at minimum the config-key door, the URL userinfo door, the URL query-parameter door, the driver-options door (driver `mongodb`: an authored `mongo` is refused by name since 18, and the two publish doors report a `mongo` probe differently. The runtime admin door, POST /api/v1/datasources, judges config against the driver contract first, where `mongo` still resolves to the mongodb contract (packages/spec/src/data/driver/config-registry.zod.ts resolveDriverId, retired aliases; packages/services/service-datasource/src/datasource-admin-service.ts assertValidConfig before assertValidRecord), so it refuses on config.password alone; the build door (os build) parses the whole datasource and names the driver refusal beside the credential one (QA run #28545). Spell the probe `mongodb` so both doors score the credential refusal), the placeholder door, and the connector inline-authentication door",
-        "for EACH door, author a datasource carrying the credential in that position and attempt to publish it (os build, then the runtime admin door)",
+        "for EACH door, author a datasource carrying the credential in that position and attempt to publish it (os build, then the runtime admin door, POST /api/v1/datasources with `package` naming the writable package of fixtures.requires[0])",
         "author the same datasource with the credential bound through `external.credentialsRef` (or the connection form) and confirm it publishes AND connects. A federated spelling (schemaMode other than 'managed', e.g. 'external') must also carry an `external` block, `external: {}` at minimum, or the parse answers 400 on the path `external` (\"schemaMode='external' requires 'external' settings.\", packages/spec/src/data/datasource.zod.ts#DatasourceSchema). That 400 is the shape refusal, not a credential refusal: read the issue path before scoring it",
         "read the published datasource back through the datasource-admin door (GET /api/v1/datasources)",
         "read the SAME datasource back through the metadata door (GET /api/v1/meta/datasource/<name>) — a different code path with its own redaction hook",
@@ -2268,6 +2268,12 @@
           "date": "2026-11-15",
           "change": "fixture-text correction, no clause change. fixtures.requires[0]: a minimal scratch project for the os build door must declare sharingModel, or security-owd-unset stops the build before the credential check. Source records: QA record #33909 (comment 6895587997) on #33761. Batch D of the #33761 close-out, card #33966",
           "ref": "#33984"
+        },
+        {
+          "revision": 11,
+          "date": "2026-12-19",
+          "change": "fixtures.requires[0] and steps[1]: POST /api/v1/datasources needs the body's `package` naming a writable package (422 WRITABLE_PACKAGE_REQUIRED without it, which is not a credential refusal). QA runs #41870 and #41871, at ce0c0e20; re-read against main at 4cbf301e (service-datasource admin-routes.ts create). Parked on #41775 by comment 7828266788",
+          "ref": "#41775"
         }
       ]
     },

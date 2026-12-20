@@ -159,7 +159,7 @@ describe('organizationCustomizationManifestRefusal, export shape: a real export 
 describe('organizationCustomizationTypeRefusalMessage: the type gate (merge question 18)', () => {
     it('positions and permission sets are admitted', () => {
         for (const type of ['position', 'permission']) {
-            for (const verb of ['save', 'publish', 'install'] as const) {
+            for (const verb of ['save', 'publish', 'install', 'rollback'] as const) {
                 expect(organizationCustomizationTypeRefusalMessage(type, 'x', verb), `${type} ${verb}`).toBeUndefined();
             }
         }
@@ -175,5 +175,6 @@ describe('organizationCustomizationTypeRefusalMessage: the type gate (merge ques
     it('each verb says what was not done', () => {
         expect(organizationCustomizationTypeRefusalMessage('flow', 'f', 'publish')).toMatch(/Discard the draft.*Nothing was published\.$/);
         expect(organizationCustomizationTypeRefusalMessage('object', 'o', 'install')).toMatch(/Remove it from the body.*Nothing was installed\.$/);
+        expect(organizationCustomizationTypeRefusalMessage('view', 'v', 'rollback')).toMatch(/^Cannot roll back view 'v'.*Delete it, or save its body.*Nothing was restored\.$/);
     });
 });

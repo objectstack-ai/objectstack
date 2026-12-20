@@ -511,16 +511,17 @@ export const GetMetaItemRequestSchema = lazySchema(() => z.object({
     + 'upstream, not by this schema.',
   ),
   userTextLocales: z.array(z.string()).max(2).optional().describe(
-    'The locales the user-facing sentences of a served DRAFT\'s check findings are composed in, in ladder '
-    + 'order: the locale the request names, then the workspace default — the save request\'s member of the '
-    + 'same name, read the same way (each value against the platform locale table, whole and then one '
-    + 'subtag shorter at a time; a value that names no table language is passed over; `en` is the last '
-    + 'rung). Read only by the `state: \'draft\'` read, which folds what publishing the draft would say '
-    + 'into its `_diagnostics`: an advisory finding that carries a user sentence becomes a '
-    + '`_diagnostics.warnings[]` entry in that sentence. Stated by the door that holds the request (the '
-    + 'REST door and the dispatcher state `[ExecutionContext.locale, ExecutionContext.workspaceLocale]`), '
-    + 'never read from a query string. ABSENT ⇒ the sentences are composed in `en`. It selects a language '
-    + 'only: which row is read, and what the verdict is, do not depend on it.',
+    'The locales the user-facing sentences this read folds into `_diagnostics.warnings[]` are composed in, '
+    + 'in ladder order: the locale the request names, then the workspace default — the save request\'s '
+    + 'member of the same name, read the same way (each value against the platform locale table, whole and '
+    + 'then one subtag shorter at a time; a value that names no table language is passed over; `en` is the '
+    + 'last rung). Two readers: the `state: \'draft\'` read, which folds what publishing the draft would '
+    + 'say into its `_diagnostics` (an advisory finding that carries a user sentence becomes a warning in '
+    + 'that sentence; ABSENT ⇒ `en`), and a host\'s read advisor (`IMetadataReadAdvisor`), handed it on '
+    + 'the active read and the draft read alike (ABSENT ⇒ the advisor\'s own default language). Stated by '
+    + 'the door that holds the request (the REST door and the dispatcher state '
+    + '`[ExecutionContext.locale, ExecutionContext.workspaceLocale]`), never read from a query string. It '
+    + 'selects a language only: which row is read, and what the verdict is, do not depend on it.',
   ),
 }));
 
@@ -974,6 +975,15 @@ export const GetMetaItemLayeredRequestSchema = lazySchema(() => z.object({
     + 'layer to that package\'s pending draft row.',
   ),
   member: z.string().optional().describe(BUNDLE_MEMBER_SELECTOR_DESCRIPTION),
+  userTextLocales: z.array(z.string()).max(2).optional().describe(
+    'The locales a host\'s read advisor (`IMetadataReadAdvisor`) composes the advisories it adds to '
+    + '`_diagnostics.warnings[]` in, in ladder order: the locale the request names, then the workspace '
+    + 'default (`GetMetaItemRequestSchema.userTextLocales`, read the same way). Stated by the door that '
+    + 'holds the request (the REST door and the dispatcher state '
+    + '`[ExecutionContext.locale, ExecutionContext.workspaceLocale]`), never read from a query string. '
+    + 'ABSENT ⇒ the advisor answers in its own default language. It selects a language only: no layer '
+    + 'depends on it.',
+  ),
 }));
 
 /**
@@ -3209,11 +3219,13 @@ export const DiffMetaItemRequestSchema = lazySchema(() => z.object({
   fromVersion: z.number().int().optional().describe(
     'The older side\'s history version, a whole number as the history lists it. Absent, the nearest '
     + 'earlier version whose body differs from the `to` side\'s. A version with no history row of the '
-    + 'item (or, with `packageId`, of that holder) is refused 404 `VERSION_NOT_FOUND`.',
+    + 'item (or, with `packageId`, or with none where one row slot holds the name or the row-held '
+    + 'base\'s slot is addressed, of that holder) is refused 404 `VERSION_NOT_FOUND`.',
   ),
   toVersion: z.number().int().optional().describe(
     'The newer side\'s history version, a whole number as the history lists it. Absent, the active '
-    + 'row (with `packageId`, that holder\'s own active row). Refused 404 `VERSION_NOT_FOUND` as '
+    + 'row (with `packageId`, or with none where one row slot holds the name or the row-held base\'s '
+    + 'slot is addressed, that holder\'s own active row). Refused 404 `VERSION_NOT_FOUND` as '
     + '`fromVersion` is.',
   ),
   packageId: z.string().optional().describe(HISTORY_PACKAGE_SELECTOR_DESCRIPTION),
@@ -3265,6 +3277,13 @@ export const GetMetaItemCachedRequestSchema = lazySchema(() => z.object({
     'Resolved response locale. Folded into the ETag so a language switch '
     + 'never returns a stale-locale 304 — metadata is translated *after* the '
     + 'cache validator check (issue).',
+  ),
+  userTextLocales: z.array(z.string()).max(2).optional().describe(
+    'The locales a host\'s read advisor (`IMetadataReadAdvisor`) composes the advisories it adds to '
+    + '`_diagnostics.warnings[]` in (`GetMetaItemRequestSchema.userTextLocales`, read the same way; the '
+    + 'cached read delegates to the by-name read). The advisories are part of the hashed item, so a '
+    + 'body composed in another language answers another `etag`. ABSENT ⇒ the advisor answers in its '
+    + 'own default language.',
   ),
 }));
 
@@ -5016,22 +5035,51 @@ export const ListAiPendingActionsResponseSchema = lazySchema(() => z.object({
 }));
 
 /**
- * `POST /api/v1/ai/pending-actions/:id/approve` — approve AND execute.
+ * `POST /api/v1/ai/pending-actions/:id/approve` — approve AND execute. The
+ * 2xx answer.
  *
- * `status: 'failed'` is a 200 with a reason, not an HTTP error: the approval
- * succeeded, the execution did not. A caller that only checks `res.ok` will
- * report a failed write as a success.
+ * A 2xx carries one of two outcomes, and a caller reads `status` to tell them
+ * apart:
  *
- * `status: 'held'` is a 200 too, and nothing was written: the confirmation was
- * accepted, and a host policy holds the write for an approval outside the
- * conversation. A caller that reads every 200 as `executed` reports a write
- * that has not happened. The host that held it writes the final state later.
+ * - `executed`: the call ran and wrote; `result` is what it returned.
+ * - `held`: nothing was written. The confirmation was accepted, and a host
+ *   policy holds the write for an approval outside the conversation; the host
+ *   that held it writes the final state later. A caller that reads every 2xx
+ *   as `executed` reports a write that has not happened.
+ *
+ * An approved call whose execution fails is NOT a 2xx (failures speak HTTP,
+ * ruled on #32603, record 6837307082). The route answers the execution's own
+ * status and error envelope (ADR-0112): the code, message and details the
+ * same call gets from the action door, a refused write `4xx` and a crash
+ * `5xx`. Its `error.details` is {@link ApproveAiPendingActionFailureDetailsSchema}:
+ * the execution's own details plus `pendingAction`, the item's state after the
+ * failure. It used to be a 200 with `status: 'failed'`; that answer is retired.
  */
 export const ApproveAiPendingActionResponseSchema = lazySchema(() => z.object({
-  status: z.enum(['executed', 'held', 'failed']).describe('Outcome of the approved action: executed, held for an approval outside the conversation (nothing written yet), or failed'),
+  status: z.enum(['executed', 'held']).describe('Outcome of the approved action: executed, or held for an approval outside the conversation (nothing written yet). A failed execution is a non-2xx answer, never a status here'),
   result: z.unknown().optional().describe('Tool result when executed; what the host returned about the hold when held'),
-  error: z.string().optional().describe('Failure reason, when failed'),
 }));
+
+/**
+ * `error.details` of a non-2xx answer from the approve route whose execution
+ * failed AFTER the item was approved.
+ *
+ * `pendingAction` is what separates this answer from a refusal that decided
+ * nothing (the wrong person or credential, an item that lapsed or was already
+ * decided): those leave the item as it was and never carry it. When it is
+ * present the approval is spent. The item is now `failed`, approving it again
+ * does not run it again, and a caller that wants the write proposes it anew.
+ * Every other member is the execution's own `details`, relayed as the action
+ * door answered them (`fields` on a validation failure, for one).
+ */
+export const ApproveAiPendingActionFailureDetailsSchema = lazySchema(() => z.object({
+  pendingAction: z.object({
+    id: z.string().describe('The pending action id'),
+    status: z.literal('failed').describe('Always "failed": the approval is spent and the item is terminal'),
+    decided_by: z.string().optional().describe('The person who approved it'),
+    decided_at: z.string().optional().describe('Decision timestamp (ISO 8601)'),
+  }).describe('The item after the failed execution: approved, ran, failed. Absent from every refusal that decided nothing'),
+}).catchall(z.unknown()));
 
 /** `POST /api/v1/ai/pending-actions/:id/reject` — never executes anything. */
 export const RejectAiPendingActionResponseSchema = lazySchema(() => z.object({
@@ -5447,6 +5495,7 @@ export type AiPendingAction = z.input<typeof AiPendingActionSchema>;
 export type ListAiPendingActionsRequest = z.input<typeof ListAiPendingActionsRequestSchema>;
 export type ListAiPendingActionsResponse = z.input<typeof ListAiPendingActionsResponseSchema>;
 export type ApproveAiPendingActionResponse = z.input<typeof ApproveAiPendingActionResponseSchema>;
+export type ApproveAiPendingActionFailureDetails = z.input<typeof ApproveAiPendingActionFailureDetailsSchema>;
 export type RejectAiPendingActionResponse = z.input<typeof RejectAiPendingActionResponseSchema>;
 
 // i18n Types

@@ -429,7 +429,11 @@ export const approvalsApi = {
  * the framework ADR-0090 D3 deprecated spelling, kept on the server only for
  * 15.x-era slots; an approve that names `role:<p>` on a `position:<p>` slot is
  * refused (objectui#11455). ⛔ No `role:<p>` is emitted for a position as a
- * fallback — the same rule `sharedUserFeeds.approverIdentities` follows.
+ * fallback.
+ *
+ * The shared pending-approvals feed (bell, Home, inbox page) builds no such
+ * list: it sends the caller's own id, which the server folds to every address
+ * the caller acts under (`sharedUserFeeds.approverInboxId`, objectstack#34302).
  */
 export function buildApproverIdentities(user: {
   id?: string;

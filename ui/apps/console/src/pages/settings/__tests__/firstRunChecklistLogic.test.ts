@@ -29,6 +29,10 @@ import {
   markAnsweredNotShown,
   notShownRecordKey,
   wasAnsweredNotShown,
+  clearStoodAside,
+  markStoodAside,
+  stoodAsideRecordKey,
+  wasStoodAside,
   type ChecklistStorage,
 } from '../firstRunChecklistLogic';
 import type { ResolvedSettingValue, SettingsManifest, Specifier } from '../types';
@@ -292,6 +296,64 @@ describe('"not shown" is a per-device answer, per workspace, user and capability
     for (const raw of ['not json', 'null', '2026-11-25T00:00:00.000Z', JSON.stringify({ held: HELD }), JSON.stringify({ held: HELD, at: 'x' })]) {
       storage.data.set('k', raw);
       expect(wasAnsweredNotShown(storage, 'k', HELD, T0)).toBe(false);
+    }
+  });
+});
+
+describe('"stood aside" is a per-device record, per workspace, user and capability set, with no expiry (objectstack#42130)', () => {
+  function memory(): ChecklistStorage & { data: Map<string, string> } {
+    const data = new Map<string, string>();
+    return {
+      data,
+      getItem: (k) => data.get(k) ?? null,
+      setItem: (k, v) => void data.set(k, v),
+      removeItem: (k) => void data.delete(k),
+    };
+  }
+  const HELD = 'setup.access\nsetup.write';
+  const T0 = Date.UTC(2026, 11, 19, 2, 0, 0);
+
+  it('keys the record on both ids, apart from the other two records, and reads it back for the same capability set', () => {
+    const storage = memory();
+    const key = stoodAsideRecordKey('org_1', 'u_admin');
+    expect(key).toBe('os:first-run-checklist-stood-aside:org_1:u_admin');
+    expect(key).not.toBe(dismissRecordKey('org_1', 'u_admin'));
+    expect(key).not.toBe(notShownRecordKey('org_1', 'u_admin'));
+    expect(wasStoodAside(storage, key, HELD)).toBe(false);
+    expect(markStoodAside(storage, key, HELD, T0)).toBe(true);
+    expect(wasStoodAside(storage, key, HELD)).toBe(true);
+    expect(wasStoodAside(storage, stoodAsideRecordKey('org_2', 'u_admin'), HELD)).toBe(false);
+  });
+
+  it('a changed capability set reads again', () => {
+    const storage = memory();
+    const key = stoodAsideRecordKey('org_1', 'u_admin');
+    markStoodAside(storage, key, HELD, T0);
+    expect(wasStoodAside(storage, key, `${HELD}\nmanage_platform_settings`)).toBe(false);
+    expect(wasStoodAside(storage, key, 'setup.access')).toBe(false);
+  });
+
+  it('cleared, it reads again; storage that cannot be read, or a record that does not parse, reads again', () => {
+    const storage = memory();
+    const key = stoodAsideRecordKey('org_1', 'u_admin');
+    markStoodAside(storage, key, HELD, T0);
+    clearStoodAside(storage, key);
+    expect(wasStoodAside(storage, key, HELD)).toBe(false);
+    const broken: ChecklistStorage = {
+      getItem: () => {
+        throw new Error('denied');
+      },
+      setItem: () => {
+        throw new Error('denied');
+      },
+    };
+    expect(wasStoodAside(broken, 'k', HELD)).toBe(false);
+    expect(wasStoodAside(undefined, 'k', HELD)).toBe(false);
+    expect(markStoodAside(broken, 'k', HELD, T0)).toBe(false);
+    expect(() => clearStoodAside(broken, 'k')).not.toThrow();
+    for (const raw of ['not json', 'null', '2026-12-01T00:00:00.000Z', JSON.stringify({ at: T0 })]) {
+      storage.data.set('k', raw);
+      expect(wasStoodAside(storage, 'k', HELD)).toBe(false);
     }
   });
 });

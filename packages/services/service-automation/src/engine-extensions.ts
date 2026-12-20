@@ -173,20 +173,20 @@ export class ExtensionsModule {
      * @param collaborators the engine's holder of its logger and organization-locale resolver, read by {@link ExtensionsModule.organizationLocale} and every log line.
      * @param flows the engine's registered flows, read by the unknown-node-type audit, trigger binding, the runtime-state rows and the record-update preview.
      * @param isFlowEnabled the enablement module's gate, read by the same audit, the arming gate, the runtime-state rows and the preview.
-     * @param collectUndeclaredConfigKeys the engine's config-key walk, read by {@link ExtensionsModule.validateNodeConfigKeys}.
+     * @param collectUndeclaredConfigKeys the flow-catalog module's config-key walk, read by {@link ExtensionsModule.validateNodeConfigKeys}.
      * @param resolveSuspendedNodeType the suspension module's reader of a suspension's node type, read by {@link ExtensionsModule.releaseSuspension}.
      * @param claimAdvance the suspension module's run-store claim, called by {@link ExtensionsModule.settleUnresumableSuspension}.
      * @param evictConsumedSuspension the suspension module's cache eviction, called by the same settle.
      * @param forgetSuspendedRun the suspension module's suspension removal, called by the same settle.
      * @param recordLog the run module's run log writer, called by the same settle.
-     * @param renderRefusalMessage the engine's refusal renderer, called by {@link ExtensionsModule.executeNode}.
+     * @param renderRefusalMessage the flow-catalog module's refusal renderer, called by {@link ExtensionsModule.executeNode}.
      * @param executeWithTimeout the run module's timed executor call, called by node execution.
-     * @param setNodeError the engine's node error writer, called by node execution.
+     * @param setNodeError the flow-catalog module's node error writer, called by node execution.
      * @param refuseUndeclaredSuspension the suspension module's `supportsPause` gate, called by node execution.
      * @param traverseNext the run module's out-edge traversal, called by node execution.
      * @param hookSecretResolver the connector doors' hook-secret resolver, read by {@link ExtensionsModule.deriveTriggerBinding}.
-     * @param flowRefusals the engine's refused-registration records, read by the arming gate ({@link ExtensionsModule.activateFlowTrigger}).
-     * @param flowShadowing the engine's shadowing receipts, read by {@link ExtensionsModule.getFlowRuntimeStates}.
+     * @param flowRefusals the flow-catalog module's refused-registration records, read by the arming gate ({@link ExtensionsModule.activateFlowTrigger}).
+     * @param flowShadowing the flow-catalog module's shadowing receipts, read by {@link ExtensionsModule.getFlowRuntimeStates}.
      * @param flowSlots the slot module's slot table, read by {@link ExtensionsModule.triggerRun}.
      * @param warnSharedSlotOnce records a shared-slot decline as said (`true` the first time), asked by the arming gate.
      * @param policyDisabledReason the enablement module's record of the flows the scheduled-work policy refused: the reason recorded for one flow, read by the arming gate.
@@ -199,12 +199,12 @@ export class ExtensionsModule {
      * @param declineOntoSubflowRetriedCallout the subflow-retry half of the arming gate.
      * @param execute the engine's run entry, called by a trigger-fired run of an unshared slot.
      * @param executeKey the run module's run entry by slot key, called by a trigger-fired run of a shared slot.
-     * @param flowKeyNow the engine's reader of where a moved slot key went, read by a trigger-fired run.
-     * @param flowSlotName the engine's reader of a slot key's flow name.
-     * @param flowSlotPackage the engine's reader of a slot key's package, read by the runtime-state rows.
-     * @param isDisabledHolderSlot the engine's disabled-package test, read by a trigger-fired run.
-     * @param loneSharedFlowKey the engine's reader of a shared name's one served slot, read by the arming gate.
-     * @param settleFlowName the engine's fold of a lone qualified slot, called by a trigger-fired run.
+     * @param flowKeyNow the slot module's reader of where a moved slot key went, read by a trigger-fired run.
+     * @param flowSlotName the slot module's reader of a slot key's flow name.
+     * @param flowSlotPackage the slot module's reader of a slot key's package, read by the runtime-state rows.
+     * @param isDisabledHolderSlot the slot module's disabled-package test, read by a trigger-fired run.
+     * @param loneSharedFlowKey the slot module's reader of a shared name's one served slot, read by the arming gate.
+     * @param settleFlowName the slot module's fold of a lone qualified slot, called by a trigger-fired run.
      * @param readScheduledWorkPolicy the dispatch module's scheduled-work policy, read by the arming gate.
      * @param describeUnboundReason the enablement module's unbound-reason sentence, read by the runtime-state rows.
      * @param seedRunVariables the evaluation module's run-variable seed, read by the record-update preview.
@@ -622,11 +622,11 @@ export class ExtensionsModule {
      *  - keyValue maps (`additionalProperties: true`, no fixed `properties`)
      *    stop the walk: their keys are author data, not config keys.
      *
-     * Hard-fail matches `AutomationEngine#validateFlowExpressions` below — a flow whose
+     * Hard-fail matches `FlowCatalogModule#validateFlowExpressions` — a flow whose
      * metadata is wrong never registers, and every `registerFlow` call site
      * already try/catches per flow, so a bad flow is skipped loudly at boot
      * rather than crashing the kernel. [#23317] The refusal is returned, not
-     * thrown: `registerFlow` throws it (`AutomationEngine#registrationChecks`).
+     * thrown: `registerFlow` throws it (`FlowCatalogModule#registrationChecks`).
      */
     validateNodeConfigKeys(flowName: string, flow: FlowParsed): RegistrationCheckRefusal | undefined {
         // The body lives in ./flow-registration-checks.ts (#25222).
@@ -800,7 +800,7 @@ export class ExtensionsModule {
 
     /**
      * {@link ExtensionsModule.resolveTriggerBinding}'s body, over a flow that need not be
-     * registered yet — so `AutomationEngine#validateApiTriggerSecret` judges, at
+     * registered yet — so `FlowCatalogModule#validateApiTriggerSecret` judges, at
      * registration, the very binding {@link ExtensionsModule.activateFlowTrigger} would hand the
      * trigger, rather than a second reading of the start node.
      */

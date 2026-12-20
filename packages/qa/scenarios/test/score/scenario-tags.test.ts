@@ -48,9 +48,8 @@ function richArtifact(edit?: (stack: Bag) => void): Bag {
   const stack = structuredClone(fixture) as Bag;
   stack.objects[0].fields.sponsor = { type: 'user', label: 'Sponsor' };
   // The tasks are edited inline the supported way: a field group of the
-  // project names them, and the FK declares no `inlineEdit` at all.
+  // project names them, with no form factor declared at all.
   stack.objects[0].fieldGroups = [{ key: 'tasks', label: 'Tasks', relatedList: 'task' }];
-  delete stack.objects[1].fields.project.inlineEdit;
   stack.objects[1].fields.blocked_by = { type: 'lookup', label: 'Blocked By', reference: 'task' };
   stack.objects[1].fields.estimate_days = { type: 'formula', label: 'Estimate (days)', expression: 'record.estimate_hours / 8', returnType: 'number' };
   stack.objects[1].fields.due_date = { type: 'date', label: 'Due Date' };

@@ -46,7 +46,7 @@ import type { JsonColumnFieldClass } from '@objectstack/core';
 import { StorageNameMapping } from '@objectstack/spec/system';
 import { emitBalancedGroup } from './sql-driver-balanced-group.js';
 import { assertInListWithinRequestCeiling, emitInList, emitNotInValueTest } from './sql-driver-in-list-ceiling.js';
-import { applyInstantGrainEquality, isInstantGrainOperator } from './sql-driver-instant-grain.js';
+import { applyInstantGrainEquality, applyInstantGrainOrdering, isInstantGrainOperator, isInstantGrainOrderingOperator } from './sql-driver-instant-grain.js';
 import { findMisplacedFixedReadLeaf, misplacedFixedReadLeafMessage } from './fixed-read-leaf-compile.js';
 import { presentStoredBoolean, sqliteBooleanBinding } from './sql-driver-sqlite-serialisation.js';
 import { needsBooleanTextCellRead, sqliteBooleanCellSql, SQLITE_BOOLEAN_CELL_EXPR_REFS } from './sql-driver-boolean-text-cell.js';
@@ -985,6 +985,9 @@ export class FilterHelpersFacet {
             if (op === '$in' || op === '$nin') assertInListWithinRequestCeiling(this, op, field, coerced, refusalSubtree(value, condition));
             if (applyInstantGrainEquality(this, builder, logicalOp, table, localField, field, columnExpr, op, opValue)) continue;
           }
+          // [#41995] The ordering family too (ruling 7838010433); a `$between`
+          // that is not a pair is not lowered, so its arity refusal below holds.
+          if (isInstantGrainOrderingOperator(op) && applyInstantGrainOrdering(this, builder, logicalOp, table, localField, field, columnExpr, op, opValue)) continue;
           if (columnExpr && this.applyNormalizedComparison(builder, logicalOp, columnExpr, op, coerced)) continue;
           switch (op) {
             case '$eq':

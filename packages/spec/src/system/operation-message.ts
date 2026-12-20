@@ -353,7 +353,7 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * cases (a master named by something other than one id, the per-row ceiling)
  * answer the same on every retry.
  *
- * Besides `record_closed_unjudged` above, three keys are the `userMessage` of
+ * Besides `record_closed_unjudged` above, these keys are the `userMessage` of
  * refusals whose `message` stays the developer sentence (code, status and
  * `message` unchanged). None takes a placeholder, re-derived per site:
  *
@@ -364,9 +364,13 @@ export function operationMessageTranslationKey(messageKey: string): string {
  *     facts at the throw site are the object's API name and the row's id,
  *     the #7414 vocabulary that must not reach a toast.
  *   - `query_field_not_readable` — plugin-security's `403 PERMISSION_DENIED`
- *     for a query that filters, sorts, groups or aggregates by a field the
- *     caller may not read (the filter-oracle guard). The fields are the ones
- *     the caller may not see, so the sentence names none of them.
+ *     for a query that filters, sorts or groups by a field the caller may not
+ *     read (the filter-oracle guard). The fields are the ones the caller may
+ *     not see, so the sentence names none of them.
+ *   - `aggregate_field_not_readable` — the same code and status for an
+ *     aggregate whose measure or group names a field the caller may not read
+ *     (the aggregate input gate, "Field read denied: not permitted to
+ *     aggregate"). It names no field, for the same reason.
  *   - `delegation_scope_violation` — `403 DELEGATION_SCOPE_VIOLATION`, a
  *     delegated administrator's write outside their own `adminScope`. The
  *     reason in `message` names business units and permission sets by their
@@ -460,7 +464,8 @@ export function operationMessageTranslationKey(messageKey: string): string {
  * request's top `Accept-Language` tag, with no `errors.*` override consulted.
  * Their English is byte-identical to the fixed sentences they replace.
  * `object_default_visibility_pair_unsupported` (`object-default-visibility.ts`,
- * ADR-0168) is read the same way and was localized from the start.
+ * ADR-0168) is read the same way and was localized from the start, as is
+ * `permission_set_adjustment_pair_unsupported` (`permission-set-adjustment.ts`).
  * `{{member}}`, `{{table}}`, `{{name}}` and `{{packageId}}` are code, table,
  * item and package names, never translated; `{{noun}}` is one of the
  * `catalog_activation_noun_*` keys, rendered in the same locale.
@@ -555,6 +560,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_not_found: 'This record does not exist, or you do not have access to it.',
     query_field_not_readable:
       'This request filters, sorts or groups by a field you do not have access to. Remove that condition and try again, or contact your administrator if you need access.',
+    aggregate_field_not_readable:
+      'This request totals, counts or groups a field you do not have access to. Remove that field and try again, or contact your administrator if you need access.',
     delegation_scope_violation:
       'This change is outside the scope you were delegated to administer. Contact your administrator if it needs to be made.',
     print_engine_unavailable:
@@ -647,6 +654,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'This deployment has no metadata protocol to save the copy through, so a permission set cannot be cloned here.',
     object_default_visibility_pair_unsupported:
       "Object '{{name}}' is shipped by package '{{packageId}}', so its adjusted default visibility belongs in that package's paired customization package, and this deployment's metadata protocol cannot ensure one. Nothing was saved.",
+    permission_set_adjustment_pair_unsupported:
+      "Permission set '{{name}}' is shipped by package '{{packageId}}', so its adjustment belongs in that package's paired customization package, and this deployment's metadata protocol cannot ensure one. Nothing was saved.",
     security_audience_reopen_unsupported:
       "This deployment's security service does not implement re-opening a dismissed audience-binding suggestion, so the dismissal stands.",
     share_links_unconfigured: 'Sharing is not configured',
@@ -703,6 +712,7 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_closed_unjudged: '无法确认该记录当前是否仍允许此操作，本次操作未执行。如反复出现，请联系管理员。',
     record_not_found: '该记录不存在，或您无权访问它。',
     query_field_not_readable: '当前请求按您无权查看的字段筛选、排序或分组，请去掉该条件后重试，或联系管理员。',
+    aggregate_field_not_readable: '当前请求对您无权查看的字段进行汇总、计数或分组，请去掉该字段后重试，或联系管理员。',
     delegation_scope_violation: '此更改超出了您被委派管理的范围，如需更改请联系管理员。',
     print_engine_unavailable: '暂时无法将记录打印为文件：打印引擎尚未就绪，原因已记录在服务器日志中。',
     print_timed_out: '打印超时：记录未能在允许的时间内打印为文件。',
@@ -779,6 +789,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     permission_set_clone_no_protocol: '此部署没有可用于保存副本的元数据协议，因此无法在这里复制权限集。',
     object_default_visibility_pair_unsupported:
       "对象 '{{name}}' 由软件包 '{{packageId}}' 提供，因此调整后的默认可见范围应存入该软件包配对的定制包，而此部署的元数据协议无法确保该定制包存在。未保存任何内容。",
+    permission_set_adjustment_pair_unsupported:
+      "权限集 '{{name}}' 由软件包 '{{packageId}}' 提供，因此对它的调整应存入该软件包配对的定制包，而此部署的元数据协议无法确保该定制包存在。未保存任何内容。",
     security_audience_reopen_unsupported: '此部署的安全服务未实现重新打开已忽略的受众绑定建议，因此该忽略保持有效。',
     share_links_unconfigured: '未配置共享。',
     capability_unavailable_install: '安装 {{package}} 即可启用。',
@@ -849,6 +861,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_not_found: 'このレコードは存在しないか、アクセスする権限がありません。',
     query_field_not_readable:
       'この要求は、閲覧権限のない項目で絞り込み、並べ替え、またはグループ化しています。その条件を削除して再試行するか、アクセスが必要な場合は管理者にお問い合わせください。',
+    aggregate_field_not_readable:
+      'この要求は、閲覧権限のない項目を集計、カウント、またはグループ化しています。その項目を削除して再試行するか、アクセスが必要な場合は管理者にお問い合わせください。',
     delegation_scope_violation:
       'この変更は、管理を委任された範囲を超えています。変更が必要な場合は管理者にお問い合わせください。',
     print_engine_unavailable:
@@ -940,6 +954,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     permission_set_clone_no_protocol: 'このデプロイメントにはコピーを保存するためのメタデータプロトコルがないため、ここでは権限セットを複製できません。',
     object_default_visibility_pair_unsupported:
       "オブジェクト '{{name}}' はパッケージ '{{packageId}}' が提供しているため、調整した既定の可視範囲はこのパッケージと対になるカスタマイズパッケージに属しますが、このデプロイメントのメタデータプロトコルはそれを確保できません。何も保存されていません。",
+    permission_set_adjustment_pair_unsupported:
+      "権限セット '{{name}}' はパッケージ '{{packageId}}' が提供しているため、その調整はこのパッケージと対になるカスタマイズパッケージに属しますが、このデプロイメントのメタデータプロトコルはそれを確保できません。何も保存されていません。",
     security_audience_reopen_unsupported: 'このデプロイメントのセキュリティサービスは却下された対象者バインドの提案を再度開く機能を実装していないため、却下はそのまま有効です。',
     share_links_unconfigured: '共有が構成されていません。',
     capability_unavailable_install: '有効にするには {{package}} をインストールしてください。',
@@ -1025,6 +1041,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
     record_not_found: 'Este registro no existe o no tiene acceso a él.',
     query_field_not_readable:
       'Esta solicitud filtra, ordena o agrupa por un campo al que no tiene acceso. Quite esa condición e inténtelo de nuevo, o póngase en contacto con su administrador si necesita acceso.',
+    aggregate_field_not_readable:
+      'Esta solicitud totaliza, cuenta o agrupa un campo al que no tiene acceso. Quite ese campo e inténtelo de nuevo, o póngase en contacto con su administrador si necesita acceso.',
     delegation_scope_violation:
       'Este cambio está fuera del ámbito que se le ha delegado para administrar. Póngase en contacto con su administrador si es necesario realizarlo.',
     print_engine_unavailable:
@@ -1119,6 +1137,8 @@ export const BUILTIN_OPERATION_MESSAGES: Record<string, Record<string, string>> 
       'Esta implementación no tiene un protocolo de metadatos con el que guardar la copia, por lo que aquí no se puede clonar un conjunto de permisos.',
     object_default_visibility_pair_unsupported:
       "El objeto '{{name}}' lo proporciona el paquete '{{packageId}}', así que su visibilidad predeterminada ajustada pertenece al paquete de personalización emparejado con ese paquete, y el protocolo de metadatos de esta implementación no puede asegurarlo. No se guardó nada.",
+    permission_set_adjustment_pair_unsupported:
+      "El conjunto de permisos '{{name}}' lo proporciona el paquete '{{packageId}}', así que su ajuste pertenece al paquete de personalización emparejado con ese paquete, y el protocolo de metadatos de esta implementación no puede asegurarlo. No se guardó nada.",
     security_audience_reopen_unsupported:
       'El servicio de seguridad de esta implementación no implementa reabrir una sugerencia de vinculación de audiencia descartada, por lo que el descarte se mantiene.',
     share_links_unconfigured: 'El uso compartido no está configurado.',

@@ -69,15 +69,8 @@ export function storedSecurityCatalogRowHeldAgainst(
  * the cold boot does not refuse the row.
  *
  * The stamp a bound row's item would wear is the one hydration grafts on a
- * stored permission set (`ownPermissionEnvelope`, metadata-protocol): its own
- * package's, or, for a row of a customization pair (ADR-0146) of a declarer
- * that ships an item of the name, the declarer's. Any other type, and an
- * unbound row, are judged without it. One corner, measured (#42026
- * contract review N4): the pair's row is judged by its base in either
- * registration order, while hydration grafts the base's envelope only where
- * the base answers the name first; where two namespaces' packages ship it and
- * the base registered second, the boot does not refuse that row, and this
- * still answers it held.
+ * stored permission set ({@link storedPermissionRowStamp}). Any other type,
+ * and an unbound row, are judged without it.
  *
  * Read-only: it records nothing.
  */
@@ -88,12 +81,32 @@ export function findStoredSecurityCatalogRowHolders(
 ): string[] {
   const namespaceOf = (packageId: string) => registry['bareNameHolderNamespace'](packageId);
   const bound = row.packageId;
-  const ships = (declarer: string) => registry['metadata'].get(row.catalogType)?.has(`${declarer}:${row.name}`) === true;
-  const installed = bound === null ? undefined : installedManifestsOf(registry as never);
+  const stamped = bound !== null && row.catalogType === 'permission' ? storedPermissionRowStamp(registry, row.name, bound) : bound;
   return heldBy.filter((declarer) => storedSecurityCatalogRowHeldAgainst(row.catalogType, row.name, declarer, {
     packageId: bound,
-    stamped: bound !== null && row.catalogType === 'permission' && ships(declarer) && isPairOf(bound, declarer, installed!)
-      ? declarer
-      : bound,
+    stamped,
   }, namespaceOf));
+}
+
+/**
+ * [ADR-0150 D2, ADR-0146] The `_packageId` a stored permission set bound to
+ * `bound` wears once the cold boot's hydration registers it: the envelope it
+ * grafts (`ownPermissionEnvelope`, metadata-protocol) is the artifact the
+ * registry's lookup scoped to `bound` answers (`getArtifactItem`, the read the
+ * hydrator's artifact lookup takes), kept only when that artifact is `bound`'s
+ * own set or the set of the base whose customization pair `bound` is. Kept,
+ * the row wears its shipper's stamp; not, its own package's.
+ *
+ * The lookup scoped to a package that ships no set of the name falls back to
+ * the shipper registered FIRST. So a pair's row of a name two namespaces'
+ * packages ship wears its base's stamp where the base registered first, and
+ * its own where the base registered second: the boot holds it against the
+ * base in the one order and not the other, and this answers as the boot does
+ * in both. Read off the same registry reads, never a second reading of which
+ * shipper a pair customizes.
+ */
+function storedPermissionRowStamp(registry: SchemaRegistry, name: string, bound: string): string {
+  const shipper = registry.getArtifactItem<{ _packageId?: unknown }>('permission', name, bound)?._packageId;
+  if (typeof shipper !== 'string' || shipper === bound) return bound;
+  return isPairOf(bound, shipper, installedManifestsOf(registry as never)) ? shipper : bound;
 }

@@ -113,7 +113,7 @@ import {
 import {
   reassignAlreadyPendingUserMessage, reassignSubmitterRefusalUserMessage, type ReassignSubmitterRefusal,
 } from './reassign-refusal-user-message.js';
-import { RECORD_DELETED_CANCEL_REASON, recordDeletedCancelNoteText } from './record-deleted-cancel-note.js';
+import { RECORD_DELETED_ABANDON_REASON, RECORD_DELETED_CANCEL_REASON, recordDeletedCancelNoteText } from './record-deleted-cancel-note.js';
 import {
   flowNameOfProcess,
   localizeRequestLabels,
@@ -283,8 +283,10 @@ import {
   PLATFORM_ADMIN_SLOT_SNAPSHOT_KEY,
   pendingSlateOf,
   platformAdminSlotOpened,
+  reassignRefusedUserIdOf,
   rowFromAction,
   rowFromRequest,
+  stepExcludesSubmitter,
 } from './approval-service/rows.js';
 import { type ParticipantProbe, SCHEMA_READ_DELEGATED_OBJECTS } from './approval-service/read-doors.js';
 import {
@@ -807,7 +809,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   /**
    * [Ruling record 7344644972, option A] The decision admissions the services
    * that own approval steps registered ({@link registerDecisionAdmission}),
-   * asked by `decideNode` and `sendBack` before their first write.
+   * asked by `decideNode`, `sendBack` and `recall` before their first write.
    */
   private readonly decisionAdmissions = new DecisionAdmissions();
 
@@ -4317,6 +4319,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           } : {}),
         }, { context: SYSTEM_CTX });
         await this.syncApproverIndex(requestId, stillPending, org, now, platformAdminSlotOpened(config));
+        // [#40977] Whoever this decision took off the slate leaves the bell; the decider's own notices stay with the caller.
+        await this.notifier.clearActNoticesOfLeavers(requestId, pendingApprovers, stillPending, [actorId, slot]);
         const fresh = await this.readBackRequest(requestId, context);
         return { request: fresh, runId, nodeId, finalized: false, decision: input.decision };
       }
@@ -4351,6 +4355,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       } : {}),
     }, { context: SYSTEM_CTX });
     await this.syncApproverIndex(requestId, [], org, now);
+    // [#40977] The decision ended the step: no other approver can act on it now.
+    await this.notifier.clearActNoticesOfLeavers(requestId, pendingApprovers, [], [actorId, slot]);
     if (config.approvalStatusField && !this.holdsBackDecision(raw, config.approvalStatusField)) {
       await this.mirrorStatusField(
         raw.object_name, raw.record_id, config.approvalStatusField, finalStatus,
@@ -4791,6 +4797,17 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const delegated = continuationDelegationOf(context, 'recall an approval request');
     // Rule: an agent never moves another person's run — refused before any write.
     await refuseDelegatedMoveOfAnotherPersonsRun(context, raw, this.automation, 'recall an approval request');
+
+    // [Ruling record 7447207335, letter A] A recall ends the step as surely as
+    // a rejection does, so the service that owns its flow judges it as it
+    // judges a decision: after the refusals above, before the first write,
+    // for the submitter, a system context and the override alike, on
+    // `pending` and on `returned`. `viaOverride` is the arm taken: the
+    // override admitted someone who is not the submitter.
+    await this.decisionAdmissions.admit(raw, {
+      decision: 'recall', actorId: recordedActor(context),
+      viaOverride: overrideAdmits && !actsAsSubmitter(raw, actorId), comment: input.comment,
+    }, context);
 
     const config = parseJson<ApprovalNodeConfig>(raw.node_config_json, { approvers: [], behavior: 'first_response' } as any);
     const org = raw.organization_id ?? null;
@@ -5657,6 +5674,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         title: 'approvalReassignedTitle', body: 'approvalReassignedBody', params: subject,
       }),
     });
+    // [#40977] The approver the slot moved away from can no longer act on it.
+    await this.notifier.clearActNoticesOfLeavers(requestId, pending, next);
 
     const fresh = await this.readBackRequest(requestId, context);
     return { request: fresh };
@@ -5732,8 +5751,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     viaOverride: boolean,
     context: ExecutionContext,
   ): Promise<void> {
-    const excludes = parseJson<{ excludeSubmitter?: unknown } | null>(raw.node_config_json, null)
-      ?.excludeSubmitter === true;
+    // The one reading `attachViewers` serves the picker's refused id by
+    // (`reassignRefusedUserIdOf`), so the picker hides whom this refuses.
+    const excludes = stepExcludesSubmitter(raw);
     if (!excludes && !viaOverride) return;
     const submitterSlots = await this.actors.submitterSlots(raw.submitter_id);
     if (!submitterSlots.length) return;
@@ -7292,7 +7312,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const snapshot = parseJson<Record<string, unknown>>(latest.node_config_json, {});
       await this.engine.update('sys_approval_request', {
         id: latest.id, updated_at: now,
-        node_config_json: JSON.stringify({ ...snapshot, [ABANDONED_KEY]: { at: now, reason: 'the record was deleted.' } }),
+        node_config_json: JSON.stringify({ ...snapshot, [ABANDONED_KEY]: { at: now, reason: RECORD_DELETED_ABANDON_REASON } }),
       }, { context: SYSTEM_CTX });
     }
     await this.clearMarks(rows);
@@ -8681,7 +8701,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     await this.display.enrichRows(list, served, context);
     const labels = this.display.readerLabels(context);
     if (labels) for (const row of list) localizeRequestLabels(row, labels);
-    this.attachViewers(list, context, caller);
+    this.attachViewers(list, context, caller, Array.isArray(rows) ? rows : []);
     return list;
   }
 
@@ -8983,7 +9003,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (labels) localizeRequestLabels(row, labels);
     await this.attachFlowSteps(row, labels, raw);
     await this.attachDecisionProgress(row, raw);
-    this.attachViewers([row], context, caller);
+    this.attachViewers([row], context, caller, [raw]);
     return row;
   }
 
@@ -9074,25 +9094,35 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * reject / reassign / recall OR in `can_override`, so the Approve control is
    * not offered where the server would refuse it. `can_override` itself is
    * unchanged: the field is added beside it, never in place of it.
+   *
+   * [Maintainer ruling 7722908200, 「D 服务端给出「不能转给谁」」]
+   * `reassign_refused_user_id` is the user id the reassign door refuses as
+   * this caller's target ({@link reassignRefusedUserIdOf}), read off the
+   * stored row (`raws[i]`, the row `rows[i]` was served from, for its step's
+   * config snapshot) and the two flags computed here — no further read. The
+   * Reassign picker filters on it.
    */
   private attachViewers(
     rows: ApprovalRequestRow[],
     context: ExecutionContext,
     caller: ActingCaller | null,
+    raws: readonly any[],
   ): void {
     const uid = context?.userId != null ? String(context.userId) : null;
     const person = recordedActor(context);
-    for (const row of rows) {
+    rows.forEach((row, i) => {
       const pending = row.pending_approvers ?? [];
       const canOverride = row.status === 'pending'
         && this.actors.isOverrideActor(context, (row as any).organization_id ?? null, pending);
+      const canAct = row.status === 'pending' && !!caller && heldSlot(pending, caller.userId, caller) !== undefined;
       (row as any).viewer = {
-        can_act: row.status === 'pending' && !!caller && heldSlot(pending, caller.userId, caller) !== undefined,
+        can_act: canAct,
         is_submitter: !!uid && row.submitter_id != null && String(row.submitter_id) === uid,
         can_override: canOverride,
         can_override_approve: canOverride && !overrideApprovesOwnRequest(row, person),
+        reassign_refused_user_id: reassignRefusedUserIdOf(raws[i], { canAct, canOverride }),
       };
-    }
+    });
   }
 
   /**

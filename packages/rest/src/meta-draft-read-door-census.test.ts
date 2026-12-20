@@ -204,7 +204,8 @@ const LEDGER: readonly LedgerRow[] = [
         door: 'POST /analytics/dataset/query (and each query of /batch) previewDrafts — the draft dataset and the pending seed draft\'s rows',
     },
     {
-        site: "function answerDatasetQuery » req.query?.preview === 'draft'",
+        // [#42057] Matched in any case now, as the `/meta` reads match it.
+        site: "function answerDatasetQuery » req.query.preview.toLowerCase() === 'draft'",
         disposition: 'read',
         door: 'POST /analytics/dataset/query?preview=draft (and /batch?preview=draft) — the same switch, spelled on the query',
     },

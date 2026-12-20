@@ -52,7 +52,7 @@ One recycle-bin entry: one delete operation
 | **record_count** | `integer` | ✅ | How many rows the snapshot holds |
 | **snapshot** | `{ rows: object[]; clearedReferences: object[] }` | ✅ | The cascade set a recycle-bin entry holds |
 | **deleted_by** | `string` | optional | The deleting principal (a sys_user id) |
-| **deleted_at** | `string` | ✅ | When the delete operation committed |
+| **deleted_at** | `string` | ✅ | When the delete operation started, before its cascade walk |
 | **retention_days** | `integer` | ✅ | The retention in days applied at delete time |
 | **purge_after** | `string` | ✅ | The purge deadline, stamped at delete time |
 

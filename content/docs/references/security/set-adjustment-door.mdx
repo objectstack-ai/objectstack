@@ -1,0 +1,227 @@
+---
+title: Set Adjustment Door — Security Protocol
+navTitle: Set Adjustment Door
+description: "The permission-set adjustment door's contract — what PUT /api/v1/security/permission-sets/:name/adjustment takes and answers."
+---
+
+{/* ⚠️  AUTO-GENERATED — DO NOT EDIT. Run build-docs.ts to regenerate. Hand-written docs live in the module folders under content/docs/. */}
+
+[ADR-0168 D3.3] The permission-set adjustment door's contract — what
+`PUT /api/v1/security/permission-sets/:name/adjustment` takes and answers.
+
+An administrator edits an installed app's permission set as a whole set,
+cell by cell, and sends the EDITED WHOLE CONTENT here. The server reads the
+app's own set, works out which cells differ, and stores only those as the
+set's `permission_extension` row in the app's paired `.custom` package
+(`PermissionExtensionSchema`). It never takes a difference a client
+computed.
+
+ - A cell equal to the app's current value is not stored; content equal to
+   the app's whole set deletes the row (restore all). Restoring one cell is
+   the same request with that cell at the app's value.
+ - A change that gives the set's holders more than they have now is a
+   WIDENING: it is saved only with `confirmWidening: true`. Without it the
+   door answers `400 VALIDATION_FAILED` naming `confirmWidening`, lists the
+   widened cells and the holder notes, and writes nothing.
+ - Refused with a reason, nothing written: a cell the set's own shape check
+   refuses once composed (edit without read), an entry for a platform object
+   the app's set does not carry, and, on a set bound to the `everyone` or
+   `guest` audience or requested by name by a guest door, a composed set
+   carrying a bit that audience may not hold.
+ - `?dryRun=true` answers the same without writing, a widening included.
+
+Every save leaves a version in the row's history, with the caller and the
+`note`.
+
+<Callout type="info">
+**Source:** `packages/spec/src/security/set-adjustment-door.zod.ts`
+</Callout>
+
+## TypeScript Usage
+
+```typescript
+import { PermissionSetAdjustmentAnswerSchema, PermissionSetAdjustmentCellSchema, PermissionSetAdjustmentChangeSchema, PermissionSetAdjustmentContentSchema, PermissionSetAdjustmentHoldersSchema, PermissionSetAdjustmentRequestSchema } from '@objectstack/spec/security';
+import type { PermissionSetAdjustmentAnswer, PermissionSetAdjustmentCell, PermissionSetAdjustmentChange, PermissionSetAdjustmentContent, PermissionSetAdjustmentHolders, PermissionSetAdjustmentRequest } from '@objectstack/spec/security';
+
+// Validate data
+const result = PermissionSetAdjustmentAnswerSchema.parse(data);
+```
+
+---
+
+## PermissionSetAdjustmentAnswer
+
+What the permission-set adjustment door answers for a save or a dry run
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **permissionSet** | `string` | ✅ | The set adjusted |
+| **package** | `string` | ✅ | The app package that ships it |
+| **customizationPackage** | `string` | ✅ | The app's paired `.custom` package, where the row is stored |
+| **dryRun** | `boolean` | ✅ |  |
+| **outcome** | `Enum<'saved' \| 'deleted' \| 'unchanged'>` | ✅ | `saved`: the row holds the differing cells; `deleted`: the row is gone, the app's set applies; `unchanged`: nothing to write |
+| **extension** | `{ extend: string; package: string; basedOn?: string; objects?: Record<string, object>; … } \| null` | ✅ | The row as stored after the request (null: none) |
+| **composed** | `{ objects: Record<string, Record<string, any>>; fields?: Record<string, Record<string, any>>; systemPermissions?: string[]; tabPermissions?: Record<string, string> }` | ✅ | The granting part of the set in force after the request |
+| **cells** | `{ kind: Enum<'object' \| 'field' \| 'systemPermission' \| 'tab'>; target: string; cell?: string; source: Enum<'app' \| 'adjusted' \| 'added'>; … }[]` | ✅ | Every cell of the composed set with its source |
+| **widened** | `{ kind: Enum<'object' \| 'field' \| 'systemPermission' \| 'tab'>; target: string; cell?: string; from: any; … }[]` | ✅ | The cells that give the holders more than they have now |
+| **confirmationRequired** | `boolean` | ✅ | A widening is in the request and it does not confirm it |
+| **holders** | `{ anchors: Enum<'everyone' \| 'guest'>[]; guestDoorRequested: boolean; externalMembers: object \| null; delegatedAdmins: object }` | ✅ | Who holds a permission set, for the notes a confirmation shows |
+
+### Nested Shape: `PermissionSetAdjustmentAnswer.extension`
+
+The cells a customer changed on an installed app's permission set (ADR-0168 D3.3)
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **extend** | `string` | ✅ | Name of the app's permission set (shipped by an installed app package) to adjust |
+| **package** | `string` | ✅ | The app package that ships the set — the pair's base; stamped by the server |
+| **basedOn** | `string` | optional | The app's version when the adjustment was written — advice for the upgrade notice only |
+| **objects** | `Record<string, { allowRead?: boolean; allowCreate?: boolean; allowEdit?: boolean; allowDelete?: boolean; … }>` | optional | Per object, the operation bits and record scopes the customer changed |
+| **fields** | `Record<string, { readable?: boolean; editable?: boolean }>` | optional | Per `object.field`, the `readable` / `editable` cells the customer changed |
+| **systemPermissions** | `{ add?: string[]; remove?: string[] }` | optional | Feature permissions added to and removed from the app's set |
+| **tabPermissions** | `Record<string, Enum<'visible' \| 'hidden' \| 'default_on' \| 'default_off'>>` | optional | Per app, the visibility the customer set |
+
+### Nested Shape: `PermissionSetAdjustmentAnswer.cells[number]`
+
+One cell of a composed permission set and its source
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **kind** | `Enum<'object' \| 'field' \| 'systemPermission' \| 'tab'>` | ✅ | `object` / `field`: a cell of an `objects` / `fields` entry; `systemPermission`: one name; `tab`: one app |
+| **target** | `string` | ✅ | The object, the `object.field` key, the feature permission or the app |
+| **cell** | `string` | optional | The entry key for `object` and `field` cells |
+| **source** | `Enum<'app' \| 'adjusted' \| 'added'>` | ✅ | `app`: the app's value; `adjusted`: the customer changed the app's value; `added`: the app has no such cell |
+| **value** | `any` | ✅ | The value in force; for a feature permission, whether the set holds it |
+| **appValue** | `any` | optional | The app's value, for an `adjusted` cell |
+
+### Nested Shape: `PermissionSetAdjustmentAnswer.widened[number]`
+
+A cell a request changes, from the value in force to the requested value
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **kind** | `Enum<'object' \| 'field' \| 'systemPermission' \| 'tab'>` | ✅ |  |
+| **target** | `string` | ✅ |  |
+| **cell** | `string` | optional |  |
+| **from** | `any` | ✅ | The value in force before the change (absent: no such cell) |
+| **to** | `any` | ✅ | The value after it (absent: no such cell) |
+
+### Nested Shape: `PermissionSetAdjustmentAnswer.holders`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **anchors** | `Enum<'everyone' \| 'guest'>[]` | ✅ | The audiences the set is bound to |
+| **guestDoorRequested** | `boolean` | ✅ | A guest door (a public form) requests the set by name |
+| **externalMembers** | `{ held: boolean; positions: object[] } \| null` | ✅ | Null when no count is a fact: no active organization, or a read cut short |
+| **delegatedAdmins** | `{ assignable: boolean; scopes: object[] }` | ✅ |  |
+
+
+---
+
+## PermissionSetAdjustmentCell
+
+One cell of a composed permission set and its source
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **kind** | `Enum<'object' \| 'field' \| 'systemPermission' \| 'tab'>` | ✅ | `object` / `field`: a cell of an `objects` / `fields` entry; `systemPermission`: one name; `tab`: one app |
+| **target** | `string` | ✅ | The object, the `object.field` key, the feature permission or the app |
+| **cell** | `string` | optional | The entry key for `object` and `field` cells |
+| **source** | `Enum<'app' \| 'adjusted' \| 'added'>` | ✅ | `app`: the app's value; `adjusted`: the customer changed the app's value; `added`: the app has no such cell |
+| **value** | `any` | ✅ | The value in force; for a feature permission, whether the set holds it |
+| **appValue** | `any` | optional | The app's value, for an `adjusted` cell |
+
+
+---
+
+## PermissionSetAdjustmentChange
+
+A cell a request changes, from the value in force to the requested value
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **kind** | `Enum<'object' \| 'field' \| 'systemPermission' \| 'tab'>` | ✅ |  |
+| **target** | `string` | ✅ |  |
+| **cell** | `string` | optional |  |
+| **from** | `any` | ✅ | The value in force before the change (absent: no such cell) |
+| **to** | `any` | ✅ | The value after it (absent: no such cell) |
+
+
+---
+
+## PermissionSetAdjustmentContent
+
+The adjustable content of a permission set as the administrator edited it, whole
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **objects** | `Record<string, Record<string, any>>` | optional | Per object, the entry as edited — the cells of `ObjectPermissionSchema` |
+| **fields** | `Record<string, Record<string, any>>` | optional | Per `object.field`, the entry as edited — `readable` and `editable` |
+| **systemPermissions** | `string[]` | optional | The feature permissions the edited set holds — the whole list |
+| **tabPermissions** | `Record<string, Enum<'hidden' \| 'default_off' \| 'visible' \| 'default_on'>>` | optional | Per app, the visibility as edited |
+
+
+---
+
+## PermissionSetAdjustmentHolders
+
+Who holds a permission set, for the notes a confirmation shows
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **anchors** | `Enum<'everyone' \| 'guest'>[]` | ✅ | The audiences the set is bound to |
+| **guestDoorRequested** | `boolean` | ✅ | A guest door (a public form) requests the set by name |
+| **externalMembers** | `{ held: boolean; positions: object[] } \| null` | ✅ | Null when no count is a fact: no active organization, or a read cut short |
+| **delegatedAdmins** | `{ assignable: boolean; scopes: object[] }` | ✅ |  |
+
+### Nested Shape: `PermissionSetAdjustmentHolders.externalMembers`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **held** | `boolean` | ✅ | Members outside the organization hold the set through a position |
+| **positions** | `{ position: string; people: integer }[]` | ✅ | The positions they hold it through |
+
+### Nested Shape: `PermissionSetAdjustmentHolders.delegatedAdmins`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **assignable** | `boolean` | ✅ | A delegated administrator's scope allows handing the set out |
+| **scopes** | `{ permissionSet: string; package: string \| null }[]` | ✅ |  |
+
+
+---
+
+## PermissionSetAdjustmentRequest
+
+An edited permission set, sent whole to the adjustment door
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **permissionSet** | `{ objects?: Record<string, Record<string, any>>; fields?: Record<string, Record<string, any>>; systemPermissions?: string[]; tabPermissions?: Record<string, Enum<'hidden' \| 'default_off' \| 'visible' \| 'default_on'>> }` | ✅ | The adjustable content of a permission set as the administrator edited it, whole |
+| **confirmWidening** | `boolean` | optional | Confirms a change that gives the set's holders more than they have now; required for one |
+| **note** | `string` | optional | Why the change was made — kept with the version in the row's history |
+
+### Nested Shape: `PermissionSetAdjustmentRequest.permissionSet`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **objects** | `Record<string, Record<string, any>>` | optional | Per object, the entry as edited — the cells of `ObjectPermissionSchema` |
+| **fields** | `Record<string, Record<string, any>>` | optional | Per `object.field`, the entry as edited — `readable` and `editable` |
+| **systemPermissions** | `string[]` | optional | The feature permissions the edited set holds — the whole list |
+| **tabPermissions** | `Record<string, Enum<'hidden' \| 'default_off' \| 'visible' \| 'default_on'>>` | optional | Per app, the visibility as edited |
+
+
+---
+

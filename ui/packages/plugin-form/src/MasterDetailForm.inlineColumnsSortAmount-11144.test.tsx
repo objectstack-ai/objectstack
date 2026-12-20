@@ -17,13 +17,14 @@
  * into the running total. A child whose relationship field declares
  * `inlineColumns` takes the first branch, and nothing else can supply the two:
  * the spec has no inline sort-field key, and `attachInlineSubforms` carries
- * only `inlineColumns` (as `columns`) and `inlineAmountField` (as
- * `amountField`). So a line created or dragged in that grid carried no
- * `position`, and without `inlineAmountField` no running total rendered.
+ * only the placing group's `formColumns` (as `columns`) and `amountField`
+ * (the FK's `inlineColumns` / `inlineAmountField` before spec 19.1.0,
+ * objectstack#41414). So a line created or dragged in that grid carried no
+ * `position`, and without a declared amount no running total rendered.
  *
- * The amount field is never DERIVED (ruling 7720512413): it is the FK's
- * declared `inlineAmountField`, which `deriveDetail` reads off the child
- * schema on both branches. With no declaration there is no running total.
+ * The amount field is never DERIVED (ruling 7720512413): it is the placing
+ * group's declared `amountField`, which `deriveDetail` reads off the parent's
+ * field groups on both branches. With no declaration there is no running total.
  *
  * The fixture is the showcase invoice line's shape: identity-only `{ name }`
  * columns, a `position` number field that is not a column, a computed currency
@@ -63,7 +64,7 @@ function lineSchema(extra: Record<string, unknown> = {}) {
   return {
     name: 'inv_line',
     fields: {
-      invoice: { type: 'master_detail', label: 'Invoice', reference: PARENT, inlineEdit: 'grid' },
+      invoice: { type: 'master_detail', label: 'Invoice', reference: PARENT },
       // The grid stamps it on every change; it is never a column.
       position: { type: 'number', label: 'Position', defaultValue: 0 },
       description: { type: 'text', label: 'Description' },
@@ -75,10 +76,12 @@ function lineSchema(extra: Record<string, unknown> = {}) {
   };
 }
 
-/** The showcase invoice line, whose FK declares `inlineAmountField: 'amount'`. */
-const DECLARED_CHILD = lineSchema({
-  invoice: { type: 'master_detail', label: 'Invoice', reference: PARENT, inlineEdit: 'grid', inlineAmountField: 'amount' },
-});
+/**
+ * The showcase invoice line, whose placing group declares `amountField:
+ * 'amount'` (`dataSource` below; the FK's `inlineAmountField` before spec
+ * 19.1.0, objectstack#41414).
+ */
+const DECLARED_CHILD = lineSchema();
 
 /** What `attachInlineSubforms` builds for a relationship field with identity-only `inlineColumns`. */
 const INLINE_COLUMNS = {
@@ -96,9 +99,20 @@ const NO_INLINE_COLUMNS = {
   title: 'Line Items',
 };
 
+/** The parent, with the field group placing the line; `declared` adds its `amountField`. */
+function parentPlacing(declared: boolean) {
+  return {
+    ...PARENT_SCHEMA,
+    fieldGroups: [{
+      key: 'lines', label: 'Line Items', relatedList: 'inv_line', inlineEdit: 'grid',
+      ...(declared ? { amountField: 'amount' } : {}),
+    }],
+  };
+}
+
 function dataSource(child: ReturnType<typeof lineSchema>) {
   return {
-    getObjectSchema: vi.fn(async (obj: string) => (obj === PARENT ? PARENT_SCHEMA : child)),
+    getObjectSchema: vi.fn(async (obj: string) => (obj === PARENT ? parentPlacing(child === DECLARED_CHILD) : child)),
     find: vi.fn().mockResolvedValue({ data: [] }),
     create: vi.fn(),
     update: vi.fn(),
@@ -202,7 +216,7 @@ describe('a master-detail child with authored inline columns derives its sort an
     });
   });
 
-  it('no `inlineAmountField` declared: no totals stack, on either branch, though `amount` is a computed currency column', async () => {
+  it('no `amountField` declared on the placing group: no totals stack, on either branch, though `amount` is a computed currency column', async () => {
     const authored = await enterReorderAndSave(INLINE_COLUMNS);
     cleanup();
     const derived = await enterReorderAndSave(NO_INLINE_COLUMNS);

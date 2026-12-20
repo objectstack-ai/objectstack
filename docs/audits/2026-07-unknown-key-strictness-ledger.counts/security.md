@@ -21,7 +21,7 @@ The `strict` column is the one the campaign schedules against; it counts both th
 
 | Dir | Sites | strict | passthrough | catchall | strip |
 |---|---|---|---|---|---|
-| `security/` | 29 | 11 | 0 | 0 | 18 |
+| `security/` | 65 | 46 | 0 | 0 | 19 |
 
 ## `security/` — sites
 
@@ -31,12 +31,15 @@ classify and is not listed (it becomes reportable the day it grows its first sit
 
 | File | Sites |
 |---|---|
-| `explain.zod.ts` | 16 |
+| `access-impact.zod.ts` | 20 |
+| `explain.zod.ts` | 17 |
+| `permission-extension.zod.ts` | 4 |
 | `permission.zod.ts` | 4 |
 | `queue.zod.ts` | 2 |
 | `rls.zod.ts` | 5 |
+| `set-adjustment-door.zod.ts` | 11 |
 | `sharing.zod.ts` | 2 |
-| **total** | **29** |
+| **total** | **65** |
 
 ## `security/` — open
 
@@ -44,19 +47,19 @@ Per file, how many of its sites still silently discard unknown keys. The `Class`
 column that decides the bucket split is hand-written in the ledger; the arithmetic
 over it is here.
 
-**18 strip of 29**, in 2 file(s).
+**19 strip of 65**, in 2 file(s).
 
 | File | Strip | Sites |
 |---|---|---|
-| `explain.zod.ts` | 16 | 16 |
+| `explain.zod.ts` | 17 | 17 |
 | `rls.zod.ts` | 2 | 5 |
-| **total** | **18** | **29** |
+| **total** | **19** | **65** |
 
 | Bucket | Sites |
 |---|---|
 | authorable — the ruling's forced scope | 0 |
 | unresolved — needs a per-schema verdict | 0 |
-| wire / open — out of forced scope | 18 |
+| wire / open — out of forced scope | 19 |
 | no door — no carrier, ADR-0049 territory | 0 |
 | no gate — carrier live, no parse | 0 |
 | covered — no carrier, no parse, guarded at every consumer | 0 |

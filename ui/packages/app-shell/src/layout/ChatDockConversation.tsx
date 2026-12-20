@@ -324,6 +324,8 @@ export function ChatDockConversation({
     forceNew,
     createMetadata: hostScope?.createMetadata,
     createPackageId: ambientApp,
+    // The agent the turns run on (the `chatApi` above), not the scope key.
+    agentId: activeAgent,
   });
   // #2450 — hand the pane only a scope-matched conversation. Switching agents
   // changes the scope while the dock stays mounted; until the hook

@@ -90,6 +90,7 @@ import {
 } from './loadState.js';
 import type { MetadataClient } from '@object-ui/data-objectstack';
 import { useMetadataClient } from './useMetadata.js';
+import { acceptedFieldTypesOf, fieldTypeAccepted } from './fieldTypeFilter.js';
 import { readFields } from './previews/object-fields-io.js';
 import { ToolBindingWidget, ToolParametersWidget } from './ToolBindingFields.js';
 
@@ -2406,7 +2407,7 @@ const NO_FIELD = '__none__';
  * xAxisField, …). Field list comes from `context.objectFields`; a value not
  * present in the catalog is still shown so stale/custom values survive.
  */
-function FieldRefWidget({ id, ariaLabelledBy, required, value, onChange, readOnly, context }: WidgetProps) {
+function FieldRefWidget({ id, ariaLabelledBy, required, value, onChange, readOnly, context, fieldSpec }: WidgetProps) {
   const locale = useMetadataLocale();
   const fieldsState = context?.objectFields ?? NOT_ASKED;
   const current = value == null ? '' : String(value);
@@ -2447,8 +2448,23 @@ function FieldRefWidget({ id, ariaLabelledBy, required, value, onChange, readOnl
   if (isLoading(fieldsState)) {
     return <Input {...controlNaming({ id, ariaLabelledBy, required })} value={t('engine.form.loadingOptions', locale)} readOnly disabled />;
   }
-  const fields = offeredOptions(fieldsState, NO_OBJECT_FIELDS);
-  const inCatalog = !current || fields.some((f) => f.name === current);
+  const catalog = offeredOptions(fieldsState, NO_OBJECT_FIELDS);
+  // objectstack#41517 — a row that declares `acceptedFieldTypes` offers only
+  // the fields of those types. The stored value is never filtered away: one of
+  // another type stays shown, marked, like one the object lacks. A column the
+  // platform injects and hides (`__search`) is not offered either, by the same
+  // predicate `field-multi` applies to its add picker.
+  const accepted = acceptedFieldTypesOf(fieldSpec);
+  const fields = catalog.filter(
+    (f) => fieldTypeAccepted(accepted, f) && !isStudioHiddenSystemField({ system: f.system, hidden: f.hidden }),
+  );
+  const stored = current ? catalog.find((f) => f.name === current) : undefined;
+  const inCatalog = !current || !!stored;
+  // A stored field the catalog has but the picker does not offer (another
+  // type, or a hidden platform column) keeps an item of its own, so the
+  // trigger names it instead of rendering blank.
+  const storedNotOffered = !!stored && !fields.some((f) => f.name === stored.name);
+  const storedRefused = !!stored && !fieldTypeAccepted(accepted, stored);
   return (
     <Select
       value={current || NO_FIELD}
@@ -2457,7 +2473,13 @@ function FieldRefWidget({ id, ariaLabelledBy, required, value, onChange, readOnl
     >
       <SelectTrigger {...controlNaming({ id, ariaLabelledBy, required })}>
         <SelectValue
-          placeholder={fields.length ? t('engine.form.selectField', locale) : t('engine.form.noObjectBound', locale)}
+          placeholder={
+            fields.length
+              ? t('engine.form.selectField', locale)
+              : catalog.length
+                ? t('engine.form.noAcceptedField', locale)
+                : t('engine.form.noObjectBound', locale)
+          }
         />
       </SelectTrigger>
       <SelectContent>
@@ -2468,6 +2490,17 @@ function FieldRefWidget({ id, ariaLabelledBy, required, value, onChange, readOnl
           <SelectItem value={current}>
             <span className="font-mono">{current}</span>
             <span className="ml-2 text-xs text-muted-foreground">{t('engine.form.notInObject', locale)}</span>
+          </SelectItem>
+        )}
+        {storedNotOffered && stored && (
+          <SelectItem value={current} data-testid={storedRefused ? 'field-ref-type-not-accepted' : 'field-ref-stored-not-offered'}>
+            <span className="flex items-center gap-2">
+              <span>{stored.label || stored.name}</span>
+              <code className="text-xs text-muted-foreground">{stored.name}</code>
+              {storedRefused && (
+                <span className="text-xs text-muted-foreground">{t('engine.form.fieldTypeNotAccepted', locale)}</span>
+              )}
+            </span>
           </SelectItem>
         )}
         {fields.map((f) => (
@@ -2595,7 +2628,7 @@ export function emptyArrayRefused(schema: unknown): boolean {
  * `yAxisFields`, `searchableFields`, …). Preserves order; supports reorder
  * and removal; values outside the catalog are retained.
  */
-function FieldRefMultiWidget({ value, onChange, readOnly, context, ariaLabelledBy, copilotAdded, schema }: WidgetProps) {
+function FieldRefMultiWidget({ value, onChange, readOnly, context, ariaLabelledBy, copilotAdded, schema, fieldSpec }: WidgetProps) {
   const locale = useMetadataLocale();
   const fieldsState = context?.objectFields ?? NOT_ASKED;
   // objectui#5228 — the failure is decided here, before the catalog is read:
@@ -2614,8 +2647,18 @@ function FieldRefMultiWidget({ value, onChange, readOnly, context, ariaLabelledB
   // A column the platform injects and hides (`organization_id`, the `__search`
   // companion, `owning_business_unit_id`) is not offered to add, by the Data
   // rail's own predicate; one already stored stays a chip above, by its label.
+  // objectstack#41517 — a declared `acceptedFieldTypes` narrows what is
+  // offered to add; a stored field of another type stays a chip, marked.
+  const accepted = acceptedFieldTypesOf(fieldSpec);
+  const typeRefused = (name: string) => {
+    const f = fields.find((x) => x.name === name);
+    return !!f && !fieldTypeAccepted(accepted, f);
+  };
   const remaining = fields.filter(
-    (f) => !selected.includes(f.name) && !isStudioHiddenSystemField({ system: f.system, hidden: f.hidden }),
+    (f) =>
+      !selected.includes(f.name)
+      && !isStudioHiddenSystemField({ system: f.system, hidden: f.hidden })
+      && fieldTypeAccepted(accepted, f),
   );
 
   const add = (name: string) => {
@@ -2655,6 +2698,9 @@ function FieldRefMultiWidget({ value, onChange, readOnly, context, ariaLabelledB
               <span className="flex-1 truncate">
                 {labelFor(name)}
                 <code className="ml-2 text-xs text-muted-foreground">{name}</code>
+                {typeRefused(name) && (
+                  <span className="ml-2 text-xs text-muted-foreground">{t('engine.form.fieldTypeNotAccepted', locale)}</span>
+                )}
               </span>
               {copilotAdded?.has(name) && (
                 <DraftChip locale={locale} testId="studio-draft-element-chip" of={name} />

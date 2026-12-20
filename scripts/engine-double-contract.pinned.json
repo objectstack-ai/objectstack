@@ -937,6 +937,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol.dashboard-duplicate-widget-id-refusal.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.dashboard-duplicate-widget-id-refusal.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.dashboard-duplicate-widget-id-refusal.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol.data-door-internal-field-delegation.test.ts",
       "verb": "findOne",
       "pinned": 1
@@ -2517,6 +2532,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol.stored-inline-grid-keys-batch.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.stored-inline-grid-keys-batch.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.stored-inline-grid-keys-batch.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol.stored-migration.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -2770,6 +2800,21 @@
       "file": "packages/metadata-protocol/src/seed-loader-composite-key-diagnostic.test.ts",
       "verb": "update",
       "pinned": 2
+    },
+    {
+      "file": "packages/metadata-protocol/src/seed-loader-cross-package-42086.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/seed-loader-cross-package-42086.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/seed-loader-cross-package-42086.test.ts",
+      "verb": "update",
+      "pinned": 1
     },
     {
       "file": "packages/metadata-protocol/src/seed-loader-deferred-dropped.test.ts",
@@ -3987,6 +4032,16 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-approvals/src/approval-decision-clears-bell-40977.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-approvals/src/approval-decision-clears-bell-40977.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-approvals/src/approval-mirror-unfinished-readings.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -4193,6 +4248,16 @@
     },
     {
       "file": "packages/plugins/plugin-approvals/src/resume-failure-refusal.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-approvals/src/revision-limit-reject-identity-41842.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-approvals/src/revision-limit-reject-identity-41842.test.ts",
       "verb": "update",
       "pinned": 1
     },

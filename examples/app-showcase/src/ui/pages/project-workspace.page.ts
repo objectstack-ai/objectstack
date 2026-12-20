@@ -51,15 +51,16 @@ export const ProjectWorkspacePage = definePage({
             // hand-authored columns block. Add `columns`/`relationshipField`
             // here only to override the derived defaults.
             // `showcase_task` has rich fields (notes/location/cover), so the
-            // relationship's smart default resolves to the per-row `form`
-            // factor: a read-only Tasks list with an "Add task" button that
-            // opens the child's full form inline. (Thin children like invoice
-            // lines get the editable `grid` instead — see invoice.object.ts.)
+            // entry declares the per-row `form` factor (`inlineMode`): a
+            // read-only Tasks list with an "Add task" button that opens the
+            // child's full form inline. An undeclared factor is the editable
+            // grid (objectstack#41410), which thin children like invoice lines
+            // use — see invoice.object.ts.
             // A running total is drawn only where it is declared (nothing is
             // derived from the columns), so the Tasks entry names the column it
             // sums: the estimated hours.
             details: [
-              { title: 'Tasks', childObject: 'showcase_task', addLabel: 'Add task', amountField: 'estimate_hours' },
+              { title: 'Tasks', childObject: 'showcase_task', addLabel: 'Add task', inlineMode: 'form', amountField: 'estimate_hours' },
             ],
           },
         },

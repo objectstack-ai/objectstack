@@ -194,6 +194,16 @@ const ja = {
       // objectstack#41380 — the open install's elapsed time, and another environment's served reading after it.
       progressElapsed: "経過時間: {{time}}",
       progressSlow: "インストールには時間がかかる場合があります。このページを開いたままにしてください。インストールが完了すると自動的に更新されます。",
+      progressStep: "ステップ {{step}}/{{total}}: {{phase}}",
+      progressPhase: {
+        fetch: "パッケージを取得中",
+        check: "パッケージを確認中",
+        register: "パッケージを登録中",
+        copy: "パッケージをコピー中",
+        migrate: "データベースを更新中",
+        seed: "サンプルデータを読み込み中",
+        finish: "仕上げ中",
+      },
       servedPending: "インストールしました。環境での読み込みを待っています…",
       servedLive: "有効になりました。環境を開くと新しいアプリを確認できます。",
       servedFailed: "インストールしましたが、環境で読み込めませんでした。",

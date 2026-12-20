@@ -35,6 +35,7 @@ import {
   isEditableSource,
   isEveryone,
   isGuest,
+  isPlatformAdmin,
   supplementalSetName,
   type PositionSource,
   type ServedPosition,
@@ -66,6 +67,8 @@ function introOf(
 ): string {
   if (isEveryone(position.name)) return c('page.intro.everyone');
   if (isGuest(position.name)) return c('page.intro.guest');
+  // Held through derived standing, so nobody here decides who holds it.
+  if (isPlatformAdmin(position.name)) return c('page.intro.platformAdmin');
   // A caller who cannot write is not told it decides who holds a position, nor
   // that it can change all of it: the read-only banner above says the opposite.
   const intro =

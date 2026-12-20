@@ -5233,7 +5233,7 @@ describe('the object save door judges related-list names against the live regist
 
     it('SAVES the same write once the registry child carries the FK — and a body-table group beside it', async () => {
         const { protocol, rows } = hostWith([
-            line({ quote: { type: 'master_detail', label: 'Quote', reference: 'rl_quote', inlineEdit: 'grid' } }),
+            line({ quote: { type: 'master_detail', label: 'Quote', reference: 'rl_quote' } }),
         ]);
 
         const result = await save(protocol, parent({

@@ -245,6 +245,11 @@ function decisionErrorMessage(err: unknown, t: InboxTranslate): string {
     const details = error && typeof error === 'object' ? (error as { details?: unknown }).details : undefined;
     const reason = details && typeof details === 'object' ? (details as { reason?: unknown }).reason : undefined;
     if (reason === PENDING_ACTION_SESSION_REQUIRED_REASON) return t('aiApprovals.sessionRequired');
+    // The item was approved and ran, and the execution failed: the approval is
+    // spent (objectstack#32603). Say so before the execution's own words,
+    // which are server-authored data, passed through as-is.
+    const spent = details && typeof details === 'object' && (details as { pendingAction?: unknown }).pendingAction;
+    if (spent && typeof spent === 'object') return `${t('aiApprovals.outcomeExecuteFailed')}: ${err.message}`;
     return err.message;
   }
   return String(err);
@@ -334,15 +339,15 @@ export function AiPendingActionsInbox({
         setLastOutcome({ id, kind: 'approve', ok: true, held: true, message: t('aiApprovals.statusHeld') });
         return;
       }
+      // A 2xx answers `executed` or `held`; a failed execution is a non-2xx
+      // and lands in the catch below (objectstack#32603). Any other status is
+      // not a success this line can vouch for.
       const ok = out.status === 'executed';
       setLastOutcome({
         id,
         kind: 'approve',
         ok,
-        // `out.error` is a server-authored string — data, passed through as-is.
-        message: ok
-          ? t('aiApprovals.statusExecuted')
-          : (out.error ?? t('aiApprovals.outcomeExecuteFailed')),
+        message: ok ? t('aiApprovals.statusExecuted') : t('aiApprovals.outcomeExecuteFailed'),
       });
     } catch (err) {
       if (isLapsedConflict(err)) {

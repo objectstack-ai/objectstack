@@ -882,6 +882,29 @@ export const WellKnownCapabilitiesSchema = lazySchema(() => z.object({
   notifications: z.boolean().describe('Whether the backend serves the notification surface (inbox, delivery)'),
   /** Whether the backend serves the i18n surface (translations, locale negotiation) */
   i18n: z.boolean().describe('Whether the backend serves the i18n surface (translations, locale negotiation)'),
+
+  /**
+   * Whether the hierarchy record-scope depths are ENFORCED on this runtime:
+   * `readScope` / `writeScope` set to `unit`, `unit_and_below` or
+   * `own_and_reports` (ADR-0057 D1). All three or none: they are resolved by
+   * the one service registered under `hierarchy-scope-resolver`, which the
+   * enterprise capability `hierarchy-security` mounts and the open edition
+   * does not. Without it such a grant is enforced as `own` (owner-only).
+   *
+   * Derived, never stated: both producers answer it from the metadata
+   * protocol's `hierarchyResolverMounted()` — the predicate the publish gate
+   * refuses an unenforceable hierarchy scope with, and the permission-set
+   * adjustment door refuses one with — so what discovery says and what a
+   * save does cannot disagree. A producer that cannot ask it answers `false`.
+   *
+   * A client offers the three depths only on `true` (Setup's permission-set
+   * adjust mode, ADR-0168 R12), and treats an absent key as `false`.
+   */
+  hierarchyScopes: z.boolean().describe(
+    'Whether the hierarchy record-scope depths (unit, unit_and_below, own_and_reports) are enforced: '
+    + 'true exactly when a hierarchy scope resolver is mounted. Without one such a grant is enforced as own (owner-only), '
+    + 'and the publish gate and the permission-set adjustment door refuse it.'
+  ),
 }).describe('Well-known capability flags for frontend intelligent adaptation'));
 
 export type WellKnownCapabilities = z.input<typeof WellKnownCapabilitiesSchema>;

@@ -295,17 +295,19 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     key: 'collapsed',
     why: "`[DEPRECATED → collapse]` UI-dialect alias (ADR-0085), the other half of the `collapsible` / `collapsed` pair, deliberately not offered to new authors (ruling record 5861442317): the parse maps it onto `collapse` only when `collapse` is absent (`true` → 'collapsed' on its own), and this repeater offers the canonical `collapse` select",
   },
-  // ── The `inlineColumns` repeater (ruling record 5861442317, #19332) ──
+  // ── The placing group's `formColumns` repeater (ruling record 5861442317, #19332, #41414) ──
   //
-  // The `object.fields` subset precedent at the top of this ledger, on the
-  // field form: a curated repeater over four of `InlineGridColumnSchema`'s
-  // twenty-one keys. Unlike `object.fields` there is no fuller editor to defer to,
-  // so the long tail is authored in source, and the reason says why that is
-  // the right place for each group of keys left out.
+  // The `object.fields` subset precedent at the top of this ledger: a curated
+  // repeater over four of `InlineGridColumnSchema`'s twenty-one keys. Unlike
+  // `object.fields` there is no fuller editor to defer to, so the long tail is
+  // authored in source, and the reason says why that is the right place for
+  // each group of keys left out. The field form offered the same repeater as
+  // a relationship field's `inlineColumns` until 19.1.0, when the list moved
+  // to the field group that places the child (#41414).
   {
     kind: 'subset',
-    type: 'field',
-    path: 'inlineColumns',
+    type: 'object',
+    path: 'fieldGroups.formColumns',
     why: "a curated inline-grid column (ruling record 5861442317): `name` plus the three keys that apply to a column of any type (`label`, `width`, `defaultHidden`). An entry naming only a field is the shape the key's own describe recommends, because objectui's `hydrateColumns` completes it from the child field, so the rest is authored in source: `type`, since declaring it opts the column out of that hydration; the keys that apply to one cell type only (`options`, `reference`, `displayField`, `idField`, `autofill`, `multiple`, `accept`, `max`, `prefix`, `step`, `scale`, `computed`, `expr`), since a column takes its type from the child field at render and a sub-row here cannot be gated on it, so each would be offered on every column; and `required` / `readonlyWhen` / `requiredWhen`, which hydration copies from the child field, where the rule the server enforces lives",
   },
   // ── The root coordinate (#19333): top-level keys no form may offer ──
@@ -438,24 +440,24 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     key: 'landing',
     why: "planned, not yet rendered — each entry's `item` is refused at parse unless it names an openable entry of the app's own navigation, and its audience predicate is shape-checked, but no console opens an app on it until the landing redirect lands. A form control offered today would let an author set a landing nobody is sent to",
   },
-  // #41504 — a navigation row's `dataSource` is declared `[PLANNED — not yet
-  // rendered]` on the navigation item; the repeater's row inputs leave it out
-  // on purpose until a navigation renderer reads it.
+  // #41504 — the repeater's row inputs leave a navigation row's `dataSource`
+  // out on purpose. Its reader is in (the console's navigation gates, #39904
+  // flipped the ledger row `live`); what is left is the nested binding form.
   {
     kind: 'omit',
     type: 'app',
     path: 'navigation',
     key: 'dataSource',
-    why: "planned, not yet rendered — a navigation item's `dataSource` is validated at parse and its describe is marked `[PLANNED — not yet rendered]`, but no navigation renderer reads it yet. A form control offered today would let an author bind data nothing reads. Revisited by the card that renders it",
+    why: "not offered by this reconciliation: the reader is in — the console's navigation gates read a navigation item's `dataSource` and bind the value its `path` selects as `data` for the entry's `visible` — but the binding is a nested object (`provider`, `read.url`, `read.method`, `path`, `face`), and its form would draw those inputs under every row of the repeater, so offering it is a form-face addition rather than a reconciliation of a scalar key. A stored value is kept by the row as it is",
   },
   // #41739 — an area's navigation rows share the app's row inputs, so the
-  // same planned key is left out there for the same reason.
+  // same key is left out there for the same reason.
   {
     kind: 'omit',
     type: 'app',
     path: 'areas.navigation',
     key: 'dataSource',
-    why: "planned, not yet rendered — an area's navigation items are the same item union as the app's own list, and their `dataSource` is the same `[PLANNED — not yet rendered]` key no navigation renderer reads yet. A form control offered today would let an author bind data nothing reads. Revisited by the card that renders it",
+    why: "not offered by this reconciliation: an area's navigation items are the same item union as the app's own list and share its row inputs, so their `dataSource` is left out for the same reason — the reader is in, but the binding is a nested object whose form would draw its inputs under every row, a form-face addition rather than a reconciliation of a scalar key",
   },
   // #22228 — a field's cell formatting rules land spec-first the same way:
   // `planned` in the liveness ledger, read by no renderer until objectui's cell
@@ -542,6 +544,14 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     path: ROOT_PATH,
     key: 'preflight',
     why: "planned, not yet read — the same-origin `GET`, its closed hole set and its answer-to-param seeds are validated at parse (each hole and seed judged against the action's declared params), but no param dialog sends the read, shows the answer or fills a param until the console's param dialog reads it. A form control offered today would let an author declare a read nothing sends",
+  },
+  // A param's own picker filters: live, written in code today.
+  {
+    kind: 'omit',
+    type: 'action',
+    path: 'params',
+    key: 'lookupFilters',
+    why: "a list of { field, operator, value } rules whose value may be a { $record } path into the row the dialog opens on, an attachedOnRead leaf included — no scalar rendering among the params row's columns, each of which is a translated label the form's i18n catalog carries. Its writers today are platform objects declared in code (the approval request's Reassign param, the user's Set manager param); offering it in Studio needs a structured filter control on the row, a form-face addition rather than a reconciliation",
   },
 
   // #27945 — a lookup's pick autofill lands spec-first the same way: `planned`

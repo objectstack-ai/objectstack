@@ -209,7 +209,12 @@ async function boot() {
   return { held, state, ds, view };
 }
 
-const pagesOf = (held: Held[]) => held.filter(isPage).map((h) => `${h.path.split('/').slice(-2, -1)[0]} fieldChanges=${h.body?.timeline?.fieldChanges}`);
+/** objectstack#41788 — the follow-up carries the stream parts (and the approvals); the first paint's request none. */
+const isFollowUp = (h: Held) => isPage(h) && h.body?.approvals === true;
+const recordOf = (h: Held) => h.path.split('/').slice(-2, -1)[0];
+const pagesOf = (held: Held[]) => held.filter(isFollowUp).map((h) => `${recordOf(h)} fieldChanges=${h.body?.timeline?.fieldChanges}`);
+/** The first paint's page requests, by record: they name no stream, so the history source moves none of them. */
+const firstsOf = (held: Held[]) => held.filter((h) => isPage(h) && !isFollowUp(h)).map(recordOf);
 
 describe('objectstack#41789 — the neighbour prefetch follows the page\'s stream parts', () => {
   it('the history source arriving after the open re-asks the neighbour, and the step to it asks nothing for its page', async () => {
@@ -217,6 +222,7 @@ describe('objectstack#41789 — the neighbour prefetch follows the page\'s strea
     const pane = render(view('c1', ['c2'], ALL));
     await runWaves(held, state);
     expect(pagesOf(held)).toEqual(['c1 fieldChanges=false', 'c2 fieldChanges=false']);
+    expect(firstsOf(held)).toEqual(['c1', 'c2']);
 
     // The object list naming `sys_audit_log` lands: the history source is known.
     held.length = 0;
@@ -225,6 +231,7 @@ describe('objectstack#41789 — the neighbour prefetch follows the page\'s strea
     await runWaves(held, state);
     // The neighbour is asked again with the request its open sends; the open's own page is not.
     expect(pagesOf(held)).toEqual(['c2 fieldChanges=true']);
+    expect(firstsOf(held)).toEqual([]);
 
     held.length = 0;
     await act(async () => { pane.rerender(view('c2', ['c1', 'c3'], withAudit)); });
@@ -232,6 +239,7 @@ describe('objectstack#41789 — the neighbour prefetch follows the page\'s strea
     const asked = pagesOf(held);
     expect(asked).not.toContain('c2 fieldChanges=true');
     expect(asked.filter((p) => p.startsWith('c2 '))).toEqual([]);
+    expect(firstsOf(held)).not.toContain('c2');
   });
 
   it('CONTROL: with the history source known at open, the neighbour is asked once and the step asks nothing for its page', async () => {
@@ -240,9 +248,11 @@ describe('objectstack#41789 — the neighbour prefetch follows the page\'s strea
     const pane = render(view('c1', ['c2'], withAudit));
     await runWaves(held, state);
     expect(pagesOf(held)).toEqual(['c1 fieldChanges=true', 'c2 fieldChanges=true']);
+    expect(firstsOf(held)).toEqual(['c1', 'c2']);
     held.length = 0;
     await act(async () => { pane.rerender(view('c2', ['c1', 'c3'], withAudit)); });
     await runWaves(held, state);
     expect(pagesOf(held).filter((p) => p.startsWith('c2 '))).toEqual([]);
+    expect(firstsOf(held)).not.toContain('c2');
   });
 });

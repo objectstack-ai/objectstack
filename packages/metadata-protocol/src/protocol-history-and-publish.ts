@@ -73,9 +73,13 @@ import { OBJECT_REGISTRY_REFUSED, reportObjectRegistryRefusal } from './protocol
 import { OBJECT_EXTENSION_TYPE, registrableObjectExtension } from './protocol-object-extension-item.js';
 import { picklistExtensionItemRefusal } from './protocol-picklist-extension-item.js';
 import { positionExtensionItemRefusal, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
+import { permissionExtensionItemRefusal, type PermissionExtensionRegistry } from './protocol-permission-extension-item.js';
 import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
 import { promotedObjectDraftSpecRefusal } from './protocol-promoted-draft-spec-refusal.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
+import { objectDefaultVisibilityDoorRefusal } from './protocol-object-default-visibility-judge.js';
+import { isPermissionSetAdjustmentWrite, permissionSetAdjustmentDoorRefusal, withPermissionSetAdjustmentPass } from './protocol-permission-set-adjustment-judge.js';
+import { isPositionAdjustmentWrite, positionAdjustmentDoorRefusal, withPositionAdjustmentPass } from './protocol-position-adjustment-judge.js';
 
 /**
  * [#32396] A promotion a package publish wrote: what {@link undoLandedPromotions}
@@ -564,7 +568,10 @@ export class ProtocolHistoryAndPublishFacet {
         // site has no transaction of its own, so recording it in the `catch` is
         // where it always effectively landed; what changed is that the helper no
         // longer assumes that on behalf of the batch route too.
-        const { singularType, advisories, result } = await host.promoteDraftForPublish({ ...request, member, registryQuestion: PROMOTION_REGISTRY_QUESTION['item-publish'] })
+        // [ADR-0168 D3.3] The copy carries the permission-set adjustment door's pass, when the request does.
+        // [ADR-0168 D3.2] …and the position adjustment door's, the same way.
+        const promotion = withPositionAdjustmentPass(request, withPermissionSetAdjustmentPass(request, { ...request, member, registryQuestion: PROMOTION_REGISTRY_QUESTION['item-publish'] }));
+        const { singularType, advisories, result } = await host.promoteDraftForPublish(promotion)
             .catch(async (err: unknown) => {
                 await host.recordPendingDenialAudit(err);
                 throw err;
@@ -826,6 +833,11 @@ export class ProtocolHistoryAndPublishFacet {
              */
             promotedDraft?: { body: unknown; hash: string };
         }> {
+        // [ADR-0168 D3.3] The permission-set adjustment door's pass, read off
+        // the request as it entered: later steps may copy the request.
+        const adjustmentPass = isPermissionSetAdjustmentWrite(request);
+        // [ADR-0168 D3.2] …and the position adjustment door's, the same way.
+        const positionAdjustmentPass = isPositionAdjustmentWrite(request);
         const singularType = pluralToSingular(request.type);
         if (!host.isOverlayAllowed(singularType)
             && !host.isRuntimeCreateAllowed(singularType)) {
@@ -1230,6 +1242,14 @@ export class ProtocolHistoryAndPublishFacet {
             );
             if (extensionRefusal) throw extensionRefusal;
         }
+        // [ADR-0168 D3.1] …and its default visibility against the published
+        // row's: only the Setup door moves it. See {@link objectDefaultVisibilityDoorRefusal}.
+        if (draftForGate) {
+            const visibilityRefusal = await objectDefaultVisibilityDoorRefusal(host, {
+                type: singularType, name: request.name, binding: promoteInto, next: draftForGate.body, door: 'promote', pass: false,
+            });
+            if (visibilityRefusal) throw visibilityRefusal;
+        }
         // [#39536] …and a `picklist_extension` draft, judged against the list
         // as it stands at publish: another package may have added one of its
         // values since the draft was saved. See {@link picklistExtensionItemRefusal}.
@@ -1247,6 +1267,14 @@ export class ProtocolHistoryAndPublishFacet {
         // app may have dropped a set the draft removes, or a set it adds may
         // have left. See {@link positionExtensionItemRefusal}.
         if (draftForGate) {
+            // [ADR-0168 D3.2] FIRST, against the published row's, any change
+            // at all: only the Setup door writes an app position's
+            // adjustment, the item publish and the package publish alike. See
+            // {@link positionAdjustmentDoorRefusal}.
+            const positionAdjustmentRefusal = await positionAdjustmentDoorRefusal(host, {
+                type: singularType, name: request.name, binding: promoteInto, next: draftForGate.body, door: 'promote', pass: positionAdjustmentPass,
+            });
+            if (positionAdjustmentRefusal) throw positionAdjustmentRefusal;
             const positionRefusal = positionExtensionItemRefusal(singularType, {
                 item: draftForGate.body,
                 name: request.name,
@@ -1254,6 +1282,26 @@ export class ProtocolHistoryAndPublishFacet {
                 registry: (host.engine as { registry?: PositionExtensionRegistry } | undefined)?.registry,
             });
             if (positionRefusal) throw positionRefusal;
+            // [ADR-0168 D3.3] …and, FIRST of the two `permission_extension`
+            // judges, against the published row's, any change at all: only
+            // the Setup door writes an app set's adjustment, the item publish
+            // and the package publish alike, so a generic publish hears that
+            // before the item judge's remedies. See
+            // {@link permissionSetAdjustmentDoorRefusal}.
+            const adjustmentRefusal = await permissionSetAdjustmentDoorRefusal(host, {
+                type: singularType, name: request.name, binding: promoteInto, next: draftForGate.body, door: 'promote', pass: adjustmentPass,
+            });
+            if (adjustmentRefusal) throw adjustmentRefusal;
+            // [#41797] …and a `permission_extension` draft, judged against the
+            // app's set as it stands at publish (ADR-0168 D3.3). See
+            // {@link permissionExtensionItemRefusal}.
+            const permissionExtensionRefusal = permissionExtensionItemRefusal(singularType, {
+                item: draftForGate.body,
+                name: request.name,
+                binding: promoteInto,
+                registry: (host.engine as { registry?: PermissionExtensionRegistry } | undefined)?.registry,
+            });
+            if (permissionExtensionRefusal) throw permissionExtensionRefusal;
         }
         // [ADR-0144 D2 and D6, amended; #33593 ruling R1] …and the follow
         // door the published save of the same body asks (`saveMetaItem`, the
@@ -1703,7 +1751,10 @@ export class ProtocolHistoryAndPublishFacet {
         // lands data, not just metadata. The body is already in hand from
         // the promote — no read-back, so no org-scope resolution pitfalls.
         if (args.singularType === 'seed' && !args.skipSeedApply) {
-            out.seedApplied = await host.applySeedBodies([args.body]);
+            // [#42086] The binding names the seed's package (a stored body carries no stamp).
+            out.seedApplied = typeof args.packageId === 'string' && args.packageId !== ''
+                ? await host.applySeedBodies([args.body], args.packageId)
+                : await host.applySeedBodies([args.body]);
         }
         // Publish-time materializer (ADR-0086 P2): project the published body
         // into its data-plane representation (e.g. `flow`). Unlike seeds this
@@ -2937,7 +2988,8 @@ export class ProtocolHistoryAndPublishFacet {
             if (filled.length > 0) published[at].advisories = [...(published[at].advisories ?? []), ...filled];
         }
 
-        const seedApplied = seedBodies.length > 0 ? await this.applySeedBodies(seedBodies) : undefined;
+        // [#42086] Every draft of this publish is bound to `request.packageId`: it names the seeds' package.
+        const seedApplied = seedBodies.length > 0 ? await this.applySeedBodies(seedBodies, request.packageId) : undefined;
 
         // [#24253] AFTER every promoted item's side effects, never before: the
         // registry write-through is what makes the engine serve the new field

@@ -1246,9 +1246,10 @@ export interface DeleteMetaItemOptions {
      * still-active overlay serving.
      *
      * `'active'` is the explicit spelling of the default and deliberately
-     * sends NOTHING: the door acts on `state=draft` alone and treats every
-     * other value as active, so emitting `?state=active` would put a value on
-     * the wire the server ignores. Same shape as
+     * sends NOTHING: the door reads an absent `state` as active, so emitting
+     * `?state=active` would only spell out the default. Any value outside
+     * `active` / `draft` is refused `400 VALIDATION_ERROR` by the door
+     * (#42057), never read as active. Same shape as
      * {@link SaveMetaItemOptions.mode}, and the same vocabulary the spec
      * declares (`DeleteMetaItemRequest.state`: `'active' | 'draft'`).
      *
@@ -7527,7 +7528,10 @@ export class ObjectStackClient {
      * Restore one entry: its records come back under their original ids. 409
      * names why an entry cannot come back (`RESTORE_UNIQUE_VALUE_TAKEN`,
      * `RESTORE_PARENT_PURGED`, `RESTORE_PARENT_IN_RECYCLE_BIN`,
-     * `RESTORE_PACKAGE_UNINSTALLED`).
+     * `RESTORE_PACKAGE_UNINSTALLED`, or `RESTORE_APPROVAL_CANCELLED` when the
+     * row was deleted mid-approval and the delete ended that approval, by
+     * cancelling its pending request or, between two of its steps, marking it
+     * abandoned: create the record again and submit it for approval).
      */
     restore: async (object: string, entryId: string): Promise<RecycleBinRestoreReport> => {
         const route = this.getRoute('data');
@@ -8141,10 +8145,17 @@ export class ObjectStackClient {
       /**
        * Approve AND execute.
        *
-       * CHECK THE RETURNED `status`: a tool that fails after approval comes
-       * back `{ status: 'failed', error }` with HTTP 200, because the approval
-       * succeeded even though the execution did not. Treating 2xx as "the write
-       * happened" reports a failed write as a success.
+       * Resolves with `executed` or `held`; CHECK THE RETURNED `status`, because
+       * `held` means nothing was written yet (a host policy holds the write for
+       * an approval outside the conversation).
+       *
+       * A call that fails after approval REJECTS, like any failed request: the
+       * error carries the execution's own `code`, `httpStatus` (a refused write
+       * `4xx`, a crash `5xx`) and message, and `err.details.pendingAction`
+       * (`{ id, status: 'failed', … }`) says the approval is spent: the item is
+       * `failed` and approving it again does not run it again. A refusal that
+       * decided nothing (another person, an API key, a lapsed item) carries no
+       * `pendingAction`.
        *
        * Only the person the call ran as approves, on their own signed-in
        * session; an API key, a token or an AI identity is refused.

@@ -12,8 +12,9 @@
  *
  * What is pinned here (triage execution note 5):
  *
- *   1. THE REFUSAL — through the `FieldSchema` door on a real relationship
- *      field (strictness and refinements do not recurse by themselves, so a
+ *   1. THE REFUSAL — through the `ObjectFieldGroupSchema` door on a real
+ *      placing field group (`formColumns`; a relationship field's
+ *      `inlineColumns` until 19.1.0, #41414) (strictness and refinements do not recurse by themselves, so a
  *      standalone parse proves nothing about the carrier), located at the
  *      column's `scale`, carrying ruling B's first sentence and remedy. Every
  *      declared value is refused, computed or not.
@@ -35,7 +36,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { FieldSchema, InlineGridColumnSchema } from './field.zod';
-import { ObjectSchema } from './object.zod';
+import { ObjectFieldGroupSchema, ObjectSchema } from './object.zod';
 import { MIGRATIONS_BY_MAJOR } from '../migrations/registry';
 
 type Issue = { code: string; path: PropertyKey[]; message: string };
@@ -46,17 +47,16 @@ function scaleIssues(result: Result): Issue[] {
   return result.success ? [] : result.error!.issues.filter((i) => i.path[i.path.length - 1] === 'scale');
 }
 
-/** A minimal master_detail relationship field — the real carrier of `inlineColumns`. */
-const MD_FIELD = {
-  name: 'invoice',
-  label: 'Invoice',
-  type: 'master_detail',
-  reference: 'showcase_invoice',
+/** A minimal field group placing the child — the real carrier of `formColumns`. */
+const PLACING_GROUP = {
+  key: 'lines',
+  label: 'Line Items',
+  relatedList: 'showcase_invoice_line',
   inlineEdit: 'grid',
 } as const;
 
-const parseColumns = (inlineColumns: Record<string, unknown>[]): Result =>
-  FieldSchema.safeParse({ ...MD_FIELD, inlineColumns }) as Result;
+const parseColumns = (formColumns: Record<string, unknown>[]): Result =>
+  ObjectFieldGroupSchema.safeParse({ ...PLACING_GROUP, formColumns }) as Result;
 
 const FIELD_FIRST_SENTENCE = '`scale` is not valid on a `currency` field — delete the key.';
 const COLUMN_FIRST_SENTENCE = '`scale` is not valid on a `currency` inline grid column — delete the key.';
@@ -84,7 +84,7 @@ describe('`scale` on a currency inline grid column is refused at parse', () => {
     const issues = scaleIssues(result);
     expect(issues).toHaveLength(1);
     expect(issues[0].code).toBe('custom');
-    expect(issues[0].path).toEqual(['inlineColumns', 1, 'scale']);
+    expect(issues[0].path).toEqual(['formColumns', 1, 'scale']);
     expectRuledRemedy(issues[0].message);
   });
 
@@ -96,23 +96,22 @@ describe('`scale` on a currency inline grid column is refused at parse', () => {
         expect(result.success, label).toBe(false);
         const issues = scaleIssues(result);
         expect(issues, label).toHaveLength(1);
-        expect(issues[0].path, label).toEqual(['inlineColumns', 0, 'scale']);
+        expect(issues[0].path, label).toEqual(['formColumns', 0, 'scale']);
       }
     }
   });
 
   it('fires through `ObjectSchema` — the path an object document crosses', () => {
     const result = ObjectSchema.safeParse({
-      name: 'showcase_invoice_line',
-      label: 'Invoice Line',
-      fields: {
-        invoice: { ...MD_FIELD, inlineColumns: [{ name: 'unit_price', type: 'currency', prefix: '$', scale: 2 }] },
-      },
+      name: 'showcase_invoice',
+      label: 'Invoice',
+      fields: { name: { type: 'text', label: 'Name' } },
+      fieldGroups: [{ ...PLACING_GROUP, formColumns: [{ name: 'unit_price', type: 'currency', prefix: '$', scale: 2 }] }],
     }) as Result;
     expect(result.success).toBe(false);
     const issues = scaleIssues(result);
     expect(issues).toHaveLength(1);
-    expect(issues[0].path).toEqual(['fields', 'invoice', 'inlineColumns', 0, 'scale']);
+    expect(issues[0].path).toEqual(['fieldGroups', 0, 'formColumns', 0, 'scale']);
     expectRuledRemedy(issues[0].message);
   });
 
@@ -131,7 +130,7 @@ describe('CONTROLS: what the refusal must leave alone', () => {
     for (const computed of [{}, { computed: true, expr: 'quantity * unit_price' }]) {
       const result = parseColumns([{ name: 'weight', type: 'number', ...computed, scale: 3 }]);
       expect(result.success, JSON.stringify(computed)).toBe(true);
-      const columns = (result.data as { inlineColumns: Array<Record<string, unknown>> }).inlineColumns;
+      const columns = (result.data as { formColumns: Array<Record<string, unknown>> }).formColumns;
       expect(columns[0].scale).toBe(3);
     }
   });
@@ -139,14 +138,14 @@ describe('CONTROLS: what the refusal must leave alone', () => {
   it('`scale` on a column that declares no `type` parses — the refusal judges only a DECLARED type', () => {
     const result = parseColumns([{ name: 'amount', computed: true, expr: 'quantity * unit_price', scale: 2 }]);
     expect(result.success).toBe(true);
-    const columns = (result.data as { inlineColumns: Array<Record<string, unknown>> }).inlineColumns;
+    const columns = (result.data as { formColumns: Array<Record<string, unknown>> }).formColumns;
     expect(columns[0].scale).toBe(2);
   });
 
   it('`prefix` is still accepted on a currency column, and its value round-trips', () => {
     const result = parseColumns([{ name: 'unit_price', type: 'currency', prefix: 'US$' }]);
     expect(result.success).toBe(true);
-    const columns = (result.data as { inlineColumns: Array<Record<string, unknown>> }).inlineColumns;
+    const columns = (result.data as { formColumns: Array<Record<string, unknown>> }).formColumns;
     expect(columns[0]).toMatchObject({ name: 'unit_price', type: 'currency', prefix: 'US$' });
   });
 
@@ -162,9 +161,9 @@ describe('CONTROLS: what the refusal must leave alone', () => {
       expect(Object.keys(remedied)).toEqual(Object.keys(column).filter((k) => k !== 'scale'));
       const result = parseColumns([remedied]);
       expect(result.success, JSON.stringify(remedied)).toBe(true);
-      const once = result.data as { inlineColumns: Array<Record<string, unknown>> };
-      expect('scale' in once.inlineColumns[0]).toBe(false);
-      expect(FieldSchema.parse(once)).toEqual(once);
+      const once = result.data as { formColumns: Array<Record<string, unknown>> };
+      expect('scale' in once.formColumns[0]).toBe(false);
+      expect(ObjectFieldGroupSchema.parse(once)).toEqual(once);
     }
   });
 });

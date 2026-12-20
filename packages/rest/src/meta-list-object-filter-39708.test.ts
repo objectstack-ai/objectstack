@@ -43,6 +43,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { DEFAULT_METADATA_TYPE_REGISTRY, getMetadataTypeSchema } from '@objectstack/spec/kernel';
 import { ExternalCatalogSchema, ObjectExtensionSchema, PicklistExtensionSchema } from '@objectstack/spec/data';
+import { PermissionExtensionSchema } from '@objectstack/spec/security';
 import { META_URL_TO_SINGULAR, PLURAL_TO_SINGULAR, canonicalMetaUrlType } from '@objectstack/spec/shared';
 // Pays `@objectstack/objectql`'s first load at collection, never inside a clocked case
 // (the source under test imports it lazily; `check:test-source-alias`).
@@ -144,6 +145,14 @@ const STORE: Record<string, any[]> = {
         { name: 'account_reader', objects: { account: { allowRead: true } } },
         { name: 'admin_all', objects: { '*': { allowRead: true }, account: { allowRead: true } } },
         { name: 'no_objects', objects: {} },
+    ],
+    // [#42067] An adjustment is read by its own `objects` keys, as a permission set is; the set it
+    // names (`extend`) is not read: `crm_sales_user` grants on lead, yet `sales_trim` adjusts account alone.
+    permission_extension: [
+        { name: 'lead_editor', extend: 'lead_editor', objects: { lead: { allowDelete: false } } },
+        { name: 'crm_sales_user', extend: 'crm_sales_user', objects: { account: { allowExport: false } } },
+        { name: 'admin_all', extend: 'admin_all', objects: { '*': { allowExport: false } } },
+        { name: 'fields_only', extend: 'lead_editor' },
     ],
     analytics_cube: [
         { name: 'lead_cube', sql: 'lead' }, { name: 'account_cube', sql: ' account ' },
@@ -346,6 +355,7 @@ describe('[#39708] a type whose items reach no object refuses ?object=, before a
             if (type === 'object_extension') return ObjectExtensionSchema as unknown as z.ZodType;
             if (type === 'picklist_extension') return PicklistExtensionSchema as unknown as z.ZodType;
             if (type === 'external_catalog') return ExternalCatalogSchema as unknown as z.ZodType;
+            if (type === 'permission_extension') return PermissionExtensionSchema as unknown as z.ZodType;
             return getMetadataTypeSchema(type === 'data' ? 'seed' : type);
         };
         const pathsOf = (type: string): string[] => {
@@ -454,6 +464,7 @@ describe('[#39708] a type whose items reach no object refuses ?object=, before a
                 api: ['type', 'objectParams.object'],
                 app: ['navigation[].objectName', 'navigation[].children', 'areas[].navigation[].objectName'],
                 permission: ['objects'],
+                permission_extension: ['objects'],
                 translation: ['objects'],
                 analytics_cube: ['sql'],
             };
@@ -561,7 +572,7 @@ describe('[#39708] every spelling the list is read under answers as its canonica
         expect(UNFOLDED_BY_TRANSPORT.sort()).toEqual([
             'ai_contexts', 'assignment_rules', 'email_templates', 'external_catalogs', 'externalCatalogs', 'fields',
             'knowledge_sources', 'object_extensions', 'objectExtensions', 'picklistExtensions', 'picklist_extensions',
-            'position_extensions', 'seeds', 'sharing_rules', 'translations',
+            'permission_extensions', 'position_extensions', 'seeds', 'sharing_rules', 'translations',
         ].sort());
     });
 
@@ -617,13 +628,15 @@ describe('[#40386] a type whose items state their objects in their own keys narr
         api: { lead: ['lead_feed'], account: ['account_feed'], nope: [] },
         app: { lead: ['crm', 'sales', 'service'], account: ['helpdesk'], nope: [] },
         permission: { lead: ['lead_editor', 'admin_all'], account: ['account_reader', 'admin_all'], nope: ['admin_all'] },
+        // [#42067] By the adjustment's own keys, not its set's.
+        permission_extension: { lead: ['lead_editor', 'admin_all'], account: ['crm_sales_user', 'admin_all'], nope: ['admin_all'] },
         translation: { lead: ['zh_cn'], account: ['ja_jp'], nope: [] },
         analytics_cube: { lead: ['lead_cube'], account: ['account_cube'], nope: [] },
     };
 
-    it('the filtered statement types are exactly the ruled seven', () => {
+    it('the filtered statement types are exactly the ruled eight', () => {
         expect(Object.keys(META_LIST_OBJECT_STATEMENTS).sort())
-            .toEqual(['analytics_cube', 'api', 'app', 'flow', 'hook', 'permission', 'translation']);
+            .toEqual(['analytics_cube', 'api', 'app', 'flow', 'hook', 'permission', 'permission_extension', 'translation']);
         expect(Object.keys(EXPECTED).sort()).toEqual(Object.keys(META_LIST_OBJECT_STATEMENTS).sort());
         for (const type of Object.keys(META_LIST_OBJECT_STATEMENTS)) {
             expect(META_LIST_OBJECT_FILTER_UNRULED.has(type), type).toBe(false);
@@ -652,7 +665,7 @@ describe('[#40386] a type whose items state their objects in their own keys narr
         });
     }
 
-    it('a refused type\'s sentence names the seven among the lists that serve the filter', async () => {
+    it('a refused type\'s sentence names the eight among the lists that serve the filter', async () => {
         const answer = await list('doc', { object: 'lead' });
         for (const type of Object.keys(META_LIST_OBJECT_STATEMENTS)) expect(answer.message).toContain(type);
     });
@@ -679,13 +692,17 @@ describe('[#40386] a type whose items state their objects in their own keys narr
         ] })).toEqual({ objects: ['lead'], everyObject: false });
         // permission / translation: the `objects` record's keys; a non-record states nothing.
         expect(read('permission', { objects: [{ lead: {} }] })).toEqual(none);
+        // [#42067] permission_extension: its own `objects` keys; the set it names is not read.
+        expect(read('permission_extension', { extend: 'lead_editor' })).toEqual(none);
+        expect(read('permission_extension', { extend: 'lead_editor', objects: { account: {}, '*': {} } }))
+            .toEqual({ objects: ['account'], everyObject: true });
         expect(read('translation', { objects: { '*': { label: 'x' } } })).toEqual({ objects: ['*'], everyObject: false });
         // analytics_cube: a bare-name base only.
         expect(read('analytics_cube', { sql: 'lead l' })).toEqual(none);
         expect(read('analytics_cube', {})).toEqual(none);
     });
 
-    it('control: a fork type still answers every item, and ?id= is still refused on the seven', async () => {
+    it('control: a fork type still answers every item, and ?id= is still refused on the eight', async () => {
         expect((await list('report', { object: 'lead' })).names).toEqual(STORE.report.map((i) => i.name));
         for (const type of Object.keys(META_LIST_OBJECT_STATEMENTS).filter((t) => t !== 'app')) {
             const answer = await list(type, { id: STORE[type][0].name });

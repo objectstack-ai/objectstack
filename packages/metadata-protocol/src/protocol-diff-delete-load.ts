@@ -23,6 +23,7 @@
  * not move.
  */
 
+import { servedFromStoredBatch, storedObjectRowsBatch } from './stored-object-rows-batch.js';
 import { applyOldShapeFormRowRemovals, healOldShapeFormRowRemovals, type OldShapeFormRowRemoval } from './protocol-form-writes.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import {
@@ -53,7 +54,8 @@ import { hasMetadataRedactor, redactMetadataItem } from './metadata-redaction.js
 import { isPairRowRemoval } from './protocol-packaged-base-refusal.js';
 import { canonicalMetaType, canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 import { boundPackageOf, servesSealedOverrideRow } from './protocol-package-bindings.js';
-import { OBJECT_EXTENSION_TYPE, storedKernelObjectExtensionLine, storedObjectExtensionInvalidLine, storedObjectExtensionNotRegisteredLine, storedObjectExtensionRefusals, type ObjectExtensionRegistry, type StoredObjectExtensionRefusal } from './protocol-object-extension-item.js';
+import { OBJECT_EXTENSION_TYPE, serveUnreadableStoredObjectExtension, storedKernelObjectExtensionLine, storedObjectExtensionInvalidLine, storedObjectExtensionNotRegisteredLine, storedObjectExtensionRefusals, unreadableStoredObjectExtensionReason, type ObjectExtensionRegistry, type StoredObjectExtensionRefusal } from './protocol-object-extension-item.js';
+import { POSITION_EXTENSION_TYPE, serveUnreadableStoredPositionExtension, unreadableStoredPositionExtensionReason, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
 import { remainingRowsPhrase } from './protocol-authoring-refusals.js';
 import { memberOption, mutationEventMember, resolveBundleMemberSelector } from './protocol-bundle-members.js';
 import { mutationEventPackage, projectorEventPackage } from './protocol-mutation-package.js';
@@ -77,6 +79,9 @@ import { PACKAGE_SLOTTED_STORE_TYPES, isPlatformRecordRow } from '@objectstack/m
 import { sealedOverlayRowOf, type SealedOverlayRow } from './protocol-sealed-overlay-report.js';
 import { deleteTakesRepositoryPath, runsPackagedBaseRemovalDoor } from './protocol-packageless-removal-verdict.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
+import { isObjectDefaultVisibilityWrite, objectDefaultVisibilityAppDefault, objectDefaultVisibilityChange, objectDefaultVisibilityChangeRefusal } from './protocol-object-default-visibility-judge.js';
+import { isPermissionSetAdjustmentWrite, permissionSetAdjustmentChanges, permissionSetAdjustmentDoorRefusalError } from './protocol-permission-set-adjustment-judge.js';
+import { isPositionAdjustmentWrite, positionAdjustmentChanges, positionAdjustmentDoorRefusalError } from './protocol-position-adjustment-judge.js';
 
 /**
  * [#33308] The row slot a `sys_metadata` row is: its bound package, or `null`
@@ -497,6 +502,12 @@ export class ProtocolDiffDeleteLoadFacet {
             /** [#32958] The stored-expression fill of the object the removal changed; omitted when nothing to report. */
             advisories?: RuntimeAuthoringIssue[];
         }> {
+        // [ADR-0168 D3.1] The Setup door's pass, read off the request as it entered.
+        const visibilityPass = isObjectDefaultVisibilityWrite(request);
+        // [ADR-0168 D3.3] …and the permission-set adjustment door's, the same way.
+        const adjustmentPass = isPermissionSetAdjustmentWrite(request);
+        // [ADR-0168 D3.2] …and the position adjustment door's, the same way.
+        const positionAdjustmentPass = isPositionAdjustmentWrite(request);
         // [ADR-0131 D6] FIRST: an organization-scoped delete is refused.
         // See {@link organizationScopedWriteRefusal}.
         host.refuseOrganizationScopedWrite(
@@ -704,6 +715,10 @@ export class ProtocolDiffDeleteLoadFacet {
             // [#23415] The refusal of a table drop another stored row of the
             // object still needs: rethrown as it is, as `addressRefusal` is.
             let dropRefusal: Error | undefined;
+            // [ADR-0168 D3.1] The refusal of a removal that moves a default visibility: rethrown as it is.
+            let visibilityRefusal: Error | undefined;
+            // [ADR-0168 D3.3] The refusal of a removal of an app set's adjustment: rethrown as it is.
+            let adjustmentRefusal: Error | undefined;
 
             try {
                 const targetState: 'active' | 'draft' = request.state === 'draft' ? 'draft' : 'active';
@@ -906,6 +921,32 @@ export class ProtocolDiffDeleteLoadFacet {
                 // Probe first — "no overlay exists" is a success/no-op, not
                 // a conflict. The repo would otherwise throw ConflictError.
                 const current = await repo.get(ref, { state: targetState, packageId, ...memberOption(member) });
+                // [ADR-0168 D3.1] Removing the published row of an object extension
+                // takes its default visibility with it: only the Setup door does that.
+                const visibilityChange = targetState === 'active' && current && singularTypeForRepo === 'object_extension' && !visibilityPass
+                    ? objectDefaultVisibilityChange(undefined, current.body) : undefined;
+                if (visibilityChange) {
+                    throw (visibilityRefusal = objectDefaultVisibilityChangeRefusal('delete', request.name, packageId ?? '', visibilityChange,
+                        objectDefaultVisibilityAppDefault((host.engine as { registry?: unknown } | undefined)?.registry, request.name)));
+                }
+                // [ADR-0168 D3.3] Removing the published row of a permission
+                // extension removes the adjustment of an app's permission set:
+                // only the Setup door does that. Discarding a draft is not judged.
+                // A row over an item a package ships is not an adjustment the
+                // Setup door wrote: the repository's own refusal answers it
+                // (`NOT_OVERRIDABLE`, #7426), as before.
+                if (targetState === 'active' && current && singularTypeForRepo === 'permission_extension' && !adjustmentPass
+                    && !artifactBacked && permissionSetAdjustmentChanges(undefined, current.body)) {
+                    throw (adjustmentRefusal = permissionSetAdjustmentDoorRefusalError('delete', request.name, packageId ?? ''));
+                }
+                // [ADR-0168 D3.2] …and removing the published row of a position
+                // extension removes the adjustment of an app's position: only
+                // the Setup door does that, the same way and with the same
+                // exceptions.
+                if (targetState === 'active' && current && singularTypeForRepo === 'position_extension' && !positionAdjustmentPass
+                    && !artifactBacked && positionAdjustmentChanges(undefined, current.body)) {
+                    throw (adjustmentRefusal = positionAdjustmentDoorRefusalError('delete', request.name, packageId ?? ''));
+                }
                 // [#21899] An origin-gated code-defined item with NO stored row:
                 // the delete would remove nothing, and the item itself is not
                 // removable at runtime — refused with the package door's own
@@ -1225,6 +1266,8 @@ export class ProtocolDiffDeleteLoadFacet {
                     err === originGatedRefusal
                     || (addressRefusal !== undefined && err === addressRefusal)
                     || (dropRefusal !== undefined && err === dropRefusal)
+                    || (visibilityRefusal !== undefined && err === visibilityRefusal)
+                    || (adjustmentRefusal !== undefined && err === adjustmentRefusal)
                 ) throw err;
                 if (err instanceof ConflictError) {
                     // [#21207] Keyed values or none in the text and attributes.
@@ -1443,6 +1486,7 @@ export class ProtocolDiffDeleteLoadFacet {
                 state: 'active',
             };
             const records = await host.findEnvironmentRows('sys_metadata', { where });
+            const objectBatch = storedObjectRowsBatch(records); // [#41414] child FK grid keys land on the parent row's group
             // Asked even when no row came back: the verdict on a migrated or
             // fresh store ("no column") is remembered for the process, so the
             // reads and writes after boot — some inside a transaction — never
@@ -1535,12 +1579,48 @@ export class ProtocolDiffDeleteLoadFacet {
                         }
                         if (normalizedType === 'object') continue;
                     }
-                    const data = host.convertStoredItem(
-                        String(record.type),
-                        typeof record.metadata === 'string'
-                            ? JSON.parse(record.metadata)
-                            : record.metadata,
-                    );
+                    // [ADR-0168 D4.7] A pair adjustment row whose body cannot be
+                    // read is served closed, never refused and never dropped:
+                    // its parse failure is read here, not thrown to the catch.
+                    const pairAdjustment = normalizedType === OBJECT_EXTENSION_TYPE || normalizedType === POSITION_EXTENSION_TYPE;
+                    let parseError: unknown;
+                    let data: ReturnType<typeof host.convertStoredItem> | undefined;
+                    try {
+                        data = servedFromStoredBatch(objectBatch, record) ?? host.convertStoredItem(
+                            String(record.type),
+                            typeof record.metadata === 'string'
+                                ? JSON.parse(record.metadata)
+                                : record.metadata,
+                        );
+                    } catch (e) {
+                        if (!pairAdjustment) throw e;
+                        parseError = e;
+                    }
+                    const unreadable = parseError !== undefined
+                        ? `its body does not parse (${parseError instanceof Error ? parseError.message : String(parseError)})`
+                        : normalizedType === OBJECT_EXTENSION_TYPE ? unreadableStoredObjectExtensionReason(data)
+                            : normalizedType === POSITION_EXTENSION_TYPE ? unreadableStoredPositionExtensionReason(data)
+                                : undefined;
+                    const registry = (host.engine as { registry?: ObjectExtensionRegistry & PositionExtensionRegistry } | undefined)?.registry;
+                    const servedClosed = unreadable === undefined ? undefined
+                        : normalizedType === OBJECT_EXTENSION_TYPE
+                            ? serveUnreadableStoredObjectExtension(registry, record.name, boundPackageOf(record.package_id), unreadable)
+                            : serveUnreadableStoredPositionExtension(registry, data, record.name, boundPackageOf(record.package_id), unreadable);
+                    if (servedClosed !== undefined) {
+                        console.error(servedClosed.line);
+                        if (servedClosed.closed) {
+                            invalid++;
+                            loaded++;
+                        } else {
+                            errors++;
+                            if (ownSlotCensus !== undefined) sealedOverlays.push(ownSlotCensus);
+                        }
+                        continue;
+                    }
+                    // A row this does not serve closed (an object extension of a
+                    // package that is not a `.custom` one) takes the path it took
+                    // before: the parse failure goes to the per-record catch.
+                    if (parseError !== undefined) throw parseError;
                     // The stored seam yields no item of this row (ADR-0160 D7: a stored action
                     // row of the retired type): nothing is registered or served for it.
                     if (data === undefined) {

@@ -24,7 +24,7 @@
  *     itself (`multiple`, `rows`, `accept`, `dimensions`, `reference`, `min`,
  *     `max`, `minLength`, `maxLength`, `pattern`, since round 3
  *     `returnType` and `summaryOperations`, since round 7 the `grid`
- *     widget's `columns`, the spec's `inlineColumns` list, and since round 10
+ *     widget's `columns`, a list of the spec's inline grid column, and since round 10
  *     the `grid` widget's eight field-level keys, `GridFieldMetadata`'s own
  *     members, and since round 13 `scale` and `currencyConfig`), which the
  *     renderer hands each field widget as its metadata carrier. `scale`
@@ -94,7 +94,7 @@ import type { SidebarSchema as Ts_SidebarSchema } from '../navigation.js';
 import { DetailViewFieldSchema } from '../zod/views.zod.js';
 import { SidebarSchema } from '../zod/navigation.zod.js';
 import type { ElementDataSource as SpecElementDataSource } from '@objectstack/spec/ui';
-import type { Field as SpecField } from '@objectstack/spec/data';
+import type { Field as SpecField, InlineGridColumn as SpecInlineGridColumn } from '@objectstack/spec/data';
 import { FieldSchema as SpecFieldSchema } from '@objectstack/spec/data';
 import { AnyComponentSchema, StrictAnyComponentSchema } from '../zod/index.zod.js';
 
@@ -170,7 +170,7 @@ describe('objectui#11070 — the declared read keys parse on the strict face', (
     ['pattern', { type: 'input', pattern: '^[^@]+@[^@]+$' }],
     ['returnType', { type: 'formula', returnType: 'number' }],
     ['summaryOperations', { type: 'summary', summaryOperations: { object: 'orders', field: 'amount', function: 'sum' } }],
-    // Round 7: the `grid` widget's columns, the spec's `inlineColumns` list.
+    // Round 7: the `grid` widget's columns, a list of the spec's inline grid column.
     ['columns', { type: 'grid', columns: [{ name: 'qty', type: 'number' }, { name: 'sku' }] }],
     // Round 13: the spec's `scale`, read by the `number` and `percent`
     // widgets, and its fixed-currency declaration, read by the `currency`
@@ -352,8 +352,8 @@ describe('objectui#11070 — a declared key is judged by its declared type on bo
 
 describe('objectui#11070 — the retired spellings stay refused on the strict face', () => {
   // Round 7 emptied the PENDING list this block opened with: the grid field's
-  // `columns` (the last read key left undeclared) is the spec's
-  // `inlineColumns` list now (block 1), and `object-chart.dataSource` is
+  // `columns` (the last read key left undeclared) is a list of the
+  // spec's inline grid column now (block 1), and `object-chart.dataSource` is
   // declared with the other gate-wrapped bindings.
   //
   // Round 3 (the seat's answer A): the `formula` and `summary` widgets read the
@@ -519,14 +519,15 @@ export type assertionSpecMembersByReference = [
   Expect<Equal<FormulaFieldMetadata['expression'], SpecField['expression']>>,
 ];
 /**
- * Round 7: the grid's columns are the spec's `inlineColumns` list BY
- * REFERENCE, on the form-field face and on the grid field metadata type — an
+ * Round 7: the grid's columns are a list of the spec's `InlineGridColumn` BY
+ * REFERENCE (the column a placing field group's `formColumns` takes; the
+ * child FK's `inlineColumns` until spec 19.1.0, objectstack#41414), on the form-field face and on the grid field metadata type — an
  * exact match, so a restated column shape (or a drift after a spec release)
  * fails here.
  */
 export type assertionGridColumnsBySpecReference = [
-  Expect<Equal<FormField['columns'], SpecField['inlineColumns']>>,
-  Expect<Equal<GridFieldMetadata['columns'], SpecField['inlineColumns']>>,
+  Expect<Equal<FormField['columns'], SpecInlineGridColumn[] | undefined>>,
+  Expect<Equal<GridFieldMetadata['columns'], SpecInlineGridColumn[] | undefined>>,
 ];
 /**
  * Round 10: the form-field face carries the `grid` widget's field-level keys

@@ -136,6 +136,42 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Linhas iniciais",
         helpText: "Quantas linhas em branco a tabela traz quando o formulário de criação do registro pai é aberto, por exemplo 1 para um pedido que sempre precisa de uma linha. Cada linha começa com os valores padrão do objeto filho e só é salva quando alguém a preenche. O formulário de edição mostra as linhas salvas e não adiciona nenhuma. Permitido somente com \"Lista relacionada\"."
       },
+      "fieldGroups.tableColumns": {
+        label: "Colunas da tabela",
+        helpText: "As colunas da tabela na página de detalhes do registro, como nomes de campo do objeto filho, em ordem (ex.: product, quantity, amount). Rótulos e formatos vêm dos campos do filho. A aba da lista mantém as colunas definidas em Listas relacionadas. Não definido: essas colunas, senão as do próprio filho. Permitido somente com Lista relacionada."
+      },
+      "fieldGroups.formColumns": {
+        label: "Colunas do formulário",
+        helpText: "As colunas da grade que os formulários de criação e edição do pai desenham para o filho, na ordem de exibição. Uma entrada que nomeia só um campo herda dele o tipo, as opções e as regras; as demais chaves de coluna são escritas no código-fonte. Não definido: as derivadas dos campos do filho. Permitido somente com Lista relacionada."
+      },
+      "fieldGroups.formColumns.name": {
+        label: "Nome",
+        helpText: "Campo do objeto filho que a coluna exibe e edita (ex.: quantity)."
+      },
+      "fieldGroups.formColumns.label": {
+        label: "Rótulo",
+        helpText: "Cabeçalho da coluna. Não definido: o rótulo do próprio campo."
+      },
+      "fieldGroups.formColumns.width": {
+        label: "Largura",
+        helpText: "Largura fixa da coluna em pixels. Não definido: conforme o tipo de célula."
+      },
+      "fieldGroups.formColumns.defaultHidden": {
+        label: "Oculta por padrão",
+        helpText: "A coluna começa no seletor de colunas da grade em vez de na tela; o usuário pode exibi-la. A coluna de um campo obrigatório é sempre exibida."
+      },
+      "fieldGroups.inlineEdit": {
+        label: "Edição em linha",
+        helpText: "Como os formulários do pai editam o filho: uma grade editável, ou uma lista cujas linhas abrem o formulário completo do filho. Não definido: a grade. Permitido somente com Lista relacionada.",
+        options: {
+          grid: "Grade — editar as linhas na tabela",
+          form: "Formulário — abrir cada linha no formulário do filho"
+        }
+      },
+      "fieldGroups.amountField": {
+        label: "Campo de valor",
+        helpText: "O campo do filho (numérico ou de moeda) que a tabela totaliza abaixo das linhas, nos formulários do pai e no estado de edição da página do registro. Não definido: nenhum total. Permitido somente com Lista relacionada."
+      },
       "fieldGroups.collapse": {
         label: "Recolher",
         helpText: "Se a seção pode ser recolhida. O formulário de entrada segue a configuração. Na página de registro padrão, o leitor pode recolher qualquer grupo com título, então ali ela define só o estado inicial: Collapsed começa recolhida e as demais, abertas. Não definido: nenhuma.",
@@ -1008,41 +1044,9 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Colunas da lista relacionada",
         helpText: "Colunas da lista relacionada deste relacionamento na página de detalhes do pai, como nomes de campos deste objeto (o filho), por exemplo name, status. Não definido: derivadas do objeto filho. Apenas nomes — rótulos, tipos de célula e formatação vêm das definições de campo do filho."
       },
-      inlineEdit: {
-        label: "Inline Edit",
-        helpText: "How the parent's form edits this child's rows when a field group of the parent names this child (fieldGroups[].relatedList). Unset: Grid, whatever this object's fields.",
-        options: {
-          grid: "Grade (editar linhas em uma tabela)",
-          form: "Formulário (abrir cada linha em seu formulário completo)"
-        }
-      },
       inlineTitle: {
         label: "Título embutido",
         helpText: "Título da grade mestre-detalhe embutida no registro pai."
-      },
-      inlineColumns: {
-        label: "Colunas embutidas",
-        helpText: "Colunas da grade embutida no formulário do pai, na ordem de exibição; usadas apenas quando um grupo de campos do pai nomeia este objeto filho (fieldGroups[].relatedList). Não definido: derivadas dos campos editáveis deste objeto, e a partir da sexta as demais começam no seletor de colunas da grade. Uma entrada que nomeia apenas um campo herda dele o tipo, as opções e as regras; as outras chaves de coluna, a começar por type, são escritas no código-fonte."
-      },
-      "inlineColumns.name": {
-        label: "Nome",
-        helpText: "Campo deste objeto (o filho) que a coluna exibe e edita (por exemplo quantity). Nada o verifica quando você salva ou publica: um nome que não seja um campo deste objeto gera uma coluna de texto simples."
-      },
-      "inlineColumns.label": {
-        label: "Rótulo",
-        helpText: "Cabeçalho da coluna. Não definido: o próprio rótulo do campo."
-      },
-      "inlineColumns.width": {
-        label: "Largura",
-        helpText: "Largura fixa da coluna em pixels. Não definido: dimensionada pelo tipo de célula, com as colunas de texto flexíveis e as colunas de número, data e seleção estreitas."
-      },
-      "inlineColumns.defaultHidden": {
-        label: "Oculta por padrão",
-        helpText: "Iniciar a coluna no seletor de colunas da grade em vez de na tela; o usuário pode exibi-la. Uma coluna cujo campo é obrigatório é sempre exibida."
-      },
-      inlineAmountField: {
-        label: "Campo de valor embutido",
-        helpText: "Campo numérico do filho somado para o total da grade embutida."
       },
       expression: {
         label: "Expressão",
@@ -1461,7 +1465,12 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Largura (px)"
       },
       "columns.align": {
-        label: "Alinhamento"
+        label: "Alinhamento",
+        options: {
+          left: "Esquerda",
+          center: "Centro",
+          right: "Direita"
+        }
       },
       "columns.hidden": {
         label: "Oculta"
@@ -1479,10 +1488,29 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Tipo de renderizador"
       },
       "columns.pinned": {
-        label: "Fixada"
+        label: "Fixada",
+        options: {
+          left: "Esquerda",
+          right: "Direita"
+        }
       },
       "columns.summary": {
-        label: "Resumo"
+        label: "Resumo",
+        options: {
+          none: "Nenhum",
+          count: "Contagem",
+          count_empty: "Contagem de vazios",
+          count_filled: "Contagem de preenchidos",
+          count_unique: "Contagem de únicos",
+          percent_empty: "Percentual vazio",
+          percent_filled: "Percentual preenchido",
+          count_true: "Quantidade de Sim",
+          count_false: "Quantidade de Não",
+          sum: "Soma",
+          avg: "Média",
+          min: "Mín.",
+          max: "Máx."
+        }
       },
       "columns.prefix": {
         label: "Prefixo"
@@ -3551,6 +3579,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
   position_extension: {
     label: "Extensão de cargo",
     description: "Conjuntos de permissões que um cliente adiciona ao cargo de um aplicativo instalado ou remove dele"
+  },
+  permission_extension: {
+    label: "Extensão de conjunto de permissões",
+    description: "As células que um cliente alterou no conjunto de permissões de um aplicativo instalado"
   },
   capability: {
     label: "Capacidade",
