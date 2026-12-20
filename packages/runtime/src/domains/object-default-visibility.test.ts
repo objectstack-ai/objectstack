@@ -570,3 +570,25 @@ describe('[ADR-0168 D3.1] the generic doors do not move an object\'s default vis
         expect(rig.served(OPPORTUNITY)).toBe('public_read_write');
     }, 60_000);
 });
+
+describe('the save and delete requests\' change note (`message`) on the generic item doors', () => {
+    const FIELD = { region__c: { type: 'text', label: 'Region' } };
+    const events = async (rig: Awaited<ReturnType<typeof boot>>) =>
+        (await rig.protocol.historyMetaItem({ type: TYPE, name: OPPORTUNITY })).events as Array<{ op?: string; message?: string; actor?: string | null }>;
+
+    it('without a note a save and a delete record none, as before; with one, each history row carries it', async () => {
+        const rig = await boot();
+        const at = { type: TYPE, name: OPPORTUNITY, packageId: PAIR };
+        await rig.protocol.saveMetaItem({ ...at, mode: 'publish', item: { extend: OPPORTUNITY, fields: FIELD }, actor: 'usr_li' });
+        await rig.protocol.deleteMetaItem({ ...at, state: 'active', actor: 'usr_li' });
+        const plain = await events(rig);
+        expect(plain).toHaveLength(2);
+        expect(plain.map((e) => e.message)).toEqual([undefined, undefined]);
+
+        await rig.protocol.saveMetaItem({ ...at, mode: 'publish', item: { extend: OPPORTUNITY, fields: FIELD }, actor: 'usr_wang', message: 'region column for the field team' });
+        await rig.protocol.deleteMetaItem({ ...at, state: 'active', actor: 'usr_wang', message: 'region column retired' });
+        const noted = (await events(rig)).slice(2);
+        expect(noted.map((e) => e.message).sort()).toEqual(['region column for the field team', 'region column retired']);
+        expect(noted.every((e) => e.actor === 'usr_wang')).toBe(true);
+    }, 60_000);
+});

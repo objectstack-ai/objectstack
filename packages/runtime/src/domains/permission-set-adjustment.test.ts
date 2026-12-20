@@ -305,3 +305,52 @@ describe('[ADR-0168 D3.3] a field the app\'s set does not name follows its objec
         expect(await rig.rows()).toEqual([]);
     }, 60_000);
 });
+
+describe('[ADR-0168 D3.3] the one active write is judged by every gate the save asks', () => {
+    /** What a write answered: its envelope, or `ok`. */
+    const outcomeOf = async (write: () => Promise<unknown>) => {
+        try { await write(); return { ok: true }; } catch (err: any) { return { ok: false, code: err?.code, status: err?.status }; }
+    };
+    const row = (extra: Record<string, unknown> = {}) => ({ extend: SALES_USER, package: CRM, basedOn: '4.0.0', objects: { crm_account: { allowExport: false } }, ...extra });
+
+    it('the item judge: a row of another set, a row outside the pair, are refused 400 with nothing written', async () => {
+        const rig = await bootAdjustmentRig();
+        const write = (request: Record<string, unknown>) => outcomeOf(() => rig.protocol.writePermissionSetAdjustment({
+            name: SALES_USER, packageId: CRM_PAIR, item: row(), parentVersion: null, note: 'judged', actor: 'usr_li', ...request,
+        }));
+        expect(await write({ item: row({ extend: 'crm_member' }) })).toEqual({ ok: false, code: 'VALIDATION_ERROR', status: 400 });
+        expect(await write({ packageId: CRM })).toMatchObject({ ok: false, status: expect.any(Number) });
+        expect(await rig.rows()).toEqual([]);
+        expect(await rig.history()).toEqual([]);
+        // CONTROL: the same write, well formed, saves one row.
+        expect(await write({})).toEqual({ ok: true });
+        expect(await rig.history()).toHaveLength(1);
+    }, 60_000);
+
+    it('the conflict pins: a stale version and a first-write pin over a stored row are refused 409, nothing written', async () => {
+        const rig = await bootAdjustmentRig();
+        const write = (parentVersion: string | null, objects: Record<string, unknown>) => outcomeOf(() => rig.protocol.writePermissionSetAdjustment({
+            name: SALES_USER, packageId: CRM_PAIR, item: row({ objects }), parentVersion, note: 'pinned', actor: 'usr_li',
+        }));
+        expect(await write(null, { crm_account: { allowExport: false } })).toEqual({ ok: true });
+        const stored = (await rig.rows())[0]!.body;
+        expect(await write(null, { crm_lead: { allowExport: false } })).toMatchObject({ ok: false, status: 409 });
+        expect(await write('not-the-current-version', { crm_lead: { allowExport: false } })).toMatchObject({ ok: false, status: 409 });
+        expect((await rig.rows()).map((r) => r.body)).toEqual([stored]);
+        expect(await rig.history()).toHaveLength(1);
+    }, 60_000);
+
+    it.each([
+        ['the ADR-0010 per-item lock', 'assertLockAllowsWrite', async () => Object.assign(new Error('locked'), { code: 'ITEM_LOCKED', status: 403 }), 403],
+        ['the runtime authoring gate', 'runAuthoringGate', async () => { throw Object.assign(new Error('invalid'), { code: 'INVALID_METADATA', status: 422 }); }, 422],
+    ] as const)('%s is asked of the door\'s write: refused there, the door answers its status and writes nothing', async (_label, member, refuse, status) => {
+        const rig = await bootAdjustmentRig();
+        const asked: unknown[] = [];
+        rig.protocol[member] = async (...args: unknown[]) => { asked.push(args[0]); return refuse(); };
+        const res = await rig.put(SALES_USER, { permissionSet: s15(), note: 'judged' });
+        expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(status);
+        expect(asked.length).toBeGreaterThan(0);
+        expect(await rig.rows()).toEqual([]);
+        expect(await rig.history()).toEqual([]);
+    }, 60_000);
+});
