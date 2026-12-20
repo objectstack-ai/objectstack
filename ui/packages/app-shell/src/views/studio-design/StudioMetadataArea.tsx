@@ -39,6 +39,7 @@
 
 import * as React from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { Badge } from '@object-ui/components';
 import { StudioAreaAppGate, StudioAreaAppOpen } from './StudioAreaAppOpen.js';
 import {
   MetadataAreaHostContext,
@@ -419,14 +420,13 @@ function SetupWrittenStrip({ setupPath, locale }: { setupPath: string | null; lo
       data-testid="studio-area-setup-written"
       className="flex shrink-0 items-center gap-2 border-b bg-muted/40 px-4 py-2 text-xs text-muted-foreground"
     >
-      <span>{t('engine.studio.pkg.readonly', locale)}</span>
+      <Badge variant="outline" className="font-normal text-muted-foreground">
+        {t('engine.studio.pkg.readonly', locale)}
+      </Badge>
       {setupPath && (
-        <>
-          <span aria-hidden="true">·</span>
-          <Link to={setupPath} className="font-medium text-foreground underline-offset-4 hover:underline" data-testid="studio-area-setup-written-link">
-            {t('engine.studio.area.assignments.open', locale)}
-          </Link>
-        </>
+        <Link to={setupPath} className="font-medium text-foreground underline-offset-4 hover:underline" data-testid="studio-area-setup-written-link">
+          {t('engine.studio.area.assignments.open', locale)}
+        </Link>
       )}
     </div>
   );
