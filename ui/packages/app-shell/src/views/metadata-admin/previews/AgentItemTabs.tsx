@@ -53,7 +53,7 @@ import {
   useAgentRuns,
   useReloadOnReturn,
   type AgentRunsSelection,
-} from './agent-run-api.js';
+} from './agent-run-state.js';
 
 /**
  * "Try in chat" (objectui#10640): the console's agent chat route, `/ai/:agent`,
