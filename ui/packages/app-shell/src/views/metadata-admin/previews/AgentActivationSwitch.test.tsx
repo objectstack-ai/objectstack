@@ -376,3 +376,25 @@ describe("ADR-0150 D4: a name two packages hold — the switch reads and writes 
     expect(isAgentActive([own(PKG_A, false), own(PKG_B, true)], NAME)).toBe(false);
   });
 });
+
+describe('both switches count: the switch says when the definition is inactive', () => {
+  it("a definition that says active: false shows the switch saying the agent is off whatever it shows, the ledger's chip still On", async () => {
+    render(<DetailsTop name="ticket_summarizer" draft={{ ...AUTHORED, active: false }} />);
+    await shownSwitch('true');
+    expect(screen.getByTestId('agent-activation-state').textContent).toBe('On');
+    expect(screen.getByTestId('agent-activation-definition-off').textContent).toMatch(/off whatever this switch says/i);
+  });
+
+  it('CONTROL: both on (definition active: true, no ledger row) shows no such line', async () => {
+    render(<DetailsTop name="invoice_checker" draft={PACKAGED} />);
+    await shownSwitch('true');
+    expect(screen.queryByTestId('agent-activation-definition-off')).toBeNull();
+  });
+
+  it('CONTROL: a definition with no active key is active (the schema default) and shows no such line', async () => {
+    expect('active' in AUTHORED).toBe(false);
+    render(<DetailsTop name="ticket_summarizer" draft={AUTHORED} />);
+    await shownSwitch('true');
+    expect(screen.queryByTestId('agent-activation-definition-off')).toBeNull();
+  });
+});

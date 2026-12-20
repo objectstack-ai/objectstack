@@ -24,6 +24,11 @@
  * and the persona pill above the switch shows the same state, so the page
  * never says "Active" for an agent switched off here.
  *
+ * Both switches count (`packages/core/src/ai/agent-activation.ts`): an agent
+ * whose definition says `active: false` is off whatever the ledger says. So
+ * when the page's definition is inactive the switch says so in words under
+ * its own hint, and the chip still shows the ledger's half alone.
+ *
  * ## Who sees it
  *
  * The host mounts it only for a saved CUSTOMER agent and only for a session
@@ -71,6 +76,7 @@ export function AgentActivationSwitch({
   activation,
   agentName,
   label,
+  definitionOff = false,
   locale,
 }: {
   /** The page's `useAgentActivation` for this agent: the one ledger state. */
@@ -79,6 +85,8 @@ export function AgentActivationSwitch({
   agentName: string;
   /** The agent's label, for the confirm; the name when it has none. */
   label?: string;
+  /** The definition on the page says `active: false`: the agent is off whatever this switch says. */
+  definitionOff?: boolean;
   locale?: string;
 }): React.ReactElement {
   const { state, busy, switchError, write } = activation;
@@ -110,6 +118,11 @@ export function AgentActivationSwitch({
         <div className="text-xs text-muted-foreground" data-testid="agent-activation-hint">
           {hint}
         </div>
+        {definitionOff && (
+          <div className="text-xs text-warning-subtle-foreground" data-testid="agent-activation-definition-off">
+            {tr('engine.agentActivation.definitionOff', locale)}
+          </div>
+        )}
       </div>
       {state.status === 'ready' && (
         <Switch
