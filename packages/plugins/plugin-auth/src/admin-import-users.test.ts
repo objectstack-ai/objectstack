@@ -39,9 +39,13 @@ function makeDeps(opts: {
 } = {}) {
   const existing = opts.existingUsers ?? [];
   let nextId = 1;
-  const createUser = vi.fn(async ({ body }: any) => ({
-    user: { id: `u-${nextId++}`, email: body.email, name: body.name },
-  }));
+  // The fake holds the users it creates and the fields it is asked to update,
+  // so a write the import reads back (the phone number) reads back what it wrote.
+  const createUser = vi.fn(async ({ body }: any) => {
+    const user = { id: `u-${nextId++}`, email: body.email, name: body.name };
+    existing.push({ ...user });
+    return { user };
+  });
   // [#23598] better-auth's real shape: the reset runs `sendResetPassword`
   // (whose body settles the import's receipt) inside `runInBackgroundOrAwait`,
   // which CATCHES what the send throws, and answers `{ status: true }`
@@ -60,10 +64,12 @@ function makeDeps(opts: {
   });
   const find = vi.fn(async (_obj: string, q: any) => {
     const where = q?.where ?? {};
-    return existing.filter((u) => Object.entries(where).every(([k, v]) => { if (k.startsWith('$')) throw new Error(`fake driver: unsupported operator ${k}`); return u[k] === v; }));
+    return existing.filter((u) => Object.entries(where).every(([k, v]) => { if (k.startsWith('$')) throw new Error(`fake driver: unsupported operator ${k}`); if (v && typeof v === 'object' && Array.isArray((v as any).$in)) return (v as any).$in.includes(u[k]); return u[k] === v; }));
   });
   const update = vi.fn(async (_obj: string, data: any, options?: any) => {
     assertEngineUpdateDispatch(data, options);
+    const user = existing.find((u) => u.id === data?.id);
+    if (user) Object.assign(user, data);
     return {};
   });
   const insert = vi.fn(async () => ({}));
@@ -321,7 +327,11 @@ describe('runAdminImportUsers — temporary policy', () => {
     expect(typeof sent1.password).toBe('string');
     expect(sent2.email).toMatch(/@placeholder\.invalid$/);
     expect(sent2.email).not.toContain('138');
-    expect(sent2.data.phoneNumber).toBe('+8613800000001');
+    // The number is not handed to better-auth's create, whose phoneNumber hook
+    // nulls an unverified number; the engine stores it on the created user.
+    expect(sent2.data).toBeUndefined();
+    const phoneWrites = m.update.mock.calls.filter((c) => c[1]?.phone_number !== undefined);
+    expect(phoneWrites.map((c) => c[1])).toEqual([{ id: 'u-2', phone_number: '+8613800000001' }]);
 
     // must_change_password stamped per created user + gate cache primed.
     const stamps = m.update.mock.calls.filter((c) => c[1]?.must_change_password === true);
@@ -466,7 +476,9 @@ describe('runAdminImportUsers — invite policy', () => {
     expect(m.sendInviteSms).toHaveBeenCalledTimes(1);
     expect(m.sendInviteSms.mock.calls[0][0]).toBe('+8613800000002');
     // The phone-only account got a placeholder email that never leaks the phone.
-    const phoneCreate = m.createUser.mock.calls.find((c) => c[0].body?.data?.phoneNumber);
+    const phoneWrite = m.update.mock.calls.find((c) => c[1]?.phone_number === '+8613800000002');
+    const phoneCreate = m.createUser.mock.calls.find((c) => c[0].body?.name === 'PhoneOnly');
+    expect(phoneWrite![1].id).toBe('u-2');
     expect(phoneCreate![0].body.email).toMatch(/@placeholder\.invalid$/);
     // No temp passwords under invite.
     expect(data.rows.every((r: any) => r.temporaryPassword === undefined)).toBe(true);
@@ -982,5 +994,69 @@ describe('runAdminImportUsers — an unclassified internal failure is answered w
     expect(error).toHaveBeenCalledTimes(1);
     expect(error).toHaveBeenCalledWith('[AuthPlugin] import-users failed', thrown);
     expect(m.createUser).not.toHaveBeenCalled();
+  });
+});
+
+describe('runAdminImportUsers — the phone number of an inserted row', () => {
+  const held = { id: 'u-held', email: 'holder@x.co', phone_number: '+8613800000009' };
+
+  it('a number another user holds refuses that row only, before any account is created for it', async () => {
+    const m = makeDeps({ phoneEnabled: true, existingUsers: [{ ...held }] });
+    const res = await runAdminImportUsers(
+      m.deps,
+      makeRequest({
+        passwordPolicy: 'temporary', format: 'json',
+        rows: [
+          { email: 'second@x.co', name: 'Second', phone_number: '+8613800000009' },
+          { email: 'fresh@x.co', name: 'Fresh', phone_number: '+8613800000010' },
+        ],
+      }),
+      ACTOR,
+    );
+    expect(res.status).toBe(200);
+    const data = res.body.data as any;
+    expect(data.rows[0]).toMatchObject({ ok: false, code: 'USER_ALREADY_EXISTS', field: 'phone_number' });
+    expect(data.rows[1]).toMatchObject({ ok: true, action: 'created' });
+    expect(m.createUser.mock.calls.map((c) => c[0].body.email)).toEqual(['fresh@x.co']);
+  });
+
+  it('a dry insert matched by email refuses the held number too, as the insert would', async () => {
+    const m = makeDeps({ phoneEnabled: true, existingUsers: [{ ...held }] });
+    const res = await runAdminImportUsers(
+      m.deps,
+      makeRequest({
+        passwordPolicy: 'temporary', format: 'json', dryRun: true,
+        rows: [
+          { email: 'second@x.co', name: 'Second', phone_number: '+8613800000009' },
+          { email: 'fresh@x.co', name: 'Fresh', phone_number: '+8613800000010' },
+        ],
+      }),
+      ACTOR,
+    );
+    expect(res.status).toBe(200);
+    const data = res.body.data as any;
+    expect(data.rows[0]).toMatchObject({ ok: false, code: 'USER_ALREADY_EXISTS', field: 'phone_number' });
+    expect(data.rows[1].ok).toBe(true);
+    expect(m.createUser).not.toHaveBeenCalled();
+  });
+
+  it('a number the engine does not store fails the row and names what landed', async () => {
+    const m = makeDeps({ phoneEnabled: true });
+    m.update.mockImplementation(async (_obj: string, data: any) => {
+      if (data?.phone_number !== undefined) throw new Error('disk full');
+      return {};
+    });
+    const res = await runAdminImportUsers(
+      m.deps,
+      makeRequest({ passwordPolicy: 'temporary', format: 'json', rows: [{ phone_number: '+8613800000011', name: 'P' }] }),
+      ACTOR,
+    );
+    expect(res.status).toBe(200);
+    const row = (res.body.data as any).rows[0];
+    // No unit of work on this host (no grant seam, single org): the account
+    // landed, so the row says so instead of claiming nothing was created.
+    expect(row).toMatchObject({ ok: false, code: 'INTERNAL_ERROR' });
+    expect(row.error).toContain('The user was created, but the phone number could not be stored');
+    expect(m.warn).toHaveBeenCalled();
   });
 });
