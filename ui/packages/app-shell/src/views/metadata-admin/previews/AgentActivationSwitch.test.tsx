@@ -121,8 +121,8 @@ const AUTHORED = {
  * The top of the agent's Details tab (objectstack#41899): the switch moved
  * there from the retired canvas summary, for the same callers and agents.
  */
-function DetailsTop({ name, draft }: { name: string; draft: Record<string, unknown> }) {
-  const tabs = useAgentItemTabs({ enabled: true, name, draft, activeTab: 'details', selectTab: () => undefined });
+function DetailsTop({ name, draft, baseline }: { name: string; draft: Record<string, unknown>; baseline?: Record<string, unknown> }) {
+  const tabs = useAgentItemTabs({ enabled: true, name, draft, baseline, activeTab: 'details', selectTab: () => undefined });
   return <div data-testid="details-top">{tabs.detailsTop}</div>;
 }
 
@@ -321,7 +321,22 @@ describe("ADR-0150 D4: a name two packages hold — the switch reads and writes 
   it("the agent page passes its served definition's package: another package's agent off leaves it on, and its write names its package", async () => {
     ledgerRows = [{ metadata_type: 'agent', name: NAME, package_id: PKG_A, active: false }];
     twoHolderDoor();
-    render(<DetailsTop name={NAME} draft={{ ...PACKAGED, _packageId: PKG_B }} />);
+    render(<DetailsTop name={NAME} draft={PACKAGED} baseline={{ ...PACKAGED, _packageId: PKG_B }} />);
+    fireEvent.click(await shownSwitch('true'));
+    fireEvent.click(await screen.findByTestId('agent-activation-confirm-off'));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(new URL(posts[0].url, 'http://x').searchParams.get('package')).toBe(PKG_B);
+    await shownSwitch('false');
+    expect(screen.queryByTestId('agent-activation-error')).toBeNull();
+  });
+
+  it.each([
+    ['names no package (an MCP-door draft)', {}],
+    ["names package A (its row's address or an echo)", { _packageId: PKG_A }],
+  ])("a pending draft that %s, the served definition held by B: the switch reads and writes B's row", async (_label, draftPkg) => {
+    ledgerRows = [{ metadata_type: 'agent', name: NAME, package_id: PKG_A, active: false }];
+    twoHolderDoor();
+    render(<DetailsTop name={NAME} draft={{ ...PACKAGED, label: 'Draft label', ...draftPkg }} baseline={{ ...PACKAGED, _packageId: PKG_B }} />);
     fireEvent.click(await shownSwitch('true'));
     fireEvent.click(await screen.findByTestId('agent-activation-confirm-off'));
     await waitFor(() => expect(posts).toHaveLength(1));

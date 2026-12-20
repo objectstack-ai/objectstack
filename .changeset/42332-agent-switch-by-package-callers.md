@@ -1,15 +1,15 @@
 ---
-'@objectstack/trigger-record-change': patch
+'@objectstack/trigger-record-change': minor
 '@object-ui/app-shell': patch
 ---
 
 fix(trigger-record-change): an agent's record trigger asks its own package's disable switch when two packages ship an agent of the same name
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 Two installed packages may each ship an agent of the same name, and each package's agent has its own disable switch. Before this change the record trigger asked the switch by the agent's name alone, so switching one package's agent off also stopped the other package's agent from acting on records.
 
-- **Each holder's trigger is bound and asks its own switch.** The record trigger binds each package's agent of a name side by side, and each trigger asks `agentSwitchedOff(engine, name, packageId)` for its own package, the package the published agent body names. An agent whose body names no package is asked by its name alone, as before. `AgentTriggerBinding` carries the agent's `packageId`, and `AgentRecordTrigger#unbind` takes it as an optional second argument.
-- **The Studio switch's read and write take the package.** `useAgentActivation(name, enabled, packageId)` and `readAgentActivation` / `writeAgentActivation` in `@object-ui/app-shell` take an optional package: the state shown is that package's agent's own row, and the write is `POST /api/v1/security/_activation/agent/:name?package=PKG`, which the door does not refuse when another package holds the name. Without the package, both behave as before.
+- **Each holder's trigger is bound and asks its own switch.** The record trigger binds each package's agent of a name side by side, and each trigger asks `agentSwitchedOff(engine, name, packageId)` for its own package, the package the published agent body names. An agent whose body names no package is asked by its name alone, as before. The published entry widens three members, each additively: `AgentTriggerBinding` gains the optional `packageId?` (the agent's package, absent for a package-less body), `AgentRecordTrigger#unbind(agent, packageId?)` takes it as an optional second argument (left out: by the name alone, as before), and `AgentRecordTrigger#boundAgents()` lists one entry per holder of a name rather than one per name.
+- **The Studio switch's read and write take the package.** `useAgentActivation(name, enabled, packageId)` and `readAgentActivation` / `writeAgentActivation` in `@object-ui/app-shell` take an optional package: the state shown is that package's agent's own row (with no row of its own, a row of the name that names no package decides, as before), and the write is `POST /api/v1/security/_activation/agent/:name?package=PKG`, which the door does not refuse when another package holds the name. Without the package, both behave as before.
 - **Unchanged.** Nothing an author can write changes. The message handed to the agent-run dispatcher is unchanged.
