@@ -61,6 +61,7 @@ import { listRecordDetailUrl, listRecordActionsValue } from './objectViewRecordL
 import { RECORD_PAGE_PUSHED_STATE } from './recordPagePush.js';
 import { recordPaneWidth, recordPreviewWidthKey } from './recordDrawerContext.js';
 import { servesRecordRead } from '../utils/recordReadServed.js';
+import { createRecordOpenPrefetcher, type RecordOpenIntent, type RecordOpenPrefetcher } from './recordOpenPrefetch.js';
 import {
     expandedRecordPath,
     useTakenRestore,
@@ -199,6 +200,7 @@ function splitRecordFormSearch(search: string): { form: string; origin: URLSearc
 }
 
 export function useObjectViewRecordNavigation({
+    dataSource,
     activeView,
     objectDef,
     objects,
@@ -215,6 +217,8 @@ export function useObjectViewRecordNavigation({
     language,
     phone,
 }: {
+    /** The list's adapter: a record's first request is asked through it before the click (objectstack#42428). */
+    dataSource?: unknown;
     activeView: ReturnType<typeof buildViewTabs>[number];
     objectDef: ConsoleObjectViewProps['objects'][number];
     objects: ConsoleObjectViewProps['objects'];
@@ -388,6 +392,27 @@ export function useObjectViewRecordNavigation({
      * its own `RelatedRecordActionsBridge` around the whole detail body — that
      * nearer provider keeps owning the detail surface, exactly as before.
      */
+    // objectstack#42428 — the record page's first request starts when a
+    // pointer presses (or a mouse rests on) a record's link, not after the
+    // click (`recordOpenPrefetch.ts`). Only where the name opens the page in
+    // this tab: a list that opens nothing, or opens a new tab, asks nothing.
+    // Its inputs are read when it asks, never captured.
+    const prefetchInputsRef = useRef({ dataSource, objectName: objectDef.name, objectDef, perms });
+    prefetchInputsRef.current = { dataSource, objectName: objectDef.name, objectDef, perms };
+    const prefetcherRef = useRef<RecordOpenPrefetcher | null>(null);
+    useEffect(() => {
+        const prefetcher = createRecordOpenPrefetcher(() => prefetchInputsRef.current);
+        prefetcherRef.current = prefetcher;
+        return () => {
+            prefetcher.dispose();
+            if (prefetcherRef.current === prefetcher) prefetcherRef.current = null;
+        };
+    }, []);
+    const anticipatesOpen = detailNavigation.mode !== 'none' && !detailNavigation.openNewTab;
+    const anticipateOpen = useCallback(
+        (recordId: string, intent: RecordOpenIntent) => prefetcherRef.current?.anticipate(recordId, intent),
+        [],
+    );
     const listRecordActions = useMemo(
         () =>
             listRecordActionsValue(objectDef.name, handleNavOverlayNavigate, undefined, {
@@ -396,8 +421,8 @@ export function useObjectViewRecordNavigation({
                 navigate,
                 routerRootHref,
                 perms,
-            }),
-        [objectDef.name, handleNavOverlayNavigate, appName, objects, navigate, routerRootHref, perms],
+            }, anticipatesOpen ? anticipateOpen : undefined),
+        [objectDef.name, handleNavOverlayNavigate, appName, objects, navigate, routerRootHref, perms, anticipatesOpen, anticipateOpen],
     );
     const navOverlay = useNavigationOverlay({
         navigation: detailNavigation,
