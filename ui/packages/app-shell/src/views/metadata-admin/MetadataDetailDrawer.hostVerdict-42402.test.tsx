@@ -25,18 +25,16 @@ const seen = vi.hoisted(() => ({
   page: [] as Array<Record<string, unknown>>,
 }));
 
-vi.mock('@object-ui/components', () => {
+vi.mock('@object-ui/components', async (importOriginal) => {
   const Pass = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
   return {
+    ...(await importOriginal<typeof import('@object-ui/components')>()),
     Sheet: ({ open, children }: { open: boolean; children?: React.ReactNode }) =>
       open ? <div>{children}</div> : null,
     SheetContent: Pass,
     SheetHeader: Pass,
     SheetTitle: Pass,
     SheetDescription: Pass,
-    Badge: Pass,
-    Button: ({ children }: { children?: React.ReactNode }) => <button type="button">{children}</button>,
-    cn: (...parts: unknown[]) => parts.filter(Boolean).join(' '),
   };
 });
 
