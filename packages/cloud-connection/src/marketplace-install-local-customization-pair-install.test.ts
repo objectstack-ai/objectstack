@@ -84,6 +84,8 @@ interface MountOptions {
     noDoors?: boolean;
     /** A ledger entry written before boot, so `kernel:ready` rehydrates it. */
     ledgered?: Record<string, unknown>;
+    /** [ADR-0168 D2] The object extensions the pair already holds here. */
+    heldExtensions?: Array<Record<string, unknown>>;
 }
 
 async function mount(dir: string, opts: MountOptions = {}) {
@@ -124,6 +126,7 @@ async function mount(dir: string, opts: MountOptions = {}) {
                 getAllPackages: () => [],
                 getNamespaceOwners: () => [],
                 getPackage: (id: string) => packages[id],
+                getObjectExtensionsOf: (id: string) => (id === PAIR ? opts.heldExtensions ?? [] : []),
             },
         }, INSTALLER),
         protocol: opts.noDoors ? {} : { ensureCustomizationPackage, ensureOrganizationCustomizationPackage, saveMetaItem, deletePackage },
@@ -225,6 +228,45 @@ describe('install-local — a paired customization package is installed into the
         expect(res.status).toBe(200);
         expect(res.payload.data.seeded).toMatchObject({ mode: 'skipped' });
         expect(h.saveMetaItem).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe('[ADR-0168 D2] install-local — a pair install names each access adjustment it replaces', () => {
+    const withExtension = (sharingModel: string) => exportedPair({ objectExtensions: [{ extend: 'showcase_task', sharingModel }] });
+
+    it('a row the pair holds with another sharing model is logged before the first write, and listed in the answer', async () => {
+        const h = await mount(dir, {
+            ensure: async () => ({ basePackageId: BASE, packageId: PAIR, namespace: 'showcase_custom', created: false, writable: true }),
+            heldExtensions: [{ extend: 'showcase_task', sharingModel: 'private', _packageId: PAIR }],
+        });
+        const res = await h.install(withExtension('public_read'));
+        expect(res.status).toBe(200);
+        expect(res.payload.data.replacedAdjustments).toEqual([
+            { type: 'object_extension', name: 'showcase_task', changes: [{ key: 'sharingModel', held: 'private', incoming: 'public_read' }] },
+        ]);
+        expect(res.payload.data.replacedAdjustmentsNote).toContain("object 'showcase_task' (sharingModel private → public_read)");
+        const warned = h.logger.warn.mock.calls.findIndex(([m]: any[]) => String(m).includes('replaces 1 access adjustment(s)'));
+        expect(warned).toBeGreaterThanOrEqual(0);
+        expect(h.logger.warn.mock.invocationCallOrder[warned]).toBeLessThan(h.saveMetaItem.mock.invocationCallOrder[0]!);
+        expect(h.saveMetaItem.mock.calls.map(([r]: any[]) => r.type)).toContain('object_extension');
+    });
+
+    it('a body that drops the held sharing model names it as not set', async () => {
+        const h = await mount(dir, { heldExtensions: [{ extend: 'showcase_task', sharingModel: 'private' }] });
+        const res = await h.install(exportedPair({ objectExtensions: [{ extend: 'showcase_task', label: 'Task (ours)' }] }));
+        expect(res.status).toBe(200);
+        expect(res.payload.data.replacedAdjustments[0].changes).toEqual([{ key: 'sharingModel', held: 'private', incoming: undefined }]);
+        expect(res.payload.data.replacedAdjustmentsNote).toContain('sharingModel private → not set');
+    });
+
+    it('CONTROL: the same value, or a target the pair does not adjust, replaces nothing and adds no key', async () => {
+        const same = await mount(dir, { heldExtensions: [{ extend: 'showcase_task', sharingModel: 'public_read' }] });
+        const res = await same.install(withExtension('public_read'));
+        expect(res.status).toBe(200);
+        expect(res.payload.data).not.toHaveProperty('replacedAdjustments');
+        expect(same.logger.warn.mock.calls.some(([m]: any[]) => String(m).includes('access adjustment(s)'))).toBe(false);
+        const other = await mount(dir, { heldExtensions: [{ extend: 'showcase_project', sharingModel: 'private' }] });
+        expect((await other.install(withExtension('public_read'))).payload.data).not.toHaveProperty('replacedAdjustments');
     });
 });
 

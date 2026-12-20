@@ -80,7 +80,11 @@ interface AccessState {
     ledger: Row[];
     customerSets: Row[];
     failLedger?: boolean;
+    /** [ADR-0168 D3] The adjustment rows of the vendor's pair, as the registry serves them. */
+    pair?: { positionExtensions?: Row[]; permissionExtensions?: Row[]; objectExtensions?: Row[] };
 }
+
+const PAIR = `${VENDOR}.custom`;
 
 /** The registry as the boot left it with version 1 installed, and the engine the check reads through. */
 function accessEngine(state: AccessState, installed: Row) {
@@ -102,9 +106,18 @@ function accessEngine(state: AccessState, installed: Row) {
     }
     objects.set('sys_metadata_activation', { name: 'sys_metadata_activation', fields: {} });
     objects.set('sys_sharing_rule', { name: 'sys_sharing_rule', fields: {} });
+    for (const [type, rows] of [
+        ['position_extension', state.pair?.positionExtensions ?? []],
+        ['permission_extension', state.pair?.permissionExtensions ?? []],
+    ] as const) {
+        if (!items.has(type)) items.set(type, new Map());
+        for (const row of rows) items.get(type)!.set(row.extend as string, { name: row.extend, ...row, _packageId: PAIR });
+    }
     const registry = {
         getItem: (type: string, name: string) => items.get(type)?.get(name),
         listItems: (type: string) => [...(items.get(type)?.values() ?? [])],
+        getObjectExtensionsOf: (id: string) => (id === PAIR ? state.pair?.objectExtensions ?? [] : []),
+        getAllPackages: () => (state.pair ? [{ manifest: { id: PAIR } }] : []),
         isPackageDisabled: () => false,
         getPackage: (id: string) => (id === VENDOR ? { manifest: installed } : undefined),
     };
@@ -415,5 +428,86 @@ describe('[ADR-0126 §6 wall 3] what the door refuses on, and what it does not',
         expect(res.status).toBe(200);
         expect(register).toHaveBeenCalledTimes(1);
         expect(logger.warn.mock.calls.some(([m]: any[]) => String(m).includes('no access upgrade check ran'))).toBe(true);
+    });
+});
+
+/**
+ * [ADR-0168 D2, D4] The door lists the customer's access adjustments the
+ * upgrade meets — what the plan lists, from the real check — every standing
+ * one, the fail-open classes first. Listed, never confirmed: no adjustment
+ * refuses the upgrade, and none is part of the finding set's token.
+ */
+describe('[ADR-0168 D2] install-local lists the access adjustments an upgrade meets', () => {
+    /** Version 1 with acme_deal readable by everyone; version 2 tightens it and adds a set to the position. */
+    const withAccess = (body: Row, sharingModel: string, addedSet?: string): Row => ({
+        ...body,
+        objects: (body.objects as Row[]).map((o) => ({ ...o, sharingModel })),
+        ...(addedSet ? {
+            permissions: [...(body.permissions as Row[]), { name: addedSet, label: 'Quote user', objects: { acme_deal: { allowRead: true } } }],
+            positions: (body.positions as Row[]).map((p) => ({ ...p, permissionSets: [...(p.permissionSets as string[]), addedSet] })),
+        } : {}),
+    });
+    const pair = {
+        // S8: the customer opened the deal wider than version 2's `private`.
+        objectExtensions: [{ extend: 'acme_deal', sharingModel: 'public_read' }],
+        // S9-shaped: the customer took the sales set off the lead position.
+        positionExtensions: [{ extend: V1.position, removeSets: [V1.set] }],
+    };
+    const v2 = () => withAccess(vendorBody('2.0.0', V1), 'private', 'acme_quote_user');
+    const classes = (list: Row[]) => list.map((f) => [f.class, f.type, f.name, f.cell ?? f.set]);
+    const EXPECTED = [
+        ['in_force_wider_than_app', 'object_extension', 'acme_deal', 'sharingModel'],
+        ['in_force_narrower_than_app', 'position_extension', V1.position, `removeSets.${V1.set}`],
+        ['vendor_added_set', 'position_extension', V1.position, 'acme_quote_user'],
+    ];
+
+    async function mountV1(state: AccessState) {
+        const h = await mountWithV1(state);
+        // Version 1 as the ledger holds it, with its sharing model.
+        const entry = new LocalManifestSource(dir).read(VENDOR).entry!;
+        new LocalManifestSource(dir).write({ ...entry, manifest: withAccess(entry.manifest, 'public_read_write') });
+        return h;
+    }
+
+    it('a clean upgrade installs, and its answer lists every standing adjustment, the fail-open ones first', async () => {
+        const { install, register } = await mountV1({ ledger: [], customerSets: [], pair });
+        const res = await install(makeC({ manifest: v2() }));
+        expect(res.status).toBe(200);
+        expect(register).toHaveBeenCalledTimes(1);
+        const listed = res.payload.data.accessAdjustments as Row[];
+        expect(classes(listed)).toEqual(EXPECTED);
+        expect(listed.map((f) => f.requiresAcknowledgement)).toEqual([true, false, false]);
+        expect(listed[0]).toMatchObject({ appValue: 'private', value: 'public_read', appValueBefore: 'public_read_write' });
+        expect(listed[0].describe).toContain('is still in force and is wider than the app\'s');
+        expect(listed[2].describe).toContain('adds the permission set acme_quote_user');
+    });
+
+    it('a refusal lists them in details.adjustments, beside the findings, and they are not part of its token', async () => {
+        const capability = TYPES[3];
+        const upgrade = withAccess(vendorBody('2.0.0', capability.upgrade), 'private', 'acme_quote_user');
+        const without = await mountV1(capability.state());
+        const plain = await without.install(makeC({ manifest: upgrade }));
+        rmSync(dir, { recursive: true, force: true });
+        dir = mkdtempSync(join(tmpdir(), 'mil-access-'));
+        const { install, register } = await mountV1({ ...capability.state(), pair });
+        const res = await install(makeC({ manifest: upgrade }));
+        expect(res.status).toBe(409);
+        expect(res.payload.error.details.findings).toHaveLength(1);
+        expect(classes(res.payload.error.details.adjustments)).toEqual(EXPECTED);
+        expect(res.payload.error.message).toContain('3 access adjustment(s) made in this system stand beside the upgrade');
+        expect(res.payload.error.details.findingSet).toBe(plain.payload.error.details.findingSet);
+        expect(plain.payload.error.details).not.toHaveProperty('adjustments');
+        expect(register).not.toHaveBeenCalled();
+
+        const confirmed = await install(makeC({ manifest: upgrade, confirmAccessUpgrade: res.payload.error.details.findingSet }));
+        expect(confirmed.status).toBe(200);
+        expect(classes(confirmed.payload.data.accessAdjustments)).toEqual(EXPECTED);
+    });
+
+    it('an app with no adjustment adds no key to the answer', async () => {
+        const { install } = await mountV1({ ledger: [], customerSets: [] });
+        const res = await install(makeC({ manifest: v2() }));
+        expect(res.status).toBe(200);
+        expect(res.payload.data).not.toHaveProperty('accessAdjustments');
     });
 });

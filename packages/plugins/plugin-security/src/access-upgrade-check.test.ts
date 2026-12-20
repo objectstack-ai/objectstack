@@ -68,6 +68,10 @@ interface Seed {
   ledger?: Array<{ type: string; name: string; packageId?: string; active: boolean }>;
   customerSets?: Array<Record<string, unknown>>;
   failLedger?: boolean;
+  /** [ADR-0168 D3] The vendor's paired `.custom` package, registered beside version 1. */
+  pair?: Record<string, unknown>;
+  /** Version 1 as registered, when not the default body. */
+  installed?: ReturnType<typeof vendorBody>;
 }
 
 async function boot(seed: Seed = {}, start = true) {
@@ -86,8 +90,9 @@ async function boot(seed: Seed = {}, start = true) {
     ],
   } as any);
   // Version 1 of the vendor package, as the boot registered it.
-  const installed = vendorBody('1.0.0', V1, { setFields: { 'u2_deal.amount': { readable: true, editable: true } } });
+  const installed = seed.installed ?? vendorBody('1.0.0', V1, { setFields: { 'u2_deal.amount': { readable: true, editable: true } } });
   engine.registerApp(installed as any);
+  if (seed.pair) engine.registerApp(seed.pair as any);
   await engine.syncSchemas();
   engines.push(engine);
   const registry = (engine as any).registry;
@@ -186,7 +191,7 @@ describe('[ADR-0126 §6 wall 3] security.accessUpgradeCheck, as SecurityPlugin r
     it(`${type} CONTROL: the upgrade that keeps the switched-off name is clean`, async () => {
       const name = type === 'permission' ? V1.set : type === 'position' ? V1.position : V1.rule;
       const check = await boot({ ledger: [{ type, name, active: false }] });
-      expect(await ask(check, V1)).toEqual({ outcome: 'clean' });
+      expect(await ask(check, V1)).toEqual({ outcome: 'clean', adjustments: [] });
     });
   }
 
@@ -194,7 +199,7 @@ describe('[ADR-0126 §6 wall 3] security.accessUpgradeCheck, as SecurityPlugin r
     const check = await boot({
       customerSets: [{ name: 'cust_exporter', label: 'Exporter', _provenance: 'org', objects: {}, systemPermissions: [V1.capability] }],
     });
-    expect(await ask(check, V1)).toEqual({ outcome: 'clean' });
+    expect(await ask(check, V1)).toEqual({ outcome: 'clean', adjustments: [] });
   });
 
   it('a customer set naming a field the upgrade removes is a broken reference — version 1 read from the registry', async () => {
@@ -239,7 +244,7 @@ describe('[ADR-0126 §6 wall 3] security.accessUpgradeCheck, as SecurityPlugin r
 
   it('a finding that predates the upgrade is not the upgrade\'s: the answer is clean', async () => {
     const check = await boot({ ledger: [{ type: 'permission', name: 'gone_set', packageId: 'com.other.pkg', active: false }] });
-    expect(await ask(check, V1)).toEqual({ outcome: 'clean' });
+    expect(await ask(check, V1)).toEqual({ outcome: 'clean', adjustments: [] });
   });
 
   it('a ledger that cannot be read stops the check — never "no finding"', async () => {
@@ -250,6 +255,67 @@ describe('[ADR-0126 §6 wall 3] security.accessUpgradeCheck, as SecurityPlugin r
   it('before the plugin starts the check is unbound, and says so', async () => {
     const check = await boot({}, false);
     expect(await ask(check, V1)).toMatchObject({ outcome: 'stopped', stop: 'unbound' });
+  });
+});
+
+/**
+ * [ADR-0168 D2, D4] The check lists the customer's access adjustments the
+ * upgrade meets — every standing one, judged against the incoming version with
+ * the installed one as the previous — and never folds them into the delta or
+ * its token: no adjustment makes the answer `findings`.
+ */
+describe('[ADR-0168 D2] the check lists the access adjustments the upgrade meets', () => {
+  const PAIR_ID = `${VENDOR}.custom`;
+  const shared = (body: ReturnType<typeof vendorBody>, sharingModel: string) => ({
+    ...body, objects: body.objects.map((o) => ({ ...o, sharingModel })),
+  });
+  const v1 = shared(vendorBody('1.0.0', V1), 'public_read_write');
+  const v2 = {
+    ...shared(vendorBody('2.0.0', V1), 'private'),
+    permissions: [...vendorBody('2.0.0', V1).permissions, { name: 'u2_quote_user', label: 'Quote user', objects: { u2_deal: { allowRead: true } } }],
+    positions: [{ name: V1.position, label: 'Lead', permissionSets: [V1.set, 'u2_quote_user'] }],
+  };
+  const pair = {
+    id: PAIR_ID, name: PAIR_ID, version: '0.1.0', type: 'app', namespace: 'u2_custom', dependencies: { [VENDOR]: '^1' },
+    objectExtensions: [{ extend: 'u2_deal', sharingModel: 'public_read' }],
+    positionExtensions: [{ extend: V1.position, removeSets: [V1.set] }],
+    permissionExtensions: [{ extend: V1.set, package: VENDOR, objects: { u2_deal: { allowEdit: false } } }],
+  };
+  const shape = (f: Record<string, unknown>) => [f.class, f.type, f.name, f.cell ?? f.set];
+
+  it('a clean upgrade answers every standing adjustment, the fail-open ones first, each with its sentence', async () => {
+    const check = await boot({ installed: v1, pair });
+    const result = await check.check({ packageId: VENDOR, manifest: v2 });
+    expect(result.outcome).toBe('clean');
+    if (result.outcome !== 'clean') return;
+    expect(result.adjustments?.map(shape)).toEqual([
+      ['in_force_wider_than_app', 'object_extension', 'u2_deal', 'sharingModel'],
+      ['in_force_narrower_than_app', 'permission_extension', V1.set, 'objects.u2_deal.allowEdit'],
+      ['in_force_narrower_than_app', 'position_extension', V1.position, `removeSets.${V1.set}`],
+      ['vendor_added_set', 'position_extension', V1.position, 'u2_quote_user'],
+    ]);
+    const [wider, , , added] = result.adjustments!;
+    expect(wider).toMatchObject({ value: 'public_read', appValue: 'private', appValueBefore: 'public_read_write', requiresAcknowledgement: true });
+    expect(wider.describe).toBe(
+      "Object 'u2_deal', sharingModel: the app's value is private; your setting public_read is still in force and is wider "
+        + "than the app's. Review it in Setup: adopt the app's value, or keep yours.",
+    );
+    expect(added.describe).toContain('adds the permission set u2_quote_user');
+    expect(added.requiresAcknowledgement).toBe(false);
+  });
+
+  it('a finding the upgrade creates keeps its own token: the adjustments ride beside it, never in it', async () => {
+    const ledger = [{ type: 'permission', name: V1.set, active: false }];
+    const withPair = await boot({ installed: v1, pair, ledger });
+    const without = await boot({ installed: v1, ledger });
+    const renamed = { ...v2, permissions: v2.permissions.map((p) => (p.name === V1.set ? { ...p, name: 'u2_sales_representative' } : p)) };
+    const a = await withPair.check({ packageId: VENDOR, manifest: renamed });
+    const b = await without.check({ packageId: VENDOR, manifest: renamed });
+    if (a.outcome !== 'findings' || b.outcome !== 'findings') throw new Error('expected findings');
+    expect(a.findingSet).toBe(b.findingSet);
+    expect(a.findings.adjustments).toEqual([]);
+    expect(a.adjustments?.length).toBeGreaterThan(0);
+    expect(b.adjustments).toEqual([]);
   });
 });
 
