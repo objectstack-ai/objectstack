@@ -198,11 +198,22 @@ function projectEngine(base: AccessUpgradeReportEngine, body: unknown, previous:
 const key = (value: unknown): string => JSON.stringify(value);
 
 /**
+ * A report as `accessUpgradeDelta` takes it: `adjustments` may be left out (a
+ * report a caller builds by hand, written before item 6 existed). Absent reads
+ * as no adjustment finding; the delta never carries them either way (see "Not
+ * yet: the access adjustments" above).
+ */
+type AccessUpgradeDeltaInput = Omit<AccessUpgradeReport, 'adjustments'> & {
+  adjustments?: AccessUpgradeReport['adjustments'];
+};
+
+/**
  * What `after` finds that `before` does not. A finding that only GREW — a new
  * re-enablement candidate, a new missing name in an item that already had
- * one, a new uncovered field — is kept with its new parts only.
+ * one, a new uncovered field — is kept with its new parts only. The answer
+ * always carries `adjustments`, empty.
  */
-export function accessUpgradeDelta(before: AccessUpgradeReport, after: AccessUpgradeReport): AccessUpgradeReport {
+export function accessUpgradeDelta(before: AccessUpgradeDeltaInput, after: AccessUpgradeDeltaInput): AccessUpgradeReport {
   const orphans = new Set(before.orphans.map(key));
   const collisions = new Set(before.collisions.map(key));
   const candidates = new Map(before.reEnablements.map((r) => [key([r.type, r.name]), new Set(r.candidates.map(key))]));

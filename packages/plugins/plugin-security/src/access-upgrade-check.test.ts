@@ -285,4 +285,19 @@ describe('accessUpgradeDelta', () => {
     const delta = accessUpgradeDelta(report, report);
     expect([delta.orphans, delta.collisions, delta.reEnablements, delta.brokenReferences, delta.uncoveredDenies]).toEqual([[], [], [], [], []]);
   });
+
+  it('a report built by hand without `adjustments` is still taken, and the answer carries them empty', () => {
+    // The shape a caller wrote before item 6 existed: no `adjustments` key at all.
+    const handBuilt = (): Parameters<typeof accessUpgradeDelta>[0] => ({
+      orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], absent: ['sys_sharing_rule'],
+    });
+    const before = handBuilt();
+    const after = handBuilt();
+    after.orphans.push({ type: 'position', name: 'x', packageId: null, switchedOff: true });
+    expect('adjustments' in after).toBe(false);
+    const delta = accessUpgradeDelta(before, after);
+    expect(delta.orphans).toEqual([{ type: 'position', name: 'x', packageId: null, switchedOff: true }]);
+    expect(delta.adjustments).toEqual([]);
+    expect(delta.absent).toEqual(['sys_sharing_rule']);
+  });
 });
