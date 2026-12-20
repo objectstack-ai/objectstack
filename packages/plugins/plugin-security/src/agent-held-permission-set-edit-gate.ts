@@ -511,6 +511,54 @@ export async function agentHoldersOfPermissionSet(
 // ---------------------------------------------------------------------------
 
 /**
+ * The second half of every agent-held refusal: `breaches` (non-empty) is what
+ * the set `name` would carry above the agent ceiling once saved; read who
+ * holds the set as addressed to `target` and throw the refusal when an AI
+ * service account does. One rule for a failed read (module note, "Reads, and
+ * what a failed one does"): an AI account in hand refuses; with none in hand
+ * a failed read stands the judgement down at `warn`. Shared by the
+ * `permission` gate below and the `permission_extension` gate
+ * (`permission-extension-agent-ceiling-gate.ts`), so the two doors read
+ * holders and refuse in one way.
+ */
+export async function refuseAgentHeldBreaches(
+  engine: HolderEngine,
+  subject: {
+    name: string;
+    target: string | undefined;
+    breaches: readonly string[];
+    userTextLocales?: readonly string[];
+  },
+  logger?: Logger,
+): Promise<void> {
+  const { name, target, breaches } = subject;
+  if (breaches.length === 0) return;
+  const catalog = securityCatalogReaderOf(engine);
+  if (!catalog) return;
+  let read: AgentHoldersRead;
+  try {
+    read = await agentHoldersOfPermissionSet(engine, catalog, name, target);
+  } catch (e) {
+    // A throw the read does not report itself (a defect, not a failed read): nothing is in hand.
+    read = { holders: [], degraded: messageOf(e) };
+  }
+  const { holders, degraded } = read;
+  // What was read is judged, whatever failed: an AI account in hand refuses.
+  if (holders.length === 0) {
+    if (degraded !== undefined) {
+      logger?.warn?.(
+        `[security] the holders of permission set '${name}' could not all be read, and none read is an AI ` +
+          'service account, so its save was NOT checked against the agent ceiling for AI service accounts — it ' +
+          "proceeds; the ceiling is still held when an account's sets are evaluated",
+        { name, error: degraded },
+      );
+    }
+    return;
+  }
+  throw agentHeldPermissionSetEditError(name, holders, breaches, subject.userTextLocales, engine);
+}
+
+/**
  * The gate for `permission` saves: refuse a body above the agent ceiling when
  * an AI service account holds the set (module note). Composed with the
  * packaged-permission-set lock by `registerPermissionSetSaveGates`, because
@@ -519,32 +567,12 @@ export async function agentHoldersOfPermissionSet(
 export function agentHeldPermissionSetEditGate(engine: HolderEngine | null | undefined, logger?: Logger) {
   return async (ctx: AgentHeldPermissionSetGateContext): Promise<void> => {
     if (!engine || !isPlainRecord(ctx?.body) || typeof ctx?.name !== 'string' || ctx.name === '') return;
-    const breaches = agentCeilingBreaches(ctx.body);
-    if (breaches.length === 0) return;
-    const catalog = securityCatalogReaderOf(engine);
-    if (!catalog) return;
-    const target = holderAddress(ctx.packageId ?? undefined);
-    let read: AgentHoldersRead;
-    try {
-      read = await agentHoldersOfPermissionSet(engine, catalog, ctx.name, target);
-    } catch (e) {
-      // A throw the read does not report itself (a defect, not a failed read): nothing is in hand.
-      read = { holders: [], degraded: messageOf(e) };
-    }
-    const { holders, degraded } = read;
-    // What was read is judged, whatever failed: an AI account in hand refuses.
-    if (holders.length === 0) {
-      if (degraded !== undefined) {
-        logger?.warn?.(
-          `[security] the holders of permission set '${ctx.name}' could not all be read, and none read is an AI ` +
-            'service account, so its save was NOT checked against the agent ceiling for AI service accounts — it ' +
-            "proceeds; the ceiling is still held when an account's sets are evaluated",
-          { name: ctx.name, error: degraded },
-        );
-      }
-      return;
-    }
-    throw agentHeldPermissionSetEditError(ctx.name, holders, breaches, ctx.userTextLocales, engine);
+    await refuseAgentHeldBreaches(engine, {
+      name: ctx.name,
+      target: holderAddress(ctx.packageId ?? undefined),
+      breaches: agentCeilingBreaches(ctx.body),
+      ...(ctx.userTextLocales !== undefined ? { userTextLocales: ctx.userTextLocales } : {}),
+    }, logger);
   };
 }
 
