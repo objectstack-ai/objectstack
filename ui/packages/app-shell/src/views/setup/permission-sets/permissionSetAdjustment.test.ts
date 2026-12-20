@@ -131,6 +131,8 @@ describe('an unsaved mark on a field the app\'s set does not name follows the do
   const inForce = inForceDefinitionOf(S15, adjustmentOf(S15));
   const readOnly = (def: SetDefinition, object: string, field: string, from: SetDefinition = app) =>
     withFieldCells(def, from, object, field, 'read');
+  /** The field marks only: the set in force also carries S15's saved export cell. */
+  const fieldMarks = (marks: ReturnType<typeof marksFromEdit>) => [...marks.keys()].filter((k) => k.startsWith('field:'));
 
   it('on an object the set lets its holders edit, read-only marks the edit cell as added', () => {
     const marks = marksFromEdit(app, readOnly(inForce, 'crm_account', 'region'));
@@ -151,9 +153,9 @@ describe('an unsaved mark on a field the app\'s set does not name follows the do
   });
 
   it('on an object the set only lets its holders read, read-only is no difference and marks nothing', () => {
-    expect(marksFromEdit(app, readOnly(inForce, 'crm_lead', 'source')).size).toBe(0);
+    expect(fieldMarks(marksFromEdit(app, readOnly(inForce, 'crm_lead', 'source')))).toEqual([]);
     const hidden = withFieldCells(inForce, app, 'crm_lead', 'source', 'none');
-    expect([...marksFromEdit(app, hidden).keys()]).toEqual(['field:crm_lead.source:readable']);
+    expect(fieldMarks(marksFromEdit(app, hidden))).toEqual(['field:crm_lead.source:readable']);
   });
 
   it('on an object the set grants nothing on, the field reads hidden: read-only marks the read cell', () => {
@@ -199,11 +201,11 @@ describe('an unsaved mark on a field the app\'s set does not name follows the do
     ]);
     const restored = withCellRestored(edited, app, 'field', 'crm_account.region', 'editable');
     expect(restored.fields?.['crm_account.region']).toBeUndefined();
-    expect(marksFromEdit(app, restored).size).toBe(0);
+    expect(fieldMarks(marksFromEdit(app, restored))).toEqual([]);
     // A hidden field restored to readable keeps the entry while its edit cell still differs.
     const hidden = withFieldCells(inForce, app, 'crm_account', 'region', 'none');
     const readable = withCellRestored(hidden, app, 'field', 'crm_account.region', 'readable');
-    expect([...marksFromEdit(app, readable).keys()]).toEqual(['field:crm_account.region:editable']);
+    expect(fieldMarks(marksFromEdit(app, readable))).toEqual(['field:crm_account.region:editable']);
   });
 });
 

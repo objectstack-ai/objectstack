@@ -294,8 +294,8 @@ describe('[#41801] each tab in 「调整」 mode', () => {
     expect(within(rows).getByTestId('permission-set-row-mark')).toHaveTextContent(copy['adj.row.added']);
     // 恢复 on the cell puts the object's access back: the entry goes, and its mark with it.
     fireEvent.click(within(marked as HTMLElement).getByTestId('permission-set-cell-restore'));
-    expect(rows.querySelector('[data-testid="permission-set-marked-cell"]')).toBeNull();
-    expect(screen.queryByTestId('permission-set-save-bar')).toBeNull();
+    expect(screen.getByTestId('permission-set-field-rows').querySelector('[data-testid="permission-set-marked-cell"]')).toBeNull();
+    expect(screen.getByTestId('permission-set-field-rows').querySelector('[data-cell^="field:crm_account.region"]')).toBeNull();
   });
 
   it('fields: read-only on a field of an object the app\'s set only lets holders read marks nothing', () => {
