@@ -12,13 +12,24 @@
  * catalog bound to the engine. The holder read and its fault arms are the
  * `permission` gate's own and are pinned in
  * `agent-held-permission-set-edit-gate.test.ts`; the doors reaching this gate
- * (draft save, active save, restore) are pinned over the real protocol in
- * `permission-extension-agent-ceiling-gate.doors.test.ts`.
+ * (draft save, active save, restore) are pinned over the real protocol and
+ * the real `ObjectQL` registry in the last block of this file.
  */
 
-import { describe, it, expect, vi } from 'vitest';
-import { bindSecurityCatalogReader, type SecurityCatalogEntry, type SecurityCatalogReader } from '@objectstack/core';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import type { ServiceObject } from '@objectstack/spec/data';
+import type { PermissionSet } from '@objectstack/spec/security';
+import {
+  bindSecurityCatalogReader,
+  createSecurityCatalogReader,
+  type SecurityCatalogEntry,
+  type SecurityCatalogReader,
+} from '@objectstack/core';
+import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject } from '@objectstack/metadata-core';
+import { ObjectStackProtocolImplementation, resetEnvWritableMetadataTypes } from '@objectstack/metadata-protocol';
+import { ObjectQL } from '@objectstack/objectql';
 import { resolveThrownHttpError } from '@objectstack/types';
+import { clampPermissionSetToAgentCeiling } from './agent-ceiling-clamp.js';
 import {
   composedAgentCeilingBreaches,
   permissionExtensionAgentCeilingGate,
@@ -264,4 +275,197 @@ describe('registerPermissionExtensionAgentCeilingGate', () => {
   it('answers false on a protocol without the seam', () => {
     expect(registerPermissionExtensionAgentCeilingGate({}, makeEngine({}))).toBe(false);
   });
+});
+
+// ---------------------------------------------------------------------------
+// The doors: the real protocol's draft save, active save and restore
+// ---------------------------------------------------------------------------
+
+/** `sys_metadata`, as the protocol's repository reads and writes it. */
+const SYS_METADATA: ServiceObject = {
+  name: 'sys_metadata', label: 'System Metadata',
+  fields: Object.fromEntries([
+    ['id', 'text'], ['type', 'text'], ['name', 'text'], ['organization_id', 'text'], ['package_id', 'text'],
+    ['bundle_member', 'text'], ['metadata', 'textarea'], ['draft_changes', 'textarea'], ['checksum', 'text'],
+    ['state', 'text'], ['version', 'number'], ['created_at', 'datetime'], ['updated_at', 'datetime'],
+  ].map(([name, type]) => [name, { name, label: name, type }])) as ServiceObject['fields'],
+};
+
+/** A driver over in-memory tables: equality, `$in`, `$and` / `$or`; enough for the repository's reads. */
+function memoryDriver() {
+  const stores = new Map<string, Map<string, Row>>();
+  const storeFor = (o: string) => { let s = stores.get(o); if (!s) { s = new Map(); stores.set(o, s); } return s; };
+  let nextId = 0;
+  const meets = (row: Row, where: any): boolean => {
+    if (!where || typeof where !== 'object') return true;
+    return Object.entries(where).every(([k, v]) => {
+      if (k === '$and' && Array.isArray(v)) return v.every((w) => meets(row, w));
+      if (k === '$or' && Array.isArray(v)) return v.some((w) => meets(row, w));
+      if (k.startsWith('$')) return true;
+      const value = row[k] === undefined ? null : row[k];
+      if (v && typeof v === 'object' && Array.isArray((v as any).$in)) return (v as any).$in.includes(value);
+      const expected = v && typeof v === 'object' && '$eq' in (v as any) ? (v as any).$eq : v;
+      return value === (expected === undefined ? null : expected);
+    });
+  };
+  const driver: any = {
+    name: 'memory', version: '0.0.0', supports: {},
+    async connect() {}, async disconnect() {}, async checkHealth() { return true; }, async execute() { return null; },
+    async find(o: string, ast: any) {
+      const rows = [...storeFor(o).values()].filter((r) => meets(r, ast?.where));
+      return typeof ast?.limit === 'number' ? rows.slice(0, ast.limit) : rows;
+    },
+    async findOne(o: string, ast: any) { return [...storeFor(o).values()].find((r) => meets(r, ast?.where)) ?? null; },
+    async create(o: string, data: Row) { nextId += 1; const id = (data.id as string) ?? `r_${nextId}`; const row = { ...data, id }; storeFor(o).set(id, row); return row; },
+    async update(o: string, id: string, data: Row) { const cur = storeFor(o).get(id); if (!cur) throw new Error(`not found ${o}/${id}`); const u = { ...cur, ...data, id }; storeFor(o).set(id, u); return u; },
+    async upsert(o: string, data: Row) { const id = data.id as string | undefined; return id && storeFor(o).has(id) ? this.update(o, id, data) : this.create(o, data); },
+    async delete(o: string, id: string) { return storeFor(o).delete(id); },
+    async count(o: string, ast: any) { return (await this.find(o, ast)).length; },
+    async bulkCreate(o: string, rows: Row[]) { return Promise.all(rows.map((r) => this.create(o, r))); },
+    async bulkUpdate() { return []; }, async bulkDelete() {},
+    async beginTransaction() { return { commit: async () => {}, rollback: async () => {} }; },
+    async commit() {}, async rollback() {},
+  };
+  return { driver, stores };
+}
+
+/** The CRM app: `crm_sales_user` on `crm_account`, given by the position `crm_sales_rep`. */
+const crmApp = () => ({
+  id: CRM, name: CRM, version: '4.0.0', namespace: 'crm', type: 'app',
+  objects: [{ name: 'crm_account', label: 'Account', fields: { name: { name: 'name', type: 'text' } } }],
+  permissions: [{ name: SET, label: 'CRM sales user', objects: { crm_account: { ...ACCOUNT } } }],
+  positions: [{ name: 'crm_sales_rep', label: 'Sales rep', permissionSets: [SET] }],
+});
+
+type Proto = {
+  saveMetaItem(req: Row): Promise<unknown>;
+  rollbackMetaItem(req: Row): Promise<unknown>;
+  writePermissionSetAdjustment(req: Row): Promise<unknown>;
+  getMetaItem(req: Row): Promise<any>;
+  installPackage(req: Row): Promise<unknown>;
+};
+
+/**
+ * One node: the real protocol over a real `ObjectQL` registry (the app and
+ * its pair installed), this gate registered on it as the plugin's start
+ * hook registers it. The gate's holder reads go to `tables` (the three
+ * assignment tables), with the real security catalog over the registry bound
+ * beside them, so the positions it walks are the app's own.
+ */
+async function bootDoors() {
+  const engine = new ObjectQL();
+  const { driver, stores } = memoryDriver();
+  engine.registerDriver(driver, true);
+  await engine.init();
+  (engine.registry as { logLevel?: string }).logLevel = 'silent';
+  engine.registry.registerObject(SYS_METADATA, 'test-package');
+  for (const o of [SysMetadataHistoryObject, SysMetadataAuditObject, SysMetadataCommitObject]) engine.registry.registerObject(o as any, 'test-package');
+  engine.registerApp(crmApp() as any);
+  const protocol = new ObjectStackProtocolImplementation(engine, () => new Map()) as unknown as Proto;
+  await protocol.installPackage({
+    manifest: { id: PAIR, name: 'crm-custom', version: '0.1.0', type: 'app', namespace: 'crm_custom', dependencies: { [CRM]: '^4' } },
+  });
+  const tables: Record<string, Row[]> = { sys_user: [], sys_user_permission_set: [], sys_user_position: [] };
+  const catalog = createSecurityCatalogReader({
+    registry: engine.registry as any, metadata: { get: async () => undefined, list: async () => [] } as any,
+  });
+  const holderEngine = {
+    registry: engine.registry,
+    getSchema: (object: string) => (object in tables ? { name: object } : engine.registry.getObject?.(object)),
+    find: async (object: string, query: any) => (tables[object] ?? []).filter((r) =>
+      Object.entries(query.where ?? {}).every(([k, v]) => {
+        if (v !== null && typeof v === 'object') {
+          if ('$in' in (v as any)) return (v as any).$in.includes(r[k]);
+          if ('$gt' in (v as any)) return String(r[k] ?? '') > (v as any).$gt;
+          throw new Error(`test double: unsupported WHERE at '${k}'`);
+        }
+        return r[k] === v;
+      })),
+  };
+  bindSecurityCatalogReader(holderEngine, catalog);
+  expect(registerPermissionExtensionAgentCeilingGate(protocol, holderEngine)).toBe(true);
+  /** The Setup door's one write of the row, pinned to the active row it read. */
+  const setupWrite = async (item: Row) => {
+    let parentVersion: string | null = null;
+    try {
+      const read = await protocol.getMetaItem({ type: 'permission_extension', name: SET, packageId: PAIR });
+      parentVersion = read?.item && typeof read?.version === 'string' ? read.version : null;
+    } catch { /* no row yet */ }
+    return protocol.writePermissionSetAdjustment({ name: SET, packageId: PAIR, item, parentVersion, note: 'test', actor: 'usr_admin' })
+      .then(() => null, (e: unknown) => e);
+  };
+  const rows = () => [...(stores.get('sys_metadata')?.values() ?? [])]
+    .filter((r) => r.type === 'permission_extension' && r.package_id === PAIR)
+    .map((r) => ({ state: r.state, objects: JSON.parse(String(r.metadata)).objects }));
+  return { engine, protocol, tables, catalog, setupWrite, rows };
+}
+
+const savedWritable = process.env.OS_METADATA_WRITABLE;
+const resetWritable = () => {
+  ObjectStackProtocolImplementation.resetEnvWritableCache();
+  resetEnvWritableMetadataTypes();
+};
+
+describe('[ADR-0151 D3, ADR-0168 D3.3] the permission_extension doors reach the agent-ceiling gate', () => {
+  beforeEach(() => { delete process.env.OS_METADATA_WRITABLE; resetWritable(); });
+  afterEach(() => {
+    if (savedWritable === undefined) delete process.env.OS_METADATA_WRITABLE; else process.env.OS_METADATA_WRITABLE = savedWritable;
+    resetWritable();
+  });
+
+  const refusedNaming = (err: unknown, holder: string) => {
+    const env = resolveThrownHttpError(err);
+    expect(env).toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
+    expect(((env.details?.fields ?? []) as any[]).map((f) => f.field)).toEqual(['objects.crm_account.viewAllRecords']);
+    expect(env.message).toContain(holder);
+  };
+
+  for (const [how, hold, holder] of [
+    ['directly', (t: Record<string, Row[]>) => { t.sys_user_permission_set!.push(BOT_GRANT); }, "'Field Assistant' (usr_bot) directly"],
+    ['through a position', (t: Record<string, Row[]>) => { t.sys_user_position!.push({ id: 'a1', user_id: 'usr_bot', position: 'crm_sales_rep' }); }, "'Field Assistant' (usr_bot) through position 'crm_sales_rep'"],
+  ] as const) {
+    it(`an AI account holding the app set ${how}: the active save, the draft save and the restore of View All are refused, nothing written`, async () => {
+      const rig = await bootDoors();
+      // CONTROL: before any AI account holds the set, the Setup door's View All lands.
+      expect(await rig.setupWrite(viewAll)).toBeNull();
+      expect(rig.rows()).toEqual([{ state: 'active', objects: { crm_account: { viewAllRecords: true } } }]);
+      // ...and the clamp, unchanged, clears it for an AI account reading the composed set.
+      const served = (await rig.catalog.resolve('permission', SET))!.definition as unknown as PermissionSet;
+      expect((served.objects as any).crm_account.viewAllRecords).toBe(true);
+      expect((clampPermissionSetToAgentCeiling(served).objects as any).crm_account.viewAllRecords).toBe(false);
+
+      rig.tables.sys_user!.push(BOT);
+      hold(rig.tables);
+
+      // Active save (the Setup door's own write) of another breaching body.
+      refusedNaming(await rig.setupWrite(extension({ objects: { crm_account: { viewAllRecords: true, allowExport: false } } })), holder);
+      // Draft save of the published body (the generic door admits an unchanged row, so it reaches the gate).
+      refusedNaming(await rig.protocol.saveMetaItem({
+        type: 'permission_extension', name: SET, packageId: PAIR, item: viewAll, mode: 'draft',
+      }).then(() => null, (e: unknown) => e), holder);
+      // Restore of the published version (a permission_extension's history is the name's: no package selector).
+      refusedNaming(await rig.protocol.rollbackMetaItem({
+        type: 'permission_extension', name: SET, toVersion: 1,
+      }).then(() => null, (e: unknown) => e), holder);
+      // Nothing written by any of the three: the one active row, no draft.
+      expect(rig.rows()).toEqual([{ state: 'active', objects: { crm_account: { viewAllRecords: true } } }]);
+
+      // Within the ceiling (View All off, readScope org), the Setup door's save lands.
+      expect(await rig.setupWrite(orgWide)).toBeNull();
+      expect(rig.rows()).toEqual([{ state: 'active', objects: { crm_account: { readScope: 'org' } } }]);
+    }, 30_000);
+  }
+
+  it('the same View All saves at every door when only people hold the set', async () => {
+    const rig = await bootDoors();
+    rig.tables.sys_user!.push(BOT, PERSON);
+    rig.tables.sys_user_permission_set!.push({ id: 'g0', user_id: 'usr_ann', permission_set: SET, permission_set_package: CRM });
+    expect(await rig.setupWrite(viewAll)).toBeNull();
+    expect(await rig.protocol.saveMetaItem({
+      type: 'permission_extension', name: SET, packageId: PAIR, item: viewAll, mode: 'draft',
+    }).then(() => null, (e: unknown) => e)).toBeNull();
+    expect(await rig.protocol.rollbackMetaItem({
+      type: 'permission_extension', name: SET, toVersion: 1,
+    }).then(() => null, (e: unknown) => e)).toBeNull();
+  }, 30_000);
 });
