@@ -95,6 +95,9 @@ import { makeExecutionContextResolver } from '@objectstack/plugin-hono-server';
 import { AuthManager } from './auth-manager.js';
 import { authIdentityObjects } from './manifest.js';
 import { createMemoryEngine } from './impersonation-bearer-rotation.test';
+import { getAuthTables } from '@better-auth/core/db';
+import { resolveProtocolName } from './objectql-adapter.js';
+import { readProjectionWithoutFormulas } from './adapter-read-projection.js';
 import { bootMintFixture, MINT_BASE, type MintFixture } from './principal-session-mint-test-support';
 
 const BASE = 'http://localhost:3000';
@@ -889,14 +892,34 @@ describe('[objectstack#42399] the organization list after identity', () => {
 
     const memberRead = asked.filter((a) => a.object === 'sys_member');
     expect(memberRead).toHaveLength(1);
-    // Keyed by the caller alone, as better-auth asked; no formula column named.
+    // Keyed by the caller alone, as better-auth asked; the title is not named.
     expect(JSON.stringify(memberRead[0]!.query.where)).toContain(userId);
     expect(memberRead[0]!.query.fields).not.toContain('display_title');
-    // The unprojected engine read of the same membership, title computed, is
-    // the same rows: the projection drops the title and nothing else.
+    // The unprojected engine read of the same memberships (title computed) is
+    // the same rows: the projection takes the title, and the audit timestamp
+    // `sys_member` does not declare, which better-auth's `member` has no field for.
     const full = (await engine.find('sys_member', { where: { user_id: userId }, ...SYS })) as any[];
     const projected = (await engine.find('sys_member', { where: { user_id: userId }, fields: memberRead[0]!.query.fields, ...SYS })) as any[];
-    expect(full.map((r) => r.display_title)).toEqual(['Prelude (member)', 'Prelude (admin)', 'Prelude (owner)']);
-    expect(projected).toEqual(full.map(({ display_title: _t, ...rest }) => rest));
+    expect(full.map((r) => r.display_title).sort()).toEqual(['Prelude (admin)', 'Prelude (member)', 'Prelude (owner)']);
+    expect(projected).toEqual(full.map(({ display_title: _t, updated_at: _u, ...rest }) => rest));
+  }, 60_000);
+
+  it('every column better-auth reads off an object with a formula field is in that object\'s projection', async () => {
+    const { engine, manager } = await listRig();
+    const auth: any = await manager.getAuthInstance();
+    const tables = getAuthTables(auth.options) as Record<string, { modelName: string; fields: Record<string, { fieldName?: string }> }>;
+    const camelToSnake = (f: string) => f.replace(/[A-Z]/g, (c) => '_' + c.toLowerCase());
+    const checked: string[] = [];
+    for (const [model, table] of Object.entries(tables)) {
+      const object = resolveProtocolName(table.modelName ?? model);
+      const projection = readProjectionWithoutFormulas(engine, object);
+      if (!projection) continue; // no formula: the read is unprojected, as before
+      const bridged = object !== (table.modelName ?? model);
+      const read = ['id', ...Object.entries(table.fields).map(([k, f]) => f.fieldName ?? k)].map((c) => (bridged ? camelToSnake(c) : c));
+      expect(read.filter((c) => !projection.includes(c)), `${model} → ${object}`).toEqual([]);
+      checked.push(object);
+    }
+    // The objects this composition reads through the adapter that carry a formula.
+    expect(checked.sort()).toEqual(expect.arrayContaining(['sys_account', 'sys_invitation', 'sys_member', 'sys_session', 'sys_verification']));
   }, 60_000);
 });
