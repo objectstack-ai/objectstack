@@ -1637,7 +1637,7 @@ export async function planMediaColumnMove(this: Pick<SchemaSyncHost, 'dialectNam
 }
 
 /** The body of `SqlDriver#reconcileAndWarnDrift`; the method's docblock there is its contract. */
-export async function reconcileAndWarnDrift(this: Pick<SchemaSyncHost, 'applyMigrationEntries' | 'autoMigrate' | 'detectTableDrift' | 'driftWarned' | 'isProductionEnv' | 'isTenantKeyCertified' | 'knex' | 'logger' | 'schemaMode'>, tableName: string, fields: Record<string, any>, declaredIndexes?: any[]): Promise<void> {
+export async function reconcileAndWarnDrift(this: Pick<SchemaSyncHost, 'applyMigrationEntries' | 'autoMigrate' | 'detectTableDrift' | 'driftWarned' | 'isProductionEnv' | 'isTenantKeyCertified' | 'logger' | 'schemaMode'>, tableName: string, fields: Record<string, any>, declaredIndexes?: any[]): Promise<void> {
   let drift: ManagedDriftEntry[];
   try {
     drift = await this.detectTableDrift(tableName, fields, declaredIndexes);
@@ -1645,21 +1645,7 @@ export async function reconcileAndWarnDrift(this: Pick<SchemaSyncHost, 'applyMig
     this.logger.warn(`[schema-drift] could not introspect '${tableName}' for drift detection`, e?.message ?? e);
     return;
   }
-  // [#41874] A MySQL-family table created before the exact text collation is
-  // warned at boot too, with the statement the operator runs: the same finding
-  // `detectManagedDrift` gives `os migrate plan`. Report-only (ruling
-  // 7868849106): it is `needs_confirm`, so the safe auto-reconcile below never
-  // takes it, and it has no reconciler arm. Off the MySQL family this reads
-  // nothing. It is kept apart from `drift` because the re-detect after an
-  // auto-reconcile reads columns and indexes only; the collation is untouched
-  // by that reconcile.
-  let collationDrift: ManagedDriftEntry[] = [];
-  try {
-    collationDrift = await detectTextCollationDriftEntries(this.knex, [tableName]);
-  } catch (e: any) {
-    this.logger.warn(`[schema-drift] could not read the text collations of '${tableName}' for drift detection`, e?.message ?? e);
-  }
-  if (drift.length === 0 && collationDrift.length === 0) return;
+  if (drift.length === 0) return;
 
   const autoOn = this.autoMigrate === 'safe' && this.schemaMode === 'managed';
   if (autoOn && this.isProductionEnv()) {
@@ -1699,7 +1685,7 @@ export async function reconcileAndWarnDrift(this: Pick<SchemaSyncHost, 'applyMig
   // refused there, so the line names the ceremony instead. Asked once per
   // table, and only when such a drop is about to be warned.
   let certified: boolean | undefined;
-  for (const d of [...drift, ...collationDrift]) {
+  for (const d of drift) {
     const k = driftKey(d);
     if (this.driftWarned.has(k)) continue;
     this.driftWarned.add(k);

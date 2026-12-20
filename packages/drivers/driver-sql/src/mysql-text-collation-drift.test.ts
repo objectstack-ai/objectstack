@@ -337,7 +337,7 @@ describe.skipIf(!URL)('[#41874] collation drift on a live MySQL-family server', 
 
     it('a second boot pass over the same table does not repeat the line', async () => {
       const before = warned.length;
-      await (driver as any).reconcileAndWarnDrift('drv_old', { name: { type: 'text', maxLength: 255 } });
+      await (driver as any).initObjects([{ name: 'drv_old', fields: { name: { type: 'text', maxLength: 255 } } }]);
       expect(warned.slice(before).filter((m) => m.includes('drv_old: text compares by'))).toEqual([]);
     });
 

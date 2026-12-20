@@ -5726,7 +5726,6 @@ export class SqlDriver implements IDataDriver {
     const readDriftWarned = () => this.driftWarned;
     const readLogger = () => this.logger;
     const readSchemaMode = () => this.schemaMode;
-    const readKnex = () => this.knex;
     const host: ThisParameterType<typeof reconcileAndWarnDrift> = {
       // #31901: the boot's own reconcile, not an operator's run, so it goes in
       // past the public method's window reset: resetting there would let every
@@ -5737,8 +5736,6 @@ export class SqlDriver implements IDataDriver {
       get driftWarned() { return readDriftWarned(); },
       isProductionEnv: (...a) => this.isProductionEnv(...a),
       isTenantKeyCertified: (...a) => this.isTenantKeyCertified(...a),
-      // [#41874] The connection the boot's text-collation finding reads.
-      get knex() { return readKnex(); },
       get logger() { return readLogger(); },
       get schemaMode() { return readSchemaMode(); },
     };
