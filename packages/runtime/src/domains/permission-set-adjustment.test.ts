@@ -241,10 +241,10 @@ describe('[ADR-0168 D3.3] a field the app\'s set does not name follows its objec
         expect(holderEdits(await rig.served(SALES_USER))).toBe(true);
 
         // A first entry for an undeclared field that votes read asks to confirm.
-        const ask = await rig.put(SALES_USER, { permissionSet: readOnlyNotes(), note: 'notes are written by the account team' });
-        expect(ask.response?.status, JSON.stringify(ask.response?.body)).toBe(400);
-        expect(ask.response?.body?.error?.code).toBe('VALIDATION_FAILED');
-        expect(ask.response?.body?.error?.details?.widened).toEqual([
+        const first = await rig.put(SALES_USER, { permissionSet: readOnlyNotes(), note: 'notes are written by the account team' });
+        expect(first.response?.status, JSON.stringify(first.response?.body)).toBe(400);
+        expect(first.response?.body?.error?.code).toBe('VALIDATION_FAILED');
+        expect(first.response?.body?.error?.details?.widened).toEqual([
             expect.objectContaining({ kind: 'field', target: NOTES, cell: 'readable', to: true }),
         ]);
         expect(await rig.rows()).toEqual([]);
