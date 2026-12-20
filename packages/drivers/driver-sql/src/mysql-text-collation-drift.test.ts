@@ -133,6 +133,20 @@ describe('diffTableTextCollation', () => {
     expect(blocked.message).not.toContain(TEXT_COLLATION_DRIFT_REMEDY);
   });
 
+  it('CONTROL: off the MySQL family textCollationForNewTables answers null and the boot reads no collation', async () => {
+    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true } as any);
+    try {
+      const sent: string[] = [];
+      (driver as any).knex.on('query', (q: { sql: string }) => sent.push(q.sql));
+      expect(await driver.textCollationForNewTables()).toBeNull();
+      await driver.initObjects([{ name: 'sq_t', fields: { name: { type: 'text' } } }] as any);
+      await (driver as any).reconcileAndWarnDrift('sq_t', { name: { type: 'text' } });
+      expect(sent.filter((q) => /information_schema|COLLATION/i.test(q))).toEqual([]);
+    } finally {
+      await driver.disconnect?.();
+    }
+  });
+
   it('CONTROL: off the MySQL family the reader answers nothing and runs no query', async () => {
     const sqlite = knexFactory({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
     try {
@@ -310,6 +324,26 @@ describe.skipIf(!URL)('[#41874] collation drift on a live MySQL-family server', 
       expect(found.map((e) => e.table)).toEqual(['drv_old']);
       expect((found[0] as any).message).toContain('The statement that converts it: ALTER TABLE `drv_old` DEFAULT CHARACTER SET utf8mb4');
       expect((found[0] as any).category).toBe('needs_confirm');
+    });
+
+    it('the boot warns the old table once with its statement, not the table it created now (CONTROL), and converts nothing', () => {
+      const lines = warned.filter((m) => m.startsWith('[schema-drift] ') && m.includes('The statement that converts it'));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain('drv_old: text compares by');
+      expect(lines[0]).toContain('ALTER TABLE `drv_old` DEFAULT CHARACTER SET utf8mb4');
+      expect(lines[0]).toContain('not at boot and not through "os migrate apply"');
+      expect(warned.some((m) => m.includes('drv_new: text compares by'))).toBe(false);
+    });
+
+    it('a second boot pass over the same table does not repeat the line', async () => {
+      const before = warned.length;
+      await (driver as any).reconcileAndWarnDrift('drv_old', { name: { type: 'text', maxLength: 255 } });
+      expect(warned.slice(before).filter((m) => m.includes('drv_old: text compares by'))).toEqual([]);
+    });
+
+    it('textCollationForNewTables answers the exact name a table created now carries', async () => {
+      expect(await driver.textCollationForNewTables()).toBe(exact);
+      expect((await readTableTextCollationState(knex, 'drv_new'))!.tableCollation).toBe(exact);
     });
 
     it.each([false, true])('applyMigrationEntries (allowDestructive %s) skips it, says so, and the table is not converted', async (allowDestructive) => {

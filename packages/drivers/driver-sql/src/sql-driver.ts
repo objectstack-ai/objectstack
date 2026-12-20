@@ -177,6 +177,7 @@ import {
 // what a field's `defaultValue` becomes in the DDL of a fresh or rebuilt column.
 import { applyDeclaredColumnDefault, applyDriftOpInPlace, applyIndexDriftOp, applyMigrationEntries, applyMigrationEntriesKeepingDeferral, applyNullSafeUniquePreflight, applyPublishedColumnChanges, backfillCanonicalBooleans, backfillCanonicalDatetimes, backfillCanonicalJsonEncoding, backfillCanonicalTimes, convergeJsonColumn, countNonTemporalTextRows, createNullSafeUniqueIndex, DEFERRED_DDL_LOCK_WAIT_TIMEOUT_SECONDS, detectManagedDrift, detectTableDrift, detectTableIndexDrift, ensureRotation, legacyMysqlTimeColumns, legacyMysqlTimestampColumns, nowColumnDefault, planMediaColumnMove, previewBooleanConvergence, previewDatetimeConvergence, previewDeferredSchemaWork, previewTimeConvergence, rebuildSqliteTablePatched, reconcileAndWarnDrift, registerExternalObject, relaxDeclaredNotNull, restoreBareIndexAfterFailedTighten, rotationColumnList, rotationShardKey, runWideningAlters, syncDeclaredIndexes, warnBuiltinColumnCollisions } from './sql-driver-schema-sync.js';
 import type { ConcurrentIndexDeferral } from './pg-concurrent-index.js';
+import { resolveExactTextCollation } from './mysql-text-collation.js';
 // [#25521 cut 11] The autonumber sequence path (`getNextSequenceValue`, `fillAutoNumberFields`,
 // `issueAutonumbers`, `maxAutonumberCounter`, and the #5495 collision re-seed `collidingAutoNumberReservations`
 // and `resyncSequenceToDataMax`); the methods of the same names below hand each body the members it reads
@@ -5477,6 +5478,23 @@ export class SqlDriver implements IDataDriver {
     return ManagedDriftFacet.dialectName.call(managedDriftHost.of(this));
   }
 
+  /**
+   * [#41874] The collation this driver names on a table it creates now, so
+   * that text equality there is exact: `utf8mb4_0900_bin` on MySQL 8.0.17+,
+   * `utf8mb4_nopad_bin` on MariaDB, and `null` everywhere else (every other
+   * dialect, or a MySQL-family database the gate leaves at its default, which
+   * this driver then says once at `warn`). The verdict is
+   * `mysql-text-collation.ts`'s, read per call and never cached.
+   *
+   * PUBLIC for one consumer, read structurally like {@link dialectName}:
+   * `service-package` creates `sys_packages` with its own DDL and depends on
+   * no driver, so it asks here rather than keeping a second copy of the gate.
+   * Not a member of the `IDataDriver` contract.
+   */
+  public textCollationForNewTables(): Promise<string | null> {
+    return this.isMysql ? resolveExactTextCollation(this.knex, this.logger) : Promise.resolve(null);
+  }
+
   /** True only when running under `NODE_ENV=production` — auto-DDL is force-disabled there. */
   protected isProductionEnv(): boolean {
     // [#29520 codemod] The body moved to `sql-driver-managed-drift.ts`.
@@ -5708,6 +5726,7 @@ export class SqlDriver implements IDataDriver {
     const readDriftWarned = () => this.driftWarned;
     const readLogger = () => this.logger;
     const readSchemaMode = () => this.schemaMode;
+    const readKnex = () => this.knex;
     const host: ThisParameterType<typeof reconcileAndWarnDrift> = {
       // #31901: the boot's own reconcile, not an operator's run, so it goes in
       // past the public method's window reset: resetting there would let every
@@ -5718,6 +5737,8 @@ export class SqlDriver implements IDataDriver {
       get driftWarned() { return readDriftWarned(); },
       isProductionEnv: (...a) => this.isProductionEnv(...a),
       isTenantKeyCertified: (...a) => this.isTenantKeyCertified(...a),
+      // [#41874] The connection the boot's text-collation finding reads.
+      get knex() { return readKnex(); },
       get logger() { return readLogger(); },
       get schemaMode() { return readSchemaMode(); },
     };
