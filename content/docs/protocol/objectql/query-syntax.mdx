@@ -674,6 +674,15 @@ compared as written: a bare-day `$lte` on a `datetime` column compares against
 that day's midnight. A full ISO timestamp keeps exact-instant semantics on every
 operator.
 
+Ordering filters on a `datetime` column (`$gt`, `$gte`, `$lt`, `$lte`,
+`$between`) compare at the **millisecond a read presents**, on every dialect, so
+a value PostgreSQL stored with finer precision counts as its millisecond
+([#41733](https://github.com/objectstack-ai/objectstack/issues/41733),
+[#41995](https://github.com/objectstack-ai/objectstack/issues/41995)). An
+incremental reader, such as a sync job paging on `updated_at`, should therefore
+page with `$gte` on its cursor and drop the ids it has already seen: `$gt` would
+skip rows that share the cursor's millisecond.
+
 ### Null Checks
 
 {/* os:check */}
