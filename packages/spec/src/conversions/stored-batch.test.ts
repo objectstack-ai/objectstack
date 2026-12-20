@@ -122,7 +122,7 @@ describe('the batch entries run AFTER the rest of the chain', () => {
   // after a batch entry reads or writes the keys it moves.
   it('no entry after a batch entry touches the moved keys', () => {
     // The batch set is one unit: its own entries run in registry order among themselves.
-    const keys = /fieldGroups|inlineEdit|inlineColumns|inlineAmountField|formColumns|amountField|relatedListTitle|inlineTitle|relatedLists|_relatedLists|_sections/;
+    const keys = /fieldGroups|inlineEdit|inlineColumns|inlineAmountField|formColumns|amountField|relatedListTitle|inlineTitle|relatedLists|_relatedLists|_sections|totalField|details|childObject|relationshipField|object-master-detail-form/;
     const batch = new Set(storedBatchConversionIds());
     for (const id of batch) {
       const at = ALL_CONVERSIONS.findIndex((c) => c.id === id);
@@ -187,5 +187,94 @@ describe('applyConversionsToStoredItems — the layout titles (#41414 PR 2b)', (
     expect(applyConversionsToStoredItems('translation', [bundle])).toEqual([
       { 'zh-CN': { objects: { sb_order_line: { fields: { order: { label: '订单' } } } } } },
     ]);
+  });
+});
+
+describe('applyConversionsToStoredItems — a stored page row\'s detail entry beside the object rows (#41948)', () => {
+  // A stored page row whose `object-master-detail-form` entry saves a parent
+  // total and names no `amountField` (a row stored before protocol 19).
+  const page = (details: unknown[]) => ({
+    name: 'sb_order_desk',
+    regions: [{ name: 'main', components: [{ type: 'object-master-detail-form', properties: { objectName: 'sb_order', details } }] }],
+  });
+  const lineChild = (fk: Record<string, unknown>) => child({ order: fk, line_total: { type: 'currency' } });
+  const detailsOf = (item: unknown) => (item as any).regions[0].components[0].properties.details;
+
+  function runPages(items: unknown[], beside: { objects?: unknown[]; objectExtensions?: unknown[] } = {}) {
+    const notices: Array<{ notice: ConversionNotice; indexes: readonly number[] }> = [];
+    const todos: Array<{ path: string; conversionId: string; index: number }> = [];
+    const out = applyConversionsToStoredItems('page', items, {
+      beside,
+      onNotice: (notice, indexes) => notices.push({ notice, indexes }),
+      onTodo: (t, index) => todos.push({ path: t.path, conversionId: t.conversionId, index }),
+    });
+    return { out, notices, todos };
+  }
+
+  it('the child row beside proves the column: `amountField` is written; alone the entry keeps its TODO', () => {
+    const fk = { type: 'master_detail', reference: 'sb_order', inlineAmountField: 'line_total' };
+    const entry = { childObject: 'sb_order_line', totalField: 'total_amount' };
+    const other = page([]);
+    const { out, notices, todos } = runPages([other, page([entry])], { objects: [parent([]), lineChild(fk)] });
+    expect(detailsOf(out[1])).toEqual([{ ...entry, amountField: 'line_total' }]);
+    expect(out[0]).toEqual(other);
+    const md = notices.filter((n) => n.notice.conversionId === 'master-detail-amount-field-defaulted');
+    expect(md.map((n) => [n.notice.to, n.indexes])).toEqual([['"line_total"', [1]]]);
+    expect(todos).toEqual([]);
+
+    // The other way: the same row with no object row beside it.
+    const alone = runPages([page([entry])]);
+    expect(detailsOf(alone.out[0])).toEqual([entry]);
+    expect(alone.todos.map((t) => [t.conversionId, t.index])).toEqual([['master-detail-amount-field-defaulted', 0]]);
+    expect(applyConversionsToStoredItem('page', page([entry]))).toEqual(page([entry]));
+  });
+
+  it('a child row whose FK declares no `inlineAmountField` proves `amount`', () => {
+    const fk = { type: 'lookup', reference: 'sb_order' };
+    const entry = { childObject: 'sb_order_line', relationshipField: 'order', totalField: 'total_amount' };
+    const { out } = runPages([page([entry])], { objects: [lineChild(fk)] });
+    expect(detailsOf(out[0])).toEqual([{ ...entry, amountField: 'amount' }]);
+  });
+
+  it('an entry whose child is not beside keeps its TODO, beside a converted one; the TODO names its row', () => {
+    const fk = { type: 'master_detail', reference: 'sb_order', inlineAmountField: 'line_total' };
+    const proven = { childObject: 'sb_order_line', totalField: 'total_amount' };
+    const unproven = { childObject: 'sb_order_note', totalField: 'note_total' };
+    const { out, todos } = runPages([page([]), page([proven, unproven])], { objects: [lineChild(fk)] });
+    expect(detailsOf(out[1])).toEqual([{ ...proven, amountField: 'line_total' }, unproven]);
+    expect(todos).toEqual([{
+      conversionId: 'master-detail-amount-field-defaulted',
+      path: 'pages[1].regions[0].components[0].properties.details[1].totalField',
+      index: 1,
+    }]);
+  });
+
+  it('reads the child FK before the 19.1 move takes it: the value the parent group would receive', () => {
+    const fk = { type: 'master_detail', reference: 'sb_order', inlineAmountField: 'line_total' };
+    const entry = { childObject: 'sb_order_line', totalField: 'total_amount' };
+    const { out } = runPages([page([entry])], { objects: [parent([placing]), lineChild(fk)] });
+    expect(detailsOf(out[0])).toEqual([{ ...entry, amountField: 'line_total' }]);
+  });
+
+  it('after the move was persisted, the parent\'s placing group carries the column: that one is written', () => {
+    const fk = { type: 'master_detail', reference: 'sb_order' };
+    const entry = { childObject: 'sb_order_line', totalField: 'total_amount' };
+    const { out } = runPages([page([entry])], { objects: [parent([{ ...placing, amountField: 'line_total' }]), lineChild(fk)] });
+    expect(detailsOf(out[0])).toEqual([{ ...entry, amountField: 'line_total' }]);
+  });
+
+  it('a stored extension row of the child that replaces the FK leaves the column unproven: TODO', () => {
+    const fk = { type: 'master_detail', reference: 'sb_order', inlineAmountField: 'line_total' };
+    const entry = { childObject: 'sb_order_line', totalField: 'total_amount' };
+    const extension = { extend: 'sb_order_line', fields: { order: { type: 'master_detail', reference: 'sb_order' } } };
+    const { out, todos } = runPages([page([entry])], { objects: [lineChild(fk)], objectExtensions: [extension] });
+    expect(detailsOf(out[0])).toEqual([entry]);
+    expect(todos.map((t) => t.index)).toEqual([0]);
+  });
+
+  it('answers the context rows nowhere: the object rows beside are not returned', () => {
+    const fk = { type: 'master_detail', reference: 'sb_order', inlineAmountField: 'line_total' };
+    const { out } = runPages([page([{ childObject: 'sb_order_line', totalField: 't' }])], { objects: [parent([placing]), lineChild(fk)] });
+    expect(out).toHaveLength(1);
   });
 });

@@ -6,7 +6,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { applyConversionsToStoredItem } from '@objectstack/spec';
+import { applyConversionsToStoredItem, type ConversionTodoNotice } from '@objectstack/spec';
 import { servedFromStoredBatch, storedObjectRowsBatch, withStoredBatch } from './stored-object-rows-batch.js';
 
 const LINES = { key: 'lines', label: 'Lines', relatedList: 'sb_order_line' };
@@ -119,5 +119,86 @@ describe('storedObjectRowsBatch', () => {
       const draftChild = row(TITLED_CHILD, { state: 'draft' });
       expect(storedObjectRowsBatch([draftParent, draftChild, t]).has(t)).toBe(false);
     });
+  });
+});
+
+describe('storedObjectRowsBatch — stored page rows beside the object rows (#41948)', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const LINE_CHILD = {
+    name: 'sb_order_line',
+    label: 'Order Line',
+    fields: {
+      order: { type: 'master_detail', reference: 'sb_order', inlineAmountField: 'line_total' },
+      line_total: { type: 'currency' },
+    },
+  };
+  const ENTRY = { childObject: 'sb_order_line', totalField: 'total_amount' };
+  const desk = (details: unknown[]) => ({
+    name: 'sb_order_desk',
+    label: 'Order Desk',
+    regions: [{ name: 'main', components: [{ type: 'object-master-detail-form', properties: { objectName: 'sb_order', details } }] }],
+  });
+  const pRow = (body: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+    type: 'page', state: 'active', name: body.name, metadata: JSON.stringify(body), ...extra,
+  });
+  const detailsOf = (item: unknown) => (item as any).regions[0].components[0].properties.details;
+
+  it('a page row whose child is a stored row of its state is served with `amountField` written, the page type defaulted', () => {
+    const pg = pRow(desk([ENTRY]));
+    const batch = storedObjectRowsBatch([pg, row(LINE_CHILD), row(parent([]))]);
+    expect(batch.has(pg)).toBe(true);
+    const served = servedFromStoredBatch(batch, pg) as any;
+    expect(detailsOf(served)).toEqual([{ ...ENTRY, amountField: 'line_total' }]);
+    // The one-row read's page default (`convertStoredItem`) holds on this door too.
+    expect(served.type).toBeDefined();
+    const lines = (console.warn as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((x) => String(x[0]));
+    expect(lines.some((l) => l.startsWith('[Protocol] stored page/sb_order_desk') && l.includes('os migrate meta --stored --apply'))).toBe(true);
+  });
+
+  it('answers no page row the batch does not convert: child absent, no object row of its state, an excluded row', () => {
+    const unproven = pRow(desk([{ childObject: 'sb_order_note', totalField: 'note_total' }]));
+    expect(storedObjectRowsBatch([unproven, row(LINE_CHILD)]).has(unproven)).toBe(false);
+    const pg = pRow(desk([ENTRY]));
+    expect(storedObjectRowsBatch([pg]).has(pg)).toBe(false);
+    expect(storedObjectRowsBatch([pg, row(LINE_CHILD, { state: 'draft' })]).has(pg)).toBe(false);
+    const legacy = pRow(desk([ENTRY]), { id: 'legacy' });
+    expect(storedObjectRowsBatch([legacy, row(LINE_CHILD)], (r) => (r as { id?: string }).id !== 'legacy').has(legacy)).toBe(false);
+  });
+
+  it('a stored object_extension row of the child that replaces the FK keeps the entry a TODO', () => {
+    const pg = pRow(desk([ENTRY]));
+    const ext = {
+      type: 'object_extension', state: 'active', name: 'sb_order_line.ext',
+      metadata: JSON.stringify({ extend: 'sb_order_line', fields: { order: { type: 'master_detail', reference: 'sb_order' } } }),
+    };
+    expect(storedObjectRowsBatch([pg, row(LINE_CHILD), ext]).has(pg)).toBe(false);
+  });
+
+  it('the stored pass: the batch item, and the batch\'s TODOs in place of the one-row TODOs of its entries', () => {
+    const body = desk([ENTRY, { childObject: 'sb_order_note', totalField: 'note_total' }]);
+    const pg = pRow(body);
+    const batch = storedObjectRowsBatch([pg, row(LINE_CHILD)]);
+    const todos: ConversionTodoNotice[] = [];
+    const aloneItem = applyConversionsToStoredItem('page', body, { onTodo: (t) => todos.push(t) });
+    const foreign = { ...todos[0], conversionId: 'some-refused-shape', path: 'pages[0].elsewhere' };
+    const alone = { item: aloneItem, notices: [], todos: [...todos, foreign] };
+    expect(alone.todos.map((t) => t.path)).toEqual([
+      'pages[0].regions[0].components[0].properties.details[0].totalField',
+      'pages[0].regions[0].components[0].properties.details[1].totalField',
+      'pages[0].elsewhere',
+    ]);
+    const merged = withStoredBatch(batch, pg, alone);
+    expect(detailsOf(merged.item)[0]).toEqual({ ...ENTRY, amountField: 'line_total' });
+    expect(merged.notices.map((n) => n.conversionId)).toContain('master-detail-amount-field-defaulted');
+    expect(merged.todos.map((t) => t.path)).toEqual([
+      'pages[0].elsewhere',
+      'pages[0].regions[0].components[0].properties.details[1].totalField',
+    ]);
   });
 });
