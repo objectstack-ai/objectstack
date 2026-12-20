@@ -305,13 +305,15 @@ export function runWhenOpenUnitSettles(
   const named = threaded !== null && (typeof threaded === 'object' || typeof threaded === 'function') && !isDetachedUnitHandle(threaded)
     ? (openedUnits?.get(threaded)?.commitQueue ?? trioQueues.get(threaded))
     : undefined;
-  const queue = named?.pending ? named : unsettledUnitQueue(txStore, openedUnits, threaded);
+  // A handle no record of this engine knows: the write rode a unit this
+  // engine is never told the end of, whatever unit is ambient.
+  const foreign = threaded !== null && (typeof threaded === 'object' || typeof threaded === 'function')
+    && !isDetachedUnitHandle(threaded)
+    && txStore?.getStore()?.transaction !== threaded
+    && openedUnits?.get(threaded) === undefined
+    && !trioQueues.has(threaded);
+  const queue = foreign ? undefined : named?.pending ? named : unsettledUnitQueue(txStore, openedUnits, threaded);
   if (!queue) {
-    const foreign = threaded !== null && (typeof threaded === 'object' || typeof threaded === 'function')
-      && !isDetachedUnitHandle(threaded)
-      && txStore?.getStore()?.transaction !== threaded
-      && openedUnits?.get(threaded) === undefined
-      && !trioQueues.has(threaded);
     runOutsideOpenUnits(txStore, undefined, () => settled(foreign ? 'unknown' : 'committed'));
     return;
   }

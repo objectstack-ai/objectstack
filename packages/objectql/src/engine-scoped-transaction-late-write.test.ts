@@ -887,4 +887,14 @@ describe('#42430 — runWhenOpenUnitSettles reports how the open unit ended', ()
     engine.runWhenOpenUnitSettles((outcome) => fired.push(outcome), { aForeignHandle: true });
     expect(fired).toEqual(['committed', 'unknown']);
   });
+
+  it('a handle the engine never opened reports `unknown` even inside an open unit', async () => {
+    const { engine } = await makeEngine();
+    const fired: string[] = [];
+    await engine.transaction(async () => {
+      engine.runWhenOpenUnitSettles((outcome) => fired.push(outcome), { aForeignHandle: true });
+      expect(fired).toEqual(['unknown']);
+    });
+    expect(fired).toEqual(['unknown']);
+  });
 });

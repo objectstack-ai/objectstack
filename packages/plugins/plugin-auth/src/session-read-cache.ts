@@ -397,8 +397,17 @@ export class SessionReadCache {
       // until that unit ends, like any other write (nothing is held when no
       // unit is open).
       if (operation === 'insert') {
-        await next();
-        this.holdUntilSettled(++this.nextWrite, insertedTargetOf(object, ctx), ctx?.context?.transaction, true);
+        // While the insert runs (its after-phase included) no read of the new
+        // row is stored; once it returns or throws, the row is held until its
+        // unit ends.
+        const write = ++this.nextWrite;
+        this.inflight.set(write, insertedTargetOf(object, ctx));
+        try {
+          await next();
+        } finally {
+          this.holdUntilSettled(write, insertedTargetOf(object, ctx), ctx?.context?.transaction, true);
+          this.inflight.delete(write);
+        }
         return;
       }
       const heartbeat = object === SESSION_OBJECT ? heartbeatOf(ctx) : undefined;

@@ -428,6 +428,24 @@ describe('a write inside a unit of work (the row is final when the unit ends)', 
     expect(cache.serve('tok-0'), 'other sessions are untouched').toBeDefined();
   });
 
+  it('an insert in a unit that throws after its driver step still holds the row until the unit ends; nothing is stored mid-insert', async () => {
+    const unit = unitEngine();
+    const cache = createSessionReadCache({ engine: unit.engine, ttlMs: 60_000 })!;
+    unit.open();
+    await unit.engine.write('sys_session', { operation: 'insert', data: { token: 'tok-7', user_id: 'u7' } }, async () => {
+      // The insert's after-phase: a read of the new row is not stored.
+      cache.store(cache.open('tok-7'), row({ id: 's7', token: 'tok-7', user_id: 'u7' }), 's7', 'u7');
+      expect(cache.serve('tok-7')).toBeUndefined();
+      throw new Error('after-hook refused');
+    }).catch(() => undefined);
+    // The caller caught it and the unit goes on: still held.
+    cache.store(cache.open('tok-7'), row({ id: 's7', token: 'tok-7', user_id: 'u7' }), 's7', 'u7');
+    expect(cache.serve('tok-7')).toBeUndefined();
+    unit.rollback();
+    cache.store(cache.open('tok-7'), row({ id: 's7', token: 'tok-7', user_id: 'u7' }), 's7', 'u7');
+    expect(cache.serve('tok-7'), 'after the unit ended a fresh read is held again').toBeDefined();
+  });
+
   it("the write's own transaction handle reaches the engine, and a handle the engine never opened holds for the TTL", async () => {
     let now = 1_000_000;
     const unit = unitEngine();
