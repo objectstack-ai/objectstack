@@ -56,7 +56,7 @@ There is **no** top-level `workflows` or `approvals`:
 an approval is a flow with Approval nodes; record
 state machines are a `state_machine` validation rule on each object.
 A phantom key (`roles:`):
-the top level refuses it: the stack fails to load.
+the top level refuses it and the stack fails to load.
 Each `objects[]` entry or field refuses an undeclared key. A surface not
 closed yet (`connectors` is one) only warns that the key's
 `value is dropped at load`.
@@ -64,7 +64,7 @@ closed yet (`connectors` is one) only warns that the key's
 `queues` (`defineQueue`, `@objectstack/spec/security`; objectstack-data),
 `assignmentRules` (`defineAssignmentRule`, `@objectstack/spec/automation`;
 objectstack-automation) and `auth` (it composes the security plugin) need `sharing`:
-without it the boot is refused.
+without it boot is refused.
 
 ### `requires:` — which service plugins boot
 
