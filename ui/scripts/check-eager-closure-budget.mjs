@@ -2579,6 +2579,27 @@ export const PER_CHUNK_GZIP_CEILINGS = Object.freeze({
   // belongs in a lazy namespace, as `marketplace` (objectstack#30588) and
   // `developer` (objectstack#32225) went, and `organization.*` is still the
   // next candidate.
+  //
+  // READ, ⛔ not moved, by objectstack#42238 (2026-12-20): `main` sat 4 bytes
+  // under this line. The part of the packs' `organization.*` group only the
+  // organization management pages read (`console/organizations/manage/`: tabs,
+  // members, invitations bar `expiresAt`, settings, the invitation page, the
+  // not-found state) left the eleven packs for the lazy `organization`
+  // namespace (`packages/i18n/src/namespaces/organization/`); the keys read
+  // outside those pages (roles, the create dialog's errors, the list's pending
+  // invitations, the workspace switcher) stayed. On two console builds
+  // (`CI=true pnpm exec vite build` in `apps/console`, reading
+  // `apps/console/dist/eager-closure.json`) at `1de5d7f1` (`main`) and at that
+  // card's branch this chunk read 80,596 -> 79,121 gzipped bytes, headroom
+  // 4 -> 1,479. The eager closure read 1,392,727 -> 1,391,711 (-1,016), with
+  // no chunk added: besides this one, `i18n-runtime` +258 (the `organization`
+  // loader, eager because the console's routes import the frame statically)
+  // and `index` +258 (that frame, app-shell's `OrganizationNamespaceGate`),
+  // none other moving by more than 40 bytes. ⛔ Not moved: this ceiling and
+  // its baseline. Lowering both by the measured 1,475 would hand the next
+  // author the same 4-byte line this card was filed to clear; the bytes are
+  // headroom for STRINGS under the ×1.30 ruling above, as the readings of
+  // objectstack#30588 and objectstack#32225 left theirs.
   'i18n-locale-en': 80_600,
   // Raised by the maintainer ruling of 2026-09-08, ⛔ not by a measurement here:
   // `main` had been red on this line since `f76f43628`. The bytes that put it
