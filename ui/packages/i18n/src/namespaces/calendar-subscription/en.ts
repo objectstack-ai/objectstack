@@ -11,6 +11,7 @@
  */
 const en = {
   calendarSubscription: {
+    button: 'Subscribe to calendar',
     warning: 'This link is the key: anyone who has it can read these events. Don’t forward it. The link is shown only now. If you lose it, reset it under Account → Calendar subscriptions.',
     exists: 'You already have a link for this view. Reset it to get a new link; the old link stops working at once.',
     create: 'Get my link',

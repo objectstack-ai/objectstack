@@ -3643,9 +3643,6 @@ const en = {
       gridOnly: 'To change the owner of several records at once, switch to a grid view.',
     },
     // objectstack#39920 — a saved calendar view's private subscription link.
-    calendarSubscription: {
-      button: 'Subscribe to calendar',
-    },
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

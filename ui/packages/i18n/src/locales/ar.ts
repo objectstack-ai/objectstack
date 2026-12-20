@@ -3268,9 +3268,6 @@ const ar = {
       gridOnly: 'لتغيير مالك عدة سجلات دفعة واحدة، انتقل إلى عرض الشبكة.',
     },
     // objectstack#39920 — a saved calendar view's private subscription link.
-    calendarSubscription: {
-      button: 'الاشتراك في التقويم',
-    },
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

@@ -2972,9 +2972,6 @@ const de = {
       gridOnly: 'Um den Besitzer mehrerer Datensätze auf einmal zu ändern, wechseln Sie zu einer Rasteransicht.',
     },
     // objectstack#39920 — a saved calendar view's private subscription link.
-    calendarSubscription: {
-      button: 'Kalender abonnieren',
-    },
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

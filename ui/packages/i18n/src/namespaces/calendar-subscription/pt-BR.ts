@@ -11,6 +11,7 @@
  */
 const pt = {
   calendarSubscription: {
+    button: 'Assinar no calendário',
     warning: 'Este link é a chave: quem tiver o link pode ler estes eventos. Não o encaminhe. O link só aparece agora. Se perdê-lo, redefina-o em Conta → Assinaturas de calendário.',
     exists: 'Você já tem um link para esta visualização. Redefina-o para obter um novo; o antigo para de funcionar na hora.',
     create: 'Obter meu link',

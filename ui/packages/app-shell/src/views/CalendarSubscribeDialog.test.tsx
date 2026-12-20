@@ -28,15 +28,16 @@ afterEach(() => {
   fetchMock.mockReset();
 });
 
-function openDialog() {
+/** The button draws once its lazy catalogue is resident, then opens the dialog. */
+async function openDialog() {
   render(<CalendarSubscribeButton objectName="task" viewId="task.due" viewLabel="Due tasks" />);
-  fireEvent.click(screen.getByTestId('calendar-subscribe-button'));
+  fireEvent.click(await screen.findByTestId('calendar-subscribe-button'));
 }
 
 describe('CalendarSubscribeButton', () => {
   it('makes the link and shows it with the warning and the three apps', async () => {
     fetchMock.mockResolvedValueOnce(json(201, { success: true, data: { id: 'f1', url: FEED } }));
-    openDialog();
+    await openDialog();
     expect(screen.getByTestId('calendar-subscribe-warning').textContent).toMatch(/anyone who has it can read these events/);
     fireEvent.click(screen.getByTestId('calendar-subscribe-create'));
     expect(await screen.findByText(FEED)).toBeTruthy();
@@ -50,7 +51,7 @@ describe('CalendarSubscribeButton', () => {
     fetchMock
       .mockResolvedValueOnce(json(409, { success: false, error: { code: 'RESOURCE_CONFLICT', message: 'exists', details: { id: 'f9' } } }))
       .mockResolvedValueOnce(json(200, { success: true, data: { id: 'f9', url: FEED } }));
-    openDialog();
+    await openDialog();
     fireEvent.click(screen.getByTestId('calendar-subscribe-create'));
     expect(await screen.findByTestId('calendar-subscribe-exists')).toBeTruthy();
     fireEvent.click(screen.getByTestId('calendar-subscribe-reset'));
@@ -60,7 +61,7 @@ describe('CalendarSubscribeButton', () => {
 
   it('draws a refusal in the server\'s words and shows no link', async () => {
     fetchMock.mockResolvedValueOnce(json(403, { success: false, error: { code: 'PERMISSION_DENIED', message: 'Calendar subscriptions are switched off for this organization.' } }));
-    openDialog();
+    await openDialog();
     fireEvent.click(screen.getByTestId('calendar-subscribe-create'));
     expect((await screen.findByTestId('calendar-subscribe-refused')).textContent).toMatch(/switched off/);
     expect(screen.queryByTestId('calendar-subscribe-apps')).toBeNull();

@@ -10,21 +10,22 @@
  * PARTIAL pack per platform locale table tag — `./<tag>.ts`, each the same
  * shape as `../../locales/<tag>.ts` with only the `calendarSubscription` group
  * in it (`./zh-Hant.ts` generated from `./zh-Hans.ts` by `gen:zh-hant`) —
- * fetched when the dialog opens and deep-merged into the page's i18next
- * instance. The call sites ask `t('calendarSubscription.…')` of the default
- * `translation` namespace, and the keys are there by the time
- * `CalendarSubscribeDialog` (`@object-ui/app-shell`) renders past its
+ * fetched when a calendar view shows its subscribe button and deep-merged
+ * into the page's i18next instance. The call sites ask
+ * `t('calendarSubscription.…')` of the default `translation` namespace, and the
+ * keys are there by the time `CalendarSubscribeButton` and
+ * `CalendarSubscribeDialog` (`@object-ui/app-shell`) render past their
  * namespace frame.
  *
  * ## Why it is lazy
  *
  * `locales/en.ts` is the console's one EAGER catalogue, held under a ceiling
- * by `ui/scripts/check-eager-closure-budget.mjs` (`i18n-locale-en`). The
- * dialog opens on a click, so its strings are paid by the member who opens
- * it, in the language they read, and never on every page load. The view-bar
- * button's own label (`console.calendarSubscription.button`) is drawn on
- * every calendar view and stays in the packs. ⛔ A key a surface other than
- * the dialog reads belongs in the packs, not here.
+ * by `ui/scripts/check-eager-closure-budget.mjs` (`i18n-locale-en`). These
+ * strings are paid on a calendar view only, in the language the member reads,
+ * and never on every page load. The view-bar button's label
+ * (`calendarSubscription.button`) is here too: the button draws once the
+ * catalogue is resident. ⛔ A key a surface other than the calendar view's
+ * subscribe button and its dialog reads belongs in the packs, not here.
  *
  * ## Residency
  *

@@ -3044,9 +3044,6 @@ const fr = {
       gridOnly: 'Pour changer le propriétaire de plusieurs enregistrements à la fois, passez à une vue en grille.',
     },
     // objectstack#39920 — a saved calendar view's private subscription link.
-    calendarSubscription: {
-      button: 'S’abonner au calendrier',
-    },
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

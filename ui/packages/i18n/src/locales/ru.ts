@@ -3126,9 +3126,6 @@ const ru = {
       gridOnly: 'Чтобы сменить владельца сразу нескольких записей, переключитесь на табличное представление.',
     },
     // objectstack#39920 — a saved calendar view's private subscription link.
-    calendarSubscription: {
-      button: 'Подписаться в календаре',
-    },
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

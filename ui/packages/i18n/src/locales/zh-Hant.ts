@@ -3131,9 +3131,6 @@ const zhHant = {
       gridOnly: '如需一次更改多條記錄的負責人，請切換到表格檢視。',
     },
     // objectstack#39920 — a saved calendar view's private subscription link.
-    calendarSubscription: {
-      button: '訂閱到日曆',
-    },
     objectView: {
       // objectui#13330 — Setup → Users on a managed environment.
       managedUsers: {

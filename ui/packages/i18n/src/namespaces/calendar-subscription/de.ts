@@ -11,6 +11,7 @@
  */
 const de = {
   calendarSubscription: {
+    button: 'Kalender abonnieren',
     warning: 'Dieser Link ist der Schlüssel: Wer ihn hat, kann diese Termine lesen. Leiten Sie ihn nicht weiter. Der Link wird nur jetzt angezeigt. Wenn Sie ihn verlieren, setzen Sie ihn unter Konto → Kalenderabonnements zurück.',
     exists: 'Sie haben für diese Ansicht bereits einen Link. Setzen Sie ihn zurück, um einen neuen zu erhalten; der alte funktioniert sofort nicht mehr.',
     create: 'Meinen Link abrufen',

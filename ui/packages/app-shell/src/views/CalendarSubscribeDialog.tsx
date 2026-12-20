@@ -54,11 +54,17 @@ export interface CalendarSubscribeButtonProps {
   viewLabel: string;
 }
 
-/** The view bar's button; it owns the dialog. */
+/**
+ * The view bar's button; it owns the dialog. Its label lives in the lazy
+ * `calendarSubscription` namespace, so the button draws once that catalogue is
+ * resident in the page's language, and not at all where it cannot load.
+ */
 export function CalendarSubscribeButton({ objectName, viewId, viewLabel }: CalendarSubscribeButtonProps) {
   const { t } = useObjectTranslation();
+  const namespace = useCalendarSubscriptionNamespace();
   const [open, setOpen] = useState(false);
-  const label = t('console.calendarSubscription.button', { defaultValue: 'Subscribe to calendar' });
+  if (namespace.status !== 'ready') return null;
+  const label = t('calendarSubscription.button', { defaultValue: 'Subscribe to calendar' });
   return (
     <>
       <Button
@@ -95,8 +101,7 @@ export function CalendarSubscribeDialog({
 }: CalendarSubscribeButtonProps & { onClose: () => void }) {
   const { t } = useObjectTranslation();
   // The namespace frame: no `calendarSubscription.*` key is read before its
-  // catalogue is resident in the page's language (the view-bar button's own
-  // label stays in the packs).
+  // catalogue is resident in the page's language.
   const namespace = useCalendarSubscriptionNamespace();
   const [step, setStep] = useState<Step>({ kind: 'idle' });
   const authFetch = useMemo(
@@ -144,7 +149,7 @@ export function CalendarSubscribeDialog({
     <Dialog open onOpenChange={(next) => { if (!next && !working) onClose(); }}>
       <DialogContent className="max-w-lg" data-testid="calendar-subscribe-dialog">
         <DialogHeader>
-          <DialogTitle>{t('console.calendarSubscription.button', { defaultValue: 'Subscribe to calendar' })}</DialogTitle>
+          <DialogTitle>{t('calendarSubscription.button', { defaultValue: 'Subscribe to calendar' })}</DialogTitle>
           {/* The view the link subscribes to, by its own label. */}
           <DialogDescription>{viewLabel}</DialogDescription>
         </DialogHeader>

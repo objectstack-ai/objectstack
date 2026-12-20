@@ -11,6 +11,7 @@
  */
 const es = {
   calendarSubscription: {
+    button: 'Suscribirse al calendario',
     warning: 'Este enlace es la llave: quien lo tenga puede leer estos eventos. No lo reenvíes. El enlace solo se muestra ahora. Si lo pierdes, restablécelo en Cuenta → Suscripciones de calendario.',
     exists: 'Ya tienes un enlace para esta vista. Restablécelo para obtener uno nuevo; el anterior deja de funcionar al instante.',
     create: 'Obtener mi enlace',
