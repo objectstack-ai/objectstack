@@ -37,6 +37,7 @@ It lands by the maintainer's hand-merge of the PR cut from #30881.
 · **Amended by note** (2026-12-16, card [#41584](https://github.com/objectstack-ai/objectstack/issues/41584), on the maintainer's phase-1 console acceptance, recorded in hand-over comment [`7765975662`](https://github.com/objectstack-ai/objectstack/issues/34584#issuecomment-7765975662) on [#34584](https://github.com/objectstack-ai/objectstack/issues/34584), verbatim: 「对所有人都收掉」): the old Permission Set Grants entry and its page are retired from Setup for everyone, which overrides [D7](#d7)'s placement of the two assignment pages in the scope of `setup.access`; the note of this date under D7 says what is retired, what replaces it and what stays as written. It is an add-only note: no sentence of this record is rewritten. The note describes the navigation PR [#41659](https://github.com/objectstack-ai/objectstack/pull/41659) ships and lands after it. It lands by the hand-merge or authorized approval of the PR that carries it, Part of #41584.
 · **Superseded in part by [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md)** (2026-12-17, card [#41793](https://github.com/objectstack-ai/objectstack/issues/41793), maintainer, verbatim: 「对于客户安装的软件包，其中的对象权限客户应该有完全的控制全」 and 「包括岗位和权限集的自定义」): [D6](#d6)'s second rule no longer means that an installed app's permission sets and positions cannot be customized. They are adjusted in place, under their own names, through a difference item of the app's paired `.custom` package; what the rule refuses, a same-name whole item of `permission`, `position` or `capability`, stands. [D10](#d10)'s object extension gains one key that reaches access, `sharingModel`, written by the pair alone. The notes of this date under D6 and D10 say what is superseded and what stays, and "Which types" in [D2](#d2) points at the D6 note; no sentence of this record is rewritten. It lands by the maintainer's merge of the PR cut from #41793.
 · **Amended by note** (2026-12-19, card [#41899](https://github.com/objectstack-ai/objectstack/issues/41899), on the maintainer's words of 2026-12-18 on the agent page's screenshots of PR [#41779](https://github.com/objectstack-ai/objectstack/pull/41779), verbatim as that card records them: 「截图同意，但是我的问题是这个预览本身有价值吗」 and 「试运行等也应该拆到顶部tab吧，这里的设计预览很奇怪」, and on the maintainer's ruling of 2026-12-20 on the mockup, verbatim as card comment 7878152045 records it: 「认可,开关放「详情」顶部」): a type may contribute tabs of its own to the item page, and the agent is the first — a customer agent's test run, runs and background runs become top tabs of its page, and the agent loses its Preview tab and its canvas. The note of this date under [D1](#d1) says what changes and what stays. It is an add-only note: no sentence of this record is rewritten. It lands by the hand-merge or authorized approval of the PR that carries it, Part of #41899, ahead of the code PR.
+· **Amended by note** (2026-12-20, card [#41414](https://github.com/objectstack-ai/objectstack/issues/41414), PR [#42340](https://github.com/objectstack-ai/objectstack/pull/42340), on the seat's ruling in claim amendment 1, record [`7882584918`](https://github.com/objectstack-ai/objectstack/issues/41414#issuecomment-7882584918) on that card): the pair's `relatedLists` has one exception to "Nothing is merged entry by entry" in [D10](#d10)'s note of 2026-11-24. An entry that shows a list and authors no `label` keeps the `label` of the replaced entry of that exact list, and nothing else of it, so the title that protocol 19.1 moves from a relationship field onto the owner's entry is not lost under a paired arrangement. The note of this date under [D10](#d10) states the exception and its bounds; a pointer to it is added in the 2026-11-24 note, and no sentence of this record is otherwise rewritten. It lands by the hand-merge or authorized approval of PR #42340, Part of #41414.
 **Decided by**: the maintainer, 2026-10-30, in the desktop session that re-planned the epic, verbatim and
 untranslated as epic #28236 records them — the direction 「方向定为包级覆盖：代码和 Studio 用同一机制，定制都进 .custom。」; the suffix 「同意 后缀改成 .custom」; the eight questions 「等我拍板的 8 个问题，全部同意」; the extension
 fields 「扩展字段用 __c 后缀，只有 .custom 包能用。」; the item toolbar 「同意新增 2h「Studio 项工具栏」并放在 2a 之前」;
@@ -1118,7 +1119,8 @@ second rule above has it.
 > 「软件包字段、子表自定义分三种，原始软件包，继承软件包和环境管理员覆盖，继承软件包 我记得已经有一套标准，只能申明插入位置，原始软件包、环境管理员
 > 应该可以申明完整的配置」. The pair's object extension may declare `fieldGroups` and `relatedLists`, in the shape an
 > object declares them in. Each key it writes replaces, whole, the result of the base's arrangement and every
-> extension's placements; a key it does not write keeps that result. Nothing is merged entry by entry. A field no
+> extension's placements; a key it does not write keeps that result. Nothing is merged entry by entry (one exception,
+> a shown tab's `label` in `relatedLists`: the note of 2026-12-20 below). A field no
 > group lists still shows, after the last group. A tab no entry names still shows, after the listed ones: only
 > `{ list, hidden: true }` hides it. The registry fold applies the pair's keys last, after the placements
 > (`packages/objectql/src/registry-custom-arrangement.ts#applyCustomArrangement`).
@@ -1181,6 +1183,38 @@ second rule above has it.
 > the display-property whitelist stand as written: the whitelist's "no permission" speaks of what a patch of a
 > base field may alter, and the new key is the object's, not a field's. The key is declared here and exists from
 > the card that enforces it (#41794), not before.
+
+> **Note (2026-12-20, card [#41414](https://github.com/objectstack-ai/objectstack/issues/41414), PR
+> [#42340](https://github.com/objectstack-ai/objectstack/pull/42340); the seat's ruling in claim amendment 1, record
+> [`7882584918`](https://github.com/objectstack-ai/objectstack/issues/41414#issuecomment-7882584918)).** The note of
+> 2026-11-24 on [#36498](https://github.com/objectstack-ai/objectstack/issues/36498) says of the pair's arrangement
+> keys, "Nothing is merged entry by entry." For `relatedLists` that sentence has one exception, and it carries one
+> field, `label`. An entry of the pair's `relatedLists` that shows a list (it is not `{ list, hidden: true }`) and
+> authors no `label` of its own keeps the `label` of the entry that the base's arrangement and the extensions'
+> placements gave for the same `list` name: the owner's entry, or a placement spliced into the owner's list. Nothing
+> else of that entry is carried: its `columns` and every other key are replaced whole, as the 2026-11-24 note says.
+>
+> The reason is protocol 19.1. `@objectstack/spec` 19.1.0 retires a relationship field's `relatedListTitle`, and the
+> conversion `field-title-keys-to-parent`
+> (`packages/spec/src/conversions/entries/19/field-title-keys-to-parent.ts#fieldTitleKeysToParent`) moves that title
+> onto the owner's `relatedLists` entry `{ list, label }`. Before 19.1 a paired arrangement still showed the title,
+> because the page read it from the child's field. After the move, a bare `child` or a `{ list: 'child' }` with no
+> `label` in the pair's arrangement replaced the owner's entry, and the title was lost; the contract review of PR
+> #42340 found it (finding S1). The bounds:
+>
+> - The match is by the exact `list` name. A bare child name over an owner entry `child.field` carries nothing:
+>   the title's translation key is `_relatedLists.<list>`, keyed by the owner's literal `list`, and the served name
+>   would differ.
+> - A hidden entry carries nothing.
+> - A `label` the pair's entry authors always wins.
+>
+> The exception also widens what an owner `label` authored before 19.1 does: a bare arrangement entry used to drop
+> it, and now keeps it. The registry fold applies it
+> (`packages/objectql/src/registry-custom-arrangement.ts#applyCustomArrangement`), and the lint fold that decides
+> which `_relatedLists.<list>.label` keys a translation may address mirrors it
+> (`packages/lint/src/related-list-titles.ts#foldRelatedListExtensions`). The
+> 2026-11-24 note is left as written apart from a pointer to this note; read its "Nothing is merged entry by entry"
+> with this note.
 
 ### D11 — Migration, then closure: package-less overlay rows become declared overrides, the package-less write closes, and the stopgaps retire {#d11}
 

@@ -652,11 +652,28 @@ describe('ADR-0130 D4 — a residual picklist that no object field names', () =>
     expect((refusal as Error).message).toContain(`Picklist 'acme_status' is declared on the top level of stack '${RELEASE_ID}'`);
   };
 
-  it('refuses one that only a top-level `objectExtensions` entry names — no door registers that entry in a composed stack', async () => {
-    isTopLevelOnlyRefusal(await refusalOf(boot(registering('app', [residualStack(noteObj(), {
+  it('CONTROL: one a residual `objectExtensions` entry names boots — the entry is skipped with a warning naming the list, list unregistered', async () => {
+    const { kernel, recorder } = await boot(registering('app', [residualStack(noteObj(), {
       picklists: [statusList()],
       objectExtensions: [{ extend: 'acme_case', fields: statusField }],
-    })]))));
+    })]));
+    const ql = engineOf(kernel);
+    expect(kernel.getState()).toBe('running');
+    expect(ql.registry.resolvePicklistOptions('acme_status')).toBeUndefined();
+    const skipped = recorder.warnings.filter((w) => w.includes('top-level object extension(s)'));
+    expect(skipped).toHaveLength(1);
+    expect(skipped[0]).toContain("names picklist 'acme_status', which no package body declares");
+  });
+
+  it('CONTROL: a second residual list that residual `objectExtensions` entry does not name is still refused', async () => {
+    const refusal = await refusalOf(boot(registering('app', [residualStack(noteObj(), {
+      picklists: [statusList(), unusedList()],
+      objectExtensions: [{ extend: 'acme_case', fields: statusField }],
+    })])));
+    expect(refusal).toMatchObject({ code: 'INVALID_METADATA', status: 422 });
+    const message = (refusal as Error).message;
+    expect(message).toContain(`Picklist 'acme_unused' is declared on the top level of stack '${RELEASE_ID}'`);
+    expect(message).not.toContain("'acme_status'");
   });
 
   it('refuses one that only a top-level copy of a body-declared object names, its fields diverging from the body\'s', async () => {

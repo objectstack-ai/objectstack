@@ -2,7 +2,7 @@
   "card": "travel_expense",
   "cardSha256": "a6ae8aa6b99587408fe141c0cf0a0e9142c93fb243a811dfafb70469fe225ac9",
   "build": "travel_expense.json",
-  "sha256": "7031494616510b0e782dc214a05bd52712c5aea4672293156703ca919fbf3853",
+  "sha256": "648302e313166837e922da9df4390e7cb8b0184382e181da83cbd630f4f107ef",
   "runner": "ec227fc7",
   "packages": "published 18.6.0",
   "built": "2026-11-18",
@@ -54,6 +54,13 @@
       "from": "dba81bc64c769fba994eead99029c553269ce2c262ecd52f6d03483b652faef9",
       "what": "`inlineEdit: \"grid\"` moved off the `demotravel_claim_line.claim` relationship onto the master's `lines` field group, the group that places the child. Nothing else changed: the FK keeps its `inlineTitle`.",
       "why": "@objectstack/spec 19.1.0 retires the FK's `inlineEdit` (the parse refuses it): the form factor of a placed child is the placement's, written on the placing field group. The edit is the one the ADR-0087 conversion `field-inline-grid-keys-to-placing-group` makes. No Build check reads the form factor: the master-detail inline check reads the placement, which is unchanged."
+    },
+    {
+      "on": "2026-12-20",
+      "card": "objectstack-ai/objectstack#41414",
+      "from": "7031494616510b0e782dc214a05bd52712c5aea4672293156703ca919fbf3853",
+      "what": "`relatedListTitle: \"Approval Steps\"` deleted off `demotravel_approval_step.claim` and `inlineTitle: \"Expense Lines\"` off `demotravel_claim_line.claim`. The claim's `lines` group, which places the lines and holds no other field, is already labelled \"Expense Lines\"; the claim's bare `relatedLists` entry `demotravel_approval_step` keeps the title \"Approval Steps\", the child's plural label, so neither heading changes.",
+      "why": "@objectstack/spec 19.1.0 retires the FK's `relatedListTitle` and `inlineTitle` (the parse refuses both): a related list's title is the parent's `relatedLists` entry `label`, and a placed table's heading is its placing group's label. The ADR-0087 conversion `field-title-keys-to-parent` writes `{ list, label: \"Approval Steps\" }` for the bare entry; the label equals the child's plural label, which a bare entry already shows, so the build keeps the bare name. No Build check reads either heading."
     }
   ],
   "scored": {

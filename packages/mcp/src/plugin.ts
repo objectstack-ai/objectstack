@@ -986,7 +986,13 @@ export class MCPServerPlugin implements Plugin {
       // localized through the wrapper the stdio bridge's `list_objects` /
       // `describe_object` read (`servedLocaleObjectView`), with the same i18n
       // service, so a resource and a tool answer one object with one label.
-      const objectView = stdioObjectView({ metadataService, protocol: protocolReads });
+      // [#37904] …less a disabled package's objects on a host with no merged
+      // read, asked of the engine registry at each use, as the data gate asks.
+      const objectView = stdioObjectView({
+        metadataService,
+        protocol: protocolReads,
+        isObjectPackageDisabled: (object) => engineObjectPackageDisabled(optionalService('objectql'))(object),
+      });
       setRuntimeObjectView(
         this.runtime,
         servedLocaleObjectView(

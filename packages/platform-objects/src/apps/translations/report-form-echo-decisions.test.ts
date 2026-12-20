@@ -867,9 +867,10 @@ describe('#19403 round 9 — the population, DERIVED from `reportForm`', () => {
     // `report.sections.*` is written into #19403's body as a population NOTHING
     // covers — 「承接者:无」. This walk covers it, and the count is asserted so
     // a walk that quietly stopped at `fields` would go red.
-    expect(PANEL_LEAVES.length).toBe(63);
+    // 64 since #41758: the blocks repeater's runtimeFilter row carries help.
+    expect(PANEL_LEAVES.length).toBe(64);
     expect(PANEL_LEAVES.filter((l) => l.kind === 'section').length).toBe(10);
-    expect(PANEL_LEAVES.filter((l) => l.kind === 'field').length).toBe(53);
+    expect(PANEL_LEAVES.filter((l) => l.kind === 'field').length).toBe(54);
     expect(
       PANEL_LEAVES.some((l) => l.kind === 'section' && l.path === 'dataset_binding' && l.prop === 'description'),
       'the section description this round decides is not in the population',
@@ -919,7 +920,9 @@ describe('#19403 round 9 — the population, DERIVED from `reportForm`', () => {
     // 40 since the measures repeater offers `polarity`.
     // 48 since both repeaters offer `synonyms` and `description` (ADR-0149 D1):
     // four row properties, each a label and a help text.
-    expect(DATASET_LEAVES.length).toBe(48);
+    // 55 since #41758: seven repeater row inputs carry help (dateGranularity,
+    // nullLabel, filter, format, polarity, derived, duration).
+    expect(DATASET_LEAVES.length).toBe(55);
     const datasetEchoes = DATASET_LEAVES.filter((l) =>
       TRANSLATED_LOCALES.some(([, forms]) => forms.dataset?.[l.kind === 'section' ? 'sections' : 'fields']?.[l.path]?.[l.prop] === l.en),
     );
@@ -931,13 +934,13 @@ describe('#19403 round 9 — the population, DERIVED from `reportForm`', () => {
     );
   });
 
-  it('⭐ DARK, INWARD — 57 of this population\'s own 63 leaves come back NON-ECHOING', () => {
+  it('⭐ DARK, INWARD — 58 of this population\'s own 64 leaves come back NON-ECHOING', () => {
     // A hand-list of six echoes can only ever produce positives. This derivation
-    // produces 57 negatives from the same predicate in the same run, including
+    // produces 58 negatives from the same predicate in the same run, including
     // the twin `blocks.runtimeFilter` the runtimeFilter row is copied from.
     const decided = new Set(DECISIONS.map(idOf));
     const negatives = PANEL_LEAVES.filter((l) => !decided.has(idOf(l)));
-    expect(negatives.length).toBe(57);
+    expect(negatives.length).toBe(58);
     for (const leaf of negatives) {
       for (const [locale, forms] of TRANSLATED_LOCALES) {
         expect(catalogLeaf(forms, leaf), `${locale} ${idOf(leaf)} is an echo, not a control`).not.toBe(leaf.en);

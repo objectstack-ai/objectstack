@@ -226,3 +226,25 @@ describe('`ref-multi:skill` — the agent form offers only the skills its runs c
     expect(onChange).toHaveBeenLastCalledWith({ skills: ['triage'] });
   });
 });
+
+describe('the two-holders hint is true for an agent in no app as well (objectstack#42116)', () => {
+  const NO_APP = agentSkillCatalogOf(rule, ROWS, MANIFESTS, undefined);
+
+  it('measured: an agent in no app can be refused as two holders, never as outside its app', () => {
+    expect(NO_APP.refused.get('dup')).toBe('ambiguous-in-closure');
+    expect([...NO_APP.refused.values()]).not.toContain('outside-closure');
+  });
+
+  it('its hint names the reach of both kinds of agent, not "this app" alone, in en and zh', () => {
+    renderRow({ conditionScope: 'none', agentSkills: loaded(NO_APP) }, ['dup']);
+    const hint = t('engine.form.skillRefusedHint.ambiguous-in-closure', 'en-US');
+    expect(within(screen.getByTestId('ref-multi-skill-hints')).getByRole('listitem').textContent).toBe(
+      tFormat('engine.form.skillFlagged', 'en-US', { skill: 'dup', hint }),
+    );
+    expect(hint).not.toMatch(/this app's reach/);
+    expect(hint).toMatch(/for an agent in no app, this environment/);
+    const zh = t('engine.form.skillRefusedHint.ambiguous-in-closure', 'zh-CN');
+    expect(zh).not.toContain('本应用能用的范围');
+    expect(zh).toContain('不属于任何应用的智能体，则是本环境');
+  });
+});

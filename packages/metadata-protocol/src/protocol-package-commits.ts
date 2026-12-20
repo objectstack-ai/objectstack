@@ -109,6 +109,7 @@ import { refuseAmbiguousExtensionRollback } from './protocol-extension-rollback-
 import { claimUnmanagedImportBase } from './unmanaged-import-base-claim.js';
 import { objectDefaultVisibilityAppDefault, objectDefaultVisibilityChange, objectDefaultVisibilityChangeRefusal } from './protocol-object-default-visibility-judge.js';
 import { permissionSetAdjustmentChanges, permissionSetAdjustmentDoorRefusalError } from './protocol-permission-set-adjustment-judge.js';
+import { positionAdjustmentChanges, positionAdjustmentDoorRefusalError } from './protocol-position-adjustment-judge.js';
 
 /**
  * [#30319] The grant keys of a stored permission set's `objects` map: what a
@@ -1605,6 +1606,14 @@ export class ProtocolPackageCommitsFacet {
                     // Setup door writes: refused the same way.
                     if (current && singularPlanType(it) === 'permission_extension' && permissionSetAdjustmentChanges(undefined, current.body)) {
                         const refusal = permissionSetAdjustmentDoorRefusalError('revert', it.name, commitPackageId);
+                        failed.push({ type: it.type, name: it.name, error: refusal.message, code: refusal.code });
+                        continue;
+                    }
+                    // [ADR-0168 D3.2] …and so is removing a position
+                    // extension's row: only the Setup door writes an app
+                    // position's adjustment.
+                    if (current && singularPlanType(it) === 'position_extension' && positionAdjustmentChanges(undefined, current.body)) {
+                        const refusal = positionAdjustmentDoorRefusalError('revert', it.name, commitPackageId);
                         failed.push({ type: it.type, name: it.name, error: refusal.message, code: refusal.code });
                         continue;
                     }

@@ -477,6 +477,66 @@ function assertWhereMemberIsFieldName(cube: Cube, member: string): void {
   throw err;
 }
 
+/**
+ * What a field gate's refusal may add when a DISABLED package withholds the
+ * field it names ({@link AnalyticsServiceConfig.getWithheldExtensionFields}):
+ * a sentence naming the package and the re-enable that restores the read, in
+ * place of the typo sentence. It lists no fields and asks for no spelling fix:
+ * the field is real, stored and still named on purpose, so an edit "fixing" it
+ * would delete what re-enabling the package is meant to bring back.
+ *
+ * The gate throws its own typo refusal with this carried beside it, never in
+ * it ({@link carryWithheldDisclosure}), because the gate is synchronous and
+ * cannot ask who the caller is. The public door that runs the gates swaps the
+ * sentence in only for a caller admitted both to the object that owns the
+ * field and to that withheld field, the two answers the object schema keeps a
+ * `_withheldFields` entry by ({@link AnalyticsService.discloseWithheldField});
+ * every other caller keeps the typo sentence, which is the answer a field that
+ * does not exist gets, so it is not told the field exists.
+ */
+interface WithheldFieldDisclosure {
+  readonly object: string;
+  readonly field: string;
+  readonly message: string;
+}
+
+/** Where a refusal carries its {@link WithheldFieldDisclosure}: a symbol, non-enumerable, so no envelope copy or JSON body serves it. */
+const WITHHELD_FIELD_DISCLOSURE = Symbol('withheldFieldDisclosure');
+
+/**
+ * The {@link WithheldFieldDisclosure} for `field` of `object`, or `undefined`
+ * when no disabled package adds it, when no reading is wired, or when the
+ * reading throws (the refusal then keeps its typo sentence and its envelope).
+ */
+function withheldFieldDisclosure(
+  withheld: AnalyticsServiceConfig['getWithheldExtensionFields'],
+  subject: string,
+  field: string,
+  object: string,
+): WithheldFieldDisclosure | undefined {
+  let packageId: unknown;
+  try {
+    packageId = withheld?.(object)?.[field]?.packageId;
+  } catch {
+    return undefined;
+  }
+  if (typeof packageId !== 'string' || packageId === '') return undefined;
+  return {
+    object,
+    field,
+    message:
+      `${subject} field '${field}', which package '${packageId}' adds to object '${object}'. ` +
+      `That package is disabled, so the field is withheld and cannot be read. ` +
+      `Re-enabling package '${packageId}' restores it; nothing that names the field needs an edit.`,
+  };
+}
+
+/** `err`, carrying `disclosure` for the door to judge (see {@link WithheldFieldDisclosure}). */
+function carryWithheldDisclosure<E extends Error>(err: E, disclosure: WithheldFieldDisclosure | undefined): E {
+  if (disclosure) Object.defineProperty(err, WITHHELD_FIELD_DISCLOSURE, { value: disclosure, configurable: true, enumerable: false, writable: false });
+  return err;
+}
+
 /** [#20917] A dotted identifier path: relationship hops, then one column — `NativeSQLStrategy`'s own test. */
 const IDENTIFIER_PATH = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$/;
 
@@ -1274,6 +1334,43 @@ export interface AnalyticsServiceConfig {
    */
   isObjectPackageDisabled?: ObjectPackageDisabledProbe;
   /**
+   * The fields a DISABLED package's `extend` contribution adds to
+   * `objectName`, each with the package that adds it — the registry's
+   * `getWithheldExtensionFields`. A disable withholds those fields from the
+   * served object ({@link getObjectFieldNames} no longer lists them) while the
+   * datasets, cubes and tiles over them keep naming them on purpose:
+   * re-enabling the package serves the field again with no edit.
+   *
+   * Consulted only once a field gate has already refused a member whose field
+   * the served object lacks, to say WHY: the refusal stays `INVALID_FIELD` /
+   * 400 (the data door's answer for the same field; `DATASET_INVALID` / 400
+   * for a dataset `include` that walks such a relationship field), and, for a
+   * caller admitted to the object ({@link admitObjectRead}) and to that field
+   * ({@link getMetadataReadableWithheldFields}), its sentence names the
+   * disabled package and the re-enable that restores the read instead of
+   * calling a real field a typo. Absent, answering no entry
+   * for the field, or throwing, the refusal keeps its typo sentence. The
+   * production bridge in `plugin.ts` wires it from the data engine's registry.
+   */
+  getWithheldExtensionFields?: (objectName: string) => Readonly<Record<string, { packageId: string }>> | undefined;
+  /**
+   * Which of the fields a disabled package withholds from `objectName` may be
+   * DISCLOSED to the caller — the security service's
+   * `getMetadataReadableWithheldFields`, one of the two answers the
+   * object-schema projection keeps a `_withheldFields` entry by. The other is
+   * the caller's read admission to the object, which the service asks of
+   * {@link admitObjectRead}. The refusal sentence that names the package
+   * ({@link getWithheldExtensionFields}) tells its caller the field exists, so
+   * it is served only to a caller this answer names the field for AND whom
+   * `admitObjectRead` admits to the object that owns it. Fails CLOSED, as that
+   * projection does: either member absent, `undefined`, an answer without the
+   * field, an object admission that is not `true`, or a throw from either, and
+   * the caller gets the typo sentence, the answer a field that does not exist
+   * gets. MAY be async. The production bridge in `plugin.ts` wires both from
+   * the `security` service.
+   */
+  getMetadataReadableWithheldFields?: (objectName: string, context?: ExecutionContext) => Promise<readonly string[] | undefined> | readonly string[] | undefined;
+  /**
    * ADR-0021 — optional object-graph resolver used when compiling datasets:
    * `(baseObject, relationshipName) => relatedObjectName | undefined`. When
    * provided, `queryDataset` validates that every declared `include` exists.
@@ -1739,6 +1836,10 @@ export class AnalyticsService implements IAnalyticsService {
   private readonly objectDeclarationProvider?: ObjectDeclarationProvider;
   /** [#35525] The registry's disabled-package predicate (`api-exposure-door.ts`). */
   private readonly isObjectPackageDisabled?: ObjectPackageDisabledProbe;
+  /** The registry's withheld-extension-field reading, for the field gates' disabled-package sentence. */
+  private readonly getWithheldExtensionFields?: AnalyticsServiceConfig['getWithheldExtensionFields'];
+  /** The security service's admission of a withheld field's disclosure, for the same sentence. */
+  private readonly metadataReadableWithheldFields?: AnalyticsServiceConfig['getMetadataReadableWithheldFields'];
   /** One-shot flag for the no-declaration-probe stand-down warning. */
   private warnedNoObjectDeclaration = false;
   /** Names {@link reportDatasetCatalogDefect} already reported (once each). */
@@ -1801,6 +1902,8 @@ export class AnalyticsService implements IAnalyticsService {
     this.draftRowsResolver = config.draftRowsResolver;
     this.isRegisteredObject = config.isRegisteredObject;
     this.getObjectFieldNames = config.getObjectFieldNames;
+    this.getWithheldExtensionFields = config.getWithheldExtensionFields;
+    this.metadataReadableWithheldFields = config.getMetadataReadableWithheldFields;
     this.objectDeclarationProvider = config.getObjectDeclaration;
     // [#22661] A label pass reads a SECOND object — the target a reference-class
     // dimension points at — so the configured resolver is taken through the
@@ -2800,9 +2903,60 @@ export class AnalyticsService implements IAnalyticsService {
     };
     const plan = planQueryReadWindow(read, resolveQueryReadLimits(), this.logger);
     const windowed = plan.limit !== queryInput?.limit ? { ...queryInput, limit: plan.limit } : queryInput;
-    const result = await this.queryIn(this.requestScope(), windowed, context);
+    const result = await this.queryIn(this.requestScope(), windowed, context)
+      .catch((e: unknown) => this.discloseWithheldField(e, context));
     assertQueryReadRows(read, plan, result.rows?.length ?? 0, this.logger);
     return result;
+  }
+
+  /**
+   * Rethrow `error`. When a field gate refused a field a DISABLED package
+   * withholds ({@link WithheldFieldDisclosure}), its sentence becomes the one
+   * naming that package, but only for a caller admitted both to the object
+   * that owns the field ({@link AnalyticsServiceConfig.admitObjectRead}) and
+   * to that withheld field ({@link AnalyticsServiceConfig.getMetadataReadableWithheldFields}),
+   * the two answers main's `_withheldFields` projection keeps an entry by.
+   * Every other caller, and every caller when either answer is absent, is not
+   * an admission or throws, keeps the typo sentence a field that does not
+   * exist gets: it is not told the field exists. The envelope (`code`, `status`, `field`, `object`, `param`, the
+   * member key) is the gate's either way. Asked at each public door that runs
+   * the gates ({@link query}, {@link queryDataset}, {@link generateSql}), so
+   * the gates stay synchronous and the question is asked only on a refusal.
+   */
+  private async discloseWithheldField(error: unknown, context: ExecutionContext | undefined): Promise<never> {
+    const disclosure = error instanceof Error
+      ? (error as Error & { [WITHHELD_FIELD_DISCLOSURE]?: WithheldFieldDisclosure })[WITHHELD_FIELD_DISCLOSURE]
+      : undefined;
+    if (disclosure) {
+      // Judged once, here: taken off before the question is asked, so a caller
+      // further out that catches this refusal and rethrows it through a door
+      // of its own cannot have it judged again, and the verdict served is the
+      // one reached for this door's caller.
+      delete (error as Error & { [WITHHELD_FIELD_DISCLOSURE]?: WithheldFieldDisclosure })[WITHHELD_FIELD_DISCLOSURE];
+      if (await this.withheldFieldDisclosable(disclosure, context)) (error as Error).message = disclosure.message;
+    }
+    throw error;
+  }
+
+  /**
+   * Whether `context` may be told the withheld field `disclosure` names exists:
+   * the two answers `resolveObjectSchemaMaskPosture` (`@objectstack/metadata-core`)
+   * keeps a `_withheldFields` entry by, both asked for the object that owns the
+   * field. The field's withheld readability first, then the object's read
+   * admission, in that order as there. Fails closed on each: a member absent,
+   * an answer that is not an array naming the field or not `true`, a throw.
+   */
+  private async withheldFieldDisclosable(disclosure: WithheldFieldDisclosure, context: ExecutionContext | undefined): Promise<boolean> {
+    const askField = this.metadataReadableWithheldFields;
+    const askObject = this.readAdmissionProvider;
+    if (!askField || !askObject) return false;
+    try {
+      const fields = await askField(disclosure.object, context);
+      if (!Array.isArray(fields) || !fields.includes(disclosure.field)) return false;
+      return (await askObject(disclosure.object, context)) === true;
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -2950,10 +3104,37 @@ export class AnalyticsService implements IAnalyticsService {
    * {@link queryDataset}, which never registers (#20356).
    */
   private compile(dataset: Dataset): CompiledDataset {
+    // An `include` hop over a relationship field a DISABLED package withholds:
+    // the resolver reads the served object, so it answers nothing and the
+    // compiler refuses the dataset `DATASET_INVALID` / 400 as a stale path.
+    // The refusal stands (a query over a withheld field stays refused); the
+    // hop is noted here so it can carry the sentence naming the package, which
+    // the public door serves only to a caller admitted to that field
+    // ({@link discloseWithheldField}).
+    const resolver = this.relationshipResolver;
+    const withheld = this.getWithheldExtensionFields;
+    let withheldHop: WithheldFieldDisclosure | undefined;
+    const resolveHop: RelationshipResolver | undefined = resolver && withheld
+      ? (fromObject, rel) => {
+          const resolved = resolver(fromObject, rel);
+          if (!resolved) withheldHop = withheldFieldDisclosure(withheld, `Dataset '${dataset.name}' includes relationship`, rel, fromObject);
+          return resolved;
+        }
+      : resolver;
+    try {
+      return this.compileWith(dataset, resolveHop);
+    } catch (e) {
+      if (withheldHop && e instanceof Error && (e as { code?: unknown }).code === 'DATASET_INVALID') carryWithheldDisclosure(e, withheldHop);
+      throw e;
+    }
+  }
+
+  /** {@link compile}'s compiler call, over `resolver`. */
+  private compileWith(dataset: Dataset, resolver: RelationshipResolver | undefined): CompiledDataset {
     // #5115 — the datasource/federation probes turn a cross-datasource join
     // from a query-time explosion into a compile-time rejection. Both are
     // optional and tiered "cannot answer, do not block" inside the compiler.
-    return compileDataset(dataset, this.relationshipResolver, {
+    return compileDataset(dataset, resolver, {
       getObjectDatasource: this.getObjectDatasource,
       isExternalObject: this.isExternalObject,
       // [#16737 / #16099] …and the aggregate × field-type compatibility table
@@ -3294,7 +3475,8 @@ export class AnalyticsService implements IAnalyticsService {
     };
     const plan = planQueryReadWindow(read, resolveQueryReadLimits(), this.logger);
     const windowed = plan.limit !== selection?.limit ? { ...selection, limit: plan.limit } : selection;
-    const answer = await this.answerDataset(dataset, windowed, context, options);
+    const answer = await this.answerDataset(dataset, windowed, context, options)
+      .catch((e: unknown) => this.discloseWithheldField(e, context));
     assertQueryReadRows(read, plan, answer.rows?.length ?? 0, this.logger);
     // A copy rather than a write onto `answer`, which may be the very object a
     // strategy returned (the same ownership rule `applySqlEchoPolicy` keeps).
@@ -3391,7 +3573,7 @@ export class AnalyticsService implements IAnalyticsService {
             // [ADR-0021] An undeclared selection dimension no longer reaches
             // this branch (`assertSelectionMembersDeclared` refuses it first);
             // these gates now meet only a declared member over a stale field.
-            this.assertMeasureFields(q, cube, Object.keys(compiled.cube.measures), true);
+            this.assertMeasureFields(q, cube, Object.keys(compiled.cube.measures), true, compiled.durations);
             this.assertDimensionFields(q, cube, Object.keys(compiled.cube.dimensions), true);
             // [#28257] …and the structured-JSON dimension door (#20807): a
             // grouped dimension over a `json` column is refused there, where
@@ -4193,6 +4375,11 @@ export class AnalyticsService implements IAnalyticsService {
    * Generate SQL for a query without executing it (dry-run).
    */
   async generateSql(queryInput: AnalyticsQuery, context?: ExecutionContext): Promise<{ sql: string; params: unknown[] }> {
+    return this.generateSqlIn(queryInput, context).catch((e: unknown) => this.discloseWithheldField(e, context));
+  }
+
+  /** The body of {@link generateSql}; the public method judges a withheld field's refusal sentence. */
+  private async generateSqlIn(queryInput: AnalyticsQuery, context?: ExecutionContext): Promise<{ sql: string; params: unknown[] }> {
     // Same refusal as `queryIn`: no cube named, no statement compiled.
     if (!queryInput.cube) {
       throw cubeNameRequiredError(queryInput.cube);
@@ -4428,7 +4615,7 @@ export class AnalyticsService implements IAnalyticsService {
       // vocabulary. Snapshot the declared list BEFORE registering the augmented
       // cube so the rejection can suggest what the caller could have meant —
       // and so a rejected query leaves the registry as it found it.
-      this.assertMeasureFields(query, augmented, Object.keys(cube.measures), datasetDoor);
+      this.assertMeasureFields(query, augmented, Object.keys(cube.measures), datasetDoor, scope.getCompiledDataset(name)?.durations);
       // [#5520] Dimensions are never augmented (nothing infers one), so the
       // authored/compiled list IS the vocabulary a caller may name — and the one
       // the rejection suggests.
@@ -4450,8 +4637,9 @@ export class AnalyticsService implements IAnalyticsService {
       );
     } else {
       // No inference happened — every measure is declared. Still validate: an
-      // authored cube can declare a measure over a field the object dropped.
-      this.assertMeasureFields(query, cube, Object.keys(cube.measures), datasetDoor);
+      // authored cube can declare a measure over a field the object dropped,
+      // and a dataset a duration over a column it dropped.
+      this.assertMeasureFields(query, cube, Object.keys(cube.measures), datasetDoor, scope.getCompiledDataset(name)?.durations);
       this.assertDimensionFields(query, cube, Object.keys(cube.dimensions), datasetDoor);
       this.assertDimensionsGroupScalarColumns(query, cube);
       this.assertMeasureFieldTypes(query, cube);
@@ -4662,8 +4850,21 @@ export class AnalyticsService implements IAnalyticsService {
    * undeclared one is refused first, as undeclared): the hint about
    * suffix-inferred measures is true of the cube door alone, so on the dataset
    * door the refusal points at the measure's declared field instead.
+   *
+   * A dataset duration measure (`duration: { from, to }`, #25778) is judged
+   * the same way, on each of its two columns: it is declared beside the cube
+   * (`durations`, the compiled dataset's), not in it, so it is resolved
+   * through {@link durationMeasureIn} FIRST, as every other reader of it
+   * resolves it. A column the object does not have is refused with the same
+   * envelope as a measure's `field`, naming the column and the slot.
    */
-  private assertMeasureFields(query: AnalyticsQuery, cube: Cube, declaredMeasures: string[], datasetDoor = false): void {
+  private assertMeasureFields(
+    query: AnalyticsQuery,
+    cube: Cube,
+    declaredMeasures: string[],
+    datasetDoor = false,
+    durations?: Readonly<Record<string, DurationMeasureSpec>>,
+  ): void {
     const probe = this.getObjectFieldNames;
     if (!probe) return;
     const measures = query.measures ?? [];
@@ -4687,6 +4888,22 @@ export class AnalyticsService implements IAnalyticsService {
       return source;
     };
 
+    /**
+     * Every source field a measure reads, each with the duration slot that
+     * names it (none for a cube metric's one column). A duration measure is
+     * resolved first and reads its two columns.
+     */
+    const sourcesOf = (measure: string): Array<{ source: string; slot?: 'from' | 'to' }> => {
+      const duration = durationMeasureIn(durations, measure, cube.name);
+      if (duration) {
+        return (['from', 'to'] as const)
+          .filter((slot) => typeof duration[slot] === 'string' && BARE_IDENTIFIER.test(duration[slot]))
+          .map((slot) => ({ source: duration[slot], slot }));
+      }
+      const source = sourceFieldOf(measure);
+      return source ? [{ source }] : [];
+    };
+
     // Two passes so the rejection can suggest the measures that WOULD have
     // worked. On the auto-inference path `cube.measures` already carries the
     // caller's own bogus spelling (it was inferred from the query moments ago),
@@ -4694,21 +4911,25 @@ export class AnalyticsService implements IAnalyticsService {
     // a valid alternative — the one suggestion guaranteed to be wrong.
     const invalid = new Set<string>();
     for (const measure of measures) {
-      const source = sourceFieldOf(measure);
-      if (source && !known.has(source)) invalid.add(stripPrefix(measure));
+      if (sourcesOf(measure).some(({ source }) => !known.has(source))) invalid.add(stripPrefix(measure));
     }
     if (invalid.size === 0) return;
     const usable = declaredMeasures.filter((m) => !invalid.has(m));
 
     for (const measure of measures) {
-      const source = sourceFieldOf(measure);
-      if (!source || known.has(source)) continue;
+      const unknown = sourcesOf(measure).find(({ source }) => !known.has(source));
+      if (!unknown) continue;
+      const { source, slot } = unknown;
 
+      const reads = slot ? `reads \`duration.${slot}\` field '${source}'` : `aggregates field '${source}'`;
       const err = new Error(
-        `Measure '${measure}' on cube '${cube.name}' aggregates field '${source}', which object ` +
+        `Measure '${measure}' on cube '${cube.name}' ${reads}, which object ` +
           `'${object}' does not have. ` +
           `Valid measures: ${usable.join(', ') || '(none)'}. ` +
-          (datasetDoor
+          (slot
+            ? `The dataset declares this duration over '${source}': point its \`duration.${slot}\` at one of the ` +
+              `object's datetime fields, or remove the measure`
+            : datasetDoor
             ? `The dataset declares this measure over '${source}': point its \`field\` at one of the ` +
               `object's fields, or remove the measure`
             : `Other measures are inferred from the object's OWN fields as ` +
@@ -4722,7 +4943,11 @@ export class AnalyticsService implements IAnalyticsService {
       err.object = object;
       err.param = 'measures';
       err.measure = measure;
-      throw err;
+      // A real field a disabled package withholds is no typo: the door may say which package.
+      const subject = slot
+        ? `Measure '${measure}' on cube '${cube.name}' reads, as its \`duration.${slot}\`,`
+        : `Measure '${measure}' on cube '${cube.name}' aggregates`;
+      throw carryWithheldDisclosure(err, withheldFieldDisclosure(this.getWithheldExtensionFields, subject, source, object));
     }
   }
 
@@ -4845,7 +5070,7 @@ export class AnalyticsService implements IAnalyticsService {
       err.object = object;
       err.param = param;
       err.dimension = member;
-      throw err;
+      throw carryWithheldDisclosure(err, withheldFieldDisclosure(this.getWithheldExtensionFields, `${kind} '${member}' on cube '${cube.name}' ${verb}`, source, object));
     }
   }
 
@@ -4958,7 +5183,12 @@ export class AnalyticsService implements IAnalyticsService {
       ) as Error & { field?: string; object?: string };
       err.field = hop.field;
       err.object = hop.from;
-      throw err;
+      // A relationship field a disabled package withholds is no stale path: the door may say which package.
+      throw carryWithheldDisclosure(err, withheldFieldDisclosure(
+        this.getWithheldExtensionFields,
+        `${RELATIONSHIP_MEMBER_NOUN[found.param]} '${found.member}' on cube '${cube.name}' walks relationship`,
+        hop.field, hop.from,
+      ));
     }
   }
 
@@ -5061,7 +5291,11 @@ export class AnalyticsService implements IAnalyticsService {
       ) as Error & { field?: string; object?: string };
       err.field = field;
       err.object = object;
-      throw err;
+      throw carryWithheldDisclosure(err, withheldFieldDisclosure(
+        this.getWithheldExtensionFields,
+        `${RELATIONSHIP_MEMBER_NOUN[param]} '${member}' on cube '${cube.name}' reads, through relationship path '${segments.slice(0, -1).join('.')}',`,
+        field, object,
+      ));
     }
   }
 
@@ -5243,7 +5477,7 @@ export class AnalyticsService implements IAnalyticsService {
       err.object = object;
       err.param = 'where';
       err.member = member;
-      throw err;
+      throw carryWithheldDisclosure(err, withheldFieldDisclosure(this.getWithheldExtensionFields, `Filter member '${member}' in 'where' on cube '${cube.name}' constrains`, source, object));
     }
   }
 

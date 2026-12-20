@@ -158,10 +158,11 @@ const SITES: ReadonlyArray<Site & {
             + 'slot no longer holds it; it binds to no package and wears the envelope it wore before the refused install',
     },
     {
-        file: 'protocol-leftover-doc-heal.ts', member: 'healLeftoverDocRows', args: '\'doc\', sitting, \'name\'', disposition: 'no',
-        path: '[#40387] the put-back the heal records for a registration run (recordRestoreOnRefusal), run only when a later member of an artifact run is refused after an install announcement took the entry down',
-        why: 'the same package-less doc row entry the hydrator registered in the bare slot, put back as it was, only while the '
-            + 'slot no longer holds it; a doc is no view, and the entry binds to no package',
+        file: 'protocol-leftover-doc-heal.ts', member: 'healLeftoverDocRows', args: 'type, entry, \'name\'', disposition: 'no',
+        path: '[#40387, #40496] the put-back the heal records for a registration run (recordRestoreOnRefusal), run only when a later member of an artifact run is refused after an announcement (install, enable, disable or uninstall) took the entry down',
+        why: 'the same package-less doc row entry (or [#40496] one of a sealed sibling type: app, page, dataset, book, mapping) the '
+            + 'hydrator registered in the bare slot, put back as it was, only while the slot no longer holds it; none is a view, and '
+            + 'the entry binds to no package',
     },
     {
         file: 'protocol-lent-envelope-heal.ts', member: 'healLentEnvelopes',
@@ -177,14 +178,27 @@ const SITES: ReadonlyArray<Site & {
     {
         file: 'protocol-lent-envelope-heal.ts', member: 'layHandedBackExpansions', args: 'row.type, stateTenantAuthorship(item), \'name\'',
         disposition: 'yes, view only: skips a name another package ships',
-        path: '[#41033] the uninstall heal (healLentEnvelopes, from the registry\'s onPackageUninstalled), for a handed-back view container row, just before the row is handed back to hydrateOverlayIntoRegistry, whose reconcile registers the same names again',
+        path: '[#41033] the uninstall heal (healLentEnvelopes, from the registry\'s onPackageUninstalled), for a handed-back view container row, just before the row is handed back to hydrateOverlayIntoRegistry, whose reconcile registers the same names again; '
+            + '[#42032] on the declined arm too (a container row bound to the package that left, under a container name another package ships, the hydrator\'s recordDeclinedViewRow record included)',
         why: 'an expansion of the stored container, as the reconcile expands it, stated tenant-authored, only where the bare '
             + 'entry still wears the uninstalled package\'s envelope; a name another installed package ships is skipped, as '
             + 'the reconcile skips it (the uninstalled package asked as the name\'s own, so the entry it lent is no other '
             + 'package\'s artifact); a name whose slot another lent-envelope record still holds (a view item stored '
             + 'under the list\'s own name) is skipped too, left to that record\'s own hand-back (contract review 7845757790, S2); '
             + 'a record the heal left to another package\'s artifact holds no entry of its own row and does not count '
-            + '(contract review 7848699482, S3)',
+            + '(contract review 7848699482, S3); the host is the hydrator\'s, whose signature names expandRuntimeViewContainer '
+            + '(contract review 7845757790, N1)',
+        viewOnlyBy: 'if (row.canonicalType !== \'view\') return;',
+    },
+    {
+        file: 'protocol-lent-envelope-heal.ts', member: 'layHandedBackExpansions',
+        args: 'row.type, stateTenantAuthorship(withRowBinding(stripDerivedProvenance(sitting), row.options.packageId)), \'name\'',
+        disposition: 'yes, view only: skips a name another package ships',
+        path: '[#42032, contract review 7866670986 M1] the same pre-lay, for each name the handed-back view container row expanded to when its record was made (while the uninstalled package was installed) that its expansion no longer yields',
+        why: 'the entry the row\'s old expansion registered, with no envelope (stripDerivedProvenance), the row\'s own binding '
+            + '(withRowBinding) and tenant-authored, under the same three guards as the row above (the guards are one '
+            + 'closure), so the reconcile\'s walk can retire it; the row never registers there again, as a restart '
+            + 'registers nothing there',
         viewOnlyBy: 'if (row.canonicalType !== \'view\') return;',
     },
     {
@@ -325,10 +339,11 @@ describe('[#22057] every registerItem( in protocol.ts has a recorded disposition
 /**
  * [#41033, zone ruling on 7840130497 (A)] `layHandedBackExpansions` above
  * reads `expandRuntimeViewContainer` off the host the hydrator handed
- * `recordLentEnvelope`, where it is optional: a host without it is loud at
- * the uninstall, never a silent skip of the container's views. That the
- * protocol's own host carries it is pinned through the real protocol in
- * `objectql`'s `package-uninstall-lent-envelope-heal.test.ts`.
+ * `recordLentEnvelope`. [#42032, contract review 7845757790 N1] The member is
+ * required there, and the hydrator's own signature names it, so a host
+ * without it no longer compiles and the warning it was loud with is gone.
+ * That the protocol's own host carries it is pinned through the real protocol
+ * in `objectql`'s `package-uninstall-lent-envelope-heal.test.ts`.
  */
 describe('[#41033] the uninstall heal, a handed-back view container and the host\'s expandRuntimeViewContainer', () => {
     const LEFT = 'com.acme.alpha';
@@ -346,7 +361,7 @@ describe('[#41033] the uninstall heal, a handed-back view container and the host
         const host = {
             anotherPackageShips: () => false,
             hydrateOverlayIntoRegistry: vi.fn(async () => true),
-            ...(expand ? { expandRuntimeViewContainer: expand } : {}),
+            expandRuntimeViewContainer: expand,
         } as unknown as LentEnvelopeRow['host'];
         recordLentEnvelope(registry, 'view', 'account', undefined, {
             host, type: 'view', canonicalType: 'view', name: 'account', member: undefined, data: container,
@@ -362,19 +377,18 @@ describe('[#41033] the uninstall heal, a handed-back view container and the host
         }
     }
 
-    it('a host without it: the heal warns, naming the type and the container, and still hands the row back', () => {
-        const { warned, host } = uninstallWith(undefined);
-        const loud = warned.filter((line) => line.includes('expandRuntimeViewContainer'));
-        expect(loud, warned.join('\n')).toHaveLength(1);
-        expect(loud[0]).toContain('view');
-        expect(loud[0]).toContain('\'account\'');
+    it('the host is asked for the expansion, tenant-authored, nothing is warned, and the row is handed back', () => {
+        const expand = vi.fn(() => []);
+        const { warned, host } = uninstallWith(expand as never);
+        expect(warned).toEqual([]);
+        expect(expand).toHaveBeenCalledWith('view', expect.objectContaining({ name: 'account' }), expect.objectContaining({ tenantAuthored: true }));
         expect(host.hydrateOverlayIntoRegistry).toHaveBeenCalledTimes(1);
     });
 
-    it('CONTROL: a host with it is asked for the expansion, tenant-authored, and nothing is warned', () => {
-        const expand = vi.fn(() => []);
-        const { warned } = uninstallWith(expand as never);
-        expect(warned).toEqual([]);
-        expect(expand).toHaveBeenCalledWith('view', expect.objectContaining({ name: 'account' }), expect.objectContaining({ tenantAuthored: true }));
+    it('a host without it is refused by type', () => {
+        type Host = LentEnvelopeRow['host'];
+        // @ts-expect-error [#42032, N1] the member is required: no host the hydrator hands the heal lacks it.
+        const lacking: Host = { anotherPackageShips: () => false, hydrateOverlayIntoRegistry: async () => true };
+        expect(lacking).toBeDefined();
     });
 });

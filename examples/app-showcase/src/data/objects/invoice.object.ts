@@ -100,7 +100,9 @@ export const Invoice = ObjectSchema.create({
     { key: 'invoice', label: 'Invoice' },
     {
       key: 'lines',
-      label: 'Lines',
+      // The table's heading, on the form and the record page (#41414: the
+      // placement's, not the line's master-detail field).
+      label: 'Line Items',
       relatedList: 'showcase_invoice_line',
       // Thin, high-volume line items → the editable grid form factor. The
       // grid's layout is this placement's (#41414): its form factor, totals
@@ -163,9 +165,8 @@ export const Invoice = ObjectSchema.create({
       descriptionField: 'industry',
       // Read side: an "Invoices" list on the Account detail page, derived from
       // this lookup with NO hand-built page; the Account's field group
-      // `invoices` places it as a table in the details. Title/columns declared
-      // here on the relationship.
-      relatedListTitle: 'Invoices',
+      // `invoices` places it as a table in the details and titles it. Columns
+      // declared here on the relationship.
       relatedListColumns: ['name', 'status', 'total', 'issued_on'],
       lookupColumns: [
         'name',
@@ -402,7 +403,6 @@ export const InvoiceLine = ObjectSchema.create({
       label: 'Invoice',
       required: true,
       deleteBehavior: 'cascade',
-      inlineTitle: 'Line Items',
     }),
     // Catalog lookup. Picking a product auto-fills `description`, and
     // `unit_price` when the currencies match (the grid copies same-named

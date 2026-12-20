@@ -47,7 +47,9 @@ const quiet = { debug() {}, info() {}, warn() {}, error() {} };
 const permissionBody = (label: string) => ({ ...((getMetadataCreateSeed('permission') as object | undefined) ?? {}), objects: {}, name: X, label });
 
 let dir: string;
-beforeAll(() => { dir = mkdtempSync(join(tmpdir(), 'os-42047-')); });
+beforeAll(() => {
+  dir = mkdtempSync(join(tmpdir(), 'os-42047-'));
+});
 afterAll(() => { try { rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ } });
 
 /**

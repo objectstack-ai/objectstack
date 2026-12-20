@@ -7,10 +7,11 @@
  *
  *  1. the artifact-pinned boot (`runArtifactBootMigrationGate`) boots, names
  *     the finding as not applied, and leaves the table as it was;
- *  2. `os migrate plan` / `apply`'s stack (`bootSchemaStack`) reports
- *     `sys_packages`, the one table outside the object set, which the package
- *     service still creates at the database default, and its apply door skips
- *     the finding.
+ *  2. `os migrate plan` / `apply`'s stack (`bootSchemaStack`) reads
+ *     `sys_packages`, the one table outside the object set: a new one is
+ *     created exact (the package service asks the driver's
+ *     `textCollationForNewTables`) and reports nothing, while one created
+ *     before that release is reported, and its apply door skips the finding.
  *
  * Live MySQL only (`OS_TEST_MYSQL_URL`; a MariaDB URL runs the same pins), in
  * databases this file creates and drops. The driver is read through
@@ -132,28 +133,57 @@ describe.skipIf(!URL)('[#41874] text-collation drift is reported and never appli
       try { rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
     });
 
-    it('apply creates sys_packages at the database default; the plan then reports it with its statement, and apply skips it', async () => {
+    const withCheck = async <T>(fn: (check: SqlDriver) => Promise<T>): Promise<T> => {
+      const check = new SqlDriver({ client: 'mysql2', connection: dbUrl(STACK_DB) } as any);
+      try {
+        return await fn(check);
+      } finally {
+        await check.disconnect?.();
+      }
+    };
+
+    it('apply creates sys_packages at the exact collation, and the plan then reports no collation drift at all', async () => {
       stack = await boot('apply');
       await stack.flushSchemaDdl();
       await stack.shutdown();
       stack = null;
 
+      await withCheck(async (check) => {
+        expect(await tableCollation(check, 'sys_packages')).toMatch(EXACT);
+      });
+      stack = await boot('apply');
+      const drift = await stack.detectManagedDrift();
+      expect(drift.filter((d) => d.op.type === 'convert_text_collation')).toEqual([]);
+      await stack.shutdown();
+      stack = null;
+    }, 300_000);
+
+    it('a sys_packages created before that release is reported with its statement, and apply skips it', async () => {
+      // The table as the shipped statement created it: the database default, PAD SPACE keys.
+      await withCheck(async (check) => {
+        await check.getKnex().raw('DROP TABLE sys_packages');
+        // The MySQL statement `service-package` shipped before this release (internal to that package).
+        await check.getKnex().raw(`CREATE TABLE sys_packages (
+          id VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+          version VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+          manifest LONGTEXT NOT NULL, metadata LONGTEXT NOT NULL, hash TEXT NOT NULL,
+          created_at VARCHAR(32) NULL, updated_at VARCHAR(32) NULL,
+          PRIMARY KEY (id, version))`);
+      });
+
       stack = await boot('apply');
       const drift = await stack.detectManagedDrift();
       const found = drift.filter((d) => d.op.type === 'convert_text_collation');
-      // The object tables were created exact by this release; only the raw-DDL table drifts.
+      // The object tables were created exact by this release; only the old raw-DDL table drifts.
       expect(found.map((d) => d.table)).toEqual(['sys_packages']);
       expect(found[0]!.message).toContain('The statement that converts it: ALTER TABLE `sys_packages` DEFAULT CHARACTER SET utf8mb4');
       expect(found[0]!.message).toContain('not at boot and not through "os migrate apply"');
       const { applied, skipped } = await stack.applyMigrationEntries(found, { allowDestructive: true });
       expect(applied).toEqual([]);
       expect(skipped).toEqual(found);
-      const check = new SqlDriver({ client: 'mysql2', connection: dbUrl(STACK_DB) } as any);
-      try {
+      await withCheck(async (check) => {
         expect(await tableCollation(check, 'sys_packages')).not.toMatch(EXACT);
-      } finally {
-        await check.disconnect?.();
-      }
+      });
     }, 300_000);
   });
 });

@@ -102,6 +102,7 @@ import {
   operationMessageTranslationKey,
   renderOperationMessage,
   resolveBundleLocale,
+  StorageNameMapping,
   translateObject,
   type ObjectLike,
   type ResolveOptions,
@@ -648,6 +649,38 @@ export interface AuthzMiddlewareHost {
   writeCheckFieldOptions: SecurityPlugin['writeCheckFieldOptions'];
 }
 
+/**
+ * [ADR-0129 D1] The operation context as this middleware judges it: under the
+ * object's NAME, the identity a permission set grants and its row-level
+ * policies name, and every other gate in this handler is keyed by. What a
+ * sharing rule applies is decided outside this handler; this view does not
+ * change it.
+ *
+ * The engine resolves an object to its storage name before the chain runs, and
+ * for an object in the legacy `namespace__name` form that is a different
+ * string: `StorageNameMapping.resolveTableName` drops the namespace, so
+ * `qa_cbl__cbl_master` arrives as `cbl_master`, which no set names, and a
+ * member granted the object by name was refused on every engine door.
+ *
+ * Only that shape is renamed: a context whose `object` is the registered
+ * object's TABLE and not its name. Every other context, which is every object
+ * whose name is its table, is handed back as it came. The view reads the name
+ * in place of `object` and forwards everything else, writes included, to the
+ * engine's own context, so what a step installs for the engine (an AST rewrite,
+ * a write-check seam, a stamp) lands where the engine reads it.
+ */
+function judgedUnderObjectName(opCtx: any, ql: IObjectQLEngine): any {
+  const object: unknown = opCtx?.object;
+  if (typeof object !== 'string' || typeof ql?.getSchema !== 'function') return opCtx;
+  const schema = ql.getSchema(object);
+  const name = schema?.name;
+  if (typeof name !== 'string' || name === object) return opCtx;
+  if (StorageNameMapping.resolveTableName({ name }) !== object) return opCtx;
+  return new Proxy(opCtx, {
+    get: (target, key) => (key === 'object' ? name : Reflect.get(target, key, target)),
+  });
+}
+
 /** The authorization middleware registration `SecurityPlugin#start` runs; the comment above its call there is its contract. */
 export function registerAuthzMiddleware(
   this: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveOperationPrincipals' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions'>,
@@ -661,6 +694,10 @@ export function registerAuthzMiddleware(
   // The organization wall's per-run memo of its callers' resolved facts.
   const wallCallerGrants = new RunCallerFactsMemo<Awaited<ReturnType<typeof resolveUserAuthzGrants>>>();
   const authzMiddleware: AuthzMiddlewareFn = async (opCtx: any, chainNext: () => Promise<void>) => {
+    // [ADR-0129 D1] Judged under the object's name, never its storage name
+    // (`judgedUnderObjectName`): the rebinding is the first statement, so no
+    // step below reads the other.
+    opCtx = judgedUnderObjectName(opCtx, ql);
     // [#21771] Whether THIS operation was issued from inside another engine
     // operation's pipeline (a cascade, a hook's `ctx.api` write), read before
     // this operation opens a scope of its own; and the scoped `next` every

@@ -23,10 +23,8 @@ export const BusinessUnit = ObjectSchema.create({
   fields: {
     name: Field.text({ label: 'Name', required: true, searchable: true, maxLength: 120 }),
     // A lookup back to this object, so a unit's record page lists its child
-    // units. Without a title of its own that list would be headed by this
-    // object's own label ("Business Units") beside the unit itself; the title
-    // is translated at `objects.showcase_business_unit.fields.parent.relatedListTitle`.
-    parent: Field.lookup('showcase_business_unit', { label: 'Parent Unit', allowCreate: true, relatedListTitle: 'Sub-units' }),
+    // units. The list's title is the `relatedLists` entry below.
+    parent: Field.lookup('showcase_business_unit', { label: 'Parent Unit', allowCreate: true }),
     kind: Field.select({
       label: 'Type',
       options: [
@@ -46,4 +44,11 @@ export const BusinessUnit = ObjectSchema.create({
   fieldGroups: [
     { key: 'unit', label: 'Unit', fields: ['name', 'parent', 'kind', 'manager', 'headcount'] },
   ],
+
+  // [#41414] The child units' list on a unit's record page. Without a title of
+  // its own it would be headed by this object's own label ("Business Units")
+  // beside the unit itself; the title is the parent's layout, translated at
+  // `objects.showcase_business_unit._relatedLists.showcase_business_unit.label`.
+  // `'*'` keeps every other list in the automatic order.
+  relatedLists: [{ list: 'showcase_business_unit', label: 'Sub-units' }, '*'],
 });

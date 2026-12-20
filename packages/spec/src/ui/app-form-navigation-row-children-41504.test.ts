@@ -13,7 +13,7 @@
 // never the schema's, which is why both are pinned here: a repeater row never
 // shows a schema `.describe()` (curated `helpText` is the only help a row
 // input has, so a child without one shows none), and a `required` the members
-// disagree on draws a wrong marker.
+// disagree on is left undeclared, so each row is marked by its own member.
 //
 // #41739 — an area's `navigation` holds the same item union, so its rows
 // declare the same children (one shared declaration in the form). Every case
@@ -187,21 +187,23 @@ for (const [path, row] of ROWS) {
     });
 
     it('marks a child required only where every member that has it requires it', () => {
-      // `id`: required on nine members, optional on a separator — marked.
-      // `children`: required on a group, optional on an object entry — unmarked.
-      const APPROXIMATED = new Map([['id', true], ['children', false]]);
+      // A key the members split on declares no `required`, so Studio marks it on
+      // each row by that row's own member (#41737): `id` (optional on a
+      // separator only), `children` (required on a group, optional on an object entry).
+      const split: string[] = [];
       for (const [key, ms] of keyMembers) {
         if (NOT_OFFERED.includes(key)) continue;
         const requiredBy = ms.filter((m) => (m.required ?? []).includes(key)).length;
-        const expected = APPROXIMATED.has(key) ? APPROXIMATED.get(key) : requiredBy === ms.length;
-        expect(Boolean(byField.get(key)?.required), key).toBe(expected);
+        const child = byField.get(key);
+        if (requiredBy === ms.length) expect(child?.required, key).toBe(true);
+        else if (requiredBy === 0) expect(Boolean(child?.required), key).toBe(false);
+        else {
+          split.push(key);
+          expect(child && 'required' in child, `${key}: members disagree, so the child declares no required`).toBe(false);
+        }
       }
-      // The approximations are still approximations: each members split really exists.
-      for (const key of APPROXIMATED.keys()) {
-        const ms = keyMembers.get(key)!;
-        const requiredBy = ms.filter((m) => (m.required ?? []).includes(key)).length;
-        expect(requiredBy > 0 && requiredBy < ms.length, `${key} is no longer split across members`).toBe(true);
-      }
+      // Control: the walk meets the two keys the members really split on.
+      expect(split.sort()).toEqual(['children', 'id']);
     });
 
     it('a child that lists options lists exactly the values the schema accepts', () => {

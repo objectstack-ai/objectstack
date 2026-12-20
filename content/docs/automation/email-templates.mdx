@@ -225,18 +225,20 @@ Three properties of the renderer to author around:
 
 ## What every template can read: `appName` and `baseUrl`
 
-Every send's `data` is laid over a default context the deployment supplies, so
-two keys are always there unless the send passes its own:
+Every send's `data` is laid over a default context the deployment supplies,
+with two keys unless the send passes its own:
 
 - `{{appName}}` — the product name (`OS_APP_NAME`, then `config.email.appName`,
   then `config.email.defaultTemplateContext.appName`, then the stack's
   `appName`, then `ObjectStack`).
-- `{{baseUrl}}` — the address this deployment is reached at, never ending in a
-  slash: `OS_AUTH_URL`, then `OS_BASE_URL`, then
-  `config.email.defaultTemplateContext.baseUrl`, then the local
-  `http://localhost:<port>`. It is the same address `os serve` resolves for the
-  deployment, so set `OS_AUTH_URL` (or `OS_BASE_URL`) to the public origin and
-  the mail's links follow it.
+- `{{baseUrl}}` — the deployment's public address, never ending in a slash:
+  the one origin every link that leaves the Console is built under (sign-in,
+  invitation and approval mails, the Slack DM). It is the address the server
+  is configured with — `OS_AUTH_URL`, then `OS_BASE_URL`, or the approval
+  plugin's `publicBaseUrl`, which must name the same address or the server
+  refuses to start — then `config.email.defaultTemplateContext.baseUrl`. With none of them set it is
+  empty: a local server's `localhost` address is never put in a mail. Set
+  `OS_AUTH_URL` to the public origin and the mail's links follow it.
 
 `baseUrl` is only the prefix: the path after it is your application's own — a
 record page or an app route, whatever your Console or front end serves:

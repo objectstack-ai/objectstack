@@ -348,10 +348,10 @@ describe('[ADR-0168] the access-impact door over HTTP', () => {
   });
 
   it('explain names a set the organization took off a held position', async () => {
-    const saved = await as(adminToken, 'PUT', '/meta/position_extension/pin_finance_approver?package=com.pin.impact.custom', {
-      extend: 'pin_finance_approver', removeSets: ['pin_sales_user'],
+    // [ADR-0168 D3.2] Through Setup's position door, the only write of the row.
+    const saved = await as(adminToken, 'PUT', '/security/positions/pin_finance_approver/adjustment', {
+      removeSets: ['pin_sales_user'],
     });
-    // The app's `.custom` pair exists: the adjustment door ensured it in the cases above.
     expect(saved.status, JSON.stringify(saved.body)).toBe(200);
     const res = await as(adminToken, 'POST', '/security/explain', { object: 'pin_account', operation: 'read', userId: 'usr_chen_jing' });
     const principal = (res.body.data ?? res.body).layers.find((l: any) => l.layer === 'principal');

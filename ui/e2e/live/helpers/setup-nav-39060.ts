@@ -254,10 +254,11 @@ export const ROLES = {
    */
   auditor: {
     overview: false,
-    // Lands on the Users list as the department administrator does, yet no
-    // visit is recorded for it, so its desktop draws no Recent group (read
-    // live on `main`).
-    recentOnDesktop: false,
+    // Lands on the Users list's All Users view as the department
+    // administrator does, a recorded visit. It used to go unlisted: the saved
+    // recent list, arriving after the landing drew, replaced it
+    // (objectstack#42241).
+    recentOnDesktop: true,
     groups: [
       'Users & Organization',
       'Audit & Data',

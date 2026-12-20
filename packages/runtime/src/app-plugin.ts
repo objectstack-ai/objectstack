@@ -9,7 +9,7 @@ import {
     wireAuthoredTranslationSync,
     type PluginPermissionEnforcer,
 } from '@objectstack/core';
-import { resolveArtifactCollections } from './artifact-collections.js';
+import { flattenedCopyEnvelopes, resolveArtifactCollections } from './artifact-collections.js';
 import {
     registerArtifactGrantedPermissions,
     type ArtifactGrantBinding,
@@ -1999,8 +1999,15 @@ export class AppPlugin implements Plugin {
         if (seedDatasets.length > 0) {
              ctx.logger.info(`[AppPlugin] Found ${seedDatasets.length} seed datasets for ${appId}`);
 
+             // [#42071] An additive multi-package artifact's top-level copy of a
+             // package body's dataset takes the envelope registration stamped on
+             // the body's copy, so the loader tells its packages apart
+             // (`_packageId`) as it tells two config apps apart. A dataset no
+             // body carries stays unstamped, as before.
+             const bodyEnvelopes = flattenedCopyEnvelopes(this.bundle, 'data', seedDatasets);
              // Pass seed datasets through unchanged — object names are canonical
              const normalizedDatasets = seedDatasets
+                 .map((d: any, at: number) => (d?._packageId === undefined && bodyEnvelopes[at] ? { ...d, ...bodyEnvelopes[at] } : d))
                  .filter((d: any) => d.object && Array.isArray(d.records))
                  .map((d: any) => ({
                      ...d,

@@ -91,6 +91,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:cel-list-equality-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:compose-stacks-job-name-across-packages-refused': ['jobs'],
+  '19:cube-member-key-identifier-required': ['analyticsCubes'],
   '19:customer-agent-bounds-refused': ['agents'],
   '19:customer-agent-skill-unresolved-refused': ['agents'],
   '19:dashboard-compare-date-key-undeclared-refused': ['dashboards'],
@@ -103,6 +104,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:field-group-shadowed-six-highlights': ['objects', 'objectExtensions'],
   '19:field-inline-edit-boolean-retired': ['objects', 'objectExtensions'],
   '19:field-inline-grid-keys-to-placing-group-retired': ['objects', 'objectExtensions'],
+  '19:field-title-keys-to-parent-retired': ['objects', 'objectExtensions', 'translations'],
   '19:field-related-list-placement-retired': ['objects', 'objectExtensions'],
   '19:field-option-value-repeated-refused': ['objects', 'objectExtensions'],
   '19:field-precision-zero-refused': ['objects', 'objectExtensions'],
@@ -144,6 +146,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:object-extension-place-and-cross-package-lists': ['objects', 'objectExtensions'],
   '19:object-grid-single-click-edit-retired': ['pages'],
   '19:package-skill-tool-wildcard-refused': ['skills'],
+  '19:placing-group-entry-and-total-columns-plain-child-field': ['objects', 'objectExtensions'],
   '19:publish-refuses-data-model-fields-that-save-and-do-not-work': ['objects', 'objectExtensions'],
   '19:publish-refuses-flows-that-save-and-do-not-run': ['flows'],
   '19:publish-refuses-kanban-gallery-grouping-by-a-dotted-path': ['views', 'viewItems', 'objects'],

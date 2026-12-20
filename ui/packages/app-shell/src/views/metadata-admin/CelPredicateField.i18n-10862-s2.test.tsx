@@ -40,6 +40,9 @@ import { lintCelPredicate, type CelSchemaHint } from './celAuthoring';
 // namespace, whose `zh` catalogue is fetched on demand (objectstack#25922).
 // Resident before any case, so the zh rows below read synchronously.
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+import '@object-ui/core';
+import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
 await loadStudioCatalogue('zh');
 
 afterEach(cleanup);
@@ -100,7 +103,7 @@ describe('CelPredicateField reads its advisories in the designer locale (objectu
       mount(lang, source, { scope: 'record' });
       const text = tFormat(key, LOCALE[lang], vars);
       // The runtime's fault text is quoted as written, in every locale.
-      expect(text).toContain('`Unknown variable: data`');
+      expect(text).toContain('“Unknown variable: data”');
       expect(await screen.findByText(text, {}, { timeout: 3000 })).toBeTruthy();
       if (lang === 'zh') zhRow(key);
     });

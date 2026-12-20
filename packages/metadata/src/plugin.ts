@@ -18,7 +18,7 @@ import { restoreWithheldSeedDatasets, withholdRetiredSeedModes, type WithheldSee
 import { PACKAGE_SLOTTED_STORE_TYPES, bundleEntryKey, carriesPlatformStamp, isBundledStoreType, isPlatformOrigin, storedItemPackageId } from './package-slotted-store.js';
 import { DEFAULT_METADATA_TYPE_REGISTRY, judgeCollectionItemOwnerStamp, OWNER_STAMP_JUDGED_COLLECTIONS } from '@objectstack/spec/kernel';
 import type { MetadataPluginConfig } from '@objectstack/spec/kernel';
-import { applyProtection } from '@objectstack/spec/shared';
+import { applyProtection, deepEqualAuthored } from '@objectstack/spec/shared';
 import { describeAtRestFinding, parseAtRest, type AtRestFinding } from '@objectstack/spec/automation';
 import {
     SysMetadataObject,
@@ -397,8 +397,8 @@ function claimedArtifactSlots(bodies: readonly unknown[]): (type: string, name: 
  *
  * Equal by value is also the case where nothing is lost: the body's entry
  * registers exactly what the copy holds. Keys set to `undefined` count as
- * absent, as `deepEqualAuthored` (`@objectstack/spec`) and the composition
- * door's mirror read them.
+ * absent, as `deepEqualAuthored` (`@objectstack/spec/shared`), the one
+ * predicate the composition door reads too, defines them.
  */
 function claimedArtifactExtensions(bodies: readonly unknown[]): (item: unknown) => boolean {
     const declared: unknown[] = [];
@@ -406,22 +406,7 @@ function claimedArtifactExtensions(bodies: readonly unknown[]): (item: unknown) 
         const items = (body as any)?.objectExtensions;
         if (Array.isArray(items)) declared.push(...items);
     }
-    return (item) => declared.some((entry) => entry === item || sameAuthoredValue(entry, item, 0));
-}
-
-/** Structural equality of two authored values; keys holding `undefined` count as absent. */
-function sameAuthoredValue(a: unknown, b: unknown, depth: number): boolean {
-    if (Object.is(a, b)) return true;
-    if (depth >= 32 || typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
-    if (Array.isArray(a) !== Array.isArray(b)) return false;
-    if (Array.isArray(a) && Array.isArray(b)) {
-        return a.length === b.length && a.every((v, i) => sameAuthoredValue(v, b[i], depth + 1));
-    }
-    const left = a as Record<string, unknown>;
-    const right = b as Record<string, unknown>;
-    const keys = Object.keys(left).filter((k) => left[k] !== undefined);
-    if (keys.length !== Object.keys(right).filter((k) => right[k] !== undefined).length) return false;
-    return keys.every((k) => sameAuthoredValue(left[k], right[k], depth + 1));
+    return (item) => declared.some((entry) => entry === item || deepEqualAuthored(entry, item));
 }
 
 /** The object an `objectExtensions` entry extends, or `undefined` when it names none. */

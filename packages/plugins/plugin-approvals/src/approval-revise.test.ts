@@ -20,6 +20,8 @@ import { BUILTIN_OPERATION_MESSAGES } from '@objectstack/spec/system';
 import { ApprovalService } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
 import { bindApprovalLockHook, APPROVALS_HOOK_PACKAGE } from './lifecycle-hooks.js';
+import { celEngine } from '@objectstack/formula';
+import { SysApprovalRequest } from './sys-approval-request.object.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as any;
 
@@ -280,6 +282,68 @@ describe('Send back for revision (ADR-0044)', () => {
     // Nothing moved: still pending, no revise audit row.
     expect((await fake.find('sys_approval_request', { where: { id: req.id } }))[0].status).toBe('pending');
     expect(await actionsOf(req.id)).toEqual(['submit']);
+  });
+
+  // [#42272] Send back is offered only where the door takes it: the served
+  // `viewer.can_send_back` is the door's own `assertReviseEdge` answer for a
+  // current approver, and the refusal a caller still meets speaks to them.
+  describe('Send back is offered only where the flow takes it (#42272)', () => {
+    function registerApproveRejectFlow(name: string, revise?: { type: string }) {
+      automation.registerFlow(name, {
+        name, label: name, type: 'autolaunched',
+        nodes: [
+          { id: 'start', type: 'start', label: 'Start' },
+          { id: 'review', type: 'approval', label: 'Review', config: { approvers: [{ type: 'user', value: 'u1' }] } },
+          ...(revise ? [{ id: 'rework', type: revise.type, label: 'Rework' }] : []),
+          { id: 'end', type: 'end', label: 'End' },
+        ],
+        edges: [
+          { id: 'e1', source: 'start', target: 'review' },
+          { id: 'e2', source: 'review', target: 'end', label: 'approve' },
+          { id: 'e3', source: 'review', target: 'end', label: 'reject' },
+          ...(revise ? [{ id: 'e4', source: 'review', target: 'rework', label: 'revise' }] : []),
+        ],
+      });
+    }
+    const canSendBack = async (id: string, ctx: any) => ({
+      got: (await service.getRequest(id, ctx))?.viewer?.can_send_back,
+      listed: (await service.listRequests({ object: 'fin_expense' }, ctx)).find((r) => r.id === id)?.viewer?.can_send_back,
+    });
+
+    it('a flow with no revise out-edge: the approver is served false, and the refusal is a sentence for them', async () => {
+      registerApproveRejectFlow('approve_reject');
+      await automation.execute('approve_reject', { object: 'fin_expense', record: { id: 'x3' }, userId: 'submitter' });
+      const req = await pendingReq();
+      expect(await canSendBack(req.id, asUser('u1'))).toEqual({ got: false, listed: false });
+
+      const refused = await service.sendBack(req.id, { actorId: 'u1' }, asUser('u1')).then(() => undefined, (e) => e);
+      // The developer's English is unchanged; the end user's half rides `userMessage`.
+      expect(String(refused?.message)).toMatch(/^VALIDATION_FAILED: approval node 'review' has no 'revise' out-edge/);
+      expect(refused?.userMessage).toBe('This approval step cannot be sent back for revision. Approve or reject it instead.');
+      expect((await fake.find('sys_approval_request', { where: { id: req.id } }))[0].status).toBe('pending');
+    });
+
+    it('a revise edge into a node other than approval_revise: served false, as the door refuses it', async () => {
+      registerApproveRejectFlow('revise_into_mark', { type: 'mark' });
+      await automation.execute('revise_into_mark', { object: 'fin_expense', record: { id: 'x4' }, userId: 'submitter' });
+      const req = await pendingReq();
+      expect(await canSendBack(req.id, asUser('u1'))).toEqual({ got: false, listed: false });
+      const refused = await service.sendBack(req.id, { actorId: 'u1' }, asUser('u1')).then(() => undefined, (e) => e);
+      expect(String(refused?.message)).toMatch(/^VALIDATION_FAILED: approval node 'review' has a 'revise' out-edge into node 'rework'/);
+      expect(refused?.userMessage).toBe('This approval step cannot be sent back for revision. Approve or reject it instead.');
+    });
+
+    it('a revisable step: the approver is served true and the door takes it; no one else is served true', async () => {
+      registerReviseFlow();
+      const { req } = await startFlow();
+      expect(await canSendBack(req.id, asUser('u1'))).toEqual({ got: true, listed: true });
+      // The submitter is not an approver: Send back is not theirs.
+      expect(await canSendBack(req.id, asUser('submitter'))).toEqual({ got: false, listed: false });
+      const sent = await service.sendBack(req.id, { actorId: 'u1' }, asUser('u1'));
+      expect(sent.request.status).toBe('returned');
+      // Off `pending`, the approver holds no slot: false again.
+      expect((await service.getRequest(req.id, asUser('u1')))?.viewer?.can_send_back).toBe(false);
+    });
   });
 
   it('unanimous: one send-back finalizes immediately and round 2 reopens the full slate', async () => {
@@ -565,6 +629,60 @@ describe('Send back for revision (ADR-0044)', () => {
     // Round 2 is the live frontier; the round-1 row is history.
     await expect(service.resubmit(req.id, { actorId: 'submitter' }, asUser('submitter'))).rejects.toThrow(/supersedes/);
     await expect(service.recall(req.id, { actorId: 'submitter' }, asUser('submitter'))).rejects.toThrow(/supersedes/);
+  });
+
+  it('the page reads the doors\' rule: a superseded returned request offers neither Recall nor Resubmit (#41042)', async () => {
+    registerReviseFlow();
+    const { req } = await startFlow();
+    await service.sendBack(req.id, { actorId: 'u1' }, asUser('u1'));
+    const visible = (name: string, row: any) => {
+      const action = (SysApprovalRequest.actions ?? []).find((a: any) => a.name === name) as any;
+      const source = typeof action.visible === 'string' ? action.visible : action.visible.source;
+      const r = celEngine.evaluate({ dialect: 'cel', source }, { record: row, user: { id: 'submitter' } });
+      return r.ok ? r.value : `FAULT ${r.error.message}`;
+    };
+    const both = (row: any) => [visible('approval_recall', row), visible('approval_resubmit', row)];
+
+    // Control: the live returned request offers both, and the doors admit them.
+    const live: any = await service.getRequest(req.id, asUser('submitter'));
+    expect(live.viewer.superseded).toBe(false);
+    expect(both(live)).toEqual([true, true]);
+
+    await service.resubmit(req.id, { actorId: 'submitter' }, asUser('submitter'));
+    // Superseded: both doors refuse, and both reads hide both buttons.
+    const one: any = await service.getRequest(req.id, asUser('submitter'));
+    const listed: any = (await service.listRequests({}, asUser('submitter'))).find((r) => r.id === req.id);
+    for (const row of [one, listed]) {
+      expect(row.status).toBe('returned');
+      expect(row.viewer.superseded).toBe(true);
+      expect(both(row)).toEqual([false, false]);
+    }
+    // Round 2 is not superseded, and keeps Recall.
+    const round2: any = await service.getRequest((await pendingReq()).id, asUser('submitter'));
+    expect(round2.viewer.superseded).toBe(false);
+    expect(visible('approval_recall', round2)).toBe(true);
+  });
+
+  it('the list answers each run as its door does: two returned requests of two runs, one superseded and one live (#41042)', async () => {
+    registerReviseFlow();
+    const { req: a } = await startFlow();
+    const pausedB = await automation.execute('expense_approval', {
+      object: 'fin_expense', record: { id: 'x2', amount: 700 }, userId: 'submitter',
+    });
+    expect(pausedB.status).toBe('paused');
+    const [b] = await fake.find('sys_approval_request', { where: { status: 'pending', record_id: 'x2' } });
+    // Run A: sent back and resubmitted, so its round-1 row is superseded.
+    await service.sendBack(a.id, { actorId: 'u1' }, asUser('u1'));
+    await service.resubmit(a.id, { actorId: 'submitter' }, asUser('submitter'));
+    // Run B: sent back only, so its returned row is still the run's newest.
+    await service.sendBack(b.id, { actorId: 'u1' }, asUser('u1'));
+
+    const listed: any[] = await service.listRequests({}, asUser('submitter'));
+    const returned = listed.filter((r) => r.status === 'returned');
+    expect(returned.map((r) => [r.id, r.viewer.superseded]).sort()).toEqual([[a.id, true], [b.id, false]].sort());
+    // Each answer is the door's: A refused as superseded, B admitted.
+    await expect(service.resubmit(a.id, { actorId: 'submitter' }, asUser('submitter'))).rejects.toThrow(/supersedes/);
+    expect((await service.resubmit(b.id, { actorId: 'submitter' }, asUser('submitter'))).resumed).toBe(true);
   });
 
   it('enforces the actor matrix: only pending approvers send back, only the submitter resubmits', async () => {

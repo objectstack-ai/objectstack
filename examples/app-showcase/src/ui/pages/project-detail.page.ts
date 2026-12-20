@@ -136,9 +136,10 @@ export const ProjectDetailPage = definePage({
                 // one would replace those host-supplied actions with the list
                 // named here.
                 //
-                // `title` and `columns` repeat what the FK declares
-                // (`relatedListTitle` / `relatedListColumns` on
-                // `showcase_task.project`): only the synthesizer reads those keys,
+                // `title` and `columns` repeat what the synthesizer would draw:
+                // the task's plural label (no `relatedLists` entry titles the
+                // list) and the FK's `relatedListColumns` on
+                // `showcase_task.project`. Only the synthesizer reads those,
                 // and an authored node is not synthesized.
                 // `test/record-action-location-hosts.test.ts` holds the two equal.
                 value: 'related',

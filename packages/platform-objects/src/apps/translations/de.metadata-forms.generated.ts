@@ -972,13 +972,16 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Farbe"
       },
       "options.default": {
-        label: "Standard"
+        label: "Standard",
+        helpText: "Wählt diese Option bei neuen Datensätzen vor."
       },
       "options.visibleWhen": {
-        label: "Sichtbar wenn"
+        label: "Sichtbar wenn",
+        helpText: "Bietet diese Option nur an, solange die Bedingung wahr ist; sonst wird ein Speichern mit ihr abgelehnt."
       },
       "options.kind": {
-        label: "Art"
+        label: "Art",
+        helpText: "Lebenszykluskategorie (nur Einfachauswahl / Optionsfeld): ein Schritt auf dem Weg, das erfolgreiche Ende oder das erfolglose Ende. Für jede Option des Phasenfelds erforderlich."
       },
       reference: {
         label: "Referenz",
@@ -1036,17 +1039,9 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Hängt ab von",
         helpText: "Felder desselben Datensatzes, von denen die Auswahlmöglichkeiten dieses Felds abhängen: Das Formular hält dieses Feld zurück, bis jedes gesetzt ist, und wertet es neu aus, wenn sich eines ändert. Ein Lookup filtert seine Kandidaten danach – ein Name filtert das gleichnamige Feld des referenzierten Objekts, {field, param} nennt ein anderes. Bei einem Optionsfeld die Namen der übergeordneten Felder auflisten; die Regel pro Option steht im visibleWhen jeder Option."
       },
-      relatedListTitle: {
-        label: "Titel der verknüpften Liste",
-        helpText: "Titel der verknüpften Liste dieser Beziehung auf der Detailseite des übergeordneten Datensatzes."
-      },
       relatedListColumns: {
         label: "Spalten der verknüpften Liste",
         helpText: "Spalten der verknüpften Liste dieser Beziehung auf der Detailseite des übergeordneten Datensatzes, als Feldnamen dieses (untergeordneten) Objekts, z. B. name, status. Nicht gesetzt: vom untergeordneten Objekt abgeleitet. Nur Namen – Bezeichnungen, Zelltypen und Formatierung stammen aus den Felddefinitionen des untergeordneten Objekts."
-      },
-      inlineTitle: {
-        label: "Inline-Titel",
-        helpText: "Titel des Inline-Master-Detail-Rasters im übergeordneten Datensatz."
       },
       expression: {
         label: "Ausdruck",
@@ -1485,7 +1480,8 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Text umbrechen"
       },
       "columns.type": {
-        label: "Renderer-Typ"
+        label: "Renderer-Typ",
+        helpText: "Zeigt den Wert als anderen Typ an, etwa Währung oder Datum."
       },
       "columns.pinned": {
         label: "Angeheftet",
@@ -1496,6 +1492,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "columns.summary": {
         label: "Zusammenfassung",
+        helpText: "Eine Summe unter der Spalte, etwa Gesamtsumme oder Durchschnitt.",
         options: {
           none: "Keine",
           count: "Anzahl",
@@ -1513,7 +1510,8 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "columns.prefix": {
-        label: "Präfix"
+        label: "Präfix",
+        helpText: "Ein anderes Feld, das vor dem Wert in dieser Zelle steht."
       },
       "columns.prefix.field": {
         label: "Feld",
@@ -1528,10 +1526,12 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         }
       },
       "columns.link": {
-        label: "Primärer Link"
+        label: "Primärer Link",
+        helpText: "Macht diese Spalte zum Link, der den Datensatz öffnet."
       },
       "columns.action": {
-        label: "Klickaktion"
+        label: "Klickaktion",
+        helpText: "Eine Aktion, die beim Klick auf eine Zelle dieser Spalte läuft."
       },
       filter: {
         label: "Filter",
@@ -1626,7 +1626,8 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Filteroptionen"
       },
       "userFilters.fields.showCount": {
-        label: "Anzahl anzeigen"
+        label: "Anzahl anzeigen",
+        helpText: "Zeigt, wie viele Datensätze zu jeder Auswahl passen."
       },
       "userFilters.fields.defaultValues": {
         label: "Standardwerte"
@@ -1843,7 +1844,8 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Bereich"
       },
       "regions.width": {
-        label: "Breite"
+        label: "Breite",
+        helpText: "Die Breite des Bereichs. Der Hauptbereich nimmt nur volle Breite an."
       },
       "regions.components": {
         label: "Komponenten"
@@ -2011,7 +2013,8 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Bezeichnung"
       },
       "header.actions.actionUrl": {
-        label: "Aktions-URL"
+        label: "Aktions-URL",
+        helpText: "Die Webadresse oder der mit / beginnende App-Pfad, den die Schaltfläche öffnet."
       },
       "header.actions.actionType": {
         label: "Aktionstyp"
@@ -2042,16 +2045,20 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Farbvariante"
       },
       "widgets.requiresObject": {
-        label: "Erfordert Objekt"
+        label: "Erfordert Objekt",
+        helpText: "Blendet dieses Widget aus, wenn das genannte Objekt nicht installiert ist. Ob der Betrachter es lesen darf, wird nicht geprüft."
       },
       "widgets.requiresService": {
-        label: "Erfordert Dienst"
+        label: "Erfordert Dienst",
+        helpText: "Blendet dieses Widget aus, wenn der genannte Plattformdienst nicht läuft."
       },
       "widgets.filter": {
-        label: "Widget-Filter"
+        label: "Widget-Filter",
+        helpText: "Grenzt die Datensätze dieses Widgets zusätzlich zu seinem Datensatz ein."
       },
       "widgets.compareTo": {
-        label: "Vergleichen mit"
+        label: "Vergleichen mit",
+        helpText: "Vergleicht jeden Wert mit einem früheren Zeitraum, etwa dem Vormonat."
       },
       "widgets.dataset": {
         label: "Widget-Dataset"
@@ -2069,10 +2076,12 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Widget-Optionen"
       },
       "widgets.filterBindings": {
-        label: "Filterbindungen"
+        label: "Filterbindungen",
+        helpText: "Für jeden Dashboard-Filter das Feld dieses Widgets, das er filtert, oder aus, um den Filter zu ignorieren."
       },
       "widgets.suppressWarnings": {
-        label: "Warnungen unterdrücken"
+        label: "Warnungen unterdrücken",
+        helpText: "Prüfergebnisse (nach Regel-ID), die für dieses Widget nicht gemeldet werden."
       },
       dateRange: {
         label: "Datumsbereich",
@@ -2114,13 +2123,15 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "Filter, mit denen Betrachter alle Widgets auf einmal eingrenzen können oder nur die von Ihnen gewählten."
       },
       "globalFilters.name": {
-        label: "Filtername"
+        label: "Filtername",
+        helpText: "Der Name, mit dem Widgets diesen Filter binden. Leer lassen, um den Feldnamen zu verwenden."
       },
       "globalFilters.field": {
         label: "Feld"
       },
       "globalFilters.object": {
-        label: "Objekt"
+        label: "Objekt",
+        helpText: "Das Objekt, dessen Übersetzungen das Feld dieses Filters und seine Optionen benennen."
       },
       "globalFilters.label": {
         label: "Bezeichnung"
@@ -2132,16 +2143,19 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Filteroptionen"
       },
       "globalFilters.optionsFrom": {
-        label: "Optionen aus"
+        label: "Optionen aus",
+        helpText: "Lädt die Auswahl aus Datensätzen eines Objekts statt aus einer festen Liste."
       },
       "globalFilters.defaultValue": {
         label: "Standardwert"
       },
       "globalFilters.scope": {
-        label: "Bereich"
+        label: "Bereich",
+        helpText: "Wendet den Filter auf alle Widgets des Dashboards an oder nur auf die aufgeführten."
       },
       "globalFilters.targetWidgets": {
-        label: "Ziel-Widgets"
+        label: "Ziel-Widgets",
+        helpText: "Die Widgets, auf die dieser Filter wirkt (nach Widget-ID), wenn der Bereich „Widget“ ist."
       },
       requiredPermissions: {
         label: "Required Permissions",
@@ -2686,10 +2700,12 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Parametername"
       },
       "params.field": {
-        label: "Feld"
+        label: "Feld",
+        helpText: "Übernimmt diese Eingabe aus einem Feld des Objekts: Beschriftung, Typ und Optionen kommen von diesem Feld."
       },
       "params.objectOverride": {
-        label: "Objektüberschreibung"
+        label: "Objektüberschreibung",
+        helpText: "Das Objekt, zu dem das Feld oben gehört, wenn es nicht das Objekt der Aktion selbst ist."
       },
       "params.label": {
         label: "Bezeichnung"
@@ -2698,7 +2714,8 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Parametertyp"
       },
       "params.widget": {
-        label: "Eingabeelement"
+        label: "Eingabeelement",
+        helpText: "Zeigt diese Eingabe mit einem anderen registrierten Steuerelement, z. B. einer Berechtigungssatz-Auswahl für einen Textparameter. Der Typ bleibt gleich."
       },
       "params.required": {
         label: "Erforderlich"
@@ -2719,25 +2736,31 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Mehrfachauswahl"
       },
       "params.accept": {
-        label: "Akzeptierte Typen"
+        label: "Akzeptierte Typen",
+        helpText: "Dateitypen, die der Upload annimmt, als MIME-Typen oder Endungen (z. B. image/png, .pdf). Nur für Datei- und Bildparameter."
       },
       "params.maxSize": {
-        label: "Maximale Größe (Bytes)"
+        label: "Maximale Größe (Bytes)",
+        helpText: "Die größte Datei, die der Upload annimmt, in Byte. Nur für Datei- und Bildparameter."
       },
       "params.reference": {
-        label: "Referenzobjekt"
+        label: "Referenzobjekt",
+        helpText: "Das Objekt, aus dem ein Nachschlage-Parameter seinen Datensatz wählt."
       },
       "params.defaultFromRow": {
-        label: "Standard aus Zeile"
+        label: "Standard aus Zeile",
+        helpText: "Füllt diese Eingabe vorab mit demselben Feld des Datensatzes, auf dem die Aktion läuft."
       },
       "params.carryOver": {
-        label: "Übernehmen"
+        label: "Übernehmen",
+        helpText: "Sendet den Wert des Datensatzes unverändert: schreibgeschützt angezeigt, nie bearbeitet, immer gesendet. Erfordert Standard aus Zeile."
       },
       "params.visible": {
         label: "Sichtbar wenn"
       },
       "params.requiresFeature": {
-        label: "Erfordert Funktion"
+        label: "Erfordert Funktion",
+        helpText: "Zeigt diese Eingabe nur, wenn die genannte Anmeldefunktion eingeschaltet ist."
       },
       operation: {
         label: "Vorgang",
@@ -2971,7 +2994,8 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Werte"
       },
       "blocks.runtimeFilter": {
-        label: "Laufzeitfilter"
+        label: "Laufzeitfilter",
+        helpText: "Grenzt die Zeilen dieses Blocks zusätzlich zu seiner Datenquelle ein."
       },
       "blocks.order": {
         label: "Reihenfolge"
@@ -3100,10 +3124,12 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Dimensionstyp"
       },
       "dimensions.dateGranularity": {
-        label: "Datumsgranularität"
+        label: "Datumsgranularität",
+        helpText: "Bei einem Datumsfeld: der Zeitraum, nach dem Zeilen gruppiert werden, etwa Tag, Monat oder Jahr."
       },
       "dimensions.nullLabel": {
-        label: "Bezeichnung für Null"
+        label: "Bezeichnung für Null",
+        helpText: "Der Name für die Gruppe der Datensätze ohne Wert hier."
       },
       "dimensions.synonyms": {
         label: "Synonyme",
@@ -3130,22 +3156,27 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Feld"
       },
       "measures.filter": {
-        label: "Kennzahlfilter"
+        label: "Kennzahlfilter",
+        helpText: "Zählt nur die Datensätze, die diesem Filter entsprechen."
       },
       "measures.format": {
-        label: "Anzeigeformat"
+        label: "Anzeigeformat",
+        helpText: "Zahlenformat, z. B. 0,0.00 oder 0.0 %. Ein Betrag nimmt sein Symbol aus Währung."
       },
       "measures.currency": {
         label: "Währung"
       },
       "measures.polarity": {
-        label: "Polarität"
+        label: "Polarität",
+        helpText: "Ob ein Anstieg eine gute (grün), eine schlechte (rot) oder keine von beiden Nachricht ist."
       },
       "measures.derived": {
-        label: "Abgeleitet aus"
+        label: "Abgeleitet aus",
+        helpText: "Kombiniert andere Kennzahlen dieses Datensatzes, etwa das Verhältnis zweier, statt ein Feld zu aggregieren."
       },
       "measures.duration": {
-        label: "Dauer"
+        label: "Dauer",
+        helpText: "Misst die Zeit zwischen zwei Datum-Uhrzeit-Feldern jedes Datensatzes."
       },
       "measures.synonyms": {
         label: "Synonyme",
@@ -3213,16 +3244,19 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Position auf der Arbeitsfläche"
       },
       "nodes.timeoutMs": {
-        label: "Knoten-Timeout (ms)"
+        label: "Knoten-Timeout (ms)",
+        helpText: "Bricht diesen Schritt ab, wenn er länger als so viele Millisekunden läuft."
       },
       "nodes.inputSchema": {
         label: "Eingabeschema"
       },
       "nodes.waitEventConfig": {
-        label: "Warteereignis"
+        label: "Warteereignis",
+        helpText: "Was einen Warteschritt fortsetzt: ein Ereignis oder ein Timer. Bei einem Warteschritt erforderlich."
       },
       "nodes.boundaryConfig": {
-        label: "Grenzereignis"
+        label: "Grenzereignis",
+        helpText: "Der Schritt, den dieses Ereignis überwacht, und was es auslöst. Bei einem Grenzereignis erforderlich."
       },
       edges: {
         label: "Kanten",
@@ -3238,16 +3272,19 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Zu Knoten"
       },
       "edges.condition": {
-        label: "Kantenbedingung"
+        label: "Kantenbedingung",
+        helpText: "Nimmt diesen Pfad nur, wenn die Bedingung wahr ist."
       },
       "edges.type": {
-        label: "Verbindungstyp"
+        label: "Verbindungstyp",
+        helpText: "Ein normaler Pfad, ein Fehlerpfad, ein bedingter Pfad oder eine Schleife zurück zu einem früheren Schritt."
       },
       "edges.label": {
         label: "Bezeichnung"
       },
       "edges.isDefault": {
-        label: "Standardpfad"
+        label: "Standardpfad",
+        helpText: "Nimmt diesen Pfad nur, wenn kein bedingter Pfad desselben Schritts zutrifft."
       },
       variables: {
         label: "Variablen",
@@ -3260,16 +3297,20 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Variablentyp"
       },
       "variables.isInput": {
-        label: "Eingabe"
+        label: "Eingabe",
+        helpText: "Aufrufer können beim Start des Flows einen Wert für diese Variable übergeben."
       },
       "variables.isOutput": {
-        label: "Ausgabe"
+        label: "Ausgabe",
+        helpText: "Der Flow gibt den Wert dieser Variable am Ende zurück."
       },
       "variables.defaultValue": {
-        label: "Standardwert"
+        label: "Standardwert",
+        helpText: "Der Wert, der gilt, wenn der Flow ohne Wert für diese Variable startet."
       },
       "variables.objectName": {
-        label: "Datensatzobjekt"
+        label: "Datensatzobjekt",
+        helpText: "Macht diese Eingabe zu einem Datensatz: Ihr Wert ist die ID eines Datensatzes dieses Objekts. Nur für Eingaben."
       },
       status: {
         label: "Status",

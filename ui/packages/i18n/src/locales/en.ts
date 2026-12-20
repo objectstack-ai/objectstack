@@ -554,6 +554,8 @@ const en = {
     image: {
       upload: 'Upload image',
       addMore: 'Add more images',
+      // objectstack#41496 — a one-image field's re-pick replaces, it does not add.
+      replace: 'Replace image',
       uploading: 'Uploading…',
       imageAlt: 'Image {{index}}',
       crop: 'Crop image {{index}}',
@@ -6466,6 +6468,12 @@ const en = {
     snapshotAsSubmitted: 'As submitted',
     snapshotChanged: 'Changed',
     snapshotCurrentValue: 'Current value',
+    changedFieldsTitle: 'Changed in this request',
+    changedFieldsBefore: 'Before',
+    changedFieldsRequested: 'Requested',
+    changedFieldsMore: '· {{count}} more changes',
+    changedFieldsMore_one: '· {{count}} more change',
+    changedFieldsMore_other: '· {{count}} more changes',
     snapshotOpenRecord: 'Open record',
     snapshotCurrentUnreadable: 'The current record cannot be read, so changes made after submission are not marked.',
     snapshotChildCurrent: 'Current rows: the submission does not keep child rows.',

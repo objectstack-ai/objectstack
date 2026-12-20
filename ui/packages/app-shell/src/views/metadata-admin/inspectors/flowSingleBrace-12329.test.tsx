@@ -28,6 +28,10 @@ import userEvent from '@testing-library/user-event';
 import { FlowNodeConfigField } from './FlowNodeConfigField';
 import { FLOW_NODE_CONFIG_TYPES, fieldsForNodeType, localizeFlowFields, type FlowConfigField } from './flow-node-config';
 import type { ScopeGroup } from './useFlowScope';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 afterEach(cleanup);
 
@@ -146,7 +150,7 @@ describe('objectui#12329 — a body-less loop reads collection as a bare variabl
   it('a stored {leadList} is flagged, with the bare name as the fix', () => {
     renderField(collection(), { type: 'loop', config: {} }, '{leadList}');
     const alert = screen.getByRole('alert').textContent ?? '';
-    expect(alert).toContain('`leadList`');
+    expect(alert).toContain('“leadList”');
   });
 
   it('control: the bare name is clean', () => {

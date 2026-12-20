@@ -1,0 +1,381 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * The home currency recorded in the database decides (ADR-0144 D4; ruling
+ * record 7878579097, 「改成数据库为准」): `localization.currency` answers the
+ * record above its cascade, so a write converts into it whatever the env pin
+ * says; a pin that differs from the record refuses the boot; a database with
+ * nothing recorded records once; the record lifts when its use ends.
+ *
+ * Each "boot" is a new kernel over one shared store, the way a restart reads
+ * the same database. The engine is the real `ObjectQL`, and its home-amount
+ * projection reads `localization` through the same settings bridge
+ * `ObjectQLPlugin` installs (`packages/objectql/src/plugin.ts`).
+ */
+
+import { describe, expect, it } from 'vitest';
+import { LiteKernel, ObjectKernel } from '@objectstack/core';
+import type { Plugin, PluginContext } from '@objectstack/core';
+import { ObjectQL, applyDriverQueryInMemory } from '@objectstack/objectql';
+import { SysExchangeRate, SysPlatformSetting, SysSecret, SysSetting } from '@objectstack/platform-objects/system';
+import { SettingsServicePlugin } from './settings-service-plugin.js';
+import type { SettingsService } from './settings-service.js';
+import { localizationSettingsManifest } from './manifests/localization.manifest.js';
+import { EXCHANGE_RATE_OBJECT } from './localization-currency-lock.js';
+import { HOME_CURRENCY_RECORD_NAMESPACE, homeCurrencyRecordKey } from './localization-currency-record.js';
+
+type Row = Record<string, unknown>;
+const SYS = { context: { isSystem: true } } as never;
+const REFUSAL = /Refusing to start: the home currency in force is not the one/;
+
+const INVOICE = {
+  name: 'fx_invoice',
+  fields: {
+    currency_code: { type: 'text', valueDomain: 'iso_4217_currency' },
+    invoice_date: { type: 'date' },
+    amount: {
+      type: 'currency',
+      currencyConfig: {
+        currencyMode: 'record', currencyField: 'currency_code',
+        homeAmount: { field: 'amount_home', rateDate: 'invoice_date', rateField: 'amount_rate' },
+      },
+    },
+    amount_home: { type: 'currency', readonly: true },
+    amount_rate: { type: 'number', readonly: true },
+  },
+};
+
+/** One database: a driver of plain Maps, read through the engine's own in-memory query reading. */
+function database(opts: { recorded?: Record<string, string>; rates?: Array<[string, number, (string | null)?]>; invoices?: boolean } = {}) {
+  const store = new Map<string, Map<string, Row>>();
+  const rowsOf = (o: string) => {
+    let rows = store.get(o);
+    if (!rows) store.set(o, (rows = new Map()));
+    return rows;
+  };
+  const select = (o: string, ast: any) =>
+    applyDriverQueryInMemory([...rowsOf(o).values()], { where: ast?.where, orderBy: ast?.orderBy, limit: ast?.limit, offset: ast?.offset });
+  let n = 0;
+  const dropped = new Set<string>();
+  const live = (o: string) => {
+    if (dropped.has(o)) throw new Error(`SQLITE_ERROR: no such table: ${o}`);
+  };
+  const driver: any = {
+    name: 'memory', version: '0.0.0', supports: {},
+    async connect() {}, async disconnect() {}, async checkHealth() { return true; }, async execute() { return null; },
+    async find(o: string, ast: any) { return select(o, ast).map((r) => ({ ...r })); },
+    async findOne(o: string, ast: any) { const [hit] = select(o, { ...ast, limit: 1 }); return hit ? { ...hit } : null; },
+    async create(o: string, data: Row) { const id = (data.id as string) ?? `r_${++n}`; rowsOf(o).set(id, { ...data, id }); return { ...data, id }; },
+    async update(o: string, id: string, data: Row) { const row = { ...rowsOf(o).get(id), ...data, id }; rowsOf(o).set(id, row); return { ...row }; },
+    async updateMany(o: string, ast: any, data: Row) {
+      const hits = select(o, ast);
+      for (const r of hits) rowsOf(o).set(r.id as string, { ...r, ...data });
+      return hits.length;
+    },
+    async delete(o: string, id: string) { return rowsOf(o).delete(id); },
+    async deleteMany() { return 0; },
+    async count(o: string, ast: any) { live(o); return select(o, ast).length; },
+    async aggregate(o: string, ast: any) {
+      const by = ast?.groupBy?.[0] as string;
+      const groups = new Map<unknown, number>();
+      for (const r of select(o, ast)) groups.set(r[by] ?? null, (groups.get(r[by] ?? null) ?? 0) + 1);
+      return [...groups].map(([k, c]) => ({ [by]: k, rates: c }));
+    },
+    async bulkCreate(o: string, rows: Row[]) { return Promise.all(rows.map((r) => this.create(o, r))); },
+    async bulkUpdate() { return []; }, async bulkDelete() {},
+    async syncSchema(o: string) { dropped.delete(o); }, async dropTable(o: string) { store.delete(o); dropped.add(o); },
+    async beginTransaction() { return { commit: async () => {}, rollback: async () => {} }; },
+    async commit() {}, async rollback() {},
+  };
+  for (const [key, value] of Object.entries(opts.recorded ?? {})) {
+    rowsOf('sys_platform_setting').set(`rec_${key}`, {
+      id: `rec_${key}`, namespace: HOME_CURRENCY_RECORD_NAMESPACE, key, value, value_enc: null, encrypted: false, updated_by: null,
+    });
+  }
+  for (const [currency, rate, organization_id] of opts.rates ?? []) {
+    rowsOf(EXCHANGE_RATE_OBJECT).set(`rate_${currency}`, { id: `rate_${currency}`, currency, rate, effective_date: '2025-01-01', organization_id: organization_id ?? null });
+  }
+  const recordOf = (key = homeCurrencyRecordKey(null)) =>
+    [...rowsOf('sys_platform_setting').values()].find((r) => r.namespace === HOME_CURRENCY_RECORD_NAMESPACE && r.key === key)?.value;
+  const records = () => [...rowsOf('sys_platform_setting').values()].filter((r) => r.namespace === HOME_CURRENCY_RECORD_NAMESPACE).length;
+  return { driver, rowsOf, recordOf, records, invoices: opts.invoices ?? true };
+}
+type Db = ReturnType<typeof database>;
+
+/** Publishes `objectql` from `init()` and installs the settings bridge `ObjectQLPlugin` installs. */
+class EnginePlugin implements Plugin {
+  name = 'com.objectstack.engine.objectql';
+  version = '0.0.0';
+  type = 'standard' as const;
+  providesServices = ['objectql'];
+  engine = new ObjectQL();
+  constructor(private readonly db: Db) {}
+  init = async (ctx: PluginContext) => {
+    this.engine.registerDriver(this.db.driver, true);
+    await this.engine.init();
+    for (const o of [SysSetting, SysPlatformSetting, SysSecret, SysExchangeRate]) this.engine.registry.registerObject(o as any, 'test');
+    if (this.db.invoices) this.engine.registry.registerObject(INVOICE as any, 'test');
+    this.engine.setHomeLocalizationResolver(async (organizationId) => {
+      const settings = ctx.getService<SettingsService>('settings');
+      const many = await settings.getMany('localization', ['currency', 'timezone'], organizationId !== undefined ? { tenantId: organizationId } : {});
+      const text = (v: unknown) => (typeof v === 'string' ? v : undefined);
+      return { currency: text(many.currency?.value), timezone: text(many.timezone?.value) };
+    });
+    ctx.registerService('objectql', this.engine);
+  };
+}
+
+/** A writer whose `start()` writes an invoice: a seed in the boot window, before `kernel:bootstrapped`. */
+class InvoiceWriterPlugin implements Plugin {
+  name = 'com.objectstack.test.invoice-writer';
+  version = '0.0.0';
+  type = 'standard' as const;
+  written: Row | undefined;
+  constructor(private readonly engine: () => ObjectQL) {}
+  init = async () => {};
+  start = async () => {
+    this.written = await this.engine().insert('fx_invoice', { currency_code: 'EUR', invoice_date: '2026-03-01', amount: 90 }, SYS) as Row;
+  };
+}
+
+/** The protocol's uninstall-cleanup registry, run the way `deletePackage` runs its steps. */
+class ProtocolPlugin implements Plugin {
+  name = 'com.objectstack.test.protocol';
+  version = '0.0.0';
+  type = 'standard' as const;
+  readonly cleanups = new Map<string, (args: { packageId: string }) => Promise<{ success: boolean; removed: number }>>();
+  init = async (ctx: PluginContext) => {
+    ctx.registerService('protocol', { registerUninstallCleanup: (name: string, cleanup: any) => void this.cleanups.set(name, cleanup) });
+  };
+  /** The uninstall verb's order: each object's table dropped unless `keepData`, the package withdrawn, the cleanups last. */
+  async uninstall(engine: ObjectQL, packageId: string, objects: string[], opts: { keepData?: boolean } = {}) {
+    if (opts.keepData !== true) for (const o of objects) await engine.dropObjectSchema(o);
+    expect(engine.registry.uninstallPackage(packageId)).toBe(true);
+    const outcomes = [];
+    for (const [name, cleanup] of this.cleanups) outcomes.push({ name, ...(await cleanup({ packageId })) });
+    return outcomes;
+  }
+}
+
+function settingsPlugin(env: Record<string, string>, extra: { runPlatformMigrations?: boolean } = {}) {
+  return new SettingsServicePlugin({ registerRoutes: false, env, manifests: [localizationSettingsManifest] as never, actionHandlers: {}, ...extra });
+}
+
+async function boot(db: Db, env: Record<string, string>, opts: { writer?: boolean; kernel?: 'lite' | 'no-boot-phases'; protocol?: ProtocolPlugin } = {}) {
+  const engine = new EnginePlugin(db);
+  const writer = new InvoiceWriterPlugin(() => engine.engine);
+  const kernel: any = opts.kernel === 'no-boot-phases'
+    ? new ObjectKernel({ bootPhaseHooks: false, gracefulShutdown: false, skipSystemValidation: true, logger: { level: 'silent' } } as never)
+    : new LiteKernel({ logger: { level: 'silent' } as never });
+  await kernel.use(engine);
+  if (opts.writer) await kernel.use(writer);
+  if (opts.protocol) await kernel.use(opts.protocol);
+  await kernel.use(settingsPlugin(env));
+  const settings = () => kernel.getService('settings') as SettingsService;
+  return { kernel, engine: engine.engine, writer, settings };
+}
+
+describe('the recorded home currency decides the conversion', () => {
+  it('a write in the boot window converts into the RECORDED currency, under a pin that differs, and the boot is refused', async () => {
+    const db = database({ recorded: { deployment: 'USD' }, rates: [['EUR', 0.9]] });
+    const b = await boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' }, { writer: true });
+    await expect(b.kernel.bootstrap()).rejects.toThrow(REFUSAL);
+    expect(b.writer.written).toMatchObject({ amount_home: 100, amount_rate: 0.9 });
+  });
+
+  it('a one-shot posture that never reaches kernel:bootstrapped is not refused, and converts into the record', async () => {
+    const db = database({ recorded: { deployment: 'USD' }, rates: [['EUR', 0.9]] });
+    const b = await boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' }, { kernel: 'no-boot-phases' });
+    await b.kernel.bootstrap();
+    const row = await b.engine.insert('fx_invoice', { currency_code: 'EUR', invoice_date: '2026-03-01', amount: 45 }, SYS) as Row;
+    expect(row).toMatchObject({ amount_home: 50, amount_rate: 0.9 });
+    expect(db.recordOf()).toBe('USD');
+  });
+
+  it('CONTROL: with nothing recorded the pin converts, as before (EUR to EUR at rate 1)', async () => {
+    const db = database();
+    const b = await boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' }, { kernel: 'no-boot-phases' });
+    await b.kernel.bootstrap();
+    const row = await b.engine.insert('fx_invoice', { currency_code: 'EUR', invoice_date: '2026-03-01', amount: 45 }, SYS) as Row;
+    expect(row).toMatchObject({ amount_home: 45, amount_rate: 1 });
+  });
+
+  it('the settings read answers the recorded value, locked, naming why the pin no longer applies', async () => {
+    const db = database({ recorded: { deployment: 'USD' } });
+    const b = await boot(db, {}, { kernel: 'no-boot-phases' });
+    await b.kernel.bootstrap();
+    for (const resolved of [await b.settings().get('localization', 'currency'), (await b.settings().getMany('localization', ['currency']))['currency']!]) {
+      expect(resolved).toMatchObject({ value: 'USD', source: 'global', locked: true });
+      expect(resolved.lockedReason).toMatch(/^Recorded in this database: .* OS_LOCALIZATION_CURRENCY and the saved setting no longer change it/);
+    }
+    expect((await b.settings().getCascade('localization', 'currency')).value).not.toBe('USD');
+  });
+});
+
+describe('the boot comparison', () => {
+  it('a pinned boot whose pin differs from the record is refused, naming the record; the record is untouched', async () => {
+    const db = database({ recorded: { deployment: 'USD' } });
+    const b = await boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' });
+    const err = await b.kernel.bootstrap().then(() => undefined, (e: Error) => e);
+    expect(err?.name).toBe('HomeCurrencyChangedError');
+    expect(err?.message).toMatch(/amounts converted into USD; EUR is in force now \(OS_LOCALIZATION_CURRENCY\)/);
+    expect(db.recordOf()).toBe('USD');
+  });
+
+  it('CONTROL: a pin that agrees with the record boots', async () => {
+    const db = database({ recorded: { deployment: 'USD' } });
+    const b = await boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' });
+    await b.kernel.bootstrap();
+    await b.kernel.shutdown();
+  });
+
+  it('no pin: nothing to compare, the boot goes ahead and reads the record', async () => {
+    const db = database({ recorded: { deployment: 'USD' } });
+    const b = await boot(db, {});
+    await b.kernel.bootstrap();
+    expect((await b.settings().get('localization', 'currency')).value).toBe('USD');
+    await b.kernel.shutdown();
+  });
+
+  it('judges each organization on its own record, listing the one refused', async () => {
+    const db = database({ recorded: { 'organization:org_a': 'EUR', 'organization:org_b': 'USD' } });
+    const b = await boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' });
+    const err = await b.kernel.bootstrap().then(() => undefined, (e: Error) => e);
+    expect(err?.message).toMatch(/Organization org_b: amounts converted into USD/);
+    expect(err?.message).not.toMatch(/org_a/);
+  });
+});
+
+describe('recording, once', () => {
+  it('a fresh database records at the first use, once; later uses write nothing', async () => {
+    const db = database({ invoices: false });
+    const b = await boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' });
+    await b.kernel.bootstrap();
+    expect(db.records()).toBe(0);
+    for (const c of ['JPY', 'GBP']) {
+      await b.engine.insert(EXCHANGE_RATE_OBJECT, { currency: c, rate: 150, effective_date: '2026-01-01' }, SYS);
+    }
+    await expect.poll(() => db.recordOf()).toBe('USD');
+    expect(db.records()).toBe(1);
+    await b.kernel.shutdown();
+  });
+
+  it('a database in use with nothing recorded records the code in force at boot', async () => {
+    const db = database({ rates: [['EUR', 0.9]], invoices: false });
+    const b = await boot(db, { OS_LOCALIZATION_CURRENCY: 'USD' });
+    await b.kernel.bootstrap();
+    expect(db.recordOf()).toBe('USD');
+    await b.kernel.shutdown();
+    const again = await boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' });
+    await expect(again.kernel.bootstrap()).rejects.toThrow(REFUSAL);
+  });
+
+  it('a boot that repairs nothing (runPlatformMigrations: false) records nothing, and still refuses', async () => {
+    const used = database({ rates: [['EUR', 0.9]], invoices: false });
+    const kernel = new LiteKernel({ logger: { level: 'silent' } as never });
+    kernel.use(new EnginePlugin(used));
+    kernel.use(settingsPlugin({ OS_LOCALIZATION_CURRENCY: 'USD' }, { runPlatformMigrations: false }));
+    await kernel.bootstrap();
+    expect(used.records()).toBe(0);
+    await kernel.shutdown();
+    const recorded = database({ recorded: { deployment: 'USD' } });
+    const refused = new LiteKernel({ logger: { level: 'silent' } as never });
+    refused.use(new EnginePlugin(recorded));
+    refused.use(settingsPlugin({ OS_LOCALIZATION_CURRENCY: 'EUR' }, { runPlatformMigrations: false }));
+    await expect(refused.bootstrap()).rejects.toThrow(REFUSAL);
+  });
+});
+
+describe('the lift', () => {
+  it('deleting the last exchange rate drops the record; the next first use records the code in force then', async () => {
+    const db = database({ invoices: false });
+    const b = await boot(db, {});
+    await b.kernel.bootstrap();
+    await b.settings().set('localization', 'currency', 'USD');
+    const rate = await b.engine.insert(EXCHANGE_RATE_OBJECT, { currency: 'JPY', rate: 150, effective_date: '2026-01-01' }, SYS) as Row;
+    await expect.poll(() => db.recordOf()).toBe('USD');
+    await b.engine.delete(EXCHANGE_RATE_OBJECT, { where: { id: rate.id }, context: { isSystem: true } } as never);
+    await expect.poll(() => db.recordOf()).toBeUndefined();
+    await b.settings().set('localization', 'currency', 'CNY');
+    expect((await b.settings().get('localization', 'currency')).value).toBe('CNY');
+    await b.engine.insert(EXCHANGE_RATE_OBJECT, { currency: 'JPY', rate: 20, effective_date: '2026-01-01' }, SYS);
+    await expect.poll(() => db.recordOf()).toBe('CNY');
+    await b.kernel.shutdown();
+  });
+
+  it('a change the lock admits with nothing using the currency drops the record it ends', async () => {
+    const db = database({ recorded: { deployment: 'USD' }, invoices: false });
+    const b = await boot(db, {});
+    await b.kernel.bootstrap();
+    await b.settings().set('localization', 'currency', 'USD');
+    await b.settings().set('localization', 'currency', 'CNY');
+    expect(db.recordOf()).toBeUndefined();
+    expect((await b.settings().get('localization', 'currency')).value).toBe('CNY');
+    await b.kernel.shutdown();
+  });
+});
+
+describe('an uninstall that ends the use lifts the record', () => {
+  const FX_PACKAGE = 'com.example.fx';
+  const FX_APP = { id: FX_PACKAGE, namespace: 'fx', objects: [INVOICE] };
+
+  /** Boot with no pin, choose USD, install the package declaring a home amount, write one invoice: USD is recorded. */
+  async function inUse(db: Db, opts: { rate?: boolean } = {}) {
+    const protocol = new ProtocolPlugin();
+    const b = await boot(db, {}, { protocol });
+    await b.kernel.bootstrap();
+    await b.settings().set('localization', 'currency', 'USD');
+    b.engine.registerApp(FX_APP as never);
+    if (opts.rate) await b.engine.insert(EXCHANGE_RATE_OBJECT, { currency: 'EUR', rate: 0.9, effective_date: '2025-01-01' }, SYS);
+    await b.engine.insert('fx_invoice', { currency_code: 'USD', invoice_date: '2026-03-01', amount: 90 }, SYS);
+    await expect.poll(() => db.recordOf()).toBe('USD');
+    return { ...b, protocol };
+  }
+
+  it('the last declaring package uninstalled with its data gone: the record is dropped, and a changed pin boots', async () => {
+    const db = database({ invoices: false });
+    const b = await inUse(db);
+    const outcomes = await b.protocol.uninstall(b.engine, FX_PACKAGE, ['fx_invoice']);
+    expect(outcomes).toEqual([{ name: 'settings.home-currency-record', success: true, removed: 1 }]);
+    expect(db.recordOf()).toBeUndefined();
+    await b.kernel.shutdown();
+    const again = await boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' });
+    await again.kernel.bootstrap();
+    expect((await again.settings().get('localization', 'currency')).value).toBe('EUR');
+    await again.kernel.shutdown();
+  });
+
+  it('CONTROL: an uninstall that keeps the data keeps the record, and a changed pin is still refused', async () => {
+    const db = database({ invoices: false });
+    const b = await inUse(db);
+    const outcomes = await b.protocol.uninstall(b.engine, FX_PACKAGE, ['fx_invoice'], { keepData: true });
+    expect(outcomes).toEqual([{ name: 'settings.home-currency-record', success: true, removed: 0 }]);
+    expect(db.rowsOf('fx_invoice').size).toBe(1);
+    expect(db.recordOf()).toBe('USD');
+    await b.kernel.shutdown();
+    const again = await boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' });
+    await expect(again.kernel.bootstrap()).rejects.toThrow(REFUSAL);
+  });
+
+  it('CONTROL: an exchange rate still recorded keeps the record, and a changed pin is still refused', async () => {
+    const db = database({ invoices: false });
+    const b = await inUse(db, { rate: true });
+    await b.protocol.uninstall(b.engine, FX_PACKAGE, ['fx_invoice']);
+    expect(db.recordOf()).toBe('USD');
+    await b.kernel.shutdown();
+    const again = await boot(db, { OS_LOCALIZATION_CURRENCY: 'EUR' });
+    await expect(again.kernel.bootstrap()).rejects.toThrow(REFUSAL);
+  });
+
+  it('an uninstall that withdraws no object declaring a home amount lifts nothing, even a record nothing registered uses', async () => {
+    const db = database({ recorded: { deployment: 'USD' }, invoices: false });
+    const protocol = new ProtocolPlugin();
+    const b = await boot(db, {}, { protocol });
+    await b.kernel.bootstrap();
+    b.engine.registerApp({ id: 'com.example.notes', namespace: 'notes', objects: [{ name: 'notes_note', fields: { title: { type: 'text' } } }] } as never);
+    const outcomes = await protocol.uninstall(b.engine, 'com.example.notes', ['notes_note']);
+    expect(outcomes).toEqual([{ name: 'settings.home-currency-record', success: true, removed: 0 }]);
+    expect(db.recordOf()).toBe('USD');
+    await b.kernel.shutdown();
+  });
+});

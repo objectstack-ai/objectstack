@@ -35,12 +35,8 @@ import {
   type SummaryOp,
 } from './positionsModel.js';
 import type { SetupPositionsData } from './useSetupPositions.js';
-import type { AdjustIo } from './positionWrites.js';
-import {
-  ensureCustomizationPackage,
-  fetchListedPackageManifests,
-  listedPackageVersion,
-} from '../../studio-design/packages-io.js';
+import { submitPositionAdjustment, type AdjustIo } from './positionWrites.js';
+import { ensureCustomizationPackage } from '../../studio-design/packages-io.js';
 
 export interface PositionsContextValue {
   data: SetupPositionsData;
@@ -234,12 +230,12 @@ export function positionAdjustState(position: ServedPosition, source: PositionSo
 }
 
 /**
- * The extension writes' package reads: the pair is the ensure door's answer,
- * the app's version the package list's `manifest.version`.
+ * The extension writes' IO: the pair, where the row is read, is the ensure
+ * door's answer; the row's one write is the server's adjustment door.
  */
 export const ADJUST_IO: AdjustIo = {
   ensurePair: (appPackageId) => ensureCustomizationPackage(appPackageId),
-  appVersion: async (appPackageId) => listedPackageVersion(await fetchListedPackageManifests(), appPackageId),
+  submit: (position, request) => submitPositionAdjustment(position, request),
 };
 
 /** The 「已调整」 mark of the list row and the page header. */

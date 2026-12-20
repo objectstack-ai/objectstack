@@ -102,7 +102,7 @@ import { InterfacePageConfigSchema, PageComponentSchema, PageSchema } from '../u
 import { AddRecordConfigSchema, FormFieldSchema, FormSectionSchema, FormViewSchema, ListViewSchema, NavigationModeSchema, ObjectListViewSchema, VIEW_METADATA_MEMBERS, ViewScopeSchema, ViewSharingSchema } from '../ui/view.zod';
 import { FlowSchema } from '../automation/flow.zod';
 import { JobSchema } from '../system/job.zod';
-import { TranslationBundleSchema, TranslationItemSchema } from '../system/translation.zod';
+import { FieldTranslationSchema, TranslationBundleSchema, TranslationItemSchema } from '../system/translation.zod';
 import { PROTOCOL_MAJOR } from '../kernel/protocol-version';
 import { EmailTemplateDefinitionSchema } from '../system/email-template.zod';
 import { KnowledgeRefreshPolicySchema, KnowledgeSourceSchema, ObjectKnowledgeSourceSchema } from '../ai/knowledge-source.zod';
@@ -445,6 +445,29 @@ const JOIN: Readonly<Record<string, readonly Renderer[]>> = {
       'field.inlineAmountField',
       () => FieldSchema.safeParse({ type: 'master_detail', reference: 'order', inlineAmountField: 'amount' }),
       'inlineAmountField',
+    ),
+  ],
+  // #41414 PR 2b: a relationship field's two layout titles and their bundle strings, each a `retiredKey()` tombstone.
+  'field-title-keys-to-parent': [
+    refusal(
+      'field.relatedListTitle',
+      () => FieldSchema.safeParse({ type: 'lookup', reference: 'order', relatedListTitle: 'Payments' }),
+      'relatedListTitle',
+    ),
+    refusal(
+      'field.inlineTitle',
+      () => FieldSchema.safeParse({ type: 'master_detail', reference: 'order', inlineTitle: 'Lines' }),
+      'inlineTitle',
+    ),
+    refusal(
+      'translation fields.<fk>.relatedListTitle',
+      () => FieldTranslationSchema.safeParse({ relatedListTitle: '付款' }),
+      'relatedListTitle',
+    ),
+    refusal(
+      'translation fields.<fk>.inlineTitle',
+      () => FieldTranslationSchema.safeParse({ inlineTitle: '明细' }),
+      'inlineTitle',
     ),
   ],
   'declared-index-unique-scope': [

@@ -244,7 +244,7 @@ const STUDIO_EN: Record<string, string> = {
   // objectui#13011 — the CALLER, a fourth reason: the type is open and this
   // caller lacks `manage_metadata`. Naming the type tier there was false. Its
   // hint is the capability banner's own sentence, `engine.edit.capabilityReadOnly`.
-  'perm.readOnly.capability': 'Read-only (requires the `manage_metadata` capability)',
+  'perm.readOnly.capability': 'Read-only (requires the “Manage Metadata” permission)',
   // objectui#4518 — the ARTIFACT tier, the server's SECOND refusal. Distinct
   // from `perm.readOnly` above on purpose: the TYPE does have a runtime write
   // channel here (a brand-new set authored on this screen saves fine), so
@@ -429,11 +429,11 @@ const STUDIO_EN: Record<string, string> = {
     'These are the picklist’s own values. Values added to it by other packages or in your customization package are offered too.',
   'designer.field.optMalformed': 'This option cannot be edited here',
   'designer.field.optMalformed.notAnObject': 'It is not an option object.',
-  'designer.field.optMalformed.valueNotText': 'Its `value` is missing or is not text.',
-  'designer.field.optMalformed.valueEmpty': 'Its `value` is empty.',
-  'designer.field.optMalformed.labelNotText': 'Its `label` is not text.',
-  'designer.field.optMalformed.colorNotText': 'Its `color` is not text.',
-  'designer.field.optMalformed.kindNotValid': 'Its `kind` is not open, won or lost.',
+  'designer.field.optMalformed.valueNotText': 'Its “value” is missing or is not text.',
+  'designer.field.optMalformed.valueEmpty': 'Its “value” is empty.',
+  'designer.field.optMalformed.labelNotText': 'Its “label” is not text.',
+  'designer.field.optMalformed.colorNotText': 'Its “color” is not text.',
+  'designer.field.optMalformed.kindNotValid': 'Its “kind” is not open, won or lost.',
   'designer.field.optMalformedHint': 'It is kept exactly as authored. Repair it in the JSON source, or remove it here.',
   'designer.field.addValue': 'Add value',
   'designer.field.optValue': 'value',
@@ -1340,7 +1340,7 @@ const STUDIO_EN: Record<string, string> = {
   // engine.inspector (the remaining inspectors), engine.packages, engine.form
   // and engine.edit (#25922 slice S3).
   'engine.edit.capabilityReadOnly':
-    'Read-only for your account: changing this item requires the `manage_metadata` capability, which the platform administrator holds.',
+    'Read-only for your account: changing this item requires the “Manage Metadata” permission, which the platform administrator holds.',
   'engine.edit.save': 'Save',
   'engine.edit.publish': 'Publish',
   'engine.edit.publishBlockedDirty': 'Save first, then publish.',
@@ -1972,7 +1972,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.form.skillRefusedHint.not-found': 'No skill of this name exists here. Create or publish it first, or remove it.',
   'engine.form.skillRefusedHint.inactive': "This skill is switched off in the agent's own app (for an agent in no app, in this environment), so the agent's runs fail. Switch it back on, or remove it.",
   'engine.form.skillRefusedHint.outside-closure': "This app cannot use this skill: it is not in this app, an app this app depends on, or the built-in skills. If another app ships it, add that app as a dependency of this app; otherwise pick a skill this app can use.",
-  'engine.form.skillRefusedHint.ambiguous-in-closure': "More than one skill of this name is within this app's reach, so a run cannot tell which to use. Keep one, or pick another skill.",
+  'engine.form.skillRefusedHint.ambiguous-in-closure': "More than one skill of this name is within the agent's reach (its app and the apps that app depends on; for an agent in no app, this environment), so a run cannot tell which to use. Keep one, or pick another skill.",
   'engine.form.skillRefusedHint.wrong-surface': 'This skill is for building apps; an agent can use only question-answering skills. Pick another skill.',
   'engine.form.skillRefusedHint.unreadable': 'The app list could not be read, so this skill could not be checked. Reload the page to try again.',
   // The `ref-multi:capability` picker of an audience gate (`requiredPermissions`
@@ -3284,7 +3284,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.screenPreview.hiddenOther': '{count} fields hidden by their “visible when” conditions.',
   'engine.screenPreview.defaultTemplate': 'Default template for “{field}”, shown as written — the run fills it in:',
   // objectui#10862 (slice 1: the flow / automation previews) — the designer's
-  // own words in `ActionPreview`, `AgentPreview`, `SkillPreview`,
+  // own words in `ActionPreview`, `AgentPreview` (retired by objectstack#41899), `SkillPreview`,
   // `ToolPreview` and `JobPreview`, read in the `locale` each preview is
   // handed. Each en row is the literal it replaced. Author data (labels,
   // names, instructions, descriptions), identifiers (enum tokens, object and
@@ -3352,23 +3352,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.actionPreview.api.networkError': 'Network error',
   'engine.agentPreview.tryInChat': 'Try in chat',
   'engine.agentPreview.tryInChatTitle': 'Open the saved version of this agent in a new chat',
-  'engine.agentPreview.empty': 'Fill in label, role, and instructions in the Form tab to see the agent preview.',
-  'engine.agentPreview.active': 'Active',
-  'engine.agentPreview.disabled': 'Disabled',
-  'engine.agentPreview.temperature': 'temp {value}',
-  'engine.agentPreview.maxTokens': 'max {count}t',
-  'engine.agentPreview.instructions': 'Instructions',
-  'engine.agentPreview.noInstructions': 'No system prompt set yet.',
-  'engine.agentPreview.capabilities': 'Capabilities',
-  'engine.agentPreview.skills': 'Skills',
-  'engine.agentPreview.noSkills': 'No skills attached — this agent can reach no tools.',
-  'engine.agentPreview.toolsNote': 'Tools come from the attached skills; grounding is described in the instructions.',
-  'engine.agentPreview.planning': 'Planning',
-  'engine.agentPreview.memory': 'Memory',
-  'engine.agentPreview.guardrails': 'Guardrails',
-  'engine.agentPreview.permissions': 'Permissions',
-  'engine.agentPreview.defaults': 'Defaults in use.',
-  'engine.agentPreview.noValues': 'No values set.',
   'engine.agentActivation.title': 'Agent switch',
   'engine.agentActivation.reading': 'Reading whether this agent is switched on…',
   'engine.agentActivation.unknown': 'Whether this agent is switched on could not be read: {message}',
@@ -3385,11 +3368,8 @@ const STUDIO_EN: Record<string, string> = {
   // objectstack#40905 — the test-run panel and the run history of a customer
   // agent (`AgentTestPanel`, `AgentRunsPanel`), on the run routes of
   // `@objectstack/spec/api` `ai-agent-run.zod.ts`.
-  'engine.agentRun.tab.overview': 'Overview',
   'engine.agentRun.tab.test': 'Test run',
   'engine.agentRun.tab.runs': 'Runs',
-  'engine.agentRun.tabsLabel': 'Agent sections',
-  'engine.agentRun.writeBackPill': 'Writes to: {object} › {field}',
   'engine.agentRun.version.label': 'Which version to run',
   'engine.agentRun.version.published': 'Published version',
   'engine.agentRun.version.draft': 'Draft (unpublished changes)',
@@ -3694,7 +3674,7 @@ const STUDIO_EN: Record<string, string> = {
     "No top-level nav items. Add {navigation} entries in the Form tab to populate the app's navigation.",
   'engine.appPreview.unnamed': '(unnamed)',
   'engine.appPreview.noTypeTitle':
-    'Every navigation item needs a `type` discriminator — this entry will be rejected on save.',
+    'Every navigation item needs a type — this entry will be rejected on save.',
   'engine.appPreview.noType': 'no type',
   // objectui#11027 — the heading over the app's navigation areas (`AppSchema.areas`).
   'engine.appPreview.areas': 'Areas',
@@ -3815,7 +3795,7 @@ const STUDIO_EN: Record<string, string> = {
   // as written.
   'engine.objectPreview.renderFailed': "The form designer couldn't be rendered. Check the Form tab.",
   'engine.datasetPreview.pickObject': 'Pick a base object',
-  'engine.datasetPreview.pickObjectHint': "Set the dataset's `object` to preview it against live data.",
+  'engine.datasetPreview.pickObjectHint': "Set the dataset's object to preview it against live data.",
   'engine.datasetPreview.addMeasure': 'Add a measure',
   'engine.datasetPreview.addMeasureHint':
     'A dataset needs at least one measure (e.g. revenue = sum(amount)) to preview.',
@@ -3833,7 +3813,7 @@ const STUDIO_EN: Record<string, string> = {
     "Couldn't render the chart for this result — the table below still shows the data.",
   'engine.datasetPreview.ratioAxis': 'Ratio measures ({measures}) use the right axis.',
   'engine.viewPreview.schemaFailed':
-    "The view's `type` may not be registered, or required fields are missing.",
+    "The view's type may not be registered, or required fields are missing.",
   'engine.viewPreview.noObject':
     'This view has no object binding yet. Set the bound {object} in the right panel to fetch live data and field options.',
   'engine.viewPreview.listFailed': "The view references an object or field that doesn't resolve.",
@@ -3868,11 +3848,11 @@ const STUDIO_EN: Record<string, string> = {
   'engine.validationPreview.noMessage': 'no message set',
   'engine.validationPreview.tags': 'Tags',
   'engine.validationPreview.removed.unique':
-    'Uniqueness is a unique INDEX, not a validation rule: declare it on the object as `indexes: [{ fields: [...], unique: \'organization\' }]` — one holder per organization — or `unique: \'global\'` for one holder across the installation (or `unique: true` on the field). A SELECT-then-INSERT rule is inherently racy (TOCTOU); a database constraint is not.',
+    'Uniqueness is a unique INDEX, not a validation rule: declare it on the object as {orgIndex} — one holder per organization — or {globalIndex} for one holder across the installation (or {fieldUnique} on the field). A SELECT-then-INSERT rule is inherently racy (TOCTOU); a database constraint is not.',
   'engine.validationPreview.removed.async':
     'Remote/async validation is a form-layer concern — on the server write path it is an SSRF and latency hazard. Keep it in the form, or enforce the underlying invariant with a unique index or a lifecycle hook.',
   'engine.validationPreview.removed.custom':
-    'Arbitrary validation code belongs in a `beforeInsert` / `beforeUpdate` lifecycle hook — the typed, supported extension point.',
+    'Arbitrary validation code belongs in a {beforeInsert} / {beforeUpdate} lifecycle hook — the typed, supported extension point.',
   'engine.validationPreview.notARule': 'Not a validation rule',
   'engine.validationPreview.removedType':
     '{type} was removed from ValidationRuleSchema — this rule cannot be saved.',
@@ -4812,7 +4792,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.catalog.deactivate.countFailed': 'How many users hold this access could not be read: {message}',
   'engine.catalog.deactivate.confirm': 'Deactivate',
   'engine.catalog.readOnly.single':
-    'Read-only for your account. {type} items are defined by the platform administrator (the `manage_metadata` capability); your organization assigns them.',
+    'Read-only for your account. {type} items are defined by the platform administrator (the “Manage Metadata” permission); your organization assigns them.',
   'engine.catalog.readOnly.walled':
     'Read-only for organization administrators. On this deployment the platform operator defines {type} items for every organization in App Studio; your organization assigns them.',
   // objectui#12982 — a declaration-only catalog (declared sharing rules). See
@@ -4821,7 +4801,7 @@ const STUDIO_EN: Record<string, string> = {
     'These sharing rules are declared by installed packages and are read-only. Switch one off, or clone it into a rule your organization owns. Rules your organization authors are on the Organization rules page.',
   'engine.catalog.declaredOnly.authoredLink.sharing_rule': 'Organization rules',
   'engine.catalog.declaredOnly.switchReadOnly':
-    'Read-only for your account: switching a declared item on or off requires the `manage_metadata` capability.',
+    'Read-only for your account: switching a declared item on or off requires the “Manage Metadata” permission.',
   'engine.sharingRule.clone.action': 'Clone',
   'engine.sharingRule.clone.title': 'Clone sharing rule',
   'engine.sharingRule.clone.body':
@@ -5159,7 +5139,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.celLint.invalidCel':
     "This expression can't be worked out as written: something is missing, extra, out of place, or doesn't fit the values beside it. The ^ mark below points to the spot.",
   'engine.celLint.notTheRow':
-    '`{identifier}` is not the row on this surface: a row predicate binds the record as `{canonical}` and nothing else. The CEL scope vocabulary still accepts `{identifier}`, so nothing here blocks the save, but at runtime the expression faults with `Unknown variable: {identifier}` and the rule never fires. Re-root the reference on `{canonical}`.',
+    '“{identifier}” is not the row on this surface: a row predicate binds the record as “{canonical}” and nothing else. The CEL scope vocabulary still accepts “{identifier}”, so nothing here blocks the save, but at runtime the expression faults with “Unknown variable: {identifier}” and the rule never fires. Re-root the reference on “{canonical}”.',
   'engine.pageBlockCanvas.renderFailed':
     '"{type}" can\'t render with its current configuration — check its Properties.',
   'engine.pageBlockCanvas.itemN': 'Item {n}',
@@ -5251,27 +5231,27 @@ const STUDIO_EN: Record<string, string> = {
   'engine.flowValidate.cycleDetected': 'Cycle detected ({cycle}). Mark the connection that closes the loop as a back-edge (Connection type → Back-edge) to declare an intentional revise/rework loop.',
   // Unknown-reference (scope) warnings (flow-ref-check) — Problems panel + the
   // inline expression-field warnings.
-  'engine.flowRef.unknownWithSuggestion': 'Unknown reference `{token}` — did you mean `{suggestion}`?',
-  'engine.flowRef.notInScope': '`{token}` is not a reference in scope at this step.',
+  'engine.flowRef.unknownWithSuggestion': 'Unknown reference “{token}” — did you mean “{suggestion}”?',
+  'engine.flowRef.notInScope': '“{token}” is not a reference in scope at this step.',
   'engine.flowRef.notInScopeMulti': 'Not in scope: {tokens}.',
   // objectui#10804 — a screen field's `visibleWhen` names a root that is not a
   // field declared on the same screen (`screenVisibleWhenScopeError`,
   // screen-spec): the inline cell's note and the Problems panel. The parse and
   // shape refusals beside it are `@objectstack/formula`'s and
   // `@objectstack/spec`'s own words and pass through as they are.
-  'engine.flowRef.notAScreenField': '`{token}` is not a field on this screen',
-  'engine.flowRef.notAScreenFieldWithSuggestion': '`{token}` is not a field on this screen (did you mean `{suggestion}`?)',
+  'engine.flowRef.notAScreenField': '“{token}” is not a field on this screen',
+  'engine.flowRef.notAScreenFieldWithSuggestion': '“{token}” is not a field on this screen (did you mean “{suggestion}”?)',
   // objectui#10748 — the author-time expression shape errors
   // (`validateExpressionClient`, expression-validate), rendered inline under an
   // expression field, a repeater cell and the edge condition. The code spans
   // are code and stay as they are in every locale.
-  'engine.flowExpr.templateDialect': 'Expected a text template but got a `{dialect}` expression.',
-  'engine.flowExpr.singleBraceTemplate': 'Single-brace `{{ref}}` is not a valid template hole — use double braces: `{{ {ref} }}`.',
-  'engine.flowExpr.celDialect': 'Expected a CEL expression but got a `{dialect}` dialect.',
+  'engine.flowExpr.templateDialect': 'Expected a text template but got a “{dialect}” expression.',
+  'engine.flowExpr.singleBraceTemplate': 'Single-brace “{{ref}}” is not a valid template hole — use double braces: “{{ {ref} }}”.',
+  'engine.flowExpr.celDialect': 'Expected a CEL expression but got a “{dialect}” dialect.',
   'engine.flowExpr.braceInCondition':
-    'It looks like a `{{ref}}` template brace was used inside a condition — `{…}` parses as a CEL map literal and fails. Write the bare reference instead, e.g. `{ref}`. Conditions are bare CEL (e.g. `record.rating >= 4`).',
-  'engine.flowExpr.unbalancedParens': 'Unbalanced parentheses in `{source}`.',
-  'engine.flowExpr.unbalancedBrackets': 'Unbalanced brackets in `{source}`.',
+    'It looks like a “{{ref}}” template brace was used inside a condition — “{…}” parses as a CEL map literal and fails. Write the bare reference instead, e.g. “{ref}”. Conditions are bare CEL (e.g. “record.rating >= 4”).',
+  'engine.flowExpr.unbalancedParens': 'Unbalanced parentheses in “{source}”.',
+  'engine.flowExpr.unbalancedBrackets': 'Unbalanced brackets in “{source}”.',
   // objectui#10748 — the variable data-picker (`VariableTextInput`): its button
   // and search box, its section headings (`useFlowScope`) and the muted detail
   // beside a reference (`flow-scope`, `useFlowScope`). Tokens, type names and
@@ -5649,6 +5629,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentRun.webSearch.cause.providerUnsupported': 'The model this agent runs on comes from a provider that offers no web search here. Choose a model whose provider offers web search.',
   'engine.agentRun.webSearch.runWithout': 'To run without it, turn web search off in the Capabilities section of the form and publish, or test the saved draft.',
   'engine.agentRun.webSearch.recheck': 'Check again',
+  // An agent save or publish the host refused for its plan, named by `details.reason`.
+  'engine.agentSave.refused.freePlan': 'The Free plan does not include AI agents, so this agent cannot be saved or published until the plan is upgraded.',
 };
 
 export default STUDIO_EN;

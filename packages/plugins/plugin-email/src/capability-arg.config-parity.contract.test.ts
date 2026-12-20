@@ -267,7 +267,8 @@ describe('a config the schema accepts reaches the plugin intact', () => {
     }).options;
     expect(withEnv.defaultTemplateContext).toEqual({
       appName: 'From The Env',
-      baseUrl: 'http://localhost:3000',  // the deployment address, resolved beside appName
+      // No `baseUrl`: the deployment's public origin is read from the kernel's
+      // resolver at each send (`deployment-base-url.ts`), not resolved here.
       supportEmail: 'help@acme.test',   // every other context key still spreads verbatim
     });
     // The blast radius #5448 named: the placeholder sender is slugged from the

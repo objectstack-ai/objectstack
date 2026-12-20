@@ -605,6 +605,10 @@ export const OBJECT_DATA_ROUTE_API_GATES: Readonly<Record<string, readonly Objec
     'DELETE /recycle-bin': [{ operation: 'purge' }],
     'POST /recycle-bin/{entryId}/restore': [{ operation: 'restore' }],
     'DELETE /recycle-bin/{entryId}': [{ operation: 'purge' }],
+    // [#42205] The record-sharing routes (`sharing-routes.ts`).
+    'GET /{id}/shares': [{ operation: 'get' }],
+    'POST /{id}/shares': [{ operation: 'update' }],
+    'DELETE /{id}/shares/{shareId}': [{ operation: 'update' }],
 };
 
 const OPENAPI_OPERATION_KEYS = new Set(['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace']);

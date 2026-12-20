@@ -143,7 +143,7 @@ describe('deriveRelatedLists', () => {
     expect(deriveRelatedLists(project, [project, log])).toEqual([]);
   });
 
-  it('carries relatedListTitle and relatedListColumns overrides', () => {
+  it('carries relatedListColumns; a stored FK relatedListTitle (retired in 19.1, objectstack#41414) is not read', () => {
     const task = {
       name: 'task',
       label: 'Task',
@@ -157,10 +157,8 @@ describe('deriveRelatedLists', () => {
       },
     };
     const out = deriveRelatedLists(project, [project, task]);
-    expect(out[0]).toMatchObject({
-      title: 'Project Tasks',
-      columns: ['name', 'status'],
-    });
+    expect(out[0]).toMatchObject({ columns: ['name', 'status'] });
+    expect(out[0].title).not.toBe('Project Tasks');
   });
 
   it("a stored retired relatedList: 'primary' places nothing by itself: the list is a tab until a group places it (objectstack#41413)", () => {
@@ -185,26 +183,26 @@ describe('deriveRelatedLists', () => {
     const out = deriveRelatedLists(project, [project, opportunity]);
     expect(out).toHaveLength(2);
     expect(out.map((r) => r.referenceField).sort()).toEqual(['partner_project', 'primary_project']);
-    // No explicit relatedListTitle → the FK label disambiguates the two lists.
+    // No entry label → the FK label disambiguates the two lists.
     expect(out.map((r) => r.title).sort()).toEqual([
       'Opportunity · Partner Project',
       'Opportunity · Primary Project',
     ]);
   });
 
-  it('keeps an explicit relatedListTitle over the multi-FK disambiguation suffix', () => {
+  it("keeps the parent's entry label over the multi-FK disambiguation suffix", () => {
     const opportunity = {
       name: 'opportunity',
       label: 'Opportunity',
       fields: {
-        primary_project: {
-          type: 'lookup', reference: 'project', label: 'Primary Project',
-          relatedListTitle: 'Primary Opps',
-        },
+        primary_project: { type: 'lookup', reference: 'project', label: 'Primary Project' },
         partner_project: { type: 'lookup', reference: 'project', label: 'Partner Project' },
       },
     };
-    const out = deriveRelatedLists(project, [project, opportunity]);
+    const out = deriveRelatedLists(
+      { ...project, relatedLists: [{ list: 'opportunity.primary_project', label: 'Primary Opps' }, '*'] },
+      [project, opportunity],
+    );
     const byField = Object.fromEntries(out.map((r) => [r.referenceField, r.title]));
     expect(byField.primary_project).toBe('Primary Opps');
     expect(byField.partner_project).toBe('Opportunity · Partner Project');
