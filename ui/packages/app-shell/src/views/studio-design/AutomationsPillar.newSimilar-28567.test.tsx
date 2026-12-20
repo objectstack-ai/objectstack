@@ -35,6 +35,8 @@ import '@objectstack/lint';
 import '@objectstack/metadata-core';
 // objectstack#29727 — the zh pins read the studio zh catalogue, which loads lazily.
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 await loadStudioCatalogue('zh');
 
 const BASE = 'com.acme.crm';
@@ -327,7 +329,7 @@ describe('Automations — New similar on a flow (#28567)', () => {
     await openMenu();
     const item = await screen.findByTestId('auto-item-new-similar');
     expect(item).toHaveAttribute('data-disabled');
-    expect(item).toHaveAttribute('title', expect.stringContaining('manage_metadata'));
+    expect(item).toHaveAttribute('title', expect.stringContaining('Manage Metadata'));
     fireEvent.click(item);
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByTestId('auto-new-similar-dialog')).toBeNull();
@@ -354,7 +356,7 @@ describe('Automations — New similar on a flow (#28567)', () => {
     const item = await screen.findByTestId('auto-item-new-similar');
     if (disabled) {
       expect(item).toHaveAttribute('data-disabled');
-      expect(item).toHaveAttribute('title', expect.stringContaining('manage_metadata'));
+      expect(item).toHaveAttribute('title', expect.stringContaining('Manage Metadata'));
     } else {
       expect(item).not.toHaveAttribute('data-disabled');
     }

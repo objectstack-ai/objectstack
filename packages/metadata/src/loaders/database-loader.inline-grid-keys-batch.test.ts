@@ -112,3 +112,62 @@ describe('DatabaseLoader — a stored child row\'s inline grid keys move onto th
     expect(byName.get('bl_order')).toEqual(parent([LINES]));
   });
 });
+
+describe('DatabaseLoader — a stored translation row\'s FK title strings move onto the parent\'s keys (#41414 PR 2b)', () => {
+  let driver: SqliteWasmDriver;
+  let loader: DatabaseLoader;
+
+  const seed = (id: string, type: string, name: string, body: Record<string, unknown>, state = 'active') =>
+    driver.create('sys_metadata', {
+      id,
+      type,
+      name,
+      state,
+      version: 1,
+      checksum: `seed_${id}`,
+      source: 'database',
+      package_id: 'com.acme.sales',
+      metadata: JSON.stringify(body),
+    });
+
+  const TITLED_CHILD = {
+    name: 'bl_order_line',
+    label: 'Order Line',
+    fields: { order: { type: 'master_detail', reference: 'bl_order', inlineTitle: 'Line Items' } },
+  };
+  const ZH = { name: 'zh', locale: 'zh-CN', objects: { bl_order_line: { fields: { order: { label: '订单', inlineTitle: '明细' } } } } };
+
+  beforeEach(async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    driver = new SqliteWasmDriver({ filename: ':memory:' });
+    await driver.connect();
+    loader = new DatabaseLoader({ driver, cache: { enabled: false } });
+    await loader.list('object');
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await driver.disconnect();
+  });
+
+  it('reads the object rows beside the translation row: the string lands on the parent\'s section key', async () => {
+    await seed('r_parent', 'object', 'bl_order', parent([LINES]));
+    await seed('r_child', 'object', 'bl_order_line', TITLED_CHILD);
+    await seed('r_zh', 'translation', 'zh', ZH);
+    const [bundle] = (await loader.loadMany('translation')) as Array<Record<string, any>>;
+    expect(bundle.objects.bl_order._sections.lines.label).toBe('明细');
+    expect(bundle.objects.bl_order_line.fields.order).toEqual({ label: '订单' });
+    // Nothing is written: the stored row keeps its body.
+    const [stored] = await driver.find('sys_metadata', { where: { id: 'r_zh' } }) as Array<Record<string, unknown>>;
+    expect(JSON.parse(String(stored.metadata))).toEqual(ZH);
+  });
+
+  it('no object row of the translation row\'s state: the string is deleted, nothing lands', async () => {
+    await seed('r_parent', 'object', 'bl_order', parent([LINES]), 'draft');
+    await seed('r_child', 'object', 'bl_order_line', TITLED_CHILD, 'draft');
+    await seed('r_zh', 'translation', 'zh', ZH);
+    const [bundle] = (await loader.loadMany('translation')) as Array<Record<string, any>>;
+    expect(bundle.objects.bl_order).toBeUndefined();
+    expect(bundle.objects.bl_order_line.fields.order).toEqual({ label: '订单' });
+  });
+});

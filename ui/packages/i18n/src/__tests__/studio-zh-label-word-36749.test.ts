@@ -35,7 +35,6 @@ const LABEL_ROWS = [
   'engine.studio.auto.newSimilar.bodyPair',
   'engine.studio.auto.newSimilar.bodyHere',
   'engine.actionPreview.empty',
-  'engine.agentPreview.empty',
   'engine.picklistPreview.colLabel',
   'engine.studio.createItem.notDerived',
   'engine.studio.createItem.needLabel',

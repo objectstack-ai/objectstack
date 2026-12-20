@@ -741,7 +741,12 @@ describe('#7010 corpus — shipped METADATA_FORM_REGISTRY', () => {
     // `inlineColumns` and `inlineAmountField` rows (both
     // `data.type == 'master_detail'`); their successors sit on the object
     // form's `fieldGroups` sub-rows, which carry no predicate.
-    expect(predicates, 'the shipped metadata forms carry no predicates at all').toBe(97);
+    // It is 95 today, a REMOVAL of TWO: #41414 (19.1) retired the field's
+    // layout titles, so the field form drops its `relatedListTitle` row
+    // (`data.type in ['lookup','master_detail']`) and its `inlineTitle` row
+    // (`data.type == 'master_detail'`); the titles are the parent's
+    // `relatedLists` entry `label` and the placing group's `label`.
+    expect(predicates, 'the shipped metadata forms carry no predicates at all').toBe(95);
 
     const findings = validatePredicatePathRefs(corrupted);
     expect(findings).toHaveLength(predicates);
@@ -882,7 +887,10 @@ describe('#7010 corpus — shipped METADATA_FORM_REGISTRY', () => {
     // comparisons.
     // It is 72 today: #41414 removed the field form's `inlineColumns` and
     // `inlineAmountField` rows, each gated on `data.type == 'master_detail'`.
-    expect(comparisons, 'no shipped predicate carries an `==`/`!=` literal comparison').toBe(72);
+    // It is 71 today: #41414 (19.1) removed the field form's `inlineTitle` row,
+    // gated on `data.type == 'master_detail'` (the `relatedListTitle` row's
+    // `in` gate was never counted here).
+    expect(comparisons, 'no shipped predicate carries an `==`/`!=` literal comparison').toBe(71);
 
     const rhsFindings = validatePredicatePathRefs(corrupted)
       .filter((f) => f.rule === PREDICATE_RHS_PATH_SHAPED);

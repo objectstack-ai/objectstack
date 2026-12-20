@@ -846,7 +846,6 @@ export function attachInlineSubforms(objects: any[]): any[] {
         childObject: child.name,
         relationshipField: fname,
         inlineMode,
-        ...(d.inlineTitle ? { title: d.inlineTitle } : {}),
         // objectstack#41561 — authored columns (the group's `formColumns`)
         // stay exactly as authored. In
         // 'grid' mode the entry also carries the child's row-form fields,

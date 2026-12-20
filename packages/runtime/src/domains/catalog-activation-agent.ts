@@ -13,16 +13,21 @@
  * The item of type `agent` in the engine's metadata registry, the registry the
  * agent catalog is read from: a packaged agent (sealed where it is installed,
  * ADR-0164 D2) and an agent the customer authored in a package of their own
- * (ADR-0164 D1) alike, so one switch covers both (#22621 → A). Two packages
- * holding the name are two items and the door names neither: refused naming
- * every holder (`409`), never the first one listed, exactly as the
- * assignment-rule arm does (ADR-0150 D3/D5).
+ * (ADR-0164 D1) alike, so one switch covers both (#22621 → A).
  *
- * ⛔ That leaves such an agent with no switch (#41117): the refusal's "address
- * it by its package" names an address this arm does not take yet (its query
- * set is empty), and the row is addressed by name. The `(package, name)` row
- * and a `?package=` address, as permission sets and webhooks have (ADR-0150
- * D4), are owed before the run route consults this switch.
+ * ## A name two packages hold — `?package=` (ADR-0150 D3/D4/D5)
+ *
+ * Two packages holding the name are two items, each with its own switch. The
+ * bare `agent/:name` names neither: refused naming every holder (`409`),
+ * never the first one listed, exactly as the assignment-rule arm does.
+ * `agent/:name?package=PKG`, the exact qualifier `/meta` reads, addresses
+ * PKG's agent; a PKG that does not hold the name is refused `409` naming the
+ * holders (`not-held-by-qualifier`). The row is addressed by
+ * `(package, name)` (`AGENT_LEDGER_ADDRESSING`, `@objectstack/core`), so
+ * switching one holder never touches the other's row, and core's
+ * `agentSwitchedOff(engine, name, packageId)` reads each holder's own. A row
+ * naming no package becomes the holder's own only while the name has that one
+ * holder (`adoptPackageless`, ADR-0150 D8); under two it is neither's.
  *
  * ## The platform's agents
  *
@@ -71,15 +76,29 @@ export function refusePlatformAgentActivation(
     };
 }
 
+/** The agent an `agent` row addresses, and how many holders its name has. */
+export interface DeclaredAgentAddress {
+    readonly name: string;
+    /** The holder's package; absent for an agent no package holds. */
+    readonly packageId?: string;
+    /** How many holders (packages, and the environment) the registry lists for the name. */
+    readonly holders: number;
+}
+
 /**
  * The declaration an `agent` row addresses: the item of that type in the
  * engine's metadata registry, whether or not the ledger has it switched off.
- * `undefined` when the engine carries no registry to ask.
+ * By its name alone, or, `packageId` given, exactly that package's agent of
+ * the name (ADR-0150 D5). `null` when nothing declares the name; `undefined`
+ * when the engine carries no registry to ask. A name two holders hold asked
+ * by name alone, or a `packageId` that does not hold it, throws the ADR-0150
+ * refusal naming every holder.
  */
 export function declaredAgentNamed(
     ql: unknown,
     name: string,
-): Promise<{ name: string; packageId?: string } | null> | undefined {
+    packageId?: string,
+): Promise<DeclaredAgentAddress | null> | undefined {
     const registry = (ql as { registry?: { listItems?: (type: string) => unknown } } | null | undefined)?.registry;
     if (typeof registry?.listItems !== 'function') return undefined;
     return Promise.resolve(registry.listItems('agent')).then((items) => {
@@ -87,24 +106,46 @@ export function declaredAgentNamed(
             .filter((i: any) => i && typeof i === 'object' && i.name === name) as Array<Record<string, unknown>>;
         if (declared.length === 0) return null;
         const packageOf = (item: Record<string, unknown>): string | undefined => {
-            const packageId = item._packageId ?? item.packageId;
-            return typeof packageId === 'string' && packageId ? packageId : undefined;
+            const held = item._packageId ?? item.packageId;
+            return typeof held === 'string' && held ? held : undefined;
         };
         const holders = [...new Set(declared.map(packageOf))];
+        const candidates = (): PackageScopedHolder[] => holders.map((holder) =>
+            (holder === undefined ? { kind: 'environment' as const } : { kind: 'package' as const, packageId: holder }));
+        if (packageId !== undefined) {
+            if (holders.includes(packageId)) return { name, packageId, holders: holders.length };
+            const refusal = {
+                status: 'refused' as const,
+                reason: 'not-held-by-qualifier' as const,
+                type: 'agent' as const,
+                name,
+                callerPackageId: packageId,
+                candidates: candidates(),
+            };
+            throw new PackageScopedNameRefusedError({ ...refusal, message: packageScopedRefusalMessage(refusal) });
+        }
         if (holders.length > 1) {
-            const candidates: PackageScopedHolder[] = holders.map((packageId) =>
-                (packageId === undefined ? { kind: 'environment' as const } : { kind: 'package' as const, packageId }));
             const refusal = {
                 status: 'refused' as const,
                 reason: 'ambiguous-in-environment' as const,
                 type: 'agent' as const,
                 name,
                 callerPackageId: null,
-                candidates,
+                candidates: candidates(),
             };
             throw new PackageScopedNameRefusedError({ ...refusal, message: packageScopedRefusalMessage(refusal) });
         }
-        const packageId = packageOf(declared[0]);
-        return { name, ...(packageId ? { packageId } : {}) };
+        const held = holders[0];
+        return { name, ...(held ? { packageId: held } : {}), holders: 1 };
     });
+}
+
+/**
+ * [ADR-0150 D8] Whether the write for `address` takes the name's row naming no
+ * package over: only for a package's agent that is the name's one holder,
+ * whose package-less row is then its own switch. Under two holders that row is
+ * neither's, and the environment's own row names no package already.
+ */
+export function agentAdoptsPackageless(address: DeclaredAgentAddress): boolean {
+    return address.packageId !== undefined && address.holders === 1;
 }

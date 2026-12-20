@@ -88,11 +88,9 @@ describe('deriveRelatedLists — relatedListFilter (objectui#4664)', () => {
   it('the declared filter rides ALONGSIDE its sibling keys, not instead of them', () => {
     const [list] = derive({
       relatedListFilter: { status: { $ne: 'archived' } },
-      relatedListTitle: 'Open Checks',
       relatedListColumns: ['name', 'status'],
     });
     expect(list.filter).toEqual({ status: { $ne: 'archived' } });
-    expect(list.title).toBe('Open Checks');
     expect(list.columns).toEqual(['name', 'status']);
     expect(list.isPrimary).toBe(false);
     // The parent-relationship facts the filter may only narrow are untouched.

@@ -34,7 +34,8 @@
  *     anchors, a platform position or a read-only admin), the 「已调整」
  *     mark, the comparison line, the added card, the grey removed line, and
  *     a change saved through the save dialog — what it adds and which
- *     delegates lose reach — into the pair's `position_extension` row.
+ *     delegates lose reach — sent to the server's adjustment door, the
+ *     pair's `position_extension` row's one write.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -51,7 +52,7 @@ import { SidebarProvider } from '@object-ui/components';
 import { toast } from 'sonner';
 import type { ServedPermissionSet, ServedPosition } from './positionsModel.js';
 import type { SuggestedBinding } from '../../../services/suggestedBindingsApi.js';
-import { positionsCopy } from './positionsCopy.js';
+import { fill, positionsCopy } from './positionsCopy.js';
 import { draftPublishDoor, type DraftPublishDoor } from '../../__tests__/draftPublishDoor-37440';
 
 const held = vi.hoisted(() => ({ canWrite: true, locale: 'zh-CN' }));
@@ -77,10 +78,25 @@ vi.mock('../../metadata-admin/useMetadata.js', () => ({ useMetadataClient: () =>
 vi.mock('../../metadata-admin/PackageCreateAsk.js', () => ({ usePackageCreateAsk: () => ({ ask: env.ask, dialog: null }) }));
 vi.mock('../../studio-design/packages-io.js', () => ({
   fetchPackages: async () => env.packages,
-  // objectstack#41800 — the ensure door answers the pair; the listed manifests the app's version.
+  // objectstack#41800 — the ensure door answers the pair, where the row is read.
   ensureCustomizationPackage: async (base: string) => ({ packageId: `${base}.custom` }),
   fetchListedPackageManifests: async () => new Map(),
   listedPackageVersion: () => '4.0.0',
+}));
+
+// The server's position adjustment door (`PUT /security/positions/:name/adjustment`),
+// the row's one write: over the double's state, it stores the difference with
+// the app's version as `basedOn`, or deletes the row when both lists are empty.
+const adjustDoor = vi.hoisted(() => ({
+  sent: [] as Array<[string, Record<string, unknown>]>,
+  submit: null as null | ((position: string, request: Record<string, unknown>) => Promise<unknown>),
+}));
+vi.mock('./positionWrites.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./positionWrites.js')>()),
+  submitPositionAdjustment: async (position: string, request: Record<string, unknown>) => {
+    adjustDoor.sent.push([position, request]);
+    return adjustDoor.submit!(position, request);
+  },
 }));
 
 const api = vi.hoisted(() => ({
@@ -144,6 +160,22 @@ function stubClient(): void {
     return catalog.positions;
   });
   env.client = Object.assign(door.client, { list: listReads });
+  adjustDoor.sent = [];
+  adjustDoor.submit = async (position, request) => {
+    const addSets = (request.addSets as unknown[] | undefined) ?? [];
+    const removeSets = (request.removeSets as unknown[] | undefined) ?? [];
+    if (addSets.length === 0 && removeSets.length === 0) {
+      await door.client.reset('position_extension', position, { packageId: CUSTOM });
+    } else {
+      door.seedLive('position_extension', position, CUSTOM, {
+        extend: position,
+        ...(addSets.length > 0 ? { addSets } : {}),
+        ...(removeSets.length > 0 ? { removeSets } : {}),
+        basedOn: '4.0.0',
+      });
+    }
+    return { kind: 'published' };
+  };
 }
 
 const positionReads = () => listReads.mock.calls.filter(([type]) => type === 'position').length;
@@ -1081,28 +1113,33 @@ describe('[#41800] an app position adjusted in place', () => {
     expect(within(dialog).getByTestId('position-delegate-loss')).toHaveTextContent('「数据导出」 不在他们可分配的权限集里');
     // Nothing is written before the save.
     expect(door.calls.filter(([d]) => d === 'save')).toEqual([]);
+    expect(adjustDoor.sent).toEqual([]);
     fireEvent.click(within(dialog).getByTestId('position-confirm-ok'));
     await waitFor(() => expect(screen.queryByTestId('position-save-confirm')).toBeNull());
+    // The adjustment door is sent the difference, pinned to no stored row.
+    expect(adjustDoor.sent).toEqual([['sales_rep', { addSets: [{ name: 'crm_export', package: CRM }], parentVersion: null }]]);
     expect(door.liveOf('position_extension', 'sales_rep', `${CRM}.custom`)).toEqual({
       extend: 'sales_rep',
       addSets: [{ name: 'crm_export', package: CRM }],
       basedOn: '4.0.0',
     });
-    // ⛔ The app's position is never written.
+    // ⛔ The app's position is never written, and no item door writes the row.
     expect(door.calls.some(([, type]) => type === 'position')).toBe(false);
+    expect(door.calls.filter(([d, type]) => type === 'position_extension' && d !== 'getDraft' && d !== 'layered')).toEqual([]);
   });
 
   it('a refused save stays open with the server\'s sentence', async () => {
     catalog.positions = withAdjustment(none);
-    door.client.save = async () => {
-      throw Object.assign(new Error("'position_extension/sales_rep' is sealed"), { status: 403, code: 'NOT_OVERRIDABLE' });
-    };
+    adjustDoor.submit = async () => ({
+      kind: 'refused',
+      error: Object.assign(new Error("Position 'sales_rep' takes no adjustment"), { status: 400, code: 'VALIDATION_ERROR' }),
+    });
     await mount('/sales_rep/sets');
     fireEvent.click(screen.getByTestId('position-set-remove'));
     const dialog = await screen.findByTestId('position-save-confirm');
     expect(within(dialog).getByTestId('position-save-removed')).toHaveTextContent('移除：「CRM 销售用户」');
     fireEvent.click(within(dialog).getByTestId('position-confirm-ok'));
-    expect(await within(dialog).findByTestId('position-confirm-error')).toHaveTextContent('is sealed');
+    expect(await within(dialog).findByTestId('position-confirm-error')).toHaveTextContent('takes no adjustment');
   });
 
   it('the What tab offers 添加权限 on an adjustable position only', async () => {
@@ -1114,4 +1151,52 @@ describe('[#41800] an app position adjusted in place', () => {
     await mount('/sales_rep/what');
     expect(screen.queryByTestId('position-single-add')).toBeNull();
   });
+});
+
+describe('[#42319] the adjustment banner separates the set names it lists', () => {
+  const REPORTS: ServedPermissionSet = { name: 'crm_reports', label: '报表查看', _packageId: CRM };
+  const MANAGER: ServedPermissionSet = { name: 'crm_manager', label: 'CRM 经理', _packageId: CRM };
+  const adjusted = (addedSets: string[], removedSets: string[]) =>
+    POSITIONS.map((p) =>
+      p.name === 'sales_rep'
+        ? {
+            ...p,
+            _adjustment: {
+              status: 'adjusted',
+              adjusted: true,
+              addedSets: addedSets.map((name) => ({ name, package: CRM })),
+              removedSets,
+              appPermissionSets: ['crm_sales_user', 'crm_manager'],
+            },
+          }
+        : p,
+    );
+
+  for (const locale of ['zh-CN', 'en-US']) {
+    const copy = positionsCopy(locale);
+    const q = (set: string) => fill(copy['adjust.quoted'], { set });
+    const list = (...sets: string[]) => sets.map(q).join(copy['ops.sep']);
+
+    it(`two added and two removed sets are each listed with the list separator between them (${locale})`, async () => {
+      held.locale = locale;
+      catalog.sets = [...SETS, REPORTS, MANAGER];
+      catalog.positions = adjusted(['crm_export', 'crm_reports'], ['crm_sales_user', 'crm_manager']);
+      await mount('/sales_rep/sets');
+      const banner = screen.getByTestId('position-adjust-banner');
+      expect(banner).toHaveTextContent(fill(copy['adjust.bannerAdded'], { sets: list('数据导出', '报表查看') }));
+      expect(banner).toHaveTextContent(fill(copy['adjust.bannerRemoved'], { sets: list('CRM 销售用户', 'CRM 经理') }));
+      expect(banner.textContent).not.toContain(q('数据导出') + q('报表查看'));
+      expect(banner.textContent).not.toContain(q('CRM 销售用户') + q('CRM 经理'));
+    });
+
+    it(`one added set reads as before, with no separator (${locale})`, async () => {
+      held.locale = locale;
+      catalog.sets = [...SETS, REPORTS, MANAGER];
+      catalog.positions = adjusted(['crm_export'], []);
+      await mount('/sales_rep/sets');
+      const banner = screen.getByTestId('position-adjust-banner');
+      expect(banner).toHaveTextContent(fill(copy['adjust.bannerAdded'], { sets: q('数据导出') }));
+      expect(banner.textContent).not.toContain(q('数据导出') + copy['ops.sep']);
+    });
+  }
 });

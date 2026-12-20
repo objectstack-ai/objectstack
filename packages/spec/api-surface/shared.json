@@ -109,6 +109,7 @@
     "cel (function)",
     "cron (function)",
     "currencyForLocale (function)",
+    "deepEqualAuthored (function)",
     "estimateTokens (function)",
     "expression (function)",
     "findClosestMatches (function)",

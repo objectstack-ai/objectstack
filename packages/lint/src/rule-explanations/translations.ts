@@ -100,6 +100,29 @@ export const TRANSLATION_OPTION_KEY_UNKNOWN_EXPLANATION: RuleExplanation = {
   ],
 };
 
+export const TRANSLATION_PACKAGE_KEY_UNKNOWN_EXPLANATION: RuleExplanation = {
+  rule: 'translation-package-key-unknown',
+  covers: 'what a `packages` translation key may name',
+  paragraphs: [
+    'A package\'s display name and description are translated under `packages.ID.name` and ' +
+      '`.description`, and the console looks the row up by the package\'s `manifest.id` wherever it ' +
+      'lists packages (Setup\'s package list, Studio\'s package switcher). A key that is a ' +
+      'well-formed id but names no package is read by nothing: the package keeps its source-locale ' +
+      'name, and `i18n/missing-package` reports the real id with no hint that its row sits under ' +
+      'another key.',
+    'A key resolves when it is the stack\'s own `manifest.id` or the `manifest.id` of a package ' +
+      'composed into the same artifact (`packages[]`). A key under `com.objectstack.` names one of ' +
+      'the platform\'s own packages, which Setup lists beside the stack\'s and translates through the ' +
+      'same key, so it is never reported. The verdict names the closest declared id when one is ' +
+      'close.',
+    'A warning, where `translation-target-unknown` is an error: the served translation document ' +
+      'merges the rows of every installed package, so a row for a package installed beside this one ' +
+      '(a marketplace app, another team\'s package) is read, and nothing visible to these commands ' +
+      'tells it from a typo. Not judged: a stack that declares no package id, and a `translation` ' +
+      'item saved through the metadata API, whose snapshot carries no manifest to resolve against.',
+  ],
+};
+
 export const TRANSLATION_SECTION_NAME_MISSING_EXPLANATION: RuleExplanation = {
   rule: 'translation-section-name-missing',
   covers: 'why a section with no name cannot be translated',

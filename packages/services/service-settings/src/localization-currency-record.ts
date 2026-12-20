@@ -1,0 +1,358 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * The home currency a database's amounts were converted into, recorded in
+ * the database and read from there (ADR-0144 D4 at the environment layer;
+ * ruling record 7878579097 on objectstack#41036, 「改成数据库为准」, refining
+ * 7838036799 / 7854053853).
+ *
+ *  - **The record decides.** Once recorded, `localization.currency` answers
+ *    the recorded code for its organization (or the deployment, for rows that
+ *    belong to none) ABOVE the settings cascade, `OS_LOCALIZATION_CURRENCY`
+ *    included (`SettingsService.registerRecordedValue`). Every reader takes
+ *    it: the write-time home-amount projection (through the engine's settings
+ *    bridge), a boot-window write, a one-shot CLI command, the settings page.
+ *  - **First use.** Nothing recorded: the cascade answers, and the first row
+ *    of an exchange rate or of an object declaring a home amount records the
+ *    code in force then, once (`recordOnce`, an `internal:` row of
+ *    `sys_platform_setting` no door writes). A boot records the code in force
+ *    for every organization whose currency is used and nothing is recorded.
+ *  - **The boot refusal.** At `kernel:bootstrapped` an `OS_LOCALIZATION_CURRENCY`
+ *    pin is compared with every record, once; a pin that differs refuses the
+ *    boot ({@link HomeCurrencyChangedError}). No pin: nothing to compare.
+ *  - **The lift.** A record is dropped when the change that ends its use is
+ *    made: the organization's last exchange rate deleted with nothing else
+ *    using the currency, or a change of `localization.currency` the lock
+ *    (`localization-currency-lock.ts`) admits because nothing uses it.
+ *
+ * Each key's record is read once per process and remembered; this process's
+ * own writes and drops keep that memory. A record written or dropped by
+ * another process is seen at this one's next boot (a known limit).
+ */
+
+import { SystemObjectName } from '@objectstack/spec/system';
+import type { ResolvedSettingValue } from '@objectstack/spec/system';
+import { isMissingTableError } from '@objectstack/types';
+import {
+  EXCHANGE_RATE_OBJECT,
+  declaresHomeAmount,
+  isCurrencyUsed,
+  isUnset,
+  readCurrencyUsage,
+  type CurrencyUsageEngine,
+} from './localization-currency-lock.js';
+import { envKeyOf, type SettingsContext } from './settings-service.types.js';
+
+/** The `internal:` namespace the record lives under (`SettingsService.recordOnce`). */
+export const HOME_CURRENCY_RECORD_NAMESPACE = 'internal:home-currency';
+/** The variable that pins the home currency for every organization. */
+export const HOME_CURRENCY_ENV = envKeyOf('localization', 'currency');
+/** The hook registry's package id for the first-use and lift hooks. */
+export const HOME_CURRENCY_RECORD_HOOK_PACKAGE = 'service-settings:home-currency-record';
+
+const PLATFORM_SETTING_OBJECT = 'sys_platform_setting';
+const SETTINGS_TABLES = [PLATFORM_SETTING_OBJECT, 'sys_setting'];
+const LISTED = 5;
+const SYSTEM_CONTEXT = Object.freeze({ isSystem: true as const });
+
+type AnyRecord = Record<string, unknown>;
+const isRecord = (v: unknown): v is AnyRecord => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** The record's key: an organization's id, or the deployment itself for rows of no organization. */
+export function homeCurrencyRecordKey(organizationId: string | null): string {
+  return organizationId === null ? 'deployment' : `organization:${organizationId}`;
+}
+
+/** The engine surface the record reads and writes. */
+export interface HomeCurrencyRecordEngine extends CurrencyUsageEngine {
+  find(objectName: string, query?: Record<string, unknown>): Promise<unknown[]>;
+  aggregate?(objectName: string, query: Record<string, unknown>): Promise<unknown[]>;
+  delete?(objectName: string, options?: Record<string, unknown>): Promise<unknown>;
+  registerHook?(event: string, handler: (context: unknown) => Promise<void> | void, options?: { object?: string; packageId?: string }): void;
+  unregisterHooksByPackage?(packageId: string): number;
+  runAfterOpenUnitsCommit?(body: () => void): void;
+}
+
+/** The settings service surface the record uses. */
+export interface HomeCurrencyRecordHost {
+  getCascade(namespace: string, key: string, ctx?: SettingsContext): Promise<{ value: unknown; source?: string }>;
+  recordOnce(namespace: string, key: string, value: unknown): Promise<unknown>;
+  registerRecordedValue(namespace: string, key: string, provider: (ctx: SettingsContext) => Promise<ResolvedSettingValue | undefined>): void;
+}
+
+export interface HomeCurrencyRecordLogger {
+  error?(message: string): void;
+  warn(message: string): void;
+  info?(message: string): void;
+}
+
+/** One record a pin in force differs from. */
+export interface HomeCurrencyMismatch {
+  organizationId: string | null;
+  recorded: string;
+  inForce: string;
+}
+
+/** A host whose settings carry no `localization.currency` (a host that replaced the built-in manifests). */
+const isUnregisteredSetting = (error: unknown): boolean =>
+  isRecord(error) && (error.code === 'SETTINGS_UNKNOWN_NAMESPACE' || error.code === 'SETTINGS_UNKNOWN_KEY');
+
+/** One read; a table not created yet (a boot that defers its DDL) holds nothing, so it reads `empty`. */
+async function absentReadsAs<T>(tables: string[], empty: T, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (tables.some((table) => isMissingTableError(error, table))) return empty;
+    throw error;
+  }
+}
+
+const whoOf = (organizationId: string | null): string =>
+  organizationId === null ? 'The rows of no organization' : `Organization ${organizationId}`;
+
+/**
+ * The boot refusal: an `OS_LOCALIZATION_CURRENCY` pin differs from the home
+ * currency this database's amounts were converted into. A boot refusal reaches
+ * no HTTP caller, so it carries no error-code ledger entry.
+ */
+export class HomeCurrencyChangedError extends Error {
+  constructor(readonly mismatches: HomeCurrencyMismatch[]) {
+    const codes = [...new Set(mismatches.map((m) => m.recorded))];
+    const lines = mismatches.slice(0, LISTED)
+      .map((m) => `  ${whoOf(m.organizationId)}: amounts converted into ${m.recorded}; ${m.inForce} is in force now (${HOME_CURRENCY_ENV}).`);
+    if (mismatches.length > LISTED) lines.push(`  …and ${mismatches.length - LISTED} more.`);
+    const fix = codes.length === 1
+      ? `Fix: set ${HOME_CURRENCY_ENV}=${codes[0]}, or remove it (the recorded ${codes[0]} applies without it), and restart.`
+      : `Fix: remove ${HOME_CURRENCY_ENV} (each organization keeps its recorded currency) and restart.`;
+    super(
+      '[SettingsServicePlugin] Refusing to start: the home currency in force is not the one this database\'s ' +
+        `amounts were converted into (${codes.join(', ')}).\n${lines.join('\n')}\n` +
+        '  Starting would not apply it: this database converts and shows amounts in its recorded home currency ' +
+        'whatever the variable says.\n' +
+        `  ${fix} The home currency of a database in use cannot be changed by configuration; to run ` +
+        'in another home currency, start on a fresh database.',
+    );
+    this.name = 'HomeCurrencyChangedError';
+  }
+}
+
+/** One boot's home-currency record: the recorded answer, the boot judgement, and the hooks. */
+export class HomeCurrencyRecord {
+  /** Each key's record as last read or written here; `null`: none. */
+  private readonly known = new Map<string, string | null>();
+  /** A key being recorded: uses that land meanwhile share it. */
+  private readonly recording = new Map<string, Promise<string | undefined>>();
+  private hooked: HomeCurrencyRecordEngine | undefined;
+
+  constructor(
+    private readonly host: HomeCurrencyRecordHost,
+    private readonly engineOf: () => HomeCurrencyRecordEngine | undefined,
+    private readonly opts: { write: boolean; logger?: HomeCurrencyRecordLogger },
+  ) {
+    host.registerRecordedValue('localization', 'currency', (ctx) => this.answer(ctx));
+  }
+
+  /** The settings read's answer where a record exists: the recorded code, locked, saying why. */
+  private async answer(ctx: SettingsContext): Promise<ResolvedSettingValue | undefined> {
+    const organizationId = ctx.tenantId ?? null;
+    const code = await this.recorded(organizationId);
+    if (code === undefined) return undefined;
+    const scope = organizationId === null ? 'global' : 'tenant';
+    const lockedReason = `Recorded in this database: its home-currency amounts were converted into ${code}, so ` +
+      `${HOME_CURRENCY_ENV} and the saved setting no longer change it. To run in another home currency, start on a ` +
+      'fresh database.';
+    return { value: code, source: scope, locked: true, lockedReason, cascadeChain: [{ scope, value: code, locked: true, lockedReason, effective: true }] };
+  }
+
+  /** The code recorded for one key, `undefined` for none (or no engine to read it with). */
+  async recorded(organizationId: string | null): Promise<string | undefined> {
+    const key = homeCurrencyRecordKey(organizationId);
+    if (this.known.has(key)) return this.known.get(key) ?? undefined;
+    const engine = this.engineOf();
+    if (!engine) return undefined;
+    const row = await this.readRow(engine, organizationId);
+    if (row !== null) this.known.set(key, row?.value ?? null);
+    return row?.value;
+  }
+
+  /** One key's row; `null` when the table is not there yet (not remembered: it may be created later). */
+  private async readRow(engine: HomeCurrencyRecordEngine, organizationId: string | null): Promise<{ id: unknown; value: string } | undefined | null> {
+    const rows = await absentReadsAs([PLATFORM_SETTING_OBJECT], null, () => engine.find(PLATFORM_SETTING_OBJECT, {
+      where: { namespace: HOME_CURRENCY_RECORD_NAMESPACE, key: homeCurrencyRecordKey(organizationId) },
+      fields: ['id', 'value'], limit: 1, context: SYSTEM_CONTEXT,
+    }));
+    if (rows === null) return null;
+    const row = rows[0];
+    return isRecord(row) && !isUnset(row.value) ? { id: row.id, value: String(row.value) } : undefined;
+  }
+
+  /**
+   * `kernel:bootstrapped`: refuse a pin that differs from a record, then, on a
+   * boot that writes, bind the hooks and record every used key with nothing
+   * recorded.
+   */
+  async judgeAtBoot(): Promise<void> {
+    const engine = this.engineOf();
+    if (!engine) return;
+    let pin: string | null;
+    try {
+      const inForce = await absentReadsAs(SETTINGS_TABLES, { value: null } as { value: unknown; source?: string },
+        () => this.host.getCascade('localization', 'currency'));
+      pin = inForce.source === 'env' && !isUnset(inForce.value) ? String(inForce.value) : null;
+    } catch (error) {
+      if (isUnregisteredSetting(error)) return;
+      throw error;
+    }
+    const rows = await absentReadsAs([PLATFORM_SETTING_OBJECT], [] as unknown[], () => engine.find(PLATFORM_SETTING_OBJECT, {
+      where: { namespace: HOME_CURRENCY_RECORD_NAMESPACE }, fields: ['key', 'value'], context: SYSTEM_CONTEXT,
+    }));
+    const mismatches: HomeCurrencyMismatch[] = [];
+    for (const row of rows) {
+      if (!isRecord(row) || typeof row.key !== 'string' || isUnset(row.value)) continue;
+      const organizationId = row.key === 'deployment' ? null : row.key.startsWith('organization:') ? row.key.slice(13) : undefined;
+      if (organizationId === undefined) continue;
+      this.known.set(row.key, String(row.value));
+      if (pin !== null && String(row.value) !== pin) mismatches.push({ organizationId, recorded: String(row.value), inForce: pin });
+    }
+    if (mismatches.length > 0) throw new HomeCurrencyChangedError(mismatches);
+    if (!this.opts.write) return;
+    this.bindHooks(engine);
+    const recorded: string[] = [];
+    for (const organizationId of await this.usedKeys(engine)) {
+      if (this.known.get(homeCurrencyRecordKey(organizationId))) continue;
+      const code = await this.recordFirstUse(organizationId);
+      if (code !== undefined) recorded.push(`${whoOf(organizationId)} (${code})`);
+    }
+    if (recorded.length > 0) {
+      this.opts.logger?.info?.(`SettingsServicePlugin: recorded the home currency of ${recorded.slice(0, LISTED).join(', ')}` +
+        `${recorded.length > LISTED ? ` and ${recorded.length - LISTED} more` : ''}: in use with nothing recorded.`);
+    }
+  }
+
+  /** Record the code in force for one key, once; answers the recorded code, `undefined` when none is in force. */
+  private recordFirstUse(organizationId: string | null): Promise<string | undefined> {
+    const key = homeCurrencyRecordKey(organizationId);
+    let running = this.recording.get(key);
+    if (!running) {
+      running = this.recordOnce(organizationId).finally(() => this.recording.delete(key));
+      this.recording.set(key, running);
+    }
+    return running;
+  }
+
+  private async recordOnce(organizationId: string | null): Promise<string | undefined> {
+    const existing = await this.recorded(organizationId);
+    if (existing !== undefined) return existing;
+    const inForce = await this.host.getCascade('localization', 'currency', organizationId === null ? {} : { tenantId: organizationId });
+    if (isUnset(inForce.value)) return undefined;
+    const stored = String(await this.host.recordOnce(HOME_CURRENCY_RECORD_NAMESPACE, homeCurrencyRecordKey(organizationId), String(inForce.value)));
+    this.known.set(homeCurrencyRecordKey(organizationId), stored);
+    return stored;
+  }
+
+  /** Drop one key's record: the change that ends its use was made. */
+  async lift(organizationId: string | null, why: string): Promise<void> {
+    const engine = this.engineOf();
+    if (!engine || typeof engine.delete !== 'function') return;
+    const row = await this.readRow(engine, organizationId);
+    this.known.set(homeCurrencyRecordKey(organizationId), null);
+    if (!row) return;
+    await engine.delete(PLATFORM_SETTING_OBJECT, { where: { id: row.id }, context: SYSTEM_CONTEXT });
+    this.opts.logger?.info?.(`SettingsServicePlugin: dropped the home-currency record (${row.value}) of ` +
+      `${whoOf(organizationId).toLowerCase()}: ${why}; its next use records the currency in force then.`);
+  }
+
+  /** The keys whose currency is used now, `null` for the rows of no organization. */
+  private async usedKeys(engine: HomeCurrencyRecordEngine): Promise<Array<string | null>> {
+    if (!engine.registry?.getObject?.(SystemObjectName.ORGANIZATION)) {
+      return isCurrencyUsed(await readCurrencyUsage(this.rateSafe(engine), null)) ? [null] : [];
+    }
+    const used = new Set<string | null>();
+    if (this.declaring(engine).length > 0) {
+      const orgs = await absentReadsAs([SystemObjectName.ORGANIZATION], [] as unknown[], () =>
+        engine.find(SystemObjectName.ORGANIZATION, { fields: ['id'], context: SYSTEM_CONTEXT }));
+      for (const row of orgs) if (isRecord(row) && !isUnset(row.id)) used.add(String(row.id));
+    }
+    if (engine.registry.getObject(EXCHANGE_RATE_OBJECT) && typeof engine.aggregate === 'function') {
+      const groups = await absentReadsAs([EXCHANGE_RATE_OBJECT], [] as unknown[], () => engine.aggregate!(EXCHANGE_RATE_OBJECT, {
+        groupBy: ['organization_id'], aggregations: [{ function: 'count', alias: 'rates' }], context: SYSTEM_CONTEXT,
+      }));
+      for (const g of groups) if (isRecord(g)) used.add(isUnset(g.organization_id) ? null : String(g.organization_id));
+    }
+    if (!used.has(null) && (await this.organizationlessRows(engine))) used.add(null);
+    return [...used];
+  }
+
+  /** Does any row of an object declaring a home amount belong to no organization? */
+  private async organizationlessRows(engine: HomeCurrencyRecordEngine): Promise<boolean> {
+    for (const schema of this.declaring(engine)) {
+      const name = String(schema.name);
+      const where = isRecord(schema.fields) && 'organization_id' in schema.fields ? { where: { organization_id: null } } : {};
+      if ((await absentReadsAs([name], 0, () => engine.count(name, { ...where, context: SYSTEM_CONTEXT }))) > 0) return true;
+    }
+    return false;
+  }
+
+  /** Is one key's currency still used? */
+  private async isKeyUsed(engine: HomeCurrencyRecordEngine, organizationId: string | null): Promise<boolean> {
+    if (organizationId === null && engine.registry?.getObject?.(SystemObjectName.ORGANIZATION)) {
+      return (await engine.count(EXCHANGE_RATE_OBJECT, { where: { organization_id: null }, context: SYSTEM_CONTEXT })) > 0
+        || this.organizationlessRows(engine);
+    }
+    return isCurrencyUsed(await readCurrencyUsage(this.rateSafe(engine), organizationId));
+  }
+
+  private declaring(engine: CurrencyUsageEngine): AnyRecord[] {
+    return (engine.registry?.getAllObjects?.() ?? []).filter((s): s is AnyRecord => isRecord(s) && typeof s.name === 'string' && declaresHomeAmount(s));
+  }
+
+  /** The usage reader over an engine whose rate table may not exist yet. */
+  private rateSafe(engine: HomeCurrencyRecordEngine): CurrencyUsageEngine {
+    return { registry: engine.registry, count: (o, q) => absentReadsAs([EXCHANGE_RATE_OBJECT], 0, () => engine.count(o, q)) };
+  }
+
+  /**
+   * After a row of a rate or of an object declaring a home amount is inserted,
+   * record its organization's currency (a key already recorded costs no read);
+   * after a rate row is deleted, drop the record when nothing uses it any more.
+   * The work runs once the writer's unit commits, so it never fails the
+   * business write; a failure is reported at `error`, the record left to the
+   * next boot.
+   */
+  private bindHooks(engine: HomeCurrencyRecordEngine): void {
+    if (typeof engine.registerHook !== 'function') return;
+    engine.unregisterHooksByPackage?.(HOME_CURRENCY_RECORD_HOOK_PACKAGE);
+    this.hooked = engine;
+    const later = (work: () => Promise<void>, failed: string) => {
+      const run = () => work().catch((err: any) => (this.opts.logger?.error ?? this.opts.logger?.warn)?.call(this.opts.logger,
+        `SettingsServicePlugin: ${failed} (${err?.message ?? err}); the next boot records or drops it.`));
+      if (typeof engine.runAfterOpenUnitsCommit !== 'function') return run();
+      engine.runAfterOpenUnitsCommit(() => void run());
+      return Promise.resolve();
+    };
+    const organizationOf = (row: unknown): string | null | undefined =>
+      !isRecord(row) || !('organization_id' in row) ? undefined : isUnset(row.organization_id) ? null : String(row.organization_id);
+    engine.registerHook('afterInsert', async (context) => {
+      const ctx = isRecord(context) ? context : {};
+      const object = ctx.object;
+      const schema = typeof object === 'string' ? engine.registry?.getObject?.(object) : undefined;
+      if (object !== EXCHANGE_RATE_OBJECT && !(isRecord(schema) && declaresHomeAmount(schema))) return;
+      const organizationId = organizationOf(ctx.result) ?? organizationOf(isRecord(ctx.input) ? ctx.input.data : undefined) ?? null;
+      if (this.known.get(homeCurrencyRecordKey(organizationId))) return;
+      await later(async () => void (await this.recordFirstUse(organizationId)), `the home currency of ${whoOf(organizationId).toLowerCase()} was not recorded at its first use`);
+    }, { packageId: HOME_CURRENCY_RECORD_HOOK_PACKAGE });
+    engine.registerHook('afterDelete', async (context) => {
+      const ctx = isRecord(context) ? context : {};
+      // A deleted row that names no organization belongs to none.
+      const organizationId = organizationOf(ctx.previous) ?? organizationOf(ctx.result) ?? null;
+      await later(async () => {
+        if (!(await this.isKeyUsed(engine, organizationId))) await this.lift(organizationId, 'its last exchange rate was deleted');
+      }, `the home-currency record of ${whoOf(organizationId).toLowerCase()} was not dropped after its last exchange rate was deleted`);
+    }, { object: EXCHANGE_RATE_OBJECT, packageId: HOME_CURRENCY_RECORD_HOOK_PACKAGE });
+  }
+
+  /** Teardown: take the hooks this boot bound. */
+  dispose(): void {
+    this.hooked?.unregisterHooksByPackage?.(HOME_CURRENCY_RECORD_HOOK_PACKAGE);
+  }
+}

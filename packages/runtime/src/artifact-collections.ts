@@ -507,3 +507,78 @@ export function resolveArtifactCollections<T>(artifact: T): T {
 
     return (resolved ?? artifact) as T;
 }
+
+/**
+ * [#42071] The ADR-0010 registration envelope each item of the artifact's
+ * flattened top-level `key` collection would carry had registration seen it:
+ * the envelope of the package body's copy of that item, matched by what the
+ * author wrote ({@link withoutRegistrationEnvelope}), or `undefined` for an
+ * item no body carries a copy of, or whose copy carries no `_packageId`.
+ *
+ * An additive multi-package artifact carries every definition twice: at the
+ * top level and in its package's body. Registration (the `manifest` service)
+ * registers `packages[]` alone and stamps `_packageId` onto the body's copy in
+ * place, so the flattened top-level copy stays bare. A reader that takes the
+ * top-level copy (the seed list does: `resolveArtifactCollections` keeps it
+ * and drops the body copy it claims) loses the package the item came from.
+ * This hands it back.
+ *
+ * Matched by value, not by `name`: seed `data` datasets carry none. Each body
+ * item answers at most one top-level item, so two packages that declare the
+ * same dataset each keep their own (in `resolveArtifactPackageOrder`'s order).
+ * A top-level item that IS a body item (a from-source composition shares the
+ * reference) answers its own envelope.
+ *
+ * Returns one entry per item of `items`, in order; all `undefined` when the
+ * artifact carries no `packages[]` (a single-package artifact's datasets are
+ * stamped where they stand).
+ *
+ * ⚠️ `export` here is MODULE scope, not package surface: `index.ts` does not
+ * name it, so it is not importable from `@objectstack/runtime`; the keyword is
+ * for `app-plugin.ts` and its test.
+ */
+export function flattenedCopyEnvelopes(
+    artifact: unknown,
+    key: string,
+    items: readonly unknown[],
+): Array<Readonly<Record<string, unknown>> | undefined> {
+    const none = items.map(() => undefined);
+    if (artifact === null || typeof artifact !== 'object') return none;
+    if ((artifact as { packages?: unknown }).packages === undefined) return none;
+    const bodies = resolveArtifactPackageOrder(artifact, { posture: 'at-rest' }) as Array<Record<string, unknown> | null | undefined>;
+    const envelopeOf = (item: unknown): Readonly<Record<string, unknown>> | undefined => {
+        if (item === null || typeof item !== 'object' || Array.isArray(item)) return undefined;
+        const stamp = (item as { _packageId?: unknown })._packageId;
+        if (typeof stamp !== 'string' || stamp === '') return undefined;
+        const envelope: Record<string, unknown> = {};
+        for (const [field, value] of Object.entries(item as Record<string, unknown>)) {
+            if (REGISTRATION_ENVELOPE_KEYS.has(field)) envelope[field] = value;
+        }
+        return envelope;
+    };
+    // Every body item, by what the author wrote, in registration order.
+    const unmatched = new Map<string, unknown[]>();
+    const bodyItems = new Set<unknown>();
+    for (const body of bodies) {
+        const list = body !== null && typeof body === 'object' ? body[key] : undefined;
+        if (!Array.isArray(list)) continue;
+        for (const item of list) {
+            bodyItems.add(item);
+            const identity = stableIdentity(withoutRegistrationEnvelope(item));
+            unmatched.set(identity, [...(unmatched.get(identity) ?? []), item]);
+        }
+    }
+    // A body item listed in `items` itself answers its own envelope, so no
+    // top-level copy may claim it: take those off the pool first.
+    for (const item of items) {
+        if (!bodyItems.has(item)) continue;
+        const pool = unmatched.get(stableIdentity(withoutRegistrationEnvelope(item)));
+        const at = pool?.indexOf(item) ?? -1;
+        if (pool && at >= 0) pool.splice(at, 1);
+    }
+    return items.map((item) => {
+        if (bodyItems.has(item)) return envelopeOf(item);
+        const copy = unmatched.get(stableIdentity(withoutRegistrationEnvelope(item)))?.shift();
+        return copy === undefined ? undefined : envelopeOf(copy);
+    });
+}

@@ -126,9 +126,12 @@ describe('objectui#11933 — a source page previews as its own page kind', () =>
     // record default — which is what EVERY source page drew before this fix.
     expect(untyped.pageType).toBe('record');
     expect(record.width).toBe(untyped.width);
-    // A record page leaves its title to `page:header`, so it draws no implicit one.
-    expect(record.headings).toEqual([]);
-    expect(untyped.headings).toEqual([]);
+    // A source page has no regions to hold a `page:header`, so the frame draws
+    // its title whatever its type, a record or untyped one included
+    // (ADR-0167 D3, "A source page"; objectstack#41710). The preview sets no
+    // title host, as a phone does not, so the title is the page's one `h1`.
+    expect(record.headings).toEqual([LABEL]);
+    expect(untyped.headings).toEqual([LABEL]);
   });
 
   it.each(['app', 'home'])('a page of kind %s previews with its title heading and not the record width', (kind) => {

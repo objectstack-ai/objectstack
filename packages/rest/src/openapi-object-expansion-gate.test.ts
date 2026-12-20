@@ -146,13 +146,9 @@ describe('GET /api/v1/openapi.json — `{object}` expansion follows the API-expo
 
   it('an `apiEnabled: false` object has no exposure-gated data path', async () => {
     const doc = await serveOpenApi(makeRest());
-    const left = [...documentedOps(doc, 'hidden_obj')];
-    for (const op of left) {
-      const suffix = op.slice(op.indexOf(' ') + 1);
-      expect(OBJECT_DATA_ROUTE_API_GATES[op], `${op} is exposure-gated yet documented`).toBeUndefined();
-      // What is left asks no exposure question (the record-sharing routes).
-      expect(suffix).toMatch(/\/shares(\/|$)/);
-    }
+    // [#42205] Nothing is left: the record-sharing routes, the last
+    // `/data/{object}…` routes that asked no exposure question, ask it now.
+    expect([...documentedOps(doc, 'hidden_obj')]).toEqual([]);
     expect(doc.paths[`${DATA}/hidden_obj`]).toBeUndefined();
     expect(doc.paths[`${DATA}/hidden_obj/{id}`]).toBeUndefined();
     expect(documentedOps(doc, 'deny_all')).toEqual(documentedOps(doc, 'hidden_obj'));

@@ -444,7 +444,7 @@ reading of the build's latest re-score (`verified` stays the authoring run's rea
 verified build re-scores it in the same PR: when the platform moved under the build (the check follows a runtime
 ruling the build predates), a hand edit restores what the card asks for and records an `amended` entry; otherwise
 the build is rebuilt. Either way `scored` moves. `packages/qa/scenarios/test/verified-builds.test.ts` pins both sha256s, a
-build for every dataset card, a protocol range that admits the tree's own, and a build that passes every Build
+build for every dataset card (a build may also verify a card without dataset questions, as `capex_approval`'s does), a protocol range that admits the tree's own, and a build that passes every Build
 check of the tree's scorer with no roll-up charge. Records, recordings and logs stay
 out of the tree. The loader and the packed library read this directory one level deep, so `builds/` is
 neither a card nor shipped.

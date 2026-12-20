@@ -1834,6 +1834,39 @@ export class AnalyticsServicePlugin implements Plugin {
       // the data route. Every object a query reads is asked, for every caller.
       isObjectPackageDisabled: (objectName: string) =>
         registryObjectPackageDisabled((dataEngine() as { registry?: unknown } | undefined)?.registry)(objectName),
+      // The fields a disabled package's extension adds to the object, from the
+      // SAME registry, per call (a disable is reversible). Asked only after a
+      // field gate refused a field the served object lacks, so its sentence
+      // can name that package instead of calling the field a typo. A registry
+      // that cannot answer, or throws, leaves the typo sentence.
+      getWithheldExtensionFields: (objectName: string) => {
+        const registry = (dataEngine() as { registry?: { getWithheldExtensionFields?: unknown } } | undefined)?.registry;
+        const read = registry?.getWithheldExtensionFields;
+        return typeof read === 'function'
+          ? (read.call(registry, objectName) as Readonly<Record<string, { packageId: string }>> | undefined)
+          : undefined;
+      },
+      // …and whether THIS caller may be told such a field exists. The object
+      // schema keeps a `_withheldFields` entry by two answers of the security
+      // service, and the service asks both, for the object that owns the
+      // field: this one, `getMetadataReadableWithheldFields`, and the object's
+      // read admission, `admitObjectRead` above (its `canReadObject`, or
+      // `explain` where it has none). Resolved per call, as the other security
+      // bridges are. A lookup that throws, a service without the member, or
+      // any answer it does not give is "not admitted": the query is refused
+      // either way, and only the package sentence is kept back, so nothing
+      // here may refuse in its place.
+      getMetadataReadableWithheldFields: async (objectName: string, context?: ExecutionContext) => {
+        let svc: { getMetadataReadableWithheldFields?(object: string, context?: ExecutionContext): Promise<string[] | undefined> } | undefined;
+        try {
+          svc = ctx.getService<typeof svc>('security');
+        } catch {
+          return undefined;
+        }
+        return typeof svc?.getMetadataReadableWithheldFields === 'function'
+          ? svc.getMetadataReadableWithheldFields(objectName, context)
+          : undefined;
+      },
       draftRowsResolver,
     };
 

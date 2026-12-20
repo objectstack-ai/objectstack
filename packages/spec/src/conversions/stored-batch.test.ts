@@ -121,12 +121,71 @@ describe('the batch entries run AFTER the rest of the chain', () => {
   // entries. That equals the registry's order only while no entry ordered
   // after a batch entry reads or writes the keys it moves.
   it('no entry after a batch entry touches the moved keys', () => {
-    const keys = /fieldGroups|inlineEdit|inlineColumns|inlineAmountField|formColumns|amountField/;
-    for (const id of storedBatchConversionIds()) {
+    // The batch set is one unit: its own entries run in registry order among themselves.
+    const keys = /fieldGroups|inlineEdit|inlineColumns|inlineAmountField|formColumns|amountField|relatedListTitle|inlineTitle|relatedLists|_relatedLists|_sections/;
+    const batch = new Set(storedBatchConversionIds());
+    for (const id of batch) {
       const at = ALL_CONVERSIONS.findIndex((c) => c.id === id);
       expect(at, id).toBeGreaterThanOrEqual(0);
-      const later = ALL_CONVERSIONS.slice(at + 1).filter((c) => keys.test(`${c.surface} ${c.summary}`)).map((c) => c.id);
+      const later = ALL_CONVERSIONS.slice(at + 1)
+        .filter((c) => !batch.has(c.id) && keys.test(`${c.surface} ${c.summary}`)).map((c) => c.id);
       expect(later, `entries after '${id}' that touch its keys`).toEqual([]);
     }
+  });
+});
+
+describe('applyConversionsToStoredItems — the layout titles (#41414 PR 2b)', () => {
+  const titled = {
+    ...lineFk,
+    inlineEdit: undefined,
+    inlineColumns: undefined,
+    inlineAmountField: undefined,
+    inlineTitle: 'Line Items',
+    relatedListTitle: 'Order Lines',
+  };
+  const titledChild = () => child({ order: JSON.parse(JSON.stringify(titled)) });
+
+  it('a stored child row\'s titles land on the parent row: relatedLists entry and the table-only group label', () => {
+    const { out, notices } = run([parent([placing]), titledChild()]);
+    const p = out[0] as any;
+    expect(p.relatedLists).toEqual([{ list: 'sb_order_line', label: 'Order Lines' }, '*']);
+    expect(p.fieldGroups[0].label).toBe('Line Items');
+    expect((out[1] as any).fields.order).toEqual({ type: 'master_detail', reference: 'sb_order' });
+    const moves = notices.filter((n) => n.notice.conversionId === 'field-title-keys-to-parent' && n.indexes.length === 2);
+    expect(moves).toHaveLength(2);
+  });
+
+  it('a group holding other fields keeps its label; the title is deleted with a notice naming both', () => {
+    const { out, notices } = run([parent([{ ...placing, fields: ['name'] }]), titledChild()]);
+    expect((out[0] as any).fieldGroups[0].label).toBe('Lines');
+    expect(notices.map((n) => n.notice.to).join('\n')).toContain('holds other fields, so its label "Lines"');
+  });
+
+  it('a stored translation row moves under the parent beside the environment\'s object rows', () => {
+    const bundle = {
+      'zh-CN': { objects: { sb_order_line: { fields: { order: { label: '订单', inlineTitle: '明细', relatedListTitle: '订单明细' } } } } },
+    };
+    const notices: Array<{ to: string; indexes: readonly number[] }> = [];
+    const [converted] = applyConversionsToStoredItems('translation', [bundle], {
+      beside: { objects: [parent([placing]), titledChild()] },
+      onNotice: (n, indexes) => notices.push({ to: n.to, indexes }),
+    });
+    expect(converted).toEqual({
+      'zh-CN': {
+        objects: {
+          sb_order_line: { fields: { order: { label: '订单' } } },
+          sb_order: { _relatedLists: { sb_order_line: { label: '订单明细' } }, _sections: { lines: { label: '明细' } } },
+        },
+      },
+    });
+    expect(notices.length).toBe(2);
+    for (const n of notices) expect(n.indexes).toEqual([0]);
+  });
+
+  it('a translation row read alone (no object rows beside it) deletes the two strings, as the one-row seam does', () => {
+    const bundle = { 'zh-CN': { objects: { sb_order_line: { fields: { order: { label: '订单', inlineTitle: '明细' } } } } } };
+    expect(applyConversionsToStoredItems('translation', [bundle])).toEqual([
+      { 'zh-CN': { objects: { sb_order_line: { fields: { order: { label: '订单' } } } } } },
+    ]);
   });
 });

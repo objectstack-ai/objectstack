@@ -1132,6 +1132,7 @@ export {
   TRANSLATION_TARGET_UNKNOWN,
   TRANSLATION_OPTION_KEY_UNKNOWN,
 } from './validate-translation-references.js';
+export { TRANSLATION_PACKAGE_KEY_UNKNOWN } from './validate-translation-package-keys.js';
 export type {
   TranslationRefFinding,
   TranslationRefSeverity,

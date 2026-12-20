@@ -376,6 +376,7 @@ const zhHant = {
     image: {
       upload: '上傳圖片',
       addMore: '新增更多圖片',
+      replace: '更換圖片',
       uploading: '上傳中…',
       imageAlt: '圖片 {{index}}',
       crop: '裁剪圖片 {{index}}',

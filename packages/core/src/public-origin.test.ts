@@ -247,4 +247,33 @@ describe('publicOriginService — one resolver per kernel', () => {
       standing: { registrant: 'test.origin.a option', origin: 'https://a.example.test' },
     });
   });
+
+  it('[ruling B′] one process, two kernels, two origins, one variable: each kernel boots and answers its own', async () => {
+    // A multi-tenant host: the variable is process-wide, each tenant kernel
+    // declares its own address. The registration outranks the variable and is
+    // not judged against it.
+    const saved = process.env.OS_BASE_URL;
+    process.env.OS_BASE_URL = 'https://control.example.test';
+    const read: Record<string, ReturnType<PublicOriginService['resolve']>> = {};
+    const tenant = (name: string, origin: string): Plugin => ({
+      name,
+      async init(ctx: PluginContext) { publicOriginService(ctx).register(`${name} publicBaseUrl option`, origin); },
+      async start(ctx: PluginContext) { read[name] = publicOriginService(ctx).resolve(); },
+    });
+    const a = new LiteKernel();
+    const b = new LiteKernel();
+    a.use(tenant('tenant.a', 'https://a.example.test'));
+    b.use(tenant('tenant.b', 'https://b.example.test'));
+    try {
+      await a.bootstrap();
+      await b.bootstrap();
+      expect(read['tenant.a']).toMatchObject({ origin: 'https://a.example.test', source: 'registered' });
+      expect(read['tenant.b']).toMatchObject({ origin: 'https://b.example.test', source: 'registered' });
+    } finally {
+      await a.shutdown().catch(() => undefined);
+      await b.shutdown().catch(() => undefined);
+      if (saved === undefined) delete process.env.OS_BASE_URL;
+      else process.env.OS_BASE_URL = saved;
+    }
+  });
 });

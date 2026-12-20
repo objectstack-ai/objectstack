@@ -38,7 +38,7 @@
  *      This is the defect reproduced through the same table, and it proves
  *      the catch-all marker is reachable in this harness.
  *
- * Restoring the pre-fix href in `AgentPreview` turns 1 and 2 red and leaves 3
+ * Restoring the pre-fix href in `AgentChatLink` (now in `AgentItemTabs.tsx`, #41899) turns 1 and 2 red and leaves 3
  * green.
  */
 
@@ -146,23 +146,16 @@ vi.mock('../dev/DevRowActions', () => ({ DevRowActions: stub('dev-row-actions') 
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-import { getMetadataPreview } from '@object-ui/app-shell';
 import { App } from '../App';
-// The built-in designers. Importing the @object-ui/app-shell root registers them
-// from a chunk it loads with a dynamic `import()` (objectui#11939 step 2), so
-// they land after this module has run. Loaded and registered here, at module
-// scope — the import phase, outside every test's window — by the function the
-// root calls when that chunk arrives, so the registry read below returns the
-// real built-in designer.
-//
-// `vi.importActual` and a workspace SOURCE path, not an `import` statement: the
-// package publishes no subpath and the function is not on its barrel, and a
-// static import would put the designers' sources into this app's `tsc` program,
-// which checks them under rules their own package does not apply.
-const { registerBuiltinDesigners } = await vi.importActual<{ registerBuiltinDesigners: () => void }>(
-  '../../../../packages/app-shell/src/views/metadata-admin/register-builtin-designers',
-);
-registerBuiltinDesigners();
+// The agent's "Try in chat" link (objectstack#41899: the agent's page header
+// draws it; the agent has no canvas any more). `vi.importActual` and a
+// workspace SOURCE path, not an `import` statement: the package publishes no
+// subpath and the link is not on its barrel, and a static import would put the
+// designers' sources into this app's `tsc` program, which checks them under
+// rules their own package does not apply.
+const { AgentChatLink } = await vi.importActual<{
+  AgentChatLink: (props: { agentName: string; locale?: string }) => ReactNode;
+}>('../../../../packages/app-shell/src/views/metadata-admin/previews/AgentItemTabs');
 
 /** The pre-fix link, byte for byte what `AgentPreview` used to draw. */
 const PRE_FIX_HREF = '/console/ai/agents/sales_copilot/chat';
@@ -173,32 +166,24 @@ afterEach(() => {
 });
 
 /**
- * The href the REAL registered agent preview draws for `agentName`, opened from
- * Studio: the console renders it inside `ResourceEditPage`, the element of
+ * The href the REAL "Try in chat" link draws for `agentName`, opened from
+ * Studio: the console renders it in `ResourceEditPage`'s header, the element of
  * `metadata/:type/:name` under `/apps/:appName/*`.
  */
 function agentPreviewHref(agentName: string): string {
-  const AgentPreview = getMetadataPreview('agent');
-  if (!AgentPreview) throw new Error('the agent preview is not registered');
   render(
     <MemoryRouter initialEntries={[`/apps/studio/metadata/agent/${encodeURIComponent(agentName)}`]}>
       <Routes>
         <Route
           path="/apps/:appName/*"
-          element={
-            <AgentPreview
-              type="agent"
-              name={agentName}
-              draft={{ name: agentName, label: 'Sales Copilot', instructions: 'Help sales reps.' }}
-            />
-          }
+          element={<AgentChatLink agentName={agentName} />}
         />
       </Routes>
     </MemoryRouter>,
   );
   const href = screen.getByRole('link', { name: /try in chat/i }).getAttribute('href');
   cleanup();
-  if (!href) throw new Error('the agent preview drew no href');
+  if (!href) throw new Error('the Try in chat link drew no href');
   return href;
 }
 

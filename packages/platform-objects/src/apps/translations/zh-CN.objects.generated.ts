@@ -190,7 +190,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_user: {
         label: "封禁用户",
-        description: "要封禁该用户吗？封禁后会立即登出，在解除封禁前无法再次登录，其 API 密钥也会被拒绝，OAuth 访问令牌与令牌续期同样被拒绝。解除封禁后这些密钥恢复可用。封禁还会暂停该用户负责的 AI 服务账号、停用其注册的 OAuth 应用并吊销其创建的 SCIM 凭据；解除封禁不会恢复这些。",
+        description: "要封禁该用户吗？封禁后会立即登出且无法登录，封禁期间其 API 密钥、OAuth 访问令牌与令牌续期都会被拒绝。封禁还会暂停该用户负责的 AI 服务账号、停用其注册的 OAuth 应用并吊销其创建的 SCIM 凭据；封禁结束后这些也不会恢复。",
         successMessage: "用户已封禁",
         outcomeMessages: {
           host_deferred: "已在本系统停用；与云端的同步稍后完成"

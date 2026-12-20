@@ -731,9 +731,19 @@ function declaredDefaultLiteral(
   table: string,
   column: string,
 ): string | undefined {
-  const dv = this.managedObjectFields.get(table)?.[column]?.defaultValue;
+  const field = this.managedObjectFields.get(table)?.[column];
+  const dv = field?.defaultValue;
   if (typeof dv !== 'string' && typeof dv !== 'number' && typeof dv !== 'boolean') return undefined;
+  // Read before the token guard, whose negative branch narrows the strings away.
+  const truth = dv === 'false' ? false : !!dv;
   if (isRuntimeDefaultToken(dv)) return undefined;
+  // [#41905] A boolean column takes the truth the declaration spells, as
+  // `createColumn` gives it (knex's boolean DEFAULT; `sqliteDeclaredColumnDefaultSql`
+  // the same rule): the string `'false'` is false. Inlined as the string, MySQL
+  // refuses it on a `tinyint(1)` (measured on 8.0.46: "Invalid default value").
+  if (KNEX_BOOLEAN_COLUMN_TYPES.has(String(field?.type ?? ''))) {
+    return this.knex.raw('?', [truth]).toQuery();
+  }
   return this.knex.raw('?', [dv]).toQuery();
 }
 

@@ -16,7 +16,8 @@
  * since ADR-0164 point 4, `agent`, a customer agent, packaged or authored, read
  * from the same registry (`catalog-activation-agent.ts`), the platform's own
  * `ask` / `build` refused 400 `PLATFORM_AGENT_NOT_SWITCHABLE` in either
- * direction.
+ * direction, and one package's agent of a name two packages hold addressed
+ * `agent/:name?package=PKG` on a `(package, name)` row (ADR-0150 D4/D5).
  *
  * ## Why it exists
  *
@@ -81,7 +82,8 @@
  * and `ledgerRowSwitchesOff` read a row's `package_id` as its holder), so two
  * packages each keep their own row of one name, and switching one never
  * re-addresses the other's. The webhook's store is addressed the same way
- * (below); every other type keeps the name-addressed store.
+ * (below), and so is the agent's (`AGENT_LEDGER_ADDRESSING`, core's
+ * `agent-activation.ts`); every other type keeps the name-addressed store.
  * A row naming no package, or naming a package that no longer serves the name,
  * is a holder's switch only while the name has that one holder (D8), so only
  * then does a write take it over (`adoptPackageless`, or the stale row's
@@ -94,9 +96,9 @@
  * serves the name) would still keep off. Nothing is written then.
  *
  * The door's query set is closed (AGENTS route rule 5): `package` for
- * `permission` and for the bare `webhook/:name` address (#33016, the exact
- * qualifier), nothing for the namespace address `webhook/:ns/:name` or any
- * other type — a name outside it is refused `400 VALIDATION_ERROR` before any
+ * `permission`, for the bare `webhook/:name` address (#33016, the exact
+ * qualifier) and for `agent` (`catalog-activation-agent.ts`), nothing for the
+ * namespace address `webhook/:ns/:name` or any other type — a name outside it is refused `400 VALIDATION_ERROR` before any
  * lookup, where it used to be dropped without a word
  * ({@link catalogActivationQueryParams}).
  *
@@ -128,6 +130,7 @@
 import { AUDIENCE_ANCHOR_POSITIONS, GUEST_POSITION } from '@objectstack/spec/identity';
 import { OWNERSHIP_QUEUE_SERVICE, type IOwnershipQueueService, type ISharingRuleService } from '@objectstack/spec/contracts';
 import {
+    AGENT_LEDGER_ADDRESSING,
     METADATA_ACTIVATION_TABLE,
     ObjectStoreMetadataActivationStore,
     PackageScopedNameRefusedError,
@@ -156,7 +159,12 @@ import {
     AGENT_ACTIVATION_SUBJECT,
     type ActivationSubject,
 } from './activation-gate.js';
-import { declaredAgentNamed, refusePlatformAgentActivation } from './catalog-activation-agent.js';
+import {
+    agentAdoptsPackageless,
+    declaredAgentNamed,
+    refusePlatformAgentActivation,
+    type DeclaredAgentAddress,
+} from './catalog-activation-agent.js';
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import type { DomainHandlerDeps } from '../domain-handler-registry.js';
 import { catalogNotImplemented, requestLocaleOf } from './own-door-bridge.js';
@@ -490,6 +498,14 @@ export const PERMISSION_SET_DOOR_QUERY_PARAMS: readonly string[] = Object.freeze
 export const WEBHOOK_DOOR_QUERY_PARAMS: readonly string[] = Object.freeze(['package']);
 
 /**
+ * [ADR-0150 D5; AGENTS route rule 5] The closed query set of
+ * `POST /security/_activation/agent/:name`. **Measured**: `package` alone, the
+ * exact qualifier (`declaredAgentNamed`, `catalog-activation-agent.ts`), read
+ * by the same reader as the permission set's ({@link readPermissionSetPackageQuery}).
+ */
+export const AGENT_DOOR_QUERY_PARAMS: readonly string[] = Object.freeze(['package']);
+
+/**
  * [AGENTS route rule 5] The closed query set of this door for every other
  * address. **Measured**: EMPTY — a position, a declared sharing rule, queue or
  * assignment rule, and a webhook's namespace address, are addressed by their
@@ -504,6 +520,7 @@ const CATALOG_ACTIVATION_NO_QUERY_PARAMS: readonly string[] = Object.freeze([]);
 export function catalogActivationQueryParams(type: string, qualified = false): readonly string[] {
     if (type === 'permission') return PERMISSION_SET_DOOR_QUERY_PARAMS;
     if (type === 'webhook' && !qualified) return WEBHOOK_DOOR_QUERY_PARAMS;
+    if (type === 'agent') return AGENT_DOOR_QUERY_PARAMS;
     return CATALOG_ACTIVATION_NO_QUERY_PARAMS;
 }
 
@@ -783,7 +800,13 @@ const DECLARATION_LOOKUPS: Readonly<Record<'sharing_rule' | 'webhook' | 'queue' 
     noun: string;
     serviceNoun: string;
     authoredRemedy: string;
-    lookup(service: unknown, name: string, ql: unknown): Promise<{ name: string; packageId?: string } | null> | undefined;
+    /** `packageId`: the request's `?package=`, read by the `agent` lookup alone (the one declaration type that takes it). */
+    lookup(
+        service: unknown,
+        name: string,
+        ql: unknown,
+        packageId?: string,
+    ): Promise<{ name: string; packageId?: string } | null> | undefined;
 }>> = {
     sharing_rule: {
         service: 'sharingRules',
@@ -823,7 +846,7 @@ const DECLARATION_LOOKUPS: Readonly<Record<'sharing_rule' | 'webhook' | 'queue' 
         noun: 'agent',
         serviceNoun: 'metadata registry',
         authoredRemedy: 'An agent is switched here once it is published in a package, yours or an installed one.',
-        lookup: (_service, name, ql) => declaredAgentNamed(ql, name),
+        lookup: (_service, name, ql, packageId) => declaredAgentNamed(ql, name, packageId),
     },
 };
 
@@ -868,7 +891,7 @@ function ledgerUnregistered(ql: any): boolean {
  *     or `['_activation', 'webhook', ns, name]` (#31699).
  *     Then the **query**: the type's closed set
  *     ({@link catalogActivationQueryParams}), and `?package=` for a
- *     permission set or a webhook's bare address
+ *     permission set, an agent or a webhook's bare address
  *     ({@link readPermissionSetPackageQuery}).
  *  3. **Body**: {@link readActivationBody}.
  *  4. **Declaration**, through the catalog reader the security plugin binds to
@@ -951,11 +974,14 @@ export async function handleCatalogActivationWrite(
     // before the body and before any lookup, so a refused request reads
     // nothing and writes nothing.
     const queryReading = readPermissionSetPackageQuery(
-        deps, query, catalogActivationQueryParams(type, namespace !== undefined), type === 'webhook' ? 'webhook' : undefined,
+        deps, query, catalogActivationQueryParams(type, namespace !== undefined),
+        type === 'webhook' ? 'webhook' : type === 'agent' ? 'agent' : undefined,
     );
     // [ADR-0150 D2/D5, #33016] `webhook/:name?package=PKG` addresses exactly
     // PKG's declaration, as the namespace address addresses its namespace's.
     const exactWebhookPackage = type === 'webhook' ? queryReading.packageId : undefined;
+    // [ADR-0150 D5] `agent/:name?package=PKG` addresses exactly PKG's agent.
+    const exactAgentPackage = type === 'agent' ? queryReading.packageId : undefined;
     if (queryReading.refusal) return queryReading.refusal;
 
     // ── 3. body ─────────────────────────────────────────────────────────────
@@ -1025,7 +1051,7 @@ export async function handleCatalogActivationWrite(
         const service = declaration.service ? await deps.resolveService(context, declaration.service) : undefined;
         let pending: Promise<{ name: string; packageId?: string } | null> | undefined;
         try {
-            pending = declaration.lookup(service, name, ql);
+            pending = declaration.lookup(service, name, ql, exactAgentPackage);
         } catch (err) {
             pending = Promise.reject(err); // a reader that throws before its promise is still a failed read
         }
@@ -1063,6 +1089,8 @@ export async function handleCatalogActivationWrite(
         // can name the enabled one of two while the other is disabled.
         adoptPackageless = type === 'webhook' && entry?.packageId !== undefined
             && await webhookAdoptsPackageless(declaredWebhookReaderOf(service), name, 1);
+        // [ADR-0150 D8] An agent's the same way: only its name's one holder.
+        if (type === 'agent' && entry) adoptPackageless = agentAdoptsPackageless(entry as DeclaredAgentAddress);
         if (!entry) {
             const noun = declaration.noun.charAt(0).toUpperCase() + declaration.noun.slice(1);
             return {
@@ -1149,6 +1177,8 @@ export async function handleCatalogActivationWrite(
         // own, addressed by `(package, name)` ({@link planPermissionSetLedgerWrite});
         // a webhook's by `(package, name)` too ({@link WEBHOOK_LEDGER_ADDRESSING},
         // #31699), with `adoptPackageless` judged at the declaration step above;
+        // an agent's by `(package, name)` too (`AGENT_LEDGER_ADDRESSING`, ADR-0150 D4),
+        // with `adoptPackageless` judged at the declaration step above;
         // every other type's row is addressed by `(type, name)`, as before.
         let bindStale = false;
         let rebindRowId: unknown;
@@ -1173,7 +1203,11 @@ export async function handleCatalogActivationWrite(
         // name-addressed store writes (`bindStale`, {@link planPermissionSetLedgerWrite}).
         const store = type === 'permission' && !bindStale
             ? new ObjectStoreMetadataActivationStore(ql, type, PERMISSION_LEDGER_ADDRESSING)
-            : new ObjectStoreMetadataActivationStore(ql, type, type === 'webhook' ? WEBHOOK_LEDGER_ADDRESSING : undefined);
+            : new ObjectStoreMetadataActivationStore(
+                ql,
+                type,
+                type === 'webhook' ? WEBHOOK_LEDGER_ADDRESSING : type === 'agent' ? AGENT_LEDGER_ADDRESSING : undefined,
+            );
         await store.setActive(
             {
                 name: entry.name,
@@ -1196,7 +1230,9 @@ export async function handleCatalogActivationWrite(
         response: deps.success({
             type,
             name: entry.name,
-            ...(namespace !== undefined || exactWebhookPackage !== undefined ? { packageId: entry.packageId } : {}),
+            ...(namespace !== undefined || exactWebhookPackage !== undefined || exactAgentPackage !== undefined
+                ? { packageId: entry.packageId }
+                : {}),
             enabled,
         }),
     };

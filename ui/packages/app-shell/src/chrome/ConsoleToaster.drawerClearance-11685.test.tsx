@@ -203,3 +203,57 @@ describe('ConsoleToaster clears an open right-edge drawer (objectui#11685)', () 
     expect(offsets(toaster).top).toBe('8px');
   });
 });
+
+/**
+ * objectstack#42236 — on a phone (sonner's layout below 600px) the toaster
+ * sits bottom-centre, above the phone's bottom bar, so a refusal no longer
+ * covers the top bar and the record title under it. happy-dom evaluates no
+ * media query, so `matchMedia` answers for the phone query here; the 390 px
+ * before/after capture on the PR is the measurement.
+ */
+describe('objectstack#42236 — on a phone the toaster sits above the bottom bar, off the title', () => {
+  const realMatchMedia = window.matchMedia;
+  function phoneMedia(phone: boolean) {
+    window.matchMedia = ((query: string) => ({
+      matches: phone && query === '(max-width: 600px)',
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+  }
+  afterEach(() => {
+    window.matchMedia = realMatchMedia;
+  });
+  const mobileBottom = () => region().style.getPropertyValue('--mobile-offset-bottom');
+
+  it('a phone with no drawer open: bottom-centre, clear of the bottom bar and the safe area', async () => {
+    phoneMedia(true);
+    setViewportWidth(390);
+    const toaster = await renderWithToast();
+    expect(toaster.getAttribute('data-x-position')).toBe('center');
+    expect(toaster.getAttribute('data-y-position')).toBe('bottom');
+    expect(mobileBottom()).toBe('calc(5rem + env(safe-area-inset-bottom))');
+  });
+
+  it('CONTROL: a phone with a drawer open: the drawer clearance still decides (top, below its header)', async () => {
+    phoneMedia(true);
+    setViewportWidth(390);
+    const toaster = await renderWithToast();
+    mountDialog({ layout: RIGHT_SHEET, width: 390 });
+    await waitFor(() => expect(offsets(toaster).mobileTop).toBe(`${HEADER_HEIGHT + 16}px`));
+    expect(region().getAttribute('data-y-position')).toBe('top');
+  });
+
+  it('CONTROL: from 600px up nothing changes, top-centre below the top bar', async () => {
+    phoneMedia(false);
+    setViewportWidth(1280);
+    const toaster = await renderWithToast();
+    expect(toaster.getAttribute('data-x-position')).toBe('center');
+    expect(toaster.getAttribute('data-y-position')).toBe('top');
+    expect(offsets(toaster)).toEqual(DEFAULTS);
+  });
+});

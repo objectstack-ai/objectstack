@@ -35,6 +35,7 @@ import { NavigationItemSchema } from '@objectstack/spec/ui';
 import { METADATA_FORM_REGISTRY } from '@objectstack/spec/system';
 import { getMetadataTypeSchema } from '@objectstack/spec/kernel';
 import { SchemaForm } from './SchemaForm';
+import { tFormat } from './i18n';
 // The form reaches these behind dynamic imports (the tool-binding widget, the
 // CEL condition builder and its return-type inference); paid here at
 // collection, never inside a case's clock.
@@ -280,6 +281,119 @@ describe('repeater rows resolve their own union member (objectstack#41504)', () 
     expect(labels(openRow(1))[0]).toBe('Type');
     // The row's summary still names the entry, not its kind.
     expect(screen.getByRole('button', { name: /^#1\b/ }).textContent).toBe('#1 — accounts');
+  });
+});
+
+/* ----- objectstack#41740 — a record-typed param is a plain JSON box ----- */
+
+describe('a record-typed row param shows no internal renderer notice (objectstack#41740)', () => {
+  const notice = (widget: string) => tFormat('engine.form.fallbackJson', 'en-US', { widget });
+
+  it('a page row\'s params (a map of free values) is a JSON box with no "no custom renderer" line', () => {
+    render(<Harness formSchema={pageGroupSchema} initial={[{ id: 'home', type: 'page', pageName: 'home_page', params: { tab: 'a' } }]} />);
+    const body = openRow(1);
+    const params = within(body).getByRole('textbox', { name: /^Params/ });
+    expect(params.tagName).toBe('TEXTAREA');
+    expect((params as HTMLTextAreaElement).value).toContain('"tab"');
+    expect(screen.queryByText(notice('object-fields'))).toBeNull();
+    expect(body.textContent).not.toMatch(/custom renderer/);
+  });
+
+  it('control: a widget name an author wrote and nobody registers still announces its fallback', () => {
+    render(
+      <SchemaForm
+        schema={{ type: 'object', properties: { extra: { type: 'object', additionalProperties: {} } } } as never}
+        form={{ sections: [{ label: 'Main', fields: [{ field: 'extra', widget: 'gizmo' }] }] } as never}
+        value={{ extra: {} }}
+        onChange={() => {}}
+      />,
+    );
+    expect(screen.getByText(notice('gizmo'))).toBeInTheDocument();
+  });
+});
+
+/* ----- objectstack#41737 — a declared union row child takes its member's required ----- */
+
+const pageSeparatorSchema = {
+  type: 'object',
+  properties: {
+    navigation: {
+      type: 'array',
+      items: {
+        oneOf: [
+          {
+            type: 'object',
+            additionalProperties: false,
+            required: ['id', 'type', 'pageName'],
+            properties: {
+              id: { type: 'string', title: 'ID' },
+              type: { type: 'string', const: 'page', title: 'Type' },
+              pageName: { type: 'string', title: 'Page Name' },
+            },
+          },
+          {
+            type: 'object',
+            additionalProperties: false,
+            required: ['type'],
+            properties: {
+              id: { type: 'string', title: 'ID' },
+              type: { type: 'string', const: 'separator', title: 'Type' },
+            },
+          },
+        ],
+      },
+    },
+  },
+};
+
+/** The row children a form declares for the union, `id` with no `required` of its own. */
+function pageSeparatorForm(idSpec: Record<string, unknown>) {
+  return {
+    sections: [{
+      label: 'Navigation',
+      fields: [{
+        field: 'navigation',
+        type: 'repeater',
+        fields: [
+          { field: 'type', label: 'Type', required: true },
+          { field: 'id', label: 'ID', ...idSpec },
+          { field: 'pageName', label: 'Page Name', required: true },
+        ],
+      }],
+    }],
+  } as never;
+}
+
+const marked = (body: HTMLElement, label: string) => {
+  const el = Array.from(body.querySelectorAll('label')).find((l) => l.textContent?.replace('*', '').trim() === label);
+  expect(el, `${label} is drawn`).toBeDefined();
+  return el!.querySelector('[data-required-marker="true"]') !== null;
+};
+
+describe("a declared union row child with no required of its own takes the row's member's (objectstack#41737)", () => {
+  const rows = [
+    { id: 'home', type: 'page', pageName: 'home_page' },
+    { type: 'separator' },
+  ];
+
+  it('marks the key on the member that requires it, and not on the member where it is optional', () => {
+    render(
+      <SchemaForm schema={pageSeparatorSchema as never} form={pageSeparatorForm({})} value={{ navigation: rows }} onChange={() => {}} />,
+    );
+    expect(marked(openRow(1), 'ID')).toBe(true);
+    expect(marked(openRow(2), 'ID')).toBe(false);
+  });
+
+  it("a child's own declared required still wins over the member's", () => {
+    render(
+      <SchemaForm
+        schema={pageSeparatorSchema as never}
+        form={pageSeparatorForm({ required: false })}
+        value={{ navigation: rows }}
+        onChange={() => {}}
+      />,
+    );
+    expect(marked(openRow(1), 'ID')).toBe(false);
   });
 });
 

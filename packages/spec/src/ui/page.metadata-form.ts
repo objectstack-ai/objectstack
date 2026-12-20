@@ -104,7 +104,7 @@ export const pageForm = defineMetadataForm({
           // widgets (no `type` here).
           fields: [
             { field: 'name', label: 'Region' },
-            { field: 'width', label: 'Width' },
+            { field: 'width', label: 'Width', helpText: 'How wide the region is. The main region takes only full width.' },
             { field: 'components', label: 'Components' },
           ],
         },

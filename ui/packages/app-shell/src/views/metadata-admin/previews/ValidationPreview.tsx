@@ -217,6 +217,20 @@ const REMOVED_TYPES: Record<string, string> = {
   custom: 'engine.validationPreview.removed.custom',
 };
 
+/**
+ * The code each redirect sentence names, drawn as code chips in its `{hole}`s:
+ * a catalogue value carries no markdown, since this surface renders it as text
+ * (objectstack#41613).
+ */
+const REMOVED_TYPE_CODE: Record<string, Record<string, string>> = {
+  unique: {
+    orgIndex: "indexes: [{ fields: [...], unique: 'organization' }]",
+    globalIndex: "unique: 'global'",
+    fieldUnique: 'unique: true',
+  },
+  custom: { beforeInsert: 'beforeInsert', beforeUpdate: 'beforeUpdate' },
+};
+
 function TypeBody({ type, d, locale }: { type: string; d: Record<string, unknown>; locale?: string }) {
   const removed = REMOVED_TYPES[type];
   if (removed) {
@@ -228,7 +242,14 @@ function TypeBody({ type, d, locale }: { type: string; d: Record<string, unknown
               type: <code className="font-mono">{type}</code>,
             })}
           </div>
-          <div className="mt-1">{tr(removed, locale)}</div>
+          <div className="mt-1">
+            {withNodes(
+              tr(removed, locale),
+              Object.fromEntries(
+                Object.entries(REMOVED_TYPE_CODE[type] ?? {}).map(([hole, code]) => [hole, <code className="font-mono">{code}</code>]),
+              ),
+            )}
+          </div>
         </div>
       </Section>
     );

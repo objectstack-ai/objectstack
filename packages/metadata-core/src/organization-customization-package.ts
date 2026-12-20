@@ -32,8 +32,10 @@
  * before anything is written, with a sentence that names the act and what an
  * administrator does instead. Authoring into it is NOT refused as an act: the
  * package is writable, and which types it takes is the type gate's question
- * (merge question 18), asked where a save, a publish or an install lands; this
- * module says its sentence ({@link organizationCustomizationTypeRefusalMessage}).
+ * (merge question 18), asked wherever an item lands in it: a save, a publish,
+ * a move-in, the local install of its export, an item rollback and a commit
+ * revert (a package rollback to a commit reverts through it); this module says
+ * its sentence ({@link organizationCustomizationTypeRefusalMessage}).
  */
 
 import {
@@ -140,7 +142,8 @@ export type OrganizationCustomizationTypeVerb = 'save' | 'publish' | 'install' |
 /**
  * The type gate's sentence (merge question 18): `type` is not one the
  * organization customization package takes, so `name` cannot be saved,
- * published or installed into it. The admitted types are
+ * published, installed or rolled back into it (`verb`; a move-in asks as a
+ * save, a commit revert as a rollback). The admitted types are
  * `@objectstack/spec/kernel`'s {@link ORGANIZATION_CUSTOMIZATION_METADATA_TYPES},
  * never re-spelled. `undefined` when the type is admitted.
  */

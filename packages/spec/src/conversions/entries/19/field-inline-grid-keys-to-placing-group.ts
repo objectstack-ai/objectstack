@@ -64,7 +64,7 @@ const MOVES = [
 type FkKey = (typeof MOVES)[number][0];
 
 /** Does this group name the list `child.field` (a bare child name names every FK)? */
-function namesList(group: unknown, child: string, field: string): boolean {
+export function namesList(group: unknown, child: string, field: string): boolean {
   const entry = isDict(group) ? group.relatedList : undefined;
   if (typeof entry !== 'string' || entry.length === 0) return false;
   const dot = entry.indexOf('.');
@@ -72,7 +72,7 @@ function namesList(group: unknown, child: string, field: string): boolean {
 }
 
 /** Where the placing group lives: its owner's collection and index, the group's index there, and how it is held. */
-interface GroupSite {
+export interface GroupSite {
   readonly collection: 'objects' | 'objectExtensions';
   readonly ownerIndex: number;
   /** `fieldGroups` (the owner's own) or `place` (an extension's placed group). */
@@ -82,7 +82,7 @@ interface GroupSite {
 }
 
 /** The group the served parent draws for `child.field`, or `undefined` (see the module doc). */
-function findPlacingGroup(stack: Dict, parent: string, parentIndex: number, child: string, field: string): GroupSite | undefined {
+export function findPlacingGroup(stack: Dict, parent: string, parentIndex: number, child: string, field: string): GroupSite | undefined {
   const objects = stack.objects as unknown[];
   const extensions = Array.isArray(stack.objectExtensions) ? stack.objectExtensions : [];
   const keyOf = (group: unknown): string => (isDict(group) && typeof group.key === 'string' ? group.key : '');
@@ -108,20 +108,20 @@ function findPlacingGroup(stack: Dict, parent: string, parentIndex: number, chil
 }
 
 /** The path of a group site, for notices. */
-function groupPath(site: GroupSite): string {
+export function groupPath(site: GroupSite): string {
   const base = `${site.collection}[${site.ownerIndex}]`;
   return site.holder === 'place' ? `${base}.place[${site.index}].group` : `${base}.fieldGroups[${site.index}]`;
 }
 
 /** Read a group at its site in `stack`. */
-function groupAt(stack: Dict, site: GroupSite): Dict {
+export function groupAt(stack: Dict, site: GroupSite): Dict {
   const owner = (stack[site.collection] as unknown[])[site.ownerIndex] as Dict;
   if (site.holder === 'place') return ((owner.place as unknown[])[site.index] as Dict).group as Dict;
   return (owner.fieldGroups as unknown[])[site.index] as Dict;
 }
 
 /** Write a group back at its site in `stack` (copy-on-write). */
-function withGroupAt(stack: Dict, site: GroupSite, group: Dict): Dict {
+export function withGroupAt(stack: Dict, site: GroupSite, group: Dict): Dict {
   const owners = [...(stack[site.collection] as unknown[])];
   const owner = owners[site.ownerIndex] as Dict;
   if (site.holder === 'place') {

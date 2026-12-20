@@ -104,6 +104,7 @@
     "cel": "src/shared/expression.zod.ts#cel (function)",
     "cron": "src/shared/expression.zod.ts#cron (function)",
     "currencyForLocale": "src/shared/region-currency.ts#currencyForLocale (function)",
+    "deepEqualAuthored": "src/shared/deep-equal.ts#deepEqualAuthored (function)",
     "estimateTokens": "src/shared/token-estimate.ts#estimateTokens (function)",
     "expression": "src/shared/expression.zod.ts#expression (function)",
     "findClosestMatches": "src/shared/rename-guess.ts#findClosestMatches (function)",

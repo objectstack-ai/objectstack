@@ -18,8 +18,9 @@
  * related list and tab are (`servedObjectPluralLabel`). The fixed 「明细行」 /
  * "Line Items" is left only for a collection nothing names.
  *
- * Order: the collection's authored `title` (the child FK's `inlineTitle`, a
- * page block entry's `title`), the placing group's label, the child's plural
+ * Order: the collection's authored `title` (a page block entry's `title`;
+ * the child FK's `inlineTitle` retired in 19.1 and became the placing group's
+ * label), the placing group's label, the child's plural
  * label, the fallback. No new string is read: each step reuses a label the
  * metadata already carries, translated the way its other readers translate it.
  */

@@ -61,3 +61,8 @@ export * from './duration.zod';
 // sampled classes; random hex or base64 can estimate below its real count
 // (the module's docblock). Pure; imports nothing.
 export * from './token-estimate';
+// The ONE structural equality for authored declarations (`deepEqualAuthored`):
+// compose, the ADR-0087 conversion layer and the metadata plugin's residual
+// extension judgement all ask "did the author write the same thing twice?",
+// and must not answer it differently. Pure; imports nothing.
+export * from './deep-equal';
