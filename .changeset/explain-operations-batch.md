@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': minor
+'@objectstack/spec': patch
 '@objectstack/plugin-security': patch
 '@objectstack/rest': patch
 ---
