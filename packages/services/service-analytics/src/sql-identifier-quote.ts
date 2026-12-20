@@ -36,13 +36,26 @@
  *
  * In the ANSI SQL these compilers emit, a double-quoted token IS an identifier
  * and nothing else: every value is a bound parameter, and the few literals
- * written into the text (`''`, `'[]'`) are single-quoted. The lowering walks
- * the text with MySQL's own lexical rules for the tokens it must not touch —
- * single-quoted literals (doubled `''` and the backslash escape MySQL applies
- * by default), backtick identifiers, and comments are copied unchanged — and
- * rewrites each double-quoted identifier to a backtick one, its inner backticks
- * doubled and its doubled `""` undone. An unterminated token is a compiler
- * defect, and it is refused rather than guessed at.
+ * written into the text (`''`, `'[]'`) are single-quoted. That rests on two
+ * premises about text the compilers forward but do not write. First,
+ * `CubeSchema`'s column-reference rule (#20943): a cube member's `sql` is a
+ * column reference, so an authored cube cannot hand in a double-quoted string.
+ * Second, the in-repo driver hook: `SqlDriver#temporalFilterColumnSql`, which
+ * the host's `coerceTemporalFilterColumn` asks, wraps the column it is handed
+ * and writes no double-quoted token of its own. Text that breaks either
+ * premise (a cube that never met the parse, another host's hook) is re-spelt
+ * by the same rule.
+ *
+ * The lowering walks the text and copies unchanged the tokens it must not
+ * touch: single-quoted literals (a doubled `''`, and the backslash escape that
+ * MySQL applies under its default `sql_mode`), backtick identifiers (a doubled
+ * backtick), and comments. The comment arms are ANSI's, not MySQL's: `--`
+ * opens a comment to the end of the line with or without the whitespace MySQL
+ * requires after it, `/*` opens a block comment that ends at the first
+ * star-slash, and there is no `#` arm. No compiler here writes a comment.
+ * Each double-quoted identifier is rewritten to a backtick one, its inner
+ * backticks doubled and its doubled `""` undone. An unterminated token is a
+ * compiler defect, and it is refused rather than guessed at.
  *
  * ## What a refusal is
  *
@@ -203,8 +216,18 @@ function unterminated(what: string, sql: string, at: number, refusalLog: Identif
   const err = new Error(
     `[analytics] the compiled statement has an unterminated ${what} at offset ${at}, so its identifiers cannot ` +
       `be quoted for MySQL; the statement was NOT run`,
-  ) as Error & { code?: string; status?: number };
+  ) as IdentifierQuoteRefusal;
   err.code = INTERNAL_ERROR;
   err.status = 500;
+  err.token = what;
+  err.offset = at;
   return err;
 }
+
+/**
+ * The refusal {@link lowerIdentifierQuotes} throws: the declared code and
+ * status, and the token kind and offset its message names, so a caller that
+ * lowers something other than a whole statement (the read-scope compiler's
+ * fragment) can say so in its own sentence.
+ */
+export type IdentifierQuoteRefusal = Error & { code?: string; status?: number; token?: string; offset?: number };
