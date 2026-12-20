@@ -27,6 +27,7 @@ import { useMetadataAreaHost } from './metadataAreaHost.js';
 import { isStudioCustomizeType } from '../studio-design/customizeOverride.js';
 import { AREA_CUSTOMIZE_EDITOR_TYPES, AREA_FORM_EDITOR_TYPES } from '../studio-design/metadataArea.js';
 import { StudioTitleRowEnd } from '../studio-design/studioTitleRow.js';
+import { isStudioSetupWrittenType } from '../studio-design/studioMenuData.js';
 
 export interface PageShellProps {
   /** The type entry from `/meta/types` (or a synthesized stub). */
@@ -140,6 +141,23 @@ export function typeStateWord(
  * read-only reason where the item page knows a truer one than the package's
  * (a shared picklist that offers Add option, objectstack#40208).
  */
+/**
+ * objectstack#42387 — the read-only reason on a Setup-written type
+ * (`isStudioSetupWrittenType`, objectstack#42003): Studio lists it read-only on
+ * every package, its writable pair included, because Setup writes it. Said in
+ * the strip's own words ("Read-only · Open in Setup"), never "switch to or
+ * create a writable package", which would send the reader to a package that
+ * cannot write it either.
+ */
+export function setupWrittenReadOnlyHint(locale: string): string {
+  return `${t('engine.studio.pkg.readonly', locale)} · ${t('engine.studio.area.assignments.open', locale)}`;
+}
+
+/** The read-only reason a type's badge gives by default: a Setup-written type's, else the package's. */
+export function defaultReadOnlyHint(type: string | undefined, locale: string): string {
+  return isStudioSetupWrittenType(type) ? setupWrittenReadOnlyHint(locale) : t('engine.studio.pkg.readonlyHint', locale);
+}
+
 export function WritabilityBadge({
   entry,
   readOnly,
@@ -206,7 +224,7 @@ export function WritabilityBadge({
     <Badge
       variant="outline"
       className={`${size} text-muted-foreground`}
-      title={readOnly ? readOnlyHint ?? t('engine.studio.pkg.readonlyHint', locale) : undefined}
+      title={readOnly ? readOnlyHint ?? defaultReadOnlyHint(entry?.type, locale) : undefined}
       data-state-word={word}
     >
       {label}
