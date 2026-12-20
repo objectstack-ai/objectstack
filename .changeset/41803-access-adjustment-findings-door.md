@@ -1,5 +1,5 @@
 ---
-'@objectstack/runtime': minor
+'@objectstack/runtime': patch
 ---
 
 feat(security): Setup can read every access adjustment as it stands against the installed apps
