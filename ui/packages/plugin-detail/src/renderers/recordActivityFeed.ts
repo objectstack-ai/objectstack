@@ -1126,12 +1126,93 @@ export function activityActorLine(
   systemActorLabel: string,
   impersonatedActorTemplate?: string,
   unknownUserLabel = 'Unknown',
+  agentActorTemplates?: AgentActorTemplates,
 ): string {
   const actor = activityActorName(row) ?? systemActorLabel;
   // An administrator the writer could not name is still an administrator: the
   // unknown-user text, never "System" and never the raw id.
   const admin = activityImpersonatorName(row, unknownUserLabel);
-  return admin ? composeImpersonatedActor(impersonatedActorTemplate, admin, actor) : actor;
+  const recordedAs = admin ? composeImpersonatedActor(impersonatedActorTemplate, admin, actor) : actor;
+  // An AI employee's write is credited to the agent, as the subject it ran as
+  // (objectstack#41776): "AI employee Ticket summarizer (as Dev Admin) · run RUN".
+  const agent = activityAgentPerformer(row);
+  return agent ? composeAgentActor(agentActorTemplates, agent, recordedAs) : recordedAs;
+}
+
+/**
+ * The translated templates of an AI employee's actor line (objectstack#41776):
+ * `actor` with `{{agent}}` and `{{user}}`, the translated
+ * `detail.agentActor`; `run` with `{{run}}`, the translated
+ * `detail.agentRun`, appended when the row names the run.
+ */
+export interface AgentActorTemplates {
+  actor?: string;
+  run?: string;
+}
+
+/** English templates of {@link AgentActorTemplates}. */
+export const AGENT_ACTOR_FALLBACK = 'AI employee {{agent}} (as {{user}})';
+export const AGENT_RUN_FALLBACK = 'run {{run}}';
+
+/**
+ * The in-product agent that performed this row's write, and the agent run it
+ * wrote in, or `null` when no agent did (objectstack#41776).
+ *
+ * plugin-audit copies the ledger's performer keys onto the row's `metadata`
+ * JSON: `performed_by` (the agent's name), `agent_run_id`, and in a chat
+ * `conversation_id` / `confirmation_id`, plus `performed_by_name`, the
+ * agent's label as the writer read it (ruling Q1 A, like
+ * `impersonated_by_name`). `performed_by` also holds an MCP OAuth client id,
+ * which carries none of the three marks; the spec says a mark is what names
+ * an in-product agent, so a row without one is left as it was.
+ *
+ * The label is the agent's name on a row written before the label was
+ * snapshotted: the name is the fact the row holds, and it is what the Runs
+ * tab lists the agent under.
+ *
+ * Only a row the platform wrote is read this way. App code adds entries
+ * through `ctx.activity.append`, which takes any `metadata` key the
+ * platform's own entries do not reserve — the performer keys included — and
+ * stamps the row's `origin` with the body that wrote it; plugin-audit's
+ * record-write mirror leaves `origin` empty. So a row whose `origin` names a
+ * body is an app's entry, and it keeps its plain actor line: an app cannot
+ * have the feed credit its entry to an AI employee.
+ */
+export function activityAgentPerformer(row: SysActivityRow): { label: string; runId?: string } | null {
+  if (typeof row?.origin === 'string' && row.origin.trim()) return null;
+  const raw = row?.metadata;
+  if (typeof raw !== 'string') return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+  const meta = parsed as Record<string, unknown>;
+  const text = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+  const agent = text(meta.performed_by);
+  if (!agent) return null;
+  const runId = text(meta.agent_run_id);
+  if (!runId && !text(meta.conversation_id) && !text(meta.confirmation_id)) return null;
+  return { label: text(meta.performed_by_name) ?? agent, ...(runId ? { runId } : {}) };
+}
+
+/**
+ * The actor line of an AI employee's write: `templates.actor` (else
+ * {@link AGENT_ACTOR_FALLBACK}) with `{{agent}}` and `{{user}}` filled in,
+ * then `templates.run` (else {@link AGENT_RUN_FALLBACK}) when the run is named.
+ */
+export function composeAgentActor(
+  templates: AgentActorTemplates | undefined,
+  agent: { label: string; runId?: string },
+  user: string,
+): string {
+  const actor = templates?.actor && templates.actor.includes('{{agent}}') ? templates.actor : AGENT_ACTOR_FALLBACK;
+  const line = actor.split('{{agent}}').join(agent.label).split('{{user}}').join(user);
+  if (!agent.runId) return line;
+  const run = templates?.run && templates.run.includes('{{run}}') ? templates.run : AGENT_RUN_FALLBACK;
+  return `${line} · ${run.split('{{run}}').join(agent.runId)}`;
 }
 
 /**
@@ -1213,6 +1294,7 @@ export function activityRowToFeedItem(
   systemActorLabel: string,
   impersonatedActorTemplate?: string,
   unknownUserLabel?: string,
+  agentActorTemplates?: AgentActorTemplates,
 ): FeedItem | null {
   const rawType = String(row?.type);
   const known = Object.prototype.hasOwnProperty.call(ACTIVITY_TYPE_TO_FEED_TYPE, rawType);
@@ -1239,7 +1321,8 @@ export function activityRowToFeedItem(
     // a row a user made used to read "System" whenever `actor_name` was empty.
     // A write made from an impersonation session names the administrator
     // beside the user it is recorded as: 「Dev Admin 代王工操作」.
-    actor: activityActorLine(row, systemActorLabel, impersonatedActorTemplate, unknownUserLabel),
+    // An AI employee's write names the agent and the run (objectstack#41776).
+    actor: activityActorLine(row, systemActorLabel, impersonatedActorTemplate, unknownUserLabel, agentActorTemplates),
     actorAvatarUrl: row.actor_avatar_url ?? undefined,
     body: row.summary ?? '',
     createdAt: activityTimestamp(row),

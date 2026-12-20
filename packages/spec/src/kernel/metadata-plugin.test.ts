@@ -289,6 +289,31 @@ describe('MetadataPluginProtocol', () => {
       expect(validated.valid).toBe(true);
       expect(validated.warnings).toHaveLength(1);
     });
+
+    it('keeps a warning\'s optional code, as errors[] keeps its code', () => {
+      const result = {
+        valid: true,
+        warnings: [
+          { path: 'tools.1', message: 'The host drops this tool', code: 'skill_tool_dropped' },
+          { path: 'description', message: 'Description is recommended' },
+        ],
+      };
+
+      const validated = MetadataValidationResultSchema.parse(result);
+      // The object is not strict: an undeclared `code` would parse too, but
+      // be stripped. Declared, it survives the parse.
+      expect(validated.warnings).toEqual(result.warnings);
+      expect(validated.warnings![1]).not.toHaveProperty('code');
+    });
+
+    it('refuses a warning code that is not a string', () => {
+      const parsed = MetadataValidationResultSchema.safeParse({
+        valid: true,
+        warnings: [{ path: 'tools.1', message: 'm', code: 42 }],
+      });
+      expect(parsed.success).toBe(false);
+      expect(parsed.error!.issues[0]!.path).toEqual(['warnings', 0, 'code']);
+    });
   });
 
   describe('MetadataPluginConfigSchema', () => {

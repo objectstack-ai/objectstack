@@ -18,7 +18,7 @@
  * that makes this the same DOUBLE RUN #15944 was graded sharp for:
  *
  *  - `execute()`'s node-failure arm ends at a strategy branch that hands a
- *    `failed` result to {@link AutomationEngine.retryExecution};
+ *    `failed` result to `RunModule#retryExecution`;
  *  - that loop reads `result.success`, so it re-enters
  *    `executeWithoutRetry()` — the whole flow, every node, again;
  *  - each attempt completes, throws in the same history write, is read as one

@@ -1,6 +1,7 @@
 {
   "title": "Security Protocol",
   "pages": [
+    "access-impact",
     "explain",
     "misc",
     "permission",

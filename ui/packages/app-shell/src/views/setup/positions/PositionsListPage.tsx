@@ -48,6 +48,7 @@ import {
   matchesSearch,
   NEW_POSITION_SEGMENT,
   orderPositions,
+  peopleCountReasonOf,
 } from './positionsModel.js';
 import {
   AdjustedBadge,
@@ -204,7 +205,7 @@ export function PositionsListPage({ creatingAtStart = false }: { creatingAtStart
                           <SourceBadge source={sourceOfItem.position(p)} />
                         </TableCell>
                         <TableCell className="hidden md:table-cell">
-                          <PeopleCount count={holderCountOf(p)} reason={isGuest(p.name) ? 'guest' : 'unknown'} />
+                          <PeopleCount count={holderCountOf(p)} reason={peopleCountReasonOf(p.name)} />
                         </TableCell>
                         <TableCell className="hidden md:table-cell">
                           <div className="flex flex-wrap gap-1" data-testid="setup-position-sets">

@@ -21,6 +21,7 @@
 import type { HierarchyScope } from '@objectstack/spec/contracts';
 import { objectPermissionGrants, customizationBasePackageId } from '@objectstack/spec/browser-safe';
 import type { ObjectAccessScope } from '@objectstack/spec/security';
+import { readFieldRow } from './field-row-bits.js';
 
 export interface ObjectPerm {
   allowCreate?: boolean;
@@ -214,7 +215,8 @@ export interface FieldPerm {
  * super-user bits included), and is marked `inherited`.
  *
  * A row WITH an entry draws the entry's bits, read as the runtime's merge reads
- * them (`=== true`, `fieldPermissionVote` in `@objectstack/core`). A bit the
+ * them ({@link readFieldRow}: a schema-accepted entry takes the spec default for
+ * a bit it omits, a schema-refused one counts only a bit spelled `true`). A bit the
  * entry grants and the object row does not is `capped`: the entry still votes
  * in the most-permissive merge across a holder's sets, but on its own it opens
  * nothing, because the object grant is judged first.
@@ -243,8 +245,7 @@ export function fieldRuleCell(entry: FieldPerm | undefined, objectPerm: ObjectPe
   if (!entry) {
     return { inherited: true, readable: objectRead, editable: objectEdit, readCapped: false, editCapped: false };
   }
-  const readable = entry.readable === true;
-  const editable = entry.editable === true;
+  const { readable, editable } = readFieldRow(entry);
   return {
     inherited: false,
     readable,
@@ -255,14 +256,16 @@ export function fieldRuleCell(entry: FieldPerm | undefined, objectPerm: ObjectPe
 }
 
 /**
- * The entry a click on a field row starts from: the entry itself, or — on a
- * row without one — exactly the bits the row draws, so a click changes only
- * the box it lands on and every other bit is written as the admin saw it.
+ * The entry a click on a field row starts from: exactly the bits the row
+ * draws, so a click changes only the box it lands on and every other bit is
+ * written as the admin saw it. An entry keeps its other keys (a row condition
+ * included) and gains both bits spelled out: a stored row that omits one is
+ * never written back still omitting it.
  */
 export function fieldRuleSeed(entry: FieldPerm | undefined, objectPerm: ObjectPerm | undefined): FieldPerm {
-  if (entry) return entry;
-  const cell = fieldRuleCell(undefined, objectPerm);
-  return { readable: cell.readable, editable: cell.editable };
+  const cell = fieldRuleCell(entry, objectPerm);
+  if (entry && entry.readable === cell.readable && entry.editable === cell.editable) return entry;
+  return { ...(entry && typeof entry === 'object' ? entry : {}), readable: cell.readable, editable: cell.editable };
 }
 
 /**

@@ -15,6 +15,8 @@
  * ships `lang="en"` and the i18n provider always writes the chosen language.)
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import { render, waitFor, cleanup } from '@testing-library/react';
 import { AdapterProvider } from '../../providers/AdapterProvider';
 import {
@@ -87,7 +89,7 @@ describe('approvals reads carry the UI language (objectstack#37483)', () => {
 
   it('the pending-approvals page (bell, home, full-page inbox) carries it', async () => {
     document.documentElement.lang = 'en';
-    await fetchPendingApprovalPage(['user-1'], 10);
+    await fetchPendingApprovalPage('user-1', 10);
     expect(acceptLanguageOf(/\/approvals\/requests\?/)).toBe('en');
   });
 
