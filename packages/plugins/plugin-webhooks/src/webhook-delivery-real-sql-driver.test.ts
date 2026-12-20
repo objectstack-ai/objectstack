@@ -577,3 +577,54 @@ describe('#40712 — the delivery lookup draws a recent-deliveries list on the w
         expect((engine.getSchema('sys_http_delivery') as any)?.fields?.webhook_id).toMatchObject({ type: 'lookup', reference: 'sys_webhook' });
     });
 });
+
+// [#40712] The outbox writes `webhook_id` only where the registered schema
+// carries it: the column is plugin-webhooks' extension of messaging's object,
+// so an engine without it (an app that never loads this plugin, or a
+// composition that registers messaging's object alone) must still record the
+// delivery, unlinked, rather than refuse it for an unknown field.
+describe('#40712 — the outbox links a delivery only where the extension is registered, on a real SqlDriver', () => {
+    async function outboxOn(withExtension: boolean) {
+        const driver = driverUnderTest();
+        const engine = new ObjectQL();
+        engine.registerDriver(driver, true);
+        await engine.init();
+        engine.registry.registerObject(HttpDelivery as any, 'test');
+        if (withExtension) {
+            engine.registry.registerObject(SysWebhook as any, 'test');
+            engine.registry.registerObjectExtension(SysHttpDeliveryWebhookLink as any, 'test');
+        }
+        await engine.syncSchemas();
+        await installDefaultOrganization(engine);
+        const outbox = new SqlHttpOutbox(engine as any, { partitionCount: 1 });
+        const input: EnqueueHttpInput = {
+            source: 'webhook', refId: 'wh_1', webhookId: 'wh_1', dedupKey: 'evt_1',
+            label: 'data.record.created', url: 'https://receiver.example/hook', payload: { ok: true },
+        };
+        return { engine, outbox, input, close: () => driver.disconnect() };
+    }
+
+    it('with no extension: an enqueue naming a webhook is accepted, and its row carries no link', async () => {
+        const { engine, outbox, input, close } = await outboxOn(false);
+        try {
+            const id = await outbox.enqueue(input);
+            const rows = (await engine.find('sys_http_delivery', {}, SYSTEM)) as any[];
+            expect(rows.map((r) => r.id)).toEqual([id]);
+            expect(rows[0].ref_id).toBe('wh_1');
+            expect(rows[0].webhook_id).toBeUndefined();
+        } finally {
+            await close();
+        }
+    });
+
+    it('CONTROL — with the extension: the same enqueue links its row', async () => {
+        const { engine, outbox, input, close } = await outboxOn(true);
+        try {
+            const id = await outbox.enqueue(input);
+            const rows = (await engine.find('sys_http_delivery', {}, SYSTEM)) as any[];
+            expect(rows.map((r) => [r.id, r.webhook_id])).toEqual([[id, 'wh_1']]);
+        } finally {
+            await close();
+        }
+    });
+});

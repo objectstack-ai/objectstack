@@ -378,6 +378,20 @@ export class SqlHttpOutbox implements IHttpOutbox {
     }
 
     /**
+     * [#40712] Does the registered `sys_http_delivery` carry `webhook_id`?
+     * plugin-webhooks contributes it as an object extension (`sys_webhook`
+     * exists only where that plugin is loaded), so it is asked of the live
+     * schema at each insert, never assumed. An engine that cannot answer
+     * (a minimal fake with no `getSchema`) is written as before.
+     */
+    private carriesWebhookLink(): boolean {
+        const engine = this.engine as InternalFieldResolvingEngine;
+        if (typeof engine.getSchema !== 'function') return true;
+        const schema = engine.getSchema(this.objectName) as { fields?: Record<string, unknown> } | undefined;
+        return schema?.fields?.webhook_id !== undefined;
+    }
+
+    /**
      * [#8118] Recover `headers_json` for a batch of just-claimed rows.
      *
      * `sys_http_delivery.headers_json` is declared `internal: true`, so the
@@ -407,20 +421,6 @@ export class SqlHttpOutbox implements IHttpOutbox {
      * delivery attempt loudly, never deliver incomplete) — and the claimed
      * rows revert to `pending` via the claim TTL instead of going out bare.
      */
-    /**
-     * [#40712] Does the registered `sys_http_delivery` carry `webhook_id`?
-     * plugin-webhooks contributes it as an object extension (`sys_webhook`
-     * exists only where that plugin is loaded), so it is asked of the live
-     * schema at each insert, never assumed. An engine that cannot answer
-     * (a minimal fake with no `getSchema`) is written as before.
-     */
-    private carriesWebhookLink(): boolean {
-        const engine = this.engine as InternalFieldResolvingEngine;
-        if (typeof engine.getSchema !== 'function') return true;
-        const schema = engine.getSchema(this.objectName) as { fields?: Record<string, unknown> } | undefined;
-        return schema?.fields?.webhook_id !== undefined;
-    }
-
     private async readClaimedHeaderColumns(ids: string[]): Promise<Map<string, unknown> | undefined> {
         if (ids.length === 0) return undefined;
         const engine = this.engine as InternalFieldResolvingEngine;
