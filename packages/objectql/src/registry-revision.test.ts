@@ -13,6 +13,7 @@ import './__fixtures__/lint-root-preload.testkit.js';
 import { describe, it, expect } from 'vitest';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { SchemaRegistry } from './registry.js';
+import { assertEngineFindOnePredicate } from './engine-findone-predicate.js';
 import {
   SCHEMA_REGISTRY_METHOD_KINDS, installSchemaRegistryRevision, markWriteUnchanged, sameRegisteredBody, schemaRegistryRevisionOf,
 } from './registry-revision.js';
@@ -196,6 +197,8 @@ describe('[ADR-0156 D2] a protocol list read over stored overlay rows leaves Sch
     const engine: any = {
       registry,
       async findOne(table: string, o: { where: Record<string, unknown> }) {
+        // The real engine's predicate: a `findOne` naming no record is refused.
+        assertEngineFindOnePredicate(table, o);
         return table === 'sys_metadata' ? rows.find((r) => rowMatches(r, o.where)) ?? null : null;
       },
       async find(table: string, o: { where: Record<string, unknown> }) {
