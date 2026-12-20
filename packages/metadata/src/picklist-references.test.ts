@@ -15,16 +15,18 @@
 
 import { describe, expect, it } from 'vitest';
 import { collectManifestPicklistReferences, unreferencedResidualPicklists, type ResidualPicklistInput } from './picklist-references.js';
+import { unclaimedTopLevel } from './plugin.js';
 
 const OWNER = 'com.example.release';
 const pickedField = (picklist: string) => ({ status: { type: 'select', label: 'Status', picklist } });
 
-/** A residual with these top-level picklists (at `picklists[i]`) and objects. */
-const residual = (lists: string[], objects: unknown[] = []): ResidualPicklistInput => ({
+/** A residual with these top-level picklists (at `picklists[i]`), objects and `objectExtensions` entries. */
+const residual = (lists: string[], objects: unknown[] = [], extensions: unknown[] = []): ResidualPicklistInput => ({
   ownerId: OWNER,
   items: [
     ...lists.map((name, index) => ({ field: 'picklists', index, type: 'picklist', item: { name, label: name, options: [] } })),
     ...objects.map((item, index) => ({ field: 'objects', index, type: 'object', item })),
+    ...extensions.map((item, index) => ({ field: 'objectExtensions', index, type: 'object_extension', item })),
   ],
 });
 
@@ -44,6 +46,32 @@ describe('unreferencedResidualPicklists — which residual lists are refused', (
     ['a residual object\'s field', [], [{ name: 'n', fields: pickedField('l') }]],
   ])('CONTROL: a list named by %s is not refused', (_label, bodies, objects) => {
     expect(unreferencedResidualPicklists(residual(['l'], objects), bodies)).toBeUndefined();
+  });
+
+  it('a list named only by a residual `objectExtensions` entry is not refused; one that entry does not name still is', () => {
+    // The engine registers the residual's own extension entries; one whose field
+    // names a residual list is skipped at boot with a warning naming the list.
+    const ext = { extend: 'a', fields: pickedField('l') };
+    expect(unreferencedResidualPicklists(residual(['l'], [], [ext]), [])).toBeUndefined();
+    expect(unreferencedResidualPicklists(residual(['m'], [], [ext]), [])?.picklists.map((p) => p.name)).toEqual(['m']);
+  });
+
+  it('end to end through `unclaimedTopLevel`: a top-level extension no body carries names the list, a copy of a body\'s entry does not count twice', () => {
+    const body = (id: string, extra: Record<string, unknown> = {}) =>
+      ({ manifest: { id, name: id.split('.').pop(), version: '1.0.0', type: 'app', ...extra } });
+    const stack = (objectExtensions: unknown[]) => ({
+      manifest: { id: OWNER, name: 'release', version: '1.0.0', type: 'app' },
+      picklists: [{ name: 'l', label: 'L', options: [] }],
+      objectExtensions,
+      packages: [body('com.example.core', { objects: [{ name: 'a', fields: {} }] })],
+    });
+    const judge = (s: ReturnType<typeof stack>) =>
+      unreferencedResidualPicklists(unclaimedTopLevel(s), s.packages.map((p) => p.manifest));
+    const named = stack([{ extend: 'a', fields: pickedField('l') }]);
+    expect(unclaimedTopLevel(named)?.items.map((i) => i.type), 'anti-vacuity: the extension is residual')
+      .toEqual(['picklist', 'object_extension']);
+    expect(judge(named)).toBeUndefined();
+    expect(judge(stack([{ extend: 'a', fields: pickedField('other') }]))?.picklists.map((p) => p.name)).toEqual(['l']);
   });
 
   it('a body `picklistExtensions` entry names nothing: the list it extends is still refused', () => {
