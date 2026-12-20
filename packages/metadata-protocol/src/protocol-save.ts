@@ -23,7 +23,7 @@
  * not move.
  */
 
-import { storedObjectRowsBatch, withStoredBatch } from './stored-object-rows-batch.js';
+import { storedBatchPassPendingRefusal, storedKeysAwaitingBatchPass, storedObjectRowsBatch, withStoredBatch } from './stored-object-rows-batch.js';
 import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import { applyOldShapeFormRowRemovals, healOldShapeFormRowRemovals, formAddressClashRefusal, packagelessListOverFormRefusal, type OldShapeFormRowRemoval } from './protocol-form-writes.js';
 import { MetadataAuthoringSurfaceSchema } from '@objectstack/spec/api';
@@ -2371,6 +2371,33 @@ export class ProtocolSaveFacet {
             name: request.name,
             org: 'env',
         } as Parameters<typeof repo.put>[0];
+        // [#42392] An author's save over a stored object row that still carries
+        // keys only the stored pass can place is refused until the pass has run
+        // ({@link storedKeysAwaitingBatchPass}): the save was built from a read
+        // of the row alone, which deletes them. A draft is judged with the
+        // active row it replaces on publish. The pass's own save is exempt.
+        if (singularTypeForRepo === 'object' && request.source === undefined) {
+            const pendingMember = itemDiscriminator(singularTypeForRepo, request.item);
+            const draftHead = mode === 'draft'
+                ? await repo.headAt(ref, { state: 'draft', packageId: request.packageId ?? null, member: pendingMember, body: request.item })
+                : undefined;
+            const heads = [
+                ...(draftHead ? [{ state: 'draft' as const, head: draftHead.head }] : []),
+                {
+                    state: 'active' as const,
+                    head: (await repo.headAt(ref, {
+                        state: 'active',
+                        packageId: draftHead ? draftHead.packageId : request.packageId ?? null,
+                        member: pendingMember,
+                        body: request.item,
+                    })).head,
+                },
+            ];
+            for (const { state, head } of heads) {
+                const pending = storedKeysAwaitingBatchPass(head?.body);
+                if (pending.length > 0) throw storedBatchPassPendingRefusal(request.name, state, pending);
+            }
+        }
         // [#39998, seat ruling D] A create (`createOnly: true`) is refused when
         // the name already has a row in the target package, published or
         // draft, before anything is written. Absent, nothing here runs and the

@@ -5819,6 +5819,8 @@ export class RestServer {
             STORED_VERSION_DOOR_POLICY: RestServer.STORED_VERSION_DOOR_POLICY,
             metaItemAnswerSources: (...a) => this.metaItemAnswerSources(...a),
             sendMetaReadRefusal: (...a) => RestServer.sendMetaReadRefusal(...a),
+            // [#42127] The engine the item read's validator memo reads.
+            objectQLProvider: async (environmentId) => this.objectQLProvider?.(environmentId),
         };
         const readMetaItem = registerMetaItemReadRoutes.call(itemReadHost, scope);
 
