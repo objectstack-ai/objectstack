@@ -95,7 +95,6 @@ import ar from '@object-ui/i18n/locales/ar';
 import { AcceptInvitationPage } from '../manage/AcceptInvitationPage';
 import { InvitationsPage } from '../manage/InvitationsPage';
 import { MembersPage } from '../manage/MembersPage';
-import { OrganizationLayout } from '../manage/OrganizationLayout';
 import { SettingsPage } from '../manage/SettingsPage';
 
 const PACKS: Record<string, Record<string, unknown>> = {
@@ -165,8 +164,11 @@ describe('the organization management pages wait for their strings (objectstack#
   // Each page app-shell exports on its own carries its own frame: a cold
   // language shows the skeleton first and no page text. Each case takes a
   // language no earlier case loaded, so its catalogue is still to be fetched.
+  // `OrganizationLayout` is not imported here: it draws the console's header,
+  // whose module graph reaches unaliased `@objectstack/*` imports
+  // (`pnpm check:test-source-alias`); its frame sits in the same file as the
+  // wrapper it guards, under `HostOrganizationsGate`.
   it.each([
-    ['OrganizationLayout', 'ja', OrganizationLayout],
     ['MembersPage', 'de', MembersPage],
     ['InvitationsPage', 'fr', InvitationsPage],
     ['SettingsPage', 'es', SettingsPage],
