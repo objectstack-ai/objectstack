@@ -1,6 +1,6 @@
 # ADR-0007: Settings — Manifest + K/V Store + Resolver (Apple-style)
 
-**Status**: Accepted — backend implemented; UI pending (objectui) (proposed 2026-05-20 · calibrated 2026-06-12) · **Amended (2026-11-05, #30385)** — D6: a clear (`null`) of an env-pinned key is not refused; it clears the stored value beneath the override and changes nothing in force. · **Amended (2026-11-08, #30208)** — §Specifier set gains `map` (keyed rows with typed value columns); `json` stays for raw config and is no longer the home for maps. · **Amended (2026-11-28, #38098)** — §Resolution rung 4: what the running deployment declares for a key (`registerDeclaredDefault`), else the manifest `specifier.default`; still `source='default'`.
+**Status**: Accepted — backend implemented; UI pending (objectui) (proposed 2026-05-20 · calibrated 2026-06-12) · **Amended (2026-11-05, #30385)** — D6: a clear (`null`) of an env-pinned key is not refused; it clears the stored value beneath the override and changes nothing in force. · **Amended (2026-11-08, #30208)** — §Specifier set gains `map` (keyed rows with typed value columns); `json` stays for raw config and is no longer the home for maps. · **Amended (2026-11-28, #38098)** — §Resolution rung 4: what the running deployment declares for a key (`registerDeclaredDefault`), else the manifest `specifier.default`; still `source='default'`. · **Amended (2026-12-20, #42293)** — §Resolution rung 1: one key is excepted. Once the database has recorded an organization's home currency, `localization.currency` answers the recorded value above every rung, `OS_LOCALIZATION_CURRENCY` included, and a boot whose pin differs from a recorded value is refused (ADR-0144 D4, ruling record 7878579097).
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0005](./0005-metadata-customization-overlay.md) (Metadata Customization Overlay), [ADR-0006 v4](./0006-project-environment-split.v4.md) (Project/Environment Split — this record was originally built on v3, superseded by v4)
 **Consumers**: `@objectstack/spec`, `@objectstack/platform-objects`, new `@objectstack/service-settings`, `@objectstack/plugin-auth` (Setup app), `objectui` (Settings renderer)
@@ -75,6 +75,7 @@ ObjectStack's protocol-first DNA matches Apple's: a small set of declarative spe
 
  RESOLUTION   SettingsService.get(ns, key, ctx)
    1. process.env override         (source='env',     locked=true)        ← highest
+      (`localization.currency` excepted once the home currency is recorded — note of 2026-12-20)
    2. sys_setting WHERE scope='tenant'                                    ← tenant
    3. sys_setting WHERE scope='user' AND user_id=ctx.user_id              ← user
    4. deployment-declared default, else manifest specifier.default        ← default
@@ -93,6 +94,8 @@ ObjectStack's protocol-first DNA matches Apple's: a small set of declarative spe
 
 *Amended 2026-11-28 (#38098): rung 4 read "manifest specifier.default". A manifest default is the console's default; where a package's runtime takes a key from its own configuration while nothing is stored (plugin options, a host declaration), the manifest default is a value nothing applies, so the page read one thing while another ran, and a save of it was "no change" to the key's write predicates. The package now states that value (`SettingsService.registerDeclaredDefault(namespace, key, provider)`, asked on each use, never recorded); rung 4 answers it, else the manifest default. The answer stays `source='default'` (the published enum admits no other value, nothing is stored, and a clear returns to it); a stored row and an `OS_*` override still win.*
 
+*Amended 2026-12-20 (#42293; [ADR-0144](./0144-multi-currency-record-currency-dated-rates-write-time-home-projection.md) D4, ruling record [`7878579097`](https://github.com/objectstack-ai/objectstack/issues/41036#issuecomment-7878579097)): rung 1 read "← highest" with no exception. One key is excepted: `localization.currency`, the home currency. The home currency an organization's amounts were converted into is recorded in the database, as a `sys_platform_setting` row under the `internal:home-currency` namespace: one row per organization, and one for the deployment (amounts that belong to no organization). A row is written from the value the rungs answer when the currency is first found in use (the `OS_LOCALIZATION_CURRENCY` pin where one is in force), and is never overwritten. Once a row is recorded, the resolver answers its value for that organization (or the deployment) above every rung, the pin included: `locked=true`, with a `lockedReason` that says why, and `source` `tenant` (`global` for the deployment's row), never `env`. A boot whose `OS_LOCALIZATION_CURRENCY` pin differs from a recorded value is refused. The header of `packages/services/service-settings/src/localization-currency-record.ts` states when a row is written and when it is dropped.*
+
 ### Design principles (binding)
 
 1. **One manifest, many namespaces.** Each plugin exports any number of `SettingsManifest`s. A manifest is a declarative tree of `Specifier`s — never a React component, never a SQL DDL.
@@ -100,7 +103,7 @@ ObjectStack's protocol-first DNA matches Apple's: a small set of declarative spe
 3. **One resolver.** All reads must go through `SettingsService.get()`. Plugins must not query `sys_setting` directly. This is what makes Env > Tenant > User layering a guarantee, not a convention.
 4. **Schema lives with code, values live in DB.** Manifests are part of the plugin bundle (versioned with code). Values are runtime state. Never serialise manifest into `sys_setting`.
 5. **Encryption is a manifest concern, not caller's.** `specifier.encrypted: true` ⇒ `SettingsService` calls KMS on write/read transparently. Callers see plaintext (subject to permission).
-6. **Env override is first-class.** Whenever `process.env[NS_KEY_UPPER]` is set, the resolver returns it with `source='env', locked=true`. Writes from UI are rejected with HTTP 409 + reason `"locked-by-env"`. A clear (`null`) is the one exception: the pin does not refuse it — the row locks and the key's write predicates still judge it like any clear — it sets the stored value beneath the override to `null` and changes nothing in force (the resolver still answers `source='env', locked=true`). *Amended 2026-11-05 (#30385): this sentence read "Writes from UI are rejected with HTTP 409 + reason `"locked-by-env"`." with no exception.* The UI surfaces this as a badge — never silently overwritten.
+6. **Env override is first-class.** Whenever `process.env[NS_KEY_UPPER]` is set, the resolver returns it with `source='env', locked=true` (`localization.currency` excepted once the home currency is recorded — §Resolution, note of 2026-12-20). Writes from UI are rejected with HTTP 409 + reason `"locked-by-env"`. A clear (`null`) is the one exception: the pin does not refuse it — the row locks and the key's write predicates still judge it like any clear — it sets the stored value beneath the override to `null` and changes nothing in force (the resolver still answers `source='env', locked=true`). *Amended 2026-11-05 (#30385): this sentence read "Writes from UI are rejected with HTTP 409 + reason `"locked-by-env"`." with no exception.* The UI surfaces this as a badge — never silently overwritten.
 7. **UI is system-owned.** Plugins must not ship custom React for normal settings. They get the standard `<SettingsView>` for free. Custom UI requires invoking the escape hatch.
 8. **Test actions are declarative.** Manifests declare `actions` with an HTTP handler descriptor. The UI renders standard buttons + toast. No bespoke component code.
 
@@ -297,7 +300,7 @@ export const SysSetting = ObjectSchema.create({
 export interface ResolvedValue<T = unknown> {
   value: T;
   source: 'env' | 'tenant' | 'user' | 'default';
-  locked: boolean;             // true ⇔ source === 'env'
+  locked: boolean;             // true ⇔ source === 'env' (a recorded `localization.currency` excepted — §Resolution)
 }
 
 export interface SettingsService {
@@ -330,7 +333,7 @@ export interface SettingsService {
 
 ### Env override convention
 
-`process.env[NS_KEY]` (uppercased, dot → underscore) takes precedence. Examples:
+`process.env[NS_KEY]` (uppercased, dot → underscore) takes precedence (`localization.currency` excepted once the home currency is recorded — §Resolution, note of 2026-12-20). Examples:
 
 | Manifest key | Env var |
 |---|---|
