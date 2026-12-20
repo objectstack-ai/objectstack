@@ -12,7 +12,8 @@
  *    number (`defaultSize`, `minSize`, `collapsedSize`) — 62 / 30 for the
  *    canvas, 38 / 22 / 0 for the inspector;
  *  - a size an author dragged earlier is stored as a bare number ("45") and is
- *    still read back as a PERCENT: the inspector opens at `'45%'`, and any
+ *    still read back as a PERCENT: the inspector opens at `'45%'` beside a
+ *    `'55%'` canvas (a fixed 62 would be scaled against it to 58 / 42), and any
  *    imperative `resize` the page makes is handed a `%` string, never a number;
  *  - hiding then showing the inspector resizes it to `'0%'` and back to the
  *    stored `'45%'`;
@@ -174,6 +175,8 @@ describe('the item editor sizes its canvas / inspector split in percent (objects
     openItem();
     await screen.findByTestId('stub-canvas');
     expect(latestPanels().inspector.defaultSize).toBe('45%');
+    // The canvas takes the rest, so the two add up to the whole group.
+    expect(latestPanels().canvas.defaultSize).toBe('55%');
     expect(resizeCalls.every((size) => typeof size === 'string' && size.endsWith('%'))).toBe(true);
   });
 
@@ -182,6 +185,7 @@ describe('the item editor sizes its canvas / inspector split in percent (objects
     openItem();
     await screen.findByTestId('stub-canvas');
     expect(latestPanels().inspector.defaultSize).toBe('38%');
+    expect(latestPanels().canvas.defaultSize).toBe('62%');
     expect(resizeCalls).not.toContain('5%');
   });
 

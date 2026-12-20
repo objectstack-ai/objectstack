@@ -4040,9 +4040,11 @@ function MetadataResourceEditPageImpl({
                   id={`metadata-edit-${type}`}
                 >
                   {/* Sizes are `%` strings: v4 reads a bare number as PIXELS
-                      (see the resize() note above), which drew a 62 px / 22 px
-                      floor and squeezed the inspector at phone width. */}
-                  <ResizablePanel defaultSize="62%" minSize="30%">
+                      (see the resize() note above), so the floors were 30 px /
+                      22 px. The canvas takes what the inspector leaves, so a
+                      stored inspector size opens at that percent (62 / 38 by
+                      default) instead of being scaled against a fixed 62. */}
+                  <ResizablePanel defaultSize={`${100 - lastInspectorSizeRef.current}%`} minSize="30%">
                     <div className="relative h-full flex flex-col">
                       {/* Canvas toolbar — owns the design/preview toggle
                           and fullscreen affordance so designers can drive
