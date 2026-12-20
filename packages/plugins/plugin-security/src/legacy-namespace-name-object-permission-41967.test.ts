@@ -22,6 +22,10 @@
  * object beats the set's `'*'` entry, and a field edit lock
  * (`fields['<name>.<field>']: { editable: false }`) holds.
  *
+ * And the other direction: an entry a set keys by the legacy object's storage
+ * name is not read for it. A field edit lock keyed that way does not hold,
+ * beside its CONTROL keyed by the registered name.
+ *
  * Real stack: `ObjectKernel`, `ObjectQLPlugin` over in-memory better-sqlite3,
  * `PlatformObjectsPlugin`, `SecurityPlugin` and `SharingServicePlugin` — the
  * fixture shape of `controlled-by-parent-legacy-master.test.ts`.
@@ -48,10 +52,14 @@ const POLICY_READER = 'usr_lna_policy_reader';
 const ENTRY_READER = 'usr_lna_entry_reader';
 /** Holds a set that opens every object and keeps one field of each of the two from being edited. */
 const LOCK_EDITOR = 'usr_lna_lock_editor';
-const PEOPLE = [READER, STRANGER, FIELD_READER, POLICY_READER, ENTRY_READER, LOCK_EDITOR];
+/** Holds a set that opens every object and keys a field edit lock by the legacy object's STORAGE name. */
+const STORAGE_LOCK_EDITOR = 'usr_lna_storage_lock_editor';
+const PEOPLE = [READER, STRANGER, FIELD_READER, POLICY_READER, ENTRY_READER, LOCK_EDITOR, STORAGE_LOCK_EDITOR];
 
 /** The legacy `namespace__name` form: its table is `lna_record`, not its name. */
 const LEGACY = 'qa_lna__lna_record';
+/** The legacy object's storage name, which the engine hands the middleware chain. */
+const LEGACY_STORAGE = 'lna_record';
 /** The CONTROL: an object whose name is its table. */
 const PLAIN = 'qa_lna_plain_record';
 
@@ -65,6 +73,8 @@ const ROW_POLICY_SET = 'qa_lna_tagged_rows';
 const ENTRY_OVER_WILDCARD_SET = 'qa_lna_entry_over_wildcard';
 /** Every object opened by `'*'`, and the `memo` field of the two objects not editable, keyed by their names. */
 const EDIT_LOCK_SET = 'qa_lna_memo_locked';
+/** Every object opened by `'*'`, and the `memo` field of the legacy object not editable, keyed by its STORAGE name. */
+const STORAGE_KEYED_LOCK_SET = 'qa_lna_memo_locked_by_storage_name';
 
 const SYSTEM = { isSystem: true, tenantId: ORG } as const;
 const as = (userId: string, permissions: string[]) => ({
@@ -76,6 +86,7 @@ const fieldReader = () => as(FIELD_READER, [FIELD_RULE_SET]);
 const policyReader = () => as(POLICY_READER, [ROW_POLICY_SET]);
 const entryReader = () => as(ENTRY_READER, [ENTRY_OVER_WILDCARD_SET]);
 const lockEditor = () => as(LOCK_EDITOR, [EDIT_LOCK_SET]);
+const storageLockEditor = () => as(STORAGE_LOCK_EDITOR, [STORAGE_KEYED_LOCK_SET]);
 
 const recordOf = (name: string) => ({ name, label: name, sharingModel: 'private', fields: {
   name: { name: 'name', type: 'text' },
@@ -112,6 +123,12 @@ const permissionSets = [
     label: 'Memo locked',
     objects: { '*': FULL },
     fields: { [`${LEGACY}.memo`]: { readable: true, editable: false }, [`${PLAIN}.memo`]: { readable: true, editable: false } },
+  },
+  {
+    name: STORAGE_KEYED_LOCK_SET,
+    label: 'Memo locked by storage name',
+    objects: { '*': FULL },
+    fields: { [`${LEGACY_STORAGE}.memo`]: { readable: true, editable: false } },
   },
 ];
 
@@ -181,6 +198,7 @@ beforeAll(async () => {
     await sys(object, { id: `${p}_entry`, name: 'held by the entry reader', owner_id: ENTRY_READER, organization_id: ORG });
     await sys(object, { id: `${p}_locked`, name: 'held by the lock editor', memo: 'locked memo', owner_id: LOCK_EDITOR, organization_id: ORG });
   }
+  await sys(LEGACY, { id: 'leg_storage_locked', name: 'held by the storage-name lock editor', memo: 'stored memo', owner_id: STORAGE_LOCK_EDITOR, organization_id: ORG });
 }, 120_000);
 
 afterAll(async () => {
@@ -314,5 +332,22 @@ describe('ADR-0129 D1: a legacy namespace__name object is judged by its own name
 
   it('CONTROL: the same field edit lock holds on an object whose name is its table', async () => {
     await editLockHolds(PLAIN, 'pln');
+  });
+
+  /**
+   * The other direction of the same rule: an entry a set keys by the legacy
+   * object's STORAGE name is not read for it. Here the entry is a field edit
+   * lock, so the holder's write of the field goes through and the stored value
+   * changes; the CONTROL is the same lock keyed by the registered name, which
+   * holds on the same object.
+   */
+  it('a field edit lock keyed by the storage name is not read on a legacy-named object; keyed by the registered name it holds', async () => {
+    await ql.update(LEGACY, { id: 'leg_storage_locked', memo: 'edited memo' }, { context: storageLockEditor() } as never);
+    expect(await ql.findOne(LEGACY, { where: { id: 'leg_storage_locked' }, context: SYSTEM } as never))
+      .toMatchObject({ memo: 'edited memo' });
+    // CONTROL: keyed by the registered name, the lock holds on the same object.
+    await expect(ql.update(LEGACY, { id: 'leg_locked', memo: 'edited memo' }, { context: lockEditor() } as never))
+      .rejects.toMatchObject({ ...DENIED, details: { forbiddenFields: ['memo'] } });
+    expect(await ql.findOne(LEGACY, { where: { id: 'leg_locked' }, context: SYSTEM } as never)).toMatchObject({ memo: 'locked memo' });
   });
 });

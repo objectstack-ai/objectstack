@@ -650,8 +650,10 @@ export interface AuthzMiddlewareHost {
 
 /**
  * [ADR-0129 D1] The operation context as this middleware judges it: under the
- * object's NAME, the identity a permission set grants, RLS and sharing rows
- * name, and every other gate below is keyed by.
+ * object's NAME, the identity a permission set grants and its row-level
+ * policies name, and every other gate in this handler is keyed by. What a
+ * sharing rule applies is decided outside this handler; this view does not
+ * change it.
  *
  * The engine resolves an object to its storage name before the chain runs, and
  * for an object in the legacy `namespace__name` form that is a different
