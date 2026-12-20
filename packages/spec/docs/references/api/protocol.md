@@ -1501,6 +1501,7 @@ This schema accepts one of the following structures:
 | **name** | `string` | ✅ | Item name |
 | **cacheRequest** | `{ ifNoneMatch?: string; ifModifiedSince?: string; cacheControl?: object }` | optional | Cache validation parameters |
 | **locale** | `string` | optional | Resolved response locale. Folded into the ETag so a language switch never returns a stale-locale 304 — metadata is translated *after* the cache validator check (issue). |
+| **userTextLocales** | `string[]` | optional | The locales a host's read advisor (`IMetadataReadAdvisor`) composes the advisories it adds to `_diagnostics.warnings[]` in (`GetMetaItemRequestSchema.userTextLocales`, read the same way; the cached read delegates to the by-name read). The advisories are part of the hashed item, so a body composed in another language answers another `etag`. ABSENT ⇒ the advisor answers in its own default language. |
 
 ### Nested Shape: `GetMetaItemCachedRequest.cacheRequest`
 
@@ -1578,6 +1579,7 @@ This schema accepts one of the following structures:
 | **name** | `string` | ✅ | Item name |
 | **packageId** | `string` | optional | Optional package ID — scopes the `code` layer so a same-name collision resolves to the requested package's artifact (ADR-0048), and the `draft` layer to that package's pending draft row. |
 | **member** | `string` | optional | Bundle member selector, for a metadata type whose identity is a pair (today only `email_template`, identified by `(name, locale)`): the member this request addresses, spelled as its discriminator value (`zh-CN`). Absent, the canonical member (`en-US` for `email_template`), which is what a bare-name read answers; naming the canonical value is the same request. It is not the response translation locale, which `?locale=` and `Accept-Language` choose. Refused with 400 `VALIDATION_ERROR` on a type that has no members, and for a blank value or one longer than a stored member can be (100 characters). A well-formed member with nothing stored or shipped answers as that door answers an absent item. |
+| **userTextLocales** | `string[]` | optional | The locales a host's read advisor (`IMetadataReadAdvisor`) composes the advisories it adds to `_diagnostics.warnings[]` in, in ladder order: the locale the request names, then the workspace default (`GetMetaItemRequestSchema.userTextLocales`, read the same way). Stated by the door that holds the request (the REST door and the dispatcher state `[ExecutionContext.locale, ExecutionContext.workspaceLocale]`), never read from a query string. ABSENT ⇒ the advisor answers in its own default language. It selects a language only: no layer depends on it. |
 
 
 ---

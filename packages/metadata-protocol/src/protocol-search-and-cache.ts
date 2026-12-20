@@ -30,7 +30,7 @@ import { servedRowChangedAtOf } from './served-row-changed-at.js';
 
 export class ProtocolSearchAndCacheFacet {
     /** The body of `ObjectStackProtocolImplementation#getMetaItemCached`; the method's docblock there is its contract. */
-    static async getMetaItemCached(host: Pick<ProtocolHost, 'getMetaItem'>, request: { type: string, name: string, cacheRequest?: MetadataCacheRequest, locale?: string }): Promise<MetadataCacheResponse & { registration?: FlowRegistration; disabledActions?: string[]; cascadeDeleteObjects?: string[] }> {
+    static async getMetaItemCached(host: Pick<ProtocolHost, 'getMetaItem'>, request: { type: string, name: string, cacheRequest?: MetadataCacheRequest, locale?: string, userTextLocales?: readonly string[] }): Promise<MetadataCacheResponse & { registration?: FlowRegistration; disabledActions?: string[]; cascadeDeleteObjects?: string[] }> {
         // #4432 — CANONICAL TYPE KEY. See {@link canonicalMetaType}. The ETag
         // and the cache entry are keyed by type, so two spellings would cache
         // the same item twice and invalidate only one of them.
@@ -39,9 +39,14 @@ export class ProtocolSearchAndCacheFacet {
             // Delegate to getMetaItem so the customization-overlay read order
             // (sys_metadata → registry → MetadataService) is honoured here too
             // (ADR-0005). Without this, cached reads silently bypass overlays.
+            // [#42072] …handing on the locales a host's read advisor answers
+            // in: its advisories ride `item._diagnostics`, which the validator
+            // below hashes, so a body composed in another language answers
+            // another `etag` and never a `304` for this one.
             const result = await host.getMetaItem({
                 type: request.type,
                 name: request.name,
+                ...(request.userTextLocales !== undefined ? { userTextLocales: request.userTextLocales } : {}),
             });
             const item = (result as any)?.item;
             // [#23316] The automation engine's verdict on a flow, as the

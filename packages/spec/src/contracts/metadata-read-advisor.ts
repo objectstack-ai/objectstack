@@ -29,11 +29,12 @@
  *    changes what the read serves.
  *  - It is looked up in the services registry on every such read, never cached
  *    at boot, so an advisor registered after the protocol started is asked.
- *  - The read's user-text locales, where the read has them. Today only the
- *    draft read carries them over REST (`?state=draft`, the request's
- *    locale then the workspace default); the active by-name read and the
- *    layered read hand none, so an advisor answers those in its own default
- *    language.
+ *  - The read's user-text locales, where the read has them: the request's
+ *    locale then the workspace default. Over REST and the runtime dispatcher
+ *    the by-name read (active and draft alike) and the layered read hand
+ *    them; an in-process reader that states none (a seed publish's lookups,
+ *    the build probes) hands none, and the advisor answers that read in its
+ *    own default language.
  *
  * **What the advisor owes the reads.**
  *
@@ -73,9 +74,8 @@ export interface MetadataReadAdvisory {
   path: string;
   /**
    * The sentence the author is shown, in the language of
-   * {@link MetadataReadAdvisorInput.userTextLocales} when the read hands them.
-   * Only the draft read does today; the active by-name read and the layered
-   * read hand none, and the advisor answers those in its default language.
+   * {@link MetadataReadAdvisorInput.userTextLocales} when the read hands them,
+   * else in the advisor's default language.
    */
   message: string;
   /**
@@ -96,10 +96,10 @@ export interface MetadataReadAdvisorInput {
   /** The package the served item belongs to; `null` for an item bound to none. */
   packageId: string | null;
   /**
-   * The read's user-text locales, most preferred first. Present only on the
-   * draft read today (over REST `?state=draft`: the request's locale, then
-   * the workspace default); the active by-name read and the layered read
-   * hand none.
+   * The read's user-text locales, most preferred first: the request's
+   * locale, then the workspace default. Handed by the REST and dispatcher
+   * by-name reads (active and draft) and layered reads; absent when the
+   * reader states none (an in-process reader such as a seed publish).
    */
   userTextLocales?: readonly string[];
 }
