@@ -340,8 +340,7 @@ before `a`).
   database that is not `utf8mb4`, a connection configured with another character
   set, a MySQL older than 8.0.17 and a server that does not list the collation keep
   their default, and the driver logs a warning the first time it creates a table
-  there; `sys_packages`, which the package service creates
-  with its own DDL, keeps the database default on its payload columns; an [external
+  there; an [external
   datasource](/docs/data-modeling/external-datasources) follows the remote
   database's collation. On a database that holds both old and new tables, a
   relation filter from an old table into a new one still answers the right rows but
@@ -376,9 +375,9 @@ back. A text column in a character set other than `utf8mb4` blocks the table too
 statement would also change that column's character set.
 
 Tables the SQL data driver creates from this release on are created exact, so they
-are never listed. The one exception is the package registry's `sys_packages`: a new
-`sys_packages` table is still created at the database default, so it can be listed
-until a later PR of #41874 lands.
+are never listed. The package registry's `sys_packages`, which the package service
+creates with its own DDL, takes the same collation the driver names, so a new one is
+never listed either; one created before is listed like any other old table.
 
 The comparand is always matched **literally**. `%` and `_` are ordinary characters,
 not `LIKE` wildcards, and `.` / `*` / `+` are ordinary characters, not regex
