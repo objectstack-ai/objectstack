@@ -141,6 +141,7 @@ import { agentAccessPermissionsRemoved } from './entries/19/agent-access-permiss
 import { agentModelProviderRemoved } from './entries/19/agent-model-provider-removed.js';
 import { fieldInlineEditBooleanRemoved } from './entries/19/field-inline-edit-boolean-removed.js';
 import { fieldInlineGridKeysToPlacingGroup } from './entries/19/field-inline-grid-keys-to-placing-group.js';
+import { fieldTitleKeysToParent } from './entries/19/field-title-keys-to-parent.js';
 import { fieldRelatedListPlacementRemoved } from './entries/19/field-related-list-placement-removed.js';
 import { formSharingPasswordDomainsRemoved } from './entries/19/form-sharing-password-domains-removed.js';
 import { formViewModalSizeRemoved } from './entries/19/form-view-modal-size-removed.js';
@@ -379,6 +380,12 @@ const MAJOR_19_CONVERSIONS: readonly OrderedConversion[] = [
   // `inlineAmountField` to write a page block's `amountField`, so that read
   // still sees the FK value this entry moves to the placing group (#41414).
   { conversion: fieldInlineGridKeysToPlacingGroup, order: 7.5 },
+  // AFTER `fieldRelatedListPlacementRemoved` (6.5), which reads a child's
+  // `relatedListTitle` to label the group it adds, and AFTER
+  // `fieldInlineGridKeysToPlacingGroup` (7.5), whose placing-group search it
+  // reuses: it writes a parent's `relatedLists` and a placing group's `label`,
+  // and moves the bundle strings with them (#41414 PR 2b).
+  { conversion: fieldTitleKeysToParent, order: 7.6 },
   // It writes a relationship field's `relatedList` and appends to a parent's
   // `fieldGroups`, which no other entry of this major writes, so the order is
   // for reading.

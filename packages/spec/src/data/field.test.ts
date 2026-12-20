@@ -1197,7 +1197,6 @@ describe('FieldSchema', () => {
         label: 'Account',
         type: 'lookup',
         reference: 'crm_account',
-        relatedListTitle: 'Open Tasks',
         // The motivating soft-delete case, plus an explicit-operator sibling.
         relatedListFilter: { status: { $ne: 'deleted' }, archived: false },
       };

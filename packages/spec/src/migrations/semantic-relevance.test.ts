@@ -103,6 +103,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:field-group-shadowed-six-highlights': ['objects', 'objectExtensions'],
   '19:field-inline-edit-boolean-retired': ['objects', 'objectExtensions'],
   '19:field-inline-grid-keys-to-placing-group-retired': ['objects', 'objectExtensions'],
+  '19:field-title-keys-to-parent-retired': ['objects', 'objectExtensions', 'translations'],
   '19:field-related-list-placement-retired': ['objects', 'objectExtensions'],
   '19:field-option-value-repeated-refused': ['objects', 'objectExtensions'],
   '19:field-precision-zero-refused': ['objects', 'objectExtensions'],
