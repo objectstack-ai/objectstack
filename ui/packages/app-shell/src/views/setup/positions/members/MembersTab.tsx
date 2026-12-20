@@ -441,7 +441,11 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
     [adapter, c, name, zone, label, refusalOf, reloadAfterWrite],
   );
 
-  /** The positions a person may be moved to: every other position the organization assigns. */
+  /**
+   * The positions a person may be moved to: every other position the
+   * organization assigns, so never an audience anchor or a built-in identity
+   * (`isAssignedPosition`), whose assignment row the server refuses.
+   */
   const moveTargets = React.useMemo(
     () =>
       positions.positions

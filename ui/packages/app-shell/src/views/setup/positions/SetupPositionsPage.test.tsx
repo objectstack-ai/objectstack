@@ -813,7 +813,9 @@ describe('[#41764] the platform administrator\'s missing people count', () => {
  * audience anchors, it has no Members tab (no 添加成员, no empty-members line),
  * and its intro says it is a platform operations identity this organization
  * does not assign, never that the caller decides who holds it. An ordinary
- * position, own or the platform's, keeps its Members tab and its intro.
+ * position keeps its Members tab and its intro. The organization identities
+ * (`org_admin` here) have no Members tab either, since objectstack#42249: each is
+ * held through the member's role, and the server refuses its assignment rows.
  */
 describe('[#42203] the tab set and the intro by position kind', () => {
   const PLATFORM_ADMIN: ServedPosition = {
@@ -836,7 +838,7 @@ describe('[#42203] the tab set and the intro by position kind', () => {
       ['guest', ['sets', 'what'], (text) => expect(text).toBe(copy['page.intro.guest'])],
       ['everyone', ['sets', 'what'], (text) => expect(text).toBe(copy['page.intro.everyone'])],
       ['region_mgr', ['sets', 'members', 'what'], (text) => expect(text).toContain(copy['page.intro.own'])],
-      ['org_admin', ['sets', 'members', 'what'], (text) => expect(text).toBe(copy['page.intro.platform'])],
+      ['org_admin', ['sets', 'what'], (text) => expect(text).toBe(copy['page.intro.platform'])],
     ];
     it.each(cases)(`%s: its tabs and its intro (${locale})`, async (name, tabs, introIs) => {
       held.locale = locale;
@@ -861,6 +863,61 @@ describe('[#42203] the tab set and the intro by position kind', () => {
     expect(screen.queryByTestId('members-tab')).toBeNull();
     expect(screen.queryByTestId('position-tab-link-members')).toBeNull();
   });
+});
+
+/**
+ * objectstack#42249 — the four organization identities (owner, administrator,
+ * member, external member) are held through each member's role in the
+ * organization, and the server refuses every assignment row naming one
+ * (`reserved_identity_position`). So none has a Members tab — no 添加成员 /
+ * Add members, no member list — and its members address goes to its first tab.
+ * An admin-created position keeps its Members tab, even one whose name starts
+ * with the same prefix.
+ */
+describe('[#42249] the organization identities have no Members tab', () => {
+  const ORG_IDENTITIES: ServedPosition[] = [
+    { name: 'org_owner', label: '组织所有者', _packageId: 'com.objectstack.identity', _holderCount: 1 },
+    { name: 'org_member', label: '组织成员', _packageId: 'com.objectstack.identity', _holderCount: 4 },
+    { name: 'org_external', label: '外部成员', _packageId: 'com.objectstack.identity', _holderCount: 0 },
+  ];
+  // Admin-created positions: one of them named with the identities' prefix.
+  const OWN: ServedPosition[] = [
+    { name: 'support_lead', label: '客服主管', _packageId: CUSTOM, _holderCount: 2 },
+    { name: 'org_desk', label: '组织前台', _packageId: CUSTOM, _holderCount: 1 },
+  ];
+  const tabIds = () =>
+    within(screen.getByTestId('position-tabs'))
+      .getAllByRole('link')
+      .map((t) => t.getAttribute('data-testid')!.replace('position-tab-link-', ''));
+
+  for (const locale of ['zh-CN', 'en-US']) {
+    const copy = positionsCopy(locale);
+    const membersWord = copy['tab.members'];
+
+    it.each(['org_owner', 'org_admin', 'org_member', 'org_external'])(
+      `%s: no Members tab, and its members address goes to its first tab (${locale})`,
+      async (name) => {
+        held.locale = locale;
+        catalog.positions = [...POSITIONS, ...ORG_IDENTITIES, ...OWN];
+        await mount(`/${name}/members`, `/${name}/sets`);
+        expect(tabIds()).toEqual(['sets', 'what']);
+        expect(within(screen.getByTestId('position-tabs')).queryByText(new RegExp(membersWord))).toBeNull();
+        expect(screen.queryByTestId('members-tab')).toBeNull();
+      },
+    );
+
+    it.each(['support_lead', 'org_desk'])(`CONTROL — the admin-created %s keeps its Members tab (${locale})`, async (name) => {
+      held.locale = locale;
+      catalog.positions = [...POSITIONS, ...ORG_IDENTITIES, ...OWN];
+      const n = OWN.find((p) => p.name === name)!._holderCount!;
+      await mount(`/${name}/members`);
+      expect(tabIds()).toEqual(['sets', 'members', 'what']);
+      expect(screen.getByTestId('position-tab-link-members')).toHaveTextContent(
+        copy['tab.membersCount'].replace('{n}', String(n)),
+      );
+      expect(screen.getByTestId('members-tab')).toHaveAttribute('data-name', name);
+    });
+  }
 });
 
 /**
