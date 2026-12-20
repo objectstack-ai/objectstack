@@ -3800,8 +3800,11 @@ export class SettingsService {
    * - `options` (`select`/`radio`/`multiselect`) + non-empty value outside
    *   the declared table → rejected (`invalid_option`) — unless the specifier
    *   declares a `valueDomain`, which moves the boundary (next bullet).
-   * - `valueDomain` (#5712) + non-empty value that is not a member of the
-   *   declared standard → rejected (`value_domain`). The domain REPLACES the
+   * - `valueDomain` (#5712) + a value that is not a member of the declared
+   *   standard → rejected (`value_domain`). Unlike every other family here, a
+   *   blank STRING (`""`, whitespace) is judged too and refused: it is no
+   *   member, and stored it would read as the effective value while the
+   *   runtime reads it as unset. `null` stays the clear. The domain REPLACES the
    *   option table as the membership boundary: `options` degrades to a UI
    *   convenience list, so a value outside `options` but inside the domain is
    *   accepted. Judged AFTER `pattern` — shape and membership narrow
@@ -4070,7 +4073,19 @@ export class SettingsService {
       // `invalid_option` would still be a lie about which set was consulted:
       // the declared options are exactly the list a domain-bearing value may
       // legitimately be outside of.
-      if (!empty && domain) {
+      //
+      // A blank STRING is judged here too, unlike every other family below:
+      // `""` (or whitespace) is not a member of any declared standard, so it
+      // takes the refusal a non-member takes. Left unjudged it was stored as
+      // the effective override at its scope while every runtime reader of the
+      // key (the localization context, for one) reads a blank zone or country
+      // as unset and serves the default, so the settings read and the runtime
+      // disagreed about the effective value. The clear is `null` (or an absent
+      // key): the console maps an emptied box to `null`, and the env door
+      // already refuses a blank `OS_*` override for such a key. `null` and
+      // `undefined` stay out of this arm — `empty` without being a string.
+      const blank = typeof value === 'string' && value.trim() === '';
+      if (domain && (!empty || blank)) {
         const rejected = firstRejectedDomainMember(domain, value);
         if (rejected) {
           const offending = rejected.value;
