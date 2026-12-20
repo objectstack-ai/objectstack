@@ -33,6 +33,8 @@ import {
     // too: a signed-in non-member of the environment the host resolved is
     // refused at every door of that host alike.
     judgeEnvironmentMembership, type EnvironmentMembershipRefusal,
+    // [#42072] The locales a host's read advisor answers the layered read in.
+    userTextLocalesOf,
     // `isAudienceBindingSuggestionStatus` and `unknownAudienceBindingSuggestionStatusMessage`,
     // the suggested-binding `?status=` vocabulary (#7678), moved with `registerSecurityEndpoints`'
     // body to `security-routes.ts` (#23050 slice 6).
@@ -4597,6 +4599,9 @@ export class RestServer {
         // `If-Match` a per-item publish at this address takes: a keyed token,
         // served as the plain uncached read serves `version`.
         const layeredOptions = { withDraft: mayReadPendingDrafts(layeredCaller), withVersion: true };
+        // [#42072] The locales a host's read advisor answers in (the request's
+        // locale, then the workspace default), as the by-name read states them.
+        layeredRequest.userTextLocales = userTextLocalesOf(layeredCaller);
         let layered: unknown;
         try {
             layered = await p.getMetaItemLayered(layeredRequest, layeredOptions);

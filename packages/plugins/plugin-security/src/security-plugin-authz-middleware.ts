@@ -325,6 +325,7 @@ type UserFacingDenialKey =
   | 'master_record_read_denied'
   | 'master_record_read_denied_opaque'
   | 'query_field_not_readable'
+  | 'aggregate_field_not_readable'
   | 'delegation_scope_violation'
   | 'field_label_quoted'
   | 'field_label_list_separator';
@@ -2082,16 +2083,22 @@ export function registerAuthzMiddleware(
         }
         const forbidden = [...referenced].filter((f) => queryGuard[f]?.readable === false);
         if (forbidden.length > 0) {
-          throw new PermissionDeniedError(
-            `[Security] Field read denied: not permitted to aggregate ` +
-              `[${forbidden.join(', ')}] on '${opCtx.object}'`,
-            {
-              operation: opCtx.operation,
-              object: opCtx.object,
-              positions,
-              permissionSets: explicitPermissionSets,
-              forbiddenFields: forbidden,
-            },
+          // [#42105] The user's half, naming no field, as the filter-oracle
+          // guard's (#34699): without it a client had only the developer
+          // sentence, which names the fields' API names.
+          throw withUserMessage(
+            new PermissionDeniedError(
+              `[Security] Field read denied: not permitted to aggregate ` +
+                `[${forbidden.join(', ')}] on '${opCtx.object}'`,
+              {
+                operation: opCtx.operation,
+                object: opCtx.object,
+                positions,
+                permissionSets: explicitPermissionSets,
+                forbiddenFields: forbidden,
+              },
+            ),
+            userFacingDenialMessage(ctx, 'aggregate_field_not_readable', denialLocalesOf(opCtx.context)),
           );
         }
       }

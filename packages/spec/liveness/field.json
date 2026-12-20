@@ -276,11 +276,9 @@
       "note": "[#29896] `sortable: false` makes the served sortability projection answer `{ sortable: false, reason: 'author-declared' }` (resolveObjectSortability), which the grid header and the ListView Sort picker read, and the Data API ingress door refuses a sort on the field with 400 INVALID_SORT by that same projection (assertSortFieldsAreOffered), as does the stdio MCP query_records (unofferedSortRefusal). A field with no `sortable` key keeps its storage verdict. The engine door does not judge it: in-process callers keep sorting by a stored column. Proven in packages/rest/src/data-sort-field-sortable-flag-door.test.ts (real SqlDriver + ObjectQL + protocol + RestServer) and packages/spec/src/api/sortability.test.ts and packages/mcp/src/stdio-data-bridge.sortable-false.test.ts."
     },
     "inlineEdit": {
-      "status": "live",
-      "verifiedAt": "2026-12-15",
-      "evidenceScope": "in-repo",
-      "evidence": "ui/packages/app-shell/src/providers/MetadataProvider.tsx#attachInlineSubforms passes 'grid' or 'form' to resolveInlineMode (ui/packages/plugin-form/src/deriveMasterDetail.ts) as the inline form factor of a child a parent field group places",
-      "note": "The form factor ('grid' | 'form') of a child that a parent field group (fieldGroups[].relatedList) places in the parent's form; the group, not this key, decides the placement (#35889). NARROWED 2026-11-23 (#35926): the boolean arm is retired — true and false both read as absent at every reader (MetadataProvider passes them as undefined, resolveInlineMode and the lint's formFactorOf take the default), so a boolean is refused at parse with the prescription and stripped from stored sources by the protocol-18 conversion field-inline-edit-boolean-removed. Verdict for the surviving values: LIVE. RE-READ 2026-12-15 (#41410, ruling Q2): the default for an absent key is 'grid', whatever the child's fields — resolveInlineMode no longer picks the form factor from the child's shape, and only a declared 'form' draws the per-row form."
+      "status": "dead",
+      "verifiedAt": "2026-12-19",
+      "note": "REMOVED 2026-12-19 (ADR-0049 enforce-or-remove, #41414; the layout ruling 7732150933 Q4/Q5 on #41407) — tombstoned at the schema (retiredKey carries the prescription; authoring it is a tsc error and a parse error) and moved off stored and source metadata by the protocol-19 conversion `field-inline-grid-keys-to-placing-group` (the D3 entry `field-inline-grid-keys-to-placing-group-retired`) onto the parent's placing field group as `inlineEdit`. The entry stays because retiredKey keeps the key in the walked shape (the externalSharingModel precedent). No reader is left: MetadataProvider#attachInlineSubforms, deriveMasterDetail#deriveDetail, the lint's field-consumer, option-label and form-factor rules and defineStack's column-type judge read the placing group only. The tombstone is packages/spec/src/data/field.zod.ts#FieldSchema."
     },
     "language": {
       "status": "live",
@@ -506,102 +504,14 @@
       "note": "LIVE via objectui renderer — the 2026-06 audit mis-classified as dead (renderer side not re-verified). Corrected after checking ../objectui."
     },
     "inlineColumns": {
-      "status": "live",
-      "verifiedAt": "2026-12-16",
-      "evidenceScope": "in-repo",
-      "evidence": "ui/packages/app-shell/src/providers/MetadataProvider.tsx (attachInlineSubforms passes d.inlineColumns as the subform's columns) → plugin-form/MasterDetailForm.tsx (hydrateColumns) → fields/GridField.tsx (the name-keyed GridColumn renderer, objectui#3951)",
-      "note": "LIVE via objectui renderer. #9227 closed the element shape (strict, name-keyed InlineGridColumnSchema): the child keys below are exactly the GridColumn keys the widget has a live read for, measured against objectui main 2026-08-17. NOTE the .objectui-sha pin (665661ab) predates objectui#3951 — the PINNED console still reads the retired field spelling; the drilled evidence below cites objectui main, which is the contract this schema mirrors. Renderer read points moved out of spec source (#23434). Column-type hydration (packages/spec/src/stack.zod.ts HYDRATED_INLINE_COLUMN_TYPE; packages/spec/src/inline-grid-column-carriers.test.ts): objectui @db11afd4967c packages/plugin-form/src/deriveMasterDetail.ts#hydrateColumns leaves a column that declares a `type` alone and otherwise sets `type: fieldTypeToColumnType(childField.type)`; objectui @db11afd4967c packages/plugin-form/src/deriveMasterDetail.ts#fieldTypeToColumnType maps each of the column schema's types' namesake field type to that same column type, and its only `currency` arm is the `currency` field type; since objectstack#36043 the in-repo ui/packages/plugin-form/src/deriveMasterDetail.ts#fieldTypeToColumnType does the same for all fourteen, `user`, `multiselect`, `tags`, `boolean` and `rating` included. Line-position field (packages/spec/src/data/inline-grid-sort-fields.ts INLINE_GRID_SORT_FIELDS): objectui @89cad75d5570 packages/plugin-form/src/deriveMasterDetail.ts#SORT_FIELD_NAMES, the same six names in the same order. Per-row expand form (packages/spec/src/data/inline-grid-columns.ts deriveInlineRowFormFields and its test): objectui @31971ff1e28f packages/plugin-form/src/deriveMasterDetail.ts#deriveFormFields is the derivation rule, and the first two test fixtures are its own cases in objectui @31971ff1e28f packages/plugin-form/src/deriveMasterDetail.test.ts (describe \"deriveFormFields (per-row expand form)\"); the offer condition (isInlineRowFormOffered) began as the one objectui @31971ff1e28f packages/plugin-form/src/MasterDetailForm.tsx#MasterDetailLines applies (`inlineMode === 'form'`, or more `formFields` than `columns`); since objectstack#41570 it is `inlineMode === 'form'`, or a `formFields` name missing from the columns' names (compared by field name), and the in-repo ui/packages/plugin-form/src/MasterDetailForm.tsx#MasterDetailLines calls it.",
-      "children": {
-        "name": {
-          "status": "live",
-          "note": "objectui GridField.tsx — the column's row key: every cell read/write is row[c.name]; hydrateColumns resolves the child field def by col.name (deriveMasterDetail.ts). #3951 aligned this from the retired `field` spelling."
-        },
-        "label": {
-          "status": "live",
-          "note": "objectui GridField.tsx header cells render c.label; hydrateColumns fills it from the child field's label when absent."
-        },
-        "type": {
-          "status": "live",
-          "note": "objectui GridField.tsx — selects the cell control (text/number/currency/date/datetime/time/select/lookup/file/user/multiselect/tags/boolean/rating) and drives type-based min widths (minWidthFor/widthStyle); hydrateColumns derives it from the child field type when absent."
-        },
-        "width": {
-          "status": "live",
-          "note": "objectui GridField.tsx minWidthFor/widthStyle — a declared width pins the column; otherwise type-based role sizing."
-        },
-        "required": {
-          "status": "live",
-          "note": "objectui GridField.tsx — header asterisk and inline-invalid flag on empty cells; curation keeps required columns always visible (deriveMasterDetail curateColumns)."
-        },
-        "options": {
-          "status": "live",
-          "note": "ui/packages/fields/src/widgets/grid-field/GridFieldWidget.tsx — a select cell's choices, a multiselect cell's choices (several held) and a boolean cell's two words (values `true` / `false`); display formatting resolves the stored value to its label. A tags cell reads none (objectstack#36043)."
-        },
-        "prefix": {
-          "status": "live",
-          "note": "objectui GridField.tsx currency cells — rendered symbol (c.prefix || '¥') in both display and edit."
-        },
-        "step": {
-          "status": "live",
-          "note": "objectui GridField.tsx numeric cells — input step (c.step ?? 'any')."
-        },
-        "reference": {
-          "status": "live",
-          "note": "objectui GridField.tsx lookup cells — passed to LookupField as the referenced object."
-        },
-        "displayField": {
-          "status": "live",
-          "note": "objectui GridField.tsx lookup cells — the column's camelCase `displayField` is handed straight to LookupField as `displayField` at all three lookup-cell call sites (packages/fields/src/widgets/GridField.tsx: the read-only table cell, the list form-factor cell and the editable cell; the column type declares `displayField?: string`). The snake_case twin this note used to name was deleted from LookupFieldMetadata by objectui#7155. Claim dated to objectui ed971e8, re-measured 2026-09-09 — a reading of a pinned foreign tree that nothing in this repo re-checks."
-        },
-        "idField": {
-          "status": "live",
-          "note": "objectui GridField.tsx lookup cells — LookupField id_field."
-        },
-        "multiple": {
-          "status": "live",
-          "note": "objectui GridField.tsx — multi-record lookup cells, multi-person user cells and multi-file upload cells."
-        },
-        "max": {
-          "status": "live",
-          "note": "objectui grid-field/GridFieldWidget.tsx — the star count of a rating cell (RatingField's `max`, default 5); hydrateColumns copies the child rating field's `max` when the column declares no type."
-        },
-        "accept": {
-          "status": "live",
-          "note": "objectui GridField.tsx file cells — joined into the file input's accept attribute."
-        },
-        "defaultHidden": {
-          "status": "live",
-          "note": "objectui GridField.tsx — column chooser visibility; deriveColumns sets it past the curation budget, and an authored value is honoured the same way."
-        },
-        "computed": {
-          "status": "live",
-          "note": "objectui GridField.tsx — read-only computed cells (recomputeRow filters c.computed && c.expr); computed columns are exempt from required."
-        },
-        "expr": {
-          "status": "live",
-          "note": "objectui GridField.tsx evalArith — the BARE arithmetic string the grid's own safe evaluator tokenizes (never a CEL envelope; the schema refuses the envelope form, #9227)."
-        },
-        "scale": {
-          "status": "live",
-          "note": "objectui GridField.tsx — rounding for computed results (c.scale ?? currency default 2)."
-        },
-        "autofill": {
-          "status": "live",
-          "note": "objectui GridField.tsx lookup pick — copies same-named fields from the picked record into sibling columns unless col.autofill === false."
-        },
-        "readonlyWhen": {
-          "status": "live",
-          "note": "objectui GridField.tsx — per-row CEL predicate via resolveFieldRuleState (record + parent scope); cell renders read-only when TRUE."
-        },
-        "requiredWhen": {
-          "status": "live",
-          "note": "objectui GridField.tsx — per-row CEL predicate via resolveFieldRuleState; cell flagged required when TRUE."
-        }
-      }
+      "status": "dead",
+      "verifiedAt": "2026-12-19",
+      "note": "REMOVED 2026-12-19 (ADR-0049 enforce-or-remove, #41414; the layout ruling 7732150933 Q4/Q5 on #41407) — tombstoned at the schema (retiredKey carries the prescription; authoring it is a tsc error and a parse error) and moved off stored and source metadata by the protocol-19 conversion `field-inline-grid-keys-to-placing-group` (the D3 entry `field-inline-grid-keys-to-placing-group-retired`) onto the parent's placing field group as `formColumns`. The entry stays because retiredKey keeps the key in the walked shape (the externalSharingModel precedent). No reader is left: MetadataProvider#attachInlineSubforms, deriveMasterDetail#deriveDetail, the lint's field-consumer, option-label and form-factor rules and defineStack's column-type judge read the placing group only. The tombstone is packages/spec/src/data/field.zod.ts#FieldSchema."
     },
     "inlineAmountField": {
-      "status": "live",
-      "evidence": "ui/packages/app-shell/src/providers/MetadataProvider.tsx",
-      "note": "LIVE via objectui renderer — the 2026-06 audit mis-classified as dead (renderer side not re-verified). Corrected after checking ../objectui."
+      "status": "dead",
+      "verifiedAt": "2026-12-19",
+      "note": "REMOVED 2026-12-19 (ADR-0049 enforce-or-remove, #41414; the layout ruling 7732150933 Q4/Q5 on #41407) — tombstoned at the schema (retiredKey carries the prescription; authoring it is a tsc error and a parse error) and moved off stored and source metadata by the protocol-19 conversion `field-inline-grid-keys-to-placing-group` (the D3 entry `field-inline-grid-keys-to-placing-group-retired`) onto the parent's placing field group as `amountField`. The entry stays because retiredKey keeps the key in the walked shape (the externalSharingModel precedent). No reader is left: MetadataProvider#attachInlineSubforms, deriveMasterDetail#deriveDetail, the lint's field-consumer, option-label and form-factor rules and defineStack's column-type judge read the placing group only. The tombstone is packages/spec/src/data/field.zod.ts#FieldSchema."
     },
     "relatedList": {
       "status": "live",

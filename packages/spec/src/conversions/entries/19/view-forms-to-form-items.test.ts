@@ -486,6 +486,14 @@ describe(ID, () => {
           .toEqual(['translations[0].zh-CN.objects.fmv_sec._sections.main']);
       });
 
+      it('does not list a section that is the key of a group an `objectExtensions` entry places on the object', () => {
+        const placing = (extend: string) => ({ objectExtensions: [{ extend, place: [{ group: { key: 'main', fields: ['name'] } }] }] });
+        expect(listedSections({ sections: MAIN }, placing('fmv_sec')).listed).toEqual([]);
+        // Control: a group placed on another object holds no tail of this one.
+        expect(listedSections({ sections: MAIN }, placing('fmv_other')).listed)
+          .toEqual(['translations[0].zh-CN.objects.fmv_sec._sections.main']);
+      });
+
       it('lists no tail for a section named like an `Object.prototype` member the bundle does not carry', () => {
         expect(listedSections({ sections: [{ name: 'constructor', fields: [{ field: 'name' }] }] }).listed).toEqual([]);
       });

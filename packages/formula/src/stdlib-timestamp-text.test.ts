@@ -18,7 +18,7 @@ import { inferExpressionType, validateExpression } from './validate';
  *
  * ## The scope these pins evaluate in
  *
- * A flow value envelope is evaluated with `AutomationEngine.celScope`, which
+ * A flow value envelope is evaluated with `FlowEvaluation.celScope`, which
  * passes `{ extra, record }` and nothing else, so the engine runs on the UTC
  * calendar with the wall clock. Here `now` pins the clock to the row's instant
  * and nothing else differs.

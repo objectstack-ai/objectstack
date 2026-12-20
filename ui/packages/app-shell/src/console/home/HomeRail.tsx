@@ -59,6 +59,7 @@ export function WorkRow({
   tileClass,
   label,
   meta,
+  context,
   onClick,
   testId,
 }: {
@@ -66,11 +67,18 @@ export function WorkRow({
   tileClass: string;
   label: string;
   meta?: string;
+  /**
+   * A second fact about the row, such as the organization a request lives in
+   * when it is not the active one (objectstack#34302). It takes its own line
+   * under the label, and the row grows to hold it, so neither the label nor
+   * the time is cut for it in a narrow column.
+   */
+  context?: string;
   onClick: () => void;
   testId?: string;
 }) {
   return (
-    <li className="h-10 border-t max-sm:h-auto">
+    <li className={cn(context ? 'min-h-10 py-1' : 'h-10', 'border-t max-sm:h-auto')}>
       <button
         type="button"
         onClick={onClick}
@@ -80,8 +88,11 @@ export function WorkRow({
         <span className={cn('inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md', tileClass)}>
           <Icon className="h-3.5 w-3.5" />
         </span>
-        <span className="min-w-0 flex-1 truncate">{label}</span>
-        {meta && <span className="shrink-0 text-xs text-muted-foreground">{meta}</span>}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate">{label}</span>
+          {context && <span className="block truncate text-xs text-muted-foreground">{context}</span>}
+        </span>
+        {meta && <span className="max-w-[50%] shrink-0 truncate text-xs text-muted-foreground">{meta}</span>}
       </button>
     </li>
   );
@@ -465,6 +476,7 @@ export function HomeApprovalsColumn({
             tileClass="bg-primary/10 text-primary"
             label={approvalTitle(r)}
             meta={r.createdAt ? timeAgo(r.createdAt, displayLocale) : undefined}
+            context={r.organizationName}
             onClick={() => onOpenApproval(r)}
             testId="home-my-work-approval-row"
           />

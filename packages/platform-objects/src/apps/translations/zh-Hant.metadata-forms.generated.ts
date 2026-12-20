@@ -142,7 +142,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "fieldGroups.formColumns": {
         label: "表單欄",
-        helpText: "父記錄的新建和編輯表單為子物件繪製的表格欄，依顯示順序排列。只寫欄位名稱的欄，其類型、選項和規則取自該欄位；其他欄屬性在原始碼中填寫。未設定：用子物件關聯欄位設定的欄，否則從子物件的欄位推導。只能與「相關清單」一起使用。"
+        helpText: "父記錄的新建和編輯表單為子物件繪製的表格欄，依顯示順序排列。只寫欄位名稱的欄，其類型、選項和規則取自該欄位；其他欄屬性在原始碼中填寫。未設定：從子物件的欄位推導。只能與「相關清單」一起使用。"
       },
       "fieldGroups.formColumns.name": {
         label: "名稱",
@@ -162,7 +162,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "fieldGroups.inlineEdit": {
         label: "行內編輯",
-        helpText: "父記錄的表單如何編輯子物件：可編輯的表格，或每列開啟子物件完整表單的清單。未設定：用子物件關聯欄位的設定，否則用表格。只能與「相關清單」一起使用。",
+        helpText: "父記錄的表單如何編輯子物件：可編輯的表格，或每列開啟子物件完整表單的清單。未設定：用表格。只能與「相關清單」一起使用。",
         options: {
           grid: "表格 — 在表格裡直接編輯各列",
           form: "表單 — 每列在子物件的表單中開啟"
@@ -170,7 +170,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       "fieldGroups.amountField": {
         label: "金額欄位",
-        helpText: "這張表在各列下方合計的子物件欄位（數字或貨幣欄位），用於父記錄的表單和記錄頁的編輯狀態。未設定：用子物件關聯欄位的設定，否則不顯示合計。只能與「相關清單」一起使用。"
+        helpText: "這張表在各列下方合計的子物件欄位（數字或貨幣欄位），用於父記錄的表單和記錄頁的編輯狀態。未設定：不顯示合計。只能與「相關清單」一起使用。"
       },
       "fieldGroups.collapse": {
         label: "摺疊",
@@ -1044,41 +1044,9 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "相關清單欄",
         helpText: "父記錄詳細資料頁面上此關係的相關清單的欄，寫作本物件（即子物件）的欄位名，例如 name、status。未設定：從子物件推導。只寫名稱——標籤、儲存格類型和格式都來自子物件的欄位定義。"
       },
-      inlineEdit: {
-        label: "Inline Edit",
-        helpText: "How the parent's form edits this child's rows when a field group of the parent names this child (fieldGroups[].relatedList). Unset: Grid, whatever this object's fields.",
-        options: {
-          grid: "表格（在表格中編輯各列）",
-          form: "表單（在完整表單中開啟每列）"
-        }
-      },
       inlineTitle: {
         label: "內嵌表格標題",
         helpText: "父記錄上內嵌主從表格的標題。"
-      },
-      inlineColumns: {
-        label: "內嵌表格欄",
-        helpText: "父記錄表單上內嵌表格的欄，依顯示順序排列；僅當父物件的某個欄位分組指向這張子表（fieldGroups[].relatedList）時才使用。未設定：從本物件的可編輯欄位推導，超過六欄時其餘欄起初收在表格的欄選擇器中。只寫欄位名的條目會從該欄位取得類型、選項和規則；其他欄設定（首先是 type）在原始碼中編寫。"
-      },
-      "inlineColumns.name": {
-        label: "名稱",
-        helpText: "該欄顯示和編輯的本（子）物件欄位（例如 quantity）。儲存或發布時不會檢查它：不是本物件欄位的名稱會顯示為普通文字欄。"
-      },
-      "inlineColumns.label": {
-        label: "標籤",
-        helpText: "欄標題。未設定：使用該欄位自身的標籤。"
-      },
-      "inlineColumns.width": {
-        label: "寬度",
-        helpText: "固定欄寬，單位為像素。未設定：依儲存格類型確定寬度，文字欄自適應伸展，數字、日期和選擇欄保持較窄。"
-      },
-      "inlineColumns.defaultHidden": {
-        label: "預設隱藏",
-        helpText: "讓該欄起初收在表格的欄選擇器中，而不是顯示在螢幕上；使用者可以將其顯示出來。欄位為必填的欄始終顯示。"
-      },
-      inlineAmountField: {
-        label: "內嵌合計欄位",
-        helpText: "用於內嵌表格合計行求和的子物件數值欄位。"
       },
       expression: {
         label: "運算式",

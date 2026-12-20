@@ -832,6 +832,11 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                             name: req.params.name,
                             cacheRequest,
                             ...(cacheLocale ? { locale: cacheLocale } : {}),
+                            // [#42072] The locales a host's read advisor
+                            // answers in, as the uncached read states them:
+                            // its advisories ride the hashed item, so a body
+                            // in another language answers another validator.
+                            userTextLocales: userTextLocalesOf(readCtx),
                             ...(environmentId ? { environmentId } : {}),
                             // [#9454] The cached door is the `view` arm, and
                         };
@@ -1122,8 +1127,10 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                             // advisories into `_diagnostics.warnings` in their
                             // user sentence: the request's locale, then the
                             // workspace default, read off the resolved
-                            // context, never the query.
-                            ...(isDraftRead ? { userTextLocales: userTextLocalesOf(readCtx) } : {}),
+                            // context, never the query. [#42072] Every read
+                            // states them, the active one included: a host's
+                            // read advisor answers in them.
+                            userTextLocales: userTextLocalesOf(readCtx),
                         };
                         // [ruling 6917064203 on #34398] The read gate answers
                         // before the `not-held-by-qualifier` refusal names any

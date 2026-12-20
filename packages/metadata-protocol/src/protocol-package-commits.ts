@@ -107,7 +107,7 @@ import type { ProtocolHost } from './protocol-host.js';
 import type { ImportUnmanagedPackageAnswer, InstallPackageStoredRowHook, StoredPackageRow } from './protocol-package-install.js';
 import { refuseAmbiguousExtensionRollback } from './protocol-extension-rollback-refusal.js';
 import { claimUnmanagedImportBase } from './unmanaged-import-base-claim.js';
-import { objectDefaultVisibilityChange, objectDefaultVisibilityChangeRefusal } from './protocol-object-default-visibility-judge.js';
+import { objectDefaultVisibilityAppDefault, objectDefaultVisibilityChange, objectDefaultVisibilityChangeRefusal } from './protocol-object-default-visibility-judge.js';
 import { permissionSetAdjustmentChanges, permissionSetAdjustmentDoorRefusalError } from './protocol-permission-set-adjustment-judge.js';
 
 /**
@@ -1595,7 +1595,8 @@ export class ProtocolPackageCommitsFacet {
                     const visibilityChange = current && singularPlanType(it) === 'object_extension'
                         ? objectDefaultVisibilityChange(undefined, current.body) : undefined;
                     if (visibilityChange) {
-                        const refusal = objectDefaultVisibilityChangeRefusal('revert', it.name, commitPackageId, visibilityChange);
+                        const refusal = objectDefaultVisibilityChangeRefusal('revert', it.name, commitPackageId, visibilityChange,
+                            objectDefaultVisibilityAppDefault((host.engine as { registry?: unknown } | undefined)?.registry, it.name));
                         failed.push({ type: it.type, name: it.name, error: refusal.message, code: refusal.code });
                         continue;
                     }

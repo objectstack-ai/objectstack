@@ -6,7 +6,7 @@
  * A flow is a DAG once its declared back edges (`type: 'back'`) are set aside:
  * an author opts a rework loop in edge by edge, and an unmarked cycle is
  * refused. The automation engine refuses to REGISTER such a flow
- * (`AutomationEngine.detectCycles`, `@objectstack/service-automation`). Until
+ * (`FlowCatalogModule.detectCycles`, `@objectstack/service-automation`). Until
  * this module the judgement lived only there, so the metadata draft read said
  * `valid: true` and the publish doors published a flow the engine then refused,
  * and it never ran.

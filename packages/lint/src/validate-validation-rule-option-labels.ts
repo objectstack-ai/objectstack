@@ -87,10 +87,10 @@
  * (the hand lock, `field-hand-lock.ts`, over `record` and `previous`), a
  * field's `settledWhen` (`isDeadlineSettled`, over `record`), a field group's
  * `visibleWhen` on an object and on an `objectExtensions` entry (the form
- * section and the record page, over `record`), and a `master_detail` field's
- * `inlineColumns[].readonlyWhen` / `.requiredWhen` (the line grid, over the
- * line as `record`, read against this object's options, and the header as
- * `parent`, read against the options of the object the field references).
+ * section and the record page, over `record`), and a placing field group's
+ * `formColumns[].readonlyWhen` / `.requiredWhen` (the line grid, over the
+ * line as `record`, read against the child's options, and the header as
+ * `parent`, read against the options of the object the group sits on).
  * Each evaluates against the stored option value, so a label comparand never
  * matches: with `==` or `in` the lock never locks, the deadline never
  * settles, the group never shows, the cell is never read-only or required;
@@ -109,8 +109,8 @@
  * `master_detail` included since #41714); a line-grid column
  * that declares its own choice options (`type: 'select'` or `'multiselect'`
  * opts it out of hydration, so `record.NAME` in that grid's column predicates
- * reads the column's options, not the child field's); the `inlineColumns` of
- * a lookup a field group of its target places, on both roots (the one lookup
+ * reads the column's options, not the child field's); the `formColumns` of
+ * the group that places a lookup, on both roots (the one lookup
  * whose columns reach a grid, `attachInlineSubforms`; #41413 retired the FK's
  * `'primary'`, which no longer says where a list sits); and the `visibleWhen` /
  * `disabledWhen` of a `userActions` row CRUD override on `edit`, `delete` and
@@ -200,7 +200,7 @@ export const FIELD_RULE_OPTION_LABEL = 'field-rule-option-label';
 /**
  * [#39792] The same comparand in a rule the console evaluates to draw a record:
  * `uiReadonlyWhen` (object and field), `settledWhen`, `fieldGroups[].visibleWhen`,
- * `inlineColumns[].readonlyWhen` / `.requiredWhen`; [#40293] a row CRUD
+ * `formColumns[].readonlyWhen` / `.requiredWhen`; [#40293] a row CRUD
  * override's `visibleWhen` / `disabledWhen`, a `form`'s section and field
  * `visibleWhen`, a page component's `visibleWhen` and an `object-form`'s
  * `customFields[]` predicates.
@@ -565,7 +565,7 @@ type FieldGroupsByObject = ReadonlyMap<string, unknown>;
 
 /**
  * [#40293] The object a relationship field draws a line grid for, when its
- * `inlineColumns` are read at all: a `master_detail` or `lookup` field's only
+ * placing group's `formColumns` are read at all: a `master_detail` or `lookup` field's only
  * where a field group of the object it references places it
  * (`isGroupPlaceableRelationship` and `fieldGroupsPlaceRelationship`, the
  * test `attachInlineSubforms` reads its columns through). #41413 moved that
@@ -579,6 +579,13 @@ function lineGridHeaderOf(field: AnyRec, child: string, groups: FieldGroupsByObj
   const target = relationTargetOf(field);
   if (target === undefined || typeof field.name !== 'string') return undefined;
   return fieldGroupsPlaceRelationship(groups.get(target), child, field.name) ? target : undefined;
+}
+
+/** [#41414] The first of a parent's served field groups that places `child.field`, or `undefined`. */
+function placingGroupOf(groups: unknown, child: string, field: string): AnyRec | undefined {
+  if (!Array.isArray(groups)) return undefined;
+  const group = groups.find((g) => isRec(g) && fieldGroupsPlaceRelationship([g], child, field));
+  return isRec(group) ? group : undefined;
 }
 
 /** The object a relationship field references, or `undefined` in a shape no reader can read. */
@@ -700,6 +707,8 @@ function judgeDisplayRules(
 
   const placingGroups: FieldGroupsByObject = servedFieldGroupsByObject(stack);
   const headers = lineGridHeaders(stack, placingGroups);
+  // [#41414] The placing groups whose `formColumns` were judged.
+  const judgedGroups = new Set<AnyRec>();
   for (const { objectName, field, where, basePath } of walkFieldSites(stack)) {
     judge(celSourceOf(field.uiReadonlyWhen), own(objectName, VALIDATION_RULE_READS), 'uiReadonlyWhen', `${where} uiReadonlyWhen`, `${basePath}.uiReadonlyWhen`);
     // [#40293] The line grid carries the field's hand lock onto its column and
@@ -710,15 +719,24 @@ function judgeDisplayRules(
     }
     judge(celSourceOf(field.settledWhen), own(objectName, ROW_READS), 'settledWhen', `${where} settledWhen`, `${basePath}.settledWhen`);
     // [#40293, #41714] The line grid of a `master_detail` or lookup field a
-    // field group of its target places: any other field's `inlineColumns`
-    // draw no grid, and are not judged.
-    if (!Array.isArray(field.inlineColumns)) continue;
+    // field group of its target places. [#41414] Its columns are that
+    // group's `formColumns` (the FK's `inlineColumns` until spec 19.1.0).
     const gridHeader = lineGridHeaderOf(field, objectName, placingGroups);
     if (gridHeader === undefined) continue;
+    const placing = placingGroupOf(placingGroups.get(gridHeader), objectName, field.name as string);
+    const formColumns = placing?.formColumns;
+    if (!placing || !Array.isArray(formColumns)) continue;
+    // A group naming the bare child places each of its relationships to this
+    // header, with one column list: judged once.
+    if (judgedGroups.has(placing)) continue;
+    judgedGroups.add(placing);
+    const groupKey = typeof placing.key === 'string' ? placing.key : '?';
+    const groupPath = `objects.${gridHeader}.fieldGroups.${groupKey}`;
+    const groupWhere = `object '${gridHeader}' · field group '${groupKey}'`;
     // The line is a row of THIS object; the header is the object the field
     // references. [#40293] A column that declares its own choice options is
     // read against those, in place of the child field's.
-    const declared = columnDeclaredOptions(field.inlineColumns);
+    const declared = columnDeclaredOptions(formColumns);
     const childOptions = optionFields.get(objectName);
     const hydrated = new Map([...(childOptions ?? [])].filter(([name]) => !declared.has(name)));
     const reads: ReadSet[] = [
@@ -727,7 +745,7 @@ function judgeDisplayRules(
       ...own(gridHeader, PARENT_READS),
     ];
     if (reads.length === 0) continue;
-    field.inlineColumns.forEach((column: unknown, i: number) => {
+    formColumns.forEach((column: unknown, i: number) => {
       if (!isRec(column)) return;
       const name = typeof column.name === 'string' ? column.name : String(i);
       for (const slot of COLUMN_SLOTS) {
@@ -735,8 +753,8 @@ function judgeDisplayRules(
           celSourceOf(column[slot]),
           reads,
           `column ${slot}`,
-          `${where} · column '${name}' ${slot}`,
-          `${basePath}.inlineColumns[${i}].${slot}`,
+          `${groupWhere} · column '${name}' ${slot}`,
+          `${groupPath}.formColumns[${i}].${slot}`,
         );
       }
     });

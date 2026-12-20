@@ -1445,7 +1445,7 @@
       "title": "Grid-level conditional rules: row-scoped requiredWhen and parent-scoped readonlyWhen in the inline line-item grid",
       "since": "v16",
       "status": "active",
-      "revision": 11,
+      "revision": 12,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -1462,7 +1462,7 @@
         ]
       },
       "steps": [
-        "open INV-1002 (draft) — the inline Line Items grid renders via inlineEdit: 'grid'",
+        "open INV-1002 (draft) — the inline Line Items grid renders via inlineEdit: 'grid' on the showcase_invoice field group that places the lines",
         "on one line, raise quantity to 120 with description empty; observe the description cell flag required ON THAT ROW; screenshot",
         "confirm a second line with quantity 1 stays unflagged and editable (per-row evaluation). On INV-1002 this is the seeded second line with a distinct stored position (fixtures.requires); if it is not there, add it over the data API with its invoice, product, quantity, unit_price and position 1 — no amount, which the server computes (fixtures.requires[1]) — before opening the invoice",
         "attempt to save the batch with the flagged description still empty; capture the block; then fill it and save; capture the batch request",
@@ -1585,7 +1585,8 @@
           "date": "2026-10-31",
           "change": "fixtures.requires[1], steps[2], steps[5] and acceptance[2] (clause and verify) corrected. From QA run #27438 (W3-C2b, at c4c515ad; wave anchor #27377, wave-3 accuracy slice S1). A line's amount is server-computed: the stored field's expression runs on every insert and update, so a line staged over the data API with no amount stores quantity × unit_price (the run measured 29.99), and the old 'computed in the client and stored as sent' note was wrong. A stored-paid invoice has Edit disabled (userActions.edit.disabledWhen), so 'flip to paid and save, then flip back' cannot be driven: the lock and unlock are now driven on the unsaved header Status in the open edit form. Read at base a0f865491d: invoice.object.ts (the amount expression and its comment, userActions). The clauses' contracts are unchanged, and clause 2 now also rules out a save between the states",
           "ref": "#27438"
-        }
+        },
+        { "revision": 12, "date": "2026-12-19", "change": "steps[0] names the field group that places the lines as the carrier of inlineEdit: a relationship field's inlineEdit, inlineColumns and inlineAmountField retired in spec 19.1.0 (the placing group carries them). The clauses are unchanged", "ref": "#41414" }
       ]
     },
     {
@@ -1726,7 +1727,7 @@
       "title": "Master + line items save as one atomic batch, with server-side roll-up",
       "since": "v16",
       "status": "active",
-      "revision": 11,
+      "revision": 12,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -1735,7 +1736,7 @@
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "showcase_invoice + showcase_invoice_line with inlineEdit: 'grid' on the master_detail field (examples/app-showcase/src/data/objects/invoice.object.ts) — every New/Edit Invoice form renders the editable Line Items grid",
+          "showcase_invoice + showcase_invoice_line with inlineEdit: 'grid' on the showcase_invoice field group that places the lines (examples/app-showcase/src/data/objects/invoice.object.ts) — every New/Edit Invoice form renders the editable Line Items grid",
           "seeded products for the catalog lookup (SKUs incl. SERVICE-HR, WIDGET-A; picking one auto-fills description + unit_price)"
         ],
         "knownGaps": [
@@ -1812,7 +1813,7 @@
       },
       "source": [
         "#3358 §4",
-        "examples/app-showcase/src/data/objects/invoice.object.ts#inlineEdit (inlineEdit grid, amount expression, total summary)",
+        "examples/app-showcase/src/data/objects/invoice.object.ts#inlineEdit (the lines group's inlineEdit grid, amount expression, total summary)",
         "examples/app-showcase/src/data/seed/index.ts (product catalog rows)"
       ],
       "history": [
@@ -1881,7 +1882,8 @@
           "date": "2026-11-20",
           "change": "the record page's edit state (#35599) saves through the same batch door: steps[7] and [8], acceptance[6] and negative[2] added for it, and automated.ref names its two unit pins. The form clauses above are unchanged",
           "ref": "#35599"
-        }
+        },
+        { "revision": 12, "date": "2026-12-19", "change": "fixtures.requires[0] and source[1] name the field group that places the lines as the carrier of inlineEdit: a relationship field's inlineEdit, inlineColumns and inlineAmountField retired in spec 19.1.0 (the placing group carries them). The clauses are unchanged", "ref": "#41414" }
       ]
     },
     {

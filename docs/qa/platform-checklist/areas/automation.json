@@ -21,15 +21,15 @@
           "step": 1,
           "call": "POST /api/v1/packages",
           "body": {
-            "manifest": { "id": "com.objectstack.qa.automation", "name": "QA automation status fixture", "version": "1.0.0", "type": "app" },
+            "manifest": { "id": "com.qa.automation", "name": "QA automation status fixture", "version": "1.0.0", "type": "app" },
             "enableOnInstall": true
           },
-          "expect": "2xx with the installed package echoed back. The id is deliberately distinct from the other QA recipes so this one installs and tears down independently. A re-run against a live DB 409s on the duplicate id — send `overwrite: true` deliberately, never by reflex.",
+          "expect": "2xx with the installed package echoed back. The id is not under com.objectstack.: that prefix is the platform's own, and this door refuses an author's id under it 400 (packages/metadata-core/src/platform-reserved-markers.ts#PLATFORM_PACKAGE_ID_PREFIX, read by packages/metadata-protocol/src/protocol-package-install.ts; the recipe's earlier id was com.objectstack.qa.automation). The id is deliberately distinct from the other QA recipes so this one installs and tears down independently. A re-run against a live DB 409s on the duplicate id — send `overwrite: true` deliberately, never by reflex.",
           "source": "POST /api/v1/packages is the dispatcher install route (packages/rest/src/rest-route-ledger.ts#packages note; client `packages.install`); body shape { manifest, enableOnInstall?, overwrite? } pinned in packages/client/src/client.test.ts"
         },
         {
           "step": 2,
-          "call": "PUT /api/v1/meta/flow/qa_no_start_node?package=com.objectstack.qa.automation",
+          "call": "PUT /api/v1/meta/flow/qa_no_start_node?package=com.qa.automation",
           "body": {
             "name": "qa_no_start_node",
             "label": "QA — no start node",
@@ -43,7 +43,7 @@
         },
         {
           "step": 3,
-          "call": "PUT /api/v1/meta/flow/qa_always_fails?package=com.objectstack.qa.automation",
+          "call": "PUT /api/v1/meta/flow/qa_always_fails?package=com.qa.automation",
           "body": {
             "name": "qa_always_fails",
             "label": "QA — always fails terminally",
@@ -73,7 +73,7 @@
         },
         {
           "step": 6,
-          "call": "PUT /api/v1/meta/flow/qa_input_schema_invalid?package=com.objectstack.qa.automation",
+          "call": "PUT /api/v1/meta/flow/qa_input_schema_invalid?package=com.qa.automation",
           "body": {
             "name": "qa_input_schema_invalid",
             "label": "QA — node config violates its inputSchema",
@@ -124,7 +124,7 @@
           "source": "packages/services/service-automation/src/engine-flow-catalog.ts#validateNodeInputSchemas (validateNodeInputSchemas throws InputSchemaViolationError; execute() answers it as the never-dispatched FLOW_INPUT_SCHEMA_INVALID exit); packages/spec/src/automation/flow.zod.ts (FlowNodeSchema.inputSchema: type is one of string, number, boolean, object, array); packages/runtime/src/flow-dispatch-status.ts#classifyFlowRefusal (the 422 row)"
         }
       ],
-      "teardown": "POST /api/v1/automation/showcase_urgent_task_alert/toggle {\"enabled\": true} to undo step 4, then DELETE /api/v1/packages/com.objectstack.qa.automation (client `packages.uninstall`, ledgered at rest-route-ledger.ts) — or discard the run's own file DB, the cheaper path a boot on its own port and DB makes free. The toggle is NOT covered by discarding the DB if you reused a boot, so undo it explicitly. Step 5 undoes itself with its rename back; if a run stopped between the two renames, rename the table back before anything else.",
+      "teardown": "POST /api/v1/automation/showcase_urgent_task_alert/toggle {\"enabled\": true} to undo step 4, then DELETE /api/v1/packages/com.qa.automation (client `packages.uninstall`, ledgered at rest-route-ledger.ts) — or discard the run's own file DB, the cheaper path a boot on its own port and DB makes free. The toggle is NOT covered by discarding the DB if you reused a boot, so undo it explicitly. Step 5 undoes itself with its rename back; if a run stopped between the two renames, rename the table back before anything else.",
       "knownGaps": [
         "Same SDK sharp edge as qa-scratch-authz: `meta.saveItem(type, name, item)` does NOT send `?package=` (packages/client/src/index.ts) — issue steps 2 and 3 as raw HTTP with the query string appended, or the flows land outside the package and the teardown misses them.",
         "Steps 1–3 were proven live once (QA run #25817, at 6679644a: every step 2xx, and step 2's flow then answered 422 at the trigger). That 422 is gone: PR #32273 moved the start-less refusal from dispatch time to registration, and #32289 then refused it at the metadata save door, so step 2 now answers 422 and stores nothing, and the trigger answers 404 for the unheld name (#32290, #32289; read from code, not yet re-driven live). If step 3 or 6 4xxs on its flow body in a later run, re-read the cited schema line before assuming the recipe rotted."
@@ -147,7 +147,7 @@
           "call": "POST /api/v1/marketplace/install-local",
           "body": {
             "manifest": {
-              "id": "com.objectstack.qa.qasub",
+              "id": "com.qa.qasub",
               "namespace": "qasub",
               "name": "QA second packaged subflow caller",
               "version": "1.0.0",
@@ -204,17 +204,17 @@
               ]
             }
           },
-          "expect": "200 {success: true, data: {manifestId: 'com.objectstack.qa.qasub', hotLoaded: true, …}}. hotLoaded false, or 422 PLUGIN_REGISTER_FAILED, means the running kernel does NOT hold the package and every later step measures nothing. A re-run over a live ledger is a managed RE-install, not a fresh one — run the teardown first. The caller has no trigger (a bare start node) and constant subflow inputs, so it never runs on its own: it exists only to be a packaged caller",
+          "expect": "200 {success: true, data: {manifestId: 'com.qa.qasub', hotLoaded: true, …}}. The id is not under com.objectstack.: that prefix is the platform's own, and the install-local door refuses an author's id under it 400 (packages/metadata-core/src/platform-reserved-markers.ts#PLATFORM_PACKAGE_ID_PREFIX, read by packages/cloud-connection/src/marketplace-install-local-plugin.ts; the recipe's earlier id was com.objectstack.qa.qasub). hotLoaded false, or 422 PLUGIN_REGISTER_FAILED, means the running kernel does NOT hold the package and every later step measures nothing. A re-run over a live ledger is a managed RE-install, not a fresh one — run the teardown first. The caller has no trigger (a bare start node) and constant subflow inputs, so it never runs on its own: it exists only to be a packaged caller",
           "source": "packages/cloud-connection/src/marketplace-install-local-plugin.ts#MarketplaceInstallLocalPlugin — the inline-manifest branch (an offline file import: the manifest's id is the package id), registered through the kernel's `manifest` service with source 'marketplace', then `metadata:reloaded`, from which service-automation re-syncs its flows"
         },
         {
           "step": 2,
           "call": "GET /api/v1/automation/qasub_second_notify_caller",
-          "expect": "200, the definition served with status 'active', _provenance 'package' and _packageId 'com.objectstack.qa.qasub' — the loader's set holds it, so the engine classifies it packaged. A 404, or a body without the package stamps, means step 1 did not reach the engine",
+          "expect": "200, the definition served with status 'active', _provenance 'package' and _packageId 'com.qa.qasub' — the loader's set holds it, so the engine classifies it packaged. A 404, or a body without the package stamps, means step 1 did not reach the engine",
           "source": "packages/metadata-protocol/src/protocol.ts#packagedArtifactOwner (the loader's set, read at question time); packages/services/service-automation/src/subflow-guards.ts#packagedSubflowCallers (only packaged callers are counted, the subflow and map nodes both read through config.flowName)"
         }
       ],
-      "teardown": "DELETE /api/v1/marketplace/install-local/com.objectstack.qa.qasub → 200 with a cleanups list; it removes the cached ledger file and withdraws the package from the running kernel, after which a disable of showcase_notify_owner names showcase_task_done_notify_owner alone. Mandatory even on a throwaway DB, because the ledger sits in the project tree (requires[3])",
+      "teardown": "DELETE /api/v1/marketplace/install-local/com.qa.qasub → 200 with a cleanups list; it removes the cached ledger file and withdraws the package from the running kernel, after which a disable of showcase_notify_owner names showcase_task_done_notify_owner alone. Mandatory even on a throwaway DB, because the ledger sits in the project tree (requires[3])",
       "knownGaps": [
         "Proven by one live run (#26622, at d31329f1). The flow name carries the package namespace prefix (qasub_); an unprefixed name was not measured.",
         "The packaged SELF-caller arm of automation.packaged-flow-subflow-disable-refusal (its fixtures.knownGaps[0]) needs a package-loader install too, which this door provides; whether a flow whose subflow node names itself installs and is spared by the guard was not measured, and that arm is not part of this recipe."
@@ -1761,7 +1761,7 @@
       "title": "The flow-dispatch HTTP status contract: every never-dispatched, ran-and-failed and non-terminal outcome answers its own status + ADR-0112 code, at every door that dispatches a flow",
       "since": "v17",
       "status": "active",
-      "revision": 17,
+      "revision": 18,
       "priority": "P1",
       "surface": "api",
       "personas": ["seeded admin (admin@objectos.ai / admin123)", "org member for the resume 403 arm — created by the admin with POST /api/v1/auth/admin/create-user and past its password change (POST /api/v1/auth/change-password): a held session answers 403 PASSWORD_RESET_REQUIRED, the right status for the wrong reason"],
@@ -1787,7 +1787,7 @@
         "on the 400 FLOW_FAILED responses, additionally record error.details.errorMessage and error.details.summary (the flow author's own text and the per-node accounting) — they are the documented payload of that row and the console reads them from exactly there",
         "RESUME: trigger showcase_reassign_wizard with {\"params\": {\"recordId\": <a task id>, \"objectName\": \"showcase_task\"}} to obtain a live paused runId (without recordId the valid resume fails 400 FLOW_FAILED: its update_record filters on recordId), then drive each refusal arm against POST /api/v1/automation/:name/runs/:runId/resume — a valid resume, carrying the screen's required new_assignee (200, next screen or completion) — ⚠️ a BODYLESS resume is not a valid one on the stock wizard: it answers 400 INVALID_SCREEN_INPUT, the screen-input row below; a resume missing a required screen input (400 INVALID_SCREEN_INPUT); a resume whose signal writes the engine's `$` namespace (400 INVALID_SIGNAL) — spelled {\"inputs\": {\"new_assignee\": \"…\"}, \"output\": {\"$x\": 1}}, which lands as collect.$x. The screen check runs first (refuseInvalidScreenInput before applyResumeSignal, engine.ts), so the body must also satisfy the screen's required new_assignee: {\"output\": {\"$x\": 1}} alone answers 400 INVALID_SCREEN_INPUT (QA run #24779), as does a `$` key inside `inputs`; and a body carrying both `inputs` and `variables` is refused 400 VALIDATION_FAILED since #24594; a resume while the durable run store is unreadable (503 STORE_UNAVAILABLE) — the qa-flow-status-doors recipe's step 5, the table renamed away for that one resume and back before the re-read; a resume of an unknown runId (404 RUN_NOT_FOUND); a resume as the member persona, neither the trigger identity nor a resumeAuthority holder (403 PERMISSION_DENIED); and 409 RESUME_IN_PROGRESS, reproducible with a scratch screen flow start → screen(collect, required x) → http GET a local delay server (e.g. http://127.0.0.1:FREE-PORT/slow?s=6; boot the runtime with OS_EGRESS_ALLOWED_TARGETS=127.0.0.1, since an http node reaches a loopback target only when the operator allowlists it, and without it the node fails EGRESS_REFUSED before the second resume can land) → screen(collect2, required y) → end: send a second resume while the first is inside the http node (the engine's `resuming` guard holds for the whole continuation), and the second screen makes the intact suspension and a later resume observable (QA run #24596); and 409 RESUME_CHILD_PENDING, stageable with two runtime flows registered through POST /api/v1/automation: a parent whose `map` node runs an item flow that pauses at a screen — resume the PARENT's run while an item's child run is still paused, and the answer names that child run id to resume instead, nothing moving (packages/services/service-automation/src/run-resume.ts#MAP_ITEM_PENDING_REFUSAL_CODE; QA run #32949)",
         "after each RETRYABLE refusal, re-read the run and confirm the suspension is STILL PAUSED and a later valid resume still works — 'the refusal left the suspension intact' is half of what those arms mean, and a status alone does not show it",
-        "cross-door: dispatch a disabled flow through POST /api/v1/actions/... with a type:'flow' action and through a declared type:'flow' endpoint, and record what each answers. No stock flow is reachable from all three doors, so each door takes its own: showcase_reassign_wizard through its declared action (POST /api/v1/actions/showcase_task/showcase_bulk_reassign), and showcase_inquiry_purge through its endpoint (POST /api/v1/apps/showcase/inquiries/purge, examples/app-showcase/src/system/apis/index.ts) — toggle each OFF first and back ON in teardown. The /actions door's 400 FLOW_FAILED row needs a type:'flow' action targeting qa_always_fails, which stock does not declare (its 422 FLOW_NO_START_NODE row is unreachable since PR #32273: packages/runtime/src/action-execution.ts#dispatchFlowAction probes the registry first and answers 404 for a flow the engine refused): author one into the recipe's package (PUT /api/v1/meta/action/NAME?package=com.objectstack.qa.automation, the route QA run #25817 names) — the qa-flow-status-doors recipe does not carry that step. ⚠️ showcase_inquiry_purge really deletes: a dispatch that is NOT refused runs its predicate delete_record (multi: true) over every showcase_inquiry whose status is 'closed' (examples/app-showcase/src/automation/flows/index.ts). POST the purge endpoint only while the flow is toggled OFF, never again after teardown re-enables it, and run this leg on the run's own throwaway DB",
+        "cross-door: dispatch a disabled flow through POST /api/v1/actions/... with a type:'flow' action and through a declared type:'flow' endpoint, and record what each answers. No stock flow is reachable from all three doors, so each door takes its own: showcase_reassign_wizard through its declared action (POST /api/v1/actions/showcase_task/showcase_bulk_reassign), and showcase_inquiry_purge through its endpoint (POST /api/v1/apps/showcase/inquiries/purge, examples/app-showcase/src/system/apis/index.ts) — toggle each OFF first and back ON in teardown. The /actions door's 400 FLOW_FAILED row needs a type:'flow' action targeting qa_always_fails, which stock does not declare (its 422 FLOW_NO_START_NODE row is unreachable since PR #32273: packages/runtime/src/action-execution.ts#dispatchFlowAction probes the registry first and answers 404 for a flow the engine refused): author one into the recipe's package (PUT /api/v1/meta/action/NAME?package=com.qa.automation, the route QA run #25817 names) — the qa-flow-status-doors recipe does not carry that step. ⚠️ showcase_inquiry_purge really deletes: a dispatch that is NOT refused runs its predicate delete_record (multi: true) over every showcase_inquiry whose status is 'closed' (examples/app-showcase/src/automation/flows/index.ts). POST the purge endpoint only while the flow is toggled OFF, never again after teardown re-enables it, and run this leg on the run's own throwaway DB",
         "SAVE a start-less flow at the automation door: POST /api/v1/automation with the recipe's step 2 body renamed qa_no_start_node_save (a name nothing stored), record the status, error.code and message, then GET /api/v1/automation/qa_no_start_node_save; and the recipe's step 2 PUT, recording its status and the rule it names",
         "capture the per-row × per-door verdict table"
       ],
@@ -1963,6 +1963,12 @@
           "date": "2026-12-09",
           "change": "fixtures.provisioning.why and acceptance[4].verify, with the qa-flow-status-doors recipe's requires[3] and step 5 (call, expect, source), re-pointed to ruling 7535247132 on #40440 (PR #40527, ADR-0057 §3.6 amended): no boot provisions a telemetry sibling by default any more, so the store-unreadable fault arm renames sys_automation_run in the primary file the boot prints (trigger.db), or in the OS_TELEMETRY_DB file when the boot sets one. The expected target changes: a rename in trigger.telemetry.db, as revision 7 said, now changes nothing a current boot reads and the resume answers 200, not 503. No clause changed. Read from source at base 85c3a4cc (packages/cli/src/utils/telemetry-datasource.ts, packages/cli/src/utils/telemetry-merge-back.ts), not driven live",
           "ref": "#40529"
+        },
+        {
+          "revision": 18,
+          "date": "2026-12-20",
+          "change": "steps[7] names the recipe's package as com.qa.automation, was com.objectstack.qa.automation, the qa-flow-status-doors recipe's id, moved in the same edit. The prefix com.objectstack. is the platform's own: a package door refuses an author's id under it 400 (packages/metadata-core/src/platform-reserved-markers.ts#PLATFORM_PACKAGE_ID_PREFIX; QA runs #41870 and #41871, at ce0c0e20, met it on the same class of recipe id). The last segment is kept, so the namespace the install derives does not move. Re-read against main at 13a9a5f8.",
+          "ref": "#41775"
         }
       ]
     },

@@ -142,7 +142,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fieldGroups.formColumns": {
         label: "Formularspalten",
-        helpText: "Die Spalten des Rasters, das die Erstellungs- und Bearbeitungsformulare des übergeordneten Datensatzes für das untergeordnete Objekt zeichnen, in Anzeigereihenfolge. Ein Eintrag, der nur ein Feld nennt, übernimmt Typ, Optionen und Regeln von diesem Feld; die übrigen Spaltenschlüssel werden im Quelltext geschrieben. Nicht gesetzt: die Spalten des Beziehungsfelds des untergeordneten Objekts, sonst aus dessen Feldern abgeleitete. Nur zusammen mit Verwandte Liste erlaubt."
+        helpText: "Die Spalten des Rasters, das die Erstellungs- und Bearbeitungsformulare des übergeordneten Datensatzes für das untergeordnete Objekt zeichnen, in Anzeigereihenfolge. Ein Eintrag, der nur ein Feld nennt, übernimmt Typ, Optionen und Regeln von diesem Feld; die übrigen Spaltenschlüssel werden im Quelltext geschrieben. Nicht gesetzt: aus den Feldern des untergeordneten Objekts abgeleitet. Nur zusammen mit Verwandte Liste erlaubt."
       },
       "fieldGroups.formColumns.name": {
         label: "Feldname",
@@ -162,7 +162,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fieldGroups.inlineEdit": {
         label: "Inline-Bearbeitung",
-        helpText: "Wie die Formulare des übergeordneten Datensatzes das untergeordnete Objekt bearbeiten: ein bearbeitbares Raster oder eine Liste, deren Zeilen das vollständige Formular öffnen. Nicht gesetzt: die Einstellung des Beziehungsfelds, sonst das Raster. Nur zusammen mit Verwandte Liste erlaubt.",
+        helpText: "Wie die Formulare des übergeordneten Datensatzes das untergeordnete Objekt bearbeiten: ein bearbeitbares Raster oder eine Liste, deren Zeilen das vollständige Formular öffnen. Nicht gesetzt: das Raster. Nur zusammen mit Verwandte Liste erlaubt.",
         options: {
           grid: "Raster — Zeilen in der Tabelle bearbeiten",
           form: "Formular — jede Zeile im Formular des untergeordneten Objekts öffnen"
@@ -170,7 +170,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       "fieldGroups.amountField": {
         label: "Betragsfeld",
-        helpText: "Das Feld des untergeordneten Objekts (ein Zahlen- oder Währungsfeld), das die Tabelle unter ihren Zeilen summiert, in den Formularen des übergeordneten Datensatzes und im Bearbeitungszustand der Datensatzseite. Nicht gesetzt: die Einstellung des Beziehungsfelds, sonst keine Summe. Nur zusammen mit Verwandte Liste erlaubt."
+        helpText: "Das Feld des untergeordneten Objekts (ein Zahlen- oder Währungsfeld), das die Tabelle unter ihren Zeilen summiert, in den Formularen des übergeordneten Datensatzes und im Bearbeitungszustand der Datensatzseite. Nicht gesetzt: keine Summe. Nur zusammen mit Verwandte Liste erlaubt."
       },
       "fieldGroups.collapse": {
         label: "Einklappen",
@@ -1044,41 +1044,9 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Spalten der verknüpften Liste",
         helpText: "Spalten der verknüpften Liste dieser Beziehung auf der Detailseite des übergeordneten Datensatzes, als Feldnamen dieses (untergeordneten) Objekts, z. B. name, status. Nicht gesetzt: vom untergeordneten Objekt abgeleitet. Nur Namen – Bezeichnungen, Zelltypen und Formatierung stammen aus den Felddefinitionen des untergeordneten Objekts."
       },
-      inlineEdit: {
-        label: "Inline Edit",
-        helpText: "How the parent's form edits this child's rows when a field group of the parent names this child (fieldGroups[].relatedList). Unset: Grid, whatever this object's fields.",
-        options: {
-          grid: "Raster (Zeilen in einer Tabelle bearbeiten)",
-          form: "Formular (jede Zeile im vollständigen Formular öffnen)"
-        }
-      },
       inlineTitle: {
         label: "Inline-Titel",
         helpText: "Titel des Inline-Master-Detail-Rasters im übergeordneten Datensatz."
-      },
-      inlineColumns: {
-        label: "Inline-Spalten",
-        helpText: "Spalten des Inline-Rasters im Formular des übergeordneten Datensatzes, in Anzeigereihenfolge; nur verwendet, wenn eine Feldgruppe des übergeordneten Objekts dieses untergeordnete Objekt nennt (fieldGroups[].relatedList). Nicht gesetzt: von den bearbeitbaren Feldern dieses Objekts abgeleitet, und ab der siebten beginnen die übrigen in der Spaltenauswahl des Rasters. Ein Eintrag, der nur ein Feld nennt, übernimmt Typ, Optionen und Regeln von diesem Feld; die übrigen Spaltenschlüssel, allen voran type, werden im Quelltext geschrieben."
-      },
-      "inlineColumns.name": {
-        label: "Spaltenname",
-        helpText: "Feld dieses (untergeordneten) Objekts, das die Spalte anzeigt und bearbeitet (z. B. quantity). Beim Speichern oder Veröffentlichen wird es nicht geprüft: Ein Name, der kein Feld dieses Objekts ist, ergibt eine einfache Textspalte."
-      },
-      "inlineColumns.label": {
-        label: "Bezeichnung",
-        helpText: "Spaltenüberschrift. Nicht gesetzt: die eigene Bezeichnung des Felds."
-      },
-      "inlineColumns.width": {
-        label: "Breite",
-        helpText: "Feste Spaltenbreite in Pixeln. Nicht gesetzt: nach Zelltyp bemessen, wobei Textspalten flexibel sind und Zahlen-, Datums- und Auswahlspalten schmal bleiben."
-      },
-      "inlineColumns.defaultHidden": {
-        label: "Standardmäßig ausgeblendet",
-        helpText: "Die Spalte startet in der Spaltenauswahl des Rasters statt auf dem Bildschirm; der Benutzer kann sie einblenden. Eine Spalte mit einem Pflichtfeld wird immer angezeigt."
-      },
-      inlineAmountField: {
-        label: "Inline-Betragsfeld",
-        helpText: "Numerisches untergeordnetes Feld, das für die Summe des Inline-Rasters addiert wird."
       },
       expression: {
         label: "Ausdruck",

@@ -142,7 +142,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fieldGroups.formColumns": {
         label: "Columnas del formulario",
-        helpText: "Las columnas de la cuadrícula que los formularios de creación y edición del padre dibujan para el hijo, en orden de visualización. Una entrada que solo nombra un campo toma de él el tipo, las opciones y las reglas; las demás claves de columna se escriben en el código fuente. Sin definir: las columnas del campo de relación del hijo, si no las derivadas de sus campos. Solo se permite con Lista relacionada."
+        helpText: "Las columnas de la cuadrícula que los formularios de creación y edición del padre dibujan para el hijo, en orden de visualización. Una entrada que solo nombra un campo toma de él el tipo, las opciones y las reglas; las demás claves de columna se escriben en el código fuente. Sin definir: las derivadas de los campos del hijo. Solo se permite con Lista relacionada."
       },
       "fieldGroups.formColumns.name": {
         label: "Nombre",
@@ -162,7 +162,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fieldGroups.inlineEdit": {
         label: "Edición en línea",
-        helpText: "Cómo editan al hijo los formularios del padre: una cuadrícula editable, o una lista cuyas filas abren el formulario completo del hijo. Sin definir: lo que indique el campo de relación del hijo, si no la cuadrícula. Solo se permite con Lista relacionada.",
+        helpText: "Cómo editan al hijo los formularios del padre: una cuadrícula editable, o una lista cuyas filas abren el formulario completo del hijo. Sin definir: la cuadrícula. Solo se permite con Lista relacionada.",
         options: {
           grid: "Cuadrícula — editar las filas en la tabla",
           form: "Formulario — abrir cada fila en el formulario del hijo"
@@ -170,7 +170,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       "fieldGroups.amountField": {
         label: "Campo de importe",
-        helpText: "El campo del hijo (numérico o de moneda) que la tabla totaliza bajo sus filas, en los formularios del padre y en el estado de edición de la página del registro. Sin definir: lo que indique el campo de relación del hijo, si no ningún total. Solo se permite con Lista relacionada."
+        helpText: "El campo del hijo (numérico o de moneda) que la tabla totaliza bajo sus filas, en los formularios del padre y en el estado de edición de la página del registro. Sin definir: ningún total. Solo se permite con Lista relacionada."
       },
       "fieldGroups.collapse": {
         label: "Contraer",
@@ -1044,41 +1044,9 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Columnas de la lista relacionada",
         helpText: "Columnas de la lista relacionada de esta relación en la página de detalle del registro padre, como nombres de campo de este objeto (el hijo), p. ej., name, status. Sin definir: se derivan del objeto hijo. Solo nombres: etiquetas, tipos de celda y formato vienen de las definiciones de campo del hijo."
       },
-      inlineEdit: {
-        label: "Forma de edición en línea",
-        helpText: "Cómo edita el formulario del padre las filas de este hijo cuando un grupo de campos del padre lo nombra (fieldGroups[].relatedList). Sin definir: cuadrícula, sean cuales sean los campos de este objeto.",
-        options: {
-          grid: "Cuadrícula (editar filas en una tabla)",
-          form: "Formulario (abrir cada fila en su formulario completo)"
-        }
-      },
       inlineTitle: {
         label: "Título en línea",
         helpText: "Título de la cuadrícula maestro-detalle incrustada en el registro padre."
-      },
-      inlineColumns: {
-        label: "Columnas en línea",
-        helpText: "Columnas de la cuadrícula en línea del formulario del registro padre, en orden de visualización; solo se usan cuando un grupo de campos del objeto padre indica este objeto hijo (fieldGroups[].relatedList). Sin definir: se derivan de los campos editables de este objeto y, a partir de seis, el resto empieza en el selector de columnas de la cuadrícula. Una entrada que solo nombra un campo toma de ese campo su tipo, opciones y reglas; las demás claves de columna, empezando por type, se escriben en el código fuente."
-      },
-      "inlineColumns.name": {
-        label: "Nombre",
-        helpText: "Campo de este objeto (el hijo) que la columna muestra y edita (p. ej., quantity). No se comprueba al guardar ni al publicar: un nombre que no es un campo de este objeto se muestra como una columna de texto simple."
-      },
-      "inlineColumns.label": {
-        label: "Etiqueta",
-        helpText: "Encabezado de la columna. Sin definir: la propia etiqueta del campo."
-      },
-      "inlineColumns.width": {
-        label: "Ancho",
-        helpText: "Ancho fijo de la columna en píxeles. Sin definir: según el tipo de celda; las columnas de texto se expanden y las de número, fecha y selección se mantienen estrechas."
-      },
-      "inlineColumns.defaultHidden": {
-        label: "Oculta por defecto",
-        helpText: "Empieza la columna en el selector de columnas de la cuadrícula en lugar de en pantalla; el usuario puede mostrarla. Una columna cuyo campo es obligatorio siempre se muestra."
-      },
-      inlineAmountField: {
-        label: "Campo de importe en línea",
-        helpText: "Campo numérico del objeto hijo que se suma para el total de la cuadrícula en línea."
       },
       expression: {
         label: "Expresión",

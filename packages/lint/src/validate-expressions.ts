@@ -133,7 +133,7 @@ import {
 } from './validate-rule-message-templates.js';
 import { workingDayElsewhereMessage, workingDayValueSiteIssues } from './validate-working-day-sites.js';
 // [#15137] The `value`-role half. Same two published primitives the engine
-// composes at `registerFlow` (`AutomationEngine.valueEnvelopeRefusals`), in the
+// composes at `registerFlow` (`FlowEvaluation.valueEnvelopeRefusals`), in the
 // same order: the SHAPE rule lives in the spec's `FlowValueSlotSchema` (the
 // slot-neutral name since #19938 — it refuses a non-`cel` dialect and the
 // source-less `{ dialect: 'cel' }` that `validateExpression` reads as "not
