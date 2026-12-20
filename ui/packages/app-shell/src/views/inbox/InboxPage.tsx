@@ -315,7 +315,9 @@ export function InboxPage({ dataSource, objects }: InboxPageProps) {
               kind={r.processLabel || r.processName}
               time={r.createdAt}
               title={r.recordTitle || approvalRequestTitle(r)}
-              summary={typeof r.row?.submitter_name === 'string' ? r.row.submitter_name : undefined}
+              summary={[typeof r.row?.submitter_name === 'string' ? r.row.submitter_name : undefined, r.organizationName]
+                .filter(Boolean)
+                .join(' · ') || undefined}
               onSelect={pick}
             />
           ))}
@@ -444,7 +446,7 @@ export function InboxPage({ dataSource, objects }: InboxPageProps) {
       return (
         <>
           <InboxDetailHeader
-            meta={[appOf(r.row?.object_name as string | undefined), r.processLabel || r.processName].filter(Boolean).join(' · ')}
+            meta={[appOf(r.row?.object_name as string | undefined), r.processLabel || r.processName, r.organizationName].filter(Boolean).join(' · ')}
             title={r.recordTitle || approvalRequestTitle(r)}
             onOpenFull={() => openApproval(r.id)}
             openFullLabel={t('inboxPage.openRequest', { defaultValue: 'Open request' }) as string}
