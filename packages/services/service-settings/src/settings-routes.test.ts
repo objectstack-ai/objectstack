@@ -998,3 +998,71 @@ describe('settings-routes — GET /:ns lists what is stored beneath an env pin',
     ]);
   });
 });
+
+/**
+ * A blank string is no member of a declared value domain, so the save door
+ * refuses it the way it refuses a non-member, and `null` stays the clear.
+ *
+ * Measured before this arm existed (fresh showcase boot): `PUT
+ * {"timezone": ""}` answered 200 and stored `""` as the effective tenant value,
+ * while the localization context every request runs under read the blank zone
+ * as unset and served `UTC`. The settings read and the runtime disagreed about
+ * the effective zone. The env door already refused a blank `OS_*` override
+ * for such a key; the last case pins that it still does.
+ */
+describe('settings-routes — a blank string on a value-domain key is refused, null clears', () => {
+  function localizationStack(env: Record<string, string | undefined> = {}) {
+    const http = new MockHttp();
+    const svc = new SettingsService({ env, logger: { error: () => {} } as any });
+    svc.registerManifest(localizationSettingsManifest);
+    registerSettingsRoutes(http, svc, { contextFromRequest: adminProvider });
+    const put = async (body: Record<string, unknown>) => {
+      const r = makeReqRes({ params: { namespace: 'localization' }, body });
+      await http.routes.get('PUT /api/settings/:namespace')!(r.req, r.res);
+      return r.state;
+    };
+    const read = async () => {
+      const r = makeReqRes({ params: { namespace: 'localization' } });
+      await http.routes.get('GET /api/settings/:namespace')!(r.req, r.res);
+      return r.state;
+    };
+    return { put, read };
+  }
+
+  it.each([
+    ['timezone', '', 'Europe/Zurich', 'iana_time_zone'],
+    ['timezone', '   ', 'Europe/Zurich', 'iana_time_zone'],
+    ['default_country', '', 'CH', 'iso_3166_alpha2'],
+    ['currency', '', 'CHF', 'iso_4217_currency'],
+  ])('PUT {%s: %j} answers 400 value_domain, stores nothing, and the previous value stays effective', async (key, blank, previous, domain) => {
+    const { put, read } = localizationStack();
+    expect((await put({ [key]: previous })).status).toBe(200);
+
+    const state = await put({ [key]: blank });
+    expect(state.status).toBe(400);
+    expect(state.body.error.code).toBe('SETTINGS_VALIDATION');
+    expect(state.body.error.details.fields).toEqual([
+      expect.objectContaining({ field: key, code: 'value_domain', constraint: { valueDomain: domain } }),
+    ]);
+
+    const after = await read();
+    expect(after.body.data.values[key].value).toBe(previous);
+    expect(after.body.data.values[key].source).not.toBe('default');
+  });
+
+  it('PUT {timezone: null} still clears: the source is the default and the value UTC', async () => {
+    const { put, read } = localizationStack();
+    expect((await put({ timezone: 'Europe/Zurich' })).status).toBe(200);
+
+    const state = await put({ timezone: null });
+    expect(state.status).toBe(200);
+    expect(state.body.data.values.timezone).toMatchObject({ value: 'UTC', source: 'default' });
+    expect((await read()).body.data.values.timezone).toMatchObject({ value: 'UTC', source: 'default' });
+  });
+
+  it('the env door: a blank OS_LOCALIZATION_TIMEZONE is not in force and pins nothing', async () => {
+    const { read } = localizationStack({ OS_LOCALIZATION_TIMEZONE: '' });
+    const timezone = (await read()).body.data.values.timezone;
+    expect(timezone).toMatchObject({ value: 'UTC', source: 'default', locked: false });
+  });
+});
