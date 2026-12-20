@@ -1090,17 +1090,23 @@ export class DatabaseLoader implements MetadataLoader {
    * (`objects.<child>.fields.<fk>.relatedListTitle` / `.inlineTitle`) moves to
    * the parent's `_relatedLists.<list>.label` / `_sections.<group>.label`,
    * which only the object rows can tell.
+   *
+   * Page rows (#41948) batch the same way, with the stored object and
+   * `object_extension` rows of their `state` beside them: an
+   * `object-master-detail-form` `details[]` entry whose child object is a
+   * stored row that proves the column it summed is served with that column as
+   * its `amountField`, where the one-row read leaves a TODO and no parent total.
    */
   private rowsToData(
     rows: readonly Record<string, unknown>[],
-    besideObjectRows: readonly Record<string, unknown>[] = [],
+    besideRows: readonly Record<string, unknown>[] = [],
   ): Array<Record<string, unknown> | null> {
     const out: Array<Record<string, unknown> | null> = rows.map(() => null);
     const batches = new Map<string, number[]>();
-    let batchType: 'object' | 'translation' | undefined;
+    let batchType: 'object' | 'translation' | 'page' | undefined;
     rows.forEach((row, index) => {
       const singular = row && row.metadata ? pluralToSingular(row.type as string) : '';
-      if (singular !== 'object' && singular !== 'translation') {
+      if (singular !== 'object' && singular !== 'translation' && singular !== 'page') {
         out[index] = this.rowToData(row);
         return;
       }
@@ -1114,20 +1120,27 @@ export class DatabaseLoader implements MetadataLoader {
       const metadata = row.metadata;
       return (typeof metadata === 'string' ? JSON.parse(metadata) : metadata) as Record<string, unknown>;
     };
+    /** The beside rows of `singular` type and `state`, each body parsed. */
+    const besideOf = (singular: string, state: string): Record<string, unknown>[] => besideRows
+      .filter((r) => r && r.metadata && pluralToSingular(String(r.type ?? '')) === singular
+        && String(r.state ?? 'active') === state)
+      .flatMap((r) => {
+        try {
+          return [bodyOf(r)];
+        } catch {
+          return []; // An unreadable beside row is reported by its own read.
+        }
+      });
     for (const [state, indexes] of batches) {
       const type = batchType ?? 'object';
       const payloads = indexes.map((i) => bodyOf(rows[i]));
-      const objects = type === 'translation'
-        ? besideObjectRows.filter((r) => r && r.metadata && String(r.state ?? 'active') === state).flatMap((r) => {
-          try {
-            return [bodyOf(r)];
-          } catch {
-            return []; // An unreadable object row is reported by its own read.
-          }
-        })
-        : undefined;
+      const beside = type === 'translation'
+        ? { objects: besideOf('object', state) }
+        : type === 'page'
+          ? { objects: besideOf('object', state), objectExtensions: besideOf('object_extension', state) }
+          : undefined;
       const converted = applyConversionsToStoredItems(type, payloads, {
-        ...(objects ? { beside: { objects } } : {}),
+        ...(beside ? { beside } : {}),
         onNotice: (n, itemIndexes) => {
           for (const at of itemIndexes) {
             const name = String(rows[indexes[at]]?.name ?? '');
@@ -1342,11 +1355,16 @@ export class DatabaseLoader implements MetadataLoader {
       });
 
       const result: StoredTypeRow[] = [];
-      // [#41414] A translation row converts with the stored object rows beside it.
-      const besideObjectRows = pluralToSingular(type) === 'translation'
-        ? await this._find(this.tableName, { where: this.baseFilter('object') })
-        : [];
-      const datas = this.rowsToData(rows, besideObjectRows);
+      // [#41414] A translation row converts with the stored object rows beside
+      // it; [#41948] a page row with the object and `object_extension` rows.
+      const singularType = pluralToSingular(type);
+      const besideTypes = singularType === 'translation' ? ['object']
+        : singularType === 'page' ? ['object', 'object_extension'] : [];
+      const besideRows: Record<string, unknown>[] = [];
+      for (const besideType of besideTypes) {
+        besideRows.push(...await this._find(this.tableName, { where: this.baseFilter(besideType) }));
+      }
+      const datas = this.rowsToData(rows, besideRows);
       for (const [rowIndex, row] of rows.entries()) {
         const data = datas[rowIndex];
         if (data === null) continue;

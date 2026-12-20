@@ -3,6 +3,7 @@
 import type { MetadataConversion } from '../../types.js';
 import { mapPageComponents } from '../../walk.js';
 import { type Dict, isDict } from '../shared.js';
+import { findPlacingGroup, groupAt } from './field-inline-grid-keys-to-placing-group.js';
 
 /** A key that names something: a non-empty string. */
 const named = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
@@ -74,9 +75,20 @@ function extensionTouchesRelationship(
  * a derived relationship resolves to. Where one of those is in the stack the
  * column is not proven from the authored object alone, so nothing is written
  * (`fieldPatches` cannot touch either: it patches display keys only). An
- * environment overlay of the child is not in the stack at all; a stored row is
- * converted alone and already lands on the not-proven path when its child is
- * absent.
+ * environment overlay of the child is not in the stack at all.
+ *
+ * [#41948] A stored page row converts with the environment's stored object and
+ * `object_extension` rows of its state beside it (`applyConversionsToStoredItems`),
+ * so a child stored there is in this stack and an extension row of it is read
+ * as above. A child the stack does not carry (a code-defined object, whose
+ * relationship field the stored pass cannot read) lands on the not-proven path.
+ *
+ * Where the FK declares none, the value may already sit on the parent's
+ * placing field group as `amountField`: `field-inline-grid-keys-to-placing-group`
+ * (19.1) moves it there, and a row re-saved after that move keeps it only
+ * there. `MasterDetailForm` resolves that group's `amountField` for an entry
+ * that names none, so where the stack carries the parent and the group naming
+ * the list declares one, that column is the one summed.
  */
 function declaredInlineAmountField(stack: Dict, entry: Dict, parentObject: unknown): { declared: string | undefined } | undefined {
   const objects = stack.objects;
@@ -100,7 +112,24 @@ function declaredInlineAmountField(stack: Dict, entry: Dict, parentObject: unkno
   if (extensionTouchesRelationship(stack, entry.childObject, relationshipField, derivedFrom)) return undefined;
   const fk = fields[relationshipField];
   const declared = isDict(fk) ? fk.inlineAmountField : undefined;
-  return { declared: named(declared) ? declared : undefined };
+  if (named(declared)) return { declared };
+  const moved = movedAmountField(stack, parentObject, entry.childObject, relationshipField);
+  return { declared: moved };
+}
+
+/**
+ * [#41948] The `amountField` of the parent's field group that places
+ * `child.relationshipField` (the group the served parent draws,
+ * `findPlacingGroup`), or `undefined` when the stack carries no such parent or
+ * group, or the group declares none.
+ */
+function movedAmountField(stack: Dict, parentObject: unknown, child: unknown, relationshipField: string): string | undefined {
+  if (!named(parentObject) || !named(child) || !Array.isArray(stack.objects)) return undefined;
+  const parentIndex = stack.objects.findIndex((o) => isDict(o) && o.name === parentObject);
+  if (parentIndex === -1) return undefined;
+  const site = findPlacingGroup(stack, parentObject, parentIndex, child, relationshipField);
+  const value = site ? groupAt(stack, site).amountField : undefined;
+  return named(value) ? value : undefined;
 }
 
 /**
@@ -162,8 +191,9 @@ function loneEmptyIsAbsent(stack: Dict, entry: Dict, parentObject: unknown): boo
  *    so lossless there.
  *
  * **Deliberately narrow.** A detail entry whose column depends on a child
- * object this stack does not carry (a stored page row is converted alone),
- * whose relationship field cannot be named, or whose relationship an extension
+ * object this stack does not carry (a stored page row carries the stored
+ * object rows beside it, never a code-defined object), whose relationship
+ * field cannot be named, or whose relationship an extension
  * of the child in the stack adds or replaces, is NOT converted: it is
  * reported through `context.reportTodo` and the parse refuses it with the
  * prescription until the author names the column. Writing `amount` there would
