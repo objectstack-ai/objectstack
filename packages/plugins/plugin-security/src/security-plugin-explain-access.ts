@@ -172,12 +172,59 @@ export async function mayDescribeAnotherUser(
 }
 
 /** The body of `SecurityPlugin#explainAccessForCaller`; the method's docblock there is its contract. */
+/** The members of the security plugin the explain answer reads. */
+type ExplainCallerHost = Pick<ExplainAccessHost, 'baselinePermissionSets' | 'canReadObject' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeQueryGuardFieldPerms' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>;
+
+/**
+ * The `security/explain` answer for a caller: {@link explainOperationsForCaller}
+ * asked for the one operation the request names, its answer or its refusal.
+ */
 export async function explainAccessForCaller(
-  this: Pick<ExplainAccessHost, 'baselinePermissionSets' | 'canReadObject' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeQueryGuardFieldPerms' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>,
+  this: ExplainCallerHost,
   request: { object: string; operation: string; userId?: string; recordId?: string; recordIds?: readonly string[] },
   callerContext?: any,
 ): Promise<ExplainDecision> {
-  const operation = String(request?.operation ?? 'read') as ExplainOperation;
+  const [answer] = await explainForCallerSettledOnce.call(this, request, callerContext, [request?.operation ?? 'read']);
+  if (answer.status === 'rejected') throw answer.reason;
+  return answer.value;
+}
+
+/**
+ * [#42434] The explain answer for several operations of one object (and one
+ * record) in one call — the security service's `explainOperations`. The
+ * caller's admission and the explained context are settled ONCE, fresh, as
+ * for one operation (the force-fresh resolution of #11971 is read once per
+ * call, never served from the grants cache), and each operation is then
+ * evaluated as the singular call evaluates it. `answers[i]` answers
+ * `operations[i]`; a refusal of the call itself (the caller may not explain
+ * the user named, a malformed request) rejects the whole call.
+ */
+export async function explainOperationsForCaller(
+  this: ExplainCallerHost,
+  request: { object: string; operations: readonly string[]; userId?: string; recordId?: string },
+  callerContext?: any,
+): Promise<PromiseSettledResult<ExplainDecision>[]> {
+  const operations = request?.operations;
+  if (!Array.isArray(operations) || operations.length === 0) {
+    throw new Error('[Security] explainOperations: request.operations must name at least one operation.');
+  }
+  const { operations: _operations, ...singular } = request;
+  return explainForCallerSettledOnce.call(this, { ...singular, operation: String(operations[0]) }, callerContext, operations);
+}
+
+/**
+ * The body both entry points share: settle the caller and the explained
+ * context once, then evaluate each of `operationsAsked`, each settled on its
+ * own.
+ */
+async function explainForCallerSettledOnce(
+  this: ExplainCallerHost,
+  request: { object: string; operation: string; userId?: string; recordId?: string; recordIds?: readonly string[] },
+  callerContext: any,
+  operationsAsked: readonly string[],
+): Promise<PromiseSettledResult<ExplainDecision>[]> {
+  const operations = operationsAsked.map((op) => String(op ?? 'read') as ExplainOperation);
+  const operation = operations.length === 1 ? operations[0] : operations;
   const object = String(request?.object ?? '');
   if (!object) throw new Error('[Security] explain: request.object is required');
   const recordId = request?.recordId != null && request.recordId !== '' ? String(request.recordId) : undefined;
@@ -659,8 +706,10 @@ export async function explainAccessForCaller(
           },
         }),
   };
-  if (recordIds) {
-    return explainRecordsForAsker(depsFor(undefined), (rid) => depsFor(rid), { object, operation, context: targetContext }, recordIds, asker);
-  }
-  return explainAccessForAsker(depsFor(recordId), { object, operation, context: targetContext, recordId }, asker);
+  // [#42434] Each operation is evaluated as the singular call evaluates it,
+  // against the context settled once above, and settled on its own.
+  const evaluate = (op: ExplainOperation): Promise<ExplainDecision> => recordIds
+    ? explainRecordsForAsker(depsFor(undefined), (rid) => depsFor(rid), { object, operation: op, context: targetContext }, recordIds, asker)
+    : explainAccessForAsker(depsFor(recordId), { object, operation: op, context: targetContext, recordId }, asker);
+  return Promise.allSettled(operations.map(evaluate));
 }

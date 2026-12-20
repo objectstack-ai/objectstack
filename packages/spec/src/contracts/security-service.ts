@@ -675,6 +675,28 @@ export interface ExplainAccessRequest {
   recordIds?: ExplainRequest['recordIds'];
 }
 
+/**
+ * The several-operations form of {@link ExplainAccessRequest}: the same
+ * question about one object (and, optionally, one record) asked for several
+ * operations in one call, as a record page asks which of its update, delete
+ * and transfer actions the caller may take.
+ *
+ * The principal is settled ONCE for the call: the caller's admission to
+ * explain, and the explained context, are resolved one time and every
+ * operation is evaluated against them, as the `recordIds` batch settles them
+ * once for its ids. That resolution is as fresh as the singular call's — read
+ * during this call, never served from a grants cache — so a revocation that
+ * landed before the call is never explained away.
+ */
+export interface ExplainOperationsRequest extends Omit<ExplainAccessRequest, 'operation' | 'recordIds'> {
+  /**
+   * The operations to explain, each answered as the singular `explain` answers
+   * it with the same `object`, `userId` and `recordId`. At least one;
+   * duplicates are answered per position.
+   */
+  operations: ReadonlyArray<ExplainOperation | string>;
+}
+
 /** Filter accepted by the audience-binding suggestion list. */
 export interface AudienceBindingSuggestionFilter {
   status?: 'pending' | 'confirmed' | 'dismissed';
@@ -1927,6 +1949,25 @@ export interface ISecurityService {
    * maintenance.
    */
   explain(request: ExplainAccessRequest, callerContext?: SecurityContext): Promise<ExplainDecision>;
+
+  /**
+   * {@link explain} for several operations of one object (and one record) in
+   * one call ({@link ExplainOperationsRequest}). `answers[i]` answers
+   * `operations[i]`, same order and length, each settled on its own: a
+   * `fulfilled` answer is exactly the decision the singular `explain` gives
+   * for that operation, and a `rejected` one is the refusal it throws. A
+   * refusal of the call itself — the caller may not explain the user named, a
+   * malformed request — rejects the whole call, as it rejects every singular
+   * one.
+   *
+   * **OPTIONAL, so every consumer handles its absence**: a security service
+   * that omits it is asked {@link explain} once per operation, which answers
+   * the same.
+   */
+  explainOperations?(
+    request: ExplainOperationsRequest,
+    callerContext?: SecurityContext,
+  ): Promise<ReadonlyArray<PromiseSettledResult<ExplainDecision>>>;
 
   /**
    * [ADR-0090 D12 / ADR-0105 D8] Describe what the CALLER may delegate: the

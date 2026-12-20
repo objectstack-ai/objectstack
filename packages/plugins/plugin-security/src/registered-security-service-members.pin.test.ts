@@ -82,6 +82,7 @@ const DECLARED_MEMBERS = {
   getAuthoredRowWriteFilter: 'optional',
   checkControlledByParentWrite: 'optional',
   explain: 'required',
+  explainOperations: 'optional',
   describeDelegableScope: 'required',
   describeEffectiveAccess: 'optional',
   listAudienceBindingSuggestions: 'required',

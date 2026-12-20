@@ -683,11 +683,41 @@ export function registerRecordPageEndpoints(this: RecordPageRouteHost, basePath:
                             return { error: refusalOf(error, object) };
                         }
                     };
+                    const operations = [...new Set(body.explain ?? [])];
+                    // [#42434] A service that answers several operations in one
+                    // call settles the caller and the explained context once
+                    // for all of them, instead of once per operation. Each
+                    // operation keeps its own answer (and its own refusal); a
+                    // refusal of the call itself is each operation's refusal.
+                    const answerTogether = async (): Promise<unknown[] | undefined> => {
+                        if (operations.length < 2 || !context?.userId) return undefined;
+                        let security: any;
+                        try {
+                            security = await (resolvingSecurity ??= this.resolveSecurityService(environmentId, req));
+                        } catch {
+                            return undefined;
+                        }
+                        if (typeof security?.explainOperations !== 'function') return undefined;
+                        try {
+                            const settled: ReadonlyArray<PromiseSettledResult<unknown>> =
+                                await security.explainOperations({ object, operations, recordId: id }, context);
+                            return await Promise.all(operations.map(async (operation, index) => {
+                                const answer = settled?.[index];
+                                // A service that left an operation unanswered
+                                // is asked that one on its own.
+                                if (!answer) return answerOperation(operation);
+                                if (answer.status === 'rejected') return { error: refusalOf(answer.reason, object) };
+                                return verdictOnly ? explainVerdictOf(answer.value, operation) : answer.value;
+                            }));
+                        } catch (error) {
+                            const refusal = { error: refusalOf(error, object) };
+                            return operations.map(() => refusal);
+                        }
+                    };
                     // [#41787] The operations are independent questions, asked
                     // together: the part takes as long as the slowest of them,
                     // not their sum. Each answer keeps its own key.
-                    const operations = [...new Set(body.explain ?? [])];
-                    const answers = await Promise.all(operations.map(answerOperation));
+                    const answers = (await answerTogether()) ?? await Promise.all(operations.map(answerOperation));
                     return Object.fromEntries(operations.map((operation, index) => [operation, answers[index]]));
                 };
 
