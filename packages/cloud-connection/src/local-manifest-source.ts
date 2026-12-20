@@ -119,6 +119,16 @@ export interface InstalledManifestEntry {
      * install that wrote it; the next upgrade is compared afresh.
      */
     schemaUpgradeConfirmation?: { findingSet: string; confirmedBy: string; confirmedAt: string };
+    /**
+     * [ADR-0168 D2, ruling 7877990623 (S32)] The permission sets this install's
+     * upgrade added to a position the customer adjusted: the upgrade plan's
+     * `vendor_added_set` findings, which need the previous version and so only
+     * the door can compute. The boot's access upgrade report replays them
+     * (`ACCESS_UPGRADE_RECORD_SERVICE`). Each install writes its own entry, so
+     * the line stands until the next install replaces it; absent when the
+     * install found none.
+     */
+    accessUpgradeVendorAddedSets?: Array<{ position: string; set: string }>;
 }
 
 /**

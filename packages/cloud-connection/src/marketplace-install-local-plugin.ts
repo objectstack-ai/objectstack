@@ -787,6 +787,16 @@ const ACCESS_UPGRADE_CONFIRMATION_STATUS = 409;
 const ACCESS_UPGRADE_CHECK_SERVICE = 'security.accessUpgradeCheck';
 
 /**
+ * [ADR-0168 D2, ruling 7877990623 (S32)] The read-only service this door
+ * registers over its ledger for the security plugin's boot report, under the
+ * name that report asks for (`access-upgrade-report.ts`): the permission sets
+ * each package's last install added to a position the customer adjusted
+ * (`InstalledManifestEntry.accessUpgradeVendorAddedSets`). `undefined` for a
+ * package the ledger holds no entry for: an app loaded from code.
+ */
+const ACCESS_UPGRADE_RECORD_SERVICE = 'marketplace.accessUpgradeRecord';
+
+/**
  * [epic cloud#3652 Q3, #30884] The verdict when the ledger holds no installed
  * side to compare: the ledger file would not parse, its entry carries no
  * package body, or neither the ledger nor the registry (an orphaned install's
@@ -823,6 +833,17 @@ function ledgerRecordUnavailableVerdict(
 
 /** A finding of the access upgrade check, as this door reads it (`access-upgrade-report.ts`). */
 type AccessFinding = Record<string, any>;
+
+/**
+ * [ADR-0168 D2, S32] The `vendor_added_set` findings of the adjustments step
+ * 2c listed, as the ledger entry records them; no key when there is none.
+ */
+function vendorAddedSetsOf(adjustments: AccessFinding[] | null | undefined): Pick<InstalledManifestEntry, 'accessUpgradeVendorAddedSets'> {
+    const added = (adjustments ?? [])
+        .filter((f) => f?.class === 'vendor_added_set' && typeof f.name === 'string' && typeof f.set === 'string')
+        .map((f) => ({ position: f.name as string, set: f.set as string }));
+    return added.length > 0 ? { accessUpgradeVendorAddedSets: added } : {};
+}
 
 /** The check's answer, as this door reads it (`access-upgrade-check.ts` declares it). */
 type AccessUpgradeCheckAnswer =
@@ -2118,10 +2139,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
     readonly version = '1.0.0';
 
     /**
-     * [#30964] Services init() registers on every path (ADR-0116): the in-process install door, and [#31801] the
-     * read-only declared-rename planner.
+     * [#30964] Services init() registers on every path (ADR-0116): the in-process install door, [#31801] the
+     * read-only declared-rename planner, and [ADR-0168 D2] the read-only record of what each install's upgrade
+     * added to an adjusted position.
      */
-    readonly providesServices = [INSTALL_LOCAL_DOOR_SERVICE, INSTALL_RENAME_PLANNER_SERVICE];
+    readonly providesServices = [INSTALL_LOCAL_DOOR_SERVICE, INSTALL_RENAME_PLANNER_SERVICE, ACCESS_UPGRADE_RECORD_SERVICE];
 
     /**
      * [#40004, ADR-0116] init() registers `sys_unmanaged_copy` through ObjectQL's `manifest` service, so ObjectQL
@@ -2206,6 +2228,15 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             heldUnmanagedCopyOf: (sourcePackageId: string) => findHeldUnmanagedCopy(this.unmanagedCopies, ctx, sourcePackageId),
         };
         ctx.registerService?.(INSTALL_LOCAL_DOOR_SERVICE, door);
+        // [ADR-0168 D2, S32] What each install's upgrade added to a position
+        // the customer adjusted, read off this door's ledger for the boot's
+        // access upgrade report ({@link ACCESS_UPGRADE_RECORD_SERVICE}).
+        ctx.registerService?.(ACCESS_UPGRADE_RECORD_SERVICE, {
+            vendorAddedSets: (packageId: string): Array<{ position: string; set: string }> | undefined => {
+                const entry = this.ledger.read(packageId).entry;
+                return entry ? [...(entry.accessUpgradeVendorAddedSets ?? [])] : undefined;
+            },
+        });
 
         // [#31801, cloud#3862] The declared-rename planner, read-only, as its
         // own service: what step 2c″ of the door would carry and refuse for
@@ -4330,6 +4361,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             ...(accessUpgradeConfirmation ? { accessUpgradeConfirmation } : {}),
             // [#30884] The confirmation step 2c′ admitted, recorded.
             ...(schemaUpgradeConfirmation ? { schemaUpgradeConfirmation } : {}),
+            // [ADR-0168 D2, ruling 7877990623 (S32)] The sets this upgrade added
+            // to an adjusted position, as step 2c listed them: the boot report
+            // replays them until the next install replaces this entry.
+            ...vendorAddedSetsOf(accessAdjustments),
         };
         try {
             this.ledger.write(entry);

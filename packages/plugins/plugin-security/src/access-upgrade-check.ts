@@ -51,8 +51,10 @@
  * lists what the plan lists, `vendor_added_set` included. It answers every
  * standing adjustment, not only those this upgrade moved, the fail-open
  * classes (`orphan_tightening_lost`, `in_force_wider_than_app`) first, each
- * with its sentence ({@link DoorAccessAdjustment}); `null` when the rows could
- * not be read, never "none".
+ * with the boot notice's sentence ({@link DoorAccessAdjustment}); `null` when
+ * the rows could not be read, never "none". The door records the
+ * `vendor_added_set` ones in its ledger entry, and the boot report replays
+ * them from there (S32, ruling 7877990623).
  *
  * Listing them asks for nothing: no adjustment makes the answer `findings`,
  * and none is in `findingSet`. The acknowledgement the fail-open classes need
@@ -278,12 +280,6 @@ function registeredManifest(engine: AccessUpgradeCheckEngine, packageId: string)
   return typeof registry?.getPackage === 'function' ? registry.getPackage(packageId)?.manifest : undefined;
 }
 
-/** The information line for a set the app adds to an adjusted position (S32); the boot notice carries no such line. */
-function vendorAddedSetSentence(f: AccessAdjustmentFinding): string {
-  return `Position '${f.name}': the app adds the permission set ${f.set ?? ''} to it, and it is in force beside your `
-    + 'adjustment. No action is needed.';
-}
-
 /**
  * The package's pair's adjustment rows, each judged against `incoming`, with
  * `previous` as the installed version (module doc). `null` when the registry
@@ -301,10 +297,8 @@ function readDoorAdjustments(
     const rows = readAccessAdjustmentRows(registry as AccessAdjustmentRegistry, [packageId]);
     const current = appAccessSideOf(incoming);
     const before = previous === undefined ? undefined : appAccessSideOf(previous);
-    return classifyAccessAdjustments(rows, { current: () => current, previous: () => before }).map((f) => ({
-      ...f,
-      describe: f.class === 'vendor_added_set' ? vendorAddedSetSentence(f) : accessAdjustmentSentence(f),
-    }));
+    return classifyAccessAdjustments(rows, { current: () => current, previous: () => before })
+      .map((f) => ({ ...f, describe: accessAdjustmentSentence(f) }));
   } catch {
     return null;
   }

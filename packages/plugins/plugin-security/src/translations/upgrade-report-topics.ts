@@ -168,6 +168,8 @@ export const enUpgradeReportTopicMessages = {
     "{{kind}} '{{name}}', {{cell}}: your setting {{value}} is now the same as the app's. It can be cleaned up in Setup; nothing changes if it stays.",
   securityAccessUpgradeItemAdjustmentOrphan:
     "{{kind}} '{{name}}': your adjustment of {{missing}} no longer has any effect, because the app no longer ships it. It can be cleaned up in Setup.",
+  securityAccessUpgradeItemAdjustmentVendorAddedSet:
+    "{{kind}} '{{name}}': the new version of the app adds the permission set {{set}} to it, and it is in force beside your adjustment. No action is needed.",
 } as const satisfies Messages;
 
 /** One text id of the catalog. */
@@ -280,6 +282,8 @@ export const zhCNUpgradeReportTopicMessages: LocaleMessages = {
     '{{kind}}「{{name}}」，{{cell}}：你的设置 {{value}} 现在与应用的值相同。可以在系统设置中清理；保留也不会有任何变化。',
   securityAccessUpgradeItemAdjustmentOrphan:
     '{{kind}}「{{name}}」：你对 {{missing}} 的调整不再起作用，因为应用已不再提供它。可以在系统设置中清理。',
+  securityAccessUpgradeItemAdjustmentVendorAddedSet:
+    '{{kind}}「{{name}}」：新版本的应用为它添加了权限集 {{set}}，它与你的调整一同生效。无需处理。',
 };
 
 export const zhHantUpgradeReportTopicMessages: LocaleMessages = {
@@ -387,6 +391,8 @@ export const zhHantUpgradeReportTopicMessages: LocaleMessages = {
     '{{kind}}「{{name}}」，{{cell}}：你的設定 {{value}} 現在與應用程式的值相同。可以在系統設定中清理；保留也不會有任何變化。',
   securityAccessUpgradeItemAdjustmentOrphan:
     '{{kind}}「{{name}}」：你對 {{missing}} 的調整不再起作用，因為應用程式已不再提供它。可以在系統設定中清理。',
+  securityAccessUpgradeItemAdjustmentVendorAddedSet:
+    '{{kind}}「{{name}}」：新版本的應用程式為它新增了權限集 {{set}}，它與你的調整一同生效。不需處理。',
 };
 
 export const jaJPUpgradeReportTopicMessages: LocaleMessages = {
@@ -499,6 +505,8 @@ export const jaJPUpgradeReportTopicMessages: LocaleMessages = {
     '{{kind}}「{{name}}」、{{cell}}：設定 {{value}} はアプリの値と同じになりました。セットアップで整理できます。そのままでも何も変わりません。',
   securityAccessUpgradeItemAdjustmentOrphan:
     '{{kind}}「{{name}}」：アプリが {{missing}} を提供しなくなったため、{{missing}} に対する調整はもう効果がありません。セットアップで整理できます。',
+  securityAccessUpgradeItemAdjustmentVendorAddedSet:
+    '{{kind}}「{{name}}」：新しいバージョンのアプリがこれに権限セット {{set}} を追加しました。この権限セットはあなたの調整と並んで有効です。対応は不要です。',
 };
 
 export const esESUpgradeReportTopicMessages: LocaleMessages = {
@@ -614,6 +622,8 @@ export const esESUpgradeReportTopicMessages: LocaleMessages = {
     '{{kind}} «{{name}}», {{cell}}: su configuración {{value}} ahora es igual a la de la aplicación. Puede limpiarla en Configuración; si se queda, nada cambia.',
   securityAccessUpgradeItemAdjustmentOrphan:
     '{{kind}} «{{name}}»: su ajuste de {{missing}} ya no tiene ningún efecto, porque la aplicación ya no lo incluye. Puede limpiarlo en Configuración.',
+  securityAccessUpgradeItemAdjustmentVendorAddedSet:
+    '{{kind}} «{{name}}»: la nueva versión de la aplicación le añade el conjunto de permisos {{set}}, que está vigente junto con su ajuste. No se requiere ninguna acción.',
 };
 
 export const frUpgradeReportTopicMessages: LocaleMessages = {
@@ -729,6 +739,8 @@ export const frUpgradeReportTopicMessages: LocaleMessages = {
     '{{kind}} « {{name}} », {{cell}} : votre paramètre {{value}} est désormais identique à celui de l’application. Vous pouvez le nettoyer dans Configuration ; rien ne change s’il reste.',
   securityAccessUpgradeItemAdjustmentOrphan:
     '{{kind}} « {{name}} » : votre ajustement de {{missing}} n’a plus aucun effet, car l’application ne le fournit plus. Vous pouvez le nettoyer dans Configuration.',
+  securityAccessUpgradeItemAdjustmentVendorAddedSet:
+    '{{kind}} « {{name}} » : la nouvelle version de l’application y ajoute l’ensemble d’autorisations {{set}}, qui est en vigueur à côté de votre ajustement. Aucune action n’est requise.',
 };
 
 export const ptBRUpgradeReportTopicMessages: LocaleMessages = {
@@ -844,6 +856,8 @@ export const ptBRUpgradeReportTopicMessages: LocaleMessages = {
     "{{kind}} '{{name}}', {{cell}}: sua configuração {{value}} agora é igual à do aplicativo. Ela pode ser limpa em Configuração; nada muda se ela ficar.",
   securityAccessUpgradeItemAdjustmentOrphan:
     "{{kind}} '{{name}}': seu ajuste de {{missing}} não tem mais nenhum efeito, porque o aplicativo não o fornece mais. Ele pode ser limpo em Configuração.",
+  securityAccessUpgradeItemAdjustmentVendorAddedSet:
+    "{{kind}} '{{name}}': a nova versão do aplicativo adiciona a ele o conjunto de permissões {{set}}, que está em vigor ao lado do seu ajuste. Nenhuma ação é necessária.",
 };
 
 export const deUpgradeReportTopicMessages: LocaleMessages = {
@@ -959,6 +973,8 @@ export const deUpgradeReportTopicMessages: LocaleMessages = {
     '{{kind}} „{{name}}“, {{cell}}: Ihre Einstellung {{value}} entspricht jetzt der der App. Sie können sie im Setup bereinigen; bleibt sie bestehen, ändert sich nichts.',
   securityAccessUpgradeItemAdjustmentOrphan:
     '{{kind}} „{{name}}“: Ihre Anpassung von {{missing}} hat keine Wirkung mehr, weil die App es nicht mehr liefert. Sie können sie im Setup bereinigen.',
+  securityAccessUpgradeItemAdjustmentVendorAddedSet:
+    '{{kind}} „{{name}}“: Die neue Version der App fügt ihr den Berechtigungssatz {{set}} hinzu; er gilt neben Ihrer Anpassung. Keine Aktion erforderlich.',
 };
 
 export const ruUpgradeReportTopicMessages: LocaleMessages = {
@@ -1074,6 +1090,8 @@ export const ruUpgradeReportTopicMessages: LocaleMessages = {
     '{{kind}} «{{name}}», {{cell}}: ваша настройка {{value}} теперь совпадает со значением приложения. Её можно очистить в разделе «Настройка»; если она останется, ничего не изменится.',
   securityAccessUpgradeItemAdjustmentOrphan:
     '{{kind}} «{{name}}»: ваша настройка для {{missing}} больше не действует, потому что приложение его больше не поставляет. Её можно очистить в разделе «Настройка».',
+  securityAccessUpgradeItemAdjustmentVendorAddedSet:
+    '{{kind}} «{{name}}»: новая версия приложения добавляет к ней набор разрешений {{set}}, и он действует наряду с вашей настройкой. Действий не требуется.',
 };
 
 export const koUpgradeReportTopicMessages: LocaleMessages = {
@@ -1187,6 +1205,8 @@ export const koUpgradeReportTopicMessages: LocaleMessages = {
     "{{kind}} '{{name}}', {{cell}}: 설정 {{value}}이(가) 이제 앱의 값과 같습니다. 설정에서 정리할 수 있으며, 그대로 두어도 바뀌는 것은 없습니다.",
   securityAccessUpgradeItemAdjustmentOrphan:
     "{{kind}} '{{name}}': 앱이 더 이상 {{missing}}을(를) 제공하지 않으므로 이에 대한 조정은 더 이상 효과가 없습니다. 설정에서 정리할 수 있습니다.",
+  securityAccessUpgradeItemAdjustmentVendorAddedSet:
+    "{{kind}} '{{name}}': 새 버전의 앱이 여기에 권한 집합 {{set}}을(를) 추가했으며, 이 권한 집합은 조정과 함께 적용됩니다. 조치는 필요하지 않습니다.",
 };
 
 export const arUpgradeReportTopicMessages: LocaleMessages = {
@@ -1301,4 +1321,6 @@ export const arUpgradeReportTopicMessages: LocaleMessages = {
     '{{kind}} «{{name}}»، {{cell}}: أصبح إعدادك {{value}} مطابقًا لقيمة التطبيق. يمكن تنظيفه في الإعداد؛ ولا يتغيّر شيء إن بقي.',
   securityAccessUpgradeItemAdjustmentOrphan:
     '{{kind}} «{{name}}»: لم يعد لتعديلك على {{missing}} أي أثر، لأن التطبيق لم يعد يوفّره. يمكن تنظيفه في الإعداد.',
+  securityAccessUpgradeItemAdjustmentVendorAddedSet:
+    '{{kind}} «{{name}}»: يضيف الإصدار الجديد من التطبيق إليه مجموعة الأذونات {{set}}، وهي سارية إلى جانب تعديلك. لا حاجة إلى أي إجراء.',
 };
