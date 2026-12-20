@@ -596,7 +596,10 @@ a self-referential FK surfaces a "children" list.
 > parent). An entry's own `label` wins. A parent with no `relatedLists` gets
 > `[{ list, label }, '*']`, so its other lists still show; a declared list
 > with neither an entry for the child nor `'*'` is left to the author with a
-> TODO, since an entry would add a tab. `inlineTitle` becomes the placing
+> TODO, since an entry would add a tab, and a stored row deletes the title
+> with a notice. Where such a list still draws without a tab (a table a
+> field group places, or a list another package brings), the title is lost:
+> it is headed by the child's plural label. `inlineTitle` becomes the placing
 > group's `label` where that group holds only the table, because the FK's
 > title was the heading the table showed; where the group holds fields too,
 > its label heads them and stands, and the title is dropped, as it is with

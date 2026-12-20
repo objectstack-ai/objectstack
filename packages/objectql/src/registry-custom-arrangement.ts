@@ -280,6 +280,18 @@ export function applyCustomArrangement(
   const tabsWriter = servedWriter('relatedLists');
   if (tabsWriter !== undefined && typeof tabsWriter.packageId === 'string') {
     const declared = tabsWriter.body.relatedLists as unknown[];
+    // The tab list steps 1–2 gave: declared (non-empty), or the automatic one.
+    const before = Array.isArray(record.relatedLists) ? record.relatedLists : [];
+    // [#41414 PR 2b] The owner's own title for a list, by its EXACT `list`
+    // name: an arrangement entry that shows the list and authors no `label`
+    // of its own keeps it, the one field this fold carries from a covered
+    // owner entry (ADR-0146 D10's exception). A bare `child` over an owner
+    // `child.fk` entry carries nothing: the translation key is the owner's
+    // `list`, so the served name must be the same.
+    const ownerLabel = (name: string): string | undefined => {
+      const owner = before.find((entry) => isRecord(entry) && entry.list === name);
+      return isRecord(owner) && typeof owner.label === 'string' && owner.label !== '' ? owner.label : undefined;
+    };
     const shown: unknown[] = [];
     const hidden: string[] = [];
     const named: string[] = [];
@@ -291,17 +303,18 @@ export function applyCustomArrangement(
         if (!hidden.includes(name)) hidden.push(name);
         continue;
       }
+      const label = ownerLabel(name);
       if (isRecord(entry)) {
         // `hidden: false` says nothing the served entry needs; an entry left
         // with its name alone is the bare name.
         const { hidden: _shown, ...rest } = entry;
-        shown.push(Object.keys(rest).length === 1 ? name : rest);
+        const own = typeof rest.label === 'string' && rest.label !== '';
+        if (!own && label !== undefined) shown.push({ ...rest, label });
+        else shown.push(Object.keys(rest).length === 1 ? name : rest);
       } else {
-        shown.push(entry);
+        shown.push(label !== undefined ? { list: name, label } : entry);
       }
     }
-    // The tab list steps 1–2 gave: declared (non-empty), or the automatic one.
-    const before = Array.isArray(record.relatedLists) ? record.relatedLists : [];
     // [#41411] The owner's `'*'` (the remaining lists) is carried too: the
     // lists it shows are the owner's, and the arrangement hides any of them
     // by name (`hidden`), as it does a named one.

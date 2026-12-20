@@ -84,7 +84,9 @@ export function addOwnerRelatedLists(titles: RelatedListTitles, entries: unknown
  *    in `@objectstack/objectql`): each entry REPLACES every entry it covers
  *    (`relatedListNameCovers`: the same list, or a bare child for each list of
  *    that child). A labelled entry titles the tab; a bare name or an unlabelled
- *    entry leaves it the child object's plural label; `{ list, hidden: true }`
+ *    entry keeps the label the covered entry of that EXACT list had (#41414
+ *    PR 2b, ADR-0146 D10's one carried field), else leaves it the child
+ *    object's plural label; `{ list, hidden: true }`
  *    leaves no tab. Two passes per arrangement, as the registry reads one: its
  *    entries first drop what they cover, then add their own labels and hidden
  *    lists, so one entry never strips what a sibling entry of the SAME
@@ -111,10 +113,16 @@ export function foldRelatedListExtensions(
     const arrangement = (extension.relatedListArrangement ?? [])
       .map((entry) => ({ entry, list: relatedListEntryName(entry) }))
       .filter((e): e is { entry: unknown; list: string } => typeof e.list === 'string' && e.list !== '');
+    // [#41414 PR 2b] The label an exact-name entry the arrangement covers had,
+    // for an arrangement entry that shows the list with no label of its own
+    // (the registry keeps it: ADR-0146 D10's one carried field).
+    const covered = new Map<string, { label: string; layer: 'owner' | 'place' | 'arrangement' }>();
     for (const { list } of arrangement) {
       titles.names.add(list);
       for (const labelled of [...titles.labels.keys()]) {
         if (!relatedListNameCovers(list, labelled)) continue;
+        const kept = titles.labels.get(labelled);
+        if (kept !== undefined && !covered.has(labelled)) covered.set(labelled, kept);
         titles.labels.delete(labelled);
         titles.stripped.add(labelled);
       }
@@ -128,7 +136,14 @@ export function foldRelatedListExtensions(
         continue;
       }
       const label = entryLabel(entry);
-      if (label === undefined) continue;
+      if (label === undefined) {
+        const kept = covered.get(list);
+        if (kept !== undefined) {
+          titles.labels.set(list, kept);
+          titles.stripped.delete(list);
+        }
+        continue;
+      }
       titles.labels.set(list, { label, layer: 'arrangement' });
       titles.stripped.delete(list);
     }

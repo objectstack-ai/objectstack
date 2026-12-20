@@ -7305,7 +7305,8 @@ function objectExtensionRelatedListsDescription(): string {
     'the object has, whoever brings it (a child object, object.field, or a built-in tab; `{ list, label?, ' +
     'columns?, hidden? }` gives the list its own title and columns, or hides it). Written, it replaces the tab ' +
     'list the owner declares and the other extensions\' `place` entries add to, whole, and nothing is merged ' +
-    'entry by entry. A tab this list does not name is not hidden, the reverse of an object\'s own `relatedLists`: ' +
+    'entry by entry but one field: an entry that shows a list and has no `label` of its own keeps the label the ' +
+    'replaced entry for that exact list had. A tab this list does not name is not hidden, the reverse of an object\'s own `relatedLists`: ' +
     'where the object had a declared tab list, each of its tabs not named here follows the listed ones (before ' +
     'a trailing approvals / activity-stream run), with the title and columns it had; where the object declared ' +
     'none (every list shows), every list not named here follows the listed ones, and so does the attachments ' +

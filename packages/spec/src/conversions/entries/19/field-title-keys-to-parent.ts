@@ -61,7 +61,8 @@ type Key = 'relatedListTitle' | 'inlineTitle';
 /** Where a title went, for the bundle pass: `undefined` = deleted, `'todo'` = left in place. */
 type Outcome =
   | { readonly kind: 'list'; readonly parent: string; readonly list: string }
-  | { readonly kind: 'group'; readonly parent: string; readonly group: string }
+  /** `relabeled`: the group's label changed to the title, so its old string translated another text. */
+  | { readonly kind: 'group'; readonly parent: string; readonly group: string; readonly relabeled: boolean }
   | { readonly kind: 'deleted' }
   | { readonly kind: 'todo' };
 
@@ -160,15 +161,23 @@ function moveBundle(
         const parentData: Dict = isDict(objects[outcome.parent]) ? { ...(objects[outcome.parent] as Dict) } : {};
         const holder: Dict = isDict(parentData[group]) ? { ...(parentData[group] as Dict) } : {};
         const entry: Dict = isDict(holder[name]) ? { ...(holder[name] as Dict) } : {};
-        if (entry.label !== undefined) {
+        // [L2 S2] A group whose label the title replaced: the string there
+        // translated the OLD label, so the title's string replaces it too.
+        const replaces = outcome.kind === 'group' && outcome.relabeled && entry.label !== undefined;
+        if (entry.label !== undefined && !replaces) {
           emit({ from: JSON.stringify(value), to: `(removed: ${to} already holds its own string, which stands)`, path: at });
           continue;
         }
+        const was = entry.label;
         entry.label = value;
         holder[name] = entry;
         parentData[group] = holder;
         write(outcome.parent, parentData);
-        emit({ from: `${at}: ${JSON.stringify(value)}`, to, path: to });
+        emit({
+          from: `${at}: ${JSON.stringify(value)}`,
+          to: replaces ? `${to} (replacing ${JSON.stringify(was)}, which translated the group's old label)` : to,
+          path: to,
+        });
       }
     }
   }
@@ -295,14 +304,18 @@ const fieldTitleKeysToParent: MetadataConversion = {
                   from: JSON.stringify(value),
                   reason:
                     `'${parent}' declares relatedLists without '${REMAINDER}' and names no entry for '${list}', so the `
-                    + `list has no tab there; an entry would add one. Left as stored; delete the key, and write `
+                    + `list has no tab there; an entry would add one. Where the list still draws (a table a field group `
+                    + `of '${parent}' places, or a list another package brings), it is headed by the child's plural `
+                    + `label once the key goes, and this title is lost. Left as stored; delete the key, and write `
                     + `{ list: '${list}', label } on the relatedLists of '${parent}' where its tab should stand, if it `
                     + `should have one.`,
                 });
                 nextFields[name] = { ...(nextFields[name] as Dict), [key]: value };
                 continue;
               } else {
-                deleted(key, `'${parent}' declares relatedLists with no entry for '${list}', so the list has no tab to title`);
+                deleted(key, `'${parent}' declares relatedLists without '${REMAINDER}' and no entry for '${list}', so the list `
+                  + `has no tab to title; where it still draws (a table a field group places, or a list another package `
+                  + `brings), it is now headed by the child's plural label`);
                 continue;
               }
               next = withParent(next, pIndex, { ...parentObj, relatedLists: written });
@@ -328,7 +341,11 @@ const fieldTitleKeysToParent: MetadataConversion = {
               continue;
             }
             next = withGroupAt(next, site, { ...group, label: value });
-            if (site.key) outcomes.set(outcomeKey(child, name, key), { kind: 'group', parent, group: site.key });
+            if (site.key) {
+              outcomes.set(outcomeKey(child, name, key), {
+                kind: 'group', parent, group: site.key, relabeled: group.label !== value,
+              });
+            }
             else outcomes.set(outcomeKey(child, name, key), { kind: 'deleted' });
             emit({
               from: `${path(key)}: ${JSON.stringify(value)}`,
@@ -396,6 +413,9 @@ const fieldTitleKeysToParent: MetadataConversion = {
             objects: {
               ftk_order_line: { fields: { order: { label: '订单', inlineTitle: '明细', relatedListTitle: '订单明细' } } },
               ftk_note: { fields: { order: { inlineTitle: '备注表' } } },
+              // The group label 'Lines' had its own string; the title replaces
+              // the label, so the title's string replaces this one (L2 S2).
+              ftk_order: { _sections: { lines: { label: '行' } } },
             },
           },
         },
