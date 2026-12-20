@@ -124,7 +124,7 @@ export const AGENT_RUN_TABS = ['test', 'runs', 'background'] as const;
 
 const ALIASES = { preview: ['test', 'details'] } as const;
 
-export function useAgentItemTabs({ enabled, name, draft, baseline, activeTab, selectTab, locale }: ItemTypeTabsContext): ItemTypeTabs {
+export function useAgentItemTabs({ enabled, name, draft, baseline, hasDraft, activeTab, selectTab, locale }: ItemTypeTabsContext): ItemTypeTabs {
   const canAuthor = useCanAuthorMetadata();
   const agentName = enabled ? String(draft.name ?? name ?? '') : '';
   const platform = !!agentName && isPlatformAgent(agentName);
@@ -195,6 +195,7 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, activeTab, se
                 runsState={runsState}
                 onRunEnded={() => setRunsReload((k) => k + 1)}
                 onShowRuns={() => selectTab('runs')}
+                draftPending={hasDraft}
                 locale={locale}
               />
             </div>

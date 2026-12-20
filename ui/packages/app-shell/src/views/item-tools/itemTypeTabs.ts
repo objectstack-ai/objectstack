@@ -36,6 +36,8 @@ export interface ItemTypeTabsContext {
   draft: Record<string, unknown>;
   /** The item as last read from the server (its published definition), when known. */
   baseline?: Record<string, unknown>;
+  /** Whether a draft of the item is pending on the server (the header's "Unpublished draft" chip). */
+  hasDraft?: boolean;
   /** The tab that is open, so a hook can refresh what it shows. */
   activeTab: ItemTabId;
   /** Open a tab of the page. */
