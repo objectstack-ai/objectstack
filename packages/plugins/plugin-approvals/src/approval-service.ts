@@ -4803,9 +4803,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [Ruling record 7447207335, letter A] A recall ends the step as surely as
     // a rejection does, so the service that owns its flow judges it as it
     // judges a decision: after the refusals above, before the first write,
-    // for the submitter, a system context and the override alike, on
-    // `pending` and on `returned`. `viaOverride` is the arm taken: the
-    // override admitted someone who is not the submitter.
+    // for every caller the gate above admits: on `pending` the submitter, a
+    // system context and the override alike; on `returned` the submitter
+    // alone, since neither the override nor the system arm reaches it
+    // (#12775). `viaOverride` is the arm taken: the override admitted
+    // someone who is not the submitter, so it is never `true` on `returned`.
     await this.decisionAdmissions.admit(raw, {
       decision: 'recall', actorId: recordedActor(context),
       viaOverride: overrideAdmits && !actsAsSubmitter(raw, actorId), comment: input.comment,

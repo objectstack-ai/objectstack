@@ -898,3 +898,88 @@ named below moved between the two.
 - The flow lint: `packages/lint/src/lint-flow-patterns.ts#lintFlowPatterns`.
 - The author's remedy today, as the automation skill teaches it:
   `skills/objectstack-automation/references/state-machines-and-approvals.md`.
+
+## Addendum (2026-12-20, #42172) — the decision-admission seam: the owning flow's service judges a decision, and a recall, before it is recorded
+
+Written for [#42172](https://github.com/objectstack-ai/objectstack/issues/42172), the addendum
+ruling record [`7447207335`](https://github.com/objectstack-ai/objectstack/issues/39145#issuecomment-7447207335)
+(#39145, letter A, 2026-12-05) owes beside its framework PR. It describes code already on `main`:
+the seam from PR [#39143](https://github.com/objectstack-ai/objectstack/pull/39143) (merge
+`08255e06`, ruling record
+[`7344644972`](https://github.com/objectstack-ai/objectstack/issues/39126#issuecomment-7344644972),
+#39126, option A, 2026-12-02) and its widening to the recall door by PR
+[#42169](https://github.com/objectstack-ai/objectstack/pull/42169) (merge `be766418`). It
+decides nothing new and changes no rule above. Like the #3801 addendum it records a seam on the
+approval trust boundary: there the question was who may *continue* a parked approval; here it is
+who, besides the approvals service's own rules, may *refuse* an ending before it is written.
+
+**The gap it closes.** The approvals service records a decision (the `sys_approval_action` row,
+the request's terminal status, the approver index, the status mirror) and only then resumes the
+owning flow. A rule the owning flow enforces in a node after the approval therefore met a decision
+already recorded: it could only fail the resume (`500 RESUME_FAILED`), which left the request
+reading decided and told the submitter nothing. The first such owner was the cloud marketplace
+review, whose `marketplace.finalize` refused an administrator's override approval after the record.
+
+**The seam.** A service that owns a flow's approval steps registers a check for that flow:
+`IApprovalService.registerDecisionAdmission({ flow, check })` (the contract is
+`ApprovalDecisionAdmission` in `@objectstack/spec/contracts`). Its rules, as built:
+
+- **Keyed by flow name, one owner per flow.** Every request an approval node of that flow opened
+  is asked; the check narrows by `packageId` / `nodeId` itself. A second registration for a flow
+  already held throws and replaces nothing. A flow with no registration is asked nothing, and its
+  doors behave as before the seam.
+- **What it is asked.** One decision, as the verb it records (`ApprovalDecisionVerb`): `approve`,
+  `reject`, `revise` (an ADR-0044 send-back), and `recall`. A send-back past the step's revision
+  budget records a `reject` and resumes the reject edge, so it is asked as `reject`, never as
+  `revise`. Every fact in the input is read off the stored request and the decider's resolved
+  context, never off the caller's claim; `viaOverride` reports the arm the decision took (the
+  #3424 administrator override), not the decider's standing.
+- **Where it is asked.** In `decideNode`, `sendBack` and `recall`, after each door's own refusals
+  and before its first write. Every route that decides goes through one of them: the REST routes,
+  the action door, the action link and the SLA sweep's auto-decision, for a slot holder and the
+  override alike.
+- **Refusal.** The check answers a refusal (`userMessage`, optional English `message`): the door
+  answers `403 FORBIDDEN` with that `userMessage`, nothing is recorded, the request stays as it
+  was (pending, or `returned` for a recall from the revise window), its approvers and the approver
+  index are unchanged, the run stays parked and no one is notified. Only `undefined` / `null`
+  admits; any other answer refuses. A check that throws fails closed: its throw reaches the caller
+  as thrown and nothing is recorded.
+- **Optional, and its absence is loud.** `registerDecisionAdmission` is an optional member of
+  `IApprovalService`, so a service whose rule must hold probes for it and refuses to start its
+  flow without it, rather than assuming the check ran.
+
+**A recall is asked too** (ruling record `7447207335`, letter A). A withdrawal ends the step as
+surely as a rejection does, so the service that owns the flow decides whether it may be withdrawn,
+and by whom. Every recall the door admits is asked as the verb `recall`, after recall's own
+refusals and before its audit row, for every caller the door admits: on a `pending` request the
+submitter, a system context and the administrator override alike; on a `returned` request (a
+recall from the ADR-0044 revise window) the submitter alone, because neither the override nor the
+system arm reaches `returned` (#12775). A refused recall writes nothing, so no value the
+2026-12-11 amendment puts back on a recall is written either. A check written for the other verbs reads `decision` and admits a `recall` it
+does not mean to judge; a verb-blind check judges recalls by the same rule.
+
+**Not every ending of an open request is asked.** The seam is asked only at the doors a caller
+uses: approve, reject, send-back and recall. The platform's own endings call no door and ask no
+check. Among them: deleting the record cancels its pending requests (audit kind `cancel`) and
+cancels their run; a request whose run is already over is abandoned as `recalled`, with an audit
+row of kind `recall` and no actor; and an approval's first request is voided as `cancelled` when
+the app's own rule or hook refuses its opening, failing the run at that step. None of them runs an
+owning node, so none can leave a request recorded and then refused by its flow. An owner who must
+also govern those endings cannot do it through this seam.
+
+**Where the code is.**
+
+- The contract: `packages/spec/src/contracts/approval-service.ts#ApprovalDecisionAdmission`,
+  `#ApprovalDecisionAdmissionInput`, `#ApprovalDecisionRefusal`, `#ApprovalDecisionVerb` (its ⛔
+  paragraph names the endings that are not asked), and
+  `#IApprovalService.registerDecisionAdmission` / `#IApprovalService.recall`.
+- The registry and the refusal:
+  `packages/plugins/plugin-approvals/src/decision-admission.ts#DecisionAdmissions`,
+  `packages/plugins/plugin-approvals/src/decision-admission.ts#decisionAdmissionRefusal`.
+- The three call sites:
+  `packages/plugins/plugin-approvals/src/approval-service.ts#decideNode`,
+  `packages/plugins/plugin-approvals/src/approval-service.ts#sendBack`,
+  `packages/plugins/plugin-approvals/src/approval-service.ts#recall`.
+- The pins: `packages/plugins/plugin-approvals/src/decision-admission.test.ts`, including the
+  control case (no admission: the owning node can only refuse after the record), the send-back
+  past its budget asked as `reject`, and a recall asked as `recall` whoever recalls.
