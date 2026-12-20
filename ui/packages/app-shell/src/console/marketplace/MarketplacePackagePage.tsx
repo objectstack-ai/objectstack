@@ -789,7 +789,11 @@ function MarketplacePackagePageBody() {
    * envelope's own message. The install-mode refusals
    * (`INSTALL_MODE_NOT_PERMITTED`, `UNMANAGED_INSTALL_WALLED_POSTURE`,
    * `RESOURCE_CONFLICT`) take no branch: each message names its own remedy,
-   * and the page has nothing to add to it.
+   * and the page has nothing to add to it. Nor does a `MANIFEST_CONFLICT`
+   * carrying `details.heldElsewhere` (#42395): a package another install,
+   * local code or an unrecorded install holds, each named in the message with
+   * its own remedy. The local-code tip is for the refusal without it, the
+   * artifact's own id defined by this runtime's code.
    */
   const installRefusalText = (e: unknown): string => {
     // ADR-0141 D2 — an unsatisfied declared dependency, drawn from the
@@ -798,7 +802,11 @@ function MarketplacePackagePageBody() {
     const dependencyMissing = dependencyMissingText(e);
     if (dependencyMissing) return dependencyMissing;
     const msg = (e as { message?: string } | null | undefined)?.message ?? String(e);
-    if (errorCodeIs(e, 'MANIFEST_CONFLICT')) return t('marketplace.install.localManifestConflict', { message: msg });
+    if (errorCodeIs(e, 'MANIFEST_CONFLICT')) {
+      const heldElsewhere = (e as { details?: { heldElsewhere?: unknown } } | null | undefined)?.details?.heldElsewhere;
+      if (Array.isArray(heldElsewhere) && heldElsewhere.length > 0) return msg;
+      return t('marketplace.install.localManifestConflict', { message: msg });
+    }
     if (errorCodeIs(e, 'UNAUTHENTICATED')) return t('marketplace.install.localUnauthorized');
     if (errorCodeIs(e, 'MARKETPLACE_UNAVAILABLE')) return t('marketplace.install.localMarketplaceUnavailable');
     return msg;

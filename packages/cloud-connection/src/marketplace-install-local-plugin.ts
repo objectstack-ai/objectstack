@@ -1510,6 +1510,46 @@ function installedUnitPackageIds(manifestId: string, entryManifest: unknown): st
     return ids.includes(manifestId) ? ids : [...ids, manifestId];
 }
 
+/** The `packages[]` member ids a stored ledger manifest carries, as the ledger wrote them. */
+function memberIdsOfManifest(manifest: unknown): string[] {
+    const list = (manifest as { packages?: unknown } | null | undefined)?.packages;
+    return (Array.isArray(list) ? list : [])
+        .map((m: any) => m?.manifest?.id)
+        .filter((id: unknown): id is string => typeof id === 'string');
+}
+
+/**
+ * [M3, S5, N21] One package an artifact delivers that another install unit
+ * holds (`409 MANIFEST_CONFLICT`, `details.heldElsewhere[]`). `kind` says which
+ * holder, as a fact a reader can branch on; `heldBy` is the same holder in the
+ * message's words.
+ *
+ *   'install'     — another ledger entry, as its own id or a member of its
+ *                   artifact (`install` is that entry's manifest id)
+ *   'local-code'  — this runtime's own configuration
+ *   'unrecorded'  — registered by an install whose ledger entry is gone
+ *   'unreadable'  — a ledger file named after the package that cannot be read
+ *                   (`file` is its basename)
+ */
+export interface HeldElsewhere {
+    package: string;
+    kind: 'install' | 'local-code' | 'unrecorded' | 'unreadable';
+    install?: string;
+    file?: string;
+    heldBy: string;
+}
+
+/** The remedy sentence for each holder kind a refusal names, once per kind, in a fixed order. */
+function heldElsewhereRemedies(held: readonly HeldElsewhere[]): string {
+    const kinds = new Set(held.map((h) => h.kind));
+    const out: string[] = [];
+    if (kinds.has('install')) out.push('Install it through the install that holds it, or uninstall that one first.');
+    if (kinds.has('local-code')) out.push("Remove it from this runtime's configuration first.");
+    if (kinds.has('unrecorded')) out.push('Restart this runtime, which registers only what its install records hold, then install again.');
+    if (kinds.has('unreadable')) out.push('Repair or remove the unreadable install record file first.');
+    return out.join(' ');
+}
+
 /**
  * What {@link planUnitWithdrawal} reads off the registry's uninstall refusal
  * (`PackageUninstallExtendedError`, `RESOURCE_CONFLICT` / 409) of one member:
@@ -2218,6 +2258,18 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      */
     private readonly bootUserCodeIds = new Set<string>();
     /**
+     * [S5, contract review 7896477984] Which artifact registered each package
+     * id in THIS process: the install door and the rehydrate record every id
+     * a successful register delivered (the artifact's own and each
+     * `packages[]` member's). {@link packagesHeldElsewhere} reads it to tell a
+     * registered package with no ledger entry that this same artifact left
+     * behind (a ledger write that failed after the register, a member an
+     * upgrade dropped, a partial uninstall) from one another install left: the
+     * first is the artifact's own unit, the second is held elsewhere. In
+     * memory only: a restart registers nothing the ledger does not record.
+     */
+    private readonly registeredBy = new Map<string, string>();
+    /**
      * [#21822, #31566] What this boot's `kernel:ready` rehydrate refused to
      * load — under ADR-0087 D1's handshake, or because the engine refused its
      * register — keyed by manifest id: the refused entry's `installedAt` and
@@ -2500,6 +2552,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 // written before that rule included.
                 try {
                     await manifestService!.register(asMarketplaceRegistration(converted), { source: 'marketplace' });
+                    this.noteRegisteredBy(entry.manifestId, converted);
                 } catch (err: unknown) {
                     // [#31566] A register the engine REFUSED (a declared 4xx,
                     // {@link isDeclaredRegisterRefusal}) is a ledger entry an
@@ -4031,8 +4084,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     code: 'MANIFEST_CONFLICT',
                     message: `Package '${manifestId}' cannot be installed: it delivers `
                         + heldElsewhere.map((h) => `'${h.package}', which ${h.heldBy} holds`).join('; ')
-                        + '. A package is held by one install at a time. Install it through the install that holds it, '
-                        + 'or uninstall that one first. Nothing was installed or written.',
+                        + `. A package is held by one install at a time. ${heldElsewhereRemedies(heldElsewhere)} `
+                        + 'Nothing was installed or written.',
                     details: { manifestId, heldElsewhere },
                 },
             }, 409);
@@ -4371,6 +4424,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             // member of a `packages[]` bundle too, whatever its entry states
             // ([#28534], {@link asMarketplaceRegistration}).
             await manifestService.register(asMarketplaceRegistration(converted), { source: 'marketplace' });
+            this.noteRegisteredBy(manifestId, converted);
         } catch (err: any) {
             const registerError = String(err?.message ?? err);
             // For offline file imports we treat a register failure as a hard
@@ -7382,25 +7436,49 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         ctx: PluginContext,
         manifestId: string,
         converted: unknown,
-    ): Array<{ package: string; heldBy: string }> => {
+    ): HeldElsewhere[] => {
         let members: Array<Record<string, unknown>>;
         try { members = stackPackageBodies(converted); } catch { return []; }
         const delivered = [...new Set([manifestId, ...members.map((m) => m.id).filter((id): id is string => typeof id === 'string' && id !== '')])];
-        const memberIdsOf = (manifest: any): string[] => (Array.isArray(manifest?.packages) ? manifest.packages : [])
-            .map((m: any) => m?.manifest?.id).filter((id: unknown): id is string => typeof id === 'string');
         const own = this.ledger.read(manifestId).entry;
-        const ownUnit = new Set<string>(own ? [manifestId, ...memberIdsOf(own.manifest)] : [manifestId]);
-        const others = this.ledger.list().entries.filter((e) => e?.manifestId !== manifestId);
-        const held: Array<{ package: string; heldBy: string }> = [];
+        const ownUnit = new Set<string>(own ? [manifestId, ...memberIdsOfManifest(own.manifest)] : [manifestId]);
+        const listing = this.ledger.list();
+        const others = listing.entries.filter((e) => e.manifestId !== manifestId);
+        // [N17] A ledger file that cannot be read is an install this door
+        // cannot see into: the package its file is named after is held by it.
+        const unreadable = new Set(listing.skipped.map((s) => s.file));
+        const held: HeldElsewhere[] = [];
         for (const id of delivered) {
-            const carrier = others.find((e) => e.manifestId === id || memberIdsOf(e.manifest).includes(id));
-            if (carrier) { held.push({ package: id, heldBy: `the install of '${carrier.manifestId}'` }); continue; }
+            const carrier = others.find((e) => e.manifestId === id || memberIdsOfManifest(e.manifest).includes(id));
+            if (carrier) {
+                held.push({ package: id, kind: 'install', install: carrier.manifestId, heldBy: `the install of '${carrier.manifestId}'` });
+                continue;
+            }
             if (ownUnit.has(id)) continue;
+            const file = this.ledger.fileNameOf(id);
+            if (unreadable.has(file)) {
+                held.push({ package: id, kind: 'unreadable', file, heldBy: `an install whose record file '${file}' cannot be read` });
+                continue;
+            }
             const known = this.findConflict(ctx, id);
-            if (known === 'user-code') held.push({ package: id, heldBy: "this runtime's local code" });
-            else if (known === 'marketplace') held.push({ package: id, heldBy: 'an earlier install whose record this runtime no longer holds' });
+            if (known === 'user-code') {
+                held.push({ package: id, kind: 'local-code', heldBy: "this runtime's local code" });
+            } else if (known === 'marketplace' && this.registeredBy.get(id) !== manifestId) {
+                // [S5] Registered with no ledger entry: this artifact's own
+                // leftover (it registered the id in this process) is its unit,
+                // anything else is an install whose record is gone.
+                held.push({ package: id, kind: 'unrecorded', heldBy: 'an earlier install whose record this runtime no longer holds' });
+            }
         }
         return held;
+    };
+
+    /** [S5] Records every package id a successful register of `manifestId`'s artifact delivered. */
+    private noteRegisteredBy = (manifestId: string, converted: unknown): void => {
+        this.registeredBy.set(manifestId, manifestId);
+        let members: Array<Record<string, unknown>>;
+        try { members = stackPackageBodies(converted); } catch { return; }
+        for (const m of members) if (typeof m.id === 'string' && m.id !== '') this.registeredBy.set(m.id, manifestId);
     };
 
     /**

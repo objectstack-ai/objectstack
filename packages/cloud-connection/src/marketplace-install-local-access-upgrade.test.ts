@@ -32,7 +32,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 // [#21321] An install binds the package's handlers through
@@ -210,7 +210,7 @@ type Caller = 'administrator' | 'operator' | 'tenant-administrator';
  */
 async function mountWithV1(
     state: AccessState,
-    options: { posture?: 'single' | 'isolated' | 'group'; caller?: Caller; withCheck?: boolean; installed?: Row } = {},
+    options: { posture?: 'single' | 'isolated' | 'group'; caller?: Caller; withCheck?: boolean; installed?: Row; registered?: Row[] } = {},
 ) {
     const installed = options.installed ?? vendorBody('1.0.0', V1);
     const { check } = accessCheck(state, installed);
@@ -220,7 +220,12 @@ async function mountWithV1(
     const services: Record<string, any> = {
         manifest: { register },
         auth: installerAuthService(INSTALLER),
-        objectql: withInstallerGrants({ syncSchemas: vi.fn(async () => undefined) }, INSTALLER),
+        objectql: withInstallerGrants({
+            syncSchemas: vi.fn(async () => undefined),
+            // [M3/S5] The registry's packages, as the door's holder reads see them: the ones listed at `kernel:ready`
+            // are this runtime's local code, one pushed after it a registered package no ledger entry records.
+            ...(options.registered ? { registry: { getAllPackages: () => options.registered } } : {}),
+        }, INSTALLER),
         ...(options.withCheck === false ? {} : { [ACCESS_UPGRADE_CHECK_SERVICE]: { check } }),
     };
     const hooks = new Map<string, any>();
@@ -787,7 +792,7 @@ describe('[ADR-0168 D2] install-local reads every member\'s pair of a multi-pack
         expect(res.payload.error.message).toBe(`Package '${SUITE}' cannot be installed: it delivers '${MEMBER}', which the install of `
             + `'${MEMBER}' holds. A package is held by one install at a time. Install it through the install that holds it, `
             + 'or uninstall that one first. Nothing was installed or written.');
-        expect(res.payload.error.details).toEqual({ manifestId: SUITE, heldElsewhere: [{ package: MEMBER, heldBy: `the install of '${MEMBER}'` }] });
+        expect(res.payload.error.details).toEqual({ manifestId: SUITE, heldElsewhere: [{ package: MEMBER, kind: 'install', install: MEMBER, heldBy: `the install of '${MEMBER}'` }] });
         expect(check).not.toHaveBeenCalled();
         expect(register).not.toHaveBeenCalled();
         expect(new LocalManifestSource(dir).read(SUITE).entry).toBeNull();
@@ -799,7 +804,7 @@ describe('[ADR-0168 D2] install-local reads every member\'s pair of a multi-pack
         const res = await install(makeC({ manifest: memberBody('2.0.0', 'private') }));
         expect(res.status).toBe(409);
         expect(res.payload.error.code).toBe('MANIFEST_CONFLICT');
-        expect(res.payload.error.details.heldElsewhere).toEqual([{ package: MEMBER, heldBy: `the install of '${VENDOR}'` }]);
+        expect(res.payload.error.details.heldElsewhere).toEqual([{ package: MEMBER, kind: 'install', install: VENDOR, heldBy: `the install of '${VENDOR}'` }]);
         expect(register).not.toHaveBeenCalled();
         expect(new LocalManifestSource(dir).read(MEMBER).entry).toBeNull();
     });
@@ -810,6 +815,78 @@ describe('[ADR-0168 D2] install-local reads every member\'s pair of a multi-pack
         const res = await install(makeC({ manifest: suite(other) }));
         expect(res.status, JSON.stringify(res.payload).slice(0, 800)).toBe(200);
         expect(register).toHaveBeenCalledTimes(1);
+    });
+
+    // [N16, contract review 7896477984] Every holder kind has its own pin and its own remedy.
+    const tail = 'Nothing was installed or written.';
+    const lone = (id: string): Row => ({ ...memberBody('1.0.0', 'public_read'), id, namespace: id.split('.').pop(), objects: [], permissions: [], positions: [] });
+
+    it('[N16] a refused artifact is refused the same under dryRun: true, and nothing is written', async () => {
+        const { install, register, check } = await mountWithV1({ ledger: [], customerSets: [], memberPair }, { installed: memberBody('1.0.0', 'public_read') });
+        const res = await install(makeC({ manifest: suite(memberBody('2.0.0', 'private')), dryRun: true }));
+        expect(res.status).toBe(409);
+        expect(res.payload.error.code).toBe('MANIFEST_CONFLICT');
+        expect(res.payload.error.details.heldElsewhere.map((h: Row) => h.kind)).toEqual(['install']);
+        expect(check).not.toHaveBeenCalled();
+        expect(register).not.toHaveBeenCalled();
+        expect(new LocalManifestSource(dir).read(SUITE).entry).toBeNull();
+    });
+
+    it('[N16] a package this runtime\'s local code holds is refused naming local code, with its own remedy', async () => {
+        const LOCAL = 'com.acme.local';
+        const { install, register } = await mountWithV1({ ledger: [], customerSets: [] }, { registered: [{ manifest: { id: LOCAL } }] });
+        const res = await install(makeC({ manifest: suite(lone(LOCAL)) }));
+        expect(res.status).toBe(409);
+        expect(res.payload.error.details.heldElsewhere).toEqual([{ package: LOCAL, kind: 'local-code', heldBy: "this runtime's local code" }]);
+        expect(res.payload.error.message).toBe(`Package '${SUITE}' cannot be installed: it delivers '${LOCAL}', which this runtime's local code `
+            + `holds. A package is held by one install at a time. Remove it from this runtime's configuration first. ${tail}`);
+        expect(register).not.toHaveBeenCalled();
+    });
+
+    it('[N16] a registered package no install record accounts for is refused as unrecorded, with the restart remedy', async () => {
+        const ORPHAN = 'com.acme.orphan';
+        const registered: Row[] = [];
+        const { install, register } = await mountWithV1({ ledger: [], customerSets: [] }, { registered });
+        registered.push({ manifest: { id: ORPHAN } });
+        const res = await install(makeC({ manifest: suite(lone(ORPHAN)) }));
+        expect(res.status).toBe(409);
+        expect(res.payload.error.details.heldElsewhere).toEqual([{ package: ORPHAN, kind: 'unrecorded', heldBy: 'an earlier install whose record this runtime no longer holds' }]);
+        expect(res.payload.error.message.endsWith('Restart this runtime, which registers only what its install records hold, then install again. '
+            + tail)).toBe(true);
+        expect(register).not.toHaveBeenCalled();
+    });
+
+    it('[S5] the same artifact\'s own leftover (registered by it, its record lost) is its own unit and re-installs; another artifact is still refused', async () => {
+        const PART = 'com.acme.part';
+        const registered: Row[] = [];
+        const { install, register } = await mountWithV1({ ledger: [], customerSets: [] }, { registered });
+        const first = await install(makeC({ manifest: suite(lone(PART)) }));
+        expect(first.status, JSON.stringify(first.payload).slice(0, 800)).toBe(200);
+        registered.push({ manifest: { id: SUITE } }, { manifest: { id: PART } });
+        const ledger = new LocalManifestSource(dir);
+        unlinkSync(join(ledger.dir, ledger.fileNameOf(SUITE)));
+        register.mockClear();
+        const again = await install(makeC({ manifest: suite(lone(PART)) }));
+        expect(again.status, JSON.stringify(again.payload).slice(0, 800)).toBe(200);
+        expect(register).toHaveBeenCalledTimes(1);
+        // CONTROL: the leftover is not another artifact's to take.
+        const other = { id: 'com.acme.other', namespace: 'other', version: '1.0.0', type: 'app', name: 'Other', packages: [{ manifest: lone(PART) }] };
+        unlinkSync(join(ledger.dir, ledger.fileNameOf(SUITE)));
+        const refused = await install(makeC({ manifest: other }));
+        expect(refused.status).toBe(409);
+        expect(refused.payload.error.details.heldElsewhere.map((h: Row) => [h.package, h.kind])).toEqual([[PART, 'unrecorded']]);
+    });
+
+    it('[N17] a package whose install record file cannot be read is refused naming that file', async () => {
+        const { install, register } = await mountWithV1({ ledger: [], customerSets: [] });
+        const ledger = new LocalManifestSource(dir);
+        const file = ledger.fileNameOf(MEMBER);
+        writeFileSync(join(ledger.dir, file), '{ not json');
+        const res = await install(makeC({ manifest: suite(memberBody('1.0.0', 'public_read')) }));
+        expect(res.status).toBe(409);
+        expect(res.payload.error.details.heldElsewhere).toEqual([{ package: MEMBER, kind: 'unreadable', file, heldBy: `an install whose record file '${file}' cannot be read` }]);
+        expect(res.payload.error.message.endsWith(`Repair or remove the unreadable install record file first. ${tail}`)).toBe(true);
+        expect(register).not.toHaveBeenCalled();
     });
 
     it('S32: a set the upgrade adds to a member\'s adjusted position is recorded under that member, and its record answers', async () => {

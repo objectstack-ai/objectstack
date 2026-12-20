@@ -91,6 +91,12 @@ They are not exclusive, and the combination is well-defined:
   `manifest.id` is already registered by the runtime's own boot is rejected with
   `409 MANIFEST_CONFLICT` ("already defined by this runtime's local code") rather
   than overwriting it. Uninstall or unpin first; do not expect last-write-wins.
+- **A package belongs to one install at a time.** An install that delivers a
+  package (as its own id or a `packages[]` member) that another install, the
+  runtime's local code or an unrecorded install already holds is refused with
+  the same `409 MANIFEST_CONFLICT`, before anything is written.
+  `details.heldElsewhere` names each package, its holder (`kind`) and the
+  install that holds it, and the message gives the remedy for each.
 - **A collision is the second refusal, not the first.** Before it looks for a
   collision, the install parses `manifest.id` exactly as the package manifest
   declares it: reverse-domain notation, lowercase dot-separated segments
