@@ -181,6 +181,8 @@ describe('[#22877] PRESERVATION — the request each protocol door receives', ()
         expect(protocol.getMetaItem).toHaveBeenCalledTimes(1);
         expect(protocol.getMetaItem.mock.calls[0][0]).toEqual({
             type: 'email_template', name: 'acme.welcome', packageId: 'com.acme.mail', member: 'zh-CN',
+            // [#42072] Server-stated off the caller's context, never read from the wire.
+            userTextLocales: [],
         });
     });
 

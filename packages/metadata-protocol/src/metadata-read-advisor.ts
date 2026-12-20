@@ -17,6 +17,13 @@
  *  - the layered read (`getMetaItemLayered`): {@link withLayeredReadAdvisories},
  *    judged on `effective`.
  *
+ * Both hand the advisor the request's `userTextLocales` when the reader
+ * states them (the REST door and the runtime dispatcher do, on the active,
+ * draft and layered reads alike; the cached REST read through
+ * `getMetaItemCached`, which delegates to `getMetaItem`). The advisories sit
+ * outside the compiled-answer cache and inside the item the cached read
+ * hashes, so a body composed in another language answers another validator.
+ *
  * The execution face and the list read never reach here, and no save,
  * publish or MCP draft-door verdict reads an advisory: it is never a gate. A
  * publish whose own reads ask an advisor answers what it answers without one;
@@ -250,12 +257,18 @@ export async function withServedItemReadAdvisories<T>(
  */
 export async function withLayeredReadAdvisories(
     registry: Map<string, unknown> | undefined,
-    request: { type: string; name: string },
+    request: { type: string; name: string; userTextLocales?: readonly string[] },
     effective: unknown,
     packageId: string | null,
     diagnostics: MetadataDiagnostics | undefined,
 ): Promise<MetadataDiagnostics | undefined> {
     if (!isRec(effective)) return diagnostics;
-    const advisories = await askReadAdvisor(registry, { type: request.type, name: request.name, body: effective, packageId });
+    const advisories = await askReadAdvisor(registry, {
+        type: request.type,
+        name: request.name,
+        body: effective,
+        packageId,
+        ...(request.userTextLocales !== undefined ? { userTextLocales: request.userTextLocales } : {}),
+    });
     return withReadAdvisories(diagnostics, advisories);
 }
