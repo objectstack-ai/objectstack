@@ -524,9 +524,16 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
   // is not a body table (`related-list-group-not-body`), on the same children;
   // a write of the child that turns a placed body table into a side card is
   // refused too, the finding being new on the stored parent. Same census: 0.
+  // `object_extension` too: an extension's placing groups (`fieldGroups`,
+  // `place[].group`, the `.custom` arrangement Studio's layout editor writes)
+  // are judged with the extended object as parent. The written entry is the
+  // sole member of the snapshot's `objectExtensions` (its own stack key), and
+  // the children resolve against `objects`, which every snapshot carries, so
+  // no context collection is added; a finding on the written entry is never
+  // cancelled by the baseline, which carries no entry.
   {
     name: 'validateRelatedListRefs',
-    runtimeTypes: ['flow', 'object'],
+    runtimeTypes: ['flow', 'object', 'object_extension'],
     run: (stack, ctx) =>
       validateRelatedListRefs(
         stack,

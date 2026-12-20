@@ -96,7 +96,9 @@
  *    dotted one keeps the path resolution above (ruling 7732150933, Q4/Q5).
  *  - An object extension's groups are judged the same way, with the extended
  *    object as the parent: its `fieldGroups` and each `place[].group`, at the
- *    top level and in each package body.
+ *    top level or, with `packages[]`, in each package body (each group once).
+ *    The group's `relatedList` name is judged too (`related-list-ref-unknown`,
+ *    the object's verdict, on the same children).
  *
  * ## The built-in tabs and an entry's own columns (#35897, #35899)
  *
@@ -383,6 +385,34 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
     return own.length > 0 ? own : pointers.filter((r) => r.child === entry);
   };
 
+  /**
+   * An entry naming no inbound relationship of `parentName`: refused when its
+   * child's fields are known, or the stack is the whole collection (see the
+   * header). `owner` opens the sentence (`Object 'x'`, the one `defineStack`
+   * writes, or `Object extension of 'x'`).
+   */
+  const judgeName = (
+    parentName: string, owner: string, entry: unknown, subject: string, where: string, path: string,
+  ): void => {
+    if (typeof entry !== 'string' || entry.length === 0) return;
+    const child = entry.includes('.') ? entry.slice(0, entry.indexOf('.')) : entry;
+    if (namedByFor(parentName, entry).length > 0) return;
+    if (!fieldsByObject.has(child) && !options?.wholeCollection) return;
+    findings.push({
+      severity: 'error',
+      rule: RELATED_LIST_REF_UNKNOWN,
+      where,
+      path,
+      // For an object, the sentence `defineStack` writes for the same entry, word for word.
+      message:
+        `${owner} ${subject} '${entry}' matches no inbound relationship of '${parentName}' ` +
+        `(a lookup / master_detail field of a child object whose reference is '${parentName}', ` +
+        `or a child's record pointer, a text field declaring referenceVia); ` +
+        `${spell(relationshipsOf(parentName))}. Name the child object, or object.field when that child has more than one.`,
+      hint: HINT,
+    });
+  };
+
   // Walk the raw collection so reported positions count what the author wrote.
   const raw = stack.objects;
   const entries: Array<[string, unknown]> = Array.isArray(raw)
@@ -394,27 +424,9 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
   for (const [objPath, obj] of entries) {
     if (!isRec(obj) || typeof obj.name !== 'string' || obj.name.length === 0) continue;
     const parentName = obj.name;
-    const relationships = relationshipsOf(parentName);
     const namedBy = (entry: string): NamedInboundRelationship[] => namedByFor(parentName, entry);
-    const judge = (entry: unknown, subject: string, key: string, path: string): void => {
-      if (typeof entry !== 'string' || entry.length === 0) return;
-      const child = entry.includes('.') ? entry.slice(0, entry.indexOf('.')) : entry;
-      if (namedBy(entry).length > 0) return;
-      if (!fieldsByObject.has(child) && !options?.wholeCollection) return;
-      findings.push({
-        severity: 'error',
-        rule: RELATED_LIST_REF_UNKNOWN,
-        where: `object "${parentName}" › ${key}`,
-        path,
-        // The sentence `defineStack` writes for the same entry, word for word.
-        message:
-          `Object '${parentName}' ${subject} '${entry}' matches no inbound relationship of '${parentName}' ` +
-          `(a lookup / master_detail field of a child object whose reference is '${parentName}', ` +
-          `or a child's record pointer, a text field declaring referenceVia); ` +
-          `${spell(relationships)}. Name the child object, or object.field when that child has more than one.`,
-        hint: HINT,
-      });
-    };
+    const judge = (entry: unknown, subject: string, key: string, path: string): void =>
+      judgeName(parentName, `Object '${parentName}'`, entry, subject, `object "${parentName}" › ${key}`, path);
 
     if (Array.isArray(obj.relatedLists)) {
       obj.relatedLists.forEach((entry, i) => {
@@ -489,17 +501,20 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
   // `relatedLists` entry does, and they are judged the same way, against the
   // child the placement names (its package's own, so in view where the
   // extension is authored). Its placing groups (`fieldGroups`, `place[].group`)
-  // are judged as an object's are, the extended object as the parent. The top
-  // level and each package body.
-  const extensionBodies: Array<[string, unknown]> = [
-    ['', stack.objectExtensions],
-    ...(Array.isArray(stack.packages)
-      ? stack.packages.map((entry, i): [string, unknown] => [
-        `packages[${i}].manifest.`,
-        isRec(entry) && isRec(entry.manifest) ? entry.manifest.objectExtensions : undefined,
-      ])
-      : []),
-  ];
+  // are judged as an object's are, the extended object as the parent: the
+  // group's `relatedList` name (`related-list-ref-unknown`) and the child field
+  // names it writes (`related-list-column-unknown`).
+  //
+  // Read as `objectExtensionsByTarget` reads them: with `packages[]`, each
+  // package body; without it, the top level. An artifact's top level repeats
+  // its bodies' collections (the union stack `os build` judges folds them
+  // back), so reading both reported each extension finding twice.
+  const extensionBodies: Array<[string, unknown]> = Array.isArray(stack.packages)
+    ? stack.packages.map((entry, i): [string, unknown] => [
+      `packages[${i}].manifest.`,
+      isRec(entry) && isRec(entry.manifest) ? entry.manifest.objectExtensions : undefined,
+    ])
+    : [['', stack.objectExtensions]];
   for (const [at, extensions] of extensionBodies) {
     if (!Array.isArray(extensions)) continue;
     extensions.forEach((ext, j) => {
@@ -509,10 +524,10 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
       // A placing group the extension adds, judged with the extended object as its parent.
       const judgeExtensionGroup = (group: unknown, position: string, key: string): void => {
         if (!isRec(group) || typeof group.relatedList !== 'string' || group.relatedList.length === 0) return;
-        judgeGroupNames(
-          group, owner, position, namedByFor(target, group.relatedList),
-          `object extension of "${target}" › ${key}`, `${at}objectExtensions[${j}].${position}`,
-        );
+        const where = `object extension of "${target}" › ${key}`;
+        const path = `${at}objectExtensions[${j}].${position}`;
+        judgeName(target, owner, group.relatedList, `${position}.relatedList`, where, `${path}.relatedList`);
+        judgeGroupNames(group, owner, position, namedByFor(target, group.relatedList), where, path);
       };
       if (Array.isArray(ext.fieldGroups)) {
         ext.fieldGroups.forEach((group, i) => judgeExtensionGroup(group, `fieldGroups[${i}]`, 'fieldGroups'));
