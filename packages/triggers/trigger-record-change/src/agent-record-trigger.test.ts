@@ -20,7 +20,9 @@
  * source }` envelope binds and fires; and the plugin binds nothing, saying so
  * once, where no dispatcher is registered, re-reads the agents on
  * `metadata:reloaded`, and binds nothing from a re-read that lands after it
- * was destroyed.
+ * was destroyed. Two packages' agents of one name are bound side by side and
+ * each asks its own package's switch (ADR-0150 D4): one package's switched
+ * off never stops the other's.
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -33,7 +35,7 @@ import {
   type AgentRunRefusal,
   type IAgentRunDispatcher,
 } from '@objectstack/spec/contracts';
-import { continueAgentChain } from '@objectstack/core';
+import { agentSwitchedOff, continueAgentChain } from '@objectstack/core';
 import { AgentRecordTrigger, agentChainBoundOf, agentTriggerBindingOf, changedBeyondWriteBack, type AgentTriggerDataEngine } from './agent-record-trigger.js';
 import { RecordChangeTrigger } from './record-change-trigger.js';
 import { RecordChangeTriggerPlugin } from './plugin.js';
@@ -766,5 +768,64 @@ describe('[ADR-0165 D6, "What follows"] two agents that watch each other stop at
     await settleAll(rr);
     expect(rr.sent).toHaveLength(2 * AGENT_CHAIN_MAX_RUNS);
     expect(rr.refused.map((x) => x.bound)).toEqual(['chain_cap', 'chain_cap']);
+  });
+});
+
+describe('[ADR-0150 D4] a name two packages hold: each holder asks its own switch', () => {
+  const PKG_A = 'com.acme.alpha';
+  const PKG_B = 'com.acme.beta';
+  /** One agent name, shipped by two packages: the published bodies carry the registry's holder tag. */
+  const holderOf = (packageId: string) => ({
+    name: 'ticket_summary',
+    writeBack: { object: 'ticket', field: 'summary' },
+    trigger: { on: 'create' },
+    _packageId: packageId,
+  });
+  const offLog = (r: Awaited<ReturnType<typeof rig>>, packageId: string) =>
+    r.logger.debug.mock.calls.some((c) => String(c[0]).includes(`of package '${packageId}' is switched off`));
+
+  it("package A's agent switched off, package B's of the same name on: B's trigger hands over, A's does not", async () => {
+    const r = await rig({ activation: true, agents: [holderOf(PKG_A), holderOf(PKG_B)] });
+    expect(r.trigger.boundAgents(), 'both holders are bound').toEqual(['ticket_summary', 'ticket_summary']);
+    await r.engine.insert(
+      'sys_metadata_activation',
+      { id: 'act_a', metadata_type: 'agent', name: 'ticket_summary', package_id: PKG_A, active: false },
+      { context: { isSystem: true } } as any,
+    );
+    // The state the pin stands on: asked by the name alone, the switch reads off.
+    expect(await agentSwitchedOff(r.engine, 'ticket_summary')).toBe(true);
+    await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: r.ctx } as any);
+    await settle();
+    expect(r.sent).toEqual([{ agent: 'ticket_summary', object: 'ticket', recordId: 't1', event: 'create', organizationId: 'org_1' }]);
+    expect(offLog(r, PKG_A), "A's trigger read A's switch off").toBe(true);
+    expect(offLog(r, PKG_B), "B's trigger never read A's switch as its own").toBe(false);
+  });
+
+  it("the other way round: B's switched off, A's on, and A's trigger is the one that hands over", async () => {
+    const r = await rig({ activation: true, agents: [holderOf(PKG_A), holderOf(PKG_B)] });
+    await r.engine.insert(
+      'sys_metadata_activation',
+      { id: 'act_b', metadata_type: 'agent', name: 'ticket_summary', package_id: PKG_B, active: false },
+      { context: { isSystem: true } } as any,
+    );
+    await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: r.ctx } as any);
+    await settle();
+    expect(r.sent.map((m) => m.recordId)).toEqual(['t1']);
+    expect(offLog(r, PKG_B)).toBe(true);
+    expect(offLog(r, PKG_A)).toBe(false);
+  });
+
+  it('the binding carries the holder; sync binds the two side by side and unbinds one without touching the other', async () => {
+    expect(agentTriggerBindingOf(holderOf(PKG_A)).binding).toEqual({
+      agent: 'ticket_summary', packageId: PKG_A, on: 'create', object: 'ticket', field: 'summary',
+    });
+    const r = await rig({ agents: [holderOf(PKG_A), holderOf(PKG_B)] });
+    r.trigger.sync([holderOf(PKG_B)]);
+    expect(r.trigger.boundAgents()).toEqual(['ticket_summary']);
+    await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: r.ctx } as any);
+    await settle();
+    expect(r.sent.map((m) => m.recordId), "B's hooks survived A's unbinding").toEqual(['t1']);
+    r.trigger.stopAll();
+    expect(r.trigger.boundAgents()).toEqual([]);
   });
 });
