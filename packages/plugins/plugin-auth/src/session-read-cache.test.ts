@@ -10,7 +10,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
-  SESSION_READ_PENDING_COMMIT_MAX_MS,
   SESSION_READ_CACHE_TTL_ENV,
   SESSION_READ_CACHE_TTL_MS,
   asksFreshSessionRead,
@@ -315,17 +314,29 @@ describe("the host's out-of-process eviction", () => {
   });
 });
 
-describe('a write inside a unit of work (the row changes at commit)', () => {
-  /** The engine's after-commit seam, as `ObjectQL#runAfterOpenUnitsCommit` behaves with a unit open. */
+describe('a write inside a unit of work (the row is final when the unit ends)', () => {
+  type Outcome = 'committed' | 'rolled-back' | 'unknown';
+  /** The engine's unit-settle seam, as `ObjectQL#runWhenOpenUnitSettles` behaves with a unit open. */
   function unitEngine() {
-    const engine = fakeEngine() as ReturnType<typeof fakeEngine> & { runAfterOpenUnitsCommit(body: () => void): void };
-    let queue: Array<() => void> | undefined;
-    engine.runAfterOpenUnitsCommit = (body) => (queue ? queue.push(body) : body());
+    const engine = fakeEngine() as ReturnType<typeof fakeEngine> & {
+      runWhenOpenUnitSettles(settled: (outcome: Outcome) => void, transaction?: unknown): void;
+    };
+    let queue: Array<(outcome: Outcome) => void> | undefined;
+    const handles: unknown[] = [];
+    let foreign: unknown;
+    engine.runWhenOpenUnitSettles = (settled, transaction) => {
+      handles.push(transaction);
+      if (transaction !== undefined && transaction === foreign) return settled('unknown');
+      return queue ? void queue.push(settled) : settled('committed');
+    };
+    const settle = (outcome: Outcome) => { const q = queue ?? []; queue = undefined; for (const b of q) b(outcome); };
     return {
       engine,
+      handles,
       open() { queue = []; },
-      commit() { const q = queue ?? []; queue = undefined; for (const b of q) b(); },
-      rollback() { queue = undefined; },
+      commit() { settle('committed'); },
+      rollback() { settle('rolled-back'); },
+      foreignHandle(handle: unknown) { foreign = handle; },
     };
   }
 
@@ -364,16 +375,57 @@ describe('a write inside a unit of work (the row changes at commit)', () => {
     unit.commit();
   });
 
-  it('a rolled-back unit holds its targets until the bound lapses, then serving resumes', async () => {
+  it('a unit that stays open holds its target for as long as it is open, whatever the clock says', async () => {
     let now = 1_000_000;
     const unit = unitEngine();
     const cache = createSessionReadCache({ engine: unit.engine, ttlMs: 3_600_000, now: () => now })!;
     unit.open();
     await unit.engine.write('sys_user', { operation: 'update', data: { id: 'u1', name: 'x' } });
+    for (const step of [60_000, 600_000, 3_600_000]) {
+      now += step;
+      // A read on the unit's own handle sees the unit's row: never stored while the unit is open.
+      cache.store(cache.open('tok-1'), row({ expires_at: new Date(now + 86_400_000) }), 's1', 'u1');
+      expect(cache.serve('tok-1')).toBeUndefined();
+    }
+    unit.commit();
+    cache.store(cache.open('tok-1'), row({ expires_at: new Date(now + 86_400_000) }), 's1', 'u1');
+    expect(cache.serve('tok-1')).toBeDefined();
+  });
+
+  it('a rolled-back unit releases its hold at the rollback and keeps nothing a read inside it saw', async () => {
+    let now = 1_000_000;
+    const unit = unitEngine();
+    const cache = createSessionReadCache({ engine: unit.engine, ttlMs: 3_600_000, now: () => now })!;
+    unit.open();
+    await unit.engine.write('sys_user', { operation: 'update', data: { id: 'u1', name: 'x' } });
+    // A read made inside the unit, before the rollback, lands after it: refused.
+    const inside = cache.open('tok-1');
     unit.rollback();
+    cache.store(inside, row({ expires_at: new Date(now + 86_400_000) }), 's1', 'u1');
+    expect(cache.serve('tok-1')).toBeUndefined();
+    // The first read after the rollback reads the store's row and is held.
+    cache.store(cache.open('tok-1'), row({ expires_at: new Date(now + 86_400_000) }), 's1', 'u1');
+    expect(cache.serve('tok-1')).toBeDefined();
+  });
+
+  it("the write's own transaction handle reaches the engine, and a handle the engine never opened holds for the TTL", async () => {
+    let now = 1_000_000;
+    const unit = unitEngine();
+    const cache = createSessionReadCache({ engine: unit.engine, ttlMs: 60_000, now: () => now })!;
+    const handle = { foreign: true };
+    unit.foreignHandle(handle);
+    await unit.engine.write('sys_session', { operation: 'update', data: { id: 's1', revoked_at: new Date() }, context: { transaction: handle } });
+    expect(unit.handles).toEqual([handle]);
     cache.store(cache.open('tok-1'), row({ expires_at: new Date(now + 86_400_000) }), 's1', 'u1');
     expect(cache.serve('tok-1')).toBeUndefined();
-    now += SESSION_READ_PENDING_COMMIT_MAX_MS;
+    now += 59_999;
+    const straddling = cache.open('tok-1');
+    cache.store(cache.open('tok-1'), row({ expires_at: new Date(now + 86_400_000) }), 's1', 'u1');
+    expect(cache.serve('tok-1')).toBeUndefined();
+    now += 1;
+    // Released at the TTL: a read that opened before the release is refused, the next one is held.
+    cache.store(straddling, row({ expires_at: new Date(now + 86_400_000) }), 's1', 'u1');
+    expect(cache.serve('tok-1')).toBeUndefined();
     cache.store(cache.open('tok-1'), row({ expires_at: new Date(now + 86_400_000) }), 's1', 'u1');
     expect(cache.serve('tok-1')).toBeDefined();
   });

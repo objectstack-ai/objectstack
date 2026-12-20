@@ -273,6 +273,49 @@ export function runAfterOpenUnitsCommit(
 }
 
 /**
+ * How the unit of work a write ran in ended, as {@link runWhenOpenUnitSettles}
+ * reports it: `committed` (or no unit was open, so the write is final),
+ * `rolled-back`, or `unknown` — the write named a transaction handle this
+ * engine never opened, so it is never told when that unit ends.
+ */
+export type UnitSettlement = 'committed' | 'rolled-back' | 'unknown';
+
+/**
+ * [#42430] Call `settled` once the unit of work a write just ran in has
+ * ended, whichever way it ended, outside every unit, in the async context of
+ * the call: at its commit, at its rollback (or failed commit), or at once
+ * when no unsettled unit is open. The unit is the ambient one, else the one
+ * the write's own `threaded` handle names (an engine-opened unit or a
+ * `beginTransaction` trio unit), so a write that carries its handle
+ * explicitly from another async context is still followed. A handle no
+ * record of this engine knows answers `unknown` at once. For a cache that
+ * must hold what an open unit wrote until the unit is over, either way —
+ * {@link runAfterOpenUnitsCommit} never reports a rollback. `settled` must
+ * not throw: at the settle, a throw is swallowed (`settleUnitCommitQueue`).
+ */
+export function runWhenOpenUnitSettles(
+  txStore: Pick<AsyncLocalStorage<QueuedUnitEntry | undefined>, 'getStore' | 'exit'> | undefined,
+  openedUnits: Pick<WeakMap<object, QueuedUnitEntry>, 'get'> | undefined,
+  threaded: unknown,
+  settled: (outcome: UnitSettlement) => void,
+): void {
+  const queue = unsettledUnitQueue(txStore, openedUnits, threaded);
+  if (!queue) {
+    const foreign = threaded !== null && (typeof threaded === 'object' || typeof threaded === 'function')
+      && !isDetachedUnitHandle(threaded)
+      && txStore?.getStore()?.transaction !== threaded
+      && openedUnits?.get(threaded) === undefined
+      && !trioQueues.has(threaded);
+    runOutsideOpenUnits(txStore, undefined, () => settled(foreign ? 'unknown' : 'committed'));
+    return;
+  }
+  queue.pending!.push({
+    commit: AsyncResource.bind(() => runOutsideOpenUnits(txStore, undefined, () => settled('committed'))),
+    drop: AsyncResource.bind(() => runOutsideOpenUnits(txStore, undefined, () => settled('rolled-back'))),
+  });
+}
+
+/**
  * The key of `ScopedContext#[DETACHED_HOOK_RUN]`, which runs a body outside
  * the units open for that api, at once or once the unit it was dispatched in
  * commits ({@link runOutsideOpenUnitsOnCommit}). A symbol, and ⛔
