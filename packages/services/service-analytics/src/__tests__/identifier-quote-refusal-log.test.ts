@@ -120,6 +120,11 @@ describe('a refused identifier-quote lowering logs the refused text next to the 
     expect(err.code).toBe('READ_SCOPE_COMPILE_FAILED');
     expect(err.status).toBe(500);
     expectBoundedMessage(err, ['os42035_due', 'os42035_region', 'os42035_task']);
+    // The refusal names a read scope in this module's one tag, not the
+    // statement exit's sentence wrapped in a second tag.
+    expect(err.message.match(/\[[a-z-]+\]/g)).toEqual(['[read-scope-sql]']);
+    expect(err.message).toContain('the compiled read scope has an unterminated quoted identifier at offset');
+    expect(err.message).not.toContain('compiled statement');
 
     expect(logger.lines).toHaveLength(1);
     const { level, message } = logger.lines[0];
