@@ -41,7 +41,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { Empty, EmptyDescription, EmptyTitle } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { useWorkspaceAdminStatus } from '@object-ui/auth';
-import { toPredicateInput, useCondition } from '@object-ui/react';
+import { SchemaRenderer, toPredicateInput, useCondition } from '@object-ui/react';
 import { FileText } from 'lucide-react';
 import { useMetadata } from '../../providers/MetadataProvider.js';
 import { useHomeInbox } from '../../hooks/useHomeInbox.js';
@@ -209,6 +209,28 @@ export function WorkbenchHomePage() {
  * (fail closed, as `SchemaRenderer` gates a page component).
  */
 function WorkbenchHomeBlockSlot({ entry, data }: { entry: WorkbenchHomeBlockEntry; data: WorkbenchHomeData }) {
+  if (entry.node) return <WorkbenchHomePageComponent node={entry.node} />;
+  return <WorkbenchBlock entry={entry} data={data} />;
+}
+
+/**
+ * A block an enterprise added to its home (objectstack#39891): any page
+ * component — an announcement (`element:text`), a KPI (`element:number`), a
+ * link (`element:button`) — drawn by the SDUI renderer, which evaluates its
+ * `visibleWhen` and reads its data under the console's own providers, exactly
+ * as on any page. A type nothing renders is drawn as the renderer's unknown-
+ * component notice, never dropped in silence.
+ */
+function WorkbenchHomePageComponent({ node }: { node: Record<string, unknown> }) {
+  return (
+    <div className="min-w-0" data-testid="workbench-page-component" data-component-type={String(node.type)}>
+      <SchemaRenderer schema={node as any} />
+    </div>
+  );
+}
+
+/** A workbench block, drawn when its `visibleWhen` holds. */
+function WorkbenchBlock({ entry, data }: { entry: WorkbenchHomeBlockEntry; data: WorkbenchHomeData }) {
   const gated = entry.visibleWhen !== undefined;
   const shown = useCondition(gated ? toPredicateInput(entry.visibleWhen as any) : true, NO_PREDICATE_CONTEXT, {
     throwOnError: true,

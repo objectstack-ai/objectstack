@@ -865,8 +865,11 @@ Tasks and Notes.
   so it draws only for some people. The predicate reads `current_user`, so
   `'sales_rep' in current_user.positions` shows a block to that position alone;
   a predicate that cannot be evaluated hides its block and is reported in the
-  browser console. The menu and the workbench's other pages are untouched by
-  the override. Leaving out `workbench:start` hides the start wizard for
+  browser console. Blocks of your own go in the same regions: any page
+  component, such as an announcement (`element:text`), a KPI
+  (`element:number`) or a link (`element:button`), drawn as on any page, with
+  its own `visibleWhen`. The menu and the workbench's other pages are untouched
+  by the override. Leaving out `workbench:start` hides the start wizard for
   everyone; removing the override brings back the default home, wizard
   included.
 

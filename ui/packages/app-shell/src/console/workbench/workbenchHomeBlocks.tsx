@@ -11,8 +11,10 @@
  *
  * The registry is the workbench's own, not the SDUI component registry: a
  * block reads the home's shared reading rather than fetching for itself, so it
- * is drawn only inside the home. A type the registry does not know draws
- * nothing ({@link workbenchHomeBlock}).
+ * is drawn only inside the home. A type the registry does not know is not a
+ * workbench block: it is a page component an enterprise added to its own home
+ * (an announcement, a KPI, a link), which the home draws through the SDUI
+ * renderer like any page's component (objectstack#39891).
  *
  * The arrangement is the page's ({@link workbenchHomeLayout}): its regions in
  * the order written, each region's blocks in the order written. One narrow-
@@ -192,6 +194,15 @@ export const WORKBENCH_HOME_BLOCK_TYPES: readonly string[] = Object.freeze(Objec
 export interface WorkbenchHomeBlockEntry {
   type: string;
   visibleWhen?: unknown;
+  /**
+   * The page component as the page writes it, for a type the workbench does
+   * not register (objectstack#39891): an enterprise's own block — an
+   * announcement (`element:text`), a KPI (`element:number`), a link
+   * (`element:button`), any page component — which the home draws through the
+   * SDUI renderer, its `visibleWhen` evaluated there. Absent on a workbench
+   * block.
+   */
+  node?: Record<string, unknown>;
 }
 
 /** One region of the served page, as the home draws it. */
@@ -216,7 +227,10 @@ export function workbenchHomeLayout(page: unknown, phone: boolean): WorkbenchHom
   return regions.map((region: any) => {
     const blocks: WorkbenchHomeBlockEntry[] = (Array.isArray(region?.components) ? region.components : [])
       .filter((c: any) => typeof c?.type === 'string')
-      .map((c: any) => (c.visibleWhen === undefined ? { type: c.type } : { type: c.type, visibleWhen: c.visibleWhen }));
+      .map((c: any): WorkbenchHomeBlockEntry => {
+        if (!workbenchHomeBlock(c.type)) return { type: c.type, node: c };
+        return c.visibleWhen === undefined ? { type: c.type } : { type: c.type, visibleWhen: c.visibleWhen };
+      });
     const types = blocks.map((b) => b.type);
     if (phone && types.includes(GREETING) && types.includes(APPS)) {
       const apps = blocks.filter((b) => b.type === APPS);

@@ -447,10 +447,13 @@ describe('WorkbenchHomePage: draws the served workbench_home page through its bl
     expect(sectionOrder()).toEqual(['home-work-summary', 'workbench-today']);
   });
 
-  it('draws nothing for a block type it does not register, and the rest as written', () => {
+  it('hands a type it does not register to the page renderer, in place, never dropping it (objectstack#39891)', () => {
     pagesFixture = [pageWith(['workbench:greeting', 'acme:banner'], ['workbench:today'])];
     render(<WorkbenchHomePage />);
     expect(sectionOrder()).toEqual(['home-work-summary', 'workbench-today']);
+    const slot = screen.getByTestId('workbench-page-component');
+    expect(slot).toHaveAttribute('data-component-type', 'acme:banner');
+    expect(screen.getByTestId('home-work-summary').compareDocumentPosition(slot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('prefers the workbench package\'s page over a same-named page of another package', () => {
@@ -545,6 +548,45 @@ describe('WorkbenchHomePage: an enterprise arranges its own home (objectstack#39
     renderAs([]);
     expect(sectionOrder()).toEqual(['home-work-summary']);
     expect(warn.mock.calls.some((c) => String(c[0]).includes('workbench home block "workbench:ask"'))).toBe(true);
+  });
+
+  it('draws an announcement the enterprise adds (element:text) where the page writes it', () => {
+    pagesFixture = [
+      overrideWith(
+        [block('workbench:greeting')],
+        [
+          { type: 'element:text', properties: { content: 'Office closed on Friday', variant: 'body' } },
+          block('workbench:today'),
+        ],
+      ),
+    ];
+    renderAs([]);
+    const slot = screen.getByTestId('workbench-page-component');
+    expect(slot).toHaveTextContent('Office closed on Friday');
+    expect(within(screen.getByTestId('workbench-main')).getByTestId('workbench-page-component')).toBe(slot);
+    expect(slot.compareDocumentPosition(screen.getByTestId('workbench-today')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('an added block keeps its own visibleWhen: the announcement shows to the position it names only', () => {
+    const announcement = {
+      type: 'element:text',
+      properties: { content: 'Quarter-end targets', variant: 'body' },
+      visibleWhen: "'sales_rep' in current_user.positions",
+    };
+    pagesFixture = [overrideWith([block('workbench:greeting')], [announcement])];
+    renderAs(['sales_rep']);
+    expect(screen.getByText('Quarter-end targets')).toBeInTheDocument();
+    cleanup();
+    renderAs(['accountant']);
+    expect(screen.queryByText('Quarter-end targets')).toBeNull();
+  });
+
+  it('workbenchHomeLayout carries an added block whole, a workbench block by type', () => {
+    const added = { type: 'element:text', properties: { content: 'Hi' } };
+    expect(workbenchHomeLayout(overrideWith([block('workbench:greeting'), added], []), false)[0].blocks).toEqual([
+      { type: 'workbench:greeting' },
+      { type: 'element:text', node: added },
+    ]);
   });
 
   it('workbenchHomeLayout keeps each block\'s visibleWhen, through the phone rearrangement', () => {
