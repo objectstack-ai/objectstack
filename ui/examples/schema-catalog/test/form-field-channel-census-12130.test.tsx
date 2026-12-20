@@ -352,7 +352,8 @@ const LEDGER: Readonly<Record<string, LedgerRow>> = {
   // ── runtime-only, by an existing ruling ─────────────────────────────────
   field: {
     readers: [
-      'entry@components/src/renderers/form/form.tsx', USED_CODES, 'entry@core/src/validation/server-owned-value.ts', LOOKUP, USER,
+      'entry@components/src/renderers/form/form.tsx', 'entry@components/src/renderers/form/suggestFrom.ts', USED_CODES,
+      'entry@core/src/validation/server-owned-value.ts', LOOKUP, USER,
     ],
     why: 'RUNTIME-ONLY (objectui#6609) — the resolved object-field metadata stash; in the authored vocabulary the same '
       + 'key names an object field (objectui#3090).',
