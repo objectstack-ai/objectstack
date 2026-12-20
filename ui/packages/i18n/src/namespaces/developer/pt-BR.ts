@@ -197,6 +197,10 @@ const pt = {
     footer: {
       scripts: 'Scripts ou CI:',
     },
+    upgrade: {
+      text: 'Precisa de agentes de IA que processem registros sozinhos, contas de serviço de IA e auditoria?',
+      link: 'Conheça o ObjectOS Cloud e a edição Enterprise',
+    },
     disabled: {
       title: 'A conexão de assistentes de IA está desligada aqui',
       body: 'Esta implantação está com a conexão de assistentes de IA desligada (OS_MCP_SERVER_ENABLED=false), então não há nada para conectar. Peça ao operador para religá-la.',

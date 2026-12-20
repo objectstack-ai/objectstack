@@ -33,7 +33,7 @@
 
 import { useEffect, useState } from 'react';
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Skeleton } from '@object-ui/components';
-import { AlertCircle, ChevronDown, Download } from 'lucide-react';
+import { AlertCircle, ChevronDown, Download, ExternalLink } from 'lucide-react';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { ComponentRegistry } from '@object-ui/core';
@@ -49,6 +49,7 @@ import { DeveloperNamespaceGate } from './DeveloperNamespaceGate.js';
 import { useConnectedAccess } from './connectedAccess.js';
 import { AssistantPicker, ConnectSteps } from './ConnectSteps.js';
 import { NEW_API_KEY_NAME_ID, NewApiKey } from './NewApiKey.js';
+import { useAiServiceState } from '../../hooks/useAiService.js';
 
 /** The console's authenticated fetch: the stored bearer token beside the session cookie. */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -65,6 +66,37 @@ function absoluteUrl(path: string): string {
   } catch {
     return path;
   }
+}
+
+/**
+ * objectstack#42404 — where the upgrade line points: the public page that
+ * compares what each edition's AI does. A fixed address, not a setting.
+ */
+export const AI_EDITIONS_URL = 'https://objectstack.ai/docs/ai/agents';
+
+/**
+ * On a deployment that serves no AI inside the product, one line saying what
+ * the paid editions add, with the public link. Nothing elsewhere, so a
+ * deployment with an AI service shows the page as before.
+ */
+function UpgradeLine() {
+  const { t } = useObjectTranslation();
+  const { absent } = useAiServiceState();
+  if (!absent) return null;
+  return (
+    <p className="px-1 text-sm text-muted-foreground" data-testid="connect-upgrade">
+      {t('connectAgent.upgrade.text')}{' '}
+      <a
+        href={AI_EDITIONS_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1 font-medium text-primary underline-offset-4 hover:underline"
+      >
+        {t('connectAgent.upgrade.link')}
+        <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+      </a>
+    </p>
+  );
 }
 
 /** Brings the Connected rail into view (it sits under the steps at phone width). */
@@ -222,7 +254,10 @@ function ConnectAgentBody() {
     <div className="space-y-4">
       <ConnectedJumpBar />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
-        {main}
+        <div className="min-w-0 space-y-4">
+          {main}
+          <UpgradeLine />
+        </div>
         <aside className="min-w-0 lg:sticky lg:top-4">
           <AuthorizedAccessList footer={<NewApiKey open={newKeyOpen} onOpenChange={setNewKeyOpen} />} />
         </aside>

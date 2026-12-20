@@ -1,0 +1,59 @@
+{
+  "id": "ticket_classify",
+  "title": { "zh": "工单自动分类", "en": "Ticket classification" },
+  "origin": "generic",
+  "provenance": "A generic help desk: a new support ticket is classified into one of four queues by a background agent within a minute of being saved. Written from the domain alone, with invented tickets.",
+  "agent": { "name": "ticket_classifier", "object": "support_ticket", "field": "ai_category", "on": "create" },
+  "grader": "label",
+  "labels": ["billing", "technical", "account", "feature_request"],
+  "cases": [
+    {
+      "id": "double_charge",
+      "record": {
+        "subject": "Charged twice for the March invoice",
+        "description": "Our company card shows two payments of 480.00 for invoice INV-2291 on the same day. Please refund the duplicate payment."
+      },
+      "label": "billing"
+    },
+    {
+      "id": "sync_timeout",
+      "record": {
+        "subject": "Nightly sync fails with a timeout",
+        "description": "Since Tuesday the nightly import from our warehouse system stops after 30 minutes with error 504 Gateway Timeout. Nothing changed on our side."
+      },
+      "label": "technical"
+    },
+    {
+      "id": "locked_out",
+      "record": {
+        "subject": "Cannot sign in after changing my email",
+        "description": "I changed my login email yesterday and now the sign-in page says the account does not exist. I need access restored for my user."
+      },
+      "label": "account"
+    },
+    {
+      "id": "export_request",
+      "record": {
+        "subject": "Please add an Excel export to the reports page",
+        "description": "It would help our finance team a lot if reports could be downloaded as .xlsx, not only as PDF. Is this on the roadmap?"
+      },
+      "label": "feature_request"
+    },
+    {
+      "id": "zh_refund",
+      "record": {
+        "subject": "年费退款没有到账",
+        "description": "我们上个月取消了年度订阅，客服确认会退还剩余 9 个月的费用，但到现在还没有收到退款。"
+      },
+      "label": "billing"
+    },
+    {
+      "id": "zh_page_error",
+      "record": {
+        "subject": "打开客户列表页面报错",
+        "description": "从今天早上开始，点击“客户”菜单后页面一直转圈，然后显示“服务器内部错误 500”，其他页面正常。"
+      },
+      "label": "technical"
+    }
+  ]
+}

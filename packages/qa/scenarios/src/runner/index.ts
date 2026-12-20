@@ -9,6 +9,8 @@
  */
 
 export * from './app.js';
+export * from './background.js';
+export * from './background-card.js';
 export * from './door.js';
 export * from './driver.js';
 export * from './drivers/codex.js';

@@ -5100,6 +5100,9 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.agentRun.webSearch.recheck': '重新检查',
   // 宿主按套餐拒绝保存或发布 AI 员工,由 `details.reason` 指明。
   'engine.agentSave.refused.freePlan': '免费版不含 AI 员工，升级套餐前不能保存或发布。',
+  // objectstack#42404 — an address of an agent, tool record or skill on a deployment with no AI service.
+  'engine.aiService.absent.title': '这个部署没有 AI 服务',
+  'engine.aiService.absent.body': 'AI 智能体、AI 工具和 AI 技能只给 AI 服务使用，所以 Studio 在这里不显示它们。带它们的软件包照常安装，你连接的 AI 助手照常能用这些技能。',
 };
 
 export default STUDIO_ZH;
