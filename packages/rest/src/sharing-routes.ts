@@ -478,10 +478,11 @@ export function registerSharingEndpoints(this: SharingRouteHost, basePath: strin
     // re-dressed (the rest of its flat body — `object`, the 405's `allowed`
     // — rides `error.details`).
     //
-    // A protocol that cannot be resolved asks no exposure question here:
-    // `resolveService` below already answers that deployment 501, as it did
-    // before this gate existed, and a missing object read fails open on the
-    // CRUD gate too.
+    // A protocol that cannot be resolved answers 501 here, the status this
+    // family gives a deployment whose service cannot be reached, and nothing
+    // is served ungated: `resolveProtocol`'s acquisition fails closed, and a
+    // second acquisition through `resolveService` could succeed and answer
+    // for a closed object.
     const refuseUnexposed = async (
         req: any,
         res: any,
@@ -493,7 +494,8 @@ export function registerSharingEndpoints(this: SharingRouteHost, basePath: strin
         try {
             p = await this.resolveProtocol(environmentId, req);
         } catch {
-            return false;
+            respond501(res);
+            return true;
         }
         const verdict: { status: number; body: any } = { status: 200, body: undefined };
         const capture: any = {

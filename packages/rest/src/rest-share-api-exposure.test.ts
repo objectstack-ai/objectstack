@@ -171,10 +171,13 @@ describe('record-sharing routes honour the object API exposure (#42205)', () => 
         expect(service.listShares).toHaveBeenCalledTimes(1);
     });
 
-    it('a protocol that cannot be resolved asks no exposure question and reaches the service', async () => {
-        const { service, drive } = boot({ protocolFails: true });
-        const out = await drive('GET', LIST, 'hidden_obj');
-        expect(out.status).toBe(200);
-        expect(service.listShares).toHaveBeenCalledTimes(1);
-    });
+    for (const route of ROUTES) {
+        it(`${route.name}: a protocol that cannot be resolved answers 501 and the service is not reached`, async () => {
+            const { service, drive } = boot({ protocolFails: true });
+            const out = await drive(route.method, route.path, 'hidden_obj');
+            expect(out.status).toBe(501);
+            expect(out.body?.error?.code).toBe('NOT_IMPLEMENTED');
+            expect(service[route.verb]).not.toHaveBeenCalled();
+        });
+    }
 });
