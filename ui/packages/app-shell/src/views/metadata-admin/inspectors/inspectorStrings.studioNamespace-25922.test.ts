@@ -71,7 +71,7 @@ const FAMILY_FLOOR: Readonly<Record<string, number>> = Object.freeze({
   'engine.permissionPreview.': 35,
   'engine.validationPreview.': 30,
   'engine.jobPreview.': 18,
-  'engine.agentPreview.': 15,
+  'engine.agentPreview.': 2, // #41899: only the two "Try in chat" strings stay
   'engine.skillPreview.': 15,
   'engine.datasetPreview.': 12,
   'engine.toolPreview.': 12,

@@ -3768,7 +3768,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       skills: {
         label: "技能",
-        helpText: "这个 AI 智能体使用的技能。只列出它所在应用能用的技能；标出原因的技能会让它运行失败。"
+        helpText: "这个 AI 智能体使用的技能。只列出它所在应用能用的技能；标出原因的技能会让它运行失败。工具来自所关联的技能；知识依据在指令中描述。"
       },
       webSearch: {
         label: "联网搜索",

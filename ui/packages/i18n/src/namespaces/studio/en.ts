@@ -3284,7 +3284,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.screenPreview.hiddenOther': '{count} fields hidden by their “visible when” conditions.',
   'engine.screenPreview.defaultTemplate': 'Default template for “{field}”, shown as written — the run fills it in:',
   // objectui#10862 (slice 1: the flow / automation previews) — the designer's
-  // own words in `ActionPreview`, `AgentPreview`, `SkillPreview`,
+  // own words in `ActionPreview`, `AgentPreview` (retired by objectstack#41899), `SkillPreview`,
   // `ToolPreview` and `JobPreview`, read in the `locale` each preview is
   // handed. Each en row is the literal it replaced. Author data (labels,
   // names, instructions, descriptions), identifiers (enum tokens, object and
@@ -3352,23 +3352,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.actionPreview.api.networkError': 'Network error',
   'engine.agentPreview.tryInChat': 'Try in chat',
   'engine.agentPreview.tryInChatTitle': 'Open the saved version of this agent in a new chat',
-  'engine.agentPreview.empty': 'Fill in label, role, and instructions in the Form tab to see the agent preview.',
-  'engine.agentPreview.active': 'Active',
-  'engine.agentPreview.disabled': 'Disabled',
-  'engine.agentPreview.temperature': 'temp {value}',
-  'engine.agentPreview.maxTokens': 'max {count}t',
-  'engine.agentPreview.instructions': 'Instructions',
-  'engine.agentPreview.noInstructions': 'No system prompt set yet.',
-  'engine.agentPreview.capabilities': 'Capabilities',
-  'engine.agentPreview.skills': 'Skills',
-  'engine.agentPreview.noSkills': 'No skills attached — this agent can reach no tools.',
-  'engine.agentPreview.toolsNote': 'Tools come from the attached skills; grounding is described in the instructions.',
-  'engine.agentPreview.planning': 'Planning',
-  'engine.agentPreview.memory': 'Memory',
-  'engine.agentPreview.guardrails': 'Guardrails',
-  'engine.agentPreview.permissions': 'Permissions',
-  'engine.agentPreview.defaults': 'Defaults in use.',
-  'engine.agentPreview.noValues': 'No values set.',
   'engine.agentActivation.title': 'Agent switch',
   'engine.agentActivation.reading': 'Reading whether this agent is switched on…',
   'engine.agentActivation.unknown': 'Whether this agent is switched on could not be read: {message}',
@@ -3385,11 +3368,8 @@ const STUDIO_EN: Record<string, string> = {
   // objectstack#40905 — the test-run panel and the run history of a customer
   // agent (`AgentTestPanel`, `AgentRunsPanel`), on the run routes of
   // `@objectstack/spec/api` `ai-agent-run.zod.ts`.
-  'engine.agentRun.tab.overview': 'Overview',
   'engine.agentRun.tab.test': 'Test run',
   'engine.agentRun.tab.runs': 'Runs',
-  'engine.agentRun.tabsLabel': 'Agent sections',
-  'engine.agentRun.writeBackPill': 'Writes to: {object} › {field}',
   'engine.agentRun.version.label': 'Which version to run',
   'engine.agentRun.version.published': 'Published version',
   'engine.agentRun.version.draft': 'Draft (unpublished changes)',
