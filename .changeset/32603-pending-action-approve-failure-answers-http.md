@@ -6,7 +6,7 @@
 
 fix(spec)!: an approved AI pending action whose execution fails answers the execution's own non-2xx, not a 200 with `status: 'failed'`
 
-Clause-②: no (narrowing)
+Clause-②: yes (narrowing)
 Metadata-protocol: narrowed
 
 <!-- adr-0087: registered ai-pending-action-approve-failure-answers-http -->
