@@ -3547,15 +3547,15 @@
       "title": "An action call names its holder: POST /api/v1/actions/:ns/:object/:action[/:recordId], /actions/:ns/global/:action and the _env forms run that namespace's (or the environment's) declaration, an action another package binds to an object is reachable by its namespace, and the bare call is refused 409 naming both when two packages hold the action on one object",
       "since": "v18.4",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P1",
       "surface": "api",
       "personas": ["admin (the seeded admin): every call"],
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "two scratch packages, each its own scratch app directory (never the shared examples): qa_a (manifest id com.qa.addr-a, namespace qa_a) and qa_b (manifest id com.qa.addr-b, namespace qa_b), each a defineStack({ manifest: { id, namespace, version, type: 'app' }, … }) project compiled with `objectstack build` and installed into the boot with `os package install DIR/dist/objectstack.json` (admin credentials), so the registry holds every item under its package. Neither declares a dependency on the other unless a step says so. qa_a declares the object qa_a_ticket with an embedded server action escalate and an object-less action qa_a_ping; qa_b declares a standalone action escalate bound to objectName qa_a_ticket, so qa_b's stack is `defineStack({ … }, { strict: false })`: the default strict parse refuses a standalone action whose objectName is no object of its own stack (\"Action 'escalate' references object 'qa_a_ticket' which is not defined in objects.\", packages/spec/src/stack.zod.ts), since it cannot tell another package's object from a typo. Each action's handler answers a result naming its package, so the runner can tell which ran",
-          "one qa_a_ticket record (its id is RID), and an environment object-less action qa_env_ping saved with PUT /api/v1/meta/action/qa_env_ping and no ?package="
+          "two scratch packages, each its own scratch app directory (never the shared examples): qa_a (manifest id com.qa.addr-a, namespace qa_a) and qa_b (manifest id com.qa.addr-b, namespace qa_b), each a defineStack({ manifest: { id, namespace, version, type: 'app' }, … }) project compiled with `objectstack build` and installed into the boot with `os package install DIR/dist/objectstack.json` (admin credentials), so the registry holds every item under its package. Neither declares a dependency on the other unless a step says so. qa_a declares the object qa_a_ticket with an embedded server action escalate and an object-less action qa_a_ping; qa_b declares a standalone action escalate bound to objectName qa_a_ticket, so qa_b's stack is `defineStack({ … }, { strict: false })`: the default strict parse refuses a standalone action whose objectName is no object of its own stack (\"Action 'escalate' references object 'qa_a_ticket' which is not defined in objects.\", packages/spec/src/stack.zod.ts), since it cannot tell another package's object from a typo. Each action's handler answers a result naming its package, so the runner can tell which ran. ONE COMMAND builds and installs the pair against a running boot: `node scripts/qa/qa-fixture.mjs package-pair --base-url BASE` writes both scratch apps under a /tmp run directory, runs `objectstack build` and `objectstack package install` for each (spaced for the sign-in rate limit), proves both packages and the qualified page reads, and prints the run directory; re-running it is safe, and `node scripts/qa/qa-fixture.mjs teardown --dir DIR` uninstalls both through DELETE /api/v1/marketplace/install-local/ID. Each handler is a script action whose result is { package, namespace, action }.",
+          "one qa_a_ticket record (its id is RID; package-pair finds or creates one titled 'QA address pair ticket' and prints its id as rid), and an environment object-less action qa_env_ping saved with PUT /api/v1/meta/action/qa_env_ping and no ?package=. Not staged by package-pair, and not reachable through a public door at present: a save naming no package of a new name answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1), and the same action saved into a writable package is that package's, which /_env/ refuses 409 naming it (measured on a showcase boot of 003a77e7; FOLLOW-UPS.md §21, open). The legs that need it stay blocked(fixture) until §21 is closed: steps[3]'s first call"
         ]
       },
       "steps": [
@@ -3638,6 +3638,12 @@
           "date": "2026-11-15",
           "change": "fixtures.requires[0] says qa_b's stack is defineStack(…, { strict: false }): its standalone escalate binds qa_a's object, which the default strict parse refuses as an undefined object (stack.zod.ts) (QA run #33829, comment 6893937847; ledger 6896511848 of #33761 row 21). negative[2] names the door that removes qa_b, DELETE /api/v1/marketplace/install-local/com.qa.addr-b, since DELETE /api/v1/packages/ID answers 422 WRITABLE_PACKAGE_REQUIRED for an install-local package (found while doing #33967, from the #33968 report 6897030673). No clause changed. Read at base bc6b7ffd",
           "ref": "#34016"
+        },
+        {
+          "revision": 5,
+          "date": "2026-12-20",
+          "change": "fixture-text addition, no clause change: fixtures.requires[0] names node scripts/qa/qa-fixture.mjs package-pair, which builds and installs the pair (anchor 7828073400 of #41775), and requires[1] says it prints the RID. Run live on a showcase boot of 003a77e7: the bare escalate answered 409 RESOURCE_CONFLICT naming both packages, the qa_a and qa_b addressed calls each answered 200 with its own package's result, and qa_a/global/qa_a_ping answered qa_a's. requires[1] also records that qa_env_ping cannot be staged at present: a package-less save answers 422 WRITABLE_PACKAGE_REQUIRED (FOLLOW-UPS.md §21). Steps are unchanged",
+          "ref": "#41775"
         }
       ]
     },
@@ -3646,15 +3652,15 @@
       "title": "A metadata item reads by its qualified address: GET /api/v1/meta/:type/:ns/:name and /meta/:type/_env/:name name the holder exactly, a bare read of a name two packages hold answers 409 naming both, and ?package= stays the exact qualifier",
       "since": "v18.4",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "api",
       "personas": ["admin (the seeded admin): every read", "a caller the bare item read refuses (no session): the parity leg"],
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "two scratch packages, each its own scratch app directory (never the shared examples): qa_a (manifest id com.qa.addr-a, namespace qa_a) and qa_b (manifest id com.qa.addr-b, namespace qa_b), each a defineStack({ manifest: { id, namespace, version, type: 'app' }, … }) project compiled with `objectstack build` and installed into the boot with `os package install DIR/dist/objectstack.json` (admin credentials), so the registry holds every item under its package. Neither declares a dependency on the other unless a step says so. Each holds a page named qa_home with a label that says which package it is; qa_a also holds a page qa_only_a. page is one of the nine types whose readers consult (package, name) (packages/objectql/src/package-scoped-read.ts#PACKAGE_SCOPED_READ_TYPES), and no one-holder rule covers it, so both packages may hold qa_home",
-          "an environment page qa_env_home, saved with PUT /api/v1/meta/page/qa_env_home and no ?package= (a minimal valid page body)"
+          "two scratch packages, each its own scratch app directory (never the shared examples): qa_a (manifest id com.qa.addr-a, namespace qa_a) and qa_b (manifest id com.qa.addr-b, namespace qa_b), each a defineStack({ manifest: { id, namespace, version, type: 'app' }, … }) project compiled with `objectstack build` and installed into the boot with `os package install DIR/dist/objectstack.json` (admin credentials), so the registry holds every item under its package. Neither declares a dependency on the other unless a step says so. Each holds a page named qa_home with a label that says which package it is; qa_a also holds a page qa_only_a. page is one of the nine types whose readers consult (package, name) (packages/objectql/src/package-scoped-read.ts#PACKAGE_SCOPED_READ_TYPES), and no one-holder rule covers it, so both packages may hold qa_home. ONE COMMAND builds and installs the pair against a running boot: `node scripts/qa/qa-fixture.mjs package-pair --base-url BASE` writes both scratch apps under a /tmp run directory, runs `objectstack build` and `objectstack package install` for each (spaced for the sign-in rate limit), proves both packages and the qualified page reads, and prints the run directory; re-running it is safe, and `node scripts/qa/qa-fixture.mjs teardown --dir DIR` uninstalls both through DELETE /api/v1/marketplace/install-local/ID. The pair it installs is the one all three ADR-0150 addressing items share, so it also carries api-backend.actions-namespace-address's qa_a_ticket and actions; nothing in this item reads them.",
+          "an environment page qa_env_home, saved with PUT /api/v1/meta/page/qa_env_home and no ?package= (a minimal valid page body). Not staged by package-pair, and not reachable through a public door at present: a save naming no package of a new name answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1), and the same item saved into a writable package is that package's, which /_env/ refuses 409 naming it (measured on a showcase boot of 003a77e7; FOLLOW-UPS.md §21, open). The legs that need it stay blocked(fixture) until §21 is closed: steps[3]'s first read"
         ]
       },
       "steps": [
@@ -3741,6 +3747,12 @@
           "date": "2026-11-10",
           "change": "fixture-text correction, no clause change: the scratch package ids are re-spelled with a hyphen (com.qa.addr-a, com.qa.addr-b) everywhere this item names them (fixtures, steps, acceptance and negative), because `objectstack build` refuses an underscore in a package id (packages/spec/src/kernel/manifest.zod.ts#MANIFEST_ID_PATTERN, refused with manifestIdRefusal). The namespaces qa_a and qa_b and every namespace-qualified address are unchanged. No step, clause or variant changes meaning. Found by the M4 verification run (#32316, FOLLOW-UPS §19b); card #32330",
           "ref": "#32330"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-20",
+          "change": "fixture-text addition, no clause change: fixtures.requires[0] names the one command that builds the scratch pair, node scripts/qa/qa-fixture.mjs package-pair (anchor 7828073400 of #41775: no qa-fixture subcommand built it). It was run live on a showcase boot of 003a77e7: both packages installed, the qualified reads of qa_a/qa_home and qa_b/qa_home served each package's page, the bare qa_home answered 409 naming both, and a second run reused everything. fixtures.requires[1] records that the environment page cannot be staged: a package-less save of a new name answers 422 WRITABLE_PACKAGE_REQUIRED, and the page saved into a writable package is refused at /_env/ 409 naming that package (FOLLOW-UPS.md §21). Steps are unchanged",
+          "ref": "#41775"
         }
       ]
     },
@@ -3900,7 +3912,7 @@
       "title": "The client SDK names an item's package: automation.*, actions.invoke / invokeGlobal and meta.getItem take an optional namespace, send the qualified path the server reads, send the bare path unchanged without one, refuse before sending any path the router would read as another request, and hand a 409's candidates to the caller",
       "since": "v18.4",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P2",
       "surface": "api",
       "personas": [
@@ -3910,12 +3922,12 @@
         "app": "showcase",
         "requires": [
           "a showcase boot on its own port and file DB (dogfood §0): `pnpm dev -- --fresh -p PORT` after a full `pnpm build`, which also builds packages/client/dist, the code the script imports. The showcase package (manifest id com.example.showcase, namespace showcase) is the one holder of the flow showcase_batch_reminders (autolaunched; it reads a list input tasks, so a run is sent { params: { tasks: [] } }) and of the object-less script action showcase_portfolio_snapshot (read-only: it counts accounts, projects and invoices)",
-          "two scratch packages, each in its own scratch app directory (never the shared examples), compiled with `objectstack build` and installed with `os package install DIR/dist/objectstack.json -u BASE --email … --password …`. Leave about 12 s between the two installs: each one signs in, and the sign-in rate limit answers a second one sooner with 429. qa_a (manifest id com.qa.addr-a, namespace qa_a) holds the pages qa_home and qa_only_a; qa_b (manifest id com.qa.addr-b, namespace qa_b) holds a page qa_home. Each page's label names its package ('qa_a home', 'qa_b home'). A page is { name, label, type: 'app', regions: [{ name: 'main', components: [{ type: 'page:header', properties: { title } }] }] }. A package id takes no underscore (the manifest id grammar refuses an underscore in a package id at build), so the ids are hyphenated while the namespaces keep theirs",
-          "as admin, an environment page qa_env_home (PUT /api/v1/meta/page/qa_env_home with no ?package=, a page body as above) and an environment flow qa_env_flow (POST /api/v1/automation with type autolaunched, a start node and an end node joined by one edge), so no package holds either",
+          "two scratch packages, each in its own scratch app directory (never the shared examples), compiled with `objectstack build` and installed with `os package install DIR/dist/objectstack.json -u BASE --email … --password …`. Leave about 12 s between the two installs: each one signs in, and the sign-in rate limit answers a second one sooner with 429. qa_a (manifest id com.qa.addr-a, namespace qa_a) holds the pages qa_home and qa_only_a; qa_b (manifest id com.qa.addr-b, namespace qa_b) holds a page qa_home. Each page's label names its package ('qa_a home', 'qa_b home'). A page is { name, label, type: 'app', regions: [{ name: 'main', components: [{ type: 'page:header', properties: { title } }] }] }. A package id takes no underscore (the manifest id grammar refuses an underscore in a package id at build), so the ids are hyphenated while the namespaces keep theirs. ONE COMMAND builds and installs the pair against a running boot: `node scripts/qa/qa-fixture.mjs package-pair --base-url BASE` writes both scratch apps under a /tmp run directory, runs `objectstack build` and `objectstack package install` for each (spaced for the sign-in rate limit), proves both packages and the qualified page reads, and prints the run directory; re-running it is safe, and `node scripts/qa/qa-fixture.mjs teardown --dir DIR` uninstalls both through DELETE /api/v1/marketplace/install-local/ID. The pair it installs also carries api-backend.actions-namespace-address's qa_a_ticket and actions, which this item's clauses do not read (knownGaps[0] does).",
+          "as admin, an environment page qa_env_home (PUT /api/v1/meta/page/qa_env_home with no ?package=, a page body as above) and an environment flow qa_env_flow (POST /api/v1/automation with type autolaunched, a start node and an end node joined by one edge), so no package holds either. Not staged by package-pair, and not reachable through a public door at present: a save naming no package of a new name answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1), and the same page saved into a writable package is that package's, which /_env/ refuses 409 naming it (measured on a showcase boot of 003a77e7; FOLLOW-UPS.md §21, open). The legs that need it stay blocked(fixture) until §21 is closed; POST /api/v1/automation answers 404 ENDPOINT_NOT_FOUND, so qa_env_flow is not staged either",
           "a scratch Node script (an .mjs file outside the repo) that imports ObjectStackClient from the worktree's packages/client/dist/index.mjs and constructs it with baseUrl BASE and a `fetch` (ClientConfig.fetch) that records each request's method and path, then calls the global fetch. It signs in with client.auth.login, and for each call keeps the requests that call sent and either the resolved value or the rejection's code, httpStatus, message and details.candidates"
         ],
         "knownGaps": [
-          "the /actions 409 with candidates is not staged by this item's fixture: qa_a and qa_b here declare no action. It is reachable live with the family's two-package action fixture, api-backend.actions-namespace-address fixtures.requires[0] (qa_a's embedded escalate and qa_b's standalone escalate on qa_a_ticket, whose bare call answers 409 RESOURCE_CONFLICT naming both; QA run #33829 reached it there), so a run that installs that fixture beside this one can read invoke's candidates on that call. packages/client/src/package-addressing.test.ts §4b holds it through the real dispatcher; invoke reads the candidates with the same addressCandidatesOf the /meta and /automation legs drive here",
+          "the /actions 409 with candidates is not read by this item's steps. The pair `qa-fixture.mjs package-pair` installs carries the family's two-package action fixture, api-backend.actions-namespace-address fixtures.requires[0] (qa_a's embedded escalate and qa_b's standalone escalate on qa_a_ticket, whose bare call answers 409 RESOURCE_CONFLICT naming both; QA run #33829 reached it there), so a run can read invoke's candidates on that call against the same pair. packages/client/src/package-addressing.test.ts §4b holds it through the real dispatcher; invoke reads the candidates with the same addressCandidatesOf the /meta and /automation legs drive here",
           "this item drives get, execute, trigger, runs.list and runs.get on automation. update, delete, toggle, clone, resume and getScreen, and the scoped twins on client.environment(id), build their paths with the same qualifier helpers and are held by package-addressing.test.ts §1 and §2 (24 calls, bare and qualified, each matched to a route ledger row)"
         ]
       },
@@ -4025,6 +4037,12 @@
           "date": "2026-11-15",
           "change": "fixtures.knownGaps[0] re-pointed: it said the /actions 409 with candidates is not reachable, and QA reached it live with the family's two-package action fixture (api-backend.actions-namespace-address). The gap now says this item's own fixture does not stage it and names the fixture that does (QA run #33829, comment 6893937847; ledger 6896511848 of #33761 row 20). No clause changed. Read at base bc6b7ffd",
           "ref": "#34016"
+        },
+        {
+          "revision": 6,
+          "date": "2026-12-20",
+          "change": "fixture-text addition, no clause change: fixtures.requires[1] names node scripts/qa/qa-fixture.mjs package-pair, which builds and installs the pair (anchor 7828073400 of #41775); it was run live on a showcase boot of 003a77e7, where both pages served under their namespaces and a second run reused everything. Because that one pair also carries the actions fixture, knownGaps[0] now says the /actions 409 is reachable on it. fixtures.requires[2] records that neither qa_env_home nor qa_env_flow can be staged at present (422 WRITABLE_PACKAGE_REQUIRED on a package-less save; POST /api/v1/automation answers 404; FOLLOW-UPS.md §21). Steps and clauses are unchanged",
+          "ref": "#41775"
         }
       ]
     },
