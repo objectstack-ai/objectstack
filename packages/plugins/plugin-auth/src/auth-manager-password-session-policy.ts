@@ -75,6 +75,7 @@ export interface PasswordSessionPolicyHost {
   refreshMustChangeCacheIfStale: AuthManager['refreshMustChangeCacheIfStale'];
   refreshOrgMfaCacheIfStale: AuthManager['refreshOrgMfaCacheIfStale'];
   resolveActor: AuthManager['resolveActor'];
+  cachedSessionControlsRow: AuthManager['cachedSessionControlsRow'];
 }
 
 /**
@@ -627,7 +628,8 @@ function sessionHeartbeatMemoFor(engine: object): SessionHeartbeatMemo {
 
 /** The body of `AuthManager#enforceSessionControls`; the method's docblock there is its contract. */
 export async function enforceSessionControls(
-  this: Pick<PasswordSessionPolicyHost, 'config' | 'getDataEngine' | 'getOrganizationAccessPolicy' | 'judgeSessionScoping' | 'logDurabilityDegradation'>,
+  this: Pick<PasswordSessionPolicyHost, 'config' | 'getDataEngine' | 'getOrganizationAccessPolicy' | 'judgeSessionScoping' | 'logDurabilityDegradation'>
+    & Partial<Pick<PasswordSessionPolicyHost, 'cachedSessionControlsRow'>>,
   sessionId: string | undefined,
   createdAtHint: unknown,
   organizationId?: string,
@@ -657,7 +659,11 @@ export async function enforceSessionControls(
   if (memo?.isFresh(sessionId, Date.now())) return;
   try {
     const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] };
-    const srow = await engine.findOne('sys_session', {
+    // [#42430] With the session read cache on, the row this request's own
+    // session read holds is the row judged here (the heartbeat keeps its
+    // `last_activity_at` current, and any other write evicts it); with it
+    // off, or no entry served, the table is read exactly as before.
+    const srow = this.cachedSessionControlsRow?.(sessionId) ?? await engine.findOne('sys_session', {
       where: { id: sessionId },
       fields: ['id', 'user_id', 'created_at', 'last_activity_at', 'revoked_at'],
       context: SYSTEM_CTX,
