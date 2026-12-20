@@ -809,7 +809,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   /**
    * [Ruling record 7344644972, option A] The decision admissions the services
    * that own approval steps registered ({@link registerDecisionAdmission}),
-   * asked by `decideNode` and `sendBack` before their first write.
+   * asked by `decideNode`, `sendBack` and `recall` before their first write.
    */
   private readonly decisionAdmissions = new DecisionAdmissions();
 
@@ -4797,6 +4797,17 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const delegated = continuationDelegationOf(context, 'recall an approval request');
     // Rule: an agent never moves another person's run — refused before any write.
     await refuseDelegatedMoveOfAnotherPersonsRun(context, raw, this.automation, 'recall an approval request');
+
+    // [Ruling record 7447207335, letter A] A recall ends the step as surely as
+    // a rejection does, so the service that owns its flow judges it as it
+    // judges a decision: after the refusals above, before the first write,
+    // for the submitter, a system context and the override alike, on
+    // `pending` and on `returned`. `viaOverride` is the arm taken: the
+    // override admitted someone who is not the submitter.
+    await this.decisionAdmissions.admit(raw, {
+      decision: 'recall', actorId: recordedActor(context),
+      viaOverride: overrideAdmits && !actsAsSubmitter(raw, actorId), comment: input.comment,
+    }, context);
 
     const config = parseJson<ApprovalNodeConfig>(raw.node_config_json, { approvers: [], behavior: 'first_response' } as any);
     const org = raw.organization_id ?? null;

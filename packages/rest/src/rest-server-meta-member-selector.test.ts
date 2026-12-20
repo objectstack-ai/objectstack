@@ -181,6 +181,8 @@ describe('[#22877] PRESERVATION — the request each protocol door receives', ()
         expect(protocol.getMetaItem).toHaveBeenCalledTimes(1);
         expect(protocol.getMetaItem.mock.calls[0][0]).toEqual({
             type: 'email_template', name: 'acme.welcome', packageId: 'com.acme.mail', member: 'zh-CN',
+            // [#42072] Server-stated off the caller's context, never read from the wire.
+            userTextLocales: [],
         });
     });
 
@@ -294,4 +296,45 @@ describe('[#22877] the VALUE is judged by the protocol, once, and rendered here 
             expect(answer.body?.error).toMatch(/^The "member" selector is blank\./);
         });
     }
+});
+
+describe('[#42057] DELETE /meta/:type/:name (reset): the VALUE of `?state=` is understood or refused', () => {
+    for (const state of ['drafts', 'published', 'bogus', '']) {
+        it(`REFUSAL — \`?state=${state}\` is the located 400, and nothing is reset`, async () => {
+            const { protocol, drive } = boot();
+            const answer = await drive('DELETE', ITEM, { state });
+            expect(answer.status, JSON.stringify(answer.body)).toBe(400);
+            expect(answer.body?.error?.code).toBe('VALIDATION_ERROR');
+            expect(answer.body?.error?.message).toMatch(/^The "state" query parameter names which lifecycle row the request reads or resets/);
+            expect(answer.body?.error?.message).toContain('Accepted values: active, draft.');
+            expect(protocol.deleteMetaItem, 'the active item was reset').not.toHaveBeenCalled();
+        });
+    }
+
+    it('PRESERVATION — `draft` (any case) reaches `deleteMetaItem` as the draft discard; `active` and no `state` as the full reset', async () => {
+        for (const state of ['draft', 'DRAFT']) {
+            const { protocol, drive } = boot();
+            const answer = await drive('DELETE', ITEM, { state });
+            expect(answer.status, `${state}: ${JSON.stringify(answer.body)}`).toBe(200);
+            expect(protocol.deleteMetaItem.mock.calls[0][0], state).toMatchObject({
+                type: 'email_template', name: 'acme.welcome', state: 'draft',
+            });
+        }
+        for (const query of [{ state: 'active' }, {}]) {
+            const { protocol, drive } = boot();
+            const answer = await drive('DELETE', ITEM, query);
+            expect(answer.status, `${JSON.stringify(query)}: ${JSON.stringify(answer.body)}`).toBe(200);
+            expect(protocol.deleteMetaItem).toHaveBeenCalledTimes(1);
+            expect(protocol.deleteMetaItem.mock.calls[0][0]).not.toHaveProperty('state');
+        }
+    });
+
+    it('order: a repeated `state` is still the arity refusal, not a value one', async () => {
+        const { protocol, drive } = boot();
+        const answer = await drive('DELETE', ITEM, { state: ['drafts', 'draft'] });
+        expect(answer.status).toBe(400);
+        expect(answer.body?.error?.message).toContain('supplied 2 times');
+        expect(answer.body?.error?.message).not.toContain('Accepted values');
+        expect(protocol.deleteMetaItem).not.toHaveBeenCalled();
+    });
 });

@@ -47,11 +47,12 @@ const event = {
 };
 const note = { name: 'rlo_note', label: 'Note', fields: { title: { type: 'text' as const, label: 'Title' } } };
 // [#27478] A body table: an inline-edited master_detail child with no relatedList
-// (#35597: a master_detail with no relatedList is one with or without inlineEdit).
+// (#35597: a master_detail with no relatedList is one with or without inlineEdit,
+// which the placing field group carries since 19.1.0, #41414).
 const line = {
   name: 'rlo_line',
   label: 'Line',
-  fields: { lead_id: { type: 'master_detail' as const, label: 'Lead', reference: 'rlo_lead', inlineEdit: 'grid' as const } },
+  fields: { lead_id: { type: 'master_detail' as const, label: 'Lead', reference: 'rlo_lead' } },
 };
 
 const stackOf = (parent: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
@@ -178,9 +179,10 @@ describe('defineStack — relatedLists names an inbound relationship', () => {
  * alone.
  */
 describe('defineStack — a field group relatedList names placeable lists only', () => {
-  const groups = (relatedList: string) => [{ key: 'basics', label: 'Basics' }, { key: 'lines', label: 'Lines', relatedList }];
-  const withChild = (child: Record<string, unknown>, relatedList: string) =>
-    ({ manifest, objects: [lead({ fieldGroups: groups(relatedList) }), child] }) as any;
+  const groups = (relatedList: string, placing: Record<string, unknown> = {}) =>
+    [{ key: 'basics', label: 'Basics' }, { key: 'lines', label: 'Lines', relatedList, ...placing }];
+  const withChild = (child: Record<string, unknown>, relatedList: string, placing?: Record<string, unknown>) =>
+    ({ manifest, objects: [lead({ fieldGroups: groups(relatedList, placing) }), child] }) as any;
   const taskFk = (keys: Record<string, unknown>) => ({
     ...task,
     fields: { lead_id: { ...task.fields.lead_id, ...keys } },
@@ -193,8 +195,8 @@ describe('defineStack — a field group relatedList names placeable lists only',
   it('accepts a group naming a plain lookup or master_detail list (#41413), with or without inlineEdit', () => {
     expect(() => defineStack(withChild(task, 'rlo_task'))).not.toThrow();
     expect(() => defineStack(withChild(line, 'rlo_line'))).not.toThrow();
-    expect(() => defineStack(withChild(lineFk({ inlineEdit: 'grid' }), 'rlo_line.lead_id'))).not.toThrow();
-    expect(() => defineStack(withChild(lineFk({ inlineEdit: undefined }), 'rlo_line'))).not.toThrow();
+    expect(() => defineStack(withChild(line, 'rlo_line.lead_id', { inlineEdit: 'grid' }))).not.toThrow();
+    expect(() => defineStack(withChild(line, 'rlo_line', { inlineEdit: 'form' }))).not.toThrow();
   });
 
   it('refuses a group naming a list its FK suppresses, with the FK and the prescription', () => {
@@ -206,7 +208,7 @@ describe('defineStack — a field group relatedList names placeable lists only',
       "Object 'rlo_lead' fieldGroups[1].relatedList 'rlo_task' names a related list that does not exist: 'rlo_task.lead_id' declares relatedList: false",
     );
     expect(refusal?.issues?.[0]).toContain("Remove relatedList: false from that FK, or remove the group's relatedList.");
-    expect(refusalOf(() => defineStack(withChild(lineFk({ inlineEdit: undefined, relatedList: false }), 'rlo_line')))?.issues)
+    expect(refusalOf(() => defineStack(withChild(lineFk({ relatedList: false }), 'rlo_line')))?.issues)
       .toEqual([expect.stringContaining("'rlo_line.lead_id' declares relatedList: false")]);
   });
 

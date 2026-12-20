@@ -142,14 +142,23 @@ export const objectForm = defineMetadataForm({
             { field: 'relatedList', label: 'Related List', type: 'text', helpText: 'Makes this entry a related list\'s table instead of a section of fields: name the child object (or object.field) whose list is drawn at this position in the record\'s details column. Such a group holds no fields; a field that names it as its group is refused, and so is a name that matches no relationship pointing at this object. The parent\'s create and edit forms inline the table too, and the record page\'s Edit saves the record and its rows together.' },
             { field: 'initialRows', label: 'Initial Rows', type: 'number', min: 1, helpText: 'How many blank lines the table starts with when the parent\'s create form opens, e.g. 1 for an order that always needs a line. Each starts on the child\'s defaults and is not saved until someone fills it in. The edit form shows the stored lines and adds none. Only allowed with Related List.' },
             { field: 'tableColumns', label: 'Table Columns', type: 'tags', helpText: 'The columns of the table on the record detail page, as field names of the child object, in order (e.g. product, quantity, amount). Labels and formats come from the child\'s fields. The list\'s tab keeps the columns set in Related Lists. Unset: those columns, else the child\'s own. Only allowed with Related List.' },
-            // [#41414] The entry grid's columns, the curated subset of
-            // `InlineGridColumnSchema` the child FK's `inlineColumns` repeater
-            // offers (`field.metadata-form.ts` says why each key is in or out).
+            // [#41414] The entry grid's columns: a curated subset of the keys
+            // `InlineGridColumnSchema` accepts, the reconciliation ledger's
+            // `subset` row. `name` alone is the entry the key's contract
+            // recommends (the renderer completes it from the child field: type,
+            // options, lookup target, rules, computed expression), plus the
+            // three keys that apply to a column of any type. `type` is left out
+            // because declaring it opts the column out of that hydration; the
+            // keys that apply to one cell type only are left out because a
+            // column takes its type from the child field at render, which no
+            // sub-row `visibleWhen` here can see. The rules are copies of the
+            // child field's own. Until #41414 this repeater sat on the child FK
+            // as `inlineColumns`.
             {
               field: 'formColumns',
               label: 'Form Columns',
               type: 'repeater',
-              helpText: 'Columns of the grid the parent\'s create and edit forms draw for the child, in display order. An entry that names only a field takes its type, options and rules from that field; the other column keys are written in source. Unset: the columns the child\'s relationship field sets, else ones derived from the child\'s fields. Only allowed with Related List.',
+              helpText: 'Columns of the grid the parent\'s create and edit forms draw for the child, in display order. An entry that names only a field takes its type, options and rules from that field; the other column keys are written in source. Unset: derived from the child\'s editable fields, and past six the rest start in the grid\'s column chooser. Only allowed with Related List.',
               fields: [
                 { field: 'name', label: 'Name', type: 'text', required: true, helpText: 'Field of the child object that the column shows and edits (e.g. quantity).' },
                 { field: 'label', label: 'Label', type: 'text', helpText: 'Column header. Unset: the field\'s own label.' },
@@ -157,11 +166,11 @@ export const objectForm = defineMetadataForm({
                 { field: 'defaultHidden', label: 'Default Hidden', type: 'boolean', helpText: 'Start the column in the grid\'s column chooser instead of on screen; the user can show it. A column whose field is required is always shown.' },
               ],
             },
-            { field: 'inlineEdit', label: 'Inline Edit', type: 'select', helpText: 'How the parent\'s forms edit the child: an editable grid, or a list whose rows open the child\'s full form. Unset: what the child\'s relationship field sets, else the grid. Only allowed with Related List.', options: [
+            { field: 'inlineEdit', label: 'Inline Edit', type: 'select', helpText: 'How the parent\'s forms edit the child: an editable grid, or a list whose rows open the child\'s full form. Unset: the grid. Only allowed with Related List.', options: [
               { label: 'Grid — edit the lines in the table', value: 'grid' },
               { label: 'Form — open each line in the child\'s form', value: 'form' },
             ] },
-            { field: 'amountField', label: 'Amount Field', type: 'text', helpText: 'The child field (a number or currency field) the table totals under its lines, on the parent\'s forms and the record page\'s edit state. Unset: what the child\'s relationship field sets, else no total. Only allowed with Related List.' },
+            { field: 'amountField', label: 'Amount Field', type: 'text', helpText: 'The child field (a number or currency field) the table totals under its lines, on the parent\'s forms and the record page\'s edit state. Unset: no total. Only allowed with Related List.' },
             { field: 'collapse', label: 'Collapse', type: 'select', helpText: 'Whether the section can be collapsed. The entry form follows it as set. The default record page lets the reader fold every titled group, so there it only sets the first state: Collapsed starts closed, the others start open. Unset: none.', options: [
               { label: 'None — always open on the entry form, no toggle', value: 'none' },
               { label: 'Expanded — collapsible, starts open', value: 'expanded' },

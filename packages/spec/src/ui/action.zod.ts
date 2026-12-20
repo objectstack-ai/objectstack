@@ -568,7 +568,8 @@ export const ActionParamSchema = lazySchema(() => strictObject(
     + 'as the server served it, so the path may also name `<block>.<leaf>` of the object\'s attachedOnRead block; '
     + 'with no single row (a bulk action), or an empty value, the entry is left out. A lookup hop ("account.region") '
     + 'resolves only when the served row already holds the related record expanded: the dialog fetches no hop row. '
-    + 'No lint checks these paths yet, so a misspelt one leaves the picker unfiltered. Narrows the picker only: the '
+    + 'Lint refuses a path the row does not have, a `field` the picked object lacks, and filters on a borrowed field '
+    + 'that is not a reference (`object-field-ref-unknown`). Narrows the picker only: the '
     + 'action\'s door stays the authority. Only on a lookup, master_detail, user or tree param.',
   ).meta({ title: 'Lookup Filters' }),
   /**

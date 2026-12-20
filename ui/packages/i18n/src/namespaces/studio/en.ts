@@ -3393,7 +3393,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentRun.version.label': 'Which version to run',
   'engine.agentRun.version.published': 'Published version',
   'engine.agentRun.version.draft': 'Draft (unpublished changes)',
-  'engine.agentRun.version.draftHint': 'This runs the saved draft. Changes not yet saved in the form are not included — save the draft first.',
+  'engine.agentRun.version.draftHint': 'Tries the draft the AI assistant saved; preview only, nothing is written.',
   'engine.agentRun.record.label': 'Record of {object}',
   'engine.agentRun.record.placeholder': 'Record id',
   'engine.agentRun.record.pick': 'Choose…',

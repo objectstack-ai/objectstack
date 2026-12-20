@@ -79,6 +79,7 @@ import type { ApiRoutes, CapabilityDescriptor, ServiceInfo, WellKnownCapabilitie
 import { resolveDiscoveryVersion } from './discovery-version.js';
 import { CORE_SERVICE_PROVIDER, serviceUnavailableMessage } from '@objectstack/spec/system';
 import { SERVICE_CONFIG } from './protocol-discovery-services.js';
+import { hierarchyResolverMounted } from './protocol-authoring-posture-probes.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { servedOverrideBaseOf } from './served-override.js';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
@@ -145,7 +146,7 @@ export class ProtocolDiscoveryAndBasesFacet {
                     retryAfterMs?: number | undefined;
                 } | undefined;
             }>;
-            capabilities: Record<"ai" | "automation" | "cron" | "analytics" | "files" | "search" | "export" | "i18n" | "notifications" | "comments" | "chunkedUpload" | "transactionalBatch" | "websockets", {
+            capabilities: Record<"ai" | "automation" | "cron" | "analytics" | "files" | "search" | "export" | "i18n" | "notifications" | "comments" | "chunkedUpload" | "transactionalBatch" | "websockets" | "hierarchyScopes", {
                 enabled: boolean;
                 features?: Record<string, boolean> | undefined;
                 description?: string | undefined;
@@ -538,6 +539,13 @@ export class ProtocolDiscoveryAndBasesFacet {
             // mapping is here so nothing has to guess it.
             notifications: capabilityServed('notification'),
             i18n: capabilityServed('i18n'),
+            // [ADR-0057 D1, ADR-0168 R12] Derived from the publish gate's own
+            // predicate (`hierarchyResolverMounted`, a service under
+            // `hierarchy-scope-resolver`), read on the same registry this
+            // builder reads, so discovery and the gate answer one runtime the
+            // same way. `undefined` — no registry, or the lookup threw — is a
+            // probe that cannot answer, and reads `false`.
+            hierarchyScopes: hierarchyResolverMounted.call(host) === true,
         };
 
         // Convert flat booleans → hierarchical capability objects.

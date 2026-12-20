@@ -3,7 +3,7 @@
 /**
  * #22565 — the build door refuses a flow CEL root the flow does not bind.
  *
- * Measured on the flow scope the engine builds (`AutomationEngine.celScope`
+ * Measured on the flow scope the engine builds (`FlowEvaluation.celScope`
  * over `seedRunVariables`' map): `user.id == "u1"`, `ctx.user.id == "u1"`,
  * `os.user.id == "u1"` and `foo.bar == 1` each fail the run with
  * `Unknown variable: <root>`, while `validateStackExpressions` answered 0 issues

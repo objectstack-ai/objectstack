@@ -2252,8 +2252,15 @@ export class ObjectStackProtocolImplementation implements
      * write; nothing is recorded. `undefined` — the CLI's reading, under which
      * nothing is judged — when this host has no service registry or the lookup
      * throws.
+     *
+     * Public, so every other reader of the same question asks THIS predicate
+     * rather than re-deriving it: discovery's `capabilities.hierarchyScopes`
+     * (both producers; `undefined` reads as `false` there) and the
+     * permission-set adjustment door, which refuses a hierarchy depth unless
+     * this answers `true` (ADR-0168 R12). The publish gate, discovery and the
+     * door therefore cannot disagree about one runtime.
      */
-    private hierarchyResolverMounted(): boolean | undefined {
+    hierarchyResolverMounted(): boolean | undefined {
         // [#25467 cut 26] The body moved to `protocol-authoring-posture-probes.ts` (see `AuthoringPostureProbesHost`).
         const readGetServicesRegistry = () => this.getServicesRegistry;
         const host: ThisParameterType<typeof hierarchyResolverMounted> = {
@@ -2668,7 +2675,7 @@ export class ObjectStackProtocolImplementation implements
                 retryAfterMs?: number | undefined;
             } | undefined;
         }>;
-        capabilities: Record<"ai" | "automation" | "cron" | "analytics" | "files" | "search" | "export" | "i18n" | "notifications" | "comments" | "chunkedUpload" | "transactionalBatch" | "websockets", {
+        capabilities: Record<"ai" | "automation" | "cron" | "analytics" | "files" | "search" | "export" | "i18n" | "notifications" | "comments" | "chunkedUpload" | "transactionalBatch" | "websockets" | "hierarchyScopes", {
             enabled: boolean;
             features?: Record<string, boolean> | undefined;
             description?: string | undefined;
@@ -4166,7 +4173,7 @@ export class ObjectStackProtocolImplementation implements
         type: string, name: string, packageId?: string, state?: 'active' | 'draft', previewDrafts?: boolean,
         /** [#22877] The bundle member to read — {@link resolveBundleMemberSelector}; omitted, the canonical one. */
         member?: string,
-        /** [#34818] The draft read's user-sentence locales (`GetMetaItemRequestSchema.userTextLocales`). */
+        /** [#34818, #42072] The user-sentence locales of the draft read's findings and of a host read advisor's advisories, active read included (`GetMetaItemRequestSchema.userTextLocales`). */
         userTextLocales?: readonly string[],
         /**
          * [#39001] In-process only, never a wire key: a caller judging several
@@ -4406,6 +4413,8 @@ export class ObjectStackProtocolImplementation implements
         packageId?: string;
         /** [#26699] The bundle member whose layers to read — {@link resolveBundleMemberSelector}; omitted, the canonical one. */
         member?: string;
+        /** [#42072] The locales a host's read advisor answers in (`GetMetaItemLayeredRequestSchema.userTextLocales`). */
+        userTextLocales?: readonly string[];
     }, opts: { withDraft?: boolean; withVersion?: boolean } = {}): ReturnType<typeof getMetaItemLayered> {
         // [#36601] The answer's shape is the facet's own (`overlayVersion` joined it), declared once there.
         // [#25467 E1] The body moved to `protocol-meta-layered-reads.ts`; it reaches this class through `protocol-host.ts`.
@@ -5698,7 +5707,7 @@ export class ObjectStackProtocolImplementation implements
      * environment → code read order (ADR-0131 D6) — the whole reason this
      * method delegates rather than re-reading.
      */
-    async getMetaItemCached(request: { type: string, name: string, cacheRequest?: MetadataCacheRequest, locale?: string }): Promise<MetadataCacheResponse & { registration?: FlowRegistration; disabledActions?: string[]; cascadeDeleteObjects?: string[] }> {
+    async getMetaItemCached(request: { type: string, name: string, cacheRequest?: MetadataCacheRequest, locale?: string, userTextLocales?: readonly string[] }): Promise<MetadataCacheResponse & { registration?: FlowRegistration; disabledActions?: string[]; cascadeDeleteObjects?: string[] }> {
         // [#29985 codemod] The body moved to `protocol-search-and-cache.ts`; it reaches this class through `protocol-host.ts`.
         return ProtocolSearchAndCacheFacet.getMetaItemCached(protocolHost(this), request);
     }

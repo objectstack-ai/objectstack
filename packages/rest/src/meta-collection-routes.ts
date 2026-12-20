@@ -701,6 +701,17 @@ export function registerMetaCollectionRoutes(this: MetaCollectionRouteHost, scop
                         });
                         return;
                     }
+                    // [#42057] …and a `?preview=` value the list does not
+                    // understand: refused, never read as an absent switch
+                    // (the published list) — the decision the dispatcher's
+                    // twin asks as rule 3 of `metaListQueryRefusal`.
+                    const previewValue = metaReadGate.metaPreviewValueRefusal(req.query);
+                    if (previewValue) {
+                        res.status(previewValue.status).json({
+                            error: { code: previewValue.code, message: previewValue.message },
+                        });
+                        return;
+                    }
                     // [#22188] Read through {@link metaItemPackageBinding}:
                     // `all`, this list's "show everything" scope, names no package.
                     const packageId = metaItemPackageBinding(req.query?.package);

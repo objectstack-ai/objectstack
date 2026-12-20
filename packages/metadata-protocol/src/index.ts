@@ -50,6 +50,10 @@ export {
 export type { MetadataProtocolPluginOptions, AssembleMetadataProtocolOptions } from './plugin.js';
 // [#20312] The service key a host registers its SDUI component manifest under, read by the save door per publish.
 export { SDUI_MANIFEST_SERVICE } from './runtime-authoring-gate.js';
+// [ADR-0057 D1, ADR-0168 R12] The hierarchy-scope rule's service key, rule id and sentence, exported for
+// the permission-set adjustment door (`@objectstack/runtime`), which refuses a changed hierarchy depth on a
+// runtime that cannot enforce it with the same words the publish gate uses.
+export { HIERARCHY_SCOPE_CAPABILITY_REQUIRED, HIERARCHY_SCOPE_RESOLVER_SERVICE, hierarchyScopeUnenforcedSentence } from './runtime-authoring-gate.js';
 // [#6710] The declared authoring channel — the explicit expression of ADR-0005's
 // "package author's own bootstrap channel", replacing the `environmentId ===
 // undefined` proxy the #4463 gate used to key its activation off.

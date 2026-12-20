@@ -3043,7 +3043,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.agentRun.version.label': '运行哪个版本',
   'engine.agentRun.version.published': '已发布版本',
   'engine.agentRun.version.draft': '草稿（未发布的修改）',
-  'engine.agentRun.version.draftHint': '试的是已保存的草稿。表单里还没保存的修改不算，先点「保存草稿」。',
+  'engine.agentRun.version.draftHint': '试的是 AI 助手保存的草稿，只预览，不写入。',
   'engine.agentRun.record.label': '选一条记录（{object}）',
   'engine.agentRun.record.placeholder': '记录 ID',
   'engine.agentRun.record.pick': '选择…',

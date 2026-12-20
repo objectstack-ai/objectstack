@@ -105,7 +105,9 @@ Create a parent-child relationship between a master and its detail records. A `m
       sharingModel: 'public_read',
       // The group naming order_line puts the lines in the order's form and
       // record page; without it they are a tab of the record page.
-      fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'order_line' }],
+      // The group also says how the form draws them: an editable grid whose
+      // footer totals `line_total`.
+      fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'order_line', inlineEdit: 'grid', amountField: 'line_total' }],
       fields: {
         order_number: { label: 'Order #', type: 'autonumber', autonumberFormat: 'ORD-{0000}' },
         customer: { label: 'Customer', type: 'lookup', reference: 'contact' },
@@ -137,8 +139,6 @@ Create a parent-child relationship between a master and its detail records. A `m
           type: 'master_detail',
           reference: 'order',
           deleteBehavior: 'cascade',
-          inlineEdit: 'grid',
-          inlineAmountField: 'line_total',
         },
         product: { label: 'Product', type: 'lookup', reference: 'product' },
         quantity: { label: 'Qty', type: 'number', min: 1, required: true },

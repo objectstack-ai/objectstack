@@ -102,6 +102,7 @@ import { metaSaveRequestOptions } from './meta-save-request.js';
 import { refuseUnknownQueryParams } from './query-allowlist.js';
 import { refuseRepeatedQueryParams } from './query-multiplicity.js';
 import { META_ITEM_RESET_PARAMS, metaItemPackageBinding, type RestServer } from './rest-server.js';
+import { metaItemStateValueRefusalMessage } from './meta-item-state-value.js';
 
 /**
  * The `RestServer` members {@link registerMetaItemWriteRoutes} reads — every
@@ -519,6 +520,19 @@ export function registerMetaItemWriteRoutes(this: MetaItemWriteRouteHost, scope:
                 // [#22877] Recognition first, over the measured closed set.
                 if (refuseUnknownQueryParams(req, res, META_ITEM_RESET_PARAMS)) return;
                 if (refuseRepeatedQueryParams(req, res, ['state', 'dropStorage', 'package', META_ITEM_MEMBER_PARAM])) return;
+                // [#42057] …then the VALUE of `?state=`: only `draft` and
+                // `active` (any case) are understood. Any other value, blank
+                // included, used to fall through as "no state", so a mistyped
+                // `?state=drafts` reset the ACTIVE item when the caller asked
+                // to discard the draft, and answered `200`. Refused here, before
+                // `deleteMetaItem` runs, in the item read's sentence.
+                {
+                    const stateRefusal = metaItemStateValueRefusalMessage((req.query ?? {}) as Record<string, unknown>);
+                    if (stateRefusal !== undefined) {
+                        res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: stateRefusal } });
+                        return;
+                    }
+                }
                 const stateParam = typeof req.query?.state === 'string'
                     && req.query.state.toLowerCase() === 'draft'
                     ? 'draft' as const

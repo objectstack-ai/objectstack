@@ -21,7 +21,7 @@ export const FIELD_NO_CONSUMERS_EXPLANATION: RuleExplanation = {
     'A CARRIER names a field without reading it, so it does not count: a translation label, a seed ' +
       'value, an import-mapping target, a field-level permission grant (the `<object>.<field>` key of a ' +
       'permission set\'s `fields`), a flow that only WRITES it, an ' +
-      '`inlineColumns` entry on a relationship field no field group of its parent places (no grid is ' +
+      '`formColumns` entry of a field group placing a relationship no group may place (no grid is ' +
       'drawn), or a dataset or cube member path the analytics door refuses (a hop or column that does ' +
       'not resolve, or a join the dataset\'s `include` does not declare).',
     'The verdict on the warning is `inert` when no site of any kind names the field, and ' +
