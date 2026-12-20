@@ -16,6 +16,7 @@ import {
   AGENT_DRAFT_RUN_WRITES_MESSAGE,
   AiAgentRunErrorSchema,
   AiAgentRunAllowanceDetailsSchema,
+  AiAgentRunFailureReasonSchema,
   makeAiAgentRunErrorSchema,
   AiAgentRunRequestSchema,
   AiAgentRunResponseSchema,
@@ -103,6 +104,27 @@ describe('AiAgentRunSchema', () => {
   it('refuses a run without what it wrote', () => {
     const { writeBack: _w, ...noOutcome } = run;
     expect(AiAgentRunSchema.safeParse(noOutcome).success).toBe(false);
+  });
+});
+
+describe('AiAgentRunSchema.error.reason (objectstack#42135)', () => {
+  const failed = { ...run, status: 'failed', writeBack: 'none', error: { code: 'PERMISSION_DENIED', message: 'm' } } as const;
+
+  it('takes one closed word per failure sentence the hosted producer writes', () => {
+    expect(AiAgentRunFailureReasonSchema.options).toHaveLength(27);
+    for (const reason of AiAgentRunFailureReasonSchema.options) {
+      expect(AiAgentRunSchema.safeParse({ ...failed, error: { ...failed.error, reason } }).success, reason).toBe(true);
+    }
+  });
+
+  it('is optional: a run with no word still parses, message is its fallback', () => {
+    expect(AiAgentRunSchema.parse(failed).error).toEqual({ code: 'PERMISSION_DENIED', message: 'm' });
+  });
+
+  it('refuses a word outside the closed set, and a word that is not a string', () => {
+    for (const reason of ['busy', 'PERMISSION_DENIED', '', 7]) {
+      expect(AiAgentRunSchema.safeParse({ ...failed, error: { ...failed.error, reason } }).success, String(reason)).toBe(false);
+    }
   });
 });
 

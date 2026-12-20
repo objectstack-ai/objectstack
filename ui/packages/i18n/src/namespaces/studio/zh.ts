@@ -5117,7 +5117,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.agentRun.failure.recordChanged': '运行期间记录被改过，回答没有覆盖新的修改；请重新运行',
   'engine.agentRun.failure.recordGone': '写入回答时记录已不在，没有写入',
   'engine.agentRun.failure.fieldReadOnly': '这个字段在这条记录上是只读的（可能已锁定或已关闭），回答没有写入',
-  'engine.agentRun.failure.noEditPermission': '你没有权限编辑这条记录的这个字段，回答没有写入',
+  'engine.agentRun.failure.noEditPermission': '运行的人没有权限编辑这条记录的这个字段，回答没有写入',
   'engine.agentRun.failure.accountNoEditPermission': 'AI 服务账号没有权限编辑这条记录的这个字段，回答没有写入；请给账号一个能编辑该字段的权限集',
   'engine.agentRun.failure.validationRefused': '记录的校验规则拒绝了回答，没有写入',
   'engine.agentRun.failure.writeRefused': '记录拒绝了写入，回答没有写入',

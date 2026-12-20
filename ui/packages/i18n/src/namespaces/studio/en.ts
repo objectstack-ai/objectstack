@@ -5650,7 +5650,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentRun.failure.recordChanged': 'the record changed while the agent was running, so the reply was not written over the newer edit; run the agent again',
   'engine.agentRun.failure.recordGone': 'the record could no longer be found when the reply was to be written, so nothing was written',
   'engine.agentRun.failure.fieldReadOnly': 'the field is read-only on this record (it may be locked or closed), so the reply was not written',
-  'engine.agentRun.failure.noEditPermission': 'you do not have permission to edit this field on this record, so the reply was not written',
+  'engine.agentRun.failure.noEditPermission': 'the person who ran it does not have permission to edit this field on this record, so the reply was not written',
   'engine.agentRun.failure.accountNoEditPermission': 'the AI service account does not have permission to edit this field on this record, so the reply was not written; give the account a permission set that can edit the field',
   'engine.agentRun.failure.validationRefused': 'a validation rule of the record refused the reply, so it was not written',
   'engine.agentRun.failure.writeRefused': 'the record refused the write, so the reply was not written',
