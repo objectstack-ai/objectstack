@@ -249,3 +249,68 @@ describe('computeAccessImpact: a field edit takes cells, not the field', () => {
     expect(answer.counts).toEqual({ holders: 2, unchanged: 1, unchangedStillAllowed: 1, changedStillAllowed: 0 });
   });
 });
+
+/**
+ * A default-visibility change takes something only when the new baseline is
+ * narrower than the old one. A View All holder keeps reading every row either
+ * way, so a narrowing lists them under `remaining` (the bypass still gives what
+ * the change takes), while a widening or an unchanged value takes nothing and
+ * lists no one.
+ */
+describe('computeAccessImpact: a sharing-model change takes something only when it narrows', () => {
+  const ORG = 'org_sharing';
+  const definitions = {
+    permissions: [
+      { name: 'sm_reader', objects: { sm_project: { allowRead: true } } },
+      { name: 'sm_view_all', objects: { sm_project: { allowRead: true, viewAllRecords: true } } },
+    ],
+    positions: [],
+  };
+  const people = [
+    { id: 'u_reader', direct: ['sm_reader'] },
+    { id: 'u_view_all', direct: ['sm_view_all'] },
+  ];
+
+  async function judge(from: string, to: string) {
+    const byName = new Map(definitions.permissions.map((d) => [d.name, d] as const));
+    const ql = bindStaticSecurityCatalog(makeRecordingQl({
+      sys_user: people.map((p) => ({ id: p.id, name: p.id, email: `${p.id}@example.com` })),
+      sys_member: people.map((p) => ({ id: `m_${p.id}`, user_id: p.id, organization_id: ORG, role: 'member' })),
+      sys_user_position: [],
+      sys_position: [],
+      sys_position_permission_set: [],
+      sys_user_permission_set: people.flatMap((p) => p.direct.map((set) => ({ id: `ups_${p.id}_${set}`, user_id: p.id, permission_set: set, organization_id: ORG }))),
+      sys_permission_set: [],
+      sys_metadata_activation: [],
+    }), definitions);
+    const resolveSets = async (ctx: Record<string, any>) =>
+      (ctx.permissions as string[]).map((n) => byName.get(n)).filter((d) => d !== undefined);
+    return computeAccessImpact({
+      ql, tenantId: ORG, resolveSets, limit: 50, offset: 0,
+      plan: { kind: 'sharing_model', object: 'sm_project', from, to },
+    });
+  }
+
+  it('a narrowing lists the View All holder as keeping what it takes', async () => {
+    const answer = await judge('public_read', 'private');
+    const person = (id: string) => answer.people.find((p) => p.userId === id)!;
+    expect(person('u_reader')).toMatchObject({ changed: true, remaining: [] });
+    expect(person('u_view_all')).toMatchObject({
+      changed: false,
+      remaining: [{ permissionSet: 'sm_view_all', source: { kind: 'direct' }, objects: [{ object: 'sm_project', cells: ['viewAllRecords'] }] }],
+    });
+    expect(answer.counts).toEqual({ holders: 2, unchanged: 1, unchangedStillAllowed: 1, changedStillAllowed: 0 });
+  });
+
+  it('a widening takes nothing: no remaining, no keeper count', async () => {
+    const answer = await judge('private', 'public_read');
+    for (const person of answer.people) expect(person.remaining).toEqual([]);
+    expect(answer.counts).toEqual({ holders: 2, unchanged: 1, unchangedStillAllowed: 0, changedStillAllowed: 0 });
+  });
+
+  it('an unchanged value takes nothing: no remaining, no keeper count', async () => {
+    const answer = await judge('public_read', 'public_read');
+    for (const person of answer.people) expect(person.remaining).toEqual([]);
+    expect(answer.counts).toEqual({ holders: 2, unchanged: 2, unchangedStillAllowed: 0, changedStillAllowed: 0 });
+  });
+});

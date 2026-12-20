@@ -580,7 +580,11 @@ async function judgeResolution(input: AccessImpactInput, shared: Shared, userId:
     const folded = fold(held, shared.source);
     if (folded.objects[plan.object]?.allowRead !== true) return nobody;
     const bypass = held.filter((s) => holdsSuperuserBypass(s, plan.object, 'view'));
-    const remaining = bypass.flatMap((set) => (sources.get(set.name as string) ?? []).map((source) => ({
+    const from = RECORD_EFFECT[plan.from] ?? 'private';
+    const to = RECORD_EFFECT[plan.to] ?? 'private';
+    // Only a narrower baseline takes something; a widening or no change leaves the bypass nothing to keep.
+    const narrows = EFFECT_RANK[to] < EFFECT_RANK[from];
+    const remaining = !narrows ? [] : bypass.flatMap((set) => (sources.get(set.name as string) ?? []).map((source) => ({
       permissionSet: set.name as string,
       source,
       objects: [{ object: plan.object, cells: (['viewAllRecords', 'modifyAllRecords'] as const).filter((c) => folded.objects[plan.object]?.[c] === true) as string[] }],
@@ -590,9 +594,7 @@ async function judgeResolution(input: AccessImpactInput, shared: Shared, userId:
     const gained = emptyDelta();
     // An external member meets the owner-only floor whatever the default, and a View All holder reads every row.
     if (!external && bypass.length === 0) {
-      const from = RECORD_EFFECT[plan.from] ?? 'private';
-      const to = RECORD_EFFECT[plan.to] ?? 'private';
-      if (from !== to) (EFFECT_RANK[to] < EFFECT_RANK[from] ? lost : gained).records.push({ object: plan.object, from, to });
+      if (from !== to) (narrows ? lost : gained).records.push({ object: plan.object, from, to });
     }
     const changed = !deltaIsEmpty(lost) || !deltaIsEmpty(gained);
     return { ...base, holder: true, person: { userId, changed, lost, gained, remaining: changed ? [] : remaining } };
