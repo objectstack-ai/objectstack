@@ -179,14 +179,18 @@ describe('#40905 AgentTestPanel — a draft is preview only (frame 2)', () => {
         reply: 'Invoice header shows the old company name.',
       }),
     );
-    renderPanel();
+    renderPanel({ draftPending: true });
     fireEvent.click(screen.getByRole('switch')); // write on for the published version…
     fireEvent.click(screen.getByRole('button', { name: /draft/i })); // …then the draft forces preview
 
     const sw = screen.getByRole('switch');
     expect(sw.getAttribute('aria-checked')).toBe('true');
     expect((sw as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByTestId('agent-test-draft-hint').textContent).toMatch(/saved draft/i);
+    // #41985: a pending draft is the AI assistant's (a person's Save publishes at once), and no Save-draft button is named.
+    const hint = screen.getByTestId('agent-test-draft-hint').textContent ?? '';
+    expect(hint).toMatch(/AI assistant saved/i);
+    expect(hint).toMatch(/preview only/i);
+    expect(hint).not.toMatch(/save the draft/i);
     expect(screen.queryByTestId('agent-test-write-warning')).toBeNull();
 
     typeRecord('T-1019');
@@ -195,6 +199,60 @@ describe('#40905 AgentTestPanel — a draft is preview only (frame 2)', () => {
     expect(calls[0].body).toEqual({ recordId: 'T-1019', dryRun: true, version: 'draft' });
     expect(box.textContent).toContain('Draft · nothing was written');
     expect(box.textContent).toMatch(/run history too/i);
+  });
+});
+
+describe('#41985 AgentTestPanel — the draft is offered only while one is pending', () => {
+  const previewOk = () =>
+    ok({ run: baseRun({ dryRun: true, writeBack: 'preview' }), reply: 'Summary.' });
+
+  it('no draft pending: no version choice, and the run asks for the published version', async () => {
+    const calls = fakeRunEndpoint(200, previewOk());
+    renderPanel();
+    expect(screen.queryByTestId('agent-test-version')).toBeNull();
+    expect(screen.queryByRole('group')).toBeNull();
+    expect(screen.queryByRole('button', { name: /draft/i })).toBeNull();
+    expect(screen.queryByText('Which version to run')).toBeNull();
+    typeRecord('T-1024');
+    fireEvent.click(runButton());
+    await screen.findByTestId('agent-run-preview');
+    expect(calls[0].body).toEqual({ recordId: 'T-1024', dryRun: true, version: 'published' });
+  });
+
+  it('control: a draft pending shows the choice, opening on the published version', () => {
+    renderPanel({ draftPending: true });
+    const group = screen.getByRole('group');
+    expect(group.textContent).toContain('Published version');
+    expect(group.textContent).toContain('Draft (unpublished changes)');
+    expect(screen.getByRole('button', { name: /published version/i }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByTestId('agent-test-draft-hint')).toBeNull();
+  });
+
+  it('a draft picked, then published or discarded elsewhere: the choice goes and the run asks for the published version', async () => {
+    const calls = fakeRunEndpoint(200, previewOk());
+    const onRunEnded = vi.fn();
+    const props = { agentName: 'ticket_summarizer', writeBack: WRITE_BACK, runsState: READY, onRunEnded };
+    const { rerender } = render(<AgentTestPanel {...props} draftPending />);
+    fireEvent.click(screen.getByRole('button', { name: /draft/i }));
+    expect(screen.getByTestId('agent-test-draft-hint')).toBeTruthy();
+    rerender(<AgentTestPanel {...props} draftPending={false} />);
+    expect(screen.queryByTestId('agent-test-version')).toBeNull();
+    expect((screen.getByRole('switch') as HTMLButtonElement).disabled).toBe(false);
+    typeRecord('T-1024');
+    fireEvent.click(runButton());
+    await screen.findByTestId('agent-run-preview');
+    expect(calls[0].body).toEqual({ recordId: 'T-1024', dryRun: true, version: 'published' });
+  });
+
+  it('in Chinese: the hint names the AI assistant\'s draft and no 保存草稿 button', async () => {
+    // The studio namespace fetches its zh catalogue on demand; a Chinese Studio session has it loaded.
+    await loadStudioCatalogue('zh');
+    renderPanel({ draftPending: true, locale: 'zh-CN' });
+    fireEvent.click(screen.getByRole('button', { name: /草稿/ }));
+    const hint = screen.getByTestId('agent-test-draft-hint').textContent ?? '';
+    expect(hint).toContain('AI 助手');
+    expect(hint).toContain('只预览');
+    expect(hint).not.toContain('保存草稿');
   });
 });
 
@@ -246,7 +304,7 @@ describe('#40905 AgentTestPanel — refused (frame 3)', () => {
         details: { reason: 'draft_skill_unresolved', skills: ['ticket_reader_v2'] },
       }),
     );
-    renderPanel();
+    renderPanel({ draftPending: true });
     fireEvent.click(screen.getByRole('button', { name: /draft/i }));
     typeRecord('T-1');
     fireEvent.click(runButton());
@@ -682,7 +740,7 @@ describe('#42089 AgentTestPanel — web search, said before the run (ruling A)',
 
   it('a draft run is not held: the answer is about the published definition', async () => {
     fakeRunEndpoint(200, runOk, unavailable('setting_off'));
-    renderPanel();
+    renderPanel({ draftPending: true });
     typeRecord('T-1024');
     await screen.findByTestId('agent-test-web-search-unavailable');
     fireEvent.click(screen.getByRole('button', { name: /draft/i }));
