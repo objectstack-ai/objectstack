@@ -26,8 +26,10 @@
  *
  * Both switches count (`packages/core/src/ai/agent-activation.ts`): an agent
  * whose definition says `active: false` is off whatever the ledger says. So
- * when the page's definition is inactive the switch says so in words under
- * its own hint, and the chip still shows the ledger's half alone.
+ * when the page's definition is inactive the switch says so in words, and the
+ * chip still shows the ledger's half alone. With the ledger on, that line
+ * stands IN PLACE OF the on-hint ("This agent can run."), which would be false
+ * beside it; with the ledger off, it follows the off-hint, which stays true.
  *
  * ## Who sees it
  *
@@ -97,6 +99,13 @@ export function AgentActivationSwitch({
   if (state.status === 'loading') hint = tr('engine.agentActivation.reading', locale);
   else if (state.status === 'error') hint = tFormat('engine.agentActivation.unknown', locale, { message: state.message });
   else hint = tr(state.on ? 'engine.agentActivation.onHint' : 'engine.agentActivation.offHint', locale);
+  // The on-hint says the agent can run; an inactive definition makes that false, so its line replaces it.
+  const definitionLine = definitionOff ? (
+    <span className="text-warning-subtle-foreground" data-testid="agent-activation-definition-off">
+      {tr('engine.agentActivation.definitionOff', locale)}
+    </span>
+  ) : null;
+  const lineReplacesHint = definitionOff && state.status === 'ready' && state.on;
 
   return (
     <div
@@ -116,13 +125,9 @@ export function AgentActivationSwitch({
           )}
         </div>
         <div className="text-xs text-muted-foreground" data-testid="agent-activation-hint">
-          {hint}
+          {lineReplacesHint ? definitionLine : hint}
         </div>
-        {definitionOff && (
-          <div className="text-xs text-warning-subtle-foreground" data-testid="agent-activation-definition-off">
-            {tr('engine.agentActivation.definitionOff', locale)}
-          </div>
-        )}
+        {definitionLine && !lineReplacesHint && <div className="text-xs">{definitionLine}</div>}
       </div>
       {state.status === 'ready' && (
         <Switch
