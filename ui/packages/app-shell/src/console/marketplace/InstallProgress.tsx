@@ -10,13 +10,16 @@
  * objectstack#41380 — what the package page shows while an install runs and,
  * for an install into another environment, until that environment serves it.
  *
- * No install door reports phases: install-local and the control plane's
- * install each answer once, when they are done or refused (a cloud card would
- * have to add phases). So the page says what it can measure itself:
+ * install-local and the control plane's install each answer once, when they
+ * are done or refused. install-local also reports the phase a running install
+ * has reached, under a progress id the page sends with it (objectstack#40908);
+ * the control plane's install reports none (a cloud card would have to add
+ * phases). So the page says:
  *
  * - {@link InstallElapsedHint} — while the install request is open, the time
  *   it has been open, and after {@link INSTALL_SLOW_HINT_AFTER_MS} a sentence
- *   that it can take a while and the page updates on its own;
+ *   that it can take a while and the page updates on its own; for a local
+ *   install, the phase it has reached as well ({@link useInstallLocalProgress});
  * - {@link ServedInstallNote} with {@link useServedInstallation} — after the
  *   control plane's console installs into ANOTHER environment, "installed,
  *   taking effect" until that environment reports `served` live or failed
@@ -30,6 +33,7 @@ import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
 import { Button } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { waitForServedInstallation, type ServedInstallReading } from './waitForServedInstallation.js';
+import { getInstallLocalProgress, type InstallLocalProgress } from './installLocalProgress.js';
 
 /** How long the request stays open before the page says that installs can take a while. */
 export const INSTALL_SLOW_HINT_AFTER_MS = 10_000;
@@ -60,17 +64,80 @@ export function useElapsedMs(startedAt: number | null, now: () => number = Date.
   return elapsed;
 }
 
+/** How often a running local install's phase is read. */
+const INSTALL_PROGRESS_POLL_MS = 1000;
+
 /**
- * The open install request's elapsed time. The ticking time is not a live
- * region (a screen reader would read it every second); the slow-install
- * sentence is, and is announced once, when it appears.
+ * The phase of the local install running under `progressId`, read at once and
+ * then about once a second while `progressId` is set (objectstack#40908). One
+ * read at a time; `null` stops the reads and drops the reading, and so does unmount. A read
+ * that answers nothing (a 404 from a runtime that predates the route, a failed
+ * request) keeps the last reading, so the line never flickers, and before any
+ * reading there is none: the page shows the elapsed time alone, as before.
  */
-export function InstallElapsedHint({ startedAt, className }: { startedAt: number | null; className?: string }) {
+export function useInstallLocalProgress(
+  progressId: string | null,
+  read: (progressId: string, signal?: AbortSignal) => Promise<InstallLocalProgress | null> = getInstallLocalProgress,
+  intervalMs: number = INSTALL_PROGRESS_POLL_MS,
+): InstallLocalProgress | null {
+  // Held beside the id it was read under, so a dropped or new id reads no
+  // reading at once, with no reset to schedule.
+  const [held, setHeld] = useState<{ id: string; reading: InstallLocalProgress } | null>(null);
+  useEffect(() => {
+    if (progressId === null) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      const reading = await read(progressId, controller.signal);
+      if (controller.signal.aborted) return;
+      if (reading) {
+        setHeld((previous) => (
+          previous && previous.id === progressId && previous.reading.phase === reading.phase
+            && previous.reading.step === reading.step && previous.reading.total === reading.total
+            ? previous
+            : { id: progressId, reading }
+        ));
+      }
+      timer = setTimeout(tick, intervalMs);
+    };
+    void tick();
+    return () => {
+      controller.abort();
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [progressId, read, intervalMs]);
+  return held !== null && held.id === progressId ? held.reading : null;
+}
+
+/**
+ * The open install request's elapsed time, and for a local install the phase
+ * it has reached. The ticking time is not a live region (a screen reader would
+ * read it every second); the phase line is, and is announced when the phase
+ * changes; so is the slow-install sentence, announced once, when it appears.
+ */
+export function InstallElapsedHint({
+  startedAt,
+  progress,
+  className,
+}: {
+  startedAt: number | null;
+  progress?: InstallLocalProgress | null;
+  className?: string;
+}) {
   const { t } = useObjectTranslation();
   const elapsed = useElapsedMs(startedAt);
   if (startedAt === null) return null;
   return (
     <div data-testid="install-elapsed" className={`space-y-1 text-xs text-muted-foreground ${className ?? ''}`}>
+      <p role="status" data-testid="install-phase">
+        {progress
+          ? t('marketplace.install.progressStep', {
+            step: progress.step,
+            total: progress.total,
+            phase: t(`marketplace.install.progressPhase.${progress.phase}`),
+          })
+          : null}
+      </p>
       <p>{t('marketplace.install.progressElapsed', { time: formatElapsed(elapsed) })}</p>
       <p role="status" data-testid="install-elapsed-slow">
         {elapsed >= INSTALL_SLOW_HINT_AFTER_MS ? t('marketplace.install.progressSlow') : null}

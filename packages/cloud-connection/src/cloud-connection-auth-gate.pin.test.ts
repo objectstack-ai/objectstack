@@ -13,7 +13,7 @@
  *    nine doors refuse on it; `/status` reads it only to decide what it
  *    serves (#24148) and refuses no one.
  *  - `MarketplaceInstallLocalPlugin` reads it in ONE place
- *    (`resolveInstallPrincipal`), and all seven doors answer a held session
+ *    (`resolveInstallPrincipal`), and all eight doors answer a held session
  *    through the same refusal (`refuseHeldSession`).
  *
  * Each consults `evaluateAuthGate` (`@objectstack/core`) once, with no request
@@ -392,7 +392,7 @@ async function mountInstallLocal(storageDir: string) {
     };
 }
 
-/** The seven doors, addressed with what each needs to act. */
+/** The eight doors, addressed with what each needs to act. */
 const IL_DOORS = [
     { route: `POST ${IL}`, body: { manifest: APP } },
     { route: `GET ${IL}`, body: {} },
@@ -401,6 +401,8 @@ const IL_DOORS = [
     { route: `POST ${IL}/:manifestId/purge-sample-data`, body: {} },
     { route: `GET ${IL}/:manifestId/sample-data`, body: {} },
     { route: `GET ${IL}/seed-locale`, body: {} },
+    // [#40908] The running install's phase: behind the install's gate like the rest.
+    { route: `GET ${IL}/progress/:progressId`, body: {} },
 ] as const;
 
 /** Install the app as the un-held operator, so the follow-on doors have a target. */
@@ -412,7 +414,7 @@ async function seedInstall(storageDir: string) {
 }
 
 describe('ADR-0069 at MarketplaceInstallLocalPlugin', () => {
-    it('census: seven routes, none allow-listed, all seven covered below', async () => {
+    it('census: eight routes, none allow-listed, all eight covered below', async () => {
         const { rawApp } = await mountInstallLocal(dir);
         const keys = [...rawApp.routes.keys()].sort();
         expect(keys).toEqual(IL_DOORS.map((d) => d.route).sort());
@@ -420,7 +422,7 @@ describe('ADR-0069 at MarketplaceInstallLocalPlugin', () => {
     });
 
     for (const { user, gate } of HELD) {
-        it(`HELD (${gate.code}): all seven doors answer 403 with the gate's code, before any effect and before the ledger is touched`, async () => {
+        it(`HELD (${gate.code}): all eight doors answer 403 with the gate's code, before any effect and before the ledger is touched`, async () => {
             await seedInstall(dir);
             const ledgerBefore = existsSync(join(dir, LEDGER_FILE));
             const { rawApp, effects } = await mountInstallLocal(dir);
@@ -446,6 +448,10 @@ describe('ADR-0069 at MarketplaceInstallLocalPlugin', () => {
         const language = await rawApp.routes.get(`GET ${IL}/seed-locale`)!(makeC(`http://localhost${IL}`, 'u_member'));
         expect(language.status, JSON.stringify(language.payload)).toBe(200);
         expect(language.payload.success).toBe(true);
+        // [#40908] Served, not refused: no install of this operator's runs under the id, so 404.
+        const progress = await rawApp.routes.get(`GET ${IL}/progress/:progressId`)!(makeC(`http://localhost${IL}`, 'u_member', {}, 'no_such_install'));
+        expect(progress.status, JSON.stringify(progress.payload)).toBe(404);
+        expect(progress.payload.error.code).toBe('RESOURCE_NOT_FOUND');
         for (const route of [`POST ${IL}/:manifestId/reseed-sample-data`, `POST ${IL}/:manifestId/purge-sample-data`, `DELETE ${IL}/:manifestId`]) {
             const res = await rawApp.routes.get(route)!(makeC(`http://localhost${IL}`, 'u_member', {}, APP.id));
             expect(res.status, `${route}: ${JSON.stringify(res.payload)}`).toBe(200);

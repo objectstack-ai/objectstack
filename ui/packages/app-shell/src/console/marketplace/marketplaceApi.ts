@@ -1340,6 +1340,10 @@ export async function listOrgPackages(): Promise<OrgPackagesResult> {
  * the package left are still here: the answer's `seeded.earlierSampleData`
  * then carries their count and languages, and the page asks the installer what
  * to do with them. Absent, the door keeps them and loads beside them.
+ *
+ * `progressId` (objectstack#40908, sent only when set) is a fresh id of the
+ * caller's making: while this request is open, `getInstallLocalProgress`
+ * reads the phase the install has reached under it (`./installLocalProgress.ts`).
  */
 export function installLocal(input: {
   packageId: string;
@@ -1349,6 +1353,7 @@ export function installLocal(input: {
   confirmAccessUpgrade?: string;
   confirmGlobalUniques?: string[];
   earlierSampleData?: 'ask' | 'keep';
+  progressId?: string;
 }): Promise<LocalManagedInstallResult>;
 export function installLocal(input: {
   packageId: string;
@@ -1358,6 +1363,7 @@ export function installLocal(input: {
   confirmAccessUpgrade?: string;
   confirmGlobalUniques?: string[];
   earlierSampleData?: 'ask' | 'keep';
+  progressId?: string;
 }): Promise<LocalInstallResult>;
 export async function installLocal(input: {
   packageId: string;
@@ -1367,6 +1373,7 @@ export async function installLocal(input: {
   confirmAccessUpgrade?: string;
   confirmGlobalUniques?: string[];
   earlierSampleData?: 'ask' | 'keep';
+  progressId?: string;
 }): Promise<LocalInstallResult> {
   // objectstack#29119 — an install changes this environment's package list.
   const res = await serverFetch(`${API_BASE}/install-local`, {
@@ -1381,6 +1388,7 @@ export async function installLocal(input: {
       ...(input.confirmAccessUpgrade ? { confirmAccessUpgrade: input.confirmAccessUpgrade } : {}),
       ...(input.confirmGlobalUniques && input.confirmGlobalUniques.length > 0 ? { confirmGlobalUniques: input.confirmGlobalUniques } : {}),
       ...(input.earlierSampleData ? { earlierSampleData: input.earlierSampleData } : {}),
+      ...(input.progressId ? { progressId: input.progressId } : {}),
     }),
   }).finally(forgetPackageListReads);
   let payload: any = null;
