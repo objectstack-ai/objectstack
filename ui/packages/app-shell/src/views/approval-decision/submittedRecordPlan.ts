@@ -13,7 +13,7 @@
  * get here. The rules are in `SubmittedRecord.tsx`'s header.
  */
 
-import { FILE_REFERENCE_TYPES } from '@objectstack/spec/browser-safe';
+import { FILE_REFERENCE_TYPES, isPlainRecord } from '@objectstack/spec/browser-safe';
 import { isSystemManagedField } from '@object-ui/types';
 
 /** One field's declaration as the object definition serves it. */
@@ -130,10 +130,6 @@ function comparable(def: FieldDef | undefined, value: unknown): string | null {
 /** Whether a field's current value differs from its submitted one. */
 export function valuesDiffer(def: FieldDef | undefined, submitted: unknown, current: unknown): boolean {
   return comparable(def, submitted) !== comparable(def, current);
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
 /**
