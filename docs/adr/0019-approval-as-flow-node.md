@@ -953,8 +953,8 @@ review, whose `marketplace.finalize` refused an administrator's override approva
   approvers and any `escalateTo` holders are told the SLA lapsed, and so is the submitter unless
   the step sets `notifySubmitter: false`. The request stays pending. Apart from the request, the
   action door's invocation audit records a refused decision or recall as it records any action
-  call that fails: one `action_invocation` row with the caller, the action, the record and the
-  403, where the host runs the audit plugin.
+  call that ran and failed: one `action_invocation` row with the caller, the action, the record
+  and the 403, where the host runs the audit plugin.
 - **Optional, and its absence is loud.** `registerDecisionAdmission` is an optional member of
   `IApprovalService`; the one implementation always has it, but the contract leaves it to the
   registering service to probe for it and refuse to start its flow without it, rather than assume
@@ -967,16 +967,17 @@ and before its audit row, for every caller the door admits: on a `pending` reque
 system context and the administrator override alike; on a `returned` request (a recall from the
 ADR-0044 revise window) the submitter alone, because neither the override nor the system arm reaches
 `returned` (#12775). A system call that names the submitter as its actor does reach it: the door's
-gate admits it as the submitter. The check is not told which arm admitted the call. It receives
-`submitterId` as stored, `actorId` as the user the context vouches for (`null` for a bare system
-context), `viaOverride: false` and the context with `isSystem`. A rule that compares `actorId` with
-`submitterId` refuses a bare system call and admits one whose context vouches for the submitter; a
-rule about system callers reads `context.isSystem`. A refused recall writes nothing, so no value the
-2026-12-11 amendment puts back on a recall is written either. A check written for the other verbs
-reads `decision` and admits a `recall` it does not mean to judge; a verb-blind check judges recalls
-by the same rule. This narrows one reason the 2026-12-11 amendment gives ("A submitter must be able
-to withdraw", under ▲6): the service that owns the flow may now refuse a submitter's recall. The
-rule ▲6 keeps, that a refused restore never refuses a recall, is unchanged.
+gate admits it as the submitter. The check receives `submitterId` as stored, `actorId` as the user
+the context vouches for (`null` for a bare system context), `viaOverride: false` (on a recall,
+`false` exactly when the caller acts under the submitter's address) and the context with `isSystem`.
+A rule that compares `actorId` with `submitterId` refuses a bare system call and admits one whose
+context vouches for the submitter; a rule about system callers reads `context.isSystem`. A refused
+recall writes nothing, so no value the 2026-12-11 amendment puts back on a recall is written either.
+A check written for the other verbs reads `decision` and admits a `recall` it does not mean to
+judge; a verb-blind check judges recalls by the same rule. This narrows one reason the 2026-12-11
+amendment gives ("A submitter must be able to withdraw", under ▲6): the service that owns the flow
+may now refuse a submitter's recall. The rule ▲6 keeps, that a refused restore never refuses a
+recall, is unchanged.
 
 **Not every ending of an open request is asked.** The seam is asked only at the doors a caller
 uses: approve, reject, send-back and recall. The platform's own endings call no door and ask no
