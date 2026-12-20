@@ -1229,7 +1229,8 @@ function contributedNavItemsByApp(stack: AnyRec): Map<string, unknown[]> {
  * ⇒ FOUR of this rule's rungs are reachable through an extension:
  * `objects.<obj>.fields.*`, `objects.<obj>._validations.*`,
  * `objects.<obj>._sections.*` for the groups a `.custom` arrangement brings
- * (`fieldGroups[].key` is the section anchor, ADR-0085), and
+ * (`fieldGroups[].key` is the section anchor, ADR-0085) or a group placement
+ * in `place` adds (`place[].group.key`, #40925), and
  * `objects.<obj>._relatedLists.*` for a labelled tab entry it brings: an
  * object-form entry of a `.custom` arrangement's `relatedLists` that is not
  * `hidden`, or a list placement in `place` (spliced, where the target declares
@@ -1491,6 +1492,17 @@ function buildUniverse(stack: AnyRec): Universe {
       // target's whole field arrangement in its extension: a group it brings
       // is a section anchor of the target, as the target's own groups are.
       for (const group of extension.fieldGroups) {
+        const key = strName(group.key);
+        if (key) facts.sections.add(key);
+      }
+      // [#40925] …and a group a `place` entry adds (`place[].group.key`) is
+      // one too: the registry splices it into the served `fieldGroups`
+      // (`registry-extension-placement.ts`) and the console titles it from
+      // `_sections.<key>.label`. As for a list placement below, a placement
+      // the registry does not apply (the target declares no `fieldGroups`,
+      // or the key is the target's own) keeps its key accepted: this fold
+      // does not judge placements, `validate-extension-placement.ts` does.
+      for (const group of extension.placedGroups) {
         const key = strName(group.key);
         if (key) facts.sections.add(key);
       }
