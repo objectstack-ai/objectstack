@@ -75,6 +75,7 @@ export interface PasswordSessionPolicyHost {
   refreshMustChangeCacheIfStale: AuthManager['refreshMustChangeCacheIfStale'];
   refreshOrgMfaCacheIfStale: AuthManager['refreshOrgMfaCacheIfStale'];
   resolveActor: AuthManager['resolveActor'];
+  cachedSessionControlsRow: AuthManager['cachedSessionControlsRow'];
 }
 
 /**
@@ -627,7 +628,8 @@ function sessionHeartbeatMemoFor(engine: object): SessionHeartbeatMemo {
 
 /** The body of `AuthManager#enforceSessionControls`; the method's docblock there is its contract. */
 export async function enforceSessionControls(
-  this: Pick<PasswordSessionPolicyHost, 'config' | 'getDataEngine' | 'getOrganizationAccessPolicy' | 'judgeSessionScoping' | 'logDurabilityDegradation'>,
+  this: Pick<PasswordSessionPolicyHost, 'config' | 'getDataEngine' | 'getOrganizationAccessPolicy' | 'judgeSessionScoping' | 'logDurabilityDegradation'>
+    & Partial<Pick<PasswordSessionPolicyHost, 'cachedSessionControlsRow'>>,
   sessionId: string | undefined,
   createdAtHint: unknown,
   organizationId?: string,
@@ -657,11 +659,17 @@ export async function enforceSessionControls(
   if (memo?.isFresh(sessionId, Date.now())) return;
   try {
     const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] };
-    const srow = await engine.findOne('sys_session', {
+    // [#42430] With the session read cache on, the row this request's own
+    // session read holds is the row judged here (the heartbeat keeps its
+    // `last_activity_at` current, and any other write evicts it); with it
+    // off, or no entry served, the table is read exactly as before.
+    const readRow = () => engine.findOne('sys_session', {
       where: { id: sessionId },
       fields: ['id', 'user_id', 'created_at', 'last_activity_at', 'revoked_at'],
       context: SYSTEM_CTX,
     });
+    const held = this.cachedSessionControlsRow?.(sessionId);
+    let srow = held ?? await readRow();
     const now = Date.now();
     memo?.note(sessionId, now);
     if (!srow?.id || srow.revoked_at) return;
@@ -675,8 +683,21 @@ export async function enforceSessionControls(
       if (created && now - new Date(created as any).getTime() > absHrs * 3_600_000) reason = 'absolute_max';
     }
     if (!reason && idleMin > 0) {
-      const last = srow.last_activity_at ?? srow.created_at ?? createdAtHint;
-      if (last && now - new Date(last as any).getTime() > idleMin * 60_000) reason = 'idle_timeout';
+      const idleOf = (row: any) => {
+        const last = row.last_activity_at ?? row.created_at ?? createdAtHint;
+        return !!last && now - new Date(last as any).getTime() > idleMin * 60_000;
+      };
+      if (idleOf(srow)) reason = 'idle_timeout';
+      // [#42430] The held row's `last_activity_at` is only what THIS process's
+      // heartbeat advanced; another instance serving the same session stamps
+      // the store, not this copy. So an idle verdict reached on the held row is
+      // confirmed on the store before it revokes anything.
+      if (reason === 'idle_timeout' && held) {
+        const fresh = await readRow();
+        if (!fresh?.id || fresh.revoked_at) return;
+        srow = fresh;
+        if (!idleOf(fresh)) reason = undefined;
+      }
     }
     if (reason) {
       // [#12981] The per-call `.catch` stays — a revocation must not turn the
