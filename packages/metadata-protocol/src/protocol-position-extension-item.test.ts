@@ -125,10 +125,12 @@ describe('positionExtensionItemRefusal — the item doors\' judge', () => {
         expect(err!.issues!.map((i) => i.path)).toEqual(['removeSets.0']);
     });
 
-    it('refuses an adjustment of nothing, prescribing the delete (rule 6)', () => {
+    it('refuses an adjustment of nothing, pointing to Setup\'s restore, never a generic delete (rule 6)', () => {
         const err = judge({ extend: 'crm_sales_rep', addSets: [], removeSets: [] });
         expect(err).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
-        expect(err!.message).toContain('DELETE /api/v1/meta/position_extension/crm_sales_rep');
+        // [ADR-0168 D3.2] The generic delete is a door only Setup passes.
+        expect(err!.message).toContain('Setup → Positions');
+        expect(err!.message).not.toContain('DELETE /api/v1/meta');
     });
 
     it('counts holders through the package-scoped reads: two holders of an unpackaged name are ambiguous, a named package resolves one', () => {

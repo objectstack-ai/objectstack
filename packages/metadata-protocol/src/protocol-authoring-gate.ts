@@ -74,6 +74,7 @@ import type { StoredObjectExtension } from '@objectstack/lint/runtime';
 import { ownPackageExtensionFieldsOf } from './object-write-own-extensions.js';
 import { objectDefaultVisibilityDoorRefusal } from './protocol-object-default-visibility-judge.js';
 import { permissionSetAdjustmentDoorRefusal } from './protocol-permission-set-adjustment-judge.js';
+import { positionAdjustmentDoorRefusal } from './protocol-position-adjustment-judge.js';
 import type { PackageClosureRegistry } from '@objectstack/metadata-core';
 
 /**
@@ -173,6 +174,10 @@ export function restoredBodyDerivation(
  * published row is refused ({@link permissionSetAdjustmentDoorRefusal}): only
  * the Setup door writes an app permission set's adjustment.
  *
+ * [ADR-0168 D3.2] …and a `position_extension` version that differs from the
+ * published row is refused ({@link positionAdjustmentDoorRefusal}): only the
+ * Setup door writes an app position's adjustment.
+ *
  * @param type The canonical (singular) type the row is restored under.
  * @param name The name the row is restored under.
  * @param binding The package binding of the active row the version is restored into (`null`: none).
@@ -202,7 +207,15 @@ export function restoredBodyWriter(
             registry: (this.engine as { registry?: PicklistExtensionRegistry } | undefined)?.registry,
         });
         if (picklistRefusal) throw picklistRefusal;
-        // [ADR-0168 D3.2] …and a `position_extension` version, against the app's position as it stands now.
+        // [ADR-0168 D3.2] …and a `position_extension` version that changes the
+        // published row at all, FIRST: only the Setup door writes an app
+        // position's adjustment, so the restore hears that before the item
+        // judge's remedies.
+        const positionAdjustmentRefusal = await positionAdjustmentDoorRefusal(this, {
+            type: pluralToSingular(type), name, binding, next: historyBody, door: 'restore', pass: false,
+        });
+        if (positionAdjustmentRefusal) throw positionAdjustmentRefusal;
+        // …and a `position_extension` version, against the app's position as it stands now.
         const positionRefusal = positionExtensionItemRefusal(pluralToSingular(type), {
             item: historyBody, name, binding,
             registry: (this.engine as { registry?: PositionExtensionRegistry } | undefined)?.registry,

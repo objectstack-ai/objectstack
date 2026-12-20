@@ -89,10 +89,12 @@ describe('permissionExtensionItemRefusal — the item doors\' judge', () => {
         expect(judge(S15, { binding: 'com.example.showcase.custom' })!.issues!.map((i) => i.path)).toEqual(['package']);
     });
 
-    it('refuses an adjustment of nothing, prescribing the delete (rule 4)', () => {
+    it('refuses an adjustment of nothing, pointing to Setup\'s restore, never a generic delete (rule 4)', () => {
         const err = judge({ extend: 'crm_sales_user', package: CRM, objects: {} });
         expect(err).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
-        expect(err!.message).toContain('DELETE /api/v1/meta/permission_extension/crm_sales_user');
+        // [ADR-0168 D3.3] The generic delete is a door only Setup passes.
+        expect(err!.message).toContain('Setup → Permission sets');
+        expect(err!.message).not.toContain('DELETE /api/v1/meta');
     });
 
     it('refuses a platform set (ADR-0168 D5 row 2), a set the app does not ship, and an environment set (rule 5)', () => {

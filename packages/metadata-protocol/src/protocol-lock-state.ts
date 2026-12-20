@@ -64,6 +64,7 @@ import { isServedOverrideRowOf, type ServedOverrideRow } from './served-override
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { isOwnPackageItemRow } from './protocol-own-package-item.js';
 import { PERMISSION_SET_ADJUSTMENT_LOCK_REASON, isSetupOnlyPermissionSetAdjustmentType } from './protocol-permission-set-adjustment-judge.js';
+import { POSITION_ADJUSTMENT_LOCK_REASON, isSetupOnlyPositionAdjustmentType } from './protocol-position-adjustment-judge.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
 import { servesSealedOverrideRow } from './protocol-package-bindings.js';
 import { isCodeArtifactBody } from '@objectstack/metadata-core';
@@ -118,7 +119,12 @@ export function servedLockState(
     // [ADR-0168 D3.3] An app permission set's adjustment: every generic door
     // refuses a change of the row, so the read says so, with Setup as the
     // reason (`protocol-permission-set-adjustment-judge.ts`).
-    const setupOnly = isSetupOnlyPermissionSetAdjustmentType(canonicalMetaType(type));
+    // [ADR-0168 D3.2] …and an app position's adjustment, the same way
+    // (`protocol-position-adjustment-judge.ts`).
+    const setupOnlyReason = isSetupOnlyPermissionSetAdjustmentType(canonicalMetaType(type))
+        ? PERMISSION_SET_ADJUSTMENT_LOCK_REASON
+        : isSetupOnlyPositionAdjustmentType(canonicalMetaType(type)) ? POSITION_ADJUSTMENT_LOCK_REASON : undefined;
+    const setupOnly = setupOnlyReason !== undefined;
     const editable = !setupOnly && evaluateLockForWrite(itemLock.lock) === null
         && this.packagedBaseRefusal({ type, name, operation: 'save', ...address }) === null;
     // [ADR-0150 D2, #41347] …and the delete door judges the ROW it removes:
@@ -152,7 +158,7 @@ export function servedLockState(
     }
     return {
         lock,
-        lockReason: itemLock.lockReason ?? (setupOnly ? PERMISSION_SET_ADJUSTMENT_LOCK_REASON : undefined),
+        lockReason: itemLock.lockReason ?? setupOnlyReason,
         lockSource: itemLock.lockSource,
         lockDocsUrl: itemLock.lockDocsUrl,
         provenance,

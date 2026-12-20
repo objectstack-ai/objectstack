@@ -79,6 +79,7 @@ import { promotedObjectDraftSpecRefusal } from './protocol-promoted-draft-spec-r
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { objectDefaultVisibilityDoorRefusal } from './protocol-object-default-visibility-judge.js';
 import { isPermissionSetAdjustmentWrite, permissionSetAdjustmentDoorRefusal, withPermissionSetAdjustmentPass } from './protocol-permission-set-adjustment-judge.js';
+import { isPositionAdjustmentWrite, positionAdjustmentDoorRefusal, withPositionAdjustmentPass } from './protocol-position-adjustment-judge.js';
 
 /**
  * [#32396] A promotion a package publish wrote: what {@link undoLandedPromotions}
@@ -568,7 +569,8 @@ export class ProtocolHistoryAndPublishFacet {
         // where it always effectively landed; what changed is that the helper no
         // longer assumes that on behalf of the batch route too.
         // [ADR-0168 D3.3] The copy carries the permission-set adjustment door's pass, when the request does.
-        const promotion = withPermissionSetAdjustmentPass(request, { ...request, member, registryQuestion: PROMOTION_REGISTRY_QUESTION['item-publish'] });
+        // [ADR-0168 D3.2] …and the position adjustment door's, the same way.
+        const promotion = withPositionAdjustmentPass(request, withPermissionSetAdjustmentPass(request, { ...request, member, registryQuestion: PROMOTION_REGISTRY_QUESTION['item-publish'] }));
         const { singularType, advisories, result } = await host.promoteDraftForPublish(promotion)
             .catch(async (err: unknown) => {
                 await host.recordPendingDenialAudit(err);
@@ -834,6 +836,8 @@ export class ProtocolHistoryAndPublishFacet {
         // [ADR-0168 D3.3] The permission-set adjustment door's pass, read off
         // the request as it entered: later steps may copy the request.
         const adjustmentPass = isPermissionSetAdjustmentWrite(request);
+        // [ADR-0168 D3.2] …and the position adjustment door's, the same way.
+        const positionAdjustmentPass = isPositionAdjustmentWrite(request);
         const singularType = pluralToSingular(request.type);
         if (!host.isOverlayAllowed(singularType)
             && !host.isRuntimeCreateAllowed(singularType)) {
@@ -1263,6 +1267,14 @@ export class ProtocolHistoryAndPublishFacet {
         // app may have dropped a set the draft removes, or a set it adds may
         // have left. See {@link positionExtensionItemRefusal}.
         if (draftForGate) {
+            // [ADR-0168 D3.2] FIRST, against the published row's, any change
+            // at all: only the Setup door writes an app position's
+            // adjustment, the item publish and the package publish alike. See
+            // {@link positionAdjustmentDoorRefusal}.
+            const positionAdjustmentRefusal = await positionAdjustmentDoorRefusal(host, {
+                type: singularType, name: request.name, binding: promoteInto, next: draftForGate.body, door: 'promote', pass: positionAdjustmentPass,
+            });
+            if (positionAdjustmentRefusal) throw positionAdjustmentRefusal;
             const positionRefusal = positionExtensionItemRefusal(singularType, {
                 item: draftForGate.body,
                 name: request.name,

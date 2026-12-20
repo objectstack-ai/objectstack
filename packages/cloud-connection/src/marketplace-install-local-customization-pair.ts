@@ -42,7 +42,10 @@
  *    list it extends (#39536, the same pairing);
  *  - `positionExtensions`, each one a `position_extension` item named by the
  *    position it adjusts (#41796, ADR-0168 D3.2) — `PLURAL_TO_SINGULAR`
- *    carries this pair, so only its name (`extend`) is stated here;
+ *    carries this pair, so only its name (`extend`) is stated here. A body
+ *    carrying any is refused, naming the positions: an app's position is
+ *    adjusted only through Setup (ADR-0168 D3.2), and the save door this
+ *    install writes through refuses any change of the row;
  *  - `permissionExtensions`, each one a `permission_extension` item named by
  *    the permission set it adjusts (#41797, ADR-0168 D3.3), the same way. A
  *    body carrying any is refused, naming the sets: an app's permission set
@@ -212,6 +215,15 @@ export function planCustomizationPairInstall(
                 + 'permission set is adjusted only in Setup → Permission sets, which refuses what the set\'s audience may not '
                 + 'hold, asks to confirm a widening and records the change: install the package without '
                 + `\`${key}\`, then make the same adjustments there`);
+            return;
+        }
+        // [ADR-0168 D3.2] …and so is an adjustment of an app's position, the
+        // same way, naming the positions.
+        if (type === PAIR_POSITION_EXTENSION_TYPE && value.length > 0) {
+            const positions = value.map((item: unknown) => (isPlainRecord(item) && typeof item.extend === 'string' ? `'${item.extend}'` : '?'));
+            problems.push(`\`${key}\` carries adjustments of the app's positions (${positions.join(', ')}), and an app's `
+                + 'position is adjusted only in Setup → Positions, which shows who gains or loses access before the change is '
+                + `saved and records the change: install the package without \`${key}\`, then make the same adjustments there`);
             return;
         }
         value.forEach((item: unknown, index) => {
