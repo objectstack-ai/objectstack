@@ -432,6 +432,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           }
         }
       },
+      resume_service_account: {
+        label: "Resume AI Service Account",
+        confirmText: "Resume this AI service account? Its API keys work again at once, with the account's own grants. Its accountable owner must still be an active member of its organization.",
+        successMessage: "AI service account resumed"
+      },
       update_my_profile: {
         label: "Update Profile",
         successMessage: "Profile updated"
@@ -1145,7 +1150,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       admit_invitation: {
         label: "Add to Organization Directly",
-        confirmText: "For someone who already signed up with this address ({{ record.email }}). First make sure the person who signed up for this account is the person you invited. They join this organization with the invitation's role, and the invitation is marked accepted. Joining does not change their address's verification state; they get in after signing in again. If no account uses this address yet, use Create User instead.",
+        confirmText: "For someone who already signed up with this address ({{ record.email }}). First make sure the person who signed up for this account is the person you invited. They join this organization with the invitation's role, and the invitation is marked accepted. Joining does not change their address's verification state; they get in after signing in again. If no account uses this address yet, ask the person to accept the invitation from its link instead.",
         successMessage: "{{ result.email }} was added to the organization. They get in after signing in again."
       },
       accept_invitation: {

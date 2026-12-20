@@ -44,7 +44,7 @@ import { installedManifestsOfEngine } from './installed-manifests.js';
 import { someShipperOf } from './protocol-environment-rows.js';
 import { overrideWriteRefusalError } from './protocol-packaged-base-refusal.js';
 import { isOwnPackageItem } from './protocol-own-package-item.js';
-import { OBJECT_EXTENSION_TYPE, registrableObjectExtension, registrableStoredObjectExtension, type StoredExtensionReading } from './protocol-object-extension-item.js';
+import { OBJECT_EXTENSION_TYPE, registrableObjectExtension, registrableStoredObjectExtension, serveUnreadableStoredObjectExtension, unreadableStoredObjectExtensionReason, type StoredExtensionReading } from './protocol-object-extension-item.js';
 import type { ObjectExtensionRegistry } from './protocol-object-extension-item.js';
 import { canonicalMetaType } from './protocol-meta-type-schema.js';
 import { boundPackageOf } from './protocol-package-bindings.js';
@@ -326,11 +326,26 @@ export class ProtocolClassHeadFacet {
             if (!stored.has(contributor.packageId)) registry.withdrawObjectExtension(name, contributor.packageId);
         }
         for (const [pkg, row] of stored) {
+            // [ADR-0168 D4.7] A remaining row of a `.custom` package whose body
+            // cannot be read stands closed, as the boot serves it: never as no
+            // row, which would serve the app's value.
+            let body: unknown;
+            let unreadable: string | undefined;
             try {
-                host.registerStoredObjectExtension(
-                    host.convertStoredItem(String(row.type ?? OBJECT_EXTENSION_TYPE), storedRowDocument(row)),
-                    pkg,
-                );
+                body = host.convertStoredItem(String(row.type ?? OBJECT_EXTENSION_TYPE), storedRowDocument(row));
+                unreadable = unreadableStoredObjectExtensionReason(body);
+            } catch (err: any) {
+                unreadable = `its body does not parse (${err?.message ?? err})`;
+            }
+            const servedClosed = unreadable === undefined ? undefined
+                : serveUnreadableStoredObjectExtension(registry, name, pkg, unreadable);
+            if (servedClosed !== undefined) {
+                console.error(servedClosed.line);
+                continue;
+            }
+            try {
+                if (unreadable !== undefined && body === undefined) throw new Error(unreadable);
+                host.registerStoredObjectExtension(body, pkg);
             } catch (err: any) {
                 console.warn(
                     `[Protocol] object extension '${name}' of package '${pkg}' could not be re-registered: ${err?.message ?? err}`,

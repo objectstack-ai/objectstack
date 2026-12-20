@@ -486,6 +486,14 @@ legacy record numbers (#3493) exempts the runtime-owned strip only, and a
 non-system create that asks for it still has its static `readonly` fields stripped,
 with a `warn` saying the exemption is UPDATE-only (#6640).
 
+A `readonly` key that a `beforeInsert` hook assigns is the hook's write, not the
+caller's: the caller's withheld value is not reported in `droppedFields` (no
+`onFieldsDropped` event, and no `strictReadonlyWrites` refusal for it), because
+the hook owns the value it derives (#14259). The one exception is the audit
+provenance keys (such as `created_by`), which the platform itself stamps: those
+are reported under reason `readonly` when the caller's value differs from the
+stored one. An `update` reports the same caller value under reason `readonly`.
+
 #### `onValidationAdvisory` — the write's advisory rule hits
 
 The engine calls the listener once per ADVISORY validation-rule hit on the write

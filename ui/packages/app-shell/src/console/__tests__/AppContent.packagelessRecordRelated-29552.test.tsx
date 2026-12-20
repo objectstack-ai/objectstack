@@ -231,7 +231,8 @@ function serverBundle(app: Doc) {
   put('app', [app]);
   put('object', members);
   put('view', []);
-  put('page', []);
+  // objectstack#42128 — every page bound to a bundled object, as the server's bundle carries them.
+  put('page', server.pages.filter((page) => members.some((o) => o.name === page.object)));
   put('dashboard', []);
   return items;
 }
@@ -275,9 +276,12 @@ function makeAdapter() {
           const items = options?.packageId ? all.filter((o) => o._packageId === options.packageId) : all;
           return Promise.resolve({ type, items: structuredClone(items) });
         },
-        getItem: (type: string, name: string) => {
+        getItem: function getItem(type: string, name: string): Promise<unknown> {
           // The adapter answers an item the active bundle holds from it, asked of no route.
           const peek = server.peek;
+          // objectstack#42128 — and a by-name read waits for a bundle on the wire first
+          // (`AppBundleStore.read`), so an item it lands with asks no route either.
+          if (peek?.status === 'pending') return peek.settled.then(() => getItem(type, name));
           const bundled = peek?.status === 'ready' ? peek.items.get(type)?.get(name) : undefined;
           if (bundled) return Promise.resolve(structuredClone(bundled.envelope));
           server.calls.push(`${type}/${name}`);
@@ -547,6 +551,7 @@ describe('a packaged app’s record route with no declared record page reads its
 
   it('CONTROL: a declared record page reads the objects it binds, as before', async () => {
     server.pages = [ACCOUNT_PAGE];
+    server.peek = { status: 'ready', items: serverBundle(CRM_APP) };
     boot('/apps/crm/crm_account/record/r1');
     await waitFor(() => expect(screen.getByTestId('record-view')).toHaveTextContent('crm_contact'));
     await settle();

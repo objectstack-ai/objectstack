@@ -38,6 +38,7 @@ const ORG = 'org_1';
 const PERSON = 'u_dev_admin';
 const ACCOUNT = 'u_summary_bot';
 const AGENT = 'ticket_summarizer';
+const AGENT_LABEL = '工单摘要员';
 const TRY_RUN = 'agent_run_try_7';
 const BACKGROUND_RUN = 'agent_run_bg_8';
 const TRY_RUN_RECORD = 't_try_run';
@@ -96,6 +97,9 @@ describe('[ADR-0164 D6, ADR-0165 D5] an agent run\'s write-back names the agent 
     engine.registry.registerObject(ticketObject as any, HARNESS_PACKAGE);
     engine.registry.registerObject(SysAuditLog as any, HARNESS_PACKAGE);
     engine.registry.registerObject(SysActivity as any, HARNESS_PACKAGE);
+    // The agent's declaration, so the writer can snapshot its label (#41776, Q1 A).
+    engine.registry.registerItem('agent', { name: AGENT, label: AGENT_LABEL, role: 'r', instructions: 'i' } as any,
+      'name' as never, HARNESS_PACKAGE);
     await engine.syncSchemas();
     installAuditWriters(engine, HARNESS_PACKAGE);
 
@@ -170,11 +174,27 @@ describe('[ADR-0164 D6, ADR-0165 D5] an agent run\'s write-back names the agent 
     }
   });
 
+  it('[#41776, Q1 A] both run kinds snapshot the agent\'s label on the timeline row, never on the ledger row', async () => {
+    for (const recordId of [TRY_RUN_RECORD, BACKGROUND_RUN_RECORD]) {
+      expect(metadataOf(await updateRow(ACTIVITY, recordId))).toMatchObject({ performed_by: AGENT, performed_by_name: AGENT_LABEL });
+      expect(metadataOf(await updateRow(LEDGER, recordId))).not.toHaveProperty('performed_by_name');
+    }
+  });
+
+  it('[#41776] the timeline row carries no origin: the feed credits an AI employee only on a row the platform wrote', async () => {
+    // `ctx.activity.append` stamps `origin` with the app body that wrote the
+    // entry; the record-write mirror never does, and the feed reads a
+    // non-empty `origin` as an app's entry (`activityAgentPerformer`).
+    for (const recordId of [TRY_RUN_RECORD, BACKGROUND_RUN_RECORD]) {
+      expect((await updateRow(ACTIVITY, recordId)).origin ?? '').toBe('');
+    }
+  });
+
   it('CONTROL — the person\'s own update names no performer on its timeline row', async () => {
     const row = await updateRow(ACTIVITY, PERSON_RECORD);
     expect(row.actor_id).toBe(PERSON);
     const meta = metadataOf(row);
-    for (const key of ['performed_by', 'on_behalf_of', 'agent_run_id']) expect(meta).not.toHaveProperty(key);
+    for (const key of ['performed_by', 'performed_by_name', 'on_behalf_of', 'agent_run_id']) expect(meta).not.toHaveProperty(key);
     // The row is the change mirror all the same.
     expect(meta).toHaveProperty('new');
   });

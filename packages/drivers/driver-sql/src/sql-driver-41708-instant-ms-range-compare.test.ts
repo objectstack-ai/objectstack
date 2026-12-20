@@ -214,3 +214,119 @@ function measureEqualityGrain(cell: DialectCell): void {
 }
 
 for (const cell of DIALECT_CELLS) declareDialectCell(cell, 'instant equality grain', measureEqualityGrain);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// [#41995] The ORDERING half: `$gt` / `$gte` / `$lt` / `$lte` / `$between` on a
+// `datetime` column compare at the millisecond a read presents, on every
+// dialect (ruling 7838010433 on #41733: 「都按显示的毫秒比」). A stored value
+// is the millisecond it presents as, so a value stored at
+// `10:00:00.123456` IS `10:00:00.123` for an ordering too: `$gt` that
+// millisecond excludes it, `$lte` and `$between [t, t]` include it. The
+// lowering is `applyInstantGrainOrdering` in `sql-driver-instant-grain.ts`.
+//
+// The consequence the ruling accepted is pinned too: a delta read "later than
+// the last row I read" (`updated_at > <as read>`) no longer re-delivers that
+// row on PostgreSQL, as it never did on SQLite and MySQL.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const ORDER_TABLE = 'os41995_order';
+
+const orderShape = {
+  name: ORDER_TABLE,
+  fields: {
+    subject: { type: 'text' },
+    due_at: { type: 'datetime' },
+    updated_at: { type: 'datetime', system: true, readonly: true },
+  },
+} as any;
+
+/** The last millisecond a `datetime` can name (ADR-0053's supported years). */
+const LAST_MS = '9999-12-31T23:59:59.999Z';
+
+function measureOrderingGrain(cell: DialectCell): void {
+  describe(`[#41995] an ordering filter on an instant compares at the millisecond a read presents — ${cell.label}`, () => {
+    let driver: SqlDriver;
+    const ids = async (where: Record<string, unknown>) => {
+      const rows = await driver.find(ORDER_TABLE, { object: ORDER_TABLE, where: where as FilterCondition, orderBy: [{ field: 'id', order: 'asc' }] } as QueryAST);
+      return rows.map((r: any) => r.id);
+    };
+    const dueAt = async (id: string) =>
+      (await driver.findOne(ORDER_TABLE, { object: ORDER_TABLE, where: { id } } as QueryAST))?.due_at;
+
+    beforeAll(async () => {
+      driver = new SqlDriver(cell.config());
+      await driver.execute(`drop table if exists ${ORDER_TABLE}`).catch(() => {});
+      await driver.initObjects([orderShape]);
+      await driver.create(ORDER_TABLE, { id: 'o0', subject: 'before', due_at: '2026-02-01T10:00:00.122Z' });
+      await driver.create(ORDER_TABLE, { id: 'o1', subject: 'the read row' });
+      await driver.create(ORDER_TABLE, { id: 'o2', subject: 'after', due_at: '2026-02-01T10:00:00.124Z' });
+      await driver.create(ORDER_TABLE, { id: 'o3', subject: 'no value' });
+      if (cell.live) {
+        // A sub-millisecond instant, written the way a database-side stamp is.
+        // MySQL takes no zone suffix; its session is pinned to UTC (#3942).
+        const literal = cell.id === 'mysql' ? '2026-02-01 10:00:00.123456' : '2026-02-01 10:00:00.123456+00';
+        await driver.execute(`update ${ORDER_TABLE} set due_at = '${literal}' where id = 'o1'`);
+      } else {
+        await driver.update(ORDER_TABLE, 'o1', { due_at: '2026-02-01T10:00:00.123Z' });
+      }
+    });
+
+    afterAll(async () => {
+      await driver.execute(`drop table if exists ${ORDER_TABLE}`).catch(() => {});
+      await driver.disconnect();
+    });
+
+    it('the row reads as 10:00:00.123; on PostgreSQL its stored value is finer, so a raw `>` on the read value still matches it', async () => {
+      expect(new Date((await dueAt('o1')) as any).toISOString()).toBe('2026-02-01T10:00:00.123Z');
+      if (cell.id === 'pg') {
+        const raw: any = await driver.execute(`select count(*) as n from ${ORDER_TABLE} where id = 'o1' and due_at > '2026-02-01T10:00:00.123Z'`);
+        const n = Number((raw.rows ?? raw)[0].n);
+        expect(n, 'non-vacuity: at storage grain the row is later than the value it reads as').toBe(1);
+      }
+    });
+
+    it('`$gt` / `$gte` / `$lt` / `$lte` / `$between` on the value as read agree with the read', async () => {
+      const t = await dueAt('o1');
+      expect(t, 'an instant was read').toBeTruthy();
+      expect(await ids({ due_at: { $gt: t } }), '$gt').toEqual(['o2']);
+      expect(await ids({ due_at: { $gte: t } }), '$gte').toEqual(['o1', 'o2']);
+      expect(await ids({ due_at: { $lt: t } }), '$lt').toEqual(['o0']);
+      expect(await ids({ due_at: { $lte: t } }), '$lte').toEqual(['o0', 'o1']);
+      expect(await ids({ due_at: { $between: [t, t] } }), '$between [t, t]').toEqual(['o1']);
+      expect(await ids({ due_at: { $between: ['2026-02-01T10:00:00.122Z', t] } }), '$between [t - 1 ms, t]').toEqual(['o0', 'o1']);
+      expect(await ids({ due_at: { $gt: '2026-02-01T10:00:00.122Z', $lte: t } }), '$gt and $lte on one field').toEqual(['o1']);
+    });
+
+    it('nested under `$and` / `$or` and in a `count`, the same answers', async () => {
+      const t = await dueAt('o1');
+      expect(await ids({ $and: [{ due_at: { $lte: t } }, { subject: { $ne: 'x' } }] }), '$lte under $and').toEqual(['o0', 'o1']);
+      expect(await ids({ $or: [{ due_at: { $gt: t } }, { id: 'o3' }] }), '$gt under $or').toEqual(['o2', 'o3']);
+      expect(Number(await driver.count(ORDER_TABLE, { object: ORDER_TABLE, where: { due_at: { $between: [t, t] } } } as QueryAST)), 'count').toBe(1);
+    });
+
+    it('a comparand finer than the millisecond names the millisecond it falls in', async () => {
+      expect(await ids({ due_at: { $gt: '2026-02-01T10:00:00.123999Z' } }), '$gt').toEqual(['o2']);
+      expect(await ids({ due_at: { $gte: '2026-02-01T10:00:00.123999Z' } }), '$gte').toEqual(['o1', 'o2']);
+      expect(await ids({ due_at: { $lt: '2026-02-01T10:00:00.123999Z' } }), '$lt').toEqual(['o0']);
+      expect(await ids({ due_at: { $lte: '2026-02-01T10:00:00.123001Z' } }), '$lte').toEqual(['o0', 'o1']);
+    });
+
+    it('on the last representable millisecond nothing is later, and everything is at or before it', async () => {
+      expect(await ids({ due_at: { $gt: LAST_MS } }), '$gt').toEqual([]);
+      expect(await ids({ due_at: { $lte: LAST_MS } }), '$lte').toEqual(['o0', 'o1', 'o2']);
+      expect(await ids({ due_at: { $between: [await dueAt('o1'), LAST_MS] } }), '$between').toEqual(['o1', 'o2']);
+    });
+
+    it('a delta read "later than the row I read" does not deliver that row again', async () => {
+      await tick();
+      await driver.update(ORDER_TABLE, 'o1', { subject: 'stamped by the database' });
+      const stamp = (await driver.findOne(ORDER_TABLE, { object: ORDER_TABLE, where: { id: 'o1' } } as QueryAST))?.updated_at;
+      expect(stamp, 'an instant was read').toBeTruthy();
+      expect(await ids({ id: 'o1', updated_at: { $gt: stamp } }), '$gt the stamp as read').toEqual([]);
+      expect(await ids({ id: 'o1', updated_at: { $lte: stamp } }), '$lte the stamp as read').toEqual(['o1']);
+      expect(await ids({ id: 'o1', updated_at: { $between: [stamp, stamp] } }), '$between [stamp, stamp]').toEqual(['o1']);
+    });
+  });
+}
+
+for (const cell of DIALECT_CELLS) declareDialectCell(cell, 'instant ordering grain', measureOrderingGrain);

@@ -83,7 +83,7 @@ import { AlertCircle, Info, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useDelegableScope } from '../../../metadata-admin/AssignedUsersSection.js';
 import { membershipOrganization } from '../../../metadata-admin/organization-members.js';
-import { isAudienceAnchor } from '../positionsModel.js';
+import { isAssignedPosition } from '../positionsModel.js';
 import { usePositionsContext } from '../positionsUi.js';
 import { AddMembersDialog, type AddMembersChoice } from './AddMembersDialog.js';
 import { MemberSettingsDialog, MoveMemberDialog } from './MemberSettingsDialogs.js';
@@ -441,11 +441,11 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
     [adapter, c, name, zone, label, refusalOf, reloadAfterWrite],
   );
 
-  /** The positions a person may be moved to: every other position but the audience anchors. */
+  /** The positions a person may be moved to: every other position the organization assigns. */
   const moveTargets = React.useMemo(
     () =>
       positions.positions
-        .filter((p) => p.name !== name && !isAudienceAnchor(p.name))
+        .filter((p) => p.name !== name && isAssignedPosition(p.name))
         .map((p) => ({
           name: p.name,
           label: typeof p.label === 'string' && p.label.trim() ? p.label : p.name,

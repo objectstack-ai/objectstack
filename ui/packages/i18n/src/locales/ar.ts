@@ -1665,6 +1665,8 @@ const ar = {
     editInForm: 'تعديل في النموذج',
     systemActor: "النظام",
     impersonatedActor: "{{admin}} نيابةً عن {{user}}",
+    agentActor: "موظف الذكاء الاصطناعي {{agent}} (بصفة {{user}})",
+    agentRun: "التشغيل {{run}}",
     unknownUser: "غير معروف",
     created: "أُنشئ",
     updated: "حُدِّث",

@@ -1598,6 +1598,8 @@ const ru = {
     editInForm: 'Изменить в форме',
     systemActor: "Система",
     impersonatedActor: "{{admin}} от имени {{user}}",
+    agentActor: "ИИ-сотрудник {{agent}} (от имени {{user}})",
+    agentRun: "запуск {{run}}",
     unknownUser: "Неизвестно",
     created: "Создано",
     updated: "Обновлено",

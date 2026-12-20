@@ -3369,6 +3369,19 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentPreview.permissions': 'Permissions',
   'engine.agentPreview.defaults': 'Defaults in use.',
   'engine.agentPreview.noValues': 'No values set.',
+  'engine.agentActivation.title': 'Agent switch',
+  'engine.agentActivation.reading': 'Reading whether this agent is switched on…',
+  'engine.agentActivation.unknown': 'Whether this agent is switched on could not be read: {message}',
+  'engine.agentActivation.on': 'On',
+  'engine.agentActivation.off': 'Off',
+  'engine.agentActivation.onHint': 'This agent can run.',
+  'engine.agentActivation.offHint': 'Every run of this agent is refused until an administrator switches it back on.',
+  'engine.agentActivation.switchOff': 'Switch this agent off',
+  'engine.agentActivation.switchOn': 'Switch this agent on',
+  'engine.agentActivation.failed': 'The agent was not switched: {message}',
+  'engine.agentActivation.confirmTitle': 'Switch off {name}?',
+  'engine.agentActivation.confirmBody': 'Every run of this agent is refused until it is switched back on, background runs included. Its definition is not changed.',
+  'engine.agentActivation.confirmOff': 'Switch off',
   // objectstack#40905 — the test-run panel and the run history of a customer
   // agent (`AgentTestPanel`, `AgentRunsPanel`), on the run routes of
   // `@objectstack/spec/api` `ai-agent-run.zod.ts`.
@@ -5629,6 +5642,13 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentRun.runs.webSearchesN': 'Web searches: {count}',
   'engine.agentRun.reason.webSearchUnavailable': 'this agent is set to search the web, and this environment cannot give the run a web search',
   'engine.agentRun.reason.webSearchUnavailableHint': 'Web search needs the Allow web search switch on in Setup › AI agents, and a model whose provider offers web search. To run without it, turn web search off in the Capabilities section of the form.',
+  // Before a run: the agent's published definition asks for web search, and this environment cannot give it.
+  'engine.agentRun.webSearch.unavailableTitle': 'Web search is not available to this agent here, so a run cannot start',
+  'engine.agentRun.webSearch.cause.settingOff': 'Web search is switched off for this environment. Turn on the Allow web search switch in Setup › AI agents.',
+  'engine.agentRun.webSearch.cause.settingUnreadable': 'Whether this environment allows web search could not be read just now. Try again.',
+  'engine.agentRun.webSearch.cause.providerUnsupported': 'The model this agent runs on comes from a provider that offers no web search here. Choose a model whose provider offers web search.',
+  'engine.agentRun.webSearch.runWithout': 'To run without it, turn web search off in the Capabilities section of the form and publish, or test the saved draft.',
+  'engine.agentRun.webSearch.recheck': 'Check again',
 };
 
 export default STUDIO_EN;

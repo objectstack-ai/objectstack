@@ -27,6 +27,7 @@ import {
   objectGrantGroups,
   sourceOf,
   systemPermissionCount,
+  type PeopleCountReason,
   type PositionAdjustment,
   type PositionSource,
   type ServedPermissionSet,
@@ -112,15 +113,10 @@ export function SourceBadge({
   );
 }
 
-/**
- * Why a position has no people count. `guest`: the server never counts the
- * guest anchor, whose holders are signed-out visitors (objectstack#41587);
- * `unknown`: the caller may not read the holders, or no organization is active.
- */
-export type PeopleCountReason = 'guest' | 'unknown';
-
+/** The words for each reason a position has no people count (`peopleCountReasonOf`). */
 const PEOPLE_REASON_KEY: Record<PeopleCountReason, PositionsCopyKey> = {
   guest: 'people.guest',
+  platform: 'people.platform',
   unknown: 'people.unknown',
 };
 
