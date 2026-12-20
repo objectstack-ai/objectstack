@@ -101,6 +101,7 @@ import { isComputedFieldType, isMaskedDetailFieldType } from './fieldEnrichment'
 import {
   COMPACT_RELATED_ROWS,
   RELATED_CARD_DROP_LINE,
+  RELATED_TAB_WINDOW,
   RecordBodyTablesContext,
   RelatedCardChromeContext,
   RelatedCardCountContext,
@@ -1343,12 +1344,8 @@ const RELATED_TAB_REMEMBERS_SORT = false;
  */
 const RELATED_TAB_COLUMNS_IN_PREFERENCES = false;
 
-/**
- * objectstack#35892 — the rows the related tab reads per step as the reader
- * scrolls: the first window, and each one after it. At least the list's own
- * page size.
- */
-export const RELATED_TAB_WINDOW = 50;
+/** objectstack#35892 — the related tab's window (`./relatedListCompact`, shared with the record page's payload). */
+export { RELATED_TAB_WINDOW };
 
 /** How far below the view the next window is asked for, as the list page asks (`LOAD_MORE_THRESHOLD_PX`). */
 const RELATED_TAB_LOAD_AHEAD = '320px';
@@ -2362,6 +2359,63 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         // The query behind the tab's rows, for the grid's whole-set footer
         // and its 「select all N matching」 (objectstack#35892).
         const asked = { $filter: queryFilter, ...(params.$orderby ? { $orderby: params.$orderby } : {}) };
+        // objectstack#42435 — the tab's first window arrives with the record
+        // page's follow-up read when the page opens on this tab: the payload
+        // asks the list the page opens as a tab at the tab's window
+        // (`RELATED_TAB_WINDOW`), not a compact card's three rows. The tab
+        // takes it there rather than reading it again beside the follow-up.
+        // Taken only where the payload asked the tab's own question — the
+        // first window in the list's declared order, with no reader filter,
+        // sort or refresh since the mount — and held in `seededRead`, so the
+        // effect re-running (the definition settling) reads nothing. A window
+        // the payload did not ask (a list it asked at three rows, an authored
+        // `limit` past the window) is the tab's own read, as before.
+        if (
+          tabGrows
+          && fetchPage === 0
+          && !fetchSortSpec
+          && refreshNonce === 0
+          && tabFilterNode === undefined
+        ) {
+          const seedKey = JSON.stringify(['tab', api, referenceField, String(parentId), filter ?? null, effectivePageSize]);
+          if (seededRead.current?.key !== seedKey) {
+            const read = RelatedCountStore.takeRows(
+              api,
+              referenceField!,
+              String(parentId),
+              filter as any,
+              effectivePageSize,
+              defaultSortSpec.length > 0 ? JSON.stringify(defaultSortSpec) : undefined,
+            );
+            seededRead.current = read ? { key: seedKey, read } : null;
+          }
+          const adopted = seededRead.current;
+          if (adopted) {
+            adopted.read.then(
+              (result) => {
+                if (cancelled) return;
+                setRelatedData(result.rows as any[]);
+                setTabFindParams(asked);
+                setTotal(result.total);
+                setHasMore(result.total > result.rows.length);
+                setCountKnown(true);
+                setLoading(false);
+              },
+              (err) => {
+                if (cancelled) return;
+                setRelatedData([]);
+                setTotal(null);
+                setHasMore(false);
+                setCountKnown(false);
+                setLoadFailure({ error: err });
+                setLoading(false);
+              },
+            );
+            return () => {
+              cancelled = true;
+            };
+          }
+        }
         dataSource.find(api, params).then((result) => {
           if (cancelled) return;
           const isArrayResult = Array.isArray(result);

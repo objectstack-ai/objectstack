@@ -1,0 +1,54 @@
+---
+title: Use AI on the Community edition — connect your own AI over MCP
+navTitle: AI on the Community edition
+description: What the open-source Community edition gives your AI over MCP, how to connect it, and what MCP does not do
+---
+
+The Community edition (open source) brings no AI of its own: **your AI connects
+to the app.** Every deployment serves an MCP server at `/api/v1/mcp` by default (set `OS_MCP_SERVER_ENABLED=false` to turn it off), and any MCP
+client — Claude Code, Claude Desktop, Cursor, a local model — reaches the app's
+objects, queries and the business actions you exposed to AI through it, under the
+same permissions and row-level security as the person who connected it. You bring
+the model and the keys; the platform charges nothing for AI.
+
+Enterprise and paid Cloud plans add the other half: **the AI works for you inside
+the product** — the in-product `ask` chat, agent runs from Studio, and agents
+that run by themselves when a record changes. Which edition runs what is in one
+table: [What each edition runs](/docs/ai/agents#what-each-edition-runs).
+
+## What you get
+
+- **The MCP data tools.** List and describe objects, query, aggregate and read
+  records, create and update them, and run the actions an author opted into AI
+  ([What the agent gets](/docs/ai/connect-mcp#what-the-agent-gets)).
+- **Your skills as MCP prompts.** A skill your app ships is offered to the client
+  as a prompt it can list and fetch by name
+  ([Prompts: your skills, served to the client](/docs/ai/connect-mcp#prompts-your-skills-served-to-the-client)).
+- **Agents as metadata.** You can define, validate and package an agent
+  (`*.agent.ts`, or in a package), so the same package runs its agents once it
+  is installed on Enterprise or a paid Cloud plan. The Community edition does not
+  run it.
+
+## Connect a client
+
+The steps live in [Connect an MCP Client](/docs/ai/connect-mcp): one command for
+Claude Code, a custom connector for Claude Desktop and claude.ai, a `.mcp.json`
+for other clients, or an API key for headless use. Then check it with
+[Verify the connection](/docs/ai/connect-mcp#verify-the-connection).
+
+## What MCP does not do
+
+Over MCP the model lives in the client, and nothing runs unless the client asks.
+So the Community edition has:
+
+- **No background runs.** No agent runs by itself; every call starts in the
+  client.
+- **No record triggers.** An agent's `trigger` is valid metadata and is never
+  fired ([Running an agent when a record changes](/docs/ai/agents#running-an-agent-when-a-record-changes)).
+- **No agent identity of its own.** In the background an agent runs as the AI
+  service account bound to it; over MCP the client acts as the person who signed
+  it in, or as whoever owns the API key it sends.
+- **No agent runs in the audit trail.** There is no agent run to record: what
+  the client does is recorded as calls by the identity it connected with.
+
+If you need these, use the Enterprise edition or a paid Cloud plan.

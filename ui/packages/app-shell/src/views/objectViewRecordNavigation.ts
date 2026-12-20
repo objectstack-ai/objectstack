@@ -48,10 +48,10 @@
  * untouched: it acts on the row the list already holds.
  */
 
-import { useMemo, useCallback, useEffect, useRef, useState } from 'react';
+import { useContext, useMemo, useCallback, useEffect, useRef, useState } from 'react';
 import type { NavigateFunction, Location, SetURLSearchParams } from 'react-router-dom';
 import { deriveRecordSurface } from '@object-ui/plugin-view/core';
-import { useNavigationOverlay } from '@object-ui/react';
+import { MetadataCtx, useNavigationOverlay } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import type { ViewNavigationConfig } from '@object-ui/types';
 import { RECORD_DRAWER_PARAM, RECORD_DRAWER_OBJECT_PARAM, RECORD_FORM_PARAM, RECORD_FORM_OBJECT_PARAM, RECORD_FORM_LINK_PARAM } from '../urlParams.js';
@@ -61,6 +61,8 @@ import { listRecordDetailUrl, listRecordActionsValue } from './objectViewRecordL
 import { RECORD_PAGE_PUSHED_STATE } from './recordPagePush.js';
 import { recordPaneWidth, recordPreviewWidthKey } from './recordDrawerContext.js';
 import { servesRecordRead } from '../utils/recordReadServed.js';
+import { warmRecordRouteObjects } from '../console/appObjectScope.js';
+import { createRecordOpenPrefetcher, type RecordOpenIntent, type RecordOpenPrefetcher, type RecordOpenPrefetchInputs } from './recordOpenPrefetch.js';
 import {
     expandedRecordPath,
     useTakenRestore,
@@ -199,6 +201,7 @@ function splitRecordFormSearch(search: string): { form: string; origin: URLSearc
 }
 
 export function useObjectViewRecordNavigation({
+    dataSource,
     activeView,
     objectDef,
     objects,
@@ -215,6 +218,8 @@ export function useObjectViewRecordNavigation({
     language,
     phone,
 }: {
+    /** The list's adapter: a record's first request is asked through it before the click (objectstack#42428). */
+    dataSource?: unknown;
     activeView: ReturnType<typeof buildViewTabs>[number];
     objectDef: ConsoleObjectViewProps['objects'][number];
     objects: ConsoleObjectViewProps['objects'];
@@ -388,6 +393,32 @@ export function useObjectViewRecordNavigation({
      * its own `RelatedRecordActionsBridge` around the whole detail body — that
      * nearer provider keeps owning the detail surface, exactly as before.
      */
+    // objectstack#42428 — the record page's first request starts when a
+    // pointer presses (or a mouse rests on) a record's link, not after the
+    // click (`recordOpenPrefetch.ts`). Only where the name opens the page in
+    // this tab: a list that opens nothing, or opens a new tab, asks nothing.
+    // `drawer` above is "both faces": the NAME still opens the page (the
+    // drawer opens from the row's hover icon, which anticipates nothing), and
+    // a phone's `page` too, so every mode this gate admits is the page's ask.
+    // Its inputs are read when it asks, never captured.
+    const metadataStore = useContext(MetadataCtx);
+    const warmRoute = () => warmRecordRouteObjects(metadataStore?.readObjectScope, objectDef.name);
+    const prefetchInputsRef = useRef<RecordOpenPrefetchInputs>({ dataSource, objectName: objectDef.name, objectDef, perms, warmRoute });
+    prefetchInputsRef.current = { dataSource, objectName: objectDef.name, objectDef, perms, warmRoute };
+    const prefetcherRef = useRef<RecordOpenPrefetcher | null>(null);
+    useEffect(() => {
+        const prefetcher = createRecordOpenPrefetcher(() => prefetchInputsRef.current);
+        prefetcherRef.current = prefetcher;
+        return () => {
+            prefetcher.dispose();
+            if (prefetcherRef.current === prefetcher) prefetcherRef.current = null;
+        };
+    }, []);
+    const anticipatesOpen = detailNavigation.mode !== 'none' && !detailNavigation.openNewTab;
+    const anticipateOpen = useCallback(
+        (recordId: string, intent: RecordOpenIntent) => prefetcherRef.current?.anticipate(recordId, intent),
+        [],
+    );
     const listRecordActions = useMemo(
         () =>
             listRecordActionsValue(objectDef.name, handleNavOverlayNavigate, undefined, {
@@ -396,8 +427,8 @@ export function useObjectViewRecordNavigation({
                 navigate,
                 routerRootHref,
                 perms,
-            }),
-        [objectDef.name, handleNavOverlayNavigate, appName, objects, navigate, routerRootHref, perms],
+            }, anticipatesOpen ? anticipateOpen : undefined),
+        [objectDef.name, handleNavOverlayNavigate, appName, objects, navigate, routerRootHref, perms, anticipatesOpen, anticipateOpen],
     );
     const navOverlay = useNavigationOverlay({
         navigation: detailNavigation,

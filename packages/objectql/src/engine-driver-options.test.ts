@@ -651,3 +651,27 @@ describe('under a recorded union that does not hold the active organization, a r
     }
   });
 });
+
+describe('[#42434] a read that asks for no rows answers none without a driver round trip', () => {
+  it('find with limit 0 answers no rows, runs its hooks, and the driver is not asked', async () => {
+    const { engine, received } = await makeEngine();
+    await engine.insert('dopt_task', [{ title: 'a' }, { title: 'b' }], { context: CALLER } as any);
+    const events: string[] = [];
+    engine.registerHook('beforeFind', async () => { events.push('beforeFind'); }, { object: 'dopt_task' });
+    engine.registerHook('afterFind', async (ctx: any) => { events.push(`afterFind:${JSON.stringify(ctx.result)}`); }, { object: 'dopt_task' });
+    received.length = 0;
+    expect(await engine.find('dopt_task', { where: { title: 'a' }, limit: 0, context: CALLER })).toEqual([]);
+    expect(received.filter((c) => c.method === 'find')).toEqual([]);
+    expect(events).toEqual(['beforeFind', 'afterFind:[]']);
+  });
+
+  it('control: limit 1 still reaches the driver, and a count beside limit 0 is still the driver\'s', async () => {
+    const { engine, received } = await makeEngine();
+    await engine.insert('dopt_task', [{ title: 'a' }, { title: 'a' }], { context: CALLER } as any);
+    received.length = 0;
+    expect(await engine.find('dopt_task', { where: { title: 'a' }, limit: 1, context: CALLER })).toHaveLength(1);
+    expect(received.filter((c) => c.method === 'find')).toHaveLength(1);
+    expect(await engine.count('dopt_task', { where: { title: 'a' } }, { context: CALLER })).toBe(2);
+    expect(received.filter((c) => c.method === 'count')).toHaveLength(1);
+  });
+});

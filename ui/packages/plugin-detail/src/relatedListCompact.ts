@@ -28,6 +28,14 @@ export const RelatedListCompactContext = React.createContext(false);
 export const COMPACT_RELATED_ROWS = 3;
 
 /**
+ * objectstack#35892 — the rows the related tab reads per step as the reader
+ * scrolls: the first window, and each one after it. At least the list's own
+ * page size. objectstack#42435 — the record page's payload asks the list the
+ * page opens as a tab at this window, so the tab's first window joins it.
+ */
+export const RELATED_TAB_WINDOW = 50;
+
+/**
  * The reader's controls over one related panel (objectstack#27055, Targets 7,
  * 9 and 10; objectstack#27524, Target 1), handed to the panel by the arranged
  * stack that draws it. Absent outside that stack: the panel then has no

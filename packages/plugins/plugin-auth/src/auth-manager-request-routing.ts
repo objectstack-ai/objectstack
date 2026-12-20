@@ -54,6 +54,7 @@
 
 import { refuseAnonymousSession } from './anonymous-session-refusal.js';
 import { runWithAuthActorScope } from './auth-actor-attribution.js';
+import { runCacheableSessionRead, runFreshSessionRead } from './session-read-cache.js';
 import { isScimProtocolPath, type AuthManager } from './auth-manager.js';
 import { buildBetterAuthRouteOwnership } from './better-auth-route-ownership.js';
 import { withVendorClientAddress } from './client-address-vendor.js';
@@ -229,11 +230,20 @@ export async function handleRequest(this: Pick<RequestRoutingHost, 'config' | 'b
   // `await`, not a bare return: both scope helpers are generic over their
   // callback, so the composed call is typed `Promise< Promise< Response > >`.
   // The previous single call site flattened it with the `await` below.
+  // [#42430] `GET /get-session` is the browser's "who am I" read, so its
+  // session read may be answered from the session read cache
+  // (`session-read-cache.ts`) unless it asks `disableCookieCache=true`. Every
+  // other vendor route — sensitive operations, sign-out, session lists,
+  // revoke, password change — reads the table, also when this request is
+  // served in process from inside another request's cacheable read.
+  const cacheableRead = isCacheableGetSessionRequest(request, this.betterAuthEndpointPath(request));
   const runVendorHandler = async (): Promise<Response> =>
-    await runWithAuthActorScope(() =>
-      runWithRequestState(
-        new WeakMap<object, unknown>(clientAddressStateEntries(clientAddress)),
-        () => auth.handler(request),
+    await (cacheableRead ? runCacheableSessionRead : runFreshSessionRead)(() =>
+      runWithAuthActorScope(() =>
+        runWithRequestState(
+          new WeakMap<object, unknown>(clientAddressStateEntries(clientAddress)),
+          () => auth.handler(request),
+        ),
       ),
     );
 
@@ -485,4 +495,20 @@ export function betterAuthEndpointPath(this: Pick<RequestRoutingHost, 'getBasePa
   if (!pathname.startsWith(base)) return undefined;
   const endpoint = pathname.slice(base.length).replace(/\/+$/, '');
   return endpoint.startsWith('/') ? endpoint : undefined;
+}
+
+/**
+ * [#42430] Is this the browser's `GET /get-session` read, not asking for a
+ * fresh read (`disableCookieCache=true`)? Only that read of every vendor route
+ * may be answered from the session read cache.
+ */
+export function isCacheableGetSessionRequest(request: Request, endpointPath: string | undefined): boolean {
+  if (request.method !== 'GET' || endpointPath !== '/get-session') return false;
+  let fresh: string | null = null;
+  try {
+    fresh = new URL(request.url).searchParams.get('disableCookieCache');
+  } catch {
+    return false;
+  }
+  return fresh !== 'true';
 }
