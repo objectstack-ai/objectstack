@@ -63,7 +63,6 @@ let httpServer: any;
 let app: any;
 let adminToken: string;
 let memberToken: string;
-let secondMemberToken: string;
 let prevNodeEnv: string | undefined;
 
 const req = (path: string, init?: RequestInit) => app.request(`${ORIGIN}${API}${path}`, init);
@@ -127,7 +126,7 @@ beforeAll(async () => {
   app = httpServer.getRawApp();
   adminToken = await signIn(ADMIN);
   memberToken = await signUpMember(MEMBER);
-  secondMemberToken = await signUpMember(SECOND_MEMBER);
+  await signUpMember(SECOND_MEMBER); // holds sets below; acts on no route here
 }, BOOT_TIMEOUT);
 
 /** The member with `email` holds `sets` in the administrator's organization, and acts there. */
