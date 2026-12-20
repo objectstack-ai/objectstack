@@ -52,10 +52,12 @@ describe('objectstack#42079 — the inspector header in a narrow panel', () => {
     const row = badge.parentElement!;
     expect(actions.parentElement).toBe(row);
     expect(classes(row)).toEqual(expect.arrayContaining(['flex', 'flex-wrap']));
-    // Neither side shrinks under the other: the badge keeps its width, and the
-    // group stays right-aligned on whichever line it lands.
+    // The badge keeps its width; the group stays right-aligned on whichever
+    // line it lands, and may shrink there so its own buttons wrap instead of
+    // running past the panel's edge.
     expect(classes(badge)).toContain('shrink-0');
-    expect(classes(actions)).toEqual(expect.arrayContaining(['shrink-0', 'ml-auto', 'flex-wrap']));
+    expect(classes(actions)).toEqual(expect.arrayContaining(['ml-auto', 'flex-wrap', 'min-w-0']));
+    expect(classes(actions)).not.toContain('shrink-0');
     expect(within(actions).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
       'Move up',
       'Move down',

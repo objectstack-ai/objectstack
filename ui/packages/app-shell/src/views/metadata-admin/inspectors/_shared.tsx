@@ -131,7 +131,8 @@ export function InspectorShell({ kindLabel, title, onClose, closeLabel: closeLab
     <div className="flex h-full flex-col">
       {/* The badge and the header's buttons share one wrapping row, and the
           title runs under them: in a narrow panel (a phone's default split)
-          the buttons drop below the badge instead of being drawn over it.
+          the buttons drop below the badge instead of being drawn over it,
+          and wrap among themselves when even their own line is too narrow.
           Below `sm` each button is a 44px touch target. */}
       <div className="border-b px-4 py-2.5" data-testid="inspector-shell-header">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -139,7 +140,7 @@ export function InspectorShell({ kindLabel, title, onClose, closeLabel: closeLab
             {kindLabel}
           </Badge>
           <div
-            className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1 max-sm:[&_button]:size-11"
+            className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1 max-sm:[&_button]:size-11"
             data-testid="inspector-shell-header-actions"
           >
             {headerActions}
