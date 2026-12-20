@@ -505,6 +505,27 @@ describe('[ADR-0151 D3, ADR-0168 D3.3] the permission_extension doors reach the 
     expect(rig.rows()).toEqual([]);
   }, 30_000);
 
+  it('the Setup door\'s judge-only ask (`judgeOnly`) answers the save\'s refusal and writes nothing', async () => {
+    const rig = await bootDoors();
+    const judge = (item: Row) => rig.protocol.writePermissionSetAdjustment({
+      name: SET, packageId: PAIR, item, parentVersion: null, judgeOnly: true, userTextLocales: ['zh-CN'],
+    }).then((r) => r, (e: unknown) => e);
+    // CONTROL: before any AI account holds the set, the judge admits View All and writes nothing.
+    expect(await judge(viewAll)).toEqual({ published: 'judged' });
+    expect(rig.rows()).toEqual([]);
+    rig.tables.sys_user!.push(BOT);
+    rig.tables.sys_user_permission_set!.push(BOT_GRANT);
+    const refused = await judge(viewAll);
+    refusedNaming(refused, "'Field Assistant' (usr_bot) directly");
+    expect(resolveThrownHttpError(refused).userMessage).toContain('Account的查看全部');
+    // Within the ceiling the judge admits; a deletion (`item: null`) is never judged.
+    expect(await judge(orgWide)).toEqual({ published: 'judged' });
+    expect(await rig.protocol.writePermissionSetAdjustment({
+      name: SET, packageId: PAIR, item: null, parentVersion: null, judgeOnly: true,
+    })).toEqual({ published: 'judged' });
+    expect(rig.rows()).toEqual([]);
+  }, 30_000);
+
   it('the same View All saves at every door when only people hold the set', async () => {
     const rig = await bootDoors();
     rig.tables.sys_user!.push(BOT, PERSON);
