@@ -336,6 +336,7 @@ export function textCollationDriftEntry(drift: TableTextCollationDrift, sql: str
     remoteName: drift.table,
     ...(drift.columns[0] ? { column: drift.columns[0].name } : {}),
     expected: drift.to,
+    // '' is unreachable for a drifting table (it has a table default or a drifting column); it only satisfies the string type.
     actual: drift.tableCollation ?? drift.columns[0]?.collation ?? '',
     severity: 'warning',
     category: 'needs_confirm',
@@ -351,7 +352,7 @@ export function textCollationDriftEntry(drift: TableTextCollationDrift, sql: str
   if (drift.blocked.length > 0) {
     entry.applyLimit = drift.blocked.join('; ');
     entry.message =
-      `${what} The conversion is BLOCKED: ${entry.applyLimit}.${statement} until the block is removed that statement is `
+      `${what} The conversion is BLOCKED: ${entry.applyLimit}.${statement} Until the block is removed, that statement is `
         + 'refused (a foreign key) or changes more than the comparison (another character set). ObjectStack runs nothing on this table.';
     return entry;
   }
