@@ -1147,3 +1147,86 @@ describe('a roll-up the engine would refuse at every recompute is refused at the
     expect(rollupErrors(cleanObject(), [brokenStored, child()])).toEqual([]);
   });
 });
+
+/**
+ * [#42394] The `object_extension` door judges an extension's placing groups
+ * (`fieldGroups`, `place[].group`, the `.custom` arrangement Studio's layout
+ * editor writes) with the extended object as parent, as `os validate` does:
+ * the group's `relatedList` name (`related-list-ref-unknown`) and the child
+ * fields it shows (`related-list-column-unknown`). Before, this door ran no
+ * reference-integrity member, and such a group saved and drew nothing.
+ */
+describe('the object_extension door judges an extension placing group as the object door does', () => {
+  const child = (fields: Record<string, unknown>, over: Record<string, unknown> = {}) => ({
+    name: 'leave_task',
+    sharingModel: 'private',
+    fields: { title: { type: 'text' }, ...fields },
+    ...over,
+  });
+  const withFk = child({
+    request_id: { type: 'lookup', reference: 'leave_request' },
+    days: { type: 'number' },
+  });
+  const withoutFk = child({ days: { type: 'number' } });
+  const group = (over: Record<string, unknown> = {}) => ({
+    key: 'tasks', label: 'Tasks', relatedList: 'leave_task', tableColumns: ['title', 'days'], amountField: 'days', ...over,
+  });
+  const ext = (over: Record<string, unknown>) => ({ extend: 'leave_request', ...over });
+  const gateExtension = (item: unknown, objects: unknown[], packageScope?: { packageId: string; dependencies: string[] }) =>
+    runRuntimeAuthoringRules({
+      type: 'object_extension',
+      item,
+      context: { objects },
+      ...(packageScope !== undefined ? { packageScope } : {}),
+    });
+  const refusals = (result: ReturnType<typeof gateExtension>) =>
+    result.errors
+      .filter((e) => e.rule === 'related-list-ref-unknown' || e.rule === 'related-list-column-unknown')
+      .map((e) => [e.rule, e.path]);
+
+  it('the reference-integrity suite is on the object_extension door', () => {
+    expect(runtimeAuthoringRulesFor('object_extension').map((r) => r.name)).toContain('validateReferenceIntegrity');
+  });
+
+  it('⭐ LIT — REFUSES a fieldGroups entry naming a child with no FK, and one showing fields the child has not', () => {
+    const noFk = gateExtension(ext({ fieldGroups: [group()] }), [...STORED, withoutFk]);
+    expect(noFk.errors.map((e) => [e.rule, e.path])).toEqual([
+      ['related-list-ref-unknown', 'objectExtensions[0].fieldGroups[0].relatedList'],
+    ]);
+    const f = noFk.errors[0]!;
+    expect(f.severity).toBe('error');
+    expect(f.where).toBe('object extension of "leave_request" › fieldGroups');
+    expect(f.message).toContain("'leave_task' matches no inbound relationship of 'leave_request'");
+
+    const badColumns = gateExtension(ext({ fieldGroups: [group({ tableColumns: ['nope'], amountField: 'gone' })] }), [...STORED, withFk]);
+    expect(refusals(badColumns)).toEqual([
+      ['related-list-column-unknown', 'objectExtensions[0].fieldGroups[0].tableColumns[0]'],
+      ['related-list-column-unknown', 'objectExtensions[0].fieldGroups[0].amountField'],
+    ]);
+    expect(badColumns.errors.every((e) => e.severity === 'error')).toBe(true);
+  });
+
+  it('⭐ LIT — REFUSES a place[].group naming a child with no FK', () => {
+    const result = gateExtension(ext({ place: [{ group: group() }] }), [...STORED, withoutFk]);
+    expect(refusals(result)).toEqual([
+      ['related-list-ref-unknown', 'objectExtensions[0].place[0].group.relatedList'],
+    ]);
+  });
+
+  it('publishes the same groups once the child carries the FK and the fields (control)', () => {
+    const result = gateExtension(ext({ fieldGroups: [group()], place: [{ group: group({ key: 'more' }) }] }), [...STORED, withFk]);
+    expect(result.errors, JSON.stringify(result.errors)).toEqual([]);
+    expect(result.rulesRun).toContain('validateReferenceIntegrity');
+  });
+
+  it('judges the same under a package scope whose closure holds the child, and leaves a child outside it unjudged', () => {
+    const scope = { packageId: 'com.acme.leave.custom', dependencies: ['com.acme.leave'] };
+    const inClosure = child({ days: { type: 'number' } }, { _packageId: 'com.acme.leave' });
+    expect(refusals(gateExtension(ext({ fieldGroups: [group()] }), [...STORED, inClosure], scope))).toEqual([
+      ['related-list-ref-unknown', 'objectExtensions[0].fieldGroups[0].relatedList'],
+    ]);
+    // A downstream package's child is outside the closure: the door sees no fields for it.
+    const outside = child({ days: { type: 'number' } }, { _packageId: 'com.other' });
+    expect(refusals(gateExtension(ext({ fieldGroups: [group()] }), [...STORED, outside], scope))).toEqual([]);
+  });
+});
