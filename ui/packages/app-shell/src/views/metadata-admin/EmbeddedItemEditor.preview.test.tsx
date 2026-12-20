@@ -391,3 +391,54 @@ describe('row 2: the rule kind is a select of the served kinds (objectstack#4240
     expect(saved.message).toBe(RULE.message);
   });
 });
+
+describe('row 3: a parent the hosting page cannot write is drawn read-only (objectstack#42402)', () => {
+  /** The hosting page's sentence for a package-locked object, as it passes it on. */
+  const REASON = 'This item is locked and cannot be edited or deleted. Shipped by com.example.base.';
+
+  function openLocked() {
+    served.parentLayered = { effective: { name: 'sales_order', validations: [RULE] } };
+    return render(
+      <EmbeddedItemEditor
+        parentType="object"
+        parentName="sales_order"
+        embeddedPath="validations"
+        itemName="amount_positive"
+        editAs="validation"
+        initialRaw={RULE}
+        readOnly
+        readOnlyReason={REASON}
+      />,
+    );
+  }
+
+  it('shows the hosting page\'s reason as a read-only notice', () => {
+    openLocked();
+    const notice = screen.getByTestId('embedded-item-readonly-notice');
+    expect(notice).toHaveTextContent(REASON);
+  });
+
+  it('offers no save into the parent, and a click sends nothing', async () => {
+    openLocked();
+    const save = saveButton();
+    expect(save).toBeDisabled();
+    fireEvent.click(save);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(served.saves).toHaveLength(0);
+  });
+
+  it('draws the rule\'s own controls read-only', () => {
+    openLocked();
+    const message = control('message') as HTMLInputElement | null;
+    expect(message).not.toBeNull();
+    expect(message!.readOnly || message!.disabled).toBe(true);
+  });
+
+  it('control: with no verdict from the host, the notice is absent and the save is offered', () => {
+    openValidation();
+    expect(screen.queryByTestId('embedded-item-readonly-notice')).toBeNull();
+    expect(saveButton()).not.toBeDisabled();
+    const message = control('message') as HTMLInputElement | null;
+    expect(message!.readOnly || message!.disabled).toBe(false);
+  });
+});
