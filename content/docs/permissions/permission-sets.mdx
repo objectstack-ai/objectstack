@@ -416,6 +416,23 @@ Environment-authored sets and other packages' rows survive. Under a `group` or
 or uninstall, and every other `/packages` write verb refuse any other caller
 `403` before anything changes, whatever the package carries.
 
+**The organization customization package (ADR-0146 D3).** A deployment has one
+package for the permission sets and positions its administrators create:
+`com.objectstack.organization-customization`, named `Organization customization`,
+created by `POST /api/v1/packages/ensure-organization-customization`
+(`client.packages.ensureOrganizationCustomization()`). It takes permission sets and
+positions and no other type, and it is never disabled or uninstalled, so the sets in
+it stay in force while the deployment runs; its package row says so
+(`admittedTypes`, `disableable: false`, `uninstallable: false`). In Setup, a new
+permission set is saved into it without asking for a package while it is installed
+and writable, and a copy made in Setup's form names it as the copy's `package` (the
+clone door below judges it as any package it is given); otherwise Setup asks which
+package to save into. Through the API it is named like any package
+(`PUT /api/v1/meta/permission/:name?package=com.objectstack.organization-customization`).
+A save of any other type into it is refused `422 WRITABLE_PACKAGE_REQUIRED`. The
+[Metadata API](/docs/api/metadata-api#package-management) describes its ensure door
+and the acts it refuses.
+
 ## One authoritative store — the definition (ADR-0094 D1, ADR-0131 D3)
 
 A permission-set **definition** has a single authoritative store: the metadata
