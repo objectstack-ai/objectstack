@@ -8,7 +8,8 @@ import { createMemoryMetadata } from './memory-metadata.js';
 export { createMemoryCache } from './memory-cache.js';
 export { createMemoryQueue } from './memory-queue.js';
 export { createMemoryJob } from './memory-job.js';
-export { createMemoryI18n, resolveLocale, resolveOfferedLocale, deepMerge } from './memory-i18n.js';
+export { createMemoryI18n, resolveLocale, resolveOfferedLocale, deepMerge, MEMORY_I18N_METHOD_KINDS } from './memory-i18n.js';
+export type { MemoryI18nMethodName } from './memory-i18n.js';
 export { createMemoryMetadata } from './memory-metadata.js';
 export {
   wireAuthoredTranslationSync,
