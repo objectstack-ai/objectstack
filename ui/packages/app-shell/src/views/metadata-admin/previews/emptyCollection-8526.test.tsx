@@ -35,9 +35,11 @@
 
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 // Paid at collection, not inside a clocked case (check:test-source-alias):
-// the source under test loads `@objectstack/lint` and `@objectstack/metadata-core` lazily.
+// the source under test loads `@objectstack/lint`, `@objectstack/metadata-core` and two `@objectstack/formula` subpaths lazily.
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import { render, screen, within, cleanup, fireEvent } from '@testing-library/react';
 
 // `ScreenPreview` reads both providers at its top level (`useAdapter()` /
