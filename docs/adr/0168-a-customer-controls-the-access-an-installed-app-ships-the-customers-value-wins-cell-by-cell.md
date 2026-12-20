@@ -92,7 +92,7 @@ The rules common to the three:
 - **Restore.** Deleting the row, or deleting a key of it. There is no separate restore mechanism.
 - **Who operates.** A holder of the metadata-management permission. A delegated administrator does not.
 - **`basedOn`.** Where a row records it, it is the app's version at the write. It is advice for the upgrade notice only and gates nothing, as ADR-0146 D2 already reads it.
-- **Export and history.** A difference is an item of the pair, so `os package export` carries it with the pair (`packages/cli/src/commands/package/export.ts`), and each save leaves a version in `sys_metadata_history` (`packages/metadata-core/src/objects/sys-metadata-history.object.ts`). For `position_extension` and `permission_extension` the export carries the row as a record only and is no way to move the adjustment to another environment, since the pair install (`POST /api/v1/marketplace/install-local`) refuses a pair that carries one (`packages/cloud-connection/src/marketplace-install-local-customization-pair.ts#planCustomizationPairInstall`) (added 2026-12-20).
+- **Export and history.** A difference is an item of the pair, so `os package export` carries it with the pair (`packages/cli/src/commands/package/export.ts`), and each save leaves a version in `sys_metadata_history` (`packages/metadata-core/src/objects/sys-metadata-history.object.ts`). For `position_extension` and `permission_extension` the export carries the row, and the pair install (`POST /api/v1/marketplace/install-local`) refuses a pair that carries one (`packages/cloud-connection/src/marketplace-install-local-customization-pair.ts#planCustomizationPairInstall`) (added 2026-12-20).
 
 The normative examples, as stored:
 
