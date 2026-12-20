@@ -195,3 +195,54 @@ describe('objectstack#36111 — a custom page opens with the console page header
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Welcome');
   });
 });
+
+/**
+ * objectstack#41710 — a source page (`kind: 'html'`) of type `record`, or with
+ * no type, has its one `h1` at every width (ADR-0167 D3, "A source page"). From
+ * 768 px up the console header draws it (a toolbar page); on a phone no header
+ * is drawn, and the frame draws it above the source. Before the fix the phone
+ * case had none: the frame delegated a record page's `h1` to a `page:header` a
+ * source page cannot hold. The frame's half is pinned in `@object-ui/components`
+ * `page-single-h1`.
+ */
+describe('objectstack#41710 — a record or untyped source page has exactly one h1 at phone and desktop width', () => {
+  const sourcePage = (type?: string) => ({
+    name: type ? `desk_${type}` : 'desk_untyped',
+    label: 'Task desk',
+    ...(type ? { type } : {}),
+    kind: 'html',
+    source: '<flex><action:button label="Open the desk" /></flex>',
+  });
+
+  it('the fixtures are pages the spec accepts', () => {
+    for (const page of [sourcePage('record'), sourcePage()]) {
+      const parsed = PageSchema.safeParse(page);
+      expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
+    }
+  });
+
+  for (const type of ['record', undefined]) {
+    const name = type ?? 'no type';
+
+    it(`${name}, 390 px: no console header, the frame's h1 names the page, once`, async () => {
+      setWidth(390);
+      mount(sourcePage(type));
+      await screen.findByText('Open the desk');
+      await settle();
+      expect(screen.queryByTestId('page-header')).not.toBeInTheDocument();
+      const h1s = screen.getAllByRole('heading', { level: 1 });
+      expect(h1s).toHaveLength(1);
+      expect(h1s[0].textContent).toBe('Task desk');
+    });
+
+    it(`${name}, 1280 px: the console header's h1 names the page, once`, async () => {
+      mount(sourcePage(type));
+      await screen.findByText('Open the desk');
+      const header = screen.getByTestId('page-header');
+      const h1s = screen.getAllByRole('heading', { level: 1 });
+      expect(h1s).toHaveLength(1);
+      expect(header.contains(h1s[0])).toBe(true);
+      expect(h1s[0].textContent).toBe('Task desk');
+    });
+  }
+});

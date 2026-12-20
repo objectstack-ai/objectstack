@@ -25,6 +25,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import { PageTitleHostContext } from '../renderers/layout/page-title-host-context';
 import { ActionProvider } from '@object-ui/react';
 import { SchemaRenderer } from '@object-ui/react';
 // Module scope, not a hook: registers PageRenderer (`app`/`home`/`record`/…)
@@ -182,5 +183,57 @@ describe('PageRenderer — one page, one h1 (objectui#3434)', () => {
 
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.queryByText('record prose')).toBeNull();
+  });
+});
+
+/**
+ * objectstack#41710 — ADR-0167 D3, "A source page": the frame draws the title
+ * of a `kind: 'html'` page whatever its type. A record page built from regions
+ * delegates its `h1` to its `page:header`, but a source page has no regions to
+ * hold one, and the frame used to delegate for it too: a source page of type
+ * `record`, or with no type (the spec's default page type is `record`), had no
+ * `h1` wherever no host draws the title, which is every phone (the console
+ * header is drawn from 768 px up only). The app-shell half, the console's page
+ * route at phone and desktop width, is pinned in `PageView.consoleHeader-36111`.
+ */
+describe('objectstack#41710 — a source page of type record, or with no type, gets its one h1 from the frame', () => {
+  const SOURCE = '<flex><action:button label="Open the desk" /></flex>';
+  const sourcePage = (type: string | undefined) => ({
+    type: type ?? 'page',
+    ...(type ? { pageType: type } : {}),
+    kind: 'html',
+    name: 'task_desk',
+    label: 'Task desk',
+    source: SOURCE,
+  });
+
+  for (const type of ['record', undefined]) {
+    const name = type ?? 'no type';
+    it(`${name}: exactly one h1, the page's label, with no host drawing the title`, async () => {
+      renderPage(sourcePage(type));
+      await screen.findByText('Open the desk');
+      const h1s = screen.getAllByRole('heading', { level: 1 });
+      expect(h1s).toHaveLength(1);
+      expect(h1s[0].textContent).toBe('Task desk');
+    });
+
+    it(`${name}: no h1 from the frame when the host draws the title (the console header, 768 px up)`, async () => {
+      render(
+        <ActionProvider>
+          <PageTitleHostContext.Provider value>
+            <SchemaRenderer schema={sourcePage(type) as any} />
+          </PageTitleHostContext.Provider>
+        </ActionProvider>,
+      );
+      await screen.findByText('Open the desk');
+      expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+    });
+  }
+
+  it('CONTROL: a record page built from regions still delegates its h1 to its page:header', () => {
+    renderPage({ ...masterDetailPage({ title: 'Header title' }), type: 'record', pageType: 'record' });
+    const h1s = screen.getAllByRole('heading', { level: 1 });
+    expect(h1s).toHaveLength(1);
+    expect(h1s[0].textContent).toBe('Header title');
   });
 });
