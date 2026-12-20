@@ -349,6 +349,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Referenz-ID",
         help: "Partitions-/Reihenfolgeanker innerhalb der Quelle (Webhook-ID, Flow-ID, …)"
       },
+      webhook_id: {
+        label: "Webhook",
+        help: "Der Webhook, der diese Zustellung gesendet hat. Leer bei einem Flow-Aufruf und bei einem im Code deklarierten Webhook, der keinen eigenen Datensatz hat.",
+        relatedListTitle: "Letzte Zustellungen"
+      },
       dedup_key: {
         label: "Deduplizierungsschlüssel",
         help: "UNIQUE(source, dedup_key) für höchstens einmaliges Einreihen"

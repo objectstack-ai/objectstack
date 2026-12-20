@@ -425,3 +425,131 @@ describe('#41930 — a write published inside an open unit is delivered once the
         }
     });
 });
+
+// [#40712] Each delivery of a STORED webhook carries a real lookup to its
+// `sys_webhook` row (`sys_http_delivery.webhook_id`), the reference the
+// webhook's record page derives its recent-deliveries list from. `ref_id`
+// cannot key that list: it is polymorphic text, and a declared webhook's is
+// its `declared:…` slot, which names no row. So the producer says which
+// deliveries link (the stored rows), and the outbox writes it on every path:
+// an ordinary enqueue, a parked delivery, a test send (`webhook-test-send.test.ts`).
+describe('#40712 — a stored webhook\'s deliveries link to its row on a real SqlDriver', () => {
+    async function harness() {
+        const driver = driverUnderTest();
+        const engine = new ObjectQL();
+        engine.registerDriver(driver, true);
+        await engine.init();
+        engine.registry.registerObject({ name: 'probe_task', label: 'Probe Task', fields: { title: { type: 'text', label: 'Title' } } } as any, 'test');
+        engine.registry.registerObject(HttpDelivery as any, 'test');
+        engine.registry.registerObject(SysWebhook as any, 'test');
+        await engine.syncSchemas();
+        await installDefaultOrganization(engine);
+        const realtime = new FakeRealtime();
+        engine.setRealtimeService(realtime);
+        const lost: string[] = [];
+        const logger = { info() {}, debug() {}, warn: (m: string) => { lost.push(m); }, error: (m: string) => { lost.push(m); } };
+        const messaging = new MessagingService({ logger: { info() {}, warn() {}, error() {}, debug() {} } as any });
+        messaging.setHttpOutbox(new SqlHttpOutbox(engine as any, { partitionCount: 1 }));
+        const enqueuer = new AutoEnqueuer(engine as any, realtime, (input: EnqueueHttpInput) => messaging.enqueueHttp(input), {
+            refreshIntervalMs: 0,
+            declaredWebhooks: new DeclaredWebhookSource(engine, { list: (type: string) => (type === 'webhook' ? [DECLARED] : []) }),
+            logger,
+        });
+        const deliveries = async () => (await engine.find('sys_http_delivery', {}, SYSTEM)) as any[];
+        const close = async () => {
+            await enqueuer.stop();
+            await driver.disconnect();
+        };
+        return { engine, messaging, enqueuer, lost, deliveries, close };
+    }
+
+    async function insertWebhook(engine: ObjectQL): Promise<string> {
+        const webhook: any = await engine.insert('sys_webhook', {
+            name: 'erp_push',
+            object_name: 'probe_task',
+            triggers: ['create'],
+            url: 'https://receiver.invalid/erp',
+            method: 'post',
+            active: true,
+        });
+        return webhook.id;
+    }
+
+    it('[FROM unlinked TO linked] a record event stores the stored webhook\'s id on its delivery, and none on a declared webhook\'s', async () => {
+        const { engine, enqueuer, lost, deliveries, close } = await harness();
+        try {
+            const webhookId = await insertWebhook(engine);
+            await enqueuer.start();
+            await engine.insert('probe_task', { title: 'repair order' });
+            await waitFor(async () => (await deliveries()).length >= 2 || lost.length > 0);
+
+            expect(lost).toEqual([]);
+            const rows = (await deliveries()).map((r) => [r.ref_id, r.webhook_id ?? null]).sort();
+            expect(rows).toEqual([
+                [declaredWebhookRefId(DECLARED.name), null],
+                [webhookId, webhookId],
+            ].sort());
+            // The webhook's own list: the rows a related list keyed on the lookup reads.
+            const linked = (await engine.find('sys_http_delivery', { where: { webhook_id: webhookId } }, SYSTEM)) as any[];
+            expect(linked.map((r) => r.label)).toEqual(['data.record.created']);
+        } finally {
+            await close();
+        }
+    });
+
+    it('a parked delivery (no credentials) is linked as well: the outbox writes the column on both insert paths', async () => {
+        const { engine, messaging, close } = await harness();
+        try {
+            const webhookId = await insertWebhook(engine);
+            const id = await messaging.enqueueHttp({
+                source: 'webhook',
+                refId: webhookId,
+                webhookId,
+                dedupKey: `${webhookId}:parked-probe`,
+                label: 'data.record.created',
+                url: 'https://receiver.invalid/erp',
+                undeliverableReason: 'probe: the signing secret could not be resolved',
+                payload: { probe: true },
+            });
+            const row: any = await engine.findOne('sys_http_delivery', { where: { id } }, SYSTEM);
+            expect(row).toMatchObject({ status: 'dead', attempts: 0, webhook_id: webhookId });
+        } finally {
+            await close();
+        }
+    });
+
+    it('deleting the webhook keeps its delivery history, unlinked (`set_null`)', async () => {
+        const { engine, enqueuer, lost, deliveries, close } = await harness();
+        try {
+            const webhookId = await insertWebhook(engine);
+            await enqueuer.start();
+            await engine.insert('probe_task', { title: 'repair order' });
+            await waitFor(async () => (await deliveries()).some((r) => r.webhook_id === webhookId) || lost.length > 0);
+            expect(lost).toEqual([]);
+
+            await engine.delete('sys_webhook', { where: { id: webhookId } });
+
+            expect(await engine.findOne('sys_webhook', { where: { id: webhookId } }, SYSTEM)).toBeFalsy();
+            const kept = (await deliveries()).filter((r) => r.ref_id === webhookId);
+            expect(kept).toHaveLength(1);
+            expect(kept[0].webhook_id ?? null).toBeNull();
+        } finally {
+            await close();
+        }
+    });
+});
+
+// [#40712] The recent-deliveries list on the webhook's record is the one the
+// lookup derives (a child's reference field draws a related list on its
+// parent unless it says `relatedList: false`): it points at THIS object, and
+// each of its columns (event, status, time, response code) is a delivery field.
+describe('#40712 — the delivery lookup draws a recent-deliveries list on the webhook record', () => {
+    it('references sys_webhook, keeps its related list, and names only delivery fields as its columns', () => {
+        const field: any = (HttpDelivery as any).fields.webhook_id;
+        expect(field).toMatchObject({ type: 'lookup', reference: SysWebhook.name, deleteBehavior: 'set_null', readonly: true });
+        expect(field.relatedList).not.toBe(false);
+        expect(field.relatedListColumns).toEqual(['event', 'status', 'response_code', 'attempts', 'updated_at']);
+        for (const column of field.relatedListColumns) expect(Object.keys((HttpDelivery as any).fields)).toContain(column);
+        expect((HttpDelivery as any).indexes).toContainEqual(expect.objectContaining({ fields: ['webhook_id'] }));
+    });
+});

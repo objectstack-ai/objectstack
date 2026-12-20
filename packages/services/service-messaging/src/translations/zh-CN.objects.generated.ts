@@ -349,6 +349,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "引用 ID",
         help: "来源内的分区/排序锚点(webhook ID、flow ID 等)"
       },
+      webhook_id: {
+        label: "Webhook",
+        help: "发送这次投递的 Webhook。流程发出的调用和在代码中声明的 Webhook(没有自己的记录)此处为空。",
+        relatedListTitle: "最近投递"
+      },
       dedup_key: {
         label: "去重键",
         help: "UNIQUE(source, dedup_key) 保证至多入队一次"

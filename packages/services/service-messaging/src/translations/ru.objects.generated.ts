@@ -349,6 +349,11 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         label: "ID ссылки",
         help: "Якорь раздела/порядка внутри источника (ID веб-хука, ID потока, …)"
       },
+      webhook_id: {
+        label: "Вебхук",
+        help: "Вебхук, отправивший эту доставку. Пусто для вызова из потока и для вебхука, объявленного в коде, у которого нет собственной записи.",
+        relatedListTitle: "Последние доставки"
+      },
       dedup_key: {
         label: "Ключ дедупликации",
         help: "UNIQUE(source, dedup_key) для постановки в очередь не более одного раза"

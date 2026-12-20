@@ -349,6 +349,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "ID de referência",
         help: "Âncora de partição/ordenação dentro da origem (ID do webhook, ID do fluxo, …)"
       },
+      webhook_id: {
+        label: "Webhook",
+        help: "O webhook que enviou esta entrega. Vazio para uma chamada de fluxo e para um webhook declarado em código, que não tem registro próprio.",
+        relatedListTitle: "Entregas recentes"
+      },
       dedup_key: {
         label: "Chave de desduplicação",
         help: "UNIQUE(source, dedup_key) para enfileiramento no máximo uma vez"

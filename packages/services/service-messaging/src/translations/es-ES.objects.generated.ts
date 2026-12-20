@@ -349,6 +349,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Ref ID",
         help: "Partition/ordering anchor within source (webhook id, flow id, …)"
       },
+      webhook_id: {
+        label: "Webhook",
+        help: "El webhook que envió esta entrega. Vacío para una llamada de flujo y para un webhook declarado en código, que no tiene registro propio.",
+        relatedListTitle: "Entregas recientes"
+      },
       dedup_key: {
         label: "Dedup Key",
         help: "UNIQUE(source, dedup_key) for at-most-once enqueue"

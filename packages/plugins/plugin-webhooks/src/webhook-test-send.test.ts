@@ -227,6 +227,8 @@ describe('[#40711] a test send goes through the outbox, the egress guard and the
             id: data.id,
             source: 'webhook',
             ref_id: id,
+            // [#40712] Linked to the webhook, so its record lists the test send.
+            webhook_id: id,
             label: 'webhook.test',
             event: 'webhook.test',
             dedup_key: `${WEBHOOK_TEST_DEDUP_PREFIX}test_1`,
