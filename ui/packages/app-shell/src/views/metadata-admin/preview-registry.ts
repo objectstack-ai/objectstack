@@ -77,6 +77,13 @@ export interface MetadataPreviewProps {
    */
   baseline?: Record<string, unknown>;
   /**
+   * Optional: whether the item has a saved draft pending publish (the host's
+   * own draft read). A preview that can run the draft (the agent test run)
+   * offers it only when this is true. Absent means the host does not say, and
+   * a preview treats it as no draft pending. Always false in create mode.
+   */
+  hasDraft?: boolean;
+  /**
    * Optional: whether the host is in edit mode. Previews that ship
    * editing affordances should render them in a disabled/hidden state
    * when `editing === false`.

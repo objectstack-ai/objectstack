@@ -837,6 +837,14 @@ export interface PendingApprovalRequest {
   processName?: string;
   createdAt?: string;
   /**
+   * The request's organization, named only when it is not the reader's
+   * current one: a platform administrators' request another organization
+   * opened (objectstack#34302, ruling 7626577500 letter A). The server serves
+   * the name (`organization_name`); the console cannot read a non-member's
+   * organization itself.
+   */
+  organizationName?: string;
+  /**
    * The request row as the approvals list served it, carrying the
    * server-computed `viewer` block (`can_act`, `can_override`). It is the
    * dispatch record the inbox panel hands `DeclaredActionsBar`, so an inline
@@ -1041,6 +1049,7 @@ export async function fetchPendingApprovalPage(
       recordTitle: str(row.record_title),
       processName: str(row.process_name),
       createdAt: str(row.created_at),
+      organizationName: str(row.organization_name),
       row,
     });
   }

@@ -44,7 +44,10 @@
  *    position it adjusts (#41796, ADR-0168 D3.2) — `PLURAL_TO_SINGULAR`
  *    carries this pair, so only its name (`extend`) is stated here;
  *  - `permissionExtensions`, each one a `permission_extension` item named by
- *    the permission set it adjusts (#41797, ADR-0168 D3.3), the same way;
+ *    the permission set it adjusts (#41797, ADR-0168 D3.3), the same way. A
+ *    body carrying any is refused, naming the sets: an app's permission set
+ *    is adjusted only through Setup (ADR-0168 D3.3), and the save door this
+ *    install writes through refuses any change of the row;
  *  - the package's own keys, classified by `UNMANAGED_INSTALL_KEY_DISPOSITIONS`
  *    (`@objectstack/spec/kernel`), the one table of a package body's
  *    non-collection keys: `identity` / `base` keys describe the package, `door`
@@ -196,6 +199,19 @@ export function planCustomizationPairInstall(
         if (value === undefined || value === null) return;
         if (!Array.isArray(value)) {
             problems.push(`\`${key}\` is not an array of ${type} definitions`);
+            return;
+        }
+        // [ADR-0168 D3.3] An adjustment of an app's permission set is written
+        // only through the Setup door, and this install writes each item
+        // through the save door, which refuses any change of one: so a body
+        // carrying any is refused whole, naming the sets, before anything is
+        // written. Moving adjustments between environments is not offered here.
+        if (type === PAIR_PERMISSION_EXTENSION_TYPE && value.length > 0) {
+            const sets = value.map((item: unknown) => (isPlainRecord(item) && typeof item.extend === 'string' ? `'${item.extend}'` : '?'));
+            problems.push(`\`${key}\` carries adjustments of the app's permission sets (${sets.join(', ')}), and an app's `
+                + 'permission set is adjusted only in Setup → Permission sets, which refuses what the set\'s audience may not '
+                + 'hold, asks to confirm a widening and records the change: install the package without '
+                + `\`${key}\`, then make the same adjustments there`);
             return;
         }
         value.forEach((item: unknown, index) => {

@@ -343,8 +343,12 @@ export function snapshotQueryRefusal(
   err.object = object;
   err.fields = fields;
   err.details = { object, fields: [...fields], reason: 'field_predicate_denied' };
-  // [#34699] The user's half of the predicate refusal, naming no field.
-  if (!(operation === 'aggregate' && named.aggregate)) err.userMessage = operationUserMessage('query_field_not_readable', caller);
+  // [#34699] The user's half of the predicate refusal, naming no field;
+  // [#42105] the aggregate refusal's, as the engine's aggregate gate answers it.
+  err.userMessage = operationUserMessage(
+    operation === 'aggregate' && named.aggregate ? 'aggregate_field_not_readable' : 'query_field_not_readable',
+    caller,
+  );
   return err;
 }
 

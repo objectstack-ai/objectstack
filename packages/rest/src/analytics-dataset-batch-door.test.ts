@@ -483,3 +483,48 @@ describe('[#32200] a refusal that depends on no query answers the whole request,
         expect(queryDataset).not.toHaveBeenCalled();
     });
 });
+
+describe('[#42057] the value of `?preview=` on the dataset doors: `draft` in any case, or refused', () => {
+    const body = { datasetName: 'orders', selection };
+    const admitted = async () => ({ userId: 'test-user', isSystem: true });
+
+    for (const preview of ['drafts', 'true', '']) {
+        it(`REFUSAL — \`?preview=${preview}\` is the located 400 on the single door and refuses the whole batch, nothing run`, async () => {
+            const { queryDataset, provider } = echoService();
+            const protocol = packagedProtocol();
+            const { postSingle, postBatch } = buildServer(provider, protocol, admitted);
+            const alone = await postSingle(body, { preview });
+            expect(alone.statusCode, JSON.stringify(alone.body)).toBe(400);
+            expect(alone.body.error.code).toBe('VALIDATION_ERROR');
+            expect(alone.body.error.message).toMatch(/^The "preview" query parameter asks for pending drafts to be overlaid on the answer/);
+            expect(alone.body.error.message).toContain('Accepted values: draft.');
+            const res = await postBatch({ queries: [body] }, { preview });
+            expectWholeRefusal(res, 400, 'VALIDATION_ERROR');
+            expect(res.body.error.message).toBe(alone.body.error.message);
+            expect(queryDataset).not.toHaveBeenCalled();
+            expect(protocol.getMetaItem).not.toHaveBeenCalled();
+        });
+    }
+
+    it('PRESERVATION — `draft` in any case is the draft read on both doors for an admitted caller (`DRAFT` was ignored here before)', async () => {
+        for (const preview of ['draft', 'DRAFT']) {
+            const { queryDataset, provider } = echoService();
+            const protocol = packagedProtocol();
+            const { postSingle, postBatch } = buildServer(provider, protocol, admitted);
+            const alone = await postSingle(body, { preview });
+            expect(alone.statusCode, `${preview}: ${JSON.stringify(alone.body)}`).toBe(200);
+            const res = await postBatch({ queries: [body] }, { preview });
+            expect(res.statusCode, `${preview}: ${JSON.stringify(res.body)}`).toBe(200);
+            expect(protocol.getMetaItem.mock.calls.map((c: any[]) => c[0].previewDrafts), preview).toEqual([true, true]);
+            expect(queryDataset.mock.calls.map((c) => c[3]), preview).toEqual([{ previewDrafts: true }, { previewDrafts: true }]);
+        }
+    });
+
+    it('PRESERVATION — no `?preview=` is the published read', async () => {
+        const { queryDataset, provider } = echoService();
+        const { postSingle } = buildServer(provider, packagedProtocol(), admitted);
+        const alone = await postSingle(body);
+        expect(alone.statusCode).toBe(200);
+        expect(queryDataset.mock.calls[0][3]).toBeUndefined();
+    });
+});

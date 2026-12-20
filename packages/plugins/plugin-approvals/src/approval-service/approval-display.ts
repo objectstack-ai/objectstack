@@ -57,6 +57,7 @@ import { RECORD_DELETED_CANCEL_REASON, recordDeletedCancelNoteText } from '../re
 import { submitterExclusionNoteOf, submitterExclusionNoteText } from '../submitter-exclusion-note.js';
 import { enMessages } from '../translations/messages.js';
 import type { ApprovalEngine, ApprovalServiceOptions, ObjectReadAdmission, ObjectReadAdmissionSource } from './options.js';
+import { nameOtherOrganizations } from './organization-names.js';
 import { parseJson } from './parse-json.js';
 
 /** What `ApprovalService` hands its one {@link ApprovalDisplay}. */
@@ -1033,6 +1034,8 @@ export class ApprovalDisplay {
       }
     }
     const names = await this.resolveUserNames(userIdentifiers);
+    // [#34409 · ruling 7626577500 A] A row outside the reader's organization names it.
+    await nameOtherOrganizations(this.engine, this.systemContext, rows, context);
     // The platform administrators' slot, labelled in the reader's language.
     const platformSlotLabel = this.readerLabels(context)
       ?.sentence(approvalMessageKey('approvalPlatformAdminSlotLabel'), {}) ?? enMessages.approvalPlatformAdminSlotLabel;

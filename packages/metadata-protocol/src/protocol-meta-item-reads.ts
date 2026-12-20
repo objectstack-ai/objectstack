@@ -669,7 +669,7 @@ export async function getMetaItem(host: Pick<ProtocolHost, 'engine' | 'getServic
         type: string, name: string, packageId?: string, state?: 'active' | 'draft', previewDrafts?: boolean,
         /** [#22877] The bundle member to read — {@link resolveBundleMemberSelector}; omitted, the canonical one. */
         member?: string,
-        /** [#34818] The draft read's user-sentence locales (`GetMetaItemRequestSchema.userTextLocales`). */
+        /** [#34818, #42072] The user-sentence locales of the draft read's findings and of a host read advisor's advisories, active read included (`GetMetaItemRequestSchema.userTextLocales`). */
         userTextLocales?: readonly string[],
         /** [#39001] In-process only: the caller's per-pass publish closures (see {@link readMetaItem}). */
         packageClosures?: Map<string, Promise<RuntimePendingDeclarations | undefined>>,

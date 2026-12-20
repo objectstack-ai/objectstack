@@ -15,6 +15,13 @@
  *     locks the switch on, and the request is the contract's draft arm
  *     (`version: 'draft'`, `dryRun: true`). The run reads the SAVED draft, never
  *     the form (reading 7643814747 F1), and the panel says so.
+ *   - **The draft is offered only while one is pending** (objectstack#41985,
+ *     the maintainer's "Accept the gap" decision of 2026-12-18): a person's
+ *     Save publishes at once, so a pending agent draft is one the AI assistant
+ *     (copilot or MCP) saved. With none pending (`draftPending` false or
+ *     absent) the panel draws no version choice and runs the published
+ *     version; a person's edit is tried after Save makes it live. The hint
+ *     under the choice names the AI draft and never a Save-draft button.
  *   - **No write-back field, no run** (ruling 7652931504, F6): the panel asks the
  *     administrator to set one first, preview included.
  *   - **No AI service, said up front**: the runs read the host makes when the
@@ -97,6 +104,11 @@ export interface AgentTestPanelProps {
   onRunEnded?: () => void;
   /** Switches the page to its Runs tab (offered when a run's outcome is unknown). */
   onShowRuns?: () => void;
+  /**
+   * Whether the agent has a saved, unpublished draft (the edit page's own
+   * draft read). Only then is the draft offered; absent ⇒ none is pending.
+   */
+  draftPending?: boolean;
   locale?: string;
 }
 
@@ -112,9 +124,19 @@ export function buildRunRequest(version: Version, recordId: string, previewOnly:
     : { recordId, dryRun: previewOnly, version: 'published' };
 }
 
-export function AgentTestPanel({ agentName, writeBack, runsState, onRunEnded, onShowRuns, locale }: AgentTestPanelProps) {
+export function AgentTestPanel({
+  agentName,
+  writeBack,
+  runsState,
+  onRunEnded,
+  onShowRuns,
+  draftPending = false,
+  locale,
+}: AgentTestPanelProps) {
   const adapter = useAdapter() as unknown;
-  const [version, setVersion] = React.useState<Version>('published');
+  const [picked, setPicked] = React.useState<Version>('published');
+  // With no draft pending there is nothing to choose: the published version runs (also after the draft is published or discarded).
+  const version: Version = draftPending ? picked : 'published';
   const [recordId, setRecordId] = React.useState('');
   const [previewSwitch, setPreviewSwitch] = React.useState(true);
   const [pickerOpen, setPickerOpen] = React.useState(false);
@@ -178,28 +200,30 @@ export function AgentTestPanel({ agentName, writeBack, runsState, onRunEnded, on
 
   return (
     <PanelCard>
-      {/* Which definition runs */}
-      <div className="space-y-2">
-        <div className="text-[13px] font-semibold" id="agent-test-version">
-          {tr('engine.agentRun.version.label', locale)}
+      {/* Which definition runs: a choice only while a draft is pending */}
+      {draftPending && (
+        <div className="space-y-2" data-testid="agent-test-version">
+          <div className="text-[13px] font-semibold" id="agent-test-version">
+            {tr('engine.agentRun.version.label', locale)}
+          </div>
+          <div role="group" aria-labelledby="agent-test-version" className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+            {/* Phone width carries the short label (frame 6), so two buttons share one row. */}
+            <PickButton pressed={!isDraft} onClick={() => setPicked('published')}>
+              <span className="sm:hidden">{tr('engine.agentRun.runs.version.published', locale)}</span>
+              <span className="hidden sm:inline">{tr('engine.agentRun.version.published', locale)}</span>
+            </PickButton>
+            <PickButton pressed={isDraft} onClick={() => setPicked('draft')}>
+              <span className="sm:hidden">{tr('engine.agentRun.runs.version.draft', locale)}</span>
+              <span className="hidden sm:inline">{tr('engine.agentRun.version.draft', locale)}</span>
+            </PickButton>
+          </div>
+          {isDraft && (
+            <p className="text-xs text-muted-foreground" data-testid="agent-test-draft-hint">
+              {tr('engine.agentRun.version.draftHint', locale)}
+            </p>
+          )}
         </div>
-        <div role="group" aria-labelledby="agent-test-version" className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-          {/* Phone width carries the short label (frame 6), so two buttons share one row. */}
-          <PickButton pressed={!isDraft} onClick={() => setVersion('published')}>
-            <span className="sm:hidden">{tr('engine.agentRun.runs.version.published', locale)}</span>
-            <span className="hidden sm:inline">{tr('engine.agentRun.version.published', locale)}</span>
-          </PickButton>
-          <PickButton pressed={isDraft} onClick={() => setVersion('draft')}>
-            <span className="sm:hidden">{tr('engine.agentRun.runs.version.draft', locale)}</span>
-            <span className="hidden sm:inline">{tr('engine.agentRun.version.draft', locale)}</span>
-          </PickButton>
-        </div>
-        {isDraft && (
-          <p className="text-xs text-muted-foreground" data-testid="agent-test-draft-hint">
-            {tr('engine.agentRun.version.draftHint', locale)}
-          </p>
-        )}
-      </div>
+      )}
 
       {/* The record */}
       <div className="space-y-2">

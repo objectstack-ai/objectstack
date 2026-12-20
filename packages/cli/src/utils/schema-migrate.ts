@@ -1621,6 +1621,17 @@ export async function bootSchemaStack(
           drift.push(entry);
         }
       }
+      // [#41874] `sys_packages` is outside every driver's object set, so its
+      // text collation is read here, on the primary it lives on, by the same
+      // read the driver gives its own tables. Report-only, like theirs.
+      const knex = packageStorage && driver ? (driver as { getKnex?: () => unknown }).getKnex?.() : undefined;
+      if (packageStorage && driver && knex) {
+        const { detectTextCollationDriftEntries } = await import('@objectstack/driver-sql');
+        for (const entry of await detectTextCollationDriftEntries(knex as any, [packageStorage.table])) {
+          driftOwners.set(entry, driver);
+          drift.push(entry);
+        }
+      }
       return drift;
     },
     applyMigrationEntries: async (entries, applyOpts) => {

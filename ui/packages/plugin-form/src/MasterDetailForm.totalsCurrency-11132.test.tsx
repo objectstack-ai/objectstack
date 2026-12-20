@@ -50,16 +50,29 @@ function lineSchema(name: string, lineTotal: Record<string, unknown> = {}) {
   return {
     name,
     fields: {
-      // The FK declares the summed column: a total is never derived (ruling 7720512413).
-      po: { type: 'master_detail', label: 'PO', reference: PARENT, inlineAmountField: 'line_total' },
+      // The parent's placing group declares the summed column (`dataSource`
+      // below): a total is never derived (ruling 7720512413).
+      po: { type: 'master_detail', label: 'PO', reference: PARENT },
       line_total: { type: 'currency', label: 'Line Total', ...lineTotal },
     },
   };
 }
 
+/**
+ * The parent, with a field group placing each child and declaring its summed
+ * column (`amountField`): where the child FK's `inlineAmountField` said it
+ * before spec 19.1.0 (objectstack#41414).
+ */
+function parentPlacing(childNames: string[]) {
+  return {
+    ...PARENT_SCHEMA,
+    fieldGroups: childNames.map((name) => ({ key: name, label: name, relatedList: name, amountField: 'line_total' })),
+  };
+}
+
 function dataSource(children: Record<string, ReturnType<typeof lineSchema>>) {
   return {
-    getObjectSchema: vi.fn(async (obj: string) => (obj === PARENT ? PARENT_SCHEMA : children[obj])),
+    getObjectSchema: vi.fn(async (obj: string) => (obj === PARENT ? parentPlacing(Object.keys(children)) : children[obj])),
     find: vi.fn().mockResolvedValue({ data: [] }),
     create: vi.fn(),
     update: vi.fn(),
@@ -73,7 +86,7 @@ function dataSource(children: Record<string, ReturnType<typeof lineSchema>>) {
  * effect: fully configured (no child schema is fetched), identity-only columns
  * hydrated from the child schema (the shape `inlineColumns` produces), and a
  * bare `childObject` whose FK and columns are derived and whose amount field
- * is the one the FK declares (`inlineAmountField`).
+ * is the one the placing group declares (`amountField`).
  */
 const FULL = {
   childObject: 'po_line',

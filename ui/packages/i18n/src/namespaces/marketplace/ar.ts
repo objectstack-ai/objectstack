@@ -242,6 +242,16 @@ const ar = {
       // objectstack#41380 — the open install's elapsed time, and another environment's served reading after it.
       progressElapsed: "الوقت المنقضي: {{time}}",
       progressSlow: "قد يستغرق التثبيت بعض الوقت. أبقِ هذه الصفحة مفتوحة؛ ستتحدّث عند انتهاء التثبيت.",
+      progressStep: "الخطوة {{step}} من {{total}}: {{phase}}",
+      progressPhase: {
+        fetch: "جلب الحزمة",
+        check: "فحص الحزمة",
+        register: "تسجيل الحزمة",
+        copy: "نسخ الحزمة",
+        migrate: "تحديث قاعدة البيانات",
+        seed: "تحميل البيانات النموذجية",
+        finish: "الإنهاء",
+      },
       servedPending: "تم التثبيت. في انتظار أن تحمّله البيئة…",
       servedLive: "أصبح فعّالًا. افتح البيئة لترى التطبيق الجديد.",
       servedFailed: "تم التثبيت، لكن البيئة أخفقت في تحميله.",

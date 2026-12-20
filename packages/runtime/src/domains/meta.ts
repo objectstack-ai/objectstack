@@ -1049,6 +1049,9 @@ async function answerMetaLayered(
             name,
             ...(packageId ? { packageId } : {}),
             ...memberSelector,
+            // [#42072] The locales a host's read advisor answers in, as
+            // `RestServer`'s layered read states them.
+            userTextLocales: userTextLocalesOf(context.executionContext),
         }, layeredOptions);
         answer = await createMetaLayeredAnswer(
             {
@@ -2442,6 +2445,9 @@ export async function handleMetadataRequest(deps: DomainHandlerDeps, path: strin
                             ...(packageId ? { packageId } : {}),
                             ...(previewDrafts ? { previewDrafts: true } : {}),
                             ...memberSelector,
+                            // [#42072] The locales a host's read advisor
+                            // answers in, as `RestServer`'s plain read states them.
+                            userTextLocales: userTextLocalesOf(_context.executionContext),
                         });
                         // Protocol returns `{ type, name, item }` — only treat the
                         // lookup as a hit when `item` is really there. [#5563] The
@@ -2508,6 +2514,9 @@ export async function handleMetadataRequest(deps: DomainHandlerDeps, path: strin
                     const data = await protocol.getMetaItem({
                         type: singularType, name, packageId, previewDrafts,
                         ...memberSelector,
+                        // [#42072] The locales a host's read advisor answers
+                        // in, as `RestServer`'s plain read states them.
+                        userTextLocales: userTextLocalesOf(_context.executionContext),
                     });
                     // [#18401] The SAME hit test the `object` branch above runs,
                     // asked here for the same reason. `getMetaItem` answers a

@@ -200,7 +200,7 @@ describe('[#20917] analytics — the field-level read gate at the door', () => {
       for (const call of getReadableFields.mock.calls) expect(call[1]).toBe(CALLER);
     });
 
-    it("[#34699] a predicate refusal carries the user's half in the caller's language; an aggregate refusal marks none", async () => {
+    it("[#34699, #42105] a predicate refusal and an aggregate refusal each carry their user's half in the caller's language", async () => {
       const { service } = makeService({ capabilities, getReadableFields: readable });
       const zh = { ...CALLER, locale: 'zh-CN' } as ExecutionContext;
       const predicate = await service
@@ -212,7 +212,9 @@ describe('[#20917] analytics — the field-level read gate at the door', () => {
         .query({ cube: LEDGER, measures: ['count'], dimensions: ['hidden_text'] } as never, zh)
         .then(() => null, (e: unknown) => e as Record<string, unknown>);
       expect(String(aggregate?.message)).toBe(aggregateSentence(LEDGER, ['hidden_text']));
-      expect(aggregate?.userMessage).toBeUndefined();
+      expect(aggregate).toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+      expect(aggregate?.userMessage).toBe(BUILTIN_OPERATION_MESSAGES['zh-CN'].aggregate_field_not_readable);
+      expect(String(aggregate?.userMessage)).not.toContain('hidden_text');
     });
 
     it('a query naming no field asks the reader nothing', async () => {

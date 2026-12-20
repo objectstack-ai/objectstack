@@ -10,6 +10,7 @@ import {
     ACTIVATION_LEDGER_PACKAGELESS_SHADOW_COLUMN,
     ACTIVATION_LEDGER_TABLE,
     buildActivationLedgerPackagelessDuplicateProbeSql,
+    buildActivationLedgerPackagelessIndexPresenceSql,
     buildActivationLedgerPackagelessIndexSql,
     buildActivationLedgerPackagelessMariaDbKeySql,
     buildActivationLedgerPackagelessMariaDbSql,
@@ -133,7 +134,9 @@ describe('sys_metadata_activation: one package-less row per (metadata_type, name
 
 describe('the MySQL-family arms (statement and verdict)', () => {
     const presentTable: IndexExec = async (sql: string) => {
-        // The catalog presence probe answers one row; the CREATE is the caller's.
+        // The index catalog read answers no row (not built yet); the table
+        // presence probe answers one; the CREATE is the caller's.
+        if (/information_schema\.statistics/i.test(sql)) return [[]];
         if (/information_schema|sqlite_master|to_regclass|WHERE 1 = 0/i.test(sql)) return [[{ present: 1 }]];
         throw new Error('unexpected');
     };
@@ -147,7 +150,49 @@ describe('the MySQL-family arms (statement and verdict)', () => {
         expect(buildActivationLedgerPackagelessIndexSql(undefined)).toContain('WHERE package_id IS NULL');
     });
 
-    it('an index of that name already there (ER_DUP_KEYNAME) is the index being in place', async () => {
+    it('an index the catalog already lists is left as it is: no DDL, so nothing is refused and the driver logs nothing', async () => {
+        const seen: string[] = [];
+        const refused: string[] = [];
+        const exec: IndexExec = async (sql) => {
+            seen.push(sql);
+            if (/information_schema\.statistics/i.test(sql)) return [[{ present: 1 }]];
+            if (/information_schema|WHERE 1 = 0/i.test(sql)) return [[{ present: 1 }]];
+            if (/^SELECT VERSION\(\)/.test(sql)) return [[{ version: '8.4.3' }]];
+            refused.push(sql);
+            throw Object.assign(new Error("Duplicate key name 'uniq_sys_metadata_activation_packageless'"), { errno: 1061 });
+        };
+        const log = { warn: vi.fn(), error: vi.fn() };
+        expect(await ensureActivationLedgerPackagelessIndex(exec, log, { client: 'mysql2' })).toEqual({ status: 'created' });
+        expect(seen).toContain(buildActivationLedgerPackagelessIndexPresenceSql('mysql2'));
+        expect(seen.filter((q) => /^\s*(CREATE|ALTER|DROP)\b/i.test(q))).toEqual([]);
+        expect(refused).toEqual([]);
+        expect(log.error).not.toHaveBeenCalled();
+    });
+
+    it('a catalog read that fails is never read as present: the build runs as before', async () => {
+        const seen: string[] = [];
+        const exec: IndexExec = async (sql) => {
+            seen.push(sql);
+            if (/information_schema\.statistics/i.test(sql)) throw new Error('SELECT command denied');
+            if (/information_schema|WHERE 1 = 0/i.test(sql)) return [[{ present: 1 }]];
+            if (/^SELECT VERSION\(\)/.test(sql)) return [[{ version: '8.4.3' }]];
+            return [[]];
+        };
+        expect(await ensureActivationLedgerPackagelessIndex(exec, { warn: vi.fn(), error: vi.fn() }, { client: 'mysql2' }))
+            .toEqual({ status: 'created' });
+        expect(seen.filter((q) => /^CREATE/.test(q))).toEqual([buildActivationLedgerPackagelessIndexSql('mysql2')]);
+    });
+
+    it('the catalog read is the shared spelling: the connected schema\'s statistics, this table, this index name', () => {
+        expect(buildActivationLedgerPackagelessIndexPresenceSql('mysql2')).toBe(
+            'SELECT 1 FROM information_schema.statistics ' +
+                `WHERE table_schema = DATABASE() AND table_name = '${ACTIVATION_LEDGER_TABLE}' ` +
+                `AND index_name = '${ACTIVATION_LEDGER_PACKAGELESS_INDEX_NAME}'`,
+        );
+        expect(buildActivationLedgerPackagelessIndexPresenceSql('oracledb')).toBeUndefined();
+    });
+
+    it('an index built between the catalog read and the CREATE (ER_DUP_KEYNAME) is the index being in place', async () => {
         const exec: IndexExec = async (sql) => {
             if (sql.startsWith('CREATE')) throw Object.assign(new Error("Duplicate key name 'uniq_sys_metadata_activation_packageless'"), { errno: 1061 });
             return presentTable(sql);
@@ -241,10 +286,11 @@ describe('[#21418] a bound sentinel reaches no carrier this migration writes', (
 
 describe('the MariaDB arm (INVISIBLE generated carrier + UNIQUE key)', () => {
     /** A MariaDB the presence probe finds the table on, answering VERSION() as MariaDB 11.8 does. */
-    const mariadb = (onDdl: (sql: string) => unknown) => {
+    const mariadb = (onDdl: (sql: string) => unknown, keyListed = false) => {
         const seen: string[] = [];
         const exec: IndexExec = async (sql: string) => {
             seen.push(sql);
+            if (/information_schema\.statistics/i.test(sql)) return keyListed ? [[{ present: 1 }]] : [[]];
             if (/information_schema|sqlite_master|to_regclass|WHERE 1 = 0/i.test(sql)) return [[{ present: 1 }]];
             if (/^SELECT VERSION\(\)/.test(sql)) return [[{ version: '11.8.9-MariaDB-ubu2404' }]];
             return onDdl(sql);
@@ -274,7 +320,17 @@ describe('the MariaDB arm (INVISIBLE generated carrier + UNIQUE key)', () => {
         expect(log.error).not.toHaveBeenCalled();
     });
 
-    it('a second boot (ER_DUP_FIELDNAME) re-keys the standing column, and a key already there (ER_DUP_KEYNAME) is the index in place', async () => {
+    it('a second boot finds the key in the catalog and sends no ALTER, so neither ER_DUP_FIELDNAME nor ER_DUP_KEYNAME is provoked', async () => {
+        const { exec, seen } = mariadb(() => {
+            throw Object.assign(new Error("Duplicate column name 'x'"), { errno: 1060, code: 'ER_DUP_FIELDNAME' });
+        }, true);
+        const log = { warn: vi.fn(), error: vi.fn() };
+        expect(await ensureActivationLedgerPackagelessIndex(exec, log, { client: 'mysql2' })).toEqual({ status: 'created' });
+        expect(ddl(seen)).toEqual([]);
+        expect(log.error).not.toHaveBeenCalled();
+    });
+
+    it('a column left without its key (ER_DUP_FIELDNAME) is re-keyed, and a key built meanwhile (ER_DUP_KEYNAME) is the index in place', async () => {
         const { exec, seen } = mariadb((sql) => {
             if (sql.includes('ADD COLUMN')) throw Object.assign(new Error("Duplicate column name 'x'"), { errno: 1060, code: 'ER_DUP_FIELDNAME' });
             throw Object.assign(new Error("Duplicate key name 'x'"), { errno: 1061, code: 'ER_DUP_KEYNAME' });
@@ -300,6 +356,7 @@ describe('the MariaDB arm (INVISIBLE generated carrier + UNIQUE key)', () => {
         const seen: string[] = [];
         const exec: IndexExec = async (sql) => {
             seen.push(sql);
+            if (/information_schema\.statistics/i.test(sql)) return [[]];
             if (/information_schema|WHERE 1 = 0/i.test(sql)) return [[{ present: 1 }]];
             if (/^SELECT VERSION\(\)/.test(sql)) return [[{ version: '8.4.3' }]];
             return [[]];

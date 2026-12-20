@@ -1426,7 +1426,7 @@ export function nonEngineReason(res, typeNames, origin) {
  * ## Why DEPTH is the whole rule
  *
  * `name:` is not this corpus's object-identity key alone. It is also the grid
- * column identity (`inlineColumns: [{ name: 'quantity' }, …]`), the validation
+ * column identity (`formColumns: [{ name: 'quantity' }, …]`), the validation
  * rule id (`validationRules: [{ name: 'discount_cap' }, …]`), the action name,
  * the list-view name and the index name. The walk this replaces recursed into
  * every object literal unconditionally and recorded every `name:` matching
@@ -2643,8 +2643,8 @@ export function selfTest() {
   // the declaration that must still be counted, beside the nested `name:` in the
   // same file that must not be. The fixtures are cut down from the two files the
   // card measured -- `expense-report.object.ts` (two declarations) and
-  // `invoice.object.ts` (`inlineColumns`, whose `name` is the grid's column
-  // identity, not an object's).
+  // `invoice.object.ts` (a placing group's `formColumns`, whose `name` is the
+  // grid's column identity, not an object's).
   const declaredIn = (src) =>
     topLevelObjectDeclarations(parseSourceFile('selftest.object.ts', src)).map((d) => d.name).join(',');
 
@@ -2656,17 +2656,16 @@ export function selfTest() {
       "export const ExpenseReport = ObjectSchema.create({ name: 'showcase_expense_report' });\n"
       + "export const ExpenseLine = ObjectSchema.create({ name: 'showcase_expense_line' });\n"),
     'showcase_expense_report,showcase_expense_line');
-  t('⭐ `inlineColumns` entries are grid COLUMN identities, not declared objects',
+  t('⭐ `formColumns` entries are grid COLUMN identities, not declared objects',
     declaredIn(
       "export const Invoice = ObjectSchema.create({\n"
-      + "  name: 'showcase_invoice_line',\n"
-      + "  fields: {\n"
-      + "    invoice: Field.lookup('showcase_invoice', {\n"
-      + "      inlineColumns: [{ name: 'product' }, { name: 'quantity' }, { name: 'amount' }],\n"
-      + "    }),\n"
-      + '  },\n'
+      + "  name: 'showcase_invoice',\n"
+      + "  fieldGroups: [\n"
+      + "    { key: 'lines', label: 'Lines', relatedList: 'showcase_invoice_line',\n"
+      + "      formColumns: [{ name: 'product' }, { name: 'quantity' }, { name: 'amount' }] },\n"
+      + '  ],\n'
       + '});\n'),
-    'showcase_invoice_line');
+    'showcase_invoice');
   t('validation-rule names are not declared objects',
     declaredIn(
       "export const Account = ObjectSchema.create({\n"
@@ -3285,7 +3284,7 @@ export function selfTest() {
     + 'elevated SPREAD, an unresolvable spread refusing to answer `false`, an unreadable '
     + 'options argument refusing to answer "carries no context", the ordinary verdicts -- plus '
     + 'the declared-object registry in BOTH directions: a file declaring two objects still '
-    + 'counts two, while `inlineColumns`, validation-rule, action, list-view and index names '
+    + 'counts two, while `formColumns`, validation-rule, action, list-view and index names '
     + 'in the same file count none -- and the TRACKED-ONLY criterion in both directions: one '
     + 'receiver, one source text, and index membership the only variable, reading `engine` in '
     + 'the index and a subtraction that NAMES the unplaceable type out of it -- and the door '

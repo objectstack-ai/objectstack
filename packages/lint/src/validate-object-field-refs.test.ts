@@ -10,7 +10,7 @@ import {
 import { explainRule } from './rule-explanations.js';
 import { runRuntimeAuthoringRules, runtimeAuthoringRulesFor } from './runtime-gate.js';
 import { SEMANTIC_ROLE_FIELD_UNKNOWN, validateSemanticRoles } from './validate-semantic-roles.js';
-import { FieldSchema, STRUCTURED_JSON_TYPES } from '@objectstack/spec/data';
+import { FieldSchema, ObjectSchema, STRUCTURED_JSON_TYPES } from '@objectstack/spec/data';
 
 const obj = (over: Record<string, unknown> = {}) => ({
   name: 'proj_task',
@@ -1421,6 +1421,130 @@ describe('validateObjectFieldRefs — the runtime publish door judges the new po
   });
 });
 
+describe('validateObjectFieldRefs — an action param\'s own lookupFilters', () => {
+  // A record the Reassign dialog opens on: a `user` field to borrow, a text
+  // field that draws no picker, and a block the server attaches to the row.
+  const ticket = (params: unknown[], over: Record<string, unknown> = {}) => ({
+    name: 'help_ticket',
+    label: 'Ticket',
+    sharingModel: 'private',
+    nameField: 'subject',
+    fields: {
+      subject: { type: 'text', label: 'Subject' },
+      assignee: { type: 'user', label: 'Assignee' },
+      queue: { type: 'lookup', label: 'Queue', reference: 'help_queue' },
+    },
+    attachedOnRead: { viewer: { refused_user_id: 'text' } },
+    actions: [{ name: 'reassign', label: 'Reassign', type: 'api', target: '/api/v1/x', locations: [], params }],
+    ...over,
+  });
+  const queue = { name: 'help_queue', label: 'Queue', sharingModel: 'private', fields: { name: { type: 'text' }, region: { type: 'text' } } };
+  const stackWith = (params: unknown[]) => {
+    const item = ticket(params);
+    // The fixture is spec-valid as written: every case below is one the parse admits.
+    const parsed = ObjectSchema.safeParse(item);
+    expect(parsed.success, parsed.success ? '' : JSON.stringify(parsed.error.issues)).toBe(true);
+    return { objects: [item, queue] };
+  };
+
+  it('passes a correct param: a real path, an attachedOnRead leaf, a hop, and candidate fields of the target', () => {
+    expect(validateObjectFieldRefs(stackWith([
+      {
+        field: 'assignee',
+        lookupFilters: [
+          { field: 'id', operator: 'ne', value: { $record: 'viewer.refused_user_id' } },
+          { field: 'name', operator: 'ne', value: { $record: 'subject' } },
+        ],
+      },
+      { name: 'move_to', type: 'lookup', reference: 'help_queue', lookupFilters: [{ field: 'region', operator: 'eq', value: { $record: 'queue.region' } }] },
+    ]))).toEqual([]);
+  });
+
+  it('REFUSES a { $record } path the action\'s object does not have', () => {
+    const findings = validateObjectFieldRefs(stackWith([
+      { field: 'assignee', lookupFilters: [{ field: 'id', operator: 'ne', value: { $record: 'asignee' } }] },
+    ]));
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      severity: 'error',
+      rule: OBJECT_FIELD_REF_UNKNOWN,
+      path: 'objects[0].actions[0].params[0].lookupFilters[0].value.$record',
+    });
+    expect(findings[0]!.message).toContain('Did you mean "assignee"?');
+  });
+
+  it('REFUSES a leaf the attachedOnRead block does not declare, and the bare block', () => {
+    const findings = validateObjectFieldRefs(stackWith([
+      {
+        field: 'assignee',
+        lookupFilters: [
+          { field: 'id', operator: 'ne', value: { $record: 'viewer.refused_user' } },
+          { field: 'id', operator: 'ne', value: { $record: 'viewer' } },
+        ],
+      },
+    ]));
+    expect(findings.map((f) => [f.rule, f.path])).toEqual([
+      [OBJECT_FIELD_REF_UNKNOWN, 'objects[0].actions[0].params[0].lookupFilters[0].value.$record'],
+      [OBJECT_FIELD_REF_UNKNOWN, 'objects[0].actions[0].params[0].lookupFilters[1].value.$record'],
+    ]);
+    expect(findings[0]!.message).toContain('refused_user_id');
+  });
+
+  it('REFUSES an unknown candidate `field`, judged against the param\'s target object', () => {
+    const findings = validateObjectFieldRefs(stackWith([
+      // Field-backed: `assignee` is a user field, so candidates are sys_user rows —
+      // `subject` is a field of the ACTION's object, not of the target.
+      { field: 'queue', lookupFilters: [{ field: 'subject', operator: 'eq', value: 'x' }] },
+      { name: 'move_to', type: 'lookup', reference: 'help_queue', lookupFilters: [{ field: 'regoin', operator: 'eq', value: 'x' }] },
+    ]));
+    expect(findings.map((f) => [f.rule, f.path])).toEqual([
+      [OBJECT_FIELD_REF_UNKNOWN, 'objects[0].actions[0].params[0].lookupFilters[0].field'],
+      [OBJECT_FIELD_REF_UNKNOWN, 'objects[0].actions[0].params[1].lookupFilters[0].field'],
+    ]);
+    expect(findings[0]!.message).toContain('"help_queue"');
+    expect(findings[1]!.message).toContain('Did you mean "region"?');
+  });
+
+  it('REFUSES lookupFilters on a field-backed param whose field is not a reference', () => {
+    const findings = validateObjectFieldRefs(stackWith([
+      { field: 'subject', lookupFilters: [{ field: 'id', operator: 'ne', value: 'x' }] },
+    ]));
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      severity: 'error',
+      rule: OBJECT_FIELD_REF_UNKNOWN,
+      path: 'objects[0].actions[0].params[0].lookupFilters',
+    });
+    expect(findings[0]!.message).toContain('`text`');
+  });
+
+  it('judges a top-level action against the object its objectName binds, once', () => {
+    const action = {
+      name: 'escalate', label: 'Reassign', type: 'api', target: '/api/v1/x', objectName: 'help_ticket',
+      params: [{ field: 'assignee', lookupFilters: [{ field: 'id', operator: 'ne', value: { $record: 'asignee' } }] }],
+    };
+    const findings = validateObjectFieldRefs({ objects: [ticket([]), queue], actions: [action] });
+    expect(findings.map((f) => f.path)).toEqual(['actions[0].params[0].lookupFilters[0].value.$record']);
+    // The same action merged onto the object and kept top-level is reported once, where the object declares it.
+    const merged = validateObjectFieldRefs({
+      objects: [{ ...ticket([]), actions: [action] }, queue],
+      actions: [action],
+    });
+    expect(merged.map((f) => f.path)).toEqual(['objects[0].actions[0].params[0].lookupFilters[0].value.$record']);
+  });
+
+  it('refuses an object write at the runtime publish door', () => {
+    const result = runRuntimeAuthoringRules({
+      type: 'object',
+      item: ticket([{ field: 'assignee', lookupFilters: [{ field: 'id', operator: 'ne', value: { $record: 'asignee' } }] }]),
+      context: { objects: [] },
+    });
+    const refusal = result.errors.find((f) => f.rule === OBJECT_FIELD_REF_UNKNOWN);
+    expect(refusal, JSON.stringify(result.errors)).toBeDefined();
+    expect(refusal!.severity).toBe('error');
+  });
+});
+
 describe('[#22161] one-line verdicts — object-field-ref-unknown', () => {
   it('reads as the shared field-path sentence, a dotted path\'s hop verdicts included', () => {
     const findings = validateObjectFieldRefs({
@@ -1479,6 +1603,7 @@ describe('[#22161] one-line verdicts — object-field-ref-unknown', () => {
       '`activityMilestones[].field`',
       'the milestone never fires',
       '`stageField` role pointer',
+      'action param\'s own `lookupFilters`',
     ]) {
       expect(text, `explanation names ${fact}`).toContain(fact);
     }
@@ -1501,6 +1626,7 @@ describe('[#22161] one-line verdicts — object-field-ref-unknown', () => {
       '.nameField',
       '.displayNameField',
       '.activityMilestones[',
+      '.params[',
     ]) {
       expect(converted.some((f) => f.path.includes(position)), position).toBe(true);
     }

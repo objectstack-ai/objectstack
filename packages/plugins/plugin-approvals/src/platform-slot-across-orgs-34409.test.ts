@@ -246,6 +246,21 @@ describe('the platform slot across organizations (#34409)', () => {
         .toEqual(expect.arrayContaining([expect.objectContaining({ id: mixed.id })]));
     });
 
+    it('names organization B on its row, in the list and by id, and names no row of organization A (#34302)', async () => {
+      const inB = await open('org_name_b', ORG_B, PLATFORM);
+      const inA = await open('org_name_a', ORG_A, PLATFORM);
+      const rows = await svc.listRequests({ status: 'pending', approverId: ['u_root'] }, as('u_root'));
+      const byId = new Map(rows.map((r) => [r.id, r]));
+      expect(byId.get(inB.id)?.organization_name).toBe('org-b');
+      // CONTROL: a row of the reader's own organization carries no name.
+      expect(byId.has(inA.id)).toBe(true);
+      expect(byId.get(inA.id)?.organization_name).toBeUndefined();
+      expect((await svc.getRequest(inB.id, as('u_root')))?.organization_name).toBe('org-b');
+      expect((await svc.getRequest(inA.id, as('u_root')))?.organization_name).toBeUndefined();
+      // CONTROL: the submitter in organization B reads their own request unnamed.
+      expect((await svc.getRequest(inB.id, as('u_sub_b', ORG_B)))?.organization_name).toBeUndefined();
+    });
+
     it('an approver filter naming the caller\'s own id serves the slot\'s requests, inside A and outside it', async () => {
       const inB = await open('own_id_b', ORG_B, PLATFORM);
       const inA = await open('own_id_a', ORG_A, PLATFORM);

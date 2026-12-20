@@ -382,6 +382,18 @@ export function readPageObjectScope(
     names,
     bound.flatMap((name) => lookupTargetNames(first.objects.find((o: any) => o?.name === name))),
   );
+  if (namesOnly) {
+    // objectstack#42128 — a record route's lookup targets are asked without
+    // views, as an object's route asks them (objectstack#29551,
+    // `readObjectRouteNames`): a lookup cell links and names its target and
+    // reads none of its views, and a target outside the app bundle
+    // (`sys_user`) asked with views read the whole `/meta/view` list, which
+    // went out ahead of the record's own request on every open. They join
+    // the names-only scope's objects as they land.
+    const targets = lookups.filter((name) => !names.includes(name));
+    if (targets.length > 0) (readObjectScope as ReadNamesWithoutViews)({ names: targets, views: false });
+    return { scope: first, ready, failedNames: failedNamesOf(boundRead), failedAnswer: failedAnswerOf(boundRead) };
+  }
   return {
     scope: lookups.length > 0 ? read([...new Set([...names, ...lookups])]) : first,
     ready,

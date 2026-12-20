@@ -818,9 +818,10 @@ describe('operation message catalog — the closed-state refusal (ADR-0162 D8)',
  * delegated-administration scope refusal.
  */
 describe('operation message catalog — not found, unreadable query field, delegated scope', () => {
-  const KEYS = ['record_not_found', 'query_field_not_readable', 'delegation_scope_violation'] as const;
+  // [#42105] …and the aggregate input gate's, beside the filter-oracle guard's.
+  const KEYS = ['record_not_found', 'query_field_not_readable', 'aggregate_field_not_readable', 'delegation_scope_violation'] as const;
 
-  it('every locale defines all three, placeholder-free', () => {
+  it('every locale defines each, placeholder-free', () => {
     for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
       for (const key of KEYS) {
         expect(catalog[key], `${locale} defines ${key}`).toBeTypeOf('string');

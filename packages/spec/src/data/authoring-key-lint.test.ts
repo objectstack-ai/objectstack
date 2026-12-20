@@ -156,7 +156,7 @@ describe('the `id_field` retirement is reached, not merely declared', () => {
 
   it('the same-named GridColumn key is a different schema and stays live', () => {
     // `git grep idField packages/spec/src/data/field.zod.ts` reads as "the
-    // target already exists" — but the hit belongs to the `inlineColumns`
+    // target already exists" — but the hit belongs to the inline grid column
     // mirror, and `GridField` (a path in a comment) contains the substring
     // `idField` besides. Both facts are pinned so nobody "unifies" the two.
     expect(InlineGridColumnSchema.safeParse({ name: 'account_id', idField: 'id' }).success).toBe(true);
@@ -205,12 +205,15 @@ describe('a typed list declared on an embedded-JSON field is refused with the ch
     }
   });
 
-  it('`columns` names the three live column keys, and each really is declared', () => {
+  it('`columns` names the two live field column keys, each really declared, and the placing group\'s `formColumns`', () => {
     const why = FIELD_KEY_GUIDANCE.columns!.why!;
-    for (const live of ['lookupColumns', 'relatedListColumns', 'inlineColumns']) {
+    for (const live of ['lookupColumns', 'relatedListColumns']) {
       expect(why).toContain(`\`${live}\``);
       expect(shapeKeys(FieldSchema)).toContain(live);
     }
+    // #41414: the entry grid's columns left the field for the placing group.
+    expect(why).toContain('`formColumns`');
+    expect(why).not.toContain('`inlineColumns`');
   });
 });
 

@@ -15,4 +15,4 @@ A read presents a `datetime` value to the millisecond, but PostgreSQL stores it 
 - `$in` matches any of its members' milliseconds.
 - `$ne` and `$nin` are the exact complements. As with every negative operator, a row with no value matches them.
 
-On SQLite and MySQL the rows returned do not change. A comparand that is not an instant (`null`, or text that is not a date-time) compiles as it did before. `$gt`, `$gte`, `$lt`, `$lte` and `$between` are not changed.
+On SQLite and MySQL the rows returned do not change. A comparand that is not an instant (`null`, or text that is not a date-time) compiles as it did before.

@@ -19,27 +19,27 @@
         {
           "step": 1,
           "call": "POST /api/v1/packages",
-          "body": { "manifest": { "id": "com.objectstack.qa.attachments", "name": "QA attachments fixture", "version": "1.0.0", "type": "app", "namespace": "qa" }, "enableOnInstall": true },
-          "expect": "2xx with the installed package echoed back, manifest.namespace 'qa'. The namespace is DECLARED on purpose: every object a package defines must be named NS_SHORT, and a manifest that declares none gets one derived from the id's last segment ('attachments'), under which steps 2-4 answer 422 NAMESPACE_PREFIX ('Rename it to attachments_qa_vault'). Declaring 'qa' keeps the qa_ names every later step and item uses. The namespace must be unique on the boot: a sibling recipe installed beside this one must not declare 'qa' too. A re-run against a live DB 409s on the duplicate id — send `overwrite: true` deliberately rather than adding it by reflex (the guard exists so a second install never silently clobbers the first).",
+          "body": { "manifest": { "id": "com.qa.attachments", "name": "QA attachments fixture", "version": "1.0.0", "type": "app", "namespace": "qa" }, "enableOnInstall": true },
+          "expect": "2xx with the installed package echoed back, manifest.namespace 'qa'. The id is not under com.objectstack.: that prefix is the platform's own, and this door refuses an author's id under it 400 (packages/metadata-core/src/platform-reserved-markers.ts#PLATFORM_PACKAGE_ID_PREFIX, read by packages/metadata-protocol/src/protocol-package-install.ts; the recipe's earlier id was com.objectstack.qa.attachments). The namespace is DECLARED on purpose: every object a package defines must be named NS_SHORT, and a manifest that declares none gets one derived from the id's last segment ('attachments'), under which steps 2-4 answer 422 NAMESPACE_PREFIX ('Rename it to attachments_qa_vault'). Declaring 'qa' keeps the qa_ names every later step and item uses. The namespace must be unique on the boot: a sibling recipe installed beside this one must not declare 'qa' too. A re-run against a live DB 409s on the duplicate id — send `overwrite: true` deliberately rather than adding it by reflex (the guard exists so a second install never silently clobbers the first).",
           "source": "POST /api/v1/packages is the dispatcher install route (packages/rest/src/rest-route-ledger.ts#packages note; client `packages.install`); the body shape { manifest, enableOnInstall?, overwrite? } is URL- and body-pinned in packages/client/src/client.test.ts. The install derives a missing namespace in packages/metadata-protocol/src/protocol-package-install.ts with packages/spec/src/kernel/namespace-prefix.ts#deriveNamespaceFromPackageId (an explicitly declared one wins); the prefix judge every object save asks is packages/spec/src/kernel/namespace-prefix.ts#validateObjectNamespacePrefix (ADR-0129 D2)"
         },
         {
           "step": 2,
-          "call": "PUT /api/v1/meta/object/qa_vault?package=com.objectstack.qa.attachments",
+          "call": "PUT /api/v1/meta/object/qa_vault?package=com.qa.attachments",
           "body": { "name": "qa_vault", "label": "QA Vault", "sharingModel": "private", "enable": { "files": true }, "fields": { "name": { "type": "text", "label": "Name", "required": true } } },
           "expect": "2xx. This is THE object the area was missing: private OWD (owner-only) AND attachments-enabled, so a member who is not the owner genuinely cannot read the parent and the 403 deny side becomes provable.",
           "source": "`sharingModel` is a TOP-LEVEL object key, enum ['private','public_read','public_read_write','controlled_by_parent'] (packages/spec/src/data/object.zod.ts#legacy; ADR-0090 D4 — legacy aliases removed). `enable.files` is the #2727 attachments opt-in, default false (object.zod.ts). `?package=` is read as `query.package` and threaded to saveMetaItem as packageId (packages/runtime/src/domains/meta.ts#handleMetadataRequest, its PUT /metadata/:type/:name save branch, through packages/rest/src/rest-server.ts#metaItemPackageBinding)"
         },
         {
           "step": 3,
-          "call": "PUT /api/v1/meta/object/qa_shared?package=com.objectstack.qa.attachments",
+          "call": "PUT /api/v1/meta/object/qa_shared?package=com.qa.attachments",
           "body": { "name": "qa_shared", "label": "QA Shared", "sharingModel": "public_read", "enable": { "files": true }, "fields": { "name": { "type": "text", "label": "Name", "required": true } } },
           "expect": "2xx. The entitled-member contrast: every member reads the parent, only the owner writes it — so a 403 here would be a real finding rather than a fixture artifact.",
           "source": "same citations as step 2"
         },
         {
           "step": 4,
-          "call": "PUT /api/v1/meta/object/qa_nofiles?package=com.objectstack.qa.attachments",
+          "call": "PUT /api/v1/meta/object/qa_nofiles?package=com.qa.attachments",
           "body": { "name": "qa_nofiles", "label": "QA No Files", "sharingModel": "public_read", "fields": { "name": { "type": "text", "label": "Name", "required": true } } },
           "expect": "2xx. `enable.files` is OMITTED deliberately (it defaults to false) — this is the FILES_DISABLED probe target, purpose-built rather than borrowed from showcase_account, so the negative keeps holding if showcase ever enables files on its own objects.",
           "source": "packages/spec/src/data/object.zod.ts#create — enable.files defaults to false; 'Opt-in: true surfaces the panel and permits attachments to target this object; otherwise any write that makes an attachment target it is rejected (403 FILES_DISABLED) — a create and an update that re-points an existing attachment alike' (re-quoted post-#10733; the prior citation ended at 'creation is rejected', which #10170 made stale — see attach-requires-parent-edit clause 5)"
@@ -52,7 +52,7 @@
         },
         {
           "step": 6,
-          "call": "PUT /api/v1/meta/permission/NAME?package=com.objectstack.qa.attachments for each of the three permission sets in `body` (raw HTTP, the ?package= query included — see knownGaps), then bind each persona with one POST /api/v1/data/sys_user_permission_set {user_id, permission_set} as the admin: A → qa_att_reader, B → qa_att_baseline, C → qa_att_editor",
+          "call": "PUT /api/v1/meta/permission/NAME?package=com.qa.attachments for each of the three permission sets in `body` (raw HTTP, the ?package= query included — see knownGaps), then bind each persona with one POST /api/v1/data/sys_user_permission_set {user_id, permission_set} as the admin: A → qa_att_reader, B → qa_att_baseline, C → qa_att_editor",
           "body": {
             "qa_att_reader": {
               "name": "qa_att_reader",
@@ -127,7 +127,7 @@
           "source": "sys_user_permission_set insert in system context, mirroring showcase-permission-zoo.dogfood.test.ts — the binding shape access-security.json's permission-set items already replay. NOTE (ADR-0090 D5): every authenticated member ALSO holds the everyone baseline additively, so persona B's effective access is the UNION of its grants and that baseline — compute the union before calling a read 'invisible'."
         }
       ],
-      "teardown": "DELETE /api/v1/packages/com.objectstack.qa.attachments (client `packages.uninstall`, ledgered at rest-route-ledger.ts) — or simply discard the run's own file DB, which is the cheaper path and the one a boot on its own port and DB makes free.",
+      "teardown": "DELETE /api/v1/packages/com.qa.attachments (client `packages.uninstall`, ledgered at rest-route-ledger.ts) — or simply discard the run's own file DB, which is the cheaper path and the one a boot on its own port and DB makes free.",
       "knownGaps": [
         "The SDK helper `meta.saveItem(type, name, item)` does NOT send the `?package=` query — it PUTs the bare path (packages/client/src/index.ts). Steps 2-4 must therefore be issued as raw HTTP with the query string appended, or the scratch objects land outside the package and the teardown above will not take them with it.",
         "[CLOSED — the three set payloads are pinned in step 6's body, measured on main c91af8ed6 after QA run #23929 recorded their intent] earlier runs (#7635) provisioned the personas through a runtime permission-set/position binding whose exact body was never captured, so the recipe carried intent only. Replay step 6's body literally; if a save answers anything but 200, re-read the citation before assuming the recipe rotted"
@@ -146,19 +146,19 @@
         {
           "step": 1,
           "call": "POST /api/v1/packages",
-          "body": { "manifest": { "id": "com.objectstack.qa.media", "name": "QA media-constraints fixture", "version": "1.0.0", "type": "app", "namespace": "qamedia" }, "enableOnInstall": true },
-          "expect": "2xx with the installed package echoed back, manifest.namespace 'qamedia'. The namespace is DECLARED on purpose: every object a package defines must be named NS_SHORT, and a manifest that declares none gets one derived from the id's last segment ('media'), under which step 2 answers 422 NAMESPACE_PREFIX. It is NOT 'qa': qa-scratch-authz's package owns 'qa', and a namespace has one owner per boot, so a second 'qa' install answers NAMESPACE_CONFLICT. With 'qamedia' the two recipes (and qa-feeds-disabled's 'qafeeds') co-install on one boot, which is a supported run shape. The id is deliberately DISTINCT from qa-scratch-authz's com.objectstack.qa.attachments so the two recipes install and tear down independently. Re-run against a live DB 409s on the duplicate id — send `overwrite: true` deliberately, never by reflex.",
+          "body": { "manifest": { "id": "com.qa.media", "name": "QA media-constraints fixture", "version": "1.0.0", "type": "app", "namespace": "qamedia" }, "enableOnInstall": true },
+          "expect": "2xx with the installed package echoed back, manifest.namespace 'qamedia'. The id is not under com.objectstack.: that prefix is the platform's own, and this door refuses an author's id under it 400 (packages/metadata-core/src/platform-reserved-markers.ts#PLATFORM_PACKAGE_ID_PREFIX, read by packages/metadata-protocol/src/protocol-package-install.ts; the recipe's earlier id was com.objectstack.qa.media). The namespace is DECLARED on purpose: every object a package defines must be named NS_SHORT, and a manifest that declares none gets one derived from the id's last segment ('media'), under which step 2 answers 422 NAMESPACE_PREFIX. It is NOT 'qa': qa-scratch-authz's package owns 'qa', and a namespace has one owner per boot, so a second 'qa' install answers NAMESPACE_CONFLICT. With 'qamedia' the two recipes (and qa-feeds-disabled's 'qafeeds') co-install on one boot, which is a supported run shape. The id is deliberately DISTINCT from qa-scratch-authz's com.qa.attachments so the two recipes install and tear down independently. Re-run against a live DB 409s on the duplicate id — send `overwrite: true` deliberately, never by reflex.",
           "source": "same grounding as qa-scratch-authz step 1: packages/rest/src/rest-route-ledger.ts note; body shape pinned in packages/client/src/client.test.ts. Namespace derivation and the prefix judge: packages/spec/src/kernel/namespace-prefix.ts#deriveNamespaceFromPackageId and #validateObjectNamespacePrefix; one owner per namespace: packages/objectql/src/registry.ts#NamespaceConflictError"
         },
         {
           "step": 2,
-          "call": "PUT /api/v1/meta/object/qamedia_media?package=com.objectstack.qa.media",
+          "call": "PUT /api/v1/meta/object/qamedia_media?package=com.qa.media",
           "body": { "name": "qamedia_media", "label": "QA Media", "sharingModel": "public_read_write", "fields": { "name": { "type": "text", "label": "Name", "required": true }, "poster": { "type": "image", "label": "Poster", "accept": ["image/png", "image/jpeg"], "maxSize": 1048576 }, "doc": { "type": "file", "label": "Doc", "accept": [".pdf"] } } },
           "expect": "2xx. `poster` is the MIME-entry + maxSize probe; `doc` (accept = ['.pdf'] ONLY, no maxSize) is the extension-entry probe whose dotless-filename hole is a documented boundary of the enforcement. `enable.files` is deliberately ABSENT: field-owned files ride file-reference-lifecycle.ts (activeFileFields keys on file-class field types), not the #2727 sys_attachment opt-in gate, so the object needs no attachments enablement.",
           "source": "accept/maxSize are declared FieldSchema keys since ADR-0104 D3 wave 2 (packages/spec/src/data/field.zod.ts#shape — 'Offered to the file picker AND enforced on write'); authoring-call shape identical to qa-scratch-authz step 2 (packages/runtime/src/domains/meta.ts#handleMetadataRequest for ?package=); file-class field set is FILE_REFERENCE_TYPES = image/file/avatar/video/audio (packages/spec/src/data/field-value.zod.ts)"
         }
       ],
-      "teardown": "DELETE /api/v1/packages/com.objectstack.qa.media — or discard the run's own file DB, the cheaper path a boot on its own port and DB makes free.",
+      "teardown": "DELETE /api/v1/packages/com.qa.media — or discard the run's own file DB, the cheaper path a boot on its own port and DB makes free.",
       "knownGaps": [
         "Same SDK sharp edge as qa-scratch-authz: `meta.saveItem` drops `?package=` (packages/client/src/index.ts) — issue step 2 as raw HTTP or the object lands outside the package and the teardown misses it.",
         "Proven live (see provenance: QA run #24560, and the #26876 replay). If step 2 4xxs on the constraint keys, re-read field.zod.ts before assuming the recipe rotted; a parse-time strip of accept/maxSize would itself be a finding (the pre-#4001 silent-strip class)."

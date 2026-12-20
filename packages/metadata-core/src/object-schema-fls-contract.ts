@@ -39,7 +39,9 @@
  * its fetch and judge against THAT object) — and, inside the READABLE fields, a name
  * list, a `dependsOn`, a predicate, a formula `expression` and an inline grid
  * (`inlineColumns` by name and by computed `expr`, `inlineAmountField`) that
- * read a sibling. The inline grid sits on `name` only so that a field every
+ * read a sibling. (@objectstack/spec 19.1.0 retired the two inline grid keys,
+ * #41414; a stored body may still carry them, and every exit must still scrub
+ * them, so the contract keeps them.) The inline grid sits on `name` only so that a field every
  * restricted case can read carries it — the mask does not read `type`, and a
  * fifth field would change the field set every exit's suite counts. Each
  * position also carries a reference to a

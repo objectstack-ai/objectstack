@@ -4084,6 +4084,7 @@ function MetadataResourceEditPageImpl({
                               ? ((layered?.effective as Record<string, unknown> | undefined) ?? undefined)
                               : undefined
                           }
+                          hasDraft={!createMode && hasDraft}
                           editing={editing && !previewOnly}
                           selection={previewOnly ? null : selection}
                           onSelectionChange={setSelection}

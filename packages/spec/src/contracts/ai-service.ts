@@ -953,6 +953,10 @@ export interface IActionConfirmationService {
      *    re-checked at this moment. A refusal there runs nothing and the
      *    item is `failed`.
      *
+     * An execution that fails, refused or crashed, answers `failed` with the
+     * execution's own answer in `failure`, and the item is `failed`. The
+     * approval is spent: approving the item again does not run it again.
+     *
      * A host that wants a second person to approve the write does not let
      * that person decide the item: it uses `held`, below.
      *
@@ -999,14 +1003,64 @@ export interface ActionConfirmationListFilter {
     limit?: number;
 }
 
-/** What {@link IActionConfirmationService.approve} answers. */
-export interface ActionConfirmationApproveOutcome {
-    /** `executed`, `held` for an approval outside the conversation (nothing written yet), or `failed`. */
-    status: 'executed' | 'held' | 'failed';
-    /** The call's result when executed; what the host returned about the hold when held. */
-    result?: unknown;
-    /** Why the call failed, when it did. */
-    error?: string;
+/**
+ * What {@link IActionConfirmationService.approve} answers.
+ *
+ * `executed` and `held` are the route's 2xx answer
+ * (`ApproveAiPendingActionResponseSchema`, `@objectstack/spec/api`). `failed`
+ * is not: the approve route answers it with the execution's own HTTP status
+ * and error envelope (failures speak HTTP, ruled on #32603, record
+ * 6837307082), so the failed outcome carries that answer in `failure`, and
+ * the route never derives a status from the `error` sentence.
+ */
+export type ActionConfirmationApproveOutcome =
+    | {
+        /** `executed`, or `held` for an approval outside the conversation (nothing written yet). */
+        status: 'executed' | 'held';
+        /** The call's result when executed; what the host returned about the hold when held. */
+        result?: unknown;
+    }
+    | {
+        /** The item was approved, the call ran, and it failed. The item is now `failed`. */
+        status: 'failed';
+        /** Why the call failed: the sentence stored on the item's `error`. */
+        error: string;
+        /** The execution's own answer, which the approve route relays. */
+        failure: ActionConfirmationFailure;
+    };
+
+/**
+ * The execution's own refusal or crash. A refused write is a `4xx`, a crash a
+ * `5xx`. The approve route answers `httpStatus` with an envelope whose
+ * `details` are these `details` plus `pendingAction`
+ * (`ApproveAiPendingActionFailureDetailsSchema`).
+ *
+ * Where it comes from, by how the execution ended:
+ *
+ * - **The action door answered** (`dispatchAction` / `dispatchActionResume`,
+ *   `@objectstack/runtime`, answered a status other than `200`): its status
+ *   and its envelope's `code`, `message`, `userMessage` and `details`. Other
+ *   envelope members are not carried, and `details` that are not an object
+ *   are left out.
+ * - **The execution threw, with no door answer** (an in-app item whose tool
+ *   call throws before or outside the door, say): a throw that declares its
+ *   own status and code keeps them, the rule `resolveThrownHttpError`
+ *   (`@objectstack/types`) implements; only a throw that declares none is
+ *   `500` `INTERNAL_ERROR`.
+ *
+ * ⛔ Never a status read out of the `error` sentence.
+ */
+export interface ActionConfirmationFailure {
+    /** The execution's HTTP status: `4xx` for a refused write, `5xx` for a crash. */
+    httpStatus: number;
+    /** The execution's semantic error code (ADR-0112). */
+    code: string;
+    /** The execution's message. */
+    message: string;
+    /** The producer-marked user-facing sentence, when the execution carried one. */
+    userMessage?: string;
+    /** The execution's `error.details`, when they are an object. */
+    details?: Record<string, unknown>;
 }
 
 // ---------------------------------------------------------------------------

@@ -23,6 +23,7 @@
  * not move.
  */
 
+import { storedObjectRowsBatch, withStoredBatch } from './stored-object-rows-batch.js';
 import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import { applyOldShapeFormRowRemovals, healOldShapeFormRowRemovals, formAddressClashRefusal, packagelessListOverFormRefusal, type OldShapeFormRowRemoval } from './protocol-form-writes.js';
 import { MetadataAuthoringSurfaceSchema } from '@objectstack/spec/api';
@@ -111,6 +112,7 @@ import { pairsOf } from '@objectstack/metadata-core';
 import { BatchRowHealError, canJudgeBatchObjects, isBatchObjectType, readActiveBatchRow, settleBatchObjectRows, undoBatchRowWrite, undoOutcomeForLog, type WrittenBatchRow } from './batch-object-registration.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { isObjectDefaultVisibilityWrite, objectDefaultVisibilityDoorRefusal } from './protocol-object-default-visibility-judge.js';
+import { isPermissionSetAdjustmentWrite, permissionSetAdjustmentDoorRefusal } from './protocol-permission-set-adjustment-judge.js';
 import { CreateOnlyTaken, createOnlyConflict, createOnlyGuardedPut, createOnlyTaken } from './protocol-save-conflict.js';
 // [cloud ADR-0118 D5] The app skill text cap's save-door read; the measure is the spec's.
 import { packageSkillTextCapRefusal } from './protocol-skill-text-cap.js';
@@ -362,6 +364,8 @@ export class ProtocolSaveFacet {
         // [ADR-0168 D3.1] The Setup door's pass, read off the request as it
         // entered: later steps may copy the request.
         const visibilityPass = isObjectDefaultVisibilityWrite(request);
+        // [ADR-0168 D3.3] …and the permission-set adjustment door's, the same way.
+        const adjustmentPass = isPermissionSetAdjustmentWrite(request);
         // [ADR-0131 D6] FIRST, before every other gate and every read: an
         // organization-scoped write is refused for every type, draft or
         // publish. See {@link organizationScopedWriteRefusal}.
@@ -1559,6 +1563,17 @@ export class ProtocolSaveFacet {
             // ships (no platform set), and an empty body is a delete. Draft and
             // publish alike. See {@link permissionExtensionItemRefusal}.
             if (singularType === PERMISSION_EXTENSION_TYPE) {
+                // [ADR-0168 D3.3] FIRST, against the published row's, any change
+                // at all: only the Setup door writes an app set's adjustment, so
+                // a generic write hears that before any other remedy (one of
+                // which, for an empty body, names a delete this rule refuses).
+                // The Setup door's own write passes here and is judged below.
+                // See {@link permissionSetAdjustmentDoorRefusal}.
+                const adjustmentRefusal = await permissionSetAdjustmentDoorRefusal(host, {
+                    type: singularType, name: request.name, binding: await host.saveWriteBinding(singularType, request, mode),
+                    next: request.item, door: mode === 'draft' ? 'draft' : 'save', pass: adjustmentPass,
+                });
+                if (adjustmentRefusal) throw adjustmentRefusal;
                 const permissionExtensionRefusal = permissionExtensionItemRefusal(singularType, {
                     item: request.item,
                     name: request.name,
@@ -2881,6 +2896,7 @@ export class ProtocolSaveFacet {
         const legacyOrganizations = await readLegacyOrganizationRows(
             (host.engine as { getDriverForObject?: (objectName: string) => unknown }).getDriverForObject?.('sys_metadata'),
         );
+        const objectBatch = storedObjectRowsBatch(rows, (row) => !legacyOrganizations.has(String(row.id ?? ''))); // [#41414]
 
         for (const row of rows) {
             const rawType = String(row.type ?? '');
@@ -3137,9 +3153,9 @@ export class ProtocolSaveFacet {
                         })),
                     ],
                 }
-                : host.convertStoredItemDetailed(
+                : withStoredBatch(objectBatch, row, host.convertStoredItemDetailed(
                     singular, body, undefined, await host.storedRowKnownDatasources(singular, body),
-                );
+                ));
             // [#38923] What the runtime serves for this row today (`convertStoredItem`
             // converts every type but `flow`, which is served as stored), judged
             // below by the runtime's own verdict ({@link servedInvalidVerdict}).

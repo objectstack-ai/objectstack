@@ -459,11 +459,18 @@ await client.ai.pendingActions.get('pa_1');
 // session to the app. Another user's `ai:approve` does not decide it; a client
 // on an API key or token (even the person's own) lists, it does not decide; an
 // AI identity is refused too. Handle the refusal.
-const outcome = await client.ai.pendingActions.approve('pa_1');
-// CHECK `outcome.status`: approve runs the tool, and a tool that fails comes
-// back { status: 'failed', error } on HTTP 200 — the approval succeeded, the
-// execution did not. Code that reads only `res.ok` calls that a success.
-if (outcome.status === 'failed') console.error(outcome.error);
+// Approve runs the tool. It resolves `executed`, or `held` (nothing written
+// yet: a host policy holds the write for another approver). A tool that fails
+// after approval REJECTS with the execution's own code and status (a refused
+// write 4xx, a crash 5xx); `err.details.pendingAction` says the approval is
+// spent, so approving again does not run it again.
+try {
+  const outcome = await client.ai.pendingActions.approve('pa_1');
+  if (outcome.status === 'held') console.log('waiting for another approver');
+} catch (err) {
+  if (err.details?.pendingAction) console.error('approved, but it failed:', err.code, err.message);
+  else throw err; // not decided: another person, an API key, a lapsed item
+}
 await client.ai.pendingActions.reject('pa_1', 'wrong account');
 
 // In a React chat UI prefer `useChat()` (`@ai-sdk/react`) over `ai.chatStream`:

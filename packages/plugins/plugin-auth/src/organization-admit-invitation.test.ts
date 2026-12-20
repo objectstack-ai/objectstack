@@ -207,16 +207,22 @@ const invitationRow = (engine: MemoryEngine, id: string) =>
 const membersOf = (engine: MemoryEngine, userId: string) =>
   (engine.tables.get('sys_member') ?? []).filter((m) => m.user_id === userId);
 
-const fireAdmit = (app: Hono, body: unknown, cookie?: string) =>
+const fireAdmit = (app: Hono, body: unknown, cookie?: string, headers: Record<string, string> = {}) =>
   app.request(`${BASE}${BASE_PATH}/organization/admit-invitation`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', origin: BASE, ...(cookie ? { cookie } : {}) },
+    headers: { 'content-type': 'application/json', origin: BASE, ...(cookie ? { cookie } : {}), ...headers },
     body: JSON.stringify(body),
   });
 
 const answer = async (res: Response) => {
   const body: any = await res.clone().json().catch(() => null);
-  return { status: res.status, code: body?.error?.code ?? null, message: body?.error?.message ?? null, body };
+  return {
+    status: res.status,
+    code: body?.error?.code ?? null,
+    message: body?.error?.message ?? null,
+    userMessage: body?.error?.userMessage ?? null,
+    body,
+  };
 };
 
 describe('POST /organization/admit-invitation — mounted, gated, and it admits the unverified invitee as acceptance does', () => {
@@ -383,14 +389,31 @@ describe('POST /organization/admit-invitation — mounted, gated, and it admits 
     expect(onInvitationAccepted).not.toHaveBeenCalled();
   });
 
-  it('no account uses the address → 404 RESOURCE_NOT_FOUND, sending the administrator to Create User; nothing is written', async () => {
+  it('no account uses the address, admin plugin off → 404 RESOURCE_NOT_FOUND naming the invitation link, not Create User; nothing is written', async () => {
+    // This stack mounts no admin plugin, so Setup offers no Create User.
+    expect(typeof ((await manager.getApi()) as any).createUser).toBe('undefined');
     const id = seedInvitation(engine, 'nobody.yet@example.com');
     const writesBefore = engine.writes.length;
     const res = await answer(await fireAdmit(app, { invitationId: id }, admin.cookie));
     expect({ status: res.status, code: res.code }).toEqual({ status: 404, code: 'RESOURCE_NOT_FOUND' });
-    expect(res.message).toContain('Use Create User');
+    expect(res.message).toMatch(/^No account is registered with this email address yet, so the person cannot be added directly\./);
+    expect(res.message).not.toContain('Create User');
+    expect(res.message).toContain('accept the invitation from its link');
+    // No language named: the person's sentence is the English one.
+    expect(res.userMessage).toBe(res.message);
     expect(invitationRow(engine, id)!.status).toBe('pending');
     expect(engine.writes.slice(writesBefore).filter((w) => w.object === 'sys_invitation' || w.object === 'sys_member')).toEqual([]);
+  });
+
+  it('no account uses the address, asked in zh-CN → the same code and status, the Chinese sentence as userMessage, the English kept as message', async () => {
+    const id = seedInvitation(engine, 'nobody.zh@example.com');
+    const res = await answer(await fireAdmit(app, { invitationId: id }, admin.cookie, { 'accept-language': 'zh-CN' }));
+    expect({ status: res.status, code: res.code }).toEqual({ status: 404, code: 'RESOURCE_NOT_FOUND' });
+    expect(res.userMessage).toMatch(/^这个邮箱还没有注册账号，因此无法直接加入组织。/);
+    expect(res.userMessage).toContain('邀请链接');
+    expect(res.userMessage).not.toContain('创建用户');
+    expect(res.message).toMatch(/^No account is registered with this email address yet/);
+    expect(invitationRow(engine, id)!.status).toBe('pending');
   });
 
   it('an expired invitation → 409 RESOURCE_CONFLICT; nothing is written', async () => {
@@ -562,6 +585,55 @@ describe('runOrganizationAdmitInvitation — ordering, compensation and a missin
     expect({ status: out.status, code: (out.body as any).error.code }).toEqual({ status: 409, code: 'RESOURCE_CONFLICT' });
     expect(fake.incrementOne).not.toHaveBeenCalled();
     expect(addMember).not.toHaveBeenCalled();
+  });
+
+  describe('no account uses the address: the way out the stack offers, in the request language', () => {
+    const noAccountContext = () => {
+      const fake = fakeContext();
+      fake.context.internalAdapter.findUserByEmail = vi.fn(async () => null) as any;
+      return fake;
+    };
+    const ask = (authApi: Record<string, unknown>, headers: Record<string, string> = {}) => {
+      const fake = noAccountContext();
+      return runOrganizationAdmitInvitation(
+        { getAuthApi: async () => authApi, getAuthContext: async () => fake.context },
+        new Request(`${BASE}${BASE_PATH}/organization/admit-invitation`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...headers },
+          body: JSON.stringify({ invitationId: 'inv_1' }),
+        }),
+      );
+    };
+    const errorOf = (out: { body: unknown }) => (out.body as any).error as { code: string; message: string; userMessage?: string };
+
+    it('admin plugin mounted (auth.api.createUser) → still names Create User, beside the link', async () => {
+      const out = await ask({ addMember: vi.fn(), createUser: vi.fn() });
+      expect({ status: out.status, code: errorOf(out).code }).toEqual({ status: 404, code: 'RESOURCE_NOT_FOUND' });
+      expect(errorOf(out).message).toContain('Use Create User to create an account for them');
+      expect(errorOf(out).message).toBe(ADMIT_INVITATION_MESSAGES.noAccount(true));
+    });
+
+    it('admin plugin mounted, asked in zh-CN → the Chinese sentence names 创建用户', async () => {
+      const out = await ask({ addMember: vi.fn(), createUser: vi.fn() }, { 'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8' });
+      expect(errorOf(out).userMessage).toMatch(/^这个邮箱还没有注册账号，因此无法直接加入组织。请用“创建用户”/);
+    });
+
+    it('admin plugin absent → the link alone, never Create User, in every language the door writes', async () => {
+      const out = await ask({ addMember: vi.fn() });
+      expect(errorOf(out).message).toBe(ADMIT_INVITATION_MESSAGES.noAccount(false));
+      expect(errorOf(out).message).not.toContain('Create User');
+      const labels = ['创建用户', '建立使用者', 'Crear usuario', 'إنشاء مستخدم', 'Créer un utilisateur', 'Criar usuário', 'Создать пользователя', 'Benutzer anlegen', 'ユーザーを作成', '사용자 만들기'];
+      for (const language of ['zh-CN', 'zh-TW', 'es-ES', 'ar', 'fr', 'pt-BR', 'ru', 'de', 'ja-JP', 'ko']) {
+        const said = errorOf(await ask({ addMember: vi.fn() }, { 'accept-language': language })).userMessage!;
+        expect(said, language).not.toBe(errorOf(out).message);
+        for (const label of labels) expect(said, `${language} names ${label}`).not.toContain(label);
+      }
+    });
+
+    it('a language the door does not write → the English sentence', async () => {
+      const out = await ask({ addMember: vi.fn() }, { 'accept-language': 'nl-NL' });
+      expect(errorOf(out).userMessage).toBe(ADMIT_INVITATION_MESSAGES.noAccount(false));
+    });
   });
 
   it('a claim that loses the race (the row left pending) → 409 RESOURCE_CONFLICT and addMember is never called', async () => {

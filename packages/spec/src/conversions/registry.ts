@@ -140,6 +140,7 @@ import { actionTypeAskAiRemoved } from './entries/19/action-type-ask-ai-removed.
 import { agentAccessPermissionsRemoved } from './entries/19/agent-access-permissions-removed.js';
 import { agentModelProviderRemoved } from './entries/19/agent-model-provider-removed.js';
 import { fieldInlineEditBooleanRemoved } from './entries/19/field-inline-edit-boolean-removed.js';
+import { fieldInlineGridKeysToPlacingGroup } from './entries/19/field-inline-grid-keys-to-placing-group.js';
 import { fieldRelatedListPlacementRemoved } from './entries/19/field-related-list-placement-removed.js';
 import { formSharingPasswordDomainsRemoved } from './entries/19/form-sharing-password-domains-removed.js';
 import { formViewModalSizeRemoved } from './entries/19/form-view-modal-size-removed.js';
@@ -372,6 +373,12 @@ const MAJOR_19_CONVERSIONS: readonly OrderedConversion[] = [
   { conversion: agentAccessPermissionsRemoved, order: 2 },
   { conversion: agentModelProviderRemoved, order: 2 },
   { conversion: fieldInlineEditBooleanRemoved, order: 0.2 },
+  // AFTER `fieldRelatedListPlacementRemoved`, which may add the group a former
+  // `'primary'` list needs, so the keys move onto it; and AFTER
+  // `masterDetailAmountFieldDefaulted`, which reads a child's
+  // `inlineAmountField` to write a page block's `amountField`, so that read
+  // still sees the FK value this entry moves to the placing group (#41414).
+  { conversion: fieldInlineGridKeysToPlacingGroup, order: 7.5 },
   // It writes a relationship field's `relatedList` and appends to a parent's
   // `fieldGroups`, which no other entry of this major writes, so the order is
   // for reading.
@@ -392,7 +399,7 @@ const MAJOR_19_CONVERSIONS: readonly OrderedConversion[] = [
   // It writes `amountField` on a `record:line_items` node and an
   // `object-master-detail-form` detail entry, which no other entry of this
   // major writes, and reads `objects` (a child's `inlineAmountField`), which
-  // none rewrites, so the order is for reading.
+  // only `fieldInlineGridKeysToPlacingGroup` rewrites, after it (order 7.5).
   { conversion: masterDetailAmountFieldDefaulted, order: 7 },
   { conversion: objectGridSingleClickEditRemoved, order: 0.1 },
   { conversion: permissionViewAllFieldsBesideRecordBypass, order: 1 },

@@ -29,7 +29,10 @@ export {
 } from './apply.js';
 export {
   applyConversionsToStoredItem,
+  applyConversionsToStoredItems,
+  storedBatchConversionIds,
   type StoredConversionOptions,
+  type StoredBatchConversionOptions,
 } from './stored.js';
 export {
   ownFieldRowsBesideModifyAll,
