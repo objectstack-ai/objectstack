@@ -9932,13 +9932,14 @@ export class ObjectStackProtocolImplementation implements
      */
     private async applySeedBodies(
         bodies: unknown[],
+        packageId?: string | null,
     ): Promise<{
         success: boolean; inserted: number; updated: number; error?: string; errors?: unknown[];
         issues?: Array<{ path: string; message: string; code?: string | undefined }>;
         landed?: SeedAppliedLandedParsed[];
     }> {
         // [#30020 codemod] The body moved to `protocol-publish-batch.ts`; it runs on this class's host (`protocol-host.ts`) as `this`.
-        return applySeedBodiesOnHost.call(protocolHost(this), bodies);
+        return applySeedBodiesOnHost.call(protocolHost(this), bodies, packageId);
     }
 
     /**

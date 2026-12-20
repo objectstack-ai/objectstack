@@ -2787,6 +2787,21 @@
       "pinned": 2
     },
     {
+      "file": "packages/metadata-protocol/src/seed-loader-cross-package-42086.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/seed-loader-cross-package-42086.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/seed-loader-cross-package-42086.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/seed-loader-deferred-dropped.test.ts",
       "verb": "delete",
       "pinned": 1

@@ -26,7 +26,7 @@ import { SeedLoaderService } from './seed-loader.js';
 import { recordSeedOutcome } from './seed-summary.js';
 import { contributeCodeDatasourceNames } from './code-datasource-names.js';
 import { connectPackageDatasources, recordBootDatasourceConnect } from './declared-datasources.js';
-import { mergeSeedDatasets, readSeedDatasets, registerSeedReplayerOnce } from './seed-datasets.js';
+import { mergeSeedDatasets, readSeedDatasets, readSeedDatasetsAhead, registerSeedReplayerOnce } from './seed-datasets.js';
 import { checkBootSeedLocale, describeSeedLocale, resolveBootSeedLocale, resolveSeedLocaleForLoad } from './seed-locale.js';
 import { declareSeedSource, recordOrganizationReplay, type SeedLandingReport } from './seed-settlement.js';
 import { loadDisabledPackageIds } from './package-state-store.js';
@@ -329,6 +329,8 @@ export class AppPlugin implements Plugin {
      * by {@link registerSeedPersonReferenceHandoff}; released once it holds none.
      */
     private heldSeedPersonReferences?: SeedLoaderService;
+    /** [#42086] The seed datasets this app merged onto the shared `seed-datasets` list at boot. */
+    private mergedSeedDatasets?: readonly unknown[];
 
     /**
      * `this.bundle` with every package-owned collection resolved across BOTH
@@ -2033,6 +2035,9 @@ export class AppPlugin implements Plugin {
                  // duplicate-register throw. The per-org replayer below re-reads this
                  // live list on every call, so a new org replays the full union.
                  const sharedDatasets = mergeSeedDatasets(ctx, normalizedDatasets);
+                 // [#42086] This app's entries on the shared list: what its
+                 // later loads (the hot-reload seeder) find their place by.
+                 this.mergedSeedDatasets = normalizedDatasets;
 
                  const loggerRef = ctx.logger;
                  // [#16595] The boot bundle's declared `i18n.defaultLocale`,
@@ -2211,6 +2216,13 @@ export class AppPlugin implements Plugin {
                       // retired `mode` is refused alone; the rest load.
                       const result = await seedLoader.loadStored({
                           seeds: normalizedDatasets,
+                          // [#42086] The apps this environment loads ahead of
+                          // this one (the shared list's earlier entries): a
+                          // boot seeds one app per load, so this is where a
+                          // clash with another app's seed is seen. Its record
+                          // is refused, naming both, and the earlier value
+                          // stays (ruling 7865226946).
+                          ahead: readSeedDatasetsAhead(ctx, normalizedDatasets),
                           config: {
                               // [#30081] No mode of its own: a replay on a
                               // later boot inserts a missing row and leaves an
@@ -2717,6 +2729,9 @@ export class AppPlugin implements Plugin {
                 // `mode` is refused alone; the rest load.
                 const result = await seedLoader.loadStored({
                     seeds,
+                    // [#42086] The apps loaded ahead of this one, as at boot:
+                    // found by this app's own entries on the shared list.
+                    ahead: readSeedDatasetsAhead(ctx, [...(this.mergedSeedDatasets ?? []), ...seeds]),
                     config: {
                         // [#30081] No mode of its own — the spec default applies.
                         multiPass: true,
