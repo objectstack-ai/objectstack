@@ -552,7 +552,13 @@ describe('[#41795] who sees records by default, set through the default visibili
     expect(save).toBeEnabled();
     fireEvent.click(save);
     await waitFor(() => expect(screen.queryByTestId('owd-dialog')).toBeNull());
-    expect(puts()).toEqual([{ url: `${DOOR}/showcase_contact`, body: { sharingModel: 'public_read', confirmWidening: true } }]);
+    expect(puts()).toEqual([{
+      url: `${DOOR}/showcase_contact`,
+      body: {
+        sharingModel: 'public_read', confirmWidening: true,
+        changeNote: "Default visibility of 'showcase_contact' widened from 'private' to 'public_read', confirmed in Setup (Access overview).",
+      },
+    }]);
     // After S5, restoring tightens: no widening said on it.
     const restore = within(cell('showcase_contact')).getByTestId('access-overview-owd-restore');
     expect(restore.getAttribute('data-widens')).toBe('false');
@@ -573,7 +579,10 @@ describe('[#41795] who sees records by default, set through the default visibili
     fireEvent.click(within(confirm).getByRole('checkbox'));
     fireEvent.click(within(dialog).getByTestId('owd-save'));
     await waitFor(() => expect(screen.queryByTestId('owd-dialog')).toBeNull());
-    expect(puts().map((p) => p.body)).toEqual([{ sharingModel: 'public_read' }, { sharingModel: 'public_read', confirmWidening: true }]);
+    expect(puts().map((p) => p.body)).toEqual([
+      { sharingModel: 'public_read' },
+      { sharingModel: 'public_read', confirmWidening: true, changeNote: expect.stringContaining("to 'public_read', confirmed in Setup") },
+    ]);
   });
 
   it('S6, S7 and a platform object take no picker and say why; 跟随「商机」 moves to the 商机 row', async () => {

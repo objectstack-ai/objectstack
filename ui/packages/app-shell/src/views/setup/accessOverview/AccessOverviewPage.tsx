@@ -779,9 +779,16 @@ export function DefaultVisibilityDialog({
     setSaving(true);
     setFailure(null);
     try {
+      // A confirmed widening says why on the history row: the door refuses a
+      // value wider than the app's without a change note.
       const answer = await callDefaultVisibilityDoor(entry.object, {
         sharingModel: choice,
-        ...(needsConfirm && confirmed ? { confirmWidening: true } : {}),
+        ...(needsConfirm && confirmed
+          ? {
+              confirmWidening: true,
+              changeNote: `Default visibility of '${entry.object}' widened from '${entry.effective}' to '${choice}', confirmed in Setup (Access overview).`,
+            }
+          : {}),
       });
       const saved = answer.ok ? defaultVisibilityEntryOf(answer.json) : undefined;
       if (saved) {
