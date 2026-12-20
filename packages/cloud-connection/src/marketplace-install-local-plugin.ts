@@ -7773,44 +7773,6 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
     };
 
     /**
-     * GET /api/v1/marketplace/install-local/:manifestId/sample-data
-     *
-     * How many of the package's sample rows the caller's scope still holds:
-     * `{ manifestId, count, unidentified }`. `count` is the number of rows a
-     * purge run now would delete — {@link countSeedRows}, the purge's own
-     * {@link matchSeedRows} pass with nothing deleted — so the console can say
-     * "N records will go" after a reload, when the install answer's
-     * `data.seeded` is long gone. `unidentified` is the seed records the purge
-     * would report in `errors` and leave in place.
-     *
-     * A read of its own, not a switch on the purge: a GET can delete nothing,
-     * whatever the request carries, and it takes no query parameter at all
-     * ({@link SAMPLE_DATA_COUNT_QUERY_PARAMS}). Not a field on the listing
-     * either: the listing answers `withSampleData` for every installed package
-     * on every visit, from the FIRST seed row it finds; a count reads every
-     * seeded object's rows, so it is asked for one package, when it is needed.
-     *
-     * Every answer is the purge's for the same request, read-only:
-     *   • the purge's gate, `manage_metadata` ({@link requireInstallCapability}),
-     *     since the count exists to word the purge's confirm;
-     *   • `404` for no install, the unreadable-entry answer, and the protocol
-     *     handshake's `422 OS_PROTOCOL_INCOMPATIBLE` (#21834), in that order;
-     *   • the purge's scope: under an organization wall the caller's active
-     *     organization, table-wide without one. A walled session with NO active
-     *     organization reads nothing and answers `count: 0` — ADR-0123 D2's
-     *     answer for a tenant-scoped READ, the listing's `withSampleData: false`
-     *     for the same session; the purge it would word refuses that session;
-     *   • a package that declares no seed datasets answers `count: 0` (the
-     *     purge's `400 NOTHING_TO_PURGE` is about acting, and nothing is acted on);
-     *   • no data engine or metadata service: the purge's `500
-     *     DRIVER_UNAVAILABLE`, never a `0` that reads as "nothing left";
-     *   • [#31425] an UNMANAGED COPY (no ledger entry) is counted by its seed
-     *     receipt, through the purge's own read of it ({@link
-     *     unmanagedCopySeedDatasets}): 404 for a base this door did not copy,
-     *     `count: 0` for a copy made without the sample data, the purge's
-     *     `503` for a receipt that was not read.
-     */
-    /**
      * [#40908] `GET …/install-local/progress/:progressId` — the phase the
      * running install that sent this `progressId` has reached, as
      * `{ phase, step, total }`, so the Console names it while the install's
@@ -7885,6 +7847,44 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         }
     };
 
+    /**
+     * GET /api/v1/marketplace/install-local/:manifestId/sample-data
+     *
+     * How many of the package's sample rows the caller's scope still holds:
+     * `{ manifestId, count, unidentified }`. `count` is the number of rows a
+     * purge run now would delete — {@link countSeedRows}, the purge's own
+     * {@link matchSeedRows} pass with nothing deleted — so the console can say
+     * "N records will go" after a reload, when the install answer's
+     * `data.seeded` is long gone. `unidentified` is the seed records the purge
+     * would report in `errors` and leave in place.
+     *
+     * A read of its own, not a switch on the purge: a GET can delete nothing,
+     * whatever the request carries, and it takes no query parameter at all
+     * ({@link SAMPLE_DATA_COUNT_QUERY_PARAMS}). Not a field on the listing
+     * either: the listing answers `withSampleData` for every installed package
+     * on every visit, from the FIRST seed row it finds; a count reads every
+     * seeded object's rows, so it is asked for one package, when it is needed.
+     *
+     * Every answer is the purge's for the same request, read-only:
+     *   • the purge's gate, `manage_metadata` ({@link requireInstallCapability}),
+     *     since the count exists to word the purge's confirm;
+     *   • `404` for no install, the unreadable-entry answer, and the protocol
+     *     handshake's `422 OS_PROTOCOL_INCOMPATIBLE` (#21834), in that order;
+     *   • the purge's scope: under an organization wall the caller's active
+     *     organization, table-wide without one. A walled session with NO active
+     *     organization reads nothing and answers `count: 0` — ADR-0123 D2's
+     *     answer for a tenant-scoped READ, the listing's `withSampleData: false`
+     *     for the same session; the purge it would word refuses that session;
+     *   • a package that declares no seed datasets answers `count: 0` (the
+     *     purge's `400 NOTHING_TO_PURGE` is about acting, and nothing is acted on);
+     *   • no data engine or metadata service: the purge's `500
+     *     DRIVER_UNAVAILABLE`, never a `0` that reads as "nothing left";
+     *   • [#31425] an UNMANAGED COPY (no ledger entry) is counted by its seed
+     *     receipt, through the purge's own read of it ({@link
+     *     unmanagedCopySeedDatasets}): 404 for a base this door did not copy,
+     *     `count: 0` for a copy made without the sample data, the purge's
+     *     `503` for a receipt that was not read.
+     */
     private handleSampleDataCount = async (c: any, ctx: PluginContext): Promise<Response> => {
         const admission = await this.requireInstallCapability(c, ctx, 'Counting sample data');
         if (!admission.ok) return admission.response;

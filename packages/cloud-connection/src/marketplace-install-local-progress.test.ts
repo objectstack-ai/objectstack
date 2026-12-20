@@ -155,7 +155,9 @@ async function mount(dir: string) {
         seen.migrate = (await progress(ID)).payload?.data?.phase ?? null;
         // Another user reads the same id mid-install: 404, as for an unknown id.
         caller.id = 'intruder';
-        seen.otherCaller = (await progress(ID)).status;
+        const other = await progress(ID);
+        seen.otherCaller = other.status;
+        seen.otherCallerCode = other.payload?.error?.code ?? null;
         caller.id = 'admin';
     });
     const services: Record<string, any> = {
@@ -216,6 +218,7 @@ describe('install-local reports the phase of a running install', () => {
         expect(h.seen.register).toBe('register');
         expect(h.seen.migrate).toBe('migrate');
         expect(h.seen.otherCaller).toBe(404);
+        expect(h.seen.otherCallerCode).toBe('RESOURCE_NOT_FOUND');
         // Answered: the entry is gone.
         const after = await h.progress(ID);
         expect(after.status).toBe(404);
