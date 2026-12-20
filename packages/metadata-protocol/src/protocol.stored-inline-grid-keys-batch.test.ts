@@ -245,3 +245,106 @@ describe('migrateStoredMetadata — a stored translation row\'s FK title string 
         expect(stored().get('bp_order').fieldGroups[0].label).toBe('Line Items');
     });
 });
+
+describe('a stored page row\'s detail entry converts beside the stored object rows (#41948)', () => {
+    beforeEach(() => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    const LINE_CHILD = {
+        name: 'bp_order_line',
+        label: 'Order Line',
+        fields: {
+            line_total: { type: 'currency', label: 'Line Total' },
+            order: { type: 'master_detail', label: 'Order', reference: 'bp_order', inlineAmountField: 'line_total' },
+        },
+    };
+    const PROVEN = { childObject: 'bp_order_line', totalField: 'total_amount' };
+    const UNPROVEN = { childObject: 'bp_order_note', totalField: 'note_total' };
+    const desk = (details: unknown[]) => ({
+        name: 'bp_order_desk',
+        label: 'Order Desk',
+        type: 'app',
+        regions: [{ name: 'main', components: [{ type: 'object-master-detail-form', properties: { objectName: 'bp_order', details } }] }],
+    });
+    const detailsOf = (page: any) => page.regions[0].components[0].properties.details;
+    const TODO_PATH = (i: number) => `pages[0].regions[0].components[0].properties.details[${i}].totalField`;
+
+    it('the stored pass: preview writes the proven entry\'s column and keeps the TODO of the rest; --apply re-saves it', async () => {
+        const { engine, stored } = makeEngine([
+            { name: 'bp_order_line', body: LINE_CHILD, packageId: 'com.acme.sales' },
+            { name: 'bp_order_desk', body: desk([PROVEN, UNPROVEN]), packageId: 'com.acme.sales', type: 'page' },
+        ]);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        const preview = await protocol.migrateStoredMetadata();
+        const row = preview.rows.find((r) => r.name === 'bp_order_desk');
+        expect(row?.outcome).toBe('pending');
+        expect(row?.notices.map((n) => n.path)).toContain('pages[0].regions[0].components[0].properties.details[0].amountField');
+        expect(row?.todos?.map((t) => t.path)).toEqual([TODO_PATH(1)]);
+
+        const applied = await protocol.migrateStoredMetadata({ apply: true });
+        expect(applied.rows.filter((r) => r.outcome === 'failed'), JSON.stringify(applied.rows.filter((r) => r.outcome === 'failed'))).toEqual([]);
+        expect(detailsOf(stored().get('bp_order_desk'))).toEqual([{ ...PROVEN, amountField: 'line_total' }, UNPROVEN]);
+    });
+
+    it('the stored pass, no stored child row: the page row converts alone and both entries keep their TODO', async () => {
+        const { engine, stored } = makeEngine([
+            { name: 'bp_other', body: { name: 'bp_other', label: 'Other', fields: {} }, packageId: null },
+            { name: 'bp_order_desk', body: desk([PROVEN, UNPROVEN]), packageId: 'com.acme.sales', type: 'page' },
+        ]);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        const preview = await protocol.migrateStoredMetadata();
+        const row = preview.rows.find((r) => r.name === 'bp_order_desk');
+        expect(row?.todos?.map((t) => t.path)).toEqual([TODO_PATH(0), TODO_PATH(1)]);
+        await protocol.migrateStoredMetadata({ apply: true });
+        expect(detailsOf(stored().get('bp_order_desk'))).toEqual([PROVEN, UNPROVEN]);
+    });
+
+    /** A protocol whose reads decline the stored object row `name` (a code package ships it, sealed). */
+    const declining = (engine: any, name: string) => {
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        (protocol as any).isUnservedSealedOverlay = (type: string, n: string) => type === 'object' && n === name;
+        return protocol;
+    };
+
+    const DECLINED_SEED = [
+        { name: 'bp_order_line', body: LINE_CHILD, packageId: 'com.acme.sales' },
+        { name: 'bp_order_desk', body: desk([PROVEN]), packageId: 'com.acme.sales', type: 'page' },
+    ];
+
+    it('the stored pass reads no object row the reads decline beside a page: the entry keeps its TODO', async () => {
+        const pass = await declining(makeEngine(DECLINED_SEED).engine, 'bp_order_line').migrateStoredMetadata();
+        expect(pass.rows.find((r) => r.name === 'bp_order_desk')?.todos?.map((t) => t.path)).toEqual([TODO_PATH(0)]);
+
+        // The other way: a declined name that is not the child's leaves the column proven.
+        const other = await declining(makeEngine(DECLINED_SEED).engine, 'bp_other').migrateStoredMetadata();
+        expect(other.rows.find((r) => r.name === 'bp_order_desk')?.todos ?? []).toEqual([]);
+    });
+
+    it('the boot hydration reads no object row it skips beside a page: the page is registered as stored', async () => {
+        const { engine } = makeEngine(DECLINED_SEED);
+        const pages = new Map<string, any>();
+        engine.registry.registerItem = (type: string, item: any) => {
+            if (type === 'page') pages.set(item.name, item);
+        };
+        await declining(engine, 'bp_order_line').loadMetaFromDb();
+        expect(detailsOf(pages.get('bp_order_desk'))).toEqual([PROVEN]);
+    });
+
+    it('the boot hydration registers the page with the proven entry\'s column; nothing is written', async () => {
+        const { engine, stored } = makeEngine([
+            { name: 'bp_order_line', body: LINE_CHILD, packageId: 'com.acme.sales' },
+            { name: 'bp_order_desk', body: desk([PROVEN, UNPROVEN]), packageId: 'com.acme.sales', type: 'page' },
+        ]);
+        const pages = new Map<string, any>();
+        engine.registry.registerItem = (type: string, item: any) => {
+            if (type === 'page') pages.set(item.name, item);
+        };
+        const before = stored();
+        const result = await new ObjectStackProtocolImplementation(engine).loadMetaFromDb();
+        expect(result.errors).toBe(0);
+        expect(detailsOf(pages.get('bp_order_desk'))).toEqual([{ ...PROVEN, amountField: 'line_total' }, UNPROVEN]);
+        expect(stored()).toEqual(before);
+    });
+});

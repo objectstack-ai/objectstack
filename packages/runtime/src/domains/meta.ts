@@ -1140,6 +1140,17 @@ function isDeclaredRefusal(e: unknown): boolean {
 }
 
 /**
+ * [#5532, ADR-0110 D3] Whether a thrown value is a metadata store OUTAGE —
+ * `503 SERVICE_UNAVAILABLE`, what `metadataStoreUnavailableError` throws when
+ * the store could not be read. "We could not look" is not "it is not there":
+ * the read's answer, never a miss for a fallback to answer.
+ */
+function isMetadataStoreOutage(e: unknown): boolean {
+    const thrown = e as { code?: unknown; status?: unknown } | null | undefined;
+    return thrown?.code === 'SERVICE_UNAVAILABLE' && thrown.status === 503;
+}
+
+/**
  * [#32201, ADR-0150 D5] The package-scoped refusal on the wire: `409
  * RESOURCE_CONFLICT`, the refusal's own sentence (the message
  * `errorFromThrown` answered, unchanged), and every holder as
@@ -2465,6 +2476,17 @@ export async function handleMetadataRequest(deps: DomainHandlerDeps, path: strin
                         // serving that object (it is a resolution reader), so
                         // falling through would serve what the protocol refused.
                         if ((e as { code?: unknown } | null)?.code === 'OBJECT_PACKAGE_DISABLED') throw e;
+                        // [#42369, #5532] …and so is a store OUTAGE: the
+                        // protocol could not read the store, so whether the
+                        // object exists is unknown. Its `503` is the answer,
+                        // rendered by the outer `catch` as `RestServer`'s plain
+                        // read renders it. Falling through would serve the
+                        // registry's bare schema with a `200` while the other
+                        // transport says it could not read — one request, two
+                        // claims. The registry fallback below stays for what
+                        // [#5563] kept it for: a protocol MISS (an item-less
+                        // answer), and a host whose protocol has no `getMetaItem`.
+                        if (isMetadataStoreOutage(e)) throw e;
                         return undefined; // fall through to registry / 404
                     }
                 };

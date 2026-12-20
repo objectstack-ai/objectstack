@@ -2814,7 +2814,7 @@ export class ProtocolSaveFacet {
     }
 
     /** The body of `ObjectStackProtocolImplementation#migrateStoredMetadata`; the method's docblock there is its contract. */
-    static async migrateStoredMetadata(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'classifyObjectContribution' | 'convertStoredItemDetailed' | 'engine' | 'ensureObjectStorage' | 'findEnvironmentRow' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'registeredTranslationBundle' | 'resolveFlowCanonicalizer' | 'restoreArtifactRegistryView' | 'saveMetaItem' | 'storedRowKnownDatasources'>, request: {
+    static async migrateStoredMetadata(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'classifyObjectContribution' | 'convertStoredItemDetailed' | 'engine' | 'ensureObjectStorage' | 'findEnvironmentRow' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'isUnservedSealedOverlay' | 'objectRegistrationRefusal' | 'overlayPackageMismatchError' | 'registeredTranslationBundle' | 'resolveFlowCanonicalizer' | 'restoreArtifactRegistryView' | 'saveMetaItem' | 'storedRowKnownDatasources'>, request: {
             /** Write. Omitted / false = preview: reports what it would do, writes nothing. */
             apply?: boolean;
             /** Restrict to these metadata types (singular or plural spelling). */
@@ -2913,7 +2913,10 @@ export class ProtocolSaveFacet {
         const legacyOrganizations = await readLegacyOrganizationRows(
             (host.engine as { getDriverForObject?: (objectName: string) => unknown }).getDriverForObject?.('sys_metadata'),
         );
-        const objectBatch = storedObjectRowsBatch(rows, (row) => !legacyOrganizations.has(String(row.id ?? ''))); // [#41414]
+        // [#41414]; [#41948] a page reads no object row the boot hydration skips (`isUnservedSealedOverlay`).
+        const objectBatch = storedObjectRowsBatch(rows, (row) => !legacyOrganizations.has(String(row.id ?? '')), {
+            declinesObjectRow: (name) => host.isUnservedSealedOverlay('object', name),
+        });
 
         for (const row of rows) {
             const rawType = String(row.type ?? '');
