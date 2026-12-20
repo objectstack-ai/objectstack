@@ -65,9 +65,15 @@
  * (`permissionExtensionItemRefusal`). An emptied row (restoring every cell)
  * is deleted through the delete door, and the deletion's history row carries
  * the note too: the request's, or a sentence saying the set is the app's
- * again. A pending draft of the row the door did not write is never left
+ * again. A pending draft of the row the door did not write is not left
  * beside the door's write: the request is refused `409` until it is
  * discarded (a generic publish of it is refused unless it changes nothing).
+ * The one exception is a race: a draft stored between the door's
+ * pending-draft check and its write stays pending, since an active save does
+ * not touch a draft. A generic door stores only a draft equal to the
+ * then-published row, so once the door's write lands that draft differs from
+ * the published row: its generic publish is refused by the Setup-only judge,
+ * and the next Setup save answers `409` until it is discarded.
  *
  * Every write is pinned (ADR-0008) to the row the difference was worked out
  * against: the pair's active row is read back and must carry the cells the
