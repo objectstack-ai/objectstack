@@ -17,7 +17,10 @@
  * The same holds for the other grants a set keys by the object's name: a
  * field rule (`fields['<name>.<field>']`) and a row-level policy
  * (`rowLevelSecurity[].object`) apply on the legacy object as they apply on
- * an object whose name is its table, each beside its CONTROL there.
+ * an object whose name is its table, each beside its CONTROL there. So do
+ * two rules of the same set read under that name: an explicit entry for the
+ * object beats the set's `'*'` entry, and a field edit lock
+ * (`fields['<name>.<field>']: { editable: false }`) holds.
  *
  * Real stack: `ObjectKernel`, `ObjectQLPlugin` over in-memory better-sqlite3,
  * `PlatformObjectsPlugin`, `SecurityPlugin` and `SharingServicePlugin` — the
@@ -41,7 +44,11 @@ const STRANGER = 'usr_lna_stranger';
 const FIELD_READER = 'usr_lna_field_reader';
 /** Holds a set that opens every object and narrows its rows by a row-level policy. */
 const POLICY_READER = 'usr_lna_policy_reader';
-const PEOPLE = [READER, STRANGER, FIELD_READER, POLICY_READER];
+/** Holds a set whose `'*'` entry opens every write, and whose explicit entry for each of the two objects opens reads only. */
+const ENTRY_READER = 'usr_lna_entry_reader';
+/** Holds a set that opens the two objects and keeps one field of each from being edited. */
+const LOCK_EDITOR = 'usr_lna_lock_editor';
+const PEOPLE = [READER, STRANGER, FIELD_READER, POLICY_READER, ENTRY_READER, LOCK_EDITOR];
 
 /** The legacy `namespace__name` form: its table is `lna_record`, not its name. */
 const LEGACY = 'qa_lna__lna_record';
@@ -54,6 +61,10 @@ const GRANT_SET = 'qa_lna_record_access';
 const FIELD_RULE_SET = 'qa_lna_memo_hidden';
 /** Every object readable, and the rows of the two objects narrowed to `name == 'tagged'`, keyed by their names. */
 const ROW_POLICY_SET = 'qa_lna_tagged_rows';
+/** `'*'` opens every write; the explicit entries of the two objects, keyed by their names, open reads only. */
+const ENTRY_OVER_WILDCARD_SET = 'qa_lna_entry_over_wildcard';
+/** The two objects opened, and the `memo` field of each not editable, keyed by their names. */
+const EDIT_LOCK_SET = 'qa_lna_memo_locked';
 
 const SYSTEM = { isSystem: true, tenantId: ORG } as const;
 const as = (userId: string, permissions: string[]) => ({
@@ -63,6 +74,8 @@ const reader = () => as(READER, [GRANT_SET]);
 const stranger = () => as(STRANGER, []);
 const fieldReader = () => as(FIELD_READER, [FIELD_RULE_SET]);
 const policyReader = () => as(POLICY_READER, [ROW_POLICY_SET]);
+const entryReader = () => as(ENTRY_READER, [ENTRY_OVER_WILDCARD_SET]);
+const lockEditor = () => as(LOCK_EDITOR, [EDIT_LOCK_SET]);
 
 const recordOf = (name: string) => ({ name, label: name, sharingModel: 'private', fields: {
   name: { name: 'name', type: 'text' },
@@ -71,6 +84,7 @@ const recordOf = (name: string) => ({ name, label: name, sharingModel: 'private'
 const APP_OBJECTS = [recordOf(LEGACY), recordOf(PLAIN)];
 
 const FULL = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true };
+const READ_ONLY = { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false };
 const permissionSets = [
   ...defaultPermissionSets,
   { name: GRANT_SET, label: 'Record access', objects: { [LEGACY]: FULL, [PLAIN]: FULL } },
@@ -87,6 +101,17 @@ const permissionSets = [
     rowLevelSecurity: [LEGACY, PLAIN].map((object) => ({
       name: `tagged_${object === LEGACY ? 'legacy' : 'plain'}`, object, operation: 'select', using: "name == 'tagged'",
     })),
+  },
+  {
+    name: ENTRY_OVER_WILDCARD_SET,
+    label: 'Entry over wildcard',
+    objects: { '*': FULL, [LEGACY]: READ_ONLY, [PLAIN]: READ_ONLY },
+  },
+  {
+    name: EDIT_LOCK_SET,
+    label: 'Memo locked',
+    objects: { [LEGACY]: FULL, [PLAIN]: FULL },
+    fields: { [`${LEGACY}.memo`]: { readable: true, editable: false }, [`${PLAIN}.memo`]: { readable: true, editable: false } },
   },
 ];
 
@@ -153,6 +178,8 @@ beforeAll(async () => {
     await sys(object, { id: `${p}_memo_2`, name: 'with another memo', memo: 'stored memo', owner_id: FIELD_READER, organization_id: ORG });
     await sys(object, { id: `${p}_tagged`, name: 'tagged', owner_id: POLICY_READER, organization_id: ORG });
     await sys(object, { id: `${p}_untagged`, name: 'untagged', owner_id: POLICY_READER, organization_id: ORG });
+    await sys(object, { id: `${p}_entry`, name: 'held by the entry reader', owner_id: ENTRY_READER, organization_id: ORG });
+    await sys(object, { id: `${p}_locked`, name: 'held by the lock editor', memo: 'locked memo', owner_id: LOCK_EDITOR, organization_id: ORG });
   }
 }, 120_000);
 
@@ -238,5 +265,53 @@ describe('ADR-0129 D1: a legacy namespace__name object is judged by its own name
   it('CONTROL: the same row-level policy applies on an object whose name is its table', async () => {
     expect(ids(await ql.find(PLAIN, { context: policyReader() } as never))).toEqual(['pln_tagged']);
     expect(await ql.count(PLAIN, { context: policyReader() } as never)).toBe(1);
+  });
+
+  /**
+   * The explicit entry for an object beats the same set's `'*'` entry: the
+   * object is read-only for the holder although `'*'` opens every write. The
+   * explicit entry is keyed by the registered name, so it applies only when
+   * the object is judged under that name.
+   */
+  const entryOverWildcard = async (object: string, p: string) => {
+    expect(ids(await ql.find(object, { context: entryReader() } as never))).toEqual([`${p}_entry`]);
+    await expect(ql.insert(object, { id: `${p}_entry_new`, name: 'x', owner_id: ENTRY_READER, organization_id: ORG }, { context: entryReader() } as never))
+      .rejects.toMatchObject(DENIED);
+    await expect(ql.update(object, { id: `${p}_entry`, name: 'x' }, { context: entryReader() } as never)).rejects.toMatchObject(DENIED);
+    await expect(ql.delete(object, { where: { id: `${p}_entry` }, context: entryReader() } as never)).rejects.toMatchObject(DENIED);
+    expect(await ql.findOne(object, { where: { id: `${p}_entry_new` }, context: SYSTEM } as never)).toBeNull();
+    expect(await ql.findOne(object, { where: { id: `${p}_entry` }, context: SYSTEM } as never)).toMatchObject({ name: 'held by the entry reader' });
+  };
+
+  it('an explicit entry keyed by the registered name beats the wildcard on a legacy-named object', async () => {
+    await entryOverWildcard(LEGACY, 'leg');
+  });
+
+  it('CONTROL: the explicit entry beats the wildcard on an object whose name is its table', async () => {
+    await entryOverWildcard(PLAIN, 'pln');
+  });
+
+  /**
+   * A field edit lock keyed by the registered name holds: an update or insert
+   * naming the locked field is refused and the stored value stays, while an
+   * update that leaves the field alone goes through (the object itself is open).
+   */
+  const editLockHolds = async (object: string, p: string) => {
+    await expect(ql.update(object, { id: `${p}_locked`, memo: 'edited memo' }, { context: lockEditor() } as never))
+      .rejects.toMatchObject({ ...DENIED, details: { forbiddenFields: ['memo'] } });
+    await expect(ql.insert(object, { id: `${p}_locked_new`, name: 'x', memo: 'new memo', owner_id: LOCK_EDITOR, organization_id: ORG }, { context: lockEditor() } as never))
+      .rejects.toMatchObject({ ...DENIED, details: { forbiddenFields: ['memo'] } });
+    expect(await ql.findOne(object, { where: { id: `${p}_locked_new` }, context: SYSTEM } as never)).toBeNull();
+    await ql.update(object, { id: `${p}_locked`, name: 'renamed by the lock editor' }, { context: lockEditor() } as never);
+    expect(await ql.findOne(object, { where: { id: `${p}_locked` }, context: SYSTEM } as never))
+      .toMatchObject({ name: 'renamed by the lock editor', memo: 'locked memo' });
+  };
+
+  it('a field edit lock keyed by the registered name holds on a legacy-named object', async () => {
+    await editLockHolds(LEGACY, 'leg');
+  });
+
+  it('CONTROL: the same field edit lock holds on an object whose name is its table', async () => {
+    await editLockHolds(PLAIN, 'pln');
   });
 });
