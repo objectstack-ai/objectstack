@@ -42,6 +42,7 @@ import { pluralToSingular } from '@objectstack/spec/shared';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import { withDeclaredPageTypeDefault } from './protocol.js';
 import { listSlotNameOf } from './protocol-object-extension-item.js';
+import { batchPassKeyOfNotice } from './stored-object-rows-batch.js';
 
 /**
  * The `ObjectStackProtocolImplementation` members the functions below read —
@@ -55,6 +56,40 @@ export interface StoredItemConversionHost {
     readonly storedConversionWarned: ObjectStackProtocolImplementation['storedConversionWarned'];
 }
 
+/**
+ * [#42392] The remedy a one-row read's conversion notice names. `awaiting`
+ * is the row's keys the save door's own filter keeps
+ * ({@link batchPassKeyOfNotice}), so the warning claims a refusal exactly
+ * where the door makes one:
+ *
+ *  - an object row carrying such keys: run the whole pass first; the door
+ *    refuses an object save over the row until then, so every notice of the
+ *    row names that remedy, never a re-save;
+ *  - a translation row's string a batch entry deletes here: where it goes is
+ *    read off the object rows, so a save of the row alone drops it even where
+ *    the pass would move it; the door refuses nothing, so none is claimed;
+ *  - any other notice (a batch entry's on a non-relationship field, on a
+ *    self-relationship, on an `object_extension` or a page row, and every
+ *    other entry's): a re-save persists what the pass would.
+ */
+function oneRowRemedy(singular: string, n: ConversionNotice, awaiting: readonly string[]): string {
+    if (awaiting.length > 0) {
+        return `The row itself is unchanged, and it carries ${awaiting.join(', ')}, which only the stored pass ` +
+            `can place: the value belongs on another row, which this read does not hold. Run ` +
+            `"os migrate meta --stored --apply" over every type (no --type) before any edit of this row: the ` +
+            `pass reads the rows together and places it. A save of this row alone would drop it, so the save ` +
+            `door refuses an object save over this row until the pass has run.`;
+    }
+    if (singular === 'translation' && storedBatchConversionIds().includes(n.conversionId)) {
+        return `The row itself is unchanged, and where the string moves is read off the stored object rows, ` +
+            `which this read does not hold. Run "os migrate meta --stored --apply" over every type (no --type) ` +
+            `before any edit of this row: the pass reads it beside them. A save of this row alone drops the ` +
+            `string even where the pass would move it.`;
+    }
+    return `The row itself is unchanged — re-save it (Studio edit → save, or run ` +
+        `"os migrate meta --stored --apply") to persist the canonical shape.`;
+}
+
 /** The body of `ObjectStackProtocolImplementation#convertStoredItem`; the method's docblock there is its contract. */
 export function convertStoredItem(
     this: Pick<StoredItemConversionHost, 'convertStoredItemDetailed' | 'storedConversionWarned'>,
@@ -62,30 +97,30 @@ export function convertStoredItem(
     data: unknown,
 ): unknown {
     const singular = pluralToSingular(type);
-    const converted = this.convertStoredItemDetailed(type, data, (n) => {
+    const { item: converted, notices } = this.convertStoredItemDetailed(type, data);
+    // [#42392] Judged over the whole row before any line prints: the first
+    // notice of an entry is the one warned, and it may not be the key the
+    // door refuses over.
+    const awaiting: string[] = [];
+    if (singular === 'object') {
+        for (const n of notices) {
+            const path = batchPassKeyOfNotice(data, n);
+            if (path !== undefined && !awaiting.includes(path)) awaiting.push(path);
+        }
+    }
+    for (const n of notices) {
         // [#29596] The item's identity, not its `name` key: an `object_extension`
         // body carries `extend` and no `name`, so reading `name` warned every
         // stored extension as `<unnamed>` and keyed them all to one notice.
         const name = listSlotNameOf(singular, data);
         const key = `${n.conversionId}|${singular}|${String(name ?? '')}`;
-        if (this.storedConversionWarned.has(key)) return;
+        if (this.storedConversionWarned.has(key)) continue;
         this.storedConversionWarned.add(key);
         console.warn(
             `[Protocol] stored ${singular}/${String(name ?? '<unnamed>')} carries a pre-protocol shape; ` +
-            `${n.message} ` +
-            // [#42392] A batch entry's notice on a row read alone: the value
-            // belongs on another row, which only the whole pass holds, so a
-            // re-save of this row persists the loss; the save door refuses
-            // one on an object row until the pass has run.
-            (storedBatchConversionIds().includes(n.conversionId)
-                ? `The row itself is unchanged, and this read holds no other row to place the value on. Run ` +
-                  `"os migrate meta --stored --apply" over every type (no --type) before any edit of this ` +
-                  `row: the pass reads the rows together and places it. A save of this row alone would drop it, ` +
-                  `so the save door refuses an object save over such a row until the pass has run.`
-                : `The row itself is unchanged — re-save it (Studio edit → save, or run ` +
-                  `"os migrate meta --stored --apply") to persist the canonical shape.`),
+            `${n.message} ` + oneRowRemedy(singular, n, awaiting),
         );
-    }).item;
+    }
     return withDeclaredPageTypeDefault(singular, converted);
 }
 

@@ -290,30 +290,49 @@ const OWN_FIELD_KEY = /^objects\[0\]\.fields\.([^.]+)\.([^.]+)$/;
  * total, and a page beside the child is converted to sum another column.
  *
  * Read off the one-row seam itself, so the list follows the entries: each
- * notice of a batch entry about a key of the row's own relationship field.
- * A field whose `reference` is the row itself is left out, since the one-row
- * read holds the parent then and converts it as the batch does.
+ * notice of a batch entry that {@link batchPassKeyOfNotice} keeps.
  */
 export function storedKeysAwaitingBatchPass(body: unknown): string[] {
   if (body == null || typeof body !== 'object' || Array.isArray(body)) return [];
-  const own = body as { name?: unknown; fields?: unknown };
-  const fields = own.fields;
-  if (fields == null || typeof fields !== 'object' || Array.isArray(fields)) return [];
-  const batchIds = new Set(storedBatchConversionIds());
   const out: string[] = [];
   applyConversionsToStoredItem('object', body, {
     onNotice: (notice) => {
-      if (!batchIds.has(notice.conversionId)) return;
-      const match = OWN_FIELD_KEY.exec(notice.path);
-      if (!match) return;
-      const def = (fields as Record<string, unknown>)[match[1]] as { type?: unknown; reference?: unknown } | undefined;
-      if (!def || !RELATIONSHIP_TYPES.has(def.type) || typeof def.reference !== 'string') return;
-      if (def.reference === own.name) return;
-      const path = `fields.${match[1]}.${match[2]}`;
-      if (!out.includes(path)) out.push(path);
+      const path = batchPassKeyOfNotice(body, notice);
+      if (path !== undefined && !out.includes(path)) out.push(path);
     },
   });
   return out;
+}
+
+/**
+ * The `fields.FIELD.KEY` path of a one-row conversion notice of a stored
+ * object row `body` that deletes a key only the stored pass can place, else
+ * `undefined` (#42392). The one filter behind both the save door's refusal
+ * ({@link storedKeysAwaitingBatchPass}) and the one-row read's remedy
+ * (`convertStoredItem`), so the warning names the refusal exactly where the
+ * door makes it.
+ *
+ * Kept: a notice of a batch entry ({@link storedBatchConversionIds}) about a
+ * key of a `lookup` / `master_detail` field of the row itself whose
+ * `reference` names another object. Left out, because a re-save of the read
+ * loses nothing the pass would place: a key on a field that is not a
+ * relationship (the pass deletes it too: it never acted), and a field whose
+ * `reference` is the row itself (the one-row read holds the parent then and
+ * converts it as the batch does). Any row that is not an object row answers
+ * nothing: its notice paths are not `objects[0].…`.
+ */
+export function batchPassKeyOfNotice(body: unknown, notice: ConversionNotice): string | undefined {
+  if (!storedBatchConversionIds().includes(notice.conversionId)) return undefined;
+  if (body == null || typeof body !== 'object' || Array.isArray(body)) return undefined;
+  const own = body as { name?: unknown; fields?: unknown };
+  const fields = own.fields;
+  if (fields == null || typeof fields !== 'object' || Array.isArray(fields)) return undefined;
+  const match = OWN_FIELD_KEY.exec(notice.path);
+  if (!match) return undefined;
+  const def = (fields as Record<string, unknown>)[match[1]] as { type?: unknown; reference?: unknown } | undefined;
+  if (!def || !RELATIONSHIP_TYPES.has(def.type) || typeof def.reference !== 'string') return undefined;
+  if (def.reference === own.name) return undefined;
+  return `fields.${match[1]}.${match[2]}`;
 }
 
 /**

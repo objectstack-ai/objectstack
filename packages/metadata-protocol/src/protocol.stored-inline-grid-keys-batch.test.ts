@@ -438,3 +438,31 @@ describe('a stored child read alone and saved before the stored pass (#42392)', 
         expect(stored().get('bp_order_desk').regions[0].components[0].properties.details).toEqual([{ ...ENTRY, amountField: 'line_total' }]);
     });
 });
+
+describe('a stored object_extension\'s relationship keys: the pass places nothing the one-row read drops (#42392)', () => {
+    beforeEach(() => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it('the pass rewrites the extension to what its one-row read serves, and the parent\'s group gains nothing', async () => {
+        // The child is a code-defined base object; its extension adds the FK with the grid keys.
+        const EXT = {
+            extend: 'bp_order_line',
+            fields: { order: { ...BARE_FK, inlineEdit: 'form', inlineColumns: [{ name: 'product' }], inlineAmountField: 'amount' } },
+        };
+        const { engine, stored } = makeEngine([
+            { name: 'bp_order', body: parentBody([LINES]), packageId: null },
+            { name: 'bp_order_line', body: EXT, packageId: 'com.acme.sales', type: 'object_extension' },
+        ]);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        const read: any = await protocol.getMetaItem({ type: 'object_extension', name: 'bp_order_line', packageId: 'com.acme.sales' } as any);
+        expect(read.item.fields).toEqual({ order: BARE_FK });
+
+        const applied = await protocol.migrateStoredMetadata({ apply: true });
+        expect(applied.failed).toBe(0);
+        // The batch reads object rows only: the extension converts alone, as the read did.
+        expect(stored().get('bp_order_line').fields).toEqual(read.item.fields);
+        expect(stored().get('bp_order').fieldGroups).toEqual([LINES]);
+    });
+});

@@ -94,22 +94,88 @@ describe('[#29596] a stored conversion notice names the item by its identity', (
 describe('[#42392] a one-row read of a stored child names the whole stored pass as its remedy', () => {
     /** The warn line of each conversion notice, in order. */
     const lines = () => warn.mock.calls.map((c) => String(c[0])).filter((line) => line.includes('carries a pre-protocol shape'));
+    const RESAVE = 're-save it (Studio edit → save';
 
-    it('a batch entry\'s notice says to run the pass over every type first, never to re-save the row', () => {
+    it('a key the save door refuses over: the notice names it, the pass over every type, and the refusal', () => {
         convertStoredItem.call(host(), 'object', {
             name: 'crm_invoice_line',
             fields: { invoice: { type: 'master_detail', reference: 'crm_invoice', inlineAmountField: 'amount' } },
         });
         const [line] = lines();
         expect(line).toContain("conversion 'field-inline-grid-keys-to-placing-group'");
+        expect(line).toContain('it carries fields.invoice.inlineAmountField, which only the stored pass can place');
         expect(line).toContain('"os migrate meta --stored --apply" over every type (no --type) before any edit of this row');
-        expect(line).not.toContain('re-save it');
+        expect(line).toContain('the save door refuses an object save over this row');
+        expect(line).not.toContain(RESAVE);
     });
 
-    it('CONTROL — any other notice keeps the one-row remedy', () => {
-        convertStoredItem.call(host(), 'object', { name: 'shift', fields: { opens_at: { type: 'time', defaultValue: '12:00Z' } } });
-        const [line] = lines();
-        expect(line).toContain('re-save it (Studio edit → save');
-        expect(line).not.toContain('over every type');
+    it('a row the door refuses names the pass on every notice, even where the first one warned is a key it keeps', () => {
+        convertStoredItem.call(host(), 'object', {
+            name: 'crm_invoice_line',
+            fields: {
+                // Iterated first: a key on a text field never acted, and the pass deletes it too.
+                note: { type: 'text', inlineEdit: 'grid' },
+                invoice: { type: 'master_detail', reference: 'crm_invoice', inlineEdit: 'grid' },
+                opens_at: { type: 'time', defaultValue: '12:00Z' },
+            },
+        });
+        const all = lines();
+        expect(all.length).toBeGreaterThanOrEqual(2);
+        for (const line of all) {
+            expect(line).toContain('it carries fields.invoice.inlineEdit, which only the stored pass can place');
+            expect(line).not.toContain(RESAVE);
+        }
+    });
+
+    describe('CONTROL — where the save door does not refuse, the remedy does not say it does', () => {
+        it('a text field\'s inlineEdit keeps the one-row remedy', () => {
+            convertStoredItem.call(host(), 'object', { name: 'crm_invoice', fields: { note: { type: 'text', inlineEdit: 'grid' } } });
+            const [line] = lines();
+            expect(line).toContain("conversion 'field-inline-grid-keys-to-placing-group'");
+            expect(line).toContain(RESAVE);
+            expect(line).not.toContain('refuses');
+        });
+
+        it('a self-relationship keeps the one-row remedy', () => {
+            convertStoredItem.call(host(), 'object', {
+                name: 'crm_task',
+                fields: { parent_task: { type: 'lookup', reference: 'crm_task', inlineAmountField: 'hours' } },
+                fieldGroups: [{ key: 'subtasks', label: 'Subtasks', relatedList: 'crm_task.parent_task' }],
+            });
+            const [line] = lines();
+            expect(line).toContain(RESAVE);
+            expect(line).not.toContain('refuses');
+        });
+
+        it('an object_extension row\'s relationship key keeps the one-row remedy: the pass deletes it as the read does', () => {
+            convertStoredItem.call(host(), 'object_extension', {
+                extend: 'crm_invoice_line',
+                fields: { invoice: { type: 'master_detail', reference: 'crm_invoice', inlineAmountField: 'amount' } },
+            });
+            const [line] = lines();
+            expect(line).toContain("conversion 'field-inline-grid-keys-to-placing-group'");
+            expect(line).toContain(RESAVE);
+            expect(line).not.toContain('refuses');
+        });
+
+        it('a translation row\'s title string names the pass first, and claims no refusal', () => {
+            convertStoredItem.call(host(), 'translation', {
+                name: 'zh',
+                locale: 'zh-CN',
+                objects: { crm_invoice_line: { fields: { invoice: { label: '发票', inlineTitle: '明细' } } } },
+            });
+            const [line] = lines();
+            expect(line).toContain("conversion 'field-title-keys-to-parent'");
+            expect(line).toContain('"os migrate meta --stored --apply" over every type (no --type) before any edit of this row');
+            expect(line).not.toContain(RESAVE);
+            expect(line).not.toContain('refuses');
+        });
+
+        it('any other notice keeps the one-row remedy', () => {
+            convertStoredItem.call(host(), 'object', { name: 'shift', fields: { opens_at: { type: 'time', defaultValue: '12:00Z' } } });
+            const [line] = lines();
+            expect(line).toContain(RESAVE);
+            expect(line).not.toContain('over every type');
+        });
     });
 });
