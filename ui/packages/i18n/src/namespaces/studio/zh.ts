@@ -5116,6 +5116,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.agentRun.webSearch.cause.providerUnsupported': '这个 AI 员工所用模型的供应商在当前环境不提供联网搜索。请换用供应商支持联网搜索的模型。',
   'engine.agentRun.webSearch.runWithout': '若不需要联网搜索，可在表单的能力区关闭它后发布，或改为测试已保存的草稿。',
   'engine.agentRun.webSearch.recheck': '重新检查',
+  // 宿主按套餐拒绝保存或发布 AI 员工,由 `details.reason` 指明。
+  'engine.agentSave.refused.freePlan': '免费版不含 AI 员工，不能保存或发布。升级套餐后即可使用 AI 员工。',
 };
 
 export default STUDIO_ZH;

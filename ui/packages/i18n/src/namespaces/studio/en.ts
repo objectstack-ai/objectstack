@@ -5649,6 +5649,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentRun.webSearch.cause.providerUnsupported': 'The model this agent runs on comes from a provider that offers no web search here. Choose a model whose provider offers web search.',
   'engine.agentRun.webSearch.runWithout': 'To run without it, turn web search off in the Capabilities section of the form and publish, or test the saved draft.',
   'engine.agentRun.webSearch.recheck': 'Check again',
+  // An agent save or publish the host refused for its plan, named by `details.reason`.
+  'engine.agentSave.refused.freePlan': 'The Free plan does not include AI agents, so this agent cannot be saved or published. Upgrade your plan to use AI agents.',
 };
 
 export default STUDIO_EN;
