@@ -97,7 +97,7 @@ function accessEngine(state: AccessState, installed: Row) {
     };
     for (const def of installed.permissions as Row[]) put('permission', def);
     for (const def of installed.positions as Row[]) put('position', def);
-    for (const def of installed.capabilities as Row[]) put('capability', def);
+    for (const def of (installed.capabilities as Row[] | undefined) ?? []) put('capability', def);
     // The registry injects system fields into every object it registers.
     const objects = new Map<string, Row>();
     for (const object of installed.objects as Row[]) {
@@ -130,7 +130,7 @@ function accessEngine(state: AccessState, installed: Row) {
             ...(memberPairId ? [{ manifest: { id: memberPairId } }] : []),
         ],
         isPackageDisabled: () => false,
-        getPackage: (id: string) => (id === VENDOR ? { manifest: installed } : members.has(id) ? { manifest: members.get(id) } : undefined),
+        getPackage: (id: string) => (id === VENDOR || id === installed.id ? { manifest: installed } : members.has(id) ? { manifest: members.get(id) } : undefined),
     };
     const tables: Record<string, Row[]> = { sys_metadata_activation: state.ledger, sys_sharing_rule: [] };
     return {
@@ -147,7 +147,7 @@ function accessEngine(state: AccessState, installed: Row) {
 
 function accessCheck(state: AccessState, installed: Row) {
     const engine = accessEngine(state, installed);
-    const declared = (installed.sharingRules as Row[]).map((r) => ({ name: r.name as string, object: r.object as string, packageId: VENDOR }));
+    const declared = ((installed.sharingRules as Row[] | undefined) ?? []).map((r) => ({ name: r.name as string, object: r.object as string, packageId: VENDOR }));
     const check = createAccessUpgradeCheck({
         engine: () => engine,
         metadata: () => ({
@@ -772,6 +772,39 @@ describe('[ADR-0168 D2] install-local reads every member\'s pair of a multi-pack
             ['orphan_tightening_lost', 'position_extension', MEMBER, 'helper_lead', 'removeSets.helper_retired', false],
             ['in_force_wider_than_app', 'object_extension', MEMBER, 'helper_note', 'sharingModel', false],
         ]);
+    });
+
+    // [M2, contract review 7889587738] The member, installed on its own, arrives inside a suite whose id is new here.
+    const SUITE = 'com.acme.suite';
+    const suite = (member: Row): Row => ({ id: SUITE, namespace: 'suite', version: '1.0.0', type: 'app', name: 'Suite', packages: [{ manifest: member }] });
+
+    it('[M2] an installed package delivered inside a new artifact is checked as an upgrade: its changed adjustment refuses 409', async () => {
+        const { install, register, check } = await mountWithV1({ ledger: [], customerSets: [], memberPair }, { installed: memberBody('1.0.0', 'public_read') });
+        const res = await install(makeC({ manifest: suite(memberBody('2.0.0', 'private')) }));
+        expect(res.status, JSON.stringify(res.payload).slice(0, 800)).toBe(409);
+        expect(check).toHaveBeenCalledTimes(1);
+        const asked = (res.payload.error.details.findings as Row[]).filter((f) => f.kind === 'access-adjustment');
+        expect(asked.map(ident)).toEqual([['in_force_wider_than_app', 'object_extension', MEMBER, 'helper_note', 'sharingModel']]);
+        expect(register).not.toHaveBeenCalled();
+        const ok = await install(makeC({ manifest: suite(memberBody('2.0.0', 'private')), confirmAccessUpgrade: res.payload.error.details.findingSet }));
+        expect(ok.status).toBe(200);
+    });
+
+    it('[M2] CONTROL: the same delivery leaving the member\'s app value unchanged installs, listed, no acknowledgement', async () => {
+        const { install, register, check } = await mountWithV1({ ledger: [], customerSets: [], memberPair }, { installed: memberBody('1.0.0', 'public_read') });
+        const res = await install(makeC({ manifest: suite(memberBody('2.0.0', 'public_read')) }));
+        expect(res.status, JSON.stringify(res.payload).slice(0, 800)).toBe(200);
+        expect(check).toHaveBeenCalledTimes(1);
+        expect(register).toHaveBeenCalledTimes(1);
+        expect((res.payload.data.accessAdjustments as Row[]).map((f) => (f.acknowledgement as Row | undefined)?.required ?? null)).toEqual([false, false]);
+    });
+
+    it('[M2] CONTROL: a new artifact delivering no installed package is a fresh install, unchecked', async () => {
+        const { install, check } = await mountWithV1({ ledger: [], customerSets: [] }, { installed: memberBody('1.0.0', 'public_read') });
+        const other = { ...memberBody('1.0.0', 'public_read'), id: 'com.acme.other', namespace: 'other', objects: [], permissions: [], positions: [] };
+        const res = await install(makeC({ manifest: suite(other) }));
+        expect(res.status, JSON.stringify(res.payload).slice(0, 800)).toBe(200);
+        expect(check).not.toHaveBeenCalled();
     });
 
     it('S32: a set the upgrade adds to a member\'s adjusted position is recorded under that member, and its record answers', async () => {

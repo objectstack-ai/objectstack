@@ -407,6 +407,53 @@ describe('[ADR-0168 D2] a multi-package artifact: the check reads every member\'
     expect(result.adjustments?.[0].acknowledgement?.required).toBe(false);
   });
 
+  it('[M2] an installed member arriving in an artifact whose own id is not installed: baselined on the registry, only the changed adjustment asked', async () => {
+    const check = await bootBundle();
+    const suite = { ...bundle('2.0.0', 'private'), id: 'com.acme.suite', name: 'Suite' };
+    const result = await check.check({ packageId: 'com.acme.suite', manifest: suite });
+    expect(result.outcome, JSON.stringify(result).slice(0, 1500)).toBe('findings');
+    if (result.outcome !== 'findings') return;
+    const { adjustments, ...rest } = result.findings;
+    expect(adjustments.map(shape)).toEqual([['in_force_wider_than_app', 'object_extension', MEMBER, 'u2h_note', 'sharingModel']]);
+    expect(adjustments[0]).toMatchObject({ appValueBefore: 'public_read' });
+    expect(rest).toEqual({ orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], absent: expect.any(Array) });
+  });
+
+  it('[M2] CONTROL: the same artifact leaving the installed member\'s app value unchanged is clean', async () => {
+    const check = await bootBundle();
+    const suite = { ...bundle('2.0.0', 'public_read'), id: 'com.acme.suite', name: 'Suite' };
+    const result = await check.check({ packageId: 'com.acme.suite', manifest: suite });
+    expect(result.outcome, JSON.stringify(result).slice(0, 1500)).toBe('clean');
+  });
+
+  it('[M2] a member installed on its own id since: the registry\'s record (the version in force) is its baseline, not the stored artifact\'s', async () => {
+    const check = await bootBundle(); // the registry holds the member at public_read
+    // The stored artifact still says private; against it the upgrade would read unchanged.
+    const result = await check.check({ packageId: VENDOR, manifest: bundle('2.0.0', 'private'), previousManifest: bundle('1.0.0', 'private') });
+    expect(result.outcome).toBe('findings');
+    if (result.outcome !== 'findings') return;
+    expect(result.findings.adjustments.map(shape)).toEqual([['in_force_wider_than_app', 'object_extension', MEMBER, 'u2h_note', 'sharingModel']]);
+    expect(result.findings.adjustments[0]).toMatchObject({ appValueBefore: 'public_read' });
+  });
+
+  it('[N7] a member the stored artifact lacks is baselined on the registry\'s record: unchanged there, clean', async () => {
+    const check = await bootBundle();
+    const previous = { ...vendorBody('1.0.0', V1), packages: [{ manifest: { ...vendorBody('1.0.0', V1), sharingRules: [] } }] };
+    const result = await check.check({ packageId: VENDOR, manifest: bundle('2.0.0', 'public_read'), previousManifest: previous });
+    expect(result.outcome).toBe('clean');
+    if (result.outcome !== 'clean') return;
+    expect(result.adjustments?.[0]).toMatchObject({ package: MEMBER, acknowledgement: { required: false } });
+  });
+
+  it('[N7] a member the upgrade removes is read, judged against an empty app: its adjustment is listed, never dropped', async () => {
+    const check = await bootBundle();
+    const incoming = { ...vendorBody('2.0.0', V1), packages: [{ manifest: { ...vendorBody('2.0.0', V1), sharingRules: [] } }] };
+    const result = await check.check({ packageId: VENDOR, manifest: incoming, previousManifest: bundle('1.0.0', 'public_read') });
+    expect(result.outcome).toBe('clean');
+    if (result.outcome !== 'clean') return;
+    expect(result.adjustments?.map((f) => [f.class, f.package, f.name])).toEqual([['orphan_harmless', MEMBER, 'u2h_note']]);
+  });
+
   it('a member new in this upgrade, with no installed body anywhere: every fail-open finding of it is asked', async () => {
     const check = await bootBundle();
     const previous = { ...vendorBody('1.0.0', V1), packages: [{ manifest: { ...vendorBody('1.0.0', V1), sharingRules: [] } }] };

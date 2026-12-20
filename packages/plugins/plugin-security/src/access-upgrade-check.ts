@@ -389,8 +389,10 @@ function packageBodiesById(artifact: unknown, packageId: string): Map<string, un
  * multi-package artifact's members are read as the upgrade plan reads them
  * (`package-upgrade-environment.ts`): the union of the installed and incoming
  * artifacts' package ids, each base against its own body on both sides. A
- * base with no installed body (neither the artifact's nor the registry's
- * record) has every fail-open finding asked. `null` when the registry holds no
+ * member's installed body is the registry's record (the version in force),
+ * else the stored artifact's; a member the upgrade removes is judged against
+ * an empty app. A base with no installed body (neither the registry's record
+ * nor the artifact's) has every fail-open finding asked. `null` when the registry holds no
  * rows to read; a read that threw throws: an unread row is never "no
  * adjustment".
  */
@@ -414,7 +416,14 @@ function readDoorAdjustments(
     return sides.get(key);
   };
   const currentOf = (base: string) => sideOf(`after\u0000${base}`, () => after.get(base));
-  const previousOf = (base: string) => sideOf(`before\u0000${base}`, () => before.get(base) ?? registeredManifest(engine, base));
+  // The installed side of a member is the version in force: the registry's
+  // record first, since a member can also be installed or upgraded on its own
+  // id after the stored artifact was written; the stored artifact's body when
+  // the registry keeps none. The artifact's own id keeps its reading (the
+  // door's ledger entry, else the registry's record).
+  const previousOf = (base: string) => sideOf(`before\u0000${base}`, () => (base === packageId
+    ? before.get(base) ?? registeredManifest(engine, base)
+    : registeredManifest(engine, base) ?? before.get(base)));
   const rows = readAccessAdjustmentRows(registry as AccessAdjustmentRegistry, bases);
   const findings = classifyAccessAdjustments(rows, { current: currentOf, previous: previousOf });
   // [ruling 7882563871] Per base: against what the installed version of that

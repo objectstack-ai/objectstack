@@ -279,6 +279,7 @@ import {
     // both artifact shapes: every seed door reads `data` through it
     // ({@link seedDatasetsOf}).
     resolveStackCollection,
+    stackPackageBodies,
 } from '@objectstack/core';
 import {
     resolveTenancyPosture,
@@ -4160,7 +4161,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //     above); under `single`, a `manage_metadata` holder.
         let accessUpgradeConfirmation: InstalledEntry['accessUpgradeConfirmation'];
         let accessAdjustments: AccessFinding[] | null | undefined;
-        if (conflict === 'marketplace') {
+        // [M2] An artifact whose own id is new here can still deliver, in
+        // `packages[]`, a package an earlier install put here: that is an
+        // upgrade of it, and is checked as one (its baseline is the registry's
+        // record of it).
+        if (conflict === 'marketplace' || this.deliversInstalledMember(ctx, manifestId, converted)) {
             const access = await this.evaluateAccessUpgradeGate(ctx, manifestId, converted, previousEntry, body, userId);
             if (access.refusal) return c.json(access.refusal.body, access.refusal.status);
             accessUpgradeConfirmation = access.confirmation;
@@ -7339,6 +7344,20 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 },
             },
         }, resolved.status as any);
+    };
+
+    /**
+     * [M2, contract review 7889587738] Does the artifact deliver, as a member
+     * other than its own id, a package an earlier marketplace install holds
+     * here ({@link findConflict} answers `marketplace` for it)? Then the install
+     * upgrades that package, and the access upgrade check runs as for any
+     * re-install, whatever the artifact's own id.
+     */
+    private deliversInstalledMember = (ctx: PluginContext, manifestId: string, converted: unknown): boolean => {
+        let bodies: Array<Record<string, unknown>>;
+        try { bodies = stackPackageBodies(converted); } catch { return true; /* unreadable: the check runs, and stops on it */ }
+        return bodies.some((member) => typeof member.id === 'string' && member.id !== manifestId
+            && this.findConflict(ctx, member.id) === 'marketplace');
     };
 
     /**
