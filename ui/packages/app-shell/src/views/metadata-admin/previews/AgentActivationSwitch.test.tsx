@@ -330,19 +330,31 @@ describe("ADR-0150 D4: a name two packages hold — the switch reads and writes 
     expect(screen.queryByTestId('agent-activation-error')).toBeNull();
   });
 
+  /** The packaged agent's definition as a draft that names no package: the `_packageId` key is absent, not empty. */
+  const { _packageId: _dropped, ...UNPACKAGED_DRAFT } = PACKAGED;
+
   it.each([
-    ['names no package (an MCP-door draft)', {}],
-    ["names package A (its row's address or an echo)", { _packageId: PKG_A }],
-  ])("a pending draft that %s, the served definition held by B: the switch reads and writes B's row", async (_label, draftPkg) => {
+    ['names no package (an MCP-door draft)', UNPACKAGED_DRAFT],
+    ["names package A (its row's address or an echo)", { ...PACKAGED, _packageId: PKG_A }],
+  ])("a pending draft that %s, the served definition held by B: the switch reads and writes B's row", async (_label, draftBase) => {
+    expect('_packageId' in UNPACKAGED_DRAFT).toBe(false);
     ledgerRows = [{ metadata_type: 'agent', name: NAME, package_id: PKG_A, active: false }];
     twoHolderDoor();
-    render(<DetailsTop name={NAME} draft={{ ...PACKAGED, label: 'Draft label', ...draftPkg }} baseline={{ ...PACKAGED, _packageId: PKG_B }} />);
+    render(<DetailsTop name={NAME} draft={{ ...draftBase, label: 'Draft label' }} baseline={{ ...PACKAGED, _packageId: PKG_B }} />);
     fireEvent.click(await shownSwitch('true'));
     fireEvent.click(await screen.findByTestId('agent-activation-confirm-off'));
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(new URL(posts[0].url, 'http://x').searchParams.get('package')).toBe(PKG_B);
     await shownSwitch('false');
     expect(screen.queryByTestId('agent-activation-error')).toBeNull();
+  });
+
+  it('an agent never published (no served definition) writes by the name alone, though its draft names a package', async () => {
+    render(<DetailsTop name={NAME} draft={PACKAGED} />);
+    fireEvent.click(await shownSwitch('true'));
+    fireEvent.click(await screen.findByTestId('agent-activation-confirm-off'));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(new URL(posts[0].url, 'http://x').searchParams.has('package')).toBe(false);
   });
 
   it("the holder's own row decides; with none, a row naming no package that is off keeps it off; another package's row never does", () => {
