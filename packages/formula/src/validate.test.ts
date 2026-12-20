@@ -1591,6 +1591,13 @@ describe('a record read ordered against a number ahead of a bare date\'s arithme
     expect(codesAt('record.due_date > 5 && due_date + 1 > 0', UNPROVEN)).toEqual(codesAt('record.due_date > 5', UNPROVEN));
   });
 
+  it('CONTROL: a record read whose own fault is no date ordering keeps the bare text arithmetic its code, as before', () => {
+    const types = { title: 'text', due_date: 'date', borrow_date: 'date' };
+    const hint: ExprSchemaHint = { scope: 'flattened', fields: Object.keys(types), fieldTypes: types, faultOutcome: 'run-fails' };
+    const codesOf = (source: string) => validateExpression('predicate', source, hint).errors.map((e) => e.code);
+    expect(codesOf('record.title > 5 && due_date - borrow_date > 3')).toEqual(['date-text-arithmetic-run-fails']);
+  });
+
   it('CONTROL: where the bare arithmetic comes first it still answers the arithmetic', () => {
     for (const source of ['due_date + 1 > 0 && record.due_date > 5', 'due_date + 1 > 0']) {
       expect(verdicts(source).map((v) => v.code), source).toEqual(['date-arithmetic-run-fails']);

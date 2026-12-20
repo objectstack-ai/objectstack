@@ -937,11 +937,19 @@ function typeSoundnessIssue(
     // date's text arithmetic (`record.due_date > 5 && due_date + 1 > 0`,
     // `due_date > record.amount && due_date + 1 > 0`). The bare pass leaves
     // the record read `dyn`, misses the ordering and reaches the arithmetic
-    // behind it, so where the source reads a record root by member only the
-    // record roots asked with the bare names typed beside them can keep the
-    // text fault: that typing meets whichever fault comes first.
+    // behind it, so there the record roots are asked with the bare names
+    // typed beside them, and only their date-text fault keeps its code. Not
+    // where a record read faults on its own on something that is no date
+    // against a number (`record.title > 5 && due_date - borrow_date > 3`):
+    // no date-text fault there says nothing about which fault comes first,
+    // so the bare pass answers as before.
+    const memberRead = RECORD_ROOT_READ_RE.test(source);
+    const rootsOnly = memberRead
+      ? firstTypeMismatch(source, orderingTypes, scope, new Set(Object.keys(orderingTypes)), { dateOrdering: true })
+      : null;
+    const rootsMeetDate = !rootsOnly || rootsOnly.category === 'date-ordering' || rootsOnly.category === 'date-arith';
     const dateText = dateTextVerdict(orderingTypes);
-    const behindOrdering = scope !== 'flattened' || (RECORD_ROOT_READ_RE.test(source)
+    const behindOrdering = scope !== 'flattened' || (memberRead && rootsMeetDate
       ? recordRootDateTextIssue(
         source, fieldTypes, orderingTypes,
         shadowed ? Object.fromEntries(Object.entries(orderingTypes).filter(([name]) => !shadowed.has(name))) : orderingTypes,
