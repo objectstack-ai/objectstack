@@ -197,6 +197,10 @@ const es = {
     footer: {
       scripts: 'Scripts o CI:',
     },
+    upgrade: {
+      text: '¿Necesita agentes de IA que procesen registros por sí solos, cuentas de servicio de IA y auditoría?',
+      link: 'Conozca ObjectOS Cloud y la edición Enterprise',
+    },
     disabled: {
       title: 'La conexión de asistentes de IA está desactivada aquí',
       body: 'Esta implementación tiene desactivada la conexión de asistentes de IA (OS_MCP_SERVER_ENABLED=false), así que no hay nada que conectar. Pide a tu operador que la vuelva a activar.',
