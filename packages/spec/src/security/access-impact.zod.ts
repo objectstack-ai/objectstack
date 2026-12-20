@@ -181,8 +181,11 @@ export const AccessImpactAnswerSchema = lazySchema(() => z.object({
   counts: z.object({
     holders: z.number().int().nonnegative().describe('The people the change reaches: every holder of the position or the set, or every member who reads the object'),
     unchanged: z.number().int().nonnegative().describe('Holders the change leaves exactly as they are'),
-    stillAllowedByAnotherSource: z.number().int().nonnegative().describe(
-      'Holders who keep something the change takes from the changed source, through another source',
+    unchangedStillAllowed: z.number().int().nonnegative().describe(
+      'Unchanged holders who still hold something the change takes from the changed source, through another source; a subset of `unchanged`',
+    ),
+    changedStillAllowed: z.number().int().nonnegative().describe(
+      'Changed holders who keep part or all of what the change takes from the changed source, through another source; a subset of `total`',
     ),
   }).strict(),
   people: z.array(AccessImpactPersonSchema).describe('The page: the people changed first, then the unchanged, each in name order'),

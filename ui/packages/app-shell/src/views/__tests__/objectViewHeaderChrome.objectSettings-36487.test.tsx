@@ -8,11 +8,13 @@
  *
  * Harness: the real hook under the real router on the list's own route, the
  * real Studio gate reading a package list served the way
- * `GET /api/v1/packages` serves it; the principal answers and the app catalog
+ * `GET /api/v1/packages/summary` serves it; the principal answers and the app catalog
  * are stand-ins. The folded menu is read off the bar schema the hook hands
  * `ListHeaderActionBar`, which draws every entry of `actions` in order.
  */
 
+// Pays the source's first dynamic loads at collection, never inside a clocked case.
+import '@objectstack/formula/eval-permissions';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import { act, cleanup, renderHook, screen } from '@testing-library/react';
@@ -112,7 +114,7 @@ beforeEach(() => {
     vi.fn(async (url: unknown) => ({
       headers: new Headers(), ok: true,
       status: 200,
-      json: async () => (String(url).endsWith('/api/v1/packages') ? PACKAGES : { data: [] }),
+      json: async () => (String(url).endsWith('/api/v1/packages/summary') ? PACKAGES : { data: [] }),
     })),
   );
 });

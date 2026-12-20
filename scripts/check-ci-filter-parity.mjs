@@ -2079,10 +2079,14 @@ export async function selfTest() {
   // `getting-started/build-with-claude-code.mdx` shows into a fresh scaffold
   // and holds its validate block to the run, covered only through the same
   // `content/**` root, like #29972's. Twenty-five.
+  // Plus, since #40918, the one background-card glob that card declared for
+  // @objectstack/scenarios: its suite loads every card under
+  // `docs/qa/scenarios/background/*.json` and pins its gold answers, covered
+  // only through the `docs/**` root in `crosspkg`, like #34920's. Twenty-six.
   const preFix = judge(fixtureWorkflow({ core: real.filters?.core, crosspkg: ['scripts/**'] }), CROSS_PACKAGE_TEST_INPUTS);
   assert(
-    new Set(uncoveredGlobs(preFix)).size === 25,
-    `rolling \`crosspkg\` back to its pre-#10015 list uncovers the ten it fixed plus #10848's one plus #10178's two plus #12201's one plus #12924's one plus #14561's one plus #14824's three plus #15818's two plus #18650's one plus #29972's one plus #30289's one plus #31017's one plus #31729's one plus #34920's one plus #38590's one, minus the three under the \`skills/**\` build input \`core\` now covers -- got ${new Set(uncoveredGlobs(preFix)).size}`,
+    new Set(uncoveredGlobs(preFix)).size === 26,
+    `rolling \`crosspkg\` back to its pre-#10015 list uncovers the ten it fixed plus #10848's one plus #10178's two plus #12201's one plus #12924's one plus #14561's one plus #14824's three plus #15818's two plus #18650's one plus #29972's one plus #30289's one plus #31017's one plus #31729's one plus #34920's one plus #38590's one plus #40918's one, minus the three under the \`skills/**\` build input \`core\` now covers -- got ${new Set(uncoveredGlobs(preFix)).size}`,
   );
   assert(
     !uncoveredGlobs(preFix).includes('skills/**'),

@@ -3365,6 +3365,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentActivation.confirmTitle': 'Switch off {name}?',
   'engine.agentActivation.confirmBody': 'Every run of this agent is refused until it is switched back on, background runs included. Its definition is not changed.',
   'engine.agentActivation.confirmOff': 'Switch off',
+  'engine.agentActivation.definitionOff': 'Its definition is set inactive (Active, in the form below), so this agent is marked off whatever this switch says. It counts as on only when both are on.',
+  'engine.agentActivation.ledgerOff': 'Switched off by the switch at the top of this page, so this agent is marked off whatever Active says. The run route honours the switch once the host reads it.',
   // objectstack#40905 — the test-run panel and the run history of a customer
   // agent (`AgentTestPanel`, `AgentRunsPanel`), on the run routes of
   // `@objectstack/spec/api` `ai-agent-run.zod.ts`.
@@ -5659,6 +5661,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentRun.failure.runUnrecorded': 'the run could not record how it ended, so it was closed as failed and nothing was written',
   'engine.agentRun.failure.interruptedTwice': 'a restart of the environment interrupted the run a second time, so it was ended and not run again',
   'engine.agentRun.failure.notResumed': 'the run was interrupted and could not be queued to run again in time, so nothing was written',
+  // objectstack#42404 — an address of an agent, tool record or skill on a deployment with no AI service.
+  'engine.aiService.absent.title': 'This deployment has no AI service',
+  'engine.aiService.absent.body': 'AI agents, tools and skills are used only by an AI service, so Studio does not show them here. Packages that carry them still install, and an AI assistant you connect still gets the skills.',
 };
 
 export default STUDIO_EN;

@@ -770,3 +770,53 @@ describe('[#34554] a list read that hydrates moves a counter, and the reads afte
         });
     }
 });
+
+describe('[#42127, ADR-0156 D3 as amended] the readings a door\'s validator memo stamps', () => {
+    const stampOf = (h: ReturnType<typeof harness>) => h.protocol.readServedAnswerStamp() as { readings: unknown[]; boundMs: number } | undefined;
+    const same = (a: readonly unknown[], b: readonly unknown[]) => a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
+
+    it('stands still while nothing moves, and carries this cache\'s bound', async () => {
+        const h = harness([storedObject('Widget')]);
+        await read(h);
+        const first = stampOf(h)!;
+        await read(h);
+        expect(same(first.readings, stampOf(h)!.readings)).toBe(true);
+        expect(first.boundMs).toBe(metaCompileCacheTtlMs());
+    });
+
+    const moves: Array<[string, (h: ReturnType<typeof harness>) => Promise<void> | void]> = [
+        ['an overlay write (overlay generation)', async (h) => { await h.write(() => {}); }],
+        ['registry objectRevision', (h) => { (h.registry.objectRevision as number) += 1; }],
+        ['registry revision', (h) => { (h.registry.revision as number) += 1; }],
+        ['metadata service revision', (h) => { (h.metadataService!.revision as number) += 1; }],
+        ['metadata service identity', (h) => { h.services.set('metadata', { ...h.metadataService }); }],
+        ['the action-activation ledger', (h) => { h.setDisabledActions(['widget.approve']); }],
+    ];
+    it.each(moves)('one counter per pin: %s moves a reading', async (_name, move) => {
+        const h = harness([storedObject('Widget')]);
+        await read(h);
+        const before = stampOf(h)!;
+        await move(h);
+        expect(same(before.readings, stampOf(h)!.readings)).toBe(false);
+    });
+
+    for (const [label, opts] of [
+        ['a registry without `revision`', { registryRevision: false }],
+        ['a metadata service without `revision`', { metadataService: 'no-revision' }],
+    ] as const) {
+        it(`declines (no readings) for ${label}`, () => {
+            expect(stampOf(harness([], opts as HarnessOptions))).toBeUndefined();
+        });
+    }
+
+    it('declines for an engine without the overlay seam, and at a bound of 0', () => {
+        const h = harness([]);
+        expect(stampOf(h)).toBeDefined();
+        vi.stubEnv(META_COMPILE_CACHE_TTL_ENV, '0');
+        expect(stampOf(h)).toBeUndefined();
+        vi.unstubAllEnvs();
+        const seamless = harness([]);
+        delete seamless.engine.writeEpoch;
+        expect(stampOf(seamless)).toBeUndefined();
+    });
+});

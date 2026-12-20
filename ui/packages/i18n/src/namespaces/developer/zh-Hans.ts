@@ -197,6 +197,10 @@ const zh = {
     footer: {
       scripts: '脚本或 CI 接入：',
     },
+    upgrade: {
+      text: '需要 AI 员工自动处理记录、AI 服务账号和审计？',
+      link: '了解 ObjectOS Cloud 和企业版',
+    },
     disabled: {
       title: '此部署已关闭 AI 助手连接',
       body: '此部署关闭了 AI 助手连接(OS_MCP_SERVER_ENABLED=false),暂时无法连接。请联系运维人员重新开启。',

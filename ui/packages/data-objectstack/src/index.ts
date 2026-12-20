@@ -1081,6 +1081,9 @@ export function readTransactionalBatchCapability(
  */
 const PREFETCHED_RECORD_PAGES = 4;
 
+/** A held read's settling, its answer and its failure both dropped (`prefetchRecordPage`). */
+const settledQuietly = (): void => undefined;
+
 /** The identity of one record page read: resource, record id and request. */
 function recordPageKey(resource: string, id: string, request: RecordPageRequest): string {
   return `${resource}::${JSON.stringify(String(id))}::${stableStringify(request)}`;
@@ -8522,22 +8525,28 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
 
   /**
    * Ask {@link getRecordPage} ahead of the open it serves — the previous and
-   * next record of a stepper. Holds at most {@link PREFETCHED_RECORD_PAGES}
+   * next record of a stepper, the row a list reader is pressing or resting on
+   * (objectstack#42428). Holds at most {@link PREFETCHED_RECORD_PAGES}
    * answers, the newest; a write drops the ones it stales
    * (`./recordPageStaleness`).
+   *
+   * Answers when the read it started — or the one already out for the same
+   * arguments — has settled, either way, so a caller can keep its own asks to
+   * one at a time; it never rejects. A failure is the open's to see.
    */
-  prefetchRecordPage(resource: string, id: string, request: RecordPageRequest): void {
+  prefetchRecordPage(resource: string, id: string, request: RecordPageRequest): Promise<void> {
     const key = recordPageKey(resource, id, request);
-    if (this.prefetchedRecordPages.has(key) || this.inflightRecordPages.has(key)) return;
+    const held = this.prefetchedRecordPages.get(key) ?? this.inflightRecordPages.get(key);
+    if (held) return held.then(settledQuietly, settledQuietly);
     this.recordPageNames.set(key, recordPageNamedObjects(resource, request));
     const read = this.readRecordPage(resource, id, request);
-    // Nobody may be waiting on it; a failure is the open's to see, when it asks.
-    read.catch(() => undefined);
     this.prefetchedRecordPages.set(key, read);
     while (this.prefetchedRecordPages.size > PREFETCHED_RECORD_PAGES) {
       const oldest = this.prefetchedRecordPages.keys().next().value as string;
       this.prefetchedRecordPages.delete(oldest);
     }
+    // Nobody may be waiting on it; a failure is the open's to see, when it asks.
+    return read.then(settledQuietly, settledQuietly);
   }
 
   /**

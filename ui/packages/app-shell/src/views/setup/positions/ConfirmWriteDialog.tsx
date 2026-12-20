@@ -12,9 +12,15 @@
  * administrators lose reach over the position, with the two ways back. It
  * carries two typed slots that a later read fills: the people who hold each
  * delegate set (`DelegateReachLossShown.holders`) and the per-person impact of
- * the change ({@link PersonImpact}, objectstack#41802). Until they are served,
- * the dialog shows the summary only. It takes no note: the change-note
- * channel is not there yet.
+ * the change. Until they are served, the dialog shows the summary only. It
+ * takes no note: the change-note channel is not there yet.
+ *
+ * (objectstack#41802) The per-person impact is the shared
+ * {@link AccessImpactPanel}: a host that knows the proposed change hands it in
+ * as `impactChange` (the access-impact door's request shape), and the dialog
+ * lists who the change really reaches under its summary. The read never
+ * blocks the write: a failed or slow read says the list could not be
+ * computed, and the summary and the buttons stay as they are.
  */
 
 import * as React from 'react';
@@ -32,6 +38,38 @@ import {
 } from '@object-ui/components';
 import { AlertTriangle } from 'lucide-react';
 import { usePositionsCopy } from './positionsCopy.js';
+import { AccessImpactPanel, type AccessImpactChange, type AccessImpactNoticeCode, type ImpactLabels } from '../accessOverview/AccessImpactPanel.js';
+import type { SetupPositionsData } from './useSetupPositions.js';
+import { useMetadataType } from '../../../providers/MetadataProvider.js';
+
+const servedLabel = (item: { label?: unknown } | undefined, name: string): string =>
+  typeof item?.label === 'string' && item.label ? item.label : name;
+
+/**
+ * The words the positions pages name objects, fields, sets and positions by in
+ * the impact list (objectstack#41802): served labels, else the name.
+ */
+export function usePositionImpactLabels(data: Pick<SetupPositionsData, 'positions' | 'setsByName'>): Partial<ImpactLabels> {
+  const { items } = useMetadataType('object');
+  return React.useMemo(() => {
+    const objects = (Array.isArray(items) ? items : []) as Array<{ name?: unknown; label?: unknown; fields?: unknown }>;
+    const objectOf = (name: string) => objects.find((o) => o?.name === name);
+    return {
+      object: (name) => servedLabel(objectOf(name), name),
+      // `object.field` → the field's label.
+      field: (key) => {
+        const [object, field] = [key.slice(0, key.indexOf('.')), key.slice(key.indexOf('.') + 1)];
+        const raw = objectOf(object)?.fields as unknown;
+        const def = Array.isArray(raw)
+          ? raw.find((f: { name?: unknown }) => f?.name === field)
+          : raw && typeof raw === 'object' ? (raw as Record<string, unknown>)[field] : undefined;
+        return servedLabel(def as { label?: unknown } | undefined, field);
+      },
+      set: (name) => servedLabel(data.setsByName.get(name), name),
+      position: (name) => servedLabel(data.positions.find((p) => p.name === name), name),
+    };
+  }, [items, data.positions, data.setsByName]);
+}
 
 /** One delegate set a change takes out of reach, as the dialog names it. */
 export interface DelegateReachLossShown {
@@ -44,8 +82,9 @@ export interface DelegateReachLossShown {
 }
 
 /**
- * [objectstack#41802] One person a change affects, and how. The slot is typed
- * here so that card wires a read into it; nothing fills it today.
+ * One person a change affects, in words a host already holds. The door-fed
+ * list is `impactChange` (objectstack#41802); this list stays for a host that
+ * words its own.
  */
 export interface PersonImpact {
   person: string;
@@ -67,8 +106,14 @@ export interface ConfirmWriteDialogProps {
   changes?: { added: readonly string[]; removed: readonly string[] };
   /** The delegated administrators the change takes out of reach (ADR-0168 M3). */
   delegateLosses?: readonly DelegateReachLossShown[];
-  /** [objectstack#41802] The per-person impact; absent until a read serves it. */
+  /** Per-person lines a host words itself. */
   impact?: readonly PersonImpact[];
+  /** [objectstack#41802] The proposed change, as the access-impact door takes it: the dialog lists who it really reaches. */
+  impactChange?: AccessImpactChange;
+  /** The words the impact list says names in. */
+  impactLabels?: Partial<ImpactLabels>;
+  /** Notice codes this dialog already says in its own words. */
+  impactOmitNotices?: readonly AccessImpactNoticeCode[];
   /** Anything else the confirm asks (a choice), drawn above the buttons. */
   children?: React.ReactNode;
 }
@@ -107,6 +152,9 @@ export function ConfirmWriteDialog({
   changes,
   delegateLosses,
   impact,
+  impactChange,
+  impactLabels,
+  impactOmitNotices,
   children,
 }: ConfirmWriteDialogProps) {
   const { c } = usePositionsCopy();
@@ -142,6 +190,7 @@ export function ConfirmWriteDialog({
             </ul>
           </section>
         )}
+        {impactChange && <AccessImpactPanel change={impactChange} labels={impactLabels} omitNotices={impactOmitNotices} />}
         {children}
         {error && (
           <p className="text-sm text-destructive" role="alert" data-testid="position-confirm-error">

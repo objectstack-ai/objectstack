@@ -3018,6 +3018,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.agentActivation.confirmTitle': '停用 {name}？',
   'engine.agentActivation.confirmBody': '重新启用之前，此智能体的每次运行都会被拒绝，包括后台运行。它的定义不会改变。',
   'engine.agentActivation.confirmOff': '停用',
+  'engine.agentActivation.definitionOff': '它的定义已设为未启用（下方表单中的 Active），所以无论此开关如何，此智能体都记为停用。两者都打开才算启用。',
+  'engine.agentActivation.ledgerOff': '已被本页顶部的开关停用，所以无论 Active 如何，此智能体都记为停用。宿主的运行路由读取该开关后，才会据此拒绝运行。',
   'engine.agentRun.tab.test': '试运行',
   'engine.agentRun.tab.runs': '运行记录',
   'engine.agentRun.version.label': '运行哪个版本',
@@ -5126,6 +5128,9 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.agentRun.failure.runUnrecorded': '运行无法记录结束状态，已按失败关闭，没有写入',
   'engine.agentRun.failure.interruptedTwice': '环境重启再次中断了这次运行，已结束，不再重新运行',
   'engine.agentRun.failure.notResumed': '运行被中断后没能及时重新排队，没有写入',
+  // objectstack#42404 — an address of an agent, tool record or skill on a deployment with no AI service.
+  'engine.aiService.absent.title': '这个部署没有 AI 服务',
+  'engine.aiService.absent.body': 'AI 智能体、AI 工具和 AI 技能只给 AI 服务使用，所以 Studio 在这里不显示它们。带它们的软件包照常安装，你连接的 AI 助手照常能用这些技能。',
 };
 
 export default STUDIO_ZH;

@@ -403,4 +403,9 @@ export const ZH_HANT_TARGETS = Object.freeze([
     target: 'src/namespaces/timesheet/zh-Hant.ts',
     generate: generateZhHantNamespaceCatalogue,
   }),
+  Object.freeze({
+    source: 'src/namespaces/organization/zh-Hans.ts',
+    target: 'src/namespaces/organization/zh-Hant.ts',
+    generate: generateZhHantNamespaceCatalogue,
+  }),
 ]);

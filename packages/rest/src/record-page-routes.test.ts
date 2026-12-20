@@ -48,7 +48,8 @@ import { RestServer } from './rest-server.js';
 // handler; paid here at module scope so the first load lands during collection,
 // not inside a clocked window (`pnpm check:test-source-alias`).
 import '@objectstack/objectql';
-import { REACTION_READ_CHUNK_SIZE, RECORD_PAGE_PARAMS, setReactionReadChunkSizeForTests } from './record-page-routes.js';
+import { PerfTiming, runWithPerfTiming } from '@objectstack/observability';
+import { REACTION_READ_CHUNK_SIZE, RECORD_PAGE_PARAMS, RECORD_PAGE_TIMING, setReactionReadChunkSizeForTests } from './record-page-routes.js';
 import { unknownQueryParamMessage } from './query-allowlist.js';
 
 const ACCOUNT = {
@@ -1242,5 +1243,51 @@ describe('the approval part\'s lock answers `lockSource` exactly as the single l
         const { call } = boot({ approvals });
         const page = await call({ approvals: true });
         expect(RecordPageResponseSchema.parse(page.body.data).approvals).toEqual({ requests: [], lock: null });
+    });
+});
+
+// ── [#42434] Each part is timed as its own Server-Timing member ──────────────
+
+describe('[#42434] each part asked is timed as its own `Server-Timing` member', () => {
+    const security = {
+        getRecordFieldAccess: async () => ACCESS,
+        explain: async (req: any) => DECISION(req.operation),
+    };
+    const approvals = { listRequests: async () => [], getRecordLock: async () => null };
+
+    it('records the record read and one member per part the body names, with its description', async () => {
+        const { call } = boot({ security, approvals });
+        const timing = new PerfTiming();
+        const answer = await runWithPerfTiming(timing, () => call({
+            related: [{ object: 'note', field: 'account', top: 3 }],
+            fieldAccess: true,
+            explain: ['update', 'delete'],
+            approvals: true,
+            activity: { top: 5 },
+        }));
+        expect(answer.status).toBe(200);
+        const marks = timing.marks();
+        const named = (part: keyof typeof RECORD_PAGE_TIMING) => marks.filter((m) => m.name === RECORD_PAGE_TIMING[part].name);
+        for (const part of ['record', 'related', 'fieldAccess', 'explain', 'approvals', 'activity'] as const) {
+            expect(named(part), part).toHaveLength(1);
+            expect(named(part)[0].desc).toBe(RECORD_PAGE_TIMING[part].desc);
+        }
+        // A part the body does not name records nothing: no member reads as a zero-cost part.
+        for (const part of ['dataLock', 'discussion', 'attachments', 'timeline'] as const) {
+            expect(named(part), part).toHaveLength(0);
+        }
+    });
+
+    it('a body that names no part records the record read alone, and no related member for an empty list', async () => {
+        const { call } = boot({ security, approvals });
+        const timing = new PerfTiming();
+        expect((await runWithPerfTiming(timing, () => call({}))).status).toBe(200);
+        expect(timing.marks().filter((m) => m.name.startsWith('page-')).map((m) => m.name)).toEqual([RECORD_PAGE_TIMING.record.name]);
+    });
+
+    it('every member name is a distinct Server-Timing token', () => {
+        const names = Object.values(RECORD_PAGE_TIMING).map((t) => t.name);
+        expect(new Set(names).size).toBe(names.length);
+        for (const name of names) expect(name).toMatch(/^[a-z][a-z-]*$/);
     });
 });

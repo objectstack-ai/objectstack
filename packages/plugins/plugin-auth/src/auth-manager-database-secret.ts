@@ -60,10 +60,11 @@ export interface DatabaseSecretHost {
   resolvedAuthSecret: AuthManager['resolvedAuthSecret'];
   generateSecret: AuthManager['generateSecret'];
   stageUserCreatedInRequest: AuthManager['stageUserCreatedInRequest'];
+  getSessionReadCache: AuthManager['getSessionReadCache'];
 }
 
 /** The body of `AuthManager#createDatabaseConfig`; the method's docblock there is its contract. */
-export async function createDatabaseConfig(this: Pick<DatabaseSecretHost, 'config' | 'stageUserCreatedInRequest'>): Promise<any> {
+export async function createDatabaseConfig(this: Pick<DatabaseSecretHost, 'config' | 'stageUserCreatedInRequest' | 'getSessionReadCache'>): Promise<any> {
   // Use ObjectQL adapter factory if dataEngine is provided
   if (this.config.dataEngine) {
     // createObjectQLAdapterFactory returns an AdapterFactory
@@ -80,6 +81,8 @@ export async function createDatabaseConfig(this: Pick<DatabaseSecretHost, 'confi
         const { tryGetCurrentAuthEndpointContext } = await import('@better-auth/core/context');
         this.stageUserCreatedInRequest(tryGetCurrentAuthEndpointContext(), row?.id);
       },
+      // [#42430] The manager's session read cache; `undefined` is the uncached path.
+      sessionReadCache: this.getSessionReadCache(),
     });
   }
 

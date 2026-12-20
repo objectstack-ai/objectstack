@@ -1694,6 +1694,10 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
                 // `/:id` so the literal segment wins; `export` is never a
                 // package id (two dot-separated segments at least).
                 mountPackagesRoute('get', '/export', () => '/export');
+                // [#42129] The slim summary listing, ahead of `/:id` for the
+                // same reason: the mount, not the domain's branch order, says
+                // what answers `/packages/summary`.
+                mountPackagesRoute('get', '/summary', () => '/summary');
                 mountPackagesRoute('get', '/:id/export', (req) => `/${req.params.id}/export`);
                 // ADR-0146 D8 item 4 — what this deployment changed on an
                 // installed base (overrides, extensions, switched-off items).
@@ -2452,6 +2456,20 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
                     try {
                         const result = await dispatcher.dispatch(
                             'POST', '/security/access-impact', deferRequestBody(req), req.query, { request: req },
+                        );
+                        sendResult(result, res);
+                    } catch (err: any) {
+                        errorResponse(err, res);
+                    }
+                });
+                // [ADR-0168 D2, #41803 scope 8] The access adjustment findings
+                // door (`domains/access-adjustment-findings.ts`), mounted beside
+                // the access-impact door for its reason. Unmounted, it answers
+                // `404 ENDPOINT_NOT_FOUND` on the wire.
+                server!.get(`${base}/security/access-adjustment-findings`, async (req: any, res: any) => {
+                    try {
+                        const result = await dispatcher.dispatch(
+                            'GET', '/security/access-adjustment-findings', undefined, req.query, { request: req },
                         );
                         sendResult(result, res);
                     } catch (err: any) {

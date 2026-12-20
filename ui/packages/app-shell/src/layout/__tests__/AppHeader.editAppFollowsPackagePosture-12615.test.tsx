@@ -16,7 +16,7 @@
  * taking the same target in the same posture. Kernel packages, an unlisted
  * package and an unread list still draw neither.
  *
- * The package list is served the way `GET /api/v1/packages` serves it: one row
+ * The package list is served the way `GET /api/v1/packages/summary` serves it: one row
  * per package, the manifest nested, and the server's `writable` verdict on the
  * row (ADR-0070 D2). Each absence is read after the list has answered, beside
  * a writable CONTROL read the same way, so an absence is a reading and not a
@@ -202,7 +202,7 @@ const AUTHOR: MePermissionsAuthenticatedResponse = {
 /** framework `organization_admin`: a workspace admin the server refuses `manage_metadata`. */
 const ORG_OWNER: MePermissionsResponse = { ...AUTHOR, systemPermissions: ['manage_org_users', 'setup.access'] };
 
-/** One `GET /api/v1/packages` row, as the server's list door serves it. */
+/** One `GET /api/v1/packages/summary` row, as the server's list door serves it. */
 const row = (manifest: Record<string, unknown>, writable: boolean) => ({
   manifest,
   status: 'installed',
@@ -223,11 +223,11 @@ const PACKAGES = {
 };
 
 const packageReads = (fetchMock: ReturnType<typeof vi.fn>) =>
-  fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/api/v1/packages')).length;
+  fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/api/v1/packages/summary')).length;
 
 function serve(answer: () => Promise<unknown>) {
   const fetchMock = vi.fn(async (url: unknown) => {
-    if (String(url).endsWith('/api/v1/packages')) {
+    if (String(url).endsWith('/api/v1/packages/summary')) {
       const body = await answer();
       return { headers: new Headers(), ok: true, status: 200, json: async () => body };
     }
@@ -345,7 +345,7 @@ describe('no verdict, no pencil (objectui#12615)', () => {
 
   it('a failed list read draws no pencil', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: unknown) =>
-      String(url).endsWith('/api/v1/packages')
+      String(url).endsWith('/api/v1/packages/summary')
         ? { headers: new Headers(), ok: false, status: 403, json: async () => ({ success: false, error: { code: 'FORBIDDEN', message: 'no' } }) }
         : { headers: new Headers(), ok: true, status: 200, json: async () => ({ data: [] }) },
     ));

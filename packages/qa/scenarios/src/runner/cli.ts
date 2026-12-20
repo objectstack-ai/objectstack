@@ -141,6 +141,10 @@
  *                        the environment makes the run a masking-off round,
  *                        recorded as one; `on` beside it is refused
  *
+ * `run-scenarios background [flags]` (`objectstack-scenarios background`) grades
+ * the agents an existing environment runs in the background instead: it boots
+ * nothing and calls no model itself (`background.ts`; its own flags).
+ *
  * `run-scenarios summary <record|dir>…` (`objectstack-scenarios summary`) reads
  * run records back instead and prints one author-model × ask-model table per
  * card and mode (`summary.ts`; its own flags, `--card` and `--mode`).
@@ -164,6 +168,7 @@ import { fileURLToPath } from 'node:url';
 import { formatRefusal, libraryOf, loadScenarios, readCapabilityAreas, type LoadedScenario } from '../loader.js';
 import { HttpApp } from './app.js';
 import { askSkillsText } from './ask-skills.js';
+import { backgroundMain } from './background.js';
 import { DOOR_RULES_ENV, doorArmText, doorModeRefusal, readDoorRules } from './door.js';
 import { ClaudeCodeDriver, RecordedDriver, RecordingDriver, type AgentDriver } from './driver.js';
 import { CodexDriver } from './drivers/codex.js';
@@ -180,6 +185,12 @@ import { SUPPLIED_TEMPLATE_SOURCE, summaryMain, suppliedTemplateOf, type Supplie
 
 /** The `summary` command, re-exported so the published bin reaches it through this built entry (`src/bin.ts`). */
 export { summaryMain };
+
+/** The `background` command (`background.ts`) over this package's own card library: the published bin reaches it through this built entry. */
+export function runBackground(argv: readonly string[], io?: { out: (line: string) => void; err: (line: string) => void }): Promise<number> {
+  const { root, checkout } = locateLibraryRoot(dirname(fileURLToPath(import.meta.url)));
+  return backgroundMain(argv, { root, checkout, ...(io ? { out: io.out, err: io.err } : {}) });
+}
 
 /** The dev admin `objectstack dev --fresh` seeds; the runner and the gallery exporter sign in as it. */
 export const ADMIN = { email: 'admin@objectos.ai', password: 'admin123' };
@@ -540,6 +551,8 @@ export function templateProvenanceWarning(
 export async function main(argv: readonly string[]): Promise<number> {
   // `summary` reads records back; it runs nothing (`summary.ts`).
   if (argv[0] === 'summary') return summaryMain(argv.slice(1));
+  // `background` grades the agents an existing environment runs after a save; it boots nothing (`background.ts`).
+  if (argv[0] === 'background') return runBackground(argv.slice(1));
   const args = parseArgs(argv);
   // `--schema-masking on` beside a shell that turns masking off says two things: refused before anything runs.
   const maskingRefusal = schemaMaskingRefusal(args.schemaMasking);

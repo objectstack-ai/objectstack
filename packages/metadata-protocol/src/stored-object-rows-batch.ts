@@ -28,15 +28,40 @@
  * the string goes is read off the object rows, so a translation row converts
  * with the object rows of its `state` BESIDE it (as context, never changed
  * here), and the batch answers each translation row a string moved off.
+ *
+ * Stored page rows (#41948, ruling of record 7884700813): the 19 entry
+ * `master-detail-amount-field-defaulted` writes the child column an
+ * `object-master-detail-form` `details[]` entry summed as its `amountField`,
+ * read off the child object's relationship field. A page row alone holds no
+ * object, so every such entry stayed a TODO and its parent total stopped. A
+ * page row converts with the object and `object_extension` rows of its `state`
+ * BESIDE it, and the batch answers each page row whose entry it converted:
+ * an entry whose child is a stored row of the state that proves its column
+ * gets `amountField` written; the rest keep their TODO. An object row the
+ * door's reads decline ({@link StoredObjectRowsBatchOptions.declinesObjectRow})
+ * is not read beside a page.
  */
 
 import {
+  applyConversionsToStoredItem,
   applyConversionsToStoredItems,
   storedBatchConversionIds,
   type ConversionNotice,
   type ConversionTodoNotice,
 } from '@objectstack/spec';
 import { pluralToSingular } from '@objectstack/spec/shared';
+import { withDeclaredPageTypeDefault } from './protocol-view-normalization.js';
+
+/** The batch entry a page row converts under (#41948). */
+const PAGE_BATCH_CONVERSION = 'master-detail-amount-field-defaulted';
+
+/**
+ * A notice of the page batch entry on an `object-master-detail-form` detail
+ * entry: the one whose column is read off the object rows beside the page.
+ * The entry's `record:line_items` notices need no object row.
+ */
+const isDetailEntryNotice = (n: ConversionNotice): boolean =>
+  n.conversionId === PAGE_BATCH_CONVERSION && /\.details\[\d+\]\.amountField$/.test(n.path);
 
 /** What the batch answers for one row a move touches. */
 export interface StoredObjectBatchEntry {
@@ -44,6 +69,12 @@ export interface StoredObjectBatchEntry {
   readonly item: unknown;
   /** Every notice of the row's conversion (the whole chain, the move included). */
   readonly notices: readonly ConversionNotice[];
+  /**
+   * A page row's TODOs from the batch entries, which replace the one-row
+   * conversion's TODOs of those entries (#41948); absent for any other row,
+   * where a move adds no TODO.
+   */
+  readonly todos?: readonly ConversionTodoNotice[];
 }
 
 /** A stored `sys_metadata` row, as the doors read it. */
@@ -52,6 +83,18 @@ interface StoredRowLike {
   readonly state?: unknown;
   readonly name?: unknown;
   readonly metadata?: unknown;
+}
+
+/** What a door tells the batch about the rows it reads. */
+export interface StoredObjectRowsBatchOptions {
+  /**
+   * [#41948] Is a stored object row of this name one the door's reads decline
+   * (`isUnservedSealedOverlay`: a code package ships the name, and the stored
+   * row is not served)? Such a row is not read beside a page row: the column
+   * a detail entry summed is read off the object the runtime serves, never off
+   * a row it skips. Absent, every object row is read.
+   */
+  readonly declinesObjectRow?: (name: string) => boolean;
 }
 
 /**
@@ -63,13 +106,23 @@ interface StoredRowLike {
 export function storedObjectRowsBatch<R extends StoredRowLike>(
   rows: readonly R[],
   include: (row: R) => boolean = () => true,
+  options: StoredObjectRowsBatchOptions = {},
 ): Map<R, StoredObjectBatchEntry> {
   const out = new Map<R, StoredObjectBatchEntry>();
   const batches = new Map<string, Array<{ row: R; body: Record<string, unknown> }>>();
   const translationBatches = new Map<string, Array<{ row: R; body: Record<string, unknown> }>>();
+  const pageBatches = new Map<string, Array<{ row: R; body: Record<string, unknown> }>>();
+  const extensionRows = new Map<string, Array<{ row: R; body: Record<string, unknown> }>>();
+  const batchesOf: Readonly<Record<string, typeof batches>> = {
+    object: batches,
+    translation: translationBatches,
+    page: pageBatches,
+    object_extension: extensionRows,
+  };
   for (const row of rows) {
     const singular = pluralToSingular(String(row.type ?? ''));
-    if ((singular !== 'object' && singular !== 'translation') || !include(row)) continue;
+    const into = Object.prototype.hasOwnProperty.call(batchesOf, singular) ? batchesOf[singular] : undefined;
+    if (!into || !include(row)) continue;
     let body: unknown;
     try {
       body = typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata;
@@ -78,7 +131,6 @@ export function storedObjectRowsBatch<R extends StoredRowLike>(
     }
     if (body == null || typeof body !== 'object' || Array.isArray(body)) continue;
     const state = String(row.state ?? 'active');
-    const into = singular === 'object' ? batches : translationBatches;
     const batch = into.get(state) ?? [];
     batch.push({ row, body: body as Record<string, unknown> });
     into.set(state, batch);
@@ -116,6 +168,32 @@ export function storedObjectRowsBatch<R extends StoredRowLike>(
     });
     for (const i of moved) out.set(batch[i].row, { item: items[i], notices: notices[i] });
   }
+  for (const [state, batch] of pageBatches) {
+    // No object row of the state the door serves: no child can be read, and
+    // the one-row conversion leaves the same TODOs the batch would.
+    const declines = options.declinesObjectRow;
+    const objects = (batches.get(state) ?? [])
+      .filter((b) => !declines?.(String(b.row.name ?? b.body.name ?? '')))
+      .map((b) => b.body);
+    if (objects.length === 0) continue;
+    const objectExtensions = extensionRows.get(state)?.map((b) => b.body) ?? [];
+    const notices: ConversionNotice[][] = batch.map(() => []);
+    const todos: ConversionTodoNotice[][] = batch.map(() => []);
+    const converted = new Set<number>();
+    const items = applyConversionsToStoredItems('page', batch.map((b) => b.body), {
+      beside: { objects, objectExtensions },
+      onNotice: (notice, indexes) => {
+        for (const i of indexes) {
+          notices[i]?.push(notice);
+          if (notice.conversionId === PAGE_BATCH_CONVERSION) converted.add(i);
+        }
+      },
+      onTodo: (todo, i) => {
+        if (batchIds.has(todo.conversionId)) todos[i]?.push(todo);
+      },
+    });
+    for (const i of converted) out.set(batch[i].row, { item: items[i], notices: notices[i], todos: todos[i] });
+  }
   return out;
 }
 
@@ -131,7 +209,27 @@ export function servedFromStoredBatch<R extends StoredRowLike>(
 ): unknown {
   const entry = batch.get(row);
   if (!entry) return undefined;
-  const translation = pluralToSingular(String(row.type ?? '')) === 'translation';
+  const singular = pluralToSingular(String(row.type ?? ''));
+  const translation = singular === 'translation';
+  if (singular === 'page') {
+    for (const n of entry.notices) {
+      console.warn(
+        `[Protocol] stored page/${String(row.name ?? '<unnamed>')} carries a pre-protocol shape; ${n.message} `
+        + (isDetailEntryNotice(n)
+          // The child's one-row delete itself: #42392.
+          ? `The row itself is unchanged, and the column is read off the stored object rows beside it: run `
+            + `"os migrate meta --stored --apply" to persist it. A Studio edit reads the page alone, without the `
+            + `object rows, so it cannot name the column for you. Run the whole pass, pages included (no --type), `
+            + `before any edit of the child object: the save door refuses a save of the child until then, and the `
+            + `pass's own object rewrite ("--type object" alone) drops the key the column is read from.`
+          // Any other notice of the row converts alone too: the one-row read's remedy (`convertStoredItem`).
+          : `The row itself is unchanged — re-save it (Studio edit → save, or run `
+            + `"os migrate meta --stored --apply") to persist the canonical shape.`),
+      );
+    }
+    // The served page as the one-row read serves it (`convertStoredItem`).
+    return withDeclaredPageTypeDefault(singular, entry.item);
+  }
   for (const n of entry.notices) {
     console.warn(
       translation
@@ -141,9 +239,10 @@ export function servedFromStoredBatch<R extends StoredRowLike>(
           + `a save reads it alone, without the object rows, so it drops the string instead of moving it.`
         : `[Protocol] stored object/${String(row.name ?? '<unnamed>')} carries a pre-protocol shape; `
           + `${n.message} The row itself is unchanged, and this move spans two rows (the child that gives the value `
-          + `and the parent that receives it): run "os migrate meta --stored --apply" to persist it on both. Do not `
-          + `re-save either row in Studio first: Studio reads one row at a time, so a save of the child drops the `
-          + `value before the parent holds it, and a save of the parent does not carry it.`,
+          + `and the parent that receives it): run "os migrate meta --stored --apply" over every type (no --type) `
+          + `to persist it on both. Do not edit either row in Studio first: Studio reads one row at a time, so the `
+          + `save door refuses a save of the child until the pass has run, and a save of the parent does not carry `
+          + `the value.`,
     );
   }
   return entry.item;
@@ -152,8 +251,9 @@ export function servedFromStoredBatch<R extends StoredRowLike>(
 /**
  * The stored pass's conversion of a row: the batch's item and notices where
  * the batch answers the row, the row's TODOs as its one-row conversion lists
- * them (the batch moves a key and adds no TODO); the one-row conversion as is
- * otherwise.
+ * them (a move adds no TODO), except that a page row's TODOs of the batch
+ * entries are the batch's (#41948: an entry it converted is no longer one);
+ * the one-row conversion as is otherwise.
  */
 export function withStoredBatch<R extends StoredRowLike>(
   batch: ReadonlyMap<R, StoredObjectBatchEntry>,
@@ -161,5 +261,101 @@ export function withStoredBatch<R extends StoredRowLike>(
   alone: { item: unknown; notices: ConversionNotice[]; todos: ConversionTodoNotice[] },
 ): { item: unknown; notices: ConversionNotice[]; todos: ConversionTodoNotice[] } {
   const entry = batch.get(row);
-  return entry ? { item: entry.item, notices: [...entry.notices], todos: alone.todos } : alone;
+  if (!entry) return alone;
+  const batchIds = new Set(storedBatchConversionIds());
+  const todos = entry.todos === undefined
+    ? alone.todos
+    : [...alone.todos.filter((t) => !batchIds.has(t.conversionId)), ...entry.todos];
+  return { item: entry.item, notices: [...entry.notices], todos };
+}
+
+/** A field type whose value names another object: the kind a batch entry moves keys off. */
+const RELATIONSHIP_TYPES: ReadonlySet<unknown> = new Set(['lookup', 'master_detail']);
+
+/** A one-row notice about a key of a field of the row itself: `objects[0].fields.FIELD.KEY`. */
+const OWN_FIELD_KEY = /^objects\[0\]\.fields\.([^.]+)\.([^.]+)$/;
+
+/**
+ * The keys of a stored object row that only the stored pass can place, as
+ * `fields.FIELD.KEY` paths; empty when there are none (#42392).
+ *
+ * A batch entry ({@link storedBatchConversionIds}) moves a key off a child's
+ * relationship field onto ANOTHER row (the parent's placing field group, the
+ * parent's related-list title), and a stored master-detail page reads the
+ * child FK's `inlineAmountField` for the column it summed. A read of the row
+ * alone (`convertStoredItem`, the `/meta` item read Studio's object editor
+ * saves from) has no other row, so the same entries delete those keys. A save
+ * built from that read stores the row without them, and the pass that runs
+ * after it has nothing left to move: the parent's group loses the grid and its
+ * total, and a page beside the child is converted to sum another column.
+ *
+ * Read off the one-row seam itself, so the list follows the entries: each
+ * notice of a batch entry that {@link batchPassKeyOfNotice} keeps.
+ */
+export function storedKeysAwaitingBatchPass(body: unknown): string[] {
+  if (body == null || typeof body !== 'object' || Array.isArray(body)) return [];
+  const out: string[] = [];
+  applyConversionsToStoredItem('object', body, {
+    onNotice: (notice) => {
+      const path = batchPassKeyOfNotice(body, notice);
+      if (path !== undefined && !out.includes(path)) out.push(path);
+    },
+  });
+  return out;
+}
+
+/**
+ * The `fields.FIELD.KEY` path of a one-row conversion notice of a stored
+ * object row `body` that deletes a key only the stored pass can place, else
+ * `undefined` (#42392). The one filter behind both the save door's refusal
+ * ({@link storedKeysAwaitingBatchPass}) and the one-row read's remedy
+ * (`convertStoredItem`), so the warning names the refusal exactly where the
+ * door makes it.
+ *
+ * Kept: a notice of a batch entry ({@link storedBatchConversionIds}) about a
+ * key of a `lookup` / `master_detail` field of the row itself whose
+ * `reference` names another object. Left out, because a re-save of the read
+ * loses nothing the pass would place: a key on a field that is not a
+ * relationship (the pass deletes it too: it never acted), and a field whose
+ * `reference` is the row itself (the one-row read holds the parent then and
+ * converts it as the batch does). Any row that is not an object row answers
+ * nothing: its notice paths are not `objects[0].…`.
+ */
+export function batchPassKeyOfNotice(body: unknown, notice: ConversionNotice): string | undefined {
+  if (!storedBatchConversionIds().includes(notice.conversionId)) return undefined;
+  if (body == null || typeof body !== 'object' || Array.isArray(body)) return undefined;
+  const own = body as { name?: unknown; fields?: unknown };
+  const fields = own.fields;
+  if (fields == null || typeof fields !== 'object' || Array.isArray(fields)) return undefined;
+  const match = OWN_FIELD_KEY.exec(notice.path);
+  if (!match) return undefined;
+  const def = (fields as Record<string, unknown>)[match[1]] as { type?: unknown; reference?: unknown } | undefined;
+  if (!def || !RELATIONSHIP_TYPES.has(def.type) || typeof def.reference !== 'string') return undefined;
+  if (def.reference === own.name) return undefined;
+  return `fields.${match[1]}.${match[2]}`;
+}
+
+/**
+ * The save door's refusal of a write over a stored object row that still
+ * carries {@link storedKeysAwaitingBatchPass} (#42392): `RESOURCE_CONFLICT`,
+ * 409, a refusal from the stored state rather than from the body, which is
+ * canonical. It names the keys and the one remedy, the whole stored pass; the
+ * same save then succeeds.
+ */
+export function storedBatchPassPendingRefusal(
+  name: string,
+  state: 'active' | 'draft',
+  paths: readonly string[],
+): Error & { code: string; status: number; details: { paths: readonly string[]; state: string } } {
+  const err = new Error(
+    `object/${name} cannot be saved yet: its stored ${state} row still carries ${paths.join(', ')}, which the `
+    + `stored-metadata pass places on the parent object (its placing field group or its related list) and `
+    + `which a stored master-detail page reads its summed column from. A save writes this row alone, so it `
+    + `would drop them before they are placed, and the pass would find nothing to move. Run `
+    + `"os migrate meta --stored --apply" over every type (no --type) first, then save again.`,
+  ) as Error & { code: string; status: number; details: { paths: readonly string[]; state: string } };
+  err.code = 'RESOURCE_CONFLICT';
+  err.status = 409;
+  err.details = { paths: [...paths], state };
+  return err;
 }

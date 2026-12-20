@@ -679,6 +679,30 @@ describe('[#42291] GET /meta/object/:name on an unscoped kernel: the dispatcher 
         expect(viaDispatcher.lock).toEqual(viaRest.lock);
     });
 
+    it('[#42369] a THROWN metadata store outage is the same 503 on both transports — never the registry\'s 200', async () => {
+        const { engine, protocol } = await bootStack();
+        // The store could not be read: what `metadataStoreUnavailableError` throws.
+        const outage = () => Object.assign(
+            new Error('The metadata store could not be read, so whether this item exists is unknown.'),
+            { code: 'SERVICE_UNAVAILABLE', status: 503 },
+        );
+        const getMetaItem = vi.fn(async () => { throw outage(); });
+        (protocol as unknown as { getMetaItem: unknown }).getMetaItem = getMetaItem;
+        // The registry DOES hold the object, so a fall-through would answer 200 with its bare schema.
+        expect(engine.registry.getObject(OBJECT.name)).toBeTruthy();
+
+        const dispatched = await bootDispatcher({ protocol, objectql: engine }, LOCALIZED).call('GET', `/object/${OBJECT.name}`);
+        const reference = await restRead(protocol);
+
+        expect(getMetaItem).toHaveBeenCalledTimes(2);
+        expect(reference.status, JSON.stringify(reference.body)).toBe(503);
+        expect(dispatched.status, JSON.stringify(dispatched.body)).toBe(reference.status);
+        const codeOf = (body: any) => (typeof body?.error === 'object' ? body.error.code : body?.code);
+        expect(codeOf(dispatched.body)).toBe('SERVICE_UNAVAILABLE');
+        expect(codeOf(dispatched.body)).toBe(codeOf(reference.body));
+        expect(JSON.stringify(dispatched.body)).not.toContain('Invoice');
+    });
+
     it('CONTROL — a host whose protocol has no `getMetaItem` is still served the registry\'s object, wrapped and unadvised', async () => {
         const { engine, advise } = await bootStack();
         const answer = await bootDispatcher({ protocol: {}, objectql: engine }, LOCALIZED).call('GET', `/object/${OBJECT.name}`);

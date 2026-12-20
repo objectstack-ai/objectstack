@@ -69,6 +69,20 @@ import { createDispatcherPlugin } from './dispatcher-plugin.js';
 // Paid at collection, not inside the boot's clock: the app plugin's reach loads it lazily.
 import '@objectstack/metadata';
 
+// [#42430] These counts are goldens of the session read with plugin-auth's
+// in-process session read cache OFF (`OS_AUTH_SESSION_READ_CACHE_TTL_MS=0`,
+// its uncached path), so they keep measuring every store read a request
+// issues. The cache's own counts are pinned in plugin-auth
+// (`auth-prelude-query-count.pin.test.ts`, `session-read-cache.real-engine.test.ts`).
+const savedSessionReadCacheTtl = process.env.OS_AUTH_SESSION_READ_CACHE_TTL_MS;
+beforeAll(() => {
+  process.env.OS_AUTH_SESSION_READ_CACHE_TTL_MS = '0';
+});
+afterAll(() => {
+  if (savedSessionReadCacheTtl === undefined) delete process.env.OS_AUTH_SESSION_READ_CACHE_TTL_MS;
+  else process.env.OS_AUTH_SESSION_READ_CACHE_TTL_MS = savedSessionReadCacheTtl;
+});
+
 const BOOT_TIMEOUT = 180_000;
 const ORIGIN = 'http://localhost:3000';
 const API = '/api/v1';
