@@ -962,12 +962,17 @@ export const PageRenderer: React.FC<{
         ? 'max-w-180'
         : getPageMaxWidth(pageType);
 
-  // Who renders the page's single `<h1>` (objectui#3434). Record pages always
-  // delegate to `page:header`; every other page type delegates too as soon as
-  // the author put a titled `page:header` in a region.
+  // Who renders the page's single `<h1>` (objectui#3434). Record pages built
+  // from regions always delegate to `page:header`; every other page type
+  // delegates too as soon as the author put a titled `page:header` in a region.
+  // A source page (`kind: 'html'` / `'react'`) has no regions to hold that
+  // header, so the frame draws its title whatever its type (ADR-0167 D3, "A
+  // source page"): a record or untyped one included, which otherwise had no
+  // `h1` wherever no host draws the title, as on a phone (objectstack#41710).
+  const sourcePage = schema.kind === 'html' || schema.kind === 'react';
   const headerOwnsTitle = React.useMemo(
-    () => pageType === 'record' || pageHeaderOwnsTitle(schema),
-    [schema, pageType],
+    () => (pageType === 'record' && !sourcePage) || pageHeaderOwnsTitle(schema),
+    [schema, pageType, sourcePage],
   );
   const showPageTitle = !!pageTitle && !headerOwnsTitle && !hostOwnsTitle;
   // The description is the page's own prose, not a duplicate of the header's
