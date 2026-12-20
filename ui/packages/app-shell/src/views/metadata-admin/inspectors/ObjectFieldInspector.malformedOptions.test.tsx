@@ -66,6 +66,9 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 // Paid at collection, not inside a case's clocked window (check:test-source-alias).
 import '@objectstack/formula';
 import '@objectstack/lint';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import { SelectOptionSchema, FieldSchema } from '@objectstack/spec/data';
 

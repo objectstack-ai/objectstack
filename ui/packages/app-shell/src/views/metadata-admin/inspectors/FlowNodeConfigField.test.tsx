@@ -17,6 +17,10 @@ import { render, screen, cleanup } from '@testing-library/react';
 import { FlowNodeConfigField } from './FlowNodeConfigField';
 import { fieldsForNodeType, type FlowConfigField } from './flow-node-config';
 import type { ScopeGroup } from './useFlowScope';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 afterEach(cleanup);
 

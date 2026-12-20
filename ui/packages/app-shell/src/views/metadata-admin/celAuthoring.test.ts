@@ -12,6 +12,8 @@ import {
 import { tFormat } from './i18n';
 import { isSupportedRlsExpression } from '@objectstack/formula';
 import { validateRlsPredicateEnforceability } from '@objectstack/lint';
+import '@object-ui/core';
+import '@objectstack/formula/formula-return';
 
 const HINT = { objectName: 'account', fields: ['organization_id', 'owner_id', 'status', 'amount'] };
 

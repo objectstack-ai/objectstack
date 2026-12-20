@@ -17,6 +17,7 @@
 import { describe, it, expect } from 'vitest';
 import { expressionRefsAfterNodeRename, missingNodePositions } from './flow-node-refs';
 import { flowExpressionProblems } from './flow-expr-problems';
+import '@objectstack/formula/eval-permissions';
 
 type Rec = Record<string, unknown>;
 

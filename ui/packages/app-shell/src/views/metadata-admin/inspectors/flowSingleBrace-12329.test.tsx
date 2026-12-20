@@ -28,6 +28,10 @@ import userEvent from '@testing-library/user-event';
 import { FlowNodeConfigField } from './FlowNodeConfigField';
 import { FLOW_NODE_CONFIG_TYPES, fieldsForNodeType, localizeFlowFields, type FlowConfigField } from './flow-node-config';
 import type { ScopeGroup } from './useFlowScope';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 afterEach(cleanup);
 
