@@ -1,0 +1,32 @@
+{
+  "number": 42386,
+  "kind": "issue",
+  "title": "Setup access English copy: permission-set delete confirm runs sentences together; restore dialog says \"1 permission sets\" / \"1 people\"",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-20T12:07:00Z",
+  "updated_at": "2026-12-20T12:14:00Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42386",
+  "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\nFiling gate: ① product defect, code reading · Source: fleet (out-of-scope findings of PR #42385 for #42353, report 7886367375) · Parent: #41276\nDedupe: searched open issues for `permission set delete confirm join`, `1 permission sets`, `restore.dropAdded`: no card.\nIf-never-done: shipped-text — in an English Console, Setup's permission-set delete confirmation reads \"at once.This cannot be undone.\", and the position restore dialog says \"1 permission sets\" and \"1 people\".\n\n## Reach\nreach: code reading at origin/main 1acd0445d61.\n- `ui/packages/app-shell/src/views/setup/permission-sets/PermissionSetPage.tsx:725` joins the delete confirmation's sentences with `.join('')`, the same defect #42353 fixes for the restore dialog (PR #42385 exports `joinSentences` from `PositionPage.tsx`: reuse it).\n- `ui/packages/app-shell/src/views/setup/positions/positionsCopy.ts:237-239` (`restore.dropAdded`, `restore.bringBack`) and `page.people` (`'{n} people'`) take no singular form, so a count of 1 reads \"1 permission sets\" / \"1 people\"; the restore `{who}` text reads \"for Holders of this position\" with a capital H mid-sentence.\n\n## Fix\nSeparate the permission-set delete confirmation's sentences per locale (en with a space, zh-CN as today), and give the en counts a singular form and the `{who}` phrase its sentence case. Pins for both locales.\n\nBlocked-by: #41802\n\nSerial: both files are held by os-elon-musk's in-flight #41802 (claim 7878733642).\n\n## Done when\nIn en, the delete confirmation separates its sentences, and a count of 1 reads in the singular; zh-CN reads as today."
+}

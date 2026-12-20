@@ -1,0 +1,37 @@
+{
+  "number": 42351,
+  "kind": "pull_request",
+  "title": "fix(settings): a blank string on a value-domain key is refused at save, null stays the clear",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T08:21:23Z",
+  "updated_at": "2026-12-20T09:13:54Z",
+  "closed_at": "2026-12-20T09:13:52Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T09:13:52Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42351",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #41945\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在设置页的本地化与公司设置里,给时区、默认国家、默认货币这类按标准取值的项保存空字符串时,以前会成功并显示为生效值,现在会被拒绝并提示应填的格式;清空仍然有效。\n- 这是数据区的设置一致性问题:设置页显示的生效值与系统实际使用的值曾经不一致,替管理员消除这一误导。\n- 出错时只会多拒绝一种本就无效的保存,已存的值不受影响,可以直接撤回本改动。\n- 无\n\n## What changes\n\n`validatePatch` in `service-settings` now judges a blank string (empty or whitespace-only) against a key's declared `valueDomain`, instead of skipping it as \"no value\". Such a value is no member of any declared standard, so `PUT /api/settings/:namespace` answers `400 SETTINGS_VALIDATION` with one `value_domain` field error (`constraint.valueDomain`), the same answer a non-member gets, and stores nothing. `null` (or an absent key) stays the clear.\n\nBefore: `PUT /api/settings/localization {\"timezone\": \"\"}` answered 200 and stored `\"\"` as the effective tenant value, while the localization context on every request read the blank zone as unset and served `UTC` (`coerceTimeZone` in `resolve-authz-context.ts`). The settings read and the runtime disagreed.\n\nKeys affected: every specifier that declares `valueDomain`: `localization.timezone`, `localization.default_country`, `localization.currency`, `company.country`. Every other family (pattern, options, bounds, format) still leaves a blank string alone. The ruling covers value-domain keys only, and this PR does not widen it.\n\nThe family-list docblock on `validatePatch` now states the blank-string arm for `valueDomain`.\n\n## Premise measured before coding (no first-party writer sends `\"\"` to clear)\n\nMeasured on origin/main 44b44808:\n\n- Console Settings page: a value-domain `select` renders `DomainCombobox`, whose `committedValue` maps an emptied box to `null` through `textOrUnset` (`ui/apps/console/src/pages/settings/SettingsField.tsx` ~L91 and ~L467). The per-field reset and the clear-beneath-env-pin both send `null` (`SettingsField.tsx` ~L777, `SettingsView.tsx` ~L806).\n- First-run checklist: skips a key whose draft is `''` (`FirstRunChecklist.tsx` ~L268, `if (draft === '') continue;`).\n- Server writers: the only in-repo `settings.set` on a value-domain key is `plugin-auth`'s `organization-default-currency.ts` L87, which writes a derived non-empty ISO 4217 code. No other `setMany` caller exists outside the service and its routes.\n- CLI: `one-shot-settings.ts` writes no settings value. No CLI command writes localization.\n- Seeds / fixtures: zero hits for a blank `timezone` / `default_country` / `currency` / `country` in `packages`, `examples`, `apps`. hotcrm (b66e073) writes only `locale` through this route.\n\n## Tests\n\nMeasured at `9ca99478`.\n\n<details><summary>service-settings: test + typecheck</summary>\n\n```\npnpm --filter @objectstack/service-settings test && pnpm --filter @objectstack/service-settings typecheck\n Test Files  91 passed (91)\n      Tests  1741 passed (1741)\nos-verify-lock: VERDICT command-exit 0\n```\n\nThe package `tsconfig.json` compiles `src/settings-routes.test.ts` (`tsc --listFiles` count 1).\n</details>\n\n<details><summary>New pins (settings-routes.test.ts, new top-level describe)</summary>\n\n- `PUT {timezone: \"\"}`, `{timezone: \"   \"}`, `{default_country: \"\"}`, `{currency: \"\"}`: each answers 400, envelope `SETTINGS_VALIDATION`, one field error with `code: 'value_domain'` and `constraint.valueDomain`. A follow-up `GET` still reads the previously saved value, not the default.\n- `PUT {timezone: null}` still clears: 200, `source: 'default'`, value `UTC`, on the answer and on a re-read.\n- Env door: a blank `OS_LOCALIZATION_TIMEZONE` is not in force and does not pin the key (`source: 'default'`, `locked: false`). This was already the case before this PR and is pinned here.\n</details>\n\n<details><summary>Ablation (fix committed first; mutation via ablation-replace.mjs)</summary>\n\nAnchor `if (domain && (!empty || blank)) {` replaced with `if (domain && !empty) {` (the pre-fix gate). Anchor x1 -> x0, blob 9522970c -> 555fff97:\n\n```\nTests  4 failed | 39 passed (43)\n  × PUT {timezone: \"\"} ...   × PUT {timezone: \"   \"} ...\n  × PUT {default_country: \"\"} ...   × PUT {currency: \"\"} ...\n```\n\nThe null-clear and env-door controls stay green, as expected. Restore: blob == HEAD (9522970c), `git diff HEAD` empty.\n</details>\n\n<details><summary>Derived gate families (dispatch-gates --commands, local)</summary>\n\n73 derived. 69 exit 0, including `check:nul-bytes`, `check:doc-authoring`, `check:issue-citations`, `check:adr-0087-registration`, `check:changeset-no-major`, `check:empty-changeset`, `check:type-check-coverage` and `check:settings-bind-window`. 4 NOT MEASURED locally, all left to CI:\n- `check-plugin-teardown-shape --self-test`: exit 3, its pinned fixture is unreachable from this shallow clone.\n- `check:dual-build-cjs-loads`: exit 3, PREREQUISITE NOT MET (needs the full `dist/` set).\n- `check:query-options-erasure` and `check:type-check-debt`: killed by my local timeout (exit 124) before either printed a verdict.\n`dispatch-gates --ran`: 73 accounted, 69 run, 4 NOT-MEASURED.\n</details>\n\n## Acceptance notes\n\n- The env door's family differs for `default_country`. A blank `OS_LOCALIZATION_DEFAULT_COUNTRY` is refused there by the declared `pattern`, because the env door judges pattern before domain on every value. The save door now answers `value_domain`, as the ruling specifies, because its pattern arm still skips blank strings. Both doors refuse the value. Only the reported family differs, and only for a key that declares both `pattern` and `valueDomain`.\n- The Console's `DomainCombobox` maps only an exactly empty box to `null`. Whitespace typed into it is sent verbatim, and now gets the `value_domain` field error in the field's error slot. That is not a clear path, so it is noted here and not filed.\n- Not widened: a blank string still passes on a non-required key that declares only `options`, `pattern`, bounds or a type format, as it did before. The ruling is scoped to value-domain keys.\n\n## Verification\n\nRead first, by risk: `settings-service.ts`, the domain arm in `validatePatch` (the `blank` gate); then the new describe at the end of `settings-routes.test.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/service-settings exec vitest run --maxWorkers=2 src/settings-routes.test.ts` shows 43 passed, the six new cases included.\n"
+}

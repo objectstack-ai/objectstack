@@ -1,0 +1,37 @@
+{
+  "number": 42377,
+  "kind": "pull_request",
+  "title": "perf(plugin-security): look up anchor and baseline permission-set names at kernel:ready",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T10:25:47Z",
+  "updated_at": "2026-12-20T11:27:33Z",
+  "closed_at": "2026-12-20T11:27:31Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T11:27:31Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42377",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nPart of #39764\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 服务启动后第一个登录用户的写入，不再在权限检查中途去磁盘查找内置岗位和基础权限集的文件，首个请求更快；谁拿到哪些权限不变，用户无感。\n- 属于数据域每周清扫卡，收掉一张首个请求变慢的内部性能卡。\n- 出错只会是启动时多查一次、首个请求照旧慢，不会改授权结果，可直接撤回。\n- 无\n\n## What changes\n\nRow this PR takes from the sweep card: **#39224** (the first authenticated write after boot reads permission-set files from disk on the request path).\n\n- `packages/plugins/plugin-security/src/security-plugin-permission-sets.ts`: new `warmPermissionSetLookups(catalogLoader, baselinePermissionSets, logger)`. It asks the plugin's catalog loader, once, about the names every human request's resolution asks it about whatever the caller holds: `everyone`, the built-in position names (`platform_admin`, `org_owner`, `org_admin`, `org_member`, `org_external`, which the namesake report looks up), and the baseline set names (the composed `baselinePermissionSets` plus `external_default`). The answers are dropped; nothing is granted or warned. A catalog that cannot be read is said at `debug` and the first request reads it as before.\n- `packages/plugins/plugin-security/src/security-plugin.ts`: one `kernel:ready` hook in `start()`, right after the catalog loader is built, calling it with `dbLoaderForContext(undefined)` (so only over a bound catalog), plus the import.\n\nWhy this is enough: `FilesystemLoader` already remembers a probe's answer per `(type, name)`, a file or none, but only after its first probe, which waits on one `fs.access` per resolvable extension. Asked at `kernel:ready`, those first probes happen at boot; the first request is answered from the loader's memory. Nothing new is recorded: every cache this fills is the loader's own, retired by its own rules, exactly as when the first request fills it, and by `kernel:ready` every source has registered (AGENTS.md, startup registry reads). The catalog reader keeps no verdict cache of its own.\n\nNot covered, by design: a position name a stack declares itself is not known at boot and is still probed by the first request that holds it.\n\nChangeset: `.changeset/39224-permission-set-boot-lookup.md` (patch, `@objectstack/plugin-security`).\n\nRead first (by risk):\n1. `security-plugin.ts`, the new `kernel:ready` line after the catalog loader (`catalogSetLoader`) is assigned.\n2. `security-plugin-permission-sets.ts`, `warmPermissionSetLookups`.\n\n## Tests\n\nRun at head `96d58404`.\n\n- New `permission-set-boot-warm-39224.test.ts` on the real stack (`ObjectQL`, `SqlDriver` on better-sqlite3 `:memory:`, `SecurityPlugin` and the catalog it binds), with a metadata service that remembers what it answered per `(type, name)` the way `FilesystemLoader` does and counts each first ask as a probe. Cell 1: run the plugin's `kernel:ready` handlers, then the first authenticated insert probes none of the covered names (`[]`). Cell 2 (control): skip `kernel:ready`; the first insert probes `permission:org_member` among others, so the counter sees the probes.\n- Ablation: with the hook line disabled on disk, cell 1 goes red: `expected [ 'permission:everyone', …(1) ] to deeply equal []`; restored, 2/2 pass.\n\n<details><summary>Package runs</summary>\n\n- `pnpm --filter @objectstack/plugin-security test && pnpm --filter @objectstack/plugin-security typecheck`: Test Files 332 passed (332), Tests 9378 passed, 52 skipped; typecheck exit 0 (os-verify-lock VERDICT command-exit 0).\n- Dependency closure build `turbo build --filter=@objectstack/plugin-security^...`: 20/20 tasks, VERDICT command-exit 0.\n\n</details>\n\n<details><summary>Derived gate families</summary>\n\n`dispatch-gates.mjs --ran` at head `96d58404`: 79 derived families accounted for, 76 run with exit 0, 3 NOT MEASURED, each exit 3 (prerequisite not met in this container), left to CI: `check-plugin-teardown-shape.mjs --self-test` (the shallow clone cannot reach its pinned fixture commit), `check:dual-build-cjs-loads` (no `dist/` for the packages outside this closure) and `check:i18n` (the workspace CLI is not built). `check-platform-checklist --changed-from origin/main`: OK, 4 anchors judged, 0 lost.\n\n</details>\n\n## Acceptance notes\n\n- The card's acceptance asks for \"a test that counts loader I/O on the first request\". This package does not depend on `@objectstack/metadata`, so the test counts first asks at the metadata-service seam the catalog reads through, with a stand-in that remembers answers as `FilesystemLoader` does, instead of counting `fs.access` calls on a real `FilesystemLoader`.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-security exec vitest run --maxWorkers=2 src/permission-set-boot-warm-39224.test.ts`; expect 2 passed.\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHCDCh9MXCy9KrpiVQ9 -->\n"
+}

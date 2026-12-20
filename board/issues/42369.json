@@ -1,0 +1,31 @@
+{
+  "number": 42369,
+  "kind": "issue",
+  "title": "Metadata store outage: dispatcher object read answers 200 from the registry where REST answers 503",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-20T09:22:05Z",
+  "updated_at": "2026-12-20T10:20:31Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42369",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH7cpcAfHbmn3MmzZaN\n\nSource: fleet · found while building the #42291 parity rig (PR #42364, Acceptance notes)\nIf-never-done: wrong-data — during a metadata-store outage one transport serves a schema the other says it could not read\n\n## What\n`GET /meta/object/NAME` answers differently on the two transports when the metadata store is unreadable:\n\n- `RestServer`'s plain read answers `503 SERVICE_UNAVAILABLE` (#5532; pinned in `packages/rest/src/meta-item-absent-404.test.ts`, \"an unreadable metadata STORE is still a 503, never this 404\").\n- The dispatcher (`packages/runtime/src/domains/meta.ts`, `handleMetadataRequest`, object branch, `readFromProtocol`) catches every `getMetaItem` throw except a named member and `OBJECT_PACKAGE_DISABLED`, returns `undefined`, and falls through to the engine registry, which answers `200` with the registry's bare schema.\n\nBefore #42291 this was reachable only on scoped kernels (protocol first). PR #42364 (route D) makes the protocol answer first on every kernel, so it is now reachable on unscoped kernels too. The fall-through itself predates #42364 and is unchanged by it.\n\nReading to settle in the fix: the #5563 comment in the same function treats \"registry fallback after an item-less outage answer\" as wanted for a store that resolves rather than throws. Whether a THROWN outage should also fall back (and REST be aligned to it), or the dispatcher should answer the outage's own status like REST, is the fix's first question; the card states the divergence, not the side.\n\n## Done when\n- One answer for a thrown metadata-store outage on `GET /meta/object/NAME` across REST and the dispatcher, with the reason recorded beside the code.\n- A parity pin drives a throwing `getMetaItem` (code `SERVICE_UNAVAILABLE`, status 503) through both transports and asserts the same status.\n- About one small PR in `packages/runtime` (plus `packages/rest` only if REST is the side that moves).\n\nDedupe words: metadata store outage dispatcher registry fallback 503 200, readFromProtocol catch fall through, meta object read parity outage."
+}

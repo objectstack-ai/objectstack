@@ -1,0 +1,37 @@
+{
+  "number": 42388,
+  "kind": "pull_request",
+  "title": "fix(runtime): a refused first access adjustment installs no customer pair",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T12:23:01Z",
+  "updated_at": "2026-12-20T13:15:51Z",
+  "closed_at": "2026-12-20T13:15:49Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T13:15:49Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42388",
+  "body": "Fixes #42320\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：没有。设置页本来就会先确保配对包存在，所以页面上看不出区别；被拒的第一次岗位（或权限集）调整不再在环境里留下一个空的客户配对包。\n- 为什么做：服务器的「拒绝即不写」此前不完全成立，被拒的请求会留下空配对包。\n- 出错会怎样：最坏是本该通过的调整被提前拒绝；判断用的是保存时同一个闸门函数、同一份数据，被拒的回答与之前逐字相同。可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n- `packages/runtime/src/domains/position-adjustment.ts`: the Setup position adjustment door asks the row's own save gate (`positionExtensionItemRefusal`, `@objectstack/metadata-protocol`) **before** it ensures the app's paired `.custom` package. A difference the gate refuses answers the same `400 VALIDATION_ERROR` sentence as before (the save asked the very same function), and now nothing is installed. Asked after the `unchanged` short-circuit, so \"save again\" with an equal row is untouched; a restore (`row === null`) is not judged, as before.\n- `packages/runtime/src/domains/permission-set-adjustment.ts`: the same ordering was there (ensure the pair, then the write judged by `permissionExtensionItemRefusal`), so it gets the same judge-first step. Honest reading: on `main` no HTTP request reaches that gate's refusal after the door's own derivation (it already checks the entry shape, the set's owner, emptiness), so this side is a guard for parity and for any future gate rule, not a reproduced leak. Pinned by the existing permission-set door suites staying green.\n- `packages/runtime/src/route-ledger.ts`: the position door's note. Its premise moved: `domains/position-adjustment.test.ts` was re-added by #42371, so both tests the note names exist on `main`. What was still wrong was \"saved as a draft and published\", which #42371 changed to one active write; corrected, and the note now says the gate is asked before the pair is ensured. One note, no other ledger line touched.\n- `packages/metadata-protocol/src/protocol-position-adjustment-write.ts`: claimed, not changed. The fix lives at the door, where the pair is ensured.\n- `packages/runtime/src/position-extension-generic-doors.http.pin.test.ts` (outside the claim's file list): the HTTP pin. It goes into this existing real-server harness as a top-level `describe` rather than a new file, per AGENTS.md (ruling record 6583487846). It is placed first because it needs the app with no pair yet.\n- Changeset: `@objectstack/runtime` patch.\n\n## Why\n\nContract review of PR #42294 (note N3): a refused first adjustment left an empty customer pair package installed, so a refusal was not a no-write. Note N1: the route-ledger note.\n\n## Tests\n\nOver HTTP on a real server (ObjectKernel + Hono + REST + dispatcher, sqlite-wasm), new case in `position-extension-generic-doors.http.pin.test.ts`:\n- the app starts with no pair (`GET /packages/com.pin.posx.custom` → 404);\n- `PUT /security/positions/pin_rep/adjustment` adding a set the position already declares → 400; adding a set no package holds → 400; afterwards `GET /packages/…custom` is still 404, the registry has no pair, `sys_metadata` holds no `position_extension` row;\n- an accepted save → 200 `outcome: 'saved'`, the pair is installed and the row is stored; then restored.\n- Save again, delete (restore), the 409s and the generic-door refusals: the existing cases of the same file, unchanged and green.\n\nReadings at a955e610 (container, shared box):\n- `vitest run` of `position-extension-generic-doors.http.pin.test.ts`, `domains/position-adjustment.test.ts`, `domains/permission-set-adjustment.test.ts`, `permission-set-adjustment-door.http.pin.test.ts`, `permission-extension-generic-doors.http.pin.test.ts`: 5 files, 44/44 passed.\n- Ablation: `position-adjustment.ts` restored to `origin/main`, the new case fails at \"a refused adjustment leaves no pair behind: expected { manifest: … } to be null\" (1 failed, 13 passed); fix restored afterwards.\n- eslint on the four touched files: clean. `@objectstack/runtime` `tsc --noEmit`: clean. Its `check:test-typecheck` step reports 3 files this diff does not touch (`boolean-written-spelling-row-scope.test.ts`, `meta-object-publish-column-changes.test.ts`, `organization-ownership-boot-guard.turso-remote.kernel.test.ts`), likely partial local build state; left to CI.\n\n## Verification\n\nTwo-minute check: read the new top `describe` in `position-extension-generic-doors.http.pin.test.ts`, then the \"the row's own gate, before the pair is ensured\" block in `position-adjustment.ts`.\n\n## Acceptance notes\n\n- Permission-set door: parity only, not reproduced. It had the same ordering and takes the same judge-first step, but on `main` no HTTP request reaches `permissionExtensionItemRefusal` after the door's own derivation, so no leftover pair was observed there and no new HTTP pin covers that side.\n- `premise_still_valid`: N3 holds on `main` (the ablation reproduces the leftover pair over HTTP); N1 holds only in part (the named test exists again, the write description was stale).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DmCYCmKR17A4scboi5\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmCYCmKR17A4scboi5 -->\n"
+}

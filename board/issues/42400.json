@@ -1,0 +1,32 @@
+{
+  "number": 42400,
+  "kind": "issue",
+  "title": "Studio forms mark defaulted keys as required (served /meta/types schema lists .default() keys under required)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-20T12:58:43Z",
+  "updated_at": "2026-12-20T13:15:30Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42400",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmRs1djSg59eH4MHV8Z\n\nFiling gate: ① product defect with named sites (reach: Studio, object `showcase_project` › Related › Validations › open `spent_within_budget`, measured by the #42365 dev on a live `--fresh` showcase backend, screenshot `objectstack-seat-os-steve/card-42365/04-after-1440-script-rule-bottom.png`; L1 7887087051 on PR #42390 names this outlet) · Source: fleet\nSuggested-grade: priority:p2 · every Studio form drawn from a served schema tells authors to fill keys the parse already defaults.\n\nIf-never-done: Studio forms put a red required asterisk on keys that have a default (a validation rule's Events, Priority and Severity: `.default(['insert','update'])`, `.default(100)`, `.default('error')` in `ValidationRuleSchema`), so an author is told to fill fields they can leave alone, and an AI reading the same schema is told the same.\n\n## Where\n- `/api/v1/meta/types` serves the output-mode JSON Schema derivation (`toJsonSchemaSafe` in `packages/metadata-protocol/src/protocol-meta-type-schema.ts`, no `io: 'input'` on the first pass), which lists every `.default()` key under `required`.\n- `SchemaForm` (ui) draws the marker from `required`.\n- Measured on the validation rule only; the derivation is shared, so every served type with defaulted keys is expected to show it — measure one more type first.\n\n## Two routes (the dev measures; the seat picks, or it goes to the maintainer if the published answer changes)\n1. UI-only: `SchemaForm` draws no required marker on a property that carries `default`. No contract change.\n2. Served schema: serve the authoring (`io: 'input'`) derivation from `/meta/types`. This changes the published `/meta/types` answer, so the claim owes a `Clause-②` reading and the contract review it implies.\n\n## Done when\nA form drawn from a served schema shows no required marker on a key the schema defaults, pinned by a test (positive: a defaulted key unmarked; negative: a non-defaulted required key still marked).\n\n## For the dev\nDuplicate search: `repo:objectstack-ai/objectstack is:issue is:open required default asterisk` (only #42365 itself), `toJsonSchemaSafe` (0), `io input meta types required` (none on this defect).\n"
+}

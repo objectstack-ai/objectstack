@@ -1,0 +1,32 @@
+{
+  "number": 42407,
+  "kind": "issue",
+  "title": "Setup permission-set save: an agent-ceiling refusal shows the English error, not userMessage, and names the object by its base label in zh-CN",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-20T13:48:33Z",
+  "updated_at": "2026-12-20T14:14:04Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42407",
+  "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\nFiling gate: ① product defect, measured · Source: fleet (cloud#5973 retest at pin f8c96bfc, result comment 7887770398 on cloud#5973, relayed by repo:cloud@zhuangjianguo; shots `step2-c-after-save-zh-CN-desktop.png` and the request/response log `step2-flow-log.txt` in the project evidence folder `cloud-5973/`) · Parent: #41276\nDedupe: searched open issues for `userMessage permission set save`, `agent ceiling refusal zh label`: no card (#42189 is the gate itself, not its wording).\nIf-never-done: customer-visible — a zh-CN admin whose permission-set save is refused by the agent ceiling gate reads an English sentence in the save bar, and the zh sentence names the object by its English label (「Case的查看全部」 where the object reads 工单).\n\n## Reach\nreach: measured live (cloud#5973 retest), and by code reading at origin/main.\n- The refusal is `400 VALIDATION_FAILED` from the agent ceiling gate (#42166), carrying both `error` (English) and a zh-CN `userMessage`. The Setup permission-set editor's save bar (`ui/packages/app-shell/src/views/setup/permission-sets/PermissionSetPage.tsx:443`, `:730`; also `SetFormDialogs.tsx:129`) words it with `refusalSentence`, which reads only `error.message` (`ui/packages/app-shell/src/views/setup/positions/positionWrites.ts:233`), so the reader's `userMessage` is dropped.\n- The gate names the object by its base label (`packages/plugins/plugin-security/src/agent-held-permission-set-edit-gate.ts:260`, `schema.label`), not the label in the request's locale.\n- Observation, not part of the fix: with 查看全部 ticked the editor drops `readScope` from the body it sends; harmless while the save is refused.\n\n## Fix\n`refusalSentence` prefers the refusal's `userMessage` when the server sent one (both Setup access editors share it). The gate names each object by its label in the request's locale, falling back to the base label.\n\n## Done when\nOn a zh-CN Console, the refused save shows the zh sentence with the object's zh label (工单); en reads as today. Pins on both ends.\n\nBlocked-by: #42189\n\nSerial: `agent-held-permission-set-edit-gate.ts` is held by os-steve's in-flight #42189 (claim 7887183071).\n"
+}

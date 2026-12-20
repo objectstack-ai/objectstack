@@ -1,0 +1,37 @@
+{
+  "number": 42375,
+  "kind": "pull_request",
+  "title": "fix(service-package): a new sys_packages on MySQL compares text exactly, like every table the SQL driver creates (#41874)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T10:02:04Z",
+  "updated_at": "2026-12-20T11:04:50Z",
+  "closed_at": "2026-12-20T11:04:49Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T11:04:49Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42375",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nPart of #41874\nRuling-ref: 「放宽约 4 行(推荐)」 — maintainer, option tapped on the item-1 decision card, 2026-12-20T08:54Z, recorded on #41874 comment 7883776007: the `sql-driver.ts` facade ceiling row is re-baselined by the lines one delegating member needs, no headroom, in the PR that adds the member; under 「只提示,不提供命令」 (comment 7868849106) and 「从建表起就区分大小写」 (comment 7854025657)\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用 MySQL 或 MariaDB 的环境:新建的 `sys_packages` 表从创建起就按精确方式(区分大小写、不忽略尾部空格)比较文字,和 SQL 驱动建的其他表一致。\n- 这是「从建表起就区分大小写」的第 1 项收尾:以前新建的 `sys_packages` 一建好就会出现在 `os migrate plan` 的待转换列表里。\n- 碰到的是新装或新建库的 MySQL 环境;已有的 `sys_packages` 不动,仍由 `os migrate plan` 提示、由人自己转换。撤回本改动后新表回到旧排序规则。\n- 门面行数上限按裁决 7883776007 放宽 5 行(10071 → 10076,正好是这个委托成员占的行数)。\n\n## What changes\n\nRemainder item 1 of #41874 (seat claim 7882692478, Resume-from `main@c36375ad`); item 2 landed in #42348.\n\n- `SqlDriver.textCollationForNewTables()` (new public member, a one-statement delegation to `RotationFacet.textCollationForNewTables` in `sql-driver-rotation.ts`): answers the exact collation the driver names on a table it creates now (`utf8mb4_0900_bin` on MySQL 8.0.17+, `utf8mb4_nopad_bin` on MariaDB), `null` off the MySQL family or where it names none.\n- `service-package` `ensurePackageTable` reads it structurally (`defaultDriverTextCollation`) and creates `sys_packages` with that collation on `id`/`version` and as the table default. `null`, an absent member, or a throwing registry → the shipped DDL byte-for-byte. A refused collation read rejects before any DDL.\n- `scripts/facade-delegation-registry.json`: the `sql-driver.ts` ceiling row moves to `baseLines` 10071 at `eba7f83b73` (main when this branch was cut), `maxLines` 10076 = the file's new line count, `ruling` 7883776007.\n- `driver-turso`: one `REMOTE_FACE_ANSWERS` row (`textCollationForNewTables: 'inherited'`), forced by its `satisfies Record<keyof SqlDriver, …>` table, and its test.\n- Docs (`query-syntax.mdx`): the `sys_packages` sentences now say a new one takes the driver's collation.\n- The CLI integration test that pinned the old `sys_packages` behaviour now pins the new one and keeps a pre-release `sys_packages` (old DDL) reported and skipped.\n\nNot in this PR: item 3 (the `driver.zod.ts` docblock) stays behind #41042.\n\n## Tests\n\n<details><summary>Readings on main eba7f83b73 (private MySQL 8.0.46 via OS_TEST_MYSQL_URL)</summary>\n\n- Build `@objectstack/cli` and its dependencies: 72 tasks, exit 0.\n- Typecheck `driver-sql`, `service-package`, `driver-turso`: exit 0.\n- `driver-sql` `vitest run src/mysql-text-collation-drift.test.ts src/mysql-text-collation.test.ts`: 92 passed, 1 skipped (new live pin: `textCollationForNewTables` answers the exact name; SQLite answers `null`).\n- `service-package` `vitest run`: 166 passed (new `[#41874]` block: both names, null/absent member CONTROL, a non-MySQL driver never asks, a refused read rejects with zero DDL, a throwing registry → null).\n- `driver-turso` `vitest run`: 2706 passed, 36 skipped.\n- `cli` `vitest run --project integration src/utils/schema-migrate.text-collation-drift.integration.test.ts` (live MySQL): 3 passed.\n- `check-facade-delegation-only`: exit 0, `sql-driver.ts` 10076 / ceiling 10076.\n- Ablations (at the earlier build of this change, b403e0ff): `mysqlPackageCreateTable` forced to the shipped DDL → the CLI integration pin red.\n- overlap-check vs origin/main: clean.\n</details>\n\n## Acceptance notes\n\n- New public member on an exported class, so `Clause-②: yes (widening)`.\n- Outside the original claim surface, each forced by the member: `driver-turso/src/turso-driver.ts` and its test, `scripts/facade-delegation-registry.json` (the ruled ceiling move), the CLI integration test and the docs sentence.\n- An existing `sys_packages` is never converted (report-only, ruling 7868849106).\n\n## Verification\n\nTwo-minute check: `node scripts/check-facade-delegation-only.mjs` shows `sql-driver.ts: 10076 lines, ceiling 10076 (ruling 7883776007)`; then `pnpm --filter @objectstack/service-package exec vitest run src/package-table.test.ts`.\n\nRead first: `packages/services/service-package/src/package-table.ts` (`mysqlPackageCreateTable`, `defaultDriverTextCollation`).\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01MonzHAfMzxC75ciVdHQTCb)_\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHAfMzxC75ciVdHQTCb -->\n"
+}

@@ -1,0 +1,31 @@
+{
+  "number": 42405,
+  "kind": "issue",
+  "title": "文档写清各版本的 AI 能力，并把 MCP 作为社区版的 AI 方案讲出来",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "hotlong",
+    "id": 50353452,
+    "type": "User"
+  },
+  "labels": [
+    "area:ai",
+    "domain:docs",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-20T13:09:19Z",
+  "updated_at": "2026-12-20T13:22:21Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42405",
+  "body": "**维护者决定（2026-12-20）：** 开源社区版（ObjectOS Community）和商业版的 AI 区别是：开源版是「你的 AI 来连我们」（MCP），企业版和云付费是「AI 在产品里替你干活」。agent 在开源版可以定义、校验、打包，但不运行（ADR-0164 D4、ADR-0165 D3）。产品里的对应改动见 #42404（开源版 Studio 隐藏跑不了的 AI 界面，「连接 AI 助手」向导里加升级说明），文档和它用同一套说法。来源：objectstack-ai/cloud#5023 验收后的讨论。\n\n**现在的问题**\n文档不是没有，是过时和分散：\n- `content/docs/ai/agents.mdx` 第 34 行附近已有一张带 Edition 列的表，但还列着已删除的 `build` agent。\n- `content/docs/ai/index.mdx` 开头已经写了「开源框架是自带 AI」，`content/docs/ai/connect-mcp.mdx` 有近千行，但没有一处让用户一眼看清各版本差别。\n- `README.md` 第 195 行和第 309 行还写着「Build & Ask」。\n- agent 文档讲了 `trigger`，没说社区版不会触发。\n\n**要做**（都在 `content/docs`，扩充现有页面，不新开一套）\n1. 扩充 `agents.mdx` 的 Edition 表，删掉 `build` 那行，并清理 `agents.mdx`、`index.mdx` 里把 `build` 当作现役 agent 的描述（保留说明它已退役的地方）。列至少分四栏：社区版、企业版（自建）、云免费、云付费。行至少包括：\n   - 定义、校验、打包 agent：社区版可以（源码 `*.agent.ts` 或软件包；Studio 不显示，见 #42404）；企业版、云付费可以。\n   - 界面里的 AI 对话（`ask`）：企业版、云付费。\n   - agent 试运行：企业版、云付费。\n   - 记录触发的后台运行：企业版、云付费。\n   - MCP 数据工具：所有版本。\n   - skill 作为 MCP prompt 提供给外部 AI：所有版本。条件：skill 有 `instructions`、没设 `mcpPrompt: false`、该连接提供它绑定的全部工具。\n   - 云免费一栏各行写「见 ObjectOS 定价页」，套餐细节以定价页为准。\n2. 在 AI 目录下加一页短的入口「在社区版里使用 AI」，几段话加上表的链接，具体步骤链到 `connect-mcp.mdx`，不重复写。\n3. 这页加一节「MCP 做不到什么」：没有后台运行、没有记录触发、没有服务账号身份和审计里的 agent 运行记录。需要这些就要企业版或云付费。\n4. agent 文档讲 `trigger` 的段落注明社区版不会触发，链到表。\n5. 改掉 `README.md` 里的「Build & Ask」。\n6. 文档里不出现 `aiStudio` 这类许可证内部字段名。\n\n**完成标准**\n- 从 AI 文档首页一次点击能到对比表；「连接 AI 助手」向导里的升级说明可以链到这里。\n- 表里没有已删除的能力，云免费和云付费分开写。\n- 按文档入口页链过去的步骤，一台全新的社区版能被外部 MCP 客户端连上并查到数据。\n"
+}

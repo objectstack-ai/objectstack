@@ -1,0 +1,31 @@
+{
+  "number": 42404,
+  "kind": "issue",
+  "title": "没有 AI 服务的部署里，Studio 隐藏 agent、tool 记录和 skill",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "hotlong",
+    "id": 50353452,
+    "type": "User"
+  },
+  "labels": [
+    "area:ai",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-20T13:09:12Z",
+  "updated_at": "2026-12-20T13:22:18Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42404",
+  "body": "**维护者决定（2026-12-20）：** 开源社区版（ObjectOS Community）和商业版的 AI 区别是：开源版是「你的 AI 来连我们」（MCP），企业版和云付费是「AI 在产品里替你干活」（对话、agent 运行、后台触发、AI 服务账号和席位、AI 治理）。开源版跑不了的界面直接隐藏；agent 在开源版不运行的依据见 ADR-0164 D4、ADR-0165 D3。来源：objectstack-ai/cloud#5023 验收后的讨论。\n\n**现在的问题**\n- 对话入口已经按 agent 目录为空自动隐藏（`ui/packages/app-shell/src/hooks/useAiSurface.ts`），这部分没问题。\n- 但 Studio 里 agent 和 tool 记录的列表、表单在开源版和付费版一模一样。用户能把 agent 写完、发布，看不出它不会运行。\n- 测试面板（`engine.agentRun.notConfigured.*`）和后台运行面板（`engine.agentBackground.reason.notConfigured.*`）的提示都指不出路。\n- MCP 不读 tool 记录，所以 tool 记录在开源版同样没有用处。\n- skill 在开源版只通过 MCP 作为 prompt 提供给外部 AI（`packages/mcp/src/skill-prompts.ts`），这些 skill 来自源码和软件包，不需要在 Studio 里编辑。\n\n**要做**\n1. 部署没有 AI 服务时，Studio 不显示 agent、tool 记录和 skill：导航入口、列表、表单、测试面板、后台运行面板都不出现。直接访问对应地址时给一句「这个部署没有 AI 服务」，不报错。\n2. 后端不动：agent、tool、skill 元数据照常加载、校验、打包；带它们的软件包能装；`/meta` 写入口、MCP 草稿入口、源码定义（`*.agent.ts`、`*.skill.ts`）都不变。MCP 照常把 skill 作为 prompt 提供给外部 AI。\n3. 在现有的「连接 AI 助手」向导（`mcp:connect-agent`）里加一行升级说明，例如「需要 AI 员工自动处理记录、AI 服务账号和审计？了解 ObjectOS Cloud 和企业版」，用固定的公开链接。不新建页面。\n4. **判断信号必须是部署级的，并且对开源版和没带许可证的企业版给出同一个答案。**\n   - 不用 agent 目录：它按用户过滤，企业版里没有 AI 席位的用户也会拿到空目录。\n   - discovery 的 `services.ai` 现在也不够用：只要 AI 服务注册了就报 available，路由没挂也一样。2026-12-20 实测，没带许可证的企业版回的是 `enabled: true, status: available, handlerReady: true`，和带许可证的一样。\n   - 实现时二选一：(a) 让没挂路由的 AI 服务自报 `handlerReady: false`，再用 `isAiEnabled`（`ui/packages/react/src/hooks/useDiscovery.ts`）；(b) 复用 `agent-run-api.ts` 已有的 501 → `not_configured` 判定。\n   - 每次进入只探测一次。\n5. ADR-0164 D4 写的是「没有 AI 服务的版本上 agent 可以创建和发布，由测试面板告知不会运行」，在那一句后面加一条带日期的 Note 指向本卡。\n6. 新增的升级说明走翻译，中英都有；文案不出现 `aiStudio`、`not_configured` 这类内部名。\n\n**不做**\n- 不改运行行为，不在开源版加任何执行能力。\n- 不动 MCP 服务本身，外部 AI 通过 MCP 拿到的 skill prompt 不变。\n- 云免费套餐的拒绝文案另在 objectstack-ai/cloud#5927 处理。\n\n**完成标准**\n- 开源版 Studio 里看不到 agent、tool 记录和 skill 的入口。\n- 软件包里的 skill 在开源版照常通过 MCP `prompts/list` 列出。\n- 带 agent、skill 的软件包装到开源版不报错；通过 API 或 MCP 写入 agent、skill 的行为和改动前一致。\n- 「连接 AI 助手」向导里能看到升级说明。\n- 没带许可证的企业版上判断信号为「没有 AI 服务」（PR 里附 discovery 或 501 的实测输出），表现和开源版一致。\n- 带许可证的企业版和云付费环境，界面和现在一样。\n- 企业版里没有 AI 席位的普通用户，Studio 里的 agent、skill 入口不因此消失（由部署级信号决定，不由目录决定）。\n\n"
+}

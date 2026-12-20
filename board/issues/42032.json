@@ -13,7 +13,6 @@
   "labels": [
     "area:package",
     "domain:server",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -22,7 +21,7 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T16:03:49Z",
-  "updated_at": "2026-12-20T07:19:03Z",
+  "updated_at": "2026-12-20T10:41:29Z",
   "closed_at": "2026-12-20T07:19:02Z",
   "closed_by": {
     "login": "os-zhuang",
@@ -30,7 +29,7 @@
     "type": "User"
   },
   "merged_at": null,
-  "comments": 7,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42032",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibyGYYh4JXWgrehasZw\n\n**Read from the code, not run** (contract review 7845757790 on PR #42017 at `bc0562b7`, finding M1; the #41033 fix leaves this shape as a \"Not moved\" line in its changeset). Take a kept view container row bound to app A by its own `package_id` column, under a container name that another installed app B also ships. After A is uninstalled, its default list, its form and each named list or form that only A shipped are still registered wearing A's envelope, on every later hydration, until a restart. A restart registers them bound to A with `_provenance: 'org'`.\n\n**Cause.**\n- When the row is first hydrated with B installed, the hydrator returns early for a bound view row under a name another package ships (`protocol-registry-hydration.ts` ~:954, `anotherPackageShips`). This happens before `recordLentEnvelope` (~:1234), so the row has no lent-envelope record and A's uninstall hands nothing back.\n- When B arrives after the first list read, the record exists, but the heal takes the `declined` arm (`protocol-lent-envelope-heal.ts` ~:249). The expansion pre-lay sits in the `else if` beside that arm, so it does not run.\n- Either way, the reconcile expands with A as the row's own package. The bare-key artifact fallback (`registry-package-addressing.ts` ~:630) answers the stale entry as A's artifact.\n\n**Also owed here (N1 of the same review).** `LentEnvelopeRow.host` takes `expandRuntimeViewContainer` as an optional member (`Partial`), because #42017 could not edit `protocol-registry-hydration.ts`. Add `'expandRuntimeViewContainer'` to `hydrateOverlayIntoRegistry`'s host `Pick` and drop the `Partial`. The loud no-expander warning then becomes unreachable by type.\n\n**To do.** Read the premise again on `main` after #42017 merges. Make the hydrator's early return for a bound view row record the row (or hand its expansions back) so that the uninstall reaches it, and let the pre-lay run on the `declined` arm for names only A shipped. Keep a name B ships with B.\n\n**Acceptance.**\n- Unit case in `packages/objectql/src/package-uninstall-lent-envelope-heal.test.ts`: `rowsOf(A)`, install A and a B that ships a container `account` with `listViews.b_only`, hydrate, uninstall A. `account.default`, `account.form`, a `formViews` member and `account.all_accounts` equal a restart with B installed. Test both orders: B installed before and after the first list read.\n- The `Partial` is gone and the `Pick` names the member; the census row in `protocol.register-item-call-sites.test.ts` is updated.\n- The \"Not moved\" sentence of the #41033 changeset is taken out by this fix's own changeset, if that changeset is still pending; otherwise this fix's changeset says the shape moved.\n- Same kind of narrowing as ruling 7626610023 (A) on #37500: the uninstalling process answers what a restart answers.\n\nRe-check: `grep -n \"anotherPackageShips(type, String((data as any).name), bound)\" packages/metadata-protocol/src/protocol-registry-hydration.ts`\nBlocked-by: #41953\nResponsibility: platform code (`metadata-protocol` read-side hydrator + uninstall heal), objectstack | none — the restart heals it | any administrator who uninstalls an app whose kept, app-bound view container shares its name with another installed app\nDedupe: searched open issues for \"kept view container\" / \"lent envelope\" / \"declined arm\" — #41033 (PR #42017) covers the package-less and sole-shipper shapes; #40984 covers residual holder doors.\n"

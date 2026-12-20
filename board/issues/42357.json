@@ -1,0 +1,32 @@
+{
+  "number": 42357,
+  "kind": "issue",
+  "title": "Settings: a tenant value already stored as \"\" for a valueDomain key still reads as the effective value after the save door refuses \"\"",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-20T08:49:14Z",
+  "updated_at": "2026-12-20T10:19:30Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42357",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH9SucVhDcA1J5ZmhDv\n\nFiling gate: ① (product defect left by a fix, read off code) · Source: fleet (PR #42351 for #41945: L1 ACCEPT 7883646663, note left to the seat)\nType: Bug · area:data · Grade: p3 — Impeded × administrators of environments that saved \"\" before PR #42351: the settings read and the runtime still disagree for those rows until someone saves or clears the key again.\nIf-never-done: customer-visible — a localization key (timezone, default_country, currency, company.country) saved as \"\" before PR #42351 still reads as an effective tenant override (\"Overrides Default\" over an empty field) while the runtime uses the default.\nreach: read off code at PR #42351 head 9ca99478; not measured on a stored row.\nDedupe: `settings stored empty string`, `value_domain blank stored`, `settings read normalize empty` — no open card.\n\n## What\nPR #42351 makes `PUT` refuse \"\" for a key that declares a `valueDomain`; it does not touch rows already stored. Such a row keeps reading through the cascade as the effective value (source `tenant`), the mismatch #41945 describes.\n\n## Done when (first step names the route)\n- Measure whether any such row exists where it matters (hosted tenants), then pick one: a read-side rule that a stored blank for a valueDomain key reads as unset (same as the consumer's `coerceTimeZone`), or a one-time cleanup. A pin covers a pre-existing \"\" row reading as the default with source `default`.\n\nReader: oy-data zone (repo:objectstack@os-yushun), `packages/services/service-settings`."
+}

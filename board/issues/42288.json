@@ -2,8 +2,8 @@
   "number": 42288,
   "kind": "issue",
   "title": "deps: the daily OSV scan has been red on main since 2026-12-15 — tedious 18.6.2 (GHSA-2mw9-3rwf-qwcg, fixed in 20.4.1) and semver 6.3.1 / 7.5.4 / 7.8.5 (GHSA-rfgr-cjwv-66j6)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:fleet",
     "dependencies",
     "domain:devx",
-    "pm:dispatched",
     "priority:p1"
   ],
   "assignees": [
@@ -23,9 +22,13 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-20T03:17:10Z",
-  "updated_at": "2026-12-20T07:06:23Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T12:19:54Z",
+  "closed_at": "2026-12-20T09:52:34Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 6,
   "locked": false,

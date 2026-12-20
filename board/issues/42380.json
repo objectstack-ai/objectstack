@@ -1,0 +1,36 @@
+{
+  "number": 42380,
+  "kind": "pull_request",
+  "title": "fix(app-shell): a landing opened before the app's objects load is recorded in Recent",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T11:09:13Z",
+  "updated_at": "2026-12-20T11:58:09Z",
+  "closed_at": "2026-12-20T11:58:08Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T11:58:07Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42380",
+  "body": "Fixes #42331\n\nClause-②: no\nMetadata-protocol: none\nRuling-ref: 7883779961 (Elon, 2026-12-20T08:54Z, #42331 decision thread: 「A 本卡直接修复漏记(推荐)」)\n\n## 维护者速读\n\n- 用户能看到什么变化:控制台用户打开的第一个对象列表页(比如设置里的用户列表)现在会马上出现在侧栏「最近」里;之前要再点开另一页才会出现。\n- 为什么做:夜间在线测试因设置导航的「最近」分组缺失而变红,根因是产品漏记首次打开的页面,这次替所有控制台用户把这条漏记修好。\n- 出错会怎样:最坏是「最近」里少记或多记一条访问记录,不碰业务数据,可以直接撤回本改动。\n- 要你做什么:无\n\n## What changes\n\n`useTrackRouteAsRecent` recorded a visit only when the route changed. On an object route it returns early when the app's object list does not hold the route's object yet, and the effect never ran again when the list arrived. A person's landing page (Setup lands on `sys_user/view/all_users`) is routed before the app's objects load, so that visit never reached Recent until a second page was opened. That is the nightly red: the auditor desktop row (changed to expect Recent by #42311) and, intermittently, the deptAdmin desktop row of the unchanged Setup navigation live spec.\n\nThe effect now also depends on one boolean: whether the route's object segment is in `objects`. When the list arrives the boolean flips once, the effect re-runs and the landing is recorded, once. A new array of the same objects (every parent render) does not flip it, so there is no loop; `objects` is still read through the ref inside the effect.\n\n- `ui/packages/app-shell/src/hooks/useTrackRouteAsRecent.ts`: the boolean and the extra dependency (+14 / -3).\n- `ui/packages/app-shell/src/hooks/__tests__/useTrackRouteAsRecent.test.tsx`: one pin. Same pathname, objects first `[]`, then `[sys_user]`, then a new array of the same: `addRecentItem` called exactly once, with the view entry. The test stands its own `addRecentItem` in for the provider's through a hoisted override in a partial module mock; with no override set, every other test in the file runs on the real provider as before.\n- `.changeset/42331-recent-records-landing-before-objects.md`: patch for `@object-ui/app-shell`.\n\nThe live spec `ui/e2e/live/helpers/setup-nav-39060.ts` and both spec files are not edited (ruling 7883779961).\n\n**Read first, by risk:**\n1. `useTrackRouteAsRecent.ts`, the dependency array: `routeObjectKnown` is the only new dependency; the effect body is unchanged.\n2. The test's partial mock of `RecentItemsProvider`: it must fall through to the real hook when no override is set.\n3. The changeset.\n\n## Tests\n\n<details><summary>Unit pin, with and without the fix (ablation)</summary>\n\nHead 061be028b, run from `ui/`: `pnpm exec vitest run --maxWorkers=2 packages/app-shell/src/hooks/__tests__/useTrackRouteAsRecent.test.tsx`\n\n- With the fix: `Tests 21 passed (21)`.\n- Ablation through `scripts/ablation-replace.mjs`, anchor `disabled, routeObjectKnown]);` replaced by `disabled]);` (the dependency array before this PR; landed: anchor 1 to 0, blob 3fdc5d5a to 574b8ba7): `× records the landing exactly once when the objects arrive after the route`, `AssertionError: expected \"vi.fn()\" to be called 1 times, but got 0 times`, `Tests 1 failed | 20 passed (21)`. Restored: blob after restore equals the HEAD blob 3fdc5d5a, `git diff HEAD` empty.\n\n</details>\n\n<details><summary>The unchanged live spec, 3 fresh-backend runs</summary>\n\nBuilt as the `Live E2E UI` job builds: turbo build of the cli, showcase, spec, client, core, formula, lint, sdui-parser and types closures; Console `vite build` with `VITE_BASE_PATH=/`, served by `vite preview` with `DEV_PROXY_TARGET` at the backend. Each run boots its own backend with `ui/e2e/live/ci/start-backend.sh` (`--fresh`, a throwaway sqlite db) and stops it after. Specs, unchanged, in the nightly's order: `setup-nav-39060.spec.ts setup-nav-39060-phone.spec.ts --retries 0`.\n\n| run | result | auditor desktop | deptAdmin desktop |\n|---|---|---|---|\n| 1 | 18 passed (1.0m) | 3/3 | 3/3 |\n| 2 | 18 passed (59.3s) | 3/3 | 3/3 |\n| 3 | 18 passed (54.7s) | 3/3 | 3/3 |\n\nFor comparison, the earlier reading on main without this fix (os-dev-report 7882971600): auditor desktop red 4/4 runs (`- Recent`, timeout waiting on the predicate at `setup-nav-39060.ts:363`), and the auditor's landing unrecorded in 8/8 probes. Wall-clock figures are from a shared box.\n\n</details>\n\n<details><summary>Package tests and type-check</summary>\n\n- `pnpm --filter @object-ui/app-shell type-check` (source and `tsconfig.test.json`, so the test file too): exit 0.\n- The hook's consumers and neighbours, from `ui/`: `packages/app-shell/src/hooks/`, `packages/app-shell/src/console/__tests__/AppContent*`, `ConnectedShell.deletedRecordLeavesRecents-33826`, `consoleUserPreferenceBudget`, `spec-symbol-parity`, `packages/app-shell/src/context/`, `apps/console/src/components/StudioRoute.recentPackage-11863`: `Test Files 189 passed (189)`, `Tests 1863 passed (1863)`. The whole `packages/app-shell/` run did not finish inside the local 560 s cap; CI's UI test lane runs it.\n\n</details>\n\n## Acceptance notes\n\n- The auditor desktop row (#42311 made it expect Recent: \"Lands on the Users list's All Users view as the department administrator does, a recorded visit\") was red on main because of this race, not because of the row; it is green in 3/3 runs with the fix and the row unchanged.\n- deptAdmin desktop was intermittent on main for the same reason (landing missed in 3/8 probes in the earlier reading); green 3/3 here.\n- If the app's objects load, drop and load again on the same route, the landing is recorded again; the provider treats a revisit of the head entry as no change, so it writes nothing.\n- The test's override is the first in that file to stand in for the provider; it is reset after its own test.\n\n## Verification\n\nTwo minutes: from `ui/`, `pnpm exec vitest run packages/app-shell/src/hooks/__tests__/useTrackRouteAsRecent.test.tsx`; expect `21 passed`, including \"records the landing exactly once when the objects arrive after the route\". In the browser: sign in to a fresh Console as a user who lands on an object list (Setup lands on Users), and the sidebar's Recent group shows that list without opening a second page.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_016WV4cxjywR278DDQfXSGZB\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxjywR278DDQfXSGZB -->\n"
+}

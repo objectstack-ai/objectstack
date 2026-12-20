@@ -1,0 +1,37 @@
+{
+  "number": 42372,
+  "kind": "pull_request",
+  "title": "fix(service-settings): lift the home-currency record when an uninstall leaves no stored amount",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T09:46:15Z",
+  "updated_at": "2026-12-20T11:06:23Z",
+  "closed_at": "2026-12-20T11:06:21Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T11:06:21Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42372",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nRefs #42068 (item 1)\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在运行中卸载最后一个使用本位币金额的应用、并连同数据一起删掉后，再改环境的币种配置，重启不再被拒绝；以前只能换一个新数据库。\n- 这是多币种本位币记录的后续修补（记录跟着数据走），替这类卸载后想换币种的管理员解决。\n- 卸载时保留了数据、或者还留有汇率时，记录照旧保留，换币种的重启仍会被拒绝；改动只在卸载收尾时多做一次判断，撤回即恢复原状。\n- 无\n\n## What changes\n\nThe home-currency record (ruling record 7878579097, 「改成数据库为准」) was lifted only when the last exchange rate was deleted or when the lock admitted a change of `localization.currency`. A run-time uninstall of the last package declaring home amounts left it in place even when the uninstall dropped that package's tables, so a later change of `OS_LOCALIZATION_CURRENCY` was refused at boot with no data left to protect.\n\nMeasured on `main` at 0fb3ab7e before any code (in-process kernel, real `ObjectQL`, the record test harness): record USD, install a package declaring a home amount, delete the last rate, drop the table and withdraw the package at run time, boot with `OS_LOCALIZATION_CURRENCY=EUR` → `HomeCurrencyChangedError` (\"Refusing to start: the home currency in force is not the one this database's amounts were converted into (USD)\"). The card's premise holds.\n\nNow, following the direction the card quotes from analysis 7849465219 (the record follows the data; not on `metadata:reloaded`):\n\n- `HomeCurrencyRecord.afterUninstall(packageId)` runs as a cleanup on the protocol's uninstall-cleanup registry, the step every uninstall door runs last (`deletePackage` behind `DELETE /api/v1/packages/:id`, and install-local's `DELETE`), after the tables are dropped or kept and the objects withdrawn.\n- It reads the tables of the objects declaring a home amount that the uninstall withdrew, through the driver of the datasource each was bound to (the engine no longer serves a withdrawn object). A dropped table holds no rows.\n- No rows left: each record that nothing else uses is dropped, judged by the same `isKeyUsed` the rate lift uses (rates, other registered objects declaring a home amount, rows of no organization). The next use records the currency in force then.\n- Rows left (a `keepData` uninstall): every record stays, the table stays remembered for later uninstalls, and a pin that differs is still refused at boot. With no driver to read a table, the record stays.\n- An uninstall that withdraws no object declaring a home amount lifts nothing.\n- `settings-service-plugin.ts` (over 1,000 lines) only gains the registration call at `kernel:bootstrapped`; the logic lives in `localization-currency-record.ts`.\n\nThe card's other item is not in this PR; it stays with the owner seat.\n\n## Tests\n\nNew top-level describe in `localization-currency-record.test.ts`, on the file's shared harness. Its Map driver now drops a table on `dropTable` and answers a read of a dropped table with SQLite's `no such table` error. A test protocol runs the uninstall steps in `deletePackage`'s order: drop each table unless `keepData`, withdraw the package, run the cleanups.\n\n<details><summary>Cases and run at 31efa986</summary>\n\n- Pin: last declaring package uninstalled with its data gone → cleanup outcome `removed: 1`, record gone, a boot with `OS_LOCALIZATION_CURRENCY=EUR` boots and answers EUR.\n- Control, data kept (`keepData`) → `removed: 0`, the row still stored, record USD, the EUR boot refused.\n- Control, an exchange rate still recorded → record USD, the EUR boot refused.\n- An uninstall withdrawing no declaring object, over a record nothing registered uses → `removed: 0`, record kept.\n\n`pnpm --filter @objectstack/service-settings typecheck && pnpm --filter @objectstack/service-settings exec vitest run --maxWorkers=2`: typecheck clean, `Test Files 91 passed (91)`, `Tests 1739 passed (1739)`. The package's `tsc` program includes the test file (`--listFiles`: 1 hit).\n\n</details>\n\n<details><summary>Ablations (fix committed first, each through scripts/ablation-replace.mjs, restored to the HEAD blob with an empty git diff HEAD)</summary>\n\n- Cleanup registration removed from the plugin → the pin goes red (`3 failed | 14 passed`; the two other uninstall cases also go red because they assert the cleanup's outcome).\n- The rows check forced to \"no rows\" → only the kept-data control goes red (`1 failed | 16 passed`).\n- The \"withdrew no declaring object\" early return removed → only the last case goes red (`1 failed | 16 passed`).\n\n</details>\n\n## Acceptance notes\n\n- The tables an uninstall withdrew are remembered in process: objects declaring a home amount seen registered when this boot bound its hooks, and any such object a row is inserted into later. An object installed at run time that never got a row has no rows to keep.\n- Not measured live: a running server with the SQL driver, the HTTP uninstall door and a restart. The in-process run uses the real `ObjectQL` and the shared missing-table classifier with SQLite's message; the uninstall order is the documented one of `deletePackage`.\n- Local gates: 73 families derived, 67 run green. Six were not measured locally (CI's Lint & Repo Gates runs them): `check:dual-build-cjs-loads` and `check-plugin-teardown-shape --self-test` stopped at PREREQUISITE NOT MET (exit 3, unbuilt sibling dist / shallow clone); `check-adr-0087-registration --self-test`, `check:changeset-gate-self-tests`, `check:query-options-erasure` and `check:type-check-debt` hit my 280 s per-gate cap.\n\n## Verification\n\nRead first, by risk: `localization-currency-record.ts`, `afterUninstall` and `holdsRows` (the kept-data judgement); then the new describe at the end of `localization-currency-record.test.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/service-settings exec vitest run --maxWorkers=2 src/localization-currency-record.test.ts` shows 17 passed, the four uninstall cases included.\n"
+}

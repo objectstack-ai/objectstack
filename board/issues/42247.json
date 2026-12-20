@@ -2,8 +2,8 @@
   "number": 42247,
   "kind": "issue",
   "title": "ADR-0168: limit the D3.2 \"At save\" lines and the \"Export and history\" sentence to the Setup-only write path for permission and position adjustments",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:package",
     "domain:skills",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-19T19:03:16Z",
-  "updated_at": "2026-12-20T08:12:20Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T09:53:21Z",
+  "closed_at": "2026-12-20T09:52:35Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42247",
   "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAk4dRYBeTcaCUFZE1f\n\nFiling gate: ③ 维护者直派 「岗位也只在设置改」 — the maintainer, decision card tap in this account's fleet project, 2026-12-19T13:02:32Z (ruling 7867516071 on #41987); with ruling 7865852152 on #42121 (「A」, 2026-12-19T11:03Z) · Source: topic #41276 · Found: contract L2 on PR #42220 (7872130746)\n\n## 维护者速读\n- **问题**：你裁定权限集调整和岗位调整都只能在 Setup 改（#42121、#41987）。但 ADR-0168 的文字还写着「保存时」由通用入口判断，并且「导出时随配对包一起带走」，和裁决不符。\n- **本卡做**：在 ADR-0168 里加两处限定句，写明这两种调整只能经 Setup 的调整入口写入，通用入口和安装都会拒绝，导出不再是在环境之间搬调整的途径。\n- **不做**：在环境之间搬调整（目前没有沙箱，按你的原话不立卡）。\n\n## Scope (docs/adr/0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md)\n1. D3.2 \"At save\" for `position_extension` (line ~126) and for `permission_extension` (line ~138): one limiting sentence each. The row is written only through its Setup adjustment door. The generic doors (save, draft promotion, restore or revert, delete, package-commit revert) refuse and point to Setup. A pair install carrying the row is refused.\n2. \"Export and history\" (line ~94): a limiting sentence. For these two types, export carries the row only as a record and is not a way to move an adjustment between environments, because an install carrying it is refused.\n3. A dated revision note citing both rulings. State only what PR #42220 (#42121) and the #42202 PR ship. Write no sentence ahead of the code.\n\nClause-②: no · Metadata-protocol: none · governed surface (`docs/adr/**`) ⇒ Tier H, contract L2 at CONTRACT_REVIEW_TIER, effort per the ADR-revision standing order.\nBlocked-by: #42121, #42202\nReader who acts: zone hy-access of seat repo:objectstack@huangyiirene, after both blockers merge.\nDedupe: `ADR-0168 limiting sentence` — 3 hits (#41987, #42202, #42121), each naming this sentence as owed; none carries it.\nGrade: priority:p2 — the ADR is the governing text for the same release as #42121 and #42202.\nIf-never-done: rule-drift — the ADR keeps telling readers and agents that these adjustments are written and moved by the generic doors and by export, against the rulings."

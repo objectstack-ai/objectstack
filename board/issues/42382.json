@@ -1,0 +1,36 @@
+{
+  "number": 42382,
+  "kind": "pull_request",
+  "title": "docs: an installed app object's default visibility, the key and the Setup door",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T11:23:30Z",
+  "updated_at": "2026-12-20T12:23:30Z",
+  "closed_at": "2026-12-20T12:23:29Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T12:23:29Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42382",
+  "body": "Fixes #41993\n\nSupersedes #42223: the same two docs pages, rebased on current `main`, without its `skills/objectstack-data/SKILL.md` hunk (that teaching moves to #41987, per ruling 7885649651, option 0: docs only).\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员和应用作者能在文档里读到如何在设置里修改已安装应用对象的默认可见范围，运行行为不变，用户无感。\n- 为什么做：属于「客户掌控已安装应用的访问」这一组工作，补上默认可见范围这一项缺的文档。\n- 出错会怎样：最坏是文档说错，读者照着调用会碰到拒绝；只改文档，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nText only, two pages under `content/docs/`. Nothing that publishes changes, so this PR carries `skip-changeset` (a `content/docs/**` diff ships in no package's `files[]`; an empty-frontmatter changeset is refused by `check-empty-changeset`).\n\n- `content/docs/data-modeling/object-extensions.mdx`: a new **Default visibility** section. `sharingModel` on the paired `.custom` package's object extension: its three values, that only the object's pair holds it, that only Setup changes it (every other door refuses a changed value, install of a pair carrying a different one included), that a value equal to the app's is not stored, that an unreadable value serves `private` (ADR-0168 D3.1, D4.7), and what disabling the pair does. Plus a row in the \"when to use\" table and in the key table, and a bullet under the installed-package section.\n- `content/docs/permissions/administrator-guide.mdx`: a new **Change who sees an app's records by default** section. The Setup → Access Overview page and its door `GET`/`PUT /api/v1/security/object-default-visibility[/OBJECT]`: the widening confirmation (`confirmWidening`, `400 VALIDATION_FAILED`), the objects that take no change (`400 VALIDATION_ERROR` with `reason`), `404` for an object no package ships, `403` without `manage_metadata`, the `group`/`isolated` postures, and restore. Plus a quick-reference row.\n\nRead first: the `PUT` bullet list in `administrator-guide.mdx` (status codes and `reason` values), then the \"changed in Setup, and by no other door\" bullet in `object-extensions.mdx`.\n\n## Tests\n\nDocs only. The page text was checked against `main` at f4bb59a8's base: the three `/security/object-default-visibility` rows and their notes in `packages/runtime/src/route-ledger.ts` (body shape, `null` restore, `400 VALIDATION_FAILED` on `confirmWidening`, `400 VALIDATION_ERROR` with `reason`, 404 for an object no installed package ships) match the page. The `os:check` TypeScript block is the same one #42223 carried; on #42223's head the only red was the published-skills token ratchet, which this PR no longer touches.\n\n## Verification\n\nTwo-minute check: open the rendered `/docs/permissions/administrator-guide#change-who-sees-an-apps-records-by-default` and `/docs/data-modeling/object-extensions#default-visibility` from the preview; both anchors resolve and cross-link.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DnRteyiohdEiHJkLRP\n\n\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DnRteyiohdEiHJkLRP -->"
+}

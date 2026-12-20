@@ -1,0 +1,31 @@
+{
+  "number": 42401,
+  "kind": "issue",
+  "title": "Runtime config: the anonymous first console read takes two serial store rounds (organization list, then settings)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-20T12:59:19Z",
+  "updated_at": "2026-12-20T13:22:12Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42401",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1JZp2MdFUtCnpqPQj\n\nFiling gate: ① product defect with reach (a measured cost on a public door) · Source: fleet — filed on ruling 7879656273 (#42127, Elon 2026-12-20T03:21Z 「维持现状,不动登录核对」), whose execution says the other wave payers of reading 7879321666 are filed under the ordinary filing gate.\nSuggested-grade: priority:p3 · two rounds where one would do on the first console read; tens of ms on a remote store.\nIf-never-done: customer-visible — every console boot on a hosted (remote-store) environment waits one extra store round on `GET /api/v1/runtime/config` before the console can draw.\n\n## What\n`GET /api/v1/runtime/config` (anonymous, the console's first read) runs 2 serial store rounds: a `sys_organization` list, then `sys_platform_setting` and `sys_setting` together.\n\nreach: public door, measured in os-dev reading 7879321666 (objectstack 2dc5308a, 25 ms per statement): 54.1 ms alone, 91.8 / 129.4 ms inside the 12-read boot wave (crm_app / 849 KB setup bundle); 2.6–3.0 ms on a local store.\n\n## Where\nServed by `packages/cloud-connection/src/runtime-config-plugin.ts` (handler :1325, branding reads :1300 and :1383 at 2dc5308a). Which call issues the `sys_organization` read was not traced: trace it first.\n\n## Done when\n- The answer takes one store round (or the PR shows with a reading why the organization read must precede the settings reads), measured alone and in the wave, local and 25 ms per statement.\n- The answer body is unchanged for an anonymous caller and for a hosted environment's branding fallback.\n\nDedupe: `runtime/config branding` (24 hits; #41467 open is a branding feature, not this round), `runtime-config sys_organization read` (0 open).\nReader: zone em-ux of seat `repo:objectstack@os-elon-musk`, or the next area:ux claimant."
+}

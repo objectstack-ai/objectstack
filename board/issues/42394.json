@@ -1,0 +1,32 @@
+{
+  "number": 42394,
+  "kind": "issue",
+  "title": "An object extension's placing groups are not judged at the object_extension save door, and one extension group can be reported twice",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-20T12:39:20Z",
+  "updated_at": "2026-12-20T13:22:03Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42394",
+  "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8BYUiW34QnfoZCk5BT\n\nFiling gate: ① product defect with named sites (reach: zone L1 7883504404 findings 4 and 7 and contract review 7884671451 ③ on PR #42349, measured with `runRuntimeAuthoringRules`) · Source: topic #41407 · Part of #41414\nSuggested-grade: priority:p3 · authoring gaps; the CLI already refuses the bad shapes.\n\nIf-never-done: Studio's layout editor writes a `.custom` extension's placing groups through the `object_extension` door, where `related-list-column-unknown` and `related-list-ref-unknown` never run, so a group naming no inbound relationship or no child field saves and draws nothing; and on a built artifact one extension finding prints twice.\n\n## Change\n1. Judge an `object_extension` write's `fieldGroups[]` / `place[].group` (`relatedList` name, `tableColumns`, `formColumns[].name`, `amountField`) at the save door, with the extended object (folded) as parent — `packages/lint/src/reference-integrity-suite.ts` (`runtimeTypes`, suite dispatch ~l.1010) and the per-write snapshot (`packages/lint/src/runtime-gate.ts` `CONTEXT_STACK_KEY_ORDER` has no `objectExtensions`).\n2. `extensionBodies` in `packages/lint/src/validate-related-list-refs.ts` (~l.492) reads both the top-level `objectExtensions` and `packages[].manifest.objectExtensions`; `object-graph.ts:487` says an artifact's top level repeats its bodies. Report each extension group once.\n\nItem 1 may be a narrowing at the extension save door: declare it as such if the measure says so.\n\n## Done when\nEach item pinned (positive + negative): an extension save with a bad placing group is refused with the same rule ids; a built artifact reports one finding per group.\n\n## For the dev\nDuplicate search: `repo:objectstack-ai/objectstack is:issue object_extension fieldGroups save` (none open)."
+}

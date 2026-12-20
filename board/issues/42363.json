@@ -1,0 +1,37 @@
+{
+  "number": 42363,
+  "kind": "pull_request",
+  "title": "fix(runtime): a permission-set copy into the organization customization package asks no closure question",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "sunhaolin",
+    "id": 6194896,
+    "type": "User"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T09:07:14Z",
+  "updated_at": "2026-12-20T11:15:39Z",
+  "closed_at": "2026-12-20T11:15:37Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T11:15:37Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42363",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsAEpNqt5AKfoPBtjbCPUWNX)_\n\nPart of #40333\nRuling-ref: 7882924148 — sunhaolin tapped option 1 「改服务端，副本都进组织定制」 on the decision card in the account's decision thread at 2026-12-20T07:52:21Z, recorded on #40333 as comment 7882924148 (analysis 7882683704)\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员在设置里复制任何权限集（比如应用自带的「经理」权限集）并存进「组织定制」时，不再报错，副本直接存进组织定制；以前同样内容手工新建能存、复制却被拒。\n- 为什么做：属于「组织定制」包这组工作，落实您 12 月 20 日选的方案一，让复制和手工新建一个标准；界面那一片（复制对话框）等它合并后照原样上。\n- 出错会怎样：最坏是某个副本存进了组织定制而管理员并不想要，删掉它即可，不影响任何人现有的权限，本改动也可直接撤回（撤回后复制回到报错）。\n- 要你做什么：无。\n\n## What changes\n\nThe permission-set clone door, `POST /api/v1/security/permission-sets/:name/clone`, judged an explicit `package` by the shared new-similar target rule: installed, writable, and a dependency closure reaching both the source's package and every object the set grants on. The organization customization package declares no dependency, so a copy of an app-shipped set (`showcase_manager` on the booted showcase) or of a set already in that package granting on an app object was refused `409 RESOURCE_CONFLICT` `[new_similar_target_outside_closure]`, while the same set created by hand saved there (analysis 7882683704, rows A, E, G).\n\n- `packages/runtime/src/domains/permission-set-clone.ts`: when the target is the installed organization customization package, asked through `isOrganizationCustomizationPackageIn` (metadata-core's `isInstalledOrganizationCustomizationPackage`: the id AND the `org_customization` namespace, the rule the package doors read), the door passes neither `sourcePackageId` nor `objects` to `newSimilarTargetRefusal`. Only the installed and writable questions remain, as at the save into that package. The kernel-source exemption beside it is unchanged. The module docblock's \"Where the copy lands\" row says so. `new-similar-target.ts` is not touched, and the flow clone door is unaffected (the package takes no flows).\n- A package that only shares the id, under another namespace, is an author's package and is still asked both closure questions.\n- No key, error code or route changes.\n\n## Tests\n\nMeasured on tree `7e4a289bb6` (HEAD `2b72d92f64`, base `c027080cde`).\n\n- Unit, `packages/runtime/src/domains/permission-set-clone.test.ts`, a new top-level describe in the door's existing harness: an app-shipped source lands in the package (200, saved there, no ensure); a set already in the package granting on `account` lands; kernel and environment-authored sources granting on `account` land; CONTROL a package under the same id with another namespace stays `409 RESOURCE_CONFLICT` outside the closure, nothing saved; CONTROL the package absent stays `422 WRITABLE_PACKAGE_REQUIRED`. File: 67 passed.\n- Red check: the source file restored to `c027080cde` turns the three landing cases red (`expected 409 to be 200`, the outside-closure sentence) and leaves both controls green; restored, green. A mutant that matches the id alone (no namespace) turns only the other-namespace control red.\n- Dogfood, `packages/qa/dogfood/test/organization-customization-export-reinstall.dogfood.test.ts`, extended: on the booted showcase, after the first export is read, a set granting on `showcase_project` is created into the package, then `showcase_manager` is copied into it and that set is copied into it, each naming the package: both 200, served from the package (E and G of the analysis, 409 before). A second export carries the three sets; a third boot, the CRM example (showcase absent), installs it through install-local. File: 7 passed. Red check: with the runtime built from `c027080cde`'s source, the two new cases are red (the copy answers 409); rebuilt with this change, green.\n- `pnpm --filter @objectstack/runtime --filter @objectstack/dogfood typecheck`: exit 0.\n\n## Acceptance notes\n\n- **The export question, measured and pinned as observed, not ruled.** Where the app is absent, install-local answers `422 INVALID_METADATA` at the first set granting on that app's object (`details.failed` names it). Items written before it stay published (`details.written`), the rest are not written (`details.notWritten`, the position included), and the package stays. That is the install door's existing per-item rule for an unknown grant, the same answer a set created by hand gets; the copy's own save passes its inherited grants (`inheritedGrantObjects`), an install of its export does not. Whether an export of this package should carry such sets, skip them, or install them is not decided here; carrier: #40333.\n- Not run: what a holder of such a copy sees after the app is uninstalled (the analysis's other gap).\n- The unit pins are a top-level describe in the door's existing harness file, not a new file, per AGENTS.md's rule that a new pin for a component with a harness file goes into that file (ruling record 6583487846); claim amendment 3 (7883926415) names that file.\n\n## Verification\n\nRead first, by risk:\n\n1. `packages/runtime/src/domains/permission-set-clone.ts`, the explicit-target branch (`organizationCustomization`): the exemption must ask the id-and-namespace rule, never the bare id.\n2. `packages/runtime/src/domains/permission-set-clone.test.ts`, the `[#40333]` describe, the other-namespace control.\n3. The dogfood file's last case, the observed install answer.\n\nTwo minutes: `pnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/domains/permission-set-clone.test.ts -t 40333` after building the runtime's dependencies; expect 5 passed.\n\n<details><summary>Local gates</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 76 families on this tree; all 76 run, each exit 0 (`--ran` reconciliation: 76 derived, 76 run, 0 NOT-MEASURED, a derived zero). Slow ones run in their own calls: `check-adr-0087-registration --self-test` (1018 assertions), `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check-comment-mask-corpus` (26691 files, 0 disagree). `check:engine-double-contract` exit 0 without `--write`, so `scripts/engine-double-contract.pinned.json` is unchanged.\n\nThe full `@objectstack/runtime` suite did not finish inside the container's ten-minute foreground cap: NOT MEASURED locally, left to CI (Test Core).\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"
+}

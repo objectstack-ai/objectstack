@@ -2,8 +2,8 @@
   "number": 41945,
   "kind": "issue",
   "title": "Settings: an empty-string value is stored as the effective tenant value while the runtime consumer falls back to the default",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:data",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T07:06:57Z",
-  "updated_at": "2026-12-20T07:33:32Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T09:49:55Z",
+  "closed_at": "2026-12-20T09:13:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41945",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nFiling gate: ① (product defect with a reproduction) · Source: fleet (live run of the `unpinned` checklist population, card #41850)\nQA-run: #41925 (full evidence chain); extracted at close-out per RUNNER's extraction obligation.\nGrade: area:data · Bug · Impeded (the settings read and the runtime disagree on the effective value) · administrators · measured → priority:p2\nReader: triage first-touch confirms area, type and grade; then the area's seat dispatches a card thread.\nDedupe: `settings empty string timezone effective` (open and closed issues) → 19 hits; none open on this mechanism (closed precedents are named below where relevant).\n\n## Business reason\nAn administrator who clears a localization setting sees an empty value reported as effective while the runtime uses the default.\n\n## Finding\nQA-source: (run record of this wave) · platform-core.settings-hub-roundtrip · observed beside the clauses (off-clause probe)\n\nReproduction (fresh showcase boot, `objectstack dev --seed-admin --no-compile`, admin session):\n\n1. `PUT /api/settings/localization` with body `{\"timezone\": \"\"}` (Origin header set to the boot's localhost origin). Expected: either 400 SETTINGS_VALIDATION (the key declares valueDomain iana_time_zone, and an empty string is not a member) or the value is treated as a clear, so the source goes back to default and the value reads UTC. Actual: 200, `values.timezone = {value: \"\", source: \"tenant\", cascadeChain: [{scope: \"tenant\", value: \"\", effective: true}, {scope: \"default\", value: \"UTC\"}]}`.\n2. `GET /api/settings/localization` reports the same: the effective value is empty and its source is tenant.\n3. `GET /api/v1/auth/me/localization` answers `timezone: \"UTC\"`. The settings read and the ExecutionContext consumer now disagree about the effective zone.\n4. `PUT {\"default_country\": \"\"}` behaves the same way (valueDomain iso_3166_alpha2).\n5. `PUT {\"timezone\": null}` clears correctly: source default, value UTC.\n\nMechanism (partly read in source): `firstFormatMiss` in packages/services/service-settings/src/settings-service.ts (around line 776-782) skips an empty or blank string on purpose (\"no value is the required check's business\"). The value-domain check apparently does the same. Both localization keys are `required: false`, so nothing rejects the empty string, and the cascade then stores and serves it as a tenant override. The consumer path (resolve-authz-context.ts, which reads localization onto ExecutionContext) evidently treats the empty string as unset, since GET /api/v1/auth/me/localization answers UTC. That half was observed on the wire, not read in source.\n\nExpected vs actual: expected a refusal, or a clear equivalent to null. Actual: a stored empty override that the settings page reports as effective (with an \"Overrides Default\" badge over an empty field) but that the runtime ignores.\n\nDedupe words: settings empty string override, value_domain blank, cascade effective mismatch, localization timezone empty\n\n---"

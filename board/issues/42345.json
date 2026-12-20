@@ -2,9 +2,9 @@
   "number": 42345,
   "kind": "pull_request",
   "title": "fix(driver-sql): a literal default gained over a column created without one is reported on every SQL dialect",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-20T07:56:16Z",
-  "updated_at": "2026-12-20T07:58:02Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 1,
+  "updated_at": "2026-12-20T09:22:44Z",
+  "closed_at": "2026-12-20T09:22:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T09:22:41Z",
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/42345",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #41905\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 搭建者给已有字段加上默认值后,老数据库会在迁移计划里报出这一列缺默认值,发布对象或安全自动迁移即补上;新库不变。\n- 数据专区的修复:同一个应用在新库和老库上,省略该字段的新记录存的值不再不一致。\n- 出错时只会多报或少报一条安全类漂移提示,不改已存数据;回退本次改动即恢复原状。\n- 无\n\n## What changes\n- **Differ** (`schema-drift.ts`): the absent-DEFAULT arm under a declared literal (`string` / `number` / `boolean`, not a runtime token, not multi-value) no longer requires a MySQL TEXT column. On SQLite, PostgreSQL and MySQL varchar/numeric/boolean columns it now reports `default_mismatch` / `set_column_default`, category `safe`, `actual: '(no column default)'`. The message names \"TEXT column\" only on a MySQL TEXT column.\n- **Census (the card's first step)**: `createColumn` gives every scalar column the literal its field declares (`applyDeclaredColumnDefault`, `emitsDeclaredColumnDefault`). The columns it builds with none under a declared literal are the multi-value JSON column (the arm excludes `multiValue`) and `formula` (no column at all). Pinned live: a fresh table with ten scalar families, each declaring a literal, reports nothing on all three dialects.\n- **MySQL apply** (`sql-driver-schema-sync.ts`, `declaredDefaultLiteral`): a boolean/toggle default restated in place was inlined as the declared string, and MySQL refused `SET DEFAULT 'false'` on `tinyint(1)` (\"Invalid default value\", measured on 8.0.46). Because the failure stopped the table's batch, every other entry on that table was skipped too. It now writes the truth value, with the same rule `createColumn` and `sqliteDeclaredColumnDefaultSql` use. Only the default-apply helper changed; `reconcileAndWarnDrift` is untouched.\n\n## Tests\nNew `sql-driver-41905-literal-default-gained.test.ts`, 19 tests, all green at ac7a4acf on SQLite plus **live PostgreSQL 16.15 and live MySQL 8.0.46** provisioned in the container:\n- §1 (no DB): reported on sqlite/postgres/mysql varchar, postgres integer, sqlite boolean. CONTROLS that are not reported: no declared default, `NOW()`, `current_user`, an object default, a multi-value field over its json column.\n- §2 census per cell: fresh table, `detectManagedDrift` is `[]`, and an omitting insert stores every declared value.\n- §3 per cell: a table built without defaults (one row) reports all ten columns as safe `set_column_default`. `applyMigrationEntries` skips none, a new omitting insert stores the declared values, the old row keeps its NULLs, and the drift is then empty. An `autoMigrate: 'safe'` boot does the same unattended.\n\n<details><summary>Red before the fix (base 44b44808)</summary>\n\n- Without the differ change, §1 ×5 and §3 ×6 (two per cell) are red; the §2 census is green on all three cells (fresh tables already carried the DEFAULT).\n- With the differ change only, MySQL §3 is red: `skipped` holds all ten entries, from `ALTER TABLE … ALTER COLUMN \\`b_toggle\\` SET DEFAULT 'false' - Invalid default value for 'b_toggle'`. The autoMigrate boot leaves `b_toggle` drifted. Green after the boolean fix.\n</details>\n\n<details><summary>Package suite and neighbours</summary>\n\n- `pnpm --filter @objectstack/driver-sql exec vitest run --maxWorkers=2` with both live URLs: 7334 passed, 8 failed in 9 files. Five of those files (13973 read door, window functions, pgvector, 11565 row budget, 32851) fail the same way on origin/main 44b44808 in this container. The rest are server-zone fixtures (\"is pointed at a non-UTC server\"). The container's servers run in UTC with no pgvector, so these are provisioning failures, not this change; CI's Temporal Conformance (live PG + MySQL) is the reading for them.\n- Neighbours 36245 / 37434 / 37333 / 41905: 118 passed (live).\n- `pnpm --filter @objectstack/driver-sql typecheck`: exit 0 (tsconfig excludes no test file).\n</details>\n\n## Acceptance notes\n- Test file lives in `src/` beside the other drift pins, not `test/` as the claim's file surface says.\n- Turso remote face: the reported entry uses `SAFE_COLUMN_REMEDY` like the changed-literal arm (#36245). The remote face's apply gap is #37430's subject.\n- A single-value JSON-type field with a string literal default was not measured (knex would emit a literal DEFAULT that MySQL refuses on JSON at create time). This is unchanged by this PR.\n\n## Verification\nRead first: `schema-drift.ts` absent-DEFAULT arm (risk: a column the platform itself builds without DEFAULT now reports), then `declaredDefaultLiteral`.\nTwo-minute check: `OS_TEST_MYSQL_URL=… pnpm --filter @objectstack/driver-sql exec vitest run src/sql-driver-41905-literal-default-gained.test.ts` — expect 19 passed (13 + 3 per provisioned live cell).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHAMvVqxMvft7jpPDCZ\n"

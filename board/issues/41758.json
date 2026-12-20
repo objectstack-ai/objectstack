@@ -2,8 +2,8 @@
   "number": 41758,
   "kind": "issue",
   "title": "Studio repeater rows: declare translated help for inputs whose label alone does not explain them",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:ux",
     "bug",
     "finding",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-17T09:33:16Z",
-  "updated_at": "2026-12-20T07:24:16Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T09:08:27Z",
+  "closed_at": "2026-12-20T09:06:26Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41758",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\n## What\n\nPR #41750 (Refs #41738) stops every Studio repeater row from showing Zod schema `describe` text as help, because that text is English developer prose shown in every locale. The cost, per contract review record 7801256971 (finding S3, carried by L1 REWORK on #41750): in the English locale about 150 to 190 label-only row inputs across the 21 #17508-family repeaters lose their only on-screen explanation. Most labels are self-explanatory; some are not.\n\nInputs named so far where the label alone does not explain the input:\n- dashboard widget `filterBindings` (filter name mapped to this widget's field, or `false` to opt out)\n- `suppressWarnings`\n- `requiresObject` (an install gate, not a viewer gate)\n- action param `accept`, `maxSize`\n- flow node `timeoutMs`\n- dashboard global filter `scope`, `targetWidgets`\n\nRead from the contract review, not run by the seat. Reach: every Studio author editing these rows, in every locale.\n\n## Done when\n\n- Each row input whose label does not explain it (the list above, plus any the implementer finds by walking the 21 repeaters) has declared, curated help, translated in every shipped locale.\n- The walk is recorded in the PR: which inputs got help and which were judged self-explanatory.\n- A pin fails when a declared row input that had curated help loses it or misses a locale.\n\nDedupe words: curated help, repeater row help, label-only inputs, schema describe, filterBindings, requiresObject."

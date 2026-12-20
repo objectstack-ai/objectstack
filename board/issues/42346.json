@@ -13,18 +13,18 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:blocked",
+    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-20T08:02:06Z",
-  "updated_at": "2026-12-20T08:18:00Z",
+  "updated_at": "2026-12-20T12:55:02Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42346",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxjywR278DDQfXSGZB\n\nFiling gate: ① owed follow-up named in a PR (PR #42157 for #39156; `ui/AGENTS.md` #2 asks a behaviour change to ship its README and `content/docs/frontend` half) · Source: fleet.\nIf-never-done: customer-visible — an app author who declares `suggestFrom` on a field finds no page saying which create forms honour it and which (kanban quick-add, calendar quick create, line-item rows) do not.\nBlocked-by: #42157\n\n## 维护者速读\n- 是什么：新建表单「按显示名自动给接口名称」（suggestFrom）落地后，前端文档还没写它在哪些表单生效。\n- 为什么：作者照文档声明后，会以为看板快速新建、日历快速创建也会生效。\n- 要你做什么：无。\n\n## Facts\n- PR #42157 implements `suggestFrom` inside the form renderer (`ui/packages/components/src/renderers/form/suggestFrom.ts`, one call in `form.tsx`), create forms only, stopping at the person's first edit of the target.\n- The spec `.describe()` on the key names the layouts pinned by tests and lists kanban quick-add, calendar quick create and line-item rows as not honouring it.\n- Re-check: `grep -rn \"suggestFrom\" ui/packages/components/README.md content/docs/frontend` (expect 0 hits before this card).\n\n## Asked\nDocument the behaviour in the components README and the matching `content/docs/frontend` page, from the describe text, after #42157 merges.\n\nDedupe: searched `suggestFrom docs` (open: #41892 is the skills half, not the frontend docs), `suggestFrom README` (0)."

@@ -1,0 +1,36 @@
+{
+  "number": 42374,
+  "kind": "pull_request",
+  "title": "docs(plugin-security): the runtime disable and DELETE doors in the position-rename carry's announcer lists",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T09:59:57Z",
+  "updated_at": "2026-12-20T10:54:49Z",
+  "closed_at": "2026-12-20T10:54:47Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T10:54:47Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42374",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsHoUKtEmAmcyjwTAFetmzh9)_\n\nFixes #33527\n\n## 速读\n\n#33527 asked whether a package's flows keep running after the package is disabled or deleted. They do not. #33546 (merged 2026-11-15) made `PATCH /packages/:id/disable` and `DELETE /packages/:id` announce `metadata:reloaded { changed: ['app/ID'] }`. This PR does the card's last item: two plugin-security comments that still named only the install-local door, publish and publish-drafts as announcers now say what the code does. Comments only, no behaviour change. Please approve and merge.\n\n## Premise re-check (items 1 and 3)\n\nOn main 77bccc92, `packages/runtime/src/domains/packages-reload-announce.test.ts` passed 10 of 10. The 5 `[#33527]` cases cover:\n\n- a disable announces `app/ID` once, after the switch-off;\n- a disable of a package that is already disabled announces nothing;\n- an uninstall announces once, after the withdrawal;\n- an uninstall of a package the registry does not hold announces nothing;\n- a subscriber that throws still gets a 200 and one warn.\n\nSo items 1 and 3 were answered by #33546. A caveat: this file checks that the re-sync signal fires. It does not itself check that the automation engine unbinds the flows. That leg was measured in #33546's probe.\n\n## Item 2: what changed\n\n- `position-renamed-holder-carry.ts`, module doc \"When it runs\", the `app/ID` bullet: it now names the runtime install and enable doors. It also covers the two runtime withdrawal doors:\n  - `PATCH /packages/:id/disable` announces a package the registry still holds, so its claims are judged, refused `claimant-disabled`, and nothing moves.\n  - `DELETE /packages/:id`, like the install-local uninstall, announces after the registry withdrew the package, so nothing is judged.\n- `security-plugin-start-hooks.ts`: the two comments (the one above `createPositionRenameCarryRuns` and the one beside the `metadata:reloaded` hook) list the runtime install, enable, disable and DELETE doors.\n\nEach claim was checked against the code:\n\n- `positionRenameReloadScope` keeps `app/ID` only when `registry.getPackage(id)` is not null.\n- `disablePackage` keeps the package in the map; `uninstallPackage` removes it.\n- `carryRenamedPositionHolders` adds disabled-package positions with `disabled: true` and refuses them `claimant-disabled`.\n- In `packages.ts`, the disable door announces only when the package was enabled; the DELETE door announces only when `registryRemoved`.\n\n## Verification\n\n- `pnpm --filter @objectstack/plugin-security typecheck`: exit 0.\n- `dispatch-gates.mjs --commands` derived 62 gates; 59 exited 0.\n  - `check-plugin-teardown-shape --self-test` exited 3 on the shallow clone and passed (48 cases) after an unshallow.\n  - `check:dual-build-cjs-loads` and `check:i18n` exited 3 for a build prerequisite: NOT MEASURED locally, so CI owns them.\n- No changeset: the change is comment-only (fast-lane comment).\n\nClause-②: no\nMetadata-protocol: none\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcUgu8FtyrCanezrpQc\n"
+}

@@ -2,8 +2,8 @@
   "number": 42068,
   "kind": "issue",
   "title": "service-settings: the recorded home currency should follow the data — after the last package using it is uninstalled, changing the currency needs a fresh database",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,21 @@
     "area:data",
     "domain:server",
     "finding",
-    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T21:40:48Z",
-  "updated_at": "2026-12-20T07:23:15Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T13:01:08Z",
+  "closed_at": "2026-12-20T13:00:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42068",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nSource: fleet — follow-up 1 of 2 filed by the seat under maintainer ruling #41036 comment 7854053853 (Tesla, 2026-12-18T21:33Z, 「先合并,两处各立后续卡」); analysis 7849465219; PR #42005 (dev report 7849311245). Suggested `priority:p2` (told to the maintainer beside the card); triage grades.\n\n## What happens\n1. After a run-time uninstall of the last package that declares currency fields, the home-currency record from #41036 stays. A later change of the environment's currency pin is then refused at boot although no currency data remains; today the only way out is a fresh database. (PR #42005 keeps this, fail closed, as ruled.)\n2. The contract review found one further case on this edge, which `main` has too, where the outcome is a wrong home currency rather than a refusal. It belongs to this card; details are with the seat (one note sent privately to the seat).\n\n## Direction (from the ruling's analysis)\nThe record follows the data: it is dropped only when no stored amount depends on it, and kept (and still judged) while kept data exists. Dropping on the general `metadata:reloaded` signal is out.\n\nRe-check: on main after #42005 merges, uninstall the last declaring package at run time, then change the pin and boot: a refusal means item 1 holds."

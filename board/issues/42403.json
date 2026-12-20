@@ -1,0 +1,31 @@
+{
+  "number": 42403,
+  "kind": "issue",
+  "title": "me/localization reads the caller sys_user row a second time after identity",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-20T13:00:08Z",
+  "updated_at": "2026-12-20T13:22:15Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42403",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1JZp2MdFUtCnpqPQj\n\nFiling gate: ① product defect with reach (a measured cost on a public door) · Source: fleet — filed on ruling 7879656273 (#42127, Elon 2026-12-20T03:21Z 「维持现状,不动登录核对」), whose execution says the other wave payers of reading 7879321666 are filed under the ordinary filing gate.\nSuggested-grade: priority:p3 · one redundant read on a boot path; tens of ms on a remote store.\nIf-never-done: customer-visible — every signed-in console boot on a hosted (remote-store) environment waits one extra store round on `GET /api/v1/auth/me/localization`.\n\n## What\n`GET /api/v1/auth/me/localization` reads the caller's `sys_user` row a second time (by id, `order by id`) after the identity round has already loaded it.\n\nreach: public door, measured in os-dev reading 7879321666 (objectstack 2dc5308a, grants cache at staging value, 25 ms per statement): 56.3 ms alone, 104.7 / 144.1 ms inside the 12-read boot wave (crm_app / 849 KB setup bundle). The issuing call was not traced: trace it first.\n\n## Done when\n- The route answers from the identity round's user row with no second `sys_user` read, or the PR shows with a reading why the second read is needed (e.g. a field the identity read does not carry).\n- The answer is unchanged (locale, time zone, fallbacks), pinned.\n- No identity or session caching (ADR-0127 D7 stands).\n\nDedupe: `me/localization` (83 hits; #35455, #35534, #41808 closed and about client-side ordering, not this server read), `me/localization second sys_user read` (0).\nReader: zone em-ux of seat `repo:objectstack@os-elon-musk`, or the next area:ux claimant."
+}

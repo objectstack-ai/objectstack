@@ -2,8 +2,8 @@
   "number": 42338,
   "kind": "issue",
   "title": "measure(package): two cloud-side readings for the platform pair topic — what the host does to environment user rows, and how many environments hold an 18.3.0 kernel pair (M0 of #38172)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "os-jerry-ai",
@@ -12,18 +12,22 @@
   },
   "labels": [
     "area:package",
-    "pm:awaiting-maintainer",
+    "lean-close",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-20T06:35:20Z",
-  "updated_at": "2026-12-20T07:28:40Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T11:01:14Z",
+  "closed_at": "2026-12-20T11:01:14Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42338",
   "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01TsNV8DwrhnVDpo99aipuSP\n\n**Filing gate ③: a direct order.** Source: zhuangjianguo (Jerry), 2026-12-20, project thread 「设计平台定制包和内核白名单方案」, verbatim: 「具体列一下需要做什么。宿主侧人员同步要读 cloud 仓库，18.3.0 遗留包的部署数要查线上数据。」 then 「立一张维护者处理卡」. ⛔ Not a claim. No code changes are asked for here.\nParent: #38172 (paused topic; these are the two M0 readings its milestone table lists as \"carrier: cloud\").\nDedupe: searched `\"kernel pair\"`, `\"sys_custom\"`, `\"per-package kernel\"`, `宿主 人员同步` in open and closed issues; #38172 names both readings and no card carries them.\nGrade: `area:package` · p3 (the topic's grade) · evidence: the objectstack side is measured (below); the cloud side is unread.\n\n## 维护者速读\n\n- **要你做什么**：两项读数，都只有能读 cloud 仓库、能查线上数据的人做得了。做完把结果贴在这张卡上。\n- **读数一**：云端宿主在同步、移除、重新邀请人员时，会不会删掉或重建环境里的用户行。会的话，将来加在「用户」上的自定义字段值会丢。\n- **读数二**：线上有多少个环境还留着 18.3.0 那一版给内核包建的定制包。它们占着 `sys_custom` 命名空间，不处理就建不出平台定制包。\n- **为什么现在做**：#38172 的方案已写完，环境这一侧已经实测。这两项是决定 M1 和 M3 能不能开的最后两个未知数。\n- **不做的后果**：M3（用户、组织加自定义字段）不能开；M1 上线时可能在老环境上建包失败。\n\nMaintainer-action: someone with read access to the cloud repository and to production data posts the two readings below on this card — done when both tables are filled in.\n\n## Reading 1: what the host does to an environment's `sys_user` rows\n\nMeasured on this repo at `origin/main` `9337a63a` (in-process stack, real auth and security plugins): a custom column on `sys_user` keeps its value through `auth/update-user`, `admin/ban-user`, `admin/unban-user`, a new sign-in, `admin/set-user-password`, and `organization/update` for `sys_organization`. Read in code: the environment side deactivates by banning the row and reactivates by unbanning it (`packages/plugins/plugin-auth/src/admin-ban-endpoints.ts`); the only door that deletes a `sys_user` row is `admin/remove-sso-user`, for a person still pending (`packages/plugins/plugin-auth/src/pending-sso-users.ts`).\n\nWhat is unread is the host's half of the seam `EnvironmentUserHost` (`packages/plugins/plugin-auth/src/environment-user-host.ts`). In the cloud repository, please answer:\n\n- [ ] Where is `EnvironmentUserHost` implemented, and does `userDeactivated`, `userReactivated`, `userRemoved` or `userAdded` ever call back into the environment to delete, recreate or overwrite a `sys_user` row?\n- [ ] Is there any other host path that writes an environment's `sys_user` or `sys_organization` (member sync, organization rename, SCIM, the sign-in handoff, an environment clone or restore)? For each: is it an insert, a partial update naming columns, or a delete followed by an insert?\n- [ ] When a person is removed from the organization and invited again, do they come back to the same `sys_user` row (same id) or to a new one?\n- [ ] Does any host path copy `sys_user` rows between environments by an explicit column list? A column list would silently leave a custom column behind.\n\n| Host path | Writes which table | Insert / partial update / delete + insert | Same row id after re-invite |\n|:--|:--|:--|:--|\n| | | | |\n\n## Reading 2: how many environments hold a per-package kernel pair\n\nStable 18.3.0 let the ensure door create a pair for a kernel package: `<kernel package id>.custom`, namespace `sys_custom`. The door has refused kernel packages since 18.4.0, and the pairs already created stay installed (ADR-0146 D3, merge question 12). Each one holds the namespace the platform pair `com.objectstack.kernel.custom` needs.\n\nPer production environment, please count:\n\n- [ ] Installed packages whose id ends in `.custom` and whose base (the id without `.custom`) is a kernel package, manifest `scope` `system` or `cloud`. `com.objectstack.platform-objects.work.custom` does not count: its base is a business package since #40894. Read from this repo, not verified on cloud: runtime-authored packages are the rows of `sys_packages`, and each environment also answers `GET /api/v1/packages`.\n- [ ] For each such package, the stored metadata rows bound to it, by type: `sys_metadata` rows whose `package_id` is that id, grouped by `type` and `state`.\n- [ ] Package-less customizations of kernel items: `sys_metadata` rows with no `package_id` whose name a kernel package ships (these are the rows `os migrate packageless-overlays` leaves in place).\n- [ ] Stored `object_extension` rows that extend a kernel object from any package. Since #41132 each prints one boot line, `[Protocol] [metadata_kernel_object_extension]`, so a log search over one boot of each environment also answers this.\n\nA sketch of the per-environment query for the second item; column names are from `packages/metadata-core/src/objects/sys-metadata.object.ts`, not checked against production:\n\n```sql\nSELECT package_id, type, state, COUNT(*) AS rows\nFROM sys_metadata\nWHERE package_id LIKE '%.custom'\nGROUP BY package_id, type, state\nORDER BY package_id, type;\n```\n\n| | Environments | Rows |\n|:--|--:|--:|\n| Hold a per-package kernel pair | | |\n| Of those, pairs with at least one stored row | | |\n| Package-less rows over kernel items | | |\n| `object_extension` rows on a kernel object | | |\n\nEnvironment ids and customer names stay out of this card; counts are enough.\n\n## What the answers decide\n\n- Reading 1: a host path that deletes and recreates a row, or copies by a column list, blocks M3 of #38172 until it is changed. No such path means M3's remaining risk is on the environment side, which is measured.\n- Reading 2: zero environments means M1 creates the platform pair with no migration branch. Any other count means the re-identification of merge question 12 moves from M2 into M1.\n\n## Related\n\n- Plan and the environment-side measurements: the #38172 plan document held in the project thread named above; probe scripts and raw answers in that project's files under `topic-38172/`.\n- ADR-0146 D3, D11 (merge questions 10 and 12); #40894; #41096 / #41132.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"

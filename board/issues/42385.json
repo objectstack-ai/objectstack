@@ -1,0 +1,37 @@
+{
+  "number": 42385,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the English position restore confirm separates its sentences",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T12:04:20Z",
+  "updated_at": "2026-12-20T12:57:17Z",
+  "closed_at": "2026-12-20T12:57:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T12:57:15Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42385",
+  "body": "Fixes #42353\n\n## What changes\n\nThe restore-to-app-default confirm on a Setup position's page builds its body from two or three whole sentences. They were joined with `.join('')` in every locale, so English read \"Takes off the 2 permission sets you added.Brings back the 1 permission sets of the app.It takes effect…\".\n\n- `PositionPage.tsx` gains two small exported helpers: `joinSentences(locale, sentences)` (space between sentences in English, nothing in Chinese, whose 「。」 already closes each sentence; empty parts dropped) and `restoreConfirmBody(locale, { added, removed, people })`, which composes the body from the existing copy keys exactly as the inline array did.\n- The `ConfirmWriteDialog` with test id `position-restore-confirm` now takes `restoreConfirmBody(...)` as its body. `usePositionsCopy()` already returned `locale`; the page now reads it.\n- No copy changes: `positionsCopy.ts` is untouched (it is held by another card's claim).\n- Patch changeset for `@object-ui/app-shell`.\n\n## Why\n\nShipped English text on the Setup positions page ran sentences together. zh-CN read correctly and must stay as it is.\n\n## Verification\n\n- **Pin, both locales:** `PositionPage.test.ts` (5 tests) asserts the full English body (\"…you added. Brings back… It takes effect at once for 5 people.\") and the full zh-CN body (\"去掉你添加的 2 份权限集。恢复应用自带的 3 份权限集。5 人立即生效。\"), the dropped-sentence and unknown-holder cases in both locales, and that no English full stop runs into a capital. Green on `9a44e1ce`.\n- **Ablation, both directions:** with the join reverted to `''`, the 4 English-bearing tests go red and the zh-CN test stays green. With the join forced to `' '` everywhere, the 3 zh-CN-bearing tests go red. Restored afterwards.\n- **Live, fresh showcase** (`objectstack dev --ui --seed-admin`, console rebuilt from this branch): Project Manager adjusted (added Showcase Auditor and Showcase Executive, removed Showcase Manager), then More → Restore app default. The dialog reads, in en: \"Takes off the 2 permission sets you added. Brings back the 1 permission sets of the app. It takes effect at once for 1 people.\" and in zh-CN: \"去掉你添加的 2 份权限集。恢复应用自带的 1 份权限集。1 人立即生效。\" Screenshots at 1440×900 and 390×844, both locales: restore-dialog-{en-US,zh-CN}-{desktop,phone}.png (attached on the card thread report).\n\nClause-②: no\nMetadata-protocol: none\n\n## Acceptance notes\n\nOut of scope, not fixed here (copy lives in `positionsCopy.ts`, outside this claim):\n- English plural/case in the same dialog's existing copy: \"the 1 permission sets\", \"for 1 people\", and \"for Holders of this position\" (capital H mid-sentence when the count is unknown). class: polish, reach: seen live in the screenshots above; filed #42386.\n- The permission-set delete confirm on the Setup permission set page joins `delete.used` / `delete.final` the same way (`].join('')`), so English likely reads \"…at once.This cannot be undone.\" Same defect class, different file and claim. class: (a) shipped-text, reach: code reading only, not seen live; filed #42386.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DjzZrPJeuXKAUzLjYN\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DjzZrPJeuXKAUzLjYN -->\n"
+}
