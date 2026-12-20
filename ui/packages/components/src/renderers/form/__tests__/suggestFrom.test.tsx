@@ -21,6 +21,10 @@ import { loadHanRomanizer } from '@object-ui/react';
 // Registers the renderers at module scope, NOT inside a `beforeAll`
 // (object-ui/no-dynamic-import-in-test-hook).
 import '../../../renderers';
+// The renderers reach a dynamic `@object-ui/react-runtime` import; its first
+// load is paid here, during collection, not inside a case's clock
+// (`check:test-source-alias`).
+import '@object-ui/react-runtime';
 import { suggestFromPlans, suggestionFor } from '../suggestFrom';
 
 const SUGGEST = { field: 'label', transform: 'slugify' } as const;
