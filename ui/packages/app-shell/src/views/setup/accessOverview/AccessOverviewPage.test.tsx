@@ -655,7 +655,7 @@ describe('[#41795] who sees records by default, set through the default visibili
       impact: {
         change: { kind: 'sharing_model', target: 'crm_opportunity' },
         total: 1,
-        counts: { holders: 2, unchanged: 1, stillAllowedByAnotherSource: 0 },
+        counts: { holders: 2, unchanged: 1, unchangedStillAllowed: 0, changedStillAllowed: 0 },
         people: [
           {
             userId: 'u1', name: '李娜', changed: true,

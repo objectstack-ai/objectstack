@@ -166,7 +166,7 @@ const person = (over: Partial<AccessImpactPerson> & { userId: string; name: stri
 });
 const answer = (over: Partial<AccessImpactAnswer> = {}): AccessImpactAnswer => ({
   change: { kind: 'permission_set', target: 'crm_sales_user', package: CRM },
-  total: 0, counts: { holders: 18, unchanged: 18, stillAllowedByAnotherSource: 0 }, people: [],
+  total: 0, counts: { holders: 18, unchanged: 18, unchangedStillAllowed: 0, changedStillAllowed: 0 }, people: [],
   limit: 50, offset: 0, truncated: false, holdersComplete: true, notices: [], rowLevelRules: { permissionSets: [] },
   ...over,
 });

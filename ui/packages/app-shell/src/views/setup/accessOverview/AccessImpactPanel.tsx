@@ -391,14 +391,19 @@ export function AccessImpactPanel({ change, labels, omitNotices, read = readAcce
           ))}
         </ul>
       )}
+      {answer.counts.changedStillAllowed > 0 && (
+        <p className="text-muted-foreground" data-testid="access-impact-changed-kept">
+          {c('impact.changedStillAllowed', { n: answer.counts.changedStillAllowed, total: answer.total })}
+        </p>
+      )}
       {answer.total > 0 && answer.counts.unchanged > 0 && (
         <p className="text-muted-foreground" data-testid="access-impact-unchanged">
           {c('impact.unchanged', { n: answer.counts.unchanged })}
         </p>
       )}
-      {answer.counts.stillAllowedByAnotherSource > 0 && (
-        <p className="text-muted-foreground" data-testid="access-impact-still-allowed">
-          {c('impact.stillAllowed', { n: answer.counts.stillAllowedByAnotherSource, holders })}
+      {answer.counts.unchangedStillAllowed > 0 && (
+        <p className="text-muted-foreground" data-testid="access-impact-unchanged-kept">
+          {c('impact.unchangedStillAllowed', { n: answer.counts.unchangedStillAllowed, unchanged: answer.counts.unchanged })}
         </p>
       )}
       {answer.truncated && (

@@ -1181,7 +1181,7 @@ describe('[#41802] the impact panel in the position save and 「恢复为应用�
   const S23: AccessImpactAnswer = {
     change: { kind: 'position_extension', target: 'sales_rep', package: CRM, permissionSetsRemoved: ['crm_sales_user'] },
     total: 2,
-    counts: { holders: 3, unchanged: 1, stillAllowedByAnotherSource: 2 },
+    counts: { holders: 3, unchanged: 1, unchangedStillAllowed: 1, changedStillAllowed: 1 },
     people: [
       person({ userId: 'u_li', name: '李娜', lost: { ...empty, objects: SALES.map((object) => ({ object, cells: ['allowCreate', 'allowEdit', 'allowRead'] })) } }),
       person({

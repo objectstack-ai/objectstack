@@ -78,7 +78,7 @@ function answer(over: Partial<AccessImpactAnswer> = {}): AccessImpactAnswer {
   return {
     change: { kind: 'position_extension', target: 'crm_finance_approver', package: 'com.example.crm', permissionSetsRemoved: ['crm_sales_user'] },
     total: 2,
-    counts: { holders: 3, unchanged: 1, stillAllowedByAnotherSource: 2 },
+    counts: { holders: 3, unchanged: 1, unchangedStillAllowed: 1, changedStillAllowed: 1 },
     people: [],
     limit: 50,
     offset: 0,
@@ -159,7 +159,9 @@ describe('[#41802] S23: who really loses what', () => {
       '张伟 —— 没有变化。还担任「销售经理」，那个岗位也带这份权限集。',
     ]);
     expect(screen.getByTestId('access-impact-unchanged')).toHaveTextContent('1 人没有变化。');
-    expect(screen.getByTestId('access-impact-still-allowed')).toHaveTextContent('涉及的 3 人中，有 2 人还能通过别的来源保有这次去掉的部分或全部权限。');
+    // Two keeper counts, each read against its own group: 陈静 among the changed, 张伟 among the unchanged.
+    expect(screen.getByTestId('access-impact-changed-kept')).toHaveTextContent('有变化的 2 人中，有 1 人还通过别的来源保有其中一部分或全部。');
+    expect(screen.getByTestId('access-impact-unchanged-kept')).toHaveTextContent('没有变化的 1 人中，有 1 人是因为别的来源仍给着这次去掉的权限。');
     expect(screen.queryByTestId('access-impact-truncated')).toBeNull();
   });
 
@@ -208,7 +210,7 @@ describe('[#41802] a large list: the first page and the total, never the whole l
     );
 
   it('1,000 holders: one page drawn, the total said, the next page on demand', async () => {
-    const first = answer({ total: 1000, counts: { holders: 1000, unchanged: 0, stillAllowedByAnotherSource: 0 }, people: page(0, 50), truncated: true });
+    const first = answer({ total: 1000, counts: { holders: 1000, unchanged: 0, unchangedStillAllowed: 0, changedStillAllowed: 0 }, people: page(0, 50), truncated: true });
     const second = answer({ ...first, people: page(50, 50), offset: 50 });
     const read = vi
       .fn<() => Promise<AccessImpactRead>>()
@@ -277,9 +279,20 @@ describe('[#41802] the linkage notices, one sentence per code', () => {
     await draw(S23);
     expect(screen.getByTestId('access-impact-total')).toHaveTextContent('Affects 2 of the 3 people it reaches:');
     expect(lines()[0]).toBe('李娜 — will no longer be able to view, create, edit 客户, 线索, 商机.');
-    // The door counts every holder who keeps something taken, the unchanged included: the line names that scope.
-    expect(screen.getByTestId('access-impact-still-allowed'))
-      .toHaveTextContent('2 of the 3 people keep some or all of what this takes away through another source.');
+    expect(screen.getByTestId('access-impact-changed-kept'))
+      .toHaveTextContent('1 of the 2 people who change keep some or all of what this takes away through another source.');
+    expect(screen.getByTestId('access-impact-unchanged-kept'))
+      .toHaveTextContent('1 of the 1 people with no change still hold what this takes away, because another source gives it.');
+  });
+
+  it('each keeper sentence is hidden when its count is 0', async () => {
+    await draw(answer({ counts: { holders: 69, unchanged: 27, unchangedStillAllowed: 26, changedStillAllowed: 0 }, total: 42 }));
+    expect(screen.queryByTestId('access-impact-changed-kept')).toBeNull();
+    expect(screen.getByTestId('access-impact-unchanged-kept')).toHaveTextContent('没有变化的 27 人中，有 26 人是因为别的来源仍给着这次去掉的权限。');
+    cleanup();
+    await draw(answer({ counts: { holders: 3, unchanged: 1, unchangedStillAllowed: 0, changedStillAllowed: 2 } }));
+    expect(screen.queryByTestId('access-impact-unchanged-kept')).toBeNull();
+    expect(screen.getByTestId('access-impact-changed-kept')).toHaveTextContent('有变化的 2 人中，有 2 人还通过别的来源保有其中一部分或全部。');
   });
 });
 
