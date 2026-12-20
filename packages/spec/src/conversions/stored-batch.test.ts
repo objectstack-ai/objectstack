@@ -229,11 +229,36 @@ describe('applyConversionsToStoredItems — a stored page row\'s detail entry be
     expect(applyConversionsToStoredItem('page', page([entry]))).toEqual(page([entry]));
   });
 
-  it('a child row whose FK declares no `inlineAmountField` proves `amount`', () => {
+  it('a child row whose FK declares no `inlineAmountField` proves `amount` only where it declares an `amount` field', () => {
     const fk = { type: 'lookup', reference: 'sb_order' };
     const entry = { childObject: 'sb_order_line', relationshipField: 'order', totalField: 'total_amount' };
-    const { out } = runPages([page([entry])], { objects: [lineChild(fk)] });
+    const withAmount = child({ order: fk, amount: { type: 'currency' } });
+    const { out, todos } = runPages([page([entry])], { objects: [withAmount] });
     expect(detailsOf(out[0])).toEqual([{ ...entry, amountField: 'amount' }]);
+    expect(todos).toEqual([]);
+
+    // The other way: at rest, a child with no `amount` field does not prove the fallback.
+    const without = runPages([page([entry])], { objects: [lineChild(fk)] });
+    expect(detailsOf(without.out[0])).toEqual([entry]);
+    expect(without.todos.map((t) => [t.conversionId, t.index])).toEqual([['master-detail-amount-field-defaulted', 0]]);
+  });
+
+  it('beside a child re-saved after a one-row read lost its FK `inlineAmountField`: TODO, never `amount`', () => {
+    // Studio's object editor reads the child row alone: with no parent in that
+    // stack the 19.1 move deletes `inlineAmountField` at rest without placing
+    // it, and the save persists the child without it.
+    const raw = lineChild({ type: 'master_detail', reference: 'sb_order', inlineAmountField: 'line_total' });
+    const resaved = applyConversionsToStoredItem('object', raw) as { fields: Record<string, unknown> };
+    expect(resaved.fields.order).toEqual({ type: 'master_detail', reference: 'sb_order' });
+    const entry = { childObject: 'sb_order_line', relationshipField: 'order', totalField: 'total_amount' };
+
+    // Beside the raw child the column is read off its FK.
+    expect(detailsOf(runPages([page([entry])], { objects: [parent([placing]), raw] }).out[0]))
+      .toEqual([{ ...entry, amountField: 'line_total' }]);
+
+    const { out, todos } = runPages([page([entry])], { objects: [parent([placing]), resaved] });
+    expect(detailsOf(out[0])).toEqual([entry]);
+    expect(todos.map((t) => [t.conversionId, t.index])).toEqual([['master-detail-amount-field-defaulted', 0]]);
   });
 
   it('an entry whose child is not beside keeps its TODO, beside a converted one; the TODO names its row', () => {

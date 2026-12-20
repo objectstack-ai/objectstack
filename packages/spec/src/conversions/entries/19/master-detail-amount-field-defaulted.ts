@@ -138,15 +138,38 @@ function movedAmountField(stack: Dict, parentObject: unknown, child: unknown, re
  * prove it. Kept as authored: `amount`. Otherwise the declared
  * `inlineAmountField` ({@link declaredInlineAmountField}), else `amount`.
  *
+ * [#41948] At rest (`context.atRest`) the `amount` fallback is written only
+ * where the child declares an `amount` field ({@link childDeclaresAmount}).
+ *
  * [#41948] An EMPTY `amountField` beside `totalField` is not a missing one
  * here: the resolve step takes `d.amountField ?? derived.amountField`, and
  * `??` keeps `''`, so the declared `inlineAmountField` was never read, and the
  * save summed `d.amountField || 'amount'`: `amount`, on every path.
  */
-function summedColumn(stack: Dict, entry: Dict, parentObject: unknown): string | undefined {
+function summedColumn(stack: Dict, entry: Dict, parentObject: unknown, atRest: boolean): string | undefined {
   if (entry.amountField === '' || keptAsAuthored(entry)) return 'amount';
   const resolved = declaredInlineAmountField(stack, entry, parentObject);
-  return resolved && (resolved.declared ?? 'amount');
+  if (!resolved) return undefined;
+  if (resolved.declared !== undefined) return resolved.declared;
+  return !atRest || childDeclaresAmount(stack, entry.childObject) ? 'amount' : undefined;
+}
+
+/**
+ * [#41948] Does the child object in the stack declare a field named `amount`?
+ *
+ * Read only at rest, on the `amount` fallback. A stored child row can lose its
+ * relationship field's `inlineAmountField` without the parent's field group
+ * gaining it: a one-row read of the child (Studio's object editor) runs
+ * `field-inline-grid-keys-to-placing-group` with no parent in its stack, which
+ * deletes the key at rest, and the save then persists the child without it.
+ * Beside such a row, "the FK declares no `inlineAmountField`" is not a proven
+ * absence, so `amount` is written only where the child declares that column;
+ * elsewhere the entry stays a TODO.
+ */
+function childDeclaresAmount(stack: Dict, childObject: unknown): boolean {
+  const objects = Array.isArray(stack.objects) ? stack.objects : [];
+  const child = objects.find((o): o is Dict => isDict(o) && o.name === childObject);
+  return !!child && isDict(child.fields) && isDict(child.fields.amount);
 }
 
 /**
@@ -194,7 +217,9 @@ function loneEmptyIsAbsent(stack: Dict, entry: Dict, parentObject: unknown): boo
  * object this stack does not carry (a stored page row carries the stored
  * object rows beside it, never a code-defined object), whose relationship
  * field cannot be named, or whose relationship an extension
- * of the child in the stack adds or replaces, is NOT converted: it is
+ * of the child in the stack adds or replaces, or, at rest, whose FK declares
+ * no `inlineAmountField` and whose child declares no `amount` field, is NOT
+ * converted: it is
  * reported through `context.reportTodo` and the parse refuses it with the
  * prescription until the author names the column. Writing `amount` there would
  * move a total that summed a declared `inlineAmountField` onto a column chosen
@@ -271,7 +296,7 @@ const masterDetailAmountFieldDefaulted: MetadataConversion = {
           return withoutAmountField(entry);
         }
         if (!owesAmountField(entry)) return entry;
-        const column = summedColumn(stack, entry, properties.objectName);
+        const column = summedColumn(stack, entry, properties.objectName, context?.atRest === true);
         if (column === undefined) {
           context?.reportTodo?.({
             path: `${at}.totalField`,
@@ -279,8 +304,10 @@ const masterDetailAmountFieldDefaulted: MetadataConversion = {
             reason:
               "The entry saves a parent total and names no `amountField`. Its renderer summed the `inlineAmountField` "
               + "the child's relationship field declares, else the child column `amount`, and this stack does not "
-              + 'carry the child object, its relationship field cannot be named, or an extension of the child adds '
-              + 'or replaces that field, so the column is not proven. '
+              + 'carry the child object, its relationship field cannot be named, an extension of the child adds '
+              + 'or replaces that field, or, read at rest, that field declares no `inlineAmountField` and the child '
+              + 'declares no `amount` field (a stored child re-saved after a one-row read may have lost the key), '
+              + 'so the column is not proven. '
               + 'Set `amountField` to the numeric child column to sum, or delete `totalField`.',
           });
           return entry;

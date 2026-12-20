@@ -52,6 +52,14 @@ import { withDeclaredPageTypeDefault } from './protocol-view-normalization.js';
 /** The batch entry a page row converts under (#41948). */
 const PAGE_BATCH_CONVERSION = 'master-detail-amount-field-defaulted';
 
+/**
+ * A notice of the page batch entry on an `object-master-detail-form` detail
+ * entry: the one whose column is read off the object rows beside the page.
+ * The entry's `record:line_items` notices need no object row.
+ */
+const isDetailEntryNotice = (n: ConversionNotice): boolean =>
+  n.conversionId === PAGE_BATCH_CONVERSION && /\.details\[\d+\]\.amountField$/.test(n.path);
+
 /** What the batch answers for one row a move touches. */
 export interface StoredObjectBatchEntry {
   /** The row's body, converted with the rows of its batch beside it. */
@@ -188,9 +196,13 @@ export function servedFromStoredBatch<R extends StoredRowLike>(
     for (const n of entry.notices) {
       console.warn(
         `[Protocol] stored page/${String(row.name ?? '<unnamed>')} carries a pre-protocol shape; ${n.message} `
-        + `The row itself is unchanged, and the column is read off the stored object rows beside it: run `
-        + `"os migrate meta --stored --apply" to persist it. A Studio edit reads the page alone, without the `
-        + `object rows, so it cannot name the column for you.`,
+        + (isDetailEntryNotice(n)
+          ? `The row itself is unchanged, and the column is read off the stored object rows beside it: run `
+            + `"os migrate meta --stored --apply" to persist it. A Studio edit reads the page alone, without the `
+            + `object rows, so it cannot name the column for you.`
+          // Any other notice of the row converts alone too: the one-row read's remedy (`convertStoredItem`).
+          : `The row itself is unchanged — re-save it (Studio edit → save, or run `
+            + `"os migrate meta --stored --apply") to persist the canonical shape.`),
       );
     }
     // The served page as the one-row read serves it (`convertStoredItem`).

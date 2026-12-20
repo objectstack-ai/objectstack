@@ -161,6 +161,29 @@ describe('storedObjectRowsBatch — stored page rows beside the object rows (#41
     expect(lines.some((l) => l.startsWith('[Protocol] stored page/sb_order_desk') && l.includes('os migrate meta --stored --apply'))).toBe(true);
   });
 
+  it('the page wording rides only the detail entry\'s notice; another notice of the row keeps the one-row remedy', () => {
+    const body = {
+      ...desk([ENTRY]),
+      regions: [{
+        name: 'main',
+        components: [
+          ...desk([ENTRY]).regions[0].components,
+          { type: 'record:line_items', properties: { childObject: 'sb_order_line', relationshipField: 'order', columns: [{ name: 'qty' }], totalField: 'total_amount' } },
+        ],
+      }],
+    };
+    const pg = pRow(body);
+    servedFromStoredBatch(storedObjectRowsBatch([pg, row(LINE_CHILD)]), pg);
+    const lines = (console.warn as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((x) => String(x[0]));
+    const detail = lines.filter((l) => l.includes('.details[0].amountField'));
+    const node = lines.filter((l) => l.includes('components[1].properties.amountField'));
+    expect(detail).toHaveLength(1);
+    expect(node).toHaveLength(1);
+    expect(detail[0]).toContain('read off the stored object rows beside it');
+    expect(node[0]).not.toContain('read off the stored object rows beside it');
+    expect(node[0]).toContain('re-save it');
+  });
+
   it('answers no page row the batch does not convert: child absent, no object row of its state, an excluded row', () => {
     const unproven = pRow(desk([{ childObject: 'sb_order_note', totalField: 'note_total' }]));
     expect(storedObjectRowsBatch([unproven, row(LINE_CHILD)]).has(unproven)).toBe(false);
