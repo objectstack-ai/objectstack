@@ -50,7 +50,7 @@
  */
 
 import type { ProtocolHost } from './protocol-host.js';
-import { storedRowDocument } from './item-lock.js';
+import { storedPairRowDocument } from './unreadable-pair-row-body.js';
 import { withoutProtectionEnvelope } from './protocol-object-extension-item.js';
 
 const PERMISSION_EXTENSION_TYPE = 'permission_extension';
@@ -186,7 +186,7 @@ export async function permissionSetAdjustmentDoorRefusal(
     const { type, name, binding, next, door, pass } = subject;
     if (type !== PERMISSION_EXTENSION_TYPE || pass || typeof binding !== 'string' || binding === '') return undefined;
     const published = (await host.readItemActiveRows(type, name)).find((row) => row.package_id === binding);
-    return permissionSetAdjustmentChanges(next, published ? storedRowDocument(published) : undefined)
+    return permissionSetAdjustmentChanges(next, published ? storedPairRowDocument(type, published) : undefined)
         ? permissionSetAdjustmentDoorRefusalError(door, name, binding)
         : undefined;
 }

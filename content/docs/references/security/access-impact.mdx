@@ -55,7 +55,7 @@ Who a proposed access change takes something from or gives something to, per per
 | :--- | :--- | :--- | :--- |
 | **change** | `{ kind: Enum<'position_extension' \| 'permission_set' \| 'sharing_model'>; target: string; package?: string; permissionSetsRemoved?: string[]; … }` | ✅ |  |
 | **total** | `integer` | ✅ | How many people the change takes something from or gives something to |
-| **counts** | `{ holders: integer; unchanged: integer; stillAllowedByAnotherSource: integer }` | ✅ |  |
+| **counts** | `{ holders: integer; unchanged: integer; unchangedStillAllowed: integer; changedStillAllowed: integer }` | ✅ |  |
 | **people** | `{ userId: string; name?: string; email?: string; changed: boolean; … }[]` | ✅ | The page: the people changed first, then the unchanged, each in name order |
 | **limit** | `integer` | ✅ |  |
 | **offset** | `integer` | ✅ |  |
@@ -80,7 +80,8 @@ Who a proposed access change takes something from or gives something to, per per
 | :--- | :--- | :--- | :--- |
 | **holders** | `integer` | ✅ | The people the change reaches: every holder of the position or the set, or every member who reads the object |
 | **unchanged** | `integer` | ✅ | Holders the change leaves exactly as they are |
-| **stillAllowedByAnotherSource** | `integer` | ✅ | Holders who keep something the change takes from the changed source, through another source |
+| **unchangedStillAllowed** | `integer` | ✅ | Unchanged holders who still hold something the change takes from the changed source, through another source; a subset of `unchanged` |
+| **changedStillAllowed** | `integer` | ✅ | Changed holders who keep part or all of what the change takes from the changed source, through another source; a subset of `total` |
 
 ### Nested Shape: `AccessImpactAnswer.people[number]`
 

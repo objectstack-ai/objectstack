@@ -763,11 +763,17 @@ export interface DataSource<T = any> {
 
   /**
    * Start {@link getRecordPage} for a record the reader is likely to open next
-   * (the previous / next record of a stepper), so its open is served from the
-   * answer already on its way. Fire-and-forget; a later `getRecordPage` with
-   * the same arguments takes it, and a write to the object drops it.
+   * (the previous / next record of a stepper, the row a list reader presses
+   * or rests on), so its open is served from the answer already on its way.
+   * Fire-and-forget; a later `getRecordPage` with the same arguments takes it,
+   * and a write to the object drops it.
+   *
+   * An adapter may answer a promise that settles, never rejecting, once the
+   * read has answered either way (objectstack#42428): a caller that limits
+   * how many it keeps on the wire waits on it. One that answers nothing gives
+   * such a caller no way to tell, and the caller treats each ask as settled.
    */
-  prefetchRecordPage?(resource: string, id: string, request: RecordPageRequest): void;
+  prefetchRecordPage?(resource: string, id: string, request: RecordPageRequest): void | Promise<void>;
 
   /**
    * One page of the comment threads on the records a list filter selects

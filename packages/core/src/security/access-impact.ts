@@ -318,16 +318,22 @@ const emptyDelta = (): AccessImpactDeltaParsed => ({ objects: [], fields: [], ap
 const deltaIsEmpty = (d: AccessImpactDeltaParsed): boolean =>
   d.objects.length + d.fields.length + d.apps.length + d.systemPermissions.length + d.records.length === 0;
 
-/** What the change touches: the object cells, fields, apps and feature permissions the changed sets name. */
+/**
+ * A set of cells: object cells, fields, apps and feature permissions. Two are
+ * worked out per change — what the change TOUCHES (every cell the changed sets
+ * name: the fields {@link compare} folds) and what it TAKES ({@link takenBy}:
+ * what `remaining` and the keeper counts report). Fields are kept by cell,
+ * like object cells: an edit that closes only `editable` takes only that.
+ */
 interface Touched {
   objects: Map<string, Set<string>>;
-  fields: Set<string>;
+  fields: Map<string, Set<'readable' | 'editable'>>;
   apps: Set<string>;
   systemPermissions: Set<string>;
 }
 
 function touchedBy(sets: readonly Definition[]): Touched {
-  const touched: Touched = { objects: new Map(), fields: new Set(), apps: new Set(), systemPermissions: new Set() };
+  const touched: Touched = { objects: new Map(), fields: new Map(), apps: new Set(), systemPermissions: new Set() };
   for (const set of sets) {
     if (isRecord(set.objects)) {
       for (const [object, entry] of Object.entries(set.objects)) {
@@ -337,11 +343,45 @@ function touchedBy(sets: readonly Definition[]): Touched {
         touched.objects.set(object, cells);
       }
     }
-    if (isRecord(set.fields)) for (const key of Object.keys(set.fields)) touched.fields.add(key);
+    if (isRecord(set.fields)) for (const key of Object.keys(set.fields)) touched.fields.set(key, new Set(['readable', 'editable']));
     if (isRecord(set.tabPermissions)) for (const app of Object.keys(set.tabPermissions)) touched.apps.add(app);
     for (const p of strings(set.systemPermissions)) touched.systemPermissions.add(p);
   }
   return touched;
+}
+
+const showsApp = (value: unknown): boolean => value === 'visible' || value === 'default_on';
+
+/**
+ * What one set's edit TAKES, cell by cell: what the set gives before and does
+ * not give after. A cell the edit leaves alone or opens is not taken, so a
+ * holder whose other set gives only those cells keeps nothing the change takes
+ * (the keeper counts: holders "who keep something the change takes from the
+ * changed source, through another source"). A field
+ * entry the set did not name follows the object grant, so naming it closed
+ * takes it; dropping an entry that granted takes it.
+ */
+function takenBy(before: Readonly<Definition>, after: Readonly<Definition>): Touched {
+  const taken: Touched = { objects: new Map(), fields: new Map(), apps: new Set(), systemPermissions: new Set() };
+  const b = { objects: isRecord(before.objects) ? before.objects : {}, fields: isRecord(before.fields) ? before.fields : {}, tabs: isRecord(before.tabPermissions) ? before.tabPermissions : {} };
+  const a = { objects: isRecord(after.objects) ? after.objects : {}, fields: isRecord(after.fields) ? after.fields : {}, tabs: isRecord(after.tabPermissions) ? after.tabPermissions : {} };
+  for (const [object, entry] of Object.entries(b.objects)) {
+    if (!isRecord(entry)) continue;
+    const next = isRecord(a.objects[object]) ? a.objects[object] as AnyRecord : {};
+    const cells = Object.entries(entry).filter(([cell, value]) => value === true && next[cell] !== true).map(([cell]) => cell);
+    if (cells.length) taken.objects.set(object, new Set(cells));
+  }
+  for (const key of new Set([...Object.keys(b.fields), ...Object.keys(a.fields)])) {
+    const was = isRecord(b.fields[key]) ? b.fields[key] as AnyRecord : undefined;
+    const now = isRecord(a.fields[key]) ? a.fields[key] as AnyRecord : undefined;
+    const takes = (cell: 'readable' | 'editable') => (was === undefined ? now !== undefined && now[cell] !== true : was[cell] === true && now?.[cell] !== true);
+    const cells = (['readable', 'editable'] as const).filter(takes);
+    if (cells.length) taken.fields.set(key, new Set(cells));
+  }
+  for (const [app, value] of Object.entries(b.tabs)) if (showsApp(value) && !showsApp(a.tabs[app])) taken.apps.add(app);
+  const kept = new Set(strings(after.systemPermissions));
+  for (const p of strings(before.systemPermissions)) if (!kept.has(p)) taken.systemPermissions.add(p);
+  return taken;
 }
 
 function compare(before: Folded, after: Folded, touched: Touched): { lost: AccessImpactDeltaParsed; gained: AccessImpactDeltaParsed } {
@@ -362,7 +402,7 @@ function compare(before: Folded, after: Folded, touched: Touched): { lost: Acces
     if (l.length) lost.objects.push({ object, cells: l.sort() });
     if (g.length) gained.objects.push({ object, cells: g.sort() });
   }
-  for (const key of [...touched.fields].sort()) {
+  for (const key of [...touched.fields.keys()].sort()) {
     const l: Array<'readable' | 'editable'> = [];
     const g: Array<'readable' | 'editable'> = [];
     for (const cell of ['readable', 'editable'] as const) {
@@ -412,7 +452,7 @@ function sourcesOf(grants: UserAuthzGrants, held: readonly Definition[]): Map<st
 
 const sameSource = (a: Source, b: Source) => a.kind === b.kind && (a.position ?? null) === (b.position ?? null);
 
-/** What `set` gives of the touched cells that the person still has after the change. */
+/** What `set` gives of the cells the change takes that the person still has after the change. */
 function remainingGrant(set: Definition, touched: Touched, after: Folded): Omit<AccessImpactPersonParsed['remaining'][number], 'permissionSet' | 'source'> {
   const objects: Array<{ object: string; cells: string[] }> = [];
   if (isRecord(set.objects)) {
@@ -425,10 +465,10 @@ function remainingGrant(set: Definition, touched: Touched, after: Folded): Omit<
   }
   const fields: Array<{ field: string; cells: Array<'readable' | 'editable'> }> = [];
   if (isRecord(set.fields)) {
-    for (const key of touched.fields) {
+    for (const [key, cellsTouched] of touched.fields) {
       const entry = isRecord(set.fields[key]) ? set.fields[key] as AnyRecord : undefined;
       if (!entry) continue;
-      const cells = (['readable', 'editable'] as const).filter((c) => entry[c] === true && fieldCell(after, key, c));
+      const cells = (['readable', 'editable'] as const).filter((c) => cellsTouched.has(c) && entry[c] === true && fieldCell(after, key, c));
       if (cells.length) fields.push({ field: key, cells: [...cells] });
     }
   }
@@ -470,7 +510,10 @@ interface Shared {
   /** position_extension: the added sets' bodies, switched-off ones left out. */
   readonly added: readonly Definition[];
   readonly positionInForce: boolean;
+  /** Every cell the changed sets name: the fields {@link compare} folds. */
   readonly touched: Touched;
+  /** What the change takes ({@link takenBy}): the cells `remaining` reports. */
+  readonly taken: Touched;
   /** One judgement per distinct resolution ({@link grantsSignature}). */
   readonly memo: Map<string, Promise<PersonOutcome>>;
 }
@@ -537,19 +580,26 @@ async function judgeResolution(input: AccessImpactInput, shared: Shared, userId:
     const folded = fold(held, shared.source);
     if (folded.objects[plan.object]?.allowRead !== true) return nobody;
     const bypass = held.filter((s) => holdsSuperuserBypass(s, plan.object, 'view'));
-    const remaining = bypass.flatMap((set) => (sources.get(set.name as string) ?? []).map((source) => ({
+    const from = RECORD_EFFECT[plan.from] ?? 'private';
+    const to = RECORD_EFFECT[plan.to] ?? 'private';
+    // Only a narrower baseline takes something; a widening or no change leaves the bypass nothing to keep.
+    const narrows = EFFECT_RANK[to] < EFFECT_RANK[from];
+    // Public to read takes only write on rows the person does not own: View All never gives write,
+    // so only a Modify All holder keeps it. A narrowing to private takes read too, which either bypass keeps.
+    const writeOnly = to === 'read' && from === 'public';
+    const keepers = writeOnly ? held.filter((s) => holdsSuperuserBypass(s, plan.object, 'modify')) : bypass;
+    const kept = writeOnly ? (['modifyAllRecords'] as const) : (['viewAllRecords', 'modifyAllRecords'] as const);
+    const remaining = !narrows ? [] : keepers.flatMap((set) => (sources.get(set.name as string) ?? []).map((source) => ({
       permissionSet: set.name as string,
       source,
-      objects: [{ object: plan.object, cells: (['viewAllRecords', 'modifyAllRecords'] as const).filter((c) => folded.objects[plan.object]?.[c] === true) as string[] }],
+      objects: [{ object: plan.object, cells: kept.filter((c) => folded.objects[plan.object]?.[c] === true) as string[] }],
       fields: [], apps: [], systemPermissions: [],
     })));
     const lost = emptyDelta();
     const gained = emptyDelta();
     // An external member meets the owner-only floor whatever the default, and a View All holder reads every row.
     if (!external && bypass.length === 0) {
-      const from = RECORD_EFFECT[plan.from] ?? 'private';
-      const to = RECORD_EFFECT[plan.to] ?? 'private';
-      if (from !== to) (EFFECT_RANK[to] < EFFECT_RANK[from] ? lost : gained).records.push({ object: plan.object, from, to });
+      if (from !== to) (narrows ? lost : gained).records.push({ object: plan.object, from, to });
     }
     const changed = !deltaIsEmpty(lost) || !deltaIsEmpty(gained);
     return { ...base, holder: true, person: { userId, changed, lost, gained, remaining: changed ? [] : remaining } };
@@ -566,7 +616,7 @@ async function judgeResolution(input: AccessImpactInput, shared: Shared, userId:
   }
   const remaining: AccessImpactPersonParsed['remaining'] = [];
   for (const { set, source } of others) {
-    const grant = remainingGrant(set, shared.touched, folded);
+    const grant = remainingGrant(set, shared.taken, folded);
     if (grantsSomething(grant)) remaining.push({ permissionSet: set.name as string, source, ...grant });
   }
   // [S28] An app the changed source hides that another held set still shows.
@@ -625,6 +675,7 @@ export async function computeAccessImpact(input: AccessImpactInput): Promise<Acc
   let added: Definition[] = [];
   let positionInForce = true;
   let changedSets: Definition[] = [];
+  let taken: Touched = touchedBy([]);
   let change: AccessImpactAnswerParsed['change'];
   if (plan.kind === 'position_extension') {
     const beforeNames = new Set(plan.before.sets.map((s) => s.name));
@@ -646,6 +697,8 @@ export async function computeAccessImpact(input: AccessImpactInput): Promise<Acc
       const entry = await catalog.resolve('permission', s.name, s.scope);
       if (entry) changedSets.push({ ...entry.definition, name: entry.name });
     }
+    // The position takes the removed sets whole; an added set takes nothing.
+    taken = touchedBy(changedSets);
     changedSets.push(...added);
     change = {
       kind: 'position_extension',
@@ -656,16 +709,18 @@ export async function computeAccessImpact(input: AccessImpactInput): Promise<Acc
     };
   } else if (plan.kind === 'permission_set') {
     changedSets = [plan.before as Definition, plan.after as Definition];
+    // The request carries the set whole; the change is what the edit takes.
+    taken = takenBy(plan.before, plan.after);
     change = { kind: 'permission_set', target: plan.name, ...(plan.package ? { package: plan.package } : {}) };
   } else {
     change = { kind: 'sharing_model', target: plan.object, ...(plan.package ? { package: plan.package } : {}) };
   }
-  const shared: Shared = { plan, source, removed, added, positionInForce, touched: touchedBy(changedSets), memo: new Map() };
+  const shared: Shared = { plan, source, removed, added, positionInForce, touched: touchedBy(changedSets), taken, memo: new Map() };
 
   // ── the people ──────────────────────────────────────────────────────────
   if (!tenantId) {
     return {
-      change, total: 0, counts: { holders: 0, unchanged: 0, stillAllowedByAnotherSource: 0 }, people: [],
+      change, total: 0, counts: { holders: 0, unchanged: 0, unchangedStillAllowed: 0, changedStillAllowed: 0 }, people: [],
       limit: input.limit, offset: input.offset, truncated: false, holdersComplete: false, notices,
       rowLevelRules: { permissionSets: rowLevelNames(changedSets) },
     };
@@ -696,7 +751,10 @@ export async function computeAccessImpact(input: AccessImpactInput): Promise<Acc
     } as AccessImpactPersonParsed;
   });
   const total = outcomes.filter((o) => o.person.changed).length;
-  const stillAllowed = outcomes.filter((o) => o.person.remaining.length > 0).length;
+  // Holders who keep what is taken through another source, split by outcome: an
+  // unchanged keeper is one the change does nothing to; a changed keeper loses only part.
+  const keepers = outcomes.filter((o) => o.person.remaining.length > 0);
+  const changedStillAllowed = keepers.filter((o) => o.person.changed).length;
 
   // ── linkage notices ─────────────────────────────────────────────────────
   await linkageNotices(ql, catalog, plan, outcomes, shared, tenantId, input.nowMs, notices);
@@ -704,7 +762,12 @@ export async function computeAccessImpact(input: AccessImpactInput): Promise<Acc
   return {
     change,
     total,
-    counts: { holders: outcomes.length, unchanged: outcomes.length - total, stillAllowedByAnotherSource: stillAllowed },
+    counts: {
+      holders: outcomes.length,
+      unchanged: outcomes.length - total,
+      unchangedStillAllowed: keepers.length - changedStillAllowed,
+      changedStillAllowed,
+    },
     people: page,
     limit: input.limit,
     offset: input.offset,

@@ -202,7 +202,8 @@ describe('[ADR-0168] the access-impact door over HTTP', () => {
     const answer = res.body.data;
     expect(AccessImpactAnswerSchema.safeParse(answer).success).toBe(true);
     expect(answer.change).toMatchObject({ kind: 'position_extension', target: 'pin_finance_approver', permissionSetsRemoved: ['pin_sales_user'] });
-    expect(answer.counts).toEqual({ holders: 3, unchanged: 1, stillAllowedByAnotherSource: 2 });
+    // Zhang Wei is the unchanged keeper, Chen Jing the changed one: two counts that cannot overlap.
+    expect(answer.counts).toEqual({ holders: 3, unchanged: 1, unchangedStillAllowed: 1, changedStillAllowed: 1 });
     expect(answer.total).toBe(2);
 
     // Li Na: loses read, create, edit (and export) everywhere; nothing remains.
@@ -252,6 +253,8 @@ describe('[ADR-0168] the access-impact door over HTTP', () => {
     expect(still.remaining).toEqual([expect.objectContaining({
       permissionSet: 'pin_project_finance', source: { kind: 'direct' }, fields: [{ field: 'pin_project.budget', cells: ['readable'] }],
     })]);
+    // Hiding the field changes nobody who keeps it: the finance holder is an unchanged keeper.
+    expect(h.counts).toEqual({ holders: 3, unchanged: 1, unchangedStillAllowed: 1, changedStillAllowed: 0 });
 
     // The reverse: the liaison set shows the field it hides today.
     const show = await impact({

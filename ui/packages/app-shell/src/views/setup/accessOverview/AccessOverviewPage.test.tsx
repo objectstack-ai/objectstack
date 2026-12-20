@@ -417,11 +417,22 @@ describe('[#41795] who sees records by default, set through the default visibili
   const DOOR = '/api/v1/security/object-default-visibility';
 
   /** The door as #41794 answers it: the app's value judges a widening; `null` restores it with no confirmation. */
-  function fakeDoor(seed: Entry[], opts: { appDefaults?: Record<string, string>; failGet?: number; failPut?: number } = {}) {
+  const IMPACT = '/api/v1/security/access-impact';
+
+  function fakeDoor(
+    seed: Entry[],
+    opts: { appDefaults?: Record<string, string>; failGet?: number; failPut?: number; impact?: unknown } = {},
+  ) {
     const entries = new Map(seed.map((e) => [e.object, { ...e }]));
     const reply = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body });
     held.door.mockImplementation(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET';
+      // objectstack#41802 — the access-impact read; unavailable unless a case serves an answer.
+      if (url.startsWith(IMPACT)) {
+        return opts.impact === undefined
+          ? reply(503, { success: false, error: { code: 'SERVICE_UNAVAILABLE', message: 'no catalog' } })
+          : reply(200, { success: true, data: opts.impact });
+      }
       if (method === 'GET') {
         if (opts.failGet) {
           return reply(opts.failGet, {
@@ -649,6 +660,11 @@ describe('[#41795] who sees records by default, set through the default visibili
     fireEvent.click(within(dialog).getByTestId('owd-save'));
     expect(await within(dialog).findByTestId('owd-failed')).toHaveTextContent('保存没有成功：store down');
     for (const [url, init] of held.door.mock.calls) {
+      // The impact panel's read (objectstack#41802) is a POST that writes nothing.
+      if (url.startsWith(IMPACT)) {
+        expect(init?.method).toBe('POST');
+        continue;
+      }
       expect(url.startsWith(DOOR)).toBe(true);
       expect(['GET', 'PUT']).toContain(init?.method ?? 'GET');
       if (init?.method === 'PUT') {
@@ -657,5 +673,61 @@ describe('[#41795] who sees records by default, set through the default visibili
     }
     expect(puts()).toHaveLength(1);
     expect(within(cell('crm_opportunity')).queryByTestId('access-overview-owd-adjusted')).toBeNull();
+  });
+
+  it('[#41802] the dialog lists who the proposed value changes, from the impact door, and saves when that door is down', async () => {
+    fakeDoor(SEED, {
+      impact: {
+        change: { kind: 'sharing_model', target: 'crm_opportunity' },
+        total: 1,
+        counts: { holders: 2, unchanged: 1, unchangedStillAllowed: 0, changedStillAllowed: 0 },
+        people: [
+          {
+            userId: 'u1', name: '李娜', changed: true,
+            lost: { objects: [], fields: [], apps: [], systemPermissions: [], records: [{ object: 'crm_opportunity', from: 'public', to: 'private' }] },
+            gained: { objects: [], fields: [], apps: [], systemPermissions: [], records: [] },
+            remaining: [],
+          },
+        ],
+        limit: 50, offset: 0, truncated: false, holdersComplete: true, notices: [], rowLevelRules: { permissionSets: [] },
+      },
+    });
+    await openPage();
+    const dialog = await change('crm_opportunity', 'private');
+    // The proposal is sent as the door takes it, unsaved.
+    const asked = held.door.mock.calls.filter(([url]) => String(url).startsWith(IMPACT));
+    expect(asked.length).toBeGreaterThan(0);
+    expect(JSON.parse(String(asked.at(-1)![1]!.body))).toEqual({
+      sharingModel: { object: 'crm_opportunity', sharingModel: 'private' }, limit: 50, offset: 0,
+    });
+    const person = await within(dialog).findByTestId('access-impact-person');
+    expect(person).toHaveTextContent('李娜 —— 默认看到的商机从「全部可看可改」变为「自己负责的」。');
+    expect(within(dialog).getByTestId('access-impact-unchanged')).toHaveTextContent('1 人没有变化。');
+
+    // The impact door unavailable: the dialog says so and still saves.
+    cleanup();
+    held.door.mockReset();
+    fakeDoor(SEED);
+    await openPage();
+    const again = await change('crm_opportunity', 'private');
+    expect(await within(again).findByText('没能算出会影响到谁。仍可以保存，上面的说明照旧有效。')).toBeInTheDocument();
+    fireEvent.click(within(again).getByTestId('owd-save'));
+    await waitFor(() => expect(puts()).toEqual([{ url: `${DOOR}/crm_opportunity`, body: { sharingModel: 'private' } }]));
+  });
+});
+
+describe('[#41802] a position the organization adjusted is marked where the overview names it', () => {
+  it('the chip of a position whose served adjustment says so reads 已调整; the others do not', async () => {
+    held.extraPositions = [
+      { name: 'sales_rep', label: '销售代表', _adjustment: { status: 'adjusted', adjusted: true, addedSets: [], removedSets: ['crm_sales_user'], appPermissionSets: ['crm_sales_user'] } },
+    ];
+    held.describe.mockResolvedValue(answer());
+    renderPage();
+    await screen.findByTestId('access-overview-table');
+    const chips = within(row('crm_account')).getAllByTestId('access-overview-chip');
+    const rep = chips.find((c) => c.getAttribute('data-position') === 'sales_rep')!;
+    const manager = chips.find((c) => c.getAttribute('data-position') === 'sales_manager')!;
+    expect(within(rep).getByTestId('access-overview-chip-adjusted')).toHaveTextContent('已调整');
+    expect(within(manager).queryByTestId('access-overview-chip-adjusted')).toBeNull();
   });
 });

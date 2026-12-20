@@ -1201,6 +1201,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     // navigates to it, and no pane is mounted beside or over the list.
     const phone = usePhoneViewport();
     const { listRecordActions, navOverlay, drawerWidthKey, handleDrawerClose, handleRowClick, handleOpenAsPage, handleOpenRowInPanel, handleOpenReferencedRecord, drawerRoot, drawerRestore, handleListRowsChange, handleListTotalChange, handleListTotalDeclined, handleRootStep, listLabel } = useObjectViewRecordNavigation({
+        dataSource,
         activeView,
         objectDef,
         objects,

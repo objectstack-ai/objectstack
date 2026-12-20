@@ -24,6 +24,7 @@ import {
   type RichMetadataTypeEntry,
 } from "../metadata-admin/useMetadata.js";
 import { scopeDirectoryEntries } from "../metadata-admin/directoryScope.js";
+import { useAiServiceState, withoutAiServiceTypes } from "../../hooks/useAiService.js";
 import { customizationPackageId } from "@objectstack/spec/browser-safe";
 import { fetchPackageCustomizations } from "./packageCustomizations-io.js";
 import { countsWithPairAdditions } from "./studioMenuPairCounts.js";
@@ -248,7 +249,9 @@ export function useStudioMenuTypes(segment: string): StudioMenuData {
         : packagesByType,
     [packagesByType, packageId, countsByType, counts],
   );
-  const types = scopeDirectoryEntries(entries, {
+  // objectstack#42404 — the AI-service types are not listed where the deployment serves no AI.
+  const aiServiceAbsent = useAiServiceState().absent;
+  const types = scopeDirectoryEntries(withoutAiServiceTypes(entries, aiServiceAbsent), {
     environment: scope.kind !== "package",
     packageId,
     packagesByType: scopedPackagesByType,

@@ -166,10 +166,27 @@ const RecordLink: React.FC<{
     // render the plain value. The self-linking faces (`mailto:`, URL, `tel:`)
     // never ask the host; the cell is handed their text face instead
     // (`linkCellRenderer` in `./cellRendererResolution`).
-    const unlinkedHost = { ...host, recordHref: undefined, openRecord: undefined };
+    const unlinkedHost = { ...host, recordHref: undefined, openRecord: undefined, anticipateRecordOpen: undefined };
+    // objectstack#42428 — the host may start the record's first read before
+    // the click lands: at a primary press (the click follows), and while a
+    // mouse rests on the link. A modifier press opens a new tab, whose page
+    // reads for itself, so it anticipates nothing.
+    const anticipate = host.anticipateRecordOpen && objectName && recordId != null && recordId !== ''
+      ? (intent: 'press' | 'hover' | 'leave') => host.anticipateRecordOpen!(objectName, recordId, intent)
+      : undefined;
     return (
       <a
         href={href}
+        onPointerDown={anticipate ? (e) => {
+          if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+          anticipate('press');
+        } : undefined}
+        onPointerEnter={anticipate ? (e) => {
+          if (e.pointerType === 'mouse') anticipate('hover');
+        } : undefined}
+        onPointerLeave={anticipate ? (e) => {
+          if (e.pointerType === 'mouse') anticipate('leave');
+        } : undefined}
         data-testid={testId}
         // The one link a single click follows in a select-first grid; every
         // other link a cell draws only selects it (objectstack#36015).

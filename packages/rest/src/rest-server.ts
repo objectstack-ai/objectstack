@@ -5828,6 +5828,11 @@ export class RestServer {
             metaItemAnswerSources: (...a) => this.metaItemAnswerSources(...a),
             metaListSource: (...a) => this.metaListSource(...a),
             sendMetaReadRefusal: (...a) => RestServer.sendMetaReadRefusal(...a),
+            // [#42127] What the door's validator memo reads beside the build's
+            // ports: the request's environment, its i18n service and engine.
+            resolveRequestEnvironmentId: (...a) => this.resolveRequestEnvironmentId(...a),
+            resolveI18nService: (...a) => this.resolveI18nService(...a),
+            objectQLProvider: async (environmentId) => this.objectQLProvider?.(environmentId),
         };
         registerMetaAppBundleRoute.call(appBundleHost, scope);
 
