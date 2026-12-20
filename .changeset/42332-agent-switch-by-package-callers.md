@@ -1,5 +1,5 @@
 ---
-'@objectstack/trigger-record-change': minor
+'@objectstack/trigger-record-change': patch
 '@object-ui/app-shell': patch
 ---
 
