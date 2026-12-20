@@ -57,7 +57,7 @@ const CUSTOMER = {
 };
 const PLATFORM = { name: 'ask', label: 'Ask', instructions: 'Answer questions.', skills: [] };
 
-const server = { puts: [] as Array<{ type: string; name: string }>, rows: new Map<string, Record<string, unknown>>() };
+const server = { puts: [] as Array<{ type: string; name: string }>, rows: new Map<string, Record<string, unknown>>(), ledgerOff: false };
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -65,8 +65,11 @@ const json = (status: number, body: unknown) =>
 async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const method = (init?.method ?? 'GET').toUpperCase();
   const url = new URL(String(input), 'http://console.test');
-  // The activation ledger: no row, so the agent is on.
-  if (url.pathname.endsWith('/data/sys_metadata_activation')) return json(200, { records: [], hasMore: false });
+  // The activation ledger: no row, so the agent is on; `ledgerOff` answers the customer agent's row switched off.
+  if (url.pathname.endsWith('/data/sys_metadata_activation')) {
+    const records = server.ledgerOff ? [{ metadata_type: 'agent', name: CUSTOMER.name, active: false }] : [];
+    return json(200, { records, hasMore: false });
+  }
   // The run routes: an edition without AI (the panels say so; no model is called).
   if (url.pathname.includes('/ai/')) {
     return json(501, { success: false, error: { code: 'NOT_IMPLEMENTED', message: 'no AI' } });
@@ -96,6 +99,8 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
 }
 
 const client = vi.hoisted(() => ({ current: null as unknown }));
+// The type's schema as `/meta/types` serves it; unset, the page's fallback (which offers no Active row).
+const served = vi.hoisted(() => ({ schema: undefined as Record<string, unknown> | undefined }));
 
 vi.mock('./useMetadata', async (importOriginal) => {
   const mod = await importOriginal<typeof import('./useMetadata')>();
@@ -105,7 +110,7 @@ vi.mock('./useMetadata', async (importOriginal) => {
     useMetadataTypes: () => ({
       loading: false,
       error: null,
-      entries: [{ type: 'agent', name: 'agent', label: 'AI Agent', allowEnvironmentOverlay: true, allowRuntimeCreate: true }],
+      entries: [{ type: 'agent', name: 'agent', label: 'AI Agent', allowEnvironmentOverlay: true, allowRuntimeCreate: true, schema: served.schema }],
     }),
   };
 });
@@ -123,6 +128,8 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(serve));
   canAuthor.value = true;
   server.puts = [];
+  server.ledgerOff = false;
+  served.schema = undefined;
   server.rows = new Map([
     [CUSTOMER.name, CUSTOMER],
     [PLATFORM.name, PLATFORM],
@@ -233,5 +240,43 @@ describe('#41899 Save, with no canvas', () => {
     // Still editing: Save stays in the header and no Edit appears.
     await waitFor(() => expect(screen.getByTestId('resource-save')).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: /^edit$/i })).toBeNull();
+  });
+});
+
+/** The form's line under its Active row (found by the row's help, `agent.metadata-form.ts`); null when it has none. */
+async function activeRowNote(): Promise<HTMLElement | null> {
+  const help = await screen.findByText('Enable/disable this agent', {}, { timeout: 8000 });
+  return (help.parentElement?.querySelector('[data-testid="schema-form-field-note"]') as HTMLElement | null) ?? null;
+}
+
+describe('#42250 both switches count: switched off in the ledger, the form says so under Active', () => {
+  // The served agent schema's rows these tests read; `active` as `AgentSchema` declares it (a boolean, on by default).
+  beforeEach(() => {
+    served.schema = {
+      type: 'object',
+      required: ['name', 'instructions'],
+      properties: {
+        name: { type: 'string', title: 'Name' },
+        label: { type: 'string', title: 'Label' },
+        role: { type: 'string', title: 'Role' },
+        instructions: { type: 'string', title: 'Instructions' },
+        active: { type: 'boolean', title: 'Active', default: true, description: 'Enable/disable this agent' },
+      },
+    };
+  });
+
+  it('the ledger reads off: the Active row shows the line, the definition still says active', async () => {
+    server.ledgerOff = true;
+    openAgent(CUSTOMER.name);
+    const top = await screen.findByTestId('item-details-top', {}, { timeout: 8000 });
+    expect((await within(top).findByTestId('agent-activation-state', {}, { timeout: 8000 })).textContent).toBe('Off');
+    await waitFor(async () => expect((await activeRowNote())?.textContent).toContain('Both must be on for it to run'));
+  });
+
+  it('CONTROL both on (no ledger row, no active: false): no line under Active', async () => {
+    openAgent(CUSTOMER.name);
+    const top = await screen.findByTestId('item-details-top', {}, { timeout: 8000 });
+    expect((await within(top).findByTestId('agent-activation-state', {}, { timeout: 8000 })).textContent).toBe('On');
+    expect(await activeRowNote()).toBeNull();
   });
 });

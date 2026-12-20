@@ -3019,6 +3019,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.agentActivation.confirmBody': '重新启用之前，此智能体的每次运行都会被拒绝，包括后台运行。它的定义不会改变。',
   'engine.agentActivation.confirmOff': '停用',
   'engine.agentActivation.definitionOff': '它的定义已设为未启用（下方表单中的 Active），所以无论此开关如何，此智能体都处于停用状态。两者都打开它才会运行。',
+  'engine.agentActivation.ledgerOff': '已被本页顶部的开关停用，所以无论 Active 如何，此智能体都处于停用状态。两者都打开它才会运行。',
   'engine.agentRun.tab.test': '试运行',
   'engine.agentRun.tab.runs': '运行记录',
   'engine.agentRun.version.label': '运行哪个版本',

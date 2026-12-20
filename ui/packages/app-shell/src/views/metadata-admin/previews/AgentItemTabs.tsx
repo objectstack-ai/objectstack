@@ -28,7 +28,8 @@
  *     Details, for the same callers and agents (the maintainer, 2026-12-20,
  *     on the mockup: 「认可,开关放「详情」顶部」). Both switches count: when
  *     the definition in the form says `active: false`, the switch says the
- *     agent is off whatever it shows (objectstack#42250).
+ *     agent is off whatever it shows, and switched off here, the form's
+ *     Active row says so (objectstack#42250).
  *   • A platform agent is not run here: "Try in chat" opens it in the
  *     console's agent chat, from the page header.
  *   • An old `?tab=preview` opens Test run where it is offered, and Details
@@ -181,6 +182,11 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, hasDraft, act
 
   return {
     aliases: ALIASES,
+    // The other half of "both count" (objectstack#42250): switched off in the ledger, the form's Active row says so.
+    fieldNotes:
+      activation.state.status === 'ready' && !activation.state.on
+        ? { active: tr('engine.agentActivation.ledgerOff', locale) }
+        : undefined,
     detailsTop: (
       <React.Suspense fallback={null}>
         <AgentActivationSwitch

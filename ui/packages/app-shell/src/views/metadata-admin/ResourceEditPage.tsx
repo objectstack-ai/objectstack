@@ -4330,7 +4330,7 @@ function MetadataResourceEditPageImpl({
                               revealIssues={revealIssues}
                               onInlineIssueFieldsChange={setInlineIssueFields}
                               onRequiredRowFieldsChange={setRequiredRowFields}
-                              fieldNotes={createFieldNotes}
+                              fieldNotes={typeTabs.fieldNotes ? { ...createFieldNotes, ...typeTabs.fieldNotes } : createFieldNotes}
                             />
                           )
                         )}
@@ -4370,7 +4370,7 @@ function MetadataResourceEditPageImpl({
                   revealIssues={revealIssues}
                   onInlineIssueFieldsChange={setInlineIssueFields}
                   onRequiredRowFieldsChange={setRequiredRowFields}
-                  fieldNotes={createFieldNotes}
+                  fieldNotes={typeTabs.fieldNotes ? { ...createFieldNotes, ...typeTabs.fieldNotes } : createFieldNotes}
                 />,
               )}
               </>
