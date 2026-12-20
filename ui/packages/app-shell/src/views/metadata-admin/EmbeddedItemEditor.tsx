@@ -147,7 +147,7 @@ export function EmbeddedItemEditor({
   const packageReadOnlyNotice = writeWithheld ? (
     <div
       data-testid="embedded-package-readonly-banner"
-      className="text-xs text-amber-800 border border-amber-300/70 bg-amber-50/70 rounded-md px-3 py-2.5 dark:text-amber-200 dark:border-amber-700/40 dark:bg-amber-950/20 flex items-start gap-2"
+      className="text-xs text-warning-subtle-foreground border border-warning/30 bg-warning-subtle rounded-md px-3 py-2.5 flex items-start gap-2"
     >
       <Lock className="h-3.5 w-3.5 mt-0.5 shrink-0" />
       <span>{t('engine.studio.pkg.readonlyHint', locale)}</span>
