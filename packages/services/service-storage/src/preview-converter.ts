@@ -81,7 +81,7 @@ export interface StoragePreviewOptions {
   converterPassword?: string;
   /** The largest source file sent for conversion, in MB (MiB). Environment: `OS_STORAGE_PREVIEW_MAX_SOURCE_MB`. @default 30 */
   maxSourceMb?: number;
-  /** How long one conversion may take, in seconds. Environment: `OS_STORAGE_PREVIEW_TIMEOUT_SECONDS`. @default 35 */
+  /** How long one conversion may take, in seconds. Environment: `OS_STORAGE_PREVIEW_TIMEOUT_SECONDS`. @default 25 */
   timeoutSeconds?: number;
   /** How many pages are converted, from the first. Environment: `OS_STORAGE_PREVIEW_MAX_PAGES`. @default 50 */
   maxPages?: number;
@@ -290,7 +290,10 @@ export function previewableTypeOf(file: { mime_type?: string | null; name?: stri
  *                           failure), or a 200 whose bytes are not a PDF;
  *  - `busy`               — a 503 or 429 (a full queue, or the converter's own
  *                           timeout, which it answers 503 too);
- *  - `timeout`            — no answer within the configured timeout;
+ *  - `timeout`            — no answer within the configured timeout, counted
+ *                           from sending, so it includes any time the request
+ *                           waited in the converter's queue (the door decides
+ *                           whether it is the file's own);
  *  - `unreachable`        — no answer about the document at all: the request
  *                           never arrived, or the converter or a proxy in front
  *                           of it answered a status that is not the document's

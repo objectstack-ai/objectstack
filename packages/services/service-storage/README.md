@@ -187,6 +187,22 @@ plugin option (`preview: { … }`, also accepted by `mountStorageRoutes` and
 | `timeoutSeconds` | `OS_STORAGE_PREVIEW_TIMEOUT_SECONDS` | 25 (keep the converter's `API_TIMEOUT` above it) |
 | `maxPages` | `OS_STORAGE_PREVIEW_MAX_PAGES` | 50 (the first pages only) |
 
+A failure that is the document's own is recorded in the read-only
+`sys_file.preview_state` column and answered from it until the converter's
+version changes: a password (`PREVIEW_PASSWORD_PROTECTED`), the converter's 400
+or 500 or an answer that is not a PDF (`PREVIEW_CONVERSION_FAILED`). A busy or
+unreachable converter is never recorded.
+
+A timeout (`PREVIEW_CONVERTER_TIMEOUT`) is counted from sending, so it includes
+any time the file waited in the converter's queue, which this side cannot see.
+It is recorded only on the file's second timeout in a row with the same
+converter version where no other conversion from this process was in flight at
+any moment; the count lives in process memory. A timeout beside another of
+this process's conversions, or a file's first, is answered and not recorded,
+and the next open tries again. Limit: processes sharing one converter cannot
+see each other's work, so a file that waited behind another process's
+conversions for the whole timeout, twice in a row, is still recorded.
+
 ### Mounting the routes from a host (kernels with no `http-server` service)
 
 `StorageServicePlugin` mounts the table above itself, at `kernel:ready`, on the

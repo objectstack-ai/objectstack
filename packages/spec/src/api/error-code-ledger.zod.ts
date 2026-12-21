@@ -654,7 +654,7 @@ export const ERROR_CODE_LEDGER = {
     // each with a `userMessage` (`preview-copy.ts`).
     'PREVIEW_CONVERSION_FAILED',     // 422: the converter answered 400 (not a password) or 500 about the document, or bytes that are not a PDF; recorded, not retried until the converter version changes
     'PREVIEW_CONVERTER_BUSY',        // 503: the converter answered 503 or 429 (a full queue, or its own timeout, which it also answers 503); not recorded
-    'PREVIEW_CONVERTER_TIMEOUT',     // 504: the conversion ran past OS_STORAGE_PREVIEW_TIMEOUT_SECONDS (default 25 s, below the converter's own 30 s so this deadline fires first); recorded
+    'PREVIEW_CONVERTER_TIMEOUT',     // 504: no answer within OS_STORAGE_PREVIEW_TIMEOUT_SECONDS (default 25 s, below the converter's own 30 s so this deadline fires first), counted from sending, queue wait included; recorded only on the file's second timeout in a row (same converter version, counted in process memory) where no other conversion from this process overlapped it; beside another conversion, or the first time, answered and not recorded. Limit: other processes sharing the converter are invisible, so two alone timeouts that both waited behind their work are still recorded
     'PREVIEW_CONVERTER_UNREACHABLE', // 502: no answer about the document: the request never arrived, or the converter or a proxy answered a status that is not the document's (401, 403, 404, 502, 504, …); not recorded
     'PREVIEW_NOT_CONFIGURED',        // 404: no converter configured (or one that cannot be read) — Office files are download-only; no byte is read
     'PREVIEW_PASSWORD_PROTECTED',    // 422: the converter needs a password to open the document; recorded

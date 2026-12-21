@@ -22,12 +22,34 @@
  * the timeout) is recorded and answered from the record on the next request,
  * so a file that always fails does not occupy the converter every time it is
  * opened. Only failures that are the document's own are recorded: a 400 or a
- * 500 from the converter, a non-PDF answer, and this side's own timeout. A
- * changed converter version allows one new attempt, and a `ready`
+ * 500 from the converter, a non-PDF answer, and this side's own timeout under
+ * the conditions below. A changed converter version allows one new attempt,
+ * and a `ready`
  * record made by another converter version is converted again and overwritten.
  * A converter that is busy (its 503) or unreachable is NOT recorded: that is
  * the converter's state at this moment, not the file's, and recording it would
  * leave a good file unpreviewable until the converter is upgraded.
+ *
+ * ## When a timeout is recorded
+ *
+ * The timeout runs from the moment the request is sent, and the converter
+ * may hold a request in its own queue before converting it; this side cannot
+ * see when its conversion starts. So a timeout is recorded only when the
+ * waiting cannot have been behind this process's own work:
+ *
+ *  - the conversion was ALONE: no other conversion from this process was in
+ *    flight at any moment between sending it and its timeout. A timeout that
+ *    overlapped another of this process's conversions is answered
+ *    `PREVIEW_CONVERTER_TIMEOUT` and NOT recorded; the next open tries again.
+ *  - and it is the file's SECOND alone timeout in a row with the same
+ *    converter version, counted in this process's memory. The first is
+ *    answered and not recorded. Any other outcome for the file forgets the
+ *    count; a restart forgets it too (one extra attempt, never a wrong record).
+ *
+ * The remaining limit: other processes (or other deployments) sending to the
+ * same converter are invisible here. A file can still be recorded as a
+ * timeout when, on two alone attempts in a row, it waited behind their work
+ * for the whole timeout.
  *
  * ## Bounds
  *
@@ -50,6 +72,8 @@ import {
   previewableTypeOf,
   readConverterVersion,
   type ConversionFailure,
+  type ConversionOutcome,
+  type PreviewableType,
   type PreviewConverterResolution,
   type PreviewFetch,
   type ResolvedPreviewConverter,
@@ -152,7 +176,11 @@ const FAILURE_CODES: Record<ConversionFailure, PreviewRefusalCode> = {
   unreachable: 'PREVIEW_CONVERTER_UNREACHABLE',
 };
 
-/** The failures that are the file's own and are recorded; the rest are the converter's moment. */
+/**
+ * The failures that are the file's own and are recorded; the rest are the
+ * converter's moment. A `timeout` is recorded only under the conditions in
+ * "When a timeout is recorded" above.
+ */
 const RECORDED_FAILURES: ReadonlySet<ConversionFailure> = new Set(['password_protected', 'conversion_failed', 'timeout']);
 
 /** The codes a `failed` record may be answered with. */
@@ -201,6 +229,36 @@ function releaseSlot(): void {
   else inFlight -= 1;
 }
 
+/**
+ * The converter requests this process has open, and how many it has sent:
+ * whether a conversion ran alone is read from these (see "When a timeout is
+ * recorded" above).
+ */
+let converterRequestsOpen = 0;
+let converterRequestsSent = 0;
+
+/** One conversion, and whether no other conversion from this process overlapped it at any moment. */
+async function convertAlone(
+  c: ResolvedPreviewConverter,
+  source: Buffer,
+  type: PreviewableType,
+  fetchImpl: PreviewFetch | undefined,
+): Promise<{ converted: ConversionOutcome; alone: boolean }> {
+  const othersOpen = converterRequestsOpen;
+  converterRequestsOpen += 1;
+  const sentAs = ++converterRequestsSent;
+  try {
+    const converted = await convertToPdf(c, source, type, fetchImpl);
+    // Alone: nothing else open when it was sent, and nothing sent since.
+    return { converted, alone: othersOpen === 0 && converterRequestsSent === sentAs };
+  } finally {
+    converterRequestsOpen -= 1;
+  }
+}
+
+/** How many files' first alone timeout one door remembers; the oldest is forgotten first. */
+const ALONE_TIMEOUTS_REMEMBERED = 1000;
+
 /** Shared conversions, per storage service, by derived key. */
 const sharedByStorage = new WeakMap<object, Map<string, Promise<PreviewAnswer>>>();
 
@@ -236,6 +294,9 @@ export function createPreviewDoor(deps: PreviewDoorDeps): PreviewDoor {
   const converter: ResolvedPreviewConverter | null =
     deps.converter.state === 'configured' ? deps.converter.resolved : null;
   const fetchImpl = deps.fetchImpl;
+
+  /** Files whose last attempt was an alone timeout not yet recorded, with the converter version it ran on. */
+  const aloneTimeouts = new Map<string, string>();
 
   let version: { value: string; readAt: number } | null = null;
   const currentVersion = async (c: ResolvedPreviewConverter): Promise<string> => {
@@ -284,7 +345,29 @@ export function createPreviewDoor(deps: PreviewDoorDeps): PreviewDoor {
         outcome = 'refused: source too large';
         return previewRefusal('PREVIEW_SOURCE_TOO_LARGE');
       }
-      const converted = await convertToPdf(c, source, type, fetchImpl);
+      const { converted, alone } = await convertAlone(c, source, type, fetchImpl);
+      if (!converted.ok && converted.failure === 'timeout') {
+        const code = FAILURE_CODES.timeout;
+        if (!alone) {
+          // It may have waited behind this process's other conversion.
+          outcome = `failed: timeout (${converted.detail}), beside another conversion: not recorded`;
+          return previewRefusal(code);
+        }
+        if (aloneTimeouts.get(file.id) !== converterVersion) {
+          aloneTimeouts.delete(file.id);
+          aloneTimeouts.set(file.id, converterVersion);
+          if (aloneTimeouts.size > ALONE_TIMEOUTS_REMEMBERED) {
+            aloneTimeouts.delete(aloneTimeouts.keys().next().value as string);
+          }
+          outcome = `failed: timeout (${converted.detail}), alone, first: not recorded`;
+          return previewRefusal(code);
+        }
+        aloneTimeouts.delete(file.id);
+        outcome = `failed: timeout (${converted.detail}), alone, second in a row: recorded`;
+        await record(file, { status: 'failed', reason: code, converterVersion, at: new Date().toISOString() });
+        return previewRefusal(code);
+      }
+      aloneTimeouts.delete(file.id);
       if (!converted.ok) {
         outcome = `failed: ${converted.failure} (${converted.detail})`;
         const code = FAILURE_CODES[converted.failure];
