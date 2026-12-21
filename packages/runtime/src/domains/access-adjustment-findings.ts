@@ -18,18 +18,28 @@
  * `in_force_wider_than_app`) come first and carry `requiresAcknowledgement`.
  *
  * A set an app's upgrade added to a position the customer adjusts
- * (`vendor_added_set`, S32) is known only to the upgrade that added it, so
- * this door, which reads the installed version alone, does not list it. Its
- * replay from the marketplace install door's record (ruling 7877990623) is
- * left to the change that brings that record.
+ * (`vendor_added_set`, S32) is known only to the upgrade that added it: the
+ * installed version alone cannot tell it from a set the app always granted.
+ * The marketplace install door records it in the app's ledger entry at a
+ * managed upgrade and serves that record read-only as
+ * `marketplace.accessUpgradeRecord`; this door replays it from there (ruling
+ * 7877990623, 「升级时记一笔,升级后回放」), for each position the customer
+ * still adjusts, exactly as the boot report does (`readBootAdjustments`,
+ * `@objectstack/plugin-security`). The record stands until the app's next
+ * install replaces it. An app with an adjusted position that the door never
+ * installed (loaded from code), or a deployment with no door, has no record:
+ * it is named in `planOnlyVendorAddedSets`, since only its upgrade plan lists
+ * S32.
  *
  * ## The answer
  *
- * `{ findings, apps }`: `findings` in listing order
+ * `{ findings, apps, planOnlyVendorAddedSets? }`: `findings` in listing order
  * (`compareAccessAdjustmentFindings`), each an `AccessAdjustmentFinding`;
  * `apps`, one entry per app with an adjustment row, `{ package,
  * customizationPackage, version? }` — the installed version the findings were
- * judged against. Nothing is written, cleaned or re-targeted.
+ * judged against; `planOnlyVendorAddedSets`, present only when not empty, the
+ * apps with an adjusted position and no install record. Nothing is written,
+ * cleaned or re-targeted.
  *
  * ## Refused
  *
@@ -39,8 +49,10 @@
  *    `isolated` / `group`. The domain-wide anonymous floor answers 401 first;
  *  - `400 VALIDATION_ERROR`: any query parameter (the set is closed and
  *    empty), or a path below the segment;
- *  - `503 SERVICE_UNAVAILABLE`: no registry to read, or a registry read that
- *    throws. An unread row is never "no adjustment".
+ *  - `503 SERVICE_UNAVAILABLE`: no registry to read, a registry read that
+ *    throws, or an install record that is registered but cannot be read. An
+ *    unread row is never "no adjustment", and an unread record is never "the
+ *    app added nothing".
  */
 
 import { metaWriteCapabilityVerdict, walledCatalogWriteVerdict } from '@objectstack/metadata-core';
@@ -50,6 +62,7 @@ import {
     POSITION_EXTENSION_TYPE,
     appAccessSideOf,
     classifyAccessAdjustments,
+    compareAccessAdjustmentFindings,
     readAccessAdjustmentRows,
     type AccessAdjustmentFinding,
     type AccessAdjustmentRegistry,
@@ -77,6 +90,21 @@ export interface AccessAdjustmentFindingsApp {
 export interface AccessAdjustmentFindingsAnswer {
     findings: AccessAdjustmentFinding[];
     apps: AccessAdjustmentFindingsApp[];
+    /** The apps with an adjusted position and no install record: S32 is listed by their upgrade plan only. */
+    planOnlyVendorAddedSets?: string[];
+}
+
+/**
+ * [ruling 7877990623, S32] The service name the marketplace install door
+ * registers its install record under (`marketplace-install-local-plugin.ts`;
+ * the boot report reads the same name, `access-upgrade-report.ts`).
+ */
+export const ACCESS_UPGRADE_RECORD_SERVICE = 'marketplace.accessUpgradeRecord';
+
+/** The install record, read-only, as the door serves it. */
+export interface AccessUpgradeRecordReader {
+    /** The sets the app's last install added to a position the customer adjusted; `undefined`: the door never installed it. */
+    vendorAddedSets(packageId: string): ReadonlyArray<{ position: string; set: string }> | undefined;
 }
 
 /** Does this request belong to the door? Any method under the segment (the arm refuses all but GET). */
@@ -85,16 +113,39 @@ export function isAccessAdjustmentFindingsRequest(parts: readonly string[]): boo
 }
 
 /**
- * The findings, pure over the registry: the boot report's reading
- * (`readBootAdjustments`, `@objectstack/plugin-security`) — the rows of every
- * pair whose app is registered, against the body it registered. Throws when
- * the registry read throws.
+ * The findings, pure over the registry and the install record: the boot
+ * report's reading (`readBootAdjustments`, `@objectstack/plugin-security`) —
+ * the rows of every pair whose app is registered, against the body it
+ * registered, then S32 replayed from `record` for each position the customer
+ * still adjusts. Throws when the registry or the record read throws.
  */
-export function collectAccessAdjustmentFindings(registry: FindingsRegistry): AccessAdjustmentFindingsAnswer {
+export function collectAccessAdjustmentFindings(
+    registry: FindingsRegistry,
+    record?: AccessUpgradeRecordReader,
+): AccessAdjustmentFindingsAnswer {
     const manifestOf = (base: string) => registry.getPackage?.(base)?.manifest;
     // A pair whose app is not registered at all has nothing installed to be judged against.
     const rows = readAccessAdjustmentRows(registry).filter((row) => manifestOf(row.base) !== undefined);
     const findings = classifyAccessAdjustments(rows, { current: (base) => appAccessSideOf(manifestOf(base)) });
+
+    // S32: what the app's last install added to a position the customer still adjusts.
+    const adjusted = rows.filter((row) => row.type === POSITION_EXTENSION_TYPE);
+    const planOnly: string[] = [];
+    for (const base of [...new Set(adjusted.map((row) => row.base))].sort()) {
+        const recorded = record?.vendorAddedSets(base);
+        if (recorded === undefined) {
+            planOnly.push(base);
+            continue;
+        }
+        for (const { position, set } of recorded) {
+            if (!adjusted.some((row) => row.base === base && row.name === position)) continue;
+            findings.push({
+                class: 'vendor_added_set', type: POSITION_EXTENSION_TYPE, name: position, package: base, set,
+                requiresAcknowledgement: false,
+            });
+        }
+    }
+    findings.sort(compareAccessAdjustmentFindings);
 
     const apps: AccessAdjustmentFindingsApp[] = [];
     for (const base of [...new Set(rows.map((row) => row.base))].sort()) {
@@ -106,7 +157,14 @@ export function collectAccessAdjustmentFindings(registry: FindingsRegistry): Acc
             ...(typeof version === 'string' && version !== '' ? { version } : {}),
         });
     }
-    return { findings, apps };
+    return { findings, apps, ...(planOnly.length > 0 ? { planOnlyVendorAddedSets: planOnly } : {}) };
+}
+
+/** The record service as resolved: one with the read, else none (a composition without the door). */
+function upgradeRecordOf(service: unknown): AccessUpgradeRecordReader | undefined {
+    return typeof (service as Partial<AccessUpgradeRecordReader> | undefined)?.vendorAddedSets === 'function'
+        ? service as AccessUpgradeRecordReader
+        : undefined;
 }
 
 const unavailable = (deps: DomainHandlerDeps, message: string): HttpDispatcherResult =>
@@ -164,11 +222,15 @@ export async function handleAccessAdjustmentFindingsRequest(
 
         let answer: AccessAdjustmentFindingsAnswer;
         try {
-            answer = collectAccessAdjustmentFindings(registry);
+            // A record service that is registered but faults is re-raised here, never read as "no door".
+            const record = upgradeRecordOf(
+                await deps.resolveServiceOrLoud(context, ACCESS_UPGRADE_RECORD_SERVICE, context.environmentId),
+            );
+            answer = collectAccessAdjustmentFindings(registry, record);
         } catch (err: any) {
             return unavailable(
                 deps,
-                `Cannot read the access adjustments (${err?.message ?? String(err)}). Refusing rather than answering `
+                `Cannot read the access adjustments or the install record (${err?.message ?? String(err)}). Refusing rather than answering `
                 + 'from a read that did not happen.',
             );
         }
