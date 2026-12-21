@@ -20,6 +20,13 @@
  *    refusal (400, not 503) and the Setup adjustment door replaces the row;
  *    then save again, restore, and read the app's value back (no row).
  *
+ * …and ACROSS A RESTART: the boot hydration serves an unreadable
+ * `permission_extension` row closed, as it does the other two shapes, for
+ * each body that cannot be read (it does not parse, it names no set, it is
+ * not an object). The set grants nothing until the row is repaired, the boot
+ * names the row once at `error`, and the Setup door then restores the app's
+ * set.
+ *
  * The doors' shared reading is `protocol-unreadable-pair-row.ts` and
  * `unreadable-pair-row-body.ts` (`@objectstack/metadata-protocol`).
  *
@@ -29,8 +36,8 @@
  * one object, two permission sets and one position.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { ObjectKernel } from '@objectstack/core';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
+import { ObjectKernel, createSecurityCatalogReader } from '@objectstack/core';
 import { ObjectQLPlugin } from '@objectstack/objectql';
 import { HonoServerPlugin } from '@objectstack/plugin-hono-server';
 import { createRestApiPlugin } from '@objectstack/rest';
@@ -276,4 +283,75 @@ describe('[ADR-0168 D4.7] an unreadable permission_extension row over HTTP: Setu
     expect(restored.body?.data?.outcome).toBe('deleted');
     expect((await as('GET', `/meta/permission_extension/${SET}?package=${PAIR}`)).status).toBe(404);
   });
+});
+
+describe('[ADR-0168 D4.7] an unreadable permission_extension row across a restart: the boot serves it closed', () => {
+  const tightened = { permissionSet: { objects: { [OBJECT]: { ...DEAL, allowExport: false } } } };
+  const appsOwn = { permissionSet: { objects: { [OBJECT]: DEAL } }, confirmWidening: true };
+  /** Bodies that cannot be read, as the boot reads them. */
+  const BODIES = [
+    { label: 'a body that does not parse', bytes: CORRUPT },
+    { label: 'a body that names no set', bytes: '{"note":"no extend"}' },
+    { label: 'a body that is not an object', bytes: '[1,2]' },
+  ] as const;
+
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  /** The set's object cells as the security catalog serves them from the registry. */
+  async function servedCells(): Promise<unknown> {
+    const ql: any = await kernel.getServiceAsync('objectql');
+    const catalog = createSecurityCatalogReader({ registry: ql.registry, metadata: { get: () => undefined, list: () => [] } } as never);
+    return ((await catalog.resolve('permission', SET)) as any)?.definition?.objects ?? null;
+  }
+  const registeredRows = async () => {
+    const ql: any = await kernel.getServiceAsync('objectql');
+    return (ql.registry.listItems('permission_extension') ?? []).filter((i: any) => i.name === SET);
+  };
+
+  for (const body of BODIES) {
+    it(`${body.label}: the set grants nothing after the boot hydration, the row is named, and Setup restores the app's set`, async () => {
+      const seeded = await as('PUT', SET_DOOR, tightened);
+      expect(seeded.status, JSON.stringify(seeded.body)).toBe(200);
+      expect(await servedCells()).toEqual(tightened.permissionSet.objects);
+
+      const row = await storedRow('permission_extension', SET);
+      const ql: any = await kernel.getServiceAsync('objectql');
+      await ql.update('sys_metadata', { id: row.id, metadata: body.bytes }, { where: { id: row.id }, context: { isSystem: true } });
+      expect((await storedRow('permission_extension', SET)).metadata).toBe(body.bytes);
+
+      // A restart: the new process's registry holds no stored row until the boot hydration reads the store.
+      ql.registry.unregisterItem('permission_extension', SET);
+      expect(await registeredRows()).toEqual([]);
+      const errors: string[] = [];
+      vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => { errors.push(a.map(String).join(' ')); });
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const protocol: any = await kernel.getServiceAsync('protocol');
+      // The boot hydration reads the store in the plugin's start, before any request exists; once the
+      // kernel is up the security middleware asks every read for a principal, so the pin hands the
+      // hydration's own reads the system opt-in the boot has.
+      const find = ql.find.bind(ql);
+      vi.spyOn(ql, 'find').mockImplementation((object: string, query: any, ...rest: unknown[]) => find(
+        object, object.startsWith('sys_metadata') && query?.context === undefined ? { ...query, context: { isSystem: true } } : query, ...rest,
+      ));
+      const result = await protocol.loadMetaFromDb();
+      expect(result.storeUnavailable).toBe(false);
+
+      expect((await registeredRows()).map((i: any) => i._unreadableBody === true)).toEqual([true]);
+      expect(await servedCells()).toEqual({});
+      const named = errors.filter((l) => l.includes('[metadata_extension_unreadable]') && l.includes(`permission_extension/${SET}`));
+      expect(named).toHaveLength(1);
+      expect(named[0]).toContain('Setup → Permission sets');
+      vi.restoreAllMocks();
+
+      // The reads name it, and listing does not reopen what the boot closed.
+      await expectNamedUnreadable('permission_extension', SET);
+      expect(await servedCells()).toEqual({});
+
+      const restored = await as('PUT', SET_DOOR, appsOwn);
+      expect(restored.status, JSON.stringify(restored.body)).toBe(200);
+      expect(restored.body?.data?.outcome).toBe('deleted');
+      expect(await storedRow('permission_extension', SET)).toBeUndefined();
+      expect(await servedCells()).toEqual({ [OBJECT]: DEAL });
+    });
+  }
 });

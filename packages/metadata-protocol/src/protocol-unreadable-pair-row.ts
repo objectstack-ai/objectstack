@@ -46,7 +46,11 @@ import {
     unreadableStoredPositionExtensionReason,
     type PositionExtensionRegistry,
 } from './protocol-position-extension-item.js';
-import { registerStoredPermissionExtension, type PermissionExtensionRegistry } from './protocol-permission-extension-item.js';
+import {
+    serveUnreadableStoredPermissionExtension,
+    unreadableStoredPermissionExtensionReason,
+    type PermissionExtensionRegistry,
+} from './protocol-permission-extension-item.js';
 import { bodyDoesNotParseReason, unreadableStoredBodyReason } from './unreadable-pair-row-body.js';
 
 export { isPairAdjustmentType } from './unreadable-pair-row-body.js';
@@ -62,18 +66,6 @@ export type StoredPairRowReading =
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
-
-/**
- * Why a parsed permission-extension body names no set, or `undefined` when it
- * does: the twin of the object and position readers' reasons.
- */
-function unreadableStoredPermissionExtensionReason(body: unknown): string | undefined {
-    if (!isRecord(body)) {
-        return `its body is not an object (${body === null ? 'null' : Array.isArray(body) ? 'an array' : typeof body})`;
-    }
-    if (typeof body.extend !== 'string' || body.extend === '') return 'its body names no permission set (no `extend`)';
-    return undefined;
-}
 
 /**
  * Read a stored pair row's body (`metadata`: the column, a string or an
@@ -188,8 +180,7 @@ export function serveUnreadablePairRowClosed(
         case POSITION_EXTENSION_TYPE:
             return serveUnreadableStoredPositionExtension(registry as PositionExtensionRegistry, undefined, name, packageId, reason).closed;
         case PERMISSION_EXTENSION_TYPE:
-            // A body that is not an object registers as the set's unreadable row.
-            return registerStoredPermissionExtension(registry as PermissionExtensionRegistry, 0, packageId, name);
+            return serveUnreadableStoredPermissionExtension(registry as PermissionExtensionRegistry, name, packageId, reason).closed;
         default:
             return false;
     }

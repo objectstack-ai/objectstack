@@ -56,6 +56,8 @@ import { canonicalMetaType, canonicalizeMetaRequestType } from './protocol-meta-
 import { boundPackageOf, servesSealedOverrideRow } from './protocol-package-bindings.js';
 import { OBJECT_EXTENSION_TYPE, serveUnreadableStoredObjectExtension, storedKernelObjectExtensionLine, storedObjectExtensionInvalidLine, storedObjectExtensionNotRegisteredLine, storedObjectExtensionRefusals, unreadableStoredObjectExtensionReason, type ObjectExtensionRegistry, type StoredObjectExtensionRefusal } from './protocol-object-extension-item.js';
 import { POSITION_EXTENSION_TYPE, serveUnreadableStoredPositionExtension, unreadableStoredPositionExtensionReason, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
+import { PERMISSION_EXTENSION_TYPE, serveUnreadableStoredPermissionExtension, unreadableStoredPermissionExtensionReason, type PermissionExtensionRegistry } from './protocol-permission-extension-item.js';
+import { isPairAdjustmentType } from './unreadable-pair-row-body.js';
 import { remainingRowsPhrase } from './protocol-authoring-refusals.js';
 import { memberOption, mutationEventMember, resolveBundleMemberSelector } from './protocol-bundle-members.js';
 import { mutationEventPackage, projectorEventPackage } from './protocol-mutation-package.js';
@@ -1589,7 +1591,7 @@ export class ProtocolDiffDeleteLoadFacet {
                     // [ADR-0168 D4.7] A pair adjustment row whose body cannot be
                     // read is served closed, never refused and never dropped:
                     // its parse failure is read here, not thrown to the catch.
-                    const pairAdjustment = normalizedType === OBJECT_EXTENSION_TYPE || normalizedType === POSITION_EXTENSION_TYPE;
+                    const pairAdjustment = isPairAdjustmentType(normalizedType);
                     let parseError: unknown;
                     let data: ReturnType<typeof host.convertStoredItem> | undefined;
                     try {
@@ -1607,12 +1609,15 @@ export class ProtocolDiffDeleteLoadFacet {
                         ? `its body does not parse (${parseError instanceof Error ? parseError.message : String(parseError)})`
                         : normalizedType === OBJECT_EXTENSION_TYPE ? unreadableStoredObjectExtensionReason(data)
                             : normalizedType === POSITION_EXTENSION_TYPE ? unreadableStoredPositionExtensionReason(data)
-                                : undefined;
-                    const registry = (host.engine as { registry?: ObjectExtensionRegistry & PositionExtensionRegistry } | undefined)?.registry;
+                                : normalizedType === PERMISSION_EXTENSION_TYPE ? unreadableStoredPermissionExtensionReason(data)
+                                    : undefined;
+                    const registry = (host.engine as { registry?: ObjectExtensionRegistry & PositionExtensionRegistry & PermissionExtensionRegistry } | undefined)?.registry;
                     const servedClosed = unreadable === undefined ? undefined
                         : normalizedType === OBJECT_EXTENSION_TYPE
                             ? serveUnreadableStoredObjectExtension(registry, record.name, boundPackageOf(record.package_id), unreadable)
-                            : serveUnreadableStoredPositionExtension(registry, data, record.name, boundPackageOf(record.package_id), unreadable);
+                            : normalizedType === POSITION_EXTENSION_TYPE
+                                ? serveUnreadableStoredPositionExtension(registry, data, record.name, boundPackageOf(record.package_id), unreadable)
+                                : serveUnreadableStoredPermissionExtension(registry, record.name, boundPackageOf(record.package_id), unreadable);
                     if (servedClosed !== undefined) {
                         console.error(servedClosed.line);
                         if (servedClosed.closed) {

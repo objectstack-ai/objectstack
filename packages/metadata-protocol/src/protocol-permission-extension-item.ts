@@ -282,6 +282,75 @@ export function registerStoredPermissionExtension(
 }
 
 /**
+ * [ADR-0168 D4.7] Why a stored `permission_extension` body cannot be read far
+ * enough to say which set it adjusts, or `undefined` when it can: the twin of
+ * the object and position readers' reasons. A body that carries `extend` and
+ * fails the schema otherwise is registered as stored, and the catalog reads
+ * it as unreadable there. A body that does not parse as JSON never reaches
+ * here: its caller names the parse failure.
+ */
+export function unreadableStoredPermissionExtensionReason(body: unknown): string | undefined {
+    const stored = withoutProtectionEnvelope(body);
+    if (!isRecord(stored)) {
+        return `its body is not an object (${stored === null ? 'null' : Array.isArray(stored) ? 'an array' : typeof stored})`;
+    }
+    if (typeof stored.extend !== 'string' || stored.extend === '') return 'its body names no permission set (no `extend`)';
+    return undefined;
+}
+
+/**
+ * [ADR-0168 D4.7] Serve a stored `permission_extension` row whose body cannot
+ * be read CLOSED, never as no row and never as a refused boot: a body that
+ * does not parse, one that is not an object, or one that names no set (no
+ * `extend`). The row is registered as its package's row of the set it is
+ * stored under, carrying the unreadable mark, so the security catalog reads
+ * it as the pair's unreadable difference: the set grants nothing
+ * (`@objectstack/core` `permission-set-adjustment.ts`). Which set it may
+ * close is the catalog's to judge, as for any row: a row of a package that is
+ * not the set's pair, or one addressed to a set no difference may target
+ * (ADR-0168 D5 row 2), is skipped and named there. Deleting the row withdraws
+ * it ({@link resyncStoredPermissionExtensions}).
+ *
+ * The boot hydration and the read-side hydration both register the row
+ * through here, so the two never serve the same row differently.
+ *
+ * A row with no name, or bound to no package, closes nothing and is named.
+ */
+export function serveUnreadableStoredPermissionExtension(
+    registry: PermissionExtensionRegistry | undefined,
+    rowName: unknown,
+    packageId: string | undefined,
+    reason: string,
+): { readonly closed: boolean; readonly line: string } {
+    const name = typeof rowName === 'string' && rowName !== '' ? rowName : undefined;
+    const row = `stored ${PERMISSION_EXTENSION_TYPE}/${name ?? '(no name)'}${packageId ? ` of package '${packageId}'` : ''}`;
+    const head = `[Protocol] [metadata_extension_unreadable] ${row} cannot be read: ${reason}.`;
+    if (name === undefined) {
+        return {
+            closed: false,
+            line: `${head} The row has no name, so the permission set it adjusts is unknown: it is not registered and `
+                + 'closes nothing; the boot completes. The row is untouched in sys_metadata: delete it there.',
+        };
+    }
+    // The unreadable mark, never the stored keys: no reader takes a cell from a body that names no set.
+    if (!registerStoredPermissionExtension(registry, 0, packageId, name)) {
+        return {
+            closed: false,
+            line: `${head} It is not registered${packageId ? ' (there is no registry to serve it in)' : ': it is bound to no package, so it is no app\'s adjustment'}`
+                + ' and closes nothing.',
+        };
+    }
+    return {
+        closed: true,
+        line: `${head} Served closed (ADR-0168 D4.7): when '${packageId}' is the pair of the app that ships permission set `
+            + `'${name}', the set grants nothing until the row is repaired or deleted, never the app's own cells, which `
+            + 'could widen; who holds the set is unchanged. Correct it in Setup → Permission sets (only that page writes '
+            + 'the row): adjust the set again, or restore the app\'s default, which deletes the row and serves the app\'s '
+            + 'set again.',
+    };
+}
+
+/**
  * Unregister every `permission_extension` item of `name` whose package `drop`
  * selects, keeping (re-registering) the others. The registry's by-name
  * unregister takes one holder at a time, so every holder is taken and the
