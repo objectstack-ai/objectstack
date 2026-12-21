@@ -8,7 +8,7 @@ agent's page in Studio, and reads the agent's past runs beside it.
 
 | Method | Path | Request | `data` on success |
 |:--|:--|:--|:--|
-| POST | `/api/v1/ai/agents/:agentName/run`  | [`AiAgentRunResponseSchema](AiAgentRunRequestSchema`) |
+| POST | `/api/v1/ai/agents/:agentName/run`  | [`AiAgentRunResponseSchema](AiAgentRunQuerySchema` (query), `AiAgentRunRequestSchema` (body)) |
 | GET  | `/api/v1/ai/agents/:agentName/runs` | [`AiAgentRunsResponseSchema](AiAgentRunsQuerySchema` (query)) |
 | GET  | `/api/v1/ai/agents/:agentName/web-search` | none | `AiAgentWebSearchAvailabilitySchema` |
 
@@ -40,13 +40,22 @@ or failed; a refused write is a failed run (ADR-0164 D6). A request refused
 before the model was called is answered with an error, and with a named
 reason where `AiAgentRunRefusalReasonSchema` names one; it costs nothing.
 
+**Which agent a name means.** An agent's name is unique inside its package,
+not across packages (ADR-0150 D3/D4), so the run and runs routes take an
+optional `package` query parameter, the package id, as the other ADR-0150
+doors do (`agent/:name?package=PKG` on the activation door). Given, the
+name resolves inside that package only: an unknown package, or a package
+that holds no agent of the name, is 404. Absent, the bare name resolves as
+before, and a name two packages hold is refused 409, so the caller retries
+with `package` (objectstack#42502; the producer side is cloud#5793).
+
 > **Source:** `packages/spec/src/api/ai-agent-run.zod.ts`
 
 ## TypeScript Usage
 
 ```typescript
-import { AiAgentRunSchema, AiAgentRunAllowanceDetailsSchema, AiAgentRunErrorSchema, AiAgentRunErrorCodeSchema, AiAgentRunFailureReasonSchema, AiAgentRunRefusalReasonSchema, AiAgentRunRequestSchema, AiAgentRunResponseSchema, AiAgentRunSkipReasonSchema, AiAgentRunStatusSchema, AiAgentRunTriggerSchema, AiAgentRunVersionSchema, AiAgentRunWriteOutcomeSchema, AiAgentRunsQuerySchema, AiAgentRunsResponseSchema, AiAgentRunsTriggerFilterSchema, AiAgentWebSearchAvailabilitySchema, AiAgentWebSearchUnavailableCauseSchema } from '@objectstack/spec/api';
-import type { AiAgentRun, AiAgentRunAllowanceDetails, AiAgentRunError, AiAgentRunErrorCode, AiAgentRunFailureReason, AiAgentRunRefusalReason, AiAgentRunRequest, AiAgentRunResponse, AiAgentRunSkipReason, AiAgentRunStatus, AiAgentRunTrigger, AiAgentRunVersion, AiAgentRunWriteOutcome, AiAgentRunsQuery, AiAgentRunsResponse, AiAgentRunsTriggerFilter, AiAgentWebSearchAvailability, AiAgentWebSearchUnavailableCause } from '@objectstack/spec/api';
+import { AiAgentRunSchema, AiAgentRunAllowanceDetailsSchema, AiAgentRunErrorSchema, AiAgentRunErrorCodeSchema, AiAgentRunFailureReasonSchema, AiAgentRunQuerySchema, AiAgentRunRefusalReasonSchema, AiAgentRunRequestSchema, AiAgentRunResponseSchema, AiAgentRunSkipReasonSchema, AiAgentRunStatusSchema, AiAgentRunTriggerSchema, AiAgentRunVersionSchema, AiAgentRunWriteOutcomeSchema, AiAgentRunsQuerySchema, AiAgentRunsResponseSchema, AiAgentRunsTriggerFilterSchema, AiAgentWebSearchAvailabilitySchema, AiAgentWebSearchUnavailableCauseSchema } from '@objectstack/spec/api';
+import type { AiAgentRun, AiAgentRunAllowanceDetails, AiAgentRunError, AiAgentRunErrorCode, AiAgentRunFailureReason, AiAgentRunQuery, AiAgentRunRefusalReason, AiAgentRunRequest, AiAgentRunResponse, AiAgentRunSkipReason, AiAgentRunStatus, AiAgentRunTrigger, AiAgentRunVersion, AiAgentRunWriteOutcome, AiAgentRunsQuery, AiAgentRunsResponse, AiAgentRunsTriggerFilter, AiAgentWebSearchAvailability, AiAgentWebSearchUnavailableCause } from '@objectstack/spec/api';
 
 // Validate data
 const result = AiAgentRunSchema.parse(data);
@@ -223,6 +232,17 @@ Allowed Values: `ROUTE_NOT_FOUND`
 
 ---
 
+## AiAgentRunQuery
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **package** | `string` | optional | Id of the package that holds the agent. Given, the name resolves inside that package only: an unknown package, or one that holds no agent of the name, is 404. Absent, the bare name resolves, and a name two packages hold is refused 409 RESOURCE_CONFLICT; retry with package |
+
+
+---
+
 ## AiAgentRunRefusalReason
 
 ### Allowed Values
@@ -392,6 +412,7 @@ running: not ended yet (a list read while it runs); succeeded: the model answere
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
+| **package** | `string` | optional | Id of the package that holds the agent. Given, the name resolves inside that package only: an unknown package, or one that holds no agent of the name, is 404. Absent, the bare name resolves, and a name two packages hold is refused 409 RESOURCE_CONFLICT; retry with package |
 | **limit** | `integer` | optional | Page size, 1 to 100 (the producer's default when absent) |
 | **cursor** | `string` | optional | The nextCursor of the previous page |
 | **trigger** | `Enum<'background' \| 'test_panel'>` | optional | Keep background runs (record_create, record_update) or test-panel runs only |

@@ -581,7 +581,8 @@ export const SESSION_HEARTBEAT_MEMO_MAX = 10_000;
 
 /**
  * [#25343] Per-process, per-session memo of "this session's row was read less
- * than a minute ago", consulted only when neither the idle nor the absolute
+ * than a minute ago" (since #42465: a read was STARTED less than a minute ago,
+ * so requests arriving together share it), consulted only when neither the idle nor the absolute
  * limit is configured (ADR-0069 D4). There the read exists only to feed the
  * heartbeat, which writes at most once a minute, so a read inside that minute
  * cannot lead to a write and is skipped. With a limit on, every request still
@@ -607,6 +608,11 @@ class SessionHeartbeatMemo {
       if (oldest !== undefined) this.readAt.delete(oldest);
     }
   }
+
+  /** Drop the session's note: what it stood for did not happen, so the next request does it. */
+  forget(sessionId: string): void {
+    this.readAt.delete(sessionId);
+  }
 }
 
 /**
@@ -617,13 +623,35 @@ class SessionHeartbeatMemo {
  */
 const sessionHeartbeatMemos = new WeakMap<object, SessionHeartbeatMemo>();
 
-function sessionHeartbeatMemoFor(engine: object): SessionHeartbeatMemo {
-  let memo = sessionHeartbeatMemos.get(engine);
+/**
+ * [#42465] Per engine, per session: "this process started a heartbeat write
+ * less than a minute ago". Asked before every heartbeat write, whatever the
+ * limits. Requests that arrive together after a pause each judge the session
+ * on the same `last_activity_at` — the held row (ADR-0127 D7) is patched only
+ * when the write lands, and with the read cache off each request read the row
+ * before any write landed — so each of them used to write the heartbeat: N
+ * writes of one instant where the throttle promises one. The first claims the
+ * write before it awaits it; the others leave it to that one. A write that
+ * fails drops its claim, so the next request writes again, as before.
+ *
+ * Only the WRITE is shared. Every request still judges the idle, absolute and
+ * IP-list limits on the row before it reaches the heartbeat, and a revocation
+ * is never claimed or skipped: it is a different write, and it lands on the
+ * request that found the session over its limit.
+ */
+const sessionHeartbeatWriteClaims = new WeakMap<object, SessionHeartbeatMemo>();
+
+function memoFor(memos: WeakMap<object, SessionHeartbeatMemo>, engine: object): SessionHeartbeatMemo {
+  let memo = memos.get(engine);
   if (!memo) {
     memo = new SessionHeartbeatMemo();
-    sessionHeartbeatMemos.set(engine, memo);
+    memos.set(engine, memo);
   }
   return memo;
+}
+
+function sessionHeartbeatMemoFor(engine: object): SessionHeartbeatMemo {
+  return memoFor(sessionHeartbeatMemos, engine);
 }
 
 /** The body of `AuthManager#enforceSessionControls`; the method's docblock there is its contract. */
@@ -656,7 +684,12 @@ export async function enforceSessionControls(
   const engine = this.getDataEngine();
   if (!engine || !sessionId) return;
   const memo = limitsOff ? sessionHeartbeatMemoFor(engine) : undefined;
-  if (memo?.isFresh(sessionId, Date.now())) return;
+  const startedAt = Date.now();
+  if (memo?.isFresh(sessionId, startedAt)) return;
+  // [#42465] Noted before the read, not after it: requests that arrive
+  // together share one read, as they share one write below. A read that fails
+  // drops the note (the `catch` at the end), so the next request reads again.
+  memo?.note(sessionId, startedAt);
   try {
     const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] };
     // [#42430] With the session read cache on, the row this request's own
@@ -671,7 +704,6 @@ export async function enforceSessionControls(
     const held = this.cachedSessionControlsRow?.(sessionId);
     let srow = held ?? await readRow();
     const now = Date.now();
-    memo?.note(sessionId, now);
     if (!srow?.id || srow.revoked_at) return;
     let reason: string | undefined;
     if (judgesAddress && typeof srow.user_id === 'string'
@@ -724,21 +756,30 @@ export async function enforceSessionControls(
     }
     // [#25343] The heartbeat runs on every deployment, idle timeout or not.
     const la = srow.last_activity_at ? new Date(srow.last_activity_at as any).getTime() : 0;
-    if (now - la > SESSION_HEARTBEAT_INTERVAL_MS) {
+    // [#42465] Once per session per minute in this process: a write another
+    // request started (and claimed) inside that minute is this one's too.
+    const claims = memoFor(sessionHeartbeatWriteClaims, engine);
+    if (now - la > SESSION_HEARTBEAT_INTERVAL_MS && !claims.isFresh(sessionId, now)) {
+      claims.note(sessionId, now);
       await engine.update('sys_session', { id: sessionId, last_activity_at: new Date(now) }, { context: SYSTEM_CTX } as any)
-        .catch((e: unknown) => this.logDurabilityDegradation(
-          'AuthManager: the session activity heartbeat was NOT written — the request '
-            + 'succeeds and the session stays live, so nothing looks wrong. '
-            + '`last_activity_at` keeps its older value, so the idle-timeout clock (ADR-0069 '
-            + 'D4) keeps measuring from that older instant and this session will be revoked '
-            + 'as idle EARLIER than the configured window — an active user signed out '
-            + 'mid-session for no visible reason. Remedy: make the sys_session update land; '
-            + 'the heartbeat retries on the next request past the one-minute throttle.',
-          e,
-          { object: 'sys_session', sessionId, field: 'last_activity_at' },
-        ));
+        .catch((e: unknown) => {
+          claims.forget(sessionId);
+          this.logDurabilityDegradation(
+            'AuthManager: the session activity heartbeat was NOT written — the request '
+              + 'succeeds and the session stays live, so nothing looks wrong. '
+              + '`last_activity_at` keeps its older value, so the idle-timeout clock (ADR-0069 '
+              + 'D4) keeps measuring from that older instant and this session will be revoked '
+              + 'as idle EARLIER than the configured window — an active user signed out '
+              + 'mid-session for no visible reason. Remedy: make the sys_session update land; '
+              + 'the heartbeat retries on the next request past the one-minute throttle.',
+            e,
+            { object: 'sys_session', sessionId, field: 'last_activity_at' },
+          );
+        });
     }
   } catch (e) {
+    // [#42465] The read noted before it ran did not complete: the next request reads again.
+    memo?.forget(sessionId);
     // Never break a request. [#12981] But a control that silently stops
     // running is a control the operator still believes is on.
     this.logDurabilityDegradation(

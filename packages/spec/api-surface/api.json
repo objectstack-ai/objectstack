@@ -49,6 +49,8 @@
     "AiAgentRunErrorSchema (const)",
     "AiAgentRunFailureReason (type)",
     "AiAgentRunFailureReasonSchema (const)",
+    "AiAgentRunQuery (type)",
+    "AiAgentRunQuerySchema (const)",
     "AiAgentRunRefusalReason (type)",
     "AiAgentRunRefusalReasonSchema (const)",
     "AiAgentRunRequest (type)",

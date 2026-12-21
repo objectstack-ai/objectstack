@@ -45,6 +45,8 @@
     "AiAgentRunErrorSchema": "api/AiAgentRunError",
     "AiAgentRunFailureReason": "api/AiAgentRunFailureReason",
     "AiAgentRunFailureReasonSchema": "api/AiAgentRunFailureReason",
+    "AiAgentRunQuery": "api/AiAgentRunQuery",
+    "AiAgentRunQuerySchema": "api/AiAgentRunQuery",
     "AiAgentRunRefusalReason": "api/AiAgentRunRefusalReason",
     "AiAgentRunRefusalReasonSchema": "api/AiAgentRunRefusalReason",
     "AiAgentRunRequest": "api/AiAgentRunRequest",

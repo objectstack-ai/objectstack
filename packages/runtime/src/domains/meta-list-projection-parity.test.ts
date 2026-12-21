@@ -195,7 +195,12 @@ const STORE: Record<string, any[]> = {
     assignment_rule: [{ name: 'route_leads', label: 'Route leads', object: 'lead' }],
     data: [{ name: 'lead_rows', object: 'lead', records: [] }, { name: 'case_rows', object: 'case', records: [] }],
     knowledge_source: [{ name: 'lead_notes', label: 'Lead notes', source: { kind: 'object', object: 'lead', content: ['notes'] } }],
-    object_extension: [{ name: 'lead_ext', extend: 'lead', fields: {} }, { name: 'case_ext', extend: 'case', fields: {} }],
+    object_extension: [
+        { name: 'lead_ext', extend: 'lead', fields: {} }, { name: 'case_ext', extend: 'case', fields: {} },
+        // [#42472] Served without the names of `invoice` the caller cannot read:
+        // `secret_margin` to the holder only, `amount` to every item caller.
+        { name: 'invoice_ext', extend: 'invoice', fields: {}, fieldPatches: { amount: { label: 'Total' }, secret_margin: { label: 'Margin %' } } },
+    ],
     seed: [{ name: 'lead_seed', object: 'lead' }, { name: 'case_seed', object: 'case' }],
     sharing_rule: [{ name: 'share_leads', label: 'Share leads', object: 'lead' }, { name: 'share_cases', label: 'Share cases', object: 'case' }],
     tool: [{ name: 'lead_lookup', label: 'Lead lookup', objectName: 'lead' }, { name: 'calculator', label: 'Calculator' }],
@@ -1108,6 +1113,9 @@ const ITEM_CELLS: readonly string[] = [
     // [#40942] Served without its `instructions` to a caller holding neither
     // `manage_metadata` nor `studio.access`.
     '/meta/skill/lead_skill', '/meta/skills/lead_skill',
+    // [#42472] Served without the names of the extended object the caller
+    // cannot read (ADR-0106 D1).
+    '/meta/object_extension/invoice_ext', '/meta/object_extensions/invoice_ext',
 ];
 const ITEM_TYPE_AXIS = new Set(ITEM_CELLS.map((c) => singular(c.split('/')[2])));
 const ITEM_CALLERS = ['holder', 'non-holder', 'builder', 'author'] as const satisfies readonly CallerName[];
@@ -1293,6 +1301,21 @@ describe('[#20408] the item read: the reference moves — each probe changes Res
             }
             for (const who of ['builder', 'author'] as const) {
                 expect((await bootRest(who).read(path)).item?.instructions, `${who} ${path}`).toBe(SKILL_SECRET);
+            }
+        }
+    });
+
+    it('[#42472] an object extension: each caller is served the names of the extended object the object document serves it', async () => {
+        // The member is withheld `secret_margin`; the holder reads it, and the
+        // builder and the author are served both as the object document serves
+        // them (the object mask's own exemption, ADR-0106 D4).
+        expect(Object.keys((await bootRest('non-holder').read('/meta/object_extension/invoice_ext')).item?.fieldPatches ?? {})).toEqual(['amount']);
+        expect(Object.keys((await bootRest('holder').read('/meta/object_extension/invoice_ext')).item?.fieldPatches ?? {})).toEqual(['amount', 'secret_margin']);
+        for (const path of ['/meta/object_extension/invoice_ext', '/meta/object_extensions/invoice_ext']) {
+            for (const who of ITEM_CALLERS) {
+                const { read } = bootRest(who);
+                const object = Object.keys((await read('/meta/object/invoice')).item?.fields ?? {});
+                expect(Object.keys((await read(path)).item?.fieldPatches ?? {}), `${who} ${path}`).toEqual(object);
             }
         }
     });

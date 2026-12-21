@@ -74,8 +74,10 @@ import {
     ObjectSchemaMaskEvaluationError,
     actionObjectOverrideTargets,
     actionServedWithoutOwnObject,
+    applyObjectExtensionMask,
     applyObjectSchemaMask,
     objectSchemaFieldPosture,
+    relateObjectExtensionMaskPosture,
     isObjectSchemaMaskExempt,
     relateObjectSchemaMaskPosture,
     resolveObjectSchemaRuntimeView,
@@ -4813,6 +4815,93 @@ async function projectMetaActionList(
 }
 
 /**
+ * [#42472] The `object_extension` metadata type: an item extending another
+ * package's object. Every check folds the read's type by `canonicalMetaUrlType`
+ * first: `pluralToSingular` leaves `object_extensions` as written, while the
+ * protocol resolves it to this type and serves the item.
+ */
+const OBJECT_EXTENSION_META_TYPE = 'object_extension';
+
+/**
+ * [ADR-0106 D1 · #42472] What {@link projectMetaObjectExtensionForCaller}
+ * answers for one `object_extension` item: `serve` the item as this caller is
+ * served it (the same reference when nothing is withheld), or `fault` when the
+ * caller's field visibility on the extended object cannot be evaluated, which
+ * the door answers as its field-visibility fault.
+ */
+export type MetaObjectExtensionProjection =
+    | { kind: 'serve'; document: any; fingerprint: string }
+    | { kind: 'fault'; object: string };
+
+/**
+ * [ADR-0106 D1 · #42472] ONE `object_extension` item as this caller is served
+ * it: a caller who cannot read a field does not receive its name from an
+ * `object_extension` read, as with the object document. The rule is
+ * `applyObjectExtensionMask` (`@objectstack/metadata-core`), over the object
+ * mask's posture on the extended object, related to the child objects the
+ * item reads; the extended object's declared fields are read from the gate's
+ * own `object` list read (none of it served), so a name of it inside a rule
+ * or an expression is recognised. Asked by every door that serves the item:
+ * the `/meta` item, list and layered chains on both transports, and the
+ * runtime `/published` read.
+ */
+export async function projectMetaObjectExtensionForCaller(
+    sources: MetaActionProjectionSources,
+    extension: unknown,
+): Promise<MetaObjectExtensionProjection> {
+    const extend = extension && typeof extension === 'object'
+        ? (extension as { extend?: unknown }).extend
+        : undefined;
+    if (typeof extend !== 'string' || extend === '') return { kind: 'serve', document: extension, fingerprint: '' };
+    let posture: ObjectSchemaMaskPosture;
+    try {
+        posture = await sources.masker(extend);
+    } catch (error) {
+        if (error instanceof ObjectSchemaMaskEvaluationError) return { kind: 'fault', object: extend };
+        throw error;
+    }
+    if (objectSchemaFieldPosture(posture).kind === 'passthrough') return { kind: 'serve', document: extension, fingerprint: '' };
+    const definition = await sources.readObject(extend);
+    const declared = projectableObject(definition) ? Object.keys(definition.fields as Record<string, unknown>) : undefined;
+    const masked = applyObjectExtensionMask(extension, await relateObjectExtensionMaskPosture(posture, extension), declared);
+    return { kind: 'serve', document: masked.document, fingerprint: masked.fingerprint };
+}
+
+/**
+ * [ADR-0106 D1 · #42472] ONE `object_extension` item a `/meta` read is about
+ * to serve, as this caller is served it
+ * ({@link projectMetaObjectExtensionForCaller}, over the transport's masker
+ * and its gate's `object` list read).
+ */
+export async function projectMetaObjectExtensionItem(
+    sources: MetaReadGateListSource & Pick<MetaItemAnswerSources, 'resolveObjectMasker'>,
+    extension: unknown,
+): Promise<MetaObjectExtensionProjection> {
+    return projectMetaObjectExtensionForCaller(
+        metaActionProjectionSources(sources, await sources.resolveObjectMasker()), extension,
+    );
+}
+
+/**
+ * [ADR-0106 D1 · #42472] Every item of a listed `object_extension` page as
+ * this caller is served it. One extended object whose field visibility cannot
+ * be evaluated fails the whole list (`ok: false`, naming it), as the `object`
+ * list does.
+ */
+async function projectMetaObjectExtensionList(
+    sources: MetaActionProjectionSources,
+    items: readonly any[],
+): Promise<{ ok: true; items: any[] } | { ok: false; object: string }> {
+    const served: any[] = [];
+    for (const item of items) {
+        const projected = await projectMetaObjectExtensionForCaller(sources, item);
+        if (projected.kind === 'fault') return { ok: false, object: projected.object };
+        served.push(projected.document);
+    }
+    return { ok: true, items: served };
+}
+
+/**
  * [ADR-0106 D5(2)] Project every object schema of a listed `object` page. One
  * unevaluable object fails the whole list (`ok: false`, naming it) — serving the
  * rest would leave a hole in the projection no client can see — whether its
@@ -5444,6 +5533,19 @@ export function createMetaListAnswer(
             }
         }
 
+        // 7b. [ADR-0106 D1 · #42472] `object_extension` — each item without the
+        //     names this caller cannot read, judged on the object each belongs to.
+        if (canonicalMetaUrlType(metaType) === OBJECT_EXTENSION_META_TYPE) {
+            const list = listItemsOf(visible);
+            if (list && list.length > 0) {
+                const projected = await projectMetaObjectExtensionList(
+                    metaActionProjectionSources(sources, await sources.resolveObjectMasker()), list,
+                );
+                if (!projected.ok) return projected;
+                if (projected.items.some((item, i) => item !== list[i])) visible = withItems(visible, projected.items);
+            }
+        }
+
         // 8. [#25333] `position` — `?include=grants`.
         if (metaType === 'position' && query?.include === 'grants') {
             const list = listItemsOf(visible);
@@ -5628,6 +5730,16 @@ export function createMetaItemAnswer(
             if (projected.kind === 'withhold') return { kind: 'refuse', refusal: { reason: 'absent' } };
             if (projected.kind === 'fault') return { kind: 'mask-fault', object: projected.object };
             cacheControl ??= projected.cacheControl;
+        }
+
+        // 4b. [ADR-0106 D1 · #42472] `object_extension` — served without the
+        //     names this caller cannot read, judged on the object each belongs
+        //     to. The validator below is over the served body, so it varies
+        //     with what was withheld.
+        if (canonicalMetaUrlType(metaType) === OBJECT_EXTENSION_META_TYPE) {
+            const projected = await projectMetaObjectExtensionItem(sources, visible);
+            if (projected.kind === 'fault') return { kind: 'mask-fault', object: projected.object };
+            visible = projected.document;
         }
 
         // 5. The body — translation, and `sortability` beside an object schema,
@@ -6005,6 +6117,18 @@ export function createMetaLayeredAnswer(
                 if (projected.kind === 'withhold') return { kind: 'refuse', refusal: { reason: 'absent' } };
                 if (projected.kind === 'fault') return { kind: 'mask-fault', object: projected.object };
                 cacheControl ??= projected.cacheControl;
+            }
+        }
+
+        // 3b. [ADR-0106 D1 · #42472] `object_extension` — every present layer
+        //     without the names this caller cannot read.
+        if (canonicalMetaUrlType(metaType) === OBJECT_EXTENSION_META_TYPE) {
+            const extensionSources = metaActionProjectionSources(sources, await sources.resolveObjectMasker());
+            for (const layer of present) {
+                const document = served.get(layer);
+                const projected = await projectMetaObjectExtensionForCaller(extensionSources, document);
+                if (projected.kind === 'fault') return { kind: 'mask-fault', object: projected.object };
+                if (projected.document !== document) served.set(layer, projected.document);
             }
         }
 

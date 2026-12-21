@@ -46,8 +46,11 @@
  *   measured (`not_measured`), never a fail and never a pass.
  *
  * Cost per run: duration is the run row's `durationMs`, and `webSearches` when
- * the row carries it. The run row carries no token count yet, so the token
- * column reads "not measured" with that reason: ⛔ never an estimate.
+ * the row carries it; tokens (`promptTokens`, `completionTokens`,
+ * `totalTokens`) and `creditsUsed` are the counts the producer stamps on the
+ * row when the run ends. A card sums them over its ended runs that carry them
+ * and says how many did; an absent count is not measured: ⛔ never 0 and never
+ * an estimate.
  *
  * Flags:
  *
@@ -305,6 +308,11 @@ export interface RunFacts {
   writeBack: AgentRun['writeBack'];
   durationMs?: number;
   webSearches?: number;
+  /** The run row's own token and credit counts; absent when the producer stamped none (⛔ never read as 0). */
+  promptTokens?: number;
+  completionTokens?: number;
+  totalTokens?: number;
+  creditsUsed?: number;
   skipReason?: string;
   errorCode?: string;
 }
@@ -342,6 +350,10 @@ function factsOf(run: AgentRun): RunFacts {
     writeBack: run.writeBack,
     ...(run.durationMs !== undefined ? { durationMs: run.durationMs } : {}),
     ...(run.webSearches !== undefined ? { webSearches: run.webSearches } : {}),
+    ...(run.promptTokens !== undefined ? { promptTokens: run.promptTokens } : {}),
+    ...(run.completionTokens !== undefined ? { completionTokens: run.completionTokens } : {}),
+    ...(run.totalTokens !== undefined ? { totalTokens: run.totalTokens } : {}),
+    ...(run.creditsUsed !== undefined ? { creditsUsed: run.creditsUsed } : {}),
     ...(run.skipReason !== undefined ? { skipReason: run.skipReason } : {}),
     ...(run.error ? { errorCode: run.error.code } : {}),
   };
@@ -399,8 +411,34 @@ async function waitAndGrade(wire: Wire, card: BackgroundCard, caseId: string, re
 
 export const BACKGROUND_RECORD_KIND = 'objectstack-scenario-background-run/1';
 
-/** The token column until the run row carries a count: stated, ⛔ never estimated. */
-export const TOKENS_NOT_MEASURED = { measured: false, reason: 'the run record carries no token count yet' } as const;
+/**
+ * A cost column no ended run stamped: stated, ⛔ never estimated and never 0. A
+ * run row carries its counts only when its producer stamps them at run end; a
+ * row recorded before the count, or a provider that reported no usage, has none.
+ */
+export const TOKENS_NOT_MEASURED = { measured: false, reason: 'no ended run carries a token count' } as const;
+export const CREDITS_NOT_MEASURED = { measured: false, reason: 'no ended run carries a credit cost' } as const;
+
+/** Tokens summed over the ended runs that carry a count; `runs` of `of` say how many did. */
+export interface TokensMeasured {
+  measured: true;
+  runs: number;
+  of: number;
+  total: number;
+  /** Summed only when every counted run carries it too. */
+  prompt?: number;
+  completion?: number;
+}
+
+export interface CreditsMeasured {
+  measured: true;
+  runs: number;
+  of: number;
+  used: number;
+}
+
+export type TokenTotals = TokensMeasured | typeof TOKENS_NOT_MEASURED;
+export type CreditTotals = CreditsMeasured | typeof CREDITS_NOT_MEASURED;
 
 export interface CardTotals {
   /** Cases whose run ended (graded or failed): what the round measured. */
@@ -413,7 +451,8 @@ export interface CardTotals {
   medianDurationMs?: number;
   maxDurationMs?: number;
   webSearches?: number;
-  tokens: typeof TOKENS_NOT_MEASURED;
+  tokens: TokenTotals;
+  credits: CreditTotals;
 }
 
 export interface BackgroundRecord {
@@ -452,8 +491,48 @@ export function cardTotals(cases: readonly CaseResult[]): CardTotals {
     ...(meanScore !== undefined ? { meanScore } : {}),
     ...(med !== undefined ? { medianDurationMs: med, maxDurationMs: Math.max(...durations) } : {}),
     ...(searches.length ? { webSearches: searches.reduce((a, b) => a + b, 0) } : {}),
-    tokens: TOKENS_NOT_MEASURED,
+    tokens: tokenTotals(ended),
+    credits: creditTotals(ended),
   };
+}
+
+function sum(xs: readonly number[]): number {
+  return xs.reduce((a, b) => a + b, 0);
+}
+
+function tokenTotals(ended: readonly CaseResult[]): TokenTotals {
+  const counted = ended.map((c) => c.run).filter((r): r is RunFacts & { totalTokens: number } => r?.totalTokens !== undefined);
+  if (!counted.length) return TOKENS_NOT_MEASURED;
+  const prompts = counted.map((r) => r.promptTokens).filter((n): n is number => n !== undefined);
+  const completions = counted.map((r) => r.completionTokens).filter((n): n is number => n !== undefined);
+  return {
+    measured: true,
+    runs: counted.length,
+    of: ended.length,
+    total: sum(counted.map((r) => r.totalTokens)),
+    ...(prompts.length === counted.length ? { prompt: sum(prompts) } : {}),
+    ...(completions.length === counted.length ? { completion: sum(completions) } : {}),
+  };
+}
+
+function creditTotals(ended: readonly CaseResult[]): CreditTotals {
+  const used = ended.map((c) => c.run?.creditsUsed).filter((n): n is number => n !== undefined);
+  if (!used.length) return CREDITS_NOT_MEASURED;
+  // Credits are a unit of account to three decimals: round the sum, not each run.
+  return { measured: true, runs: used.length, of: ended.length, used: Math.round(sum(used) * 1000) / 1000 };
+}
+
+/** `12,345 (mean 2,058 / run)`, with `, 5 of 6 runs` when some ended run carries no count. */
+export function tokensCell(t: TokenTotals): string {
+  if (!t.measured) return 'not measured';
+  const partial = t.runs < t.of ? `, ${t.runs} of ${t.of} runs` : '';
+  return `${t.total.toLocaleString('en-US')} (mean ${Math.round(t.total / t.runs).toLocaleString('en-US')} / run${partial})`;
+}
+
+export function creditsCell(c: CreditTotals): string {
+  if (!c.measured) return 'not measured';
+  const partial = c.runs < c.of ? ` (${c.runs} of ${c.of} runs)` : '';
+  return `${c.used.toLocaleString('en-US', { maximumFractionDigits: 3 })}${partial}`;
 }
 
 export interface RoundOptions extends CaseOptions {
@@ -501,7 +580,8 @@ export function totalsLine(rec: BackgroundRecord): string {
     t.meanScore !== undefined ? `mean score ${t.meanScore.toFixed(2)}` : 'mean score not measured',
     t.medianDurationMs !== undefined ? `duration median ${t.medianDurationMs} ms, max ${t.maxDurationMs} ms` : 'duration not measured',
     ...(t.webSearches !== undefined ? [`web searches ${t.webSearches}`] : []),
-    `tokens not measured (${t.tokens.reason})`,
+    t.tokens.measured ? `tokens ${tokensCell(t.tokens)}` : `tokens not measured (${t.tokens.reason})`,
+    t.credits.measured ? `credits ${creditsCell(t.credits)}` : `credits not measured (${t.credits.reason})`,
     ...(t.notMeasured ? [`${t.notMeasured} case run(s) not measured`] : []),
   ];
   return `${rec.card}: ${parts.join(' · ')}`;
@@ -528,15 +608,19 @@ export function renderBackgroundTable(records: readonly BackgroundRecord[]): str
       t.meanScore !== undefined ? t.meanScore.toFixed(2) : 'not measured',
       t.medianDurationMs !== undefined ? `${t.medianDurationMs} / ${t.maxDurationMs}` : 'not measured',
       t.webSearches !== undefined ? String(t.webSearches) : '—',
-      'not measured',
+      tokensCell(t.tokens),
+      creditsCell(t.credits),
     ].map(cell);
   });
+  const unmeasured = [
+    ...(records.some((r) => !r.totals.tokens.measured) ? [`Tokens: not measured where a card's ended runs carry no count; ⛔ never estimated.`] : []),
+    ...(records.some((r) => !r.totals.credits.measured) ? [`Credits: not measured where a card's ended runs carry no cost; ⛔ never estimated.`] : []),
+  ];
   return [
-    '| Card | Model · definition | Runs ended | Passed | Mean score | Duration ms (median / max) | Web searches | Tokens |',
-    '|:--|:--|--:|--:|--:|--:|--:|:--|',
+    '| Card | Model · definition | Runs ended | Passed | Mean score | Duration ms (median / max) | Web searches | Tokens | Credits |',
+    '|:--|:--|--:|--:|--:|--:|--:|--:|--:|',
     ...rows.map((r) => `| ${r.join(' | ')} |`),
-    '',
-    `Tokens: not measured (${TOKENS_NOT_MEASURED.reason}).`,
+    ...(unmeasured.length ? ['', ...unmeasured] : []),
   ].join('\n');
 }
 

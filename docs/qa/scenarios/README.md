@@ -560,11 +560,16 @@ switch on.
 Per case, the run on the created record is read from the agent's runs list: a run that
 succeeded and wrote is graded; one that failed, or succeeded writing nothing, scores 0; one
 skipped, still running at `--timeout`, or never listed is not measured. Duration is the run
-row's `durationMs`. The run row carries no token count yet, so the token column reads "not
-measured": never an estimate. A round in which no run ended exits 3, nothing measured.
+row's `durationMs`. Tokens and credits are the run row's own `totalTokens` (with
+`promptTokens` and `completionTokens`) and `creditsUsed`, which the producer stamps when the
+run ends. They are summed over the ended runs that carry them, and the cell names how many
+did ("1 of 2 runs") when some did not. A card none of whose ended runs carries a count reads
+"not measured", never 0 and never an estimate. A round in which no run ended exits 3,
+nothing measured.
 
 `--record-wire FILE` saves every exchange of a live round, credentials, cookies and the base
 URL left out, and `--wire recorded:FILE` replays one with no target. The round ends with one
 table: per card, the model and definition, runs ended of those planned, passes, mean score,
-duration (median and max), web searches and tokens (not measured). The full flag list is
+duration (median and max), web searches, tokens (total and mean per run) and credits. The
+full flag list is
 the header of `packages/qa/scenarios/src/runner/background.ts`.

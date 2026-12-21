@@ -85,9 +85,11 @@
  * `userMessage` (`declaredUserMessage`) is the same refusal composed in the
  * caller's language ladder (`MetadataAuthoringGateContext.userTextLocales`),
  * naming the accounts by their display names and the items in words, each
- * object by its label. An account with no display name is named by its id,
- * and an object with no label by its name: the only machine names it can
- * carry.
+ * object by its label in the sentence's language (the request's locale, read
+ * through the deployment's translations by the metadata route's rule when the
+ * plugin hands the gate a {@link LabelsIn}), else its declared label. An
+ * account with no display name is named by its id, and an object with no
+ * label by its name: the only machine names it can carry.
  */
 
 import {
@@ -102,6 +104,7 @@ import {
 import { installedManifestsOf, isPairOf, type InstalledPackageSource } from '@objectstack/metadata-core';
 import type { FieldErrorCode } from '@objectstack/spec/api';
 import { isPlainRecord } from '@objectstack/spec/data';
+import type { ObjectLike } from '@objectstack/spec/system';
 import { resolveBundleLocale } from '@objectstack/spec/system';
 import { validationFailure } from '@objectstack/types';
 import { agentCeilingBreaches } from './agent-ceiling-clamp.js';
@@ -150,6 +153,14 @@ interface HolderEngine {
 }
 
 type Logger = { warn?: (msg: string, meta?: any) => void } | undefined;
+
+/**
+ * An object document with its labels in `locale`, read through the
+ * deployment's translations (the plugin passes `denialLabels`, the metadata
+ * route's rule). Absent, or when it answers no label, the declared label
+ * names the object.
+ */
+export type LabelsIn = <T extends ObjectLike>(doc: T, locale: string) => T;
 
 /** One `fields[]` entry of the refusal, typed to the closed ADR-0114 catalog. */
 interface AgentHeldFieldError {
@@ -246,27 +257,49 @@ const ON: Readonly<Record<string, (key: string, object: string) => string>> = {
 };
 const LIST_SEPARATOR: Readonly<Record<string, string>> = { en: ', ', 'zh-Hans': '、', 'zh-Hant': '、', ja: '、' };
 
-function userLocale(locales: readonly (string | null | undefined)[] | undefined): string {
+/**
+ * The sentence's language: `text`, the `USER_TEXT` entry the caller's ladder
+ * picks, and `requested`, the ladder's own tag that picked it (`zh-CN`), which
+ * the object labels are translated in. `en` for both when no entry matches.
+ */
+function userLocale(locales: readonly (string | null | undefined)[] | undefined): { text: string; requested: string } {
   for (const locale of locales ?? []) {
     if (typeof locale !== 'string' || locale.length === 0) continue;
     const matched = resolveBundleLocale(USER_TEXT, locale);
-    if (matched !== undefined) return matched;
+    if (matched !== undefined) return { text: matched, requested: locale };
   }
-  return 'en';
+  return { text: 'en', requested: 'en' };
 }
 
-function objectLabel(engine: HolderEngine, object: string): string {
+const nonEmpty = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v : undefined);
+
+/** The object's label in `locale` when `labelsIn` answers one, else its declared label, else its name. */
+function objectLabel(engine: HolderEngine, object: string, locale: string, labelsIn?: LabelsIn): string {
   const schema = typeof engine.getSchema === 'function' ? (engine.getSchema(object) as any) : undefined;
-  return typeof schema?.label === 'string' && schema.label.trim() !== '' ? schema.label : object;
+  const declared = nonEmpty(schema?.label);
+  if (labelsIn) {
+    try {
+      const translated = nonEmpty(labelsIn({ name: object, ...(declared !== undefined ? { label: declared } : {}) }, locale).label);
+      if (translated !== undefined) return translated;
+    } catch {
+      // A misbehaving translator must not turn the refusal into a 500: the declared label names it.
+    }
+  }
+  return declared ?? object;
 }
 
-function itemInWords(engine: HolderEngine, item: string, locale: string): string {
+function itemInWords(
+  engine: HolderEngine,
+  item: string,
+  locale: { text: string; requested: string },
+  labelsIn?: LabelsIn,
+): string {
   const match = /^objects\.(.+)\.([^.]+)$/.exec(item);
-  if (!match) return ITEM_WORDS[item]?.[locale] ?? item;
+  if (!match) return ITEM_WORDS[item]?.[locale.text] ?? item;
   const [, object, key] = match as unknown as [string, string, string];
-  const words = ITEM_WORDS[key]?.[locale] ?? key;
-  const where = object === '*' ? ALL_OBJECTS[locale]! : objectLabel(engine, object);
-  return ON[locale]!(words, where);
+  const words = ITEM_WORDS[key]?.[locale.text] ?? key;
+  const where = object === '*' ? ALL_OBJECTS[locale.text]! : objectLabel(engine, object, locale.requested, labelsIn);
+  return ON[locale.text]!(words, where);
 }
 
 /** The refusal's `userMessage`, composed in the caller's language ladder. */
@@ -275,12 +308,13 @@ export function agentHeldPermissionSetEditUserMessage(
   breaches: readonly string[],
   locales?: readonly (string | null | undefined)[],
   engine: HolderEngine = {},
+  labelsIn?: LabelsIn,
 ): string {
   const locale = userLocale(locales);
-  const sep = LIST_SEPARATOR[locale]!;
+  const sep = LIST_SEPARATOR[locale.text]!;
   const accounts = holders.map((h) => h.displayName ?? h.id).join(sep);
-  const items = breaches.map((b) => itemInWords(engine, b, locale)).join(sep);
-  return USER_TEXT[locale]!(accounts, items);
+  const items = breaches.map((b) => itemInWords(engine, b, locale, labelsIn)).join(sep);
+  return USER_TEXT[locale.text]!(accounts, items);
 }
 
 /** The refusal: `VALIDATION_FAILED` (400), one `invalid_value` entry per breaching item, with `userMessage`. */
@@ -290,6 +324,7 @@ export function agentHeldPermissionSetEditError(
   breaches: readonly string[],
   locales?: readonly (string | null | undefined)[],
   engine?: HolderEngine,
+  labelsIn?: LabelsIn,
 ): Error {
   const message = agentHeldPermissionSetEditMessage(setName, holders, breaches);
   const accounts = holders.map((h) => h.id);
@@ -301,7 +336,7 @@ export function agentHeldPermissionSetEditError(
     constraint: { principalKind: 'agent', accounts, remedy: { readScope: 'org' } },
   }));
   const error = validationFailure(message, fields) as Error & { userMessage?: string };
-  error.userMessage = agentHeldPermissionSetEditUserMessage(holders, breaches, locales, engine);
+  error.userMessage = agentHeldPermissionSetEditUserMessage(holders, breaches, locales, engine, labelsIn);
   return error;
 }
 
@@ -530,6 +565,7 @@ export async function refuseAgentHeldBreaches(
     userTextLocales?: readonly string[];
   },
   logger?: Logger,
+  labelsIn?: LabelsIn,
 ): Promise<void> {
   const { name, target, breaches } = subject;
   if (breaches.length === 0) return;
@@ -555,7 +591,7 @@ export async function refuseAgentHeldBreaches(
     }
     return;
   }
-  throw agentHeldPermissionSetEditError(name, holders, breaches, subject.userTextLocales, engine);
+  throw agentHeldPermissionSetEditError(name, holders, breaches, subject.userTextLocales, engine, labelsIn);
 }
 
 /**
@@ -564,7 +600,7 @@ export async function refuseAgentHeldBreaches(
  * packaged-permission-set lock by `registerPermissionSetSaveGates`, because
  * the protocol keeps one authoring gate per type.
  */
-export function agentHeldPermissionSetEditGate(engine: HolderEngine | null | undefined, logger?: Logger) {
+export function agentHeldPermissionSetEditGate(engine: HolderEngine | null | undefined, logger?: Logger, labelsIn?: LabelsIn) {
   return async (ctx: AgentHeldPermissionSetGateContext): Promise<void> => {
     if (!engine || !isPlainRecord(ctx?.body) || typeof ctx?.name !== 'string' || ctx.name === '') return;
     await refuseAgentHeldBreaches(engine, {
@@ -572,7 +608,7 @@ export function agentHeldPermissionSetEditGate(engine: HolderEngine | null | und
       target: holderAddress(ctx.packageId ?? undefined),
       breaches: agentCeilingBreaches(ctx.body),
       ...(ctx.userTextLocales !== undefined ? { userTextLocales: ctx.userTextLocales } : {}),
-    }, logger);
+    }, logger, labelsIn);
   };
 }
 
@@ -585,10 +621,10 @@ export function agentHeldPermissionSetEditGate(engine: HolderEngine | null | und
  * are: a protocol without the seam keeps its behavior, and the call answers
  * `false`.
  */
-export function registerPermissionSetSaveGates(protocol: any, ql: any, logger?: Logger): boolean {
+export function registerPermissionSetSaveGates(protocol: any, ql: any, logger?: Logger, labelsIn?: LabelsIn): boolean {
   if (!protocol || typeof protocol.registerAuthoringGate !== 'function') return false;
   const lock = packagedPermissionSetLockGate(protocol, ql);
-  const agentHeld = agentHeldPermissionSetEditGate(ql, logger);
+  const agentHeld = agentHeldPermissionSetEditGate(ql, logger, labelsIn);
   protocol.registerAuthoringGate('permission', async (ctx: PermissionSetLockGateContext) => {
     await lock(ctx);
     await agentHeld(ctx as AgentHeldPermissionSetGateContext);

@@ -311,7 +311,7 @@ import type * as M209 from './api/ai-agent-run.zod.js';
 import type * as M210 from './api/ai-agent-background.zod.js';
 
 // ---------------------------------------------------------------------------
-// 920 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
+// 921 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
 //
 // That number is machine-checked, not hand-kept. The runtime companion at the
 // bottom of this file recomputes the pin count from the source and asserts that
@@ -449,6 +449,7 @@ export type Iso_api_aiAgentBackground__AiAgentBackgroundWriteBackAccessSchema = 
 export type Iso_api_aiAgentRun__AiAgentRunAllowanceDetailsSchema = Assert<Eq< z.input< typeof M209.AiAgentRunAllowanceDetailsSchema >, z.infer< typeof M209.AiAgentRunAllowanceDetailsSchema > >>;
 export type Iso_api_aiAgentRun__AiAgentRunErrorCodeSchema = Assert<Eq< z.input< typeof M209.AiAgentRunErrorCodeSchema >, z.infer< typeof M209.AiAgentRunErrorCodeSchema > >>;
 export type Iso_api_aiAgentRun__AiAgentRunErrorSchema = Assert<Eq< z.input< typeof M209.AiAgentRunErrorSchema >, z.infer< typeof M209.AiAgentRunErrorSchema > >>;
+export type Iso_api_aiAgentRun__AiAgentRunQuerySchema = Assert<Eq< z.input< typeof M209.AiAgentRunQuerySchema >, z.infer< typeof M209.AiAgentRunQuerySchema > >>;
 export type Iso_api_aiAgentRun__AiAgentRunRefusalReasonSchema = Assert<Eq< z.input< typeof M209.AiAgentRunRefusalReasonSchema >, z.infer< typeof M209.AiAgentRunRefusalReasonSchema > >>;
 export type Iso_api_aiAgentRun__AiAgentRunRequestSchema = Assert<Eq< z.input< typeof M209.AiAgentRunRequestSchema >, z.infer< typeof M209.AiAgentRunRequestSchema > >>;
 export type Iso_api_aiAgentRun__AiAgentRunResponseSchema = Assert<Eq< z.input< typeof M209.AiAgentRunResponseSchema >, z.infer< typeof M209.AiAgentRunResponseSchema > >>;
@@ -1899,7 +1900,7 @@ describe('ADR-0122 type-alias convention', () => {
   // this title and the section header above the pin list — are now asserted
   // against the recomputed count below, so neither can go stale without a red
   // test naming it.
-  it('still declares all 920 isomorphic pins', () => {
+  it('still declares all 921 isomorphic pins', () => {
     // The truth of each pin is proved by tsc, not here — an `Assert<Eq<...>>`
     // that stops holding is a compile error with the alias named. What tsc
     // cannot notice is a pin that was DELETED: removing the assertion removes
@@ -3088,7 +3089,11 @@ describe('ADR-0122 type-alias convention', () => {
     // `AiAgentRunFailureReasonSchema` (`api/ai-agent-run.zod.ts`), a plain
     // closed enum with no default or transform
     // (Iso_api_aiAgentRun__AiAgentRunFailureReasonSchema). +1 added.
-    expect(pins).toHaveLength(920);
+    // 920 -> 921 is #42502: the run route's query, `AiAgentRunQuerySchema`
+    // (`api/ai-agent-run.zod.ts`), a strict object of one optional string
+    // with no coercion, default or transform
+    // (Iso_api_aiAgentRun__AiAgentRunQuerySchema). +1 added.
+    expect(pins).toHaveLength(921);
 
     // The count is stated in PROSE twice as well — this case's title and the
     // section header above the pin list — and until commit c6b05c76a nothing read either
