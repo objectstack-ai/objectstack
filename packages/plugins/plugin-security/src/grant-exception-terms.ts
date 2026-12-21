@@ -13,7 +13,8 @@
  * An INSERT by a non-system writer, every row of it, through every door that
  * reaches the engine (the data door, `POST /batch`, an MCP tool, a flow run as
  * its user). "Passed" is core's `isGrantExpired`, the predicate the resolver's
- * window is read by, so the door and the resolver never disagree.
+ * window is read by, asked of the instant the row will be stored with, so the
+ * door and the resolver never disagree.
  *
  * ## What is not
  *
@@ -32,7 +33,7 @@
  * authority.
  */
 
-import { isGrantExpired, isUninterpretableTemporalComparand, resolveLocale } from '@objectstack/core';
+import { isGrantExpired, isUninterpretableTemporalComparand, resolveLocale, temporalStorageForm } from '@objectstack/core';
 import type { FieldErrorCode } from '@objectstack/spec/api';
 import { isPlainRecord } from '@objectstack/spec/data';
 import { validationFailure } from '@objectstack/types';
@@ -70,21 +71,27 @@ export function grantEndPassedMessage(locale?: unknown): string {
   return GRANT_END_PASSED_COPY[(picked ?? 'en') as CopyLocale];
 }
 
-/** The instant a written datetime names, or `undefined` for a value the engine refuses or reads as absent. */
-function writtenInstant(value: unknown): number | undefined {
+/**
+ * The instant a written datetime will be STORED as, or `undefined` for a value
+ * the engine refuses or reads as absent. Read through the drivers' own storage
+ * rule: a datetime with no zone is stored as UTC, where `Date.parse` alone
+ * would read it in the server process's zone and judge another instant.
+ */
+function storedInstant(value: unknown): number | undefined {
   if (!(value instanceof Date) && (typeof value !== 'string' || value.trim() === '')) return undefined;
   if (isUninterpretableTemporalComparand('datetime', value)) return undefined;
-  const at = value instanceof Date ? value.getTime() : Date.parse(value);
+  const stored = temporalStorageForm(value, 'datetime');
+  const at = typeof stored === 'string' ? Date.parse(stored) : Number.NaN;
   return Number.isNaN(at) ? undefined : at;
 }
 
 /** Does this new grant carry a window that is well-formed and already over? */
 function endHasPassed(row: Record<string, unknown>, nowMs: number): boolean {
-  const until = writtenInstant(row[END_FIELD]);
+  const until = storedInstant(row[END_FIELD]);
   if (until === undefined) return false;
-  const from = writtenInstant(row[START_FIELD]);
+  const from = storedInstant(row[START_FIELD]);
   if (from !== undefined && until <= from) return false;
-  return isGrantExpired({ valid_until: row[END_FIELD] }, nowMs);
+  return isGrantExpired({ valid_until: new Date(until) }, nowMs);
 }
 
 interface GrantTermsEngine {

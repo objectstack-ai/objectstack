@@ -7,7 +7,7 @@
  * the harness `sys-user-permission-set-window-order.test.ts` uses.
  */
 
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { resolveThrownHttpError } from '@objectstack/types';
@@ -162,6 +162,55 @@ describe('a new grant whose end date has already passed', () => {
     ));
     expectEndPassed(err);
     expect(envelopeOf(err).fields[0].message).toBe(GRANT_END_PASSED_COPY['zh-CN']);
+  });
+});
+
+/**
+ * A datetime written with no zone is stored as UTC, whatever zone the server
+ * runs in. Each case runs in a process zone east and west of UTC, so the answer
+ * does not depend on the runner's own zone.
+ */
+describe.each(['Asia/Shanghai', 'America/New_York'])('an end date written with no zone, on a server in %s', (zone) => {
+  const realZone = process.env.TZ;
+  beforeEach(() => {
+    process.env.TZ = zone;
+    expect(new Date().getTimezoneOffset(), 'the process zone took effect').not.toBe(0);
+  });
+  afterEach(() => {
+    if (realZone === undefined) delete process.env.TZ;
+    else process.env.TZ = realZone;
+  });
+
+  /** The two zone-less spellings of one UTC instant: `…T…` and `… …`. */
+  const zoneless = (offsetMs: number) => {
+    const iso = at(offsetMs).slice(0, 19);
+    return [iso, iso.replace('T', ' ')];
+  };
+
+  it('is refused once its UTC instant has passed', async () => {
+    const h = await boot();
+    for (const valid_until of zoneless(-HOUR)) {
+      expectEndPassed(await refusalOf(() => h.engine.insert(GRANTS, row({ valid_until }), { context: ADMIN } as any)));
+    }
+    expect(await grantsOf(h)).toHaveLength(0);
+  });
+
+  it('lands while its UTC instant is still ahead, and is stored as that instant', async () => {
+    const h = await boot();
+    const [first, second] = zoneless(HOUR);
+    await h.engine.insert(GRANTS, row({ valid_until: first }), { context: ADMIN } as any);
+    await h.engine.insert(GRANTS, row({ valid_until: second }, 'u_2'), { context: ADMIN } as any);
+    for (const user of ['u_1', 'u_2']) {
+      expect(new Date((await grantsOf(h, user))[0].valid_until).toISOString()).toBe(`${first}.000Z`);
+    }
+  });
+
+  it('is compared with a start written with a zone by instant', async () => {
+    const h = await boot();
+    const [valid_until] = zoneless(-HOUR);
+    expectEndPassed(await refusalOf(() => h.engine.insert(
+      GRANTS, row({ valid_from: at(-2 * HOUR), valid_until }), { context: ADMIN } as any,
+    )));
   });
 });
 
