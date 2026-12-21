@@ -74,6 +74,19 @@ Read by `@objectstack/service-print` when `PrintServicePlugin` is composed; see 
 | `OS_PRINT_BROWSER_ENDPOINT` | url | — | **Remote placement**: a browser's DevTools WebSocket endpoint, connected per print (option `browserEndpoint`). The minted session cookie travels in its frames, so use `wss://` off this host and `ws://` only on loopback. Never logged beyond its scheme and host. Setting it together with `OS_PRINT_CHROMIUM_PATH` is refused. |
 | `OS_PRINT_CONSOLE_URL` | url | — | The console URL that browser loads, `/_console` included (option `consoleUrl`). A URL carrying credentials (`user:password@`) is refused: the browser signs in with the requesting user's own session. |
 
+## File preview
+
+Read by the storage service for Office file preview (docx, xlsx, pptx, doc, xls, ppt converted to PDF by a Gotenberg converter you run). Unset, an Office file is download only. Each has a host option of the same purpose under `preview` that wins over it. Setup, the compose example and the font mapping: [File preview](/docs/deployment/self-hosting#file-preview-word-excel-powerpoint).
+
+| Variable | Type | Default | Description |
+|:---|:---|:---|:---|
+| `OS_STORAGE_PREVIEW_CONVERTER_URL` | url | — | The converter's base URL (option `converterUrl`). A URL carrying credentials, or one that is not `http(s)`, is reported at startup and preview answers "not configured". |
+| `OS_STORAGE_PREVIEW_CONVERTER_USERNAME` | string | — | Basic Auth user (option `converterUsername`). Set together with the password, or neither. |
+| `OS_STORAGE_PREVIEW_CONVERTER_PASSWORD` | secret | — | Basic Auth password (option `converterPassword`). |
+| `OS_STORAGE_PREVIEW_MAX_SOURCE_MB` | number | `30` | Largest source file sent for conversion, in MiB (option `maxSourceMb`). Raise the converter's `--api-body-limit` with it. |
+| `OS_STORAGE_PREVIEW_MAX_PAGES` | number | `50` | Pages converted per file, from the first (option `maxPages`). Conversion time follows the page count, not the file size. |
+| `OS_STORAGE_PREVIEW_TIMEOUT_SECONDS` | number | `35` | How long one conversion may take (option `timeoutSeconds`). Keep it above the converter's `--api-timeout`. |
+
 ---
 
 ## Secrets & Clustering
