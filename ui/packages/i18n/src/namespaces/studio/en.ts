@@ -5702,6 +5702,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentRun.failure.creditExhausted': 'the AI credits ran out before the run finished, so nothing was written',
   'engine.agentRun.failure.stopped': 'the run was stopped before it finished, so nothing was written',
   'engine.agentRun.failure.emptyReply': 'the model answered with no text, so nothing was written',
+  'engine.agentRun.failure.writeBackAnswerInvalid': 'the model\'s answer did not fit the fields the agent writes (a missing or unknown field, the wrong type, a number out of range or a value that is not allowed), so nothing was written',
   'engine.agentRun.failure.notAnswered': 'the run ended without the agent’s answer, so nothing was written',
   'engine.agentRun.failure.skillUnresolved': 'a skill this agent uses could not be used (it is missing, switched off or out of reach), so the run did not start',
   'engine.agentRun.failure.allowanceUncounted': 'the AI allowance could not be counted, so the model was not called',

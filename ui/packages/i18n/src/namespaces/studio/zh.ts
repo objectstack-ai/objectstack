@@ -5166,6 +5166,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.agentRun.failure.creditExhausted': '运行完成前 AI 积分用完了，没有写入',
   'engine.agentRun.failure.stopped': '运行在完成前被停止，没有写入',
   'engine.agentRun.failure.emptyReply': '模型的回答是空的，没有写入',
+  'engine.agentRun.failure.writeBackAnswerInvalid': '模型的回答与智能体要写入的字段不符（缺少或多出字段、类型不对、数值超出范围或取值不在允许范围内），没有写入',
   'engine.agentRun.failure.notAnswered': '运行结束时没有得到 AI 员工的回答，没有写入',
   'engine.agentRun.failure.skillUnresolved': '这个 AI 员工用到的技能无法使用（不存在、已关闭或不在可用范围内），没有运行',
   'engine.agentRun.failure.allowanceUncounted': '暂时无法计算 AI 用量额度，没有调用模型',
