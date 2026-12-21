@@ -94,6 +94,11 @@ export const CONNECT_AGENT_PAGE: Page = {
   regions: [
     {
       name: 'main',
+      // Full width (ADR-0167 D2): an `app` page is otherwise drawn in a 720px
+      // column, and the widget is a two-column layout (steps beside a 22rem
+      // Connected rail) whose breakpoints read the viewport, not the column —
+      // in 720px its six assistant tiles shrink to a few letters a line.
+      width: 'full' as const,
       components: [{ type: 'mcp:connect-agent', properties: {} }],
     },
   ],
