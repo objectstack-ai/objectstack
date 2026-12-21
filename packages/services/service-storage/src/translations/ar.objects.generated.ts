@@ -90,6 +90,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "السجل الذي حُرِّر منه",
         help: "المفتاح الأساسي للسجل الذي امتلك هذا الملف آخر مرة، بعد أن تخلّى عنه"
       },
+      preview_state: {
+        label: "حالة المعاينة (JSON)",
+        help: "نتيجة معاينة Office: جاهزة أو فاشلة، ورمز الفشل، وإصدار المحوّل، ووقت التسجيل"
+      },
       metadata: {
         label: "البيانات الوصفية (JSON)"
       },
