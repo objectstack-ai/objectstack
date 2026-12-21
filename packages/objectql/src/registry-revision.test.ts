@@ -184,6 +184,7 @@ describe('[ADR-0156 D2] a registration that changes nothing leaves SchemaRegistr
 /** The overlay store's `where`, as the list read and the item read spell it. */
 const rowMatches = (row: Record<string, unknown>, where: Record<string, unknown>): boolean =>
   Object.entries(where ?? {}).every(([k, v]) => {
+    if (k.startsWith('$')) throw new Error(`fake driver: unsupported operator ${k}`);
     if (v === null) return row[k] === null || row[k] === undefined;
     if (v !== null && typeof v === 'object' && Array.isArray((v as { $in?: unknown[] }).$in)) return (v as { $in: unknown[] }).$in.includes(row[k]);
     return row[k] === v;
@@ -201,8 +202,11 @@ describe('[ADR-0156 D2] a protocol list read over stored overlay rows leaves Sch
         assertEngineFindOnePredicate(table, o);
         return table === 'sys_metadata' ? rows.find((r) => rowMatches(r, o.where)) ?? null : null;
       },
-      async find(table: string, o: { where: Record<string, unknown> }) {
-        return table === 'sys_metadata' ? rows.filter((r) => rowMatches(r, o.where)) : [];
+      async find(table: string, o: { where: Record<string, unknown>; limit?: number }) {
+        if (table !== 'sys_metadata') return [];
+        const matched = rows.filter((r) => rowMatches(r, o.where));
+        // The caller's bound, applied after the filter, by presence.
+        return typeof o?.limit === 'number' ? matched.slice(0, o.limit) : matched;
       },
     };
     const protocol: any = new ObjectStackProtocolImplementation(engine, undefined);
