@@ -88,11 +88,9 @@ import {
   type AgentRunRefusal,
   type AgentRunsState,
 } from './agent-run-api.js';
+import { quotedFieldList, writeBackFieldNames, type AgentWriteBack } from './agent-write-back-fields.js';
 
-export interface AgentWriteBack {
-  object: string;
-  field: string;
-}
+export type { AgentWriteBack } from './agent-write-back-fields.js';
 
 export interface AgentTestPanelProps {
   agentName: string;
@@ -288,7 +286,11 @@ export function AgentTestPanel({
             data-testid="agent-test-write-warning"
           >
             <AlertTriangle aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{tFormat('engine.agentRun.preview.writeWarning', locale, { field: writeBack.field })}</span>
+            <span>
+              {writeBackFieldNames(writeBack).length > 1
+                ? tFormat('engine.agentRun.preview.writeWarningFields', locale, { fields: quotedFieldList(writeBackFieldNames(writeBack), locale) })
+                : tFormat('engine.agentRun.preview.writeWarning', locale, { field: writeBack.field })}
+            </span>
           </p>
         )}
       </div>
@@ -484,8 +486,12 @@ function RunOutcome({
     return <OutcomeUnknownNotice status={result.status} message={result.message} onShowRuns={onShowRuns} locale={locale} />;
   }
 
-  const { run, reply } = result.data;
+  const { run, reply, values } = result.data;
   const { field } = run;
+  // The run's own fields (#41535), else the definition's as the form holds it.
+  const runFields: readonly string[] = run.fields && run.fields.length > 0 ? run.fields : writeBackFieldNames({ field, fields: writeBack.fields });
+  const several = runFields.length > 1;
+  const fieldList = quotedFieldList(runFields, locale);
 
   if (run.status === 'failed') {
     const refused = run.writeBack === 'refused';
@@ -501,7 +507,9 @@ function RunOutcome({
         </div>
         {refused && (
           <p className="text-[13px] leading-relaxed text-foreground/80">
-            {tFormat('engine.agentRun.result.writeRefusedBody', locale, { field })}
+            {several
+              ? tFormat('engine.agentRun.result.writeRefusedBodyFields', locale, { fields: fieldList })
+              : tFormat('engine.agentRun.result.writeRefusedBody', locale, { field })}
           </p>
         )}
         {run.error?.message && (
@@ -541,20 +549,63 @@ function RunOutcome({
         </span>
         <span className={cn(draft && !written ? 'text-violet-800 dark:text-violet-300' : 'text-emerald-800 dark:text-emerald-300')}>
           {written
-            ? tFormat('engine.agentRun.result.writtenTo', locale, { record: run.recordId || recordId, field })
+            ? several
+              ? tFormat('engine.agentRun.result.writtenToFields', locale, { record: run.recordId || recordId, fields: fieldList })
+              : tFormat('engine.agentRun.result.writtenTo', locale, { record: run.recordId || recordId, field })
             : tr(draft ? 'engine.agentRun.result.draftNotWritten' : 'engine.agentRun.result.notWritten', locale)}
         </span>
         <span className="text-muted-foreground">{runMeta(run, locale)}</span>
       </div>
-      {reply != null && reply !== '' && (
-        <div
-          className="whitespace-pre-line rounded-md border bg-background p-3 text-[13px] leading-relaxed"
-          data-testid="agent-run-reply"
-        >
-          {reply}
-        </div>
+      {values && Object.keys(values).length > 0 ? (
+        <RunValues values={values} order={runFields} written={written} locale={locale} />
+      ) : (
+        reply != null && reply !== '' && (
+          <div
+            className="whitespace-pre-line rounded-md border bg-background p-3 text-[13px] leading-relaxed"
+            data-testid="agent-run-reply"
+          >
+            {reply}
+          </div>
+        )
       )}
       {draft && <p className="text-xs text-muted-foreground">{tr('engine.agentRun.result.draftNote', locale)}</p>}
+    </div>
+  );
+}
+
+/**
+ * The value the run gave each write-back field (#41535): the run answer's
+ * `values`, field by field, in the definition's order (a field the answer
+ * names outside it follows). Shown in place of `reply`, which is then the
+ * model's prose and not what was written.
+ */
+function RunValues({
+  values,
+  order,
+  written,
+  locale,
+}: {
+  values: Record<string, string | number | boolean>;
+  order: readonly string[];
+  written: boolean;
+  locale?: string;
+}) {
+  const names = [...order.filter((f) => f in values), ...Object.keys(values).filter((f) => !order.includes(f))];
+  const shown = (v: string | number | boolean) =>
+    typeof v === 'boolean' ? tr(v ? 'engine.agentRun.result.valueTrue' : 'engine.agentRun.result.valueFalse', locale) : String(v);
+  return (
+    <div className="rounded-md border bg-background p-3 text-[13px]" data-testid="agent-run-values">
+      <p className="mb-2 text-xs font-medium text-muted-foreground">
+        {tr(written ? 'engine.agentRun.result.valuesWritten' : 'engine.agentRun.result.valuesPreview', locale)}
+      </p>
+      <dl className="grid grid-cols-[minmax(0,max-content)_minmax(0,1fr)] gap-x-4 gap-y-1.5">
+        {names.map((name) => (
+          <React.Fragment key={name}>
+            <dt className="truncate font-mono text-xs leading-5 text-muted-foreground" title={name}>{name}</dt>
+            <dd className="whitespace-pre-line leading-5" data-testid={`agent-run-value-${name}`}>{shown(values[name]!)}</dd>
+          </React.Fragment>
+        ))}
+      </dl>
     </div>
   );
 }

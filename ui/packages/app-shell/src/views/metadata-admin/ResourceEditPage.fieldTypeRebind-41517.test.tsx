@@ -257,7 +257,11 @@ describe('MetadataResourceEditPage — rebinding the object clears the fields it
 
 describe('the rebind rule, unit by unit (objectstack#41517)', () => {
   it('finds every field-picker row of the agent, the knowledge source and the page, by draft path', () => {
-    expect(fieldPickerRows(METADATA_FORM_REGISTRY.agent)).toEqual([{ path: ['writeBack', 'field'], multi: false }]);
+    // #41535: the `fields` repeater is read as a list of entries that each name a field.
+    expect(fieldPickerRows(METADATA_FORM_REGISTRY.agent)).toEqual([
+      { path: ['writeBack', 'fields'], multi: true },
+      { path: ['writeBack', 'field'], multi: false },
+    ]);
     expect(fieldPickerRows(METADATA_FORM_REGISTRY.knowledge_source)).toEqual(
       expect.arrayContaining([
         { path: ['source', 'content'], multi: true },
@@ -292,6 +296,13 @@ describe('the rebind rule, unit by unit (objectstack#41517)', () => {
     expect(clearFieldsMissingFrom(page, pageRows, new Set(['subject'])).interfaceConfig).toEqual({
       source: 'acme_ticket',
       columns: [{ field: 'subject', width: 200 }, { label: 'no field' }],
+    });
+    // #41535: an agent's write-back entries are judged by their `field`, each kept as stored (allowed values too).
+    const agentRows = fieldPickerRows(METADATA_FORM_REGISTRY.agent);
+    const agent = { name: 'a', writeBack: { object: 'acme_task', fields: [{ field: 'subject' }, { field: 'priority', allowedValues: ['high'] }] } };
+    expect(clearFieldsMissingFrom(agent, agentRows, new Set(['priority'])).writeBack).toEqual({
+      object: 'acme_task',
+      fields: [{ field: 'priority', allowedValues: ['high'] }],
     });
     const fresh = { name: 's', source: { object: 'acme_ticket', content: ['subject'] } };
     expect(clearFieldsMissingFrom(fresh, rows, new Set(['subject']))).toBe(fresh);

@@ -3162,13 +3162,22 @@ function CompositeField({
   onChange: (v: unknown) => void;
 }) {
   const locale = useMetadataLocale();
+  // The host shell's predicate scope, for each sub-row's `visibleWhen`.
+  const hostScope = usePredicateScope();
   const obj = (value && typeof value === 'object' && !Array.isArray(value))
     ? (value as Record<string, unknown>)
     : {};
   const specs = fields.map(normaliseField);
 
+  // A sub-row's `visibleWhen` reads THIS composite's value as `data`, as a
+  // repeater row's reads its row (objectstack#41535: an agent's older
+  // `writeBack.field` row is drawn only on an agent that holds it). The gate
+  // is the top level's ({@link rowGate}): a row holding a value is never
+  // hidden.
   const rows = specs.map((spec) => {
     const subSchema = pickSubSchema(schema, 'composite', spec.field);
+    const gate = rowGate(readVisibility(spec), obj, hostScope, obj[spec.field], subSchema);
+    if (gate === 'hidden') return null;
     return (
       <FieldRow
         key={spec.field}
@@ -3182,6 +3191,7 @@ function CompositeField({
         fieldSpec={spec}
         widgetContext={widgetContext}
         formData={obj}
+        inactiveRetained={gate === 'retained'}
         onChange={(v) => onChange(compositeWith(obj, spec.field, v, schema))}
       />
     );

@@ -63,8 +63,11 @@ export interface FieldPickerRow {
 
 /**
  * The form's field-picker rows, by draft path. Composites are walked (a row
- * inside `writeBack` is at `writeBack.field`); a repeater's or a record's rows
- * are not, because their values live in each row, not at one path.
+ * inside `writeBack` is at `writeBack.field`); a record's rows are not, and a
+ * repeater's only in one shape: a repeater whose row holds a single-field
+ * picker keyed `field` (an agent's `writeBack.fields`, objectstack#41535) is a
+ * list at the repeater's path whose entries each name a field, so it is read
+ * as one, and a row naming a field the new object lacks is dropped.
  */
 export function fieldPickerRows(form: unknown): FieldPickerRow[] {
   const out: FieldPickerRow[] = [];
@@ -75,6 +78,11 @@ export function fieldPickerRows(form: unknown): FieldPickerRow[] {
         out.push({ path: [...prefix, row.field], multi: row.widget === 'field-multi' });
       } else if (row.type === 'composite') {
         walk(rowsOf(row.fields), [...prefix, row.field]);
+      } else if (
+        row.type === 'repeater'
+        && rowsOf(row.fields).some((sub) => sub.field === 'field' && sub.widget === 'field-ref')
+      ) {
+        out.push({ path: [...prefix, row.field], multi: true });
       }
     }
   };
