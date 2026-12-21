@@ -388,7 +388,7 @@ describe('Remove and End early', () => {
     fireEvent.click(within(rowOf('u_1')).getByTestId('position-members-remove'));
     fireEvent.click(await screen.findByTestId('position-members-remove-confirm'));
     expect(await screen.findByTestId('position-members-remove-error')).toHaveTextContent(
-      'The change was not saved: Access denied: outside your delegated subtree',
+      'The change was not saved: This is outside what you may manage; an administrator of the whole organization can change it. (Server: Access denied: outside your delegated subtree)',
     );
     expect(screen.getByTestId('position-members-remove-dialog')).toBeInTheDocument();
   });
@@ -481,7 +481,7 @@ describe('Add members', () => {
     fireEvent.click(screen.getByTestId('position-members-add-confirm'));
     const error = await screen.findByTestId('position-members-add-error');
     expect(error).toHaveTextContent('1 people were not added:');
-    expect(error).toHaveTextContent('Zhang Wei: Access denied: business unit outside your delegated subtree');
+    expect(error).toHaveTextContent('Zhang Wei: This is outside what you may manage; an administrator of the whole organization can change it. (Server: Access denied: business unit outside your delegated subtree)');
     expect(toasts).toEqual(['Added 1 people, effective now']);
   });
 
@@ -499,6 +499,72 @@ describe('Add members', () => {
     await waitFor(() =>
       expect(within(select).getAllByRole('option').map((o) => o.getAttribute('value'))).toEqual(['', 'bu_south']),
     );
+  });
+});
+
+describe('objectstack#42593 — a delegated administrator adds only inside their departments', () => {
+  async function openAdd() {
+    fireEvent.click(screen.getByTestId('position-members-add'));
+    await screen.findAllByTestId('position-members-add-option');
+  }
+  const pick = (user: string) => {
+    const option = screen.getAllByTestId('position-members-add-option').find((o) => o.getAttribute('data-user') === user)!;
+    fireEvent.click(within(option).getByRole('checkbox'));
+  };
+  const delegate = (placeable: string[]) => {
+    delegableRead = async () => ({
+      isTenantAdmin: false,
+      scopes: [{ setName: 's', businessUnit: 'east', includeSubtree: true, manageAssignments: true, assignablePermissionSets: [], businessUnitIds: placeable }],
+      placeableBusinessUnitIds: placeable,
+      assignablePositions: ['sales_mgr'],
+    });
+  };
+
+  it('offers no 跟随本人 (the server refuses an add with no department); with one department it is picked, and the add lands there', async () => {
+    delegate(['bu_east']);
+    await mount();
+    await waitFor(() => expect(adapter.find.mock.calls.length).toBeGreaterThan(0));
+    await openAdd();
+    await waitFor(() => expect(screen.getByTestId('position-members-add-unit')).toHaveValue('bu_east'));
+    expect(screen.queryByTestId('position-members-add-follow')).toBeNull();
+    expect(screen.getByTestId('position-members-add-dialog')).toHaveTextContent('You manage people only in your own departments');
+    expect(screen.getByTestId('position-members-add-dialog')).toHaveTextContent('recorded under the department you pick');
+    expect(screen.getByTestId('position-members-add-dialog')).not.toHaveTextContent('follows their own department by default');
+    pick('u_4');
+    fireEvent.click(screen.getByTestId('position-members-add-confirm'));
+    await waitFor(() =>
+      expect(adapter.create).toHaveBeenCalledWith('sys_user_position', { user_id: 'u_4', position: 'sales_mgr', business_unit_id: 'bu_east' }),
+    );
+  });
+
+  it('with several departments, Save waits for one to be picked', async () => {
+    delegate(['bu_east', 'bu_south']);
+    await mount();
+    await waitFor(() => expect(adapter.find.mock.calls.length).toBeGreaterThan(0));
+    await openAdd();
+    await screen.findByTestId('position-members-add-unit');
+    pick('u_4');
+    expect(screen.getByTestId('position-members-add-confirm')).toBeDisabled();
+    fireEvent.change(screen.getByTestId('position-members-add-unit'), { target: { value: 'bu_south' } });
+    expect(screen.getByTestId('position-members-add-confirm')).not.toBeDisabled();
+  });
+
+  it('an administrator of the whole organization still may follow the person', async () => {
+    await mount();
+    await openAdd();
+    expect(await screen.findByTestId('position-members-add-follow')).toBeInTheDocument();
+    expect(screen.getByTestId('position-members-add-dialog')).toHaveTextContent('follows their own department by default');
+  });
+
+  it('a row anchored outside their departments, or anchored nowhere, offers no Edit, Move or Remove', async () => {
+    delegate(['bu_south']);
+    await mount();
+    await waitFor(() => expect(adapter.find.mock.calls.length).toBeGreaterThan(0));
+    // up_1 (Wang Fang) has no department; up_2 (Li Na) is anchored at bu_east: neither is theirs to change.
+    await waitFor(() => expect(within(rowOf('u_2')).queryAllByRole('button')).toEqual([]));
+    expect(within(rowOf('u_1')).queryAllByRole('button')).toEqual([]);
+    // Adding stays offered: they add inside their own departments.
+    expect(screen.getByTestId('position-members-add')).toBeInTheDocument();
   });
 });
 
@@ -711,11 +777,13 @@ describe('objectstack#41805 — Edit, Move and Add again', () => {
     it('a delegate whose scope covers the position: every action; one whose scope does not: none', async () => {
       delegableRead = async () => ({ isTenantAdmin: false, scopes: [scope], placeableBusinessUnitIds: ['bu_east'], assignablePositions: ['sales_mgr'] });
       const first = await mount();
-      await waitFor(() => expect(buttonsOf('u_1')).toEqual(['Edit', 'Move to another position…', 'Remove']));
+      // A row anchored in their department: every action. An unanchored row is a tenant administrator's: none (#42593).
+      await waitFor(() => expect(buttonsOf('u_2')).toEqual(['Edit', 'Move to another position…', 'Remove']));
+      expect(buttonsOf('u_1')).toEqual([]);
       first.unmount();
       delegableRead = async () => ({ isTenantAdmin: false, scopes: [scope], placeableBusinessUnitIds: ['bu_east'], assignablePositions: [] });
       await mount();
-      await waitFor(() => expect(buttonsOf('u_1')).toEqual([]));
+      await waitFor(() => expect(buttonsOf('u_2')).toEqual([]));
     });
   });
 
@@ -757,7 +825,7 @@ describe('objectstack#41805 — Edit, Move and Add again', () => {
       fireEvent.change(screen.getByTestId('position-members-settings-unit'), { target: { value: 'bu_south' } });
       fireEvent.click(screen.getByTestId('position-members-edit-confirm'));
       const error = await screen.findByTestId('position-members-edit-error');
-      expect(error).toHaveTextContent("The change was not saved: Outside your delegated scope: business unit 'bu_south' is outside the delegated subtree");
+      expect(error).toHaveTextContent("The change was not saved: This is outside what you may manage; an administrator of the whole organization can change it. (Server: Outside your delegated scope: business unit 'bu_south' is outside the delegated subtree)");
       expect(rows.find((r) => r.id === 'up_2')?.business_unit_id).toBe('bu_east');
     });
   });
@@ -809,7 +877,7 @@ describe('objectstack#41805 — Edit, Move and Add again', () => {
       fireEvent.click(screen.getByTestId('position-members-move-confirm'));
       const error = await screen.findByTestId('position-members-move-error');
       expect(error).toHaveTextContent(
-        "Nothing was changed: the new assignment to “Sales rep” was refused. Outside your delegated scope: position 'sales_rep' distributes a set not in the scope's allowlist",
+        "Nothing was changed: the new assignment to “Sales rep” was refused. This is outside what you may manage; an administrator of the whole organization can change it. (Server: Outside your delegated scope: position 'sales_rep' distributes a set not in the scope's allowlist)",
       );
       expect(rows.filter((r) => r.user_id === 'u_1').map((r) => [r.id, r.position])).toEqual([['up_1', 'sales_mgr']]);
       expect(shownUsers()).toContain('u_1');
@@ -822,7 +890,7 @@ describe('objectstack#41805 — Edit, Move and Add again', () => {
       fireEvent.click(within(option('sales_vp')).getByRole('radio'));
       fireEvent.click(screen.getByTestId('position-members-move-confirm'));
       expect(await screen.findByTestId('position-members-move-error')).toHaveTextContent(
-        'Nothing was changed: removing them from “Sales manager” was refused. Access denied',
+        'Nothing was changed: removing them from “Sales manager” was refused. This is outside what you may manage; an administrator of the whole organization can change it. (Server: Access denied)',
       );
     });
 
@@ -848,8 +916,8 @@ describe('objectstack#41805 — Edit, Move and Add again', () => {
     it("a delegate sees a position outside what they may assign, and cannot pick it", async () => {
       delegableRead = async () => ({ isTenantAdmin: false, scopes: [scope], placeableBusinessUnitIds: ['bu_east'], assignablePositions: ['sales_mgr', 'sales_rep'] });
       await mount();
-      await waitFor(() => expect(within(rowOf('u_1')).queryByTestId('position-members-move')).not.toBeNull());
-      await openMove('u_1');
+      await waitFor(() => expect(within(rowOf('u_2')).queryByTestId('position-members-move')).not.toBeNull());
+      await openMove('u_2');
       expect(within(option('sales_vp')).getByRole('radio')).toBeDisabled();
       expect(option('sales_vp')).toHaveTextContent('outside what you may assign');
       expect(within(option('sales_rep')).getByRole('radio')).not.toBeDisabled();

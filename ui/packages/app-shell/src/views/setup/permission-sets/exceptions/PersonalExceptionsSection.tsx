@@ -12,12 +12,17 @@
  * the caller's grant on the row object admits it (`resolveAffordance`), the
  * server decides every write regardless, and a refusal is shown in its own
  * words. A caller offered no write sees the same section with every write
- * control absent and one line saying they can view but not change.
+ * control absent and one line saying they can view but not change. A caller
+ * whose read of the rows is refused for their authority (a read-only admin
+ * with no read on the row object, objectstack#42594) sees one line saying the
+ * exceptions are not shown, and a title with no count: ⛔ never 0 for a count
+ * nobody measured.
  *
  *  - 给某个人单独开 writes a row with an end (`valid_until`, the close of the
  *    chosen day in the organization's zone) and a reason; both are required
  *    here (phase 1: the server does not yet require them). A person whose row
- *    has ended gets a fresh row in its place (`planException`).
+ *    has ended gets a fresh row in its place, in one atomic batch
+ *    (`planException`, `planReAdd`).
  *  - 补填到期, on a row an administrator wrote with no end, updates its
  *    `valid_until` (and its reason, when one is typed).
  *  - 提前结束 asks, then sets `valid_until` to now: the row ends, it is not
@@ -68,6 +73,7 @@ import {
   daysLeft,
   endDayOf,
   isPickableEndDay,
+  isAuthorityRefusal,
   isRowAlreadyGone,
   isRowAlreadyThere,
   matchesSearch,
@@ -85,7 +91,9 @@ import {
   newExceptionPayload,
   orderRows,
   planException,
+  planReAdd,
   statusOf,
+  type ExceptionBatchOp,
   type ExceptionRow,
 } from './exceptionsModel.js';
 import { readExceptionsData, type ExceptionsData } from './exceptionsReads.js';
@@ -95,6 +103,8 @@ type DataSource = {
   create: (object: string, body: Record<string, unknown>) => Promise<unknown>;
   update: (object: string, id: string, body: Record<string, unknown>) => Promise<unknown>;
   delete: (object: string, id: string) => Promise<unknown>;
+  /** The cross-object `POST /batch`: every op commits, or none does. */
+  batchTransaction: (operations: ExceptionBatchOp[]) => Promise<unknown>;
 };
 
 export interface PersonalExceptionsSectionProps {
@@ -136,6 +146,8 @@ export function PersonalExceptionsSection({
   const [nowMs, setNowMs] = React.useState(() => Date.now());
   const [loading, setLoading] = React.useState(true);
   const [readFailure, setReadFailure] = React.useState<string | null>(null);
+  // objectstack#42594 — the read refused for the caller's authority: no rows, no count, one line.
+  const [readDenied, setReadDenied] = React.useState(false);
   const [notice, setNotice] = React.useState<string | null>(null);
   const [dialog, setDialog] = React.useState<
     { kind: 'add' } | { kind: 'fix'; row: ExceptionRow } | { kind: 'end'; row: ExceptionRow } | null
@@ -162,9 +174,12 @@ export function PersonalExceptionsSection({
     try {
       setData(await readExceptionsData(adapter, setName, packageId));
       setReadFailure(null);
+      setReadDenied(false);
     } catch (err) {
       setData(null);
-      setReadFailure(said(err));
+      const denied = isAuthorityRefusal(err);
+      setReadDenied(denied);
+      setReadFailure(denied ? null : said(err));
     } finally {
       setNowMs(Date.now());
       setLoading(false);
@@ -212,23 +227,17 @@ export function PersonalExceptionsSection({
         return null;
       }
       if (plan.refusedSystemRow) return c('ex.systemRowEnded');
-      // The replace is two requests: once the ended row is deleted, a refused
-      // create leaves neither row, so that refusal says the old record is gone.
-      let removedEnded = false;
       try {
         if (plan.replaces) {
-          try {
-            await adapter.delete(GRANT_OBJECT, plan.replaces);
-            removedEnded = true;
-          } catch (err) {
-            if (!isRowAlreadyGone(err)) throw err;
-          }
+          // One request (objectstack#42597): the ended row goes and the new one
+          // lands, or neither does and the ended row stays as it was.
+          await adapter.batchTransaction(planReAdd(setName, choice.userId, plan.replaces, validUntil, choice.reason));
+        } else {
+          await adapter.create(GRANT_OBJECT, newExceptionPayload(setName, choice.userId, validUntil, choice.reason));
         }
-        await adapter.create(GRANT_OBJECT, newExceptionPayload(setName, choice.userId, validUntil, choice.reason));
       } catch (err) {
-        if (removedEnded && !isRowAlreadyThere(err)) {
-          await settle();
-          return c('ex.replacedThenRefused', { reason: said(err) || c('ex.refused') });
+        if (plan.replaces && !isRowAlreadyGone(err) && !isRowAlreadyThere(err)) {
+          return c('ex.reAddRefused', { reason: said(err) || c('ex.refused') });
         }
         return refused(err);
       }
@@ -280,10 +289,12 @@ export function PersonalExceptionsSection({
 
   return (
     <div className="space-y-2" data-testid="permission-set-exceptions">
-      <h3 className="text-sm font-medium">{c('ex.title', { n: data ? count : 0 })}</h3>
+      <h3 className="text-sm font-medium" data-testid="permission-set-exceptions-title">
+        {data ? c('ex.title', { n: count }) : c('ex.titleNoCount')}
+      </h3>
       <p className="text-xs text-muted-foreground">{c('ex.hint')}</p>
 
-      {readOnly && readFailure === null && (
+      {readOnly && readFailure === null && !readDenied && (
         <div
           className="flex items-start gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
           data-testid="permission-set-exceptions-read-only"
@@ -293,7 +304,7 @@ export function PersonalExceptionsSection({
         </div>
       )}
 
-      {canAdd && !canEdit && readFailure === null && (
+      {canAdd && !canEdit && readFailure === null && !readDenied && (
         <div
           className="flex items-start gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
           data-testid="permission-set-exceptions-no-edit"
@@ -318,6 +329,14 @@ export function PersonalExceptionsSection({
         <div className="space-y-2" role="status" aria-label={c('ex.loading')} data-testid="permission-set-exceptions-loading">
           <Skeleton className="h-8 w-full" />
           <Skeleton className="h-8 w-full" />
+        </div>
+      ) : readDenied ? (
+        <div
+          className="flex items-start gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
+          data-testid="permission-set-exceptions-not-shown"
+        >
+          <Info className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{c('ex.notShown')}</span>
         </div>
       ) : readFailure !== null ? (
         <div

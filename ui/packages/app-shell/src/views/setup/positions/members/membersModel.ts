@@ -396,6 +396,43 @@ export function outsideDelegatedPositionScope(report: DelegableScope | null | un
   return !report.assignablePositions.includes(position);
 }
 
+/**
+ * The departments a delegated administrator may anchor a row at (their
+ * subtree, as the delegable-scope report serves it), or `null` where the
+ * caller is not one: no report, a tenant-level administrator, or a caller
+ * holding no delegated scope. The server's gate refuses a delegate any new or
+ * changed row with no anchor or one outside this list, and any change of a
+ * row anchored outside it (ADR-0090 Addendum).
+ */
+export function delegatePlaceableUnits(report: DelegableScope | null | undefined): readonly string[] | null {
+  if (!report || report.isTenantAdmin || report.scopes.length === 0) return null;
+  return report.placeableBusinessUnitIds;
+}
+
+/**
+ * May the caller change this row (edit, move, re-add, remove, end early)? Any
+ * row for a caller who is not a delegate (`placeable` `null`); for a delegate,
+ * only a row anchored at one of their departments: an unanchored row, or one
+ * anchored elsewhere, is a tenant administrator's to change.
+ */
+export function rowInDelegateScope(row: { businessUnitId: string | null }, placeable: readonly string[] | null): boolean {
+  if (placeable === null) return true;
+  return row.businessUnitId !== null && placeable.includes(row.businessUnitId);
+}
+
+/**
+ * A write the server refused for the caller's authority (`403`, or a code that
+ * says so): the page says it in the UI's language rather than pass the
+ * server's sentence through.
+ */
+export function isAuthorityRefusal(err: unknown): boolean {
+  const code = refusalCode(err);
+  if (code !== null && AUTHORITY_CODES.has(code)) return true;
+  return httpStatusOf(err) === 403;
+}
+
+const AUTHORITY_CODES = new Set(['PERMISSION_DENIED', 'DELEGATION_SCOPE_VIOLATION', 'FORBIDDEN']);
+
 // ── Editing, moving and re-adding (objectstack#41805) ────────────────
 
 /** One op of a cross-object batch, as `DataSource.batchTransaction` takes it. */
