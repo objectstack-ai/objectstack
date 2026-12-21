@@ -8,7 +8,7 @@
  * (cloud#5832) both speak credits, never a token count (D5).
  */
 import { formatNumber } from '@object-ui/i18n';
-import type { AiUsageCopy, AiUsageCredits } from '../hooks/useAiUsage.js';
+import type { AiUsageCopy, AiUsageCredits, AiUsageCreditSplit } from '../hooks/useAiUsage.js';
 
 /**
  * Server copy in the console's language: every Chinese script reads `zh`,
@@ -67,4 +67,12 @@ export function formatGrantDate(iso: string, language: string | undefined): stri
 export function creditTone(credits: AiUsageCredits, fraction: number): Tone {
   if (credits.balance <= 0) return 'full';
   return toneFor(Math.min(fraction, 0.999));
+}
+
+/** Whether a reading has a split worth a panel: a total and at least one part to show. */
+export function hasCreditSplit(
+  credits: AiUsageCredits | undefined,
+): credits is AiUsageCredits & { split: AiUsageCreditSplit } {
+  const split = credits?.split;
+  return Boolean(split && (Object.keys(split.bySource).length > 0 || (split.members?.lines.length ?? 0) > 0));
 }

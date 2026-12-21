@@ -1030,6 +1030,11 @@ export const DYNAMIC_KEY_FAMILIES = [
       'rather than folded into the gate card.',
   },
   {
+    // objectstack#41633 step 3 — the AI usage panel's source rows (cloud#6014).
+    head: 'console.ai.usage.source.',
+    vocabulary: { module: 'packages/app-shell/src/hooks/aiCreditSources.ts', name: 'AI_CREDIT_SOURCES', kind: 'array' },
+  },
+  {
     head: 'console.ai.group.',
     vocabulary: { module: 'packages/app-shell/src/console/ai/ConversationsSidebar.tsx', name: 'ConversationGroupKey', kind: 'union' },
   },
