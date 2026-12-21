@@ -395,6 +395,8 @@ describe('computeAccessImpact: a field cell counts only under its object\'s verb
     { id: 'u_reads_only', direct: ['gate_member_default'] },
     // Keeps project edit through another set.
     { id: 'u_edits_elsewhere', direct: ['gate_member_default', 'gate_editor'] },
+    // Reaches the project only through the contributor set.
+    { id: 'u_contributor_only', direct: [] },
   ];
 
   function engine() {
@@ -432,6 +434,10 @@ describe('computeAccessImpact: a field cell counts only under its object\'s verb
       lost: { objects: [{ object: 'gate_project', cells: ['allowEdit'] }], fields: [] },
       gained: { objects: [], fields: [] },
     });
+    expect(person('u_contributor_only')).toMatchObject({
+      lost: { objects: [{ object: 'gate_project', cells: ['allowEdit', 'allowRead'] }], fields: [] },
+      gained: { objects: [], fields: [] },
+    });
     // The control: the object edit stays, so lifting the restriction is a real gain.
     expect(person('u_edits_elsewhere')).toMatchObject({
       changed: true,
@@ -449,16 +455,16 @@ describe('computeAccessImpact: a field cell counts only under its object\'s verb
   it('closing the object read and hiding a field reports the object line only', async () => {
     const { ql, resolveSets } = engine();
     const after = {
-      ...READER,
-      objects: { gate_project: { allowRead: false } },
-      fields: { 'gate_project.budget': { readable: false, editable: false } },
+      ...CONTRIBUTOR,
+      objects: { gate_project: { allowRead: false, allowEdit: false } },
+      fields: { ...CONTRIBUTOR.fields, 'gate_project.budget': { readable: false, editable: false } },
     };
     const answer = await computeAccessImpact({
       ql, tenantId: ORG, resolveSets, limit: 50, offset: 0,
-      plan: { kind: 'permission_set', name: 'gate_member_default', packageId: null, before: READER, after },
+      plan: { kind: 'permission_set', name: 'gate_contributor', packageId: null, before: CONTRIBUTOR, after },
     });
-    const person = answer.people.find((p) => p.userId === 'u_reads_only')!;
-    expect(person.lost).toMatchObject({ objects: [{ object: 'gate_project', cells: ['allowRead'] }], fields: [] });
+    const person = answer.people.find((p) => p.userId === 'u_contributor_only')!;
+    expect(person.lost).toMatchObject({ objects: [{ object: 'gate_project', cells: ['allowEdit', 'allowRead'] }], fields: [] });
     expect(person.gained).toMatchObject({ objects: [], fields: [] });
   });
 });
