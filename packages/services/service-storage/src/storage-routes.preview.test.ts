@@ -17,11 +17,12 @@ import type { IHttpRequest, IHttpResponse, RouteHandler } from '@objectstack/spe
 import { LocalStorageAdapter } from './local-storage-adapter.js';
 import { StorageMetadataStore, type FileRecord } from './metadata-store.js';
 import { registerStorageRoutes, type StorageRoutesOptions } from './storage-routes.js';
-import { previewDerivedKey, readPreviewState } from './preview-door.js';
+import { createPreviewDoor, previewDerivedKey, readPreviewState } from './preview-door.js';
 import {
   PREVIEW_CONVERTER_URL_ENV,
   previewableTypeOf,
   resolvePreviewConverter,
+  type PreviewFetch,
 } from './preview-converter.js';
 import { FAKE_PDF, startFakeConverter, type FakeConverter } from './preview-converter.testkit.js';
 
@@ -115,7 +116,8 @@ const RECORDED_FAILURES: Array<{ name: string; answer: FakeConverter['answer']; 
     code: 'PREVIEW_PASSWORD_PROTECTED',
   },
   { name: 'a converter that answers non-PDF bytes', answer: { kind: 'pdf', body: '<html>not a pdf</html>' }, status: 422, code: 'PREVIEW_CONVERSION_FAILED' },
-  { name: 'any other converter refusal', answer: { kind: 'status', status: 500 }, status: 422, code: 'PREVIEW_CONVERSION_FAILED' },
+  { name: 'a converter 500 (the document crashed the conversion)', answer: { kind: 'status', status: 500 }, status: 422, code: 'PREVIEW_CONVERSION_FAILED' },
+  { name: 'a 400 that is not about a password', answer: { kind: 'status', status: 400, body: 'Invalid form data' }, status: 422, code: 'PREVIEW_CONVERSION_FAILED' },
 ];
 
 describe('the preview doors with no converter configured', () => {
@@ -236,6 +238,7 @@ describe('the preview doors with a converter', () => {
     expect(sent.body).toContain('filename="source.docx"');
     expect(sent.body).not.toContain('Quarterly Report');
     expect(sent.body).not.toContain('singlePage');
+    expect(sent.body).toMatch(/name="nativePages"\r\n\r\n1-50/);
 
     expect((await adapter.download(previewDerivedKey(file.id))).toString('latin1')).toBe(FAKE_PDF);
     const state = readPreviewState((await store.getFile(file.id))?.preview_state);
@@ -260,13 +263,14 @@ describe('the preview doors with a converter', () => {
     });
   });
 
-  it('a spreadsheet is sent with singlePage=true', async () => {
+  it('a spreadsheet is sent with singlePage=true, and the page cap rides every conversion', async () => {
     const adapter = await tmpAdapter();
     const store = new StorageMetadataStore(null);
     const file = await seedFile(adapter, store, { mime_type: XLSX, name: 'wide.xlsx' });
-    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url, maxPages: 5 } });
     expect((await drive(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
     expect(fake.conversions()[0].body).toContain('filename="source.xlsx"');
+    expect(fake.conversions()[0].body).toMatch(/name="nativePages"\r\n\r\n1-5/);
     expect(fake.conversions()[0].body).toMatch(/name="singlePage"\r\n\r\ntrue/);
   });
 
@@ -348,7 +352,7 @@ describe('the preview doors with a converter', () => {
     });
   }
 
-  it('a timeout answers 504 PREVIEW_CONVERTER_TIMEOUT and is recorded', async () => {
+  it('a timeout answers 504 PREVIEW_CONVERTER_TIMEOUT; the first alone is not recorded, the second alone in a row is', async () => {
     const adapter = await tmpAdapter();
     const store = new StorageMetadataStore(null);
     const file = await seedFile(adapter, store);
@@ -357,10 +361,33 @@ describe('the preview doors with a converter', () => {
     const first = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
     expect(first.status).toBe(504);
     expect(first.body.error.code).toBe('PREVIEW_CONVERTER_TIMEOUT');
+    expect((await store.getFile(file.id))?.preview_state ?? null).toBeNull();
+    const second = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+    expect(second.status).toBe(504);
+    expect(readPreviewState((await store.getFile(file.id))?.preview_state)).toMatchObject({
+      status: 'failed',
+      reason: 'PREVIEW_CONVERTER_TIMEOUT',
+    });
     fake.answer = { kind: 'pdf' };
     const again = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
     expect(again.body.error.code).toBe('PREVIEW_CONVERTER_TIMEOUT');
-    expect(fake.conversions()).toHaveLength(1);
+    expect(fake.conversions()).toHaveLength(2);
+  });
+
+  it('files that time out together, beside each other, are never recorded however often it happens', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const files = await Promise.all([1, 2].map(() => seedFile(adapter, store)));
+    fake.answer = { kind: 'hang' };
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url, timeoutSeconds: 0.2 } });
+    for (let round = 0; round < 3; round += 1) {
+      const answers = await Promise.all(files.map((f) => drive(routes, URL_ROUTE, { params: { fileId: f.id } })));
+      expect(answers.map((a) => a.body.error.code)).toEqual(['PREVIEW_CONVERTER_TIMEOUT', 'PREVIEW_CONVERTER_TIMEOUT']);
+    }
+    for (const f of files) expect((await store.getFile(f.id))?.preview_state ?? null).toBeNull();
+    fake.answer = { kind: 'pdf' };
+    const answers = await Promise.all(files.map((f) => drive(routes, URL_ROUTE, { params: { fileId: f.id } })));
+    expect(answers.map((a) => a.status)).toEqual([200, 200]);
   });
 
   it('a busy converter (503) answers PREVIEW_CONVERTER_BUSY and is NOT recorded: the next request tries again', async () => {
@@ -376,6 +403,32 @@ describe('the preview doors with a converter', () => {
     fake.answer = { kind: 'pdf' };
     expect((await drive(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
     expect(fake.conversions()).toHaveLength(2);
+  });
+
+  for (const status of [401, 404, 502, 504]) {
+    it(`a converter (or proxy) answering ${status} — not about the document — answers PREVIEW_CONVERTER_UNREACHABLE, not recorded`, async () => {
+      const adapter = await tmpAdapter();
+      const store = new StorageMetadataStore(null);
+      const file = await seedFile(adapter, store);
+      fake.answer = { kind: 'status', status };
+      const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+      const answer = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+      expect(answer.status).toBe(502);
+      expect(answer.body.error.code).toBe('PREVIEW_CONVERTER_UNREACHABLE');
+      expect((await store.getFile(file.id))?.preview_state ?? null).toBeNull();
+      fake.answer = { kind: 'pdf' };
+      expect((await drive(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
+    });
+  }
+
+  it('a 429 is busy like a 503, not recorded', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store);
+    fake.answer = { kind: 'status', status: 429 };
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    expect((await drive(routes, URL_ROUTE, { params: { fileId: file.id } })).body.error.code).toBe('PREVIEW_CONVERTER_BUSY');
+    expect((await store.getFile(file.id))?.preview_state ?? null).toBeNull();
   });
 
   it('an unreachable converter answers 502 PREVIEW_CONVERTER_UNREACHABLE, not recorded', async () => {
@@ -420,6 +473,92 @@ describe('the preview doors with a converter', () => {
   });
 });
 
+describe('a timeout is recorded only when the conversion ran alone in this process', () => {
+  type Step = { kind: 'pdf'; afterMs?: number } | { kind: 'hang' };
+
+  /** A converter in-process: each conversion takes the next step; `/version` answers 8.0.0. */
+  function scripted(steps: Step[]): { fetchImpl: PreviewFetch; sent: () => number } {
+    let sent = 0;
+    const fetchImpl: PreviewFetch = async (url, init) => {
+      if (url.endsWith('/version')) return new Response('8.0.0', { status: 200 });
+      sent += 1;
+      const step = steps.shift() ?? { kind: 'pdf' };
+      return new Promise<Response>((resolve, reject) => {
+        init.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+        if (step.kind === 'pdf') setTimeout(() => resolve(new Response(FAKE_PDF, { status: 200 })), step.afterMs ?? 0);
+      });
+    };
+    return { fetchImpl, sent: () => sent };
+  }
+
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  async function setup(steps: Step[]) {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const converter = scripted(steps);
+    const door = createPreviewDoor({
+      storage: adapter,
+      store,
+      converter: resolvePreviewConverter({ converterUrl: 'http://converter.test', timeoutSeconds: 0.2 }, {}),
+      fetchImpl: converter.fetchImpl,
+    });
+    const fresh = async (f: FileRecord) => (await store.getFile(f.id))!;
+    return { adapter, store, door, converter, fresh };
+  }
+
+  it('a conversion sent AFTER the slow one started makes its timeout unrecorded, on every round', async () => {
+    // Each round: the slow file hangs; 50 ms later another file is sent and answered at once.
+    const { adapter, store, door, fresh } = await setup([
+      { kind: 'hang' }, { kind: 'pdf' },
+      { kind: 'hang' }, { kind: 'pdf' },
+    ]);
+    const slow = await seedFile(adapter, store);
+    for (let round = 0; round < 2; round += 1) {
+      const other = await seedFile(adapter, store);
+      const slowAnswer = door.prepare(await fresh(slow));
+      await wait(50);
+      expect((await door.prepare(other)).ok).toBe(true);
+      expect(await slowAnswer).toMatchObject({ ok: false, status: 504, code: 'PREVIEW_CONVERTER_TIMEOUT' });
+    }
+    expect((await fresh(slow)).preview_state ?? null).toBeNull();
+  });
+
+  it('a conversion already in flight when the slow one is sent makes its timeout unrecorded, on every round', async () => {
+    // Each round: another file is sent first and answered at 100 ms; the slow file is sent at 50 ms and hangs.
+    const { adapter, store, door, fresh } = await setup([
+      { kind: 'pdf', afterMs: 100 }, { kind: 'hang' },
+      { kind: 'pdf', afterMs: 100 }, { kind: 'hang' },
+    ]);
+    const slow = await seedFile(adapter, store);
+    for (let round = 0; round < 2; round += 1) {
+      const other = await seedFile(adapter, store);
+      const otherAnswer = door.prepare(other);
+      await wait(50);
+      const slowAnswer = await door.prepare(await fresh(slow));
+      expect(slowAnswer).toMatchObject({ ok: false, status: 504, code: 'PREVIEW_CONVERTER_TIMEOUT' });
+      expect((await otherAnswer).ok).toBe(true);
+    }
+    expect((await fresh(slow)).preview_state ?? null).toBeNull();
+  });
+
+  it('any other outcome between two alone timeouts starts the count again', async () => {
+    const { adapter, store, door, converter, fresh } = await setup([
+      { kind: 'hang' }, { kind: 'pdf' }, { kind: 'hang' }, { kind: 'hang' },
+    ]);
+    const file = await seedFile(adapter, store);
+    expect(await door.prepare(await fresh(file))).toMatchObject({ code: 'PREVIEW_CONVERTER_TIMEOUT' });
+    expect((await door.prepare(await fresh(file))).ok).toBe(true);
+    // The PDF is lost, so the next open converts again: one alone timeout after a success is a first.
+    await adapter.delete(previewDerivedKey(file.id));
+    expect(await door.prepare(await fresh(file))).toMatchObject({ code: 'PREVIEW_CONVERTER_TIMEOUT' });
+    expect(readPreviewState((await fresh(file)).preview_state)).toMatchObject({ status: 'ready' });
+    expect(await door.prepare(await fresh(file))).toMatchObject({ code: 'PREVIEW_CONVERTER_TIMEOUT' });
+    expect(readPreviewState((await fresh(file)).preview_state)).toMatchObject({ status: 'failed', reason: 'PREVIEW_CONVERTER_TIMEOUT' });
+    expect(converter.sent()).toBe(4);
+  });
+});
+
 describe('the preview converter configuration', () => {
   it('nothing set is unconfigured', () => {
     expect(resolvePreviewConverter(undefined, {})).toEqual({ state: 'unconfigured' });
@@ -432,7 +571,7 @@ describe('the preview converter configuration', () => {
     );
     expect(r).toEqual({
       state: 'configured',
-      resolved: { url: 'http://gotenberg:3000', credentials: null, maxSourceBytes: 30 * 1024 * 1024, timeoutMs: 35_000 },
+      resolved: { url: 'http://gotenberg:3000', credentials: null, maxSourceBytes: 30 * 1024 * 1024, timeoutMs: 25_000, maxPages: 50 },
     });
   });
 
@@ -443,10 +582,11 @@ describe('the preview converter configuration', () => {
       OS_STORAGE_PREVIEW_CONVERTER_PASSWORD: 'p',
       OS_STORAGE_PREVIEW_MAX_SOURCE_MB: '10',
       OS_STORAGE_PREVIEW_TIMEOUT_SECONDS: '60',
+      OS_STORAGE_PREVIEW_MAX_PAGES: '20',
     });
     expect(r).toEqual({
       state: 'configured',
-      resolved: { url: 'https://convert.example.com', credentials: { username: 'u', password: 'p' }, maxSourceBytes: 10 * 1024 * 1024, timeoutMs: 60_000 },
+      resolved: { url: 'https://convert.example.com', credentials: { username: 'u', password: 'p' }, maxSourceBytes: 10 * 1024 * 1024, timeoutMs: 60_000, maxPages: 20 },
     });
   });
 
@@ -456,6 +596,7 @@ describe('the preview converter configuration', () => {
     ['a password without an address', { OS_STORAGE_PREVIEW_CONVERTER_PASSWORD: 'topsecret' }],
     ['an address that is not http(s)', { OS_STORAGE_PREVIEW_CONVERTER_URL: 'ftp://gotenberg/topsecret' }],
     ['an address with a query', { OS_STORAGE_PREVIEW_CONVERTER_URL: 'http://gotenberg:3000/?token=topsecret' }],
+    ['a page cap that is not a whole number', { OS_STORAGE_PREVIEW_CONVERTER_URL: 'http://gotenberg:3000', OS_STORAGE_PREVIEW_MAX_PAGES: '2.5' }],
     ['a cap that is not a positive number', { OS_STORAGE_PREVIEW_CONVERTER_URL: 'http://gotenberg:3000', OS_STORAGE_PREVIEW_MAX_SOURCE_MB: '-1' }],
   ];
   for (const [name, env] of MISCONFIGURED) {

@@ -1946,7 +1946,7 @@ export function registerStorageFamily(
   // ---------------------------------------------------------------------------
   const sendPreviewRefusal = (req: IHttpRequest, res: IHttpResponse, refusal: PreviewRefusal): void => {
     const locale = preferredLocaleFromHeader(headerValue(req.headers?.['accept-language']));
-    sendError(res, refusal.status, refusal.code as ErrorCode, refusal.message, {
+    sendError(res, refusal.status, refusal.code, refusal.message, {
       userMessage: previewRefusalText(refusal.code, locale),
     });
   };
