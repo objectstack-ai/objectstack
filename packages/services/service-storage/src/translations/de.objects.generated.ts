@@ -90,6 +90,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Freigegeben von Datensatz",
         help: "Primärschlüssel des Datensatzes, der diese Datei zuletzt besaß, nachdem er sie freigegeben hat"
       },
+      preview_state: {
+        label: "Vorschaustatus (JSON)",
+        help: "Ergebnis der Office-Vorschau: bereit oder fehlgeschlagen, der Fehlercode, die Konverterversion und der Zeitpunkt der Aufzeichnung"
+      },
       metadata: {
         label: "Metadaten (JSON)"
       },

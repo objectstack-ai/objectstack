@@ -65,6 +65,7 @@ import {
   preRecordBindingMetadata,
 } from './pre-record-upload.js';
 import { assertFileConstraints } from './file-reference-lifecycle.js';
+import { deleteFileBytes } from './file-byte-delete.js';
 
 /**
  * [#30892] A record's files for a caller the host has already resolved: read
@@ -1744,7 +1745,7 @@ export class RecordFileAccess implements ICallerRecordFileService, UploadLinkDoo
     uploadAttempted = true,
   ): Promise<void> {
     try {
-      if (uploadAttempted) await storage.delete(key);
+      if (uploadAttempted) await deleteFileBytes(storage, { id: fileId, key }, this.deps.logger);
     } catch (err) {
       this.deps.logger.warn(
         `[storage] upload link: a refused upload could not delete its stored bytes (${(err as Error)?.message ?? err}). ` +

@@ -90,6 +90,10 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Registro de origem da liberação",
         help: "Chave primária do registro que possuiu este arquivo por último, depois de liberá-lo"
       },
+      preview_state: {
+        label: "Estado da pré-visualização (JSON)",
+        help: "Resultado da pré-visualização do Office: pronta ou com falha, o código da falha, a versão do conversor e quando foi registrado"
+      },
       metadata: {
         label: "Metadados (JSON)"
       },

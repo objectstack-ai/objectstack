@@ -8,7 +8,7 @@
 
 import { permissionSetsCopy } from '../permission-sets/permissionSetsCopy.js';
 import type { UpgradeNoticesC } from './upgradeNoticesCopy.js';
-import { positionCellOf, setCellOf, type UpgradeFinding } from './upgradeNoticesModel.js';
+import { positionCellOf, setCellOf, type AdjustmentRowRef, type UpgradeFinding } from './upgradeNoticesModel.js';
 
 /** The names the page can put a label on; each answers the name itself when it knows no label. */
 export interface NoticeLabels {
@@ -101,4 +101,9 @@ export function noticeSentence(f: UpgradeFinding, c: UpgradeNoticesC, locale: st
     default:
       return c('sentence.unreadable', { subject, reason: f.reason ?? '' });
   }
+}
+
+/** A whole adjustment row's name (「权限集「X」」, 「岗位「X」」, 「「X」的默认可见范围」): the block 「保持我的设置」 stands on. */
+export function rowSubjectText(row: AdjustmentRowRef, c: UpgradeNoticesC, locale: string, labels: NoticeLabels): string {
+  return subjectText({ ...row, class: 'equal_to_app', requiresAcknowledgement: false }, c, locale, labels);
 }

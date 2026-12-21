@@ -68,6 +68,7 @@ import {
   type AccessUpgradeRecordReader,
   type DeclaredSharingRuleReader,
 } from './access-upgrade-report.js';
+import { AGENT_CEILING_PLAN_SERVICE, createAgentCeilingPlanService } from './access-upgrade-agent-ceiling.js';
 import { reportUpgradeImpact, SETTINGS_SERVICE, type SettingsManifestReader } from './upgrade-impact-report.js';
 import { UPGRADE_REPORT_NOTIFICATION_TOPICS } from './upgrade-report-notification-topics.js';
 import { applyManagedWriteDenies } from './managed-object-write-denies.js';
@@ -424,6 +425,11 @@ export function registerStartHooks(
   // One runner, so the runs never overlap and a reload heard before
   // the boot run is ignored. The catalog read is built at each run. See
   // `position-renamed-holder-carry.ts`, "When it runs".
+  // [ADR-0151 D3, ruling 7880044818 option B] The upgrade plan's reading of
+  // the incoming version's shipped sets above the AI ceiling that an AI
+  // service account holds; objectql's `planUpgrade` looks it up by name when a
+  // plan is asked. It refuses nothing. See `access-upgrade-agent-ceiling.ts`.
+  ctx.registerService(AGENT_CEILING_PLAN_SERVICE, createAgentCeilingPlanService(ql as any, () => createSecurityCatalogReader({ registry: (ql as any).registry, metadata: this.metadata })));
   const positionRenameCarry = createPositionRenameCarryRuns(ql as any, () => ({
     catalog: createSecurityCatalogReader({ registry: (ql as any).registry, metadata: this.metadata }),
   }), ctx.logger);

@@ -554,6 +554,11 @@ const en = {
       truncatedRows: 'Showing the first {{limit}} rows.',
       truncatedLines: 'Showing the first {{limit}} lines.',
       empty: 'This file is empty.',
+      generating: 'Generating the preview…',
+      passwordProtected: 'This file is password-protected and cannot be previewed. Please download it.',
+      previewFailed: 'A preview of this file could not be generated. Please download it.',
+      converterBusy: 'The preview service is busy. Try again in a moment, or download the file.',
+      retry: 'Try again',
     },
     image: {
       upload: 'Upload image',
@@ -4924,7 +4929,7 @@ const en = {
     // `appTileOpenedLine-12601.test.ts` (app-shell).
     appOpened: '{{time}}',
     build: {
-      noCapability: 'Building apps isn\'t available in this system — it requires the “Manage Metadata” permission, which your account doesn\'t have.',
+      noCapability: 'Your account doesn\'t have the right to build apps yet — it needs the “Manage Metadata” permission. Ask an administrator to grant it.',
       inStudio: 'New blank app',
       // The name-only 「新建空白应用」 dialog (NewBlankAppDialog): a name, Create, and the app opens.
       blankApp: {

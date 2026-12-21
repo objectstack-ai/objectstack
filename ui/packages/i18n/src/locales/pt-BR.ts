@@ -339,6 +339,11 @@ const pt = {
       truncatedRows: "Mostrando as primeiras {{limit}} linhas da tabela.",
       truncatedLines: "Mostrando as primeiras {{limit}} linhas.",
       empty: "Este arquivo está vazio.",
+      generating: "Gerando a pré-visualização…",
+      passwordProtected: "Este arquivo é protegido por senha e não pode ser pré-visualizado. Baixe-o.",
+      previewFailed: "Não foi possível gerar uma pré-visualização deste arquivo. Baixe-o.",
+      converterBusy: "O serviço de pré-visualização está ocupado. Tente novamente em instantes ou baixe o arquivo.",
+      retry: "Tentar novamente",
     },
     image: {
       upload: "Enviar imagem",
@@ -4185,7 +4190,7 @@ const pt = {
   },
   home: {
     build: {
-      noCapability: "A criação de aplicativos não está disponível neste sistema — ela exige a permissão “Gerenciar metadados”, que sua conta não possui.",
+      noCapability: "Sua conta ainda não tem permissão para criar aplicativos — é preciso a permissão “Gerenciar metadados”. Peça a um administrador que a conceda.",
       inStudio: "Novo aplicativo em branco",
       blankApp: {
         description: "Dê um nome ao seu aplicativo. Ele abre assim que for criado.",

@@ -118,6 +118,20 @@ export interface AgentRunRefusal extends AgentRunDispatch {
 export interface AgentRunDispatch {
   /** The agent definition's `name`. */
   readonly agent: string;
+  /**
+   * The package holding the agent whose trigger handed this over: the
+   * published body's `_packageId`, the address the activation ledger keeps
+   * that holder's switch under (ADR-0150 D4). Absent when no package holds
+   * the agent.
+   *
+   * Two packages may hold one agent name, each with its own trigger and its
+   * own switch. The host asks the start-of-run "not disabled" check
+   * (`agentSwitchedOff(engine, agent, packageId)` in `@objectstack/core`) with
+   * it, so another holder's switch never decides this run, and tells two
+   * holders' messages for one save apart by `(packageId, agent)`. Absent, the
+   * name alone is asked, as before.
+   */
+  readonly packageId?: string;
   /** The object the save wrote: the agent's `writeBack.object`. */
   readonly object: string;
   /** The id of the record the save wrote. */

@@ -202,7 +202,12 @@ describe('computeAccessImpact: remaining and the count name only what the change
  */
 describe('computeAccessImpact: a field edit takes cells, not the field', () => {
   const ORG = 'org_cells';
-  const EDITOR = { name: 'cell_editor', fields: { 'cell_project.budget': { readable: true, editable: true } } };
+  // The object grant the field cells sit under: a field cell is reached only through its object's verb.
+  const EDITOR = {
+    name: 'cell_editor',
+    objects: { cell_project: { allowRead: true, allowEdit: true } },
+    fields: { 'cell_project.budget': { readable: true, editable: true } },
+  };
   const definitions = {
     permissions: [
       EDITOR,
@@ -263,9 +268,14 @@ describe('computeAccessImpact: a sharing-model change takes something only when 
   const ORG = 'org_sharing';
   const definitions = {
     permissions: [
-      { name: 'sm_reader', objects: { sm_project: { allowRead: true } } },
-      { name: 'sm_view_all', objects: { sm_project: { allowRead: true, viewAllRecords: true } } },
+      // The baseline holders edit the object: a record baseline reaches write only through
+      // `allowEdit`, and these pins are about the baseline crossing public.
+      { name: 'sm_reader', objects: { sm_project: { allowRead: true, allowEdit: true } } },
+      { name: 'sm_view_all', objects: { sm_project: { allowRead: true, allowEdit: true, viewAllRecords: true } } },
       { name: 'sm_modify_all', objects: { sm_project: { allowRead: true, allowEdit: true, modifyAllRecords: true } } },
+      // No object edit: a public baseline gives these holders read at most.
+      { name: 'sm_read_only', objects: { sm_project: { allowRead: true } } },
+      { name: 'sm_view_all_read_only', objects: { sm_project: { allowRead: true, viewAllRecords: true } } },
     ],
     positions: [],
   };
@@ -347,6 +357,57 @@ describe('computeAccessImpact: a sharing-model change takes something only when 
     expect(answer.total).toBe(2);
   });
 
+  // #42604: a default visibility gives record reach only within the object's own verbs. A holder
+  // without `allowEdit` meets a public baseline as read, so a change crossing public moves no
+  // write for them, either way.
+  const readOnly = [
+    { id: 'u_read_only', direct: ['sm_read_only'] },
+    { id: 'u_view_all_read_only', direct: ['sm_view_all_read_only'] },
+    { id: 'u_editor', direct: ['sm_reader'] },
+  ];
+
+  it('a widening from private to public_read_write gives a holder without object edit read, not write', async () => {
+    const answer = await judge('private', 'public_read_write', readOnly);
+    const person = (id: string) => answer.people.find((p) => p.userId === id)!;
+    expect(person('u_read_only')).toMatchObject({ changed: true, gained: { records: [{ object: 'sm_project', from: 'private', to: 'read' }] } });
+    expect(person('u_view_all_read_only')).toMatchObject({ changed: false, gained: { records: [] }, lost: { records: [] } });
+    expect(person('u_editor')).toMatchObject({ changed: true, gained: { records: [{ object: 'sm_project', from: 'private', to: 'public' }] } });
+    expect(answer.total).toBe(2);
+  });
+
+  it('a widening from public_read to public_read_write leaves holders without object edit unchanged', async () => {
+    const answer = await judge('public_read', 'public_read_write', readOnly);
+    const person = (id: string) => answer.people.find((p) => p.userId === id)!;
+    expect(person('u_read_only')).toMatchObject({ changed: false, gained: { records: [] } });
+    expect(person('u_view_all_read_only')).toMatchObject({ changed: false, gained: { records: [] } });
+    expect(person('u_editor')).toMatchObject({ changed: true, gained: { records: [{ object: 'sm_project', from: 'read', to: 'public' }] } });
+    expect(answer.total).toBe(1);
+    expect(answer.counts).toEqual({ holders: 3, unchanged: 2, unchangedStillAllowed: 0, changedStillAllowed: 0 });
+  });
+
+  it('a write-only narrowing (public_read_write to public_read) takes nothing from holders without object edit', async () => {
+    const answer = await judge('public_read_write', 'public_read', readOnly);
+    const person = (id: string) => answer.people.find((p) => p.userId === id)!;
+    expect(person('u_read_only')).toMatchObject({ changed: false, lost: { records: [] }, remaining: [] });
+    expect(person('u_view_all_read_only')).toMatchObject({ changed: false, lost: { records: [] }, remaining: [] });
+    expect(person('u_editor')).toMatchObject({ changed: true, lost: { records: [{ object: 'sm_project', from: 'public', to: 'read' }] } });
+    expect(answer.total).toBe(1);
+    expect(answer.counts).toEqual({ holders: 3, unchanged: 2, unchangedStillAllowed: 0, changedStillAllowed: 0 });
+  });
+
+  it('a narrowing from public_read_write to private takes read from a holder without object edit, and View All keeps it', async () => {
+    const answer = await judge('public_read_write', 'private', readOnly);
+    const person = (id: string) => answer.people.find((p) => p.userId === id)!;
+    expect(person('u_read_only')).toMatchObject({ changed: true, lost: { records: [{ object: 'sm_project', from: 'read', to: 'private' }] } });
+    expect(person('u_view_all_read_only')).toMatchObject({
+      changed: false,
+      lost: { records: [] },
+      remaining: [{ permissionSet: 'sm_view_all_read_only', source: { kind: 'direct' }, objects: [{ object: 'sm_project', cells: ['viewAllRecords'] }] }],
+    });
+    expect(person('u_editor')).toMatchObject({ changed: true, lost: { records: [{ object: 'sm_project', from: 'public', to: 'private' }] } });
+    expect(answer.counts).toEqual({ holders: 3, unchanged: 1, unchangedStillAllowed: 1, changedStillAllowed: 0 });
+  });
+
   it('a widening takes nothing: no remaining, no keeper count', async () => {
     const answer = await judge('private', 'public_read');
     for (const person of answer.people) expect(person.remaining).toEqual([]);
@@ -357,5 +418,109 @@ describe('computeAccessImpact: a sharing-model change takes something only when 
     const answer = await judge('public_read', 'public_read');
     for (const person of answer.people) expect(person.remaining).toEqual([]);
     expect(answer.counts).toEqual({ holders: 2, unchanged: 2, unchangedStillAllowed: 0, changedStillAllowed: 0 });
+  });
+});
+
+/**
+ * A field cell is reached only through its object's verb (`allowRead` for
+ * `readable`, `allowEdit` for `editable`). So a change that takes the object's
+ * edit and lifts a restriction on one of its fields opens no field edit: the
+ * person can no longer edit the object at all. A person who keeps the object's
+ * edit through another set does gain the field. And a change that closes the
+ * object's read and hides a field reports the object line only.
+ */
+describe('computeAccessImpact: a field cell counts only under its object\'s verb', () => {
+  const ORG = 'org_gate';
+  // Grants project edit and keeps the budget fields read-only.
+  const CONTRIBUTOR = {
+    name: 'gate_contributor',
+    objects: { gate_project: { allowRead: true, allowEdit: true } },
+    fields: {
+      'gate_project.budget': { readable: true, editable: false },
+      'gate_project.spent': { readable: true, editable: false },
+    },
+  };
+  const READER = { name: 'gate_member_default', objects: { gate_project: { allowRead: true } } };
+  const EDITOR = { name: 'gate_editor', objects: { gate_project: { allowRead: true, allowEdit: true } } };
+  const definitions = {
+    permissions: [CONTRIBUTOR, READER, EDITOR],
+    positions: [{ name: 'gate_contributor_role', permissionSets: ['gate_contributor'] }],
+  };
+  const people = [
+    // After the removal only the read-only set names the project.
+    { id: 'u_reads_only', direct: ['gate_member_default'] },
+    // Keeps project edit through another set.
+    { id: 'u_edits_elsewhere', direct: ['gate_member_default', 'gate_editor'] },
+    // Reaches the project only through the contributor set.
+    { id: 'u_contributor_only', direct: [] },
+  ];
+
+  function engine() {
+    const byName = new Map(definitions.permissions.map((d) => [d.name, d] as const));
+    const ql = bindStaticSecurityCatalog(makeRecordingQl({
+      sys_user: people.map((p) => ({ id: p.id, name: p.id, email: `${p.id}@example.com` })),
+      sys_member: people.map((p) => ({ id: `m_${p.id}`, user_id: p.id, organization_id: ORG, role: 'member' })),
+      sys_user_position: people.map((p) => ({ id: `up_${p.id}`, user_id: p.id, position: 'gate_contributor_role', organization_id: ORG })),
+      sys_position: [],
+      sys_position_permission_set: [],
+      sys_user_permission_set: people.flatMap((p) => p.direct.map((set) => ({ id: `ups_${p.id}_${set}`, user_id: p.id, permission_set: set, organization_id: ORG }))),
+      sys_permission_set: [],
+      sys_metadata_activation: [],
+    }), definitions);
+    const resolveSets = async (ctx: Record<string, any>) =>
+      (ctx.permissions as string[]).map((n) => byName.get(n)).filter((d) => d !== undefined);
+    return { ql, resolveSets };
+  }
+
+  it('removing the set that gives object edit and restricts its fields: no field edit is gained without the object edit', async () => {
+    const { ql, resolveSets } = engine();
+    const reader = createStaticSecurityCatalog(definitions);
+    const position = (await reader.resolve('position', 'gate_contributor_role'))!;
+    const answer = await computeAccessImpact({
+      ql, tenantId: ORG, resolveSets, limit: 50, offset: 0,
+      plan: {
+        kind: 'position_extension', position,
+        before: await positionGrantedSets(reader, position),
+        after: await proposedPositionGrantedSets(reader, position, { packageId: 'com.acme.custom', removeSets: ['gate_contributor'] }),
+      },
+    });
+    const person = (id: string) => answer.people.find((p) => p.userId === id)!;
+    expect(person('u_reads_only')).toMatchObject({
+      changed: true,
+      lost: { objects: [{ object: 'gate_project', cells: ['allowEdit'] }], fields: [] },
+      gained: { objects: [], fields: [] },
+    });
+    expect(person('u_contributor_only')).toMatchObject({
+      lost: { objects: [{ object: 'gate_project', cells: ['allowEdit', 'allowRead'] }], fields: [] },
+      gained: { objects: [], fields: [] },
+    });
+    // The control: the object edit stays, so lifting the restriction is a real gain.
+    expect(person('u_edits_elsewhere')).toMatchObject({
+      changed: true,
+      lost: { objects: [], fields: [] },
+      gained: {
+        objects: [],
+        fields: [
+          { field: 'gate_project.budget', cells: ['editable'] },
+          { field: 'gate_project.spent', cells: ['editable'] },
+        ],
+      },
+    });
+  });
+
+  it('closing the object read and hiding a field reports the object line only', async () => {
+    const { ql, resolveSets } = engine();
+    const after = {
+      ...CONTRIBUTOR,
+      objects: { gate_project: { allowRead: false, allowEdit: false } },
+      fields: { ...CONTRIBUTOR.fields, 'gate_project.budget': { readable: false, editable: false } },
+    };
+    const answer = await computeAccessImpact({
+      ql, tenantId: ORG, resolveSets, limit: 50, offset: 0,
+      plan: { kind: 'permission_set', name: 'gate_contributor', packageId: null, before: CONTRIBUTOR, after },
+    });
+    const person = answer.people.find((p) => p.userId === 'u_contributor_only')!;
+    expect(person.lost).toMatchObject({ objects: [{ object: 'gate_project', cells: ['allowEdit', 'allowRead'] }], fields: [] });
+    expect(person.gained).toMatchObject({ objects: [], fields: [] });
   });
 });

@@ -116,7 +116,7 @@ describe('a refusal is shown in the dialog, in the reader’s language', () => {
     const { onCreated } = renderDialog('zh');
     await typeAndCreate('Field Service');
     const error = await screen.findByTestId('new-blank-app-error');
-    expect(error).toHaveTextContent('本系统不提供构建应用功能');
+    expect(error).toHaveTextContent('你的账号还没有构建应用的权限');
     expect(error).not.toHaveTextContent('manage_metadata');
     expect(screen.getByTestId('new-blank-app-dialog')).toBeInTheDocument();
     expect(step.create).not.toHaveBeenCalled();

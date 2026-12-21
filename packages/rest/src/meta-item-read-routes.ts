@@ -126,7 +126,6 @@ import {
     sendFieldVisibilityFault,
     thrownAnswerIsBareNotFound,
 } from './error-response.js';
-import { canonicalMetaUrlType } from '@objectstack/spec/shared';
 import type { MetaRouteScope, TransportScopedMetaRequest } from './meta-collection-routes.js';
 import * as metaReadGate from './meta-item-read-gate.js';
 import { metaMemberSelector, type MetaReadGatePolicy } from './meta-item-read-gate.js';
@@ -543,6 +542,9 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                     // A new per-type gate added below inherits the
                     // normalization by default now; there is no raw param
                     // in scope for it to compare against by accident.
+                    // [#42509] …and the fold is the protocol's own
+                    // (`canonicalMetaUrlType`), so the gates key on the type
+                    // the protocol serves for every spelling it accepts.
                     const metaType = this.metaTypeSingular(req.params.type);
 
                     // [#42127, ADR-0156 D3 as amended] The validator memo: a
@@ -1038,7 +1040,7 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                         // is answered {@link sendMetaItemAbsent}, before any
                         // validator is judged, as that object's read answers.
                         let extensionFingerprint = '';
-                        if (canonicalMetaUrlType(metaType) === 'object_extension') {
+                        if (metaType === 'object_extension') {
                             const projected = await metaReadGate.projectMetaObjectExtensionItem(
                                 recordedAnswerSources({ arms: 'all', app: 'gate' }),
                                 cachedDocument,

@@ -63,6 +63,7 @@ import {
   type HostMaxUploadMb,
   type StorageLimitsSnapshot,
 } from './storage-limits.js';
+import type { StoragePreviewOptions } from './preview-converter.js';
 import {
   composeStorageRoutes,
   toGateRegistry,
@@ -106,6 +107,13 @@ export interface MountStorageRoutesOptions {
   maxUploadMb?: HostMaxUploadMb;
   /** TTL of the signed URL minted on a GATED download. @default 300 */
   downloadTtl?: number;
+  /**
+   * The Office preview converter, host configuration only (each key wins over
+   * its `OS_STORAGE_PREVIEW_*` environment variable). Unset: Office files stay
+   * download-only and the preview doors answer `PREVIEW_NOT_CONFIGURED`.
+   * Never a `storage` settings key.
+   */
+  preview?: StoragePreviewOptions;
   /**
    * Receives the door's one-time notices (the upload bound in force, open
    * upload mode, unbound gates). Without one, an explicit `maxUploadMb:
@@ -168,6 +176,7 @@ export function mountStorageRoutes(
     sessionTtl: opts.sessionTtl,
     maxUploadMb,
     downloadTtl: opts.downloadTtl,
+    preview: opts.preview,
     logger: opts.logger,
   });
 

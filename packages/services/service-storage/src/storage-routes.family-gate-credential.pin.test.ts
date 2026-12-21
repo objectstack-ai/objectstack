@@ -221,6 +221,8 @@ const ROUTES: Array<{ name: string; route: string; file?: string; body?: unknown
   { name: 'upload start', route: PRESIGNED, body: UPLOAD_BODY },
   { name: 'download — unclaimed file', route: DL_URL, file: UNCLAIMED_FILE },
   { name: 'download — parent-governed file', route: DL_URL, file: GOVERNED_FILE },
+  { name: 'preview — unclaimed file', route: `GET ${BASE}/files/:fileId/preview/url`, file: UNCLAIMED_FILE },
+  { name: 'preview redirect — parent-governed file', route: `GET ${BASE}/files/:fileId/preview`, file: GOVERNED_FILE },
 ];
 
 describe('[#24366] the storage family gate and the route judge the same credential', () => {
