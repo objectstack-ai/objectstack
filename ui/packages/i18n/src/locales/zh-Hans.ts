@@ -4288,7 +4288,7 @@ const zh = {
     addApp: '添加应用',
     appOpened: '{{time}}打开',
     build: {
-      noCapability: '本系统不提供构建应用功能 — 它需要「管理元数据」权限,而你的账号没有该权限。',
+      noCapability: '你的账号还没有构建应用的权限（需要「管理元数据」），请联系管理员开通。',
       inStudio: '新建空白应用',
       blankApp: {
         description: '给应用起个名字，创建后会立即打开。',

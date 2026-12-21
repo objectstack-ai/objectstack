@@ -4924,7 +4924,7 @@ const en = {
     // `appTileOpenedLine-12601.test.ts` (app-shell).
     appOpened: '{{time}}',
     build: {
-      noCapability: 'Building apps isn\'t available in this system — it requires the “Manage Metadata” permission, which your account doesn\'t have.',
+      noCapability: 'Your account doesn\'t have the right to build apps yet — it needs the “Manage Metadata” permission. Ask an administrator to grant it.',
       inStudio: 'New blank app',
       // The name-only 「新建空白应用」 dialog (NewBlankAppDialog): a name, Create, and the app opens.
       blankApp: {
