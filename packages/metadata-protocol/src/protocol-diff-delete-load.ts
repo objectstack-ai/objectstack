@@ -24,6 +24,7 @@
  */
 
 import { servedFromStoredBatch, storedObjectRowsBatch } from './stored-object-rows-batch.js';
+import { serveStoredItemConversion } from './protocol-stored-item-conversion.js';
 import { applyOldShapeFormRowRemovals, healOldShapeFormRowRemovals, type OldShapeFormRowRemoval } from './protocol-form-writes.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import {
@@ -1503,8 +1504,10 @@ export class ProtocolDiffDeleteLoadFacet {
             const records = await host.findEnvironmentRows('sys_metadata', { where });
             // [#41414] child FK grid keys land on the parent row's group; [#41948]
             // a page reads no object row this loop skips (`isUnservedSealedOverlay`).
+            // [#42314 item 2] Every object row is answered, so none converts twice.
             const objectBatch = storedObjectRowsBatch(records, undefined, {
                 declinesObjectRow: (name) => host.isUnservedSealedOverlay('object', name),
+                answerEveryObjectRow: true,
             });
             // Asked even when no row came back: the verdict on a migrated or
             // fresh store ("no column") is remembered for the process, so the
@@ -1605,12 +1608,15 @@ export class ProtocolDiffDeleteLoadFacet {
                     let parseError: unknown;
                     let data: ReturnType<typeof host.convertStoredItem> | undefined;
                     try {
-                        data = servedFromStoredBatch(objectBatch, record) ?? host.convertStoredItem(
-                            String(record.type),
-                            typeof record.metadata === 'string'
-                                ? JSON.parse(record.metadata)
-                                : record.metadata,
-                        );
+                        const body = typeof record.metadata === 'string'
+                            ? JSON.parse(record.metadata)
+                            : record.metadata;
+                        // [#42314 item 2] A row no move touches: the batch's
+                        // one-row result, served as the protocol's one-row read.
+                        const alone = objectBatch.get(record);
+                        data = alone?.alone
+                            ? serveStoredItemConversion(host, String(record.type), body, alone)
+                            : servedFromStoredBatch(objectBatch, record) ?? host.convertStoredItem(String(record.type), body);
                     } catch (e) {
                         if (!pairAdjustment) throw e;
                         parseError = e;

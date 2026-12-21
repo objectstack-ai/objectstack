@@ -14,7 +14,9 @@
  * one batch (`applyConversionsToStoredItems`) and answers, for each row a move
  * touches (the parent that receives a value and the child that gives it), the
  * batch's item and notices. Every other row is absent from the answer, and the
- * door converts it one at a time, as before.
+ * door converts it one at a time, as before, unless the door asks for every
+ * object row (#42314 item 2): the boot hydration then serves each untouched
+ * object row the batch's own one-row result, so no row runs the chain twice.
  *
  * Rows are batched by `state`: a draft parent does not receive an active
  * child's values. Nothing here writes; the stored pass's `--apply` re-saves
@@ -96,6 +98,16 @@ export interface StoredObjectBatchEntry {
    * {@link unplaced} notices: no value moved onto it or off it.
    */
   readonly moved?: false;
+  /**
+   * [#42314 item 2] `true` for a row no move touches, answered only where the
+   * door asks for every object row
+   * ({@link StoredObjectRowsBatchOptions.answerEveryObjectRow}): `item` and
+   * `notices` are the row's one-row conversion, exactly what
+   * `convertStoredItemDetailed` answers for it, taken from the batch's own
+   * run of the chain over the row. The door serves it as a one-row read
+   * (`serveStoredItemConversion`), never through {@link servedFromStoredBatch}.
+   */
+  readonly alone?: true;
 }
 
 /** A stored `sys_metadata` row, as the doors read it. */
@@ -118,6 +130,15 @@ export interface StoredObjectRowsBatchOptions {
    * a row it skips. Absent, every object row is read.
    */
   readonly declinesObjectRow?: (name: string) => boolean;
+  /**
+   * [#42314 item 2] Answer every stored object row the batch reads, a row no
+   * move touches included ({@link StoredObjectBatchEntry.alone}), so the door
+   * serves each object row off the batch's one run of the chain instead of
+   * converting the untouched ones a second time alone. The boot hydration
+   * asks for it; the stored pass does not (it converts each row alone with
+   * its datasources for its report).
+   */
+  readonly answerEveryObjectRow?: boolean;
 }
 
 /**
@@ -159,23 +180,35 @@ export function storedObjectRowsBatch<R extends StoredRowLike>(
     into.set(state, batch);
   }
   const batchIds = new Set(storedBatchConversionIds());
+  // Every entry of the chain but the batch entries: those run over a stack below.
+  const rest = ALL_CONVERSIONS.map((c) => c.id).filter((id) => !batchIds.has(id));
   for (const [state, batch] of batches) {
-    if (hasSameNamedRows(batch)) {
-      // #42314 item 1: a batch entry takes the first object of a name, which
-      // need not be the row the child belongs beside.
-      for (const [row, entry] of objectRowsByPackage(batch, state)) out.set(row, entry);
-      continue;
-    }
-    const notices: ConversionNotice[][] = batch.map(() => []);
-    const moved = new Set<number>();
-    const items = applyConversionsToStoredItems('object', batch.map((b) => b.body), {
-      onNotice: (notice, indexes) => {
-        for (const i of indexes) notices[i]?.push(notice);
-        // A notice naming two rows is a move between them.
-        if (batchIds.has(notice.conversionId) && indexes.length > 1) for (const i of indexes) moved.add(i);
-      },
+    // [#42314 item 2] Each row runs the chain without the batch entries once;
+    // the moves below and every row's one-row answer read that one run.
+    const rowNotices: ConversionNotice[][] = batch.map(() => []);
+    const perRow = batch.map((b, i) => applyConversionsToStoredItem('object', b.body, {
+      excludeConversionIds: [...batchIds],
+      onNotice: (n) => rowNotices[i].push(n),
+    }));
+    // #42314 item 1: a batch entry takes the first object of a name, which
+    // need not be the row the child belongs beside.
+    const answered = hasSameNamedRows(batch)
+      ? objectRowsByPackage(batch, state, perRow, rowNotices, rest)
+      : objectRowsAsOneStack(batch, perRow, rowNotices, rest);
+    for (const [row, entry] of answered) out.set(row, entry);
+    if (!options.answerEveryObjectRow) continue;
+    batch.forEach((b, i) => {
+      if (answered.has(b.row)) return;
+      // The batch entries over the row alone, as the one-row seam runs them
+      // (after every other entry: `storedBatchConversionIds`), so the answer
+      // is the one-row conversion's, item and notices in order.
+      const notices = [...rowNotices[i]];
+      const [item] = applyConversionsToStoredItems('object', [perRow[i]], {
+        excludeConversionIds: rest,
+        onNotice: (n) => notices.push(n),
+      });
+      out.set(b.row, { item, notices, alone: true });
     });
-    for (const i of moved) out.set(batch[i].row, { item: items[i], notices: notices[i] });
   }
   for (const [state, batch] of translationBatches) {
     // #42373 item 3: a draft translation row reads the object rows it would
@@ -233,6 +266,34 @@ export function storedObjectRowsBatch<R extends StoredRowLike>(
 
 type BatchRow<R> = { readonly row: R; readonly body: Record<string, unknown> };
 
+/**
+ * The object rows of one state's batch, each name carried by one row, as one
+ * stack: the batch entries run once over every row's chain result
+ * (`perRow`, its notices `rowNotices`), and a notice naming two rows is a
+ * move between them. Answers the rows a move touches.
+ */
+function objectRowsAsOneStack<R extends StoredRowLike>(
+  batch: ReadonlyArray<BatchRow<R>>,
+  perRow: readonly unknown[],
+  rowNotices: ReadonlyArray<readonly ConversionNotice[]>,
+  rest: readonly string[],
+): Map<R, StoredObjectBatchEntry> {
+  const batchIds = new Set(storedBatchConversionIds());
+  const notices: ConversionNotice[][] = rowNotices.map((n) => [...n]);
+  const moved = new Set<number>();
+  const items = applyConversionsToStoredItems('object', perRow, {
+    excludeConversionIds: rest,
+    onNotice: (notice, indexes) => {
+      for (const i of indexes) notices[i]?.push(notice);
+      // A notice naming two rows is a move between them.
+      if (batchIds.has(notice.conversionId) && indexes.length > 1) for (const i of indexes) moved.add(i);
+    },
+  });
+  const out = new Map<R, StoredObjectBatchEntry>();
+  for (const i of moved) out.set(batch[i].row, { item: items[i], notices: notices[i] });
+  return out;
+}
+
 const isBody = (item: unknown): item is Record<string, unknown> =>
   item != null && typeof item === 'object' && !Array.isArray(item);
 
@@ -283,25 +344,21 @@ const STACK_FIELD_KEY = /^objects\[(\d+)\]\.fields\.([^.]+)\.[^.]+$/;
  * more than one of them is of that package, no row: the value moves onto
  * neither, and the notice says why.
  *
- * Each row converts once through the chain without the batch entries; the
- * batch entries then run, for each row, over a stack of that row, the parents
- * of its relationships, and the children whose relationship's parent it is.
+ * Each row has converted once through the chain without the batch entries
+ * (`perRow`, its notices `rowNotices`); the batch entries then run, for each
+ * row, over a stack of that row, the parents of its relationships, and the
+ * children whose relationship's parent it is.
  * Answers the rows a move touches, as {@link storedObjectRowsBatch} does, and
  * a child whose value moved onto no row for the reason above.
  */
 function objectRowsByPackage<R extends StoredRowLike>(
   batch: ReadonlyArray<BatchRow<R>>,
   state: string,
-): Map<R, StoredObjectBatchEntry> {
-  const batchIds = storedBatchConversionIds();
-  const rowNotices: ConversionNotice[][] = batch.map(() => []);
-  const perRow = batch.map((b, i) => applyConversionsToStoredItem('object', b.body, {
-    excludeConversionIds: [...batchIds],
-    onNotice: (n) => rowNotices[i].push(n),
-  }));
+  perRow: readonly unknown[],
+  rowNotices: ReadonlyArray<readonly ConversionNotice[]>,
   // Only the batch entries run over a stack below: every row already took the rest of the chain.
-  const batchOnly = new Set(batchIds);
-  const rest = ALL_CONVERSIONS.map((c) => c.id).filter((id) => !batchOnly.has(id));
+  rest: readonly string[],
+): Map<R, StoredObjectBatchEntry> {
   const named = new Map<string, number[]>();
   batch.forEach((b, i) => {
     if (!isBody(perRow[i])) return;
@@ -405,7 +462,8 @@ export function servedFromStoredBatch<R extends StoredRowLike>(
   row: R,
 ): unknown {
   const entry = batch.get(row);
-  if (!entry) return undefined;
+  // [#42314 item 2] A row no move touches is a one-row read: `serveStoredItemConversion`.
+  if (!entry || entry.alone) return undefined;
   const singular = pluralToSingular(String(row.type ?? ''));
   const translation = singular === 'translation';
   if (singular === 'page') {
