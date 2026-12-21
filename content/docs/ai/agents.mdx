@@ -430,7 +430,7 @@ own `ask` record uses exactly these fields):
 | `surface` | `'ask'` \| `'build'` — the product surface this agent binds (ADR-0063 §1) |
 | `role` | Free-text **persona** string (e.g. `"Senior Support Engineer"`) — not an enum. Optional: an agent that leaves it out reads as `"A helpful assistant."`. Shown in the agent picker, never sent to the model |
 | `description` | Optional display text: what the agent does, for the administrators who choose, review or switch it off. Never part of the prompt |
-| `writeBack` | Optional `{ object, field }`: where a run writes its final answer on the record it ran against. The field must be a `text`, `textarea` or `markdown` field the object declares; `os validate` and publish refuse any other target with the reason (`agent-write-back-object-unknown`, `agent-write-back-field-unknown`, `agent-write-back-field-not-text`) |
+| `writeBack` | Optional `{ object, fields }`: where a run writes its answer on the record it ran against, one value into each of 1 to 5 fields (`fields: [{ field, allowedValues? }]`). The older `{ object, field }` names one field and means `fields: [{ field }]`; set one spelling, not both. Each field must be declared on the object as `text`, `textarea`, `markdown`, `number` (with both `min` and `max`), `boolean` or a single-value `select` with its own `options`, and is named once; `allowedValues` narrows a select to some of its option values. `os validate` and publish refuse any other target with the reason (`agent-write-back-object-unknown`, `agent-write-back-field-unknown`, `agent-write-back-field-not-text`, `agent-write-back-field-duplicate`, `agent-write-back-select-multiple`, `agent-write-back-select-no-inline-options`, `agent-write-back-number-unbounded`, `agent-write-back-allowed-values`). See [Writing several fields](#writing-several-fields) |
 | `trigger` | Optional `{ on, condition? }`: run the agent by itself, in the background, after a record of its `writeBack` object is created (`'create'`), updated (`'update'`) or either (`'write'`), when the optional CEL `condition` over `record` and `previous` holds. Needs `writeBack`: build, publish and install refuse a trigger without one. The Community edition never fires it ([what each edition runs](#what-each-edition-runs)). See [Running an agent when a record changes](#running-an-agent-when-a-record-changes) |
 | `instructions` | System prompt / prime directives |
 | `model` | Model config: `model` (the model name, optional — absent means the deployment's default model), `temperature`, `maxTokens`, `topP`. There is no `provider`: it was **removed in protocol 19 (#37712)** because no runtime read it — the deployment's AI settings choose the provider, and resolve the model name among the providers they turn on |
@@ -482,11 +482,54 @@ express the same capability as Actions / Flows plus the skills/tools its referen
 point at, and reach it through `@objectstack/mcp` (BYO-AI).
 </Callout>
 
+## Writing several fields
+
+One run can fill in several fields of the record at once: up to five, one value each,
+written together in one write or not at all.
+
+```typescript
+defineAgent({
+  name: 'ticket_triage',
+  label: 'Ticket triage',
+  instructions: 'Read the ticket. Summarise it, set its priority and score its urgency from 0 to 10.',
+  writeBack: {
+    object: 'helpdesk_ticket',
+    fields: [
+      { field: 'summary' },                                    // textarea
+      { field: 'priority', allowedValues: ['high', 'normal'] }, // select: never 'low'
+      { field: 'urgency' },                                    // number, min 0, max 10
+      { field: 'needs_callback' },                             // boolean
+    ],
+  },
+});
+```
+
+- **Which fields.** `text`, `textarea`, `markdown`, `number`, `boolean` and `select`.
+  A `number` field must declare both `min` and `max`, so a value the model chooses is
+  bounded. A `select` must hold one value (no `multiple: true`) and declare its own
+  `options`: a select that reads a shared `picklist` is refused, because publish could
+  not check what a run may write. `allowedValues` narrows a select to some of its
+  option values (the stored `value`, not the label).
+- **What a run writes.** The model answers one value per field and is given no tool that
+  writes; the platform writes them. A value a field, or its `allowedValues`, refuses
+  fails the run and nothing is written. A text value longer than the field's
+  `maxLength` is cut to fit.
+- **In Studio.** The Write-back section lists the fields; the Test run panel shows the
+  value the run gave each field, whether it wrote them or only previewed.
+- **The older spelling.** `writeBack: { object, field }` still works and means one entry
+  in `fields`. A target that sets both is refused.
+
+<Callout type="warn">
+The publish checks above hold today. The run that writes several fields is the AI
+service's, and it ships separately: until your deployment's AI service writes `fields`,
+give an agent a single field, so that its runs do what the definition says.
+</Callout>
+
 ## Running an agent when a record changes
 
 An agent with a `writeBack` target may also carry a `trigger`: a save of a record of
 that object then starts the agent in the background, and the agent writes its answer
-into the write-back field of the same record. **The Community edition never fires a
+into the write-back fields of the same record. **The Community edition never fires a
 trigger** — only Enterprise and paid Cloud plans run an agent in the background (see
 [what each edition runs](#what-each-edition-runs) and the callout at the end of this
 section).
@@ -519,8 +562,9 @@ defineAgent({
   that does not parse is refused at `os build` / `os validate`, at publish and at
   install (at `agents[i].trigger.condition`). A condition that still cannot be
   evaluated at a save starts nothing, and the server logs it with its source.
-- **What never starts a run.** An update that changed only the write-back field (the
-  agent's own answer, or a person correcting it). Only the fields the write names are
+- **What never starts a run.** An update that changed only write-back fields (the
+  agent's own answer, or a person correcting it); a change to any other field starts
+  one. Only the fields the write names are
   compared with the record as it was, and a field the platform computes or stamps
   (`formula`, `summary`, `autonumber`, the audit stamps) never counts;
   a write made with triggers or automations switched off (a seed replay, an import with

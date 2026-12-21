@@ -90,6 +90,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "释放来源记录",
         help: "最后拥有该文件、并已将其释放的记录的主键"
       },
+      preview_state: {
+        label: "预览状态(JSON)",
+        help: "Office 预览结果：就绪或失败、失败代码、转换器版本及记录时间"
+      },
       metadata: {
         label: "元数据(JSON)"
       },

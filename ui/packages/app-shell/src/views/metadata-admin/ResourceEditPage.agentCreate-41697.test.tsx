@@ -285,9 +285,11 @@ describe('New AI Agent: one sitting, no stand-in instructions (objectstack#41697
       // Skills and Write-back before the first save.
       expect(screen.getByText(sectionLabel(locale, 'capabilities'))).toBeInTheDocument();
       expect(screen.getByText(sectionLabel(locale, 'write_back'))).toBeInTheDocument();
-      for (const path of ['skills', 'writeBack.object', 'writeBack.field']) {
+      for (const path of ['skills', 'writeBack.object', 'writeBack.fields']) {
         expect(screen.getByText(servedRow(locale, path).helpText!)).toBeInTheDocument();
       }
+      // #41535: the older single-field row is drawn only for an agent that still uses it.
+      expect(screen.queryByText(servedRow(locale, 'writeBack.field').helpText!)).toBeNull();
     });
   }
 
@@ -328,11 +330,13 @@ describe('New AI Agent: one sitting, no stand-in instructions (objectstack#41697
     fireEvent.click(within(skillOptions).getByText('ticket_summary'));
     let listbox = await openSelect('writeBack.object');
     fireEvent.click(within(listbox).getByText('工单'));
-    // The Field picker is bound to the picked object once its catalog arrives.
+    // The Field picker of a Fields row is bound to the picked object once its catalog arrives.
     await waitFor(() => expect(server.objectReads).toContain('acme_ticket'), { timeout: 8000 });
+    const fieldsGroup = screen.getByRole('group', { name: /^Fields/ });
+    fireEvent.click(within(fieldsGroup).getByRole('button', { name: /^Add( item)?$/ }));
     await waitFor(
       async () => {
-        listbox = await openSelect('writeBack.field');
+        listbox = await openSelect('writeBack.fields.0.field');
         expect(within(listbox).getByText('Ticket AI summary')).toBeInTheDocument();
       },
       { timeout: 8000 },
@@ -349,8 +353,9 @@ describe('New AI Agent: one sitting, no stand-in instructions (objectstack#41697
       label: 'Ticket Triage',
       instructions: 'Summarise the ticket.',
       skills: ['ticket_summary'],
-      writeBack: { object: 'acme_ticket', field: 'ai_summary' },
+      writeBack: { object: 'acme_ticket', fields: [{ field: 'ai_summary' }] },
     });
+    expect((body as { writeBack?: Record<string, unknown> }).writeBack).not.toHaveProperty('field');
     expect(JSON.stringify(body)).not.toContain(String(SEED.instructions));
   });
 

@@ -34,6 +34,9 @@ export interface FileRecord {
    * NULL on every file no record has let go. */
   released_ref_object?: string | null;
   released_ref_id?: string | null;
+  /** The Office preview outcome, a JSON text written by the preview door
+   * alone (`preview-door.ts` `PreviewState`). NULL until a preview is asked. */
+  preview_state?: string | null;
   /**
    * The registry-injected tenant column (#12745).
    *

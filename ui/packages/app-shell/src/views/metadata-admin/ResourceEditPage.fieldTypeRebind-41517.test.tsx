@@ -216,9 +216,10 @@ describe('MetadataResourceEditPage — rebinding the object clears the fields it
     await waitFor(() => expect(fieldTrigger()).toHaveTextContent('Ticket AI summary'), { timeout: 8000 });
     await rebindTo('Task');
     await waitFor(() => expect(mockClient.get).toHaveBeenCalledWith('object', 'acme_task'), { timeout: 8000 });
-    // Cleared: the trigger draws the empty choice, not the stale name.
-    await waitFor(() => expect(fieldTrigger()).toHaveTextContent('— None —'), { timeout: 8000 });
-    expect(fieldTrigger()).not.toHaveTextContent('ai_summary');
+    // Cleared. #41535: the older single-field row is drawn only while it holds a
+    // field, so clearing it takes the row away rather than leaving the stale name.
+    await waitFor(() => expect(screen.queryByRole('combobox', { name: /^Field/ })).toBeNull(), { timeout: 8000 });
+    expect(screen.queryByText('ai_summary')).toBeNull();
   });
 
   it('agent: a write-back field the new object also has stays', async () => {
@@ -257,7 +258,11 @@ describe('MetadataResourceEditPage — rebinding the object clears the fields it
 
 describe('the rebind rule, unit by unit (objectstack#41517)', () => {
   it('finds every field-picker row of the agent, the knowledge source and the page, by draft path', () => {
-    expect(fieldPickerRows(METADATA_FORM_REGISTRY.agent)).toEqual([{ path: ['writeBack', 'field'], multi: false }]);
+    // #41535: the `fields` repeater is read as a list of entries that each name a field.
+    expect(fieldPickerRows(METADATA_FORM_REGISTRY.agent)).toEqual([
+      { path: ['writeBack', 'fields'], multi: true },
+      { path: ['writeBack', 'field'], multi: false },
+    ]);
     expect(fieldPickerRows(METADATA_FORM_REGISTRY.knowledge_source)).toEqual(
       expect.arrayContaining([
         { path: ['source', 'content'], multi: true },
@@ -292,6 +297,13 @@ describe('the rebind rule, unit by unit (objectstack#41517)', () => {
     expect(clearFieldsMissingFrom(page, pageRows, new Set(['subject'])).interfaceConfig).toEqual({
       source: 'acme_ticket',
       columns: [{ field: 'subject', width: 200 }, { label: 'no field' }],
+    });
+    // #41535: an agent's write-back entries are judged by their `field`, each kept as stored (allowed values too).
+    const agentRows = fieldPickerRows(METADATA_FORM_REGISTRY.agent);
+    const agent = { name: 'a', writeBack: { object: 'acme_task', fields: [{ field: 'subject' }, { field: 'priority', allowedValues: ['high'] }] } };
+    expect(clearFieldsMissingFrom(agent, agentRows, new Set(['priority'])).writeBack).toEqual({
+      object: 'acme_task',
+      fields: [{ field: 'priority', allowedValues: ['high'] }],
     });
     const fresh = { name: 's', source: { object: 'acme_ticket', content: ['subject'] } };
     expect(clearFieldsMissingFrom(fresh, rows, new Set(['subject']))).toBe(fresh);

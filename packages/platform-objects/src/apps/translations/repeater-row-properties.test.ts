@@ -152,7 +152,7 @@ describe('#17508 — the enumerated-repeater survey itself (controls before verd
     expect(CARRIERS).toContain('dashboard:header.actions');
 
     const carrying = new Set(ROW_PROPERTIES.map((p) => p.type));
-    for (const type of ['action', 'app', 'dashboard', 'dataset', 'field', 'flow', 'page', 'report', 'skill', 'view']) {
+    for (const type of ['action', 'agent', 'app', 'dashboard', 'dataset', 'field', 'flow', 'page', 'report', 'skill', 'view']) {
       expect(carrying.has(type), `${type} enumerates a repeater's row properties`).toBe(true);
     }
     // Lit — the two surviving `view` repeaters are inside the population
@@ -169,7 +169,7 @@ describe('#17508 — the enumerated-repeater survey itself (controls before verd
     expect(ROW_PROPERTIES.some((p) => p.id.startsWith('view:tabs.')), 'no `view:tabs.*` row property').toBe(false);
     // Dark — forms that enumerate none contribute none. A walk that matched
     // everything, or nothing, cannot pass both halves.
-    for (const type of ['agent', 'tool', 'hook', 'position']) {
+    for (const type of ['tool', 'hook', 'position']) {
       expect(carrying.has(type), `${type} enumerates no repeater row properties`).toBe(false);
     }
   });

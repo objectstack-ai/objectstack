@@ -1160,20 +1160,84 @@ describe('RecordAttachmentsPanel — the name opens the in-page preview (objects
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('a Word file offers the download only, and its download is the row menu\'s download', async () => {
+  const refusal = (status: number, code: string) =>
+    new Response(JSON.stringify({ success: false, error: { code, message: code } }), {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    });
+
+  it('on a server with no converter, a Word file offers the download only, and its download is the row menu\'s download', async () => {
     const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => signed(String(input).match(/files\/(\w+)\/url/)![1]!));
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+      String(input).includes('/preview/url') ? refusal(404, 'PREVIEW_NOT_CONFIGURED') : signed(String(input).match(/files\/(\w+)\/url/)![1]!),
+    );
     setup(makeDataSource({ find: vi.fn(async () => ROWS) }));
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'memo.docx' }));
     const dialog = await screen.findByTestId('file-preview-dialog');
-    expect(within(dialog).getByText('This file type cannot be previewed. Please download it.')).toBeInTheDocument();
-    expect(fetchSpy).not.toHaveBeenCalled();
+    await waitFor(() => expect(within(dialog).getByText('This file type cannot be previewed. Please download it.')).toBeInTheDocument());
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    // Only the preview door was asked; no download link was minted for the preview.
+    expect(fetchSpy.mock.calls.map((c) => String(c[0]))).toEqual([expect.stringContaining('/api/v1/storage/files/f3/preview/url')]);
     const view = dialog.querySelector('[data-preview-state="unsupported"]') as HTMLElement;
     await user.click(within(view).getByRole('button', { name: 'Download' }));
     await waitFor(() =>
       expect(openSpy).toHaveBeenCalledWith(expect.stringContaining('tok-f3'), '_blank', 'noopener,noreferrer'),
     );
+  });
+
+  it('a Word file previews as the PDF copy the preview door mints, and its download is still the original', async () => {
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/preview/url')) {
+        return new Response(JSON.stringify({ success: true, data: { url: '/api/v1/storage/_local/raw/copy-f3' } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return signed(url.match(/files\/(\w+)\/url/)![1]!);
+    });
+    setup(makeDataSource({ find: vi.fn(async () => ROWS) }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'memo.docx' }));
+    const dialog = await screen.findByTestId('file-preview-dialog');
+    await waitFor(() => expect(dialog.querySelector('iframe')?.getAttribute('src')).toContain('/api/v1/storage/_local/raw/copy-f3'));
+    await user.click(within(dialog).getAllByRole('button', { name: 'Download' })[0]!);
+    await waitFor(() => expect(openSpy).toHaveBeenCalledWith(expect.stringContaining('tok-f3'), '_blank', 'noopener,noreferrer'));
+    expect(openSpy).not.toHaveBeenCalledWith(expect.stringContaining('copy-f3'), expect.anything(), expect.anything());
+  });
+
+  it('a reader the download refuses is refused by the Office preview, with the download\'s copy', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => refusal(403, 'ATTACHMENT_DOWNLOAD_DENIED'));
+    setup(makeDataSource({ find: vi.fn(async () => ROWS) }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'memo.docx' }));
+    const dialog = await screen.findByTestId('file-preview-dialog');
+    await waitFor(() =>
+      expect(within(dialog).getByRole('alert')).toHaveTextContent("You don't have access to download this attachment."),
+    );
+    expect(dialog.querySelector('iframe')).toBeNull();
+  });
+
+  it('the preview door\'s refusal draws its own state', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => refusal(422, 'PREVIEW_PASSWORD_PROTECTED'));
+    setup(makeDataSource({ find: vi.fn(async () => ROWS) }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'memo.docx' }));
+    const dialog = await screen.findByTestId('file-preview-dialog');
+    await waitFor(() => expect(dialog.querySelector('[data-preview-state="password-protected"]')).not.toBeNull());
+  });
+
+  it('a server older than the preview door leaves a Word file download only', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+      String(input).includes('/preview/url') ? new Response('Not Found', { status: 404 }) : signed('f3'),
+    );
+    setup(makeDataSource({ find: vi.fn(async () => ROWS) }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'memo.docx' }));
+    const dialog = await screen.findByTestId('file-preview-dialog');
+    await waitFor(() => expect(dialog.querySelector('[data-preview-state="unsupported"]')).not.toBeNull());
   });
 
   it('the row menu still carries the download', async () => {

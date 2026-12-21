@@ -87,6 +87,11 @@ import { UPLOAD_LINK_MAX_FILES, UPLOAD_LINK_UNUSABLE_MESSAGE } from './upload-li
 import { uploadSizeRefusal } from './storage-limits.js';
 import { UPLOAD_LINK_COPY } from './upload-link-copy.js';
 import { sendUploadLinkPage } from './upload-link-page.js';
+import { previewDerivedKey } from './preview-door.js';
+
+/** Each tried key, then the preview PDF copy named by its file id: what deleteFileBytes deletes. */
+const withPreviewCopies = (keys: string[]) =>
+  keys.flatMap((key) => [key, previewDerivedKey(key.slice(key.lastIndexOf('/') + 1).replace(/\.[^.]+$/, ''))]);
 
 const BASE = '/api/v1/storage';
 const SYS = { isSystem: true };
@@ -1928,7 +1933,7 @@ describe('#30892 — a record\'s files for a resolved caller: read one, attach o
       expect(await storage.exists(keys[0])).toBe(false);
       // The upload that threw may have written part of its bytes: its key is deleted too.
       expect(tried).toHaveLength(2);
-      expect(deleted.mock.calls.map(([key]) => key)).toEqual(tried);
+      expect(deleted.mock.calls.map(([key]) => key)).toEqual(withPreviewCopies(tried));
       vi.restoreAllMocks();
       // A link naming no record: every id of the submit is gone, the reserved ones not reached included.
       const pre = await files.createUploadLinkForNewRecordAs('claim', { field: 'scans', count: 3 }, OWNER as never);
@@ -1948,7 +1953,7 @@ describe('#30892 — a record\'s files for a resolved caller: read one, attach o
       for (const fileId of pre.fileIds) expect(await fileRow(fileId)).toBeUndefined();
       expect(await storage.exists(keys[0])).toBe(false);
       expect(tried).toHaveLength(2);
-      expect(preDeleted.mock.calls.map(([key]) => key)).toEqual(tried);
+      expect(preDeleted.mock.calls.map(([key]) => key)).toEqual(withPreviewCopies(tried));
     });
 
     it('the record\'s write refusing after the spend (a lock): 409, the record unchanged, none of the files kept', async () => {

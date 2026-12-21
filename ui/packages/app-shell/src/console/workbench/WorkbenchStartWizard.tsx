@@ -104,7 +104,7 @@ export function WorkbenchStartWizard({ noProductApp, setupPath }: WorkbenchStart
         <p className="mt-1 text-xs text-muted-foreground" data-testid="workbench-add-apps-authoring-gate">
           {t('home.build.noCapability', {
             defaultValue:
-              "Building apps isn't available in this system — it requires the “Manage Metadata” permission, which your account doesn't have.",
+              "Your account doesn't have the right to build apps yet — it needs the “Manage Metadata” permission. Ask an administrator to grant it.",
           })}
         </p>
       </section>

@@ -3778,6 +3778,18 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "Object",
         helpText: "The object whose records a run writes its answer to."
       },
+      "writeBack.fields": {
+        label: "欄位",
+        helpText: "執行寫入的欄位，1 到 5 個，每個只列一次。請先選擇物件，每一列都會列出它的欄位。"
+      },
+      "writeBack.fields.field": {
+        label: "欄位",
+        helpText: "該物件的文字、多行文字、Markdown、數字、布林或單選欄位。"
+      },
+      "writeBack.fields.allowedValues": {
+        label: "允許的值",
+        helpText: "僅用於單選欄位：執行可以寫入的選項值，依儲存值填寫。留空表示允許所有選項。"
+      },
       "writeBack.field": {
         label: "Field",
         helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."

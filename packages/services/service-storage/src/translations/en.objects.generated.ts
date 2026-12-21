@@ -90,6 +90,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Released From Record",
         help: "Primary key of the record that last owned this file, after it let the file go"
       },
+      preview_state: {
+        label: "Preview State (JSON)",
+        help: "Office preview outcome: ready or failed, the failure code, the converter version and when it was recorded"
+      },
       metadata: {
         label: "Metadata (JSON)"
       },

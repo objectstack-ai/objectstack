@@ -512,7 +512,7 @@ export function HomePage({ checklist }: HomePageProps = {}) {
   // the zero-app empty state as its description. Localized in all ten packs.
   const authoringGateReason = t('home.build.noCapability', {
     defaultValue:
-      "Building apps isn't available in this system — it requires the “Manage Metadata” permission, which your account doesn't have.",
+      "Your account doesn't have the right to build apps yet — it needs the “Manage Metadata” permission. Ask an administrator to grant it.",
   });
   const marketplaceGateReason = t('home.marketplace.disabled', {
     defaultValue: 'This runtime has no app marketplace configured, so there is nothing to install here.',

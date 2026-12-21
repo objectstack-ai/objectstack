@@ -64,7 +64,7 @@ import { AGENT_CHAIN_MAX_RUNS } from '@objectstack/spec/contracts';
 import { t as tr, tFormat } from '../i18n.js';
 import { updateAgentBackground, type AgentBackgroundState, type AgentRunsSelection } from './agent-run-api.js';
 import { formatRunStart } from './AgentRunsPanel.js';
-import type { AgentWriteBack } from './AgentTestPanel.js';
+import { quotedFieldList, writeBackFieldNames, type AgentWriteBack } from './agent-write-back-fields.js';
 import {
   AgentBackgroundBindDialog,
   setupUserRecordPath,
@@ -834,16 +834,21 @@ function TriggerCard({
           {writeBack && (
             <div className={row}>
               <dt className="text-muted-foreground">{tr('engine.agentBackground.trigger.writeBack', locale)}</dt>
-              <dd>{tFormat('engine.agentBackground.trigger.writeBackValue', locale, { object: writeBack.object, field: writeBack.field })}</dd>
+              <dd>{tFormat('engine.agentBackground.trigger.writeBackValue', locale, { object: writeBack.object, field: writeBackFieldNames(writeBack).join(', ') })}</dd>
             </div>
           )}
           <div className={row}>
             <dt className="text-muted-foreground">{tr('engine.agentBackground.trigger.never', locale)}</dt>
             <dd className="text-xs leading-relaxed text-muted-foreground">
-              {tFormat('engine.agentBackground.trigger.neverValue', locale, {
-                field: writeBack?.field ?? '',
-                count: String(AGENT_CHAIN_MAX_RUNS),
-              })}
+              {writeBack && writeBackFieldNames(writeBack).length > 1
+                ? tFormat('engine.agentBackground.trigger.neverValueFields', locale, {
+                    fields: quotedFieldList(writeBackFieldNames(writeBack), locale),
+                    count: String(AGENT_CHAIN_MAX_RUNS),
+                  })
+                : tFormat('engine.agentBackground.trigger.neverValue', locale, {
+                    field: writeBack?.field ?? '',
+                    count: String(AGENT_CHAIN_MAX_RUNS),
+                  })}
             </dd>
           </div>
         </dl>

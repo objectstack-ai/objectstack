@@ -279,12 +279,12 @@ describe('the repeater survey itself (controls before verdicts)', () => {
 
     const carrying = new Set(CARRIERS.map((c) => c.type));
     // Lit: four domains declare repeaters.
-    for (const type of ['action', 'dashboard', 'flow', 'view', 'report', 'skill']) {
+    for (const type of ['action', 'dashboard', 'flow', 'view', 'report', 'skill', 'agent']) {
       expect(carrying.has(type), `${type} declares a repeater`).toBe(true);
     }
     // Dark: forms that declare NO repeater must contribute none. A walk that
     // matched everything, or nothing, cannot pass both halves.
-    for (const type of ['agent', 'tool', 'hook', 'position']) {
+    for (const type of ['tool', 'hook', 'position']) {
       expect(carrying.has(type), `${type} declares no repeater`).toBe(false);
     }
   });

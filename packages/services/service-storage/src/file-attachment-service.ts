@@ -23,6 +23,7 @@ import { isFileUploader, NOT_UPLOADER_CODE, NOT_UPLOADER_MESSAGE, NOT_UPLOADER_S
 // The one definition of "is anything holding this file?" — the reap guard's —
 // asked so the attach-on-commit verb vouches only for an upload nothing holds.
 import { findFileHolder } from './attachment-lifecycle.js';
+import { deleteFileBytes } from './file-byte-delete.js';
 // The attach rule's one verdict (parent EDIT), asked here before a producer
 // spends work on a file it could not attach.
 import {
@@ -830,7 +831,7 @@ export class FileAttachmentService
       await this.removeAttachment(engine, call.attachmentId, call.fileId, call.writeContext);
     }
     try {
-      await storage.delete(call.key);
+      await deleteFileBytes(storage, { id: call.fileId, key: call.key }, logger);
     } catch (err) {
       logger.warn(
         `[storage] attachFile: a refused call could not delete its stored bytes (${(err as Error)?.message ?? err}). ` +

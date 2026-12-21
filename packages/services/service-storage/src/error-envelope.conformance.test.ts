@@ -372,6 +372,41 @@ describe('storage error envelope (#3675)', () => {
       },
     },
     {
+      // The Office preview door with no converter: the file is download-only.
+      name: 'a preview with no converter configured',
+      status: 404,
+      code: 'PREVIEW_NOT_CONFIGURED',
+      run: async () => {
+        const store = new StorageMetadataStore(null);
+        await store.createFile({ id: 'pv-off', key: 'user/pv-off.docx', name: 'a.docx', size: 9, status: 'committed' } as any);
+        const routes = mount(await tmpAdapter(), store, { preview: {} });
+        return drive(routes, 'GET', `${BASE}/files/:fileId/preview/url`, { params: { fileId: 'pv-off' } });
+      },
+    },
+    {
+      // Judged before the converter is asked, so its address is never reached.
+      name: 'a preview of a type off the previewable list',
+      status: 415,
+      code: 'PREVIEW_TYPE_UNSUPPORTED',
+      run: async () => {
+        const store = new StorageMetadataStore(null);
+        await store.createFile({ id: 'pv-html', key: 'user/pv-html.html', name: 'a.html', mime_type: 'text/html', size: 9, status: 'committed' } as any);
+        const routes = mount(await tmpAdapter(), store, { preview: { converterUrl: 'http://converter.invalid' } });
+        return drive(routes, 'GET', `${BASE}/files/:fileId/preview`, { params: { fileId: 'pv-html' } });
+      },
+    },
+    {
+      name: 'a preview of a source over the cap',
+      status: 413,
+      code: 'PREVIEW_SOURCE_TOO_LARGE',
+      run: async () => {
+        const store = new StorageMetadataStore(null);
+        await store.createFile({ id: 'pv-big', key: 'user/pv-big.docx', name: 'a.docx', mime_type: 'application/msword', size: 5 * 1024 * 1024, status: 'committed' } as any);
+        const routes = mount(await tmpAdapter(), store, { preview: { converterUrl: 'http://converter.invalid', maxSourceMb: 1 } });
+        return drive(routes, 'GET', `${BASE}/files/:fileId/preview/url`, { params: { fileId: 'pv-big' } });
+      },
+    },
+    {
       name: 'an unexpected throw from the metadata store',
       status: 500,
       code: 'INTERNAL',

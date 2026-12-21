@@ -18,12 +18,25 @@
  *   - plain text: the bytes decoded and drawn as text.
  *   - CSV: the same GBK-aware decode and delimited parser the grid's import
  *     wizard reads with (`delimitedText.ts`), drawn as a table.
- * Every other type, Word, Excel, PowerPoint and HTML included, is the
- * "unsupported, please download" state. ⛔ An `iframe` is only ever pointed at
- * a file judged PDF, never at HTML or SVG.
+ *   - Office (Word, Excel, PowerPoint): the PDF copy the server's preview
+ *     door converts, drawn by the PDF view. The door keeps the list of types
+ *     it converts; the dialog keeps no second copy. Every file no other view
+ *     takes, HTML excepted, is asked of the door, and the door's answer
+ *     decides: a type off its list (`PREVIEW_TYPE_UNSUPPORTED`) or a
+ *     deployment with no converter (`PREVIEW_NOT_CONFIGURED`) draws the
+ *     "unsupported, please download" state, word for word as before the door
+ *     existed. While the door converts, the dialog says it is generating the
+ *     preview; a source past the door's cap, a password-protected document, a
+ *     conversion that failed and a busy converter (with a retry) are their own
+ *     states, each with the download. ⛔ The download always reads the original
+ *     file, never the PDF copy.
+ * HTML is the "unsupported, please download" state. ⛔ An `iframe` is only
+ * ever pointed at a file judged PDF or at the preview door's PDF copy, never at
+ * HTML or SVG.
  *
  * Past a size limit (images and PDF 20 MB; text and CSV 2 MB) the dialog draws
- * "too large, please download"; text and CSV show their first 1000 lines.
+ * "too large, please download"; text and CSV show their first 1000 lines. An
+ * Office file's limit is the door's own, judged on the server.
  *
  * The preview reads the file through the SAME door as the download: the
  * caller's `resolveUrl` (the attachments panel mints the signed link exactly as
@@ -45,7 +58,7 @@ import {
   useIsMobile,
 } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { AlertTriangle, ChevronLeft, ChevronRight, Download, ExternalLink, FileX, Loader2 } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, ChevronRight, Download, ExternalLink, FileX, Loader2, Lock, RotateCw } from 'lucide-react';
 import { LightboxImageView } from './ImageLightbox.js';
 import { decodeSpreadsheetText, parseDelimited } from './delimitedText.js';
 
@@ -80,6 +93,16 @@ export interface FilePreviewDialogProps {
    * copy the download would have shown. Default: the file's own `url`.
    */
   resolveUrl?: (file: FilePreviewItem, index: number) => Promise<string>;
+  /**
+   * The link of an Office file's PDF copy, minted by the storage preview door
+   * (`GET …/files/:fileId/preview/url`) after the same check as the download.
+   * A rejection whose `code` (or `cause.code`) is a `PREVIEW_*` code draws
+   * that code's state; any other rejection is the refusal, its `message`
+   * shown as it is, so pass the copy the download would have shown.
+   * Default: the door's redirecting route (`…/files/:fileId/preview`) beside
+   * the file's stable storage endpoint, probed without following the redirect.
+   */
+  resolvePreviewUrl?: (file: FilePreviewItem, index: number) => Promise<string>;
   /** The download. Default: a link to the resolved URL with `download` set. */
   onDownload?: (file: FilePreviewItem, index: number) => void;
   /** The fetch used to read text and CSV, and to probe the default URL. */
@@ -106,10 +129,15 @@ const DEFAULT_COPY: Record<string, string> = {
   'fields.filePreview.truncatedRows': 'Showing the first {{limit}} rows.',
   'fields.filePreview.truncatedLines': 'Showing the first {{limit}} lines.',
   'fields.filePreview.empty': 'This file is empty.',
+  'fields.filePreview.generating': 'Generating the preview…',
+  'fields.filePreview.passwordProtected': 'This file is password-protected and cannot be previewed. Please download it.',
+  'fields.filePreview.previewFailed': 'A preview of this file could not be generated. Please download it.',
+  'fields.filePreview.converterBusy': 'The preview service is busy. Try again in a moment, or download the file.',
+  'fields.filePreview.retry': 'Try again',
   'fields.image.counter': '{{current}} / {{total}}',
 };
 
-type PreviewKind = 'image' | 'pdf' | 'text' | 'csv' | 'unsupported';
+type PreviewKind = 'image' | 'pdf' | 'text' | 'csv' | 'office' | 'unsupported';
 
 const MB = 1024 * 1024;
 const MEDIA_LIMIT_BYTES = 20 * MB;
@@ -141,6 +169,10 @@ function essenceOf(mimeType?: string): string {
  * ⛔ HTML is unsupported, never text and never framed. ⛔ PDF needs a PDF
  * signal: the declared type, or the extension when nothing is declared — the
  * `iframe` is the one view that hands bytes to the browser to interpret.
+ *
+ * Every other file is `office`: a file the storage preview door may convert.
+ * The door, not this function, knows which types it converts, and a file off
+ * its list comes back as the unsupported state (see the module header).
  */
 export function filePreviewKind(file: FilePreviewItem): PreviewKind {
   const type = essenceOf(file.mimeType);
@@ -150,12 +182,72 @@ export function filePreviewKind(file: FilePreviewItem): PreviewKind {
   if (type === 'text/plain' || (!type && TEXT_EXTENSIONS.has(ext))) return 'text';
   if (IMAGE_TYPES.has(type) || (!type && IMAGE_EXTENSIONS.has(ext))) return 'image';
   if (type === 'application/pdf' || (!type && ext === 'pdf')) return 'pdf';
-  return 'unsupported';
+  return 'office';
 }
 
 function limitFor(kind: PreviewKind): number {
+  // An Office file's cap is the preview door's, configured on the server.
+  if (kind === 'office') return Number.POSITIVE_INFINITY;
   return kind === 'text' || kind === 'csv' ? TEXT_LIMIT_BYTES : MEDIA_LIMIT_BYTES;
 }
+
+/** What the preview door said instead of a PDF copy, as the state it draws. */
+type PreviewDoorRefusal = 'unsupported' | 'tooLarge' | 'passwordProtected' | 'previewFailed' | 'converterBusy';
+
+/**
+ * The preview door's refusal codes (`service-storage`'s `preview-copy.ts`),
+ * each to the state it draws. A code the dialog does not know is a failure.
+ */
+const PREVIEW_DOOR_CODES: Record<string, PreviewDoorRefusal> = {
+  PREVIEW_NOT_CONFIGURED: 'unsupported',
+  PREVIEW_TYPE_UNSUPPORTED: 'unsupported',
+  PREVIEW_SOURCE_TOO_LARGE: 'tooLarge',
+  PREVIEW_PASSWORD_PROTECTED: 'passwordProtected',
+  PREVIEW_CONVERSION_FAILED: 'previewFailed',
+  PREVIEW_CONVERTER_TIMEOUT: 'previewFailed',
+  PREVIEW_CONVERTER_BUSY: 'converterBusy',
+  PREVIEW_CONVERTER_UNREACHABLE: 'converterBusy',
+};
+
+/** The preview door's code a rejection carries, on itself or on its `cause`. */
+function previewCodeOf(err: unknown): string | undefined {
+  for (const candidate of [err, (err as { cause?: unknown } | null)?.cause]) {
+    const code = (candidate as { code?: unknown } | null | undefined)?.code;
+    if (typeof code === 'string' && code.startsWith('PREVIEW_')) return code;
+  }
+  return undefined;
+}
+
+/** A rejection carrying a preview door code. */
+class PreviewDoorAnswer extends Error {
+  constructor(readonly code: string) {
+    super(code);
+  }
+}
+
+/**
+ * The preview door's redirecting route for a file: beside its stable storage
+ * endpoint (`…/storage/files/:id` → `…/storage/files/:id/preview`), else from
+ * its id on the default storage base. `undefined` when neither is known.
+ */
+function previewRouteOf(file: FilePreviewItem): string | undefined {
+  const url = file.url?.trim();
+  if (url && typeof window !== 'undefined') {
+    try {
+      const parsed = new URL(url, window.location.href);
+      if (/\/storage\/files\/[^/]+$/.test(parsed.pathname) && !parsed.search && parsed.origin === window.location.origin) {
+        return `${url.replace(/\/+$/, '')}/preview`;
+      }
+    } catch {
+      /* not a URL */
+    }
+  }
+  if (file.id) return `/api/v1/storage/files/${encodeURIComponent(file.id)}/preview`;
+  return undefined;
+}
+
+/** How long the door may take before the dialog says it is generating the preview. */
+const GENERATING_AFTER_MS = 400;
 
 type BodyState =
   | { status: 'loading' }
@@ -164,7 +256,11 @@ type BodyState =
   | { status: 'error'; message: string }
   /** The browser could not read the bytes in the page (cross-origin without CORS). */
   | { status: 'blocked' }
-  | { status: 'tooLarge' };
+  | { status: 'tooLarge' }
+  /** The preview door is converting an Office file. */
+  | { status: 'generating' }
+  /** The preview door answered a refusal instead of a PDF copy. */
+  | { status: 'door'; refusal: PreviewDoorRefusal };
 
 /** An error whose message is already the copy to show. */
 class PreviewRefusal extends Error {}
@@ -239,6 +335,66 @@ function useResolver(
   );
 }
 
+/**
+ * The preview door's link for an Office file, asked once per file and
+ * remembered, like {@link useResolver}. A refusal by the door rejects with
+ * its code; a refusal by the download gate rejects with the download's copy.
+ */
+function usePreviewResolver(
+  resolvePreviewUrl: FilePreviewDialogProps['resolvePreviewUrl'],
+  fetchImpl: typeof fetch,
+  t: (key: string, params?: Record<string, unknown>) => string,
+) {
+  const cache = React.useRef(new Map<string, Promise<string>>());
+  const latest = React.useRef({ resolvePreviewUrl, fetchImpl, t });
+  React.useEffect(() => {
+    latest.current = { resolvePreviewUrl, fetchImpl, t };
+  });
+  return React.useCallback(
+    (file: FilePreviewItem, index: number): Promise<string> => {
+      const { resolvePreviewUrl, fetchImpl, t } = latest.current;
+      const key = fileKey(file, index);
+      const hit = cache.current.get(key);
+      if (hit) return hit;
+      const run = (async () => {
+        if (resolvePreviewUrl) return resolvePreviewUrl(file, index);
+        const route = previewRouteOf(file);
+        if (!route) throw new PreviewDoorAnswer('PREVIEW_NOT_CONFIGURED');
+        let res: Response;
+        try {
+          // Not followed: a grant is the redirect to the PDF copy's signed
+          // link, and the frame (or the phone's new tab) follows it itself.
+          res = await fetchImpl(route, { redirect: 'manual', credentials: 'same-origin' });
+        } catch {
+          throw new PreviewRefusal(t('fields.filePreview.loadFailed'));
+        }
+        if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400) || res.ok) {
+          void res.body?.cancel().catch(() => undefined);
+          return route;
+        }
+        let code: string | undefined;
+        try {
+          const body = (await res.json()) as { code?: string; error?: { code?: string } } | null;
+          code = body?.error?.code ?? body?.code;
+        } catch {
+          /* not JSON */
+        }
+        if (code?.startsWith('PREVIEW_')) throw new PreviewDoorAnswer(code);
+        if (res.status === 401 || res.status === 403) throw new PreviewRefusal(t('fields.filePreview.denied'));
+        // A server older than the preview door has no such route: its 404 is
+        // not the file's, and the file is download only, as it was there.
+        if (res.status === 404 && code !== 'FILE_NOT_FOUND') throw new PreviewDoorAnswer('PREVIEW_NOT_CONFIGURED');
+        throw new PreviewRefusal(t('fields.filePreview.loadFailed'));
+      })();
+      cache.current.set(key, run);
+      // A refusal is not remembered: a retry asks the door again.
+      run.catch(() => cache.current.delete(key));
+      return run;
+    },
+    [],
+  );
+}
+
 /** Read a text or CSV file's bytes through the resolved link. */
 async function readTextBody(
   url: string,
@@ -290,6 +446,7 @@ export function FilePreviewDialog({
   onOpenChange,
   onIndexChange,
   resolveUrl,
+  resolvePreviewUrl,
   onDownload,
   fetchImpl,
 }: FilePreviewDialogProps) {
@@ -303,12 +460,19 @@ export function FilePreviewDialog({
   const isMobile = useIsMobile();
   const doFetch = fetchImpl ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
   const resolve = useResolver(resolveUrl, doFetch, tr);
+  const resolvePreview = usePreviewResolver(resolvePreviewUrl, doFetch, tr);
   const count = files.length;
   const file = files[index];
-  const kind: PreviewKind = file ? filePreviewKind(file) : 'unsupported';
+  // Once the door says this deployment converts nothing, the next Office file
+  // draws the unsupported state at once, without asking again.
+  const [doorAbsent, setDoorAbsent] = React.useState(false);
+  const classified: PreviewKind = file ? filePreviewKind(file) : 'unsupported';
+  const kind: PreviewKind = classified === 'office' && doorAbsent ? 'unsupported' : classified;
   const tooLargeByDeclaration = !!file && typeof file.size === 'number' && file.size > limitFor(kind);
   const pdfOutside = kind === 'pdf' && isMobile;
   const needsBody = open && !!file && kind !== 'unsupported' && !tooLargeByDeclaration && !pdfOutside;
+  // Bumped by the busy state's retry: the door is asked again.
+  const [attempt, setAttempt] = React.useState(0);
 
   const key = file ? fileKey(file, index) : '';
   // Each answer carries the key of the file it is about, so a file never
@@ -328,6 +492,34 @@ export function FilePreviewDialog({
     if (!needsBody || !file) return;
     const controller = new AbortController();
     let live = true;
+    if (kind === 'office') {
+      const slow = setTimeout(() => {
+        if (live) setState({ status: 'generating' });
+      }, GENERATING_AFTER_MS);
+      (async () => {
+        try {
+          const url = await resolvePreview(file, index);
+          // The PDF copy's link is the view's own, never the download's:
+          // the remembered URL stays the original file's.
+          if (live) setState({ status: 'ready', url });
+        } catch (err) {
+          if (!live) return;
+          const code = previewCodeOf(err);
+          if (code === 'PREVIEW_NOT_CONFIGURED') setDoorAbsent(true);
+          if (code) {
+            setState({ status: 'door', refusal: PREVIEW_DOOR_CODES[code] ?? 'previewFailed' });
+          } else {
+            setState({ status: 'error', message: err instanceof Error && err.message ? err.message : tr('fields.filePreview.loadFailed') });
+          }
+        } finally {
+          clearTimeout(slow);
+        }
+      })();
+      return () => {
+        live = false;
+        clearTimeout(slow);
+      };
+    }
     (async () => {
       let url: string;
       try {
@@ -357,7 +549,7 @@ export function FilePreviewDialog({
     // Keyed on the file's primitives (`key`), never on the item object (ui/AGENTS.md #10);
     // `doFetch` and `tr` are read through the run.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [needsBody, key, kind, resolve, setState]);
+  }, [needsBody, key, kind, resolve, resolvePreview, setState, attempt]);
 
   const go = React.useCallback(
     (delta: number) => {
@@ -367,8 +559,17 @@ export function FilePreviewDialog({
     [count, index, onIndexChange],
   );
 
+  // An Office file whose PDF copy is ready opens that copy; any other file,
+  // and an Office file without a copy, opens the original.
+  const previewCopyUrl = kind === 'office' && state.status === 'ready' ? state.url : undefined;
   const openInNewTab = React.useCallback(async () => {
     if (!file) return;
+    if (previewCopyUrl) {
+      // Synchronously, inside the click: a phone's browser lets a new tab
+      // open only from the gesture itself.
+      window.open(previewCopyUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
     try {
       const url = resolvedUrl ?? (await resolve(file, index));
       window.open(url, '_blank', 'noopener,noreferrer');
@@ -378,7 +579,7 @@ export function FilePreviewDialog({
         message: err instanceof Error && err.message ? err.message : tr('fields.filePreview.loadFailed'),
       });
     }
-  }, [file, index, resolvedUrl, resolve, setState, tr]);
+  }, [file, index, previewCopyUrl, resolvedUrl, resolve, setState, tr]);
 
   const download = React.useCallback(async () => {
     if (!file) return;
@@ -403,6 +604,11 @@ export function FilePreviewDialog({
       });
     }
   }, [file, index, onDownload, resolvedUrl, resolve, setState, tr]);
+
+  const retry = React.useCallback(() => {
+    setState({ status: 'loading' });
+    setAttempt((n) => n + 1);
+  }, [setState]);
 
   const handleKeyDown = React.useCallback(
     (e: React.KeyboardEvent) => {
@@ -446,15 +652,35 @@ export function FilePreviewDialog({
     </Button>
   );
 
+  const doorRefusal = state.status === 'door' ? state.refusal : undefined;
   let body: React.ReactNode;
-  if (kind === 'unsupported') {
+  if (kind === 'unsupported' || doorRefusal === 'unsupported') {
     body = notice(<FileX className="size-10" aria-hidden="true" />, t('fields.filePreview.unsupported'), 'unsupported', downloadButton);
-  } else if (tooLargeByDeclaration || state.status === 'tooLarge') {
+  } else if (tooLargeByDeclaration || state.status === 'tooLarge' || doorRefusal === 'tooLarge') {
     body = notice(<FileX className="size-10" aria-hidden="true" />, t('fields.filePreview.tooLarge'), 'too-large', downloadButton);
   } else if (pdfOutside) {
     body = notice(<ExternalLink className="size-10" aria-hidden="true" />, t('fields.filePreview.pdfOutside'), 'pdf-outside', newTabButton);
   } else if (state.status === 'loading') {
     body = notice(<Loader2 className="size-6 animate-spin" aria-hidden="true" />, t('fields.filePreview.loading'), 'loading');
+  } else if (state.status === 'generating') {
+    body = notice(<Loader2 className="size-6 animate-spin" aria-hidden="true" />, t('fields.filePreview.generating'), 'generating');
+  } else if (doorRefusal === 'passwordProtected') {
+    body = notice(<Lock className="size-10" aria-hidden="true" />, t('fields.filePreview.passwordProtected'), 'password-protected', downloadButton);
+  } else if (doorRefusal === 'converterBusy') {
+    body = notice(
+      <AlertTriangle className="size-10" aria-hidden="true" />,
+      t('fields.filePreview.converterBusy'),
+      'converter-busy',
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button type="button" size="sm" variant="outline" onClick={retry}>
+          <RotateCw className="mr-2 size-4" aria-hidden="true" />
+          {t('fields.filePreview.retry')}
+        </Button>
+        {downloadButton}
+      </div>,
+    );
+  } else if (state.status === 'door') {
+    body = notice(<AlertTriangle className="size-10" aria-hidden="true" />, t('fields.filePreview.previewFailed'), 'preview-failed', downloadButton);
   } else if (state.status === 'error') {
     body = notice(<AlertTriangle className="size-10" aria-hidden="true" />, state.message, 'error');
   } else if (state.status === 'blocked') {
@@ -471,8 +697,18 @@ export function FilePreviewDialog({
         />
       </div>
     );
-  } else if (kind === 'pdf') {
-    body = <iframe src={state.url} title={file.name} className="size-full rounded-md border-0" data-preview-state="pdf" />;
+  } else if (kind === 'office' && isMobile) {
+    // The PDF copy is ready; a phone opens it as it opens any PDF.
+    body = notice(<ExternalLink className="size-10" aria-hidden="true" />, t('fields.filePreview.pdfOutside'), 'pdf-outside', newTabButton);
+  } else if (kind === 'pdf' || kind === 'office') {
+    body = (
+      <iframe
+        src={state.url}
+        title={file.name}
+        className="size-full rounded-md border-0"
+        data-preview-state={kind === 'office' ? 'office' : 'pdf'}
+      />
+    );
   } else if (kind === 'csv') {
     const [header = [], ...rest] = state.rows ?? [];
     body = (
