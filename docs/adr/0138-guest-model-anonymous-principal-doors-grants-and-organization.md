@@ -460,12 +460,14 @@ again, where a directory deactivation revokes the user's keys for good. The susp
 SSO provider revokes the user's keys and leaves the user's links. A key whose owner is under an account-scope
 ADR-0069 hold (enforced MFA, not enrolled) is held, and the feed door asks no such question of the owner. And a key
 expires and goes inactive, where a link has no expiry and no inactivity cut-off: it serves until one of the events
-above stops it, or its owner resets or deletes it.
+above, the organization's switch or the state of its view (both below) stops it, or its owner resets or deletes it.
+The retirement of a development-seed account deletes that account's links by the same arm a reset calls.
 
 What it runs as: the link's owner. After validation it is a read of the records of that one view, through the data
 engine's read path under the owner's security context as resolved at that moment, so the owner's object grant, row
 scope, field read rules and organization wall decide every answer, and a field or record the owner cannot read never
-reaches an event. Two things differ from class 2's own door. The record read itself runs under the owner's row scope.
+reaches an event. In what it runs as, two things differ from class 2's own door; this is not a count of every
+difference between the two doors. The record read itself runs under the owner's row scope.
 And it is not a read of one record: it serves the view's records whose start falls between three months back and
 twelve months ahead, at most 1000, under the view's current filter. The view must still be a calendar view that the
 owner reaches. The door's own handler reads no session, so on a self-hosted mount a signed-in caller gets what the
@@ -477,14 +479,17 @@ gate's allow-list, so there a caller who sends a session that is held is answere
 The uniform refusal: every link that does not serve answers one `404 RESOURCE_NOT_FOUND` with one message and
 `Cache-Control: no-store`, and says nothing about why. That covers a token that is malformed or unknown, one a reset
 replaced, a deleted link, the organization's switch (`calendar_feeds.enabled`) off, an owner who is gone, banned or no
-longer a member, a view that is gone, cannot be read, is no longer a calendar view or is out of the owner's reach,
-and a read the engine refuses the owner. The other answers, in full. A request that carries any query parameter
-answers 400 before the token is read. A failed read answers a fault, never an empty calendar: 503 when the
-authorization store cannot be read, 500 for any other failed read. A malformed token is the 404 before any store is
+longer a member, a view that is gone, is no longer a calendar view or is out of the owner's reach (a package view
+whose metadata cannot be read counts as gone), and a read the engine refuses the owner. The other answers, in full. A
+request that carries any query parameter answers 400 before the token is read. A fault is never answered as an empty
+calendar: 503 when the authorization store cannot be read, and 500 when the read of the link, the organization's
+setting, the owner's row, a personal view or the records fails. One failed read answers neither a fault nor the 404:
+when the object's metadata cannot be read at the records step, the feed is still served, without the object's field
+types and name field. A malformed token is the 404 before any store is
 read, and every read after the link's lookup runs only for a token a link carries; so while a store is failing, a
 working link's token and an unknown one can be answered differently, and the 404 is uniform among links that do not
-serve, not across faults. Where the operator arms the server's rate limit (the next paragraph), a caller over its
-budget is answered 429. On a hosted kernel, a kernel whose `calendar-feeds` slot is empty answers 501, and the
+serve, not across faults. Where the server's rate limit is armed (the next paragraph), a caller over its budget is
+answered 429. On a hosted kernel, a kernel whose `calendar-feeds` slot is empty answers 501, and the
 dispatcher's preamble answers before the door does, as above.
 
 The rate-limit posture: the door carries no rate limit of its own, per address or per token. In this it departs from
@@ -493,8 +498,10 @@ of a door that admits an anonymous caller. Class 2's own door, the share-link re
 either. D6's own gate is a publish refusal on a declared `authRequired: false` endpoint; this door is a route the
 platform mounts, so no gate asks it for a limit. What the platform has is the server-wide budget,
 `server.security.rateLimit` (`packages/runtime/src/security/inbound-rate-limit.ts`). It is off by default. Where the
-operator arms it, it meters every request on the `http.server` but `OPTIONS`, this door included, at 100 requests per
-60 seconds unless set, and answers 429 over budget. For a caller with no session it is keyed on the caller's address,
+operator arms it, it meters every request on the kernel's `http.server` but `OPTIONS`, this door included, at 100
+requests per 60 seconds unless set, and answers 429 over budget. A hosted kernel owns no `http.server`, and there the
+declaration alone meters nothing: the same limiter runs only when the host hands a budget to the app that serves the
+kernel (`packages/adapters/hono/src/index.ts`). For a caller with no session it is keyed on the caller's address,
 so the subscribers whose links one hosted calendar service fetches from its own servers
 (`content/docs/ui/calendar-subscriptions.mdx` says this of Google Calendar) share one bucket. What stands in for a
 limit where that budget is not armed, as `main` has it: guessing is not a route in, since a token is 256 random bits
@@ -503,10 +510,11 @@ costs one lookup on the globally unique index of the hash; and a served read is 
 1000-record cap. What a working link costs on each request: the lookup, the organization's setting, the owner's row,
 the resolution of the owner's grants (several reads), the view and its object, one query for up to 1000 whole records
 under the owner's row scope, the render, and a write of the link's last-used time about once an hour (read, then
-written, so requests that arrive together may each write). Every answer is `no-store` and carries no validator, so
-each poll is a full read. What nothing bounds, unless the server budget is armed: how often the holder of a working
-link may ask, how often anyone may send well-formed unknown tokens, and how long a link lives. The events that stop a
-link, listed above, stop one working link; none of them slows requests that carry unknown tokens. This note gives no
+written, so requests that arrive together may each write). Every answer of the door's own handler is `no-store` and carries no
+validator, so each poll is a full read. What nothing bounds, unless the server budget is armed: how often the holder
+of a working link may ask, and how often anyone may send well-formed unknown tokens. What nothing bounds at all: how
+long a link lives. The events listed above stop a link, an owner's links or an organization's; none of them slows
+requests that carry unknown tokens. This note gives no
 reason against a per-token limit, and against a per-address one only the shared bucket above. It records the posture
 and does not rule it. Accepting it is the maintainer's, on this note's Tier H hand-off; a limit, if one is ruled
 owed, is its own card.
