@@ -573,6 +573,33 @@ export const ActionParamSchema = lazySchema(() => strictObject(
     + 'action\'s door stays the authority. Only on a lookup, master_detail, user or tree param.',
   ).meta({ title: 'Lookup Filters' }),
   /**
+   * [#40212, ruling 7879706667] Whether the action's door reads this param's
+   * record ids IN THE CALLER'S OWN SCOPE before anything runs. Absent means
+   * yes: on every action, every id a reference param carries (each element of
+   * a `multiple` one) is read with the caller's own read, as `recordId` and
+   * `_selectedIds` are, and an id the caller cannot read refuses the call with
+   * `404 RECORD_NOT_FOUND`. A hidden row and an id naming nothing are one
+   * answer. This holds whichever arm runs (a script body, a handler, a flow, a
+   * declarative update or an api forward), because a body runs elevated and
+   * would otherwise act on a record its caller cannot see.
+   *
+   * `false` is the author's exemption, for an action whose param legitimately
+   * names a record the caller cannot read (an administrator's door that takes
+   * a user or an organization from outside the caller's own). The body then
+   * owns the check.
+   *
+   * Only a reference param is read: a param whose `type` is set to anything
+   * but `lookup`, `master_detail`, `user` or `tree` is refused with this key
+   * (the `.refine()` below).
+   */
+  checkAsCaller: z.boolean().optional().describe(
+    'Whether the door reads this reference param\'s record ids in the caller\'s own scope before the action runs. '
+    + 'Absent means yes: an id the caller cannot read (each element of a multiple param) refuses the call with '
+    + '404 RECORD_NOT_FOUND, as recordId and _selectedIds do, on every arm. false is the author\'s exemption for an '
+    + 'action whose param legitimately names a record the caller cannot read; the body then owns the check. '
+    + 'Only on a lookup, master_detail, user or tree param.',
+  ).meta({ title: 'Check As Caller' }),
+  /**
    * When true, the param's default value is pulled from the current row record
    * (key = the resolved field name) when the action runs from a list row (`record_row` / `record`)
    * context. Useful for edit dialogs that pre-fill from the selected row.
@@ -673,6 +700,18 @@ export const ActionParamSchema = lazySchema(() => strictObject(
       'ActionParam "lookupFilters" narrows a record picker, so it applies only to a lookup, master_detail, user or '
       + 'tree param — a field-backed param on such a field, or an inline one declaring that `type`. This param draws '
       + 'no picker, so nothing would read the filters. Drop `lookupFilters`, or make the param a reference param.',
+  },
+).refine(
+  // [#40212] `checkAsCaller` governs the door's read of a REFERENCE param's
+  // ids: on any other param there are no ids to read.
+  (p) => p.checkAsCaller === undefined
+    || (p.type !== undefined ? REFERENCE_VALUE_TYPES.has(p.type) : Boolean(p.field)),
+  {
+    path: ['checkAsCaller'],
+    message:
+      'ActionParam "checkAsCaller" governs the door\'s caller-scope read of a reference param\'s record ids, so it '
+      + 'applies only to a lookup, master_detail, user or tree param: a field-backed param on such a field, or an '
+      + 'inline one declaring that `type`. This param carries no record id. Drop `checkAsCaller`.',
   },
 ).superRefine((p, ctx) => {
   // #6970 — an authored `defaultValue` is checked against the param's OWN

@@ -19,7 +19,7 @@ import { ACTION_PARAM_BUILTIN_KEYS, validateActionParams, resolveI18nLabel, type
 import { templateSlotSource } from '@objectstack/spec/automation';
 // [#15124] The facade's `find` judges its own parameter against the SAME
 // declaration its type names, so the refusal and the type cannot drift apart.
-import { EngineQueryOptionsSchema, DATA_ACTION_TO_API_OPERATION, type DroppedFieldsEvent } from '@objectstack/spec/data';
+import { EngineQueryOptionsSchema, DATA_ACTION_TO_API_OPERATION, REFERENCE_VALUE_TYPES, referenceTargetOf, type DroppedFieldsEvent } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { isStoredMetadataBodyObject } from '@objectstack/spec/kernel';
 import type { IHttpServer, IObjectQLEngine, InternalFieldEvaluationQuery, QueryEvaluationGate, ServiceSlotContract, ServiceSlotContracts } from '@objectstack/spec/contracts';
@@ -5046,6 +5046,118 @@ export function refuseUndeliveredActionSelection(
 ): void {
     if (!selection?.selectionLoadDenied) return;
     throw recordNotFoundError(objectName, selection.undelivered ?? '', caller);
+}
+
+/**
+ * [#40212, ruling 7879706667] One declared reference param whose values the
+ * door reads in the caller's own scope: the param's request key, the object
+ * its values name, and the distinct ids the call carries for it.
+ */
+export interface ActionParamCallerRead {
+    param: string;
+    object: string;
+    ids: string[];
+}
+
+/** The verdict of the caller-scope reads of a call's reference params. */
+export interface ActionParamReadLoad {
+    paramReadDenied: boolean;
+    /** The first param, its object and its id the caller's scope did not deliver. */
+    param?: string;
+    object?: string;
+    undelivered?: string;
+}
+
+/**
+ * [#40212, ruling 7879706667] The record ids a call carries in its declared
+ * REFERENCE params (`lookup`, `master_detail`, `user`, `tree`: an inline
+ * param's own `type`, or the bound field's), each with the object it names
+ * (`referenceTargetOf`: an inline param's `reference`, the bound field's, or a
+ * `user` param's `sys_user`; a `tree` with none names the action's own
+ * object). A param declaring `checkAsCaller: false` is left out: the author's
+ * exemption. So is a value that names nothing (absent, `null`, `''`) and a
+ * param whose target cannot be resolved.
+ *
+ * ⛔ Not the picker's `lookupFilters`: a filter narrows what a person is
+ * offered; this is what the door accepts from any caller (REST, MCP, a
+ * client that never drew the picker).
+ */
+export async function actionParamCallerReads(
+    action: any,
+    obj: any,
+    objectName: string,
+    params: Record<string, unknown>,
+    objectOf: (name: string) => Promise<any>,
+): Promise<ActionParamCallerRead[]> {
+    const out: ActionParamCallerRead[] = [];
+    for (const p of (Array.isArray(action?.params) ? action.params : [])) {
+        if (!p || typeof p !== 'object' || p.checkAsCaller === false) continue;
+        const fieldRef: unknown = p.field;
+        const name: unknown = p.name ?? fieldRef;
+        if (typeof name !== 'string' || name === '') continue;
+        const value = params[name];
+        const ids = (Array.isArray(value) ? value : [value])
+            .filter((v): v is string | number => (typeof v === 'string' && v !== '') || (typeof v === 'number' && Number.isFinite(v)))
+            .map(String);
+        if (ids.length === 0) continue;
+        let field: any;
+        if (typeof fieldRef === 'string' && fieldRef !== '') {
+            const override: unknown = p.objectOverride;
+            const owner = typeof override === 'string' && override !== '' && override !== objectName
+                ? await objectOf(override)
+                : obj;
+            field = owner?.fields?.[fieldRef];
+        }
+        const type: unknown = p.type ?? field?.type;
+        if (typeof type !== 'string' || !REFERENCE_VALUE_TYPES.has(type)) continue;
+        const reference: unknown = p.reference ?? field?.reference;
+        let target: string | undefined;
+        try {
+            target = referenceTargetOf({ type, ...(typeof reference === 'string' && reference !== '' ? { reference } : {}) });
+        } catch {
+            target = undefined;
+        }
+        if (!target && type === 'tree' && !isObjectLessActionKey(objectName)) target = objectName;
+        if (!target) continue;
+        out.push({ param: name, object: target, ids: [...new Set(ids)] });
+    }
+    return out;
+}
+
+/**
+ * [#40212, ruling 7879706667] Read every id the call's reference params carry
+ * IN THE CALLER'S OWN SCOPE, with the selection's read
+ * ({@link loadActionSelectionRecords}: the door's caller-scope `get`, a few at
+ * a time). One id the read does not deliver denies the call: a hidden row and
+ * an id naming nothing are one answer, as at the per-record door.
+ */
+export async function loadActionParamCallerReads(
+    reads: readonly ActionParamCallerRead[],
+    readRecord: (object: string, recordId: string) => Promise<unknown>,
+): Promise<ActionParamReadLoad> {
+    for (const read of reads) {
+        const load = await loadActionSelectionRecords(read.object, read.ids, (id) => readRecord(read.object, id));
+        if (load.selectionLoadDenied) {
+            return { paramReadDenied: true, param: read.param, object: read.object, undelivered: load.undelivered };
+        }
+    }
+    return { paramReadDenied: false };
+}
+
+/**
+ * The params' verdict, consumed: a reference param naming a record the
+ * caller's scope did not deliver is refused with the per-record door's own
+ * `404 RECORD_NOT_FOUND`, before anything runs. `undefined` (nothing was
+ * read) refuses nothing.
+ */
+export function refuseUndeliveredActionParams(
+    load: ActionParamReadLoad | undefined,
+    caller?: UserMessageCaller | null,
+): void {
+    if (!load?.paramReadDenied) return;
+    const error = recordNotFoundError(load.object ?? '', load.undelivered ?? '', caller) as Error & { param?: string };
+    error.param = load.param;
+    throw error;
 }
 
 /**

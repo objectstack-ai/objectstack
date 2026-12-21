@@ -360,6 +360,12 @@ interface Admission {
      * none or its arm is not read (`actionExec.actionSelectionIsRead`).
      */
     selection?: actionExec.ActionSelectionLoad;
+    /**
+     * [#40212] The caller-scope read of the record ids the call's reference
+     * params carry (`actionExec.loadActionParamCallerReads`); absent when the
+     * caller is the system principal.
+     */
+    paramReads?: actionExec.ActionParamReadLoad;
     /** [#33690] The call is handed to the person, never dispatched ({@link ResolvedActionCall.confirmationHandOff}). */
     handOff: boolean;
     /**
@@ -407,6 +413,7 @@ async function subjectVerdictRefusal(
 ): Promise<{ refused: ActionRefusal } | undefined> {
     const { objectName, wiring } = call;
     try {
+        actionExec.refuseUndeliveredActionParams(admission.paramReads, wiring.ec);
         await actionExec.refuseDeniedSubjectBeforeHandOff(deps, requestContext, admission.actionDef, {
             objectName, recordId: subjectRecordIdOf(admission.recordId), subject: admission.subject, ec: wiring.ec, envId: wiring.envId,
             ...(admission.selection !== undefined ? { selection: admission.selection } : {}),
@@ -807,10 +814,22 @@ async function admitResolvedAction(
         ? await actionExec.loadActionSelectionRecords(objectName, selectionIds, (id) =>
             wiring.callData('get', { object: objectName, id }, wiring.driver, wiring.envId, wiring.ec))
         : undefined;
+    // [#40212, ruling 7879706667] …and every record id its reference params
+    // carry, with the same read, in the caller's own scope, on every arm,
+    // unless the param declares `checkAsCaller: false`. The system principal
+    // reads every row anyway, so it is not read.
+    const paramReads = wiring.ec?.isSystem === true
+        ? undefined
+        : await actionExec.loadActionParamCallerReads(
+            await actionExec.actionParamCallerReads(actionDef, actionSchema, objectName, params, async (name) =>
+                actionExec.resolveWriteResponseSchema(deps, requestContext, ql, name, wiring.envId)),
+            (object, id) => wiring.callData('get', { object, id }, wiring.driver, wiring.envId, wiring.ec),
+        );
     return {
         actionDef, actionType, recordId, params, subject, handOff,
         ...(typeof browserTimeZone === 'string' && browserTimeZone !== '' ? { browserTimeZone } : {}),
         ...(selection !== undefined ? { selection } : {}),
+        ...(paramReads !== undefined ? { paramReads } : {}),
         ...(dispatchPackageId !== undefined ? { dispatchPackageId } : {}),
         ...(attribution.holder !== undefined ? { holder: attribution.holder } : {}),
     };
@@ -831,6 +850,11 @@ async function dispatchAdmittedAction(
     const { actionDef, actionType, recordId, params, subject } = admission;
     const { ec, envId } = wiring;
     try {
+        // [#40212, ruling 7879706667] A reference param naming a record the
+        // caller cannot read runs nothing, on any arm: ahead of the
+        // declarative update, the api forward and every trusted context.
+        actionExec.refuseUndeliveredActionParams(admission.paramReads, ec);
+
         // ── declarative update ── [#15079] FIRST, ahead of the `type` switch
         // and the trusted-mode plumbing below: it has no body to trust, so its
         // write carries the CALLER's identity and nothing else.
