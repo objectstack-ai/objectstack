@@ -48,8 +48,9 @@
  *    `delete`, and so does every platform control). A write ENTERING the
  *    chain evicts the entries it can change and blocks storing a read that
  *    overlapped it; when it settles it evicts again, and — inside a unit of
- *    work, where the row changes only at commit — it keeps blocking until
- *    the unit commits and then evicts a third time. A write naming one row
+ *    work, where the row is final only when the unit ends — it keeps
+ *    blocking until the unit commits or rolls back and then evicts a third
+ *    time (a unit this engine never opened: until the TTL). A write naming one row
  *    by id evicts that row's entries; one naming a user's sessions
  *    (`where.user_id`) or a token evicts those; any other predicate evicts
  *    every entry. That covers sign-out, revoke (`revoked_at` / a past
@@ -90,13 +91,9 @@ export const SESSION_READ_CACHE_TTL_ENV = 'OS_AUTH_SESSION_READ_CACHE_TTL_MS';
 /** Entries per cache (one cache per auth manager, so per kernel). */
 export const SESSION_READ_CACHE_MAX_ENTRIES = 10_000;
 
-/**
- * How long a write that settled inside an open unit of work keeps its targets
- * unserved while that unit has neither committed nor been seen to roll back.
- * A rolled-back unit never reports (the engine drops its after-commit work),
- * so the hold lapses here; holding is always safe, it only costs hits.
- */
-export const SESSION_READ_PENDING_COMMIT_MAX_MS = 600_000;
+/** How the engine reports the end of the unit of work a write ran in (`ObjectQL#runWhenOpenUnitSettles`). */
+type UnitSettlement = 'committed' | 'rolled-back' | 'unknown';
+type WhenUnitSettles = (settled: (outcome: UnitSettlement) => void, transaction?: unknown) => void;
 
 /** Per-target write marks kept before they are folded into one "all" mark. */
 const WRITE_MARKS_MAX = 10_000;
@@ -207,7 +204,7 @@ export interface SessionReadOpening {
   readonly readAtMs: number;
 }
 
-type Middleware = (ctx: { operation?: unknown; data?: any; options?: any }, next: () => Promise<void>) => Promise<void>;
+type Middleware = (ctx: { operation?: unknown; data?: any; options?: any; context?: any; result?: any }, next: () => Promise<void>) => Promise<void>;
 
 function scalarId(value: unknown): string | undefined {
   if (typeof value === 'string' && value !== '') return value;
@@ -267,16 +264,20 @@ export class SessionReadCache {
   private readonly userMarks = new Map<string, number>();
   private readonly tokenMarks = new Map<string, number>();
   private readonly inflight = new Map<number, SessionReadTarget>();
-  /** Writes that settled inside a unit of work not yet committed: target and when it settled. */
-  private readonly pendingCommit = new Map<number, { target: SessionReadTarget; at: number }>();
+  /**
+   * Writes that settled inside a unit of work that has not ended: their
+   * targets stay unserved and unstored until the unit commits or rolls back.
+   * `until` is set only for a unit the engine cannot report on.
+   */
+  private readonly pendingSettle = new Map<number, { target: SessionReadTarget; until?: number }>();
   private nextWrite = 0;
-  private readonly afterCommit: ((body: () => void) => void) | undefined;
+  private readonly whenUnitSettles: WhenUnitSettles | undefined;
 
-  constructor(options: { ttlMs: number; maxEntries?: number; now?: () => number; afterCommit?: (body: () => void) => void }) {
+  constructor(options: { ttlMs: number; maxEntries?: number; now?: () => number; whenUnitSettles?: WhenUnitSettles }) {
     this.ttlMs = options.ttlMs;
     this.maxEntries = options.maxEntries ?? SESSION_READ_CACHE_MAX_ENTRIES;
     this.now = options.now ?? (() => Date.now());
-    this.afterCommit = options.afterCommit;
+    this.whenUnitSettles = options.whenUnitSettles;
   }
 
   /** Entries held, for tests. */
@@ -308,6 +309,7 @@ export class SessionReadCache {
 
   /** Mark the start of a table read for `token`; pass the answer to {@link store}. */
   open(token: string): SessionReadOpening {
+    this.releaseLapsed();
     return { hash: sessionTokenHash(token), openedAt: this.seq, readAtMs: this.now() };
   }
 
@@ -317,6 +319,8 @@ export class SessionReadCache {
    */
   store(opening: SessionReadOpening, value: Record<string, unknown>, sessionId: string, userId: string): void {
     if (!sessionId || !userId) return;
+    // A hold released since the read opened marks its target, so that read is refused below.
+    this.releaseLapsed();
     const entry: Entry = { hash: opening.hash, sessionId, userId, readAtMs: opening.readAtMs, value };
     if (this.allMark > opening.openedAt) return;
     if ((this.sessionMarks.get(sessionId) ?? 0) > opening.openedAt) return;
@@ -387,8 +391,25 @@ export class SessionReadCache {
     return async (ctx, next) => {
       const operation = ctx?.operation;
       if (typeof operation === 'string' && READ_OPERATIONS.has(operation)) return next();
-      // A new row changes no entry: no cached read answers for a row that did not exist.
-      if (operation === 'insert') return next();
+      // A new row changes no entry: no cached read answers for a row that did
+      // not exist. Inside a unit of work, though, a read on the unit's own
+      // handle can see the new row before it is final, so the row is held
+      // until that unit ends, like any other write (nothing is held when no
+      // unit is open).
+      if (operation === 'insert') {
+        // While the insert runs (its after-phase included) no read of the new
+        // row is stored; once it returns or throws, the row is held until its
+        // unit ends.
+        const write = ++this.nextWrite;
+        this.inflight.set(write, insertedTargetOf(object, ctx));
+        try {
+          await next();
+        } finally {
+          this.holdUntilSettled(write, insertedTargetOf(object, ctx), ctx?.context?.transaction, true);
+          this.inflight.delete(write);
+        }
+        return;
+      }
       const heartbeat = object === SESSION_OBJECT ? heartbeatOf(ctx) : undefined;
       if (heartbeat) {
         await next();
@@ -406,14 +427,14 @@ export class SessionReadCache {
       try {
         await next();
       } finally {
-        // Inside a unit of work the row changes at COMMIT, not here: until
-        // the unit commits, a read on another connection still sees the old
-        // row. So the target stays unserved and unstored past this point,
-        // and is evicted and marked again once the unit commits
-        // (`ObjectQL#runAfterOpenUnitsCommit`; with no unit open it runs at
-        // once). A rolled-back unit never reports; its hold lapses after
-        // SESSION_READ_PENDING_COMMIT_MAX_MS.
-        this.holdUntilCommit(write, target);
+        // Inside a unit of work the row is final only when the unit ENDS:
+        // until it commits, another connection still reads the old row, and
+        // a read on the unit's own handle reads a row that may never commit.
+        // So the target stays unserved and unstored past this point until
+        // the unit commits or rolls back, and is evicted and marked again
+        // then (`ObjectQL#runWhenOpenUnitSettles`; with no unit open it
+        // reports at once).
+        this.holdUntilSettled(write, target, ctx?.context?.transaction);
         this.inflight.delete(write);
         this.mark(target);
         this.drop(target);
@@ -421,22 +442,49 @@ export class SessionReadCache {
     };
   }
 
-  private holdUntilCommit(write: number, target: SessionReadTarget): void {
-    if (!this.afterCommit) return;
-    this.pendingCommit.set(write, { target, at: this.now() });
+  /**
+   * Hold `target` until the unit of work the write ran in ends. `onlyInUnit`
+   * (an insert): with no unit open the write is final at once, and nothing
+   * is held, marked or dropped.
+   */
+  private holdUntilSettled(write: number, target: SessionReadTarget, transaction: unknown, onlyInUnit = false): void {
+    if (!this.whenUnitSettles) return;
+    if (!onlyInUnit) this.pendingSettle.set(write, { target });
+    let inCall = true;
     let ran = false;
-    const settle = () => {
+    const settled = (outcome: UnitSettlement) => {
       if (ran) return;
       ran = true;
-      this.pendingCommit.delete(write);
-      this.mark(target);
-      this.drop(target);
+      if (onlyInUnit && inCall && outcome === 'committed') return;
+      if (outcome === 'unknown') {
+        // A unit this engine never opened: it is never reported, so the hold
+        // lasts as long as an entry could (the TTL), then releases.
+        this.pendingSettle.set(write, { target, until: this.now() + this.ttlMs });
+        if (onlyInUnit) {
+          this.mark(target);
+          this.drop(target);
+        }
+        return;
+      }
+      this.release(write, target);
     };
     try {
-      this.afterCommit(settle);
+      this.whenUnitSettles(settled, transaction);
     } catch {
-      settle();
+      settled('unknown');
     }
+    inCall = false;
+    if (onlyInUnit && !ran) {
+      this.pendingSettle.set(write, { target });
+      this.mark(target);
+      this.drop(target);
+    }
+  }
+
+  private release(write: number, target: SessionReadTarget): void {
+    this.pendingSettle.delete(write);
+    this.mark(target);
+    this.drop(target);
   }
 
   private refresh(sessionId: string, value: unknown): void {
@@ -487,17 +535,18 @@ export class SessionReadCache {
 
   private blockedByInflight(entry: Entry): boolean {
     for (const target of this.inflight.values()) if (matches(target, entry)) return true;
-    if (this.pendingCommit.size > 0) {
-      const now = this.now();
-      for (const [write, pending] of this.pendingCommit) {
-        if (now - pending.at >= SESSION_READ_PENDING_COMMIT_MAX_MS) {
-          this.pendingCommit.delete(write);
-          continue;
-        }
-        if (matches(pending.target, entry)) return true;
-      }
-    }
+    this.releaseLapsed();
+    for (const pending of this.pendingSettle.values()) if (matches(pending.target, entry)) return true;
     return false;
+  }
+
+  /** Release the holds of units the engine cannot report on once they reach the TTL. */
+  private releaseLapsed(): void {
+    if (this.pendingSettle.size === 0) return;
+    const now = this.now();
+    for (const [write, pending] of this.pendingSettle) {
+      if (pending.until !== undefined && now >= pending.until) this.release(write, pending.target);
+    }
   }
 
   private expired(entry: Entry, now: number): boolean {
@@ -522,6 +571,17 @@ function matches(target: SessionReadTarget, entry: Entry): boolean {
 /** The row a write names by id: `data.id` (update by id) or a scalar `where.id`. */
 function writtenId(ctx: { data?: any; options?: any }): string | undefined {
   return scalarId(ctx?.data?.id) ?? scalarId(ctx?.options?.where?.id) ?? scalarId(ctx?.options?.id);
+}
+
+/** The row an insert into `object` created, as narrowly as the insert names it. */
+function insertedTargetOf(object: string, ctx: { data?: any; options?: any; result?: any }): SessionReadTarget {
+  const data = ctx?.data;
+  if (Array.isArray(data)) return { kind: 'all' };
+  const id = scalarId(ctx?.result?.id) ?? scalarId(data?.id);
+  if (object === USER_OBJECT) return id ? { kind: 'user', id } : { kind: 'all' };
+  if (id) return { kind: 'session', id };
+  const token = scalarId(data?.token);
+  return token ? { kind: 'token', hash: sessionTokenHash(token) } : { kind: 'all' };
 }
 
 /** What a write to `object` can change, as narrowly as the write itself names it. */
@@ -562,14 +622,14 @@ export function createSessionReadCache(options: SessionReadCacheOptions): Sessio
   if (!engine || typeof engine !== 'object') return undefined;
   const register = (engine as { registerMiddleware?: unknown }).registerMiddleware;
   if (typeof register !== 'function') return undefined;
-  // [#42430] The engine's after-commit seam, so a write inside a unit of work
-  // evicts again when the unit commits. An engine without it (a test double)
-  // holds nothing past the write's own settle.
-  const runAfterCommit = (engine as { runAfterOpenUnitsCommit?: unknown }).runAfterOpenUnitsCommit;
-  const afterCommit = typeof runAfterCommit === 'function'
-    ? (body: () => void) => (runAfterCommit as (b: () => void) => void).call(engine, body)
+  // [#42430] The engine's unit-settle seam, so a write inside a unit of work
+  // holds its target until the unit commits or rolls back. An engine without
+  // it (a test double) holds nothing past the write's own settle.
+  const seam = (engine as { runWhenOpenUnitSettles?: unknown }).runWhenOpenUnitSettles;
+  const whenUnitSettles: WhenUnitSettles | undefined = typeof seam === 'function'
+    ? (settled, transaction) => (seam as WhenUnitSettles).call(engine, settled, transaction)
     : undefined;
-  const cache = new SessionReadCache({ ttlMs, maxEntries: options.maxEntries, now: options.now, afterCommit });
+  const cache = new SessionReadCache({ ttlMs, maxEntries: options.maxEntries, now: options.now, whenUnitSettles });
   try {
     for (const object of [SESSION_OBJECT, USER_OBJECT]) {
       (register as (fn: Middleware, o: { object: string }) => void).call(engine, cache.middlewareFor(object), { object });

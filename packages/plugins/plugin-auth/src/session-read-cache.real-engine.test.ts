@@ -245,6 +245,27 @@ describe('[#42430] knob on (the one-hour default)', () => {
     expect(await r.read()).toBeNull();
   }, 60_000);
 
+  it('a user write in a unit that rolls back is never served afterwards, however long the unit stayed open', async () => {
+    const r = await rig(undefined);
+    const name = ((await r.read()) as any)?.user?.name;
+    const realNow = Date.now;
+    const t0 = realNow();
+    try {
+      await (r.engine as any).transaction(async () => {
+        await r.engine.update('sys_user', { id: r.userId, name: 'Never committed' }, SYS as never);
+        // The unit stays open well past any timer; a request inside it reads the unit's row.
+        vi.spyOn(Date, 'now').mockImplementation(() => t0 + 30 * 60_000);
+        expect(((await r.read()) as any)?.user?.name).toBe('Never committed');
+        throw new Error('roll back');
+      }).catch((err: unknown) => {
+        if ((err as Error)?.message !== 'roll back') throw err;
+      });
+      expect(((await r.read()) as any)?.user?.name, 'the rolled-back row is not held').toBe(name);
+    } finally {
+      Date.now = realNow;
+    }
+  }, 60_000);
+
   it('an idle verdict on the held row is confirmed on the store: another instance\'s heartbeat keeps the session', async () => {
     const r = await rig(undefined, { sessionIdleTimeoutMinutes: 30 });
     await r.read();
