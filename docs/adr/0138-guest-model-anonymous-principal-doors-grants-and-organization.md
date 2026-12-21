@@ -514,10 +514,12 @@ written, so requests that arrive together may each write). Every answer of the d
 validator, so each poll is a full read. What nothing bounds, unless the server budget is armed: how often the holder
 of a working link may ask, and how often anyone may send well-formed unknown tokens. What nothing bounds at all: how
 long a link lives. The events listed above stop a link, an owner's links or an organization's; none of them slows
-requests that carry unknown tokens. This note gives no
-reason against a per-token limit, and against a per-address one only the shared bucket above. It records the posture
-and does not rule it. Accepting it is the maintainer's, on this note's Tier H hand-off; a limit, if one is ruled
-owed, is its own card.
+requests that carry unknown tokens. This note gives no reason against a per-token limit, and against a per-address one
+only the shared bucket above. The maintainer ruled the posture on 2026-12-21 (recorded on card #42448 in
+[`7901913023`](https://github.com/objectstack-ai/objectstack/issues/42448#issuecomment-7901913023),
+「先合并,限流另开 p2 卡(推荐)」): this note lands with the door as it is, the posture accepted for now, and a per-token
+limit at the read door is card [#42517](https://github.com/objectstack-ai/objectstack/issues/42517). That card
+rewrites this paragraph when the limit lands; until then the door is as this paragraph states it.
 
 The scope: a personal private link only. The create door refuses a second link for the same view to the same person
 in the same organization; that is the door's check, and no stored constraint holds it. A team or public link, served
