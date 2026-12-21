@@ -236,7 +236,7 @@ describe('the preview doors with a converter', () => {
     expect(sent.body).toContain('filename="source.docx"');
     expect(sent.body).not.toContain('Quarterly Report');
     expect(sent.body).not.toContain('singlePage');
-    expect(sent.body).toMatch(/name="nativePageRanges"\r\n\r\n1-50/);
+    expect(sent.body).toMatch(/name="nativePages"\r\n\r\n1-50/);
 
     expect((await adapter.download(previewDerivedKey(file.id))).toString('latin1')).toBe(FAKE_PDF);
     const state = readPreviewState((await store.getFile(file.id))?.preview_state);
@@ -268,7 +268,7 @@ describe('the preview doors with a converter', () => {
     const routes = mount(adapter, store, { preview: { converterUrl: fake.url, maxPages: 5 } });
     expect((await drive(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
     expect(fake.conversions()[0].body).toContain('filename="source.xlsx"');
-    expect(fake.conversions()[0].body).toMatch(/name="nativePageRanges"\r\n\r\n1-5/);
+    expect(fake.conversions()[0].body).toMatch(/name="nativePages"\r\n\r\n1-5/);
     expect(fake.conversions()[0].body).toMatch(/name="singlePage"\r\n\r\ntrue/);
   });
 

@@ -33,7 +33,7 @@
  * converter accepts many more (html among them), and nothing outside the list
  * reaches it. A spreadsheet is sent with `singlePage=true`, so a wide sheet is
  * not cut across pages. Only the first pages are converted
- * (`nativePageRanges=1-<maxPages>`, default 50): conversion time follows the
+ * (`nativePages=1-<maxPages>`, default 50): conversion time follows the
  * page count, not the file size. The answer is accepted only when its bytes begin with
  * `%PDF`.
  */
@@ -93,7 +93,7 @@ export interface ResolvedPreviewConverter {
   maxSourceBytes: number;
   /** The conversion timeout, in milliseconds. */
   timeoutMs: number;
-  /** The pages converted, from the first (sent as `nativePageRanges=1-<maxPages>`). */
+  /** The pages converted, from the first (sent as `nativePages=1-<maxPages>`). */
   maxPages: number;
 }
 
@@ -323,7 +323,7 @@ export async function convertToPdf(
   form.append('files', new Blob([new Uint8Array(source)]), `source.${type.ext}`);
   if (type.spreadsheet) form.append('singlePage', 'true');
   // Only the first pages are laid out: conversion time follows the page count.
-  form.append('nativePageRanges', `1-${converter.maxPages}`);
+  form.append('nativePages', `1-${converter.maxPages}`);
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), converter.timeoutMs);
