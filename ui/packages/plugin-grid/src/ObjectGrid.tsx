@@ -45,6 +45,8 @@ import { useLocalization, useDisplayLocale } from '@object-ui/i18n';
 // two reads below put the label in STRING positions, so a map-valued label used
 // to reach them as an object and the compiler could not say so.
 import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
+import { ObjectGridTitle } from './objectGridTitle';
+import { resolveObjectGridTitle } from './objectGridTitleText';
 import { stateMachineNextValues } from './inline-edit-options';
 import { isStateMachineField, stateLabelOf, type StateChangeConfirm } from './objectGridStateConfirm';
 import { useCellRequiredPrompt } from './objectGridRequiredPrompt';
@@ -2496,6 +2498,15 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     onRowSelect?.([...held]);
   }, [data, loading]);
 
+  // objectstack#42612 — the grid's `label` (or deprecated `title`) is drawn as
+  // its title above the rows, and names the grid's region; see `objectGridTitle`.
+  const gridTitleId = React.useId();
+  const gridTitleText = resolveObjectGridTitle(schema, displayLocale);
+  const gridTitle = <ObjectGridTitle id={gridTitleId} text={gridTitleText} />;
+  const gridRegionProps = gridTitleText
+    ? { role: 'region' as const, 'aria-labelledby': gridTitleId }
+    : {};
+
   // objectui#9050 step 2 — a refused filter: `schema.filter` (a render-time
   // `useMemo`, which would otherwise have thrown out of render), or a
   // `FilterOperatorError` the load effect caught. The second entry used to be
@@ -2583,7 +2594,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // render: a list page's rows draw once, without row-end controls
     // (objectstack#37575).
     return (
-      <div ref={setRootRef} className="relative h-full flex flex-col" data-object-grid-root="">
+      <div ref={setRootRef} className="relative h-full flex flex-col" data-object-grid-root="" {...gridRegionProps}>
+        {gridTitle}
         <div className="p-4 sm:p-8 text-center">
           <div className="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-foreground"></div>
           <p className="mt-2 text-sm text-muted-foreground">{t('grid.loading')}</p>
@@ -3971,11 +3983,10 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
 
   const dataTableSchema: ObjectGridDataTableSchema = {
     type: 'data-table',
-    // The deprecated `title` fallback resolves like `label` (objectui#10993):
-    // handed on raw, a locale map reached the data-table caption as an object
-    // and the whole block failed to render.
-    caption: resolveInlineI18nLabel(schema.label, displayLocale)
-      || resolveInlineI18nLabel(schema.title, displayLocale),
+    // objectstack#42612 — no caption: `label` (or the deprecated `title`) is
+    // the grid's title, drawn above the rows (`gridTitle`), so a caption would
+    // repeat it under the last row.
+    caption: undefined,
     columns: tableColumns,
     data: patchedRows(data),
     summaryRow,
@@ -5009,7 +5020,9 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           className={cn('h-full overflow-y-auto overflow-x-hidden', selectionBarClearance)}
           data-fab-clearance=""
           data-testid="object-grid-card-scroller"
+          {...gridRegionProps}
         >
+        {gridTitle}
         {gridDescription}
         {withheldFieldsNote}
         {groupingDraftOnlyNote}
@@ -5631,7 +5644,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   );
 
   return (
-    <div ref={setRootRef} className="relative h-full flex flex-col" data-object-grid-root="" onKeyDown={handleUndoKeyDown}>
+    <div ref={setRootRef} className="relative h-full flex flex-col" data-object-grid-root="" onKeyDown={handleUndoKeyDown} {...gridRegionProps}>
       {/* Re-fetch indicator while existing rows remain visible (filter/sort
           change). The initial-load skeleton above handles the empty case. */}
       <RefreshIndicator active={loading && data.length > 0} ariaLabel={t('grid.refreshing')} />
@@ -5643,6 +5656,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
           {isRefreshing ? t('grid.refreshing') : t('grid.pullToRefresh')}
         </div>
       )}
+      {gridTitle}
       {gridDescription}
       {withheldFieldsNote}
       {groupingDraftOnlyNote}
