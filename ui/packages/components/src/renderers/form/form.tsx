@@ -337,13 +337,16 @@ function SectionNavReporter({ sink, items }: { sink: FormSectionNavSink; items: 
 }
 
 /**
- * Pane sizes in the JSON protocol are percentages (spec `splitSize`). react-resizable-panels
- * documents a NUMERIC size as pixels and an unsuffixed STRING as a percentage —
- * in practice v4 resolves both the same way, but the string says which unit we
- * mean, so the intent survives a library change.
+ * Pane sizes in the JSON protocol are percentages of the group (spec `splitSize`,
+ * `FormFieldPane` in `@object-ui/types`). react-resizable-panels v4 reads a bare
+ * NUMBER as pixels, so the number is handed over as an explicit `%` string —
+ * `defaultSize: 40` is 40 % of the group. A string that already carries its unit
+ * ('240px', '30%') passes through unchanged. The stored metadata keeps the number.
  */
-const panePercent = (size: number | undefined): string | undefined =>
-  typeof size === 'number' && Number.isFinite(size) ? String(size) : undefined;
+const panePercent = (size: unknown): string | undefined => {
+  if (typeof size === 'number') return Number.isFinite(size) ? `${size}%` : undefined;
+  return typeof size === 'string' && size.trim() !== '' ? size : undefined;
+};
 
 /**
  * Breakpoint ladder, narrowest first. Shared by the container-query family
@@ -2812,7 +2815,7 @@ ComponentRegistry.register('form',
       return fieldPanes.map((pane) => ({
         key: pane.key,
         defaultSize: panePercent(pane.defaultSize),
-        minSize: panePercent(pane.minSize) ?? '20',
+        minSize: panePercent(pane.minSize) ?? '20%',
         containerClass: pane.containerClass,
         fields: (pane.fields ?? [])
           .map((name) => byName.get(name))
