@@ -575,6 +575,20 @@ export interface AuthPluginOptions extends Partial<AuthConfig> {
    * logs why at `warn`.
    */
   demoStaff?: readonly DemoStaffParsed[];
+
+  /**
+   * [#42490] Whether this kernel may run the development admin seed
+   * (`maybeSeedDevAdmin`) and, after it, the stack's `demoStaff`.
+   *
+   * Only an explicit `false` turns them off, and it does so whatever
+   * `NODE_ENV` or `OS_SEED_ADMIN` say. `true` and an absent key keep today's
+   * env-decided behaviour (`isDevAdminSeedArmed`). It exists for a host that
+   * runs several kernels in one process under `NODE_ENV=development`, where
+   * the env cannot speak for one kernel: such a host provisions its own
+   * accounts and must not find a seeded admin already holding the address.
+   * @default true
+   */
+  devAdminSeed?: boolean;
 }
 
 /**
@@ -1177,6 +1191,7 @@ export class AuthPlugin implements Plugin {
     if (demoStaffDeclared) {
       const baseUrl = this.options.baseUrl;
       this.demoStaffGate = decideDemoStaffEnvironmentGate({
+        hostSeedOff: this.options.devAdminSeed === false,
         nodeEnv: process.env.NODE_ENV,
         migrateAndExit: process.env.OS_MIGRATE_AND_EXIT === '1',
         wallEnforced: postureEnforcesWall(requestedPosture),
@@ -1955,7 +1970,7 @@ export class AuthPlugin implements Plugin {
       // on top of it. When the error did not fire, the warning is untouched.
       if (!deadEnd) {
         warnIfWalledOwnerCannotVerify(
-          { hasEmailTransport, hasFederatedSignIn, ownerAccountState },
+          { hasEmailTransport, hasFederatedSignIn, ownerAccountState, devAdminSeed: this.options.devAdminSeed },
           ctx.logger,
         );
       }
@@ -3553,7 +3568,10 @@ export class AuthPlugin implements Plugin {
     const environment = this.demoStaffGate;
     if (staff.length === 0 || !environment) return undefined;
     const refuse = (refusal: DemoStaffRefusal): DemoStaffRefusal => {
-      const notADevelopmentBoot = refusal.reason === 'not-development' || refusal.reason === 'migrate-and-exit';
+      const notADevelopmentBoot =
+        refusal.reason === 'not-development' ||
+        refusal.reason === 'migrate-and-exit' ||
+        refusal.reason === 'host-seed-off';
       ctx.logger[notADevelopmentBoot ? 'info' : 'warn'](
         `[auth] demoStaff: ${staff.length} demo account(s) not created [${refusal.code}] — ${refusal.message}`,
       );
@@ -3661,7 +3679,8 @@ export class AuthPlugin implements Plugin {
     // `email_verified` (commit c0714eb5d). That is only true while the two agree on when
     // the seed is armed and which address it provisions, so they read one
     // resolution rather than two copies of the same env parsing.
-    if (!isDevAdminSeedArmed()) return;
+    // [#42490] The host's `devAdminSeed: false` wins over every env clause.
+    if (!isDevAdminSeedArmed(this.options.devAdminSeed)) return;
 
     const email = devSeedAdminEmail();
     const password = devSeedAdminPassword();

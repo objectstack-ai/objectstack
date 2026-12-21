@@ -113,7 +113,7 @@ async function countRows(engine: ObjectQL, object: string): Promise<number> {
  * `AuthPlugin.maybeSeedDevAdmin` — over a real engine and a real
  * `AuthManager`, the way `dev-admin-seed-credential-gate.test.ts` reaches it.
  */
-async function runSeedHook(engine: ObjectQL): Promise<AuthManager> {
+async function runSeedHook(engine: ObjectQL, devAdminSeed?: boolean): Promise<AuthManager> {
   const manager = new AuthManager({
     secret: SECRET,
     baseUrl: 'http://localhost:3000',
@@ -124,7 +124,7 @@ async function runSeedHook(engine: ObjectQL): Promise<AuthManager> {
     getService: (name: string) => (name === 'objectql' ? engine : undefined),
     logger: { info: noop, warn: noop, error: noop, debug: noop },
   } as unknown as PluginContext;
-  const plugin = new AuthPlugin({ secret: SECRET });
+  const plugin = new AuthPlugin({ secret: SECRET, ...(devAdminSeed === undefined ? {} : { devAdminSeed }) });
   (plugin as unknown as { authManager: AuthManager }).authManager = manager;
   await (
     plugin as unknown as { maybeSeedDevAdmin(c: PluginContext): Promise<void> }
@@ -217,6 +217,63 @@ describe('[#24409] the walled owner check reads the same disarm', () => {
     // On a migration run it provisions nothing, so it verifies nothing.
     process.env.OS_MIGRATE_AND_EXIT = '1';
     expect(resolveWalledOwnerVerificationPathWarning(nothingWired('unknown'))).toContain(
+      WALLED_OWNER_NO_VERIFICATION_PATH,
+    );
+  });
+});
+
+/**
+ * [#42490] A host turns the seed off for ONE kernel with `AuthPlugin`'s
+ * `devAdminSeed: false` — the env is the process's, and a host that runs many
+ * kernels in one process under `NODE_ENV=development` cannot set it per
+ * kernel. The option wins over every env clause; absent or `true` leaves the
+ * env to decide. The controls are the `[#24409]` cases above: the same hook,
+ * the same empty store, without the option, seeds one login.
+ */
+describe('[#42490] the devAdminSeed: false host option disarms the seed whatever the env says', () => {
+  it('isDevAdminSeedArmed: false wins over NODE_ENV=development and OS_SEED_ADMIN=1; absent and true defer to the env', () => {
+    expect(isDevAdminSeedArmed(undefined)).toBe(true);
+    expect(isDevAdminSeedArmed(true)).toBe(true);
+    expect(isDevAdminSeedArmed(false)).toBe(false);
+    process.env.OS_SEED_ADMIN = '1';
+    expect(isDevAdminSeedArmed(false)).toBe(false);
+    // `true` never arms what the env disarms.
+    process.env.OS_SEED_ADMIN = '0';
+    expect(isDevAdminSeedArmed(true)).toBe(false);
+  });
+
+  it('the seed hook with devAdminSeed: false leaves an empty dev store empty', async () => {
+    const engine = await bootEmptyEngine();
+
+    const manager = await runSeedHook(engine, false);
+
+    expect(await countRows(engine, 'sys_user')).toBe(0);
+    expect(await countRows(engine, 'sys_account')).toBe(0);
+    expect(manager.devSeedResult, 'no banner hint when the host turned the seed off').toBeFalsy();
+  });
+
+  it('devAdminSeed: true seeds as an absent option does', async () => {
+    const engine = await bootEmptyEngine();
+    await runSeedHook(engine, true);
+    expect(await countRows(engine, 'sys_user')).toBe(1);
+  });
+
+  it('the walled owner check reads the option: off, the seed is neither in the way nor a verification path', () => {
+    const wiring = (ownerAccountState: WalledOwnerAccountState, devAdminSeed?: boolean) =>
+      ({ hasEmailTransport: false, hasFederatedSignIn: false, ownerAccountState, devAdminSeed }) as const;
+    process.env.OS_TENANCY_POSTURE = 'isolated';
+    process.env.OS_PLATFORM_OWNER_EMAIL = OWNER;
+    // Seed address not the owner, fresh store: armed, it spends the
+    // first-account window (warns); off, the owner's first account is ahead.
+    expect(resolveWalledOwnerVerificationPathWarning(wiring('no-human-users'))).toContain(
+      WALLED_OWNER_NO_VERIFICATION_PATH,
+    );
+    expect(resolveWalledOwnerVerificationPathWarning(wiring('no-human-users', false))).toBeNull();
+    // Seed address IS the owner, store unknowable: armed, it verifies the
+    // owner; off, it verifies nothing.
+    process.env.OS_SEED_ADMIN_EMAIL = OWNER;
+    expect(resolveWalledOwnerVerificationPathWarning(wiring('unknown'))).toBeNull();
+    expect(resolveWalledOwnerVerificationPathWarning(wiring('unknown', false))).toContain(
       WALLED_OWNER_NO_VERIFICATION_PATH,
     );
   });
