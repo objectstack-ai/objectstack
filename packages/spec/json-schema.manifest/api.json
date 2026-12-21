@@ -23,6 +23,7 @@
     "api/AiAgentRunAllowanceDetails",
     "api/AiAgentRunError",
     "api/AiAgentRunErrorCode",
+    "api/AiAgentRunFailureReason",
     "api/AiAgentRunRefusalReason",
     "api/AiAgentRunRequest",
     "api/AiAgentRunResponse",
