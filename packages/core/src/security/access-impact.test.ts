@@ -255,8 +255,9 @@ describe('computeAccessImpact: a field edit takes cells, not the field', () => {
  * narrower than the old one. A View All holder keeps reading every row either
  * way, so a narrowing to private lists them under `remaining` (the bypass still
  * gives what the change takes). A narrowing to public_read takes only write,
- * which View All never gives, so it lists only Modify All holders. A widening or
- * an unchanged value takes nothing and lists no one.
+ * which View All never gives, so it lists only Modify All holders and reports the
+ * View All-only holder as losing that write. A widening or an unchanged value
+ * takes nothing and lists no one.
  */
 describe('computeAccessImpact: a sharing-model change takes something only when it narrows', () => {
   const ORG = 'org_sharing';
@@ -305,19 +306,46 @@ describe('computeAccessImpact: a sharing-model change takes something only when 
   });
 
   // public_read_write (or controlled_by_parent) to public_read takes write on rows the person does
-  // not own and leaves read: View All gives no write, so only Modify All keeps what is taken.
+  // not own and leaves read: View All gives no write, so the View All-only holder loses that write
+  // and only Modify All keeps what is taken.
   for (const from of ['public_read_write', 'controlled_by_parent']) {
-    it(`a write-only narrowing (${from} to public_read) lists only the Modify All holder`, async () => {
+    it(`a write-only narrowing (${from} to public_read) takes write from the View All holder and lists only the Modify All holder`, async () => {
       const answer = await judge(from, 'public_read', [...baseline, { id: 'u_modify_all', direct: ['sm_modify_all'] }]);
       const person = (id: string) => answer.people.find((p) => p.userId === id)!;
-      expect(person('u_view_all')).toMatchObject({ changed: false, remaining: [] });
+      expect(person('u_view_all')).toMatchObject({
+        changed: true,
+        lost: { records: [{ object: 'sm_project', from: 'public', to: 'read' }] },
+        gained: { records: [] },
+        remaining: [],
+      });
       expect(person('u_modify_all')).toMatchObject({
         changed: false,
+        lost: { records: [] },
         remaining: [{ permissionSet: 'sm_modify_all', source: { kind: 'direct' }, objects: [{ object: 'sm_project', cells: ['modifyAllRecords'] }] }],
       });
-      expect(answer.counts).toEqual({ holders: 3, unchanged: 2, unchangedStillAllowed: 1, changedStillAllowed: 0 });
+      expect(answer.total).toBe(2);
+      expect(answer.counts).toEqual({ holders: 3, unchanged: 1, unchangedStillAllowed: 1, changedStillAllowed: 0 });
     });
   }
+
+  // The person meets the baseline their bypass raises: View All never falls below read and Modify
+  // All is always public, so a change crossing public moves a View All holder's write either way.
+  it('a narrowing from public_read_write to private takes only write from the View All holder', async () => {
+    const answer = await judge('public_read_write', 'private', [...baseline, { id: 'u_modify_all', direct: ['sm_modify_all'] }]);
+    const person = (id: string) => answer.people.find((p) => p.userId === id)!;
+    expect(person('u_reader')).toMatchObject({ changed: true, lost: { records: [{ object: 'sm_project', from: 'public', to: 'private' }] } });
+    expect(person('u_view_all')).toMatchObject({ changed: true, lost: { records: [{ object: 'sm_project', from: 'public', to: 'read' }] }, remaining: [] });
+    expect(person('u_modify_all')).toMatchObject({ changed: false, lost: { records: [] } });
+    expect(answer.total).toBe(2);
+  });
+
+  it('a widening from public_read to public_read_write gives write to the View All holder, not to Modify All', async () => {
+    const answer = await judge('public_read', 'public_read_write', [...baseline, { id: 'u_modify_all', direct: ['sm_modify_all'] }]);
+    const person = (id: string) => answer.people.find((p) => p.userId === id)!;
+    expect(person('u_view_all')).toMatchObject({ changed: true, gained: { records: [{ object: 'sm_project', from: 'read', to: 'public' }] }, lost: { records: [] } });
+    expect(person('u_modify_all')).toMatchObject({ changed: false, gained: { records: [] } });
+    expect(answer.total).toBe(2);
+  });
 
   it('a widening takes nothing: no remaining, no keeper count', async () => {
     const answer = await judge('private', 'public_read');

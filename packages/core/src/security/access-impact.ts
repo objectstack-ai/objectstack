@@ -597,9 +597,18 @@ async function judgeResolution(input: AccessImpactInput, shared: Shared, userId:
     })));
     const lost = emptyDelta();
     const gained = emptyDelta();
-    // An external member meets the owner-only floor whatever the default, and a View All holder reads every row.
-    if (!external && bypass.length === 0) {
-      if (from !== to) (narrows ? lost : gained).records.push({ object: plan.object, from, to });
+    // An external member meets the owner-only floor whatever the default. Otherwise the person meets
+    // the baseline raised by their bypass: Modify All reads and writes every row (public), View All
+    // reads every row but never writes one (at least read). A View All holder therefore still loses
+    // or gains write when the baseline crosses public, and a Modify All holder never changes.
+    if (!external) {
+      const modifyAll = held.some((s) => holdsSuperuserBypass(s, plan.object, 'modify'));
+      const meets = (e: 'private' | 'read' | 'public') =>
+        modifyAll ? 'public' as const : bypass.length > 0 && e === 'private' ? 'read' as const : e;
+      const met = { from: meets(from), to: meets(to) };
+      if (met.from !== met.to) {
+        (EFFECT_RANK[met.to] < EFFECT_RANK[met.from] ? lost : gained).records.push({ object: plan.object, ...met });
+      }
     }
     const changed = !deltaIsEmpty(lost) || !deltaIsEmpty(gained);
     return { ...base, holder: true, person: { userId, changed, lost, gained, remaining: changed ? [] : remaining } };
