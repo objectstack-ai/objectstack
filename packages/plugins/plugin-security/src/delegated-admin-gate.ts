@@ -1412,8 +1412,8 @@ export class DelegatedAdminGate {
   }
 
   /**
-   * [ADR-0090 D12] The stored holder a direct-grant update takes the grant
-   * from when it points the grant at another user (`t.prev`'s `user_id`), as
+   * [ADR-0090 D12] The stored holder a direct-grant or assignment update takes
+   * the row from when it points the row at another user (`t.prev`'s `user_id`), as
    * the gate judges it: its business units through the caller's own read
    * ({@link targetUserUnits}), exactly as the holder the write names is
    * judged, and whether a refusal may name it — only when the caller's own
@@ -1759,6 +1759,12 @@ export class DelegatedAdminGate {
       const userBUs = targetUserId
         ? await this.targetUserUnits(opCtx.context, targetUserId)
         : new Set<string>();
+      // An update that points a stored assignment at another user takes it from
+      // its stored user, who is judged as the user it is given to is — both ends
+      // of the move, as for a direct grant.
+      const fromHolder = t.next && t.prev && grantHolderOf(t.prev) !== targetUserId
+        ? await this.storedHolderJudged(opCtx.context, t)
+        : null;
 
       const failure = this.firstApprovalFailure(held, (s) => {
         if (!s.scope.manageAssignments) return 'the scope does not grant manageAssignments';
@@ -1804,6 +1810,14 @@ export class DelegatedAdminGate {
           if (![...userBUs].some((bu) => s.subtree.has(bu))) {
             return outsideScope(mayName(t, t.next ? 'next' : 'prev', 'user_id')
               ? `target user '${targetUserId}' is outside the delegated subtree`
+              : "the assignment's target user is outside the delegated subtree");
+          }
+        }
+        if (fromHolder) {
+          if (!fromHolder.userId) return 'the existing assignment names no target user — only a tenant admin may move it';
+          if (![...fromHolder.units].some((bu) => s.subtree.has(bu))) {
+            return outsideScope(fromHolder.named
+              ? `target user '${fromHolder.userId}' is outside the delegated subtree`
               : "the assignment's target user is outside the delegated subtree");
           }
         }

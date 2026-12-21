@@ -2508,6 +2508,38 @@ describe('[ADR-0090 D12] a delegated assignment is held to its user as well as i
     });
   }
 
+  describe('an update pointing a stored assignment at another user is judged on both users', () => {
+    const moveFrom = (harness: TargetHarness, user: string | null = TARGET, context = harness.ctxOf('delegate')) => {
+      harness.tables.sys_user_position.push({ id: 'a_target', user_id: user, position: 'sales_rep', business_unit_id: 'bu_es' });
+      return harness.gate.assert({
+        object: 'sys_user_position', operation: 'update', data: { id: 'a_target', user_id: 'u_east_1' }, context,
+      });
+    };
+    const moveTo = ASSIGNMENT_WRITES[2][2];
+
+    it(`moving it FROM a user outside the subtree is refused for each of the ${TARGET_STATES.length} target states, with the answer moving it TO that user gets`, async () => {
+      for (const state of TARGET_STATES) {
+        const err = await refusalOf(() => moveFrom(harnessWith(state)));
+        expectScopeViolation(err, 'sys_user_position', /target user 'u_target' is outside the delegated subtree/);
+        expect(answerOf(err), state).toEqual(answerOf(await refusalOf(() => moveTo(harnessWith(state)))));
+      }
+    });
+
+    it('CONTROL: between two users inside the subtree it is admitted, and a tenant-level administrator moves it from anyone', async () => {
+      await expect(moveFrom(harnessWith(READABLE_INSIDE))).resolves.toBeUndefined();
+      for (const state of TARGET_STATES) {
+        const harness = harnessWith(state);
+        await expect(moveFrom(harness, TARGET, harness.ctxOf('tenant_admin')), state).resolves.toBeUndefined();
+      }
+    });
+
+    it('a stored assignment that names no user is moved by no delegate', async () => {
+      const err = await refusalOf(() => moveFrom(harnessWith(READABLE_INSIDE), null));
+      expectOpaqueDenial(err, 'sys_user_position');
+      expect(err.message).toMatch(/the existing assignment names no target user — only a tenant admin may move it/);
+    });
+  });
+
   it('CONTROL: the same target inside the subtree, read by the caller, is admitted on every write shape', async () => {
     for (const [shape, , write] of ASSIGNMENT_WRITES) {
       await expect(write(harnessWith(READABLE_INSIDE)), shape).resolves.toBeUndefined();
