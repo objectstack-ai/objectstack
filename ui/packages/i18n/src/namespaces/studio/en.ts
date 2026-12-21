@@ -3474,6 +3474,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentRun.runs.chainRoot': 'chain start',
   'engine.agentRun.runs.chainRootRun': 'run {id}',
   'engine.agentRun.runs.chainFilter': 'Chain from run {id}',
+  'engine.agentRun.runs.focusMissing': 'Run {id} is not among the runs loaded so far.',
   'engine.agentRun.runs.chainFilterClear': 'Show every run again',
   'engine.agentRun.skip.noAccount': 'no AI service account is bound',
   'engine.agentRun.skip.accountSuspended': 'the AI service account is suspended',

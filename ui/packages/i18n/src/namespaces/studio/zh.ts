@@ -3121,6 +3121,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.agentRun.runs.chainRoot': '接力起点',
   'engine.agentRun.runs.chainRootRun': '运行号 {id}',
   'engine.agentRun.runs.chainFilter': '接力：从运行号 {id} 起',
+  'engine.agentRun.runs.focusMissing': '运行号 {id} 不在已加载的运行里。',
   'engine.agentRun.runs.chainFilterClear': '显示全部运行',
   'engine.agentRun.skip.noAccount': '还没绑定 AI 服务账号',
   'engine.agentRun.skip.accountSuspended': 'AI 服务账号已停用',

@@ -252,6 +252,12 @@ export interface AgentRunsPanelProps {
   onLoadMore?: () => void;
   /** `recent` only: open the full list. */
   onShowAll?: () => void;
+  /**
+   * `full` only: the run the page was opened at (objectstack#41776), picked
+   * out among the rows and scrolled to once; a line says so when it is not
+   * among the runs loaded.
+   */
+  focusRunId?: string | null;
   locale?: string;
 }
 
@@ -266,9 +272,22 @@ export function AgentRunsPanel({
   onRefresh,
   onLoadMore,
   onShowAll,
+  focusRunId = null,
   locale,
 }: AgentRunsPanelProps) {
   const filtered = selection.filter !== 'all' || !!selection.chainRootRunId;
+  const focus = variant === 'full' ? focusRunId : null;
+  const focusShown = !!focus && state.status === 'ready' && state.runs.some((run) => run.id === focus);
+  // Scrolled to once, when the run first shows: a later reload leaves the reader where they are.
+  const listRef = React.useRef<HTMLDivElement>(null);
+  const scrolled = React.useRef(false);
+  React.useEffect(() => {
+    if (!focusShown || scrolled.current) return;
+    scrolled.current = true;
+    const row = Array.from(listRef.current?.querySelectorAll<HTMLElement>('[data-agent-run-focused]') ?? [])
+      .find((el) => el.offsetParent !== null) ?? listRef.current?.querySelector<HTMLElement>('[data-agent-run-focused]');
+    row?.scrollIntoView?.({ block: 'center' });
+  }, [focusShown]);
   const openChain = onSelectionChange
     ? (chainRootRunId: string) => onSelectionChange({ filter: 'all', chainRootRunId })
     : undefined;
@@ -316,13 +335,18 @@ export function AgentRunsPanel({
       return <RecentRuns runs={state.runs.slice(0, RECENT_RUNS_COUNT)} locale={locale} />;
     }
     return (
-      <>
+      <div ref={listRef} className="contents">
+        {focus && !focusShown && (
+          <p className="text-xs text-muted-foreground" data-testid="agent-runs-focus-missing">
+            {tFormat('engine.agentRun.runs.focusMissing', locale, { id: focus })}
+          </p>
+        )}
         {/* A nine-column table does not fit a phone: the same runs as stacked rows there. */}
         <div className="hidden sm:block">
-          <RunsTable runs={state.runs} onOpenChain={openChain} locale={locale} />
+          <RunsTable runs={state.runs} onOpenChain={openChain} focusRunId={focus} locale={locale} />
         </div>
         <div className="rounded-xl border bg-card px-4 sm:hidden">
-          <RecentRuns runs={state.runs} onOpenChain={openChain} locale={locale} detailed />
+          <RecentRuns runs={state.runs} onOpenChain={openChain} focusRunId={focus} locale={locale} detailed />
         </div>
         {state.nextCursor && (
           <div>
@@ -332,7 +356,7 @@ export function AgentRunsPanel({
             </Button>
           </div>
         )}
-      </>
+      </div>
     );
   })();
 
@@ -426,13 +450,22 @@ function ChainLink({ rootRunId, onOpenChain, locale }: { rootRunId: string; onOp
   );
 }
 
+/** The marker and tint of the run the page was opened at. */
+function focusProps(run: AiAgentRun, focusRunId: string | null | undefined) {
+  return run.id === focusRunId
+    ? { 'data-agent-run-focused': '', 'aria-current': 'true' as const, className: 'bg-primary/10 shadow-[inset_3px_0_0_hsl(var(--primary))]' }
+    : { className: undefined };
+}
+
 function RunsTable({
   runs,
   onOpenChain,
+  focusRunId,
   locale,
 }: {
   runs: AiAgentRun[];
   onOpenChain?: (id: string) => void;
+  focusRunId?: string | null;
   locale?: string;
 }) {
   const displayLocale = useDisplayLocale();
@@ -461,7 +494,7 @@ function RunsTable({
             const td = 'border-t px-3 py-2.5 align-top';
             return (
               <React.Fragment key={run.id}>
-                <tr data-testid="agent-runs-row">
+                <tr data-testid="agent-runs-row" {...focusProps(run, focusRunId)}>
                   <td className={td}>
                     <StatusBadge run={run} locale={locale} />
                   </td>
@@ -486,7 +519,7 @@ function RunsTable({
                   <td className={cn(td, 'whitespace-nowrap text-right text-muted-foreground')}>{durationText(run, locale)}</td>
                 </tr>
                 {reason && (
-                  <tr data-testid="agent-runs-reason">
+                  <tr data-testid="agent-runs-reason" className={focusProps(run, focusRunId).className}>
                     {/* Under the row, from the start column on: the reason belongs to that row. */}
                     <td className="px-3 pb-2.5" />
                     <td
@@ -513,11 +546,13 @@ function RunsTable({
 function RecentRuns({
   runs,
   onOpenChain,
+  focusRunId,
   locale,
   detailed = false,
 }: {
   runs: AiAgentRun[];
   onOpenChain?: (id: string) => void;
+  focusRunId?: string | null;
   locale?: string;
   detailed?: boolean;
 }) {
@@ -527,8 +562,10 @@ function RecentRuns({
       {runs.map((run) => {
         const reason = reasonOf(run, locale);
         const chainRoot = chainRootOf(run);
+        // The stacked list sits in a padded card: the focused row's tint reaches its edges.
+        const { className: focusTint, ...focusMarks } = focusProps(run, focusRunId);
         return (
-          <li key={run.id} className="flex items-start justify-between gap-2 py-2.5 text-[13px]">
+          <li key={run.id} className={cn('flex items-start justify-between gap-2 py-2.5 text-[13px]', focusTint && cn(focusTint, '-mx-4 px-4'))} {...focusMarks}>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <StatusBadge run={run} locale={locale} />
