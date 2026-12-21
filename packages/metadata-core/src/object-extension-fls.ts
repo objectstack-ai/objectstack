@@ -32,6 +32,15 @@
  * name-only position (a field key, a placement's field or anchor, a column) is
  * judged by membership, never by a guess about which names exist.
  *
+ * ## Whether it is served at all (ADR-0106, ruling record 6787890900)
+ *
+ * An extension follows the object it extends: a caller the object mask's
+ * posture answers `hidden` for `extend` (the object read answers them as for
+ * a name that names no object) is served none of its extensions. The result
+ * says `hidden`, and the door answers the item exactly as it answers a name
+ * with nothing behind it; a list leaves it out. The same decision as the
+ * object document's, read off the same posture, never a second one.
+ *
  * ## Who is projected
  *
  * The posture is the object mask's ({@link resolveObjectSchemaMaskPosture},
@@ -78,18 +87,40 @@ function extendedObjectOf(extension: Rec): string | undefined {
     return typeof extension.extend === 'string' && extension.extend !== '' ? extension.extend : undefined;
 }
 
-/** Every `{ list, columns }` an extension carries: its list placements and its `relatedLists` object entries. */
+/**
+ * Every entry whose `columns` {@link applyObjectExtensionMask} judges, exactly
+ * as it reaches them: a list placement (a `place` entry carrying neither a
+ * `field` nor a `group` record, naming a `list`), and every `relatedLists`
+ * object entry. Only those carrying `columns`.
+ */
 function listColumnEntries(extension: Rec): Rec[] {
     const out: Rec[] = [];
-    for (const key of ['place', 'relatedLists'] as const) {
-        const entries = extension[key];
-        if (!Array.isArray(entries)) continue;
-        for (const entry of entries) {
-            if (isRecord(entry) && typeof entry.list === 'string' && entry.columns !== undefined) out.push(entry);
+    if (Array.isArray(extension.place)) {
+        for (const entry of extension.place) {
+            if (!isRecord(entry) || entry.columns === undefined) continue;
+            if (typeof entry.field === 'string' || isRecord(entry.group) || typeof entry.list !== 'string') continue;
+            out.push(entry);
         }
+    }
+    if (Array.isArray(extension.relatedLists)) {
+        for (const entry of extension.relatedLists) if (isRecord(entry) && entry.columns !== undefined) out.push(entry);
     }
     return out;
 }
+
+/**
+ * The read an entry's `columns` adds when the mask removes them whatever the
+ * caller reads: an entry naming no child (`list` absent, empty or no string),
+ * `columns` that is no list, a column that is no string. Its object is a name
+ * no object can carry, which {@link relateObjectExtensionMaskPosture} never
+ * asks about, so no caller is related on it and the read is always withheld:
+ * the removal enters the fingerprint, as the object document's mask enters
+ * the same removal in its own.
+ */
+const UNATTRIBUTED_LIST_READ: Readonly<{ object: string; field: string }> = Object.freeze({
+    object: '(unattributed list)',
+    field: 'columns',
+});
 
 /** The field groups an extension carries: its own `fieldGroups`, and each group placement's group. */
 function carriedGroups(extension: Rec): Rec[] {
@@ -106,6 +137,10 @@ function carriedGroups(extension: Rec): Rec[] {
  * it extends: each placing field group's table keys on the child it places
  * (`objectOverrideReads`, the object mask's own reading), and each list's
  * `columns` on the list's child. Duplicates kept, in document order.
+ *
+ * An entry whose `columns` the mask removes whatever the caller reads adds
+ * {@link UNATTRIBUTED_LIST_READ} (once per malformed entry or column), so that
+ * removal is withheld from, and fingerprinted for, every projected caller.
  */
 export function objectExtensionChildReads(extension: unknown): Array<{ object: string; field: string }> {
     if (!isRecord(extension)) return [];
@@ -113,8 +148,16 @@ export function objectExtensionChildReads(extension: unknown): Array<{ object: s
     const reads = objectOverrideReads({ ...(extend ? { name: extend } : {}), fieldGroups: carriedGroups(extension) });
     for (const entry of listColumnEntries(extension)) {
         const child = listChild(entry.list);
-        if (child === undefined || child === extend || !Array.isArray(entry.columns)) continue;
-        for (const column of entry.columns) if (typeof column === 'string') reads.push({ object: child, field: columnRoot(column) });
+        if (child === undefined || !Array.isArray(entry.columns)) {
+            reads.push(UNATTRIBUTED_LIST_READ);
+            continue;
+        }
+        for (const column of entry.columns) {
+            if (typeof column !== 'string') reads.push(UNATTRIBUTED_LIST_READ);
+            // A list of the extended object's own children reads its fields:
+            // judged against the readable set there, not related.
+            else if (child !== extend) reads.push({ object: child, field: columnRoot(column) });
+        }
     }
     return reads;
 }
@@ -137,6 +180,8 @@ export async function relateObjectExtensionMaskPosture(
     const targets = new Set<string>();
     for (const extension of extensions) {
         for (const read of objectExtensionChildReads(extension)) {
+            // Never asked: no caller is related on it, so it stays withheld (fail closed).
+            if (read.object === UNATTRIBUTED_LIST_READ.object) continue;
             if (!fields.related?.has(read.object)) targets.add(read.object);
         }
     }
@@ -158,6 +203,13 @@ export interface ObjectExtensionMaskResult<T> {
      * unrestricted caller's validator is the stored one.
      */
     fingerprint: string;
+    /**
+     * True when the posture is `hidden`: the caller may not read the extended
+     * object, so the item is not served at all (`document` is then an empty
+     * record, never to be sent). The door answers it as a name with nothing
+     * behind it, and a list leaves it out.
+     */
+    hidden: boolean;
 }
 
 /** A list of names, filtered by `keep`; `undefined` (drop the key) when the list empties or is not a list. */
@@ -214,14 +266,17 @@ function projectFieldMap(
  * extension's own names are added to it here.
  *
  * Total, like `applyObjectSchemaMask`: any input may be handed to it; a value
- * that is not a record carrying `extend` is returned by reference.
+ * that is not a record carrying `extend` is returned by reference. A `hidden`
+ * posture serves nothing whatever the input (`hidden: true`), as that mask
+ * answers it.
  */
 export function applyObjectExtensionMask<T>(
     extension: T,
     posture: ObjectSchemaMaskPosture,
     extendedFields?: Iterable<string>,
 ): ObjectExtensionMaskResult<T> {
-    const unchanged: ObjectExtensionMaskResult<T> = { document: extension, fingerprint: '' };
+    const unchanged: ObjectExtensionMaskResult<T> = { document: extension, fingerprint: '', hidden: false };
+    if (posture.kind === 'hidden') return { document: {} as T, fingerprint: '', hidden: true };
     const fields = objectSchemaFieldPosture(posture);
     if (fields.kind === 'passthrough') return unchanged;
     if (!isRecord(extension)) return unchanged;
@@ -296,6 +351,7 @@ export function applyObjectExtensionMask<T>(
     return {
         document: out as T,
         fingerprint: objectFieldVisibilityFingerprint([...new Set([...denied, ...extendedColumnsWithheld, ...withheldReads])]),
+        hidden: false,
     };
 }
 
