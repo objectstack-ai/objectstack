@@ -1489,7 +1489,7 @@ function describeNonStringSource(kind: ExpressionSourceKind): string {
  * declaration is a claim and not a guarantee. Read unguarded it reached
  * `source.trim()` and threw a bare `TypeError: source.trim is not a function`
  * out of a validator whose whole contract is that it never throws: callers that
- * exist to collect LOCATED findings (`AutomationEngine.validateFlowExpressions`,
+ * exist to collect LOCATED findings (`FlowCatalogModule.validateFlowExpressions`,
  * `@objectstack/lint`'s stack walk) were bypassed entirely, so `registerFlow`
  * died on an internal message naming neither the flow nor the node, and
  * `objectstack validate` died naming neither the hook nor the sharing rule.

@@ -155,7 +155,7 @@
  * for a `map`) and a `script`'s `inputs` (the registered function's `input`).
  * There a whole token that resolved to nothing handed the callee NOTHING —
  * the template wrote `undefined` — and the child flow then seeded the
- * variable from its `defaultValue` (`AutomationEngine.seedDeclaredVariables`
+ * variable from its `defaultValue` (`FlowEvaluation.seedDeclaredVariables`
  * applies the default only when the supplied value is `undefined`). The
  * guarded form the remedy names hands `null` instead, and a supplied `null` is
  * a value: it wins over the default. So at a top-level value of those maps,

@@ -4,7 +4,7 @@
  * Which platform trigger a flow ASKS FOR, derived from its declaration alone.
  *
  * This is the authoring-time mirror of the automation engine's binding
- * resolution (`AutomationEngine.resolveTriggerBinding` in
+ * resolution (`ExtensionsModule.resolveTriggerBinding` in
  * `@objectstack/service-automation`): the same start-node reads, in the same
  * precedence order, answering only the KIND — which registered trigger the
  * engine would hand the flow to — never the binding itself. The convention it
