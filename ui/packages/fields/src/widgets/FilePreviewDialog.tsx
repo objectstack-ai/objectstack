@@ -679,7 +679,7 @@ export function FilePreviewDialog({
         {downloadButton}
       </div>,
     );
-  } else if (doorRefusal) {
+  } else if (state.status === 'door') {
     body = notice(<AlertTriangle className="size-10" aria-hidden="true" />, t('fields.filePreview.previewFailed'), 'preview-failed', downloadButton);
   } else if (state.status === 'error') {
     body = notice(<AlertTriangle className="size-10" aria-hidden="true" />, state.message, 'error');
