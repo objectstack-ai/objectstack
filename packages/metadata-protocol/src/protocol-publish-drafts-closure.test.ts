@@ -926,3 +926,140 @@ describe('[#33152] a batch\'s extension drafts fold onto their targets', () => {
         expect(judge([tierDraft]).error).toBeNull();
     });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// [ADR-0144 "At build"] An object edit that makes a totalled field `record`-mode
+// newly leaves a stored dataset's total ungrouped (`measure-record-mode-
+// ungrouped-refused`, the record-mode aggregate rule's object door). The
+// per-item doors refuse it; "Publish all" and the package-bound draft verdict
+// must too. In a batch the written object's own draft is in the object fold,
+// so its stored self read as the edit itself and the stored pass cancelled the
+// dataset's new finding as one the stored universe already held. The rule is
+// judged against the fold WITHOUT the written draft, as the readonly-flow
+// judgment is; the confined case above (an unrelated rule) still publishes.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** A package-owned invoice; `amount` a plain (dynamic) currency amount. */
+const invoiceObject = () => ({
+    name: 'shyx_invoice',
+    label: 'Invoice',
+    sharingModel: 'private',
+    fields: {
+        status: { type: 'text', label: 'Status' },
+        currency_code: { type: 'text', label: 'Currency', valueDomain: 'iso_4217_currency' },
+        amount: { type: 'currency', label: 'Amount' },
+    },
+});
+
+/** The edit under test: `amount` now names its currency per record. */
+const recordModeInvoice = () => ({
+    ...invoiceObject(),
+    fields: {
+        ...invoiceObject().fields,
+        amount: { type: 'currency', label: 'Amount', currencyConfig: { currencyMode: 'record', currencyField: 'currency_code' } },
+    },
+});
+
+/** A dataset that sums `amount` with only a `status` dimension; `dimensions` overrides. */
+const invoiceTotals = (dimensions: unknown[] = [{ name: 'status', field: 'status' }]) => ({
+    name: 'shyx_invoice_ds',
+    label: 'Invoice totals',
+    object: 'shyx_invoice',
+    dimensions,
+    measures: [{ name: 'total', aggregate: 'sum', field: 'amount' }],
+});
+
+const RECORD_MODE_RULE = 'measure-record-mode-ungrouped-refused';
+
+describe('a batch object edit that newly leaves a stored dataset\'s record-mode total ungrouped is refused', () => {
+    let warn: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => {
+        warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        delete process.env.OS_ALLOW_UNLINTED_METADATA_WRITES;
+    });
+    afterEach(() => {
+        warn.mockRestore();
+        delete process.env.OS_ALLOW_UNLINTED_METADATA_WRITES;
+    });
+
+    /** The invoice and its totals dataset, live, with `amount` not yet record-mode. */
+    async function liveInvoiceWithTotals(protocol: ObjectStackProtocolImplementation) {
+        await stageDraft(protocol, 'object', invoiceObject());
+        await stageDraft(protocol, 'dataset', invoiceTotals());
+        const res = await protocol.publishPackageDrafts({ packageId: PKG });
+        expect(res, JSON.stringify(res.failed)).toMatchObject({ outcome: 'published', publishedCount: 2 });
+    }
+
+    it('"Publish all" refuses the edit 422 naming the dataset, and publishes nothing', async () => {
+        const { engine, rows } = makeStubEngine();
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        await liveInvoiceWithTotals(protocol);
+        await stageDraft(protocol, 'object', recordModeInvoice());
+
+        const res = await protocol.publishPackageDrafts({ packageId: PKG });
+
+        expect(res, JSON.stringify(res.failed)).toMatchObject({ success: false, outcome: 'refused', publishedCount: 0 });
+        expect(res.published).toEqual([]);
+        const causal = res.failed.find((f: any) => f.name === 'shyx_invoice')!;
+        expect({ code: causal?.code, status: (causal as any)?.status }, JSON.stringify(res.failed))
+            .toEqual({ code: 'INVALID_METADATA', status: 422 });
+        const issues = ((causal as any).issues ?? []).filter((i: any) => i.rule === RECORD_MODE_RULE);
+        expect(issues, JSON.stringify((causal as any).issues)).toHaveLength(1);
+        expect(issues[0].where).toContain('dataset "shyx_invoice_ds"');
+        // Nothing published: the live object row is still the plain amount.
+        const live = [...rows.values()].find((r) => r.type === 'object' && r.name === 'shyx_invoice' && r.state === 'active')!;
+        expect(JSON.parse(live.metadata).fields.amount.currencyConfig).toBeUndefined();
+    });
+
+    it('the package-bound draft verdict refuses the same draft with the same rule', async () => {
+        const { engine } = makeStubEngine();
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        await liveInvoiceWithTotals(protocol);
+        await stageDraft(protocol, 'object', recordModeInvoice());
+
+        const judgement = await protocol.draftPublishJudgement({ type: 'object', name: 'shyx_invoice', packageId: PKG });
+
+        const refusals = judgement.refusals.filter((i) => i.rule === RECORD_MODE_RULE);
+        expect(refusals, JSON.stringify(judgement.refusals)).toHaveLength(1);
+        expect(refusals[0]!.where).toContain('dataset "shyx_invoice_ds"');
+    });
+
+    it('control: the same batch carrying the dataset fix (a `currency_code` dimension) publishes', async () => {
+        const { engine } = makeStubEngine();
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        await liveInvoiceWithTotals(protocol);
+        await stageDraft(protocol, 'object', recordModeInvoice());
+        await stageDraft(protocol, 'dataset', invoiceTotals([
+            { name: 'status', field: 'status' },
+            { name: 'currency_code', field: 'currency_code' },
+        ]));
+
+        expect((await protocol.draftPublishJudgement({ type: 'object', name: 'shyx_invoice', packageId: PKG })).refusals)
+            .toEqual([]);
+        const res = await protocol.publishPackageDrafts({ packageId: PKG });
+
+        expect(res.failed, JSON.stringify(res.failed)).toEqual([]);
+        expect(res).toMatchObject({ success: true, outcome: 'published', publishedCount: 2 });
+    });
+
+    it('control: a dataset already ungrouped before the edit does not block an unrelated object edit', async () => {
+        const { engine } = makeStubEngine();
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        // The broken state, made through the documented escape hatch: the
+        // amount is already record-mode under the ungrouped total.
+        await liveInvoiceWithTotals(protocol);
+        process.env.OS_ALLOW_UNLINTED_METADATA_WRITES = '1';
+        await stageDraft(protocol, 'object', recordModeInvoice());
+        expect(await protocol.publishPackageDrafts({ packageId: PKG })).toMatchObject({ outcome: 'published' });
+        delete process.env.OS_ALLOW_UNLINTED_METADATA_WRITES;
+
+        await stageDraft(protocol, 'object', { ...recordModeInvoice(), label: 'Invoice (renamed)' });
+
+        expect((await protocol.draftPublishJudgement({ type: 'object', name: 'shyx_invoice', packageId: PKG })).refusals)
+            .toEqual([]);
+        const res = await protocol.publishPackageDrafts({ packageId: PKG });
+
+        expect(res.failed, JSON.stringify(res.failed)).toEqual([]);
+        expect(res).toMatchObject({ success: true, outcome: 'published', publishedCount: 1 });
+    });
+});
