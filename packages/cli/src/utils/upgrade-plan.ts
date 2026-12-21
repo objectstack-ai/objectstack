@@ -231,6 +231,7 @@ export function renderUpgradePlan(data: any): string[] {
       `${named(f)}: taken from ${f.basedOn}, installed ${f.installedVersion ?? 'unknown'}. ${f.next ?? ''}`.trimEnd()));
   }
   lines.push(...renderAccessAdjustments(env.accessAdjustments));
+  lines.push(...renderAgentCeilingClamps(env.agentCeilingClamps));
   return lines;
 }
 
@@ -294,5 +295,42 @@ export function renderAccessAdjustments(findings: unknown): string[] {
   group('Access adjustments (the upgrade keeps your setting; nothing is rewritten)',
     findings.filter((f: any) => f?.requiresAcknowledgement !== true && f?.class !== 'vendor_added_set'));
   group('Access adjustments: information', findings.filter((f: any) => f?.class === 'vendor_added_set'));
+  return lines;
+}
+
+/** One AI service account as a line names it: its display name and id, and how it holds the set. */
+function agentHolderText(a: any): string {
+  const who = typeof a?.displayName === 'string' && a.displayName !== '' ? `${a.displayName} (${a.id})` : String(a?.id);
+  const how = [
+    ...(a?.direct === true ? ['directly'] : []),
+    ...(Array.isArray(a?.positions) ? a.positions.map((p: unknown) => `through position '${p}'`) : []),
+  ];
+  return how.length > 0 ? `${who}, ${how.join(' and ')}` : who;
+}
+
+/**
+ * [ADR-0151 D3; the maintainer's ruling 7880044818, option B] The incoming
+ * permission sets above the AI ceiling that AI service accounts hold, as the
+ * plan answered them (`environment.agentCeilingClamps`, read by
+ * plugin-security): each names the set, its package, the items the ceiling
+ * clears, the accounts and the remedy. Advice only: the upgrade installs
+ * either way, and the ceiling is held when the accounts are evaluated.
+ * `null` = the runtime could not read the holders; a runtime without the
+ * reading (or that predates the key) carries none and prints none.
+ */
+export function renderAgentCeilingClamps(findings: unknown): string[] {
+  if (findings === null) {
+    return ['  AI service accounts (advisory): the AI service accounts holding the incoming permission sets could not be read.'];
+  }
+  if (!Array.isArray(findings) || findings.length === 0) return [];
+  const lines = ['  Permission sets above the AI ceiling that AI service accounts hold (advisory; the upgrade installs either way)'];
+  for (const f of findings) {
+    const accounts = Array.isArray(f?.accounts) ? f.accounts.map(agentHolderText).join('; ') : '';
+    const items = Array.isArray(f?.items) ? f.items.join(', ') : '';
+    const remedy = f?.remedy?.readScope ?? 'org';
+    lines.push(`    Permission set '${f?.set}' of package ${f?.packageId}: it carries ${items}, which an AI service account never `
+      + `receives, so ${accounts} will get less than the set says. To let an account read every record of an object, set `
+      + `that object's readScope to '${remedy}' for this set in Setup, and leave View All off.`);
+  }
   return lines;
 }
