@@ -32,6 +32,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { ObjectStackClient } from '@objectstack/client';
+// The command loads it inside `run()`; paid here, at collection, not inside a case's clocked window.
+import '@objectstack/cloud-connection';
 import PackageExport, { EXPORTED_PACKAGE_FILE, exportedPackageDirectory, exportedPackagePath } from '../src/commands/package/export.js';
 import PackageInstall from '../src/commands/package/install.js';
 
