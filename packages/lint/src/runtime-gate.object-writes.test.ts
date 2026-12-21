@@ -143,6 +143,10 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
       'validateStackExpressions',
       'validateFunctionalCompleteness',
       'validateManagedApiMethods',
+      // [#37397] Joins as its card asks: a Change Owner cascade that can never
+      // run is refused at this door as `os validate` refuses it. The door
+      // cases are in `runtime-gate.transfer-cascade-writes.test.ts`.
+      'validateTransferCascades',
       // [#36083] A ruled join (L2 N4, filing gate 7627703965): an object write
       // that makes a field a stored dataset totals ungrouped `record`-mode
       // newly breaks that dataset's compile, so it is refused naming it. A
@@ -593,6 +597,7 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
       'validateStackExpressions', // [#22019] — see the roster pin above
       'validateFunctionalCompleteness',
       'validateManagedApiMethods',
+      'validateTransferCascades', // [#37397] — see the roster pin above
       'validateDatasetRecordModeMeasures', // [#36083] — see the roster pin above
       'validatePresetComparands',
       'validateReferenceIntegrity', // [#15254]

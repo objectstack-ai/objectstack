@@ -591,7 +591,11 @@ Owner could never offer: one pointing at a parent in the stack that does not
 offer Change Owner, one an object extension adds to an object that cannot take
 a cascade, and one on a child whose `enable` block does not serve `update`
 (`os explain transfer-cascade-parent-without-change-owner` and its two
-siblings say why).
+siblings say why). A Studio, `/meta` or MCP save of an object or an object
+extension is refused the same way, `422 INVALID_METADATA` with the same rule
+ids. So is a save that makes a cascade stored on another object unable to run,
+such as one that turns Change Owner off on its parent; the refusal names that
+field. A cascade that could not run before the save is not charged to it.
 
 The answer gains one outcome per named relationship:
 

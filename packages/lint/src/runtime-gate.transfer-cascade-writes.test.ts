@@ -1,0 +1,184 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+import { describe, expect, it } from 'vitest';
+import { applyInjectedSystemColumns } from '@objectstack/metadata-core';
+
+import { runtimeAuthoringRulesFor, runRuntimeAuthoringRules } from './runtime-gate.js';
+import type { StoredObjectExtension } from './object-graph.js';
+import {
+  TRANSFER_CASCADE_CHILD_UPDATE_UNEXPOSED,
+  TRANSFER_CASCADE_EXTENSION_CHILD_INELIGIBLE,
+  TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER,
+  validateTransferCascades,
+} from './validate-transfer-cascades.js';
+
+/**
+ * [#37397] The three `transferBehavior: 'cascade'` shapes Change Owner never
+ * offers, at the runtime publish gate's `object` and `object_extension` doors.
+ * The context objects are SERVED definitions, as the registry hands them: the
+ * injected system columns are declared fields, and an extension's fields are
+ * folded onto their object. The same shapes through a real `saveMetaItem` are
+ * in `@objectstack/objectql`'s `protocol-transfer-cascade-door.test.ts`.
+ */
+
+type Rec = Record<string, unknown>;
+
+const CASCADE_TO = (reference: string): Rec => ({ type: 'lookup', label: 'Parent', reference, transferBehavior: 'cascade' });
+const authored = (name: string, extra: Rec = {}, fields: Rec = {}): Rec => ({
+  name, label: name, sharingModel: 'private', ...extra, fields: { title: { type: 'text', label: 'Title' }, ...fields },
+});
+/** The registry's served form: injected columns carried as declared fields. */
+const served = (name: string, extra: Rec = {}, fields: Rec = {}): Rec => applyInjectedSystemColumns(authored(name, extra, fields));
+
+const NOTE = (extra: Rec = {}) => ['deal_note', extra, { deal: CASCADE_TO('deal') }] as const;
+const OFF = { userActions: { transfer: false } };
+
+const gate = (
+  type: 'object' | 'object_extension',
+  item: Rec,
+  objects: Rec[],
+  storedObjectExtensions?: StoredObjectExtension[],
+) => {
+  const result = runRuntimeAuthoringRules({
+    type, item, context: { objects }, ...(storedObjectExtensions ? { storedObjectExtensions } : {}),
+  });
+  expect(result.rulesRun).toContain('validateTransferCascades');
+  return result.errors.filter((e) => e.rule.startsWith('transfer-cascade-'));
+};
+const at = (findings: Array<{ rule: string; path: string }>) => findings.map((f) => [f.rule, f.path]);
+
+describe('the two doors that write a field run the rule', () => {
+  it('is dispatched on object and object_extension writes', () => {
+    for (const type of ['object', 'object_extension']) {
+      expect(runtimeAuthoringRulesFor(type).map((r) => r.name)).toContain('validateTransferCascades');
+    }
+  });
+});
+
+describe('an object write', () => {
+  it('refuses a cascade to a parent without Change Owner, with the message the build gives', () => {
+    const errors = gate('object', authored(...NOTE()), [served('deal', { ownership: 'none' })]);
+    expect(at(errors)).toEqual([
+      [TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER, 'objects.deal_note.fields.deal.transferBehavior'],
+    ]);
+    const build = validateTransferCascades({ objects: [authored('deal', { ownership: 'none' }), authored(...NOTE())] });
+    expect(errors.map((e) => [e.rule, e.message, e.hint])).toEqual(build.map((f) => [f.rule, f.message, f.hint]));
+  });
+
+  it('refuses a cascade on a child that does not serve update', () => {
+    const errors = gate('object', authored(...NOTE({ enable: { apiMethods: ['get', 'list'] } })), [served('deal')]);
+    expect(at(errors)).toEqual([
+      [TRANSFER_CASCADE_CHILD_UPDATE_UNEXPOSED, 'objects.deal_note.fields.deal.transferBehavior'],
+    ]);
+  });
+
+  it('publishes a cascade that can run, authored or re-saved as served (the control)', () => {
+    const context = [served('deal'), served(...NOTE())];
+    expect(gate('object', authored(...NOTE()), context)).toEqual([]);
+    expect(gate('object', served(...NOTE()), context)).toEqual([]);
+  });
+
+  it('refuses a parent write that turns Change Owner off under a stored cascade, naming the stored field', () => {
+    const errors = gate('object', authored('deal', OFF), [served('deal'), served(...NOTE())]);
+    expect(at(errors)).toEqual([
+      [TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER, 'objects.deal_note.fields.deal.transferBehavior'],
+    ]);
+  });
+
+  it('charges a stored conflict to no other write, only to the next save of the object declaring it', () => {
+    const context = [served('deal', OFF), served(...NOTE())];
+    expect(gate('object', authored('deal', { ...OFF, label: 'Deals' }), context)).toEqual([]);
+    expect(gate('object', authored('invoice'), context)).toEqual([]);
+    expect(at(gate('object', authored(...NOTE({ label: 'Notes' })), context))).toEqual([
+      [TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER, 'objects.deal_note.fields.deal.transferBehavior'],
+    ]);
+  });
+
+  it('refuses an object write that leaves its own extension\'s cascade with a child that cannot take one', () => {
+    // The door hands the body with its package's extension fields folded on.
+    const errors = gate('object', authored(...NOTE(OFF)), [served('deal'), served(...NOTE())]);
+    expect(at(errors)).toEqual([
+      [TRANSFER_CASCADE_EXTENSION_CHILD_INELIGIBLE, 'objects.deal_note.fields.deal.transferBehavior'],
+    ]);
+  });
+});
+
+describe('an object_extension write', () => {
+  const extension = (extend: string, fields: Rec): Rec => ({ extend, fields });
+
+  it('refuses a cascade onto an extended object that cannot take one', () => {
+    const errors = gate('object_extension', extension('deal_note', { deal: CASCADE_TO('deal') }), [
+      served('deal'), served('deal_note', { ownership: 'org' }),
+    ]);
+    expect(at(errors)).toEqual([
+      [TRANSFER_CASCADE_EXTENSION_CHILD_INELIGIBLE, 'objectExtensions[0].fields.deal.transferBehavior'],
+    ]);
+  });
+
+  it('refuses a cascade to a parent without Change Owner, and one on a child that does not serve update', () => {
+    const errors = gate('object_extension', extension('deal_note', { deal: CASCADE_TO('deal') }), [
+      served('deal', OFF), served('deal_note', { enable: { apiEnabled: false } }),
+    ]);
+    expect(at(errors)).toEqual([
+      [TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER, 'objectExtensions[0].fields.deal.transferBehavior'],
+      [TRANSFER_CASCADE_CHILD_UPDATE_UNEXPOSED, 'objectExtensions[0].fields.deal.transferBehavior'],
+    ]);
+  });
+
+  it('publishes a cascade that can run (the control)', () => {
+    expect(gate('object_extension', extension('deal_note', { deal: CASCADE_TO('deal') }), [served('deal'), served('deal_note')]))
+      .toEqual([]);
+  });
+
+  it('refuses an extension that pins the owner of a stored cascade\'s parent, unless another package\'s owner_id outranks it', () => {
+    const pinned = { type: 'user', label: 'Owner', reference: 'sys_user', readonly: true };
+    const item = extension('deal', { owner_id: pinned });
+    const context = [served('deal'), served(...NOTE())];
+    expect(at(gate('object_extension', item, context))).toEqual([
+      [TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER, 'objects.deal_note.fields.deal.transferBehavior'],
+    ]);
+    const outranking = [{ extend: 'deal', priority: 300, fields: { owner_id: { ...pinned, readonly: false } } }] as unknown as StoredObjectExtension[];
+    expect(gate('object_extension', item, context, outranking)).toEqual([]);
+  });
+});
+
+describe('the injected columns move no verdict', () => {
+  // Every arm of `transferIneligibilityReason` and of the switch: who injects
+  // `owner_id`, whether an owner is provable, whether the author declares it.
+  const axes: Record<string, unknown[]> = {
+    ownership: [undefined, 'user', 'org', 'none', 'business_unit'],
+    managedBy: [undefined, 'platform'],
+    systemFields: [undefined, false, { owner: false }],
+    sharingModel: [undefined, 'private', 'controlled_by_parent'],
+    external: [undefined, { remoteName: 'r' }, { remoteName: 'r', columnMap: { own: 'owner_id' } }, { remoteName: 'r', columnMap: { owner_id: 'own' } }],
+    transfer: [undefined, true, false],
+    owner: [undefined, { type: 'user', label: 'Owner' }, { type: 'user', label: 'Owner', readonly: true }],
+  };
+  const shapes = Object.entries(axes).reduce<Rec[]>(
+    (acc, [key, values]) => acc.flatMap((shape) => values.map((value) => (value === undefined ? shape : { ...shape, [key]: value }))),
+    [{}],
+  );
+
+  it('judges a parent and an extended child the same as authored and as served, over every shape', () => {
+    const verdicts = new Set<string>();
+    const differing: Rec[] = [];
+    for (const { transfer, owner, ...rest } of shapes) {
+      const extra = { sharingModel: undefined, ...rest, ...(transfer === undefined ? {} : { userActions: { transfer } }) };
+      const fields = owner === undefined ? {} : { owner_id: owner };
+      const judge = (make: typeof authored) => JSON.stringify([
+        validateTransferCascades({ objects: [make('deal', extra, fields), make(...NOTE())] }),
+        validateTransferCascades({
+          objects: [make('deal'), make('deal_note', extra, fields)],
+          objectExtensions: [{ extend: 'deal_note', fields: { deal: CASCADE_TO('deal') } }],
+        }),
+      ].map((found) => found.map((f) => [f.rule, f.message])));
+      const verdict = judge(authored);
+      verdicts.add(verdict);
+      if (verdict !== judge(served)) differing.push({ transfer, owner, ...rest });
+    }
+    expect(differing).toEqual([]);
+    // The sweep is not vacuous: it reaches a clean verdict and many refusals.
+    expect(verdicts.has('[[],[]]')).toBe(true);
+    expect(verdicts.size).toBeGreaterThan(8);
+  });
+});
