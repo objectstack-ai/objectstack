@@ -125,7 +125,9 @@ type PublishMetaItemRequest = {
      * more packages, except where the read naming no package serves the
      * row-held base ({@link packagelessRowHeldBaseAddress}): there it
      * promotes the base's draft into the base's row, as naming the base
-     * does. Spread it in conditionally; never write
+     * does. [#42531] So it is, while a draft is stored, for a name an
+     * enabled package ships beside another package's own item of it
+     * ({@link besideOwnItemHoldersRefusal}). Spread it in conditionally; never write
      * `packageId: maybeUndefined`, which arrives as a present-and-undefined
      * key, coerces to `null` downstream, and makes a package-bound draft
      * unfindable — a silent `no_draft` on the untouched path.
