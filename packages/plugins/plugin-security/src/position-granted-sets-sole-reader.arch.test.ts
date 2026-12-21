@@ -46,6 +46,10 @@ const NOT_A_GRANT_READING: Record<string, string> = {
     'the one function itself: the app\'s declaration, before the adjustment is applied',
   'packages/plugins/plugin-security/src/agent-ceiling-grant-refusal.ts':
     'the `position` metadata door judging the declaration being saved; the assignment half reads positionGrantedSets',
+  'packages/runtime/src/domains/package-access-census.ts':
+    'the package access census door (#41806) listing an outside position\'s own declaration that names an app\'s set, '
+    + 'the reference an uninstall breaks; position_extension adjustments are listed from their rows, so the granted '
+    + 'answer would count them twice; nothing is enforced from this read',
   'packages/plugins/plugin-security/src/suggested-audience-bindings.ts':
     'the `everyone` audience anchor, which no position_extension adjusts (ADR-0168 D5 row 2)',
 };

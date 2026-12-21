@@ -133,6 +133,20 @@ export const Account = ObjectSchema.create({
     { key: 'projects', label: 'Projects', relatedList: 'showcase_project.account' },
   ],
 
+  // The record page's tabs: the Invoices and Projects lists name their
+  // columns, which serve both the tab and the table the group above places
+  // (the account's layout, objectstack#41415). The lists drawn before them in
+  // registration order are named ahead, and `'*'` keeps every other list
+  // after them, so no tab moved when the columns left the child lookups.
+  relatedLists: [
+    'showcase_contact',
+    'showcase_field_zoo.f_lookup',
+    'showcase_field_zoo.f_lookups',
+    { list: 'showcase_invoice', columns: ['name', 'status', 'total', 'issued_on'] },
+    { list: 'showcase_project', columns: ['name', 'status', 'health', 'budget', 'end_date'] },
+    '*',
+  ],
+
   // A third `state_machine` example with a different topology than
   // Task/Project: a re-entrant lifecycle (a churned account can be won
   // back). Demonstrates the guardrail is just a per-field validation rule

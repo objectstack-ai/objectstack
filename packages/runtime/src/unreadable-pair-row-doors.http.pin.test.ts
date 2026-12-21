@@ -205,7 +205,7 @@ describe('[ADR-0168 D4.7] an unreadable object_extension row over HTTP', () => {
     // The value the corrupted row held: the write still replaces the bytes.
     const replaced = await as('PUT', VISIBILITY, { sharingModel: 'private' });
     expect(replaced.status, JSON.stringify(replaced.body)).toBe(200);
-    expect(await storedBody('object_extension', OBJECT)).toEqual({ extend: OBJECT, sharingModel: 'private' });
+    expect(await storedBody('object_extension', OBJECT)).toEqual({ extend: OBJECT, sharingModel: 'private', basedOn: '1.0.0' });
     expect((await as('GET', VISIBILITY)).body?.data).toMatchObject({ effective: 'private', adjusted: true });
     expect((await as('GET', VISIBILITY)).body?.data?.unreadable).toBeUndefined();
 

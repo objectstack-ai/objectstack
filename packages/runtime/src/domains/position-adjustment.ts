@@ -39,7 +39,10 @@
  *  - `400 VALIDATION_ERROR` (`reason: 'not_adjustable'`): a position no
  *    adjustment targets — an audience, a built-in identity position, a
  *    platform position, a position authored in this environment;
- *  - `404`: no position of the name;
+ *  - `404`: no position of the name — except the clearing request (both
+ *    lists empty) on a name a pair still stores a row under: the orphan an
+ *    app's upgrade left behind (the upgrade notices' 清理, #41804) is deleted
+ *    as a restore deletes a row, and the answer says `deleted`;
  *  - `409 RESOURCE_CONFLICT` (`reason: 'changed_meanwhile'`): `parentVersion`
  *    names a row other than the one stored (`null`: the request was made
  *    against no row, and one is stored), or the row changed between the
@@ -72,7 +75,7 @@
  */
 
 import { PositionExtensionSchema, type PositionExtensionParsed } from '@objectstack/spec/identity';
-import { customizationPackageId } from '@objectstack/spec/kernel';
+import { customizationBasePackageId, customizationPackageId } from '@objectstack/spec/kernel';
 import { metaWriteCapabilityVerdict, walledCatalogWriteVerdict } from '@objectstack/metadata-core';
 import { positionExtensionItemRefusal } from '@objectstack/metadata-protocol';
 import { POSITION_EXTENSION_TYPE, adjustablePositionOwner, securityCatalogReaderOf } from '@objectstack/core';
@@ -182,6 +185,60 @@ function describeDifference(row: PositionExtensionParsed): string {
     ].filter(Boolean).join('; ');
 }
 
+/**
+ * [#41804] The clearing request on a position no installed app ships any
+ * more: the `position_extension` row a pair still stores under the name (an
+ * orphan the upgrade notices list) is deleted through the protocol's one
+ * write of the row, with the note and the actor. `undefined` when no pair
+ * stores one (the caller answers its `404`); more than one pair storing one
+ * is refused, since this door takes no package to choose between them.
+ */
+async function clearOrphanRow(
+    deps: DomainHandlerDeps,
+    context: HttpProtocolContext,
+    registry: any,
+    name: string,
+    requestPin: string | null | undefined,
+    requestNote: string,
+): Promise<HttpDispatcherResult | undefined> {
+    const pairs = [...new Set(
+        (registry.listItems?.(POSITION_EXTENSION_TYPE) ?? [])
+            .filter((item: unknown) => isRecord(item) && item.name === name && typeof item._packageId === 'string')
+            .map((item: AnyRecord) => item._packageId as string)
+            .filter((pkg: string) => customizationBasePackageId(pkg) !== null),
+    )] as string[];
+    if (pairs.length === 0) return undefined;
+    if (pairs.length > 1) {
+        return {
+            handled: true,
+            response: deps.error(
+                `Position '${name}' is no longer shipped, and its adjustment is stored in more than one package (${pairs.join(', ')}). `
+                + 'Remove the adjustment through each package\'s pair. Nothing was removed.',
+                409, { code: 'RESOURCE_CONFLICT', reason: 'ambiguous_orphan' },
+            ),
+        };
+    }
+    const pair = pairs[0];
+    const owner = customizationBasePackageId(pair) as string;
+    const protocol: AdjustmentProtocol | undefined = await deps.resolveServiceOrLoud(context, 'protocol');
+    if (typeof protocol?.writePositionAdjustment !== 'function') {
+        return { handled: true, response: deps.error('The metadata protocol is not available, so nothing can be removed.', 503, { code: 'SERVICE_UNAVAILABLE' }) };
+    }
+    const live = await readActiveRow(protocol, name, pair);
+    if (requestPin !== undefined && requestPin !== live.version) return changedMeanwhile(deps, name, pair);
+    if (live.item === null) {
+        return { handled: true, response: deps.success({ position: name, package: owner, customizationPackage: pair, outcome: 'unchanged', extension: null }) };
+    }
+    const ec: any = context.executionContext;
+    const actorId = typeof ec?.userId === 'string' && ec.userId !== '' ? ec.userId as string : undefined;
+    await protocol.writePositionAdjustment({
+        name, packageId: pair, item: null, parentVersion: live.version,
+        note: requestNote || `Adjustment of position '${name}' removed: the app no longer ships the position.`,
+        ...(actorId !== undefined ? { actor: actorId } : {}),
+    });
+    return { handled: true, response: deps.success({ position: name, package: owner, customizationPackage: pair, outcome: 'deleted', extension: null }) };
+}
+
 /** `PUT /security/positions/:name/adjustment`. */
 export async function handlePositionAdjustmentWrite(
     deps: DomainHandlerDeps,
@@ -273,6 +330,11 @@ export async function handlePositionAdjustmentWrite(
             };
         }
         if (!position) {
+            // [#41804] An adjustment left behind by an app that no longer ships the
+            // position (an orphan): the clearing request removes it, nothing else.
+            const emptied = (difference.addSets ?? []).length === 0 && (difference.removeSets ?? []).length === 0;
+            const orphan = emptied ? await clearOrphanRow(deps, context, registry, name, requestPin, requestNote) : undefined;
+            if (orphan) return orphan;
             return { handled: true, response: deps.error(`Position '${name}' has no definition, so there is nothing to adjust.`, 404) };
         }
         const owner = adjustablePositionOwner(registry, position);

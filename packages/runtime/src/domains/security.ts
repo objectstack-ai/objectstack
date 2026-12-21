@@ -54,6 +54,7 @@ import { isPermissionSetAdjustmentWrite, handlePermissionSetAdjustmentWrite } fr
 import { isPositionAdjustmentWrite, handlePositionAdjustmentWrite } from './position-adjustment.js';
 import { isAccessImpactRequest, handleAccessImpactRequest } from './access-impact.js';
 import { isAccessAdjustmentFindingsRequest, handleAccessAdjustmentFindingsRequest } from './access-adjustment-findings.js';
+import { isPackageAccessCensusRequest, handlePackageAccessCensusRequest } from './package-access-census.js';
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
 import type { DomainHandlerDeps, DomainRoute } from '../domain-handler-registry.js';
 import { readDispatchedBody } from '../deferred-request-body.js';
@@ -166,6 +167,13 @@ export async function handleSecurityRequest(
     // read-only (`./access-adjustment-findings.ts`).
     if (isAccessAdjustmentFindingsRequest(activationParts)) {
         return handleAccessAdjustmentFindingsRequest(deps, activationParts, method.toUpperCase(), context, query);
+    }
+
+    // [ADR-0168 R8, S30/S46] THE PACKAGE ACCESS CENSUS DOOR — what disabling
+    // or uninstalling a package does to access, read-only
+    // (`./package-access-census.ts`).
+    if (isPackageAccessCensusRequest(activationParts)) {
+        return handlePackageAccessCensusRequest(deps, activationParts, method.toUpperCase(), context, query);
     }
 
     // [ADR-0168 D3.1] THE OBJECT DEFAULT VISIBILITY DOOR — an installed app's

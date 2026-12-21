@@ -358,7 +358,7 @@ export const DetailViewSchema = BaseSchema.extend({
    * same change to teach `record:related_list`.
    *
    * ⛔ The bare word `related` is worthless as a probe here and fails towards
-   * "live": `relatedListColumns`, `autoDiscoverRelated`, `RelatedList`,
+   * "live": `relatedListFilter`, `autoDiscoverRelated`, `RelatedList`,
    * `record:related_list` and `RelatedRecordActionsContext` are all live and
    * all untouched. The reading is a MEMBER-ACCESS one, and it is the two
    * producers above that make the zero a measurement rather than a miss.

@@ -325,18 +325,12 @@ export const fieldForm = defineMetadataForm({
         // whose renderer reads it at the pin: the lookup picker (`lookup`,
         // `master_detail`) and the four option widgets.
         { field: 'dependsOn', widget: 'json', visibleWhen: "data.type in ['lookup','master_detail','select','multiselect','radio','checkboxes']", helpText: 'Fields on the same record this field\'s choices depend on: the form holds this field until each is set, and re-evaluates it when one changes. A lookup filters its candidates by them — a name filters the same-named field of the referenced object, {field, param} names a different one. On an option field list the parent field names; the per-option rule lives in each option\'s visibleWhen.' },
-        // `relatedListColumns` is `string[]` by ruling (an object entry is
-        // refused at parse), so it takes `string-tags`, the `app.metadata-form.ts`
-        // `requiredPermissions` face. A field picker is not offered: the names
-        // are the CHILD object's (this field's own object), and no widget here
-        // reads a catalog from the field draft.
-        { field: 'relatedListColumns', widget: 'string-tags', visibleWhen: "data.type in ['lookup','master_detail']", helpText: "Columns of this relationship's related list on the parent's detail page, as field names of this (the child) object, e.g. name, status. Unset: derived from the child object. Names only — labels, cell types and formatting come from the child's field definitions." },
         // #41414 — the inline grid's form factor, columns, totals column and
         // heading (`inlineEdit`, `inlineColumns`, `inlineAmountField`,
         // `inlineTitle`) left the field: they are the parent's layout and are
         // written on the parent's placing field group (`object.metadata-form.ts`
-        // `fieldGroups` repeater). The related list's title
-        // (`relatedListTitle`) is the parent's `relatedLists` entry label.
+        // `fieldGroups` repeater). The related list's title and columns are
+        // the parent's `relatedLists` entry `label` and `columns` (#41415).
       ],
     },
     {

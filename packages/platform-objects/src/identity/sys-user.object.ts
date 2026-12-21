@@ -193,6 +193,27 @@ export const SysUser = ObjectSchema.create({
   nameField: 'name', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['name', 'email', 'email_verified'],
 
+  // A user page that derives its lists (Setup's own `sys_user_detail` page is
+  // authored and lists no teams) names its Teams list's columns: which team,
+  // and since when, not the membership's record title (two raw ids,
+  // ADR-0079). Written as the 19.1 conversion writes it (#41415): the lists
+  // this package draws before Teams are named bare ahead of it, in the order
+  // they register, and `'*'` after it draws every other list where it was, so
+  // no tab of this package moves. A list another package's child brings
+  // stands at `'*'`; a list placement another package writes on this object
+  // with no anchor stands right before `'*'`.
+  relatedLists: [
+    'sys_user.accountable_user_id',
+    'sys_user.manager_id',
+    'sys_session.user_id',
+    'sys_session.impersonated_by',
+    'sys_account',
+    'sys_member',
+    'sys_invitation',
+    { list: 'sys_team_member', columns: ['team_id', 'created_at'] },
+    '*',
+  ],
+
   // Custom actions — generic CRUD is suppressed because user accounts are
   // managed by better-auth, but we still need first-class affordances for
   // common operations. Each action delegates to a Console-side named script

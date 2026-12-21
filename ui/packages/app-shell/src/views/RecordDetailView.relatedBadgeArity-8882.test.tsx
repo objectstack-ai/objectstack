@@ -82,6 +82,9 @@ vi.mock('./MetadataInspector', () => ({
 }));
 
 import { RecordDetailView } from './RecordDetailView';
+// Paid at collection, not inside a clocked case: the page reaches this module lazily
+// (check:test-source-alias, the source reach).
+import '@objectstack/formula/eval-permissions';
 // The list's tab face draws its rows in the object grid (objectstack#35595).
 import '@object-ui/plugin-grid';
 
@@ -103,6 +106,9 @@ const parentObject = {
     id: { type: 'text', label: 'Id' },
     name: { type: 'text', label: 'Name' },
   },
+  // The list's columns (objectstack#41415: the parent's entry, the FK's
+  // `relatedListColumns` retired in 19.1).
+  relatedLists: [{ list: CHILD, columns: ['name'] }, '*'],
 };
 
 /**
@@ -122,7 +128,6 @@ const multiChild = {
       reference: PARENT,
       multiple: true,
       label: 'Task Versions',
-      relatedListColumns: ['name'],
     },
   },
 };
@@ -138,7 +143,6 @@ const singleChild = {
       type: 'lookup',
       reference: PARENT,
       label: 'Task Version',
-      relatedListColumns: ['name'],
     },
   },
 };

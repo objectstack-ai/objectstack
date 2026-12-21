@@ -447,6 +447,14 @@ const JOIN: Readonly<Record<string, readonly Renderer[]>> = {
       'inlineAmountField',
     ),
   ],
+  // #41415: a relationship field's related-list columns, a `retiredKey()` tombstone.
+  'field-related-list-columns-to-parent': [
+    refusal(
+      'field.relatedListColumns',
+      () => FieldSchema.safeParse({ type: 'lookup', reference: 'order', relatedListColumns: ['name'] }),
+      'relatedListColumns',
+    ),
+  ],
   // #41414 PR 2b: a relationship field's two layout titles and their bundle strings, each a `retiredKey()` tombstone.
   'field-title-keys-to-parent': [
     refusal(

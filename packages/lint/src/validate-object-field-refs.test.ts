@@ -565,42 +565,15 @@ const twoObjects = (fields: Record<string, unknown>, over: Record<string, unknow
   objects: [invoice(fields, over), account()],
 });
 
-describe('validateObjectFieldRefs — relatedListColumns (addresses the OWNING object)', () => {
-  it('REFUSES a misspelt column at the exact path, naming the owning object and its fields', () => {
-    const findings = validateObjectFieldRefs(twoObjects({
+// [#41415] A related list's columns are the parent's since 19.1 (the FK's
+// `relatedListColumns` is a `retiredKey()` tombstone the parse refuses), and
+// `validate-related-list-refs` judges them where the parent declares them.
+// This rule no longer walks the retired position: a stale value on the raw
+// `os lint` path is not judged as a column list here.
+describe('validateObjectFieldRefs — the retired relatedListColumns position is not walked', () => {
+  it('reports nothing for a misspelt name at the retired key', () => {
+    expect(validateObjectFieldRefs(twoObjects({
       account: lookup({ relatedListColumns: ['name', 'totl'] }),
-    }));
-    expect(findings).toHaveLength(1);
-    expect(findings[0]).toMatchObject({
-      severity: 'error',
-      rule: OBJECT_FIELD_REF_UNKNOWN,
-      path: 'objects[0].fields.account.relatedListColumns[1]',
-      where: 'object "crm_invoice" › fields.account.relatedListColumns',
-    });
-    expect(findings[0]!.message).toContain('"totl" is not a field on object "crm_invoice"');
-    expect(findings[0]!.message).toContain('Did you mean "total"?');
-    // The prescription alone; [#22161] the addressed object's field list is the verdict's "Did you mean".
-    expect(findings[0]!.hint).not.toContain('Fields on');
-    expect(findings[0]!.hint).toContain('a related-list column is a field of the object that declares this relationship');
-  });
-
-  it('passes columns that are fields of the owning object (the child whose rows the list shows)', () => {
-    expect(validateObjectFieldRefs(twoObjects({
-      account: lookup({ relatedListColumns: ['name', 'total', 'issued_on'] }),
-    }))).toEqual([]);
-  });
-
-  it('REFUSES a column that exists only on the REFERENCED object — the list shows the child\'s rows', () => {
-    const findings = validateObjectFieldRefs(twoObjects({
-      account: lookup({ relatedListColumns: ['industry'] }),
-    }));
-    expect(findings.map((f) => f.path)).toEqual(['objects[0].fields.account.relatedListColumns[0]']);
-    expect(findings[0]!.message).toContain('object "crm_invoice"');
-  });
-
-  it('keeps the family\'s path resolution: a dotted column through a real lookup resolves', () => {
-    expect(validateObjectFieldRefs(twoObjects({
-      account: lookup({ relatedListColumns: ['account.industry'] }),
     }))).toEqual([]);
   });
 });
@@ -1559,10 +1532,6 @@ describe('[#22161] one-line verdicts — object-field-ref-unknown', () => {
             account: { type: 'lookup', reference: 'crm_account', lookupFilters: [{ field: 'status.label' }] },
           },
         },
-        {
-          name: 'crm_invoice_line',
-          fields: { invoice: { type: 'master_detail', reference: 'crm_invoice', relatedListColumns: ['acount.name'] } },
-        },
       ],
     });
     expect(findings.map((f) => f.message)).toEqual([
@@ -1571,8 +1540,6 @@ describe('[#22161] one-line verdicts — object-field-ref-unknown', () => {
         + 'and not a relationship — there is nothing to join through.',
       'fields.account.lookupFilters[0].field "status.label" traverses "status", which is a `select` field on '
         + 'object "crm_account" and not a relationship — there is nothing to join through.',
-      'fields.invoice.relatedListColumns[0] "acount.name" traverses "acount", which is not a field on object '
-        + '"crm_invoice_line".',
     ]);
   });
 
@@ -1586,7 +1553,6 @@ describe('[#22161] one-line verdicts — object-field-ref-unknown', () => {
       '`publicSharing.redactFields` (the redaction fails OPEN',
       '`indexes[].fields` (the SQL driver skips the WHOLE index at sync',
       '`compactLayout`',
-      '`relatedListColumns` against the object that owns the field',
       '`lookupColumns` and `lookupFilters[].field` against the REFERENCED object',
       '`lookupFilters[].value.$record`',
       'at most one relationship hop',
@@ -1617,7 +1583,6 @@ describe('[#22161] one-line verdicts — object-field-ref-unknown', () => {
       '.compactLayout[',
       '.publicSharing.redactFields[',
       '.indexes[',
-      '.relatedListColumns[',
       '.lookupColumns[',
       '.lookupFilters[',
       '.value.$record',
@@ -1645,7 +1610,7 @@ describe('[#22161] one-line fix — object-field-ref-unknown', () => {
     const converted = fired.filter((f) => f.rule === OBJECT_FIELD_REF_UNKNOWN);
     // Coverage control: every position fired (the verdict block above names
     // them), so the bound reads each prescription.
-    for (const position of ['.highlightFields[', '.publicSharing.redactFields[', '.indexes[', '.relatedListColumns[', '.lookupColumns[', '.lookupFilters[', '.value.$record', '.dependsOn[', '.summaryOperations.filter.', '.nameField', '.displayNameField', '.activityMilestones[']) {
+    for (const position of ['.highlightFields[', '.publicSharing.redactFields[', '.indexes[', '.lookupColumns[', '.lookupFilters[', '.value.$record', '.dependsOn[', '.summaryOperations.filter.', '.nameField', '.displayNameField', '.activityMilestones[']) {
       expect(converted.some((f) => f.path.includes(position)), position).toBe(true);
     }
     for (const f of converted) {

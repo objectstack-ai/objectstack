@@ -66,3 +66,52 @@ describe('[ADR-0168 D3.1] writeObjectDefaultVisibility carries the change note',
         for (const save of saves) expect(Object.keys(save)).not.toContain('message');
     });
 });
+
+describe('[ADR-0168 D3] writeObjectDefaultVisibility stamps `basedOn` beside the key', () => {
+    it('a create, a draft and a published write carry the app\'s version', async () => {
+        const created = hostWith([]);
+        await writeObjectDefaultVisibility.call(created.host, { object: 'crm_case', packageId: PAIR, sharingModel: 'public_read', basedOn: '4.1.0' });
+        expect(created.saves.map((s) => s.item)).toEqual([{ extend: 'crm_case', sharingModel: 'public_read', basedOn: '4.1.0' }]);
+
+        const both = hostWith([
+            { state: 'active', metadata: { extend: 'crm_case', sharingModel: 'private', basedOn: '4.0.0', label: 'Case' } },
+            { state: 'draft', metadata: { extend: 'crm_case', sharingModel: 'private', basedOn: '4.0.0', label: 'Case' } },
+        ]);
+        await writeObjectDefaultVisibility.call(both.host, { object: 'crm_case', packageId: PAIR, sharingModel: 'public_read', basedOn: '4.1.0' });
+        expect(both.saves.map((s) => [s.mode, s.item])).toEqual([
+            ['draft', { extend: 'crm_case', label: 'Case', sharingModel: 'public_read', basedOn: '4.1.0' }],
+            ['publish', { extend: 'crm_case', label: 'Case', sharingModel: 'public_read', basedOn: '4.1.0' }],
+        ]);
+    });
+
+    it('the same value under another version is written again; under the same version it is not', async () => {
+        const stale = hostWith([{ state: 'active', metadata: { extend: 'crm_case', sharingModel: 'private', basedOn: '4.0.0' } }]);
+        const outcome = await writeObjectDefaultVisibility.call(stale.host, { object: 'crm_case', packageId: PAIR, sharingModel: 'private', basedOn: '4.1.0' });
+        expect(outcome.published).toBe('written');
+        expect(stale.saves.map((s) => (s.item as Record<string, unknown>).basedOn)).toEqual(['4.1.0']);
+
+        const current = hostWith([{ state: 'active', metadata: { extend: 'crm_case', sharingModel: 'private', basedOn: '4.1.0' } }]);
+        const same = await writeObjectDefaultVisibility.call(current.host, { object: 'crm_case', packageId: PAIR, sharingModel: 'private', basedOn: '4.1.0' });
+        expect(same.published).toBe('unchanged');
+        expect(current.saves).toEqual([]);
+    });
+
+    it('the app\'s value takes `basedOn` off with the key, and a row left with only its target and `basedOn` is deleted', async () => {
+        const lone = hostWith([{ state: 'active', metadata: { extend: 'crm_case', sharingModel: 'private', basedOn: '4.0.0' } }]);
+        const deleted = await writeObjectDefaultVisibility.call(lone.host, { object: 'crm_case', packageId: PAIR, sharingModel: null, basedOn: '4.1.0' });
+        expect(deleted.published).toBe('deleted');
+        expect(lone.deletes).toHaveLength(1);
+
+        const withLabel = hostWith([{ state: 'active', metadata: { extend: 'crm_case', sharingModel: 'private', basedOn: '4.0.0', label: 'Case' } }]);
+        await writeObjectDefaultVisibility.call(withLabel.host, { object: 'crm_case', packageId: PAIR, sharingModel: null, basedOn: '4.1.0' });
+        expect(withLabel.saves.map((s) => s.item)).toEqual([{ extend: 'crm_case', label: 'Case' }]);
+        expect(withLabel.deletes).toEqual([]);
+    });
+
+    it('a `basedOn` left with no value is taken off by the app\'s value', async () => {
+        const orphan = hostWith([{ state: 'active', metadata: { extend: 'crm_case', basedOn: '4.0.0', label: 'Case' } }]);
+        const outcome = await writeObjectDefaultVisibility.call(orphan.host, { object: 'crm_case', packageId: PAIR, sharingModel: null, basedOn: '4.1.0' });
+        expect(outcome.published).toBe('written');
+        expect(orphan.saves.map((s) => s.item)).toEqual([{ extend: 'crm_case', label: 'Case' }]);
+    });
+});

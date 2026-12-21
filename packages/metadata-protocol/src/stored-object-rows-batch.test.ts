@@ -253,8 +253,12 @@ describe('storedObjectRowsBatch — stored page rows beside the object rows (#41
 
 describe('storedKeysAwaitingBatchPass — the keys only the stored pass can place (#42392)', () => {
   it('lists each moved key of a relationship field whose parent is another row, and nothing else', () => {
-    const titled = { ...CHILD, fields: { ...CHILD.fields, order: { ...CHILD.fields.order, relatedListTitle: 'Lines' } } };
+    const titled = {
+      ...CHILD,
+      fields: { ...CHILD.fields, order: { ...CHILD.fields.order, relatedListTitle: 'Lines', relatedListColumns: ['qty', 'name'] } },
+    };
     expect(storedKeysAwaitingBatchPass(titled)).toEqual([
+      'fields.order.relatedListColumns',
       'fields.order.inlineEdit',
       'fields.order.inlineColumns',
       'fields.order.inlineAmountField',
@@ -262,7 +266,7 @@ describe('storedKeysAwaitingBatchPass — the keys only the stored pass can plac
     ]);
   });
 
-  it('the other way: a canonical child, a non-relationship field, a self-relationship and a non-object answer nothing', () => {
+  it('the other way: a canonical child, a non-relationship field, a self-relationship, columns the pass places nowhere and a non-object answer nothing', () => {
     expect(storedKeysAwaitingBatchPass({ ...CHILD, fields: { order: { type: 'master_detail', reference: 'sb_order' } } })).toEqual([]);
     // The keys acted on nothing here: the pass deletes them as the read does.
     expect(storedKeysAwaitingBatchPass({ ...CHILD, fields: { note: { type: 'text', inlineAmountField: 'amount' } } })).toEqual([]);
@@ -273,6 +277,17 @@ describe('storedKeysAwaitingBatchPass — the keys only the stored pass can plac
       fields: { parent_task: { type: 'lookup', reference: 'sb_task', inlineAmountField: 'hours' } },
       fieldGroups: [{ key: 'subtasks', label: 'Subtasks', relatedList: 'sb_task.parent_task' }],
     })).toEqual([]);
+    // #41415: relatedListColumns the pass deletes with the parent beside it too (it places them nowhere).
+    const columnsOnly = (order: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+      storedKeysAwaitingBatchPass({ ...CHILD, ...extra, fields: { order: { type: 'master_detail', reference: 'sb_order', ...order } } });
+    // Equal to what the list derives anyway: the child's highlightFields, led by its name field.
+    expect(columnsOnly({ relatedListColumns: ['name', 'qty'] }, { highlightFields: ['name', 'qty'] })).toEqual([]);
+    // A relationship that derives no list.
+    expect(columnsOnly({ relatedList: false, relatedListColumns: ['qty'] })).toEqual([]);
+    expect(columnsOnly({ relatedListColumns: ['qty'] }, { enable: { apiEnabled: false } })).toEqual([]);
+    // CONTROL: the same columns in another order are moved, so the save waits.
+    expect(columnsOnly({ relatedListColumns: ['qty', 'name'] }, { highlightFields: ['name', 'qty'] }))
+      .toEqual(['fields.order.relatedListColumns']);
     expect(storedKeysAwaitingBatchPass(undefined)).toEqual([]);
     expect(storedKeysAwaitingBatchPass({ name: 'x', fields: [] })).toEqual([]);
   });

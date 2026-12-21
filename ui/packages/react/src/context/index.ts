@@ -36,6 +36,8 @@ export * from './InlineEditContext.js';
 export * from './DiscussionContext.js';
 export * from './DrillNavigationContext.js';
 export * from './HostNavigationContext.js';
+export { AgentRunLinkContext } from './AgentRunLinkContext.js';
+export type { AgentRunLinkRenderer, FeedAgentRun } from './AgentRunLinkContext.js';
 export { useHostMapStyle, HostMapStyleProvider } from './HostMapStyleContext.js';
 export { useRecordPagePreferences, RecordPagePreferencesProvider } from './RecordPagePreferencesContext.js';
 export type { RecordPagePreference, RecordPagePreferencesStore, RelatedListPreference } from './RecordPagePreferencesContext.js';

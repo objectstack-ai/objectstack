@@ -41,6 +41,10 @@ import { permissionSetsCopy } from './permissionSetsCopy.js';
 
 const held = vi.hoisted(() => ({ canWrite: true, locale: 'zh-CN' }));
 
+// objectstack#41804 — the upgrade notices read is its own door; this suite does not serve it.
+vi.mock('../upgradeNotices/useUpgradeFindings.js', () => ({
+  useUpgradeFindings: () => ({ read: { state: 'off' }, refresh: async () => undefined }),
+}));
 vi.mock('../../../hooks/useCanAuthorMetadata.js', () => ({ useCanAuthorMetadata: () => held.canWrite }));
 vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

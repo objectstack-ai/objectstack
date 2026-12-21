@@ -1140,6 +1140,34 @@ export function activityActorLine(
 }
 
 /**
+ * The run part of an AI employee's actor line, as its own facts
+ * (objectstack#41776): the agent's machine name and the run id the row names,
+ * the actor line without the run, and the run part alone. `null` when no
+ * agent run made the write. The two texts are the halves
+ * {@link activityActorLine} joins, by the same templates.
+ */
+export function activityAgentRun(
+  row: SysActivityRow,
+  systemActorLabel: string,
+  impersonatedActorTemplate?: string,
+  unknownUserLabel = 'Unknown',
+  agentActorTemplates?: AgentActorTemplates,
+): NonNullable<FeedItem['agentRun']> | null {
+  const agent = activityAgentPerformer(row);
+  if (!agent?.runId) return null;
+  const actor = activityActorName(row) ?? systemActorLabel;
+  const admin = activityImpersonatorName(row, unknownUserLabel);
+  const recordedAs = admin ? composeImpersonatedActor(impersonatedActorTemplate, admin, actor) : actor;
+  return {
+    agentName: agent.name,
+    runId: agent.runId,
+    actorLead: composeAgentActor(agentActorTemplates, { label: agent.label }, recordedAs),
+    runText: composeAgentRun(agentActorTemplates, agent.runId),
+  };
+}
+
+
+/**
  * The translated templates of an AI employee's actor line (objectstack#41776):
  * `actor` with `{{agent}}` and `{{user}}`, the translated
  * `detail.agentActor`; `run` with `{{run}}`, the translated
@@ -1178,7 +1206,7 @@ export const AGENT_RUN_FALLBACK = 'run {{run}}';
  * body is an app's entry, and it keeps its plain actor line: an app cannot
  * have the feed credit its entry to an AI employee.
  */
-export function activityAgentPerformer(row: SysActivityRow): { label: string; runId?: string } | null {
+export function activityAgentPerformer(row: SysActivityRow): { name: string; label: string; runId?: string } | null {
   if (typeof row?.origin === 'string' && row.origin.trim()) return null;
   const raw = row?.metadata;
   if (typeof raw !== 'string') return null;
@@ -1195,7 +1223,7 @@ export function activityAgentPerformer(row: SysActivityRow): { label: string; ru
   if (!agent) return null;
   const runId = text(meta.agent_run_id);
   if (!runId && !text(meta.conversation_id) && !text(meta.confirmation_id)) return null;
-  return { label: text(meta.performed_by_name) ?? agent, ...(runId ? { runId } : {}) };
+  return { name: agent, label: text(meta.performed_by_name) ?? agent, ...(runId ? { runId } : {}) };
 }
 
 /**
@@ -1211,8 +1239,13 @@ export function composeAgentActor(
   const actor = templates?.actor && templates.actor.includes('{{agent}}') ? templates.actor : AGENT_ACTOR_FALLBACK;
   const line = actor.split('{{agent}}').join(agent.label).split('{{user}}').join(user);
   if (!agent.runId) return line;
+  return `${line} · ${composeAgentRun(templates, agent.runId)}`;
+}
+
+/** The run part of the line: `templates.run` (else {@link AGENT_RUN_FALLBACK}) with `{{run}}` filled in. */
+export function composeAgentRun(templates: AgentActorTemplates | undefined, runId: string): string {
   const run = templates?.run && templates.run.includes('{{run}}') ? templates.run : AGENT_RUN_FALLBACK;
-  return `${line} · ${run.split('{{run}}').join(agent.runId)}`;
+  return run.split('{{run}}').join(runId);
 }
 
 /**
@@ -1314,6 +1347,7 @@ export function activityRowToFeedItem(
   const changedFields = activityChangedFields(row);
   const fieldChanges = activityFieldChangesOf(row);
   const recordFacts = activityRecordFacts(row);
+  const agentRun = activityAgentRun(row, systemActorLabel, impersonatedActorTemplate, unknownUserLabel, agentActorTemplates);
   const item: FeedItem & ActivityRecordFacts = {
     id: row.id as string | number,
     type: feedType,
@@ -1323,6 +1357,9 @@ export function activityRowToFeedItem(
     // beside the user it is recorded as: 「Dev Admin 代王工操作」.
     // An AI employee's write names the agent and the run (objectstack#41776).
     actor: activityActorLine(row, systemActorLabel, impersonatedActorTemplate, unknownUserLabel, agentActorTemplates),
+    // The run as its own facts, so the timeline can draw it apart from the
+    // actor and link it where the reader may open the run.
+    ...(agentRun ? { agentRun } : {}),
     actorAvatarUrl: row.actor_avatar_url ?? undefined,
     body: row.summary ?? '',
     createdAt: activityTimestamp(row),

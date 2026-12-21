@@ -2019,8 +2019,8 @@ export const RelatedList: React.FC<RelatedListProps> = ({
 
   /**
    * The compact card's chip (objectstack#27055, Target 4): ONE status or date
-   * field per row. Among the list's authored columns (the relationship's
-   * `relatedListColumns`) when it has any — the status field when it is one
+   * field per row. Among the list's authored columns (the parent's
+   * `relatedLists` entry `columns`) when it has any — the status field when it is one
    * of them, else the first date column; otherwise the object's status field,
    * else its first date field.
    */
@@ -4094,7 +4094,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   /**
    * objectstack#38895 — the fields the enlarged grid's phone card reads
    * (`cardFields`): the list this relationship declares, as this list draws
-   * it — its `relatedListColumns`, else the child's `highlightFields`
+   * it — its `relatedLists` entry `columns`, else the child's `highlightFields`
    * (ADR-0035 §3/§4) — through the same gates as the columns, so never the
    * key back to the page's own record. Without either declaration the card
    * keeps the grid's shown columns, which are this list's columns already.

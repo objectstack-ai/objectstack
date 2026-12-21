@@ -26,11 +26,11 @@
  *     its tab too unless a declared `relatedLists` leaves it out — whatever
  *     the FK's type; every other list is a tab. The FK's former
  *     `relatedList: 'primary'` / `true` are retired from the spec.
- *   - `relatedListColumns` on the FK field overrides the derived columns
- *     (the child object's own list columns when omitted — resolved by the
- *     renderer). A list's TITLE is the parent's: its `relatedLists` entry
- *     `label` (below), else the child object's plural label. The FK's
- *     `relatedListTitle` retired in 19.1 (objectstack#41414) and is not read.
+ *   - A list's TITLE and COLUMNS are the parent's: its `relatedLists` entry
+ *     `label` / `columns` (below), else the child object's plural label and
+ *     its own list columns (resolved by the renderer). The FK's
+ *     `relatedListTitle` (objectstack#41414) and `relatedListColumns`
+ *     (objectstack#41415) retired in 19.1 and are not read.
  *   - `relatedListFilter` on the FK field is the list's own declared SCOPE
  *     (objectui#4664; the spec key landed upstream as objectstack#8704 / PR
  *     objectstack-ai/objectstack#8955 and ships from `@objectstack/spec` 17.1.0). It is carried through
@@ -129,9 +129,8 @@
  *     it beside the link. A child named like a built-in tab or an activity
  *     stream part (`isPointerRelatedListChild`) gives none.
  *   - An entry's own TITLE and COLUMNS (objectstack#35899): the object form
- *     `{ list, label, columns }` titles the list, and its columns win over the
- *     FK's `relatedListColumns`, for every list that entry names first, wherever
- *     the list is drawn (its tab, or the body table a field group places).
+ *     `{ list, label, columns }` titles the list and sets its columns, for
+ *     every list that entry names first, wherever the list is drawn (its tab, or the body table a field group places).
  *   - A BODY TABLE's own COLUMNS (objectstack#41414): the placing field
  *     group's `tableColumns` ride the list as `tableColumns`, which the
  *     record page draws on the table the group places in place of `columns`;
@@ -175,14 +174,14 @@ export interface DerivedRelatedList {
   referenceField: string;
   /** Title override from the parent's `relatedLists` entry `label` (else derive from the object label). */
   title?: string;
-  /** Explicit columns override from `relatedListColumns` (else auto-derived by the renderer). */
+  /** Explicit columns from the parent's `relatedLists` entry `columns` (else auto-derived by the renderer). */
   columns?: any[];
   /**
    * objectstack#41414 — a BODY TABLE's own columns: the placing field group's
    * `tableColumns` (child field names; ruling 7732150933 Q4, naming record
    * 7833254308). They replace `columns` on the table the group places, and
-   * only there: the list's tab keeps `columns` (the `relatedLists` entry's,
-   * else the FK's `relatedListColumns`). Absent when the group declares none.
+   * only there: the list's tab keeps `columns` (the `relatedLists` entry's).
+   * Absent when the group declares none.
    */
   tableColumns?: string[];
   /**
@@ -743,15 +742,11 @@ export function deriveRelatedLists(
         _listLabel: childListLabel,
         _otherPackage: otherPackage,
         ...(otherPackage && options?.includeHidden ? { fromPackage: packageOf(child) } : {}),
-        ...(Array.isArray(fieldDef.relatedListColumns) && fieldDef.relatedListColumns.length > 0
-          ? { columns: fieldDef.relatedListColumns }
-          : {}),
         ...(tableColumns ? { tableColumns } : {}),
-        // `relatedListFilter` (objectui#4664). The same declared-vs-absent
-        // discrimination its two siblings above do — a plain non-empty object
-        // is a declaration, anything else is silence. This is NOT a tolerant
-        // reader: no alias is accepted, no shape is coerced, and nothing is
-        // defaulted. An empty object is a boolean identity by the spec's own
+        // `relatedListFilter` (objectui#4664). A declared-vs-absent
+        // discrimination: a plain non-empty object is a declaration,
+        // anything else is silence. This is NOT a tolerant reader: no alias
+        // is accepted, no shape is coerced, and nothing is defaulted. An empty object is a boolean identity by the spec's own
         // rule for empty combinators, so forwarding it would put a key on the
         // node that means exactly what saying nothing means.
         ...(isDeclaredFilter(fieldDef.relatedListFilter)
@@ -768,7 +763,7 @@ export function deriveRelatedLists(
   // derived (the authoring surface keeps it, flagged). A body table is the
   // field groups' to place, so it stays, after the listed ones.
   // objectstack#35899 — the naming entry's own `label` titles the list, and
-  // its `columns` win over the FK's `relatedListColumns`.
+  // its `columns` set the list's columns.
   // ADR-0146 D10 — what the paired `.custom` package's tab list says beside
   // the served `relatedLists`: the lists it hides, and whether a list no
   // entry names still shows. `undefined` (no such arrangement) changes nothing.
