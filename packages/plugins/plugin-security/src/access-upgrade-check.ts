@@ -49,6 +49,14 @@
  * them before the upgrade; the door's half, and its acknowledgement of the
  * fail-open classes, land with the door.
  *
+ * ## Never: a set above the AI ceiling
+ *
+ * The boot report's item 7 (a package-shipped set above the agent ceiling an
+ * AI service account holds) is left unread here too, in both runs, for good:
+ * the maintainer's ruling (7880044818, option B) is that such an upgrade is
+ * neither refused nor held for confirmation, and this check's findings are
+ * what the door refuses on. The boot report and its notice carry it.
+ *
  * ## What it does not do
  *
  * It writes nothing and refuses nothing: the door decides. A read that did not
@@ -203,15 +211,16 @@ const key = (value: unknown): string => JSON.stringify(value);
  * as no adjustment finding; the delta never carries them either way (see "Not
  * yet: the access adjustments" above).
  */
-type AccessUpgradeDeltaInput = Omit<AccessUpgradeReport, 'adjustments'> & {
+type AccessUpgradeDeltaInput = Omit<AccessUpgradeReport, 'adjustments' | 'agentCeilingClamps'> & {
   adjustments?: AccessUpgradeReport['adjustments'];
+  agentCeilingClamps?: AccessUpgradeReport['agentCeilingClamps'];
 };
 
 /**
  * What `after` finds that `before` does not. A finding that only GREW — a new
  * re-enablement candidate, a new missing name in an item that already had
  * one, a new uncovered field — is kept with its new parts only. The answer
- * always carries `adjustments`, empty.
+ * always carries `adjustments` and `agentCeilingClamps`, empty.
  */
 export function accessUpgradeDelta(before: AccessUpgradeDeltaInput, after: AccessUpgradeDeltaInput): AccessUpgradeReport {
   const orphans = new Set(before.orphans.map(key));
@@ -226,6 +235,7 @@ export function accessUpgradeDelta(before: AccessUpgradeDeltaInput, after: Acces
     brokenReferences: [],
     uncoveredDenies: [],
     adjustments: [],
+    agentCeilingClamps: [],
     absent: after.absent,
   };
   for (const r of after.reEnablements) {
@@ -279,13 +289,16 @@ export function createAccessUpgradeCheck(sources: AccessUpgradeCheckSources): Ac
         return { outcome: 'stopped', stop: 'catalog-unreadable', reading: 'the security catalog', error: (e as Error)?.message };
       }
       const sharingRules = sources.sharingRules();
-      const before = await collectAccessUpgradeFindings(engine, { catalog, sharingRules, accessAdjustments: false });
+      const before = await collectAccessUpgradeFindings(engine, {
+        catalog, sharingRules, accessAdjustments: false, agentCeiling: false,
+      });
       if (before.stopped) return stoppedBy(before);
       const previous = request.previousManifest ?? registeredManifest(engine, request.packageId);
       const after = await collectAccessUpgradeFindings(projectEngine(engine, request.manifest, previous), {
         catalog: projectCatalog(catalog, request.manifest, request.packageId),
         sharingRules: sharingRules ? projectSharingRules(sharingRules, request.manifest, request.packageId) : undefined,
         accessAdjustments: false,
+        agentCeiling: false,
       });
       if (after.stopped) return stoppedBy(after);
       const delta = accessUpgradeDelta(before, after);

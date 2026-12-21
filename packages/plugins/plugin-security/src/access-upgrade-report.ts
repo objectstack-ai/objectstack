@@ -50,6 +50,14 @@
  *    rule the upgrade plan read before the upgrade (`classifyAccessAdjustments`,
  *    `@objectstack/core`). The plan's information class (a set the app added
  *    to an adjusted position) needs the previous version, which a boot lacks.
+ * 7. **Package-shipped sets above the AI ceiling an AI account holds**
+ *    (ADR-0151 D3; the maintainer's ruling 7880044818, option B) — a set a
+ *    package ships, as the catalog serves it, that carries what the agent
+ *    ceiling clears (`agentCeilingBreaches`), held by an AI service account
+ *    directly or through a position (`agentHoldersOfPermissionSet`). The
+ *    upgrade is never refused for it and the clamp at evaluation stays the
+ *    guarantee; the finding names the accounts, the clamped items and the
+ *    remedy (`readScope: 'org'` on the object).
  *
  * ## Two limits, both forced (ADR-0126 §9)
  *
@@ -127,6 +135,8 @@ import {
 } from '@objectstack/core';
 import { isTenantAuthored } from '@objectstack/metadata-core';
 import { objectPermissionGrants, type EffectiveObjectPermission } from '@objectstack/spec/security';
+import { agentCeilingBreaches } from './agent-ceiling-clamp.js';
+import { agentHoldersOfPermissionSet, type AgentHolderOfSet } from './agent-held-permission-set-edit-gate.js';
 import {
   deliverUpgradeReport,
   type UpgradeReportDelivery,
@@ -182,6 +192,19 @@ export interface AccessUpgradeReportDeps {
   sharingRules?: DeclaredSharingRuleReader;
   /** `false`: leave the access adjustments (item 6) unread. The marketplace door's pre-write check does, until its door describes them. */
   accessAdjustments?: boolean;
+  /** `false`: leave item 7 unread. The marketplace door's pre-write check does: the ruling refuses no upgrade for it. */
+  agentCeiling?: boolean;
+}
+
+/** Item 7: a package-shipped set above the agent ceiling that AI service accounts hold. */
+export interface AgentCeilingClamp {
+  set: string;
+  packageId: string;
+  /** What the ceiling clears for the accounts, as `agentCeilingBreaches` phrases it. */
+  items: string[];
+  accounts: AgentHolderOfSet[];
+  /** What keeps the read intent: the object's `readScope` at `'org'`, which the clamp never clears. */
+  remedy: { readScope: 'org' };
 }
 
 /** A ledger row whose name the registry does not resolve. */
@@ -268,6 +291,8 @@ export interface AccessUpgradeReport {
   uncoveredDenies: UncoveredFieldDeny[];
   /** The access adjustments, classified, the fail-open classes first (item 6). */
   adjustments: AccessAdjustmentFinding[];
+  /** Package-shipped sets above the agent ceiling that AI service accounts hold (item 7). */
+  agentCeilingClamps: AgentCeilingClamp[];
   /** What this composition does not provide; the parts that need it were not judged. */
   absent: string[];
   stopped?: AccessUpgradeReportStop;
@@ -388,7 +413,8 @@ export async function collectAccessUpgradeFindings(
   deps: AccessUpgradeReportDeps,
 ): Promise<AccessUpgradeReport> {
   const report: AccessUpgradeReport = {
-    orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], adjustments: [], absent: [],
+    orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], adjustments: [],
+    agentCeilingClamps: [], absent: [],
   };
   const has = (object: string): boolean => {
     const present = !!engine?.getObject?.(object);
@@ -577,10 +603,18 @@ export async function collectAccessUpgradeFindings(
 
     // ── 6. Access adjustments, against the app as this boot installed it.
     if (deps.accessAdjustments !== false) report.adjustments = readBootAdjustments(engine, report);
+
+    // ── 7. Package-shipped sets above the agent ceiling an AI service account holds.
+    // Only a set above the ceiling needs its holders read, so only then is an absent `sys_user` named.
+    const aboveCeiling = managedSets.filter((set) => agentCeilingBreaches(set.definition).length > 0);
+    if (deps.agentCeiling !== false && aboveCeiling.length > 0 && has(AGENT_HOLDER_OBJECT)) {
+      report.agentCeilingClamps = await readAgentCeilingClamps(engine, deps.catalog, aboveCeiling);
+    }
   } catch (e) {
     if (!(e instanceof ReportStop)) throw e;
     return {
-      orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], adjustments: [], absent: report.absent,
+      orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], adjustments: [],
+      agentCeilingClamps: [], absent: report.absent,
       stopped: e.stop, stoppedReading: e.reading, stoppedError: errorText(e.reason),
     };
   }
@@ -616,10 +650,51 @@ function readBootAdjustments(engine: AccessUpgradeReportEngine, report: AccessUp
   }
 }
 
+/** The table the AI service accounts are read from (`isAgentAccountRow`); absent ⇒ item 7 is not judged. */
+const AGENT_HOLDER_OBJECT = 'sys_user';
+
+/**
+ * Item 7: each package-shipped set the ceiling would clamp, with the AI
+ * service accounts holding it as `agentHoldersOfPermissionSet` reads them.
+ * A holder read that did not complete stops the report: an unread holder is
+ * never "no AI account holds it".
+ */
+async function readAgentCeilingClamps(
+  engine: AccessUpgradeReportEngine,
+  catalog: SecurityCatalogReader,
+  managedSets: readonly SecurityCatalogEntry[],
+): Promise<AgentCeilingClamp[]> {
+  const holderEngine = {
+    find: async (object: string, query: Record<string, unknown>) => {
+      const rows = await engine.find(object, query);
+      return Array.isArray(rows) ? rows : [];
+    },
+    getSchema: (object: string) => engine.getObject(object),
+    registry: engine.registry,
+  };
+  const out: AgentCeilingClamp[] = [];
+  for (const set of managedSets) {
+    const items = agentCeilingBreaches(set.definition);
+    if (items.length === 0 || set.packageId === undefined) continue;
+    const reading = `the AI service accounts holding permission set '${set.name}'`;
+    let read;
+    try {
+      read = await agentHoldersOfPermissionSet(holderEngine, catalog, set.name, set.packageId);
+    } catch (e) {
+      throw new ReportStop('scan-unreadable', reading, e);
+    }
+    if (read.degraded !== undefined) throw new ReportStop('scan-unreadable', reading, new Error(read.degraded));
+    if (read.holders.length === 0) continue;
+    out.push({ set: set.name, packageId: set.packageId, items, accounts: read.holders, remedy: { readScope: 'org' } });
+  }
+  return out.sort((a, b) => (a.set < b.set ? -1 : a.set > b.set ? 1 : a.packageId < b.packageId ? -1 : 1));
+}
+
 /** Does the report carry anything an administrator must hear? */
 export function hasAccessUpgradeFindings(report: AccessUpgradeReport): boolean {
   return report.orphans.length + report.reEnablements.length + report.collisions.length
-    + report.brokenReferences.length + report.uncoveredDenies.length + report.adjustments.length > 0;
+    + report.brokenReferences.length + report.uncoveredDenies.length + report.adjustments.length
+    + report.agentCeilingClamps.length > 0;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -664,6 +739,7 @@ export function accessUpgradeSummary(report: AccessUpgradeReport): Record<string
     brokenReferences: report.brokenReferences,
     uncoveredDenies: report.uncoveredDenies,
     adjustments: report.adjustments,
+    agentCeilingClamps: report.agentCeilingClamps,
   };
 }
 
@@ -732,6 +808,17 @@ function logReport(report: AccessUpgradeReport, logger?: AccessUpgradeReportLogg
       { count: report.uncoveredDenies.length, uncoveredDenies: listed(report.uncoveredDenies) },
     );
   }
+  if (report.agentCeilingClamps.length > 0) {
+    logError(
+      logger,
+      `[security] ${report.agentCeilingClamps.length} package-shipped permission set(s) carry what an AI service ` +
+        'account never receives (View All, Modify All, View All Fields, the destructive class, a system permission ' +
+        'or an admin scope) while AI service accounts hold them, so those accounts get less than the set says. ' +
+        'The upgrade was not refused and the ceiling is held when the accounts are evaluated. Fix: to let an account ' +
+        "read every record of an object, set that object's readScope to 'org' for the set in Setup and leave View All off.",
+      { count: report.agentCeilingClamps.length, agentCeilingClamps: listed(report.agentCeilingClamps) },
+    );
+  }
   const failOpen = report.adjustments.filter((f) => f.requiresAcknowledgement || f.class === 'unreadable');
   if (failOpen.length > 0) {
     logError(
@@ -789,6 +876,7 @@ export async function reportAccessUpgrade(
     collisions: report.collisions.length,
     brokenReferences: report.brokenReferences.length,
     uncoveredDenies: report.uncoveredDenies.length,
+    agentCeilingClamps: report.agentCeilingClamps.length,
   };
   // The notice lists each finding itself, in the reader's language, and
   // names the Setup page that holds them all; never the server log.
@@ -944,6 +1032,14 @@ function accessNoticeItems(report: AccessUpgradeReport): AccessNoticeItem[] {
         managedSet: u.managedSet, fields: joined(fields),
       });
     }
+  }
+  for (const c of report.agentCeilingClamps) {
+    add('securityAccessUpgradeItemAgentCeilingClamp', {
+      name: c.set,
+      package: c.packageId,
+      accounts: joined(c.accounts.map((a) => (a.displayName !== undefined ? `${a.displayName} (${a.id})` : a.id))),
+      items: joined(c.items),
+    });
   }
   items.push(...adjustments.filter((item) => !item.needsAction));
   return items;

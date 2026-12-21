@@ -21,7 +21,7 @@ import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protoco
 import {
   SysMetadataObject, SysMetadataHistoryObject, SysMetadataCommitObject, SysMetadataAuditObject,
 } from '@objectstack/metadata-core';
-import { SysOrganization } from '@objectstack/platform-objects/identity';
+import { SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import { SysMetadataActivation } from '@objectstack/platform-objects/system';
 
 import { SecurityPlugin } from './security-plugin.js';
@@ -40,14 +40,18 @@ const VENDOR = 'com.acme.u2';
 interface Names { set: string; position: string; rule: string; capability: string | null }
 const V1: Names = { set: 'u2_sales_rep', position: 'u2_lead', rule: 'u2_share_open', capability: 'u2.export' };
 
-function vendorBody(version: string, names: Names, extra: { fields?: Record<string, unknown>; setFields?: Record<string, unknown> } = {}) {
+function vendorBody(
+  version: string,
+  names: Names,
+  extra: { fields?: Record<string, unknown>; setFields?: Record<string, unknown>; viewAll?: boolean } = {},
+) {
   return {
     id: VENDOR, name: 'U2 vendor', version, type: 'app',
     objects: [{ name: 'u2_deal', label: 'Deal', fields: extra.fields ?? { amount: { type: 'number' }, stage: { type: 'text' } } }],
     capabilities: names.capability ? [{ name: names.capability, label: 'Export' }] : [],
     permissions: [{
       name: names.set, label: 'Sales rep',
-      objects: { u2_deal: { allowRead: true, allowEdit: true } },
+      objects: { u2_deal: { allowRead: true, allowEdit: true, ...(extra.viewAll ? { viewAllRecords: true } : {}) } },
       ...(extra.setFields ? { fields: extra.setFields } : {}),
       ...(names.capability ? { systemPermissions: [names.capability] } : {}),
     }],
@@ -68,6 +72,8 @@ interface Seed {
   ledger?: Array<{ type: string; name: string; packageId?: string; active: boolean }>;
   customerSets?: Array<Record<string, unknown>>;
   failLedger?: boolean;
+  /** [#42306] An AI service account holding the vendor's set directly, assigned before this boot. */
+  aiHolder?: boolean;
 }
 
 async function boot(seed: Seed = {}, start = true) {
@@ -81,7 +87,7 @@ async function boot(seed: Seed = {}, start = true) {
     id: 'com.objectstack.qa.access-upgrade-check', name: 'Access upgrade check', version: '1.0.0',
     type: 'plugin', scope: 'system',
     objects: [
-      SysOrganization, SysUserPermissionSet, SysMetadataActivation,
+      SysOrganization, SysUser, SysUserPermissionSet, SysMetadataActivation,
       SysMetadataObject, SysMetadataHistoryObject, SysMetadataCommitObject, SysMetadataAuditObject,
     ],
   } as any);
@@ -117,6 +123,12 @@ async function boot(seed: Seed = {}, start = true) {
       return services[name];
     },
   };
+  if (seed.aiHolder) {
+    await engine.insert('sys_user', { id: 'usr_u2_bot', name: 'Bot', email: 'bot@u2.example', principal_kind: 'agent' }, { context: SYS } as any);
+    await engine.insert('sys_user_permission_set', {
+      id: 'g_u2_bot', user_id: 'usr_u2_bot', permission_set: V1.set, organization_id: 'org_u2',
+    }, { context: SYS } as any);
+  }
   const plugin = new SecurityPlugin({ fallbackPermissionSet: 'member_default' });
   await plugin.init(ctx);
   if (start) await plugin.start(ctx);
@@ -190,6 +202,15 @@ describe('[ADR-0126 §6 wall 3] security.accessUpgradeCheck, as SecurityPlugin r
     });
   }
 
+  // [#42306] The maintainer's ruling 7880044818, option B: an upgrade bringing a
+  // set an AI account holds over the AI ceiling is neither refused nor held for
+  // confirmation, so this check — what the door refuses on — never carries it.
+  it('[#42306] an upgrade that brings a set an AI account holds over the AI ceiling is clean here: the boot report carries it', async () => {
+    const check = await boot({ aiHolder: true });
+    const result = await ask(check, V1, { viewAll: true });
+    expect(result).toEqual({ outcome: 'clean' });
+  });
+
   it('capability CONTROL: the upgrade that keeps the capability is clean', async () => {
     const check = await boot({
       customerSets: [{ name: 'cust_exporter', label: 'Exporter', _provenance: 'org', objects: {}, systemPermissions: [V1.capability] }],
@@ -255,7 +276,7 @@ describe('[ADR-0126 §6 wall 3] security.accessUpgradeCheck, as SecurityPlugin r
 
 describe('accessUpgradeDelta', () => {
   const empty = (): AccessUpgradeReport => ({
-    orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], adjustments: [], absent: [],
+    orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], adjustments: [], agentCeilingClamps: [], absent: [],
   });
 
   it('keeps only what grew: a new candidate, a new missing name, a new uncovered field', () => {
