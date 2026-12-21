@@ -104,6 +104,8 @@ describe('[ADR-0168 D2] the access adjustment findings door', () => {
         expect(data.findings[3]).toEqual({
             class: 'vendor_added_set', type: 'position_extension', name: POSITION, package: CRM, set: 'crm_quote_user',
             requiresAcknowledgement: false,
+            // The position row's own (#41804): kept, the row and its S32 line leave the notices page together.
+            basedOn: '4.0.0',
         });
         expect(data.planOnlyVendorAddedSets).toBeUndefined();
         expect(asked).toEqual([CRM]);
@@ -144,6 +146,49 @@ describe('[ADR-0168 D2] the access adjustment findings door', () => {
         expect(data.apps).toEqual([{ package: CRM, customizationPackage: CRM_PAIR, version: '4.1.0' }]);
         // An upgrade never rewrites an adjustment.
         expect(await rig.rows()).toEqual(rowsBefore);
+    }, 120_000);
+
+    it('[#41804] each finding carries its row\'s basedOn; 「保持」 through the doors re-stamps it and changes no cell', async () => {
+        const rig = await boot();
+        const first = (await rig.read()).response?.body?.data;
+        expect(first.findings.map((f: any) => f.basedOn)).toEqual(['4.0.0', '4.0.0', '4.0.0']);
+
+        // CRM 4.0.1 ships the same access: the rows still say 4.0.0, so the notices page lists them as the upgrade's.
+        const registry: any = rig.engine.registry;
+        rig.engine.registerApp({ ...registry.getPackage(CRM).manifest, version: '4.0.1' });
+        const upgraded = (await rig.read()).response?.body?.data;
+        expect(upgraded.apps).toEqual([{ package: CRM, customizationPackage: CRM_PAIR, version: '4.0.1' }]);
+        expect(upgraded.findings.map((f: any) => f.basedOn)).toEqual(['4.0.0', '4.0.0', '4.0.0']);
+
+        // The set: the acknowledge form with content that is not the set in force is refused, nothing written.
+        const rowsBefore = await rig.rows();
+        const other = salesUserAsShipped();
+        const refused = await rig.put(SALES_USER, { permissionSet: other, acknowledge: true }, ADMIN(), { package: CRM });
+        expect(refused.response?.status, JSON.stringify(refused.response?.body)).toBe(400);
+        expect(refused.response?.body?.error?.details?.fields?.[0]?.field).toBe('acknowledge');
+        expect(await rig.rows()).toEqual(rowsBefore);
+        // With the set as it is in force, the row is written again under 4.0.1, cells unchanged.
+        const inForce = salesUserAsShipped();
+        inForce.objects.crm_account!.allowExport = false;
+        const kept = await rig.put(SALES_USER, { permissionSet: inForce, acknowledge: true }, ADMIN(), { package: CRM });
+        expect(kept.response?.status, JSON.stringify(kept.response?.body)).toBe(200);
+        expect(kept.response?.body?.data).toMatchObject({ outcome: 'saved', widened: [] });
+        expect(kept.response?.body?.data?.extension).toMatchObject({ basedOn: '4.0.1', objects: { crm_account: { allowExport: false } } });
+        // Kept twice: nothing to write.
+        expect((await rig.put(SALES_USER, { permissionSet: inForce, acknowledge: true }, ADMIN(), { package: CRM })).response?.body?.data?.outcome).toBe('unchanged');
+
+        // The position: an ordinary save of the same lists re-stamps the row; a second one changes nothing.
+        const save = () => rig.dispatcher.handleSecurity(
+            `/positions/${POSITION}/adjustment`, 'PUT', { addSets: [MEMBER_SET], removeSets: [SALES_USER] }, {}, ADMIN(),
+        );
+        const position = await save();
+        expect(position.response?.status, JSON.stringify(position.response?.body)).toBe(200);
+        expect(position.response?.body?.data).toMatchObject({ outcome: 'saved', extension: { basedOn: '4.0.1' } });
+        expect((await save()).response?.body?.data?.outcome).toBe('unchanged');
+
+        const after = (await rig.read()).response?.body?.data;
+        expect(brief(after.findings)).toEqual(brief(first.findings));
+        expect(after.findings.map((f: any) => f.basedOn)).toEqual(['4.0.1', '4.0.1', '4.0.1']);
     }, 120_000);
 
     it('refuses a caller without manage_metadata, a query parameter, another method and a deeper path', async () => {

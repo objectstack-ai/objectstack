@@ -33,6 +33,11 @@ computed.
    while an AI service account holds it (ADR-0151 D3), each breaching item
    named in `fields`. A confirmation does not lift it.
  - `?dryRun=true` answers the same without writing, a widening included.
+ - `acknowledge: true` keeps the adjustment as it is after an app upgrade
+   (ruling 7910347415): the content sent is the set as it is in force, the
+   door changes no cell and only re-stamps the row's `basedOn` with the
+   app's current version. Content that differs from the set in force is
+   refused `400 VALIDATION_FAILED` naming `acknowledge`, nothing written.
 
 Every save leaves a version in the row's history, with the caller and the
 `note`.
@@ -216,6 +221,7 @@ An edited permission set, sent whole to the adjustment door
 | **permissionSet** | `{ objects?: Record<string, Record<string, any>>; fields?: Record<string, Record<string, any>>; systemPermissions?: string[]; tabPermissions?: Record<string, Enum<'hidden' \| 'default_off' \| 'visible' \| 'default_on'>> }` | ✅ | The adjustable content of a permission set as the administrator edited it, whole |
 | **confirmWidening** | `boolean` | optional | Confirms a change that gives the set's holders more than they have now; required for one |
 | **note** | `string` | optional | Why the change was made — kept with the version in the row's history |
+| **acknowledge** | `true` | optional | Keeps the adjustment after an app upgrade: `permissionSet` is the set as it is in force, no cell changes, and the row's `basedOn` is re-stamped with the app's current version |
 
 ### Nested Shape: `PermissionSetAdjustmentRequest.permissionSet`
 

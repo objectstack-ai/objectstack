@@ -7,7 +7,7 @@
  *
  *   GET /security/object-default-visibility           → every installed app's object, one entry each
  *   GET /security/object-default-visibility/:object   → that object's entry
- *   PUT /security/object-default-visibility/:object   → body `{ sharingModel, confirmWidening?, changeNote? }`
+ *   PUT /security/object-default-visibility/:object   → body `{ sharingModel, confirmWidening?, changeNote? }`, or `{ acknowledge: true, changeNote? }`
  *
  * An entry is `{ object, label, effective, appDefault, adjusted, adjustable,
  * reason?, unreadable?, package? }`: the value served, the app's value, whether
@@ -55,6 +55,16 @@
  * detail or took its owner field, the orphan the upgrade notices' 清理
  * removes), takes the value off as any restore does.
  *
+ * ## 「保持」 — `{ acknowledge: true }` (#41804, ruling 7910347415)
+ *
+ * After an app upgrade the administrator keeps the stored value as it is: the
+ * door writes the same value again with the app's current version as its
+ * `basedOn`, so the upgrade notice stops listing it. No value changes, so no
+ * widening is confirmed and no sharing rule is reconciled
+ * (`reconciledRules: null`). Refused `400 VALIDATION_FAILED`, nothing
+ * written: `acknowledge` beside `sharingModel` or `confirmWidening`, an
+ * object with no stored value, or a stored value that is none of the three.
+ *
  * ## After the write (ADR-0168 M1)
  *
  * The declared and authored sharing rules of the object are reconciled
@@ -95,7 +105,7 @@ export const OBJECT_DEFAULT_VISIBILITY_SEGMENT = 'object-default-visibility';
 const OBJECT_EXTENSION_TYPE = 'object_extension';
 
 /** The body keys the write reads — the closed set. */
-export const OBJECT_DEFAULT_VISIBILITY_BODY_KEYS: readonly string[] = Object.freeze(['sharingModel', 'confirmWidening', 'changeNote']);
+export const OBJECT_DEFAULT_VISIBILITY_BODY_KEYS: readonly string[] = Object.freeze(['sharingModel', 'confirmWidening', 'changeNote', 'acknowledge']);
 
 /** The query parameters the door reads: none. */
 const QUERY_PARAMS: readonly string[] = Object.freeze([]);
@@ -196,14 +206,14 @@ export function objectDefaultVisibilityEntry(registry: VisibilityRegistry, objec
 }
 
 /** The body's shape, as the refusals of a malformed one say it. */
-const BODY_SHAPE = '{ sharingModel, confirmWidening?, changeNote? }';
+const BODY_SHAPE = '{ sharingModel, confirmWidening?, changeNote? } or { acknowledge: true, changeNote? }';
 
 /**
  * The request's write body: the value to store (`null` restores the app's),
  * the widening confirmation and the change note (trimmed; `undefined` when
  * absent or blank).
  */
-function readWriteBody(body: unknown): { sharingModel: CustomSharingModel | null; confirmWidening: boolean; changeNote: string | undefined } {
+function readWriteBody(body: unknown): { sharingModel: CustomSharingModel | null; confirmWidening: boolean; changeNote: string | undefined; acknowledge: boolean } {
     if (!isRecord(body)) {
         throw validationFailure(`The body is ${BODY_SHAPE}.`, [
             { field: '(body)', code: 'invalid_type', message: 'expected an object' },
@@ -216,7 +226,22 @@ function readWriteBody(body: unknown): { sharingModel: CustomSharingModel | null
             unknownKeys.map((k) => ({ field: k, code: 'unknown_field', message: 'not a field of this door' })),
         );
     }
-    const value = body.sharingModel;
+    if (body.acknowledge !== undefined) {
+        if (body.acknowledge !== true) {
+            throw validationFailure('`acknowledge` is `true`: it keeps the stored value as it is.', [
+                { field: 'acknowledge', code: 'invalid_value', message: 'expected true' },
+            ]);
+        }
+        const beside = ['sharingModel', 'confirmWidening'].filter((k) => body[k] !== undefined);
+        if (beside.length > 0) {
+            throw validationFailure(
+                `\`acknowledge: true\` keeps the stored value as it is, so it takes no ${beside.map((k) => `\`${k}\``).join(' or ')}: the body is ${BODY_SHAPE}.`,
+                beside.map((k) => ({ field: k, code: 'unknown_field', message: 'not taken beside acknowledge' })),
+            );
+        }
+    }
+    const acknowledge = body.acknowledge === true;
+    const value = acknowledge ? null : body.sharingModel;
     if (value !== null && !isCustomSharingModel(value)) {
         const message = `\`sharingModel\` is one of ${CUSTOM_SHARING_MODELS.map((m) => `'${m}'`).join(', ')}, or null to `
             + 'restore the app\'s default visibility. `controlled_by_parent` is not a default visibility an adjustment sets.';
@@ -239,7 +264,7 @@ function readWriteBody(body: unknown): { sharingModel: CustomSharingModel | null
         ]);
     }
     const changeNote = typeof note === 'string' && note.trim() !== '' ? note.trim() : undefined;
-    return { sharingModel: value, confirmWidening: confirm === true, changeNote };
+    return { sharingModel: value, confirmWidening: confirm === true, changeNote, acknowledge };
 }
 
 /** The protocol members the write uses. */
@@ -331,6 +356,33 @@ export async function handleObjectDefaultVisibilityRequest(
             };
         }
         if (write === undefined) return { handled: true, response: deps.success(entry) };
+
+        // ── 「保持」: the stored value written again under the app's version ──
+        if (write.acknowledge) {
+            const owner = registry.getObjectOwner?.(object);
+            const stored = entry.adjustable
+                ? pairValueOf(registry, object, pairsOf(owner?.packageId ?? '', installedManifestsOf(registry)))
+                : undefined;
+            if (stored === undefined || !isCustomSharingModel(stored.value)) {
+                throw validationFailure(
+                    `Object '${object}' has no readable stored default visibility to keep${entry.adjustable ? '' : ' (it takes none any more)'}. Nothing was saved.`,
+                    [{ field: 'acknowledge', code: 'invalid_value', message: 'nothing stored to keep' }],
+                );
+            }
+            const protocol: VisibilityProtocol | undefined = await deps.resolveServiceOrLoud(context, 'protocol');
+            if (typeof protocol?.writeObjectDefaultVisibility !== 'function') {
+                return { handled: true, response: deps.error('The metadata protocol is not available, so nothing can be saved.', 503, { code: 'SERVICE_UNAVAILABLE' }) };
+            }
+            const version = (registry.getPackage?.(owner!.packageId!)?.manifest as { version?: unknown } | undefined)?.version;
+            await protocol.writeObjectDefaultVisibility({
+                object, packageId: stored.packageId, sharingModel: stored.value,
+                ...(typeof version === 'string' && version !== '' ? { basedOn: version } : {}),
+                ...(typeof ec?.userId === 'string' ? { actor: ec.userId } : {}),
+                message: write.changeNote ?? `Default visibility of '${object}' kept as it is under the app's version ${typeof version === 'string' && version !== '' ? version : '(unknown)'}.`,
+            });
+            const after = objectDefaultVisibilityEntry(registry, object) ?? entry;
+            return { handled: true, response: deps.success({ ...after, reconciledRules: null }) };
+        }
 
         // ── the write ───────────────────────────────────────────────────────
         // [#41804] An object that takes no default visibility any more (the app

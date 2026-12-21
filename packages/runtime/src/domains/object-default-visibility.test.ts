@@ -327,6 +327,42 @@ describe('[ADR-0168 D3.1] the door sets an installed app\'s object default visib
         expect(kept.basedOn).toBeUndefined();
     }, 60_000);
 
+    it('[#41804] 「保持」: `acknowledge: true` writes the stored value again under the app\'s version, a wider one with no new confirmation', async () => {
+        const rig = await boot();
+        const fieldsOf = (res: any) => (res.response?.body?.error?.details?.fields ?? []).map((f: any) => `${f.field}:${f.code}`);
+        // Nothing stored: nothing to keep, nothing written.
+        const nothing = await rig.call('PUT', '/crm_case', { acknowledge: true });
+        expect(nothing.response?.status).toBe(400);
+        expect(fieldsOf(nothing)).toEqual(['acknowledge:invalid_value']);
+        expect(await rig.rows()).toEqual([]);
+
+        // A wider value set under 3.9.0 (the app has since moved to 4.0.0).
+        await rig.call('PUT', '/crm_case', { sharingModel: 'public_read', confirmWidening: true, changeNote: 'support reads every case' });
+        await rig.protocol.saveMetaItem({
+            type: TYPE, name: 'crm_case', packageId: PAIR, mode: 'publish',
+            item: { extend: 'crm_case', sharingModel: 'public_read', basedOn: '3.9.0' },
+        });
+        // Not beside a value or a confirmation, and only `true`.
+        for (const [body, field] of [
+            [{ acknowledge: true, sharingModel: 'public_read' }, 'sharingModel:unknown_field'],
+            [{ acknowledge: true, confirmWidening: true }, 'confirmWidening:unknown_field'],
+            [{ acknowledge: false }, 'acknowledge:invalid_value'],
+        ] as const) {
+            const refused = await rig.call('PUT', '/crm_case', body);
+            expect(refused.response?.status, JSON.stringify(body)).toBe(400);
+            expect(fieldsOf(refused)).toEqual([field]);
+        }
+        expect((await rig.rows())[0]!.body.basedOn).toBe('3.9.0');
+
+        const kept = await rig.call('PUT', '/crm_case', { acknowledge: true });
+        expect(kept.response?.status, JSON.stringify(kept.response?.body)).toBe(200);
+        expect(kept.response?.body?.data).toMatchObject({ object: 'crm_case', effective: 'public_read', adjusted: true, reconciledRules: null });
+        expect((await rig.rows())[0]!.body).toEqual({ extend: 'crm_case', sharingModel: 'public_read', basedOn: '4.0.0' });
+        expect(rig.served('crm_case')).toBe('public_read');
+        const events = (await rig.protocol.historyMetaItem({ type: TYPE, name: 'crm_case' })).events as Array<{ message?: string }>;
+        expect(events.at(-1)?.message).toBe("Default visibility of 'crm_case' kept as it is under the app's version 4.0.0.");
+    }, 60_000);
+
     it('the door is the metadata door\'s: a caller without manage_metadata is refused before anything is read', async () => {
         const rig = await boot();
         const reads = [vi.spyOn(rig.engine, 'find'), vi.spyOn(rig.engine.registry, 'getObject'), vi.spyOn(rig.protocol, 'getMetaItem')];

@@ -6,7 +6,7 @@
  * cloning it:
  *
  *   PUT /security/permission-sets/:name/adjustment[?package=][&dryRun=true]
- *       body `{ permissionSet, confirmWidening?, note? }`
+ *       body `{ permissionSet, confirmWidening?, note?, acknowledge? }`
  *       (`PermissionSetAdjustmentRequestSchema`, `@objectstack/spec/security`)
  *
  * `permissionSet` is the set's adjustable content AS EDITED, WHOLE: the four
@@ -19,6 +19,13 @@
  * app's is dropped; content equal to the app's whole set deletes the row.
  * Restoring one cell, or every cell, is this same request with that cell (or
  * every cell) at the app's value.
+ *
+ * `acknowledge: true` is 「保持我的设置」 after an app upgrade (#41804, ruling
+ * 7910347415): `permissionSet` is the set as it is in force, no cell changes,
+ * and the row is written again only to re-stamp `basedOn` with the app's
+ * current version (`unchanged` when it already holds it). Content that differs
+ * from the set in force, or a set with no readable adjustment, is refused
+ * `400 VALIDATION_FAILED` naming `acknowledge`.
  *
  * ## Refused, nothing written (ADR-0168 D3.3 rules 3–6, the ruling's floor)
  *
@@ -425,7 +432,7 @@ export async function handlePermissionSetAdjustmentWrite(
         const parsedBody = PermissionSetAdjustmentRequestSchema.safeParse(body ?? {});
         if (!parsedBody.success) {
             throw validationFailure(
-                'The body is { permissionSet: { objects?, fields?, systemPermissions?, tabPermissions? }, confirmWidening?, note? }: '
+                'The body is { permissionSet: { objects?, fields?, systemPermissions?, tabPermissions? }, confirmWidening?, note?, acknowledge? }: '
                 + 'the set\'s adjustable content as edited, whole.',
                 fieldsFromZodIssues(parsedBody.error.issues as any, body),
             );
@@ -558,9 +565,20 @@ export async function handlePermissionSetAdjustmentWrite(
             ...(typeof basedOn === 'string' && basedOn !== '' ? { basedOn } : {}),
             ...derivation.cells,
         } as PermissionExtensionParsed;
+        // [#41804, ruling 7910347415] 「保持」: the set as it is in force, kept.
+        // No cell changes; the row is written again only to re-stamp `basedOn`.
+        const keeps = request.acknowledge === true;
+        if (keeps && (row === null || stored?.status !== 'adjusted' || !sameCells(stored.extension, row))) {
+            throw validationFailure(
+                `\`acknowledge: true\` keeps the adjustment of permission set '${name}' as it is in force, so \`permissionSet\` must be `
+                + 'the set as it is in force, and the set must carry a readable adjustment. Nothing was saved.',
+                [{ field: 'acknowledge', code: 'invalid_value', message: 'the content sent is not the adjusted set in force' }],
+            );
+        }
+        const storedBasedOn = stored?.status === 'adjusted' && isRecord(stored.extension) ? stored.extension.basedOn : undefined;
         const outcome: PermissionSetAdjustmentAnswerParsed['outcome'] = row === null
             ? (stored ? 'deleted' : 'unchanged')
-            : (stored?.status === 'adjusted' && sameCells(stored.extension, row) ? 'unchanged' : 'saved');
+            : (stored?.status === 'adjusted' && sameCells(stored.extension, row) && (!keeps || storedBasedOn === row.basedOn) ? 'unchanged' : 'saved');
         const confirmationRequired = derivation.widened.length > 0 && request.confirmWidening !== true;
         const summary = describePermissionSetAdjustment({
             definition: derivation.composed,
@@ -665,7 +683,7 @@ export async function handlePermissionSetAdjustmentWrite(
         if (stored?.status !== 'unreadable' && !sameCells(live.item, stored?.status === 'adjusted' ? stored.extension : null)) {
             return changedMeanwhile(deps, name, pair);
         }
-        const note = request.note?.trim() || (outcome === 'deleted' ? `Permission set '${name}' restored to the app's own.` : `Permission set '${name}' adjusted: ${describeCells(
+        const note = request.note?.trim() || (keeps ? `Permission set '${name}' adjustment kept as it is under the app's version ${row?.basedOn ?? '(unknown)'}.` : outcome === 'deleted' ? `Permission set '${name}' restored to the app's own.` : `Permission set '${name}' adjusted: ${describeCells(
             summary.cells.filter((c) => c.source !== 'app').map((c) => ({ kind: c.kind, target: c.target, ...(c.cell ? { cell: c.cell } : {}), from: undefined, to: c.value })),
         )}.`);
         // The protocol's one write of the row: the generic item doors refuse

@@ -28,6 +28,11 @@
  *    while an AI service account holds it (ADR-0151 D3), each breaching item
  *    named in `fields`. A confirmation does not lift it.
  *  - `?dryRun=true` answers the same without writing, a widening included.
+ *  - `acknowledge: true` keeps the adjustment as it is after an app upgrade
+ *    (ruling 7910347415): the content sent is the set as it is in force, the
+ *    door changes no cell and only re-stamps the row's `basedOn` with the
+ *    app's current version. Content that differs from the set in force is
+ *    refused `400 VALIDATION_FAILED` naming `acknowledge`, nothing written.
  *
  * Every save leaves a version in the row's history, with the caller and the
  * `note`.
@@ -70,6 +75,9 @@ export const PermissionSetAdjustmentRequestSchema = lazySchema(() => z.object({
     'Confirms a change that gives the set\'s holders more than they have now; required for one',
   ),
   note: z.string().max(2000).optional().describe('Why the change was made — kept with the version in the row\'s history'),
+  acknowledge: z.literal(true).optional().describe(
+    'Keeps the adjustment after an app upgrade: `permissionSet` is the set as it is in force, no cell changes, and the row\'s `basedOn` is re-stamped with the app\'s current version',
+  ),
 }).strict().describe('An edited permission set, sent whole to the adjustment door'));
 
 export type PermissionSetAdjustmentRequest = z.input<typeof PermissionSetAdjustmentRequestSchema>;
