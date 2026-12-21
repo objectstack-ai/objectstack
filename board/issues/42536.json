@@ -2,8 +2,8 @@
   "number": 42536,
   "kind": "issue",
   "title": "pm-dispatch: L2 contract review spends far more Fable than prescribed — add nit grading examples, a delta-only read rule, and a prominent seat-model note",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "sunhaolin",
@@ -13,19 +13,24 @@
   "labels": [
     "area:fleet",
     "domain:skills",
-    "pm:queue",
     "priority:p2",
     "tooling"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-jerry-ai"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-21T06:13:39Z",
-  "updated_at": "2026-12-21T07:15:26Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-21T13:07:35Z",
+  "closed_at": "2026-12-21T13:06:27Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42536",
   "body": "project \"objectstack workflow package\" · sunhaolin · session_017xRBcUXHuxuAUCbDSp95HE\n\nFiling-gate ③ (maintainer-directed pm-rule change). Source: maintainer. haolin sun (sunhaolin), 2026-12-21 06:12:16Z, [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs81oc8CPtwtn5WkJ2AWRW62), verbatim: 「立卡改进技能。」, in reply to the coordinator's analysis of why last night's L2 contract reviews cost far more Fable than the skill prescribes, and its proposal to add grading examples to the skill.\nType: tooling · area:fleet · Grade: p2. Every seat that runs L2 pays the same over-spend; Fable quota is the fleet's scarcest resource, and an over-strict L2 holds a PR for extra rounds the maintainer then waits on.\n\n## What happened\nOn 2026-12-20/21 this account's L2 review seat reviewed the workflow/package zones' PRs. #42415 took 8 L2 rounds and #42504 took 4; across the night about 35 Fable subagent runs, each 170k–370k tokens. Three causes:\n\n1. **The seat session itself ran on Fable.** The skill says the L2 seat session runs the default model at effort `medium`, with the contract-review tier only in a fresh per-head subagent (`references/execution-duties.md:154`, `references/lanes/l2-review.md:7`). The rule is clear but sits in a long list; the seat was opened on Fable anyway, and every message in its long context was billed at Fable.\n2. **Delta rounds re-read the whole PR.** `references/contract-review.md:41-42` says only that the original reviewer \"reads delta\". A seat-local habit (\"every round: full sentence-by-sentence table, full enumeration\") was applied to every round instead of the first one only.\n3. **Grading too strict.** `contract-review.md:41` defines nit as \"无碍正确与契约\" but gives no examples. Reviewers graded wording, changeset prose and PR-body phrasing as should-fix, and each such finding forced another full round.\n\n## Done when\n1. `references/contract-review.md` grading line gains concrete examples of nit vs should-fix: wording, changeset prose, PR-body/Acceptance-notes phrasing, comment and test-title wording, and other findings that change neither correctness nor the contract are nit, so a round with only those is the final round (filing-gate four outlets apply). At least one should-fix counter-example (e.g. prose in `skills/**` or `content/docs/**` that teaches an author something false is not a nit).\n2. `contract-review.md` states explicitly that a delta round's brief carries only the diff old-head..new-head plus the still-open must-fix/should-fix findings, and the reviewer reads only those; full enumeration and whole-text sentence tables belong to the first full-L2 brief only. `record-recognisers.mjs --brief-template` (or its delta variant) reflects this if it currently prompts a full read. The existing prose/regen exception (`contract-review.md:43-44,54`: a pure-prose delta's record is the whole review; a pure regen keeps the old record with a `Regen-provenance:` line) is restated beside it as \"one line, no new review run\".\n3. A prominent one-line note at the top of `references/lanes/l2-review.md` 〈座位〉 (and a one-line pointer in `contract-review.md`'s tier section) that the L2 seat session runs the default tier at `medium` and never at `CONTRACT_REVIEW_TIER`; the Fable tier lives only in the per-head subagent (`execution-duties.md:154,164-166`). No new rule, only making the existing one hard to miss.\n\nPer the skill line ratchet, added bytes are paid by cuts in the same files. Quoted card numbers and dates stay out of the skill text (filing-gate); this card is their provenance.\n\nRe-check: `grep -n \"nit\" .claude/skills/pm-dispatch/references/contract-review.md` shows the examples; `grep -n \"delta\" …/contract-review.md` shows the delta-only brief line; `sed -n 1,12p …/lanes/l2-review.md` shows the model note.\n\n## Reader\nWhichever repo:objectstack seat picks up `domain:skills` text cards; the maintainer merges (pm-rule text is a human floor). Not being implemented now: the maintainer is winding down new work.\n\n## Dedupe\n`repo:objectstack-ai/objectstack is:issue label:domain:skills pm-dispatch contract-review` → 8 hits (open and closed), none on grading examples, delta scope or the seat model; closest #33157 (closed, routing of contract review, different mechanism). `is:issue L2 delta round only diff` → 546 hits, first page unrelated. `is:issue \"l2-review\" model medium Fable seat` → 66 hits, first page are seat posts only.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"

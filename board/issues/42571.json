@@ -1,0 +1,34 @@
+{
+  "number": 42571,
+  "kind": "issue",
+  "title": "[Decision] Setup upgrade notices: how 「保持我的设置」 marks an adjustment as kept after an app upgrade",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:spec",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-21T10:22:24Z",
+  "updated_at": "2026-12-21T13:27:29Z",
+  "closed_at": "2026-12-21T13:26:10Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 9,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42571",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① (an acceptance of #41804 the platform cannot meet today: 「保持」 hides nothing, measured by code reading at 812132f3) · Source: fleet (card thread premise reading on #41804; claim 7908933578 builds the rest and holds this scope)\nreach: by code reading at origin/main 812132f3, not measured live.\nIf-never-done: wrong-behaviour — after an app upgrade an administrator presses 「保持我的设置」 and the notice stays, or says the app changed a value it did not change.\nType: Task · area:ux · Grade: p2 — same as #41804, whose acceptance says 「保持」 makes the notice disappear.\nDedupe: `basedOn object_extension`, `保持我的设置` — no open card.\n\n## What the reading found (origin/main 812132f3)\n1. The classification (`packages/core/src/security/access-adjustment-findings.ts`) and the findings door never read `basedOn`, so re-stamping it hides nothing: every adjusted cell is listed forever, even one written under the installed version with no upgrade since (then 「应用 4.1.0 改成了…」 is false).\n2. `ObjectExtensionSchema` (`packages/spec/src/data/object.zod.ts:7439`, strict) has no `basedOn`, and the default-visibility door stamps none, so design S8 (d) has nowhere to write for an object's default visibility. Position and permission extensions do carry it.\n3. `basedOn` is per row, so keeping one cell silences the row's other cells.\n\n## Questions and the card thread's options (analysis owed)\n- **Q1, default visibility:** A — add optional `basedOn` to `ObjectExtensionSchema`, stamped by its door (spec widening, `Clause-②: yes`, at-tier L2); B — no key, those notices offer only 「采用」 and never go away. Thread leans A (ADR-0168 \"where a row records it\"; S8 (d) assumes it).\n- **Q2, granularity:** A — 「保持」 per row (the page groups a row's cells; one 「保持」 keeps them all); B — a new per-cell acknowledgement key. Thread leans A.\n- **Q3, filter:** A — the findings door adds each finding's row `basedOn` (additive field) and the page lists only findings whose `basedOn` is absent or differs from the installed version; the boot report is unchanged. B — filter inside the classification, also changing the plan and the boot report. Thread leans A.\n\nThe four-axis analysis and the recommendation are owed before this reaches the maintainer; the seat routes it through a decision thread."
+}

@@ -1,0 +1,30 @@
+{
+  "number": 42598,
+  "kind": "issue",
+  "title": "Adjustment doors: an authored position answers 409 instead of 400 not_adjustable, and a refused read says \"Saving a metadata item requires…\"",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "p3",
+    "pm:queue"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T13:39:50Z",
+  "updated_at": "2026-12-21T13:39:50Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42598",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 对本组织自建包里的岗位调用「岗位调整」接口，返回 409「包可写，请直接改」，而接口文档约定的是 400 `not_adjustable`；没有元数据管理权限的人读默认可见范围时，被拒的提示写成「保存元数据需要…」。\n- 只是返回码和提示不对，没有写入任何东西。\n- 要你做什么：无。\n\n## What happens\n\nFound in the access-management checklist run of 2026-12-21 on `main` at `5e53fe554e` (examples/app-showcase on an empty database, zh-CN, personas from the `qa-access-personas` recipe in `docs/qa/platform-checklist/areas/access-security.json`).\n\n1. `POST /api/v1/packages` creates a writable package `com.qa.accessadmin`. `PUT /api/v1/meta/position/accessadmin_env_pos?package=com.qa.accessadmin` with `{name, label, permissionSets:[\"showcase_contributor\"]}` creates a position in it. Then `PUT /api/v1/security/positions/accessadmin_env_pos/adjustment` with `{\"addSets\":[{\"name\":\"showcase_auditor\"}]}` answers **409 RESOURCE_CONFLICT**, \"Package … is writable: customize it directly\". Nothing is written. The module header of `packages/runtime/src/domains/position-adjustment.ts` documents a position authored in this environment as `400 VALIDATION_ERROR`, `reason: 'not_adjustable'`.\n2. A caller without `manage_metadata` calling `GET /api/v1/security/object-default-visibility` is refused (correct), but the message says \"Saving a metadata item requires…\", even though this is a read.\n\n## Acceptance\n\n- Case 1 answers 400 `not_adjustable` (or the module header is changed to document 409, and the Setup page handles it).\n- Case 2's message names reading the default-visibility door.\n- The existing door tests pin both."
+}

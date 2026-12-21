@@ -1,0 +1,31 @@
+{
+  "number": 42593,
+  "kind": "issue",
+  "title": "Setup position members as a delegated admin: the add dialog defaults to an anchor the server refuses, and rows outside the scope show edit controls",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T13:38:57Z",
+  "updated_at": "2026-12-21T14:14:08Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42593",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 委派管理员在岗位「成员」页添加成员时，「所属部门」默认「跟随本人」，服务器一律拒绝，报错还是英文并露出用户 id；范围外的成员行上也照样显示「修改」「调到其他岗位…」「移除」，点了才被服务器拒。\n- 委派管理员会反复碰壁、看不懂原因。\n- 要你做什么：无。\n\n## What happens\n\nFound in the access-management checklist run of 2026-12-21 on `main` at `5e53fe554e` (examples/app-showcase on an empty database, zh-CN, personas from the `qa-access-personas` recipe in `docs/qa/platform-checklist/areas/access-security.json`).\n\nSigned in as a delegated administrator D (position `showcase_field_ops_delegate`, adminScope Field Operations), on Setup → 岗位 → 贡献者 → 成员:\n\n1. **添加成员**: the 所属部门 field defaults to 跟随本人. Saving answers 403 `PERMISSION_DENIED` (\"the assignment has no business_unit_id anchor\"), and the dialog prints it raw in English, prefixed with the person's user id: 「Py6vy…：Access denied: …」.\n2. Rows that hold no anchor in D's subtree (for example the demo personas on 贡献者) still show 修改 / 调到其他岗位… / 移除. Each answers 403 (\"existing assignment is unanchored\").\n\n## Expected\n\n- For a delegate, the add dialog defaults to (or requires) a business unit inside the delegate's subtree, and never offers 跟随本人 when the server will refuse it.\n- A refusal names the person by display name, in the UI locale.\n- Rows the delegate cannot change render without those controls, as `outsideScope` positions already do.\n\n## Where\n\n`ui/packages/app-shell/src/views/setup/positions/members/` (`MembersTab.tsx`, `AddMembersDialog.tsx`, `membersModel.ts`). The server rule is in `packages/plugins/plugin-security/src/delegated-admin-gate.ts`.\n\n## Acceptance\n\n- As the Field Ops delegate, adding a member with the dialog's defaults succeeds, or the dialog requires a subtree unit before 保存 is enabled.\n- No 修改 / 移除 / 调到其他岗位… on a row the server would refuse for this caller.\n- Tests in the members folder pin both."
+}

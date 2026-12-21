@@ -2,8 +2,8 @@
   "number": 41507,
   "kind": "issue",
   "title": "Upgrade backfill: attribute pre-18.0.0 null-granter hand grants to the platform admin (marked), skipping auto/bootstrap/seed rows",
-  "state": "open",
-  "state_reason": "reopened",
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -11,18 +11,23 @@
     "type": "Bot"
   },
   "labels": [
+    "area:data",
     "finding",
     "lean-close"
   ],
   "assignees": [],
   "milestone": null,
-  "type": null,
+  "type": "Task",
   "created_at": "2026-12-15T15:11:44Z",
-  "updated_at": "2026-12-15T16:15:24Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-21T11:52:17Z",
+  "closed_at": "2026-12-21T11:52:17Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41507",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSWqTbku1V69X5CaUN\n\nSource: the #41281 ruling, simplified (7739654351), then the maintainer's follow-up on old rows: 「18 版以前管理员手工授、又没填添加人的那批授权。脚本知道它们\"不是自动授权\"，却不知道是谁授的。就默认是平台管理员授权点额」 (Steve, 2026-12-15 15:16Z).\nFiling gate: ③ 「就默认是平台管理员授权」\n\n**Rescoped (15:2xZ).** The earlier source-column plan is dropped. No new column and no ADR change of shape.\n\n## Problem\n- The #41281 exceptions list treats a null `granted_by` as a system grant: read-only, and not counted as a personal exception.\n- Before 18.0.0, an admin's hand grant could also be stored with a null granter. On old deployments those grants are therefore locked as system grants.\n\n## Proposal\nAn idempotent boot backfill in plugin-security, following the precedent of `stored-permission-set-package-backfill.ts`. For each `sys_user_permission_set` row with a null `granted_by`:\n\n1. **Leave it** if it matches the auto-org-admin reconcile rule (the org-admin set plus an owner/admin membership in that org). It is a platform grant.\n2. **Leave it** if the set is `admin_full_access`. The bootstrap platform admin's row cannot be told apart from a hand grant, and it must stay read-only so that no end date can lock the platform out.\n3. **Leave it** if the user is a demo-staff seed user (dev only).\n4. **Otherwise** set `granted_by` to the earliest-created platform admin, and prefix `reason` with a fixed marker meaning \"upgrade backfill: original granter unknown, attributed to platform admin\". The marker must be visible in the UI and in the audit log, so that nobody reads the attribution as a real act.\n\nRules for the backfill:\n- It never touches a row whose `granted_by` is already set.\n- It runs once per deployment, and re-runs are harmless.\n- It writes through the system context and records an audit row.\n\n## Tests\n- Pin each of the four arms.\n- Pin a re-run, which must make no change.\n- Pin that the bootstrap `admin_full_access` row stays null.\n\n## Notes\n- The CHANGELOG must say plainly that this is an attribution convention, not recovered history.\n- Check whether ADR-0118 D1 (the granter is a person or null) wants a one-line note that backfilled attributions exist. If it does, that note is a separate governed PR, handed off by the seat.\n\nSuggested: p2, area:build (plugin-security), size S–M. Not before PR #41487 lands.\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmSWqTbku1V69X5CaUN -->\n"

@@ -13,18 +13,18 @@
   "labels": [
     "area:ai",
     "finding",
-    "pm:blocked",
+    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-15T06:50:21Z",
-  "updated_at": "2026-12-20T03:48:38Z",
+  "updated_at": "2026-12-21T14:08:07Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 11,
+  "comments": 12,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41416",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSWqTbku1V69X5CaUN\n\nFiling gate: **③ maintainer direct order** · Source: the maintainer, 2026-12-15, this account's fleet project, verbatim: 「用fable完整的分析一下，然后开始立专题卡，p2 ，你开专区处理」 (06:34Z), under his principles 「子表放在哪里属于布局，不应该定义在字段上」 (01:56Z) and 「这种还是应该以主动声明为准」 (06:07Z).\nPart of: #41407 · Suggested-grade: priority:p2 (the maintainer's word) · Analysis: fable, seat file decisions/layout-topic-plan-2026-12-15.md (read at objectstack f4d68310, hotcrm 5b16c0f)\n\n## Problem\nThe retirement playbook (`.claude/skills/spec-property-retirement/SKILL.md`) requires a marked skill example that writes a retiring key to change before the retirement PR. These skills still teach the FK layout keys:\n- `skills/objectstack-data/rules/relationships.md:226-227, 298-299, 333`\n- `skills/objectstack-i18n/SKILL.md:78, 112-120` and `evals/bundles-locales-coverage.json:77-80`\n- `skills/objectstack-ui/evals/record-page.json:160-163`\n- `skills/objectstack-automation/references/state-machines-and-approvals.md:404`\n\n## Change\n- **Part 1**, before N3 and N4: remove or replace `relatedList: 'primary'`, `inlineTitle`, `inlineColumns` and `relatedListTitle` in those files. Teach group placement, `relatedLists[].label` and the group label.\n- **Part 2**, after N1 and N2 and before N5: teach `'*'`, `place` columns and `fieldGroups[].formColumns`; remove `relatedListColumns`.\n- Each part pays its token headroom in-file. A ceiling raise needs the maintainer (ratchet MAINTAINER-ONLY).\n\n## Done when\nNeither part leaves a marked example writing a key that is retiring in the next PR. Skill evals are green.\n\nGoverned: skills/** (Tier H, fable L2, os-zhuang). Size: M. The zone may instead file one skills follow-up per landed card, as #41404 did for #41374.\n\nBlocked-by: #41414, #41415\n\n<!-- signed: repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czza5qEUKE2dZyGwfv -->\n"

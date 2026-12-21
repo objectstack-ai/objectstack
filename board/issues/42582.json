@@ -1,0 +1,37 @@
+{
+  "number": 42582,
+  "kind": "pull_request",
+  "title": "fix(plugin-auth): the calendar feed link reads the deployment public origin, never the request Host headers",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T11:38:40Z",
+  "updated_at": "2026-12-21T12:47:34Z",
+  "closed_at": "2026-12-21T12:47:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T12:47:32Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42582",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9T5KV3WkYgf4ZFUsV1iXsiB)_\n\nFixes #42238\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:用户在日历视图里生成订阅链接时,链接地址改用部署配置的对外地址;没配置时界面照旧补上本站地址,用户无感。\n- 为什么做:属于日历订阅收尾工作,让订阅链接与邀请邮件、审批邮件、Slack 消息用同一个对外地址,不再信任请求头里可被伪造的主机名。\n- 出错会怎样:直接调用接口、又没配置对外地址的客户端拿到的是相对路径而非完整链接;可直接撤回此改动。\n- 要你做什么:无。\n\n## What changes\n\nThe calendar subscription doors (`POST /api/v1/calendar-feeds` and its reset) build the link they answer under the kernel's public origin (`publicOriginService(ctx).resolve().origin`, `@objectstack/core`), read per request, the way service-messaging's Slack channel and plugin-email's `{{baseUrl}}` read it. Before, plugin-auth handed the routes its own `baseUrl` option when not host-defaulted, and with none the routes built the origin from the request's `X-Forwarded-Host` / `Host` and `X-Forwarded-Proto`.\n\n**The header fallback is removed, not kept behind the resolver.** The resolver's contract (`packages/core/src/public-origin.ts`, step 3): \"else none. Never a guessed `http://localhost:PORT`: an address nobody configured sends the reader somewhere that is not this deployment.\" ADR-0043's URL clause as amended (#35844, #40836): \"with none of them set, links stay relative\". A header-derived origin is chosen by whoever sends the request. With no origin the answer's `url` is the path alone (equal to `path`), and the Console's `linkOf` (`ui/packages/app-shell/src/views/calendarSubscription.ts`) already completes a path with its own server origin, so the subscribe dialog shows the same absolute link it did.\n\nWhat resolves now, in the resolver's order: a configured, non-loopback `baseUrl` (registered by `registerAuthBaseUrl` in `init()`), or another registrant such as plugin-approvals' `publicBaseUrl`; else `OS_AUTH_URL`, legacy `BETTER_AUTH_URL`, `OS_BASE_URL`; else none.\n\nFiles to read first, by risk:\n1. `packages/plugins/plugin-auth/src/calendar-feed-routes.ts`: `originOf` / `feedUrl` (the header read and `firstHeader` are gone).\n2. `packages/plugins/plugin-auth/src/auth-plugin.ts`: `calendarFeedDoorDeps`, the `getPublicOrigin` line.\n3. `packages/plugins/plugin-auth/src/calendar-feed-door-member.test.ts`: the three wiring pins.\n\nTwo-minute verification: `pnpm --filter @objectstack/plugin-auth exec vitest run --maxWorkers=2 src/calendar-feed-door-member.test.ts src/calendar-feed.integration.test.ts`. Expect 2 files, 24 tests passed (6 + 18).\n\n## Tests\n\n- `calendar-feed-door-member.test.ts`: the plugin booted on a context whose registry keeps what is registered. A configured `baseUrl` `https://crm.example/` is the origin (`https://crm.example`) even with `OS_AUTH_URL` set elsewhere; a host-defaulted loopback `baseUrl` registers nothing and the origin is `OS_AUTH_URL`'s; a configured loopback `baseUrl` with nothing else: no origin.\n- `calendar-feed.integration.test.ts`: with no public origin, create and reset sent with `Host` / `X-Forwarded-Host: attacker.example` answer `url === path`, and neither body carries the header's host.\n\n<details><summary>Readings at d3b1fd147e</summary>\n\n- `pnpm turbo run build --filter='@objectstack/plugin-auth^...' --concurrency=2`: 35/35 tasks successful, `VERDICT command-exit 0`.\n- `vitest run` on `calendar-feed-door-member.test.ts`, `calendar-feed.integration.test.ts`, `calendar-feed-route-ledger.conformance.test.ts`: 3 files, 27 tests passed.\n- `pnpm --filter @objectstack/plugin-auth typecheck` (after building the package itself, which `tsconfig.examples.json` reads): exit 0, `check:test-typecheck: OK`.\n- Ablation, routes: the header fallback put back in `feedUrl` turns the integration pin red (1 failed, 17 passed); restored.\n- Ablation, wiring: the old `baseUrl`-only `getPublicOrigin` turns all three wiring pins red (3 failed, 3 passed); restored.\n- Full plugin-auth suite: NOT MEASURED locally, it did not finish inside the 9-minute foreground bound; Test Core in CI runs it.\n- Derived gate families (`dispatch-gates.mjs --commands`): 83 run, 81 exit 0. `check-plugin-teardown-shape.mjs --self-test` exit 3: its positive control is pinned to a commit the shallow clone cannot reach (prerequisite, unrelated to this diff), NOT MEASURED locally. `check:dual-build-cjs-loads` exit 3 in the loop, then exit 0 for both halves when rerun alone. `--ran` reconciliation: 83 derived, 83 run.\n- `check-nul-bytes`: OK.\n\n</details>\n\n## Acceptance notes\n\n- A configured loopback `baseUrl` (say `http://localhost:3000`, not host-defaulted) used to name the link's origin; under ruling B′ on #40836 it is no declaration of the deployment's address, so it now gives the path alone, which the Console completes. Local development sees the same link.\n- A client that calls these doors directly (not through the Console) and needs an absolute link with nothing configured now gets a path; it sets `OS_AUTH_URL` or `baseUrl`. The changeset says so.\n- The resolver normalises the origin, so a configured `baseUrl` with a trailing slash or upper-case host now gives the same bytes as every other link reader.\n\n## Verification\n\nCI's Test Core runs the whole plugin-auth suite; the PR's check-runs are the verdict for every family not listed above.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRs1djSg59eH4MHV8Z\n"
+}

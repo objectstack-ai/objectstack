@@ -1,0 +1,37 @@
+{
+  "number": 42561,
+  "kind": "pull_request",
+  "title": "feat(runtime): the access adjustment findings door replays the sets an app upgrade added to an adjusted position",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T09:19:13Z",
+  "updated_at": "2026-12-21T10:13:47Z",
+  "closed_at": "2026-12-21T10:13:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T10:13:45Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42561",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #41803\n\nClause-②: yes (widening) — the read door's answer gains `planOnlyVendorAddedSets` and lists a finding class it did not list before (`vendor_added_set`)\nMetadata-protocol: none\nRuling-ref: 7877990623 · S32 option B, maintainer 「升级时记一笔,升级后回放」\n\n## 维护者速读\n- 应用升级时给某个岗位新加了权限集，而这个岗位客户调整过：设置里的「权限调整清单」接口现在也会列出这一条（只是信息提示，不需要确认），和升级后启动报告里的那一条一致。\n- 数据来自应用市场安装时记下的那一笔；下次再安装这个应用时这笔记录会被替换。\n- 从代码加载、不经应用市场安装的应用没有这笔记录，接口会点名这些应用，说明这类提示只在它们的升级计划里出现。\n- 只读，不改任何调整；读不到安装记录时拒绝（503），不会当作「什么都没加」。\n\n## What changes\n\n- **The S32 replay in the scope-8 door** (`packages/runtime/src/domains/access-adjustment-findings.ts`). The door resolves the marketplace install door's record service by name (`marketplace.accessUpgradeRecord`, registered by `marketplace-install-local-plugin.ts` since #42415) through `deps.resolveServiceOrLoud`, and `collectAccessAdjustmentFindings(registry, record)` appends one `vendor_added_set` finding (`requiresAcknowledgement: false`, an information line) for each recorded `{ position, set }` whose position the customer still adjusts. This is the boot report's own replay (`readBootAdjustments`, `access-upgrade-report.ts`), line for line, so the door and the boot report list the same S32 lines. The list is re-sorted with `compareAccessAdjustmentFindings`.\n- **Plan-only apps are named.** An app with an adjusted position and no record (the door never installed it, or the composition has no door) is listed in `planOnlyVendorAddedSets`, present only when not empty, the same field the boot report carries.\n- **An unread record refuses.** A record service that is registered but faults (resolution re-raised, or `vendorAddedSets` throwing) answers `503 SERVICE_UNAVAILABLE`, never \"the app added nothing\".\n- **Deliberate correction of a pending release note.** `.changeset/41803-access-adjustment-findings-door.md` (PR #42426, not yet released) said S32 lines were \"not listed here yet\"; this PR makes that false, so its last bullet is removed. The new behaviour is described in `.changeset/41803-access-adjustment-findings-vendor-added-sets.md`.\n\n## Read first\n\n1. `packages/runtime/src/domains/access-adjustment-findings.ts`, `collectAccessAdjustmentFindings`: the replay loop, compared with `readBootAdjustments` in `packages/plugins/plugin-security/src/access-upgrade-report.ts`.\n2. The same file, `handleAccessAdjustmentFindingsRequest`: the record is resolved inside the try that answers 503.\n\n## Tests\n\n`packages/runtime/src/domains/access-adjustment-findings.test.ts` (real engine, protocol and dispatcher; rows written by the real adjustment doors; the record service registered on the dispatcher's kernel as the install door registers it):\n- with a record saying the 4.1.0 upgrade added `crm_quote_user` to the adjusted sales rep position and `crm_case_user` to a position the customer never adjusted: the door lists the first as the last finding, `vendor_added_set`, `requiresAcknowledgement: false`; not the second; no `planOnlyVendorAddedSets`; the record is asked for the CRM once; stored rows unchanged;\n- a record answering `[]` (installed, nothing added): no S32 line, not plan-only;\n- a record that throws: 503 naming the cause;\n- no record service: the CRM is named in `planOnlyVendorAddedSets` (added to the existing listing case);\n- pure: a recorded set for an app with no position row is not listed and the app is not plan-only.\n\n<details><summary>Local runs at the PR head</summary>\n\n- `pnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/domains/access-adjustment-findings.test.ts`: Test Files 1 passed, Tests 9 passed.\n- `pnpm --filter @objectstack/runtime typecheck`: `tsc --noEmit` exit 0; `check:test-typecheck` reports 3 files outside this diff (`boolean-written-spelling-row-scope.test.ts`, `meta-object-publish-column-changes.test.ts`, `organization-ownership-boot-guard.turso-remote.kernel.test.ts`), none touched here; read as this container's partial build (only the `@objectstack/runtime^...` closure built). CI's type-check lane is the verdict.\n- Derived gates (`dispatch-gates.mjs --commands`): 47 exit 0. `check-empty-changeset` refuses the edit of the pending note above, declared here as a deliberate correction. NOT MEASURED (over a 120 s local timeout): `check-comment-mask-corpus`, `check:query-options-erasure`, `check:slot-lookup`, `check:type-check-debt`; not run: the build-closure families (`dts-closure`, `dual-build-cjs-loads`, `published-files`, `sourcemap-no-sources-content`, `lean-entry-closure`) and the `--self-test`-only families. CI's.\n\n</details>\n\n## Acceptance notes\n\n- With this PR every scope of #41803 has landed (scopes 1, 2, 4, 5, 6 in #42258; 3, 7, 9 in #42415; 8 in #42426). The hosted (control-plane install) path of S32 is #42269.\n- The replay is a second copy of the boot report's ten-line loop rather than a shared core helper, to keep `@objectstack/core`'s exports unchanged; the test pins the same lines the boot report's tests pin.\n"
+}

@@ -1,0 +1,32 @@
+{
+  "number": 42606,
+  "kind": "issue",
+  "title": "agent 停用后的提示按停用来源指路：Studio 停的在详情页恢复，「AI 员工」页停的在那一页恢复",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "hotlong",
+    "id": 50353452,
+    "type": "User"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T14:02:05Z",
+  "updated_at": "2026-12-21T14:02:05Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42606",
+  "body": "来源：objectstack-ai/cloud#6036（专题 objectstack-ai/cloud#5023 的企业版冒烟测试）。\n\n## 现象\n\n在 Studio 的 agent 详情页停用一个 agent 后，后台运行页提示「在 AI 员工清单里重新启用」。但这个开关不在清单里，管理员照着去恢复不了。\n\n停用有两个来源，范围不同：\n\n| 来源 | 范围 | 在哪里恢复 |\n|---|---|---|\n| Studio 详情页（激活账本） | 整个环境 | agent 详情页 |\n| 「AI 员工」页（`sys_ai_actor_block`） | 当前组织 | 「AI 员工」页 |\n\n两种来源现在用同一句提示：`ui/packages/i18n/src/namespaces/studio/zh.ts` 的 `engine.agentBackground.reason.agentDisabled.body` 和 `engine.agentRun.reason.agentDisabledHint`，其他语言相同。\n\n## 要做\n\n后台运行页和试运行的提示按来源指路。详情页本来就读激活账本的状态，账本是关的就指向本页的开关，否则指向「AI 员工」页。不需要改接口契约。\n\n## 完成标准\n\n- 只在 Studio 停用：提示指向详情页的开关，照做能恢复。\n- 只在「AI 员工」页停用：提示指向「AI 员工」页。\n- 两处都停用：提示不会让人以为只改一处就够。\n- 所有已支持的语言都改到，有测试覆盖。\n"
+}

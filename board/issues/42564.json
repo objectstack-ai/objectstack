@@ -1,0 +1,37 @@
+{
+  "number": 42564,
+  "kind": "pull_request",
+  "title": "fix(setup): unticking View All or Modify All restores the row's read or write depth",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T09:45:49Z",
+  "updated_at": "2026-12-21T12:44:38Z",
+  "closed_at": "2026-12-21T12:44:36Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T12:44:36Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42564",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9T5KV3WkYgf4ZFUsV1iXsiB)_\n\nFixes #42510\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:管理员在 Setup 的权限集编辑里勾上「查看全部」或「修改全部」再取消,该对象原来选的记录范围(例如「全组织」)会回来,不再变成「对象默认」。\n- 为什么做:修权限集编辑器的一个丢数据问题,替按拒绝提示取消「查看全部」的管理员保住原设置。\n- 出错会怎样:只影响同一次编辑里勾选又取消的那一行;勾着时保存的内容和以前一样不带范围,改动可直接撤回。\n- 要你做什么:无\n\n## What changes\n\n`withObjectFlag` (permission-set editor model) still drops `readScope` when View All is ticked and `writeScope` when Modify All is ticked, so a save while ticked carries no depth beside them, as the schema requires. The dropped depth is now kept on the row under a module-private symbol key. Object spread copies a symbol-keyed property from edit to edit, while the saved body (JSON) and the dirty mark (`definitionsDiffer`, `Object.entries`) never see it. Unticking the box puts the depth back, unless the row already has a depth again.\n\nWhy this mechanism: it keeps the fix inside the model file. The editor component and page need no new state, and the restore follows every path that unticks (View All, Modify All, and Delete, which clears Modify All). A reload, or anything that clones the definition, forgets the dropped depth, which is the same as before this change.\n\n## Tests\n\n- `permissionSetsModel.test.ts`, two new cases. (1) Tick then untick View All gives back `readScope: 'org'`, and `writeScope` stays. Modify All drops both depths, and neither is in the JSON body. Unticking Modify All alone gives back `writeScope` while View All keeps `readScope` out. Unticking View All under Modify All gives back both. After the round trip, `definitionsDiffer` says no change. (2) A row ticked with no depth comes back with the object default, and a depth chosen after the untick is kept.\n- Local run at f52e695521: `vitest run packages/app-shell/src/views/setup/permission-sets/` gave 10 files and 151 tests passed. `pnpm --filter @object-ui/app-shell type-check` exited 0.\n- Ablation: with the model file set back to origin/main, the new View All / Modify All case fails (1 failed, 12 passed). The fix was restored after the run.\n\n## Screenshots\n\nThese are 1280 px, light theme, on a throwaway page that renders the real `ObjectPermissionsTab` with a local definition (no app boot). The row is crm_account, starting at read depth Whole organization. Each shot is taken after ticking and then unticking View All.\n- Before (origin/main): the read scope select shows \"Object default\", and the body has no `readScope`. `card-42510/scope-after-untick-before-fix-1280.png`\n- After: the read scope select shows \"Whole organization\", and the body has `readScope: \"org\"`. `card-42510/scope-after-untick-after-fix-1280.png`\n- After, while ticked: the cell shows \"All\", and the body has no `readScope`. `card-42510/scope-ticked-after-fix-1280.png`\n\nThis change affects behaviour only and does not touch layout. The quality lines are not re-judged.\n\n## Acceptance notes\n\n- Read first: `permissionSetsModel.ts` `stashOrRestoreDepth`, the risk hunk. Then the new test cases.\n- Two-minute check: `cd ui && npx vitest run packages/app-shell/src/views/setup/permission-sets/permissionSetsModel.test.ts` should pass 13 tests.\n\n## Verification\n\nGates derived by `dispatch-gates --commands` were run locally. CI runs the full set.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRs1djSg59eH4MHV8Z\n"
+}

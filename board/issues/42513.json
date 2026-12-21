@@ -2,8 +2,8 @@
   "number": 42513,
   "kind": "issue",
   "title": "An object extension read should follow the extended object: a caller who is not served the object is not served its extensions",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -23,11 +23,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-21T04:27:52Z",
-  "updated_at": "2026-12-21T08:21:59Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-21T11:12:24Z",
+  "closed_at": "2026-12-21T11:12:24Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42513",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPJwWXPcQnSZpfnsgx\n\n## Finding\nRaised by L1 on PR #42498 (#42472): #42472 gives the `object_extension` read the per-caller field-name rule of the object document. The object-level rule is not part of it: whether an extension is served should follow whether its extended object is served to that caller.\n\n## Change\n- At every door that serves an `object_extension` item (item, list, layers, published, history), serve it only to a caller the extended object's own read would serve, using the same decision, fail-closed.\n\n## Done when\n- For a caller who is not served an object, no door serves that object's extensions; a caller who is served the object sees them as #42472 shapes them; pinned per door and transport.\n\nSuggested: area:ux, priority:p2. Lands after #42472 (same doors)."

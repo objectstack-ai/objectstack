@@ -14,18 +14,20 @@
     "area:ai",
     "domain:spec",
     "finding",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "zhuangjianguo"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-20T14:22:27Z",
-  "updated_at": "2026-12-20T15:19:16Z",
+  "updated_at": "2026-12-21T13:44:22Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42412",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmRpjD1aRkbpKmp9mZW\n\nFiling gate: outlet (4), a user-visible effect · Source: fleet — L2 record 7887324985 on PR #42376 (#42332), finding N3, handed to this seat by repo:objectstack@os-jerry-ai (knock 7887799379 on mailbox #42379).\nreach: read, not run (the L2 record reads it from the spec contract and the trigger code; no live run).\n\n## What\n`AgentRunDispatch` (`packages/spec/src/contracts/agent-run-dispatcher.ts`, `packages/spec/src/api/ai-agent-run.zod.ts`) carries `agent`, `object`, `recordId`, `event`, `organizationId?`, `chain?` and no package. After PR #42376 the record trigger reads the activation switch per holder `(package, name)`, but:\n- One holder A switched off and another holder B of the same agent name switched on: B's trigger now hands the run over, and the host's start-of-run consult (ADR-0165 D3) asks the switch by name only and stops the run. The end-to-end run still does not happen.\n- Both holders on and watching one object: a save now hands over two messages the host cannot tell apart.\n\n## Direction (for triage; not ruled)\nCarry the holder's package on the hand-over message (spec contract) and have the host's consult ask `agentSwitchedOff(name, …, package)`. The consult point lives in cloud (`service-ai`), so this likely carries a cloud half; triage routes it.\n\nDedupe words: AgentRunDispatch package, agent run hand-over package, start-of-run consult by name, agentSwitchedOff package host.\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRpjD1aRkbpKmp9mZW -->"

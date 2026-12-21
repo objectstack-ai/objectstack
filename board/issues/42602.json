@@ -1,0 +1,33 @@
+{
+  "number": 42602,
+  "kind": "pull_request",
+  "title": "fix(core): access impact counts a field cell only under its object's verb",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T13:42:40Z",
+  "updated_at": "2026-12-21T13:44:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42602",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #42586\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 管理员在设置里保存岗位、权限集或默认可见范围之前看到的「实际影响」名单里，不再出现「将不能编辑项目」同时「将能编辑字段「预算」」这种自相矛盾的一行。\n- 属于访问调整专题：让预览如实说明这次改动放开了什么，管理员不会误以为移除权限顺带放开了某些字段。\n- 只改预览的计算，不改真正的权限判定；出错时预览会少报或多报某个字段，可直接撤回本次改动。\n- 无。\n\n## What changes\n\n`packages/core/src/security/access-impact.ts`, `compare()`: a touched field cell was compared before and after on its own (`fieldCell`), without the object's own grant. A removed set that gave object edit and kept some fields read-only therefore listed its holders as losing object edit and, on the same line, gaining `editable` on those fields.\n\nA field cell now counts only under its object's verb (new `objectGatesField`, asked through the spec's `objectPermissionGrants`, the fold the enforcement door uses: `allowEdit` for `editable`, `allowRead` for `readable`, View All and Modify All counted as the door counts them):\n\n- **gained** only when the person can reach the object after the change;\n- **lost** only when the person could reach the object before the change and still can after it. When the object's verb goes too, the object line already reports it; when the person never reached the object, the field cell took nothing.\n\nA person who keeps the object's edit through another set still sees the field edit the change opens. The Setup position dialog, the permission-set dialog and the default visibility dialog all read this one answer; none of them computes its own.\n\n## Tests\n\n- `access-impact.test.ts`, new `describe('computeAccessImpact: a field cell counts only under its object's verb')`:\n  - the card's scenario as a position extension removing the contributor set: the holder left with only a read-only set loses `allowEdit` and gains no field; a holder reaching the project only through the removed set loses read and edit and gains no field; the control holder who keeps project edit through another set gains `editable` on both lifted fields;\n  - a set edit that closes the object's read and hides a field reports the object line only.\n- Fixture correction in the existing `a field edit takes cells, not the field` suite: its edited set named field cells with no object grant, which the gate now (rightly) reads as reaching nothing. It now carries the project read and edit it presumes; every assertion is unchanged.\n- Ablation: with `access-impact.ts` restored from `origin/main`, both new cases fail (2 failed, 14 passed); with the fix, 16 passed.\n\n<details><summary>Local runs (head 75c9e27c)</summary>\n\n- `pnpm turbo run build --filter='@objectstack/core^...' --concurrency=2 --force`: exit 0.\n- `packages/core`: `vitest run src/security/access-impact.test.ts` 16 passed; `vitest run src/security` 87 files, 1715 passed; `pnpm typecheck` exit 0.\n- `eslint --no-inline-config` on the two files: exit 0. `node scripts/check-nul-bytes.mjs`: OK.\n- The other derived families (`dispatch-gates --commands`) are CI's.\n\n</details>\n\n## Acceptance notes\n\n- Not here: the `sharingModel` arm the card's later comment reports (a default-visibility widening to read-and-write listing members without object edit as gaining write on every row). The existing sharing-model suite pins the opposite reading on purpose (a View All holder with no `allowEdit` \"gains write\" crossing public), so changing it is a separate decision about what that line means, handed to the seat.\n- File surface: `access-impact.ts`, `access-impact.test.ts` and one `@objectstack/core` patch changeset.\n\n## Verification\n\n`pnpm --filter @objectstack/core exec vitest run --maxWorkers=2 src/security/access-impact.test.ts` — expect 16 passed. In examples/app-showcase, add two people to `showcase_contributor` and preview removing 「示例贡献者」 on the 贡献者 page: they show 将不能…编辑项目 and no 将能编辑字段 line.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH8t4Rs4U11ooqRS3NY\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH8t4Rs4U11ooqRS3NY -->\n"
+}

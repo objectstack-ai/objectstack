@@ -1,0 +1,30 @@
+{
+  "number": 42597,
+  "kind": "issue",
+  "title": "Personal exception re-add deletes the ended row and posts a new one: two requests, not atomic, history lost",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "p2",
+    "pm:queue"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T13:39:37Z",
+  "updated_at": "2026-12-21T13:39:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42597",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 对已结束的个人例外「重新添加」时，界面先删掉旧行再新建一行，两次请求不是原子的，旧的结束记录也被删掉了。\n- 第二步失败时人会同时丢掉两行；审计上也看不到这个人以前有过例外。\n- 要你做什么：无。\n\n## What happens\n\nFound in the access-management checklist run of 2026-12-21 on `main` at `5e53fe554e` (examples/app-showcase on an empty database, zh-CN, personas from the `qa-access-personas` recipe in `docs/qa/platform-checklist/areas/access-security.json`).\n\nOn a permission set's usage tab, for a person whose personal exception has ended, 重新添加 sends `DELETE /api/v1/data/sys_user_permission_set/<ended id>` and then `POST` a new row. Because `sys_user_permission_set` is unique per (user, set), a plain POST answers 409, which is why the UI deletes first.\n\nPosition members do the same re-add in one atomic batch (#41805).\n\n## Where\n\n`ui/packages/app-shell/src/views/setup/permission-sets/exceptions/` (`PersonalExceptionsSection.tsx`, `exceptionsModel.ts`).\n\n## Acceptance\n\n- Re-adding is one atomic request: a batch, or an update of the ended row that reopens it with a new window and reason.\n- The ended window stays visible in history, or the update is recorded with actor and reason.\n- A test pins that a failed second step leaves the ended row intact."
+}

@@ -1,0 +1,33 @@
+{
+  "number": 42592,
+  "kind": "pull_request",
+  "title": "fix(spec): the 19.1 title move splits a bare child entry per relationship, and says a written [{ list, label }, '*'] moves that tab first",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T13:09:26Z",
+  "updated_at": "2026-12-21T13:11:39Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42592",
+  "body": "Part of #42373 (items 1 and 2; item 3, the stored translation row, stays on the card and waits for the in-flight translation-pass PR).\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 从 18 升级的项目里，同一子对象有两条关联指向同一父对象且都写了相关列表标题时，升级后两个列表各显示自己的标题（以前都显示第一个）；父对象没写相关列表排序时，升级提示会说明带标题的列表会排到第一个。\n- 属于「字段上的布局标题挪到父对象」这次升级的收尾，替做元数据升级的项目作者补两个边角情况。\n- 出错时只影响升级后相关列表的标题和顺序，作者可在父对象上直接改回，不动数据。\n- 无\n\n## What changes\n`field-title-keys-to-parent` (the 19.1 conversion that moves a relationship field's `relatedListTitle` onto the parent's `relatedLists` entry `label`):\n\n1. **Bare child entry over several relationships is split.** A bare `child` entry names every relationship that child holds to the parent, so a `label` on it titled all of them; the conversion used to put the first FK's title there and drop the second, so both lists showed the first. It now splits the bare entry in place into one entry per relationship (`child.field`, field order, the order the bare entry drew them), and each FK titles its own entry. An untitled sibling keeps a bare `child.field` entry; the bare entry's `columns` are copied to every split entry; a relationship already named by its own entry is not duplicated; a bare entry with its own `label` is not split (that label stands, as before); a FK with `relatedList: false` derives no list and is left out of the split unless it is the FK being moved.\n2. **`[{ list, label }, '*']` moves the titled tab first.** A label is carried only by an entry that names the list, and a named list draws before `'*'`, so the automatic position is not expressible. The output is unchanged; the notice now says the tab moves first and how to keep another order, and a new changeset says so (the #41414 changeset said every other list keeps its place, which holds for the others only). The doc comment and `summary` say it too. A declared list with `'*'` keeps its order and its notice claims no move.\n\nRead first (by risk): `packages/spec/src/conversions/entries/19/field-title-keys-to-parent.ts`, the `named === child && list !== child` hunk (the split), then `childListsTo`; then the new test file.\n\n## Tests\n<details><summary>spec conversions directory, typecheck, ablation</summary>\n\n- `pnpm --filter @objectstack/spec exec vitest run --maxWorkers=2 src/conversions`: `Test Files 33 passed (33)`, `Tests 970 passed (970)`.\n- `pnpm --filter @objectstack/spec typecheck`: `VERDICT command-exit 0`.\n- `eslint --no-inline-config` on the two changed `.ts` files: exit 0.\n- New `field-title-keys-to-parent.test.ts`, 7 cases: item 1 positive (split, bundle strings to split entries, columns copied), item 1 negative (own label not split, one-relationship bare entry not split), item 2 positive (no `relatedLists` → notice says first), item 2 negative (declared `'*'` → order kept, no move claimed).\n- Ablation, on-disk mutation then restore: split disabled → 3 item-1 positives red; old notice text restored → item-2 positive red; split made unconditional + \"moves first\" text on every write → item-1 one-relationship negative and item-2 negative red.\n</details>\n\n## Acceptance notes\n- Item 3 (a draft translation row beside active object rows) is not here; it waits on the in-flight PR that edits the stored translation pass.\n- `docs/adr/0035-config-driven-master-detail.md` is not touched (Tier H); the item 2 wording is in the new changeset.\n\n## Verification\nTwo minutes: `pnpm --filter @objectstack/spec exec vitest run --maxWorkers=2 src/conversions/entries/19/field-title-keys-to-parent.test.ts` — expect 7 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmR4dbfZ4aKgeMjU4Rh\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmR4dbfZ4aKgeMjU4Rh -->\n"
+}

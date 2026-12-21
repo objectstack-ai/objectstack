@@ -1,0 +1,36 @@
+{
+  "number": 42563,
+  "kind": "pull_request",
+  "title": "fix(components): resizable and form field panes hand authored percentage sizes to react-resizable-panels v4 as percent strings",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T09:45:43Z",
+  "updated_at": "2026-12-21T12:01:55Z",
+  "closed_at": "2026-12-21T12:01:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T12:01:53Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42563",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9T5KV3WkYgf4ZFUsV1iXsiB)_\nFixes #42478\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:页面里按元数据拆成可拖动分栏的布局,打开时按作者写的百分比分宽(例如 30 的那栏占三成,而不是约 30 像素的一条窄缝),最小宽度也按百分比兜底;表单的左右分栏本来就是按百分比,外观不变。\n- 为什么做:分栏组件库新版把纯数字当像素读,上一轮已在元数据编辑页修过同一问题,这次补上剩下的两处渲染器。\n- 出错会怎样:页面作者若写了加起来不足百的分栏比例,打开时某一栏会变成几十像素宽;改动只影响交给组件库的数值,存储的元数据不变,可直接撤回。\n- 要你做什么:无\n\n## What changes\n\n- `resizable` renderer: each panel's `defaultSize` / `minSize` / `maxSize` is authored as a percentage of the group (`ResizablePanel` in `@object-ui/types`, \"percentage 0-100\"). It was handed to react-resizable-panels v4 as a bare number, which v4 reads as **pixels**. It is now handed as `${n}%`; a string that already carries its unit (`'240px'`, `'30%'`) passes through; an unset size stays unset.\n- Form `fieldPanes`: `panePercent` already handed an unsuffixed string (`'40'`), which v4 documents and resolves as a percentage, so this side was **not** reading pixels on `main` (measured below). It now hands an explicit `${n}%` (and the `'20%'` default floor), and passes a unit-carrying string through, so both renderers say the unit the same way as the item editor fix that preceded this one.\n- Stored metadata is untouched: the authored value is still a number. No prop, type or schema changed.\n\nPremise note: the card reads the form site as passing numbers straight through; on `main` `group.defaultSize` is already the output of `panePercent` (a unitless string). The card also expects a 40 / 60 split to show as a sliver; it does not, because v4 scales panels whose sizes sum to 100 against each other. The pixel reading bites when sizes do not sum to 100 and on `minSize` floors, which is what the measurement shows.\n\n## Tests\n\n- New `ui/packages/components/src/renderers/complex/__tests__/resizable-percent-sizes.test.tsx` and `ui/packages/components/src/renderers/form/__tests__/form-field-panes-percent-sizes.test.tsx` record the props each renderer hands `ResizablePanel`: a `defaultSize: 40` pane gets `'40%'` (plus `minSize` / `maxSize` as `%`), a unit-carrying string passes through, unset stays unset / takes the `'20%'` floor, and the stored schema keeps the number. happy-dom measures the group at 0 px, so geometry is measured in a browser instead (below).\n- `pnpm --dir ui exec vitest run` over the two new files plus `form-field-panes.test.tsx` and `resizable-orientation.test.tsx`: `Test Files 4 passed (4)`, `Tests 22 passed (22)`.\n- Ablation (source of both renderers restored to the merge base on disk, tests unchanged): `Tests 3 failed | 4 passed (7)` — the resizable `defaultSize: 40` pin and both form pins go red; restored afterwards.\n- Browser measurement (Chrome via Playwright, a throwaway Vite page rendering the real renderers, no app boot), panel width / group width:\n\n<details><summary>Measured widths, before (merge base) and after</summary>\n\n| case | before | after |\n|---|---|---|\n| resizable 40 / 60 at 1280 | 39.9% / 59.8% | 39.9% / 59.8% |\n| resizable 30 + unset at 1280 | 30px = 2.7% / 97.0% | 29.9% / 69.8% |\n| resizable 30 + unset at 390 | 30px = 8.8% / 90.4% | 29.7% / 69.4% |\n| resizable `minSize: 20`, divider dragged hard left, 1280 | 1.8% | 19.9% |\n| form panes 40 / 60 at 1280 | 39.9% / 59.8% | 39.9% / 59.8% |\n| form pane default floor, dragged hard left, 1280 | 19.9% | 19.9% |\n\n</details>\n\n## Screenshots\n\nLight theme, a resizable layout (40 / 60 with `minSize: 20`; 30 beside an unsized pane) and a form with two field panes (40 / 60):\n\n- 1280, before: `before-1280.png` — the 30 % filters pane is a ~30 px strip with its text clipped.\n- 1280, after: `after-1280.png` — the filters pane opens at 30 %.\n- 390, before: `before-390.png`; 390, after: `after-390.png`.\n\nFiles: `/mnt/project-files/objectstack-seat-os-steve/card-42478/`. Quality self-check on the after shots: ① content in bordered panes ② n/a (no actions beside panes besides the form's submit) ③ n/a (no list) ④ n/a ⑤ the harness page is capped at 72rem, not the product layout ⑥ the diff draws nothing new; fonts and colors are the renderers' own.\n\n## Acceptance notes\n\n- Read first: `ui/packages/components/src/renderers/complex/resizable.tsx` (`panelPercent` and the three props), then `panePercent` in `ui/packages/components/src/renderers/form/form.tsx`.\n- Two-minute check: `pnpm --dir ui exec vitest run packages/components/src/renderers/complex/__tests__/resizable-percent-sizes.test.tsx` — expect 4 passed; revert `resizable.tsx` and the first case reports `defaultSize: 40` where `'40%'` was expected.\n\n## Verification\n\n- Full `@object-ui/components` `type-check` was NOT MEASURED locally: the package's `tsc` needs the built `@object-ui/*` / `@objectstack/*` closure (427 cascading TS2307 / implicit-any errors from unresolved modules, none from the touched lines beyond that cascade); CI `Type Check UI` judges it.\n- `eslint` over the four touched files: 0 errors.\n- Head `66b1d42fed`: targeted vitest `Test Files 4 passed (4)` / `Tests 22 passed (22)`; `pnpm --dir ui exec vitest run scripts/` `Test Files 175 passed | 2 skipped`; `pnpm check:test-source-alias` OK (it caught a missing module-top `import '@object-ui/react-runtime'` in the new form pin, fixed in the last commit); `pnpm check:type-check-debt` OK.\n- `dispatch-gates --ran`: 39 derived, 35 run (exit 0), 4 NOT MEASURED, 0 unrun. The four (`check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`) were cut by a 240 s `timeout` (exit 124) on a shared box, not refused; CI runs them.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRs1djSg59eH4MHV8Z\n"
+}

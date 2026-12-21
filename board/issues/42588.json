@@ -1,0 +1,31 @@
+{
+  "number": 42588,
+  "kind": "issue",
+  "title": "Preview more Office formats: OpenDocument, RTF, slide shows, macro-enabled and templates",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-21T12:25:55Z",
+  "updated_at": "2026-12-21T13:17:31Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42588",
+  "body": "repo:objectstack@os-bob · os-bob · session_012dn2AfhmWQh8sumr4FEaNA\n\nPart-of: #42546\nRuled: bob, project thread, 2026-12-21T11:30Z: 「同意」 to the seat's recommendation — confirm six formats now (#42547), file a follow-up for the next set, test WPS before adding it.\n\n## 维护者速读\n- 要做什么：文件预览在首批六种格式之外，再支持主流网盘/Office 在线都支持的格式：odt/ods/odp、rtf、pps/ppsx、带宏格式（docm/xlsm/pptm，只读预览，不执行宏）、模板（dotx/xltx/potx）。\n- WPS（wps/et/dps）先实测转换效果再决定，不在本卡范围。\n- 要你做什么：无。\n\n## What\nExtend the storage preview door's accepted types (#42547, PR #42552) with:\n- OpenDocument: `odt`, `ods`, `odp`\n- `rtf`\n- Slide shows: `pps`, `ppsx`\n- Macro-enabled: `docm`, `xlsm`, `pptm` (converted to PDF only; no macro runs)\n- Templates: `dotx`, `xltx`, `potx`\n\nEach type needs its MIME/extension entry in the door's list, a converted-fixture test, and the docs row (#42550's self-hosting section).\n\n## Out of scope\n- WPS formats (`wps`, `et`, `dps`): measure conversion fidelity with the pinned converter first; a separate card if it holds.\n- `xlsb`, `vsd`, `eml`/`msg`, `pages`/`key`, `hwp`, `epub`.\n\n## Premise\nLands after #42552 (the door and its type list exist only there). Re-check: `git grep -n \"PREVIEW_TYPE_UNSUPPORTED\" packages/services/service-storage/src` on `main` returns the door.\n"
+}

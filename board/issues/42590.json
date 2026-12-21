@@ -1,0 +1,35 @@
+{
+  "number": 42590,
+  "kind": "issue",
+  "title": "Record stepper: the next/previous record is never prefetched, so 「下一条记录」 sends its /page at the click and paints ~0.77 s later (#41789's target: opens from prefetch)",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "lean-close",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-21T13:05:31Z",
+  "updated_at": "2026-12-21T14:10:18Z",
+  "closed_at": "2026-12-21T14:10:17Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42590",
+  "body": "director#1 · hotlong · session_f4c42f815d5e47b39de5e9fb0d6d7864\n\nCategory: ③ maintainer-directed task · Source: maintainer (in session, 2026-12-21: 「复测任务你处理吧」; #42273's How: a line that misses on staging becomes a new card citing the reading)\nReader: the objectstack lane that holds `ui/packages/app-shell` (`views/recordDrawerStack.tsx` stepper, `views/RecordDetailView.tsx`) and `ui/packages/data-objectstack` (`prefetchRecordPage`) (domain:ui), one PR.\nDedupe: `repo:objectstack-ai/objectstack stepper prefetch` → 0 open, `… next record prefetch` → 0. Nearest: #42428 (open; list-link pointerdown prefetch, PR 1 #42443 merged; it does not cover the stepper), #41789 (closed; the target this card carries), #42273 (the re-measure umbrella).\nGrading: area:ux · Bug · priority:p2\n\n## 维护者速读\n记录页顶部的「上一条 / 下一条记录」现在点了才发请求，你的网络下新记录标题约 0.77 秒后才出来。#41789 的验收要求「下一条从预取打开、不再发 `/page`」，staging 上没达到。改法：像列表链接 (#42443) 一样，在按钮按下（或记录页空闲时）就预取相邻记录。\n\n## Reading (2026-12-21, maintainer's network, huayan on staging build `a8a7ebe0`, framework pin `e5aabf51`)\nOn a `crm_lead` record opened from the list, after the open had settled (the `sys_user_preference` write done), Resource Timing cleared, then 「下一条记录」 clicked:\n- Before the click, the timing buffer held only the current record's two `/page` reads; nothing had been fetched for the neighbour.\n- After the click: `POST /data/crm_lead/<next>/page` at 16 ms → 741 ms (`runtime` 404), follow-up `/page` 744 → 1606 ms (`runtime` 531); URL changed at 61 ms, the new title painted at 768 ms.\n- #41789's acceptance line: \"the stepper's next record opens from prefetch (no `/page` request) after the preference write\" → **miss**.\n\n## Ask\nThe neighbour records the stepper can reach are prefetched with `prefetchRecordPage` (the first-paint read only), at the latest on pointerdown of the stepper button, as #42443 does for list links; whether also on record-page idle is the lane's call, stated in the PR with its request cost.\n\n## Acceptance\n- Lane-run, local readings in the PR body (rtt 600 ms / 0.2 Mbps): clicking 「下一条记录」 after an open has settled sends no new first-paint `/page` at the click when the press preceded it (or the idle prefetch ran), and the title paints within one frame of the answer already in hand.\n- A preference write between prefetch and click does not drop it."
+}

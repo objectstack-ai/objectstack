@@ -2,8 +2,8 @@
   "number": 42535,
   "kind": "issue",
   "title": "[Decision] Uninstalling a customer pair package that holds Setup access adjustments: carry them away, refuse up front, or leave the partial delete",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:package",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-21T06:10:17Z",
-  "updated_at": "2026-12-21T07:37:10Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-21T09:46:12Z",
+  "closed_at": "2026-12-21T09:45:07Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42535",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① (a door that half-runs and then lets a removed access widening come back, measured over HTTP) · Source: fleet (os-dev report 7903306085 on #42040, PR #42534 head 022ecdec, out-of-scope open question)\nType: Bug · area:package · Grade: p2 — Impeded × administrators uninstalling an app's customization package: the delete answers 400 after removing part of the package, and the access adjustments it left behind re-attach later.\nIf-never-done: wrong-behaviour — an administrator who deletes `APP.custom` to revert their access changes gets `PACKAGE_DELETE_PARTIAL`; a later ensure-customization re-attaches the stored adjustment rows, so a widening they meant to remove is in force again.\nreach: measured over HTTP on a fresh showcase by the #42040 dev (report 7903306085).\nDedupe: `PACKAGE_DELETE_PARTIAL`, `uninstall customization package adjustments` — only #42040 (a different half: sharing-rule reconcile).\n\n## What happens today\n`DELETE /api/v1/packages/APP.custom` on a pair that holds a Setup adjustment removes the package row and its registry entry, then the Setup-only judges refuse to delete the pair's `object_extension` and `position_extension` rows, so they stay stored and the door answers 400 `PACKAGE_DELETE_PARTIAL`. A later ensure-customization re-attaches those rows: measured, the widening came back.\n\n## Options (the dev's; analysis owed)\n- **A — uninstall carries the Setup doors' pass for its own pair's rows.** The delete removes the adjustment rows it owns. Widens what the delete door may do (`Clause-②: yes`). The dev leans A: ADR-0168 R8 and #41806 assume uninstall works.\n- **B — refuse up front.** Before anything is removed, the delete refuses while the pair holds Setup adjustments and points to Setup → Access overview to clear them first. Narrows the door.\n- **C — leave it.** The partial delete and the re-attach stay.\n\n## Who it blocks\n#41806 (the uninstall dialog half) depends on which door it describes.\n\nThe four-axis analysis and the recommendation are owed before this reaches the maintainer; the seat routes it through a decision thread."

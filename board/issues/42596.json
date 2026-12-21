@@ -1,0 +1,31 @@
+{
+  "number": 42596,
+  "kind": "issue",
+  "title": "Explain access: the object-level answer says \"按默认：所有人都能看和改\" while a set row rule hides every record from the person",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T13:39:29Z",
+  "updated_at": "2026-12-21T14:16:38Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42596",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 「查某个人能否访问」对象级回答说该成员「按默认：所有人都能看和改」，但他持有的权限集带行级规则，实际一条任务都看不到（连自己刚建的都 404）。\n- 管理员会被这个回答误导。\n- 要你做什么：无。\n\n## What happens\n\nFound in the access-management checklist run of 2026-12-21 on `main` at `5e53fe554e` (examples/app-showcase on an empty database, zh-CN, personas from the `qa-access-personas` recipe in `docs/qa/platform-checklist/areas/access-security.json`).\n\n1. Member M holds `showcase_contributor`, whose entry on `showcase_task` carries a row rule (`readFilter` on the assignee).\n2. Setup → 访问总览 → 查某个人能否访问, with person M and object 任务 (no record chosen). The answer reads 「能查看哪些记录：按默认：所有人都能看和改」.\n3. M's own `GET /api/v1/data/showcase_task` returns no rows, and a task M just created answers 404 on GET.\n4. With a record chosen, the record-level explain is correct.\n\n## Expected\n\nWhen the deciding set carries a row rule, the object-level reach line mentions it, in place of or beside the default-visibility sentence, for example 「只能看到满足「示例贡献者」行级规则的记录」.\n\n## Where\n\n`ui/packages/app-shell/src/views/setup/accessOverview/ExplainAccessDialog.tsx` (`explainAnswerOf`), and the explain answer's record layer in `packages/plugins/plugin-security/src/explain-engine.ts`.\n\n## Acceptance\n\nFor the scenario above, the object-level answer names the row rule. A test pins it."
+}

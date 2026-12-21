@@ -1,0 +1,37 @@
+{
+  "number": 42566,
+  "kind": "pull_request",
+  "title": "fix(mcp): the authoring lean contract carries each property's served default",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T09:46:01Z",
+  "updated_at": "2026-12-21T12:07:40Z",
+  "closed_at": "2026-12-21T12:07:38Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T12:07:38Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42566",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9T5KV3WkYgf4ZFUsV1iXsiB)_\n\nFixes #42507\n\nClause-②: yes (widening) — the MCP authoring lean contract (`list_metadata_items` with `contract: true`): each property descriptor gains a `default` field; every key, and every `required` list, stays as served\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化:通过 MCP 搭建元数据的 AI 读取类型说明时,带默认值的项(如校验规则的触发事件、优先级、严重程度)现在会标出默认值,AI 不必再把它们当成必须填写的项;人在工作室里无感。\n- 为什么做:属于工作室表单去掉误导性必填星号那项工作的 AI 一侧,替通过 MCP 搭建应用的 AI 解决「被告知必填却看不到默认值」的问题。\n- 出错会怎样:最坏情况是 AI 读到的说明里多出一个默认值字段,写法不受影响,保存时服务端照常校验;可直接撤回。\n- 要你做什么:无\n\n## What changes\n\nRoute (a) of the card: the lean descriptor carries `default`. `descriptorOf` (each sub-schema's descriptor) and `leanSchemaOf` (a lean node's own keywords) now copy the served `default` verbatim. Nothing is removed: the `required` list still passes through exactly as `/meta/types` serves it, so the answer only gains a field. `/meta/types` is not touched.\n\nWhy the field is needed: the served schema is the output-mode derivation, which lists every `.default()` key under `required` because the parse always fills it. The lean form passed `required` through and dropped `default`, so an AI client read a validation rule's `events`, `priority` and `severity` as keys it must supply.\n\nDefaults are carried verbatim, objects included (served schemas across the registry: 191 boolean, 134 string, 33 number, 15 scalar-array and 25 object defaults; the largest is 202 bytes of JSON).\n\n### Reply budget (`CONTRACT_REPLY_BYTE_CAP`, 24,576 bytes, with the richest-first `LEAN_LEVELS` fallback)\n\nMeasured on the served type listing at base 7a7d3b2275 vs head 4d16d7efdd, lean contract with no `contractPath`, pretty-printed reply bytes:\n\n<details><summary>Per-type before / after (every type stays at the richest level: descriptions kept, nothing truncated)</summary>\n\n```\ntype             before  after\nobject           12870   12930\nfield            20555   20843   (largest; 3,733 bytes under the cap)\nview             18768   18801\naction           14532   14591\npage              5324    5469\nform              4698    4729\ntranslation       4535    4535\nhook              3845    3961\nflow              3848    3931\nagent             3803    3931\napp               3548    3603\nreport            3399    3458\n(the 20 other served types grow by 0 to 154 bytes; 4 extension types answer schema null, unchanged)\nobject at the validation-rule pointer (contractPath, six oneOf arms): 16003 -> 17143, still the first lean level\n```\n</details>\n\n## Tests\n\nNew pins in `packages/runtime/src/domains/mcp-authoring.test.ts`, in the describe that already holds the served-types contract tests:\n\n- the validation rule (followed through `$ref` from `object.validations.items`), in each of its oneOf arms: `events`, `priority`, `severity` are still under `required` and now carry `[\"insert\",\"update\"]`, `100`, `\"error\"`; control: `message` (required, no default) carries no `default`; the reply is under the cap;\n- every served type: each top-level property default appears in the lean descriptor equal to the served one, the reply is under the cap, and no type is pushed to a truncated level.\n\n<details><summary>Readings (head 4d16d7efdd)</summary>\n\n```\npnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/domains/mcp-authoring.test.ts -t default\n      Tests  3 passed | 92 skipped (95)\n\npnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/domains/mcp-authoring\n Test Files  1 failed | 4 passed (5)\n      Tests  1 failed | 113 passed (114)\n  (the one failure: mcp-authoring-39001-strict-read-closure, \"Test timed out in 5000ms\" under shared-box load; re-run alone:)\npnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/domains/mcp-authoring-39001-strict-read-closure.test.ts\n      Tests  4 passed (4)\n\npnpm --filter @objectstack/runtime typecheck\ncheck:test-typecheck: OK — @objectstack/runtime's test layer compiles under packages/runtime/tsconfig.test.json\n```\n\nAblation (`scripts/ablation-replace.mjs`, anchor hit 1 to 0, restored to the HEAD blob 03eccc20adcb, `git diff HEAD` empty): deleting the `default` line in `descriptorOf` turns both new pins red (`Tests 2 failed | 1 passed`).\n</details>\n\n<details><summary>Derived gate families (dispatch-gates --commands, head 4d16d7efdd): 73 derived, 68 exit 0, 1 exit 3, 4 not measured</summary>\n\n- 68 commands exit 0, among them `check-adr-0087-registration --base origin/main`, `check-changeset-no-major`, `check-empty-changeset`, `check:nul-bytes`, `check:doc-authoring`, `check:cross-package-test-inputs`, `check:dual-build-cjs-loads` (first run exit 3 under load, re-run exit 0).\n- `check-plugin-teardown-shape.mjs --self-test`: exit 3, \"selfTest() returned without reaching its verdict\" (checker health only; the diff touches no plugin). NOT MEASURED.\n- Timed out at 240 s on the shared box (exit 124), NOT MEASURED, left to CI: `check-adr-0087-registration.mjs --self-test`, `check-comment-mask-corpus.mjs`, `check:changeset-gate-self-tests`, `check:query-options-erasure`.\n</details>\n\nThe full `@objectstack/runtime` test suite did not finish inside the foreground limit on the shared box: NOT MEASURED locally, left to CI (`Test Core`).\n\n## Acceptance notes\n\n- Route (b), dropping defaulted keys from the lean `required`, was not taken: it would change a list that today equals the served one (the flow contract test pins that equality), and it would make the lean form disagree with the full form one `contractPath` away.\n- An object-valued `default` is carried whole. None in the registry today exceeds 202 bytes; a future large one is still bounded by the reply cap's level fallback.\n\n## Verification\n\nRead first: `descriptorOf` in `packages/runtime/src/domains/mcp-authoring.ts` (the one added line and its docblock), then the two new tests.\n\nTwo-minute check: `pnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/domains/mcp-authoring.test.ts -t default`; expect `Tests 3 passed`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRs1djSg59eH4MHV8Z\n"
+}

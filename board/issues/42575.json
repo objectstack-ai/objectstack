@@ -1,0 +1,35 @@
+{
+  "number": 42575,
+  "kind": "pull_request",
+  "title": "fix(mcp): Connect an AI Assistant page declares a full-width main region",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T10:57:43Z",
+  "updated_at": "2026-12-21T14:14:18Z",
+  "closed_at": "2026-12-21T14:14:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T14:14:15Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42575",
+  "body": "Fixes #42558\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:在电脑上打开「账户 → 连接 AI 助手」时,页面重新铺满内容区,六个助手按钮的名字各占一行不再被拆成单字;手机上不变。\n- 为什么做:属于 AI 助手接入的体验修复,替托管云上反馈页面排版错乱的用户解决。\n- 出错会怎样:最坏是这一页标题位置与其它窄栏页面略有不同,不影响连接功能,可直接撤回这一行声明。\n- 要你做什么:无。\n\n## What changes\n\n- `packages/mcp/src/connect-ui.ts`: `CONNECT_AGENT_PAGE`'s `main` region declares `width: 'full'`, the remedy ADR-0167 D2 names for a page that needs more room than the column. Without it the console's `pageColumnWidth` draws this `app` page in a 720px column, and the widget's two-column layout (steps beside a 22rem Connected rail, breakpoints on the viewport) leaves about 44px per assistant tile.\n- `packages/mcp/src/connect-ui.test.ts` (new): pins that the page reaches the resolver's full-width branch: one `main` region with `width: 'full'`, a region page (not `html`/`react`, which keep their type's cap), and the width survives a full `PageSchema.safeParse`.\n- `.changeset/42558-connect-agent-page-full-width.md`: `@objectstack/mcp` patch.\n\nRead first: `packages/mcp/src/connect-ui.ts` (the one declaration line).\n\nTwo-minute verification: `pnpm --filter @objectstack/mcp exec vitest run --maxWorkers=2 src/connect-ui.test.ts`, expect 4 passed; delete the `width` line and expect 2 failed (`expected undefined to be 'full'`).\n\n## Tests\n\n<details><summary>package test, typecheck, ablation</summary>\n\n- `pnpm --filter @objectstack/mcp test`: 91 files / 1728 tests passed.\n- `pnpm --filter @objectstack/mcp typecheck` (tsc + check:test-typecheck): exit 0.\n- Ablation: with the `width: 'full'` line removed on disk, `src/connect-ui.test.ts` exits 1, two cases red (`expected undefined to be 'full'`); restored, green.\n\n</details>\n\n## Screenshots\n\nAll shots: showcase app booted from this PR's tree at head `891a93cfb` (`objectstack dev --seed-admin`, fresh DB, the seeded admin), Account app, Connect an AI Assistant page, light theme, deviceScaleFactor 2, sidebar open on desktop. The before shot is the same tree with `packages/mcp/src/connect-ui.ts` restored to the merge base `812132f35` and `@objectstack/mcp` rebuilt (dev report 7913092917).\n\n- Before, desktop 1280x800, en: the page sits in the 720px column; the six tiles are about 45px wide and break their names mid-word (Clau-de, Wor-kBu-ddy); the strip right of the column is empty.\n\n![Before: desktop 1280, en](https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42558-screenshots/issue-42558/before-desktop-1280-en.png)\n\n- After, desktop 1280x800, en: the page fills the content area; the six tiles sit in one row with the Connected rail on the right (rail 352px, steps 608px). One remaining problem: the Doubao Work name wraps onto two lines at a word boundary at this width; the other five are on one line. Filed as #42601 (the tile row lives in the `ui/` widget, outside this PR).\n\n![After: desktop 1280, en](https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42558-screenshots/issue-42558/after-desktop-1280-en.png)\n\n- After, desktop 1440x900, en: every tile name on one line; rail on the right.\n\n![After: desktop 1440, en](https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42558-screenshots/issue-42558/after-desktop-1440-en.png)\n\n- After, desktop 1280x800, zh-CN: all six names (豆包工作, 千问办公 included) on one line; 已连接 rail on the right.\n\n![After: desktop 1280, zh-CN](https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42558-screenshots/issue-42558/after-desktop-1280-zh-CN.png)\n\n- After, desktop 1440x900, zh-CN: all six names on one line, rail on the right, step 3 within the first screen.\n\n![After: desktop 1440, zh-CN](https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42558-screenshots/issue-42558/after-desktop-1440-zh-CN.png)\n\n- After, phone 390x844, en: unchanged from before (measured layout boxes identical): Connected jump bar on top, tiles a 3x2 grid with one-line names, rail under the steps. ([before phone 390](https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42558-screenshots/issue-42558/before-phone-390-en.png))\n\n![After: phone 390, en](https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42558-screenshots/issue-42558/after-phone-390-en.png)\n\nQuality lines on the after desktop shots: ① content in cards, pass; ② actions beside what they act on, pass; ③ tiles and sections, pass; ④ count as a badge, pass; ⑤ no large blank areas, pass (the only empty area is under the short sticky Connected rail, by design); ⑥ not affected (no new text, type or colour).\n\n## Acceptance notes\n\n- Acceptance 3 names `pageColumnWidth` answering `null` for this page. The resolver lives in `ui/packages/components`, which `@objectstack/mcp` does not depend on, and its own suite (`page-content-column-41435.test.tsx`) already pins that a `main` `width: 'full'` keeps the full width. This PR pins the half `@objectstack/mcp` owns (the page declares the inputs that branch reads) rather than reimplementing the resolver.\n- Acceptance 1 and 4 (desktop/phone screenshots, 1280px and 1440px, zh-CN and en): measured in the screenshot round, see ## Screenshots (one remaining wrap at 1280 en, filed as #42601).\n- The optional container-query change to the widget's breakpoints is not taken; the card left it to the seat.\n- Other platform `app` region pages without a `main` `width: 'full'`: `cloud_connection_settings` (a settings form, the card calls the column intended) and `authorized_assistants` (`packages/plugins/plugin-auth/src/authorized-assistants-ui.ts`, a single-column list; not measured as broken). Not edited here.\n\n## Verification\n\nLocal gates and CI check-runs are reported in the os-dev-report on #42558.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRpjD1aRkbpKmp9mZW\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRpjD1aRkbpKmp9mZW -->"
+}

@@ -1,0 +1,28 @@
+{
+  "number": 42599,
+  "kind": "issue",
+  "title": "action:icon, action:menu and action:group open a defaultFromRow param prompt empty on a record page (no record stash)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "finding"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T13:40:14Z",
+  "updated_at": "2026-12-21T13:40:14Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42599",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmRpjD1aRkbpKmp9mZW\n\nFiling gate: ① product defect with named sites (reach: read from code at origin/main by L1-b, REWORK 7912647843 on PR #42581; not measured in a live app) · Source: fleet (L1 finding on PR #42581 / #42567)\nSuggested-grade: priority:p2 · same symptom as #42567 and #42493: an action with a prefilled parameter opens its prompt empty, so the user retypes the value.\n\nIf-never-done: a page author who puts an action with a prefilled parameter (such as Rename) on a record page as an icon, a menu item or a group item gets an empty prompt, while the same action prefills from the toolbar, quick actions (#42493) and, after #42567, an `action:button`.\n\n## Where (origin/main)\n- `ui/packages/components/src/renderers/action/action-icon.tsx` (around :170), `action-menu.tsx` (around :320), `action-group.tsx` (around :376): each forwards `actionParams` to the runner with no `_rowRecord` stash at all.\n- The console param prompt seeds a `defaultFromRow` param only from `params._rowRecord` (`ui/packages/app-shell/src/hooks/useConsoleActionRuntime.tsx`).\n- PR #42581 (#42567) adds the stash to `action:button` for an action that declares a `defaultFromRow` param (`withRecordStash`, two named legs under objectui#11168 ruling B, identity-guarded). The same leg, or the shared helper, fits the three sites.\n\n## Done when\nA record-scoped icon, menu item or group item whose action declares a `defaultFromRow` param opens its prompt prefilled from the record it acts on; one that declares none stashes nothing new; ruling B's reasons still hold (state how); pins per site.\n\nBlocked-by: #42567 (PR #42581 lands the shared stash first)\n\nDedupe words: action-icon defaultFromRow, action-menu _rowRecord, action-group stash, prompt empty record page.\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRpjD1aRkbpKmp9mZW -->"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 42574,
+  "kind": "pull_request",
+  "title": "feat(plugin-auth): devAdminSeed: false turns the dev admin seed and demoStaff off for one kernel",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T10:38:10Z",
+  "updated_at": "2026-12-21T11:24:44Z",
+  "closed_at": "2026-12-21T11:24:42Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T11:24:42Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42574",
+  "body": "Fixes #42490\n\n## What\n\n`AuthPlugin` takes one more instance option, `devAdminSeed?: boolean`. With `devAdminSeed: false`, the kernel never runs the development admin seed (`maybeSeedDevAdmin`) and never creates the stack's `demoStaff`, whatever `NODE_ENV` or `OS_SEED_ADMIN` say. `true` or no option keeps today's env-decided behaviour.\n\nIt exists for a host that runs several kernels in one process under `NODE_ENV=development` (cloud's local stack: environment kernels share the control plane's process), where the process env cannot speak for one kernel. Cloud passes it in the environment AuthPlugin build on cloud#5928.\n\n## How\n\n- `isDevAdminSeedArmed(devAdminSeed?)` in `walled-owner-verification-path.ts`: an explicit `false` wins over every env clause. Documented there, next to the existing clauses.\n- `maybeSeedDevAdmin` passes `this.options.devAdminSeed`.\n- The walled owner check reads the same answer: `VerificationPathWiring.devAdminSeed`, passed by the boot. With the seed off it is neither in the way of the owner's first account nor a verification path.\n- `demoStaff`: `decideDemoStaffEnvironmentGate` gets `hostSeedOff` and refuses first with the new reason `host-seed-off` (403 `PERMISSION_DENIED`, logged at `info`, like a production boot). The `demo-staff` service reports `armed: false`, so the app seed does not wait.\n\n## Tests\n\n- `demo-staff-provisioning.test.ts` (real kernel, empty SQLite, `NODE_ENV=development`): 7b `devAdminSeed: false` leaves no `sys_user` / `sys_account` row, demoStaff refused `host-seed-off` at `info`, `armed: false` (acceptance 1). 7c `devAdminSeed: true` seeds the admin and every entry; case 1 is the no-option control (acceptance 2).\n- `dev-admin-seed-migrate-and-exit.test.ts`: the gate's clauses, the seed hook on an empty store with `false` / `true`, and the walled owner check in both directions.\n- Ablation: removing the option from `maybeSeedDevAdmin` and the demoStaff gate turns both 7b and the seed-hook pin red.\n- Run: those two files plus `demo-staff.test.ts`, `auth-plugin-walled-owner-verification-path.test.ts`, `dev-admin-seed-credential-gate.test.ts`, 90 tests green. plugin-auth `pnpm typecheck` clean, eslint clean on touched files, `check-test-source-alias` OK. Full plugin-auth suite left to CI.\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\nA new accepted `AuthPlugin` option (public TS surface of `@objectstack/plugin-auth`). No `packages/spec` schema is touched. Changeset is `patch`, as AGENTS.md sets the level for `Metadata-protocol: none`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5Dkh4AwF6te5wPfyuks\n<!-- signed: repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP -->"
+}

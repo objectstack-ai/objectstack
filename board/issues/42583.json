@@ -1,0 +1,38 @@
+{
+  "number": 42583,
+  "kind": "pull_request",
+  "title": "feat(spec): an object extension records the app version its default visibility was set under",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:data",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T11:38:49Z",
+  "updated_at": "2026-12-21T13:26:10Z",
+  "closed_at": "2026-12-21T13:26:08Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T13:26:08Z",
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42583",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #42571\n\nClause-②: yes (widening)\nMetadata-protocol: added\nSkills-docs: none — the strict schema does accept `basedOn` from an author (a code `.custom` package's `objectExtensions`, or a stored row), but no skill teaches writing this row: `skills/objectstack-data/rules/security.md` (\"An installed app's access is adjusted in Setup, in place\") tells an agent never to save, draft, delete or package the pair's extension row and to use `PUT object-default-visibility/OBJECT`, whose body is closed to `{ sharingModel, confirmWidening, changeNote }` and does not take `basedOn`; the door stamps it. The same key on `position_extension` / `permission_extension` is likewise untaught for that reason. The human docs page is updated here (`content/docs/data-modeling/object-extensions.mdx`).\nRuling-ref: 7910347415 — maintainer on the decision card, verbatim 「按建议:都记版本,整组保持」 (Q1 A: optional `basedOn` on `ObjectExtensionSchema`, stamped by the default-visibility door)\n\n## 维护者速读\n- 管理员在设置里改一个应用对象的默认可见范围时，系统会顺带记下「这是对着应用哪一版改的」；用户界面上暂时看不出变化。\n- 属于访问调整专题：为升级提示页的「保持我的设置」按钮打底，让三类调整都能记版本，提示才能在保持后消失。\n- 只新增一个可选记录项，旧数据不受影响；改回应用的默认值时这一项随之清除，出错可直接撤回本次改动。\n- 无。\n\n## What changes\n\n- **Spec** (`packages/spec/src/data/object.zod.ts`): `ObjectExtensionSchema` takes an optional `basedOn` (non-empty string), described as the app's version when `sharingModel` was last written or kept, advice for the upgrade notice only, as on `PositionExtensionSchema` / `PermissionExtensionSchema`. It is not added to `CUSTOM_ACCESS_KEYS`, so the fold never applies it and no new writer refusal follows. Generated references and the authorable-surface snapshot regenerated.\n- **The one write** (`packages/metadata-protocol/src/protocol-object-default-visibility-write.ts`): the request takes `basedOn`; every draft, published and create write stamps it beside the key and takes it off together with the key for `null`. `isEmptyExtension` does not count `basedOn`, so a row left with only its target and `basedOn` is deleted. A row is rewritten when its value OR its `basedOn` differs from the request (the same value under a newer app version is re-stamped and leaves a history row); a row holding both is not written.\n- **The Setup door** (`packages/runtime/src/domains/object-default-visibility.ts`): passes the owning app package's manifest `version` as `basedOn`, read the way the position and permission-set doors read it.\n\n- **Docs** (`content/docs/data-modeling/object-extensions.mdx`): the key table and the default-visibility section name `basedOn` and say Setup writes it; the checked example row carries it.\n\nNot here (the ruling's items 2 and 3, #41804's remainder): the acknowledge form that keeps a value, the findings door's `basedOn` field and the notices page filter.\n\n## Tests\n\n- `packages/spec/src/data/object-extension-based-on.test.ts` (new): the key parses beside `sharingModel` and is kept; optional; an empty or non-string version is refused at the key.\n- `packages/metadata-protocol/src/protocol-object-default-visibility-write.test.ts`: create / draft / publish carry `basedOn`; same value under another version is written, under the same version is not; `null` takes it off and deletes a row left with only `basedOn`. 7 passed.\n- `packages/runtime/src/domains/object-default-visibility.test.ts` (real store, protocol and dispatcher): a new case for stamp, re-stamp with one history row, no-op under the same version, deletion on the app's value and a row with its own field keeping it; acceptance 6 now expects `basedOn` on the draft. `unreadable-pair-row-doors.http.pin.test.ts`: the replaced row carries `basedOn`.\n\n<details><summary>Local runs</summary>\n\n- `pnpm --filter @objectstack/spec build`, `check:generated` (1 stale: `check:docs`, fixed with `--fix`, re-checked clean), `check:authorable-surface`, `check:liveness`: exit 0.\n- spec vitest `object-extension-based-on`, `object-extension-arrangement`: 65 passed.\n- metadata-protocol vitest: default-visibility write, judge, judge app-default, package-uninstall: 22 passed. `tsc --noEmit`: exit 0.\n- runtime vitest: `object-default-visibility`, `object-default-visibility-door.http.pin`, `unreadable-pair-row-doors.http.pin`, `package-pair-sharing-reconcile.http.pin`, `package-pair-uninstall-adjustments.http.pin`, `permission-set-adjustment-door.http.pin`, `dispatcher-body-after-anonymous-floor.hono.integration`: all passed. `tsc --noEmit`: exit 0; `check:test-typecheck` names 3 test files this diff does not touch (`boolean-written-spelling-row-scope`, `meta-object-publish-column-changes`, `organization-ownership-boot-guard.turso-remote.kernel`), left to CI.\n- `pnpm check:doc-authoring`: exit 0. The other derived families are CI's.\n\n</details>\n\n## Acceptance notes\n\n- The generic doors' judge compares `sharingModel` only; a Studio save of the row carries `basedOn` through as read. A body that drops `basedOn` only makes the upgrade notice show again; it gates nothing, so no refusal is added for it.\n- Rows written before this change carry no `basedOn`; the notices page (remainder) reads absent as \"not confirmed under this version\".\n- File surface beyond the claim: `packages/metadata-protocol/src/protocol-object-default-visibility-write.ts` (+ test), the two runtime tests, the spec test, generated outputs and the changeset.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH8iMXYWxhLJf8bJS2P\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH8iMXYWxhLJf8bJS2P -->\n"
+}

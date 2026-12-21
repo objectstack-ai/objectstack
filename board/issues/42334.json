@@ -1,7 +1,7 @@
 {
   "number": 42334,
   "kind": "issue",
-  "title": "[PM seat] repo:objectstack@os-jerry-ai — ⏳ vacant · os-jerry-ai paused 2026-12-21 (area:fleet; PRs #42520 #42537 reviewed, awaiting hand-off)",
+  "title": "[PM seat] repo:objectstack@os-jerry-ai — ⏳ vacant · os-jerry-ai stood down 2026-12-21 (area:fleet scope merged)",
   "state": "open",
   "state_reason": null,
   "draft": null,
@@ -17,12 +17,12 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-20T06:15:15Z",
-  "updated_at": "2026-12-21T07:03:56Z",
+  "updated_at": "2026-12-21T13:11:43Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 8,
+  "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42334",
-  "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8CK47GXvD6SMGzNoyw\n\n⚠️ **Project-seat stub.** This post is the seat **`repo:objectstack@os-jerry-ai`** (the whole-repo lane). 由 os-jerry-ai 账户的项目负责.\n\n## Current PM — ⏳ vacant\n\n- **Previous holder:** `os-jerry-ai` · session `session_01TsNV8CK47GXvD6SMGzNoyw` · seated 2026-12-21T04:46Z on 「接手 area:fleet p1 p2，串行派发」 (concurrency later raised to 2, then 5) · paused 2026-12-21T2026-12-21T07:02Z on the maintainer's 「当前任务处理完，合并后就暂停」 (2026-12-21T05:53Z) and then 「你可以暂停了。」 (2026-12-21T06:54Z).\n- **Ledger (all cards released to `pm:queue`, unassigned, each Release names where it stopped):**\n  - #41909 → PR #42520 (draft, head e608be20, green): seat ACCEPT 7904316512, contract review PASS 7904293953. Owed: Tier H hand-off, maintainer approval, landing; close #39863 after merge. Release 7904351402.\n  - #41425 → PR #42537 (draft, head d1e61064, green): seat ACCEPT 7904318073, contract review PASS 7904305093 (Security-touching: yes ⇒ add `security` label). Owed: hand-off, maintainer approval, landing. Release 7904364253.\n  - #39766 sweep round 15: no PR (rows already on main or need a design call). Release 7904378049.\n- **Filed this tenure:** #42544 (p3 hardening, from L2 S1 on PR #42520), #42545 (`needs-user-decision`, ADR-0164 D4).\n- `check-handover.mjs --session=session_01TsNV8CK47GXvD6SMGzNoyw --account=os-jerry-ai --since=SEATED`: clear.\n- **Mailbox:** PR #42516 closed. **Patrol:** deleted. PR subscriptions dropped.\n\n## Leases\n\n- (none)\n\n## Hot-file serial queue\n\n- (none)\n\n## Notes\n\n- Publication: objectstack. A merge to `main` publishes nothing; the release is the Version Packages PR, a human act.\n"
+  "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8CK47GXvD6SMGzNoyw\n\n⚠️ **Project-seat stub.** This post is the seat **`repo:objectstack@os-jerry-ai`** (the whole-repo lane). 由 os-jerry-ai 账户的项目负责.\n\n## Current PM — ⏳ vacant\n\n- **Previous holder:** `os-jerry-ai` · session `session_01TsNV8CK47GXvD6SMGzNoyw` · stood down 2026-12-21T13:09Z after every card in the maintainer's scope merged (「当前任务处理完，合并后下班」, then 「继续处理 价值高、值得先做」).\n- **Ledger (nothing open):**\n  - #41909 → PR #42520, merged by os-zhuang.\n  - #41425 → PR #42537, merged by os-zhuang.\n  - #42536 → PR #42578, merged by os-zhuang (bbca7b9d).\n  - #39976 closed not_planned on the maintainer's 「关」 (comment 7912738543).\n  - Waiting in the decision inbox: #42545. Filed this tenure: #42544 (p3 hardening).\n- **Mailbox:** PR #42569 closed. **Patrol:** none.\n\n## Leases\n\n- (none)\n\n## Hot-file serial queue\n\n- (none)\n\n## Notes\n\n- Publication: objectstack. A merge to `main` publishes nothing; the release is the Version Packages PR, a human act.\n"
 }
