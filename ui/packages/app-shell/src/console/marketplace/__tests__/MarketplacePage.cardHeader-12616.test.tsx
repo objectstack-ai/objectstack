@@ -79,7 +79,7 @@ const answer = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
 
 /** Boot the SPA against a runtime with a marketplace, a one-row catalog and a one-row org catalog. */
-async function boot() {
+async function boot(org: Record<string, unknown> = ORG) {
   resetRuntimeConfigForTesting();
   vi.stubGlobal(
     'fetch',
@@ -101,7 +101,7 @@ async function boot() {
         return answer(200, { success: true, data: { items: [], total: 0 } });
       }
       if (path === '/api/v1/cloud-connection/org-packages' && method === 'GET') {
-        return answer(200, { success: true, data: { connected: true, items: [ORG] } });
+        return answer(200, { success: true, data: { connected: true, items: [org] } });
       }
       return answer(404, { success: false, error: { code: 'NOT_FOUND', message: `no route ${method} ${path}` } });
     }),
@@ -109,9 +109,9 @@ async function boot() {
   await initRuntimeConfig();
 }
 
-function renderPage() {
+function renderPage(language: 'en' | 'zh' = 'en') {
   return render(
-    <I18nProvider config={EN} persistLanguage={false}>
+    <I18nProvider config={{ ...EN, defaultLanguage: language }} persistLanguage={false}>
       <MarketplacePage />
     </I18nProvider>,
   );
@@ -212,5 +212,37 @@ describe('Marketplace catalog card opens as a link (objectstack#39802)', () => {
     // The card itself is no longer a pseudo-link: the anchor is the one control.
     expect(card).not.toHaveAttribute('role');
     expect(card).not.toHaveAttribute('tabindex');
+  });
+});
+
+describe('the org card reads its listing translations, as the catalog card does (objectstack#40900)', () => {
+  const TRANSLATED = {
+    ...ORG,
+    display_name: 'Site Inspections',
+    description: 'Record site inspections.',
+    translations: { 'zh-CN': { displayName: '巡检记录', description: '记录现场巡检。' } },
+  };
+  const orgCard = () => screen.findByTestId(`org-card-${ORG.manifest_id}`);
+
+  it('a zh console names and describes the package in Chinese', async () => {
+    await boot(TRANSLATED);
+    renderPage('zh');
+    const card = await orgCard();
+    expect(within(card).getByText('巡检记录')).toBeInTheDocument();
+    expect(within(card).getByText('记录现场巡检。')).toBeInTheDocument();
+    expect(within(card).queryByText('Site Inspections')).not.toBeInTheDocument();
+  });
+
+  it('falls back to the default language: another language, or a package that ships no translations', async () => {
+    await boot(TRANSLATED);
+    renderPage('en');
+    expect(within(await orgCard()).getByText('Site Inspections')).toBeInTheDocument();
+    cleanup();
+
+    await boot({ ...TRANSLATED, translations: null });
+    renderPage('zh');
+    const card = await orgCard();
+    expect(within(card).getByText('Site Inspections')).toBeInTheDocument();
+    expect(within(card).getByText('Record site inspections.')).toBeInTheDocument();
   });
 });
