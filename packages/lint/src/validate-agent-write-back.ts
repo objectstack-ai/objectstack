@@ -122,8 +122,11 @@ function targetsWithPaths(writeBack: AnyRec, base: string): Array<AgentWriteBack
 function inlineOptionValues(field: AnyRec): string[] | undefined {
   const options = field.options;
   if (!Array.isArray(options) || options.length === 0) return undefined;
+  // A run writes a string, and `allowedValues` lists strings, so a number or
+  // boolean option value is compared by its string form ('3', 'true').
   return options
     .map((o) => (isRec(o) ? o.value : o))
+    .map((v) => (typeof v === 'number' || typeof v === 'boolean' ? String(v) : v))
     .filter((v): v is string => typeof v === 'string' && v !== '');
 }
 
@@ -357,6 +360,16 @@ export function validateAgentWriteBack(
           `\`writeBack\` names '${fieldName}', a \`number\` field of object '${objectName}' that declares no ` +
             `${missing}. A run writes a number the model chose, so the field must bound it on both sides.`,
           `Declare both \`min\` and \`max\` on '${fieldName}', or write the answer into another field`,
+        );
+      }
+      if (
+        type === 'number' && typeof field.min === 'number' && typeof field.max === 'number' && field.min > field.max
+      ) {
+        push(
+          AGENT_WRITE_BACK_NUMBER_UNBOUNDED,
+          `\`writeBack\` names '${fieldName}', a \`number\` field of object '${objectName}' whose \`min\` ` +
+            `(${field.min}) is greater than its \`max\` (${field.max}), so no number a run writes is in range.`,
+          `Make \`min\` of '${fieldName}' no greater than its \`max\`, or write the answer into another field`,
         );
       }
 

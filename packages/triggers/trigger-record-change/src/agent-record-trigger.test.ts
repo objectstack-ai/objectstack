@@ -307,7 +307,7 @@ describe('[ADR-0165 D2] the per-save checks', () => {
       writeBack: { object: 'ticket', fields: [{ field: 'summary' }, { field: 'status', allowedValues: ['open'] }] },
       trigger: { on: 'update' },
     };
-    expect(agentTriggerBindingOf(agent).binding).toEqual({ agent: 'ticket_triage', on: 'update', object: 'ticket', fields: ['summary', 'status'] });
+    expect(agentTriggerBindingOf(agent).binding).toEqual({ agent: 'ticket_triage', on: 'update', object: 'ticket', field: 'summary', fields: ['summary', 'status'] });
     const r = await rig({ agent });
     expect(r.trigger.boundAgents()).toEqual(['ticket_triage']);
     await r.engine.insert('ticket', { id: 't1', title: 'A', status: 'new' }, { context: { ...r.ctx, skipTriggers: true } } as any);
@@ -424,7 +424,7 @@ describe('[ADR-0165 D3] a dispatch that fails never fails the save', () => {
 describe('[ADR-0165 D2 line 2] what is bound', () => {
   it('binds a published trigger with a writeBack; skips an inactive agent, one with no trigger, and residue with no writeBack', () => {
     expect(agentTriggerBindingOf({ name: 'a', writeBack: { object: 'ticket', field: 'summary' }, trigger: { on: 'update' } }).binding)
-      .toEqual({ agent: 'a', on: 'update', object: 'ticket', fields: ['summary'] });
+      .toEqual({ agent: 'a', on: 'update', object: 'ticket', field: 'summary' });
     expect(agentTriggerBindingOf({ name: 'a', active: false, writeBack: { object: 'ticket', field: 'summary' }, trigger: { on: 'update' } })).toEqual({});
     expect(agentTriggerBindingOf({ name: 'a', writeBack: { object: 'ticket', field: 'summary' } })).toEqual({});
     expect(agentTriggerBindingOf({ name: 'a', trigger: { on: 'create' } }).skip).toContain('no writeBack');
@@ -842,7 +842,7 @@ describe('[ADR-0150 D4] a name two packages hold: each holder asks its own switc
 
   it('the binding carries the holder; sync binds the two side by side and unbinds one without touching the other', async () => {
     expect(agentTriggerBindingOf(holderOf(PKG_A)).binding).toEqual({
-      agent: 'ticket_summary', packageId: PKG_A, on: 'create', object: 'ticket', fields: ['summary'],
+      agent: 'ticket_summary', packageId: PKG_A, on: 'create', object: 'ticket', field: 'summary',
     });
     const r = await rig({ agents: [holderOf(PKG_A), holderOf(PKG_B)] });
     r.trigger.sync([holderOf(PKG_B)]);

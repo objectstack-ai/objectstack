@@ -27,6 +27,8 @@ const objects = [
       due: { type: 'date' },
       score: { type: 'number', min: 0, max: 10 },
       score_open: { type: 'number', min: 0 },
+      score_inverted: { type: 'number', min: 10, max: 1 },
+      rating: { type: 'select', options: [{ label: 'One', value: 1 }, { label: 'Two', value: 2 }, { label: 'Yes', value: true }] },
       urgent: { type: 'boolean' },
       tags: { type: 'select', multiple: true, options: [{ label: 'A', value: 'a' }] },
       region: { type: 'select', picklist: 'regions' },
@@ -94,6 +96,10 @@ describe('validateAgentWriteBack (cloud#5023 slice 1)', () => {
       expect(atPublish(a).errors).toEqual([]);
     });
 
+    it('accepts allowed values that are the string form of numeric or boolean options', () => {
+      expect(atValidate(several([{ field: 'rating', allowedValues: ['1', 'true'] }]))).toEqual([]);
+    });
+
     it.each(['priority', 'score', 'urgent'])('accepts the older single field naming a %s field', (field) => {
       expect(atValidate(agent({ object: 'support_ticket', field }))).toEqual([]);
     });
@@ -104,6 +110,8 @@ describe('validateAgentWriteBack (cloud#5023 slice 1)', () => {
       ['a select reading a shared picklist', [{ field: 'region' }], AGENT_WRITE_BACK_SELECT_NO_INLINE_OPTIONS, 'agents[0].writeBack.fields[0].field', /shared picklist 'regions'/],
       ['a select with no options', [{ field: 'bare_select' }], AGENT_WRITE_BACK_SELECT_NO_INLINE_OPTIONS, 'agents[0].writeBack.fields[0].field', /declares no options/],
       ['a number with no max', [{ field: 'score_open' }], AGENT_WRITE_BACK_NUMBER_UNBOUNDED, 'agents[0].writeBack.fields[0].field', /declares no `max`/],
+      ['a number whose min is above its max', [{ field: 'score_inverted' }], AGENT_WRITE_BACK_NUMBER_UNBOUNDED, 'agents[0].writeBack.fields[0].field', /`min` \(10\) is greater than its `max` \(1\)/],
+      ['allowed values outside numeric options', [{ field: 'rating', allowedValues: ['1', '3'] }], AGENT_WRITE_BACK_ALLOWED_VALUES, 'agents[0].writeBack.fields[0].allowedValues', /'3'.*not an option.*'1', '2', 'true'/],
       ['allowed values outside the options', [{ field: 'priority', allowedValues: ['high', 'urgent'] }], AGENT_WRITE_BACK_ALLOWED_VALUES, 'agents[0].writeBack.fields[0].allowedValues', /'urgent'.*not an option.*'high', 'low'/],
       ['allowed values on a field that is not a select', [{ field: 'ai_note', allowedValues: ['x'] }], AGENT_WRITE_BACK_ALLOWED_VALUES, 'agents[0].writeBack.fields[0].allowedValues', /`textarea` field/],
       ['a later field of another type', [{ field: 'ai_summary' }, { field: 'body_html' }], AGENT_WRITE_BACK_FIELD_NOT_TEXT, 'agents[0].writeBack.fields[1].field', /a `html` field/],

@@ -138,12 +138,20 @@ export interface AgentTriggerBinding {
     readonly condition?: string;
     /** `writeBack.object`: the object the trigger watches. */
     readonly object: string;
+    /** The first write-back field: `writeBack.field`, or the first entry of `writeBack.fields`. */
+    readonly field: string;
     /**
-     * The write-back fields, in the order the definition names them
-     * (`agentWriteBackTargets`): an update that changed only these starts no
-     * run (#41535).
+     * Every write-back field, in the order the definition names them
+     * (`agentWriteBackTargets`), present when there is more than one: an
+     * update that changed only these starts no run (#41535). Absent, the set
+     * is `[field]` ({@link agentTriggerBindingFields}).
      */
-    readonly fields: readonly string[];
+    readonly fields?: readonly string[];
+}
+
+/** The write-back fields a binding watches: `fields` when present, else `[field]`. */
+export function agentTriggerBindingFields(binding: Pick<AgentTriggerBinding, 'field' | 'fields'>): readonly string[] {
+    return binding.fields !== undefined && binding.fields.length > 0 ? binding.fields : [binding.field];
 }
 
 /**
@@ -251,7 +259,8 @@ export function agentTriggerBindingOf(item: unknown): { binding?: AgentTriggerBi
             on: trigger.on as AgentTriggerOn,
             ...(condition !== undefined ? { condition } : {}),
             object,
-            fields,
+            field: fields[0]!,
+            ...(fields.length > 1 ? { fields } : {}),
         },
     };
 }
@@ -482,7 +491,7 @@ export class AgentRecordTrigger {
     /** Bind `binding` under its own holder key exactly, replacing that holder's binding unless identical. */
     private place(binding: AgentTriggerBinding): void {
         const key = holderKey(binding.agent, binding.packageId);
-        const signature = JSON.stringify([binding.on, binding.condition ?? null, binding.object, binding.fields]);
+        const signature = JSON.stringify([binding.on, binding.condition ?? null, binding.object, binding.fields ?? binding.field]);
         if (this.bound.get(key)?.signature === signature) return;
         this.release(key);
         const hookOwner = binding.packageId === undefined
@@ -526,7 +535,7 @@ export class AgentRecordTrigger {
             // `handOver`, so its ledger read never sits on the save's path.
             const event: AgentRunDispatch['event'] = ctx.event === 'afterInsert' ? 'create' : 'update';
             // Line 5: an edit of write-back fields alone starts no run.
-            if (event === 'update' && !changedBeyondWriteBack(ctx, binding.fields, this.declaredFields(binding.object))) return;
+            if (event === 'update' && !changedBeyondWriteBack(ctx, agentTriggerBindingFields(binding), this.declaredFields(binding.object))) return;
             // Line 6: the condition holds.
             if (binding.condition !== undefined && !(await this.conditionHolds(binding, ctx))) return;
             // Line 7 (ADR-0165 D6): the chain's bounds, asked last.
