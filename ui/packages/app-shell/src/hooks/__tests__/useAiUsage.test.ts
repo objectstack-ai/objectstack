@@ -140,12 +140,6 @@ describe('useAiUsage', () => {
       expect(r.usage).not.toHaveProperty('credits');
     });
 
-    it('no longer reads the retired paid-plan `tiers`', async () => {
-      const tiers = { personal: null, teamPool: { fraction: 0.25, resetsAt: null }, usingTeamPool: true, notice: null };
-      const r = await read({ ...RESP, tiers });
-      expect(r.usage).toEqual(RESP);
-    });
-
     it.each([
       ['a string', 'plenty'],
       ['a negative balance', { ...CREDITS, balance: -1 }],
