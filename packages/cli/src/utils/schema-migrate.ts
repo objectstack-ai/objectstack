@@ -731,6 +731,13 @@ function defaultDriverOf(ctx: { getService?: (name: string) => unknown }): unkno
 const DATASOURCE_CONNECTION_SERVICE = 'datasource-connection';
 
 /**
+ * The host's code-datasource set, filled by `@objectstack/runtime`
+ * (`code-datasource-names.ts`) and read structurally, as
+ * `DatasourceAdminServicePlugin` reads it. Keep the spellings equal.
+ */
+const CODE_DATASOURCE_NAMES_SERVICE = 'code-datasource-names';
+
+/**
  * [#24120] The connect policy of a schema-migration boot: MANAGED datasources
  * only. A datasource whose schema the remote owns (`schemaMode: 'external'` /
  * `'validate-only'`) holds no table a migration diffs — its objects are
@@ -758,6 +765,12 @@ const MANAGED_DATASOURCES_ONLY = {
  * the declaration write guard refuses its row writes, exactly as for the
  * primary.
  *
+ * The env-credential slot is wired as there too, and only while the operator set
+ * `OS_DATASOURCE_ENV_CREDENTIALS` to `on`: `os serve` stamps that default and a
+ * one-shot command does not. Without it, a declared default datasource whose
+ * password is its variable opened as the primary and was then refused here,
+ * where it is connected again under its own name (#41907).
+ *
  * Two differences from `os serve`'s publisher, both because this boot is a
  * migration and not a server: the policy is {@link MANAGED_DATASOURCES_ONLY},
  * and a read-only probe's factory opens an absent SQLite file as an empty
@@ -775,8 +788,9 @@ export class DeclaredDatasourceConnectionPlugin {
 
   init = async (ctx: any) => {
     // Lazy, as every driver-adjacent import in this module is (#5726).
-    const { DatasourceConnectionService, createDefaultDatasourceDriverFactory } =
-      await import('@objectstack/service-datasource');
+    const {
+      DatasourceConnectionService, createDefaultDatasourceDriverFactory, resolveDatasourceEnvCredentialsSwitch,
+    } = await import('@objectstack/service-datasource');
     const factory = createDefaultDatasourceDriverFactory(
       this.options.readOnlyProbe ? { sqliteAbsentFile: 'empty-in-memory' } : {},
     );
@@ -787,6 +801,17 @@ export class DeclaredDatasourceConnectionPlugin {
       },
       policy: MANAGED_DATASOURCES_ONLY,
       logger: ctx.logger,
+      ...(resolveDatasourceEnvCredentialsSwitch()
+        ? {
+            envCredentials: {
+              // The host's provenance set, read at connect: `AppPlugin` fills it.
+              isCodeDatasource: (name: string): boolean => {
+                try { return ctx.getService(CODE_DATASOURCE_NAMES_SERVICE)?.has?.(name) === true; } catch { return false; }
+              },
+              read: (variable: string) => process.env[variable],
+            },
+          }
+        : {}),
     }));
   };
 }
@@ -1123,6 +1148,14 @@ export async function bootSchemaStack(
     jsonOutput: boolean;
     databaseUrl?: string;
     /**
+     * [#41907] The project's declared default datasource that `databaseUrl` was
+     * already resolved from (`StandaloneStackConfig.databaseUrlDatasource`).
+     * Passed by the one boot made inside `os serve`, the trusted-keys read,
+     * which hands on its supervisor's URL. A command booted with no
+     * `databaseUrl` resolves the declaration itself and needs nothing here.
+     */
+    databaseUrlDatasource?: string;
+    /**
      * Service plugins to register after the data stack (driver/metadata/
      * objectql/app) and before start — e.g. `os migrate files-to-references`
      * adds settings + storage so `sys_file` and the deployment's real storage
@@ -1330,7 +1363,11 @@ export async function bootSchemaStack(
 
   // The inputs the database is resolved from — by `createStandaloneStack`
   // below, the occupancy probe before it, and the telemetry sibling's key.
-  const databaseInput = { projectRoot, ...(opts.databaseUrl ? { databaseUrl: opts.databaseUrl } : {}) };
+  const databaseInput = {
+    projectRoot,
+    ...(opts.databaseUrl ? { databaseUrl: opts.databaseUrl } : {}),
+    ...(opts.databaseUrlDatasource ? { databaseUrlDatasource: opts.databaseUrlDatasource } : {}),
+  };
   const resolvedDatabase = resolveStandaloneDatabase(databaseInput);
 
   // [#23816] Deferred, skipped, or performed: see `deferredDdlUnsupported`.
@@ -1348,8 +1385,7 @@ export async function bootSchemaStack(
   );
 
   const stack = await createStandaloneStack({
-    projectRoot,
-    ...(opts.databaseUrl ? { databaseUrl: opts.databaseUrl } : {}),
+    ...databaseInput,
     // [#21391] No seed loader on a one-shot CLI boot — unconditional, and NOT
     // keyed on `deferSchemaDdl`, for the reason `runPlatformMigrations` below
     // is not. The artifact's inline seed UPSERTS every seeded row on every
