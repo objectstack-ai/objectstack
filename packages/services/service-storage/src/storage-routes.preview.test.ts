@@ -236,6 +236,7 @@ describe('the preview doors with a converter', () => {
     expect(sent.body).toContain('filename="source.docx"');
     expect(sent.body).not.toContain('Quarterly Report');
     expect(sent.body).not.toContain('singlePage');
+    expect(sent.body).toMatch(/name="nativePageRanges"\r\n\r\n1-50/);
 
     expect((await adapter.download(previewDerivedKey(file.id))).toString('latin1')).toBe(FAKE_PDF);
     const state = readPreviewState((await store.getFile(file.id))?.preview_state);
@@ -260,13 +261,14 @@ describe('the preview doors with a converter', () => {
     });
   });
 
-  it('a spreadsheet is sent with singlePage=true', async () => {
+  it('a spreadsheet is sent with singlePage=true, and the page cap rides every conversion', async () => {
     const adapter = await tmpAdapter();
     const store = new StorageMetadataStore(null);
     const file = await seedFile(adapter, store, { mime_type: XLSX, name: 'wide.xlsx' });
-    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url, maxPages: 5 } });
     expect((await drive(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
     expect(fake.conversions()[0].body).toContain('filename="source.xlsx"');
+    expect(fake.conversions()[0].body).toMatch(/name="nativePageRanges"\r\n\r\n1-5/);
     expect(fake.conversions()[0].body).toMatch(/name="singlePage"\r\n\r\ntrue/);
   });
 
@@ -432,7 +434,7 @@ describe('the preview converter configuration', () => {
     );
     expect(r).toEqual({
       state: 'configured',
-      resolved: { url: 'http://gotenberg:3000', credentials: null, maxSourceBytes: 30 * 1024 * 1024, timeoutMs: 35_000 },
+      resolved: { url: 'http://gotenberg:3000', credentials: null, maxSourceBytes: 30 * 1024 * 1024, timeoutMs: 35_000, maxPages: 50 },
     });
   });
 
@@ -443,10 +445,11 @@ describe('the preview converter configuration', () => {
       OS_STORAGE_PREVIEW_CONVERTER_PASSWORD: 'p',
       OS_STORAGE_PREVIEW_MAX_SOURCE_MB: '10',
       OS_STORAGE_PREVIEW_TIMEOUT_SECONDS: '60',
+      OS_STORAGE_PREVIEW_MAX_PAGES: '20',
     });
     expect(r).toEqual({
       state: 'configured',
-      resolved: { url: 'https://convert.example.com', credentials: { username: 'u', password: 'p' }, maxSourceBytes: 10 * 1024 * 1024, timeoutMs: 60_000 },
+      resolved: { url: 'https://convert.example.com', credentials: { username: 'u', password: 'p' }, maxSourceBytes: 10 * 1024 * 1024, timeoutMs: 60_000, maxPages: 20 },
     });
   });
 
@@ -456,6 +459,7 @@ describe('the preview converter configuration', () => {
     ['a password without an address', { OS_STORAGE_PREVIEW_CONVERTER_PASSWORD: 'topsecret' }],
     ['an address that is not http(s)', { OS_STORAGE_PREVIEW_CONVERTER_URL: 'ftp://gotenberg/topsecret' }],
     ['an address with a query', { OS_STORAGE_PREVIEW_CONVERTER_URL: 'http://gotenberg:3000/?token=topsecret' }],
+    ['a page cap that is not a whole number', { OS_STORAGE_PREVIEW_CONVERTER_URL: 'http://gotenberg:3000', OS_STORAGE_PREVIEW_MAX_PAGES: '2.5' }],
     ['a cap that is not a positive number', { OS_STORAGE_PREVIEW_CONVERTER_URL: 'http://gotenberg:3000', OS_STORAGE_PREVIEW_MAX_SOURCE_MB: '-1' }],
   ];
   for (const [name, env] of MISCONFIGURED) {

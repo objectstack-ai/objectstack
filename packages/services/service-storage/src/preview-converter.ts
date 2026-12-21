@@ -32,7 +32,9 @@
  * file name. Only the types on {@link PREVIEWABLE_TYPES} are ever sent: the
  * converter accepts many more (html among them), and nothing outside the list
  * reaches it. A spreadsheet is sent with `singlePage=true`, so a wide sheet is
- * not cut across pages. The answer is accepted only when its bytes begin with
+ * not cut across pages. Only the first pages are converted
+ * (`nativePageRanges=1-<maxPages>`, default 50): conversion time follows the
+ * page count, not the file size. The answer is accepted only when its bytes begin with
  * `%PDF`.
  */
 
@@ -46,6 +48,8 @@ export const PREVIEW_CONVERTER_PASSWORD_ENV = 'OS_STORAGE_PREVIEW_CONVERTER_PASS
 export const PREVIEW_MAX_SOURCE_MB_ENV = 'OS_STORAGE_PREVIEW_MAX_SOURCE_MB';
 /** The environment variable naming how long one conversion may take, in seconds. */
 export const PREVIEW_TIMEOUT_SECONDS_ENV = 'OS_STORAGE_PREVIEW_TIMEOUT_SECONDS';
+/** The environment variable naming how many pages of a document the preview converts. */
+export const PREVIEW_MAX_PAGES_ENV = 'OS_STORAGE_PREVIEW_MAX_PAGES';
 
 /** The source cap when none is configured, in MB (MiB). */
 export const DEFAULT_PREVIEW_MAX_SOURCE_MB = 30;
@@ -55,6 +59,13 @@ export const DEFAULT_PREVIEW_MAX_SOURCE_MB = 30;
  * normally arrives first.
  */
 export const DEFAULT_PREVIEW_TIMEOUT_SECONDS = 35;
+/**
+ * The pages converted when no cap is configured. Conversion time follows the
+ * page count, not the file size: a 30 MB cells-only workbook lays out as tens
+ * of thousands of pages and takes minutes on one CPU, which no source-size cap
+ * prevents. A preview shows the first pages; the whole file is a download.
+ */
+export const DEFAULT_PREVIEW_MAX_PAGES = 50;
 
 /** The host's preview options: a plugin option or a `mountStorageRoutes` option. Each wins over its variable. */
 export interface StoragePreviewOptions {
@@ -68,6 +79,8 @@ export interface StoragePreviewOptions {
   maxSourceMb?: number;
   /** How long one conversion may take, in seconds. Environment: `OS_STORAGE_PREVIEW_TIMEOUT_SECONDS`. @default 35 */
   timeoutSeconds?: number;
+  /** How many pages are converted, from the first. Environment: `OS_STORAGE_PREVIEW_MAX_PAGES`. @default 50 */
+  maxPages?: number;
 }
 
 /** A converter that is fully configured. */
@@ -80,6 +93,8 @@ export interface ResolvedPreviewConverter {
   maxSourceBytes: number;
   /** The conversion timeout, in milliseconds. */
   timeoutMs: number;
+  /** The pages converted, from the first (sent as `nativePageRanges=1-<maxPages>`). */
+  maxPages: number;
 }
 
 /** The configuration as read: a converter, or why there is none. */
@@ -193,6 +208,11 @@ export function resolvePreviewConverter(
   if (typeof maxSourceMb === 'string') return { state: 'misconfigured', reason: maxSourceMb };
   const timeoutSeconds = positiveNumber(opts.timeoutSeconds, env[PREVIEW_TIMEOUT_SECONDS_ENV], DEFAULT_PREVIEW_TIMEOUT_SECONDS, `${PREVIEW_TIMEOUT_SECONDS_ENV} (or preview.timeoutSeconds)`);
   if (typeof timeoutSeconds === 'string') return { state: 'misconfigured', reason: timeoutSeconds };
+  const maxPages = positiveNumber(opts.maxPages, env[PREVIEW_MAX_PAGES_ENV], DEFAULT_PREVIEW_MAX_PAGES, `${PREVIEW_MAX_PAGES_ENV} (or preview.maxPages)`);
+  if (typeof maxPages === 'string') return { state: 'misconfigured', reason: maxPages };
+  if (!Number.isInteger(maxPages)) {
+    return { state: 'misconfigured', reason: `${PREVIEW_MAX_PAGES_ENV} (or preview.maxPages) must be a whole number of pages.` };
+  }
 
   return {
     state: 'configured',
@@ -201,6 +221,7 @@ export function resolvePreviewConverter(
       credentials: username !== undefined && password !== undefined ? { username, password } : null,
       maxSourceBytes: Math.floor(maxSourceMb * 1024 * 1024),
       timeoutMs: Math.floor(timeoutSeconds * 1000),
+      maxPages,
     },
   };
 }
@@ -301,6 +322,8 @@ export async function convertToPdf(
   const form = new FormData();
   form.append('files', new Blob([new Uint8Array(source)]), `source.${type.ext}`);
   if (type.spreadsheet) form.append('singlePage', 'true');
+  // Only the first pages are laid out: conversion time follows the page count.
+  form.append('nativePageRanges', `1-${converter.maxPages}`);
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), converter.timeoutMs);
