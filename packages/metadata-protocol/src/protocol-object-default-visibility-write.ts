@@ -17,6 +17,12 @@
  *    left with nothing but its target is deleted. With no published row, one
  *    holding only the target and the key is created.
  *
+ * [ADR-0168 D3] Each write stamps `basedOn`, the app's version the door read,
+ * beside the key, and takes it off with the key: advice for the upgrade notice
+ * only. It is not content, so a row left with only its target and `basedOn`
+ * is deleted. A row whose key and `basedOn` both already hold the request's
+ * values is not written.
+ *
  * Each write goes through the save or the delete door, so every gate they
  * ask judges it, the history row and the audit row are written, and the
  * write-through serves it at once. They carry the module-private pass the
@@ -40,6 +46,12 @@ export interface ObjectDefaultVisibilityWriteRequest {
     packageId: string;
     /** The value to store; `null` takes the key off (the app's value applies). */
     sharingModel: 'private' | 'public_read' | 'public_read_write' | null;
+    /**
+     * The app's version at this write (its package manifest's `version`),
+     * stamped as the row's `basedOn` beside a stored value; absent when the
+     * app's version cannot be read. Taken off, with the key, for `null`.
+     */
+    basedOn?: string;
     /** The user the history and audit rows record. */
     actor?: string;
     /**
@@ -79,15 +91,28 @@ interface StoredRow {
     readonly unreadable: boolean;
 }
 
-/** `body` with `sharingModel` set to `value`, or taken off for `null`; every other key as stored. */
-function withSharingModel(body: AnyRecord, value: string | null): AnyRecord {
-    const { sharingModel: _previous, ...rest } = body;
-    return value === null ? rest : { ...rest, sharingModel: value };
+/**
+ * `body` with `sharingModel` set to `value` and `basedOn` to the app's version,
+ * or both taken off for `null`; every other key as stored.
+ */
+function withSharingModel(body: AnyRecord, value: string | null, basedOn: string | undefined): AnyRecord {
+    const { sharingModel: _previous, basedOn: _previousBase, ...rest } = body;
+    if (value === null) return rest;
+    return { ...rest, sharingModel: value, ...(basedOn !== undefined ? { basedOn } : {}) };
 }
 
-/** Whether a published body says nothing but its target (its default `priority` aside). */
+/** Whether `body` already holds the value and the `basedOn` a write of them would leave. */
+function holds(body: AnyRecord, value: string | null, basedOn: string | undefined): boolean {
+    if ((body.sharingModel ?? null) !== value) return false;
+    return value === null || (body.basedOn ?? undefined) === basedOn;
+}
+
+/**
+ * Whether a published body says nothing but its target (its default
+ * `priority` and its `basedOn`, which is advice and no content, aside).
+ */
 function isEmptyExtension(body: AnyRecord): boolean {
-    return Object.keys(body).every((key) => key === 'extend' || key === 'priority' || key.startsWith('_'));
+    return Object.keys(body).every((key) => key === 'extend' || key === 'priority' || key === 'basedOn' || key.startsWith('_'));
 }
 
 /** The body of `ObjectStackProtocolImplementation#writeObjectDefaultVisibility`; the method's docblock there points here. */
@@ -96,6 +121,7 @@ export async function writeObjectDefaultVisibility(
     request: ObjectDefaultVisibilityWriteRequest,
 ): Promise<ObjectDefaultVisibilityWriteOutcome> {
     const { object, packageId, sharingModel: value, actor, message } = request;
+    const basedOn = typeof request.basedOn === 'string' && request.basedOn !== '' ? request.basedOn : undefined;
     const address = { type: OBJECT_EXTENSION_TYPE, name: object, packageId };
     const rows = (await this.findEnvironmentRows('sys_metadata', {
         where: { type: OBJECT_EXTENSION_TYPE, name: object, package_id: packageId },
@@ -130,21 +156,21 @@ export async function writeObjectDefaultVisibility(
     // the draft already holds the administrator's value, never the old one.
     if (stored.draft) {
         outcome.draft = 'unchanged';
-        if (stored.draft.unreadable || (stored.draft.body.sharingModel ?? null) !== value) {
+        if (stored.draft.unreadable || !holds(stored.draft.body, value, basedOn)) {
             const draftWrite = asObjectDefaultVisibilityWrite({
-                ...address, mode: 'draft' as const, actor, item: withSharingModel(stored.draft.body, value), ...pinned(stored.draft), ...noted,
+                ...address, mode: 'draft' as const, actor, item: withSharingModel(stored.draft.body, value, basedOn), ...pinned(stored.draft), ...noted,
             });
             await this.saveMetaItem(draftWrite);
             outcome.draft = 'written';
         }
     }
     if (stored.active) {
-        const next = withSharingModel(stored.active.body, value);
+        const next = withSharingModel(stored.active.body, value, basedOn);
         outcome.published = 'unchanged';
         if (isEmptyExtension(next)) {
             await ProtocolDiffDeleteLoadFacet.deleteMetaItem(this, asObjectDefaultVisibilityWrite({ ...address, state: 'active' as const, actor, ...noted }));
             outcome.published = 'deleted';
-        } else if (stored.active.unreadable || (stored.active.body.sharingModel ?? null) !== value) {
+        } else if (stored.active.unreadable || !holds(stored.active.body, value, basedOn)) {
             const publishedWrite = asObjectDefaultVisibilityWrite({
                 ...address, mode: 'publish' as const, actor, item: next, ...pinned(stored.active), ...noted,
             });
@@ -153,7 +179,7 @@ export async function writeObjectDefaultVisibility(
         }
     } else if (value !== null) {
         const createWrite = asObjectDefaultVisibilityWrite({
-            ...address, mode: 'publish' as const, actor, item: { extend: object, sharingModel: value }, parentVersion: null, ...noted,
+            ...address, mode: 'publish' as const, actor, item: { extend: object, sharingModel: value, ...(basedOn !== undefined ? { basedOn } : {}) }, parentVersion: null, ...noted,
         });
         await this.saveMetaItem(createWrite);
         outcome.published = 'written';

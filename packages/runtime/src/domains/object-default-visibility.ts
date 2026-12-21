@@ -30,6 +30,9 @@
  *
  *  - the published row, as stored, with the key set (or taken off); a row
  *    left with nothing but its target is deleted;
+ *  - beside the key, `basedOn`: the app's version (its package manifest's
+ *    `version`) at the write, advice for the upgrade notice only (ADR-0168
+ *    D3), taken off with the key;
  *  - a pending draft of that row, when one exists, with the same key set (or
  *    taken off) and every other key as stored, so publishing the draft later
  *    does not undo the change. The door never publishes a draft.
@@ -239,7 +242,7 @@ function readWriteBody(body: unknown): { sharingModel: CustomSharingModel | null
 interface VisibilityProtocol {
     /** The one write of the key (`@objectstack/metadata-protocol`, `protocol-object-default-visibility-write.ts`). */
     writeObjectDefaultVisibility?(request: {
-        object: string; packageId: string; sharingModel: CustomSharingModel | null; actor?: string; message?: string;
+        object: string; packageId: string; sharingModel: CustomSharingModel | null; basedOn?: string; actor?: string; message?: string;
     }): Promise<unknown>;
     ensureCustomizationPackage?(request: { basePackageId: string }): Promise<{ packageId: string; created: boolean }>;
 }
@@ -369,8 +372,11 @@ export async function handleObjectDefaultVisibilityRequest(
 
         // The key alone, in the pair's pending draft and published row: the
         // protocol's one write of it, which the generic doors refuse.
+        // The app's version at the write, stamped beside the key (ADR-0168 D3).
+        const basedOn = (registry.getPackage?.(owner.packageId!)?.manifest as { version?: unknown } | undefined)?.version;
         await protocol.writeObjectDefaultVisibility({
             object, packageId: pair, sharingModel: value,
+            ...(typeof basedOn === 'string' && basedOn !== '' ? { basedOn } : {}),
             ...(typeof ec?.userId === 'string' ? { actor: ec.userId } : {}),
             ...(write.changeNote !== undefined ? { message: write.changeNote } : {}),
         });

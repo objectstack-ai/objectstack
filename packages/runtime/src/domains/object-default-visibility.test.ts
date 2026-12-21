@@ -227,10 +227,11 @@ describe('[ADR-0168 D3.1] the door sets an installed app\'s object default visib
 
         const after = await rig.rows();
         const draft = after.find((r) => r.state === 'draft')!.body;
-        // Every key the draft held is byte-identical; the one key the door writes is added.
-        const { sharingModel, ...rest } = draft;
+        // Every key the draft held is byte-identical; the key the door writes, and its `basedOn`, are added.
+        const { sharingModel, basedOn, ...rest } = draft;
         expect(JSON.stringify(rest)).toBe(JSON.stringify(before));
         expect(sharingModel).toBe('private');
+        expect(basedOn).toBe('4.0.0');
         // The draft was not published: the live row carries the key alone.
         const active = after.find((r) => r.state === 'active')!.body;
         expect(active).toEqual(expect.objectContaining({ extend: OPPORTUNITY, sharingModel: 'private' }));
@@ -289,6 +290,41 @@ describe('[ADR-0168 D3.1] the door sets an installed app\'s object default visib
         expect(back.response?.body?.data).toMatchObject({ adjusted: false, effective: 'public_read_write' });
         expect(await rig.rows()).toEqual([]);
         expect(rig.served(OPPORTUNITY)).toBe('public_read_write');
+    }, 60_000);
+
+    it('[ADR-0168 D3] each write stamps the app\'s version as `basedOn` beside the key; it is no content, and goes with the key', async () => {
+        const rig = await boot();
+        await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'private' });
+        expect((await rig.rows())[0]!.body).toEqual({ extend: OPPORTUNITY, sharingModel: 'private', basedOn: '4.0.0', priority: 200 });
+
+        // A row kept under an earlier version: the same value written again re-stamps it, and leaves a history row.
+        await rig.protocol.saveMetaItem({
+            type: TYPE, name: OPPORTUNITY, packageId: PAIR, mode: 'publish',
+            item: { extend: OPPORTUNITY, sharingModel: 'private', basedOn: '3.9.0' },
+        });
+        expect((await rig.rows())[0]!.body.basedOn).toBe('3.9.0');
+        const eventsBefore = (await rig.protocol.historyMetaItem({ type: TYPE, name: OPPORTUNITY })).events.length;
+        const again = await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'private' });
+        expect(again.response?.status, JSON.stringify(again.response?.body)).toBe(200);
+        expect((await rig.rows())[0]!.body).toMatchObject({ sharingModel: 'private', basedOn: '4.0.0' });
+        expect((await rig.protocol.historyMetaItem({ type: TYPE, name: OPPORTUNITY })).events.length).toBe(eventsBefore + 1);
+        // Already stamped with this version: nothing is written.
+        await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'private' });
+        expect((await rig.protocol.historyMetaItem({ type: TYPE, name: OPPORTUNITY })).events.length).toBe(eventsBefore + 1);
+
+        // Back to the app's value: the row held only its target, the key and `basedOn`, so it is deleted.
+        await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'public_read_write' });
+        expect(await rig.rows()).toEqual([]);
+
+        // A row with content of its own keeps it; the key and `basedOn` come off together.
+        await rig.call('PUT', '/crm_case', { sharingModel: 'public_read', confirmWidening: true, changeNote: 'support reads every case' });
+        const withField = { ...(await rig.rows())[0]!.body, fields: { region__c: { type: 'text', label: 'Region' } } };
+        await rig.protocol.saveMetaItem({ type: TYPE, name: 'crm_case', packageId: PAIR, mode: 'publish', item: withField });
+        await rig.call('PUT', '/crm_case', { sharingModel: 'private' });
+        const kept = (await rig.rows())[0]!.body;
+        expect(kept.fields).toBeDefined();
+        expect(kept.sharingModel).toBeUndefined();
+        expect(kept.basedOn).toBeUndefined();
     }, 60_000);
 
     it('the door is the metadata door\'s: a caller without manage_metadata is refused before anything is read', async () => {
