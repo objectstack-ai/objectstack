@@ -23,7 +23,7 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { builtInLocales, createI18n, I18nProvider } from '@object-ui/i18n';
+import { BUILT_IN_LANGUAGE_CODES, createI18n, I18nProvider } from '@object-ui/i18n';
 import { DEFAULT_METADATA_TYPE_REGISTRY } from '@objectstack/spec/kernel';
 import { PLURAL_TO_SINGULAR } from '@objectstack/spec/meta-spelling';
 import { DeletePackageDialog } from './packageActions';
@@ -76,7 +76,7 @@ async function namesIn(lang: string): Promise<Record<string, string>> {
 }
 
 describe('the Delete package dialog names each type it counts (objectstack#42654)', () => {
-  it.each(Object.keys(builtInLocales))('%s: no row reads as a type id', async (lang) => {
+  it.each(BUILT_IN_LANGUAGE_CODES)('%s: no row reads as a type id', async (lang) => {
     const names = await namesIn(lang);
     expect(Object.keys(names).length).toBeGreaterThanOrEqual(30);
     // An id is lower case, with or without underscores; a name never is.
