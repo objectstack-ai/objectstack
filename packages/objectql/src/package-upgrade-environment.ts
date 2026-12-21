@@ -45,6 +45,14 @@
  *   upgrade and the sets the app adds to an adjusted position. The fail-open
  *   classes come first and are marked for acknowledgement. No row is
  *   rewritten or cleaned: every next step is the administrator's, in Setup.
+ * - **Incoming sets above the AI ceiling that an AI account holds** (ADR-0151
+ *   D3; the maintainer's ruling 7880044818, option B): each permission set
+ *   the incoming version ships that carries what the AI ceiling clears, with
+ *   the AI service accounts holding it (directly or through a position) and
+ *   the remedy (`readScope: 'org'`). The reading is plugin-security's, the
+ *   owner of the ceiling and of the holder read, asked through the service
+ *   it registers ({@link AGENT_CEILING_PLAN_SERVICE}). Advice only: the
+ *   upgrade is never refused or held for it.
  *
  * Read-only: every read is a `count` or a `find` with the system context, across
  * every organization (a package upgrade replaces the package for all of them).
@@ -179,6 +187,46 @@ export interface PackageUpgradeEnvironment {
    * an empty answer for a reading that did not happen.
    */
   accessAdjustments: AccessAdjustmentFinding[] | null;
+  /**
+   * The incoming version's permission sets above the AI ceiling that an AI
+   * service account holds, as plugin-security's plan service answers them.
+   * Absent when the composition registers no such service (the class was not
+   * asked); `null` when the reading failed — a holder read that did not
+   * complete is never "no AI account holds it".
+   */
+  agentCeilingClamps?: UpgradeAgentCeilingClamp[] | null;
+}
+
+/** One incoming set above the AI ceiling that AI service accounts hold (plugin-security's `AgentCeilingClamp`). */
+export interface UpgradeAgentCeilingClamp {
+  set: string;
+  packageId: string;
+  /** What the ceiling clears for the accounts (`objects.<object>.viewAllRecords`, `systemPermissions`, `adminScope`). */
+  items: string[];
+  /** The AI service accounts holding the set: directly (a grant row) and/or through the named positions. */
+  accounts: Array<{ id: string; displayName?: string; direct: boolean; positions: string[] }>;
+  /** What keeps the read intent: the object's `readScope` at `'org'`, which the ceiling never clears. */
+  remedy: { readScope: 'org' };
+}
+
+/** The service plugin-security registers for the plan's AI ceiling reading (`access-upgrade-agent-ceiling.ts`). */
+export const AGENT_CEILING_PLAN_SERVICE = 'security.agentCeilingPlan';
+
+/** What the plan asks of {@link AGENT_CEILING_PLAN_SERVICE}. */
+export interface UpgradeAgentCeilingPlanService {
+  planAgentCeiling(incoming: unknown): Promise<readonly UpgradeAgentCeilingClamp[]>;
+}
+
+/**
+ * The plan option for the AI ceiling reading, looked up when a plan is asked
+ * (the security plugin may register after the engine): `{}` when the
+ * composition has no such service, so the class stays absent.
+ */
+export function agentCeilingPlanOption(getService: (name: string) => unknown): Pick<PlanPackageUpgradeOptions, 'agentCeilingPlan'> {
+  let service: Partial<UpgradeAgentCeilingPlanService> | undefined;
+  try { service = getService(AGENT_CEILING_PLAN_SERVICE) as typeof service; } catch { /* no security plugin */ }
+  const plan = service?.planAgentCeiling;
+  return typeof plan === 'function' ? { agentCeilingPlan: (incoming) => plan.call(service, incoming) } : {};
 }
 
 /** One served override, as the protocol's served-override list answers it. */
@@ -215,6 +263,12 @@ export interface PlanPackageUpgradeOptions {
    * overrides are not read and the advisory class is `null`.
    */
   listOverrides?: (basePackageId: string) => Promise<readonly UpgradeServedOverride[]>;
+  /**
+   * The incoming sets above the AI ceiling that an AI service account holds:
+   * plugin-security's plan service ({@link agentCeilingPlanOption}). Absent ⇒
+   * `agentCeilingClamps` is absent from the answer.
+   */
+  agentCeilingPlan?: (incoming: unknown) => Promise<readonly UpgradeAgentCeilingClamp[]>;
 }
 
 /** How many edited rows an answer names by key. */
@@ -264,6 +318,7 @@ export async function planPackageUpgrade(
     overrides: await readOverrideAdvisories(installed, incoming, options),
     accessAdjustments: readAccessAdjustments(engine, installed, incoming, options),
   };
+  if (typeof options.agentCeilingPlan === 'function') environment.agentCeilingClamps = await readAgentCeilingClamps(incoming, options);
   for (const object of plan.objects.removed) {
     environment.removedObjects.push({ object, rows: await reading(options, { object }, () => engine.count(object, {}, SYSTEM_READ)) });
   }
@@ -710,6 +765,27 @@ function readAccessAdjustments(
     });
   } catch (error) {
     options.warn?.('[planUpgrade] the access adjustments of an upgraded app could not be read; they are answered null, never none', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+}
+
+// ── incoming sets above the AI ceiling ─────────────────────────────────
+
+/**
+ * The incoming sets above the AI ceiling that an AI service account holds,
+ * as plugin-security answers them. `null` when the reading failed (told once):
+ * an unread holder is never "no AI account holds it".
+ */
+async function readAgentCeilingClamps(
+  incoming: unknown,
+  options: PlanPackageUpgradeOptions,
+): Promise<UpgradeAgentCeilingClamp[] | null> {
+  try {
+    return [...await options.agentCeilingPlan!(incoming)];
+  } catch (error) {
+    options.warn?.('[planUpgrade] the AI service accounts holding the incoming permission sets could not be read; they are answered null, never none', {
       error: error instanceof Error ? error.message : String(error),
     });
     return null;

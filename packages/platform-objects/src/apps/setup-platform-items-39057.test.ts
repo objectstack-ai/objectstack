@@ -95,10 +95,11 @@ const platformItem = (id: string): NavItem | undefined =>
 // Access & Sharing opens with the access overview (`nav_access_overview`,
 // 访问总览, #41282), first as the approved positions mockup draws it, then
 // Positions and Permission Sets, each opening its own list (#41584: the
-// directory hub between them is gone).
+// directory hub between them is gone). Upgrade Notices (应用升级提示, #41804)
+// follows the overview: both read the whole access layer.
 const TABLE: ReadonlyArray<readonly [string, readonly string[], readonly string[]]> = [
   ['group_users_org', ['nav_settings_company', 'nav_users', 'nav_invitations', 'nav_teams', 'nav_business_units', 'nav_organizations', 'nav_organization'], ['公司信息', '用户', '邀请', '团队', '业务单元', '所有组织', '当前组织']],
-  ['group_access_sharing', ['nav_access_overview', 'nav_access_positions', 'nav_access_permission_sets'], ['访问总览', '岗位', '权限集']],
+  ['group_access_sharing', ['nav_access_overview', 'nav_upgrade_notices', 'nav_access_positions', 'nav_access_permission_sets'], ['访问总览', '应用升级提示', '岗位', '权限集']],
   ['group_apps_ai', ['nav_packages', 'nav_settings_ai'], ['已安装应用', 'AI 模型服务']],
   ['group_routing_approvals', [], []],
   ['group_audit_data', ['nav_recycle_bin', 'nav_settings_lifecycle', 'nav_settings_storage'], ['回收站', '数据保留', '文件存储']],
@@ -398,6 +399,7 @@ describe('Access & Sharing: direct Positions and Permission Sets entries (#41584
     const group = SETUP_NAV_CONTRIBUTIONS.filter((c) => c.group === 'group_access_sharing').flatMap((c) => c.items as Array<NavItem & { requiredPermissions?: string[] }>);
     expect(group.map((i) => [i.id, i.requiredPermissions])).toEqual([
       ['nav_access_overview', ['studio.access']],
+      ['nav_upgrade_notices', ['studio.access']],
       ['nav_access_positions', ['studio.access']],
       ['nav_access_permission_sets', ['studio.access']],
     ]);

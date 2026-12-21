@@ -1,0 +1,277 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * Setup → upgrade notices (objectstack#41804, epic objectstack#41276 phase 2,
+ * ADR-0168 D2): the pure reading behind the page that lists, after an app
+ * upgrade, every customer access adjustment the upgrade touched, and what the
+ * administrator can do about each.
+ *
+ * The server's, only placed here: the findings themselves — every cell of
+ * every adjustment row classified against the app as installed, fail-open
+ * classes first (`GET /security/access-adjustment-findings`, the one read the
+ * upgrade plan and the boot report share). ⛔ Nothing here classifies a cell.
+ *
+ * Decided here, as presentation:
+ *
+ *  - the page order: the two fail-open classes (`requiresAcknowledgement`) of
+ *    every app first, under 「需要处理」; then the rest, grouped by app, each
+ *    group in the server's order;
+ *  - what each notice offers ({@link noticeActionsOf}): 「采用应用默认」 on a
+ *    value in force that differs from the app's, 「清理」 on one that no
+ *    longer does anything (equal to the app's, or an orphan), 「迁到新名字」 on
+ *    a position row left under a name the app renamed, 「删除这份调整」 on an
+ *    unreadable row, nothing on information (S32);
+ *  - which of them asks to confirm first: adopting the app's value when it
+ *    gives more than the customer's (the customer's value is narrower), and
+ *    moving a row to its new name (one confirmation for both writes).
+ *
+ * 「保持我的设置」 is not offered: it waits for the maintainer's ruling on
+ * objectstack#42571 (the findings never read `basedOn`, so keeping cannot yet
+ * make a notice go away).
+ */
+
+/** The classes, as the server lists them (`ACCESS_ADJUSTMENT_CLASSES`, `@objectstack/core`). */
+export const UPGRADE_NOTICE_CLASSES = [
+  'orphan_tightening_lost',
+  'in_force_wider_than_app',
+  'unreadable',
+  'in_force_narrower_than_app',
+  'equal_to_app',
+  'orphan_harmless',
+  'vendor_added_set',
+] as const;
+export type UpgradeNoticeClass = (typeof UPGRADE_NOTICE_CLASSES)[number];
+
+export type AdjustmentRowType = 'object_extension' | 'position_extension' | 'permission_extension';
+
+/** One finding as the door serves it (`AccessAdjustmentFinding`). */
+export interface UpgradeFinding {
+  class: UpgradeNoticeClass;
+  type: AdjustmentRowType;
+  /** The object, position or permission set the row is filed under. */
+  name: string;
+  /** The app package. */
+  package: string;
+  /** `sharingModel`; `objects.<object>.<cell>`; `fields.<object.field>.<cell>`; `systemPermissions.<name>`; `tabPermissions.<app>`; `addSets.<set>`; `removeSets.<set>`. */
+  cell?: string;
+  value?: unknown;
+  appValue?: unknown;
+  missing?: string;
+  renamedTo?: string;
+  reason?: string;
+  set?: string;
+  requiresAcknowledgement: boolean;
+}
+
+/** One app the findings were judged against. */
+export interface UpgradeFindingsApp {
+  package: string;
+  customizationPackage: string;
+  version?: string;
+}
+
+export interface UpgradeFindingsAnswer {
+  findings: UpgradeFinding[];
+  apps: UpgradeFindingsApp[];
+  planOnlyVendorAddedSets: string[];
+}
+
+/** The door's path under the API base. */
+export const UPGRADE_FINDINGS_PATH = '/security/access-adjustment-findings';
+
+const CLASSES = new Set<string>(UPGRADE_NOTICE_CLASSES);
+const TYPES = new Set<string>(['object_extension', 'position_extension', 'permission_extension']);
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const str = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
+
+/** The door's answer (`{ success, data }` or the bare data), read defensively; `null` when it is not one. */
+export function readFindingsAnswer(json: unknown): UpgradeFindingsAnswer | null {
+  const data = isRecord(json) && isRecord(json.data) ? json.data : json;
+  if (!isRecord(data) || !Array.isArray(data.findings)) return null;
+  const findings: UpgradeFinding[] = [];
+  for (const raw of data.findings) {
+    if (!isRecord(raw) || typeof raw.class !== 'string' || !CLASSES.has(raw.class)) continue;
+    if (typeof raw.type !== 'string' || !TYPES.has(raw.type)) continue;
+    const name = str(raw.name);
+    const pkg = str(raw.package);
+    if (!name || !pkg) continue;
+    findings.push({
+      class: raw.class as UpgradeNoticeClass,
+      type: raw.type as AdjustmentRowType,
+      name,
+      package: pkg,
+      ...(str(raw.cell) ? { cell: raw.cell as string } : {}),
+      ...('value' in raw ? { value: raw.value } : {}),
+      ...('appValue' in raw ? { appValue: raw.appValue } : {}),
+      ...(str(raw.missing) ? { missing: raw.missing as string } : {}),
+      ...(str(raw.renamedTo) ? { renamedTo: raw.renamedTo as string } : {}),
+      ...(str(raw.reason) ? { reason: raw.reason as string } : {}),
+      ...(str(raw.set) ? { set: raw.set as string } : {}),
+      requiresAcknowledgement: raw.requiresAcknowledgement === true,
+    });
+  }
+  const apps: UpgradeFindingsApp[] = [];
+  for (const raw of Array.isArray(data.apps) ? data.apps : []) {
+    if (!isRecord(raw) || !str(raw.package)) continue;
+    apps.push({
+      package: raw.package as string,
+      customizationPackage: str(raw.customizationPackage) ?? `${raw.package as string}.custom`,
+      ...(str(raw.version) ? { version: raw.version as string } : {}),
+    });
+  }
+  const planOnly = (Array.isArray(data.planOnlyVendorAddedSets) ? data.planOnlyVendorAddedSets : [])
+    .filter((p): p is string => typeof p === 'string' && p !== '');
+  return { findings, apps, planOnlyVendorAddedSets: planOnly };
+}
+
+/** The class's place in the listing order. */
+export function classRank(cls: UpgradeNoticeClass): number {
+  return UPGRADE_NOTICE_CLASSES.indexOf(cls);
+}
+
+/** A stable key for one finding (React key, busy state). */
+export function findingKey(f: UpgradeFinding): string {
+  return [f.package, f.type, f.name, f.cell ?? '', f.set ?? '', f.class].join('|');
+}
+
+/** One group of the page: the fail-open notices of every app, or one app's other notices. */
+export interface UpgradeNoticeGroup {
+  kind: 'attention' | 'app';
+  /** The app package, for an `app` group. */
+  package?: string;
+  findings: UpgradeFinding[];
+}
+
+/**
+ * The page's order: the fail-open findings of every app first (one group,
+ * in the server's order), then one group per app for the rest, apps in the
+ * order the server lists them (by package id), each in the server's order.
+ */
+export function groupNotices(answer: UpgradeFindingsAnswer): UpgradeNoticeGroup[] {
+  const attention = answer.findings.filter((f) => f.requiresAcknowledgement);
+  const rest = answer.findings.filter((f) => !f.requiresAcknowledgement);
+  const order = [...new Set([...answer.apps.map((a) => a.package), ...rest.map((f) => f.package)])];
+  const groups: UpgradeNoticeGroup[] = [];
+  if (attention.length > 0) groups.push({ kind: 'attention', findings: sortByClass(attention) });
+  for (const pkg of order) {
+    const own = rest.filter((f) => f.package === pkg);
+    if (own.length > 0) groups.push({ kind: 'app', package: pkg, findings: sortByClass(own) });
+  }
+  return groups;
+}
+
+/** Stable sort by class rank: the server's order within a class is kept. */
+function sortByClass(findings: UpgradeFinding[]): UpgradeFinding[] {
+  return findings
+    .map((f, i) => ({ f, i }))
+    .sort((a, b) => classRank(a.f.class) - classRank(b.f.class) || a.i - b.i)
+    .map(({ f }) => f);
+}
+
+/** The findings about one row (a set's or a position's page, an object's row in the access overview). */
+export function findingsFor(answer: UpgradeFindingsAnswer | null, type: AdjustmentRowType, name: string): UpgradeFinding[] {
+  if (!answer) return [];
+  return answer.findings.filter((f) => f.type === type && f.name === name);
+}
+
+// ─── What a notice offers ──────────────────────────────────────────────────
+
+export type UpgradeNoticeAction = 'adopt' | 'cleanup' | 'moveToNewName' | 'deleteAdjustment';
+
+/** A finding about the whole row: no cell named. */
+export function isWholeRow(f: UpgradeFinding): boolean {
+  return f.cell === undefined;
+}
+
+/** What the notice offers, in button order. Information (S32) offers nothing. */
+export function noticeActionsOf(f: UpgradeFinding): UpgradeNoticeAction[] {
+  switch (f.class) {
+    case 'in_force_wider_than_app':
+    case 'in_force_narrower_than_app':
+      return ['adopt'];
+    case 'equal_to_app':
+    case 'orphan_harmless':
+      return ['cleanup'];
+    case 'orphan_tightening_lost':
+      // A position the app renamed (declared `renamedFrom`): the whole row moves.
+      if (f.type === 'position_extension' && f.renamedTo && isWholeRow(f)) return ['moveToNewName', 'cleanup'];
+      return ['cleanup'];
+    case 'unreadable':
+      return ['deleteAdjustment'];
+    default:
+      return [];
+  }
+}
+
+/**
+ * Whether the action asks to confirm before it writes: adopting the app's
+ * value when it gives more than the customer's (a value narrower than the
+ * app's in force: adopting it is a widening), and moving a row to its new
+ * name (two writes, one confirmation). Adopting a narrower app value, a
+ * clean-up and the deletion of an unreadable row write at once.
+ */
+export function asksConfirmation(f: UpgradeFinding, action: UpgradeNoticeAction): boolean {
+  if (action === 'adopt') return f.class === 'in_force_narrower_than_app';
+  return action === 'moveToNewName';
+}
+
+// ─── The cell, as the writes address it ────────────────────────────────────
+
+/** A permission-set cell (`permissionSetAdjustment.ts`'s address). */
+export interface SetCellAddress {
+  kind: 'object' | 'field' | 'systemPermission' | 'tab';
+  target: string;
+  cell?: string;
+}
+
+/** A finding's permission-set cell; `null` for a whole-row finding or a cell of no other kind. */
+export function setCellOf(cell: string | undefined): SetCellAddress | null {
+  if (!cell) return null;
+  const [head, ...rest] = cell.split('.');
+  if (head === 'objects' && rest.length >= 2) return { kind: 'object', target: rest[0]!, cell: rest.slice(1).join('.') };
+  if (head === 'fields' && rest.length >= 3) {
+    return { kind: 'field', target: `${rest[0]}.${rest[1]}`, cell: rest.slice(2).join('.') };
+  }
+  if (head === 'systemPermissions' && rest.length >= 1) return { kind: 'systemPermission', target: rest.join('.') };
+  if (head === 'tabPermissions' && rest.length >= 1) return { kind: 'tab', target: rest.join('.') };
+  return null;
+}
+
+/** A position cell: a set the customer added, or one of the app's sets left out. */
+export function positionCellOf(cell: string | undefined): { list: 'addSets' | 'removeSets'; set: string } | null {
+  if (!cell) return null;
+  const dot = cell.indexOf('.');
+  if (dot < 0) return null;
+  const list = cell.slice(0, dot);
+  const set = cell.slice(dot + 1);
+  if ((list !== 'addSets' && list !== 'removeSets') || set === '') return null;
+  return { list, set };
+}
+
+/** A position row's two lists, as the adjustment door takes them. */
+export interface PositionLists {
+  addSets: Array<{ name: string; package?: string }>;
+  removeSets: string[];
+}
+
+/** The row with one cell put back to the app's: an added set dropped, a left-out set given back. */
+export function positionListsWithout(lists: PositionLists, cell: { list: 'addSets' | 'removeSets'; set: string }): PositionLists {
+  return cell.list === 'addSets'
+    ? { addSets: lists.addSets.filter((a) => a.name !== cell.set), removeSets: lists.removeSets }
+    : { addSets: lists.addSets, removeSets: lists.removeSets.filter((s) => s !== cell.set) };
+}
+
+/**
+ * 迁到新名字: the old row's lists under the new name, merged with any row the
+ * new name already holds (an entry is not listed twice).
+ */
+export function movedLists(old: PositionLists, existing: PositionLists | null): PositionLists {
+  const addSets = [...(existing?.addSets ?? [])];
+  for (const a of old.addSets) if (!addSets.some((e) => e.name === a.name)) addSets.push(a);
+  const removeSets = [...(existing?.removeSets ?? [])];
+  for (const s of old.removeSets) if (!removeSets.includes(s)) removeSets.push(s);
+  return { addSets, removeSets };
+}

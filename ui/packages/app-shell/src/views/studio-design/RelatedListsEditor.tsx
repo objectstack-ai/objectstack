@@ -31,8 +31,7 @@
  *    offers it while it is not listed; it takes no title or columns.
  *  - A relationship row's Edit opens its own title and columns (the entry's
  *    object form, `{ list, label?, columns? }`): the label is the list's title,
- *    and the columns win over the child FK's `relatedListColumns`; clearing
- *    both writes the bare
+ *    and the columns are the list's columns; clearing both writes the bare
  *    name again. A built-in takes neither.
  *  - Every write is checked first ({@link acceptTabListEntries}): an entry
  *    that names no inbound relationship and no built-in never enters the

@@ -165,7 +165,6 @@ export const ALLOWED_ADVISORIES: readonly Allowed[] = [
   })),
   { rule: 'object-unreachable-from-navigation', where: 'object "showcase_announcement"', reason: OFF_NAVIGATION + ' Public-read OWD sibling of showcase_private_note.' },
   { rule: 'object-unreachable-from-navigation', where: 'object "showcase_private_note"', reason: OFF_NAVIGATION + ' Owner-private OWD; the Capability Map page links to it by URL, which the rule does not read.' },
-  { rule: 'object-unreachable-from-navigation', where: 'object "showcase_client_brief"', reason: OFF_NAVIGATION + ' The share-link (publicSharing) object, opened by its capability token.' },
   { rule: 'object-unreachable-from-navigation', where: 'object "showcase_inquiry"', reason: OFF_NAVIGATION + ' The public form\'s inbox; the Contact Form page submits into it.' },
   { rule: 'object-unreachable-from-navigation', where: 'object "showcase_semantic_zoo"', reason: OFF_NAVIGATION + ' A served-pipeline fixture of the semantic-roles dogfood test.' },
   { rule: 'object-unreachable-from-navigation', where: 'object "showcase_semantic_zoo_legacy"', reason: OFF_NAVIGATION + ' The legacy-spelling twin of showcase_semantic_zoo, same dogfood test.' },

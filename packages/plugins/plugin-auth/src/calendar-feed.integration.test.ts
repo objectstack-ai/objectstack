@@ -125,6 +125,7 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
   let viewConfig: Record<string, unknown> = CALENDAR_VIEW;
   let sessionUser: { id: string; org: string; impersonatedBy?: string } | undefined;
   const routes = new Map<string, Handler>();
+  let publicOrigin: string | undefined = 'https://os.example';
 
   const deps = (): CalendarFeedRoutesDeps => ({
     getEngine: () => ql as never,
@@ -138,7 +139,7 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
         return value === undefined ? { value: true } : { value };
       },
     }),
-    getPublicOrigin: () => 'https://os.example',
+    getPublicOrigin: () => publicOrigin,
     getAuth: () => ({
       api: {
         getSession: async () => (sessionUser
@@ -386,6 +387,27 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
       expect(await feed(fresh)).toBeDefined();
     } finally {
       sessionUser = undefined;
+    }
+  });
+
+  it('with no public origin the link is the path alone: the request\'s Host and X-Forwarded-Host never name its origin', async () => {
+    await ql.delete(CALENDAR_FEED_OBJECT, { where: { user_id: BOB }, multi: true, ...SYS } as never);
+    sessionUser = { id: BOB, org: ORG };
+    publicOrigin = undefined;
+    const spoofed = { host: 'attacker.example', 'x-forwarded-host': 'attacker.example', 'x-forwarded-proto': 'https' };
+    try {
+      const created = await call('POST', CALENDAR_FEED_CREATE_ROUTE, { body: { object: EVENT, view: 'calendar' }, headers: spoofed });
+      expect(created.status).toBe(201);
+      expect(created.body?.data?.url).toMatch(/^\/api\/v1\/calendar-feeds\/osc_[A-Za-z0-9_-]{43}\/calendar\.ics$/);
+      expect(created.body?.data?.url).toBe(created.body?.data?.path);
+
+      const reset = await call('POST', CALENDAR_FEED_RESET_ROUTE, { params: { id: created.body.data.id }, headers: spoofed });
+      expect(reset.status).toBe(200);
+      expect(reset.body?.data?.url).toBe(reset.body?.data?.path);
+      expect(JSON.stringify([created.body, reset.body])).not.toContain('attacker.example');
+    } finally {
+      sessionUser = undefined;
+      publicOrigin = 'https://os.example';
     }
   });
 

@@ -233,6 +233,10 @@ const en = {
     // run or cannot reach (503 SERVICE_UNAVAILABLE, 501 NOT_IMPLEMENTED, a route
     // miss), shown instead of the server's operator prose (objectstack#36840).
     serviceUnavailable: 'This action needs a service that is not available in this environment. Contact your administrator.',
+    // objectstack#42539 — a print button on a deployment that cannot print to
+    // a file (no print service, or no engine): the console opens the record's
+    // print page instead and says this.
+    printInBrowser: "Printing to a file isn't set up here, so this page opened instead: print it from your browser.",
     // The two row-count refusals of a single-record action launched from a
     // list toolbar (`resolveServerActionRecordId` in `@object-ui/core`); the
     // runner asks for them before any confirmation or param dialog opens
@@ -4922,6 +4926,18 @@ const en = {
     build: {
       noCapability: 'Building apps isn\'t available in this system — it requires the “Manage Metadata” permission, which your account doesn\'t have.',
       inStudio: 'New blank app',
+      // The name-only 「新建空白应用」 dialog (NewBlankAppDialog): a name, Create, and the app opens.
+      blankApp: {
+        description: 'Give your app a name. It opens as soon as it is created.',
+        nameLabel: 'App name',
+        namePlaceholder: 'e.g. Field Service',
+        creating: 'Creating…',
+        nameTaken: 'This name is already taken. Try another one.',
+        noIdentifier: 'The name needs some Latin letters or Chinese characters.',
+        failed: 'Couldn’t create the app: {{reason}}',
+        appFailed: '“{{name}}” was created, but its app could not open: {{reason}}',
+        created: 'Created “{{name}}”.',
+      },
     },
     // Released keys kept unread (objectstack#39942 retired the template entry); their retirement is its own card.
     template: {

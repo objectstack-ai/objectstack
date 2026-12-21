@@ -142,6 +142,7 @@ import { agentModelProviderRemoved } from './entries/19/agent-model-provider-rem
 import { fieldInlineEditBooleanRemoved } from './entries/19/field-inline-edit-boolean-removed.js';
 import { fieldInlineGridKeysToPlacingGroup } from './entries/19/field-inline-grid-keys-to-placing-group.js';
 import { fieldTitleKeysToParent } from './entries/19/field-title-keys-to-parent.js';
+import { fieldRelatedListColumnsToParent } from './entries/19/field-related-list-columns-to-parent.js';
 import { fieldRelatedListPlacementRemoved } from './entries/19/field-related-list-placement-removed.js';
 import { formSharingPasswordDomainsRemoved } from './entries/19/form-sharing-password-domains-removed.js';
 import { formViewModalSizeRemoved } from './entries/19/form-view-modal-size-removed.js';
@@ -386,6 +387,14 @@ const MAJOR_19_CONVERSIONS: readonly OrderedConversion[] = [
   // reuses: it writes a parent's `relatedLists` and a placing group's `label`,
   // and moves the bundle strings with them (#41414 PR 2b).
   { conversion: fieldTitleKeysToParent, order: 7.6 },
+  // AFTER `fieldRelatedListPlacementRemoved` (6.5), which may add the group a
+  // former `'primary'` list needs, so a tab-less table's columns land on it;
+  // BEFORE `masterDetailAmountFieldDefaulted` (7), so it is ordered ahead of
+  // every stored batch entry (`stored-batch.test.ts`), and BEFORE
+  // `fieldTitleKeysToParent` (7.6), which then finds the `relatedLists` entry
+  // this one writes for a list and labels it instead of adding a second
+  // (#41415).
+  { conversion: fieldRelatedListColumnsToParent, order: 6.8 },
   // It writes a relationship field's `relatedList` and appends to a parent's
   // `fieldGroups`, which no other entry of this major writes, so the order is
   // for reading.

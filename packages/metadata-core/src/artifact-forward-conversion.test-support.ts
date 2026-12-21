@@ -51,7 +51,10 @@ export const SUPERSEDED_AT_THIS_DOOR: Readonly<Record<string, readonly string[]>
   // [#41414] The relationship field's `inlineColumns` this fixture respells
   // moves to the parent's placing field group in 19.1 (at rest, with no parent
   // in the fixture, it is deleted with the notice naming the group key).
-  'field-column-lists-canonicalized': ['field-inline-grid-keys-to-placing-group'],
+  // [#41415] Its `relatedListColumns` moves to the parent's layout in 19.1
+  // (at rest, the parent `showcase_project` not beside it, it is deleted with
+  // the notice naming the place entry). Registry order: 6.8 before 7.
+  'field-column-lists-canonicalized': ['field-related-list-columns-to-parent', 'field-inline-grid-keys-to-placing-group'],
 };
 
 /**

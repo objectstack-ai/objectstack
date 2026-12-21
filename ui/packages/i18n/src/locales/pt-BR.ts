@@ -187,6 +187,7 @@ const pt = {
     failed: 'A ação falhou',
     parallelFailed: 'Uma ou mais ações paralelas falharam',
     serviceUnavailable: 'Esta ação precisa de um serviço que não está disponível neste ambiente. Entre em contato com o administrador.',
+    printInBrowser: 'A impressão em arquivo não está configurada aqui, por isso esta página foi aberta: imprima-a pelo navegador.',
     selectExactlyOneRow: 'Esta ação é executada em um único registro — selecione exatamente uma linha.',
     selectRowFirst: 'Esta ação é executada em um único registro — selecione uma linha primeiro.',
     undo: 'Desfazer',
@@ -4186,6 +4187,17 @@ const pt = {
     build: {
       noCapability: "A criação de aplicativos não está disponível neste sistema — ela exige a permissão “Gerenciar metadados”, que sua conta não possui.",
       inStudio: "Novo aplicativo em branco",
+      blankApp: {
+        description: "Dê um nome ao seu aplicativo. Ele abre assim que for criado.",
+        nameLabel: "Nome do aplicativo",
+        namePlaceholder: "ex.: Serviço de campo",
+        creating: "Criando…",
+        nameTaken: "Este nome já está em uso. Tente outro.",
+        noIdentifier: "O nome precisa de letras latinas ou caracteres chineses.",
+        failed: "Não foi possível criar o aplicativo: {{reason}}",
+        appFailed: "“{{name}}” foi criado, mas o aplicativo não pôde ser aberto: {{reason}}",
+        created: "“{{name}}” criado.",
+      },
     },
     template: {
       title: "Comece com um modelo",

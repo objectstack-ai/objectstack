@@ -22,14 +22,15 @@
 import { describe, expect, it } from 'vitest';
 import * as PlatformObjects from '../index.js';
 import { SysSession } from './sys-session.object.js';
+import { SysTeam } from './sys-team.object.js';
 import { SysTeamMember } from './sys-team-member.object.js';
+import { SysUser } from './sys-user.object.js';
 import { SysUserDetailPage } from '../pages/sys-user.page.js';
 
 type FieldDef = {
   type?: string;
   reference?: string;
   relatedList?: boolean | 'primary';
-  relatedListColumns?: string[];
   label?: string;
 };
 type ActionDef = { name?: string; locations?: string[] };
@@ -85,15 +86,17 @@ describe('sys_team derived related lists (Setup → Teams → a team → Related
  * column; read as names it would still repeat the User column and the team the
  * page is about.
  *
- * The columns are the relationship's `relatedListColumns` (`FieldSchema`; the
- * reader is objectui's `deriveRelatedLists`, which hands them to the related
- * list as its authored columns). Authored columns are drawn as written, with
- * no name lead; the list drops only the key back to the parent record, so a
- * column naming it would vanish and leave one column.
+ * The columns are each PARENT's `relatedLists` entry `{ list, columns }`
+ * (#41415: the relationship's `relatedListColumns` retired; the reader is
+ * objectui's `deriveRelatedLists`, which hands them to the related list as its
+ * authored columns). Authored columns are drawn as written, with no name lead;
+ * the list drops only the key back to the parent record, so a column naming it
+ * would vanish and leave one column.
  */
-describe("sys_team_member's related lists name their columns (Setup → Teams → a team → Members)", () => {
+describe("sys_team_member's related lists name their columns on each parent (Setup → Teams → a team → Members)", () => {
   const fields = SysTeamMember.fields as Record<string, FieldDef>;
   const nameField = (SysTeamMember as { nameField?: string }).nameField;
+  const parents: Record<string, { relatedLists?: unknown[] }> = { sys_team: SysTeam, sys_user: SysUser };
 
   it.each([
     // The team page's Members list: who, and since when.
@@ -104,13 +107,47 @@ describe("sys_team_member's related lists name their columns (Setup → Teams �
     const field = fields[fk];
     expect(field.type).toBe('lookup');
     expect(field.reference).toBe(parent);
-    expect(field.relatedListColumns).toEqual(columns);
+    expect(field).not.toHaveProperty('relatedListColumns');
+    const entry = (parents[parent]!.relatedLists ?? []).find(
+      (e): e is { list: string; columns?: string[] } => typeof e === 'object' && e !== null && (e as { list?: string }).list === 'sys_team_member',
+    );
+    expect(entry?.columns).toEqual(columns);
     // The record title (two raw ids) is not one of the columns.
     expect(nameField).toBe('display_title');
-    expect(field.relatedListColumns).not.toContain(nameField);
+    expect(entry?.columns).not.toContain(nameField);
     // Every column is a field of the member row, and none is the key the list drops.
-    for (const column of field.relatedListColumns ?? []) expect(Object.keys(fields)).toContain(column);
-    expect(field.relatedListColumns).not.toContain(fk);
+    for (const column of entry?.columns ?? []) expect(Object.keys(fields)).toContain(column);
+    expect(entry?.columns).not.toContain(fk);
+  });
+});
+
+/**
+ * #41415 — `sys_user` names its Teams list's columns as the 19.1 conversion
+ * writes them: the lists drawn before Teams named bare ahead of it, then
+ * `'*'`, so no tab of a page that derives the user's lists moves.
+ */
+describe("sys_user's Teams entry keeps the tab order", () => {
+  it('names only lists a relationship into sys_user derives ahead of Teams, and closes with the remainder', () => {
+    const entries = (SysUser.relatedLists ?? []) as unknown[];
+    const names = entries.map((e) => (typeof e === 'string' ? e : (e as { list?: string }).list));
+    const teams = names.indexOf('sys_team_member');
+    expect(names.slice(teams + 1)).toEqual(['*']);
+    const derived = derivedRelatedLists('sys_user');
+    for (const name of names.slice(0, teams)) {
+      expect(derived.some((l) => l === name || l.startsWith(`${name}.`)), name).toBe(true);
+    }
+    // Exactly the seven lists drawn ahead of Teams, in the order plugin-auth registers
+    // their objects; plugin-auth's `sys-user-related-lists-order.test.ts` derives the
+    // same list from its registration order with the 19.1 conversion itself.
+    expect(names.slice(0, teams)).toEqual([
+      'sys_user.accountable_user_id',
+      'sys_user.manager_id',
+      'sys_session.user_id',
+      'sys_session.impersonated_by',
+      'sys_account',
+      'sys_member',
+      'sys_invitation',
+    ]);
   });
 });
 

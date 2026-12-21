@@ -98,6 +98,7 @@ export const ru: TranslationData = {
         nav_scim_credentials: { label: 'Учётные данные SCIM' },
         nav_api_keys: { label: 'API-ключи' },
         nav_access_overview: { label: 'Обзор доступа' },
+        nav_upgrade_notices: { label: 'Уведомления об обновлении' },
         nav_access_positions: { label: 'Должности', keywords: ['Участники должностей'] },
         nav_access_permission_sets: { label: 'Наборы разрешений', keywords: ['Предоставление наборов разрешений'] },
 

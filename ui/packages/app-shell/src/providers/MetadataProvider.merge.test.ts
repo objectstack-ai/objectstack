@@ -546,7 +546,7 @@ describe('a child entered on the parent form vs the record page layout (objectst
 });
 
 describe('deriveRelatedLists — the placing group\'s tableColumns ride the body table (objectstack#41414)', () => {
-  const line = { name: 'quote_line', fields: { product: { type: 'text' }, amount: { type: 'currency' }, quote: { type: 'master_detail', reference: 'quote', relatedListColumns: ['product'] } } };
+  const line = { name: 'quote_line', fields: { product: { type: 'text' }, amount: { type: 'currency' }, quote: { type: 'master_detail', reference: 'quote' } } };
   const quote = (group: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
     name: 'quote',
     fields: {},
@@ -555,7 +555,10 @@ describe('deriveRelatedLists — the placing group\'s tableColumns ride the body
   });
 
   it('a group-placed list carries the group\'s tableColumns beside its columns', () => {
-    const [list] = deriveRelatedLists(quote({ tableColumns: ['product', 'amount'] }) as never, [line] as never[]);
+    const [list] = deriveRelatedLists(
+      quote({ tableColumns: ['product', 'amount'] }, { relatedLists: [{ list: 'quote_line', columns: ['product'] }] }) as never,
+      [line] as never[],
+    );
     expect(list).toMatchObject({ childObject: 'quote_line', isPrimary: true, columns: ['product'], tableColumns: ['product', 'amount'] });
   });
 

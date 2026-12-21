@@ -1039,10 +1039,6 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "依赖字段",
         helpText: "此字段的可选项所依赖的同一记录上的字段：在它们都有值之前，表单会暂缓此字段，任一变化时重新计算。lookup 用它们筛选候选记录——写字段名时筛选被引用对象上同名的字段，{field, param} 则指定另一个字段。选项类字段在此列出父字段名；逐项规则写在各选项的 visibleWhen 中。"
       },
-      relatedListColumns: {
-        label: "相关列表列",
-        helpText: "父记录详情页上此关系的相关列表的列，写作本对象（即子对象）的字段名，例如 name、status。未设置：从子对象推导。只写名称——标签、单元格类型和格式都来自子对象的字段定义。"
-      },
       expression: {
         label: "表达式",
         helpText: "计算此字段值所用的 CEL 表达式。公式字段：读取时计算，不存储列。其他字段：由引擎根据每次写入所存储的行计算并存储，因此客户端提交的值不会生效。"

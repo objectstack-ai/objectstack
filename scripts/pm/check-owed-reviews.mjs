@@ -103,8 +103,10 @@
  * A pull opened by the release bot on a `changeset-release/*` head whose every commit is the bot's owes no review:
  * its version bump touches published skill files only as release tooling does, and the maintainer releases by hand.
  * It is dropped from the owed list and named on the report (`release bot Version Packages PR, not owed`); one commit
- * by anyone else keeps it listed as before, the row saying why. The predicate and its fail-closed reading live in
- * the sibling `check-owed-reviews.release-bot.mjs`; this file reads the commit list, for those candidates alone.
+ * by anyone else keeps it listed as before, the row saying why. The predicate and its fail-closed reading are
+ * imported through the sibling `check-owed-reviews.release-bot.mjs`, which re-exports them from the queue guard: its
+ * narrowed leg holds the same pull to the human half alone by the same predicate (#41909), and the guard's imports
+ * must be governed rows. This file reads the commit list, for those candidates alone.
  *
  * ## `--decisions` — the other review a presenting seat owes: a decision analysis at the tier
  *

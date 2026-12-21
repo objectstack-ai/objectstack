@@ -27,8 +27,8 @@ export interface AddAppEntry {
   to: string;
   /**
    * Set when the entry acts in place instead of following `to`: 「New blank
-   * app」 opens the New Package dialog over the current page
-   * (`NewPackageDialogHost`). A link drawing the entry passes it as its
+   * app」 opens the name-only dialog over the current page
+   * (`NewPackageDialogHost`, `NewBlankAppDialog`). A link drawing the entry passes it as its
    * `onClick` ({@link addAppEntryClick}); a button calls it.
    */
   onSelect?: () => void;
@@ -48,9 +48,9 @@ export function useMayAddApp(): boolean {
 }
 
 /**
- * The 「Add app」 choices: 「新建空白应用」 / "New blank app" (a new package,
- * opened in Studio once created; `useNewPackageDoorPath` sends an author who
- * may not open Setup → Packages to the "All metadata" area) wherever the deployment offers metadata
+ * The 「Add app」 choices: 「新建空白应用」 / "New blank app" (a name, Create,
+ * and the new app opens: `NewBlankAppDialog`, for everyone offered the entry,
+ * ruling record 7902262538) wherever the deployment offers metadata
  * authoring, whether or not its agent catalog serves the build agent; and
  * 「从应用市场安装」 / "Install from Marketplace" where a marketplace is mounted.
  *

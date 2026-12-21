@@ -97,6 +97,7 @@ export const ar: TranslationData = {
         nav_scim_credentials: { label: 'بيانات اعتماد SCIM' },
         nav_api_keys: { label: 'مفاتيح API' },
         nav_access_overview: { label: 'نظرة عامة على الوصول' },
+        nav_upgrade_notices: { label: 'إشعارات الترقية' },
         nav_access_positions: { label: 'المناصب', keywords: ['أعضاء المناصب'] },
         nav_access_permission_sets: { label: 'مجموعات الأذونات', keywords: ['منح مجموعات الأذونات'] },
 

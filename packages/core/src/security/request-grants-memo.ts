@@ -48,9 +48,10 @@
  *    user is a different entry, and the engine (`ql`) is the outer key. Seeds
  *    are part of the key because they are part of the answer (see
  *    `resolve-user-grants-cache.ts`, "Keying").
- *  - **No write has landed, or is landing, since the resolution opened.** Two
- *    signals, both read when the resolution OPENS (before its first read) and
- *    again when the entry is looked up:
+ *  - **No write has landed, or is landing, since the resolution opened** —
+ *    on any object but `sys_session` (below). Three signals, all read when
+ *    the resolution OPENS (before its first read) and again when the entry is
+ *    looked up:
  *      1. The engine's write epoch. The engine bumps it when a write STARTS,
  *         ahead of its middleware chain (and for non-write reasons: a declared
  *         permission set, a peer's hint). It says nothing about when a write
@@ -65,13 +66,33 @@
  *         statement execution, not commit visibility: on an
  *         `engine.transaction()` the rows become visible to other connections
  *         only at the driver COMMIT, outside every chain (residuals below).
- *    An entry is served only when the epoch, `started` and `completed` all read
- *    what they read at the open AND no write is inside the observer
- *    (`started === completed`). So a write that started before the open and
- *    lands after it, one that starts after it, and one still in flight at the
- *    lookup all make step 2 read afresh. A `ql` without the epoch seam or
- *    without `registerMiddleware` declines entirely: an answer whose staleness
- *    cannot be observed is not served, not even for milliseconds.
+ *      3. The epoch's non-`write` bumps, counted by a subscription the
+ *         observer takes on the same first sight, so a bump that carries no
+ *         object can never be mistaken for a `sys_session` write.
+ *    An entry is served only when no non-`write` bump has happened, the
+ *    observer's counts of writes to every object but `sys_session` read what
+ *    they read at the open with none of those writes inside it, AND every
+ *    epoch bump since the open is a `sys_session` write the observer has seen
+ *    enter. So a write that started before the open and lands after it, one
+ *    that starts after it, and one still in flight at the lookup all make
+ *    step 2 read afresh. A `ql` without the epoch seam or without
+ *    `registerMiddleware` declines entirely: an answer whose staleness cannot
+ *    be observed is not served, not even for milliseconds.
+ *  - **A `sys_session` write is not a grants write** (ADR-0127 D8). The
+ *    envelope reads nothing from `sys_session`, and the session read itself
+ *    writes it inside the request: `enforceSessionControls` stamps
+ *    `last_activity_at` once a minute per active session, on every deployment,
+ *    between the hook's resolution and step 2. Counted as a write, that
+ *    heartbeat sent step 2 of the request carrying it, and of every request
+ *    resolving beside it on the engine, to read afresh — each of those
+ *    requests resolved its caller twice after any pause past a minute. This is
+ *    D8's general rule (a watched object with a background write cadence
+ *    converts a cache into a non-cache), applied to this memo as the
+ *    cross-request cache applies it (`GRANTS_CACHE_WATCHED_OBJECTS` leaves
+ *    `sys_session` out). ⛔ The exclusion is this memo's alone: the write mark
+ *    `request-session-read.ts` reads ({@link engineWriteMark}) still counts
+ *    every write, `sys_session` included, because that memo serves the session
+ *    row itself.
  *  - **No validity boundary in between.** An ADR-0091 window flips with no
  *    write at all, so an entry is served only to a call whose clock lies in
  *    `[resolvedAt, nextBoundary)` — the interval on which every `isGrantActive`
@@ -113,15 +134,18 @@
  * and the next request reads fresh. Closing it engine-side (an objectql epoch
  * bump after an owned transaction's commit) is out of scope here.
  *
- * The cost: on an engine with a concurrent write, step 2 reads afresh. That
- * includes a session read that writes inside the request (the first request on
- * a fresh auth instance generates its signing key; `enforceSessionControls`
- * stamps `sys_session.last_activity_at` about once a minute per session when an
- * idle timeout is configured) — the safe direction, with no saving on that
- * request.
+ * The cost: on an engine with a concurrent write to any object but
+ * `sys_session`, step 2 reads afresh. That includes a session read that
+ * writes such an object inside the request (the first request on a fresh auth
+ * instance generates its signing key) — the safe direction, with no saving on
+ * that request. A `sys_session` write that bumped the epoch before a
+ * resolution opened and entered the observer after it also sends that
+ * resolution's step 2 to read afresh (the bump is not one the open counted).
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+
+import { SystemObjectName } from '@objectstack/spec/system';
 
 import type { ResolveUserAuthzGrantsOptions, UserAuthzGrants } from './resolve-authz-context.js';
 
@@ -135,6 +159,12 @@ import type { ResolveUserAuthzGrantsOptions, UserAuthzGrants } from './resolve-a
 interface EngineWriteObserver {
   started: number;
   completed: number;
+  /** Of `started`, the writes to an object the grants memo does not watch ({@link GRANTS_MEMO_UNWATCHED_OBJECTS}). */
+  unwatchedStarted: number;
+  /** Of `completed`, the writes to an object the grants memo does not watch. */
+  unwatchedCompleted: number;
+  /** The engine epoch's bumps for a reason other than `'write'`, counted since registration. */
+  nonWriteBumps: number;
 }
 
 /**
@@ -154,6 +184,21 @@ const engineWriteObservers = new WeakMap<object, EngineWriteObserver | null>();
  */
 const READ_OPERATIONS: ReadonlySet<string> = new Set(['find', 'findOne', 'count', 'aggregate']);
 
+/**
+ * [ADR-0127 D8] The objects whose writes the grants memo does not count —
+ * `sys_session` alone. The envelope reads nothing from it, and its
+ * `last_activity_at` heartbeat is written once a minute per active session
+ * inside the very session read whose resolution step 2 would be served (see
+ * the module doc). ⛔ Adding an object here needs the proof D8 asks for: the
+ * envelope reads nothing from it. The write mark other memos read
+ * ({@link engineWriteMark}) never consults this set.
+ */
+const GRANTS_MEMO_UNWATCHED_OBJECTS: ReadonlySet<string> = new Set([SystemObjectName.SESSION]);
+
+interface EpochSubscribeSeam {
+  writeEpoch?: { subscribe?: unknown } | null;
+}
+
 interface MiddlewareSeam {
   registerMiddleware?: unknown;
 }
@@ -170,20 +215,36 @@ function observeEngineWrites(ql: object): { observer: EngineWriteObserver; attac
   const register = (ql as MiddlewareSeam).registerMiddleware;
   if (typeof register !== 'function') return undefined;
 
-  const observer: EngineWriteObserver = { started: 0, completed: 0 };
+  const observer: EngineWriteObserver = { started: 0, completed: 0, unwatchedStarted: 0, unwatchedCompleted: 0, nonWriteBumps: 0 };
   try {
     (register as (
-      fn: (ctx: { operation?: unknown }, next: () => Promise<void>) => Promise<void>,
+      fn: (ctx: { operation?: unknown; object?: unknown }, next: () => Promise<void>) => Promise<void>,
     ) => void).call(ql, async (ctx, next) => {
       const operation = ctx?.operation;
       if (typeof operation === 'string' && READ_OPERATIONS.has(operation)) return next();
+      const object = ctx?.object;
+      const unwatched = typeof object === 'string' && GRANTS_MEMO_UNWATCHED_OBJECTS.has(object);
       observer.started += 1;
+      if (unwatched) observer.unwatchedStarted += 1;
       try {
         await next();
       } finally {
         observer.completed += 1;
+        if (unwatched) observer.unwatchedCompleted += 1;
       }
     });
+    // A bump that carries no object — a declared permission set, a peer's
+    // hint, a manual retirement — is counted on its own, so the grants memo
+    // never reads it as one of the `sys_session` writes it lets through.
+    const subscribe = (ql as EpochSubscribeSeam).writeEpoch?.subscribe;
+    if (typeof subscribe === 'function') {
+      (subscribe as (listener: (epoch: number, reason: unknown) => void) => unknown).call(
+        (ql as EpochSubscribeSeam).writeEpoch,
+        (_epoch, reason) => {
+          if (reason !== 'write') observer.nonWriteBumps += 1;
+        },
+      );
+    }
   } catch {
     engineWriteObservers.set(ql, null);
     return undefined;
@@ -224,8 +285,10 @@ export function engineWriteMark(ql: unknown, epochNow: number | undefined): Engi
 
 /**
  * Has no write started on `ql`, landed on it or stayed in flight inside its
- * observer since `mark` was read? The test the grants memo applies to its own
- * entries: epoch and both counters unchanged, and no write inside the observer.
+ * observer since `mark` was read? Epoch and both counters unchanged, and no
+ * write inside the observer — over EVERY write, `sys_session` included: the
+ * grants memo's own test leaves `sys_session` out (ADR-0127 D8), this one
+ * never does.
  */
 export function engineWritesQuietSince(ql: object, mark: EngineWriteMark, epochNow: number | undefined): boolean {
   const observer = engineWriteObservers.get(ql);
@@ -243,10 +306,14 @@ interface RequestGrantsMemoEntry {
   value: UserAuthzGrants;
   /** The engine write epoch read when the resolution opened, before any read. */
   epochAtOpen: number;
-  /** The observer's `started` when the resolution opened. */
-  startedAtOpen: number;
-  /** The observer's `completed` when the resolution opened. */
-  completedAtOpen: number;
+  /** The observer's writes to watched objects that had started when the resolution opened. */
+  watchedStartedAtOpen: number;
+  /** The observer's writes to watched objects that had completed when the resolution opened. */
+  watchedCompletedAtOpen: number;
+  /** The observer's `unwatchedStarted` when the resolution opened. */
+  unwatchedStartedAtOpen: number;
+  /** The observer's `nonWriteBumps` when the resolution opened. */
+  nonWriteBumpsAtOpen: number;
   /** The clock every `isGrantActive` verdict of the resolution was taken at. */
   resolvedAtMs: number;
   /** The earliest validity boundary after `resolvedAtMs`, if any row has one. */
@@ -342,21 +409,28 @@ export function openRequestGrantsMemo(
 
   const key = memoKey(userId, opts);
   const now = opts.nowMs ?? Date.now();
+  const watchedStarted = observer.started - observer.unwatchedStarted;
+  const watchedCompleted = observer.completed - observer.unwatchedCompleted;
   const existing = scope.entries.get(ql)?.get(key);
   if (
     existing
-    && existing.epochAtOpen === epochNow
-    && existing.startedAtOpen === observer.started
-    && existing.completedAtOpen === observer.completed
-    && observer.started === observer.completed
+    && existing.nonWriteBumpsAtOpen === observer.nonWriteBumps
+    // [ADR-0127 D8] Every epoch bump since the open is a `sys_session` write
+    // the observer saw enter; any other write, or one not yet seen, declines.
+    && epochNow - existing.epochAtOpen === observer.unwatchedStarted - existing.unwatchedStartedAtOpen
+    && existing.watchedStartedAtOpen === watchedStarted
+    && existing.watchedCompletedAtOpen === watchedCompleted
+    && watchedStarted === watchedCompleted
     && existing.resolvedAtMs <= now
     && (existing.nextBoundaryMs === undefined || now < existing.nextBoundaryMs)
   ) {
     return { hit: structuredClone(existing.value), commit: () => {} };
   }
 
-  const startedAtOpen = observer.started;
-  const completedAtOpen = observer.completed;
+  const watchedStartedAtOpen = watchedStarted;
+  const watchedCompletedAtOpen = watchedCompleted;
+  const unwatchedStartedAtOpen = observer.unwatchedStarted;
+  const nonWriteBumpsAtOpen = observer.nonWriteBumps;
   return {
     commit(grants, resolvedAtMs, nextBoundaryMs) {
       if (!scope.open || scope.attachedHere.has(ql)) return;
@@ -368,8 +442,10 @@ export function openRequestGrantsMemo(
       perEngine.set(key, {
         value: structuredClone(grants),
         epochAtOpen: epochNow,
-        startedAtOpen,
-        completedAtOpen,
+        watchedStartedAtOpen,
+        watchedCompletedAtOpen,
+        unwatchedStartedAtOpen,
+        nonWriteBumpsAtOpen,
         resolvedAtMs,
         nextBoundaryMs,
       });

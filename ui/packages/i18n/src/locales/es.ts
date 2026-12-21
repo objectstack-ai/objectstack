@@ -187,6 +187,7 @@ const es = {
     failed: 'La acción falló',
     parallelFailed: 'Una o más acciones paralelas fallaron',
     serviceUnavailable: 'Esta acción necesita un servicio que no está disponible en este entorno. Contacte con su administrador.',
+    printInBrowser: 'La impresión a un archivo no está configurada aquí, por eso se abrió esta página: imprímala desde su navegador.',
     selectExactlyOneRow: 'Esta acción se ejecuta sobre un solo registro: seleccione exactamente una fila.',
     selectRowFirst: 'Esta acción se ejecuta sobre un solo registro: seleccione primero una fila.',
     undo: 'Deshacer',
@@ -4191,6 +4192,17 @@ const es = {
     build: {
       noCapability: "La creación de aplicaciones no está disponible en este sistema: requiere el permiso «Gestionar metadatos», que su cuenta no tiene.",
       inStudio: "Nueva aplicación en blanco",
+      blankApp: {
+        description: "Ponle un nombre a tu aplicación. Se abre en cuanto se crea.",
+        nameLabel: "Nombre de la aplicación",
+        namePlaceholder: "p. ej., Servicio de campo",
+        creating: "Creando…",
+        nameTaken: "Este nombre ya está en uso. Prueba con otro.",
+        noIdentifier: "El nombre necesita letras latinas o caracteres chinos.",
+        failed: "No se pudo crear la aplicación: {{reason}}",
+        appFailed: "Se creó «{{name}}», pero su aplicación no se pudo abrir: {{reason}}",
+        created: "Se creó «{{name}}».",
+      },
     },
     template: {
       title: "Empezar con una plantilla",

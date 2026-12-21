@@ -1039,10 +1039,6 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Depende de",
         helpText: "Campos del mismo registro de los que dependen las opciones de este campo: el formulario retiene este campo hasta que cada uno tenga valor y lo reevalúa cuando alguno cambia. Un lookup filtra sus candidatos por ellos: un nombre filtra el campo homónimo del objeto referenciado; {field, param} nombra otro distinto. En un campo de opciones, enumera los nombres de los campos padre; la regla por opción va en el visibleWhen de cada opción."
       },
-      relatedListColumns: {
-        label: "Columnas de la lista relacionada",
-        helpText: "Columnas de la lista relacionada de esta relación en la página de detalle del registro padre, como nombres de campo de este objeto (el hijo), p. ej., name, status. Sin definir: se derivan del objeto hijo. Solo nombres: etiquetas, tipos de celda y formato vienen de las definiciones de campo del hijo."
-      },
       expression: {
         label: "Expresión",
         helpText: "Expresión CEL con la que se calcula el valor del campo. En un campo de fórmula: se calcula al leer, sin columna almacenada. En cualquier otro campo: el motor lo calcula a partir de la fila que guarda cada escritura y lo almacena, por lo que un valor enviado por el cliente nunca prevalece."

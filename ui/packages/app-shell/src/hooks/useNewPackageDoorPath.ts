@@ -1,19 +1,20 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Where a console door that creates a package leads: Setup → Packages with New
- * Package open for a holder of `setup.access` + `manage_platform_settings`, and
- * Studio's "All metadata" area for an author who may enter Studio but not open
- * that Setup page (objectstack#36908). The doors are Home's no-agent chip, the
- * `/ai` screen's 「New blank app」 and 「Add app」's 「New blank app」; they sit
- * outside Studio's entry gate, so they read the session's own capability
- * answer. See `newPackageDoorPath`.
+ * The doors labelled 「新建空白应用」 / "New blank app" outside Setup and
+ * Studio: Home's no-agent chip, the `/ai` screen and 「Add app」's entry.
  *
- * For the holder, {@link useNewPackageDoor} also answers `open`: the door
- * opens the New Package dialog over the page the author is on
- * (`NewPackageDialogHost`) rather than navigating to Setup → Packages first.
- * The path stays the door's link, so a new-tab click and a host without the
- * dialog host still reach the dialog there.
+ * Ruling record 7902262538 (option A): wherever the console's in-place host
+ * (`NewPackageDialogHost`) is mounted, {@link useNewPackageDoor} answers
+ * `open` for EVERY viewer the door is offered to, with no split on any
+ * permission: the door opens the name-only dialog (`NewBlankAppDialog`), and
+ * the server still refuses a create the account may not make.
+ *
+ * The path stays the door's link, for a modified click (new tab) and a host
+ * without the dialog host: Setup → Packages with New Package open for a
+ * holder of `setup.access` + `manage_platform_settings`, and Studio's "All
+ * metadata" area for an author who may not open that Setup page
+ * (objectstack#36908). See `newPackageDoorPath`.
  *
  * @module
  */
@@ -27,16 +28,14 @@ export function useNewPackageDoorPath(): string {
   return newPackageDoorPath(hasCapabilities([...SETUP_PACKAGES_CAPABILITIES]));
 }
 
-/** A new-package door: its link, and the in-place opener when there is one. */
+/** A 「New blank app」 door: its link, and the in-place opener when there is one. */
 export interface NewPackageDoor {
   to: string;
   open?: OpenNewPackageDialog;
 }
 
 export function useNewPackageDoor(): NewPackageDoor {
-  const { hasCapabilities } = usePermissions();
-  const holds = hasCapabilities([...SETUP_PACKAGES_CAPABILITIES]);
+  const to = useNewPackageDoorPath();
   const openDialog = useOpenNewPackageDialog();
-  const to = newPackageDoorPath(holds);
-  return holds && openDialog ? { to, open: openDialog } : { to };
+  return openDialog ? { to, open: openDialog } : { to };
 }

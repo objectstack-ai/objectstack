@@ -695,6 +695,13 @@ const ADAPTER ='a DataSource implementation: it runs the writes its callers hand
  */
 const WRITE_SITES: Record<string, WriteSite> = {
   // ── app-shell ──
+  // The name-only 「新建应用」 dialog (objectstack#39995): its Create posts the
+  // package and then writes the package's app as METADATA through the same
+  // `newAppStep` the Studio door uses — not a record through a data source. No
+  // map row gates the door: ruling 7902262538 offers it to everyone and lets
+  // the server refuse a non-holder loudly, the refusal shown in the dialog.
+  'packages/app-shell/src/hooks/NewBlankAppDialog.tsx :: NewBlankAppDialog > submit :: create':
+    outOfFamily("the blank-app dialog creates a package and writes its app metadata (draft, then publish) through the metadata client, not a record the caller browses; per ruling 7902262538 it is offered to everyone and the server's refusal is shown in the dialog"),
   'packages/app-shell/src/hooks/useConsoleActionRuntime.tsx :: useConsoleActionRuntime > apiHandler :: update':
     outOfFamily("an authored action's executor: the action declares the write, and its own visibility / permissions gate it"),
   'packages/app-shell/src/hooks/useObjectActions.ts :: useObjectActions :: delete':

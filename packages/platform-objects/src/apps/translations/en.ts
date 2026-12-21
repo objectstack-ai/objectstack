@@ -143,6 +143,7 @@ export const en: TranslationData = {
         nav_scim_credentials: { label: 'SCIM Credentials' },
         nav_api_keys: { label: 'API Keys' },
         nav_access_overview: { label: 'Access Overview' },
+        nav_upgrade_notices: { label: 'Upgrade Notices' },
         nav_access_positions: { label: 'Positions' },
         nav_access_permission_sets: { label: 'Permission Sets' },
 

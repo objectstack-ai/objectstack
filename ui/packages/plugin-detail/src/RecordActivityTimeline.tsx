@@ -38,7 +38,7 @@ import { RichTextCommentInput } from './RichTextCommentInput';
 import { CommentAttachment, type Attachment } from './CommentAttachment';
 import { CommentBody } from './CommentAuthorControls';
 import { useDisplayLocale } from '@object-ui/i18n';
-import { useRecordContext } from '@object-ui/react';
+import { AgentRunLinkContext, useRecordContext } from '@object-ui/react';
 import { useDetailTranslation } from './useDetailTranslation';
 import { CommentAuthorAvatar } from './CommentAuthorAvatar';
 import { FieldChangeItem } from './FieldChangeItem';
@@ -492,6 +492,8 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
   // The page's record (`RecordContextProvider`): its object schema labels a
   // changed field below, and its name is the one the summaries say.
   const recordContext = useRecordContext();
+  // Where an AI employee run opens, for this reader (objectstack#41776).
+  const agentRunLink = React.useContext(AgentRunLinkContext);
   // objectstack#29962 — an activity summary names the record as its WRITER
   // read it, stored when the write happened. For an object whose name field is
   // a formula (`label(record.FIELD)`) that is the writer's language, so each
@@ -758,6 +760,32 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
   // what, and the time at the right, on ONE 30 px line. The what truncates
   // (its whole text is the row's title) and the time never breaks
   // (objectstack#34614), so a narrow drawer keeps one line per entry.
+  // Who acted, capped at 40% of the line. An AI employee's run is drawn after
+  // it as its own piece (objectstack#41776) that does not give way to the
+  // actor: on a narrow line the actor shortens first, so the run stays
+  // readable, and it is a link where the host offers one.
+  const actorCell = (item: FeedItem, className: string, marker: string): React.ReactNode => {
+    const run = item.agentRun;
+    if (!run) {
+      return (
+        <span className={cn('max-w-[40%] shrink-0 truncate', className)} {...{ [marker]: '' }}>
+          {item.actor}
+        </span>
+      );
+    }
+    const linked = agentRunLink?.(run, run.runText) ?? null;
+    return (
+      <>
+        <span className={cn('min-w-0 max-w-[40%] shrink truncate', className)} {...{ [marker]: '' }}>
+          {run.actorLead}
+        </span>
+        <span className={cn('max-w-[50%] shrink-0 truncate whitespace-nowrap', className)} data-stream-agent-run="">
+          {'· '}
+          {linked ?? run.runText}
+        </span>
+      </>
+    );
+  };
   const streamRow = (
     item: FeedItem,
     Icon: React.ElementType,
@@ -776,9 +804,7 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
         {...(below ? { 'data-stream-line': '' } : { 'data-stream-row': '', ...rowProps })}
       >
         <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
-        <span className="max-w-[40%] shrink-0 truncate font-medium text-foreground" data-stream-actor="">
-          {item.actor}
-        </span>
+        {actorCell(item, 'font-medium text-foreground', 'data-stream-actor')}
         <span className="min-w-0 flex-1 truncate text-muted-foreground">{what}</span>
         {/* Reactions a non-comment row carries stay readable, as chips that
             cannot be toggled: only a comment can store one (objectui#11035). */}
@@ -1206,9 +1232,7 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
           <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
           <span className="min-w-0 flex-1 truncate">{what}</span>
           {/* Every row says who (objectstack#30122). */}
-          <span className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground" data-record-timeline-peek-actor="">
-            {item.actor}
-          </span>
+          {actorCell(item, 'text-xs text-muted-foreground', 'data-record-timeline-peek-actor')}
           <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{when}</span>
         </div>
       );

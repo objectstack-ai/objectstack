@@ -4575,6 +4575,15 @@ and the upgrade stops again with the new set; the confirmation is recorded in
 the install's ledger entry. Under `group` and `isolated` only the platform
 operator reaches this check. A fresh install is never checked.
 
+The same refusal also lists your own access adjustments made in Setup (ADR-0168).
+Two kinds need your confirmation: a tightening whose target the new version no
+longer ships under that name, so it stops taking effect
+(`orphan_tightening_lost`), and a value of yours still in force that grants more
+than the app's new one (`in_force_wider_than_app`). They are asked only when this
+upgrade makes them new or changes them against the installed version, and the
+same token confirms them. An unchanged one, and every other adjustment, is listed
+and needs no confirmation (maintainer ruling on issue #41803).
+
 **`--confirm-upgrade <token>` confirms exactly the schema findings it names.**
 Upgrading an installed package stops with `SCHEMA_UPGRADE_CONFIRMATION_REQUIRED`
 when the new version would change a stored field in a way the schema sync does

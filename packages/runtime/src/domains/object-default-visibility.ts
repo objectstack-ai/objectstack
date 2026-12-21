@@ -17,11 +17,11 @@
  * none of the three, which serves the object `private` until it is repaired
  * (ADR-0168 D4.7); a save through this door repairs it.
  *
- * ## The write — this key alone (ADR-0168 D3.1, R10)
+ * ## The write — this key alone, with its `basedOn` (ADR-0168 D3.1, D3, R10)
  *
  * The customer's difference is the `sharingModel` of the object extension
  * row of the app's paired `.custom` package, the row Studio's added fields and
- * arrangement live in. The door writes that ONE key through the metadata
+ * arrangement live in. The door writes that ONE key (and its `basedOn`) through the metadata
  * protocol's `writeObjectDefaultVisibility`, its one write, which saves and
  * deletes through the protocol's own doors, so every gate a save asks (the
  * item gate's role judge included) judges it, the history and audit rows are
@@ -30,6 +30,9 @@
  *
  *  - the published row, as stored, with the key set (or taken off); a row
  *    left with nothing but its target is deleted;
+ *  - beside the key, `basedOn`: the app's version (its package manifest's
+ *    `version`) at the write, advice for the upgrade notice only (ADR-0168
+ *    D3), taken off with the key;
  *  - a pending draft of that row, when one exists, with the same key set (or
  *    taken off) and every other key as stored, so publishing the draft later
  *    does not undo the change. The door never publishes a draft.
@@ -47,6 +50,10 @@
  * object the app declares `controlled_by_parent` (the sentence names its
  * master), an object with no owner field. An object no installed package
  * ships is not this door's: its default visibility is its own declaration.
+ * One exception (#41804): `sharingModel: null` on such an object, when a
+ * pair still stores a value for it (inert since an upgrade made the object a
+ * detail or took its owner field, the orphan the upgrade notices' 清理
+ * removes), takes the value off as any restore does.
  *
  * ## After the write (ADR-0168 M1)
  *
@@ -239,7 +246,7 @@ function readWriteBody(body: unknown): { sharingModel: CustomSharingModel | null
 interface VisibilityProtocol {
     /** The one write of the key (`@objectstack/metadata-protocol`, `protocol-object-default-visibility-write.ts`). */
     writeObjectDefaultVisibility?(request: {
-        object: string; packageId: string; sharingModel: CustomSharingModel | null; actor?: string; message?: string;
+        object: string; packageId: string; sharingModel: CustomSharingModel | null; basedOn?: string; actor?: string; message?: string;
     }): Promise<unknown>;
     ensureCustomizationPackage?(request: { basePackageId: string }): Promise<{ packageId: string; created: boolean }>;
 }
@@ -326,6 +333,26 @@ export async function handleObjectDefaultVisibilityRequest(
         if (write === undefined) return { handled: true, response: deps.success(entry) };
 
         // ── the write ───────────────────────────────────────────────────────
+        // [#41804] An object that takes no default visibility any more (the app
+        // made it a detail, or took its owner field away) while a pair still
+        // stores one for it: the value is inert (an orphan the upgrade notices
+        // list), and the clearing request takes it off, nothing else.
+        const inert = !entry.adjustable && write.sharingModel === null
+            ? pairValueOf(registry, object, pairsOf(registry.getObjectOwner?.(object)?.packageId ?? '', installedManifestsOf(registry)))
+            : undefined;
+        if (inert !== undefined) {
+            const protocol: VisibilityProtocol | undefined = await deps.resolveServiceOrLoud(context, 'protocol');
+            if (typeof protocol?.writeObjectDefaultVisibility !== 'function') {
+                return { handled: true, response: deps.error('The metadata protocol is not available, so nothing can be removed.', 503, { code: 'SERVICE_UNAVAILABLE' }) };
+            }
+            await protocol.writeObjectDefaultVisibility({
+                object, packageId: inert.packageId, sharingModel: null,
+                ...(typeof ec?.userId === 'string' ? { actor: ec.userId } : {}),
+                message: write.changeNote ?? `Default visibility of '${object}' removed: the object takes none any more.`,
+            });
+            const after = objectDefaultVisibilityEntry(registry, object) ?? entry;
+            return { handled: true, response: deps.success({ ...after, reconciledRules: null }) };
+        }
         if (!entry.adjustable) {
             const owner = registry.getObjectOwner?.(object);
             const message = objectDefaultVisibilityUnavailableMessage(object, entry.reason!, owner?.definition ?? registry.getObject(object), (master) => {
@@ -367,10 +394,13 @@ export async function handleObjectDefaultVisibilityRequest(
             pair = (await protocol.ensureCustomizationPackage({ basePackageId: owner.packageId! })).packageId;
         }
 
-        // The key alone, in the pair's pending draft and published row: the
+        // The key alone (with its `basedOn`), in the pair's pending draft and published row: the
         // protocol's one write of it, which the generic doors refuse.
+        // The app's version at the write, stamped beside the key (ADR-0168 D3).
+        const basedOn = (registry.getPackage?.(owner.packageId!)?.manifest as { version?: unknown } | undefined)?.version;
         await protocol.writeObjectDefaultVisibility({
             object, packageId: pair, sharingModel: value,
+            ...(typeof basedOn === 'string' && basedOn !== '' ? { basedOn } : {}),
             ...(typeof ec?.userId === 'string' ? { actor: ec.userId } : {}),
             ...(write.changeNote !== undefined ? { message: write.changeNote } : {}),
         });

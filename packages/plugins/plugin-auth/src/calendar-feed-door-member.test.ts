@@ -94,3 +94,58 @@ describe('[#39920] AuthPlugin serves the calendar subscription doors on its cale
     }
   });
 });
+
+describe('the calendar link is built under the kernel public origin, never the request headers', () => {
+  const ENV_NAMES = ['OS_AUTH_URL', 'BETTER_AUTH_URL', 'OS_BASE_URL'] as const;
+  let saved: Record<string, string | undefined>;
+  beforeEach(() => {
+    saved = Object.fromEntries(ENV_NAMES.map((name) => [name, process.env[name]]));
+    for (const name of ENV_NAMES) delete process.env[name];
+  });
+  afterEach(() => {
+    for (const name of ENV_NAMES) {
+      if (saved[name] === undefined) delete process.env[name];
+      else process.env[name] = saved[name];
+    }
+  });
+
+  /** A context whose registry keeps what is registered, as a kernel does. */
+  async function originDeps(options: Record<string, unknown>) {
+    const engine = createMemoryEngine();
+    const services = new Map<string, unknown>();
+    const ctx = {
+      registerService: vi.fn((name: string, service: unknown) => { services.set(name, service); }),
+      getService: vi.fn((name: string) => {
+        if (name === 'data') return engine;
+        if (name === 'manifest') return { register: vi.fn() };
+        if (!services.has(name)) throw new Error(`Service '${name}' not found`);
+        return services.get(name);
+      }),
+      getServices: vi.fn(() => services),
+      hook: vi.fn(),
+      trigger: vi.fn(),
+      logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() },
+      getKernel: vi.fn(),
+    } as unknown as PluginContext;
+    const plugin = new AuthPlugin({ secret: SECRET, registerRoutes: false, ...options } as never);
+    await plugin.init(ctx);
+    return (plugin as unknown as { calendarFeedDoorDeps(c: PluginContext): CalendarFeedRoutesDeps }).calendarFeedDoorDeps(ctx);
+  }
+
+  it('a configured baseUrl is the origin, and it outranks the environment', async () => {
+    process.env.OS_AUTH_URL = 'https://env.example';
+    const deps = await originDeps({ baseUrl: 'https://crm.example/' });
+    expect(deps.getPublicOrigin()).toBe('https://crm.example');
+  });
+
+  it('a host-defaulted baseUrl registers nothing: the origin is the resolver\'s, from the environment', async () => {
+    process.env.OS_AUTH_URL = 'https://env.example';
+    const deps = await originDeps({ baseUrl: 'http://localhost:3000', baseUrlDefaulted: true });
+    expect(deps.getPublicOrigin()).toBe('https://env.example');
+  });
+
+  it('a loopback baseUrl and nothing else configured: no origin, so the link is the path alone', async () => {
+    const deps = await originDeps({ baseUrl: 'http://localhost:3000' });
+    expect(deps.getPublicOrigin()).toBeUndefined();
+  });
+});

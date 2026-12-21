@@ -1219,6 +1219,10 @@ const DISPATCHER_DOMAINS = {
   // beside the access-impact door. Every answer goes through `deps.success` /
   // `deps.error` / `deps.errorFromThrown`.
   'access-adjustment-findings.ts': { handBuilt: 0 },
+  // The `/security` domain's package access census door (ADR-0168 R8),
+  // beside the findings door. Every answer goes through `deps.success` /
+  // `deps.error` / `deps.errorFromThrown`.
+  'package-access-census.ts': { handBuilt: 0 },
   // [#36506] The `/personal-views` bridge, as `attachments.ts`.
   'personal-views.ts': { handBuilt: 0 },
   // [#40893] The `/work` bridge (task and note delete doors), as `attachments.ts`.

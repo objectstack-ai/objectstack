@@ -185,6 +185,7 @@ const de = {
     failed: 'Aktion fehlgeschlagen',
     parallelFailed: 'Eine oder mehrere parallele Aktionen sind fehlgeschlagen',
     serviceUnavailable: 'Diese Aktion benötigt einen Dienst, der in dieser Umgebung nicht verfügbar ist. Wenden Sie sich an Ihren Administrator.',
+    printInBrowser: 'Das Drucken in eine Datei ist hier nicht eingerichtet, deshalb wurde diese Seite geöffnet: Drucken Sie sie aus Ihrem Browser.',
     selectExactlyOneRow: 'Diese Aktion gilt für einen einzelnen Datensatz – wählen Sie genau eine Zeile aus.',
     selectRowFirst: 'Diese Aktion gilt für einen einzelnen Datensatz – wählen Sie zuerst eine Zeile aus.',
     undo: 'Rückgängig',
@@ -4108,6 +4109,17 @@ const de = {
     build: {
       noCapability: "Das Erstellen von Apps ist in diesem System nicht verfügbar — es erfordert die Berechtigung „Metadaten verwalten“, die Ihr Konto nicht besitzt.",
       inStudio: "Neue leere App",
+      blankApp: {
+        description: "Geben Sie Ihrer App einen Namen. Sie öffnet sich, sobald sie erstellt ist.",
+        nameLabel: "App-Name",
+        namePlaceholder: "z. B. Außendienst",
+        creating: "Wird erstellt…",
+        nameTaken: "Dieser Name ist bereits vergeben. Versuchen Sie einen anderen.",
+        noIdentifier: "Der Name braucht lateinische Buchstaben oder chinesische Schriftzeichen.",
+        failed: "Die App konnte nicht erstellt werden: {{reason}}",
+        appFailed: "„{{name}}“ wurde erstellt, aber die App konnte nicht geöffnet werden: {{reason}}",
+        created: "„{{name}}“ erstellt.",
+      },
     },
     template: {
       title: "Mit einer Vorlage starten",

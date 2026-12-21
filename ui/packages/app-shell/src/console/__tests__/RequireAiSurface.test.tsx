@@ -4,9 +4,16 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { MetadataCtx, type MetadataContextValue } from '@object-ui/react';
+// Pay the source's dynamic imports at collection, never inside a case's clocked window
+// (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 import { RequireAiSurface } from '../ConsoleShell';
 import { AiUnavailable } from '../ai/AiUnavailable';
 import { useAiSurfaceEnabled } from '../../hooks/useAiSurface';
+import { NewPackageDialogContext } from '../../hooks/newPackageDialogContext';
 
 // The guard gates purely on the AI-surface signal (the agent catalog); that
 // hook's own plumbing is covered by useAiSurface.test.ts.
@@ -125,6 +132,22 @@ describe('RequireAiSurface', () => {
     const studio = screen.getByTestId('ai-unavailable-studio');
     expect(studio).toHaveTextContent('«home.build.inStudio»');
     expect(studio).toHaveAttribute('href', '/apps/setup/component/developer/packages?face=admin&new=package');
+  });
+
+  // Ruling record 7902262538 (option A): under the console's in-place host the
+  // link opens the name-only 「新建空白应用」 dialog instead of being followed.
+  it('opens the name-only dialog in place under the console\'s host', async () => {
+    mockSurface.mockReturnValue({ enabled: false, isLoading: false, buildServed: false });
+    const open = vi.fn();
+    render(
+      <NewPackageDialogContext.Provider value={open}>
+        <MemoryRouter initialEntries={['/ai']}>
+          <AiUnavailable hasError={false} onHome={() => {}} t={(key: string) => `«${key}»`} />
+        </MemoryRouter>
+      </NewPackageDialogContext.Provider>,
+    );
+    await userEvent.setup().click(screen.getByTestId('ai-unavailable-studio'));
+    expect(open).toHaveBeenCalledTimes(1);
   });
 
   it.each([
