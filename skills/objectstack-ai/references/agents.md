@@ -2,7 +2,7 @@
 
 An administrator may build an agent in a package the customer writes
 (ADR-0164). It is a job, not a chat persona: fixed `instructions` run ☁️ on
-**one record**, and the platform writes the answer into **one field**. Author
+**one record**, and the platform writes the answer into its fields. Author
 it under `agents` on the stack, or as a `*.agent.ts` / `*.agent.yml` file.
 
 <!-- os:check -->
@@ -22,22 +22,23 @@ export default defineAgent({
 - **`description`** is display text for the administrators who choose or
   review the agent. It is never the prompt: `instructions` is.
 - **Required**: `name`, `label` and `instructions`.
-- **`writeBack`** names where a run's final answer is written: that field of
-  the record the run was given, or nothing. `object` must exist and `field`
-  must be a field it declares of type `text`, `textarea` or `markdown`. Publish
-  refuses any other target with the reason, and so do `os validate` and
-  `os build` for an object they can see (`agent-write-back-object-unknown`,
-  `agent-write-back-field-unknown`, `agent-write-back-field-not-text`), `html`
-  and `richtext` included: add a `textarea` field and name it.
+- **`writeBack`** names where a run's answer goes on its record: `object`
+  and its `field`, or `fields` (1 to 5 `{ field, allowedValues? }`, one value
+  each; never both). A field is `text`, `textarea`, `markdown`, `number` with
+  `min` and `max`, `boolean`, or a one-value `select` with its own `options`;
+  `allowedValues` narrows a select to some option `value`s. Publish and
+  `os validate` / `build` refuse any other target, an unknown object or field
+  and a field named twice, with an `agent-write-back-*` reason (for `html`,
+  add a `textarea`). ☁️ Name one `field` until your AI service writes
+  `fields`.
 - **`trigger`** ☁️ starts a background run after a committed save of a
   `writeBack.object` record: `on` is `'create'`, `'update'` or `'write'`
-  (either). No `object` key, no `delete`, no schedule. With no trigger, only a
-  person runs the agent.
+  (either). No `object` key, no `delete`, no schedule.
 - **`trigger.condition`** is CEL over `record` and `previous` (`null` on a
   create), a string or a `P` literal (objectstack-formula):
   `"previous.status != 'escalated' && record.status == 'escalated'"`. Blank is
   refused; one that faults at a save starts nothing and is logged.
-- **An update that changed only the write-back field starts no run.** The open
+- **An update that changed only write-back fields starts no run.** The open
   edition saves a trigger and runs nothing: a host provides the runner, and
   `requires` lists `triggers` (and `automation` for a `condition`).
 - **A chain of runs is bounded.** What a run writes, directly or through a
@@ -75,13 +76,12 @@ export default defineAgent({
   an agent or a user to run as: it acts as the person who runs it, under that
   person's permission sets; a triggered run acts as the AI service account
   bound to the agent, with that account's grants, never as whoever saved the
-  record (ADR-0165). The parse refuses each key with its own message, so
-  delete both; `os migrate meta --from 18 --write` does it. A package whose
+  record (ADR-0165). The parse refuses each, so delete both;
+  `os migrate meta --from 18 --write` does it. A package whose
   `engines.protocol` floor is below 19.1.0 still installs, with both deleted
   from its top-level `agents`.
 - **Never overridden.** No package or environment replaces an agent at its
   name: edit one in the package that wrote it, or build a new one under a new
   name.
-- **Not offered in chat**: `app.defaultAgent` takes `ask` or `build` only, and
-  skills still extend those two. No action, page button or flow step runs an
-  agent.
+- **Not offered in chat**: `app.defaultAgent` takes `ask` or `build` only. No
+  action, page button or flow step runs an agent.
