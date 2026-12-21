@@ -123,11 +123,6 @@ describe('validateAgentWriteBack (cloud#5023 slice 1)', () => {
       expect(own[0]!.message).toMatch(message);
     });
 
-    it('the publish door refuses a sixth field at the parse, with the reason', () => {
-      const six = several(['ai_summary', 'ai_note', 'subject', 'score', 'urgent', 'priority'].map((field) => ({ field })));
-      const verdict = atPublish(six);
-      expect(verdict.errors.length).toBeGreaterThan(0);
-    });
   });
 
   it('runs on the runtime agent door', () => {

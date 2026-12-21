@@ -5,7 +5,8 @@
  * `trigger` key.
  *
  * A published, active agent with `trigger: { on, condition? }` and a
- * `writeBack: { object, field }` is bound here to the data engine's `after*`
+ * `writeBack: { object, fields }` (or the older `{ object, field }`, read
+ * through `agentWriteBackTargets`) is bound here to the data engine's `after*`
  * hooks on its write-back object. When a save of a record of that object
  * passes the checks of ADR-0165 D2, the hook hands the host's agent-run
  * dispatcher (`IAgentRunDispatcher`, `@objectstack/spec/contracts`) a small
@@ -45,14 +46,14 @@
  *     `skipAutomations`);
  *  4. the written object's package is not disabled — the question the
  *     record-change flow trigger asks, through the same registry accessor;
- *  5. for an update, something other than the write-back field changed
+ *  5. for an update, something other than the write-back fields changed
  *     ({@link changedBeyondWriteBack}): only the fields the write named are
  *     compared with the pre-image, so a value the engine computes on read
  *     (a `formula` it hydrates onto the after-row, never onto the pre-image)
  *     is never mistaken for a change; a server-computed field
  *     (`COMPUTED_VALUE_TYPES`) and a field the platform stamps (`readonly` and
  *     `system` together, which covers the audit stamps) are not counted
- *     either, so an edit that touched only the write-back field — the agent's
+ *     either, so an edit that touched only write-back fields — the agent's
  *     own answer, or a person correcting it — starts no run;
  *  6. the condition holds, when there is one: evaluated by the automation
  *     engine's `evaluateCondition`, the evaluator a record-change flow's start
@@ -99,7 +100,7 @@
 
 import type { HookContext } from '@objectstack/spec/data';
 import { AUDIT_FIELD_DEFS, COMPUTED_VALUE_TYPES } from '@objectstack/spec/data';
-import { AGENT_TRIGGER_EVENTS } from '@objectstack/spec/ai';
+import { AGENT_TRIGGER_EVENTS, agentWriteBackTargets } from '@objectstack/spec/ai';
 import {
     AGENT_CHAIN_MAX_RUNS,
     type AgentRunChain,
@@ -137,8 +138,12 @@ export interface AgentTriggerBinding {
     readonly condition?: string;
     /** `writeBack.object`: the object the trigger watches. */
     readonly object: string;
-    /** `writeBack.field`: the field whose lone edit starts no run. */
-    readonly field: string;
+    /**
+     * The write-back fields, in the order the definition names them
+     * (`agentWriteBackTargets`): an update that changed only these starts no
+     * run (#41535).
+     */
+    readonly fields: readonly string[];
 }
 
 /**
@@ -234,8 +239,8 @@ export function agentTriggerBindingOf(item: unknown): { binding?: AgentTriggerBi
     }
     const writeBack = item.writeBack;
     const object = isRec(writeBack) ? nonEmpty(writeBack.object) : undefined;
-    const field = isRec(writeBack) ? nonEmpty(writeBack.field) : undefined;
-    if (object === undefined || field === undefined) {
+    const fields = agentWriteBackTargets(writeBack).map((t) => t.field);
+    if (object === undefined || fields.length === 0) {
         return { skip: `agent '${agent}' has a trigger and no writeBack target, so there is no object to watch` };
     }
     const packageId = nonEmpty(item._packageId);
@@ -246,7 +251,7 @@ export function agentTriggerBindingOf(item: unknown): { binding?: AgentTriggerBi
             on: trigger.on as AgentTriggerOn,
             ...(condition !== undefined ? { condition } : {}),
             object,
-            field,
+            fields,
         },
     };
 }
@@ -316,8 +321,8 @@ function sameValue(a: unknown, b: unknown): boolean {
 const AUDIT_FIELD_NAMES: ReadonlySet<string> = new Set(Object.keys(AUDIT_FIELD_DEFS));
 
 /**
- * [ADR-0165 D2 line 5] Did this update change a field other than `field`, the
- * agent's write-back field? A field changed when its value in the written
+ * [ADR-0165 D2 line 5] Did this update change a field other than `fields`, the
+ * agent's write-back fields (one name, or several since #41535)? A field changed when its value in the written
  * record differs from its value in the pre-image the hook is handed
  * (`ctx.previous`).
  *
@@ -330,7 +335,7 @@ const AUDIT_FIELD_NAMES: ReadonlySet<string> = new Set(Object.keys(AUDIT_FIELD_D
  * non-null formula as changed on every update, the agent's own write-back
  * included, and hand that write back to it.
  *
- * Not counted: `field` itself, `id`, the audit stamps (`AUDIT_FIELD_DEFS`), a
+ * Not counted: the write-back fields themselves, `id`, the audit stamps (`AUDIT_FIELD_DEFS`), a
  * server-computed field (`COMPUTED_VALUE_TYPES`: `formula`, `summary`,
  * `autonumber`, which no writer writes) and any field the object declares
  * `readonly` and `system` together — what the platform computes or stamps,
@@ -342,14 +347,15 @@ const AUDIT_FIELD_NAMES: ReadonlySet<string> = new Set(Object.keys(AUDIT_FIELD_D
  */
 export function changedBeyondWriteBack(
     ctx: Pick<HookContext, 'input' | 'result' | 'previous'>,
-    field: string,
+    fields: string | readonly string[],
     declared?: Record<string, unknown> | null,
 ): boolean {
+    const writeBack: ReadonlySet<string> = new Set(typeof fields === 'string' ? [fields] : fields);
     const input = isRec(ctx.input) ? ctx.input : {};
     const data = isRec(input.data) ? input.data : {};
     const after = isRec(ctx.result) ? ctx.result : {};
     const counted = (name: string): boolean => {
-        if (name === field || name === 'id' || AUDIT_FIELD_NAMES.has(name)) return false;
+        if (writeBack.has(name) || name === 'id' || AUDIT_FIELD_NAMES.has(name)) return false;
         const def = declared?.[name];
         if (!isRec(def)) return true;
         if (typeof def.type === 'string' && COMPUTED_VALUE_TYPES.has(def.type)) return false;
@@ -476,7 +482,7 @@ export class AgentRecordTrigger {
     /** Bind `binding` under its own holder key exactly, replacing that holder's binding unless identical. */
     private place(binding: AgentTriggerBinding): void {
         const key = holderKey(binding.agent, binding.packageId);
-        const signature = JSON.stringify([binding.on, binding.condition ?? null, binding.object, binding.field]);
+        const signature = JSON.stringify([binding.on, binding.condition ?? null, binding.object, binding.fields]);
         if (this.bound.get(key)?.signature === signature) return;
         this.release(key);
         const hookOwner = binding.packageId === undefined
@@ -519,8 +525,8 @@ export class AgentRecordTrigger {
             // Line 2, third half (not disabled) is asked after the commit, in
             // `handOver`, so its ledger read never sits on the save's path.
             const event: AgentRunDispatch['event'] = ctx.event === 'afterInsert' ? 'create' : 'update';
-            // Line 5: an edit of the write-back field alone starts no run.
-            if (event === 'update' && !changedBeyondWriteBack(ctx, binding.field, this.declaredFields(binding.object))) return;
+            // Line 5: an edit of write-back fields alone starts no run.
+            if (event === 'update' && !changedBeyondWriteBack(ctx, binding.fields, this.declaredFields(binding.object))) return;
             // Line 6: the condition holds.
             if (binding.condition !== undefined && !(await this.conditionHolds(binding, ctx))) return;
             // Line 7 (ADR-0165 D6): the chain's bounds, asked last.
