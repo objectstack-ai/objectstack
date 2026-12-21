@@ -38,7 +38,7 @@
     "writeBack": {
       "status": "planned",
       "verifiedAt": "2026-12-11",
-      "evidence": "packages/lint/src/validate-agent-write-back.ts#validateAgentWriteBack (the publish-time half, gating on os validate / build / lint and the runtime agent door: the object exists, the field is declared, its type is text / textarea / markdown)",
+      "evidence": "packages/lint/src/validate-agent-write-back.ts#validateAgentWriteBack (the publish-time half, gating on os validate / build / lint and the runtime agent door: the object exists, each field is declared once, its type is text / textarea / markdown / number with min and max / boolean / single-value select with inline options, and allowedValues are options of a select)",
       "note": "PLANNED RECORD (cloud#5023 slice 1): where a run writes its final answer on the record it ran against. The target is JUDGED at publish today; no runtime writes an answer into it yet — the synchronous run of the slice's runtime card is the reader. Re-grade to live with a consumer pointer when it lands.",
       "children": {
         "object": {
@@ -49,9 +49,29 @@
         },
         "field": {
           "status": "planned",
-          "verifiedAt": "2026-12-11",
+          "verifiedAt": "2026-12-21",
           "evidence": "packages/lint/src/validate-agent-write-back.ts#validateAgentWriteBack",
-          "note": "Planned with its container `writeBack` (see that row): the field the answer is written into. Judged at publish (declared on the object, type text / textarea / markdown); no runtime writes to it yet."
+          "note": "Planned with its container `writeBack` (see that row): one field the answer is written into, the older spelling of `fields: [{ field }]` (#41535; read by packages/spec/src/ai/agent.zod.ts#agentWriteBackTargets). Judged at publish as an entry of `fields` is; no runtime writes to it yet."
+        },
+        "fields": {
+          "status": "planned",
+          "verifiedAt": "2026-12-21",
+          "evidence": "packages/lint/src/validate-agent-write-back.ts#validateAgentWriteBack; packages/triggers/trigger-record-change/src/agent-record-trigger.ts#agentTriggerBindingOf (an update that changed only these fields starts no run)",
+          "note": "Planned with its container `writeBack` (see that row), #41535 under the Note of 2026-12-16 on ADR-0164 D6: 1 to 5 fields a run writes one value into each, in one write. The count and the one-spelling rule are the schema's; the rest is judged at publish. The record trigger reads the set today; the hosted run executor that writes them is objectstack-ai/cloud#5805. Re-grade to live with that consumer pointer when it lands.",
+          "children": {
+            "field": {
+              "status": "planned",
+              "verifiedAt": "2026-12-21",
+              "evidence": "packages/lint/src/validate-agent-write-back.ts#validateAgentWriteBack",
+              "note": "Planned with `fields`: a field of the write-back object, judged at publish (declared, named once, of a type a run can write)."
+            },
+            "allowedValues": {
+              "status": "planned",
+              "verifiedAt": "2026-12-21",
+              "evidence": "packages/lint/src/validate-agent-write-back.ts#validateAgentWriteBack",
+              "note": "Planned with `fields`: on a select field, the options a run may write. Judged at publish (only on a select, and only its own option values); the run executor that refuses a value outside it is objectstack-ai/cloud#5805."
+            }
+          }
         }
       }
     },

@@ -301,6 +301,26 @@ describe('[ADR-0165 D2] the per-save checks', () => {
     expect(r.sent.map((m) => m.event)).toEqual(['update']);
   });
 
+  it('several write-back fields (#41535): the binding carries the set; an update within it hands nothing over, one outside it hands over', async () => {
+    const agent = {
+      name: 'ticket_triage',
+      writeBack: { object: 'ticket', fields: [{ field: 'summary' }, { field: 'status', allowedValues: ['open'] }] },
+      trigger: { on: 'update' },
+    };
+    expect(agentTriggerBindingOf(agent).binding).toEqual({ agent: 'ticket_triage', on: 'update', object: 'ticket', field: 'summary', fields: ['summary', 'status'] });
+    const r = await rig({ agent });
+    expect(r.trigger.boundAgents()).toEqual(['ticket_triage']);
+    await r.engine.insert('ticket', { id: 't1', title: 'A', status: 'new' }, { context: { ...r.ctx, skipTriggers: true } } as any);
+    // The agent's own answer: both write-back fields, nothing else.
+    await r.engine.update('ticket', { summary: 'On fire.', status: 'open' }, { where: { id: 't1' }, context: r.ctx } as any);
+    await settle();
+    expect(r.sent).toEqual([]);
+    // A field outside the set changed beside them.
+    await r.engine.update('ticket', { status: 'closed', title: 'B' }, { where: { id: 't1' }, context: r.ctx } as any);
+    await settle();
+    expect(r.sent.map((m) => m.event)).toEqual(['update']);
+  });
+
   it('`skipTriggers` and `skipAutomations` hand nothing over', async () => {
     const r = await rig();
     await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: { ...r.ctx, skipTriggers: true } } as any);
@@ -432,6 +452,11 @@ describe('[ADR-0165 D2 line 2] what is bound', () => {
     await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: r.ctx } as any);
     await settle();
     expect(r.sent).toEqual([]);
+  });
+
+  it('changedBeyondWriteBack: several write-back fields are none of them counted (#41535)', () => {
+    expect(changedBeyondWriteBack({ input: { data: { summary: 'x', status: 'open' } }, previous: {} } as any, ['summary', 'status'])).toBe(false);
+    expect(changedBeyondWriteBack({ input: { data: { summary: 'x', title: 'y' } }, previous: {} } as any, ['summary', 'status'])).toBe(true);
   });
 
   it('changedBeyondWriteBack: no pre-image means a payload naming a counted field is a change', () => {
