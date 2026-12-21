@@ -270,6 +270,8 @@ export const ONE_STEP_SIGN_IN_STATES = [
   'identity_unreadable',
   /** The account holds an API key, revoked or not. */
   'api_key',
+  /** The account made a calendar subscription link, deleted links aside (#39920). */
+  'calendar_feed',
   /** The account holds an OAuth client consent, revoked or not. */
   'oauth_consent',
   /** The account holds an OAuth access or refresh token, expired or not. */
@@ -333,6 +335,9 @@ function isOff(value: unknown): boolean {
 export const USER_KEYED_STORES = {
   'sys_account.user_id': { accounts: 'linked_provider' },
   'sys_api_key.user_id': { grant: 'api_key' },
+  // [#39920] A calendar subscription link reads a calendar view as the account,
+  // with no sign-in, for as long as it exists: a standing grant, as a key is.
+  'sys_calendar_feed.user_id': { grant: 'calendar_feed' },
   'sys_oauth_consent.user_id': { grant: 'oauth_consent' },
   'sys_oauth_access_token.user_id': { grant: 'oauth_token' },
   'sys_oauth_refresh_token.user_id': { grant: 'oauth_token' },

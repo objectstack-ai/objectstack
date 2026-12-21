@@ -609,6 +609,8 @@ export type AdminAuditDecisions =
       revokedOwnedApps?: number;
       /** The SCIM connection credentials the user minted that the revocation revoked. */
       revokedScimCredentials?: number;
+      /** The calendar links the user owned that the revocation deleted. */
+      revokedCalendarLinks?: number;
       revocationComplete?: boolean;
     };
 
@@ -1466,6 +1468,7 @@ export async function runAdminSetUserPassword(
             revokedAuthorizedApps: revocation.authorizedApps,
             revokedOwnedApps: revocation.ownedApps,
             revokedScimCredentials: revocation.scimCredentials,
+            revokedCalendarLinks: revocation.calendarLinks,
             revocationComplete: revocation.complete,
           }
         : {}),

@@ -43,6 +43,7 @@ export const ar: TranslationData = {
         nav_account_memberships: { label: 'مؤسساتي' },
         nav_account_linked: { label: 'الحسابات المرتبطة' },
         nav_account_sessions: { label: 'الجلسات النشطة' },
+        nav_account_calendar_feeds: { label: 'اشتراكات التقويم' },
         nav_account_api_keys: { label: 'مفاتيح API' },
         nav_account_oauth_apps: { label: 'تطبيقات OAuth' },
         // Contributed at runtime by `@objectstack/mcp` into
@@ -124,6 +125,7 @@ export const ar: TranslationData = {
         nav_settings_branding: { label: 'العلامة التجارية' },
         nav_settings_auth: { label: 'طرق تسجيل الدخول', keywords: ['المصادقة'] },
         nav_settings_access_policy: { label: 'سياسة الوصول' },
+        nav_settings_calendar_feeds: { label: 'اشتراكات التقويم' },
         nav_settings_storage: { label: 'تخزين الملفات' },
         nav_settings_ai: { label: 'خدمة نماذج الذكاء الاصطناعي', keywords: ['الذكاء الاصطناعي والتضمين (Embedder)'] },
         nav_settings_knowledge: { label: 'المعرفة' },

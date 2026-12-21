@@ -42,6 +42,7 @@ export {
 export { knowledgeSettingsManifest } from './knowledge.manifest.js';
 export { localizationSettingsManifest } from './localization.manifest.js';
 export { companySettingsManifest } from './company.manifest.js';
+export { calendarFeedsSettingsManifest } from './calendar-feeds.manifest.js';
 
 import { authSettingsManifest } from './auth.manifest.js';
 import { accessPolicySettingsManifest } from './access-policy.manifest.js';
@@ -52,6 +53,7 @@ import { storageSettingsManifest } from './storage.manifest.js';
 import { aiSettingsManifest } from './ai.manifest.js';
 import { localizationSettingsManifest } from './localization.manifest.js';
 import { companySettingsManifest } from './company.manifest.js';
+import { calendarFeedsSettingsManifest } from './calendar-feeds.manifest.js';
 
 /**
  * Convenience aggregate — pass to `SettingsServicePlugin({ manifests })`.
@@ -68,6 +70,7 @@ export const builtinSettingsManifests = [
   localizationSettingsManifest,
   authSettingsManifest,
   accessPolicySettingsManifest,
+  calendarFeedsSettingsManifest,
   mailSettingsManifest,
   smsSettingsManifest,
   storageSettingsManifest,

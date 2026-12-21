@@ -58,6 +58,10 @@
  *    `scim_credential_revoked` audit row the administrator's revoke writes,
  *    naming the account as its actor. A credential another administrator
  *    minted for the same connection is not touched;
+ *  - **every calendar link it owns** (`sys_calendar_feed`), in every
+ *    organization: each is deleted (`calendar-feed-revocation.ts`), so the
+ *    link's next read answers `404`. The token is never stored, so the owner
+ *    makes a new link from the view;
  *  - **passkeys: none to end.** The plugin's `passkeys` flag is wired to no
  *    plugin and no passkey store is mounted (`invitation-mailbox-proof.ts`,
  *    `USER_KEYED_STORES`). A passkey store mounted later belongs in this list.
@@ -142,6 +146,7 @@ import { MAX_BULK_PER_ROW_HOOK_ROWS } from '@objectstack/spec/data';
 import { SystemObjectName } from '@objectstack/spec/system';
 import { isMissingTableError, isObjectAbsentError } from '@objectstack/types';
 import type { USER_KEYED_STORES } from './invitation-mailbox-proof.js';
+import { endCalendarFeeds } from './calendar-feed-revocation.js';
 import {
   SCIM_CREDENTIAL_OBJECT,
   revokeScimConnectionCredential,
@@ -291,6 +296,8 @@ export interface ResetEndedAccess {
   ownedApps: string[];
   /** The SCIM connection credentials the account minted, now revoked: each by its connection ({@link EndedRegistrations}). */
   scimCredentials: string[];
+  /** The calendar links the account owned, now deleted (`calendar-feed-revocation.ts`). */
+  calendarLinks: number;
 }
 
 /** What {@link endWhatTheAccountRegistered} disabled and revoked, each named as it was ended. */
@@ -911,8 +918,8 @@ export async function whatAResetKeeps(engine: Pick<RegistrationStore, 'find'> | 
  * and approved device sign-in the store `stores.oauth` holds (every reset
  * door hands {@link storedOAuthGrants}), every OAuth
  * application it registered and every SCIM credential it minted (each revoke
- * recorded against the account, {@link CredentialRevokeTrail}), and every
- * API key. Each arm runs whether or not another failed, so a failure ends no
+ * recorded against the account, {@link CredentialRevokeTrail}), every
+ * API key, and every calendar link. Each arm runs whether or not another failed, so a failure ends no
  * less; when a read or a write failed, or a row survived its delete, the
  * first failure is thrown once every arm has run, so the requester is told.
  */
@@ -925,6 +932,7 @@ export async function endWhatTheAccountAddedBeforeAReset(stores: ResetStores, us
     deviceCodes: 0,
     ownedApps: [],
     scimCredentials: [],
+    calendarLinks: 0,
   };
   const failures: Array<{ error: unknown }> = [];
   const arm = async (run: () => Promise<unknown>): Promise<void> => {
@@ -938,6 +946,7 @@ export async function endWhatTheAccountAddedBeforeAReset(stores: ResetStores, us
   await arm(() => endOAuthGrants(stores.oauth, userId, ended));
   await arm(() => endWhatTheAccountRegistered(stores.registrations, userId, ended, { actorId: userId, warn: stores.warn }));
   await arm(() => revokeApiKeys(stores.apiKeys, userId, ended));
+  await arm(() => endCalendarFeeds(stores.registrations, userId, () => { ended.calendarLinks += 1; }));
   if (failures.length > 0) throw failures[0].error;
   return ended;
 }

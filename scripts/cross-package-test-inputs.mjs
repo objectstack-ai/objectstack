@@ -1426,6 +1426,8 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       'packages/services/service-messaging/src/messaging-route-ledger.ts',
       // [#29443] The personal-view door's ledger, imported the same way.
       'packages/plugins/plugin-auth/src/personal-view-route-ledger.ts',
+      // [#39920] The calendar feed doors' ledger, imported the same way.
+      'packages/plugins/plugin-auth/src/calendar-feed-route-ledger.ts',
       // [#30209] The shareable-objects door's ledger, imported the same way.
       'packages/plugins/plugin-sharing/src/sharing-route-ledger.ts',
       // [#33010] The attachment removal door's ledger, imported the same way.

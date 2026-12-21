@@ -408,4 +408,9 @@ export const ZH_HANT_TARGETS = Object.freeze([
     target: 'src/namespaces/organization/zh-Hant.ts',
     generate: generateZhHantNamespaceCatalogue,
   }),
+  Object.freeze({
+    source: 'src/namespaces/calendar-subscription/zh-Hans.ts',
+    target: 'src/namespaces/calendar-subscription/zh-Hant.ts',
+    generate: generateZhHantNamespaceCatalogue,
+  }),
 ]);

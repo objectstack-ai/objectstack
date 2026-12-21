@@ -84,6 +84,9 @@
  *   the `scim_credential_revoked` audit row the credential door's own revoke
  *   writes, naming that actor; the operator's command names no actor and
  *   writes none.
+ * - Every calendar link the user owns is deleted (`calendar-feed-revocation.ts`),
+ *   as a completed self-service reset deletes them: a link reads the user's
+ *   calendar with no sign-in, as a key does. The owner makes a new link.
  *
  * Unlike the posture refusal (ruling item 4, "the refusal is not a
  * revocation"), this IS a revocation: a revoked key stays revoked after the
@@ -113,6 +116,7 @@ import {
   resetOAuthGrantStore,
 } from './password-reset-ends-added-access.js';
 import type { OpenedAsRevokeReason } from './user-session-sweep-ends-opened-as.js';
+import { endCalendarFeeds } from './calendar-feed-revocation.js';
 
 /**
  * The reason an administrator's forced reset records: `sys_session.revoke_reason`
@@ -185,6 +189,8 @@ export interface ForcedResetRevocationOutcome {
   ownedApps: number;
   /** SCIM connection credentials the user minted that were revoked. */
   scimCredentials: number;
+  /** Calendar links the user owned that were deleted (`calendar-feed-revocation.ts`). */
+  calendarLinks: number;
   /**
    * Rows the revocation meant to write and could not (read or write refused),
    * and rows it ended that a later read still answered live.
@@ -193,7 +199,8 @@ export interface ForcedResetRevocationOutcome {
   /**
    * `true` only when every live session, every unrevoked key, every linked
    * sign-in account, every OAuth grant, every enabled OAuth application the
-   * user registered and every active SCIM credential it minted was ended. `false`
+   * user registered, every active SCIM credential it minted and every calendar
+   * link it owned was ended. `false`
    * whenever a read or a write did not land, or the
    * engine offers no read surface at all — a revocation that cannot be
    * measured is never reported as complete.
@@ -257,6 +264,32 @@ async function endRegistrations(
   }
   outcome.ownedApps = ended.ownedApps.length;
   outcome.scimCredentials = ended.scimCredentials.length;
+}
+
+/**
+ * The self-service reset's own arm for the user's calendar links
+ * ({@link endCalendarFeeds}); it throws on a read or a delete that does not
+ * land, or a link that survives its delete, which the outcome counts in
+ * `failed` instead. The links deleted before the failure are counted all the
+ * same. A link reads the user's calendar with no sign-in, as a key does, so it
+ * ends on every revocation but `accessOnly`. That one is a deleted SSO
+ * provider's suspension of a user it left with no sign-in method, who is
+ * neither banned nor at fault: its keys are suspended there so the owner can
+ * restore them after signing in again, and a deleted link cannot be restored,
+ * only made anew and subscribed to again in every calendar app. The link stays
+ * and keeps reading what its owner may read; a ban (directory deactivation)
+ * stops it at the feed door, and a reset or the owner deletes it.
+ */
+async function endCalendarLinks(
+  outcome: ForcedResetRevocationOutcome,
+  engine: ForcedResetRevocationEngine & { find(object: string, query?: unknown, opts?: unknown): Promise<unknown> },
+  userId: string,
+): Promise<void> {
+  try {
+    await endCalendarFeeds(engine, userId, () => { outcome.calendarLinks += 1; });
+  } catch {
+    outcome.failed += 1;
+  }
 }
 
 /**
@@ -622,8 +655,9 @@ export async function revokeSessionsAndApiKeys(
     reason?: ForcedRevocationReason;
     /**
      * Leave the user's linked sign-in accounts, the OAuth applications it
-     * registered and the SCIM credentials it minted as they are, and end only
-     * its sessions, API keys and OAuth grants: a deleted SSO provider's
+     * registered, the SCIM credentials it minted and the calendar links it
+     * made as they are, and end only its sessions, API keys and OAuth grants
+     * (see {@link endCalendarLinks} for why the links stay): a deleted SSO provider's
      * suspension of a user it left with no sign-in method
      * (`sso-provider-lifecycle.ts`), which suspends that user's access
      * without touching what it set up for others.
@@ -639,6 +673,7 @@ export async function revokeSessionsAndApiKeys(
     authorizedApps: 0,
     ownedApps: 0,
     scimCredentials: 0,
+    calendarLinks: 0,
     failed: 0,
     complete: false,
   };
@@ -647,7 +682,7 @@ export async function revokeSessionsAndApiKeys(
     opts.logger?.warn(
       '[AuthPlugin] forced reset: the user\'s sessions, API keys, linked sign-in accounts, '
         + (grants ? '' : 'authorized apps, ')
-        + 'registered OAuth applications and minted SCIM credentials were NOT revoked — the data '
+        + 'registered OAuth applications, minted SCIM credentials and calendar links were NOT revoked — the data '
         + 'engine offers no read surface, so they could not be found. The password reset itself landed. '
         + 'Remedy: wire the ObjectQL engine into the auth plugin.',
     );
@@ -687,6 +722,10 @@ export async function revokeSessionsAndApiKeys(
   // ── Registered OAuth applications and minted SCIM credentials ──────────
   if (!opts.accessOnly) await endRegistrations(outcome, engine as Parameters<typeof endRegistrations>[1], userId, opts);
 
+  // ── Calendar links: a read with no sign-in, ended as a key is ──────────
+  // A suspension (`accessOnly`) leaves them: see endCalendarLinks.
+  if (!opts.accessOnly) await endCalendarLinks(outcome, engine as Parameters<typeof endCalendarLinks>[1], userId);
+
   outcome.complete = !incomplete && outcome.failed === 0;
   if (!outcome.complete) {
     opts.logger?.warn(
@@ -694,14 +733,15 @@ export async function revokeSessionsAndApiKeys(
         + `and ${outcome.apiKeys} API key(s) revoked, ${outcome.signInAccounts} linked sign-in account(s) `
         + `unlinked, ${outcome.authorizedApps} authorized app(s) ended, ${outcome.ownedApps} registered OAuth `
         + `application(s) disabled, ${outcome.scimCredentials} minted SCIM credential(s) revoked, `
+        + `${outcome.calendarLinks} calendar link(s) deleted, `
         + `${outcome.failed} write(s) refused or not held`
         + (incomplete ? ', and a read did not finish or the revocation did not settle' : '')
         + '. The password reset itself landed; credentials that were not revoked still work. '
         + 'Remedy: revoke the remaining sessions and keys, unlink the remaining sign-in accounts and '
         + 'withdraw the remaining authorized apps, disable the remaining OAuth applications the user registered '
-        + 'and revoke the remaining SCIM credentials it minted by hand, and check write access on sys_session / '
-        + 'sys_api_key / sys_account / the OAuth and device stores / sys_oauth_application / '
-        + 'sys_scim_connection_credential.',
+        + 'and revoke the remaining SCIM credentials it minted and delete its remaining calendar links by hand, '
+        + 'and check write access on sys_session / sys_api_key / sys_account / the OAuth and device stores / '
+        + 'sys_oauth_application / sys_scim_connection_credential / sys_calendar_feed.',
     );
   }
   return outcome;

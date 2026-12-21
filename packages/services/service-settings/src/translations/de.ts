@@ -410,6 +410,17 @@ export const de: PlatformTranslationData = {
         },
       },
     },
+    calendar_feeds: {
+      title: 'Kalenderabonnements',
+      description: 'Ob Mitglieder dieser Organisation Kalenderansichten über einen privaten Link in Apple Kalender, Google Kalender oder Outlook abonnieren dürfen.',
+      keys: {
+        enabled: {
+          label: 'Kalenderabonnements erlauben',
+          help: 'Wenn aktiviert, kann ein Mitglied einen privaten Link zu einer Kalenderansicht erstellen und in seiner eigenen Kalender-App hinzufügen; die App liest nur, was dieses Mitglied sehen darf. Deaktiviert hören alle Links dieser Organisation sofort auf zu funktionieren, und es können keine neuen erstellt werden. Wieder aktiviert, funktionieren die nicht gelöschten Links wieder.',
+        },
+      },
+    },
+
     access_policy: {
       title: 'Zugriffsrichtlinie',
       description: 'Die Anmeldebeschränkungen dieser Organisation. Die Authentifizierungseinstellungen der Bereitstellung gelten immer; diese können sie nur ergänzen.',

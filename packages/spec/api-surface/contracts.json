@@ -212,6 +212,7 @@
     "IBasicServiceRegistry (interface)",
     "IBusinessUnitGraphService (interface)",
     "ICacheService (interface)",
+    "ICalendarFeedDoorsService (interface)",
     "ICloudBindingService (interface)",
     "IClusterService (interface)",
     "ICommentDoorsService (interface)",

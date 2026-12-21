@@ -285,6 +285,17 @@ export const zhHant: PlatformTranslationData = {
         google_client_secret: { label: 'Google 用戶端密鑰', help: '加密儲存。也可在伺服器設定中設定。' },
       },
     },
+    calendar_feeds: {
+      title: '行事曆訂閱',
+      description: '是否允許本組織成員透過私人連結，將行事曆檢視訂閱到 Apple 行事曆、Google 日曆或 Outlook。',
+      keys: {
+        enabled: {
+          label: '允許行事曆訂閱',
+          help: '開啟後，成員可以為行事曆檢視產生私人連結並加入自己的行事曆應用程式；應用程式只能讀到該成員自己能看到的內容。關閉後，本組織的所有連結立即停止回傳資料，也不能再產生新連結。重新開啟後，未刪除的連結恢復可用。',
+        },
+      },
+    },
+
     access_policy: {
       title: '存取原則',
       description: '本組織的登入限制。部署的驗證設定一律生效；這裡只能在其之上追加限制。',

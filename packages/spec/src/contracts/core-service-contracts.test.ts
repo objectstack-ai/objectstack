@@ -158,7 +158,7 @@ describe('slot → contract ledger beyond the enum', () => {
     it('holds exactly the non-core slots whose contract is written', () => {
         const extra = [
             'security', 'shareLinks', 'objectql', 'http.server', 'http-server', 'webhooks', 'trigger-api', 'comments',
-            'personal-views', 'task-notes', 'segmenter',
+            'personal-views', 'task-notes', 'segmenter', 'calendar-feeds',
         ] as const;
         // Exact, not merely a subset: a key added to or dropped from the
         // non-core ledger without this list changing is a type error here.
@@ -171,7 +171,7 @@ describe('slot → contract ledger beyond the enum', () => {
             // into `CoreServiceContracts` and this assertion is what catches it.
             expect(slots.has(key), `'${key}' is a CoreServiceName — move its entry into CoreServiceContracts`).toBe(false);
         }
-        expect(extra).toHaveLength(11);
+        expect(extra).toHaveLength(12);
     });
 
     it('still resolves a slot with no written contract to unknown', () => {

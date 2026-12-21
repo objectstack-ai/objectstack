@@ -1,0 +1,448 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#39920] The calendar feed doors on the real engine and the real security
+ * plugin: a link reads its view AS ITS OWNER, judged again on every read, and
+ * every link that does not serve answers the same `404`.
+ *
+ * The refusal legs the card names, each with a test that fails without the
+ * leg's check:
+ *  - a token no link carries (made up, or replaced by a reset, or deleted);
+ *  - the organization switched calendar subscriptions off;
+ *  - the owner banned (a directory deactivation bans), or gone;
+ *  - the owner no longer a member of the link's organization;
+ *  - a token minted in another organization reads that organization's view
+ *    only as its owner there, never this one's records;
+ *  - a record the owner cannot see, and a field the owner cannot read, are
+ *    not in the feed;
+ *  - a view that is no longer a calendar view.
+ */
+
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core';
+import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
+import { SharingServicePlugin } from '@objectstack/plugin-sharing';
+import { PermissionSetSchema } from '@objectstack/spec/security';
+
+import { authIdentityObjects } from './manifest.js';
+import {
+  CALENDAR_FEED_CREATE_ROUTE,
+  CALENDAR_FEED_DELETE_ROUTE,
+  CALENDAR_FEED_OBJECT,
+  CALENDAR_FEED_READ_ROUTE,
+  CALENDAR_FEED_RESET_ROUTE,
+  CALENDAR_FEED_SETTINGS_ENABLED_KEY,
+  CALENDAR_FEED_SETTINGS_NAMESPACE,
+  generateCalendarFeedToken,
+  readCalendarFeed,
+  registerCalendarFeedRoutes,
+  type CalendarFeedRoutesDeps,
+} from './calendar-feed-routes.js';
+
+const EVENT = 'cfi_event';
+const ORG = 'org_cfi';
+const OTHER_ORG = 'org_cfi_other';
+const ALICE = 'usr_cfi_alice';
+const BOB = 'usr_cfi_bob';
+const NOW = new Date('2026-12-15T09:00:00.000Z');
+const SYS = { context: { isSystem: true, tenantId: ORG } } as const;
+
+/** Members read and write events; the secret field is withheld from them. */
+const APP_SET = PermissionSetSchema.parse({
+  name: 'cfi_app_member',
+  label: 'Calendar fixture member',
+  objects: {
+    [EVENT]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
+  },
+  fields: {
+    [`${EVENT}.secret_title`]: { readable: false, editable: false },
+  },
+});
+
+/** The view the links read: a calendar view of the event object. */
+const CALENDAR_VIEW = {
+  type: 'calendar',
+  data: { provider: 'object', object: EVENT },
+  columns: ['name'],
+  calendar: { startDateField: 'starts_at', endDateField: 'ends_at', titleField: 'name' },
+};
+
+function sqliteDriverPlugin(): Plugin {
+  return {
+    name: 'test.driver.sqlite',
+    type: 'standard',
+    version: '1.0.0',
+    async init(ctx: PluginContext) {
+      ctx.registerService(
+        'driver.default',
+        new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }),
+      );
+    },
+  };
+}
+
+function objectsPlugin(): Plugin {
+  return {
+    name: 'test.objects',
+    type: 'standard',
+    version: '1.0.0',
+    dependencies: ['com.objectstack.engine.objectql'],
+    async init(ctx: PluginContext) {
+      ctx.getService<{ register(m: unknown): unknown }>('manifest').register({
+        id: 'test.calendar-feed',
+        namespace: 'cfi',
+        version: '1.0.0',
+        type: 'plugin',
+        name: 'Calendar feed fixture',
+        objects: [
+          ...authIdentityObjects,
+          {
+            name: EVENT,
+            label: 'Event',
+            sharingModel: 'private',
+            fields: {
+              name: { type: 'text', label: 'Name' },
+              secret_title: { type: 'text', label: 'Secret title' },
+              starts_at: { type: 'datetime', label: 'Starts' },
+              ends_at: { type: 'datetime', label: 'Ends' },
+              status: { type: 'text', label: 'Status' },
+            },
+          },
+        ],
+      });
+    },
+  };
+}
+
+type Handler = (req: unknown, res: unknown) => unknown;
+
+describe('the calendar feed reads a view as its owner, judged on every read', () => {
+  let kernel: ObjectKernel;
+  let ql: ObjectQL;
+  const settings = new Map<string, unknown>();
+  let viewConfig: Record<string, unknown> = CALENDAR_VIEW;
+  let sessionUser: { id: string; org: string; impersonatedBy?: string } | undefined;
+  const routes = new Map<string, Handler>();
+
+  const deps = (): CalendarFeedRoutesDeps => ({
+    getEngine: () => ql as never,
+    getMetadata: () => ({
+      get: async (type: string, name: string) => (type === 'view' && name === `${EVENT}.calendar` ? { config: viewConfig } : undefined),
+      getObject: async (name: string) => ql.getSchema(name) as never,
+    }),
+    getSettings: () => ({
+      get: async (namespace: string, key: string, options?: { tenantId?: string }) => {
+        const value = settings.get(`${options?.tenantId}:${namespace}.${key}`);
+        return value === undefined ? { value: true } : { value };
+      },
+    }),
+    getPublicOrigin: () => 'https://os.example',
+    getAuth: () => ({
+      api: {
+        getSession: async () => (sessionUser
+          ? { user: { id: sessionUser.id }, session: { id: `ses_${sessionUser.id}`, userId: sessionUser.id, activeOrganizationId: sessionUser.org, ...(sessionUser.impersonatedBy ? { impersonatedBy: sessionUser.impersonatedBy } : {}) } }
+          : null),
+      },
+    }) as never,
+    tenancy: undefined,
+    resolveDeleteCaller: async () => undefined,
+    now: () => NOW,
+  });
+
+  /** Make a link as the create door does: the row as the system, attributed to its owner. */
+  async function link(owner: string, organizationId = ORG, extra: Record<string, unknown> = {}): Promise<{ raw: string; id: string }> {
+    const token = generateCalendarFeedToken();
+    const row = await ql.insert(CALENDAR_FEED_OBJECT, {
+      user_id: owner,
+      label: 'Team calendar',
+      object_name: EVENT,
+      view_source: 'package',
+      view_name: 'calendar',
+      record_url_base: 'https://os.example/apps/crm/cfi_event/record',
+      token_prefix: token.prefix,
+      token_hash: token.hash,
+      ...extra,
+    }, { context: { isSystem: true, attributedUserId: owner, tenantId: organizationId } } as never) as { id: string };
+    return { raw: token.raw, id: String(row.id) };
+  }
+
+  const feed = (raw: string) => readCalendarFeed(deps(), raw);
+
+  async function call(method: string, route: string, req: Record<string, unknown>) {
+    const answer: { status: number; body: any; headers: Record<string, string>; sent?: string; sentBytes?: boolean } = { status: 200, body: undefined, headers: {} };
+    const res: any = {
+      status(code: number) { answer.status = code; return res; },
+      header(name: string, value: string) { answer.headers[name.toLowerCase()] = value; return res; },
+      json(body: unknown) { answer.body = body; },
+      // The feed is sent as bytes: a string would go out as `text/html` on the Hono adapter.
+      send(body: string | Uint8Array) { answer.sentBytes = body instanceof Uint8Array; answer.sent = typeof body === 'string' ? body : new TextDecoder().decode(body); },
+    };
+    await routes.get(`${method} ${route}`)!({ method, params: {}, query: {}, headers: {}, ...req }, res);
+    return answer;
+  }
+
+  beforeAll(async () => {
+    kernel = new ObjectKernel({ logger: { level: 'silent' } });
+    await kernel.use(sqliteDriverPlugin());
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.use(objectsPlugin());
+    await kernel.use(new SecurityPlugin({
+      defaultPermissionSets: [...securityDefaultPermissionSets, APP_SET],
+      fallbackPermissionSet: APP_SET.name,
+    }));
+    await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
+    await kernel.bootstrap();
+    ql = kernel.getService<ObjectQL>('objectql');
+    vi.spyOn((ql as any).logger ?? console, 'warn').mockImplementation(() => undefined);
+
+    for (const [id, slug] of [[ORG, 'cfi'], [OTHER_ORG, 'cfi-other']]) {
+      await ql.insert('sys_organization', { id, name: id, slug }, SYS as never);
+    }
+    for (const id of [ALICE, BOB]) {
+      await ql.insert('sys_user', { id, email: `${id}@cfi.example`, name: id, email_verified: true }, SYS as never);
+      await ql.insert('sys_member', { organization_id: ORG, user_id: id, role: 'member' }, SYS as never);
+    }
+    await ql.insert('sys_member', { organization_id: OTHER_ORG, user_id: ALICE, role: 'member' }, { context: { isSystem: true, tenantId: OTHER_ORG } } as never);
+
+    // Seeded as the system, owned by the member (the secret field is not theirs to write).
+    const asUser = (userId: string, tenantId = ORG) => ({ context: { isSystem: true, tenantId, attributedUserId: userId } }) as never;
+    // Alice's own events: one in the window, one long past, one with a secret title.
+    await ql.insert(EVENT, { name: 'Standup', secret_title: 'S-ALICE-1', starts_at: '2026-12-16T01:00:00.000Z', ends_at: '2026-12-16T01:30:00.000Z', status: 'open', owner_id: ALICE }, asUser(ALICE));
+    await ql.insert(EVENT, { name: 'Ancient', starts_at: '2025-01-01T01:00:00.000Z', status: 'open', owner_id: ALICE }, asUser(ALICE));
+    // Bob's private event, which Alice cannot see.
+    await ql.insert(EVENT, { name: 'Bob private', secret_title: 'S-BOB-1', starts_at: '2026-12-17T01:00:00.000Z', status: 'open', owner_id: BOB }, asUser(BOB));
+    // An event in the other organization.
+    await ql.insert(EVENT, { name: 'Other org event', starts_at: '2026-12-18T01:00:00.000Z', status: 'open', owner_id: ALICE }, asUser(ALICE, OTHER_ORG));
+
+    const server = {
+      get: (p: string, h: Handler) => routes.set(`GET ${p}`, h),
+      post: (p: string, h: Handler) => routes.set(`POST ${p}`, h),
+      put: (p: string, h: Handler) => routes.set(`PUT ${p}`, h),
+      patch: (p: string, h: Handler) => routes.set(`PATCH ${p}`, h),
+      delete: (p: string, h: Handler) => routes.set(`DELETE ${p}`, h),
+    };
+    registerCalendarFeedRoutes(server as never, deps());
+  });
+
+  afterAll(async () => {
+    await kernel?.shutdown?.();
+  });
+
+  it('serves the owner\'s events in the window, with stable ids and the record link', async () => {
+    const { raw } = await link(ALICE);
+    const answer = await feed(raw);
+    expect(answer).toBeDefined();
+    const body = answer!.body;
+    expect(body).toContain('SUMMARY:Standup');
+    expect(body).toContain('DTSTART:20261216T010000Z');
+    expect(body).toContain('DTEND:20261216T013000Z');
+    expect(body).toMatch(/UID:[^\r\n]+\.cfi_event@objectstack/);
+    expect(body).toContain('https://os.example/apps/crm/cfi_event/record/');
+    expect(body).not.toContain('Ancient');
+    expect(await feed(raw)).toEqual(answer);
+  });
+
+  it('a record the owner cannot see is not in the feed', async () => {
+    const { raw } = await link(ALICE);
+    const body = (await feed(raw))!.body;
+    expect(body).not.toContain('Bob private');
+    // Bob's own link reads Bob's event, so the row is in the window.
+    const bobs = await link(BOB);
+    expect((await feed(bobs.raw))!.body).toContain('SUMMARY:Bob private');
+  });
+
+  it('a field the owner cannot read is not in the feed', async () => {
+    viewConfig = { ...CALENDAR_VIEW, calendar: { ...CALENDAR_VIEW.calendar, titleField: 'secret_title' } };
+    try {
+      const { raw } = await link(ALICE);
+      const body = (await feed(raw))!.body;
+      expect(body).not.toContain('S-ALICE-1');
+      expect(body).toContain('SUMMARY:');
+    } finally {
+      viewConfig = CALENDAR_VIEW;
+    }
+  });
+
+  it('the view\'s filter follows the view', async () => {
+    const { raw } = await link(ALICE);
+    viewConfig = { ...CALENDAR_VIEW, filter: [{ field: 'status', operator: 'equals', value: 'closed' }] };
+    try {
+      expect((await feed(raw))!.body).not.toContain('SUMMARY:Standup');
+    } finally {
+      viewConfig = CALENDAR_VIEW;
+    }
+    expect((await feed(raw))!.body).toContain('SUMMARY:Standup');
+  });
+
+  it('a made-up or malformed token does not serve', async () => {
+    expect(await feed(generateCalendarFeedToken().raw)).toBeUndefined();
+    expect(await feed('osk_not-a-feed-token')).toBeUndefined();
+  });
+
+  it('a deleted link does not serve', async () => {
+    const { raw, id } = await link(ALICE);
+    expect(await feed(raw)).toBeDefined();
+    await ql.delete(CALENDAR_FEED_OBJECT, { where: { id }, ...SYS } as never);
+    expect(await feed(raw)).toBeUndefined();
+  });
+
+  it('the organization\'s switch turned off stops every link at once, and on again restores them', async () => {
+    const { raw } = await link(ALICE);
+    settings.set(`${ORG}:${CALENDAR_FEED_SETTINGS_NAMESPACE}.${CALENDAR_FEED_SETTINGS_ENABLED_KEY}`, false);
+    try {
+      expect(await feed(raw)).toBeUndefined();
+    } finally {
+      settings.delete(`${ORG}:${CALENDAR_FEED_SETTINGS_NAMESPACE}.${CALENDAR_FEED_SETTINGS_ENABLED_KEY}`);
+    }
+    expect(await feed(raw)).toBeDefined();
+  });
+
+  it('a banned owner\'s link does not serve (a directory deactivation bans)', async () => {
+    const { raw } = await link(BOB);
+    await ql.update('sys_user', { id: BOB, banned: true }, SYS as never);
+    try {
+      expect(await feed(raw)).toBeUndefined();
+    } finally {
+      await ql.update('sys_user', { id: BOB, banned: false }, SYS as never);
+    }
+    expect(await feed(raw)).toBeDefined();
+  });
+
+  it('an owner who left the organization: the link does not serve', async () => {
+    const carol = 'usr_cfi_carol';
+    await ql.insert('sys_user', { id: carol, email: `${carol}@cfi.example`, name: carol, email_verified: true }, SYS as never);
+    const member = await ql.insert('sys_member', { organization_id: ORG, user_id: carol, role: 'member' }, SYS as never) as { id: string };
+    const { raw } = await link(carol);
+    expect(await feed(raw)).toBeDefined();
+    await ql.delete('sys_member', { where: { id: member.id }, ...SYS } as never);
+    expect(await feed(raw)).toBeUndefined();
+  });
+
+  it('a link made in an organization its owner does not belong to does not serve', async () => {
+    // Bob was never a member of the other organization: a link stamped there
+    // (by a hand-written row) reads nothing, as a key outside its member's
+    // organization does.
+    const { raw } = await link(BOB, OTHER_ORG);
+    expect(await feed(raw)).toBeUndefined();
+    // Alice is a member of both: her link there serves.
+    expect(await feed((await link(ALICE, OTHER_ORG)).raw)).toBeDefined();
+  });
+
+  it('a view that is no longer a calendar view does not serve', async () => {
+    const { raw } = await link(ALICE);
+    viewConfig = { ...CALENDAR_VIEW, type: 'grid' };
+    try {
+      expect(await feed(raw)).toBeUndefined();
+    } finally {
+      viewConfig = CALENDAR_VIEW;
+    }
+  });
+
+  it('the feed door: 200 text/calendar for a link that serves, the same 404 for every one that does not', async () => {
+    const { raw } = await link(ALICE);
+    const ok = await call('GET', CALENDAR_FEED_READ_ROUTE, { params: { token: raw } });
+    expect(ok.status).toBe(200);
+    expect(ok.headers['content-type']).toBe('text/calendar; charset=utf-8');
+    expect(ok.headers['cache-control']).toBe('no-store');
+    expect(ok.sent).toContain('BEGIN:VCALENDAR');
+    expect(ok.sentBytes, 'sent as bytes, so the adapter keeps text/calendar').toBe(true);
+
+    const missing = await call('GET', CALENDAR_FEED_READ_ROUTE, { params: { token: generateCalendarFeedToken().raw } });
+    const malformed = await call('GET', CALENDAR_FEED_READ_ROUTE, { params: { token: 'nope' } });
+    for (const answer of [missing, malformed]) {
+      expect(answer.status).toBe(404);
+      expect(answer.body?.error?.code).toBe('RESOURCE_NOT_FOUND');
+    }
+    expect(missing.body).toEqual(malformed.body);
+
+    const query = await call('GET', CALENDAR_FEED_READ_ROUTE, { params: { token: raw }, query: { user: BOB } });
+    expect(query.status).toBe(400);
+  });
+
+  it('create answers the raw link once and stores only its hash; a second link for the view is a conflict', async () => {
+    await ql.delete(CALENDAR_FEED_OBJECT, { where: { user_id: BOB }, multi: true, ...SYS } as never);
+    sessionUser = { id: BOB, org: ORG };
+    try {
+      const created = await call('POST', CALENDAR_FEED_CREATE_ROUTE, { body: { object: EVENT, view: 'calendar' } });
+      expect(created.status).toBe(201);
+      const url: string = created.body?.data?.url;
+      expect(url).toMatch(/^https:\/\/os\.example\/api\/v1\/calendar-feeds\/osc_[A-Za-z0-9_-]{43}\/calendar\.ics$/);
+      const raw = url.split('/').at(-2)!;
+      const stored = await ql.findOne(CALENDAR_FEED_OBJECT, { where: { id: created.body.data.id }, ...SYS } as never) as Record<string, any>;
+      expect(stored.user_id).toBe(BOB);
+      expect(JSON.stringify(stored)).not.toContain(raw);
+      expect(await feed(raw)).toBeDefined();
+
+      const again = await call('POST', CALENDAR_FEED_CREATE_ROUTE, { body: { object: EVENT, view: 'calendar' } });
+      expect(again.status).toBe(409);
+
+      // Reset: the old link dies at once, the new one serves.
+      const reset = await call('POST', CALENDAR_FEED_RESET_ROUTE, { params: { id: created.body.data.id } });
+      expect(reset.status).toBe(200);
+      const fresh = String(reset.body?.data?.url).split('/').at(-2)!;
+      expect(await feed(raw)).toBeUndefined();
+      expect(await feed(fresh)).toBeDefined();
+    } finally {
+      sessionUser = undefined;
+    }
+  });
+
+  it('create refuses a body naming an owner, a view that is not a calendar view, and a switched-off organization', async () => {
+    sessionUser = { id: ALICE, org: ORG };
+    try {
+      const planted = await call('POST', CALENDAR_FEED_CREATE_ROUTE, { body: { object: EVENT, view: 'calendar', user_id: BOB } });
+      expect(planted.status).toBe(400);
+      const notCalendar = await call('POST', CALENDAR_FEED_CREATE_ROUTE, { body: { object: EVENT, view: 'nope' } });
+      expect(notCalendar.status).toBe(400);
+      settings.set(`${ORG}:${CALENDAR_FEED_SETTINGS_NAMESPACE}.${CALENDAR_FEED_SETTINGS_ENABLED_KEY}`, false);
+      try {
+        const off = await call('POST', CALENDAR_FEED_CREATE_ROUTE, { body: { object: EVENT, view: 'calendar' } });
+        expect(off.status).toBe(403);
+      } finally {
+        settings.delete(`${ORG}:${CALENDAR_FEED_SETTINGS_NAMESPACE}.${CALENDAR_FEED_SETTINGS_ENABLED_KEY}`);
+      }
+    } finally {
+      sessionUser = undefined;
+    }
+    const anonymous = await call('POST', CALENDAR_FEED_CREATE_ROUTE, { body: { object: EVENT, view: 'calendar' } });
+    expect(anonymous.status).toBe(401);
+  });
+
+  it('reset of another member\'s link answers as an unknown id', async () => {
+    const { id } = await link(BOB);
+    sessionUser = { id: ALICE, org: ORG };
+    try {
+      const answer = await call('POST', CALENDAR_FEED_RESET_ROUTE, { params: { id } });
+      expect(answer.status).toBe(404);
+    } finally {
+      sessionUser = undefined;
+    }
+  });
+
+  it('a link made or reset on an impersonation session is written naming the administrator beside the member', async () => {
+    await ql.delete(CALENDAR_FEED_OBJECT, { where: { user_id: BOB }, multi: true, ...SYS } as never);
+    const insert = vi.spyOn(ql, 'insert');
+    const update = vi.spyOn(ql, 'update');
+    const writes = (spy: typeof insert | typeof update) =>
+      spy.mock.calls.filter((call) => call[0] === CALENDAR_FEED_OBJECT).map((call) => (call[2] as { context?: Record<string, unknown> })?.context);
+    sessionUser = { id: BOB, org: ORG, impersonatedBy: ALICE };
+    try {
+      const created = await call('POST', CALENDAR_FEED_CREATE_ROUTE, { body: { object: EVENT, view: 'calendar' } });
+      expect(created.status).toBe(201);
+      const reset = await call('POST', CALENDAR_FEED_RESET_ROUTE, { params: { id: created.body.data.id } });
+      expect(reset.status).toBe(200);
+      expect(writes(insert)).toEqual([expect.objectContaining({ attributedUserId: BOB, impersonatedBy: ALICE })]);
+      expect(writes(update)).toEqual([expect.objectContaining({ attributedUserId: BOB, impersonatedBy: ALICE })]);
+    } finally {
+      sessionUser = undefined;
+      insert.mockRestore();
+      update.mockRestore();
+    }
+  });
+
+  it('mounts the delete door', () => {
+    expect(routes.has(`DELETE ${CALENDAR_FEED_DELETE_ROUTE}`)).toBe(true);
+  });
+});

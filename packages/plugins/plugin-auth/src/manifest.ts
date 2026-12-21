@@ -40,6 +40,7 @@ import {
   SysUser,
   SysUserPreference,
   SysPersonalView,
+  SysCalendarFeed,
   SysVerification,
 } from '@objectstack/platform-objects/identity';
 import { Field } from '@objectstack/spec/data';
@@ -68,6 +69,9 @@ export const authIdentityObjects: any[] = [
   // live in `personal-view-hooks.ts`; which view opens by default is the
   // reader's per-object pin, not this object's.
   SysPersonalView,
+  // A person's private calendar subscription links, one per calendar view:
+  // written only by the calendar feed doors (`calendar-feed-routes.ts`).
+  SysCalendarFeed,
   SysOauthApplication,
   SysOauthAccessToken,
   SysOauthRefreshToken,
