@@ -414,6 +414,12 @@ export const AiAgentRunSchema = lazySchema(() => z.object({
     + 'producer (the AI service) when the run ends. Absent means not recorded, never zero: a reader shows it as '
     + 'not measured',
   ),
+  creditsUsed: z.number().nonnegative().optional().describe(
+    'AI credits the run cost, in the credit unit the usage reading serves (credits.usedThisMonth: 1 credit = '
+    + '$0.001, to three decimals; a unit of account, not a token count); stamped by the producer (the AI service) '
+    + 'when the run ends. Absent means not recorded (a run recorded before the cost, or a producer that does not '
+    + 'stamp one), never zero: a reader shows it as not measured',
+  ),
 }));
 
 /**

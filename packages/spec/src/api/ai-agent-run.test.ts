@@ -356,6 +356,21 @@ describe('AiAgentRunSchema token usage', () => {
   });
 });
 
+describe('AiAgentRunSchema.creditsUsed', () => {
+  it('parses a run with its credit cost, fractional and zero included', () => {
+    expect(AiAgentRunSchema.parse({ ...run, creditsUsed: 4.125 }).creditsUsed).toBe(4.125);
+    expect(AiAgentRunSchema.parse({ ...run, creditsUsed: 0 }).creditsUsed).toBe(0);
+  });
+
+  it('parses a run that recorded no cost: the field stays absent, never zero', () => {
+    expect(AiAgentRunSchema.parse(run).creditsUsed).toBeUndefined();
+  });
+
+  it('refuses a negative cost', () => {
+    expect(AiAgentRunSchema.safeParse({ ...run, creditsUsed: -0.001 }).success).toBe(false);
+  });
+});
+
 describe('AiAgentWebSearchAvailabilitySchema', () => {
   const unavailable = (cause: string) => ({
     asks: true,
