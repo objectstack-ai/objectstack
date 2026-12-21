@@ -326,9 +326,13 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
           // that param from, as on `action:button` (leg 2 of `withRecordStash`;
           // the Undo-baseline leg is `action:button`'s alone). Any other member
           // is handed exactly what it was handed before.
+          // The stash rides in its own `ActionDef`-annotated binding whose two
+          // branches are literals: `{}` adds no key at all (not `params: undefined`),
+          // and the forward-parity gate can read both branches.
           const rowStash = withRecordStash(action, undefined, recordInScope, { undoBaseline: false });
+          const rowStashPayload: ActionDef = rowStash ? { params: rowStash } : {};
           const paramsPayload: ActionDef = Array.isArray(action.params)
-            ? { actionParams: action.params as any, ...(rowStash ? { params: rowStash } : {}) }
+            ? { actionParams: action.params as any, ...rowStashPayload }
             : { params: readActionEntryParamValues(action, action.type, 'action:menu') };
           // An address opens a dialog or a confirmation, never runs an action
           // directly: `addressOpens` judges the exact object the runner receives
