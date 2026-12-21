@@ -89,8 +89,8 @@ export function AiUsageBreakdownDialog({ open, onOpenChange, credits }: AiUsageB
             })}
             {orgLarger ? (
               <>
-                {' '}
-                <span data-testid="ai-usage-breakdown-org-total">
+                {/* Its own line: no space to join two sentences in every script. */}
+                <span className="mt-1 block" data-testid="ai-usage-breakdown-org-total">
                   {t('console.ai.usage.detailsOrgTotal', {
                     credits: formatCredits(credits.usedThisMonth, language),
                     defaultValue: 'Your organization used {{credits}} in all, across its environments.',
