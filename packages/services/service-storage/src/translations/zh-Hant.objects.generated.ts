@@ -90,6 +90,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "釋放來源記錄",
         help: "最後擁有此檔案並已將其釋放之記錄的主鍵"
       },
+      preview_state: {
+        label: "預覽狀態(JSON)",
+        help: "Office 預覽結果：就緒或失敗、失敗代碼、轉換器版本及記錄時間"
+      },
       metadata: {
         label: "中繼資料（JSON）"
       },

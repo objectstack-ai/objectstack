@@ -1355,7 +1355,7 @@ const STACK_DEFINITION_COLLECTIONS_SHAPE = {
    *   product) — stay platform-owned, bound by surface, never picked from a
    *   roster (ADR-0063 §1). A package's agent is not a chat agent: it is run
    *   on one record, and the platform writes its answer to the record's
-   *   `writeBack` field when one is declared (that target has refusals of its
+   *   `writeBack` fields when a target is declared (that target has refusals of its
    *   own, `validate-agent-write-back.ts`; see `AgentSchema.writeBack`). The
    *   bounds are judged at build (`os build` / `os validate` / `os lint`), at
    *   publish and at install (`customerAgentBoundViolations` in
@@ -1393,7 +1393,7 @@ const STACK_DEFINITION_COLLECTIONS_SHAPE = {
    *   for AI-presentation refinement (Phase 2: LLM description, parameter
    *   narrowing, flow exposure) and has no runtime reader until that lands.
    */
-  agents: z.array(AgentSchema).optional().describe("AI Agents a package declares (ADR-0164 D1): run on one record; the platform writes the answer to writeBack when declared (a target with refusals of its own). Refused at build, publish and install when the agent takes a platform agent name (ask, build, data_chat, metadata_assistant), declares surface 'build', or names a 'build'-surface skill (at build, only one the stack declares); at publish and install where every skill is known, also when it names a skill that does not exist. The retired keys access and permissions are refused by the agent schema itself. The chat agents ask/build stay platform-owned and are extended via skills"),
+  agents: z.array(AgentSchema).optional().describe("AI Agents a package declares (ADR-0164 D1): run on one record; the platform writes the answer to the writeBack fields when declared (a target with refusals of its own). Refused at build, publish and install when the agent takes a platform agent name (ask, build, data_chat, metadata_assistant), declares surface 'build', or names a 'build'-surface skill (at build, only one the stack declares); at publish and install where every skill is known, also when it names a skill that does not exist. The retired keys access and permissions are refused by the agent schema itself. The chat agents ask/build stay platform-owned and are extended via skills"),
   tools: z.array(ToolSchema).optional().describe('AI Tool metadata records — optional refinement layer, never required: the default path is skills referencing platform tools or materialised action tools, action_<object>__<action> or action_<action> for a top-level action (ADR-0109)'),
   skills: z.array(SkillSchema).optional().describe('AI Skills (reusable capability bundles — how a third party extends the ask/build chat agents, ADR-0063)'),
   /**

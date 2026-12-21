@@ -90,6 +90,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Enregistrement de libération",
         help: "Clé primaire de l’enregistrement qui possédait ce fichier en dernier, après l’avoir libéré"
       },
+      preview_state: {
+        label: "État de l'aperçu (JSON)",
+        help: "Résultat de l'aperçu Office : prêt ou en échec, le code d'échec, la version du convertisseur et la date d'enregistrement"
+      },
       metadata: {
         label: "Métadonnées (JSON)"
       },

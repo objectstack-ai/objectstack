@@ -239,6 +239,7 @@
     "security/PermissionSetAdjustmentHolders:delegatedAdmins",
     "security/PermissionSetAdjustmentHolders:externalMembers",
     "security/PermissionSetAdjustmentHolders:guestDoorRequested",
+    "security/PermissionSetAdjustmentRequest:acknowledge",
     "security/PermissionSetAdjustmentRequest:confirmWidening",
     "security/PermissionSetAdjustmentRequest:note",
     "security/PermissionSetAdjustmentRequest:permissionSet",

@@ -801,13 +801,17 @@ const WRITE_SITES: Record<string, WriteSite> = {
     mapped(['relatedNew', 'relatedRowDelete'], POSITION_MEMBERS_TAB),
   // A permission set's personal exceptions (objectstack#41281) are rows of the same grant junction: Add creates one
   // (`relatedNew`); Set an end date and End early update its `valid_until` (`relatedRowEdit`) and never delete it.
+  // Since objectstack#42597 Add's re-add of a person whose row has ended removes that row and writes the fresh one
+  // in ONE batch, as the Members tab's re-add does.
   'packages/app-shell/src/views/setup/permission-sets/exceptions/PersonalExceptionsSection.tsx :: PersonalExceptionsSection > add :: create':
     mapped(['relatedNew'], SET_EXCEPTIONS),
-  'packages/app-shell/src/views/setup/permission-sets/exceptions/PersonalExceptionsSection.tsx :: PersonalExceptionsSection > add :: delete': outOfFamily(
-    "a step of Add, not an affordance: a picked person's ENDED grant row is deleted before their fresh one is " +
-      'written, so the unique index never answers a duplicate. It runs only inside an Add the `relatedNew` row ' +
-      'offered; the server asks the delete grant of it like any other, and a refusal is shown in its words.',
-  ),
+  'packages/app-shell/src/views/setup/permission-sets/exceptions/PersonalExceptionsSection.tsx :: PersonalExceptionsSection > add :: batch': {
+    ...mapped(['relatedNew'], SET_EXCEPTIONS),
+    note:
+      "Add's re-add of a person whose row has ended: the ended row's delete is a step of the Add, not an affordance, " +
+      'committed with the fresh row or not at all; the server asks the delete grant of it like any other, and a ' +
+      'refusal is shown in its words',
+  } as WriteSite,
   'packages/app-shell/src/views/setup/permission-sets/exceptions/PersonalExceptionsSection.tsx :: PersonalExceptionsSection > end :: update':
     mapped(['relatedRowEdit'], SET_EXCEPTIONS),
   'packages/app-shell/src/views/setup/permission-sets/exceptions/PersonalExceptionsSection.tsx :: PersonalExceptionsSection > fix :: update':

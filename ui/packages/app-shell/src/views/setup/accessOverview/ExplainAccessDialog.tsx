@@ -157,11 +157,17 @@ function owdAdjustedSentence(d: ExplainDecision, w: ExplainWording): string | nu
   return w.c('explain.adj.owd', { object: w.objectLabel, owd: w.c(`explain.owd.${owd.model}` as AccessOverviewCopyKey), mark });
 }
 
-/** "能编辑哪些记录：…": the records an allowed operation reaches, from the bypass, the baseline and the depth. */
+/** "能编辑哪些记录：…": the records an allowed operation reaches, from the bypass, a held set's row rule, the depth and the baseline. */
 function reachSentence(d: ExplainDecision, w: ExplainWording): string | null {
   const verb = w.c(`explain.verb.${w.operation}` as AccessOverviewCopyKey);
   if (layerOf(d, 'vama_bypass')?.verdict === 'widens') {
     return w.c('explain.records', { op: verb, reach: w.c(w.operation === 'read' || w.operation === 'export' ? 'explain.reach.viewAll' : 'explain.reach.modifyAll') });
+  }
+  // A held set's own row rule narrows the rows: say whose, never the default (#42596).
+  const ruled = (layerOf(d, 'rls')?.contributors ?? []).filter((c) => c.kind === 'permission_set');
+  if (ruled.length > 0) {
+    const sets = ruled.map((c) => w.c('explain.setName', { set: w.setLabel(c.name) })).join(w.c('explain.list'));
+    return w.c('explain.records', { op: verb, reach: w.c('explain.reach.rowRule', { sets }) });
   }
   const owd = layerOf(d, 'owd_baseline')?.owd;
   const depth = layerOf(d, 'depth');

@@ -430,7 +430,15 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
       </h2>
       {names.length === 0 ? (
         <p className="text-sm text-muted-foreground" data-testid="position-sets-empty">
-          {c(platformAdmin ? 'sets.emptyPlatformAdmin' : orgAdminIdentity ? 'sets.emptyOrgAdmin' : 'sets.empty')}
+          {c(
+            platformAdmin
+              ? 'sets.emptyPlatformAdmin'
+              : orgAdminIdentity
+                ? 'sets.emptyOrgAdmin'
+                : guest
+                  ? 'sets.emptyGuest'
+                  : 'sets.empty',
+          )}
         </p>
       ) : (
         <div className="space-y-2">

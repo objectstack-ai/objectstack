@@ -69,7 +69,7 @@ import type { AudienceCaller, Book, DocAudienceReader, ResolvedBook, ResolverDoc
 import { preferredLocaleFromHeader, renderOperationMessage, resolveBundleLocale } from '@objectstack/spec/system';
 import { apiExposureDenialReason } from '@objectstack/spec/data';
 import { resolveObjectSortability } from '@objectstack/spec/api';
-import { canonicalMetaUrlType, pluralToSingular, unrecognisedMetaTypeRefusal } from '@objectstack/spec/shared';
+import { canonicalMetaUrlType, unrecognisedMetaTypeRefusal } from '@objectstack/spec/shared';
 import {
     ObjectSchemaMaskEvaluationError,
     actionObjectOverrideTargets,
@@ -2404,7 +2404,7 @@ export function isPublicAudienceRead(
     if (String(method ?? '').toUpperCase() !== 'GET') return false;
     if (route === 'book-tree') return true;
     if (route !== 'list' && route !== 'item') return false;
-    const folded = typeof type === 'string' ? pluralToSingular(type) : '';
+    const folded = typeof type === 'string' ? canonicalMetaUrlType(type) : '';
     return folded === 'book' || folded === 'doc';
 }
 
@@ -2494,10 +2494,9 @@ export type MetaTypeReadRefusal =
  *
  * `method` is the request's verb (a transport that leaves it unset for a read
  * passes `'GET'`), `type` the RAW `:type` segment — folded HERE, once, through
- * both spellings the read paths resolve a type by (`canonicalMetaUrlType` and
- * `pluralToSingular`), so `/meta/datasources` cannot fall outside the row
- * `/meta/datasource` is in — and `caller` the request's resolved execution
- * context.
+ * `canonicalMetaUrlType`, the fold the protocol resolves a URL type by, so
+ * `/meta/datasources` cannot fall outside the row `/meta/datasource` is in —
+ * and `caller` the request's resolved execution context.
  *
  * Answers `undefined` — go on, nothing sent — for a write, for an unlisted
  * type, and for a caller whose resolved `systemPermissions` hold the row's
@@ -2519,10 +2518,7 @@ export function metaTypeReadRefusal(
     const verb = String(method ?? '').toUpperCase();
     if (verb !== 'GET' && verb !== 'HEAD') return undefined;
     if (typeof type !== 'string' || type.length === 0) return undefined;
-    const canonical = canonicalMetaUrlType(type);
-    const folded = Object.prototype.hasOwnProperty.call(META_TYPE_READ_CAPABILITIES, canonical)
-        ? canonical
-        : pluralToSingular(type);
+    const folded = canonicalMetaUrlType(type);
     if (!Object.prototype.hasOwnProperty.call(META_TYPE_READ_CAPABILITIES, folded)) return undefined;
     const capability = META_TYPE_READ_CAPABILITIES[folded];
     const ctx = caller && typeof caller === 'object'
@@ -2625,8 +2621,8 @@ export type MetaTypeWriteRefusal = MetaTypeReadRefusal;
  *
  * Same inputs and same folding as {@link metaTypeReadRefusal}: `method` the
  * request's verb, `type` the RAW `:type` segment (folded here through
- * `canonicalMetaUrlType` and `pluralToSingular`, so `/meta/datasources`
- * cannot fall outside the row `/meta/datasource` is in), `caller` the
+ * `canonicalMetaUrlType`, so `/meta/datasources` cannot fall outside the row
+ * `/meta/datasource` is in), `caller` the
  * request's resolved execution context.
  *
  * Answers `undefined` — go on, nothing sent — for a read verb, for an unlisted
@@ -2647,10 +2643,7 @@ export function metaTypeWriteRefusal(
     const verb = String(method ?? '').toUpperCase();
     if (!META_WRITE_VERBS.has(verb)) return undefined;
     if (typeof type !== 'string' || type.length === 0) return undefined;
-    const canonical = canonicalMetaUrlType(type);
-    const folded = Object.prototype.hasOwnProperty.call(META_TYPE_WRITE_CAPABILITIES, canonical)
-        ? canonical
-        : pluralToSingular(type);
+    const folded = canonicalMetaUrlType(type);
     if (!Object.prototype.hasOwnProperty.call(META_TYPE_WRITE_CAPABILITIES, folded)) return undefined;
     const capability = META_TYPE_WRITE_CAPABILITIES[folded];
     const ctx = caller && typeof caller === 'object'
@@ -2982,7 +2975,7 @@ export function metaItemCallerPackageRefusalMessage(
             + '`?package=` (the holder, exactly) name two addresses on one read, and neither is picked. Send one of the two '
             + '(ADR-0150 D3, D5).';
     }
-    const singular = typeof type === 'string' ? pluralToSingular(type) : undefined;
+    const singular = typeof type === 'string' ? canonicalMetaUrlType(type) : undefined;
     if (singular === undefined || !META_ITEM_CALLER_PACKAGE_TYPES.includes(singular)) {
         return `\`?${META_ITEM_CALLER_PACKAGE_PARAM}=\` is served on the by-name read of ${META_ITEM_CALLER_PACKAGE_TYPES.join(', ')} `
             + `only, not ${typeof type === 'string' && type !== '' ? `'${type}'` : 'this type'}. Read this item bare, or `
@@ -3034,7 +3027,7 @@ export function metaCallerPackageQuery(
         );
     }
     const address = resolver.call(protocol, {
-        type: pluralToSingular(request.type),
+        type: canonicalMetaUrlType(request.type),
         name: request.name,
         callerPackageId,
         ...(request.member !== undefined ? { member: request.member } : {}),

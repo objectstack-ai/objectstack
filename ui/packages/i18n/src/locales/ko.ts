@@ -336,6 +336,11 @@ const ko = {
       truncatedRows: "처음 {{limit}}개 행만 표시합니다.",
       truncatedLines: "처음 {{limit}}줄만 표시합니다.",
       empty: "빈 파일입니다.",
+      generating: "미리보기를 생성하는 중…",
+      passwordProtected: "암호로 보호된 파일이라 미리 볼 수 없습니다. 다운로드하세요.",
+      previewFailed: "이 파일의 미리보기를 생성하지 못했습니다. 다운로드하세요.",
+      converterBusy: "미리보기 서비스가 혼잡합니다. 잠시 후 다시 시도하거나 파일을 다운로드하세요.",
+      retry: "다시 시도",
     },
     image: {
       upload: "이미지 업로드",
@@ -4107,7 +4112,7 @@ const ko = {
   },
   home: {
     build: {
-      noCapability: "이 시스템에서는 앱 만들기를 사용할 수 없습니다 — ‘메타데이터 관리’ 권한이 필요하지만 계정에 해당 권한이 없습니다.",
+      noCapability: "계정에 아직 앱을 만들 권한이 없습니다. ‘메타데이터 관리’ 권한이 필요하니 관리자에게 부여를 요청하세요.",
       inStudio: "새 빈 앱 만들기",
       blankApp: {
         description: "앱 이름을 입력하세요. 만들면 바로 열립니다.",

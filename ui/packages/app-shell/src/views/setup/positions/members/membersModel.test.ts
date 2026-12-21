@@ -34,6 +34,9 @@ import {
   statusOf,
   validUntilForEndDay,
   type MemberRow,
+  delegatePlaceableUnits,
+  isAuthorityRefusal,
+  rowInDelegateScope,
 } from './membersModel';
 
 const NOW = Date.parse('2026-12-14T03:00:00.000Z');
@@ -325,5 +328,31 @@ describe('objectstack#41805 — who may edit a row in place', () => {
     expect(
       editsInPlace({ isTenantAdmin: false, scopes: [{ ...scope, manageAssignments: false }], placeableBusinessUnitIds: [], assignablePositions: [] }),
     ).toBe(false);
+  });
+});
+
+describe('objectstack#42593 — what a delegated administrator may change', () => {
+  const scope = { setName: 's', businessUnit: 'east', includeSubtree: true, manageAssignments: true, assignablePermissionSets: [], businessUnitIds: ['bu_east'] };
+
+  it('a delegate places people in their own departments; anyone else is not narrowed here', () => {
+    expect(delegatePlaceableUnits({ isTenantAdmin: false, scopes: [scope], placeableBusinessUnitIds: ['bu_east'], assignablePositions: [] })).toEqual(['bu_east']);
+    expect(delegatePlaceableUnits({ isTenantAdmin: true, scopes: [], placeableBusinessUnitIds: [], assignablePositions: [] })).toBeNull();
+    expect(delegatePlaceableUnits({ isTenantAdmin: false, scopes: [], placeableBusinessUnitIds: [], assignablePositions: [] })).toBeNull();
+    expect(delegatePlaceableUnits(null)).toBeNull();
+  });
+
+  it('a delegate changes only a row anchored in their departments', () => {
+    expect(rowInDelegateScope({ businessUnitId: 'bu_east' }, ['bu_east'])).toBe(true);
+    expect(rowInDelegateScope({ businessUnitId: 'bu_south' }, ['bu_east'])).toBe(false);
+    expect(rowInDelegateScope({ businessUnitId: null }, ['bu_east'])).toBe(false);
+    expect(rowInDelegateScope({ businessUnitId: null }, null)).toBe(true);
+  });
+
+  it('a refusal for the caller\'s authority: a 403 or a code that says so', () => {
+    expect(isAuthorityRefusal({ code: 'PERMISSION_DENIED' })).toBe(true);
+    expect(isAuthorityRefusal({ code: 'DELEGATION_SCOPE_VIOLATION', httpStatus: 403 })).toBe(true);
+    expect(isAuthorityRefusal({ httpStatus: 403 })).toBe(true);
+    expect(isAuthorityRefusal({ code: 'UNIQUE_VIOLATION', httpStatus: 409 })).toBe(false);
+    expect(isAuthorityRefusal(new Error('boom'))).toBe(false);
   });
 });

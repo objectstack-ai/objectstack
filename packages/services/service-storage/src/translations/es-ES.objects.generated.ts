@@ -90,6 +90,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Registro que la liberó",
         help: "Clave principal del registro que fue el último propietario de este archivo, tras liberarlo"
       },
+      preview_state: {
+        label: "Estado de vista previa (JSON)",
+        help: "Resultado de la vista previa de Office: lista o fallida, el código de error, la versión del conversor y cuándo se registró"
+      },
       metadata: {
         label: "Metadatos (JSON)"
       },

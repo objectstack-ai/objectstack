@@ -45,6 +45,7 @@ import * as React from 'react';
 import { ExternalLink } from 'lucide-react';
 import { Link, useInRouterContext } from 'react-router-dom';
 import { AGENT_ALIAS_GROUPS, agentRouteName } from '@object-ui/plugin-chatbot/core';
+import { agentWriteBackTargets } from '@objectstack/spec/ai';
 import { t as tr } from '../i18n.js';
 import { useCanAuthorMetadata } from '../../../hooks/useCanAuthorMetadata.js';
 import type { ItemTypeTabs, ItemTypeTabsContext } from '../../item-tools/itemTypeTabs.js';
@@ -87,11 +88,16 @@ export function isPlatformAgent(agentName: string): boolean {
   return AGENT_ALIAS_GROUPS.some((group) => group.includes(agentName));
 }
 
-/** The draft's `writeBack` target, when it names both halves. */
+/**
+ * The draft's `writeBack` target, when it names an object and at least one
+ * field, in either spelling (`agentWriteBackTargets`, #41535).
+ */
 function readWriteBack(value: unknown): AgentWriteBack | undefined {
   if (!value || typeof value !== 'object') return undefined;
-  const { object, field } = value as { object?: unknown; field?: unknown };
-  return typeof object === 'string' && object && typeof field === 'string' && field ? { object, field } : undefined;
+  const { object } = value as { object?: unknown };
+  const fields = agentWriteBackTargets(value).map((t) => t.field);
+  if (typeof object !== 'string' || !object || fields.length === 0) return undefined;
+  return fields.length > 1 ? { object, field: fields[0]!, fields } : { object, field: fields[0]! };
 }
 
 const ALL_RUNS: AgentRunsSelection = { filter: 'all' };

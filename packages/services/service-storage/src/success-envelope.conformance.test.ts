@@ -70,6 +70,7 @@ import type { IHttpRequest, IHttpResponse, RouteHandler } from '@objectstack/spe
 import { LocalStorageAdapter } from './local-storage-adapter.js';
 import { StorageMetadataStore } from './metadata-store.js';
 import { registerStorageRoutes } from './storage-routes.js';
+import { startFakeConverter } from './preview-converter.testkit.js';
 
 const BASE = '/api/v1/storage';
 
@@ -253,6 +254,29 @@ describe('storage success envelope (#3689)', () => {
         const routes = mount(adapter, new StorageMetadataStore(null));
         const fileId = await committedFile(routes, adapter);
         return drive(routes, 'GET', `${BASE}/files/:fileId/url`, { params: { fileId } });
+      },
+    },
+    {
+      // The Office preview's JSON door answers the download's own shape,
+      // `{ url }`, for the derived PDF (a fake converter on a loopback port).
+      name: 'GET /files/:fileId/preview/url',
+      schema: FileDownloadUrlResponseSchema,
+      dataKeys: ['url'],
+      run: async () => {
+        const adapter = await tmpAdapter();
+        const store = new StorageMetadataStore(null);
+        const fake = await startFakeConverter();
+        try {
+          const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+          await adapter.upload('user/pv1.docx', Buffer.from('PK office'));
+          await store.createFile({
+            id: 'pv1', key: 'user/pv1.docx', name: 'a.docx', size: 9, status: 'committed',
+            mime_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          });
+          return await drive(routes, 'GET', `${BASE}/files/:fileId/preview/url`, { params: { fileId: 'pv1' } });
+        } finally {
+          await fake.close();
+        }
       },
     },
     {

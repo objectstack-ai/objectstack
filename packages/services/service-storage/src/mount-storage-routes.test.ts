@@ -80,6 +80,9 @@ const LEDGERED_ROUTES = [
   // [#30892] The single-use upload link: its page and its upload.
   `GET:${BASE}/upload-links/:token`,
   `PUT:${BASE}/upload-links/:token`,
+  // The Office preview pair.
+  `GET:${BASE}/files/:fileId/preview/url`,
+  `GET:${BASE}/files/:fileId/preview`,
 ];
 
 // ---------------------------------------------------------------------------

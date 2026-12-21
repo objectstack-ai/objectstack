@@ -26,7 +26,7 @@ import { preferredLocaleFromHeader } from '@objectstack/spec/system';
 // (`src` under vitest aliases, `dist` under the published `exports`), so two
 // copies of the class make `instanceof` answer FALSE for a genuine instance.
 // See `packages/core/src/security/authz-store-unavailable.ts`.
-import { isAuthzStoreUnavailableError, isApiKeyLifecycleRefusalError } from '@objectstack/core';
+import { isAuthzStoreUnavailableError, isApiKeyLifecycleRefusalError, extractApiKey } from '@objectstack/core';
 // ADR-0069 — the authentication-policy gate's ONE decision, asked at this
 // family's door (`registerStorageFamily`), never re-derived here.
 import { evaluateAuthGate } from '@objectstack/core';
@@ -81,6 +81,12 @@ import {
 } from './upload-link-wire.js';
 import { sendUnusableUploadLinkPage, sendUploadLinkPage } from './upload-link-page.js';
 import { uploadLinkCopy, uploadLinkRefusalText, type UploadLinkCopy } from './upload-link-copy.js';
+import { describeConverterUrl, resolvePreviewConverter, type StoragePreviewOptions } from './preview-converter.js';
+import { createPreviewDoor, type PreviewRefusal } from './preview-door.js';
+import { previewRefusalText } from './preview-copy.js';
+
+/** Who the preview caller gate admitted: a signed-in session (or open mode), or a request carrying only an API key. */
+type PreviewCaller = 'session' | 'key';
 // [#22283] The `storage` settings namespace's Limits group — read and resolved
 // in ONE module, called per request by the doors below.
 // [#23306] The size refusal itself lives there too, beside the limit it
@@ -533,6 +539,16 @@ export interface StorageRoutesOptions {
    */
   downloadTtl?: number;
   /**
+   * The Office preview converter (`GET /files/:fileId/preview` and
+   * `…/preview/url`), host configuration only: each key wins over its
+   * `OS_STORAGE_PREVIEW_*` environment variable (`preview-converter.ts`).
+   * Neither set: the preview doors answer `404 PREVIEW_NOT_CONFIGURED` and read
+   * no byte; nothing else about storage changes. ⛔ Never bound to the
+   * `storage` settings namespace — an administrator who could set the address
+   * could send every file to a host of their choosing.
+   */
+  preview?: StoragePreviewOptions;
+  /**
    * Optional logger for the one-time notices (open mode, and on
    * `registerStorageRoutes` the upload bound in force). Without one, an
    * explicit `maxUploadMb: 'unlimited'` is still announced, on `console.warn`.
@@ -556,6 +572,8 @@ export interface StorageRoutesOptions {
  * - POST   /storage/upload/chunked/:uploadId/complete          → complete chunked
  * - GET    /storage/upload/chunked/:uploadId/progress          → get upload progress
  * - GET    /storage/files/:fileId/url              → get download URL
+ * - GET    /storage/files/:fileId/preview/url      → get the PDF preview URL of an Office file
+ * - GET    /storage/files/:fileId/preview          → 302 to the same PDF preview
  * - PUT    /storage/_local/raw/:token              → local adapter raw upload
  * - GET    /storage/_local/raw/:token              → local adapter raw download
  */
@@ -678,6 +696,23 @@ export function registerStorageFamily(
   const basePath = opts.basePath ?? '/api/v1/storage';
   const downloadTtl = opts.downloadTtl ?? DEFAULT_DOWNLOAD_TTL;
 
+  // The Office preview converter, read once from the host (options, then the
+  // environment). A configuration that cannot be read is said once, here, and
+  // every preview request is then answered as not configured.
+  const previewConverter = resolvePreviewConverter(opts.preview, process.env);
+  if (previewConverter.state === 'misconfigured') {
+    (opts.logger ?? console).warn(
+      `[storage] the preview converter is misconfigured, so Office files stay download-only: ${previewConverter.reason}`,
+    );
+  } else if (previewConverter.state === 'configured') {
+    opts.logger?.info(
+      `[storage] Office preview enabled: converter ${describeConverterUrl(previewConverter.resolved.url)}, ` +
+        `source cap ${Math.round(previewConverter.resolved.maxSourceBytes / (1024 * 1024))} MB, ` +
+        `timeout ${previewConverter.resolved.timeoutMs / 1000} s`,
+    );
+  }
+  const previewDoor = createPreviewDoor({ storage, store, converter: previewConverter, logger: opts.logger });
+
   // [#22283] The limits THIS request is served under — the saved Limits group
   // resolved against this mount's own options, asked per request (never
   // hoisted to registration) so a settings save reaches the next request.
@@ -752,6 +787,30 @@ export function registerStorageFamily(
     return session?.userId ? true : refuseAnonymousDownload(res);
   };
 
+  // ── Preview caller gate (ADR-0138 D2) ────────────────────────────────
+  // The preview doors are not one of D2's anonymous door classes — the
+  // `public_read` download is, the preview of the same file is not — so an
+  // unauthenticated request is answered 401 BEFORE anything is read: no file
+  // lookup, no servability, no converter, type or size judgement. Admitted
+  // here: a signed-in session, or a request carrying an API key when the
+  // download authorizer is wired to judge it (it then judges the key per file,
+  // `public_read` included, exactly as it judges a governed download). No
+  // resolver wired is open mode, as for the download. A resolver that throws
+  // fails closed, as the session gate does.
+  const requirePreviewCaller = async (req: IHttpRequest, res: IHttpResponse): Promise<PreviewCaller | false> => {
+    if (!opts.resolveSession) return 'session';
+    let session: StorageUploadSession | null | undefined;
+    try {
+      session = await opts.resolveSession(req);
+    } catch {
+      session = null;
+    }
+    if (session?.userId) return 'session';
+    if (opts.authorizeFileRead && extractApiKey(req.headers ?? {})) return 'key';
+    sendError(res, 401, 'AUTH_REQUIRED', 'Authentication required to preview this file');
+    return false;
+  };
+
   // ── Download authorization gate (#2970 item 2, ADR-0104 D3 wave 2) ───
   // Two kinds of file are gated, both deriving access from a PARENT record:
   //   - `attachments`-scope files, via their sys_attachment join rows;
@@ -776,12 +835,20 @@ export function registerStorageFamily(
   // Returns the signed-URL TTL to use, or `false` if a response was already
   // sent (401/403, and since #15999 the `503 SERVICE_UNAVAILABLE` an
   // authorization-store OUTAGE is answered with) and the handler must stop.
+  //
+  // `previewCaller` is set only by the preview doors, which have already
+  // answered an anonymous request 401 (`requirePreviewCaller`): `'session'`
+  // is a signed-in caller (or open mode), so the session gate is not read
+  // twice; `'key'` is a request that carries only an API key, which the
+  // `public_read` shortcut must not admit unjudged — that shortcut is ADR-0138
+  // D2's anonymous download door, and the preview is no door.
   const authorizeDownload = async (
     file: FileRecord,
     req: IHttpRequest,
     res: IHttpResponse,
+    previewCaller?: PreviewCaller,
   ): Promise<number | false> => {
-    if (file.acl === 'public_read') return currentLimits().presignedTtl;
+    if (file.acl === 'public_read' && previewCaller !== 'key') return currentLimits().presignedTtl;
     const fieldOwned = !!file.ref_object && file.ref_id != null && file.ref_id !== '';
     const gated = file.scope === 'attachments' || fieldOwned;
     // [#22431] The unclaimed class asks for a signed-in caller first, with the
@@ -789,7 +856,7 @@ export function registerStorageFamily(
     // is judged by the download authorizer below: it is served only within its
     // organization (see `StorageRoutesOptions.authorizeFileRead`). It keeps the
     // presigned TTL it was always minted with.
-    if (!gated && !(await requireDownloadSession(req, res))) return false;
+    if (!gated && previewCaller !== 'session' && !(await requireDownloadSession(req, res))) return false;
     if (!opts.authorizeFileRead) {
       return currentLimits().presignedTtl;
     }
@@ -1892,6 +1959,87 @@ export function registerStorageFamily(
       }
 
       res.status(302).header('Location', url).send('');
+    } catch (err: any) {
+      sendServerFault(res, 500, 'INTERNAL', 'Internal error', err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // GET /storage/files/:fileId/preview/url and GET /storage/files/:fileId/preview
+  //
+  // The PDF copy of an Office file, through the same two doors the download
+  // has: JSON `{ url }` and a 302 (a phone opens the PDF in a new tab, so it
+  // needs an address a browser can follow). Both ask `isServableForDownload`
+  // and `authorizeDownload` first, unchanged, so a caller is refused here with
+  // exactly the status, code and message the download gives for the same file.
+  // One difference, ADR-0138 D2: the `public_read` download is an anonymous
+  // door class and the preview is not, so an unauthenticated request is
+  // answered 401 before either is asked (`requirePreviewCaller`).
+  // Only an admitted caller reaches the preview door (`preview-door.ts`). No
+  // converter configured: `404 PREVIEW_NOT_CONFIGURED`, and no byte is read.
+  //
+  // The link is minted for the derived PDF with the source's TTL,
+  // `application/pdf`, inline, named after the source plus `.pdf`. The doors
+  // read no query parameter; any one is refused 400 before anything is read.
+  // ---------------------------------------------------------------------------
+  const sendPreviewRefusal = (req: IHttpRequest, res: IHttpResponse, refusal: PreviewRefusal): void => {
+    const locale = preferredLocaleFromHeader(headerValue(req.headers?.['accept-language']));
+    sendError(res, refusal.status, refusal.code, refusal.message, {
+      userMessage: previewRefusalText(refusal.code, locale),
+    });
+  };
+
+  const resolvePreviewUrl = async (req: IHttpRequest, res: IHttpResponse): Promise<string | null> => {
+    // ADR-0138 D2: an anonymous request is answered 401 first, before the
+    // query, the file or the converter is looked at (`requirePreviewCaller`).
+    const caller = await requirePreviewCaller(req, res);
+    if (caller === false) return null;
+    const query = Object.keys(req.query ?? {});
+    if (query.length > 0) {
+      sendError(
+        res,
+        400,
+        'VALIDATION_ERROR',
+        `The preview door takes no query parameter, and this request carries ${query.map((q) => `'${q}'`).join(', ')}. ` +
+          'Name the file by its id in the path.',
+      );
+      return null;
+    }
+    const { fileId } = req.params;
+    const file = await store.getFile(fileId);
+    if (!file || !(await isServableForDownload(file))) {
+      sendError(res, 404, 'FILE_NOT_FOUND', 'File not found or not downloadable');
+      return null;
+    }
+    const ttl = await authorizeDownload(file, req, res, caller);
+    if (ttl === false) return null;
+
+    const answer = await previewDoor.prepare(file);
+    if (!answer.ok) {
+      sendPreviewRefusal(req, res, answer);
+      return null;
+    }
+    const url = await mintDownloadUrl(storage, { ...file, key: answer.key, name: `${file.name}.pdf`, mime_type: 'application/pdf' }, ttl);
+    if (url === null) {
+      sendError(res, 501, 'NOT_IMPLEMENTED', 'This storage adapter cannot issue download URLs');
+      return null;
+    }
+    return url;
+  };
+
+  mountFamilyRoute('get', `${basePath}/files/:fileId/preview/url`, async (req: IHttpRequest, res: IHttpResponse) => {
+    try {
+      const url = await resolvePreviewUrl(req, res);
+      if (url !== null) sendOk(res, { url });
+    } catch (err: any) {
+      sendServerFault(res, 500, 'INTERNAL', 'Internal error', err);
+    }
+  });
+
+  mountFamilyRoute('get', `${basePath}/files/:fileId/preview`, async (req: IHttpRequest, res: IHttpResponse) => {
+    try {
+      const url = await resolvePreviewUrl(req, res);
+      if (url !== null) res.status(302).header('Location', url).send('');
     } catch (err: any) {
       sendServerFault(res, 500, 'INTERNAL', 'Internal error', err);
     }

@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { defineMetadataForm } from '../ui/view.zod';
-import { AGENT_WRITE_BACK_FIELD_TYPES } from './agent.zod';
+import { AGENT_WRITE_BACK_FIELD_TYPES, AGENT_WRITE_BACK_MAX_FIELDS } from './agent.zod';
 
 /**
  * Agent Metadata Form
@@ -68,23 +68,41 @@ export const agentForm = defineMetadataForm({
     {
       name: 'write_back',
       label: 'Write-back',
-      description: "Where a run writes its answer on the record it ran against.",
+      description: "Where a run writes its answer on the record it ran against: one object, and up to five of its fields.",
       fields: [
         // The rows are declared, not left to the composite's schema walk:
-        // the `field` picker's `dependsOn` is what binds Studio's field
-        // catalog to `writeBack.object` (the knowledge source's
-        // `source.object` precedent, `formBoundObject.ts`). Bare, the picker
-        // had no object and offered nothing. `acceptedFieldTypes` makes it
+        // a field picker's `dependsOn` is what binds Studio's field catalog
+        // to `writeBack.object` (the knowledge source's `source.object`
+        // precedent, `formBoundObject.ts`), and the composite's own `field`
+        // row is the one that names it, since a repeater's rows are not
+        // walked for the binding. The pickers inside the `fields` repeater
+        // draw the same bound catalog. `acceptedFieldTypes` makes them
         // offer only the fields a run can write into (#41517, #41697);
-        // publish still refuses a type outside AGENT_WRITE_BACK_FIELD_TYPES
-        // with the reason, whatever wrote the value.
+        // publish still refuses a type outside AGENT_WRITE_BACK_FIELD_TYPES,
+        // and the other refusals of `validateAgentWriteBack`, with the
+        // reason, whatever wrote the value.
         {
           field: 'writeBack',
           type: 'composite',
-          helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type.",
+          helpText: `The object, and the fields of it (1 to ${AGENT_WRITE_BACK_MAX_FIELDS}) a run writes one value into each: text, textarea, markdown, number, boolean or single-value select. Publish refuses an object or field that does not exist, a field of any other type or named twice, a multi-value select, a select without its own options, and a number without both a minimum and a maximum.`,
           fields: [
-            { field: 'object', label: 'Object', widget: 'ref:object', helpText: 'The object whose records a run writes its answer to.' },
-            { field: 'field', label: 'Field', widget: 'field-ref', dependsOn: 'object', acceptedFieldTypes: [...AGENT_WRITE_BACK_FIELD_TYPES], helpText: 'The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields.' },
+            { field: 'object', label: 'Object', widget: 'ref:object', helpText: 'The object whose records a run writes to.' },
+            {
+              field: 'fields',
+              label: 'Fields',
+              type: 'repeater',
+              dependsOn: 'object',
+              helpText: `The fields a run writes, 1 to ${AGENT_WRITE_BACK_MAX_FIELDS}, each once. Choose the object first; each row offers its fields.`,
+              fields: [
+                { field: 'field', label: 'Field', widget: 'field-ref', dependsOn: 'object', acceptedFieldTypes: [...AGENT_WRITE_BACK_FIELD_TYPES], helpText: 'A text, textarea, markdown, number, boolean or single-value select field of that object.' },
+                { field: 'allowedValues', label: 'Allowed values', helpText: "Select fields only: the option values a run may write, by their stored value. Leave empty to allow every option." },
+              ],
+            },
+            // The older single-field spelling (`field`, read as
+            // `fields: [{ field }]`). Drawn only on an agent that holds it, so
+            // its author can see it and move it into Fields: a target names
+            // its fields one way, never both.
+            { field: 'field', label: 'Field (older single-field form)', widget: 'field-ref', dependsOn: 'object', acceptedFieldTypes: [...AGENT_WRITE_BACK_FIELD_TYPES], visibleWhen: 'data.field != null', helpText: 'This agent names its one write-back field the older way. It still works. To write more fields, clear this and list every field under Fields: a target cannot use both.' },
           ],
         },
       ],
@@ -97,7 +115,7 @@ export const agentForm = defineMetadataForm({
       label: 'Background trigger',
       description: 'Run the agent by itself when a record of its write-back object is created or updated.',
       fields: [
-        { field: 'trigger', type: 'composite', helpText: "When the agent runs in the background: on create, update or write (either) of a record of the write-back object, when the optional CEL condition over record and previous holds. Needs a write-back target. An edit that changes only the write-back field never starts a run. Runs only where the deployment provides a background runner." },
+        { field: 'trigger', type: 'composite', helpText: "When the agent runs in the background: on create, update or write (either) of a record of the write-back object, when the optional CEL condition over record and previous holds. Needs a write-back target. An edit that changes only write-back fields never starts a run. Runs only where the deployment provides a background runner." },
       ],
     },
     {

@@ -64,7 +64,10 @@
  *
  * `{ position, package, customizationPackage, outcome, extension }`:
  * `outcome` is `saved`, `deleted` or `unchanged`, `extension` the row as
- * stored now (`null`: none).
+ * stored now (`null`: none). `unchanged` means the same difference stored
+ * under the app's current version: the same difference stored under an
+ * earlier one is saved again with the new `basedOn` (「保持」 after an
+ * upgrade, #41804).
  *
  * ## Authority
  *
@@ -133,6 +136,11 @@ function canonicalJson(value: unknown): string {
 function differenceOf(row: unknown): string | null {
     if (!isRecord(row)) return null;
     return canonicalJson([row.addSets ?? [], row.removeSets ?? []]);
+}
+
+/** The app version a row was written or kept under (`undefined`: none recorded). */
+function basedOnOf(row: unknown): string | undefined {
+    return isRecord(row) && typeof row.basedOn === 'string' ? row.basedOn : undefined;
 }
 
 const isNotFound = (err: any): boolean =>
@@ -372,7 +380,10 @@ export async function handlePositionAdjustmentWrite(
         if (requestPin !== undefined && requestPin !== live.version) return changedMeanwhile(deps, name, pair);
         const outcome: 'saved' | 'deleted' | 'unchanged' = row === null
             ? (live.item !== null ? 'deleted' : 'unchanged')
-            : (differenceOf(live.item) === differenceOf(row) ? 'unchanged' : 'saved');
+            // [#41804, ruling 7910347415] The same difference under another
+            // app version is saved again: an ordinary save is how 「保持」 keeps
+            // a position's adjustment, re-stamping `basedOn` and nothing else.
+            : (differenceOf(live.item) === differenceOf(row) && basedOnOf(live.item) === row.basedOn ? 'unchanged' : 'saved');
         const answerOf = (extension: unknown) => ({
             handled: true as const,
             response: deps.success({ position: name, package: owner, customizationPackage: pair, outcome, extension }),
@@ -408,7 +419,8 @@ export async function handlePositionAdjustmentWrite(
                 ),
             };
         }
-        const note = requestNote || (row === null ? `Position '${name}' restored to the app's own.` : `Position '${name}' adjusted: ${describeDifference(row)}.`);
+        const keptOnly = row !== null && differenceOf(live.item) === differenceOf(row);
+        const note = requestNote || (keptOnly ? `Position '${name}' adjustment kept as it is under the app's version ${row.basedOn ?? '(unknown)'}.` : row === null ? `Position '${name}' restored to the app's own.` : `Position '${name}' adjusted: ${describeDifference(row)}.`);
         // The protocol's one write of the row: the generic item doors refuse
         // any other write of it (ADR-0168 D3.2), so this is the only one.
         await protocol.writePositionAdjustment({

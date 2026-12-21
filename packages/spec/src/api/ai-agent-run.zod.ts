@@ -346,10 +346,10 @@ export const AiAgentRunFailureReasonSchema = lazySchema(() => z.enum([
 ]));
 
 /**
- * What a run did to the record (ADR-0164 D6: a run writes one field of one
- * record, or nothing).
+ * What a run did to the record (ADR-0164 D6 and its Note of 2026-12-16: a run
+ * writes the declared fields of one record in one write, or nothing).
  *
- * - `written`: the reply was written into the `writeBack` field.
+ * - `written`: the answer was written into the `writeBack` fields.
  * - `preview`: preview only (`dryRun: true`); nothing was meant to be written.
  * - `refused`: the write was refused (field permission, validation, a hook);
  *   the record is unchanged and the run is `failed`.
@@ -384,8 +384,14 @@ export const AiAgentRunSchema = lazySchema(() => z.object({
   object: z.string().describe('Object of the record the run was given (the writeBack object at run time)'),
   recordId: z.string().describe('The record the run was given'),
   field: z.string().describe(
-    'The writeBack field at run time: where a write goes, or went. Every run has one: an agent that declares '
-    + 'no writeBack is refused before it runs (agent_has_no_write_back)',
+    'The writeBack field at run time: where a write goes, or went; the first of fields when the target names '
+    + 'several. Every run has one: an agent that declares no writeBack is refused before it runs '
+    + '(agent_has_no_write_back)',
+  ),
+  fields: z.array(z.string()).min(1).optional().describe(
+    'Every writeBack field at run time, in the order the definition names them (agentWriteBackTargets); field is '
+    + 'the first. Absent on a run recorded before several fields, and on a producer that does not stamp it: read '
+    + 'it as [field] then',
   ),
   trigger: AiAgentRunTriggerSchema.optional().describe(
     'What started the run: test_panel (a person, from the test panel), record_create or record_update (the '
@@ -454,13 +460,27 @@ export const AiAgentRunSchema = lazySchema(() => z.object({
 }));
 
 /**
+ * One value a run answered for one write-back field: text for a `text`,
+ * `textarea` or `markdown` field and for a select (the option's stored
+ * value), a number for a `number` field, `true` or `false` for a `boolean`.
+ */
+export const AiAgentRunFieldValueSchema = lazySchema(() => z.union([z.string(), z.number(), z.boolean()]));
+
+/**
  * `POST /api/v1/ai/agents/:agentName/run` — the `data` payload of a run that
- * started. `reply` is the model's answer, returned to the person who ran it
- * and to nobody else (the runs list never carries it).
+ * started. `reply` is the model's answer and `values` the value it gave each
+ * write-back field (ADR-0164 D6, the Note of 2026-12-16), both returned to the
+ * person who ran it and to nobody else: the runs list never carries them, and
+ * the run store keeps neither (ADR-0164 point 7).
  */
 export const AiAgentRunResponseSchema = lazySchema(() => z.object({
   run: AiAgentRunSchema.describe('The run, as recorded'),
   reply: z.string().optional().describe('The model\'s reply; absent when the model call failed'),
+  values: z.record(z.string(), AiAgentRunFieldValueSchema).optional().describe(
+    'The value the model gave each write-back field, by field name: what a run that writes writes, and what a '
+    + 'preview would have written. Returned to the person who ran it only, and never stored. Absent when the model '
+    + 'call failed, and on a producer that answers reply only',
+  ),
 }));
 
 // ── GET /api/v1/ai/agents/:agentName/runs ─────────────────────────────────
@@ -770,6 +790,7 @@ export type AiAgentRunFailureReason = z.input<typeof AiAgentRunFailureReasonSche
 export type AiAgentRunsTriggerFilter = z.input<typeof AiAgentRunsTriggerFilterSchema>;
 export type AiAgentRunWriteOutcome = z.input<typeof AiAgentRunWriteOutcomeSchema>;
 export type AiAgentRun = z.input<typeof AiAgentRunSchema>;
+export type AiAgentRunFieldValue = z.input<typeof AiAgentRunFieldValueSchema>;
 export type AiAgentRunResponse = z.input<typeof AiAgentRunResponseSchema>;
 export type AiAgentRunsQuery = z.input<typeof AiAgentRunsQuerySchema>;
 export type AiAgentRunsQueryParsed = z.infer<typeof AiAgentRunsQuerySchema>;

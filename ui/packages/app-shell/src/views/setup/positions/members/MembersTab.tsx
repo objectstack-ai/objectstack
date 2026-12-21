@@ -100,6 +100,8 @@ import {
   failedStepOf,
   filterCounts,
   inFilter,
+  delegatePlaceableUnits,
+  isAuthorityRefusal,
   isHolding,
   isRowAlreadyGone,
   isRowAlreadyThere,
@@ -108,6 +110,7 @@ import {
   newRowPayload,
   outsideDelegatedPositionScope,
   planAdditions,
+  rowInDelegateScope,
   planEdit,
   planMove,
   planReAdd,
@@ -154,6 +157,13 @@ const isRegistered = (objects: readonly unknown[] | null | undefined, name: stri
 
 /** The server's sentence out of a refused call, or `''` when it gave none. */
 const said = (err: unknown): string => extractWriteErrorMessage(err) ?? '';
+
+/** A refused write's reason: the caller's authority in the UI's words, otherwise the server's sentence. */
+const reasonOf = (err: unknown, c: MembersCopy): string => {
+  const detail = said(err);
+  if (!isAuthorityRefusal(err)) return detail || c('write.refused');
+  return detail ? c('write.outsideAuthorityDetail', { detail }) : c('write.outsideAuthority');
+};
 
 function positionLabelOf(position: MembersTabPosition): string {
   return typeof position.label === 'string' && position.label.trim() ? position.label : position.name;
@@ -271,8 +281,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
   /** A move and a re-add remove a row and write one, in one batch. */
   const canReplace = canAdd && canRemove;
   /** A delegated administrator anchors only inside their own subtree. */
-  const placeable =
-    delegable && !delegable.isTenantAdmin && delegable.scopes.length > 0 ? delegable.placeableBusinessUnitIds : null;
+  const placeable = delegatePlaceableUnits(delegable);
 
   const load = React.useCallback(async () => {
     if (!adapter) {
@@ -324,7 +333,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
       let conflict = plan.length < new Set(choice.userIds).size;
       let added = 0;
       for (const step of plan) {
-        const who = members?.people.get(step.userId)?.label ?? step.userId;
+        const who = members?.people.get(step.userId)?.label ?? choice.labels[step.userId] ?? step.userId;
         try {
           if (step.replaces) {
             // One request: the ended row goes and the fresh one lands, or neither.
@@ -340,7 +349,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
           added += 1;
         } catch (err) {
           if (isRowAlreadyThere(err) || isRowAlreadyGone(err)) conflict = true;
-          else failures.push(c('add.failedLine', { name: who, reason: said(err) || c('write.refused') }));
+          else failures.push(c('add.failedLine', { name: who, reason: reasonOf(err, c) }));
         }
       }
       await reloadAfterWrite();
@@ -366,7 +375,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
           setNotice(c('write.conflict'));
           return null;
         }
-        return c('write.failed', { reason: said(err) || c('write.refused') });
+        return c('write.failed', { reason: reasonOf(err, c) });
       }
       await reloadAfterWrite();
       toast.success(
@@ -387,7 +396,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
         setNotice(c('write.conflict'));
         return null;
       }
-      const reason = said(err) || c('write.refused');
+      const reason = reasonOf(err, c);
       const step = plan ? failedStepOf(err, plan) : null;
       if (!plan) return c('write.failed', { reason });
       if (!step) return c('batch.failedWhole', { reason });
@@ -468,6 +477,8 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
   const rowActions = (v: RowView): RowActionsProps => {
     const ended = statusOf(v.row, nowMs) === 'ended';
     const delegation = v.row.delegatedFrom !== null;
+    // A delegated administrator changes only a row anchored at one of their departments (the server's gate).
+    const mine = rowInDelegateScope(v.row, placeable);
     const open = (set: (view: RowView) => void) => () => {
       // The dialog's day arithmetic reads the clock as of opening it, never during a render.
       setNowMs(Date.now());
@@ -476,10 +487,10 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
     return {
       view: v,
       c,
-      onEdit: !delegation && !ended && canEdit ? open(setEditing) : null,
-      onReAdd: !delegation && ended && canReplace ? open(setEditing) : null,
-      onMove: !delegation && !ended && canReplace && moveTargets.length > 0 ? open(setMoving) : null,
-      onRemove: !ended && canRemove ? () => setPendingRemove(v) : null,
+      onEdit: mine && !delegation && !ended && canEdit ? open(setEditing) : null,
+      onReAdd: mine && !delegation && ended && canReplace ? open(setEditing) : null,
+      onMove: mine && !delegation && !ended && canReplace && moveTargets.length > 0 ? open(setMoving) : null,
+      onRemove: mine && !ended && canRemove ? () => setPendingRemove(v) : null,
     };
   };
   /** The departments an edit or a move may anchor at, or `undefined` where the composition has none. */
@@ -669,6 +680,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
           organizationMembersOnly={memberOrganization !== null}
           loadCandidates={() => readCandidates(adapter, { organizationId: memberOrganization, holding, unitsRegistered })}
           loadUnits={unitsRegistered ? () => readAnchorUnits(adapter, placeable) : undefined}
+          unitRequired={placeable !== null}
           said={said}
           onAdd={add}
           onClose={() => setAdding(false)}
@@ -682,6 +694,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
           nowMs={nowMs}
           units={members?.units ?? new Map()}
           loadUnits={loadUnits}
+          unitRequired={placeable !== null}
           said={said}
           onSave={(choice) => saveSettings(editing, choice)}
           onClose={() => setEditing(null)}
@@ -696,6 +709,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
           nowMs={nowMs}
           units={members?.units ?? new Map()}
           loadUnits={loadUnits}
+          unitRequired={placeable !== null}
           loadPersonRows={async () =>
             memberRowsOf(
               await adapter.find(MEMBER_OBJECT, { $filter: { user_id: moving.row.userId }, $top: MEMBER_PAGE_SIZE }),

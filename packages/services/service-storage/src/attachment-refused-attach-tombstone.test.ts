@@ -223,8 +223,8 @@ describe('a refused attach tombstones the uploader\'s never-attached file — on
 
     expect(report.errors, JSON.stringify(report.errors)).toEqual([]);
     expect(await file(ql, 'f_refused'), 'the row is reaped').toBeNull();
-    expect(storage.delete).toHaveBeenCalledTimes(1);
-    expect(storage.delete).toHaveBeenCalledWith('attachments/f_refused.bin');
+    // The source's bytes, then its preview PDF copy — and nothing else.
+    expect((storage.delete as ReturnType<typeof vi.fn>).mock.calls).toEqual([['attachments/f_refused.bin'], ['_derived/preview/f_refused.pdf']]);
     expect(await file(ql, 'f_attached')).toMatchObject({ status: 'committed' });
   });
 });
