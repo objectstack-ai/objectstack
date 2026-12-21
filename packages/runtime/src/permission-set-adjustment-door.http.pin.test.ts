@@ -295,3 +295,38 @@ describe('[ADR-0168 D3.3] a first entry for an undeclared field that votes read 
     expect(restored.body?.data).toMatchObject({ outcome: 'deleted', extension: null });
   });
 });
+
+describe('[ADR-0168 D2] a stored cell stays the customer\'s through other saves and app versions, over HTTP, for a holder', () => {
+  /** The app registered again as `version`, its set's create cell at `allowCreate`. */
+  const ship = async (version: string, allowCreate: boolean) => {
+    const engine: any = await kernel.getServiceAsync('objectql');
+    const manifest = structuredClone(engine.registry.getPackage(PIN_APP.manifest.id).manifest);
+    manifest.version = version;
+    manifest.permissions.find((p: any) => p.name === SET).objects[OBJECT].allowCreate = allowCreate;
+    engine.registerApp(manifest);
+  };
+  const create = (title: string) => as(memberToken, 'POST', `/data/${OBJECT}`, { title });
+
+  it('create taken away, another cell saved under the next version: the holder is refused under every later version', async () => {
+    expect([200, 201]).toContain((await create('before')).status);
+    const noCreate = { ...DEAL, allowCreate: false };
+    const saved = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: { [OBJECT]: noCreate } }, note: 'pin: no create' });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect((await create('taken away')).status).toBe(403);
+
+    await ship('1.1.0', false);
+    const other = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: { [OBJECT]: { ...noCreate, allowExport: false } } }, note: 'pin: no export' });
+    expect(other.status, JSON.stringify(other.body)).toBe(200);
+    expect(other.body?.data?.extension?.objects).toEqual({ [OBJECT]: { allowCreate: false, allowExport: false } });
+
+    await ship('1.2.0', true);
+    const refused = await create('a later version');
+    expect(refused.status, JSON.stringify(refused.body)).toBe(403);
+    expect(refused.body?.code, JSON.stringify(refused.body)).toBe('PERMISSION_DENIED');
+
+    // Restored, the holder follows the app again (control).
+    const restored = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: { [OBJECT]: DEAL } }, confirmWidening: true });
+    expect(restored.body?.data, JSON.stringify(restored.body)).toMatchObject({ outcome: 'deleted', extension: null });
+    expect([200, 201]).toContain((await create('restored')).status);
+  });
+});

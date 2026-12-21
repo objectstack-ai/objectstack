@@ -15,8 +15,10 @@
  * never a served or translated read, never a client's difference), works out
  * the cells that differ (`derivePermissionSetAdjustment`, `@objectstack/core`)
  * and stores them as the set's `permission_extension` row in the app's paired
- * `.custom` package, stamped with `package` and `basedOn`. A cell equal to the
- * app's is dropped; content equal to the app's whole set deletes the row.
+ * `.custom` package, stamped with `package` and `basedOn`. A cell the request
+ * sets to the app's value is dropped; a cell the row already holds and the
+ * request leaves alone is kept, equal to the app's value or not
+ * (`keepStoredCells`); content equal to the app's whole set deletes the row.
  * Restoring one cell, or every cell, is this same request with that cell (or
  * every cell) at the app's value.
  *
@@ -141,6 +143,7 @@ import {
     derivePermissionSetAdjustment,
     describePermissionSetAdjustment,
     describePermissionSetHolders,
+    keepStoredCells,
     securityCatalogReaderOf,
     userTextLocalesOf,
     type SecurityCatalogEntry,
@@ -523,10 +526,17 @@ export async function handlePermissionSetAdjustmentWrite(
                 }),
             };
         }
-        const derivation = derived.derivation;
+        // The stored cells the request leaves alone stay in the row, a cell equal
+        // to the app's value included (ADR-0168 D2). 「保持」 writes the stored row
+        // again as it is, and compares the content sent as derived.
+        const storedRow = entry.adjustment?.status === 'adjusted' && isRecord(entry.adjustment.extension) ? entry.adjustment.extension : undefined;
+        const derivation = storedRow !== undefined && request.acknowledge !== true
+            ? keepStoredCells({ app, edited: request.permissionSet, stored: storedRow, derivation: derived.derivation })
+            : derived.derivation;
 
         // ── a hierarchy depth this runtime cannot enforce (save and dry run) ─
-        const unenforced = await hierarchyScopeRefusal(deps, name, derivation.cells.objects,
+        // Judged on what the request derives: a kept depth is the app's own.
+        const unenforced = await hierarchyScopeRefusal(deps, name, derived.derivation.cells.objects,
             () => deps.resolveServiceOrLoud(context, 'protocol'));
         if (unenforced) return unenforced;
 

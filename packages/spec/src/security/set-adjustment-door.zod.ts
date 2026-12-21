@@ -11,9 +11,11 @@
  * (`PermissionExtensionSchema`). It never takes a difference a client
  * computed.
  *
- *  - A cell equal to the app's current value is not stored; content equal to
+ *  - A cell set to the app's current value is not stored; content equal to
  *    the app's whole set deletes the row (restore all). Restoring one cell is
  *    the same request with that cell at the app's value.
+ *  - A cell the row already holds and the request leaves alone stays stored,
+ *    equal to the app's value or not.
  *  - A change that gives the set's holders more than they have now is a
  *    WIDENING: it is saved only with `confirmWidening: true`. Without it the
  *    door answers `400 VALIDATION_FAILED` naming `confirmWidening`, lists the

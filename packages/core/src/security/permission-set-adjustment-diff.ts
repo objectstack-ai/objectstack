@@ -24,6 +24,9 @@
  * difference when its value differs from the app's own value read the same
  * way; a cell equal to the app's is dropped, so a row only ever holds what the
  * customer changed, and content equal to the app's whole set leaves no row.
+ * What this module derives knows no stored row: a cell the row already holds
+ * and the request leaves alone is kept by
+ * `permission-set-adjustment-kept-cells.ts`, which the door asks next.
  *
  * A field the set does NOT name is read as authorization reads it: no row
  * restricts it, so it follows its object — readable where the set grants read
@@ -169,7 +172,7 @@ const refusal = (reason: PermissionSetAdjustmentRefusal['reason'], path: string,
   ({ ok: false as const, refusal: { reason, path, message } });
 
 /** An object entry read as the permission set reads it (defaults applied); an absent entry grants nothing. */
-function objectEntryValues(raw: unknown): Definition {
+export function objectEntryValues(raw: unknown): Definition {
   const parsed = ObjectPermissionSchema.safeParse(isRecord(raw) ? raw : {});
   return parsed.success ? parsed.data as Definition : (isRecord(raw) ? raw : {});
 }
@@ -208,7 +211,7 @@ function objectEntryIn(objects: Readonly<Definition>, object: string): Definitio
  * `buildEffectiveFieldPermissions` give it no entry, and the field mask locks
  * and hides only the fields an entry names.
  */
-function fieldValuesIn(set: { fields: Readonly<Definition>; objects: Readonly<Definition> }, key: string): { readable: boolean; editable: boolean } {
+export function fieldValuesIn(set: { fields: Readonly<Definition>; objects: Readonly<Definition> }, key: string): { readable: boolean; editable: boolean } {
   const raw = set.fields[key];
   if (isRecord(raw)) return fieldEntryValues(raw);
   const entry = objectEntryIn(set.objects, key.slice(0, key.indexOf('.'))) as EffectiveObjectPermission | undefined;
