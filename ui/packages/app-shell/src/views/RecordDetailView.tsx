@@ -74,6 +74,7 @@ import {
   seedRecordPageReaders,
   type RecordPageStreamsAsk,
 } from './recordPagePayload.js';
+import { recordListRowOf } from './recordListRowState.js';
 import { applySavedRecordEcho } from './recordSaveEcho.js';
 import { authoredRecordPageApplies } from './recordPageSurface.js';
 import { withPageTabsUrlSync } from '../utils/pageTabsUrlSync.js';
@@ -1446,6 +1447,31 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     && typeof pageRecord === 'object'
     && !perms.check(objectName, 'read').allowed;
   const readablePageRecord = serverReadsRecord ? pageRecord : readableRow(pageRecord, perms, objectName);
+
+  // objectstack#42428 — the row the list showed for this record, when the page
+  // was opened from one (`recordListRowState.ts`): handed to the page's blocks
+  // as `RecordContext.provisionalData` while the record's own read is out, so
+  // the title and the fields the row carries draw at once, marked provisional,
+  // and the read's answer replaces them. Only before this record's row is
+  // held, and only while its read has not ended another way (not found,
+  // refused, failed), so a provisional row never outlives the read. Read
+  // through the same mirror as the loaded row, so a field the viewer may not
+  // read is not drawn from it either. Keyed on the row's content, so a
+  // history-state copy (a tab switch replaces the entry) is the same row.
+  const listRowJson = (() => {
+    const row = recordListRowOf(location.state, objectName, pureRecordId);
+    return row ? JSON.stringify(row) : '';
+  })();
+  const listRow = useMemo<Record<string, unknown> | null>(
+    () => (listRowJson ? JSON.parse(listRowJson) : null),
+    [listRowJson],
+  );
+  const provisionalRecord =
+    listRow
+    && pageRecordFor !== routeRecordKey
+    && (pageRecordStatus === 'idle' || pageRecordStatus === 'loading')
+      ? readableRow(listRow, perms, objectName)
+      : null;
 
   // objectstack#35415 — on an approval request's page, what the page's own
   // reads of a record learned (`recordReadReport.ts`): the title links to the
@@ -5403,6 +5429,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         objectName={objectName!}
         recordId={pureRecordId}
         data={readablePageRecord}
+        provisionalData={provisionalRecord}
         // objectstack#39376 — the page's blocks read the object here (a
         // `{ group }` section takes its label and members from it), so under
         // the design mode they draw the staged field layout; elsewhere this
