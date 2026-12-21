@@ -92,11 +92,15 @@ They are not exclusive, and the combination is well-defined:
   `409 MANIFEST_CONFLICT` ("already defined by this runtime's local code") rather
   than overwriting it. Uninstall or unpin first; do not expect last-write-wins.
 - **A package belongs to one install at a time.** An install that delivers a
-  package (as its own id or a `packages[]` member) that another install, the
-  runtime's local code or an unrecorded install already holds is refused with
-  the same `409 MANIFEST_CONFLICT`, before anything is written.
-  `details.heldElsewhere` names each package, its holder (`kind`) and the
-  install that holds it, and the message gives the remedy for each.
+  package (as a `packages[]` member, or as its own id when it has no install
+  record of its own) that another install, the runtime's local code, an
+  unrecorded install or an install record file that cannot be read already
+  holds is refused with the same `409 MANIFEST_CONFLICT`, before anything is
+  written. `details.heldElsewhere` names each package and its holder's `kind`
+  (with the install's id or the file's name where there is one), and the
+  message gives the remedy for each. A runtime where two installs already hold
+  one package (possible before this rule) can upgrade neither with a version
+  that still delivers it; the refusal names the way out.
 - **A collision is the second refusal, not the first.** Before it looks for a
   collision, the install parses `manifest.id` exactly as the package manifest
   declares it: reverse-domain notation, lowercase dot-separated segments

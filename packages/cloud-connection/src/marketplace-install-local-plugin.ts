@@ -1526,7 +1526,8 @@ function memberIdsOfManifest(manifest: unknown): string[] {
  *
  *   'install'     — another ledger entry, as its own id or a member of its
  *                   artifact (`install` is that entry's manifest id)
- *   'local-code'  — this runtime's own configuration
+ *   'local-code'  — registered before this door rehydrated its installs: the
+ *                   host's configuration, or a package the platform registers
  *   'unrecorded'  — registered by an install whose ledger entry is gone
  *   'unreadable'  — a ledger file named after the package that cannot be read
  *                   (`file` is its basename)
@@ -1555,13 +1556,26 @@ function heldElsewhereRemedies(held: readonly HeldElsewhere[]): string {
     }
     for (const h of held) {
         if (h.kind !== 'install' || h.alsoHeldBy === undefined) continue;
-        out.push(`'${h.package}' is already held by two installs here, '${h.install}' and '${h.alsoHeldBy}' (an earlier `
-            + 'version allowed this), so neither can be upgraded. The only way out is to uninstall one of them. While '
-            + `'${h.package}' has a customization package ('${h.package}.custom'), that uninstall is refused, so delete the `
-            + 'customization package first: the customizations made in it are lost. Then install again.');
+        // [S4, ruling 7897899114 「列为已知限制」: remove the standalone install]
+        const p = h.package;
+        const way = h.install === p
+            ? `The way out is to uninstall the standalone install of '${p}', then install this artifact again.`
+            : h.alsoHeldBy === p
+                ? `The way out is to uninstall this standalone install of '${p}' and upgrade '${p}' through the install of `
+                    + `'${h.install}' from then on: installing '${p}' on its own again is refused while that install delivers it.`
+                : `The way out is to uninstall the install of '${h.install}', then install this artifact again.`;
+        out.push(`'${p}' is already held by two installs here, '${h.install}' and '${h.alsoHeldBy}', so neither can be `
+            + `upgraded with a version that still delivers it. ${way} That uninstall is refused, naming what blocks it, `
+            + `while a customization package of '${p}' (or of the app it belongs to) is installed or another package extends `
+            + 'its objects: a customization package must be deleted first, and the customizations made in it are lost. '
+            + `The uninstall also withdraws '${p}' from the running runtime and revokes the grants that name its permission `
+            + `sets; '${p}' is served again once the install that still holds it is upgraded or the runtime restarts, and `
+            + 'those grants must be made again.');
     }
-    if (kinds.has('local-code')) out.push("Remove it from this runtime's configuration first.");
-    if (kinds.has('unrecorded')) out.push('Restart this runtime, which registers only what its install records hold, then install again.');
+    if (kinds.has('local-code')) {
+        out.push("Remove it from this runtime's configuration first; a package the platform itself registers cannot be delivered by an install.");
+    }
+    if (kinds.has('unrecorded')) out.push('Restart this runtime (this door then registers again only what its install records hold), then install again.');
     if (kinds.has('unreadable')) out.push('Repair or remove the unreadable install record file first.');
     return out.join(' ');
 }
@@ -4092,7 +4106,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //     would be compared with a version that may no longer be in force,
         //     and its access upgrade record would land in one unit and be read
         //     from the other.
-        const heldElsewhere = this.packagesHeldElsewhere(ctx, manifestId, converted);
+        const { held: heldElsewhere, ownLeftovers } = this.packagesHeldElsewhere(ctx, manifestId, converted);
         if (heldElsewhere.length > 0) {
             return c.json({
                 success: false,
@@ -4106,6 +4120,14 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 },
             }, 409);
         }
+        // [M4, contract review 7898641877] An install that re-delivers its own
+        // leftovers (packages it registered in this process whose record is
+        // gone) replaces bodies in force, so it is an upgrade even when the
+        // artifact's own id has no ledger entry and no registry row: the access
+        // and schema gates run. With no installed body for the artifact the
+        // schema gate answers its `installed_record_missing` finding, whose
+        // token admits the re-install, confirmed and recorded.
+        const upgrade = conflict === 'marketplace' || ownLeftovers.length > 0;
 
         // 2a. [#28039] The package's datasources are registered as code and
         //     connected in step 4b′, so a name another holder already owns —
@@ -4254,7 +4276,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //     above); under `single`, a `manage_metadata` holder.
         let accessUpgradeConfirmation: InstalledEntry['accessUpgradeConfirmation'];
         let accessAdjustments: AccessFinding[] | null | undefined;
-        if (conflict === 'marketplace') {
+        if (upgrade) {
             const access = await this.evaluateAccessUpgradeGate(ctx, manifestId, converted, previousEntry, body, userId);
             if (access.refusal) return c.json(access.refusal.body, access.refusal.status);
             accessUpgradeConfirmation = access.confirmation;
@@ -4278,7 +4300,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             ctx,
             manifestId,
             converted,
-            conflict === 'marketplace' ? this.installedPackageSide(ctx, manifestId, previousLookup) : null,
+            upgrade ? this.installedPackageSide(ctx, manifestId, previousLookup) : null,
         );
         if (declaredRenames.refusal) return c.json(declaredRenames.refusal.body, declaredRenames.refusal.status);
 
@@ -4296,7 +4318,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //      which answers its own token first; removed fields and seed
         //      changes are the dry run's to report, never refused.
         let schemaUpgradeConfirmation: InstalledEntry['schemaUpgradeConfirmation'];
-        if (conflict === 'marketplace') {
+        if (upgrade) {
             const schema = await this.evaluateSchemaUpgradeGate(ctx, manifestId, converted, previousLookup, body, userId);
             if (schema.refusal) return c.json(schema.refusal.body, schema.refusal.status);
             schemaUpgradeConfirmation = schema.confirmation;
@@ -4679,7 +4701,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 // installer is told, not only the server log. Omitted when the
                 // range was checked, so that answer's key set is unchanged.
                 ...(protocolCheckSkipped !== undefined ? { protocolCheckSkipped } : {}),
-                upgradedFrom: conflict === 'marketplace' ? 'previous-marketplace-version' : null,
+                upgradedFrom: upgrade ? 'previous-marketplace-version' : null,
                 // [ADR-0146 D2, #28410] Names installed dependents already held,
                 // undeclared, that this version now ships (step 2d). Omitted when
                 // there are none, so that answer's key set is unchanged.
@@ -7452,9 +7474,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         ctx: PluginContext,
         manifestId: string,
         converted: unknown,
-    ): HeldElsewhere[] => {
+    ): { held: HeldElsewhere[]; ownLeftovers: string[] } => {
         let members: Array<Record<string, unknown>>;
-        try { members = stackPackageBodies(converted); } catch { return []; }
+        try { members = stackPackageBodies(converted); } catch { return { held: [], ownLeftovers: [] }; }
         const delivered = [...new Set([manifestId, ...members.map((m) => m.id).filter((id): id is string => typeof id === 'string' && id !== '')])];
         const own = this.ledger.read(manifestId).entry;
         const ownUnit = new Set<string>(own ? [manifestId, ...memberIdsOfManifest(own.manifest)] : [manifestId]);
@@ -7464,6 +7486,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // cannot see into: the package its file is named after is held by it.
         const unreadable = new Set(listing.skipped.map((s) => s.file));
         const held: HeldElsewhere[] = [];
+        const ownLeftovers: string[] = [];
         for (const id of delivered) {
             const carrier = others.find((e) => e.manifestId === id || memberIdsOfManifest(e.manifest).includes(id));
             if (carrier) {
@@ -7483,14 +7506,16 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             const known = this.findConflict(ctx, id);
             if (known === 'user-code') {
                 held.push({ package: id, kind: 'local-code', heldBy: "this runtime's local code" });
-            } else if (known === 'marketplace' && this.registeredBy.get(id) !== manifestId) {
+            } else if (known === 'marketplace') {
                 // [S5] Registered with no ledger entry: this artifact's own
                 // leftover (it registered the id in this process) is its unit,
-                // anything else is an install whose record is gone.
-                held.push({ package: id, kind: 'unrecorded', heldBy: 'an earlier install whose record this runtime no longer holds' });
+                // and its re-delivery is an upgrade (M4); anything else is an
+                // install whose record is gone.
+                if (this.registeredBy.get(id) === manifestId) ownLeftovers.push(id);
+                else held.push({ package: id, kind: 'unrecorded', heldBy: 'an earlier install whose record this runtime no longer holds' });
             }
         }
-        return held;
+        return { held, ownLeftovers };
     };
 
     /** [S5] Records every package id a successful register of `manifestId`'s artifact delivered. */

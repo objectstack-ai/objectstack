@@ -839,7 +839,8 @@ describe('[ADR-0168 D2] install-local reads every member\'s pair of a multi-pack
         expect(res.status).toBe(409);
         expect(res.payload.error.details.heldElsewhere).toEqual([{ package: LOCAL, kind: 'local-code', heldBy: "this runtime's local code" }]);
         expect(res.payload.error.message).toBe(`Package '${SUITE}' cannot be installed: it delivers '${LOCAL}', which this runtime's local code `
-            + `holds. A package is held by one install at a time. Remove it from this runtime's configuration first. ${tail}`);
+            + `holds. A package is held by one install at a time. Remove it from this runtime's configuration first; a package the `
+            + `platform itself registers cannot be delivered by an install. ${tail}`);
         expect(register).not.toHaveBeenCalled();
     });
 
@@ -851,24 +852,36 @@ describe('[ADR-0168 D2] install-local reads every member\'s pair of a multi-pack
         const res = await install(makeC({ manifest: suite(lone(ORPHAN)) }));
         expect(res.status).toBe(409);
         expect(res.payload.error.details.heldElsewhere).toEqual([{ package: ORPHAN, kind: 'unrecorded', heldBy: 'an earlier install whose record this runtime no longer holds' }]);
-        expect(res.payload.error.message.endsWith('Restart this runtime, which registers only what its install records hold, then install again. '
+        expect(res.payload.error.message.endsWith('Restart this runtime (this door then registers again only what its install records hold), then install again. '
             + tail)).toBe(true);
         expect(register).not.toHaveBeenCalled();
     });
 
-    it('[S5] the same artifact\'s own leftover (registered by it, its record lost) is its own unit and re-installs; another artifact is still refused', async () => {
+    it('[S5, M4] the same artifact\'s own leftover (registered by it, its record lost) is its own unit, and its re-delivery runs both upgrade gates; another artifact is still refused', async () => {
         const PART = 'com.acme.part';
         const registered: Row[] = [];
-        const { install, register } = await mountWithV1({ ledger: [], customerSets: [] }, { registered });
+        const { install, register, check } = await mountWithV1({ ledger: [], customerSets: [] }, { registered });
         const first = await install(makeC({ manifest: suite(lone(PART)) }));
         expect(first.status, JSON.stringify(first.payload).slice(0, 800)).toBe(200);
-        registered.push({ manifest: { id: SUITE } }, { manifest: { id: PART } });
+        // The real registry holds one row per `packages[]` entry and none under a composed artifact's own id
+        // (`@objectstack/objectql` plugin.ts): only the part is registered.
+        registered.push({ manifest: { id: PART } });
         const ledger = new LocalManifestSource(dir);
         unlinkSync(join(ledger.dir, ledger.fileNameOf(SUITE)));
         register.mockClear();
+        check.mockClear();
         const again = await install(makeC({ manifest: suite(lone(PART)) }));
-        expect(again.status, JSON.stringify(again.payload).slice(0, 800)).toBe(200);
+        // Not refused as held elsewhere: the access check runs, and the schema gate, with no installed body for
+        // the suite, asks its `installed_record_missing` finding before any write.
+        expect(again.status, JSON.stringify(again.payload).slice(0, 800)).toBe(409);
+        expect(again.payload.error.code).toBe('SCHEMA_UPGRADE_CONFIRMATION_REQUIRED');
+        expect(again.payload.error.details.findings.map((f: Row) => f.kind)).toEqual(['installed_record_missing']);
+        expect(check).toHaveBeenCalledTimes(1);
+        expect(register).not.toHaveBeenCalled();
+        const confirmed = await install(makeC({ manifest: suite(lone(PART)), confirmSchemaUpgrade: again.payload.error.details.findingSet }));
+        expect(confirmed.status, JSON.stringify(confirmed.payload).slice(0, 800)).toBe(200);
         expect(register).toHaveBeenCalledTimes(1);
+        expect(ledger.read(SUITE).entry?.schemaUpgradeConfirmation?.findingSet).toBe(again.payload.error.details.findingSet);
         // CONTROL: the leftover is not another artifact's to take.
         const other = { id: 'com.acme.other', namespace: 'other', version: '1.0.0', type: 'app', name: 'Other', packages: [{ manifest: lone(PART) }] };
         unlinkSync(join(ledger.dir, ledger.fileNameOf(SUITE)));
@@ -877,26 +890,50 @@ describe('[ADR-0168 D2] install-local reads every member\'s pair of a multi-pack
         expect(refused.payload.error.details.heldElsewhere.map((h: Row) => [h.package, h.kind])).toEqual([[PART, 'unrecorded']]);
     });
 
-    it('[S4, ruling 7897899114 known limit] two installs already holding one package: the upgrade is refused naming the only way out', async () => {
-        // A runtime from before this change: the bundle VENDOR carries MEMBER, and MEMBER is also installed on its own id.
+    // [S4, ruling 7897899114 「列为已知限制」] A runtime from before this change: the bundle VENDOR carries
+    // MEMBER, and MEMBER is also installed on its own id. The way out is to remove the standalone install.
+    const doubleHeld = async () => {
         const v1 = bundle('1.0.0', memberBody('1.0.0', 'public_read'));
-        const { install, register } = await mountWithV1({ ledger: [], customerSets: [], memberPair }, { installed: v1 });
+        const mounted = await mountWithV1({ ledger: [], customerSets: [], memberPair }, { installed: v1 });
         const ledger = new LocalManifestSource(dir);
         writeFileSync(join(ledger.dir, ledger.fileNameOf(MEMBER)), JSON.stringify({
             packageId: MEMBER, versionId: 'v1', manifestId: MEMBER, version: '1.0.0',
             manifest: memberBody('1.0.0', 'public_read'), installedAt: '2026-01-01T00:00:00.000Z', installedBy: null,
         }));
         expect(ledger.read(MEMBER).entry?.manifestId).toBe(MEMBER);
+        return mounted;
+    };
+    const consequences = `That uninstall is refused, naming what blocks it, while a customization package of '${MEMBER}' `
+        + '(or of the app it belongs to) is installed or another package extends its objects: a customization package must '
+        + `be deleted first, and the customizations made in it are lost. The uninstall also withdraws '${MEMBER}' from the `
+        + `running runtime and revokes the grants that name its permission sets; '${MEMBER}' is served again once the install `
+        + `that still holds it is upgraded or the runtime restarts, and those grants must be made again. ${tail}`;
+
+    it('[S4] the carrying artifact\'s upgrade is refused, naming the standalone install as the one to remove', async () => {
+        const { install, register } = await doubleHeld();
         const res = await install(makeC({ manifest: bundle('2.0.0', memberBody('2.0.0', 'public_read')) }));
         expect(res.status, JSON.stringify(res.payload).slice(0, 800)).toBe(409);
         expect(res.payload.error.details.heldElsewhere).toEqual([
             { package: MEMBER, kind: 'install', install: MEMBER, alsoHeldBy: VENDOR, heldBy: `the install of '${MEMBER}'` },
         ]);
         expect(res.payload.error.message).not.toContain('Install it through the install that holds it');
-        expect(res.payload.error.message.endsWith(`'${MEMBER}' is already held by two installs here, '${MEMBER}' and '${VENDOR}' (an earlier `
-            + 'version allowed this), so neither can be upgraded. The only way out is to uninstall one of them. While '
-            + `'${MEMBER}' has a customization package ('${MEMBER}.custom'), that uninstall is refused, so delete the `
-            + `customization package first: the customizations made in it are lost. Then install again. ${tail}`)).toBe(true);
+        expect(res.payload.error.message.endsWith(`'${MEMBER}' is already held by two installs here, '${MEMBER}' and '${VENDOR}', `
+            + 'so neither can be upgraded with a version that still delivers it. The way out is to uninstall the standalone '
+            + `install of '${MEMBER}', then install this artifact again. ${consequences}`)).toBe(true);
+        expect(register).not.toHaveBeenCalled();
+    });
+
+    it('[S4] the standalone install\'s own upgrade is refused, saying to remove it and upgrade through the carrier', async () => {
+        const { install, register } = await doubleHeld();
+        const res = await install(makeC({ manifest: memberBody('2.0.0', 'public_read') }));
+        expect(res.status, JSON.stringify(res.payload).slice(0, 800)).toBe(409);
+        expect(res.payload.error.details.heldElsewhere).toEqual([
+            { package: MEMBER, kind: 'install', install: VENDOR, alsoHeldBy: MEMBER, heldBy: `the install of '${VENDOR}'` },
+        ]);
+        expect(res.payload.error.message.endsWith(`'${MEMBER}' is already held by two installs here, '${VENDOR}' and '${MEMBER}', `
+            + 'so neither can be upgraded with a version that still delivers it. The way out is to uninstall this standalone '
+            + `install of '${MEMBER}' and upgrade '${MEMBER}' through the install of '${VENDOR}' from then on: installing `
+            + `'${MEMBER}' on its own again is refused while that install delivers it. ${consequences}`)).toBe(true);
         expect(register).not.toHaveBeenCalled();
     });
 

@@ -791,8 +791,8 @@ function MarketplacePackagePageBody() {
    * `RESOURCE_CONFLICT`) take no branch: each message names its own remedy,
    * and the page has nothing to add to it. Nor does a `MANIFEST_CONFLICT`
    * carrying `details.heldElsewhere` (#42395): a package another install,
-   * local code or an unrecorded install holds, each named in the message with
-   * its own remedy. The local-code tip is for the refusal without it, the
+   * local code, an unrecorded install or an unreadable install record holds,
+   * each named in the message with its own remedy. The local-code tip is for the refusal without it, the
    * artifact's own id defined by this runtime's code.
    */
   const installRefusalText = (e: unknown): string => {
