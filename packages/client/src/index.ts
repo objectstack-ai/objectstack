@@ -7637,6 +7637,11 @@ export class ObjectStackClient {
     /**
      * Grant a principal access to a record. 400 [VALIDATION_FAILED] on a
      * bad recipient/level combination.
+     *
+     * A share granted here is always a manual share, so `source` is `'manual'`
+     * or absent and there is no `sourceId` option. The server refuses anything
+     * else with 400 [VALIDATION_FAILED]; to share by rule, use
+     * `shares.rules.save`.
      */
     grant: async (
         object: string,
@@ -7645,8 +7650,7 @@ export class ObjectStackClient {
             recipientType: string;
             recipientId: string;
             accessLevel: string;
-            source?: string;
-            sourceId?: string;
+            source?: 'manual';
             reason?: string;
         },
     ): Promise<RecordShare> => {
