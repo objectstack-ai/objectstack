@@ -24,6 +24,16 @@ import {
 } from './access-upgrade-agent-ceiling.js';
 
 type Row = Record<string, unknown>;
+
+/** Equality and `$in`, conjoined; any other operator is refused, never read as a match. */
+function matchesWhere(row: Row, where: Row): boolean {
+  return Object.entries(where).every(([k, v]) => {
+    if (v === null || typeof v !== 'object') return row[k] === v;
+    const ops = Object.keys(v);
+    if (ops.length === 1 && Array.isArray((v as { $in?: unknown }).$in)) return ((v as { $in: unknown[] }).$in).includes(row[k]);
+    throw new Error(`the double implements equality and $in only, not ${ops.join(', ')}`);
+  });
+}
 const VENDOR = 'com.acme.crm';
 const SET = 'acme_ai_reader';
 const POSITION = 'acme_ai_desk';
@@ -46,11 +56,7 @@ function environment(opts: { grants?: Row[]; assignments?: Row[]; failOn?: strin
     async find(object: string, options: Record<string, any>): Promise<Row[]> {
       if (opts.failOn === object) throw new Error(`${object} is unreachable`);
       const where = (options.where ?? {}) as Row;
-      const rows = (tables[object] ?? []).filter((row) =>
-        Object.entries(where).every(([k, v]) => {
-          if (v && typeof v === 'object' && Array.isArray((v as any).$in)) return (v as any).$in.includes(row[k]);
-          return v && typeof v === 'object' ? true : row[k] === v;
-        }));
+      const rows = (tables[object] ?? []).filter((row) => matchesWhere(row, where));
       return typeof options?.limit === 'number' ? rows.slice(0, options.limit) : rows;
     },
   };
