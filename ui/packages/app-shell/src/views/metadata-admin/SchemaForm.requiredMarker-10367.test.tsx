@@ -30,6 +30,12 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { SchemaForm } from './SchemaForm';
+// The form reaches these behind dynamic imports (the tool-binding widget, the
+// CEL condition builder and its return-type inference); paid here at
+// collection, never inside a case's clock.
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 afterEach(cleanup);
 
