@@ -28,6 +28,7 @@ import { hasDeclaredVisibilityGate } from './visibility-gate';
 import { addressOpens, useAutoTriggerOnce } from './auto-trigger';
 import { withRenderableLabel } from './renderable-label';
 import { readStaticParamValues } from './static-params';
+import { useRecordInScope, withRecordStash } from './record-stash';
 import { toButtonVariant, toRunnerVariant } from './runner-variant';
 import { DisabledReasonTrigger, describedByWithReason, useDisabledReason } from './disabled-reason';
 import type { RendererHostProps } from '../../lib/renderer-host-props';
@@ -112,6 +113,9 @@ const ActionIconRenderer = forwardRef<
 
     // The row bound the three canonical ways — see `usePredicateRecordContext`.
     const recordData = usePredicateRecordContext(data);
+    // The record in scope for a `defaultFromRow` param's prompt default (see
+    // `./record-stash`): the bound row, else the record page's own record.
+    const recordInScope = useRecordInScope(data);
 
     // `visible` fails CLOSED on a predicate that FAULTS, as on `action:button`
     // (objectui#11212, Rider 1 of objectui#4421): a precondition that cannot be
@@ -167,7 +171,16 @@ const ActionIconRenderer = forwardRef<
         // keys while `action:group` / `action:menu` rejected them
         // (objectui#4281). `...localContext` is still merged last, so the object
         // reaching `execute` is unchanged.
-        const staticValues = readStaticParamValues(schema, 'action:icon');
+        //
+        // An action that declares a `defaultFromRow` param also carries the
+        // record in scope under `_rowRecord`, as on `action:button` (leg 2 of
+        // `withRecordStash`; the Undo-baseline leg is `action:button`'s alone).
+        const staticValues = withRecordStash(
+          schema,
+          readStaticParamValues(schema, 'action:icon'),
+          recordInScope,
+          { undoBaseline: false },
+        );
         const paramsPayload: ActionDef = Array.isArray(schema.params)
           ? { actionParams: schema.params as any, params: staticValues }
           : { params: staticValues };
@@ -267,7 +280,7 @@ const ActionIconRenderer = forwardRef<
         inFlight.current = false;
         setLoading(false);
       }
-    }, [schema, runnerExecute, runner, localContext]);
+    }, [schema, runnerExecute, runner, localContext, recordInScope]);
     const handleClick = useCallback(() => runAction(false), [runAction]);
     const openFromAddress = useCallback(() => runAction(true), [runAction]);
 
