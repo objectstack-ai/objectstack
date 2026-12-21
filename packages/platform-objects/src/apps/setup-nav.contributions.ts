@@ -128,6 +128,10 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
       // who sees its records by default. First in the group, as the approved
       // mockup draws it; gated like the directory, whose catalog it reads.
       { id: 'nav_access_overview', type: 'component', label: 'Access Overview', componentRef: 'security:access-overview', icon: 'scan-eye', requiredPermissions: ['studio.access'] },
+      // [objectstack#41804] After an app upgrade, the access adjustments it touched,
+      // one notice each, with what the administrator can do about it. Gated like
+      // the overview; the findings door itself asks `manage_metadata`.
+      { id: 'nav_upgrade_notices', type: 'component', label: 'Upgrade Notices', componentRef: 'security:upgrade-notices', icon: 'bell-ring', requiredPermissions: ['studio.access'] },
       // [objectstack#41584] Positions and Permission Sets open their own lists
       // directly, as the mockup draws the group: no four-tile directory hub in
       // between. Both lists live below the directory's page

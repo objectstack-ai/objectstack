@@ -83,6 +83,8 @@ import { adjustmentOf, sourceOf } from '../positions/positionsModel.js';
 import { usePositionsCopy } from '../positions/positionsCopy.js';
 import { failureText, httpStatusOf } from '../positions/positionWhat.js';
 import { useAccessOverviewCopy } from './accessOverviewCopy.js';
+import { UpgradeNoticeLink } from '../upgradeNotices/UpgradeNoticeBanner.js';
+import { useUpgradeFindings } from '../upgradeNotices/useUpgradeFindings.js';
 import { ExplainAccessDialog, type ExplainObjectOption } from './ExplainAccessDialog.js';
 import { AccessImpactPanel, type ImpactLabels } from './AccessImpactPanel.js';
 import { isCustomSharingModel } from '@objectstack/spec/data';
@@ -194,6 +196,9 @@ function AccessOverview(): React.ReactElement {
   // objectstack#41583 — the shell's sidebar-expand button, drawn at the title's
   // left edge while the sidebar is collapsed, so it never covers the title.
   const renderSidebarExpand = useShellSidebarExpandSlot();
+  // objectstack#41804 — the upgrade notices about each object's default visibility, read once for every row.
+  const { read: upgradeRead } = useUpgradeFindings(canWrite);
+  const upgradeFindings = upgradeRead.state === 'ready' ? upgradeRead.answer : null;
   const [visibilityRead, setVisibility] = React.useState<VisibilityRead>({ state: 'loading' });
   const visibility: VisibilityRead = canWrite ? visibilityRead : { state: 'off' };
   const [editing, setEditing] = React.useState<string | null>(null);
@@ -405,6 +410,7 @@ function AccessOverview(): React.ReactElement {
                     onRestore={() => void restore(row)}
                     onGoToMaster={goToMaster}
                   />
+                  <UpgradeNoticeLink answer={upgradeFindings} type="object_extension" name={row.object} />
                 </td>
               </tr>
             ))}

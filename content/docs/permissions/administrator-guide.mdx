@@ -302,8 +302,10 @@ Content-Type: application/json
   Without it the door answers `400 VALIDATION_FAILED` naming
   `confirmWidening`, and nothing is saved.
 - An object that takes no change is refused `400 VALIDATION_ERROR` with the
-  `reason` (`controlled_by_parent`, `no_owner_field` or `platform_object`),
-  and an object no installed package ships answers `404`: an object of your
+  `reason` (`controlled_by_parent`, `no_owner_field` or `platform_object`).
+  The one exception is `null` when a value is still stored from before the
+  app made the object unadjustable: it removes that value, and **Setup →
+  Upgrade Notices** offers it as clean-up. An object no installed package ships answers `404`: an object of your
   own package declares its own `sharingModel`.
 - A caller without `manage_metadata` is refused `403`, the read included. So
   is an organization's administrator under `group` or `isolated`.
