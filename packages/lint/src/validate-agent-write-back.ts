@@ -1,15 +1,17 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [cloud#5023 slice 1] An agent's `writeBack` target judged against the
- * stack: reported by `os validate` / `build` / `lint` and by the runtime
+ * [cloud#5023 slice 1, #41535] An agent's `writeBack` target judged against
+ * the stack: reported by `os validate` / `build` / `lint` and by the runtime
  * publish gate, with one set of rule ids and messages.
  *
- * `writeBack: { object, field }` names where a run writes its final answer on
- * the record it ran against. The slice's acceptance is that a target which is
- * not an existing text field is refused at publish with a reason, so every
- * verdict here that is certain is an `error`, and the publish door refuses it
- * (422). Three verdicts:
+ * `writeBack: { object, fields }` (or the older `{ object, field }`, read as
+ * one entry by `agentWriteBackTargets`) names where a run writes its answer on
+ * the record it ran against: up to five fields, one value each (ADR-0164 D6,
+ * the Note of 2026-12-16). The schema refuses more than five entries and a
+ * target that names both spellings or neither; everything that needs the
+ * object's definition is judged here. Every verdict here that is certain is an
+ * `error`, and the publish door refuses it (422):
  *
  * - `agent-write-back-object-unknown`: `writeBack.object` names no object of
  *   the stack, of a package of its artifact (`packages[]`), or, at the publish
@@ -33,19 +35,34 @@
  *
  *   Objects are judged with every extension of the artifact folded in,
  *   including one a package adds to a sibling package's object.
- * - `agent-write-back-field-unknown` (`error`): `writeBack.field` is no field
+ * - `agent-write-back-field-unknown` (`error`): a write-back field is no field
  *   the object declares (every extension of the artifact folded in,
  *   `objectsAsServed`). A system column the platform injects is no target
  *   either; it is reported by the next verdict, which names it.
  * - `agent-write-back-field-not-text` (`error`): the field is declared with a
  *   type outside {@link AGENT_WRITE_BACK_FIELD_TYPES} (`text`, `textarea`,
- *   `markdown`), or it is a system column the platform injects.
+ *   `markdown`, `number`, `boolean`, `select`), or it is a system column the
+ *   platform injects. The id is the slice-1 one, kept when the types widened.
+ * - `agent-write-back-field-duplicate` (`error`): the target names one field
+ *   twice; a run writes each field once.
+ * - `agent-write-back-select-multiple` (`error`): a select field that holds
+ *   several values (`multiple: true`); a run writes one option.
+ * - `agent-write-back-select-no-inline-options` (`error`): a select field that
+ *   declares no options of its own, whether it reads a shared `picklist` or
+ *   declares nothing: the values a run may write must be on the field, where
+ *   publish can check them.
+ * - `agent-write-back-number-unbounded` (`error`): a number field that does
+ *   not declare both `min` and `max`; a model's number is written only inside
+ *   bounds the author set.
+ * - `agent-write-back-allowed-values` (`error`): `allowedValues` on a field
+ *   that is not a select, or naming a value that is not one of the select's
+ *   options.
  *
  * An object whose definition is not in hand is reported once and its field is
  * not judged; an object with no readable field map is not field-judged.
  */
 
-import { AGENT_WRITE_BACK_FIELD_TYPES } from '@objectstack/spec/ai';
+import { AGENT_WRITE_BACK_FIELD_TYPES, agentWriteBackTargets, type AgentWriteBackTarget } from '@objectstack/spec/ai';
 import { isPlatformProvidedObjectName } from '@objectstack/spec/system';
 import { collectionEntries } from './collection-entries.js';
 import { closureDependencyRemedy, objectsAsServed, packagesOf, recordsOf, suggestName } from './object-graph.js';
@@ -68,14 +85,47 @@ export interface AgentWriteBackFinding {
 export const AGENT_WRITE_BACK_OBJECT_UNKNOWN = 'agent-write-back-object-unknown';
 export const AGENT_WRITE_BACK_FIELD_UNKNOWN = 'agent-write-back-field-unknown';
 export const AGENT_WRITE_BACK_FIELD_NOT_TEXT = 'agent-write-back-field-not-text';
+export const AGENT_WRITE_BACK_FIELD_DUPLICATE = 'agent-write-back-field-duplicate';
+export const AGENT_WRITE_BACK_SELECT_MULTIPLE = 'agent-write-back-select-multiple';
+export const AGENT_WRITE_BACK_SELECT_NO_INLINE_OPTIONS = 'agent-write-back-select-no-inline-options';
+export const AGENT_WRITE_BACK_NUMBER_UNBOUNDED = 'agent-write-back-number-unbounded';
+export const AGENT_WRITE_BACK_ALLOWED_VALUES = 'agent-write-back-allowed-values';
 
 type AnyRec = Record<string, unknown>;
 
 const isRec = (v: unknown): v is AnyRec => !!v && typeof v === 'object' && !Array.isArray(v);
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-const TEXT_TYPES: ReadonlySet<string> = new Set(AGENT_WRITE_BACK_FIELD_TYPES);
-const TEXT_TYPES_PHRASE = AGENT_WRITE_BACK_FIELD_TYPES.map((t) => `\`${t}\``).join(', ');
+const WRITABLE_TYPES: ReadonlySet<string> = new Set(AGENT_WRITE_BACK_FIELD_TYPES);
+const WRITABLE_TYPES_PHRASE = AGENT_WRITE_BACK_FIELD_TYPES.map((t) => `\`${t}\``).join(', ');
+
+/**
+ * The fields `writeBack` names, each with the config path it is written at:
+ * `writeBack.fields[i].field`, or `writeBack.field` for the older spelling.
+ * Each entry is read through `agentWriteBackTargets`, so what this rule judges
+ * is what every other reader of the target reads.
+ */
+function targetsWithPaths(writeBack: AnyRec, base: string): Array<AgentWriteBackTarget & { path: string; entryPath: string }> {
+  if (Array.isArray(writeBack.fields)) {
+    const out: Array<AgentWriteBackTarget & { path: string; entryPath: string }> = [];
+    writeBack.fields.forEach((entry, i) => {
+      const [target] = agentWriteBackTargets({ fields: [entry] });
+      const entryPath = `${base}.writeBack.fields[${i}]`;
+      if (target) out.push({ ...target, path: `${entryPath}.field`, entryPath });
+    });
+    return out;
+  }
+  return agentWriteBackTargets(writeBack).map((t) => ({ ...t, path: `${base}.writeBack.field`, entryPath: `${base}.writeBack` }));
+}
+
+/** The values of a select field's inline options; `undefined` when it declares none. */
+function inlineOptionValues(field: AnyRec): string[] | undefined {
+  const options = field.options;
+  if (!Array.isArray(options) || options.length === 0) return undefined;
+  return options
+    .map((o) => (isRec(o) ? o.value : o))
+    .filter((v): v is string => typeof v === 'string' && v !== '');
+}
 
 /**
  * The ids of the packages the manifest declares in `dependencies` that the
@@ -101,8 +151,8 @@ function unseenDeclaredDependencies(stack: AnyRec): string[] {
 
 /**
  * Report every agent of `stack` whose `writeBack` names an object the stack
- * does not have, a field that object does not declare, or a field that is not
- * plain long text. Reads `stack.agents`, `stack.objects` and the objects of
+ * does not have, a field that object does not declare, or a field a run
+ * cannot write (the verdicts listed in this module's header). Reads `stack.agents`, `stack.objects` and the objects of
  * `stack.packages[]` (with every extension of the artifact folded in) and
  * `stack.manifest.dependencies`; safe on any shape.
  *
@@ -158,11 +208,10 @@ export function validateAgentWriteBack(
     const writeBack = rec.writeBack;
     if (!isRec(writeBack)) continue;
     const objectName = str(writeBack.object);
-    const fieldName = str(writeBack.field);
-    if (!objectName || !fieldName) continue;
+    const targets = targetsWithPaths(writeBack, path);
+    if (!objectName || targets.length === 0) continue;
     const where = `agent "${str(rec.name) || path}"`;
     const objectPath = `${path}.writeBack.object`;
-    const fieldPath = `${path}.writeBack.field`;
     const def = objects.get(objectName);
 
     if (!def) {
@@ -246,50 +295,123 @@ export function validateAgentWriteBack(
     const rawFields = def.fields;
     if (!rawFields || typeof rawFields !== 'object') continue;
     const fields = new Map(recordsOf(rawFields).map((f) => [str(f.name), f] as const).filter(([n]) => n !== ''));
-    const field = fields.get(fieldName);
-    const textHint =
-      `Name a ${TEXT_TYPES_PHRASE} field of '${objectName}' (add one if it has none), or remove \`writeBack\``;
+    const typeHint =
+      `Name a ${WRITABLE_TYPES_PHRASE} field of '${objectName}' (add one if it has none), or remove it from \`writeBack\``;
+    const seen = new Set<string>();
 
-    if (!field) {
-      if (injectedColumnsFor(def).has(fieldName)) {
-        out.push({
-          severity: 'error',
-          rule: AGENT_WRITE_BACK_FIELD_NOT_TEXT,
-          where,
-          path: fieldPath,
-          message:
-            `\`writeBack.field\` names '${fieldName}', a system column the platform adds to object '${objectName}', ` +
-            `not a ${TEXT_TYPES_PHRASE} field, so a run cannot write its answer there.`,
-          hint: textHint,
-        });
-      } else {
-        out.push({
-          severity: 'error',
-          rule: AGENT_WRITE_BACK_FIELD_UNKNOWN,
-          where,
-          path: fieldPath,
-          message:
-            `\`writeBack.field\` names '${fieldName}', which object '${objectName}' does not declare, so a run's ` +
-            'answer has no field to be written to.' +
-            suggestName(fieldName, fields.keys()),
-          hint: textHint,
-        });
+    for (const target of targets) {
+      const fieldName = target.field;
+      const fieldPath = target.path;
+      const push = (rule: string, message: string, hint: string, at: string = fieldPath) =>
+        out.push({ severity: 'error', rule, where, path: at, message, hint });
+
+      if (seen.has(fieldName)) {
+        push(
+          AGENT_WRITE_BACK_FIELD_DUPLICATE,
+          `\`writeBack\` names '${fieldName}' more than once. A run writes each field once, with one value.`,
+          `List '${fieldName}' once in \`writeBack.fields\``,
+        );
+        continue;
       }
-      continue;
-    }
+      seen.add(fieldName);
+      const field = fields.get(fieldName);
 
-    const type = str(field.type);
-    if (!TEXT_TYPES.has(type)) {
-      out.push({
-        severity: 'error',
-        rule: AGENT_WRITE_BACK_FIELD_NOT_TEXT,
-        where,
-        path: fieldPath,
-        message:
-          `\`writeBack.field\` names '${fieldName}', ${type ? `a \`${type}\` field` : 'a field with no type'} of ` +
-          `object '${objectName}'. A run writes its answer as plain text, so the field must be ${TEXT_TYPES_PHRASE}.`,
-        hint: textHint,
-      });
+      if (!field) {
+        if (injectedColumnsFor(def).has(fieldName)) {
+          push(
+            AGENT_WRITE_BACK_FIELD_NOT_TEXT,
+            `\`writeBack\` names '${fieldName}', a system column the platform adds to object '${objectName}', ` +
+              `not a ${WRITABLE_TYPES_PHRASE} field, so a run cannot write its answer there.`,
+            typeHint,
+          );
+        } else {
+          push(
+            AGENT_WRITE_BACK_FIELD_UNKNOWN,
+            `\`writeBack\` names '${fieldName}', which object '${objectName}' does not declare, so a run's ` +
+              'answer has no field to be written to.' +
+              suggestName(fieldName, fields.keys()),
+            typeHint,
+          );
+        }
+        continue;
+      }
+
+      const type = str(field.type);
+      if (!WRITABLE_TYPES.has(type)) {
+        push(
+          AGENT_WRITE_BACK_FIELD_NOT_TEXT,
+          `\`writeBack\` names '${fieldName}', ${type ? `a \`${type}\` field` : 'a field with no type'} of ` +
+            `object '${objectName}'. A run can write only a ${WRITABLE_TYPES_PHRASE} field (a select with one ` +
+            'value and its own options, a number with a minimum and a maximum).',
+          typeHint,
+        );
+        continue;
+      }
+
+      if (type === 'number' && (typeof field.min !== 'number' || typeof field.max !== 'number')) {
+        const missing = [typeof field.min !== 'number' ? '`min`' : '', typeof field.max !== 'number' ? '`max`' : '']
+          .filter(Boolean)
+          .join(' and ');
+        push(
+          AGENT_WRITE_BACK_NUMBER_UNBOUNDED,
+          `\`writeBack\` names '${fieldName}', a \`number\` field of object '${objectName}' that declares no ` +
+            `${missing}. A run writes a number the model chose, so the field must bound it on both sides.`,
+          `Declare both \`min\` and \`max\` on '${fieldName}', or write the answer into another field`,
+        );
+      }
+
+      let optionValues: string[] | undefined;
+      if (type === 'select') {
+        if (field.multiple === true) {
+          push(
+            AGENT_WRITE_BACK_SELECT_MULTIPLE,
+            `\`writeBack\` names '${fieldName}', a select field of object '${objectName}' that holds several ` +
+              'values (`multiple: true`). A run writes one option.',
+            `Name a single-value select, or write the answer into another field`,
+          );
+        }
+        optionValues = inlineOptionValues(field);
+        if (optionValues === undefined) {
+          const picklist = str(field.picklist);
+          push(
+            AGENT_WRITE_BACK_SELECT_NO_INLINE_OPTIONS,
+            `\`writeBack\` names '${fieldName}', a select field of object '${objectName}' that ` +
+              (picklist
+                ? `takes its options from the shared picklist '${picklist}'. `
+                : 'declares no options. ') +
+              'A run may write only a value publish can check, so the field must declare its own `options`.',
+            picklist
+              ? `Declare the options on '${fieldName}' itself instead of \`picklist\`, or write the answer into another field`
+              : `Declare \`options\` on '${fieldName}', or write the answer into another field`,
+          );
+        }
+      }
+
+      const allowed = target.allowedValues;
+      if (allowed !== undefined) {
+        const allowedPath = `${target.entryPath}.allowedValues`;
+        if (type !== 'select') {
+          push(
+            AGENT_WRITE_BACK_ALLOWED_VALUES,
+            `\`writeBack\` narrows '${fieldName}' with \`allowedValues\`, but it is a \`${type}\` field. Only a ` +
+              'select field has values to narrow.',
+            `Remove \`allowedValues\` from '${fieldName}'`,
+            allowedPath,
+          );
+        } else if (optionValues !== undefined) {
+          const outside = allowed.filter((v) => !optionValues!.includes(v));
+          if (outside.length > 0) {
+            push(
+              AGENT_WRITE_BACK_ALLOWED_VALUES,
+              `\`writeBack\` allows ${outside.map((v) => `'${v}'`).join(', ')} on '${fieldName}', which ` +
+                `${outside.length === 1 ? 'is not an option' : 'are not options'} of that select field. Its options ` +
+                `are ${optionValues.map((v) => `'${v}'`).join(', ')}.`,
+              `List only option values of '${fieldName}' in \`allowedValues\` (the stored value, not the label)`,
+              allowedPath,
+            );
+          }
+        }
+      }
     }
   }
   return out;

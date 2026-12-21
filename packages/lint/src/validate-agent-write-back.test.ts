@@ -2,7 +2,12 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  AGENT_WRITE_BACK_ALLOWED_VALUES,
+  AGENT_WRITE_BACK_FIELD_DUPLICATE,
   AGENT_WRITE_BACK_FIELD_NOT_TEXT,
+  AGENT_WRITE_BACK_NUMBER_UNBOUNDED,
+  AGENT_WRITE_BACK_SELECT_MULTIPLE,
+  AGENT_WRITE_BACK_SELECT_NO_INLINE_OPTIONS,
   AGENT_WRITE_BACK_FIELD_UNKNOWN,
   AGENT_WRITE_BACK_OBJECT_UNKNOWN,
   validateAgentWriteBack,
@@ -18,7 +23,14 @@ const objects = [
       ai_note: { type: 'textarea' },
       ai_summary: { type: 'markdown' },
       body_html: { type: 'html' },
-      priority: { type: 'select', options: [{ label: 'High', value: 'high' }] },
+      priority: { type: 'select', options: [{ label: 'High', value: 'high' }, { label: 'Low', value: 'low' }] },
+      due: { type: 'date' },
+      score: { type: 'number', min: 0, max: 10 },
+      score_open: { type: 'number', min: 0 },
+      urgent: { type: 'boolean' },
+      tags: { type: 'select', multiple: true, options: [{ label: 'A', value: 'a' }] },
+      region: { type: 'select', picklist: 'regions' },
+      bare_select: { type: 'select' },
     },
   },
 ];
@@ -54,7 +66,7 @@ describe('validateAgentWriteBack (cloud#5023 slice 1)', () => {
   const REFUSED: ReadonlyArray<[string, Record<string, unknown>, string, string, RegExp]> = [
     ['an object the stack does not have', { object: 'support_tiket', field: 'subject' }, AGENT_WRITE_BACK_OBJECT_UNKNOWN, 'agents[0].writeBack.object', /'support_tiket'.*Did you mean "support_ticket"/],
     ['a field the object does not declare', { object: 'support_ticket', field: 'summary' }, AGENT_WRITE_BACK_FIELD_UNKNOWN, 'agents[0].writeBack.field', /'summary'.*does not declare/],
-    ['a select field', { object: 'support_ticket', field: 'priority' }, AGENT_WRITE_BACK_FIELD_NOT_TEXT, 'agents[0].writeBack.field', /a `select` field.*`text`, `textarea`, `markdown`/],
+    ['a date field', { object: 'support_ticket', field: 'due' }, AGENT_WRITE_BACK_FIELD_NOT_TEXT, 'agents[0].writeBack.field', /a `date` field.*`text`, `textarea`, `markdown`, `number`, `boolean`, `select`/],
     ['an html field', { object: 'support_ticket', field: 'body_html' }, AGENT_WRITE_BACK_FIELD_NOT_TEXT, 'agents[0].writeBack.field', /a `html` field/],
     ['a system column', { object: 'support_ticket', field: 'created_at' }, AGENT_WRITE_BACK_FIELD_NOT_TEXT, 'agents[0].writeBack.field', /system column/],
   ];
@@ -71,6 +83,51 @@ describe('validateAgentWriteBack (cloud#5023 slice 1)', () => {
     const own = verdict.errors.filter((f) => f.rule === rule);
     expect(own).toHaveLength(1);
     expect(own[0]!.message).toMatch(message);
+  });
+
+  describe('several fields (#41535, ADR-0164 D6 Note of 2026-12-16)', () => {
+    const several = (fields: unknown[]) => agent({ object: 'support_ticket', fields });
+
+    it('accepts text, number, boolean and select targets together, the select narrowed', () => {
+      const a = several([{ field: 'ai_summary' }, { field: 'score' }, { field: 'urgent' }, { field: 'priority', allowedValues: ['high'] }]);
+      expect(atValidate(a)).toEqual([]);
+      expect(atPublish(a).errors).toEqual([]);
+    });
+
+    it.each(['priority', 'score', 'urgent'])('accepts the older single field naming a %s field', (field) => {
+      expect(atValidate(agent({ object: 'support_ticket', field }))).toEqual([]);
+    });
+
+    const REFUSED_SEVERAL: ReadonlyArray<[string, unknown[], string, string, RegExp]> = [
+      ['a field named twice', [{ field: 'ai_summary' }, { field: 'ai_summary' }], AGENT_WRITE_BACK_FIELD_DUPLICATE, 'agents[0].writeBack.fields[1].field', /'ai_summary' more than once/],
+      ['a multi-value select', [{ field: 'tags' }], AGENT_WRITE_BACK_SELECT_MULTIPLE, 'agents[0].writeBack.fields[0].field', /holds several values/],
+      ['a select reading a shared picklist', [{ field: 'region' }], AGENT_WRITE_BACK_SELECT_NO_INLINE_OPTIONS, 'agents[0].writeBack.fields[0].field', /shared picklist 'regions'/],
+      ['a select with no options', [{ field: 'bare_select' }], AGENT_WRITE_BACK_SELECT_NO_INLINE_OPTIONS, 'agents[0].writeBack.fields[0].field', /declares no options/],
+      ['a number with no max', [{ field: 'score_open' }], AGENT_WRITE_BACK_NUMBER_UNBOUNDED, 'agents[0].writeBack.fields[0].field', /declares no `max`/],
+      ['allowed values outside the options', [{ field: 'priority', allowedValues: ['high', 'urgent'] }], AGENT_WRITE_BACK_ALLOWED_VALUES, 'agents[0].writeBack.fields[0].allowedValues', /'urgent'.*not an option.*'high', 'low'/],
+      ['allowed values on a field that is not a select', [{ field: 'ai_note', allowedValues: ['x'] }], AGENT_WRITE_BACK_ALLOWED_VALUES, 'agents[0].writeBack.fields[0].allowedValues', /`textarea` field/],
+      ['a later field of another type', [{ field: 'ai_summary' }, { field: 'body_html' }], AGENT_WRITE_BACK_FIELD_NOT_TEXT, 'agents[0].writeBack.fields[1].field', /a `html` field/],
+      ['a later field the object does not declare', [{ field: 'ai_summary' }, { field: 'summary' }], AGENT_WRITE_BACK_FIELD_UNKNOWN, 'agents[0].writeBack.fields[1].field', /'summary'.*does not declare/],
+    ];
+
+    it.each(REFUSED_SEVERAL)('os validate refuses %s with the reason', (_label, fields, rule, path, message) => {
+      const findings = atValidate(several(fields));
+      expect(findings).toHaveLength(1);
+      expect(findings[0]).toMatchObject({ rule, severity: 'error', path });
+      expect(findings[0]!.message).toMatch(message);
+    });
+
+    it.each(REFUSED_SEVERAL)('the publish door refuses %s with the reason', (_label, fields, rule, _path, message) => {
+      const own = atPublish(several(fields)).errors.filter((f) => f.rule === rule);
+      expect(own).toHaveLength(1);
+      expect(own[0]!.message).toMatch(message);
+    });
+
+    it('the publish door refuses a sixth field at the parse, with the reason', () => {
+      const six = several(['ai_summary', 'ai_note', 'subject', 'score', 'urgent', 'priority'].map((field) => ({ field })));
+      const verdict = atPublish(six);
+      expect(verdict.errors.length).toBeGreaterThan(0);
+    });
   });
 
   it('runs on the runtime agent door', () => {
