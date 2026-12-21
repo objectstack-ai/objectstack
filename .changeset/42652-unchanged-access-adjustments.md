@@ -5,7 +5,7 @@
 '@objectstack/cloud-connection': patch
 '@objectstack/runtime': patch
 '@objectstack/cli': patch
-'@objectstack/console': patch
+'@object-ui/app-shell': patch
 ---
 
 fix(security): after an app upgrade, access adjustments the app did not touch are no longer reported as something the upgrade changed
