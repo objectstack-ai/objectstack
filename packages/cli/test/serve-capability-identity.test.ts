@@ -150,6 +150,7 @@ const EXPECTED_PROVIDER_NAME: Record<string, string> = {
   webhooks: 'com.objectstack.plugin-webhook-outbox',
   'record-context': 'com.objectstack.service.record-context',
   knowledge: 'com.objectstack.service.knowledge',
+  print: 'com.objectstack.service.print',
 };
 
 describe('#7652: every registered provider is still recognised (the other direction)', () => {

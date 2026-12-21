@@ -28,8 +28,24 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { CAPABILITY_PROVIDERS } from '@objectstack/core';
 import { composeStacks, defineStack } from '@objectstack/spec';
 import { PLATFORM_ALWAYS_ON_CAPABILITIES } from '@objectstack/spec/kernel';
+import { BUILTIN_OPERATION_MESSAGES } from '@objectstack/spec/system';
+import { PrintServicePlugin } from '@objectstack/service-print';
 import { bootStack, type VerifyStack } from './harness.js';
+import { constructServedProviders } from './required-providers.js';
 import { warmUpBoot } from './boot-warm-up.testkit.js';
+
+// The print cases read a deployment with no print engine, the one every
+// deployment that does not print runs as. Nothing here sets an engine, and an
+// engine in the runner's environment is taken away for this file.
+const PRINT_ENV = ['OS_PRINT_CHROMIUM_PATH', 'OS_PRINT_BROWSER_ENDPOINT', 'OS_PRINT_CONSOLE_URL'] as const;
+const savedPrintEnv = Object.fromEntries(PRINT_ENV.map((key) => [key, process.env[key]]));
+for (const key of PRINT_ENV) delete process.env[key];
+afterAll(() => {
+  for (const key of PRINT_ENV) {
+    if (savedPrintEnv[key] === undefined) delete process.env[key];
+    else process.env[key] = savedPrintEnv[key];
+  }
+});
 
 const BOOT_TIMEOUT = 120_000;
 
@@ -111,6 +127,39 @@ describe('the always-on slate `serve` mounts for every app is mounted', () => {
     expect(booted.kernel.hasPlugin(CAPABILITY_PROVIDERS.approvals!.identities[0]!)).toBe(false);
     expect(booted.kernel.hasPlugin(CAPABILITY_PROVIDERS.realtime!.identities[0]!)).toBe(false);
   }, BOOT_TIMEOUT);
+});
+
+/**
+ * The community edition prints out of the box: `print` is on the slate, so
+ * the print door is mounted on a boot whose app never asked for it, and a
+ * deployment with no engine answers a print `503 SERVICE_UNAVAILABLE` — the
+ * pair the console's browser-print fallback reads to open the record's print
+ * page — never the transport's `404`. The sentence says printing is not set
+ * up, not that it is temporarily unavailable.
+ */
+describe('the print service is composed for every app, with no browser', () => {
+  const PRINT = CAPABILITY_PROVIDERS.print!.identities[0]!;
+  const printRequest = { recordId: 'svc_ticket_1', app: 'svc', object: 'svc_ticket', page: 'svc_ticket_print' };
+
+  it('an app that requires nothing: the print door answers 503 SERVICE_UNAVAILABLE with the not-set-up sentence', async () => {
+    const booted = plain!;
+    expect(booted.kernel.hasPlugin(PRINT)).toBe(true);
+    const token = await booted.signIn();
+    const answer = await booted.apiAs(token, 'POST', '/print/records', printRequest);
+    const body = (await answer.json()) as { error?: { code?: string; message?: string } };
+    expect([answer.status, body.error?.code]).toEqual([503, 'SERVICE_UNAVAILABLE']);
+    expect(body.error?.message).toBe(BUILTIN_OPERATION_MESSAGES.en.print_engine_unconfigured);
+  }, BOOT_TIMEOUT);
+
+  it('an app that lists PrintServicePlugin itself gets exactly one: its own, with its options', async () => {
+    const config = onePackage();
+    const composed = await constructServedProviders({ config, held: [], packageRoot: process.cwd() });
+    expect(composed.filter((p) => (p as { name?: string }).name === PRINT)).toHaveLength(1);
+
+    const own = new PrintServicePlugin({ consoleUrl: 'http://127.0.0.1:3000/_console' });
+    const withOwn = await constructServedProviders({ config, held: [own], packageRoot: process.cwd() });
+    expect(withOwn.filter((p) => (p as { name?: string }).name === PRINT)).toEqual([]);
+  });
 });
 
 /** The cube names the booted analytics service holds. */

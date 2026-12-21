@@ -748,6 +748,9 @@ importers:
       '@objectstack/service-package':
         specifier: workspace:*
         version: link:../services/service-package
+      '@objectstack/service-print':
+        specifier: workspace:*
+        version: link:../services/service-print
       '@objectstack/service-push':
         specifier: workspace:*
         version: link:../services/service-push
@@ -4007,6 +4010,9 @@ importers:
       '@objectstack/service-package':
         specifier: workspace:*
         version: link:../services/service-package
+      '@objectstack/service-print':
+        specifier: workspace:*
+        version: link:../services/service-print
       '@objectstack/service-push':
         specifier: workspace:*
         version: link:../services/service-push

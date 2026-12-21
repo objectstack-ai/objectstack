@@ -86,6 +86,13 @@ export const PLATFORM_CAPABILITY_TOKENS: readonly string[] = Object.freeze([
   // `mountedBy`). Without either, no knowledge service, no store and no
   // Knowledge settings page.
   'knowledge',
+  // Print: the `print` service and its door, `POST /api/v1/print/records`
+  // (`@objectstack/service-print`). Always-on (see
+  // {@link PLATFORM_ALWAYS_ON_CAPABILITIES}): composing it loads no browser
+  // driver and runs no browser. The engine is the operator's own, named by
+  // `OS_PRINT_CHROMIUM_PATH` or `OS_PRINT_BROWSER_ENDPOINT`; with neither the
+  // door answers `503` and the console prints from the browser instead.
+  'print',
   // Enterprise / cloud-runtime capabilities (no open-edition provider:
   // `hierarchy-security` ships in @objectstack/security-enterprise via
   // `plugins[]`; `ai-seat` / `governance` / `audit-compliance` /
@@ -254,6 +261,9 @@ export const PLATFORM_CAPABILITY_PROVIDERS: Readonly<Record<string, PlatformCapa
       edition: 'open',
       mountedBy: { collection: 'knowledgeSources' },
     },
+    // The driver library (`playwright-core`) only, loaded on the first browser
+    // open; no browser ships with the package or the official image.
+    print: { package: '@objectstack/service-print', edition: 'open' },
     // ── Enterprise / cloud-runtime capabilities ────────────────────────────
     'hierarchy-security': {
       package: '@objectstack/security-enterprise',
@@ -427,6 +437,18 @@ export const PLATFORM_ALWAYS_ON_CAPABILITIES: readonly string[] = Object.freeze(
   // `marketplace` resolves to, so a stock `objectstack serve` boot mounts it;
   // an app that also declares `marketplace` gets one instance, not two.
   'package-registry',
+  // `print` is foundational so that a print button on any deployment reaches
+  // a mounted door: without the service a single-kernel server answers the
+  // door's path with the transport's own `404`, and the user reads "Not
+  // found". Composed, the service registers the door on every boot and
+  // answers a deployment with no engine `503` with its own sentence, which the
+  // console turns into its browser-print fallback. Composing it is cheap on
+  // purpose: no browser is detected, launched or bundled, and the driver
+  // library loads only on the first print with an engine configured. It binds
+  // into nothing on this slate, so it joins the TAIL. An app that lists
+  // `PrintServicePlugin` in its own `plugins[]` keeps that one instance, with
+  // its options; the resolver mounts no second (`providesCapability`).
+  'print',
 ]);
 
 /**
