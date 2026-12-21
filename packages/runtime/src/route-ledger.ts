@@ -560,6 +560,18 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
       + 'the walled catalog refusal, both 403; the anonymous floor answers 401 first. The query set is closed and empty. NOT JS-SDK '
       + 'surface: its caller is Setup\'s upgrade notices. Pinned in `domains/access-adjustment-findings.test.ts` and over '
       + 'HTTP in `access-adjustment-findings-door.http.pin.test.ts`' },
+  // [ADR-0168 R8, #41806] The package access census door, beside the findings door.
+  { route: 'GET /security/package-access-census', domain: '/security', disposition: 'server-only',
+    note: 'ADR-0168 R8 — what disabling or uninstalling the package `?package=ID` does to access. For an app\'s paired `.custom` '
+      + 'package: each adjusted cell in force, classified by `classifyAccessAdjustments` against the app as installed, with its '
+      + 'direction (`tightening` stops applying and access returns to the app default; `widening` is taken back), labelled; counts '
+      + 'of the other adjustments and of the custom fields; `packageDisabled` for a pair already disabled. For an app, and for a pair '
+      + 'about its app: every place outside them that names one of the app\'s permission sets (`references`). READ-ONLY. 400 '
+      + '`VALIDATION_ERROR` for no `package`, another query parameter, another method or a deeper path; 404 for a package not '
+      + 'installed; 503 `SERVICE_UNAVAILABLE` when the registry is absent or its read throws. ⚑ `manage_metadata` '
+      + '(`metaWriteCapabilityVerdict`) and the walled catalog refusal, both 403; the anonymous floor answers 401 first. NOT JS-SDK '
+      + 'surface: its caller is the Disable and Delete package confirmations. Pinned in `domains/package-access-census.test.ts` and '
+      + 'over HTTP in `domains/package-access-census.http.pin.test.ts`' },
 
   // ── keys ──────────────────────────────────────────────────────────────────
   { route: 'POST /keys', domain: '/keys', disposition: 'sdk', client: 'keys.create',
