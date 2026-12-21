@@ -32,7 +32,7 @@ import { chartLoadFailureKind } from './chartLoadFailure';
 const ZH = { defaultLanguage: 'zh', detectBrowserLanguage: false };
 const EN = { defaultLanguage: 'en', detectBrowserLanguage: false };
 
-const SCHEMA: any = {
+const SCHEMA: React.ComponentProps<typeof ObjectChart>['schema'] = {
   type: 'object-chart',
   chartType: 'bar',
   objectName: 'crm_opportunity',

@@ -53,10 +53,19 @@ export function chartLoadFailureKind(err: unknown): ChartLoadFailureKind {
   return 'unavailable';
 }
 
-/** The pack key of the sentence under the failure title, per kind. */
-export const CHART_LOAD_FAILURE_MESSAGE_KEY: Record<ChartLoadFailureKind, string> = {
-  config: 'chart.loadFailedConfig',
-  forbidden: 'list.loadErrorForbiddenMessage',
-  unauthorized: 'list.loadErrorUnauthorizedMessage',
-  unavailable: 'chart.loadFailedUnavailable',
-};
+/**
+ * The sentence under the failure title, per kind. Literal `t` calls, so the
+ * i18n key gates see every key this file reads.
+ */
+export function chartLoadFailureMessage(kind: ChartLoadFailureKind, t: (key: string) => string): string {
+  switch (kind) {
+    case 'config':
+      return t('chart.loadFailedConfig');
+    case 'forbidden':
+      return t('list.loadErrorForbiddenMessage');
+    case 'unauthorized':
+      return t('list.loadErrorUnauthorizedMessage');
+    case 'unavailable':
+      return t('chart.loadFailedUnavailable');
+  }
+}

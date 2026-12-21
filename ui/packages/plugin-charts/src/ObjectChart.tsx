@@ -6,7 +6,7 @@ import { normalizeChartSchema } from './normalizeChartSchema';
 import { ComponentRegistry, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, FilterOperatorError, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, resolveContextTokens, shiftFilterByCompareTo, compareToTrendLabelKey, chartTypeIgnoresCompareTo, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, deriveDimensionLabelMaps, dimensionOptionTranslator, loadDimensionFieldMeta, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DimensionFieldMeta, type CompareToConfig, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, Dialog, DialogContent, DialogHeader, DialogTitle, RefreshIndicator, Button, ChartSkeleton, DataEmptyState } from '@object-ui/components';
 import { AlertCircle, ArrowUpRight, Inbox } from 'lucide-react';
-import { chartLoadFailureKind, CHART_LOAD_FAILURE_MESSAGE_KEY, type ChartLoadFailureKind } from './chartLoadFailure';
+import { chartLoadFailureKind, chartLoadFailureMessage, type ChartLoadFailureKind } from './chartLoadFailure';
 import { builtinAggregateLabels, useSafeFieldLabel, useSafeTranslate, useObjectTranslation, pickLocalized } from '@object-ui/i18n';
 import type { BaseSchema, DrillDownConfig, ObjectChartSchema, ObjectDataTableSchema } from '@object-ui/types';
 
@@ -1558,7 +1558,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
         <div className={"flex flex-col items-center justify-center gap-2 p-4 " + (schema.className || '')} data-testid="chart-error" data-error-kind={error} role="alert">
           <AlertCircle className="h-6 w-6 text-destructive opacity-60" aria-hidden />
           <p className="text-xs text-destructive font-medium">{t('chart.loadFailed')}</p>
-          <p className="text-xs text-muted-foreground max-w-xs text-center">{t(CHART_LOAD_FAILURE_MESSAGE_KEY[error])}</p>
+          <p className="text-xs text-muted-foreground max-w-xs text-center">{chartLoadFailureMessage(error, t)}</p>
         </div>
       );
   }
