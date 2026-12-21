@@ -38,9 +38,13 @@
  *  4. the owner is no longer a member of the link's organization
  *     (`vetOrganizationClaim`, the membership rule every credential meets);
  *  5. the view is gone, is no longer a calendar view, or is out of the owner's
- *     reach; or the read of its records is refused.
+ *     reach (a package view whose metadata cannot be read counts as gone); or
+ *     the read of its records is refused.
  * Each is judged on every read, so no removal path needs a hook to revoke a
- * link. A store that cannot be read answers `503`, never an empty calendar.
+ * link. A read that fails is a fault, never an empty or a reduced calendar:
+ * `503` when the authorization store cannot be read, `500` when the link, the
+ * organization's setting, the owner's row, a personal view, the object's
+ * metadata or the records cannot.
  */
 
 import { createHash, randomBytes } from 'node:crypto';

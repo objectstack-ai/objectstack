@@ -40,6 +40,7 @@ import {
   registerCalendarFeedRoutes,
   type CalendarFeedRoutesDeps,
 } from './calendar-feed-routes.js';
+import type { CalendarFeedMetadata } from './calendar-feed-source.js';
 
 const EVENT = 'cfi_event';
 const ORG = 'org_cfi';
@@ -126,12 +127,15 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
   let sessionUser: { id: string; org: string; impersonatedBy?: string } | undefined;
   const routes = new Map<string, Handler>();
   let publicOrigin: string | undefined = 'https://os.example';
+  /** The object arm of the metadata service, replaced where a test fails it. */
+  const objectArm = { getObject: async (name: string): Promise<unknown> => ql.getSchema(name) };
+  let metadataObjectArm: Partial<CalendarFeedMetadata> = objectArm;
 
   const deps = (): CalendarFeedRoutesDeps => ({
     getEngine: () => ql as never,
     getMetadata: () => ({
       get: async (type: string, name: string) => (type === 'view' && name === `${EVENT}.calendar` ? { config: viewConfig } : undefined),
-      getObject: async (name: string) => ql.getSchema(name) as never,
+      ...metadataObjectArm,
     }),
     getSettings: () => ({
       get: async (namespace: string, key: string, options?: { tenantId?: string }) => {
@@ -360,6 +364,60 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
 
     const query = await call('GET', CALENDAR_FEED_READ_ROUTE, { params: { token: raw }, query: { user: BOB } });
     expect(query.status).toBe(400);
+  });
+
+  describe('the object\'s metadata at the records step', () => {
+    const get: CalendarFeedMetadata['get'] = async (type) => {
+      if (type === 'view') return { config: viewConfig };
+      throw new Error('metadata store down');
+    };
+    const down = async () => { throw new Error('metadata store down'); };
+    const failures: Array<[string, Partial<CalendarFeedMetadata>]> = [
+      ['getObject rejects', { getObject: down }],
+      ['get rejects, on a service with no getObject', { get }],
+      // The registered service's own shape: `get` and `getObject` answer
+      // `undefined` for an unreachable store, and only the verdict says so.
+      ['getObject answers undefined and getDiagnosed says degraded', {
+        getObject: async () => undefined,
+        getDiagnosed: async () => ({ data: undefined, degraded: true, errors: ['database: metadata store down'] }),
+      }],
+      ['the read is refused with a 4xx of its own', {
+        getObject: async () => { throw Object.assign(new Error('refused'), { status: 409, code: 'RESOURCE_CONFLICT' }); },
+      }],
+    ];
+
+    it.each(failures)('a failed read answers the door\'s fault, never a reduced feed or the 404: %s', async (_name, arm) => {
+      const { raw } = await link(ALICE);
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      metadataObjectArm = arm;
+      try {
+        const answer = await call('GET', CALENDAR_FEED_READ_ROUTE, { params: { token: raw } });
+        expect(answer.status).toBe(500);
+        expect(answer.body?.error?.code).toBe('INTERNAL_ERROR');
+        expect(answer.headers['cache-control']).toBe('no-store');
+        expect(answer.sent).toBeUndefined();
+        expect(JSON.stringify(answer.body)).not.toContain('metadata store down');
+      } finally {
+        metadataObjectArm = objectArm;
+        logged.mockRestore();
+      }
+      expect((await call('GET', CALENDAR_FEED_READ_ROUTE, { params: { token: raw } })).status).toBe(200);
+    });
+
+    it.each<[string, Partial<CalendarFeedMetadata>]>([
+      ['getObject answers undefined', { getObject: async () => undefined }],
+      ['getDiagnosed says a clean miss', { getDiagnosed: async () => ({ data: undefined, degraded: false, errors: [] }) }],
+    ])('an object the service does not hold is no failure, and the feed is served: %s', async (_name, arm) => {
+      const { raw } = await link(ALICE);
+      metadataObjectArm = arm;
+      try {
+        const answer = await call('GET', CALENDAR_FEED_READ_ROUTE, { params: { token: raw } });
+        expect(answer.status).toBe(200);
+        expect(answer.sent).toContain('SUMMARY:Standup');
+      } finally {
+        metadataObjectArm = objectArm;
+      }
+    });
   });
 
   it('create answers the raw link once and stores only its hash; a second link for the view is a conflict', async () => {
