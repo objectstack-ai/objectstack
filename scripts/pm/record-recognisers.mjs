@@ -2774,6 +2774,8 @@ function templateFace({ face: faceId, paths }) {
  */
 const BRIEF_GRADE_LINES = Object.freeze([
   '     Grade each finding must-fix, should-fix or nit — a nit has no effect on correctness or the contract.',
+  '     A nit: wording in a changeset, the PR body, a comment or a test title. Never a nit: `skills/**` or',
+  '     `content/docs/**` prose that teaches the author a false fact — grade it should-fix at least.',
   '     A must-fix is a FAIL; a must-fix or should-fix earns a delta review of its fix; nits alone end the round.',
   '     Spell a must-fix or should-fix with its id and grade, `S1 (should-fix) — …`, and a clean round as',
   '     `No must-fix, no should-fix.`: the queue guard reads a graded finding as OPEN on this head and',
@@ -4344,6 +4346,7 @@ export async function selfTest() {
   // -- item ④ in the brief: the adversarial design-judgment instruction and the surface-file scope rule --
   t('⭐ the brief carries the ④ instruction, adversarial: hold against the code it cites and the accepted scenario, an ADR against its first consumer and execution plan, try to break it, a must-fix is a FAIL', ['④ Design judgment', 'against the code it cites', 'scenario it is accepted against', 'first consumer and its execution plan', 'try to', 'break the design', 'must-fix, should-fix or nit', 'A must-fix is a FAIL', 'Judge the tree'].every((frag) => says(BRIEF_BODY, frag)));
   t('⭐ nit is the third grade: no effect on correctness or the contract; a must-fix or should-fix earns a delta review, nits alone end the round', ['a nit has no effect on correctness', 'or the contract', 'a must-fix or should-fix earns a delta review of its fix', 'alone end the round'].every((frag) => says(BRIEF_BODY, frag)));
+  t('…a nit is changeset, PR-body, comment or test-title wording; skills or docs prose teaching a false fact is never a nit', ['A nit: wording in a changeset, the PR body, a comment or a test title.', 'Never a nit: `skills/**` or', '`content/docs/**` prose that teaches the author a false fact'].every((frag) => says(BRIEF_BODY, frag)));
   t('⭐ ④ holds every implementing file in the diff against the contract it implements', says(BRIEF_BODY, 'For EVERY implementing file in the diff: does the') && says(BRIEF_BODY, 'code agree with the contract, sentence by sentence?'));
   t('…and names the accepted scenario per surface, not for an ADR alone: a skill file against the card\'s eval prompt and the spec it teaches, a schema file against its ruling or ADR and its first consumer', ["A skill file against the card's eval prompt and the spec it teaches", 'a schema file against the ruling or ADR it implements and its first consumer', 'an ADR', 'against its first consumer and its execution plan'].every((frag) => says(BRIEF_BODY, frag)));
   t('…and the surface-file scope rule: ④ judges the `hits` files and the implementing files ONLY; lockfiles, generated output, changesets and prose elsewhere are not reviewed; code outside the diff is READ, never reviewed', ['④ judges the `hits` files and those implementing files ONLY', 'lockfiles, generated output, changesets and prose', 'not reviewed', 'READ to judge them, never reviewed'].every((frag) => says(BRIEF_BODY, frag)));
