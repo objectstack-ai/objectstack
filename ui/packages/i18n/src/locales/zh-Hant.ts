@@ -373,6 +373,11 @@ const zhHant = {
       truncatedRows: '僅顯示前 {{limit}} 行。',
       truncatedLines: '僅顯示前 {{limit}} 行文本。',
       empty: '此檔案為空。',
+      generating: '正在生成預覽…',
+      passwordProtected: '此檔案受密碼保護，無法預覽，請下載。',
+      previewFailed: '無法生成此檔案的預覽，請下載。',
+      converterBusy: '預覽服務繁忙，請稍後重試，或下載檔案。',
+      retry: '重試',
     },
     image: {
       upload: '上傳圖片',

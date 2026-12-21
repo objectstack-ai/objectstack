@@ -373,6 +373,11 @@ const zh = {
       truncatedRows: '仅显示前 {{limit}} 行。',
       truncatedLines: '仅显示前 {{limit}} 行文本。',
       empty: '此文件为空。',
+      generating: '正在生成预览…',
+      passwordProtected: '此文件受密码保护，无法预览，请下载。',
+      previewFailed: '无法生成此文件的预览，请下载。',
+      converterBusy: '预览服务繁忙，请稍后重试，或下载文件。',
+      retry: '重试',
     },
     image: {
       upload: '上传图片',

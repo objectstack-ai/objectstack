@@ -336,6 +336,11 @@ const de = {
       truncatedRows: "Die ersten {{limit}} Zeilen werden angezeigt.",
       truncatedLines: "Die ersten {{limit}} Textzeilen werden angezeigt.",
       empty: "Diese Datei ist leer.",
+      generating: "Vorschau wird erstellt…",
+      passwordProtected: "Diese Datei ist passwortgeschützt und kann nicht in der Vorschau angezeigt werden. Bitte laden Sie sie herunter.",
+      previewFailed: "Für diese Datei konnte keine Vorschau erstellt werden. Bitte laden Sie sie herunter.",
+      converterBusy: "Der Vorschaudienst ist ausgelastet. Versuchen Sie es gleich noch einmal oder laden Sie die Datei herunter.",
+      retry: "Erneut versuchen",
     },
     image: {
       upload: "Bild hochladen",

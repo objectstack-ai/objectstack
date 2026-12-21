@@ -336,6 +336,11 @@ const ja = {
       truncatedRows: "最初の {{limit}} 行を表示しています。",
       truncatedLines: "最初の {{limit}} 行を表示しています。",
       empty: "このファイルは空です。",
+      generating: "プレビューを生成しています…",
+      passwordProtected: "このファイルはパスワードで保護されているため、プレビューできません。ダウンロードしてください。",
+      previewFailed: "このファイルのプレビューを生成できませんでした。ダウンロードしてください。",
+      converterBusy: "プレビューサービスが混み合っています。しばらくしてから再試行するか、ファイルをダウンロードしてください。",
+      retry: "再試行",
     },
     image: {
       upload: "画像をアップロード",

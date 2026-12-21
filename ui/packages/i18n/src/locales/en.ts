@@ -554,6 +554,11 @@ const en = {
       truncatedRows: 'Showing the first {{limit}} rows.',
       truncatedLines: 'Showing the first {{limit}} lines.',
       empty: 'This file is empty.',
+      generating: 'Generating the preview…',
+      passwordProtected: 'This file is password-protected and cannot be previewed. Please download it.',
+      previewFailed: 'A preview of this file could not be generated. Please download it.',
+      converterBusy: 'The preview service is busy. Try again in a moment, or download the file.',
+      retry: 'Try again',
     },
     image: {
       upload: 'Upload image',
