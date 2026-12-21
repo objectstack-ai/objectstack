@@ -153,14 +153,16 @@ describe('[ADR-0106, ruling record 6787890900] the dispatcher serves an object_e
         it(`${type}: the list leaves out an extension of a hidden object`, async () => {
             const res = await dispatcherFor(RESTRICTED, HIDDEN_ACCOUNT)(`/meta/${type}`);
             expect(res.status).toBe(200);
-            expect(JSON.stringify(res.data)).not.toContain('account_ext');
+            // Left out: not an emptied entry in its place.
+            expect(Array.isArray(res.data) ? res.data : res.data.items).toEqual([]);
         });
     }
 
     it('hidden with an undetermined field half is still not served (fail closed)', async () => {
         const read = dispatcherFor({ invoice: ['number'] }, HIDDEN_ACCOUNT);
         expect((await read('/meta/object_extension/account_ext')).status).toBe(404);
-        expect(JSON.stringify((await read('/meta/object_extension')).data)).not.toContain('account_ext');
+        const list = (await read('/meta/object_extension')).data;
+        expect(Array.isArray(list) ? list : list.items).toEqual([]);
     });
 
     it('a served object: the extension is served on every door, shaped by the field rule', async () => {
