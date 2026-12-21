@@ -20,6 +20,11 @@ import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+// Pay the first load of the dynamically imported dependencies the dialogs reach
+// during collection, not inside a clocked test window.
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 vi.mock('@object-ui/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@object-ui/react')>()),
