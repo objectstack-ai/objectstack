@@ -13,6 +13,8 @@ import { withPairUninstallPass } from './protocol-package-uninstall.js';
 import { isObjectDefaultVisibilityWrite } from './protocol-object-default-visibility-judge.js';
 import { isPositionAdjustmentWrite } from './protocol-position-adjustment-judge.js';
 import { isPermissionSetAdjustmentWrite } from './protocol-permission-set-adjustment-judge.js';
+// Paid during collection, not inside a clocked case: `protocol.ts` loads it lazily.
+import '@objectstack/lint';
 
 const PAIR = 'com.acme.crm.custom';
 const passes = (request: unknown) => ({
