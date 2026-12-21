@@ -233,6 +233,10 @@ const en = {
     // run or cannot reach (503 SERVICE_UNAVAILABLE, 501 NOT_IMPLEMENTED, a route
     // miss), shown instead of the server's operator prose (objectstack#36840).
     serviceUnavailable: 'This action needs a service that is not available in this environment. Contact your administrator.',
+    // objectstack#42539 — a print button on a deployment that cannot print to
+    // a file (no print service, or no engine): the console opens the record's
+    // print page instead and says this.
+    printInBrowser: "Printing to a file isn't set up here, so this page opened instead: print it from your browser.",
     // The two row-count refusals of a single-record action launched from a
     // list toolbar (`resolveServerActionRecordId` in `@object-ui/core`); the
     // runner asks for them before any confirmation or param dialog opens

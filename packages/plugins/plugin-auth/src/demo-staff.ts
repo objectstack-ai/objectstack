@@ -17,7 +17,10 @@
  *    loopback address (an `os dev` server published at a reachable address is
  *    not local, whatever `NODE_ENV` says), and the tenancy posture is `single`
  *    (a walled posture admits no new account to an organization by itself, so
- *    a demo account there would sign in to nothing). Answered from
+ *    a demo account there would sign in to nothing). [#42490] A host that turned
+ *    the admin seed off for this kernel (`AuthPlugin`'s `devAdminSeed: false`)
+ *    is refused before any of these: the demo accounts are that seed's
+ *    follow-on. Answered from
  *    configuration alone, so `AuthPlugin.init()` can publish it before any
  *    application seed runs.
  * 2. **Can someone already sign in?** ({@link probeDemoStaffPriorLogin}) Under
@@ -71,6 +74,7 @@ const SYSTEM_CTX = { context: { isSystem: true } } as const;
 
 /** Why demo accounts were not provisioned on this boot. */
 export type DemoStaffRefusalReason =
+  | 'host-seed-off'
   | 'not-development'
   | 'migrate-and-exit'
   | 'walled-posture'
@@ -94,6 +98,12 @@ export type DemoStaffGateVerdict = { act: true } | { act: false; refusal: DemoSt
 
 /** The configuration facts question 1 is decided from. */
 export interface DemoStaffEnvironment {
+  /**
+   * [#42490] The host turned the development admin seed off for this kernel
+   * (`AuthPlugin`'s `devAdminSeed: false`). The demo accounts are that seed's
+   * follow-on, so they are off too, whatever `NODE_ENV` says.
+   */
+  readonly hostSeedOff?: boolean;
   /** `process.env.NODE_ENV` as this process reads it. */
   readonly nodeEnv: string | undefined;
   /** `OS_MIGRATE_AND_EXIT === '1'` — a migration run never provisions a login. */
@@ -117,6 +127,13 @@ const forbidden = (reason: DemoStaffRefusalReason, message: string): DemoStaffGa
  * process environment.
  */
 export function decideDemoStaffEnvironmentGate(env: DemoStaffEnvironment): DemoStaffGateVerdict {
+  if (env.hostSeedOff) {
+    return forbidden(
+      'host-seed-off',
+      'the host turned the development seed off for this kernel (AuthPlugin `devAdminSeed: false`), and demo ' +
+        'accounts are that seed\'s follow-on. Remove the option to create them.',
+    );
+  }
   if (env.nodeEnv !== 'development') {
     return forbidden(
       'not-development',

@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import '@objectstack/spec/ui';
 import '@objectstack/spec/system';
-import type { ObjectSchemaMaskPosture } from '@objectstack/metadata-core';
+import { ObjectSchemaMaskEvaluationError, type ObjectSchemaMaskPosture } from '@objectstack/metadata-core';
 import { createMetaItemAnswer, createMetaLayeredAnswer, createMetaListAnswer } from './meta-item-read-gate';
 
 const ACCOUNT = { name: 'account', fields: { name: { type: 'text' }, secret_score: { type: 'number' } } };
@@ -119,5 +119,68 @@ describe('[#42472] object_extension reads withhold the names a caller cannot rea
         const b = await readItem(posture(['name', 'secret_score', 'tier', 'hidden_rating'], ['number', 'margin']));
         expect(a.etag).toBeDefined();
         expect(a.etag).not.toBe(b.etag);
+    });
+});
+
+describe('[ADR-0106, ruling record 6787890900] an object_extension read follows its extended object', () => {
+    const SERVED = posture(['name', 'tier'], ['number']);
+    const hidden = (fields: ObjectSchemaMaskPosture = SERVED): ObjectSchemaMaskPosture =>
+        ({ kind: 'hidden', fields } as ObjectSchemaMaskPosture);
+
+    const answerItem = (account: ObjectSchemaMaskPosture | (() => Promise<never>), metaType = 'object_extension') =>
+        createMetaItemAnswer(
+            typeof account === 'function'
+                ? { ...sources(SERVED), resolveObjectMasker: async () => account }
+                : sources(account),
+            { metaType, name: 'account_ext', policy: POLICY, maskPosture: NOT_APPLICABLE },
+        )({ type: 'object_extension', name: 'account_ext', item: copy() });
+
+    const answerLayered = (account: ObjectSchemaMaskPosture) =>
+        createMetaLayeredAnswer(sources(account), {
+            metaType: 'object_extension', name: 'account_ext', maskPosture: NOT_APPLICABLE,
+        } as any)({ code: copy(), effective: copy() });
+
+    const OTHER = { name: 'contact_ext', extend: 'contact', fields: { nick: { type: 'text' } } };
+
+    for (const metaType of ['object_extension', 'object_extensions']) {
+        it(`item (${metaType}): an extension of a hidden object answers absent, as the object read does`, async () => {
+            expect(await answerItem(hidden(), metaType)).toEqual({ kind: 'refuse', refusal: { reason: 'absent' } });
+        });
+
+        it(`list (${metaType}): an extension of a hidden object is left out, the others kept`, async () => {
+            const answer = await createMetaListAnswer(sources(hidden()), {
+                metaType, query: {}, previewDrafts: false,
+            })([copy(), JSON.parse(JSON.stringify(OTHER))]);
+            if (!answer.ok) throw new Error('list not served');
+            const items = Array.isArray(answer.data) ? answer.data : (answer.data as any).items;
+            expect(items.map((item: any) => item.name)).toEqual(['contact_ext']);
+        });
+    }
+
+    it('layered: any layer extending a hidden object answers the whole read absent', async () => {
+        expect(await answerLayered(hidden())).toEqual({ kind: 'refuse', refusal: { reason: 'absent' } });
+    });
+
+    it('hidden with an undetermined or passthrough field half is still absent (fail closed)', async () => {
+        for (const fields of [{ kind: 'undetermined' }, NOT_APPLICABLE] as ObjectSchemaMaskPosture[]) {
+            expect(await answerItem(hidden(fields)), fields.kind).toEqual({ kind: 'refuse', refusal: { reason: 'absent' } });
+        }
+    });
+
+    it('a served object: the extension is shaped by the field rule, not withheld', async () => {
+        const answer = await answerItem(SERVED);
+        if (answer.kind !== 'serve') throw new Error(answer.kind);
+        expect(Object.keys((answer as any).envelope.item.fields)).toEqual(['tier']);
+    });
+
+    it('a caller exempt from projection is served the item unchanged', async () => {
+        const answer = await answerItem({ kind: 'passthrough', reason: 'exempt' });
+        if (answer.kind !== 'serve') throw new Error(answer.kind);
+        expect((answer as any).envelope.item).toEqual(EXTENSION);
+    });
+
+    it('an object verdict that cannot be evaluated is the field-visibility fault, never the item', async () => {
+        const fault = async () => { throw new ObjectSchemaMaskEvaluationError('account', new Error('boom')); };
+        expect(await answerItem(fault as any)).toEqual({ kind: 'mask-fault', object: 'account' });
     });
 });

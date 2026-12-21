@@ -131,3 +131,41 @@ describe('[#42472] the cached object_extension read withholds the names a caller
         expect(JSON.stringify(body)).not.toMatch(/secret_score|hidden_rating/);
     });
 });
+
+describe('[ADR-0106, ruling record 6787890900] the cached object_extension read follows its extended object', () => {
+    const hidden = (fields: ObjectSchemaMaskPosture = posture(['name', 'tier'])): ObjectSchemaMaskPosture =>
+        ({ kind: 'hidden', fields } as ObjectSchemaMaskPosture);
+
+    /** The same caller's read of the extended object itself, on the same door. */
+    async function readObject(account: ObjectSchemaMaskPosture) {
+        const { route } = boot(account);
+        const res = mockRes();
+        await route.handler({ params: { type: 'object', name: 'account' }, query: {}, headers: {} }, res);
+        return { status: res.statusCode, body: res.json.mock.calls.at(-1)?.[0] };
+    }
+
+    for (const type of ['object_extension', 'object_extensions']) {
+        it(`${type}: an extension of a hidden object answers exactly as the object read answers that object`, async () => {
+            const extension = await read(hidden(), {}, type);
+            const object = await readObject(hidden());
+            expect(extension.status).toBe(404);
+            expect(extension.body).toEqual(object.body);
+            expect(object.status).toBe(404);
+            expect(extension.etag).toBeUndefined();
+        });
+    }
+
+    it('no validator a served caller holds revalidates for a hidden caller', async () => {
+        const reader = await read(posture(ALL));
+        const denied = await read(posture(['name', 'tier']));
+        for (const etag of [reader.etag!, denied.etag!]) {
+            const crossed = await read(hidden(), { 'if-none-match': etag });
+            expect(crossed.status).toBe(404);
+            expect(JSON.stringify(crossed.body)).not.toMatch(/tier|secret_score|hidden_rating/);
+        }
+    });
+
+    it('hidden with an undetermined field half is still absent (fail closed)', async () => {
+        expect((await read(hidden({ kind: 'undetermined' }))).status).toBe(404);
+    });
+});

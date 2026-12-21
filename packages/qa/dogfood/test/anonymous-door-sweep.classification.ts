@@ -184,8 +184,8 @@ export const DOOR_CLASSES: readonly DoorClass[] = [
       // one read of one calendar view as the link's owner, by the maintainer's
       // 2026-12-06 scope on the card (a personal private link only). Its
       // create / reset / delete routes need a signed-in caller: everything-else.
-      // The ADR-0138 D2 dated note admitting it as a class-2-shaped door is
-      // still owed: #42448.
+      // ADR-0138 D2's dated note of 2026-12-21 admits it as a class-2-shaped
+      // door (#42448).
       'GET /api/v1/calendar-feeds/:token/calendar.ics',
     ),
     // The one-step invitation acceptance, by the same amendment: a better-auth

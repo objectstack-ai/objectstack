@@ -68,6 +68,7 @@ import {
   sendApiActionThroughDoor,
 } from '../utils/apiActionDoor.js';
 import { createConsoleServerActionHandler } from '../utils/consoleServerAction.js';
+import { browserPrintFallback, printDoorBody, PRINT_FALLBACK_TOAST_MS } from '../utils/printBrowserFallback.js';
 import { withNewTabUrlFastPath } from '../utils/newTabUrlFastPath.js';
 import { modalTargetRefusalMessage } from '../utils/modalTargetDiagnostics.js';
 import { actionContextOrg } from '../utils/actionContextOrg.js';
@@ -546,7 +547,18 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
         // error toast. Returning
         // success:false WITHOUT an `error` suppresses the runner's error toast
         // (ActionRunner.handlePostExecution); the dialog owns the messaging.
-        const refused = (res: { status: number }, body: unknown): ActionResult => {
+        const refused = (res: { status: number }, body: unknown, sentBody: Record<string, unknown>): ActionResult => {
+          // objectstack#42539 — the print door on a deployment that cannot
+          // print to a file opens the record's print page for the browser's
+          // own print (utils/printBrowserFallback).
+          const printFallback = browserPrintFallback({
+            target: targetStr, res, json: body, body: sentBody,
+            reportsRefusal: context?.reportsRefusal === true,
+            message: t('actions.printInBrowser'),
+            navigate: (path) => navigate(path),
+            notify: (message) => toast.info(message, { duration: PRINT_FALLBACK_TOAST_MS }),
+          });
+          if (printFallback) return printFallback;
           const entitlementSpec = entitlementDialogFromError(body, t);
           if (entitlementSpec) {
             openEntitlementDialog(entitlementSpec);
@@ -588,7 +600,7 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
               params: resolvedParams,
             });
             if (!door.answered) return door.result;
-            if (!door.res.ok) return refused(door.res, door.json);
+            if (!door.res.ok) return refused(door.res, door.json, printDoorBody(action, resolvedParams, rowRecord?.id));
             const answer = readApiActionDoorSuccess(door, `Action "${action.name}"`);
             if (!answer.ok) return { success: false, error: answer.error };
             if (action.refreshAfter !== false) refresh();
@@ -659,9 +671,9 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
         }
         const res = await authFetch(url, init);
         if (!res.ok) {
-          let body: any = null;
-          try { body = await res.json(); } catch { /* response body not JSON */ }
-          return refused(res, body);
+          let answerBody: any = null;
+          try { answerBody = await res.json(); } catch { /* response body not JSON */ }
+          return refused(res, answerBody, body);
         }
         // objectstack#38894 — a target that answers a file as an attachment
         // (a print route's PDF) is saved as a download, the way the action

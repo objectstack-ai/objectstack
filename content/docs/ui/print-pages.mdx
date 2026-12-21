@@ -184,10 +184,9 @@ shared host, reaches the same route through the runtime dispatcher: it forwards
 `POST /api/v1/print/records` to the `print` service's `handlePrintDoor` member,
 which runs the same handler and gives the same answers. A kernel that does not
 compose `PrintServicePlugin` answers `NOT_IMPLEMENTED` / 501 naming
-`@objectstack/service-print`. The console shows that refusal as one line in
-the user's language saying the action needs a service this environment does
-not have, never the package name. A `SERVICE_UNAVAILABLE` / 503 keeps the
-route's own sentence, since it can clear on a retry.
+`@objectstack/service-print`. How the console reads that answer, and the
+other two that mean the same thing, is in
+[When nothing can print to a file](#when-nothing-can-print-to-a-file).
 
 A declared `type: 'api'` action whose `target` is this route delivers the
 PDF. The clicked record's id goes in under `recordIdParam`, and `app`, `object`
@@ -210,6 +209,35 @@ export const GenerateInvoicePdf = defineAction({
   locations: ['record'],
 });
 ```
+
+### When nothing can print to a file
+
+A print button never shows `Not found` on a deployment that cannot print to a
+file. When the request to `POST /api/v1/print/records` is answered by one of
+these three, the console opens the record's print page,
+`/apps/APP/OBJECT/record/ID/page/PAGE`, built from the action's own body
+(`recordId`, `app`, `object`, `page`), and shows one line in the user's
+language: printing to a file isn't set up here, so print the page from the
+browser. The page's **Print** button then gives the browser's preview, as in
+[Print in the browser](#print-in-the-browser). The console never opens the
+print dialog by itself, so the user sees the document first.
+
+| Answer | Deployment |
+|:---|:---|
+| `ENDPOINT_NOT_FOUND` / 404 | No print service on a single-kernel server: the route is not mounted |
+| `NOT_IMPLEMENTED` / 501 | No print service on a kernel behind a shared host (the dispatcher's bridge) |
+| `SERVICE_UNAVAILABLE` / 503 | The service is composed, but no engine is configured or the engine does not answer |
+
+The console knows the button by its `target`, the route above, not by the
+action's name, so no app changes for it. Every other refusal reads as it
+always has: an impersonation session, a record the caller cannot read, a page
+that is not a print page, a render timeout. With an engine configured nothing
+changes: the PDF downloads. Because the engine check runs before the record
+is read, a caller who cannot read the record may still be taken to the print
+page; the page reads the record as that caller and shows nothing of it.
+
+Run over several selected rows at once, a print button opens no page: each
+row is refused with the same line, so the run's result lists it.
 
 The REST action door relays the route's answer byte for byte, `Content-Type`
 and `Content-Disposition` included, and the console saves it as a download

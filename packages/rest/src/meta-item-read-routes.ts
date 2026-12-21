@@ -1033,13 +1033,20 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                         // judged on the object it extends. What was withheld
                         // is folded into the validator below, so callers
                         // served different bodies are handed different
-                        // validators; nothing withheld folds nothing.
+                        // validators; nothing withheld folds nothing. An
+                        // extension of an object this caller is not served
+                        // is answered {@link sendMetaItemAbsent}, before any
+                        // validator is judged, as that object's read answers.
                         let extensionFingerprint = '';
                         if (canonicalMetaUrlType(metaType) === 'object_extension') {
                             const projected = await metaReadGate.projectMetaObjectExtensionItem(
                                 recordedAnswerSources({ arms: 'all', app: 'gate' }),
                                 cachedDocument,
                             );
+                            if (projected.kind === 'withhold') {
+                                sendMetaItemAbsent(res);
+                                return;
+                            }
                             if (projected.kind === 'fault') {
                                 sendFieldVisibilityFault(res, projected.object);
                                 return;

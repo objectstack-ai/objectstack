@@ -1369,12 +1369,18 @@ export function registerMetaItemPublishedRoute(this: MetaItemPublishedRouteHost,
                         // [ADR-0106 D1 · #42472] An `object_extension` is
                         // served without the names this caller cannot read,
                         // judged on the object each belongs to, as the plain
-                        // read serves it.
+                        // read serves it; one extending an object this caller
+                        // is not served is this door's answer for a name with
+                        // nothing published behind it.
                         if (canonicalMetaUrlType(publishedMetaType) === 'object_extension') {
                             const projected = await projectMetaObjectExtensionItem({
                                 ...this.metaListSource(gateProtocol, environmentId),
                                 resolveObjectMasker: () => this.resolveObjectMasker(environmentId, req, 'object'),
                             }, served);
+                            if (projected.kind === 'withhold') {
+                                res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Not found' } });
+                                return;
+                            }
                             if (projected.kind === 'fault') {
                                 sendFieldVisibilityFault(res, projected.object);
                                 return;
