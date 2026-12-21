@@ -762,7 +762,6 @@ export function makeAiAgentRunErrorSchema<const TCodes extends readonly [string,
 
 export type AiAgentRunVersion = z.input<typeof AiAgentRunVersionSchema>;
 export type AiAgentRunQuery = z.input<typeof AiAgentRunQuerySchema>;
-export type AiAgentRunQueryParsed = z.infer<typeof AiAgentRunQuerySchema>;
 export type AiAgentRunRequest = z.input<typeof AiAgentRunRequestSchema>;
 export type AiAgentRunStatus = z.input<typeof AiAgentRunStatusSchema>;
 export type AiAgentRunTrigger = z.input<typeof AiAgentRunTriggerSchema>;
