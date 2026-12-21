@@ -102,10 +102,14 @@ describe('SearchResultsPage lists only the navigation entries the sidebar shows'
     recordSearch.objectNames = [];
   });
 
-  it('a leaf whose visible is false, and the children of a group whose visible is false, are not listed', () => {
+  it('a leaf whose visible is false is not listed', () => {
+    render(<SearchResultsPage />);
+    expect(titles()).not.toContain('Payroll');
+  });
+
+  it('the children of a group whose visible is false are not listed', () => {
     render(<SearchResultsPage />);
     const listed = titles();
-    expect(listed).not.toContain('Payroll');
     expect(listed).not.toContain('Audit entries');
     expect(listed).not.toContain('Ops board');
   });
