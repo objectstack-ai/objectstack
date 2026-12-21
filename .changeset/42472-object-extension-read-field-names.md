@@ -6,7 +6,7 @@
 
 fix(rest, runtime): a caller who cannot read a field does not receive its name from an object_extension read
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 A caller who cannot read a field does not receive its name from an `object_extension` read, as with the object document (ADR-0106 D1). Each name an extension item carries is judged against the caller's readable fields on the object it belongs to: the extended object for the fields the extension adds or patches, its rules, field groups and field placements; the list's child object for the `columns` of a list placement or a `relatedLists` entry. Where the caller's readable fields on that object cannot be determined, the names are withheld.
