@@ -9,6 +9,9 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+// The SSO discovery egress the manager reaches is loaded at collection, not
+// inside the first case's clocked window (`check:test-source-alias`).
+import '@objectstack/core/egress';
 import { assertEngineDeleteDispatch, assertEngineFindOnePredicate, assertEngineUpdateDispatch } from '@objectstack/objectql';
 import { AuthManager, ORG_ACCESS_POLICY_TTL_MS } from './auth-manager';
 import {
