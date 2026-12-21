@@ -2476,6 +2476,20 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
                         errorResponse(err, res);
                     }
                 });
+                // [ADR-0168 R8, #41806] The package access census door
+                // (`domains/package-access-census.ts`): what disabling or
+                // uninstalling a package does to access, read by the Disable
+                // and Delete confirmations. Mounted beside the findings door.
+                server!.get(`${base}/security/package-access-census`, async (req: any, res: any) => {
+                    try {
+                        const result = await dispatcher.dispatch(
+                            'GET', '/security/package-access-census', undefined, req.query, { request: req },
+                        );
+                        sendResult(result, res);
+                    } catch (err: any) {
+                        errorResponse(err, res);
+                    }
+                });
             };
 
             const enableProjectScoping = config.scoping?.enableProjectScoping ?? false;
