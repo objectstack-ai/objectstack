@@ -35,6 +35,11 @@ vi.mock('../../views/metadata-admin/useMetadata.js', () => ({
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock('sonner', () => ({ toast }));
 
+// Pay the source's dynamic imports at collection, never inside a case's clocked window
+// (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 import { NewBlankAppDialog, type BlankAppCreated } from '../NewBlankAppDialog';
 
 function reply(status: number, body: unknown) {

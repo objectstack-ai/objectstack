@@ -71,6 +71,10 @@ import { toast } from 'sonner';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+// Pay the source's dynamic imports at collection, never inside a case's clocked window
+// (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import { PackageFormDialog } from './PackageFormDialog';
 import { CreatePackageDialog } from './PackagesPage';
 import { useMetadataClient } from './useMetadata';

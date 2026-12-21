@@ -4,6 +4,12 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { MetadataCtx, type MetadataContextValue } from '@object-ui/react';
+// Pay the source's dynamic imports at collection, never inside a case's clocked window
+// (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 import { RequireAiSurface } from '../ConsoleShell';
 import { AiUnavailable } from '../ai/AiUnavailable';
 import { useAiSurfaceEnabled } from '../../hooks/useAiSurface';

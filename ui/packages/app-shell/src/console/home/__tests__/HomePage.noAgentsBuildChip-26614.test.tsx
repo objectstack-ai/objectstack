@@ -185,6 +185,11 @@ vi.mock('../../deployment-notice/DeploymentNotice', () => ({ DeploymentNotice: (
 // The console's preview code loads `@objectstack/lint` lazily; paid at import,
 // not inside a test's clock.
 import '@objectstack/lint';
+// Pay the source's dynamic imports at collection, never inside a case's clocked window
+// (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 import { HomePage } from '../HomePage';
 import { SETUP_NEW_PACKAGE_PATH } from '../../../views/metadata-admin/packageSource';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';

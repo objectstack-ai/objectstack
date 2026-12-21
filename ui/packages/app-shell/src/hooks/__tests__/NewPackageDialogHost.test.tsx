@@ -55,6 +55,11 @@ vi.mock('../NewBlankAppDialog.js', () => ({
     ) : null,
 }));
 
+// Pay the source's dynamic imports at collection, never inside a case's clocked window
+// (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 import { NewPackageDialogHost } from '../NewPackageDialogHost';
 import { addAppEntryClick, useAddAppEntries } from '../useAddAppEntries';
 
