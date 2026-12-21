@@ -56,7 +56,7 @@ function makeRes() {
  * and `account` as its one object; the caller's posture on `account` is
  * `account`, and every other object is not applicable.
  */
-function readPublished(account: ObjectSchemaMaskPosture | 'mask-fault', type = 'object_extension') {
+function readPublished(account: ObjectSchemaMaskPosture | 'mask-fault', type = 'object_extension', name = 'account_ext', store?: object) {
     const protocol = {
         getMetaItems: async ({ type }: any) => (String(type).startsWith('object_extension')
             ? { type, items: [clone(EXTENSION)] }
@@ -79,12 +79,14 @@ function readPublished(account: ObjectSchemaMaskPosture | 'mask-fault', type = '
             }
             return account;
         };
+    // A code/package store, so a name with nothing published answers this door's 404.
+    if (store) (rest as any).resolveMetadataService = async () => store;
     rest.registerRoutes();
     return async () => {
         const res = makeRes();
         const route = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === PUBLISHED);
         if (!route) throw new Error(`GET ${PUBLISHED} route not registered`);
-        await route.handler({ method: 'GET', params: { type, name: 'account_ext' }, query: {}, headers: {} } as any, res);
+        await route.handler({ method: 'GET', params: { type, name }, query: {}, headers: {} } as any, res);
         return res;
     };
 }
@@ -130,5 +132,33 @@ describe('[#42472] REST /published serves an object_extension without the names 
         expect(res.statusCode).toBe(503);
         expect(JSON.stringify(res.body)).toContain('FIELD_VISIBILITY_UNRESOLVED');
         expect(JSON.stringify(res.body)).not.toMatch(/hidden_rating|tier/);
+    });
+});
+
+describe('[ADR-0106, ruling record 6787890900] REST /published: an object_extension follows its extended object', () => {
+    const hidden = (fields: ObjectSchemaMaskPosture = posture(['name', 'tier'], ['number'])): ObjectSchemaMaskPosture =>
+        ({ kind: 'hidden', fields } as ObjectSchemaMaskPosture);
+
+    for (const type of ['object_extension', 'object_extensions']) {
+        it(`${type}: an extension of a hidden object answers as this door answers the object itself`, async () => {
+            const store = { getPublished: async () => undefined };
+            const extension = await readPublished(hidden(), type, 'account_ext', store)();
+            const object = await readPublished(hidden(), 'object', 'account', store)();
+            expect(extension.statusCode).toBe(404);
+            expect(extension.statusCode).toBe(object.statusCode);
+            expect(extension.body).toEqual(object.body);
+        });
+    }
+
+    it('hidden with an undetermined field half is still not served (fail closed)', async () => {
+        const res = await readPublished(hidden({ kind: 'undetermined' }))();
+        expect(res.statusCode).toBe(404);
+        expect(JSON.stringify(res.body)).not.toMatch(/tier|account_ext/);
+    });
+
+    it('a served object: the extension is served, shaped by the field rule', async () => {
+        const res = await readPublished(posture(['name', 'tier'], ['number']))();
+        expect(res.statusCode).toBe(200);
+        expect(Object.keys(res.body.fields)).toEqual(['tier']);
     });
 });

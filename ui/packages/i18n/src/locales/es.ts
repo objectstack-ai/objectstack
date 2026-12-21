@@ -187,6 +187,7 @@ const es = {
     failed: 'La acción falló',
     parallelFailed: 'Una o más acciones paralelas fallaron',
     serviceUnavailable: 'Esta acción necesita un servicio que no está disponible en este entorno. Contacte con su administrador.',
+    printInBrowser: 'La impresión a un archivo no está configurada aquí, por eso se abrió esta página: imprímala desde su navegador.',
     selectExactlyOneRow: 'Esta acción se ejecuta sobre un solo registro: seleccione exactamente una fila.',
     selectRowFirst: 'Esta acción se ejecuta sobre un solo registro: seleccione primero una fila.',
     undo: 'Deshacer',
