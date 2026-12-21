@@ -625,10 +625,19 @@ async function judgeResolution(input: AccessImpactInput, shared: Shared, userId:
     // the baseline raised by their bypass: Modify All reads and writes every row (public), View All
     // reads every row but never writes one (at least read). A View All holder therefore still loses
     // or gains write when the baseline crosses public, and a Modify All holder never changes.
+    // A record baseline reaches only as far as the object's own verbs: without `allowEdit` (asked
+    // through the door's fold) a public baseline writes nothing, so the person meets it as read.
+    // The sets do not change here, so the object's edit is the same before and after.
     if (!external) {
       const modifyAll = held.some((s) => holdsSuperuserBypass(s, plan.object, 'modify'));
-      const meets = (e: 'private' | 'read' | 'public') =>
+      const entry = (folded.objects[plan.object] ?? folded.objects['*']) as EffectiveObjectPermission | undefined;
+      const edits = objectPermissionGrants(entry, 'allowEdit');
+      const raised = (e: 'private' | 'read' | 'public') =>
         modifyAll ? 'public' as const : bypass.length > 0 && e === 'private' ? 'read' as const : e;
+      const meets = (e: 'private' | 'read' | 'public') => {
+        const r = raised(e);
+        return !edits && r === 'public' ? 'read' as const : r;
+      };
       const met = { from: meets(from), to: meets(to) };
       if (met.from !== met.to) {
         (EFFECT_RANK[met.to] < EFFECT_RANK[met.from] ? lost : gained).records.push({ object: plan.object, ...met });

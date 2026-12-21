@@ -268,9 +268,14 @@ describe('computeAccessImpact: a sharing-model change takes something only when 
   const ORG = 'org_sharing';
   const definitions = {
     permissions: [
-      { name: 'sm_reader', objects: { sm_project: { allowRead: true } } },
-      { name: 'sm_view_all', objects: { sm_project: { allowRead: true, viewAllRecords: true } } },
+      // The baseline holders edit the object: a record baseline reaches write only through
+      // `allowEdit`, and these pins are about the baseline crossing public.
+      { name: 'sm_reader', objects: { sm_project: { allowRead: true, allowEdit: true } } },
+      { name: 'sm_view_all', objects: { sm_project: { allowRead: true, allowEdit: true, viewAllRecords: true } } },
       { name: 'sm_modify_all', objects: { sm_project: { allowRead: true, allowEdit: true, modifyAllRecords: true } } },
+      // No object edit: a public baseline gives these holders read at most.
+      { name: 'sm_read_only', objects: { sm_project: { allowRead: true } } },
+      { name: 'sm_view_all_read_only', objects: { sm_project: { allowRead: true, viewAllRecords: true } } },
     ],
     positions: [],
   };
@@ -350,6 +355,57 @@ describe('computeAccessImpact: a sharing-model change takes something only when 
     expect(person('u_view_all')).toMatchObject({ changed: true, gained: { records: [{ object: 'sm_project', from: 'read', to: 'public' }] }, lost: { records: [] } });
     expect(person('u_modify_all')).toMatchObject({ changed: false, gained: { records: [] } });
     expect(answer.total).toBe(2);
+  });
+
+  // #42604: a default visibility gives record reach only within the object's own verbs. A holder
+  // without `allowEdit` meets a public baseline as read, so a change crossing public moves no
+  // write for them, either way.
+  const readOnly = [
+    { id: 'u_read_only', direct: ['sm_read_only'] },
+    { id: 'u_view_all_read_only', direct: ['sm_view_all_read_only'] },
+    { id: 'u_editor', direct: ['sm_reader'] },
+  ];
+
+  it('a widening from private to public_read_write gives a holder without object edit read, not write', async () => {
+    const answer = await judge('private', 'public_read_write', readOnly);
+    const person = (id: string) => answer.people.find((p) => p.userId === id)!;
+    expect(person('u_read_only')).toMatchObject({ changed: true, gained: { records: [{ object: 'sm_project', from: 'private', to: 'read' }] } });
+    expect(person('u_view_all_read_only')).toMatchObject({ changed: false, gained: { records: [] }, lost: { records: [] } });
+    expect(person('u_editor')).toMatchObject({ changed: true, gained: { records: [{ object: 'sm_project', from: 'private', to: 'public' }] } });
+    expect(answer.total).toBe(2);
+  });
+
+  it('a widening from public_read to public_read_write leaves holders without object edit unchanged', async () => {
+    const answer = await judge('public_read', 'public_read_write', readOnly);
+    const person = (id: string) => answer.people.find((p) => p.userId === id)!;
+    expect(person('u_read_only')).toMatchObject({ changed: false, gained: { records: [] } });
+    expect(person('u_view_all_read_only')).toMatchObject({ changed: false, gained: { records: [] } });
+    expect(person('u_editor')).toMatchObject({ changed: true, gained: { records: [{ object: 'sm_project', from: 'read', to: 'public' }] } });
+    expect(answer.total).toBe(1);
+    expect(answer.counts).toEqual({ holders: 3, unchanged: 2, unchangedStillAllowed: 0, changedStillAllowed: 0 });
+  });
+
+  it('a write-only narrowing (public_read_write to public_read) takes nothing from holders without object edit', async () => {
+    const answer = await judge('public_read_write', 'public_read', readOnly);
+    const person = (id: string) => answer.people.find((p) => p.userId === id)!;
+    expect(person('u_read_only')).toMatchObject({ changed: false, lost: { records: [] }, remaining: [] });
+    expect(person('u_view_all_read_only')).toMatchObject({ changed: false, lost: { records: [] }, remaining: [] });
+    expect(person('u_editor')).toMatchObject({ changed: true, lost: { records: [{ object: 'sm_project', from: 'public', to: 'read' }] } });
+    expect(answer.total).toBe(1);
+    expect(answer.counts).toEqual({ holders: 3, unchanged: 2, unchangedStillAllowed: 0, changedStillAllowed: 0 });
+  });
+
+  it('a narrowing from public_read_write to private takes read from a holder without object edit, and View All keeps it', async () => {
+    const answer = await judge('public_read_write', 'private', readOnly);
+    const person = (id: string) => answer.people.find((p) => p.userId === id)!;
+    expect(person('u_read_only')).toMatchObject({ changed: true, lost: { records: [{ object: 'sm_project', from: 'read', to: 'private' }] } });
+    expect(person('u_view_all_read_only')).toMatchObject({
+      changed: false,
+      lost: { records: [] },
+      remaining: [{ permissionSet: 'sm_view_all_read_only', source: { kind: 'direct' }, objects: [{ object: 'sm_project', cells: ['viewAllRecords'] }] }],
+    });
+    expect(person('u_editor')).toMatchObject({ changed: true, lost: { records: [{ object: 'sm_project', from: 'public', to: 'private' }] } });
+    expect(answer.counts).toEqual({ holders: 3, unchanged: 1, unchangedStillAllowed: 1, changedStillAllowed: 0 });
   });
 
   it('a widening takes nothing: no remaining, no keeper count', async () => {
