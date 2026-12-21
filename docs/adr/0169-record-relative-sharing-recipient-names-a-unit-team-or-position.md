@@ -27,7 +27,7 @@
 
 ## Context
 
-All readings in this section are of `objectstack-ai/objectstack` at `e753691f` (2026-12-21); [Verification notes](#verification-notes) lists them with `file:line`.
+All readings in this section are of `objectstack-ai/objectstack` at `e753691f` (2026-12-21); [Verification notes](#verification-notes) lists them by file and symbol.
 
 ### 1. What the surface does today
 
@@ -296,22 +296,22 @@ Read-only readings of `objectstack-ai/objectstack` at `e753691f`. Nothing was ru
 
 | Reading | Where |
 |---|---|
-| Seven authorable recipient kinds | `packages/spec/src/security/sharing.zod.ts:138` |
-| The `field` check at parse is the field-name grammar and nothing else | `packages/spec/src/security/sharing.zod.ts:252` |
-| Whether the column holds users is judged at run time; a wrong column grants nobody and warns once | `packages/plugins/plugin-sharing/src/sharing-rule-service.ts:140`, `:2372` |
-| No lint rule judges a `field` recipient's column type | `git grep -ln "fieldHoldsUsers\|user-typed" -- packages` names five source files and two changelogs; the one under `packages/lint` (`validate-org-axis-red-lines.ts`) mentions it in a comment table and judges nothing |
-| The per-record switch and the whole-rule pass for `field` | `sharing-rule-service.ts:2337`, `:2425`, `:1705` |
-| Both membership passes decline a `field` rule | `sharing-rule-service.ts:1890`, `:1957` |
-| The unit-graph recompute, its two kinds and its two tables | `packages/plugins/plugin-sharing/src/bu-tree-recompute.ts:122`, `:128`; `field` listed as reading no tree at `:37` |
-| The membership recompute and its two sources | `packages/plugins/plugin-sharing/src/recipient-membership-recompute.ts:143` |
-| A rule grant is keyed by its rule: one row per (rule, record, user) | `packages/plugins/plugin-sharing/src/sharing-service.ts:2689`; `sharing-rule-service.ts:386` |
-| A unit anchor is resolved by id inside the rule's organization | `packages/plugins/plugin-sharing/src/business-unit-graph.ts:162` |
-| No runtime code declares `sys_position` | `packages/plugins/plugin-security/src/__tests__/legacy-catalog-objects.testkit.ts:4` |
-| The platform's own position column is text with the `position-ref` picker | `packages/plugins/plugin-security/src/objects/sys-user-position.object.ts:92` |
-| The owning-unit stamp is a lookup to `sys_business_unit` | `packages/spec/src/data/injected-system-column-provenance.ts:152` |
-| A single-valued authored reference column is indexed without a declaration | `packages/drivers/driver-sql/src/sql-driver-31882-reference-index-dialects.test.ts:4` |
-| Red line ② covers the two rule-wide unit kinds and lists `field` as walking no tree | `packages/lint/src/validate-org-axis-red-lines.ts:153` |
-| The re-grant queue and the per-write row cap | `packages/plugins/plugin-sharing/src/rule-hooks.ts:122`; `packages/plugins/plugin-sharing/src/bulk-recompute.ts:82` |
+| Seven authorable recipient kinds | `packages/spec/src/security/sharing.zod.ts#ShareRecipientType` |
+| The `field` check at parse is the field-name grammar and nothing else | the `superRefine` on `sharedWith` in `packages/spec/src/security/sharing.zod.ts` |
+| Whether the column holds users is judged at run time; a wrong column grants nobody and warns once | `packages/plugins/plugin-sharing/src/sharing-rule-service.ts#fieldHoldsUsers`, `#fieldRecipientColumnIsUsable` |
+| No lint rule judges a `field` recipient's column type | `git grep -ln "fieldHoldsUsers\|user-typed" -- packages` names five source files and two changelogs; the one under `packages/lint` (`packages/lint/src/validate-org-axis-red-lines.ts`) mentions it in a comment table and judges nothing |
+| The per-record switch and the whole-rule pass for `field` | `packages/plugins/plugin-sharing/src/sharing-rule-service.ts#expandRecipientForRecord`, `#desiredGrantsForRule`, `#evaluateAllForRecord` |
+| Both membership passes decline a `field` rule | `packages/plugins/plugin-sharing/src/sharing-rule-service.ts#revokeRuleGrantsForRetiredRecipients`, `#reconcileRuleForUser` |
+| The unit-graph recompute, its two kinds and its two tables; `field` listed in its header table as reading no tree | `packages/plugins/plugin-sharing/src/bu-tree-recompute.ts#BU_TREE_RECIPIENT_TYPES`, `#BU_GRAPH_OBJECTS` |
+| The membership recompute and its two sources | `packages/plugins/plugin-sharing/src/recipient-membership-recompute.ts#RECIPIENT_MEMBERSHIP_SOURCES` |
+| A rule grant is keyed by its rule: one row per (rule, record, user) | `packages/plugins/plugin-sharing/src/sharing-service.ts#grant`; `packages/plugins/plugin-sharing/src/sharing-rule-service.ts#ruleGrantScope` |
+| A unit anchor is resolved by id inside the rule's organization | `packages/plugins/plugin-sharing/src/business-unit-graph.ts#seedIsUsable` |
+| No runtime code declares `sys_position` | the header of `packages/plugins/plugin-security/src/__tests__/legacy-catalog-objects.testkit.ts` |
+| The platform's own position column is text with the `position-ref` picker | `packages/plugins/plugin-security/src/objects/sys-user-position.object.ts#SysUserPosition`, field `position` |
+| The owning-unit stamp is a lookup to `sys_business_unit` | `packages/spec/src/data/injected-system-column-provenance.ts#OWNING_BUSINESS_UNIT_FIELD_DEF` |
+| A single-valued authored reference column is indexed without a declaration | the header of `packages/drivers/driver-sql/src/sql-driver-31882-reference-index-dialects.test.ts` |
+| Red line ② covers the two rule-wide unit kinds and lists `field` as walking no tree | `packages/lint/src/validate-org-axis-red-lines.ts#BU_TREE_RECIPIENT_TYPES` and the table above it |
+| The re-grant queue and the per-write row cap | `packages/plugins/plugin-sharing/src/rule-hooks.ts#ruleRegrantQueue`; `packages/plugins/plugin-sharing/src/bulk-recompute.ts#RULE_RECOMPUTE_ROW_CAP` |
 
 Prior rulings read: `node scripts/pm/check-prior-rulings.mjs --card 38414` with the terms `sharing rule, recipient, business unit, unit_and_subordinates, materialis, membership` at `e753691f`: 47 ADR decision candidates, of which ADR-0142 D2 and D7, ADR-0058 D3 and ADR-0057 D5 to D8 bear on this surface and are cited above; one ruling recognised on the card's thread by shape (`7303145570`), and `7879749085` read by hand.
 
