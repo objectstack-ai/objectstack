@@ -506,14 +506,14 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
       + 'off. A value wider than the app\'s without `confirmWidening: true` is 400 `VALIDATION_FAILED` on `confirmWidening`, nothing '
       + 'saved; a platform object, a `controlled_by_parent` detail (the sentence names its master) or an object with no owner field '
       + 'is 400 `VALIDATION_ERROR` with `reason`. After the write the object\'s sharing rules are reconciled (`reconciledRules`). '
-      + '`{ acknowledge: true, changeNote? }` (#41804, 「保持」) writes the stored value again with the app\'s current version as its '
+      + '`{ acknowledge: true, changeNote? }` (「保持」) writes the stored value again with the app\'s current version as its '
       + '`basedOn` and no confirmation; nothing stored, or beside `sharingModel` / `confirmWidening`, is 400 `VALIDATION_FAILED`. '
       + 'Same authority and caller as the GET rows above' },
   // [ADR-0168 D3.3] The permission-set adjustment door, beside the clone door.
   { route: 'PUT /security/permission-sets/:name/adjustment', domain: '/security', disposition: 'server-only',
     note: 'ADR-0168 D3.3 — an installed app\'s permission set as the administrator edited it. Body `{ permissionSet: { objects?, '
       + 'fields?, systemPermissions?, tabPermissions? }, confirmWidening?, note?, acknowledge? }` (`PermissionSetAdjustmentRequestSchema`; '
-      + '`acknowledge: true` with the set as in force re-stamps the row\'s `basedOn` and changes no cell, #41804), the '
+      + '`acknowledge: true` with the set as in force re-stamps the row\'s `basedOn` and changes no cell), the '
       + 'content WHOLE; `?package=` names the set\'s package (the exact qualifier) and `?dryRun=true` writes nothing; the query set is '
       + 'closed. The server reads the app\'s own set (`getArtifactItem`), stores only the cells that differ as the set\'s '
       + '`permission_extension` row in the app\'s paired `.custom` package (saved as a draft and published with `note` and the caller, '
