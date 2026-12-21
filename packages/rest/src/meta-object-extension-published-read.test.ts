@@ -56,7 +56,7 @@ function makeRes() {
  * and `account` as its one object; the caller's posture on `account` is
  * `account`, and every other object is not applicable.
  */
-function readPublished(account: ObjectSchemaMaskPosture | 'mask-fault') {
+function readPublished(account: ObjectSchemaMaskPosture | 'mask-fault', type = 'object_extension') {
     const protocol = {
         getMetaItems: async ({ type }: any) => (String(type).startsWith('object_extension')
             ? { type, items: [clone(EXTENSION)] }
@@ -84,7 +84,7 @@ function readPublished(account: ObjectSchemaMaskPosture | 'mask-fault') {
         const res = makeRes();
         const route = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === PUBLISHED);
         if (!route) throw new Error(`GET ${PUBLISHED} route not registered`);
-        await route.handler({ method: 'GET', params: { type: 'object_extension', name: 'account_ext' }, query: {}, headers: {} } as any, res);
+        await route.handler({ method: 'GET', params: { type, name: 'account_ext' }, query: {}, headers: {} } as any, res);
         return res;
     };
 }
@@ -97,6 +97,13 @@ describe('[#42472] REST /published serves an object_extension without the names 
         expect(Object.keys(res.body.fields)).toEqual(['tier']);
         expect(res.body.place).toEqual([{ list: 'invoice', columns: ['number'] }]);
         expect(res.body.extend).toBe('account');
+    });
+
+    it('the plural spelling `object_extensions`, which the protocol resolves to the type, is projected the same way', async () => {
+        const res = await readPublished(posture(['name', 'tier'], ['number']), 'object_extensions')();
+        expect(res.statusCode).toBe(200);
+        expect(JSON.stringify(res.body)).not.toMatch(DENIED);
+        expect(Object.keys(res.body.fields)).toEqual(['tier']);
     });
 
     it('a caller who reads every name is served the item unchanged', async () => {

@@ -77,10 +77,10 @@ function boot(account: ObjectSchemaMaskPosture | 'fault') {
     return { route, protocol };
 }
 
-async function read(account: ObjectSchemaMaskPosture | 'fault', headers: Record<string, string> = {}) {
+async function read(account: ObjectSchemaMaskPosture | 'fault', headers: Record<string, string> = {}, type = 'object_extension') {
     const { route, protocol } = boot(account);
     const res = mockRes();
-    await route.handler({ params: { type: 'object_extension', name: 'account_ext' }, query: {}, headers }, res);
+    await route.handler({ params: { type, name: 'account_ext' }, query: {}, headers }, res);
     expect(protocol.getMetaItemCached).toHaveBeenCalled();
     return { status: res.statusCode, body: res.json.mock.calls.at(-1)?.[0], etag: res.headers.ETag };
 }
@@ -88,6 +88,13 @@ async function read(account: ObjectSchemaMaskPosture | 'fault', headers: Record<
 describe('[#42472] the cached object_extension read withholds the names a caller cannot read', () => {
     it('a denied name is gone from the served item', async () => {
         const { status, body } = await read(posture(['name', 'tier']));
+        expect(status).toBe(200);
+        expect(JSON.stringify(body.item)).not.toMatch(/secret_score|hidden_rating/);
+        expect(Object.keys(body.item.fields)).toEqual(['tier']);
+    });
+
+    it('the plural spelling `object_extensions`, which the protocol resolves to the type, is projected the same way', async () => {
+        const { status, body } = await read(posture(['name', 'tier']), {}, 'object_extensions');
         expect(status).toBe(200);
         expect(JSON.stringify(body.item)).not.toMatch(/secret_score|hidden_rating/);
         expect(Object.keys(body.item.fields)).toEqual(['tier']);

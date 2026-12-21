@@ -1370,7 +1370,7 @@ export function registerMetaItemPublishedRoute(this: MetaItemPublishedRouteHost,
                         // served without the names this caller cannot read,
                         // judged on the object each belongs to, as the plain
                         // read serves it.
-                        if (publishedMetaType === 'object_extension') {
+                        if (canonicalMetaUrlType(publishedMetaType) === 'object_extension') {
                             const projected = await projectMetaObjectExtensionItem({
                                 ...this.metaListSource(gateProtocol, environmentId),
                                 resolveObjectMasker: () => this.resolveObjectMasker(environmentId, req, 'object'),

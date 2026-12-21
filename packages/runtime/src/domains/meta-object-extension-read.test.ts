@@ -83,6 +83,19 @@ describe('[#42472] the dispatcher serves an object_extension without the names a
         expect(res.data.extend).toBe('account');
     });
 
+    it('the plural spelling `object_extensions`, which the protocol resolves to the type, is projected on every door', async () => {
+        const read = dispatcherFor(RESTRICTED);
+        const item = await read('/meta/object_extensions/account_ext');
+        expect(item.status).toBe(200);
+        expect(JSON.stringify(item.data.item)).not.toMatch(DENIED);
+        const list = await read('/meta/object_extensions');
+        expect(JSON.stringify(list.data)).toContain('account_ext');
+        expect(JSON.stringify(list.data)).not.toMatch(DENIED);
+        const published = await read('/meta/object_extensions/account_ext/published');
+        expect(published.data.extend).toBe('account');
+        expect(JSON.stringify(published.data)).not.toMatch(DENIED);
+    });
+
     it('a caller reading every name is served the item unchanged, on every door', async () => {
         const read = dispatcherFor(EVERYTHING);
         expect((await read('/meta/object_extension/account_ext')).data.item).toEqual(EXTENSION);

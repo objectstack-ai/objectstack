@@ -126,6 +126,7 @@ import {
     sendFieldVisibilityFault,
     thrownAnswerIsBareNotFound,
 } from './error-response.js';
+import { canonicalMetaUrlType } from '@objectstack/spec/shared';
 import type { MetaRouteScope, TransportScopedMetaRequest } from './meta-collection-routes.js';
 import * as metaReadGate from './meta-item-read-gate.js';
 import { metaMemberSelector, type MetaReadGatePolicy } from './meta-item-read-gate.js';
@@ -1034,7 +1035,7 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                         // served different bodies are handed different
                         // validators; nothing withheld folds nothing.
                         let extensionFingerprint = '';
-                        if (metaType === 'object_extension') {
+                        if (canonicalMetaUrlType(metaType) === 'object_extension') {
                             const projected = await metaReadGate.projectMetaObjectExtensionItem(
                                 recordedAnswerSources({ arms: 'all', app: 'gate' }),
                                 cachedDocument,

@@ -1732,7 +1732,7 @@ export async function handleMetadataRequest(deps: DomainHandlerDeps, path: strin
             }
             // [ADR-0106 D1 · #42472] An `object_extension` is served without the
             // names this caller cannot read, as the `/meta` item read serves it.
-            if (publishedType === 'object_extension') {
+            if (canonicalMetaUrlType(publishedType) === 'object_extension') {
                 const projected = await projectMetaObjectExtensionItem({
                     ...metaItemReadGateSources(deps, _context, protocol),
                     resolveObjectMasker: () => resolveObjectMasker(deps, _context, 'object'),

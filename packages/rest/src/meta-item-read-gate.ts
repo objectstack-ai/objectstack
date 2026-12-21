@@ -4814,7 +4814,12 @@ async function projectMetaActionList(
     return cacheControl ? { ok: true, items: served, cacheControl } : { ok: true, items: served };
 }
 
-/** [#42472] The `object_extension` metadata type: an item extending another package's object. */
+/**
+ * [#42472] The `object_extension` metadata type: an item extending another
+ * package's object. Every check folds the read's type by `canonicalMetaUrlType`
+ * first: `pluralToSingular` leaves `object_extensions` as written, while the
+ * protocol resolves it to this type and serves the item.
+ */
 const OBJECT_EXTENSION_META_TYPE = 'object_extension';
 
 /**
@@ -5530,7 +5535,7 @@ export function createMetaListAnswer(
 
         // 7b. [ADR-0106 D1 · #42472] `object_extension` — each item without the
         //     names this caller cannot read, judged on the object each belongs to.
-        if (metaType === OBJECT_EXTENSION_META_TYPE) {
+        if (canonicalMetaUrlType(metaType) === OBJECT_EXTENSION_META_TYPE) {
             const list = listItemsOf(visible);
             if (list && list.length > 0) {
                 const projected = await projectMetaObjectExtensionList(
@@ -5731,7 +5736,7 @@ export function createMetaItemAnswer(
         //     names this caller cannot read, judged on the object each belongs
         //     to. The validator below is over the served body, so it varies
         //     with what was withheld.
-        if (metaType === OBJECT_EXTENSION_META_TYPE) {
+        if (canonicalMetaUrlType(metaType) === OBJECT_EXTENSION_META_TYPE) {
             const projected = await projectMetaObjectExtensionItem(sources, visible);
             if (projected.kind === 'fault') return { kind: 'mask-fault', object: projected.object };
             visible = projected.document;
@@ -6117,7 +6122,7 @@ export function createMetaLayeredAnswer(
 
         // 3b. [ADR-0106 D1 · #42472] `object_extension` — every present layer
         //     without the names this caller cannot read.
-        if (metaType === OBJECT_EXTENSION_META_TYPE) {
+        if (canonicalMetaUrlType(metaType) === OBJECT_EXTENSION_META_TYPE) {
             const extensionSources = metaActionProjectionSources(sources, await sources.resolveObjectMasker());
             for (const layer of present) {
                 const document = served.get(layer);
