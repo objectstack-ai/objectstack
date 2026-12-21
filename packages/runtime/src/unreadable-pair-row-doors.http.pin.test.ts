@@ -20,8 +20,11 @@
  *    refusal (400, not 503) and the Setup adjustment door replaces the row;
  *    then save again, restore, and read the app's value back (no row).
  *
- * …and ACROSS A RESTART: the boot hydration serves an unreadable
- * `permission_extension` row closed, as it does the other two shapes, for
+ * …and WHEN THE BOOT HYDRATION READS THE STORE AGAIN on this kernel (the
+ * loader re-invoked after the row's registration is withdrawn; the boot from
+ * an empty registry is pinned in `@objectstack/metadata-protocol`,
+ * `protocol-diff-delete-load.unreadable-pair-row.test.ts`): it serves an
+ * unreadable `permission_extension` row closed, as it does the other two shapes, for
  * each body that cannot be read (it does not parse, it names no set, it is
  * not an object). The set grants nothing until the row is repaired, the boot
  * names the row once at `error`, and the Setup door then restores the app's
@@ -285,7 +288,7 @@ describe('[ADR-0168 D4.7] an unreadable permission_extension row over HTTP: Setu
   });
 });
 
-describe('[ADR-0168 D4.7] an unreadable permission_extension row across a restart: the boot serves it closed', () => {
+describe('[ADR-0168 D4.7] an unreadable permission_extension row when the boot hydration runs again: it is served closed', () => {
   const tightened = { permissionSet: { objects: { [OBJECT]: { ...DEAL, allowExport: false } } } };
   const appsOwn = { permissionSet: { objects: { [OBJECT]: DEAL } }, confirmWidening: true };
   /** Bodies that cannot be read, as the boot reads them. */
@@ -319,7 +322,7 @@ describe('[ADR-0168 D4.7] an unreadable permission_extension row across a restar
       await ql.update('sys_metadata', { id: row.id, metadata: body.bytes }, { where: { id: row.id }, context: { isSystem: true } });
       expect((await storedRow('permission_extension', SET)).metadata).toBe(body.bytes);
 
-      // A restart: the new process's registry holds no stored row until the boot hydration reads the store.
+      // As a new process starts: its registry holds no stored row until the boot hydration reads the store.
       ql.registry.unregisterItem('permission_extension', SET);
       expect(await registeredRows()).toEqual([]);
       const errors: string[] = [];
