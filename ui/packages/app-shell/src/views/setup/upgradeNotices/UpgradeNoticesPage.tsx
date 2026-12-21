@@ -27,6 +27,9 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Empty,
+  EmptyDescription,
+  EmptyTitle,
   Skeleton,
   cn,
 } from '@object-ui/components';
@@ -158,7 +161,10 @@ function UpgradeNotices(): React.ReactElement {
     body = (
       <div className="space-y-6">
         {groups.length === 0 ? (
-          <p className="text-sm text-muted-foreground" data-testid="upgrade-notices-empty">{c('empty')}</p>
+          <Empty data-testid="upgrade-notices-empty">
+            <EmptyTitle>{c('emptyTitle')}</EmptyTitle>
+            <EmptyDescription>{c('empty')}</EmptyDescription>
+          </Empty>
         ) : null}
         {groups.map((group) => {
           const attention = group.kind === 'attention';
