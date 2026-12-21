@@ -17,8 +17,15 @@ import { findPlacingGroup, groupAt, groupPath, withGroupAt, type GroupSite } fro
  *    list (`list` or the bare child) takes the label: a bare-string entry
  *    becomes `{ list, label }` in place, an object entry with no `label` gains
  *    it, and one with its own `label` keeps it (the readers already preferred
- *    it), so the FK's title is deleted. A parent with no `relatedLists` gets
- *    `[{ list, label }, '*']` (`'*'` keeps every other list). A declared list
+ *    it), so the FK's title is deleted. Where the bare child names a child that
+ *    holds several relationships to the parent, it is split in place into one
+ *    entry per relationship (`child.field`, field order) and only the FK's own
+ *    entry takes the title, since a label on the bare child would title them
+ *    all (#42373). A parent with no `relatedLists` gets
+ *    `[{ list, label }, '*']` (`'*'` keeps every other list), which moves the
+ *    titled list's tab FIRST: a label is carried only by an entry that names
+ *    the list, and a named list draws before `'*'`, so its automatic position
+ *    is not expressible; the notice says so (#42373). A declared list
  *    with `'*'` and no entry for the list gains the entry just before `'*'`.
  *    A declared list without `'*'` and no entry for it is left to the author
  *    in sources (a TODO: an entry would add a tab the page does not draw) and
@@ -74,6 +81,28 @@ function relationshipsTo(owner: Dict, parent: string): string[] {
   return Object.entries(owner.fields)
     .filter(([, def]) => isDict(def) && RELATIONSHIP_TYPES.has(def.type) && def.reference === parent)
     .map(([name]) => name);
+}
+
+/**
+ * The relationships `child` holds to `parent` across the stack, in field order:
+ * its object's fields, then each extension's. A FK declaring
+ * `relatedList: false` derives no list and is left out, unless it is `keep`
+ * (the FK whose title is being moved).
+ */
+function childListsTo(stack: Dict, child: string, parent: string, keep: string): string[] {
+  const names: string[] = [];
+  for (const collection of ['objects', 'objectExtensions'] as const) {
+    const owners = stack[collection];
+    if (!Array.isArray(owners)) continue;
+    for (const owner of owners) {
+      if (!isDict(owner) || (collection === 'objects' ? owner.name : owner.extend) !== child) continue;
+      for (const name of relationshipsTo(owner, parent)) {
+        const def = (owner.fields as Dict)[name] as Dict;
+        if ((def.relatedList !== false || name === keep) && !names.includes(name)) names.push(name);
+      }
+    }
+  }
+  return names;
 }
 
 /** The entry of `lists` that names `list` (`child` or `child.field`): its index, or -1. */
@@ -196,7 +225,8 @@ const fieldTitleKeysToParent: MetadataConversion = {
   summary:
     "relationship field 'relatedListTitle' and 'inlineTitle' moved to the parent: the related list's title is "
     + "the label of the parent's relatedLists entry { list, label } (written with '*' after it where the parent "
-    + "declares no relatedLists), and the placed table's heading is the label of the field group that places "
+    + "declares no relatedLists, which moves that list's tab first; a bare child entry over several relationships "
+    + "is split per relationship), and the placed table's heading is the label of the field group that places "
     + 'the child where that group holds only the table (a group that holds other fields keeps its label); '
     + "the bundle strings move to objects.<parent>._relatedLists.<list>.label and ._sections.<group>.label; "
     + 'a title no parent entry or group can carry is deleted, and a parent outside the stack is a TODO in sources',
@@ -273,7 +303,7 @@ const fieldTitleKeysToParent: MetadataConversion = {
             const value = def[key];
             if (key === 'relatedListTitle') {
               const parentObj = (next.objects as unknown[])[pIndex] as Dict;
-              const list = relationshipsTo(owner, parent).length > 1 ? `${child}.${name}` : child;
+              const list: string = relationshipsTo(owner, parent).length > 1 ? `${child}.${name}` : child;
               const lists = parentObj.relatedLists;
               if (lists !== undefined && !Array.isArray(lists)) {
                 deleted(key, `'${parent}'.relatedLists is not a list this pass can edit; write { list: '${list}', label } there`);
@@ -291,8 +321,27 @@ const fieldTitleKeysToParent: MetadataConversion = {
                   deleted(key, `the relatedLists entry for '${String(entry.list)}' of '${parent}' declares its own label, which stands`);
                   continue;
                 }
-                writtenList = isDict(entry) ? String(entry.list) : String(entry);
-                declared[at] = isDict(entry) ? { ...entry, label: value } : { list: entry, label: value };
+                const named: string = isDict(entry) ? String(entry.list) : String(entry);
+                if (named === child && list !== child) {
+                  // [#42373 item 1] The bare child names every relationship the
+                  // child holds to the parent, so a label on it titles them
+                  // all: split it, in place, into one entry per relationship
+                  // (field order, the order the bare entry drew them), and
+                  // title only this one. A relationship named by its own entry
+                  // elsewhere keeps that entry. A later title of a sibling FK
+                  // finds its own split entry.
+                  const own = (n: string) => declared.some((e) => e === n || (isDict(e) && e.list === n));
+                  const split: unknown[] = childListsTo(next, child, parent, name)
+                    .map((field) => `${child}.${field}`)
+                    .filter((n) => n === list || !own(n))
+                    .map((n) => (n === list
+                      ? (isDict(entry) ? { ...entry, list: n, label: value } : { list: n, label: value })
+                      : (isDict(entry) ? { ...entry, list: n } : n)));
+                  declared.splice(at, 1, ...split);
+                } else {
+                  writtenList = named;
+                  declared[at] = isDict(entry) ? { ...entry, label: value } : { list: entry, label: value };
+                }
                 written = declared;
               } else if (declared.includes(REMAINDER)) {
                 declared.splice(declared.indexOf(REMAINDER), 0, { list, label: value });
@@ -322,7 +371,10 @@ const fieldTitleKeysToParent: MetadataConversion = {
               outcomes.set(outcomeKey(child, name, key), { kind: 'list', parent, list: writtenList });
               emit({
                 from: `${path(key)}: ${JSON.stringify(value)}`,
-                to: `label of the relatedLists entry '${writtenList}' of '${parent}'${declared ? '' : ` (with '${REMAINDER}' after it)`}`,
+                to: `label of the relatedLists entry '${writtenList}' of '${parent}'${declared ? '' : ` (with '${REMAINDER}' after it: `
+                  + `'${parent}' declared no relatedLists, so this list's tab now stands first and every other list keeps `
+                  + `its automatic order after it; to keep another order, name the lists that should precede it before `
+                  + `'${writtenList}')`}`,
                 path: `objects[${pIndex}].relatedLists`,
               });
               continue;
