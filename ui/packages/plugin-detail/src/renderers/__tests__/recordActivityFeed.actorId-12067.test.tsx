@@ -27,6 +27,7 @@ import { render, screen, waitFor, cleanup } from '@testing-library/react';
 import { RecordContextProvider } from '@object-ui/react';
 import { activityRowToFeedItem } from '../recordActivityFeed';
 import { RecordActivityRenderer } from '../record-activity';
+import { AgentRunLinkContext, type AgentRunLinkRenderer } from '../../agentRunLink';
 
 const ADA = { id: 'u-ada', name: 'Ada Lovelace' };
 
@@ -188,7 +189,55 @@ describe('activityRowToFeedItem — an AI employee\'s write names the agent and 
         <RecordActivityRenderer schema={{} as any} />
       </RecordContextProvider>,
     );
-    expect(await screen.findByText('AI employee 工单摘要员 (as Dev Admin) · run run_try_7')).toBeTruthy();
-    expect(screen.getByText('AI employee 工单摘要员 (as 工单摘要服务账号) · run run_bg_8')).toBeTruthy();
+    // The actor and the run are two pieces of the line: the run never sits
+    // inside the truncated actor, so it stays readable at any width.
+    expect(await screen.findByText('AI employee 工单摘要员 (as Dev Admin)')).toBeTruthy();
+    expect(screen.getByText('AI employee 工单摘要员 (as 工单摘要服务账号)')).toBeTruthy();
+    const runs = Array.from(document.querySelectorAll('[data-stream-agent-run]')).map((el) => el.textContent);
+    expect(runs.sort()).toEqual(['· run run_bg_8', '· run run_try_7']);
+    for (const el of document.querySelectorAll('[data-stream-agent-run]')) {
+      expect(el.className).toContain('shrink-0');
+      expect(el.className).not.toContain('truncate');
+      expect(el.closest('[data-stream-actor]')).toBeNull();
+    }
+    // No host link: the run is text.
+    expect(document.querySelector('[data-stream-agent-run] a')).toBeNull();
+  });
+
+  it('the item carries the run as its own facts: agent name, run, the actor without the run, and the run part', () => {
+    expect(activityRowToFeedItem(TRY_RUN, '系统', undefined, undefined, ZH)?.agentRun).toEqual({
+      agentName: 'ticket_summarizer',
+      runId: 'run_try_7',
+      actorLead: 'AI 员工 工单摘要员（以 Dev Admin 身份）',
+      runText: '运行 run_try_7',
+    });
+    // CONTROL: no run (a chat write), an OAuth client, an app entry and a person's write carry none.
+    const chat = agentRow('Dev Admin', { performed_by: 'ticket_summarizer', conversation_id: 'conv_1' });
+    expect(activityRowToFeedItem(chat, 'System')?.agentRun).toBeUndefined();
+    expect(activityRowToFeedItem(agentRow('Dev Admin', { performed_by: 'oauth_client_1' }), 'System')?.agentRun).toBeUndefined();
+    expect(activityRowToFeedItem({ ...TRY_RUN, origin: 'com.acme/action:x' }, 'System')?.agentRun).toBeUndefined();
+    expect(activityRowToFeedItem(agentRow('Dev Admin', {}), 'System')?.agentRun).toBeUndefined();
+  });
+
+  it('a host that links the run wraps the run part, with the agent and run it names', async () => {
+    const dataSource = {
+      find: vi.fn(async () => ({ data: [{ ...TRY_RUN, id: 'a-1', timestamp: '2026-01-02T00:00:00.000Z' }] })),
+    } as any;
+    const seen: Array<{ agentName: string; runId: string }> = [];
+    const link: AgentRunLinkRenderer = (run, text) => {
+      seen.push({ agentName: run.agentName, runId: run.runId });
+      return <a href={`/runs/${run.agentName}/${run.runId}`}>{text}</a>;
+    };
+    render(
+      <AgentRunLinkContext.Provider value={link}>
+        <RecordContextProvider objectName="ticket" recordId="rec-1" data={{ id: 'rec-1', name: 'T 1' }} dataSource={dataSource}>
+          <RecordActivityRenderer schema={{} as any} />
+        </RecordContextProvider>
+      </AgentRunLinkContext.Provider>,
+    );
+    const anchor = await screen.findByRole('link', { name: 'run run_try_7' });
+    expect(anchor.getAttribute('href')).toBe('/runs/ticket_summarizer/run_try_7');
+    expect(anchor.closest('[data-stream-agent-run]')).not.toBeNull();
+    expect(seen[seen.length - 1]).toEqual({ agentName: 'ticket_summarizer', runId: 'run_try_7' });
   });
 });

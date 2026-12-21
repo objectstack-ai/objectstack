@@ -129,6 +129,13 @@ export const RECORD_FORM_LINK_PARAM = 'formLink';
 export const RECORD_DETAIL_TAB_PARAM = 'tab';
 
 /**
+ * The AI employee run an agent's Runs tab opens at (objectstack#41776):
+ * `?tab=runs&agentRun=<run id>`, the address a record's activity row links
+ * the run it names to. Read once by the agent's item page.
+ */
+export const AGENT_RUN_FOCUS_PARAM = 'agentRun';
+
+/**
  * The record page's enlarged related list, `object.field` — the child object
  * and its FK field (objectstack#27055): the list drawn as a full-width table
  * over the page body. Read by `RecordDetailView` in the column tiers.
@@ -276,6 +283,7 @@ export const RESERVED_URL_PARAMS: readonly string[] = [
   RECORD_FORM_OBJECT_PARAM,
   RECORD_FORM_LINK_PARAM,
   RECORD_DETAIL_TAB_PARAM,
+  AGENT_RUN_FOCUS_PARAM,
   RECORD_RELATED_ENLARGE_PARAM,
   RECORD_COMMENTS_PARAM,
   RECORD_COMMENT_PARAM,
