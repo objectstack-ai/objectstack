@@ -886,7 +886,7 @@ export class ProtocolDiffDeleteLoadFacet {
                     // (`key: null`): it is no holder's draft, a discard naming
                     // either holder never reaches it, so the discard naming
                     // no package removes it, as before.
-                    const removesUnboundDraft = targetState === 'draft' && draftAddress !== undefined && draftAddress.key === null;
+                    const removesUnboundDraft = targetState === 'draft' && draftAddress !== undefined && draftAddress.kind === 'draft' && draftAddress.key === null;
                     const ownItems = removesUnboundDraft
                         ? undefined
                         : await ownItemHoldersRefusal(host, singularTypeForRepo, request.name, member);
