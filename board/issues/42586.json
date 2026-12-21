@@ -2,8 +2,8 @@
   "number": 42586,
   "kind": "issue",
   "title": "Access impact: a person who loses edit on an object is also listed as gaining edit on its fields",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,21 @@
   "labels": [
     "area:package",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-yushun"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-21T12:04:27Z",
-  "updated_at": "2026-12-21T13:45:25Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-21T16:02:45Z",
+  "closed_at": "2026-12-21T16:00:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42586",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 岗位保存前的「实际影响」名单里，同一个人会同时显示「将不能编辑项目」和「将能编辑字段「预算」…」；对象都不能编辑了，字段不可能变得能编辑。\n- 管理员读预览时会以为这次移除顺带放开了某些字段，判断错影响。\n- 要你做什么：无。\n\n## What happens\n\nFound while re-testing #41802 (PR #42289) and #41799 (PR #42178) on `main` at `5e53fe554e`, examples/app-showcase, as the dev admin.\n\nSetup: Ada Auditor and Mei Phone were added to the position `showcase_contributor`, so it has three holders. Then on the 贡献者 page, 移除 「示例贡献者」. Equivalently: `POST /api/v1/security/access-impact` with `{\"positionExtension\":{\"extend\":\"showcase_contributor\",\"removeSets\":[\"showcase_contributor\"]}}`.\n\nFor Ada the answer is:\n\n- `lost.objects`: `showcase_project` with `[\"allowEdit\",\"allowExport\"]`\n- `gained.fields`: `showcase_project.budget`, `showcase_project.budget_remaining` and `showcase_project.spent`, each with `[\"editable\"]`\n\nThe dialog says the same: 「Ada Auditor (demo) —— 将不能…编辑、导出项目…；将能编辑字段「预算」、「剩余预算」、「已花费」…」. Mei gets the same pair. After the change, the only set left that names `showcase_project` for Ada or Mei is `showcase_member_default`, which reads only. So neither of them can edit any project field.\n\nDev Admin keeps project edit through other sets, so the field gain shown for them may be real. The contradiction is only for a person whose object edit goes away.\n\n## Where\n\n`packages/core/src/security/access-impact.ts`, `compare()` (around line 405). Each field cell is compared before and after on its own (`fieldCell(before|after, key, cell)`), without the object's own `allowEdit` / `allowRead` after the change. A field cell the removed set had restricted reads as gained once that restriction is gone, even though the object bit gating it is gone too.\n\n## Acceptance\n\n- A field's `editable` counts as gained only when the person can edit the object after the change. A field's `readable` counts as gained only when they can read the object after the change.\n- The same holds for `lost`: no field loss is listed when the object cell above it is lost too, unless the panel's wording relies on it.\n- A test in `access-impact` covers the scenario above: object edit lost plus a field restriction lifted gives no gained field.\n- The Setup position dialog, the permission-set dialog and the default visibility dialog all read this answer, so none of them shows the pair."

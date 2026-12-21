@@ -2,7 +2,7 @@
   "number": 42577,
   "kind": "pull_request",
   "title": "fix(i18n): home.build.noCapability names the account's missing right, not the system",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -21,11 +21,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-21T11:04:12Z",
-  "updated_at": "2026-12-21T14:15:47Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 7,
+  "updated_at": "2026-12-21T15:51:24Z",
+  "closed_at": "2026-12-21T15:51:22Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T15:51:22Z",
+  "comments": 10,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/42577",
   "body": "Fixes #42557\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 没有构建权限的用户在首页点「新建空白应用」被拒时，提示从「本系统不提供构建应用功能」改为「你的账号还没有构建应用的权限，请联系管理员开通」，十一种语言同改。\n- 为什么做：旧文案让用户以为产品根本不能建应用，于是不会去找管理员要权限。\n- 出错会怎样：只是提示文字，最坏是某个语言的措辞不够地道；改回旧文案即可撤回。\n- 要你做什么：无。\n\n## What changes\n`home.build.noCapability` said, in every pack, that building apps \"isn't available in this system\". It now says the user's account doesn't have the right yet, names the Manage Metadata permission in each pack's existing term (the same term `manage_metadata` carries in that pack), and says to ask an administrator to grant it.\n\n- zh-Hans: 你的账号还没有构建应用的权限（需要「管理元数据」），请联系管理员开通。 Full-width punctuation; the old sentence had a half-width comma.\n- zh-Hant: regenerated with `pnpm --filter @object-ui/i18n gen:zh-hant`, not hand-edited (你的賬號還沒有構建應用的權限（需要「管理中繼資料」），請聯絡管理員開通。).\n- The other nine packs (ar, de, en, es, fr, ja, ko, pt-BR, ru) reworded the same way, keeping each pack's quotation marks and register.\n- Changeset: `@object-ui/i18n` patch.\n- Patch round (claim amendments 7911026880, and the test pin): the inline `defaultValue` of `home.build.noCapability` in `HomePage.tsx` and `WorkbenchStartWizard.tsx` now repeats the new en value byte for byte, which clears `check:i18n-keys` default-value drift. `NewBlankAppDialog.test.tsx`'s unmarked-403 case pinned the retired zh-Hans phrase and now pins the new value's opening (a bounded in-place fix; the claim records it).\n\nRead first, by risk:\n1. `ui/packages/i18n/src/locales/en.ts` line 4923: the en value is the drift anchor the other ten packs follow.\n2. `ui/packages/i18n/src/locales/zh-Hans.ts` line 4290: the sentence the card is about.\n3. `ui/packages/i18n/src/locales/zh-Hant.ts` line 4290: generator output.\n4. `ui/packages/app-shell/src/hooks/__tests__/NewBlankAppDialog.test.tsx` line 119: the updated pin.\n\n## Tests\n<details><summary>Patch round (head b6b155b1)</summary>\n\n- `origin/main` merged (clean). `node scripts/check-i18n-call-site-keys.mjs` (from `ui/`): exit 0, every literal inline defaultValue matches the value the pack serves.\n- `pnpm --dir ui exec vitest run --maxWorkers=2 scripts/`: 175 files passed, 2 skipped; 5256 tests passed.\n- `vitest run packages/i18n/`: 116 files, 2021 tests passed, 13 skipped. app-shell `type-check`: exit 0. `NewBlankAppDialog.test.tsx` plus `packages/app-shell/src/console/`: 351 files, 3432 tests passed.\n- `dispatch-gates --commands`: 43 derived, all run, exit 0. `overlap-check`: clean.\n</details>\n\n<details><summary>First round (head 3dd04662f)</summary>\n\n- `pnpm exec vitest run --maxWorkers=2 packages/i18n/` (from `ui/`): 116 files passed, 2021 tests passed, 13 skipped; covers all-locales key parity and the zh-Hant generated-catalogue pin.\n- `node scripts/check-i18n-en-drift.mjs`: exit 0, \"Every changed en value was followed by all 10 translation packs.\"\n- `dispatch-gates --commands`: 36 node/pnpm gate commands, all exit 0.\n- `pnpm --dir ui exec vitest run --maxWorkers=2 scripts/`: 2 files failed / 173 passed. Three failures are the default-value drift below. The fourth (`unit-registry-absence-collision`) fails to import modules because `@objectstack/client` is not built in this worktree: NOT MEASURED, environment.\n</details>\n\n## Screenshots\n\n- Desktop 1280, light theme, zh-CN, deviceScaleFactor 2, at head `b6b155b1` (dev report 7913878999). An organization administrator without Manage Metadata opens New blank app (新建空白应用), types a name and presses Create; the server refuses with 403 and the dialog shows the new sentence, which fits on two lines. Staging: the Console offers this door only where the session's permission answer is unknown (its fail-open path), so for this shot the browser's copy of the permission read was stripped of `systemPermissions`; the 403 and the refusal are the real server and UI.\n\n![New blank app refusal, zh-CN, 1280, light](https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42557-screenshots/issue-42557/new-blank-app-refusal-zh-CN-1280-light.png)\n\n## Acceptance notes\n- The first round's reds on `3dd04662` (Type Check UI, Test UI shards 5/16 and 9/16) were the two inline defaults and the test pin above; the patch round clears them.\n- `NewBlankAppDialog.tsx` reads the key with no inline default, so the refusal after a 403 picks up the new copy with no code change.\n\n## Verification\nTwo-minute check: in `ui/`, run `node scripts/check-i18n-en-drift.mjs`. Expected: \"Every changed en value was followed by all 10 translation packs.\"\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmRpjD1aRkbpKmp9mZW)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRpjD1aRkbpKmp9mZW -->"

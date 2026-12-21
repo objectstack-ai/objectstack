@@ -1,0 +1,37 @@
+{
+  "number": 42622,
+  "kind": "pull_request",
+  "title": "fix(core): access impact counts default-visibility write only under object edit",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T16:12:47Z",
+  "updated_at": "2026-12-21T17:16:17Z",
+  "closed_at": "2026-12-21T17:16:16Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T17:16:15Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42622",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #42604\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在设置里把某个对象的默认可见范围改成「全部可看可改」之前看到的影响名单里，不再把没有该对象编辑权的成员列为「将能修改全部记录」；他们最多获得查看。\n- 属于访问调整专题：让预览如实说明这次改动放开了什么，与已合并的字段修复（#42602）同一原则。\n- 只改预览的计算，不改真正的权限判定；出错时预览会少报或多报写权限变化，可直接撤回本次改动。\n- 无。\n\n## What changes\n\n`packages/core/src/security/access-impact.ts`, the `sharing_model` branch of `judgeResolution`: each holder was judged against the record baseline alone (raised by View All / Modify All), never against the object's own edit grant. Widening to `public_read_write` therefore listed every reader as gaining write on every row, though a member without `allowEdit` can write none.\n\nThe baseline a person meets now reaches only as far as the object's own verbs: when `objectPermissionGrants(entry, 'allowEdit')` is false (the fold the enforcement door uses, so Modify All still counts as edit), a `public` baseline is met as `read`. The sets do not change in this branch, so the edit grant is the same before and after; a write gain or loss is reported only where the object grants edit.\n\n| from → to | reader without `allowEdit` | View All holder without `allowEdit` |\n|---|---|---|\n| `private` → `public_read_write` | gains `private → read` (was `→ public`) | unchanged (was gains `read → public`) |\n| `public_read` → `public_read_write` | unchanged (was gains write) | unchanged (was gains write) |\n| `public_read_write` → `public_read` | unchanged (was loses write) | unchanged (was loses write) |\n| `public_read_write` → `private` | loses `read → private` (was `public → private`) | unchanged, listed in `remaining` as keeping read through View All |\n\nHolders who edit the object, and Modify All holders, read exactly as before.\n\nPR #42474, which wrote the sharing-model pins, records no ruling for the opposite reading; its acceptance notes name this as a known gap (\"the branch judges baselines, not edit grants … noted, not filed\").\n\n## Tests\n\n- `access-impact.test.ts`, sharing-model `describe`: four new cases, one per row of the table above, with a read-only holder, a View All read-only holder and an editor control.\n- Fixture correction: the #42474 fixture (`sm_reader`, `sm_view_all`) named no `allowEdit` while its pins assert write crossing public; both sets now carry the object edit they presume. Every existing assertion is unchanged.\n- Ablation: with `access-impact.ts` restored from `origin/main`, the four new cases fail (4 failed, 16 passed); with the fix, 20 passed.\n\n<details><summary>Local runs (head 0f358423)</summary>\n\n- `pnpm turbo run build --filter='@objectstack/core^...' --concurrency=2`: exit 0.\n- `packages/core`: `vitest run src/security/access-impact.test.ts` 20 passed; `vitest run src/security` 87 files, 1719 passed; `pnpm typecheck` exit 0.\n- `eslint --no-inline-config` on the two files: exit 0.\n- The runtime HTTP pin (`access-impact-door.http.pin.test.ts`) previews only `private → public_read`, which crosses no public baseline; left to CI.\n\n</details>\n\n## Acceptance notes\n\n- File surface: `access-impact.ts`, `access-impact.test.ts` and one `@objectstack/core` patch changeset.\n\n## Verification\n\n`pnpm --filter @objectstack/core exec vitest run --maxWorkers=2 src/security/access-impact.test.ts` — expect 20 passed. In examples/app-showcase, preview widening `showcase_product` to read-and-write in Setup → Access overview: members without edit on it show 可看 at most, none 全部可看可改.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH7wbxgkeiDkV3m2p87\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH7wbxgkeiDkV3m2p87 -->"
+}

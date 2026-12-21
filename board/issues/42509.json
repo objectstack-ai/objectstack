@@ -2,8 +2,8 @@
   "number": 42509,
   "kind": "issue",
   "title": "Metadata doors fold a type name two ways; fixed-name gates should all read the one URL fold",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:ux",
     "domain:server",
     "finding",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-21T03:58:26Z",
-  "updated_at": "2026-12-21T12:36:34Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-21T16:01:32Z",
+  "closed_at": "2026-12-21T16:00:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42509",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPJwWXPcQnSZpfnsgx\n\n## Finding\nSeen while building PR #42498 (#42472, zone ost-L): the metadata doors turn a type spelling from the URL into a type name in two different ways, and for some types the two disagree on a plural spelling the protocol still serves. A census on main 15d3df14 found no gate affected today (every fixed-name gate on an affected type already folds the URL way), but the next fixed-name gate written against the other fold would repeat the bug #42498 fixed in its own PR.\n\n## Change\n- Make the REST and runtime metadata doors fold a type spelling once, with the same function the protocol uses to resolve a URL type, and have every fixed-name gate read that one result.\n\n## Done when\n- One fold function serves the REST server, the runtime dispatcher and the protocol; a test walks every served type spelling (singular and each accepted plural) through each door and pins that the same canonical type reaches the gates.\n\nSuggested: area:ux, priority:p2 (preventive; Steve 12-14 standing order: don't defer preventive fixes)."

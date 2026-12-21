@@ -13,18 +13,20 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-21T13:06:42Z",
-  "updated_at": "2026-12-21T13:17:37Z",
+  "updated_at": "2026-12-21T20:12:49Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42591",
   "body": "director#1 · hotlong · session_f4c42f815d5e47b39de5e9fb0d6d7864\n\nCategory: ③ maintainer-directed task · Source: maintainer (in session, 2026-12-21: 「复测任务你处理吧」; a defect found while taking #42273's readings)\nReader: the objectstack lane that holds `ui/packages/plugin-detail` (related tab window, `RELATED_TAB_WINDOW`) and `ui/packages/app-shell` record page (domain:ui), one PR.\nDedupe: `repo:objectstack-ai/objectstack related tab reads again` → #42435 (closed by #42452, merged 2026-12-20, in staging pin `e5aabf51`). This card is the case #42452 did not close.\nGrading: area:ux · Bug · priority:p2\n\n## 维护者速读\n#42435 修了「记录页相关列表被读两次」，但 staging 上整页加载后的第一次打开记录、以及记录页整页刷新，仍会多发一次相关列表读取（线索的「重复线索」标签页，top 50）；之后在应用内再打开就没有了。\n\n## Reading (2026-12-21, maintainer's network, huayan on staging build `a8a7ebe0`)\n- In-app open of a `crm_lead` record, the first one after the list page was loaded: the follow-up `/page` body asks `related: [crm_lead.duplicate_of_lead top 50, …]`, and a separate `GET /data/crm_lead?populate=organization_id,…&top=50` (the same tab, 60 B, `runtime` 75 ms) goes out at 203 ms, before the follow-up `/page` (sent at 545 ms).\n- Full reload of `/crm_lead/record/<id>`: the same separate `GET /data/crm_lead?populate=…` at 2108 ms beside the follow-up `/page` (2875 ms).\n- Three later in-app opens in the same tab: no separate read (only the two `/page` reads and the preference write).\n\n## Ask\nThe opening related tab joins the follow-up `/page` also on the first open after a page load and on a record-page full reload, or the PR says why that open cannot.\n\n## Acceptance\n- Lane-run, local readings in the PR body: on a full reload of a record page and on the first in-app open after a list full reload, no `GET /data/<child>?…` for the opening related tab is sent; the tab still shows its rows."

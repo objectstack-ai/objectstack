@@ -1,0 +1,37 @@
+{
+  "number": 42627,
+  "kind": "pull_request",
+  "title": "fix(setup): a delegated administrator adds and changes position members only inside their own departments",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T17:27:13Z",
+  "updated_at": "2026-12-21T18:16:10Z",
+  "closed_at": "2026-12-21T18:16:08Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T18:16:08Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42627",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #42593\n\nClause-②: no — UI only; no request, response or stored shape changes\nMetadata-protocol: none\n\n## 维护者速读\n- 委派管理员在岗位「成员」页添加成员时，不再出现「跟随本人」；所属部门必须从自己负责的部门里选（只有一个时已经选好），选好前「添加」按钮不可用。\n- 委派管理员管不了的成员行（没有部门，或部门在他负责的范围之外）不再显示「修改」「调到其他岗位…」「移除」。\n- 服务器拒绝时，用界面语言说明「超出了你能管理的范围」，用成员的显示名称，不再露出用户 id；服务器的原话放在括号里。\n- 整个组织的管理员看到的和以前一样。\n- 要你做什么：无。\n\n## What changes\n\nAll in `ui/packages/app-shell/src/views/setup/positions/members/`.\n\n- `membersModel.ts`: `delegatePlaceableUnits(report)` returns the delegate's placeable departments (`placeableBusinessUnitIds` of `my-delegable-scope`), or `null` for an administrator of the whole organization. `rowInDelegateScope(row, placeable)` says whether a row's anchor is one of them; a row with no anchor is not. `isAuthorityRefusal(err)` recognises `PERMISSION_DENIED`, `DELEGATION_SCOPE_VIOLATION`, `FORBIDDEN` or a 403.\n- `AddMembersDialog.tsx`: with `unitRequired`, the 跟随本人 choice is not offered, the department select is required (preselected when there is exactly one), 添加 stays disabled until one is picked, and the hint and footnote say why. With no placeable department the dialog says so. The choice now carries each picked person's label, so a failure line names them.\n- `MemberSettingsDialogs.tsx`: 修改 and 调到其他岗位… take the same `unitRequired` and drop 跟随本人.\n- `MembersTab.tsx`: a delegate's row offers 修改 / 再次添加 / 调到其他岗位… / 移除 only when `rowInDelegateScope`; the three dialogs get `unitRequired` for a delegate. Refusals read `write.outsideAuthority` (with the server's sentence in brackets when there is one) and name the person by display name.\n- `membersCopy.ts`: EN and ZH for the new hint, footnote, no-department notice and refusal sentence.\n- Changeset: `@object-ui/app-shell` patch.\n\nThe server rule (`delegated-admin-gate.ts`) is unchanged; the page now asks only for what it accepts. `PositionPage.tsx` is not touched.\n\n## Tests\n\n- `MembersTab.test.tsx`, new describe for #42593: one department is preselected and the create carries it (`business_unit_id: 'bu_east'`), no 跟随本人, delegate footnote; several departments keep 添加 disabled until one is picked; an organization administrator still sees 跟随本人 and the old footnote; a delegate on another department gets no buttons on rows anchored elsewhere or nowhere, and 添加成员 stays. Existing delegate tests moved to a row anchored in the delegate's department; five refusal expectations now read the localized sentence.\n- `membersModel.test.ts`: `delegatePlaceableUnits`, `rowInDelegateScope`, `isAuthorityRefusal`.\n- Members folder: 2 files, 77 passed.\n\n<details><summary>Local runs at the PR head</summary>\n\n- app-shell `tsc --noEmit` (`tsconfig.json` and `tsconfig.test.json`): no error in touched files.\n- `ui-style-ratchet`: every count at or under its baseline.\n- eslint on the folder: 0 errors, the same 8 existing warnings as main.\n- `check-handover --inflight` on the folder: clear.\n\n</details>\n\n## Screenshots\n\nFresh showcase (`objectstack dev --seed-admin`, packages built from this branch's main base), console from `ui/` on this branch proxied to it, zh-CN, light theme. Signed in as a delegated administrator 赵委派: position 现场运营委派管理员 anchored at Field Operations plus a Field Operations membership (the `qa-access-personas` recipe), and a scratch set carrying `setup.access` + `studio.access` so the Setup access pages open (`my-delegable-scope` still answers `isTenantAdmin: false`). The admin first put three people on 贡献者: 王现场 at Field Operations, 李总部 at HQ Finance, 陈未定 with no department.\n\n| State | Desktop 1440 | Phone 390 |\n|---|---|---|\n| Rows: buttons only on rows in the delegate's departments | `/mnt/project-files/objectstack-seat-os-yushun/card-42593/42593-01-rows-zh-CN-desktop1440.png` | `/mnt/project-files/objectstack-seat-os-yushun/card-42593/42593-01-rows-zh-CN-phone390.png` |\n| Add dialog: no 跟随本人, department required, 添加 disabled | `/mnt/project-files/objectstack-seat-os-yushun/card-42593/42593-02-add-dialog-zh-CN-desktop1440.png` | `/mnt/project-files/objectstack-seat-os-yushun/card-42593/42593-02-add-dialog-zh-CN-phone390.png` |\n| Person and West Coast picked, 添加 enabled | `/mnt/project-files/objectstack-seat-os-yushun/card-42593/42593-03-add-picked-zh-CN-desktop1440.png` | — |\n| After saving: the new row at West Coast, with its buttons | `/mnt/project-files/objectstack-seat-os-yushun/card-42593/42593-04-after-save-zh-CN-desktop1440.png` | — |\n\nQuality lines, judged on the pictures:\n- ① Pass: the dialog keeps its existing layout; the department row is one radio with its select, hint below.\n- ② Pass: row actions stay at the row's end; rows the delegate can't change simply end after 添加人.\n- ③ Pass: no new containers; the no-department notice is the existing `Alert`.\n- ④ Pass: hint and footnote use the dialog's existing muted text.\n- ⑤ Pass: table and cards keep their width; no blank column where buttons are absent.\n- ⑥ Pass: no new type sizes or colours; `ui-style-ratchet` green.\n\n## Acceptance notes\n\n- Acceptance 1 is met by the second branch: the delegate's dialog requires a subtree department before 添加 is enabled (and preselects it when there is only one). The save in screenshot 04 was accepted by the server.\n- Acceptance 2: buttons follow the row's anchor against `placeableBusinessUnitIds`, the same list the server gate checks; an unanchored row is an administrator's.\n- The localized refusal is pinned by tests but not shot: with the controls gone, the stock showcase leaves the delegate no action the server refuses.\n- The page banner 「你可以查看岗位和权限集，但不能修改」 is `PositionPage`'s (another seat's hot file) and is unchanged here.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH8B2Mw9qUZGZTWut1E\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH8B2Mw9qUZGZTWut1E -->\n"
+}

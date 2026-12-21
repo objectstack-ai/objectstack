@@ -1,0 +1,31 @@
+{
+  "number": 42636,
+  "kind": "issue",
+  "title": "Agent run failure reason for a final answer that does not fit the write-back fields (write_back_answer_invalid)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:spec",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-21T18:33:43Z",
+  "updated_at": "2026-12-21T19:14:47Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42636",
+  "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\nFiling gate: ② QA finding with a named location · Source: fleet (cloud seat, from cloud#5805 / PR cloud#6069) · Parent: objectstack-ai/cloud#5023\nDedupe: searched open issues for `write_back_answer_invalid`, `AiAgentRunFailureReason write-back answer`: none. `git grep \"write_back_answer\"` on main: no hits.\nIf-never-done: customer-visible — once cloud writes several fields, a run whose final answer does not fit them (wrong keys, wrong type, out of range, a value outside `allowedValues`) fails with no reason on its run record, so the Studio Runs tab shows a bare failure an admin cannot act on.\n\n## Reach\nreach: by code reading at origin/main.\n- `packages/spec/src/api/ai-agent-run.zod.ts:318` `AiAgentRunFailureReasonSchema` is a closed enum (`limit_exceeded` … `run_unrecorded`) with no word for an answer that does not fit the write-back target; the run record's `reason` (`:424`) takes only those words.\n- Cloud's multi-field run (PR cloud#6069) fails that case with code `WRITE_BACK_ANSWER_INVALID` and has no contract word to record.\n- `ui/packages/app-shell/src/views/metadata-admin/previews/AgentRunsPanel.tsx` renders the reason words; the studio en/zh strings carry one line per word.\n\n## What\nAdd `write_back_answer_invalid` to `AiAgentRunFailureReasonSchema`, with a describe line: the model's final answer did not fit the agent's `writeBack` target (keys, type, number bounds, select options or `allowedValues`), so nothing was written. Add its Runs tab label in studio en/zh (and any reason-word list the panel keeps). Generated outputs regenerate.\n\n## Done when\nThe enum carries the word; the run record and runs list parse it; the Runs tab shows its label in en and zh; tests pin it. Knock the cloud seat with the release or pin that carries it, so cloud#6069 can record the reason.\n\n## Out of scope\nThe hosted run itself (cloud#5805)."
+}

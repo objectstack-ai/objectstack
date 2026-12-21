@@ -2,8 +2,8 @@
   "number": 42587,
   "kind": "issue",
   "title": "Access upgrade notice: adjustment findings are announced as \"an upgrade changed…\" on a plain restart, and name cells by API name",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ux",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-21T12:04:31Z",
-  "updated_at": "2026-12-21T14:00:15Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-21T18:18:36Z",
+  "closed_at": "2026-12-21T18:17:37Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 10,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42587",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 管理员在设置里调整完应用权限、服务器重启一次，就会收到「升级改变了你的访问设置所覆盖的范围」「软件包升级重命名、移除了…」的通知，而实际上没有任何升级发生。\n- 通知里逐条写的是 `showcase_auditor`、`objects.showcase_inquiry.allowCreate`、`true`/`false`、`public_read_write` 这类内部名字，中文管理员看不懂是哪个权限集、哪一格。\n- 要你做什么：无。\n\n## What happens\n\nFound while testing #41803 (PR #42258) on `main` at `5e53fe554e`, examples/app-showcase, as the dev admin (zh-CN).\n\n1. Through the Setup doors, store four adjustments. On `showcase_auditor`: Inquiry create on (widening, confirmed) and Inquiry export off. On the position `showcase_manager`: add `showcase_auditor`. On `showcase_product`: default visibility `private`.\n2. Restart the runtime. No package is installed or upgraded.\n3. The inbox shows a warning notification, topic `security.access_upgrade`:\n   - title 「升级改变了你的访问设置所覆盖的范围」\n   - body 「软件包升级重命名、移除了你的访问设置所指向的共享规则、权限集、岗位或能力，或与其同名冲突。…」\n   - then one line per adjustment, for example: 「权限集「showcase_auditor」，objects.showcase_inquiry.allowCreate：应用的值是 false；你的设置 true 仍在生效，比应用的值更宽。」 and 「对象「showcase_product」，sharingModel：应用的值是 public_read_write；你的设置 private 仍在生效…」\n\nTwo problems:\n\n1. **Upgrade framing on a boot without an upgrade.** The four lines are correct, but the title and the opening sentence (`securityAccessUpgradeNoticeTitle`, `securityAccessUpgradeNoticeBody`) say an upgrade renamed, removed or collided with something. None of that happened: these are the admin's own adjustments, made minutes earlier, one of them with an explicit widening confirmation. With a different set of adjustments, the admin gets this again after each restart (there were three such notices in this run, one per change of the finding set).\n2. **API names instead of labels.** `{{name}}` is the permission set / position / object API name, `{{cell}}` is the raw path (`objects.showcase_inquiry.allowCreate`, `addSets.showcase_auditor`, `sharingModel`), and `{{value}}` / `{{appValue}}` are raw `true` / `false` / `public_read_write`. The rest of Setup words these with labels: 「示例审计员」, 「Inquiry × 创建」, 允许 / 不允许, 所有人都能看和改.\n\n## Where\n\n`packages/plugins/plugin-security/src/translations/upgrade-report-topics.ts`: `securityAccessUpgradeNoticeTitle`, `securityAccessUpgradeNoticeBody` and the `securityAccessUpgradeItemAdjustment*` keys, in all locales. `packages/plugins/plugin-security/src/access-upgrade-report.ts` (around line 1034) fills the item parameters.\n\n## Acceptance\n\n- When a boot report's findings are only adjustment findings and no upgrade happened (nothing in the activation ledger changed), the title and opening sentence describe adjustments that differ from the app, not an upgrade.\n- Adjustment lines name the set, position and object by label, the cell in Setup's wording (object label × operation, or field label), and values in Setup's words, in every locale.\n- The plan output (`os package install --dry-run`) may keep API names, since it is a developer surface. Only the administrator notification changes."

@@ -1,0 +1,31 @@
+{
+  "number": 42630,
+  "kind": "pull_request",
+  "title": "docs(skills): teach multi-field agent write-back in objectstack-ai",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T17:42:54Z",
+  "updated_at": "2026-12-21T18:32:21Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42630",
+  "body": "Fixes #42580\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：AI 写技能（objectstack-ai）现在会教「回写多个字段」：`writeBack.fields` 最多 5 个，单选可用 `allowedValues` 限定，以及发布时的拒绝规则。它同时提醒：在托管 AI 服务支持多字段之前，先只写一个 `field`。\n- 为什么做：#41535（PR #42576）已合并，技能还只教单字段写法。\n- 出错会怎样：只影响 AI 写 agent 时的指引文字，可以直接撤回。\n- 要你做什么：`skills/**` 属于受管控路径，需要你审核后合并。\n\n## What changes\n\n- **`skills/objectstack-ai/references/agents.md`**: the `writeBack` bullet now teaches both spellings: `object` with its `field`, or `fields` (1 to 5 `{ field, allowedValues? }`, one value each, never both). It lists the writable types: `text`, `textarea`, `markdown`, `number` with `min` and `max`, `boolean`, and a one-value `select` with its own `options`. `allowedValues` narrows a select. Publish, `os validate` and `os build` refuse any other target, an unknown object or field, and a field named twice, each with an `agent-write-back-*` reason (for `html`, add a `textarea`). A ☁️ note says to name one `field` until the deployment's AI service writes `fields`, because the hosted multi-field run ships separately (cloud#5805). The intro and the trigger \"only write-back fields\" line follow suit.\n- **Paid for in the same file** by deleting restatement: \"with its own message\" in the `access` / `permissions` bullet; the chat bullet's \"skills still extend those two\" (SKILL.md's \"Skills extend chat\" already says it); and the trigger bullet's \"With no trigger, only a person runs the agent\" (SKILL.md: \"by hand or by `trigger`\"). The page goes from 5267 to 5247 bytes, and its ratchet row is **lowered** 1317 to 1312, pinned at the measurement (`scripts/check-skills-token-ratchet.mjs`). No ceiling is raised.\n- **`skills/objectstack-ai/SKILL.md`**: the pointer now reads \"answer into `writeBack` fields\". Still 2230 of 2230 tokens.\n- **`skills/objectstack-ai/evals/skills-tools-knowledge.json`**: new case 22 asks for a multi-field `ticket_triage` agent. It must use `fields` and `allowedValues: ['normal', 'high']`, and it must not name a picklist-backed `region` select as it stands (`agent-write-back-select-no-inline-options`).\n- Changeset: `@objectstack/skills` patch.\n\n## Why\n\nPR #42576 (#41535) shipped `writeBack.fields` and its publish refusals; the skill still taught only one text field, so agents authored through it never learned the list form.\n\n## Verification\n\n- `node scripts/check-skills-token-ratchet.mjs`: exit 0 (agents.md 1312 of 1312, SKILL.md 2230 of 2230).\n- `check:skill-identifier-liveness`, `check:skill-links`, `check:skill-top-level-keys`, `check:skill-frame-sync`, `check:skill-frame-freshness`, `check:skill-compatibility`, `check:empty-changeset`: all exit 0.\n- The eval file parses through `packages/qa/scenarios` `parseEvalFile`, giving 22 cases and 0 refusals.\n- NOT MEASURED: live skill evals. The container has no Claude login, so that run is owed to the eval seat.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: n/a.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [ ] 8. Title, body and comments are in English. (the 维护者速读 block is the maintainer's summary)\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DihdMVwHtALMx3xYUU\n"
+}

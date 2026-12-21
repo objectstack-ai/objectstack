@@ -14,18 +14,20 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
-  "type": null,
+  "type": "Bug",
   "created_at": "2026-12-21T14:02:09Z",
-  "updated_at": "2026-12-21T14:02:09Z",
+  "updated_at": "2026-12-21T18:06:20Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42607",
   "body": "来源：objectstack-ai/cloud#6037（专题 objectstack-ai/cloud#5023 的企业版冒烟测试）。\n\n## 现象\n\n图表取数失败时，控制台把原始报错直接显示给用户。企业版「AI 治理报告」页上，用户看到的是一整段写给开发者的说明，里面有接口路径、源码文件名和筛选条件。标题「Failed to load chart data」是写死的英文，中文界面也一样。\n\n## 原因\n\n`ui/packages/plugin-charts/src/ObjectChart.tsx` 的 `runAggregate` 出错时 `setError(e.message)`，错误状态把它原样渲染。2026-12-21 的 main 仍是这样（只读了源码）。\n\n筛选格式不对这件事由 cloud#6037 在生成方修。取数层拒绝这种格式是已有裁定，不在本卡范围。\n\n## 要做\n\n1. 图表出错时显示本地化的简短说明，能区分「配置有误」和「暂时取不到数据」就区分。\n2. 原始报错留在浏览器控制台，方便开发者排查。\n\n## 完成标准\n\n- 中文界面下图表出错时，页面上没有英文，也没有接口路径、文件名或筛选内容。\n- 出错状态仍然明显，不能显示成「没有数据」。\n- 浏览器控制台仍有完整报错。\n- 有测试覆盖。\n"

@@ -2,8 +2,8 @@
   "number": 42595,
   "kind": "issue",
   "title": "Single-permission dialog offers about 150 objects, including signing keys and OAuth tokens, with duplicate labels",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
-  "type": null,
+  "type": "Bug",
   "created_at": "2026-12-21T13:39:20Z",
-  "updated_at": "2026-12-21T14:16:02Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-21T19:36:12Z",
+  "closed_at": "2026-12-21T19:35:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42595",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 在岗位上「只加单项权限」时，对象下拉列出约 150 个对象，连签名密钥、OAuth 令牌、审计签名密钥都在里面，还有重名（成员、任务、设置各两个）分不清。\n- 管理员容易选错对象，甚至把平台内部的敏感表开给岗位。\n- 要你做什么：无。\n\n## What happens\n\nFound in the access-management checklist run of 2026-12-21 on `main` at `5e53fe554e` (examples/app-showcase on an empty database, zh-CN, personas from the `qa-access-personas` recipe in `docs/qa/platform-checklist/areas/access-security.json`).\n\nOn an installed app's position (for example 贡献者), choose 添加权限集 → 或者只加单项权限. The object picker lists about 150 objects:\n- the app's objects;\n- platform system objects, among them 签名密钥 (JWKS), OAuth 访问令牌, OAuth 刷新令牌 and Audit Signing Key;\n- duplicate labels (成员 ×2, 任务 ×2, 设置 ×2) with nothing to tell them apart.\n\nAccess overview already folds platform objects away, and the permission-set page's 添加对象 offers no platform object (#41801).\n\n## Where\n\n`ui/packages/app-shell/src/views/setup/positions/AddPermissionSetDialog.tsx` (`AddSinglePermissionDialog`, `SinglePermissionFlow`).\n\n## Acceptance\n\n- The picker offers the same objects 添加对象 does on the permission-set page: no platform objects, and certainly no credential or key objects.\n- Any label shared by two offered objects is disambiguated (for example by app or API name).\n- A test pins both."

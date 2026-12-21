@@ -1,0 +1,37 @@
+{
+  "number": 42628,
+  "kind": "pull_request",
+  "title": "fix(security): explain access names the set whose row rule narrows the records",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T17:31:51Z",
+  "updated_at": "2026-12-21T19:06:09Z",
+  "closed_at": "2026-12-21T19:06:07Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T19:06:07Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42628",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #42596\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在「访问总览 → 查某个人能否访问」查一个成员能看哪些记录时，如果这个人的权限集用行级规则限制了能看的记录，回答会写出是哪个权限集的规则（例如「只有权限集「示例贡献者」的行级规则放行的记录」）。之前会误写成「按默认：所有人都能看和改」。\n- 为什么做：属于访问管理这一批功能，修正这个会误导管理员的回答。\n- 出错会怎样：只影响这句说明文字，不改任何人实际能看到或修改的记录。没有行级规则的回答和以前一样。可以直接撤回。\n- 要你做什么：无。\n\n## Screenshots\n\nFresh showcase (`objectstack dev --seed-admin`, own port and file database), console dev server from this branch proxied to it, zh-CN, light theme, signed in as the seeded admin. The member is minted by `node scripts/qa/qa-fixture.mjs contributor-member` (position 贡献者 → set `showcase_contributor`, which carries `task_own_rows`). Dialog: QA Contributor · 任务 · 查看, no record.\n\n- Desktop 1440, light: 「能查看哪些记录：只有权限集「示例贡献者」的行级规则放行的记录。」 The baseline set 示例成员（默认） is not named: it authors no row rule on 任务.\n- Phone 390, light: the same answer. The line wraps inside the dialog and nothing is clipped.\n\nFiles: `42596-explain-row-rule-zh-CN-desktop1440.png`, `42596-explain-row-rule-zh-CN-phone390.png`, kept with the card in the seat's shared files (named in the dev report). This is a copy change in an existing dialog with no layout change, so per `dev-ui-quality.md` the quality checklist is not applied.\n\n## What changes\n\n- **Engine** (`explain-engine.ts`, new sibling `explain-row-rule-sets.ts`): the `rls` layer's `contributors` was always `[]`. Its `narrows` verdict could not tell a set's row rule from the tenant wall, because the composed filter carries both. For `read` and `export`, the layer now lists as `permission_set` contributors the held sets that authored one of their own policies held in the collection the read door compiles Layer 1 from. The new optional dep `collectRowRules` is wired to `collectRLSPolicies` in `security-plugin-explain-access.ts`. Policies are matched by identity. A policy the collection supplies from elsewhere (an object's `defaultRowScope`) names no set. A View All bypass, a deny-all and every write question name none: a write's Layer 1 is not the raw collection (floor drop, derive-from-select). A collector that throws names none. The contract field already existed, so there is no spec change.\n- **Setup dialog** (`ExplainAccessDialog.tsx`, `accessOverviewCopy.ts`): `reachSentence` reads those contributors after the View All check. When one is present, the \"which records\" line names the sets (`explain.reach.rowRule`, `explain.setName`, en and zh). Otherwise it reads as before.\n\n## Tests\n\n<details><summary>Local runs on 05fc0c94, rework at 87ff379e and ea5f4c49</summary>\n\n- `pnpm --filter @objectstack/plugin-security test`: 336 files, 9539 passed, 52 skipped (exit 0).\n- `pnpm --filter @objectstack/plugin-security typecheck` (includes `check:test-typecheck`): exit 0.\n- `pnpm --filter @object-ui/app-shell type-check`: exit 0.\n- `ui$ pnpm exec vitest run packages/app-shell/src/views/setup/accessOverview/ExplainAccessDialog.test.tsx`: 27 passed.\n- New `explain-row-rule-sets.test.ts` (8 tests): names the contributor's set on a read and an export, and not the plain set or a switched-off rule. Names none for the tenant wall alone, View All, a write, a throwing collector, or an absent collector. Identity matching.\n- Rework at 87ff379e (L1 7921732316): `rls` contributors are built as `{ kind, name, via }` with no `source` (the spec publishes `source` on the object_crud and vama_bypass layers only). New 9th test: a baseline-held set's object_crud contributor carries `source`, its rls contributor equals exactly `{ kind, name, via }`. Ablation with `setContributor` put back: that pin fails (1 of 9); restored 9/9. At ea5f4c49 a second pin: a set held through a position — its object_crud contributor carries `source {kind:'position'}`, its rls contributor's keys are exactly `[kind, name, via]`; ablation fails 2 of 10, restored 10/10. explain-engine and readonly-output-fields tests 176/176; tsc clean.\n- Ablation: with the engine's `contributors` put back to `[]`, the two naming tests fail (2 of 8). With `ExplainAccessDialog.tsx` reverted to main, the two new dialog naming tests fail (2 of 27). Both restored, both green.\n</details>\n\n## Acceptance notes\n\n- The same misleading default line can show for **write** operations (「能编辑哪些记录：按默认…」) when a write class is narrowed. Writes are left out on purpose (see What changes). Not filed: no write reproduction was measured here.\n- An object's own declared `defaultRowScope` still reads as the baseline sentence. It names no set, and the layer `detail` names the object as the source.\n\n## Verification\n\nRead first:\n1. `explain-engine.ts` §9, the `rowRuleSets` block: the guards (read class, no View All, no deny-all, filter present).\n2. `explain-row-rule-sets.ts` `rowRuleSetNames`: identity matching against the collection.\n3. `ExplainAccessDialog.tsx` `reachSentence`: the new branch sits after the bypass and before depth and baseline.\n\nTwo-minute check: on a showcase, mint `qa-fixture.mjs contributor-member`, then open Setup → 访问总览 → 查某个人能否访问 → QA Contributor · 任务 · 查看. Expect 「只有权限集「示例贡献者」的行级规则放行的记录」.\n\n_Requested by **Yunshun** · [project thread](https://claude.ai/code/project/chan_01N1tUrULLTgfPeMkHJLXAhC?thread=cmsg_01N1tUrULLTgfPeMkHJLXAhCCb73vYvatZb7Hif1RZAPUy)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH8Ud2kU4QWva78kwz8\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN -->"
+}

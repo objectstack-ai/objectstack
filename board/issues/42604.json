@@ -2,8 +2,8 @@
   "number": 42604,
   "kind": "issue",
   "title": "Access impact: a default-visibility widening is announced as write reach for members without object edit",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:ux",
     "domain:server",
-    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
-  "type": null,
+  "type": "Bug",
   "created_at": "2026-12-21T13:44:43Z",
-  "updated_at": "2026-12-21T13:44:43Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-21T17:17:10Z",
+  "closed_at": "2026-12-21T17:16:17Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 0,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42604",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① (an access-impact preview that names a gain the change does not grant, reproduced in Setup) · Source: fleet (hotlong comment 7913940063 on #42586; split out of PR #42602, whose card is the field arm only)\nType: Bug · area:ux · Grade: p2 — Impeded × administrators previewing a default-visibility change in Setup → Access overview: the impact panel tells every member they gain read-and-write reach even when none holds edit on the object.\nIf-never-done: customer-visible — an administrator widening an object's default visibility to read-and-write is told all members gain write, so they misjudge the change's impact.\nreach: reported on `main` `5e53fe554e`, examples/app-showcase: widening `showcase_product` to read-and-write lists all 9 members as gaining 「全部可看可改」, though no member holds `allowEdit` on `showcase_product`.\nDedupe: `access-impact sharingModel gains write`, `default visibility widening allowEdit` — only #42586 (the field-cell arm, PR #42602).\n\n## What happens today\n`POST /api/v1/security/access-impact` for a `sharingModel` widening to read-and-write lists every member as gaining write reach. A default-visibility widening grants record reach only within each person's object permissions, so a member without `allowEdit` gains read reach at most.\n\n## Why it is not on PR #42602\nThe existing sharing-model suite in `packages/core/src/security/access-impact.test.ts` pins the opposite reading on purpose (a View All holder without `allowEdit` \"gains write\" crossing public). Changing it changes what that line of the panel means, so the card thread kept PR #42602 to the field arm. Before a dev builds this, the seat reads why the suite pins that reading: if it is a recorded decision, this goes to the maintainer with options; if not, it is a plain fix in `compare()` mirroring #42586 (gain write only where the object grants `allowEdit` after the change)."

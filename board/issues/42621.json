@@ -1,0 +1,33 @@
+{
+  "number": 42621,
+  "kind": "issue",
+  "title": "Strict draft read naming no package: judge name ambiguity on draft holders too (409 when two packages hold a draft)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T16:11:01Z",
+  "updated_at": "2026-12-21T17:18:06Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42621",
+  "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\nFiling gate: ② QA finding with a named location · Source: fleet (cloud seat, from cloud#6046 / PR cloud#6058) · Parent: objectstack-ai/cloud#5023\nDedupe: searched open issues for `strict draft read ambiguous`, `draft holders 409`, `packagelessDraftAddress`: none.\nIf-never-done: wrong-data — a caller reading an agent draft by bare name, with two packages each holding a draft of that name and no active holders, gets one package's draft instead of a 409, so it may act on the wrong package's draft. Cloud counts draft holders itself through `listDrafts` (cloud#6058) to cover it.\n\n## Reach\nreach: by code reading at origin/main 90ab22c1.\n- `packages/metadata-protocol/src/protocol-lock-version-gates.ts`, `packagelessDraftAddress`: the address is judged from `packagelessAddress(type, name, member, 'active')`. Draft holders are read only for `type === 'action'`. So `strictDraftReadAddress` returns `kind: 'ambiguous'` only when the ACTIVE holders are ambiguous.\n- `packages/metadata-protocol/src/protocol-meta-item-reads.ts` (`readMetaItem`, `draftContentAddress`): the strict draft read naming no package takes its address from `strictDraftReadAddress`, then `findServedOverlayRow` serves whichever draft row it finds.\n- The published read naming no package refuses `409 RESOURCE_CONFLICT` (`ambiguous-in-environment`) when two packages hold the name.\n\n## What\nThe strict draft read (`getMetaItemForExecution` / `getMetaItem` with `state: 'draft'`) naming no package judges ambiguity on the name's draft holders as well. When two or more packages hold a draft of the name and no single address is implied, it refuses `409 RESOURCE_CONFLICT`, `ambiguous-in-environment`, naming the draft holders, exactly as the published read does. One holder, or a `packageId` in the request: unchanged.\n\n## Done when\n- With drafts of one agent name in packages A and B and no active rows, the bare strict draft read refuses 409 naming A and B. With `packageId: 'A'` it serves A's draft. With one draft holder it serves that draft.\n- The draft save, per-item publish and draft discard naming no package (which share `packagelessDraftAddress`) are checked for the same arrangement. Any that change behaviour are named in the PR.\n- Follow-up for cloud: once this ships in a pin, cloud can drop its own `listDrafts` count (cloud#6058). Knock the cloud seat."
+}

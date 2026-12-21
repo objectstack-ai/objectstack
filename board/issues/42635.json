@@ -1,0 +1,37 @@
+{
+  "number": 42635,
+  "kind": "pull_request",
+  "title": "fix(setup): the single-permission picker offers only the app's objects, and tells shared labels apart",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T18:27:03Z",
+  "updated_at": "2026-12-21T19:35:01Z",
+  "closed_at": "2026-12-21T19:34:59Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T19:34:59Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42635",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #42595\n\nClause-②: no — UI only; no request, response or stored shape changes\nMetadata-protocol: none\n\n## 维护者速读\n- 岗位上「只加单项权限」的对象下拉，现在只列应用自己的对象，和权限集页「添加对象」一致：不再出现平台内部表（签名密钥、OAuth 令牌、审计签名密钥等都不在了）。\n- 两个对象显示名相同时，各自在后面带上 API 名，例如「任务 (showcase_task)」。\n- 服务器规则没动。\n- 要你做什么：无。\n\n## What changes\n\n- New `ui/packages/app-shell/src/views/setup/positions/singlePermissionObjects.ts`: `singlePermissionObjectOptions(items)` keeps the objects the permission-set page's 添加对象 offers an app's set (#41801): it drops the all-objects entry `*` and every name `hasPlatformObjectPrefix` (spec, `sys_` / `cloud_` / `ai_`) marks. It falls back to the API name when there is no label, appends ` (api_name)` to a label two offered objects share, and sorts by label.\n- `AddPermissionSetDialog.tsx` (`SinglePermissionFlow`): the picker's objects come from that helper instead of the unfiltered object list.\n- Changeset: `@object-ui/app-shell` patch.\n\nNo new spec key and no hidden-object rule: the platform's existing predicate does the filtering.\n\n## Tests\n\n- `singlePermissionObjects.test.ts` (new, 3): no `sys_` key/token/member object, no `cloud_` / `ai_` object and no `*` offered; a shared label (`任务` on two objects) becomes `任务 (showcase_task)` / `任务 (crm_task)` and a unique one stays as it is; sorted by label; a missing list reads as empty.\n- Positions folder: 310 passed.\n\n<details><summary>Local runs at the PR head</summary>\n\n- app-shell `tsc --noEmit`: no error in touched files.\n- `ui-style-ratchet`: every count at or under its baseline.\n- eslint on the touched files: 0 errors (1 existing fast-refresh warning in `AddPermissionSetDialog.tsx`).\n- `check-handover --inflight` on the surface: clear. `check-prior-rulings --card 42595`: no ruling.\n\n</details>\n\n## Screenshots\n\nFresh showcase (`objectstack dev --seed-admin`), console from `ui/` proxied to it, seeded admin, zh-CN, light theme. Setup → 岗位 → 贡献者 → 添加权限集 → 或者只加单项权限. To show a shared label, a scratch object labelled 任务 (`showcase_custom_field_task`) was saved into the showcase's customization package through the metadata door. A native `<select>` menu is not captured by a screenshot, so for shots 02 and 03 the select was given a `size` in the page so its options show in place.\n\n| State | Desktop 1440 | Phone 390 |\n|---|---|---|\n| The dialog | `/mnt/project-files/objectstack-seat-os-yushun/card-42595/42595-01-single-dialog-zh-CN-desktop1440.png` | `/mnt/project-files/objectstack-seat-os-yushun/card-42595/42595-01-single-dialog-zh-CN-phone390.png` |\n| Before (main): 139 objects, 114 of them platform tables (签名密钥 (JWKS), OAuth 访问令牌, OAuth 刷新令牌, Audit Signing Key, API 密钥, 审批操作令牌…), 任务 ×3 | `/mnt/project-files/objectstack-seat-os-yushun/card-42595/42595-02-object-list-before-zh-CN-desktop1440.png` | — |\n| After: 25 objects, none platform; the pair reads 任务 (showcase_custom_field_task) / 任务 (showcase_task) | `/mnt/project-files/objectstack-seat-os-yushun/card-42595/42595-03-object-list-after-zh-CN-desktop1440.png` | — |\n\nQuality lines, judged on the pictures:\n- ① Pass: the dialog's layout is unchanged; only the select's contents differ.\n- ② Pass: no control moved.\n- ③ Pass: no new containers.\n- ④ Pass: the API name is plain text in the option, in the select's own type.\n- ⑤ Pass: the dialog keeps its width on both viewports.\n- ⑥ Pass: no new type sizes or colours; `ui-style-ratchet` green.\n\n## Acceptance notes\n\n- Acceptance 1: the picker now offers exactly what 添加对象 offers an app's set, using the same predicate.\n- Acceptance 2: any label two offered objects share shows the API name; on the stock showcase no pair is left once platform objects go, so the shot uses a scratch object.\n- Acceptance 3: both are pinned in `singlePermissionObjects.test.ts`.\n- Queue ejection 2026-12-21: merge-queue run 50874210349 failed one test outside this PR, `ui/packages/app-shell/src/console/__tests__/AppContent.emptyPackageScope-13046.test.tsx` (the Setup root's second object read not yet issued when asserted). The same signature ejected #42577 too, collected in #42639. The file passes 4 of 4 local runs on the combined tree (main 3a2af41c + this head). Re-landed once, unchanged.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH8B2Mw9qUZGZTWut1E\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH8B2Mw9qUZGZTWut1E -->\n"
+}

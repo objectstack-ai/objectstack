@@ -1,0 +1,37 @@
+{
+  "number": 42626,
+  "kind": "pull_request",
+  "title": "fix(setup): re-adding an ended personal exception is one atomic batch",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T17:18:17Z",
+  "updated_at": "2026-12-21T18:23:32Z",
+  "closed_at": "2026-12-21T18:23:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T18:23:30Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42626",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #42597\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 对已结束的个人例外「重新添加」，现在是一次原子请求：删掉旧行、写入新行，要么都成，要么都不改。\n- 为什么做：之前是先删再建两次请求，第二步被拒时这个人两行都没了。岗位成员的重新添加早就是一次批量请求。\n- 出错会怎样：只影响权限集「使用情况」页上个人例外的重新添加。新加（没有旧行）、补填到期、提前结束都没变。\n- 要你做什么：无。\n\n## What changes\n\nSetup → a permission set → 使用情况 → 个人例外. When the person picked in 给某个人单独开 has an ended row of the set, the add now sends one `POST /api/v1/batch`: `delete` of the ended `sys_user_permission_set` row, then `create` of the new one (`planReAdd` in `exceptionsModel.ts`). That is the shape a position member's re-add already has. The unique `(user_id, permission_set, permission_set_package, organization_id)` key never sees a duplicate, and a refusal of either op leaves the ended row as it was.\n\nBefore, the section sent `DELETE` and then `POST` as two requests. A refused create left the person with no row, and the section could only say the old record was gone (`ex.replacedThenRefused`). That copy is retired. A refused re-add now says 「没有保存：{reason}\\n什么都没有改：此人已结束的那条记录原样保留。」 (`ex.reAddRefused`, en + zh-CN). A refusal that reads as a concurrent change (row already gone or already there) still re-reads and shows `ex.conflict`, as before.\n\nHistory: the new row's `granted_by` and `created_at` name this add. The removed row's end, reason and granter stay in the audit log: plugin-audit's `afterDelete` writes its full before-image with the actor (`old_value`), which was measured live below. Reopening the ended row with an update was considered and not taken: `granted_by` is readonly, so the reopened grant would name the earlier granter and date as its own.\n\nA first-time add (no ended row), 补填到期 and 提前结束 are unchanged.\n\n## Screenshots\n\nFresh `examples/app-showcase` (`objectstack dev --seed-admin`, packages built from this branch), console from `ui/` on this branch proxied to it, signed in as the seeded admin, zh-CN, light theme. An ended exception for Mei Phone (demo) on 示例经理 (2026-11-01 → 2026-12-01, reason 「November stock count」) was written through the data door first. Every write in the runs below was recorded from the browser: each re-add sent exactly one request, `POST /api/v1/batch`, and no `DELETE`.\n\n| State | Desktop 1440 | Phone 390 |\n|---|---|---|\n| Before: the ended row is not listed (个人例外 0) | `/mnt/project-files/objectstack-seat-os-yushun/card-42597/zh-1440-1-before.png` | `/mnt/project-files/objectstack-seat-os-yushun/card-42597/zh-390-1-before.png` |\n| Add dialog, the ended person picked | `/mnt/project-files/objectstack-seat-os-yushun/card-42597/zh-1440-2-dialog.png` | `/mnt/project-files/objectstack-seat-os-yushun/card-42597/zh-390-2-dialog.png` |\n| Refused re-add: the server's words plus 「什么都没有改…原样保留」 | `/mnt/project-files/objectstack-seat-os-yushun/card-42597/zh-1440-4-refused.png` | `/mnt/project-files/objectstack-seat-os-yushun/card-42597/zh-390-4-refused.png` |\n| After a re-add that lands: one row, toast 已添加个人例外 | `/mnt/project-files/objectstack-seat-os-yushun/card-42597/zh-1440-5-after.png` | `/mnt/project-files/objectstack-seat-os-yushun/card-42597/zh-390-5-after.png` |\n\nThe refused state is a real server refusal. The browser's `/batch` body was rewritten in flight to give the create op a `valid_from` after its `valid_until`, so the object's window rule (`VALIDATION_FAILED`, `failedOperation.index: 1`) refused it. Afterwards `GET` of the ended row returned it unchanged, after both the desktop and the phone run. After the landing re-add, `sys_audit_log` holds a `delete` entry for the ended row's id, whose `old_value` is the full row, and the person holds one new row with this add's reason and granter.\n\nQuality lines, judged on the pictures:\n- ① Pass: the refusal is the dialog's existing inline error line (no new alert), under the high-privilege note.\n- ② Pass: 添加 and 取消 keep their places (row on desktop, stacked on phone).\n- ③ Pass: no new block or card; the table and dialog are unchanged.\n- ④ Pass: the refusal's second line uses the same error style as the first.\n- ⑤ Pass: no layout change.\n- ⑥ Pass: no new type sizes or colours; no style-ratchet surface touched.\n\n## Verification\n\n- `pnpm exec vitest run packages/app-shell/src/views/setup/permission-sets/` (from `ui/`): 10 files, 152 passed. New pins:\n  - `exceptionsModel.test.ts`: a re-add plans one batch, delete of the ended row then create.\n  - `PersonalExceptionsSection.test.tsx`: a re-add calls `batchTransaction` once, with no separate `delete` or `create`, and the new row is listed.\n  - `PersonalExceptionsSection.test.tsx`: a refused batch leaves the ended row exactly as it was, sends no `delete` or `create`, and says nothing was changed.\n- `eslint` over the changed files: 0 errors (2 existing `set-state-in-effect` warnings on untouched lines).\n- Live on showcase: a hand-sent batch whose create was refused left the ended row in place.\n- Changeset: `@object-ui/app-shell`, patch.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
+}

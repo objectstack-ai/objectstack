@@ -2,8 +2,8 @@
   "number": 42600,
   "kind": "issue",
   "title": "pm-dispatch: name who subscribes to a zone PR after the seat hands it to the maintainer, so a maintainer merge wakes the seat at once",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,17 +12,22 @@
   },
   "labels": [
     "area:fleet",
-    "finding"
+    "finding",
+    "lean-close"
   ],
   "assignees": [],
   "milestone": null,
   "type": null,
   "created_at": "2026-12-21T13:40:49Z",
-  "updated_at": "2026-12-21T13:40:49Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-21T14:29:18Z",
+  "closed_at": "2026-12-21T14:29:18Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42600",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPJwWXPcQnSZpfnsgx\n\n## Finding\nOn 2026-12-21 the maintainer merged a Tier H PR the seat had handed off (#42445, merged 13:26Z) and saw it before the seat reported it: the seat learned of the merge only from its hourly patrol. The skill says a session seat subscribes when a dev report names a PR (`references/execution-duties.md`, 收集: 「报告点名 PR ⇒ 会话席当即订阅、记座位贴」) and that a draft PR is subscribed as soon as it exists (`references/dispatch-runbook.md` step 四), and SKILL.md says a project seat wakes on PR subscriptions plus its patrol. It does not say who holds the subscription when a ZONE (or card thread) opened the PR and the SEAT lands it after `label-write.mjs --handoff`; a PR's events reach one session at a time, and in this tenure neither held it.\n\n## Change\n- In the hand-off step (SKILL.md 〈路径分叉〉 ③ / `landing-operations.md`), state that the seat subscribes to the PR in the same round as `--handoff` (the zone unsubscribes first if it held it), and records it on the seat post; on MERGED the seat clears `pm:awaiting-merge`, tells the zone, and unsubscribes.\n- Optionally have `label-write.mjs --handoff` print the subscribe reminder in its success lines.\n\n## Done when\n- The rule text names the subscriber for a handed-off zone PR, and the hand-off tool's output reminds the seat to subscribe.\n\nSuggested: area:fleet, priority:p2, tooling (governed `.claude/**` text ⇒ Tier H)."

@@ -2,9 +2,9 @@
   "number": 42589,
   "kind": "pull_request",
   "title": "fix(rest, runtime): both /meta doors fold a type spelling by the protocol's URL fold",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-21T12:35:05Z",
-  "updated_at": "2026-12-21T12:37:22Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 1,
+  "updated_at": "2026-12-21T16:00:44Z",
+  "closed_at": "2026-12-21T16:00:42Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T16:00:42Z",
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/42589",
   "body": "Fixes #42509\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n用户无感:元数据接口对类型名的单复数写法,现在两个入口(REST 与运行时分发器)都按协议同一套规则归一;只有此前两套规则不一致的少数复数写法,现在按其单数类型答复。\n属于元数据接口的预防性加固,避免以后新加的按类型名判断的检查在某种复数写法下漏判。\n若出错,影响的是少数复数写法的元数据读取,与单数写法答复不一致;可直接撤回本改动。\n无\n\n## What changes\n\n- The REST server (`metaTypeSingular`) and the runtime dispatcher's `/meta` domain now fold a `/meta/:type` segment once, with `canonicalMetaUrlType` from `@objectstack/spec/shared`, the function the protocol resolves a URL type by (`canonicalMetaType` in `@objectstack/metadata-protocol` returns it). The manifest-collection fold (`pluralToSingular`) is gone from both doors.\n- Every fixed-name check reads that one result: the type-level read/write capability rows, the public-audience predicate, the caller-package arm, and the `/published` door's holder lookup, `doc` and `object_extension` checks now read the door's folded local instead of re-folding the raw segment.\n- Spellings whose answer changes: only those on which the two folds disagreed, and each now behaves as its singular twin, the type the protocol already served: `ai_contexts`, `assignment_rules`, `email_templates`, `external_catalogs`, `externalCatalogs`, `fields`, `knowledge_sources`, `object_extensions`, `objectExtensions`, `permission_extensions`, `picklist_extensions`, `picklistExtensions`, `position_extensions`, `seeds`, `sharing_rules`, `translations`. Every singular and every plural both folds already agreed on is unchanged. On every one of these 16 spellings the URL fold maps where the manifest fold left the input as written; no spelling maps to two different types.\n- No new export, no widened type: Clause-② `no`.\n\nRead first, by risk:\n1. `packages/runtime/src/domains/meta.ts`: the item, draft, layered, `/published` and list folds; the `/published` door's `getPublished` and holder lookup now read `publishedType`.\n2. `packages/rest/src/rest-server.ts`: `metaTypeSingular`, which every REST `/meta` route closure calls.\n3. `packages/rest/src/meta-item-read-gate.ts`: `metaTypeReadRefusal` / `metaTypeWriteRefusal` lost their two-fold fallback (the URL fold is a superset of the manifest fold, so the fallback never decided anything).\n\n## Tests\n\nNew: `packages/runtime/src/domains/meta-type-fold-census.test.ts`. It is quantified over the spelling contract (every key and value of `META_URL_TO_SINGULAR` and `PLURAL_TO_SINGULAR`), not a hand-copied list:\n- the REST door's fold equals `canonicalMetaUrlType` for every spelling;\n- every exported type-keyed gate (`isPublicAudienceRead`, `metaTypeReadRefusal`, `metaTypeWriteRefusal`, `metaCallerPackageQuery`) answers each folded spelling exactly as it answers its canonical type;\n- both doors driven per spelling: the REST item, `/published` and `/layers` reads hand the gates the canonical type, and so do the runtime dispatcher's item read and `/published` holder lookup. A floor requires every folded spelling to reach a gate on at least one read, so the census cannot pass vacuously.\n\nAblation (on-disk, rest rebuilt): with both doors' folds and the caller-package gate put back to `pluralToSingular`, 34 of 146 cases go red: the 16 folded spellings at the fold, the same 16 at the gate, and both door walks. After restoring from the commit and rebuilding, all 146 pass.\n\n<details><summary>Local readings (head 9311f4f73e)</summary>\n\n- `pnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/domains/meta-type-fold-census.test.ts`: 146 passed, exit 0\n- `pnpm --filter @objectstack/rest test`: 476 files, 10135 passed / 351 skipped, exit 0\n- runtime `/meta` suites (`src/domains/meta-*.test.ts`, 64 files): 4176 passed / 6 skipped, exit 0; `src/meta-*.test.ts` (10 files): 319 passed, exit 0\n- `pnpm --filter @objectstack/rest typecheck` and `pnpm --filter @objectstack/runtime typecheck`: exit 0\n- eslint `--no-inline-config` over the six changed source/test files: exit 0\n- `dispatch-gates --commands`: 82 commands; the derived set was run locally except the ones listed under Acceptance notes\n- `overlap-check`: VERDICT clean (merges cleanly with origin/main)\n</details>\n\n## Acceptance notes\n\n- The runtime package's full test suite is left to CI (`Test Core`): it does not fit the local foreground limit; the `/meta` suites beside the change were run.\n- Not measured locally, left to CI: `check:dual-build-cjs-loads` (needs a whole-repo build), `check:type-check-coverage` / `check:type-check-debt` (repo-wide tsc), `check:query-options-erasure` scan and `check-temporal-live-filter.mjs` scan (over the foreground limit), and `check:changeset-gate-self-tests` as one script (its three self-tests were run one by one, each exit 0).\n- `meta-list-object-filter.ts` already folded by `canonicalMetaUrlType` and is unchanged.\n- The `object_extension` checks inside `meta-item-read-gate.ts` still fold their argument again; the fold is idempotent and both doors now hand them the folded type.\n\n## Verification\n\n`pnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/domains/meta-type-fold-census.test.ts` (after `pnpm --filter '@objectstack/runtime^...' build`): expect 146 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmR4dbfZ4aKgeMjU4Rh\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmR4dbfZ4aKgeMjU4Rh -->\n"

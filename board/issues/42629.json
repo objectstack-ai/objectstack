@@ -1,0 +1,37 @@
+{
+  "number": 42629,
+  "kind": "pull_request",
+  "title": "fix(setup): set summaries name export; the guest position has its own empty line",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T17:41:55Z",
+  "updated_at": "2026-12-21T18:30:48Z",
+  "closed_at": "2026-12-21T18:30:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T18:30:46Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42629",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nPart of #42594\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：管理员在“设置 → 岗位”里看权限集摘要时，会看到“导出”（如“Inquiry：读、改、导出”）；访客岗位没有权限集时，不再说“只有全体成员的权限”，改为说明访客不是成员、不享有全体成员的权限。\n- 为什么做：访问设置页四处小问题中的两处，摘要漏报导出会让管理员低估一个权限集给出的权限，访客空状态说法与实际不符。\n- 出错会怎样：只改页面文字和摘要，不改任何实际权限，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nPart 1 of 2 for the card: defects 3 and 4. Defects 1 (adjust-mode refusal in English) and 2 (personal-exception count for a read-only admin) follow in a second PR; their files are held by another in-flight claim.\n\n- **Set summaries name export (defect 3).** `objectGrantGroups` (`positionsModel.ts`) grouped objects by read/create/edit/delete only, so `allowExport` never reached the one-line summary that `useSetSummary` draws on a position's set cards and in the add-set picker. `SummaryOp` now includes `export`, read from `allowExport`, ordered after the other four; `ops.export` copy is 导出 / export. Transfer, View All and Modify All stay out of the summary (the card names export only).\n- **Guest empty line (defect 4).** `PositionSetsTab.tsx`'s empty-line ternary had no guest branch, so the guest position fell through to `sets.empty` (「担任这个岗位的人目前只有全体成员的权限」). Guests are not members and do not hold the everyone baseline. New `sets.emptyGuest`: 「还没有权限集。访客不是成员，不享有全体成员的权限。」 / \"No permission sets yet. Visitors are not members, so they don’t get what everyone has.\"\n\nFiles: `positionsModel.ts`, `positionsUi.tsx`, `positionsCopy.ts`, `PositionSetsTab.tsx`, tests in `positionsModel.test.ts` and `SetupPositionsPage.test.tsx`, one patch changeset.\n\n## Tests\n\n<details><summary>Pins and ablation</summary>\n\n- `positionsModel.test.ts`: `objectGrantGroups` names export and groups by it.\n- `SetupPositionsPage.test.tsx`, new `describe('[#42594] …')`, zh-CN and en-US: a set card's rendered summary includes export per object; the guest position's empty line is `sets.emptyGuest` and does not contain the everyone sentence.\n- `cd ui && pnpm exec vitest run packages/app-shell/src/views/setup/positions/positionsModel.test.ts packages/app-shell/src/views/setup/positions/SetupPositionsPage.test.tsx`: 2 files, 171 tests passed.\n- Ablation: `positionsModel.ts` and `PositionSetsTab.tsx` restored to main, tests kept: the 5 new tests failed, 166 skipped by `-t`. Fix restored.\n- `pnpm --filter @object-ui/app-shell type-check`: exit 0.\n\n</details>\n\n## Screenshots\n\nFresh showcase (`objectstack dev --seed-admin`, own port, empty database), console served from this branch through the HMR proxy, signed in as the seeded admin, light theme. Files are with the seat for L1 (card-42594 folder):\n\n- 1440 and 390, zh-CN: 项目经理 → 权限集, card 示例经理 reads 「Inquiry：读、改、导出；联系人：读、导出」.\n- 1440 and 390, en-US: the same card reads \"Inquiry: read, edit, export; Contact: read, export\".\n- 1440 and 390, zh-CN and en-US: 访客 → 权限集, the new guest line.\n\n## Acceptance notes\n\n- Copy-only change on existing blocks; layout unchanged.\n- The everyone position's own empty line (`sets.empty` would be tautological there) is not touched: not part of the card.\n\n## Verification\n\nRead first:\n1. `positionsModel.ts` `OP_FLAGS`: the only behaviour change in the summary.\n2. `PositionSetsTab.tsx` empty-line ternary: the guest branch.\n\nTwo-minute check: open Setup → Positions → 项目经理 → 权限集 on the showcase. The 示例经理 card reads 「Inquiry：读、改、导出；联系人：读、导出」.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH9QhQPMcjzKtWwmenH\n"
+}

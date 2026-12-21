@@ -1,0 +1,31 @@
+{
+  "number": 42613,
+  "kind": "issue",
+  "title": "Console report pages: an object-bound count chart draws fractional ticks, and a grid group heading and empty word cannot be set per grid",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-21T14:29:53Z",
+  "updated_at": "2026-12-21T15:29:21Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42613",
+  "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP\n\nSource: cloud#6037 (PR cloud#6047), the AI governance report page, measured at objectstack pin `e7505fe1`. These are two console gaps that a producer page can't work around.\n\n## 1. A count chart bound to an object draws fractional ticks\n\nOn a daily count of audit events, the y axis reads 0, 0.75, 1.5, 2.25, 3. The chart draws whole-number ticks only when every series is tagged as an integer aggregate (`plotsWholeNumbers`, `normalizeChartSchema.ts:341`, from `series[].aggregate`). That key is renderer-internal, and the authoring face refuses it (`ChartDataSeriesSchema.aggregate`). Dataset-bound producers fill it, but ObjectChart's object-bound aggregate path never tags its `function: 'count'` series. The only author-side workaround is `yAxis: [{ stepSize: 1 }]`, which breaks once counts grow.\n\n**Expected:** ObjectChart tags the series of a `count` aggregate as a whole-number aggregate, so the axis reads 0, 1, 2, 3.\n\n## 2. A grid's group heading and empty word can't be set per grid\n\n`GroupingFieldSchema` is strict (field, order, orderBy, collapsed), and the heading always comes from the object's field label (`ObjectGrid.tsx` `resolveGroupHeader`). When one field means different things in different grids on a page (an agent in one, an OAuth client in another), the heading can't say which. The empty-group word is the grid's global `t('grid.empty')` (`useGroupedData.ts`), which reads 「空」 where a page needs, for example, 「无客户端」.\n\n**Expected:** an optional per-grouping `label` (translatable) and an optional empty-group word.\n\n## Done when\n\n- A count chart bound to an object shows integer ticks only, and a test covers it.\n- A grid with a grouping `label` shows that label, and one without it shows the field label as before. The same holds for the empty word. Tests cover both."
+}

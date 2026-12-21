@@ -1,0 +1,32 @@
+{
+  "number": 42616,
+  "kind": "issue",
+  "title": "ADR-0164 补 Note：记录页「运行 agent」的动作是推迟再议，不是永久排除",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "hotlong",
+    "id": 50353452,
+    "type": "User"
+  },
+  "labels": [
+    "area:ai",
+    "documentation",
+    "domain:docs",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-21T15:38:34Z",
+  "updated_at": "2026-12-21T16:20:11Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42616",
+  "body": "来源：objectstack-ai/cloud#6049（专题 objectstack-ai/cloud#5023）。只改文档，不改代码。\n\n## 问题\n\n对记录页上「运行 agent」的按钮，几处文档说法不一致：\n\n| 出处 | 说法 |\n|---|---|\n| ADR-0164「不在本片」一节 | \"It was ruled out on 2026-11-27 and is not deferred.\" |\n| ADR-0164 备选方案一节 | \"Ruled out on 2026-11-27 (ADR-0160 D7).\" |\n| ADR-0165 D7 | 属于 cloud#5023 后面的片（\"belong to later slices\"） |\n| cloud#5023 2026-12-11 裁定第 2 条 | 推迟到第 2 片之后、有客户要时再议 |\n\nADR-0164 比它依据的裁定说得更重。11-27 的裁定撤掉的是 `ask_ai`，即打开 AI 助手的页面按钮。它没有谈到「对记录运行某个 agent」的动作。把后者也排除在第 1 片之外的，是 12-11 的裁定，而那条裁定说的是推迟。\n\n不改的后果：以后做列表或记录页动作时，会被误认为已永久否决。\n\n## 要做\n\n1. 在 ADR-0164 的上述两处各加一条带日期的 Note，说明：\n   - 11-27 的裁定只针对打开 AI 助手的入口。\n   - 记录页「运行 agent」的动作由 2026-12-11 裁定推迟到第 2 片之后再议，不是永久排除。\n2. 核对 ADR-0164 D4「No page AI button」一段，需要时用同一条 Note 说清楚。\n3. 原文保留，不改写。\n\n## 不改变的决定\n\n- 打开 AI 助手的入口仍只有外壳的「问 AI」一个。\n- 现在仍不提供记录页或列表上的「运行 agent」动作。要做时另行裁定谁能点、以谁的身份运行、怎么确认扣费。\n\n## 完成标准\n\n- ADR-0164、ADR-0165 和 cloud#5023 的裁定三处一致。\n- 只有文档改动，由维护者按 ADR 的规则审批合并。\n"
+}

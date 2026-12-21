@@ -1,0 +1,35 @@
+{
+  "number": 42619,
+  "kind": "pull_request",
+  "title": "fix(plugin-security): the access notice names adjustments by label, and not as an upgrade when none happened",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "os-yushun",
+    "id": 369845609,
+    "type": "User"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T15:58:24Z",
+  "updated_at": "2026-12-21T18:17:38Z",
+  "closed_at": "2026-12-21T18:17:36Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T18:17:35Z",
+  "comments": 9,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42619",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #42587\nRuling-ref: 7917581296 · 2026-12-21T15:39Z · Yunshun, decision card · 「先换显示名,其余另开卡」\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在设置里调整了应用权限,服务器重启后收到的通知不再说\"升级改变了你的访问设置\",而是说\"你的访问调整与应用自带的设置不同,调整之后应用没有升级过\";通知里的权限集、岗位、对象改用显示名称(例如「示例审计员」「项目经理」「产品」)。\n- 为什么做:之前没有任何升级也会收到\"升级\"通知,而且写的是内部名字,管理员看不懂。按你选的「先换显示名,其余另开卡」,格子和取值的说法放到 #42617。\n- 出错会怎样:只影响这条通知的文字;哪些调整会被列出、是否需要确认、升级确认流程都没变。\n- 要你做什么:无。\n\n## What changes\n\n**1. Adjustment framing when nothing was upgraded** (`packages/plugins/plugin-security/src/access-upgrade-report.ts`, `translations/upgrade-report-topics.ts`)\n\nThe boot notice now picks `securityAccessAdjustmentNoticeTitle` / `securityAccessAdjustmentNoticeBody` / `…BodyNoAction` (11 locales) when every finding is an adjustment finding and every adjustment row's recorded `basedOn` equals the installed app version. That is read from stored state, not guessed from the finding classes. Otherwise it keeps the upgrade title and opening. The report gains one optional internal field, `adjustedOnInstalledVersions`.\n\n**2. Object rows keep `basedOn`** (`packages/objectql/src/engine-registration.ts`)\n\n`objectExtensionContribution` built the extend contribution from a fixed key list without `basedOn`, so an object row always read `basedOn: null` and kept the upgrade framing, which is the card's own repro. It now carries `basedOn: ext.basedOn`. `ObjectExtensionSchema.basedOn` is already declared in spec, so no accept set widens. The served object still does not carry it, because `mergeObjectDefinitions` copies keys by name. That is pinned.\n\n**3. Names by label** (`access-upgrade-report.ts`)\n\nIn the notice's adjustment lines, a permission set or position is named by the bundle key param `permissions.NAME.label` / `positions.NAME.label`. Its fallback is the app's authored label, then the API name. An object is named by the existing `{ object }` label param, resolved per recipient. The labels travel on an optional `adjustmentLabels` field that is not in the digest. The plan sentence (`os package install --dry-run`) keeps API names, as the card allows.\n\n**Not in this PR** (ruling 7917581296): the cell and values in Setup's wording (`{{cell}}`, `{{value}}`, `{{appValue}}`) move to #42617, along with the `{ key }` label param's default-locale fallback.\n\nFindings, classes, `requiresAcknowledgement`, the confirmation gate and the digest are unchanged, and that is pinned.\n\n## Tests\n\n- objectql: `engine-registration.test.ts` (new) and four neighbouring suites, 5 files, 90 passed. The pins cover: `getObjectExtensionsOf` returns `basedOn`; the served object has none; a CONTROL with no `basedOn` declared.\n- plugin-security: `access-upgrade-report`, `.wiring`, `upgrade-report-notification-topics`, `access-upgrade-check`, 4 files, 141 passed. The [#42587] pins cover:\n  - the adjustment title and body when every row, the object row included, was written on the installed version;\n  - the NoAction variant;\n  - a CONTROL for another version or none recorded;\n  - a CONTROL for a non-adjustment finding;\n  - label names (set, position, object), with the plan sentence keeping API names;\n  - an 11-locale key pin.\n- Ablation: removing the `basedOn` line reds the objectql pin, and a rebuilt objectql from that source reds the two plugin-security positive pins. Forcing API names reds the label pins.\n\n<details><summary>Live, examples/app-showcase (zh-CN admin)</summary>\n\nBefore, at fd7b31af: after the Setup adjustments and a restart with no install, the notice said 「升级改变了你的访问设置所覆盖的范围」, and its lines read 权限集「showcase_auditor」….\n\nAfter, at ceb22b72: the Setup PUTs went to permission set `showcase_auditor` (Inquiry create on with widening confirmed, export off), position `showcase_manager` (add `showcase_auditor`), and object default visibility `showcase_product` → `private`. Each answered 200, and the stored rows carry `basedOn` 0.1.0. After a restart with no install, the inbox row has titleKey `messages.securityAccessAdjustmentNoticeTitle`. Its title is 「你的访问调整与应用自带的设置不同」, and its opening is 「你在系统设置中所做的访问调整与应用自带的设置不同，做出这些调整之后应用没有升级过。系统未做任何更改。」. The lines name 权限集「示例审计员」, 岗位「项目经理」, 对象「产品」.\n</details>\n\n## Acceptance notes\n\n- Queue ejection: `plugin-audit` `comment-reaction-access.integration.test.ts` (uniqueness and concurrency) timed out at 5000ms in queue run 50846603468, job 156933550703. It was judged not this diff: nothing here touches `sys_comment_reaction`, and the suite passed on this PR's own head. Re-landed unchanged once.\n- Second queue ejection, same test and same 5000ms timeout: queue run 50850906165, job 156948543403. Treated as real and bisected locally. With origin/main merged (9c0284e0) and plugin-audit's dependency closure rebuilt, the full plugin-audit suite passes (128 files, 2136 tests). The duplicate-insert test takes 131ms and 152ms with this PR's `basedOn` line, and 186ms with the line removed and objectql rebuilt. So the PR does not change that test's path or timing. Its neighbours run in about 10ms. The timeouts in both queue runs (50846603468, 50850906165) are judged not this diff: load on that path in the full 14-shard run. The fleet filing gate refuses a flake card, so this note is the record.\n\n## Verification\n\n- `pnpm --filter @objectstack/objectql typecheck`, `pnpm --filter @objectstack/plugin-security typecheck`: exit 0.\n- `dispatch-gates --commands` over the 6 changed paths at ceb22b72: 76 derived, 70 run with exit 0, 6 NOT MEASURED, 0 unrun. Four of the six hit local timeouts. `check-plugin-teardown-shape --self-test` and `check:dual-build-cjs-loads` exit 3 because their prerequisites are missing in a shallow, partly built clone. CI covers all six.\n- Changeset: `@objectstack/plugin-security` and `@objectstack/objectql`, patch.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH8jmMEw8fGYX8kVHw1 -->\n"
+}

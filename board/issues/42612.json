@@ -1,0 +1,33 @@
+{
+  "number": 42612,
+  "kind": "issue",
+  "title": "object-grid in a page draws no title: its label is ignored, so report pages with several grids have untitled tables",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-21T14:29:06Z",
+  "updated_at": "2026-12-21T18:05:25Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42612",
+  "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP\n\nSource: cloud#6037 (PR cloud#6047), measured on a live EE stack at objectstack pin `e7505fe1`, on the AI governance report page (Setup › AI 治理报告).\n\n## What happens\n\nThe page stacks several `object-grid` components, each with a `label` (for example, \"Calls by agent\" or \"Calls by MCP client\"). The console draws no title for any of them. Each table shows only its description line and column header, so a reader can't tell the tables apart at a glance. Evidence: `/mnt/project-files/evidence/cloud-6037/after-this-month-zh-CN-desktop.png` (project files).\n\n## Expected\n\nAn `object-grid` that declares a `label` draws it as the table's title, in the same style other page components use for titles. A grid with no `label` stays as it is today.\n\n## Done when\n\n- A page with two labelled grids shows both titles, translated where the label is.\n- A test covers a labelled grid and an unlabelled one."
+}

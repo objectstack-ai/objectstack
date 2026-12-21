@@ -1,0 +1,36 @@
+{
+  "number": 42637,
+  "kind": "pull_request",
+  "title": "fix(setup): adjust mode guards the audience floor; a refused exceptions read shows no count",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T18:43:32Z",
+  "updated_at": "2026-12-21T19:31:16Z",
+  "closed_at": "2026-12-21T19:31:14Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T19:31:14Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42637",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #42594\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：管理员在“设置 → 权限集”里调整绑定「全体成员」的权限集时，若改动超出全体成员能持有的权限，页面直接说明不能保存（中英文各自显示），不再弹出服务器的英文报错；没有权限查看授权记录的管理员，看到的是「个人例外」和一句说明，不再是「个人例外（0）」加读取失败。\n- 为什么做：访问设置页四处小问题的后两处，第一部分已合并。\n- 出错会怎样：只改页面提示和计数显示，服务器照旧把关，不改任何实际权限，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nPart 2 of 2 for the card: defects 1 and 2. Part 1 (defects 3 and 4) merged as #42629.\n\n- **Adjust mode guards the audience floor (defect 1).** `PermissionSetPage.tsx` computed the anchor guard only outside 调整 (`dirty && !adjusting`), so on a set bound to 全体成员 保存 stayed enabled and the adjustment door's English `audience_floor` refusal was shown under zh-CN. The guard now runs in 调整 too, on `current`, which in that mode is the composed set the door judges (the same set `marksFromEdit` reads). The save bar says why and offers no save, as it does for the organization's own sets. For an `audience_floor` refusal the page cannot foresee (a public page requesting the set for visitors), `showRefusal` and the save dialog now word it in the UI's language by the set's audience (`adj.audienceFloor.everyone` / `.guest` / generic) instead of passing the door's sentence through. Every other refusal keeps the door's own words.\n- **A refused exceptions read shows no count (defect 2).** `PersonalExceptionsSection.tsx` titled the section `ex.title` with `data ? count : 0`, so a read refused for the caller's authority read 「个人例外（0）」 beside 读取个人例外失败. A refusal for authority (`isAuthorityRefusal`: `PERMISSION_DENIED` / `FORBIDDEN` / 403, the classifier the positions' members tab already uses) now shows one info line, 「这里没有显示个人例外：你无权查看授权记录。」, like the access overview's `exceptions.unknown`; the title has no count whenever nothing was read (`ex.titleNoCount`). Any other read failure keeps the refusal and the retry, also without a count.\n\nFiles: `PermissionSetPage.tsx`, `exceptions/PersonalExceptionsSection.tsx`, `permissionSetsCopy.ts` (five keys, en and zh), tests in `PermissionSetAdjust.test.tsx` and `exceptions/PersonalExceptionsSection.test.tsx`, one patch changeset.\n\n## Tests\n\n<details><summary>Pins and ablation</summary>\n\n- `PermissionSetAdjust.test.tsx`, new `describe('[#42594] the audience floor in 「调整」 mode')`, zh-CN and en-US: a set bound to everyone with a delete ticked in 调整 shows the blocked bar, no 保存, and the door is not called; a door refusal with `reason: 'audience_floor'` shows the localized sentence beside the cell and in the bar, never the door's text; control: any other refusal keeps the door's sentence.\n- `PersonalExceptionsSection.test.tsx`, new `describe('[#42594] …')`, en and zh-CN: a `PERMISSION_DENIED` read titles the section with no count and shows the not-shown line, with no refusal block and no empty line; a 503 read keeps the refusal and still no count. The existing \"whose read is refused too\" pin now expects the not-shown line (it pinned the defect); the existing \"refused read in the server's words, and retries\" case now uses a non-authority failure, which is the path that still shows the server's words.\n- `cd ui && pnpm exec vitest run packages/app-shell/src/views/setup/permission-sets/`: 10 files, 160 tests passed.\n- Ablation: `PermissionSetPage.tsx` and `PersonalExceptionsSection.tsx` restored to main, tests kept: 8 new or changed tests failed, the 2 controls passed. Fix restored.\n- `pnpm --filter @object-ui/app-shell type-check`: `tsc --noEmit` exit 0; `tsc -p tsconfig.test.json` exit 0 after a test typing fix.\n\n</details>\n\n## Screenshots\n\nFresh showcase (`objectstack dev --seed-admin`, own port, empty database), console from this branch through the HMR proxy, seeded admin, light theme. Files are with the seat for L1 (card-42594 folder):\n\n- `zh-CN-1440-adjust-everyone-blocked.png`, `zh-CN-390-…`, `en-US-1440-…`, `en-US-390-…`: 示例成员（默认） (bound to 全体成员) in 调整, delete ticked on Account: the bar reads 「不能保存：这个权限集在「全体成员」中，不能含「Account (Success Overlay)」的删除或转移。…」 / \"Cannot save: this permission set is in Every member, so it cannot hold delete or transfer on …\", and no 保存 button.\n- `zh-CN-1440-exceptions-no-read.png`, `zh-CN-390-…`, `en-US-1440-…`, `en-US-390-…`: the same set's 使用情况 tab with the grant-row read answering `403 PERMISSION_DENIED`. Title 「个人例外」 / \"Personal exceptions\", one info line, no count. The 403 is simulated by intercepting that one read in the browser: the empty showcase has no read-only admin persona.\n\n## Acceptance notes\n\n- The adjust guard can only see audiences the page knows (`everyone`, `guest` from the set's positions). A guest door's request by name is the door's to judge; that case is covered by the localized refusal, pinned in a unit test, not live.\n- `restoreAll` still passes the door's message through: sending the app's own set cannot cross the floor the app shipped with.\n\n## Verification\n\nRead first:\n1. `PermissionSetPage.tsx` `guard` and `showRefusal` / `audienceFloorSentence`: the behaviour change in 调整.\n2. `PersonalExceptionsSection.tsx` `load` catch and the `readDenied` branch.\n\nTwo-minute check: Setup → 权限集 → 示例成员（默认） → 调整, tick 删除 on any object. Expect the red bar 「不能保存：…」 and no 保存 button.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH9QhQPMcjzKtWwmenH\n"
+}

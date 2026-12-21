@@ -1,0 +1,34 @@
+{
+  "number": 42618,
+  "kind": "issue",
+  "title": "pm-dispatch: the in-flight patrol interval (≤45 min) is below the routine platform's 1-hour minimum, and zone threads have no named self-pull point",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "finding",
+    "lean-close"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T15:46:31Z",
+  "updated_at": "2026-12-21T16:14:17Z",
+  "closed_at": "2026-12-21T16:14:17Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42618",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPJwWXPcQnSZpfnsgx\n\n## Observation\n- `references/execution-duties.md` collection ② says the in-flight patrol runs at most every 45 minutes. The project-seat routine platform refuses any schedule shorter than one hour (measured 2026-12-21: a `11,31,51 * * * *` schedule was rejected, \"the minimum interval is 1 hour\"). A project seat therefore cannot meet the rule with its one patrol routine.\n- `references/seat-lifecycle.md` (stop conditions) has every patrol run `card-pick.mjs` and claim up to `batch`. For a seat that dispatches through zones, the text does not say whether the zone thread or the seat runs that pick. `references/area-lease.md` (zone rules) names the control points (wake, dev batch return, before a batch, before closing a round) for unblocking, not for pulling new queue cards. New p1/p2 cards could sit for up to an hour between patrols while zones had free slots.\n\n## Done when\n- The interval rule names a cadence the platform can schedule, or says how a project seat meets ≤45 minutes (PR and mailbox events, or zone control points).\n- The zone rules say that a zone thread runs `card-pick.mjs` for its scope at each control point and fills free slots itself."
+}
