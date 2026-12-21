@@ -3,6 +3,146 @@
   "area": "access-security",
   "axis": "data",
   "title": "Access, permissions, RLS/FLS, write-path guards",
+  "fixtures": {
+    "$comment": "AREA-LEVEL standing fixtures (README.md \"Area-level fixtures\"). An item opts in with fixtures.provisioning = { use: \"<key>\", why: \"…\" }. Recipes are runtime-provisioned: no repo file is touched, the only cleanup is the teardown line. Replay each call literally; if one 4xxs, re-read its cited source before assuming the recipe rotted.",
+    "qa-access-personas": {
+      "title": "Access-administration personas on a stock showcase: member M (contributor), member N (no position), read-only admin R, delegated admin D with in- and out-of-subtree targets, an ops member",
+      "why": "Stock showcase seeds only the dev admin and two demo personas (Ada Auditor, Mei Phone). The Setup access surfaces (Positions, Permission sets, Access overview) and the ADR-0168 adjustment doors are gated on three different powers: studio.access to open the pages, manage_metadata to write, a delegated adminScope to staff positions inside a business-unit subtree. No shipped set carries studio.access without manage_metadata, no seeded user holds the delegate position, and business-unit membership is runtime admin data (examples/app-showcase/src/data/seed/index.ts seeds the unit tree, not members). Without this recipe every read-only-admin clause, every delegated-admin clause and every holder-flip clause of the access-administration items is blocked(fixture).",
+      "provenance": "authored 2026-12-21 from source (#41276 phase-1/phase-2 cards) at origin/main 3bdcd8d7a9, replayed the same day by the run-1221 API and UI runs on framework main 5e53fe554e: steps 1-9 answered as written once step 3 carried --base-url; step 10 was added from the UI run, which produced the pending suggestion with exactly that call. Each call is one the existing items already drive: the package + permission save is ui/e2e/live/helpers/setup-nav-39060.ts (nightly live tier), create-user with permissionSet/position is #25338/#39801, the contributor member is search:qa-contributor-bound-member",
+      "app": "showcase",
+      "command": "node scripts/qa/qa-fixture.mjs contributor-member --base-url http://localhost:<port> --email qa-m@example.com replays step 3 only; steps 1-2 and 4-10 are not scripted yet",
+      "requires": [
+        "a showcase boot on its own port and file DB started with `objectstack dev --seed-admin` (dogfood skill §0), dev admin seed on (a kernel with `devAdminSeed: false` has neither the admin nor the demo personas, #42574)",
+        "an admin session holding manage_metadata (the dev admin): the permission save is capability-gated (ADR-0066 D1) and create-user with a permissionSet or position is judged under the caller's own access",
+        "a password per persona generated at run time and kept outside the repository"
+      ],
+      "sequence": [
+        {
+          "step": 1,
+          "call": "POST /api/v1/packages",
+          "body": {
+            "manifest": {
+              "id": "com.qa.accessadmin",
+              "name": "QA access admin fixture",
+              "version": "0.1.0",
+              "type": "app"
+            }
+          },
+          "expect": "2xx, the package echoed. A new metadata item names a writable package (ADR-0070 D1) and the showcase is provided by code, so the scratch set needs a package of its own. A re-run on a live DB answers 409: the package exists, go on.",
+          "source": "ui/e2e/live/helpers/setup-nav-39060.ts#authorAuditorPackage (the same shape, proven in the nightly live tier)"
+        },
+        {
+          "step": 2,
+          "call": "PUT /api/v1/meta/permission/qa_access_readonly?package=com.qa.accessadmin",
+          "body": {
+            "name": "qa_access_readonly",
+            "label": "QA read-only access admin",
+            "objects": {},
+            "systemPermissions": [
+              "setup.access",
+              "studio.access"
+            ]
+          },
+          "expect": "200. The set opens Setup (setup.access, the Setup app's requiredPermissions) and the Access & Sharing pages (studio.access, ui/packages/app-shell/src/views/setup/accessDirectoryRef.ts#ACCESS_DIRECTORY_CAPABILITY) and carries no manage_metadata, so every write surface reads it as read-only (ui/packages/app-shell/src/hooks/useCanAuthorMetadata.ts#AUTHORING_CAPABILITY), and no manage_users, so explaining ANOTHER person is refused to it",
+          "source": "packages/platform-objects/src/apps/setup-nav.contributions.ts#nav_access_overview (studio.access gate); ui/e2e/live/helpers/setup-nav-39060.ts#signInAuditor"
+        },
+        {
+          "step": 3,
+          "call": "node scripts/qa/qa-fixture.mjs contributor-member --base-url http://localhost:<port> --email qa-m@example.com",
+          "expect": "exit 0 and one JSON object with M's credentials and user id; M holds showcase_contributor and has passed the recipe's subset proof (search:qa-contributor-bound-member). --base-url is required on a boot that is not on the script's default port (OS_PORT, else 3000); without it the script talks to the wrong server. Also creates one own-row invoice, which no item here reads",
+          "source": "scripts/qa/qa-fixture.mjs#contributorMember"
+        },
+        {
+          "step": 4,
+          "call": "POST /api/v1/auth/admin/create-user",
+          "body": {
+            "email": "qa-n@example.com",
+            "password": "<generated>",
+            "name": "QA Member N"
+          },
+          "expect": "200 with mustChangePassword true; then, signed in as N, POST /api/v1/auth/change-password {currentPassword, newPassword} before any other call. N joins the Default Organization as a member and holds no position (the everyone baseline only)",
+          "source": "packages/plugins/plugin-auth/src/admin-user-endpoints.ts#runAdminCreateUser"
+        },
+        {
+          "step": 5,
+          "call": "POST /api/v1/auth/admin/create-user",
+          "body": {
+            "email": "qa-r@example.com",
+            "password": "<generated>",
+            "name": "QA Read-only Admin R",
+            "permissionSet": "qa_access_readonly"
+          },
+          "expect": "200; the grant row (sys_user_permission_set) is written in the account's unit of work, so a refused grant leaves no account. Then change-password as R",
+          "source": "packages/plugins/plugin-auth/src/admin-user-endpoints.ts#runAdminCreateUser (the #25338 permissionSet arm)"
+        },
+        {
+          "step": 6,
+          "call": "POST /api/v1/auth/admin/create-user",
+          "body": {
+            "email": "qa-d@example.com",
+            "password": "<generated>",
+            "name": "QA Delegate D",
+            "position": "showcase_field_ops_delegate",
+            "permissionSet": "qa_access_readonly"
+          },
+          "expect": "200; D holds the delegate position (its set carries adminScope businessUnit Field Operations, includeSubtree, manageAssignments, assignablePermissionSets showcase_contributor and showcase_manager) and qa_access_readonly, without which the Setup Positions page refuses it (studio.access). Then change-password as D",
+          "source": "examples/app-showcase/src/security/permission-sets.ts#FieldOpsDelegatePermissionSet; packages/plugins/plugin-auth/src/admin-user-endpoints.ts#runAdminCreateUser (the #39801 position arm)"
+        },
+        {
+          "step": 7,
+          "call": "POST /api/v1/data/sys_business_unit_member",
+          "body": {
+            "user_id": "<T id>",
+            "business_unit_id": "bu_field_ops",
+            "is_primary": true
+          },
+          "expect": "first create T and O with create-user + change-password as in step 4; then this row for T (201) and the same row with business_unit_id bu_hq_finance for O (201). bu_field_ops (Field Operations, with West Coast and East Coast below it) and bu_hq_finance are seeded with explicit ids",
+          "source": "examples/app-showcase/src/data/seed/index.ts#orgUnits; packages/platform-objects/src/identity/sys-business-unit-member.object.ts#business_unit_id"
+        },
+        {
+          "step": 8,
+          "call": "POST /api/v1/auth/admin/create-user",
+          "body": {
+            "email": "qa-ops@example.com",
+            "password": "<generated>",
+            "name": "QA Ops",
+            "position": "showcase_ops"
+          },
+          "expect": "200; then change-password. showcase_ops carries setup.access and showcase.export_data and no studio.access",
+          "source": "examples/app-showcase/src/security/permission-sets.ts#OpsPermissionSet"
+        },
+        {
+          "step": 9,
+          "call": "GET /api/v1/auth/me/permissions",
+          "expect": "as each persona, in its own session: R and D list setup.access and studio.access and neither manage_metadata nor manage_users; ops lists setup.access and not studio.access; M's sets include showcase_contributor; N lists none of setup.access, studio.access, manage_metadata. The demo personas Ada Auditor and Mei Phone sign in with the demo password (examples/app-showcase/src/security/demo-personas.ts#DEMO_PERSONA_PASSWORD) and need no step. A persona whose answer differs is not provisioned: stop before scoring any item on it",
+          "source": "packages/runtime/src/route-ledger.ts (GET /auth/me/permissions row)"
+        },
+        {
+          "step": 10,
+          "call": "PUT /api/v1/meta/permission/qa_suggest_default?package=com.qa.accessadmin",
+          "body": {
+            "name": "qa_suggest_default",
+            "label": "QA suggested default",
+            "isDefault": true,
+            "objects": {
+              "showcase_announcement": {
+                "allowRead": true
+              }
+            }
+          },
+          "expect": "200; then GET /api/v1/security/suggested-bindings?status=pending lists one row for qa_suggest_default (an installed package's isDefault set becomes a pending suggestion for everyone, never an auto-bound grant). Only the items that need a pending suggestion run this step (setup-positions-list acceptance[4], setup-everyone-suggestion-ui); setup-org-set-editor uses the same set once accepted, as an organization-held set bound to everyone",
+          "source": "packages/runtime/src/domains/security.ts#handleSecurityRequest (suggested-bindings); run-1221 UI run record §1"
+        }
+      ],
+      "teardown": "discard the DB: stop the boot and delete its file DB. On a boot that must stay up: DELETE /api/v1/packages/com.qa.accessadmin removes the scratch set, and the users stay",
+      "knownGaps": [
+        "steps 1-2 and 4-9 are not in scripts/qa/qa-fixture.mjs: a run replays them by hand and records the answers here",
+        "the recipe keeps the demo personas as they seed (Ada holds showcase_auditor, Mei holds no position); items that move them (adding Ada to showcase_contributor) say so in their own steps and run on a DB they discard",
+        "D holds qa_access_readonly beside the delegate set only so it can open Setup; a clause about what the delegate set alone grants reads D's API answers, never the page",
+        "qa_access_readonly carries objects {}: R has no read on sys_user_permission_set, so the Personal exceptions section answers a refused read to R (403 on GET /api/v1/data/sys_user_permission_set, run-1221). The section shows ex.readOnly only after a successful read (PersonalExceptionsSection.tsx), so access-security.setup-set-personal-exceptions acceptance[5] is blocked(fixture) on this recipe as written"
+      ]
+    }
+  },
   "items": [
     {
       "id": "access-security.rls-both-sides",
@@ -5665,15 +5805,17 @@
       "title": "Each Setup role is shown the groups and entries its gates allow, in the ruled order, and finds a renamed entry by its old name only where its gates let it open the entry",
       "since": "v19",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P2",
       "surface": "browser",
       "personas": [
         "platform admin (the seeded dev admin, admin_full_access)",
-        "auditor: a member holding setup.access and view_all_audit_log and no manage_platform_settings (the separation-of-duties audit officer setup.app.ts names on group_audit_data)"
+        "auditor: a member holding setup.access and view_all_audit_log and no manage_platform_settings (the separation-of-duties audit officer setup.app.ts names on group_audit_data)",
+        "ops member: holds the showcase showcase_ops position — setup.access and showcase.export_data, no studio.access (access-security.json fixtures qa-access-personas step 8)"
       ],
       "fixtures": {
         "app": "showcase",
+        "provisioning": { "use": "qa-access-personas", "why": "the ops member (step 8) is the persona of acceptance[4]; without it that clause is blocked(fixture)" },
         "requires": [
           "a bundled console built at the current pin, desktop (1280 px) and phone (390 px, touch) viewports",
           "the auditor persona: no shipped set carries the pair, so an admin saves a permission set with systemPermissions [setup.access, view_all_audit_log] and no objects through the metadata door (PUT /api/v1/meta/permission/NAME, ADR-0131 D3) and creates a member holding it (POST /api/v1/auth/admin/create-user with permissionSet); the e2e helper ui/e2e/live/helpers/setup-nav-39060.ts does both"
@@ -5714,6 +5856,12 @@
           "oracle": "dom",
           "verify": "Localization finds one row, Company Settings › Language & Region, with the former-name note naming Localization, for both personas, and opens /apps/setup/system/settings/localization; Mail Delivery finds Notifications › Email Channel for the admin and no row for the auditor (the entry carries manage_platform_settings)",
           "evidence": "palette rows per persona and the landed URL"
+        },
+        {
+          "clause": "the ops member (setup.access without studio.access) opens Setup but is shown no Access Overview, Positions or Permission Sets entry, and reaching one by URL refuses it",
+          "oracle": "dom",
+          "verify": "as ops: GET /api/v1/meta/apps/setup serves none of nav_access_overview, nav_access_positions, nav_access_permission_sets (each carries requiredPermissions studio.access); the Access & Sharing group lists none of the three; /apps/setup/component/security/access-directory/position?scope=environment does not render the positions list. Not asserted by the #39060 e2e (it drives admin and auditor only)",
+          "evidence": "the served Setup app body, the sidebar screenshot and the direct-URL screenshot as ops"
         }
       ],
       "negative": [
@@ -5726,6 +5874,7 @@
         "#39050 (Setup navigation epic, rulings D1-D4)", "#39060",
         "packages/platform-objects/src/apps/setup.app.ts#group_audit_data",
         "packages/platform-objects/src/apps/setup-nav.contributions.ts#nav_settings_localization",
+        "packages/platform-objects/src/apps/setup-nav.contributions.ts#nav_access_positions",
         "packages/plugins/plugin-audit/src/audit-log-read-visibility.ts#LEDGER_AUDIT_CAPABILITY",
         "packages/cli/test/setup-diagnostics-audience.pin.test.ts"
       ],
@@ -5747,6 +5896,12 @@
           "date": "2026-12-16",
           "change": "acceptance[0] and [1]: Access & Sharing now lists Access Overview, Positions, Permission Sets, Sharing Rules, Sharing Details; Position Members, Permission Set Grants and the Positions and Permissions hub left the menu, and the auditor, whose two Access & Sharing entries were those, is no longer shown the group",
           "ref": "#41584"
+        },
+        {
+          "revision": 4,
+          "date": "2026-12-21",
+          "change": "personas[2] and acceptance[4]: the ops member (setup.access without studio.access) is shown none of the three Access & Sharing entries gated on studio.access; provisioned by qa-access-personas step 8; not in the e2e",
+          "ref": "#41276"
         }
       ]
     },
@@ -6023,6 +6178,2666 @@
           "date": "2026-12-17",
           "change": "revision 2 — sources and requires read against ADR-0165 as merged; run recipe recorded. Not promoted: a checklist-test run, framework 6231c902 under objectstack-ai/cloud 2a949fa, on the cloud host’s local stack (pnpm dev:stack --prod-like --seed, hosted posture, the environment on the Team plan), 2026-12-17, failed the condition clause. Run: qa_leak (secret_note holds a 17-character canary per run) ran and wrote; the canary was in none of its 2 model requests (secret_note was absent from the tool result; description, mode and ai_summary present), not in ai_summary, not in the run list and not in the environment log; the queued run row carries agent, object, record id, event, organization and chain root and no field value; qa_leak2, whose condition held on the hook’s row, was skipped check_unavailable with no model request — the executor re-judges the condition over the record read as the account (secret_note withheld), which ADR-0165 D2 says is evaluated on the hook’s row and may read a field the account cannot. Item verdict fail; defect cloud#5938, QA run #41823",
           "ref": "#41822"
+        }
+      ]
+    },
+    {
+      "id": "access-security.setup-positions-list",
+      "title": "Setup Positions list: search, source badges, holder counts that match the grant rows, the not-counted reason for guest and platform admin, the Adjusted badge and the pending-suggestion chip",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 2,
+      "priority": "P2",
+      "surface": "mixed",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata",
+        "read-only admin R (qa-access-personas step 5): holds qa_access_readonly — setup.access and studio.access, no manage_metadata, no manage_users"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs"
+        ],
+        "provisioning": {
+          "use": "qa-access-personas",
+          "why": "R (step 5) is the read-only viewer of acceptance[4] and step 10 makes the pending suggestion it counts; without the recipe that clause is blocked(fixture)"
+        }
+      },
+      "steps": [
+        "as admin open Setup → Access & Sharing → Positions (/apps/setup/component/security/access-directory/position?scope=environment); read every row: label, source badge, people cell, sets",
+        "GET /api/v1/meta/position?include=grants; per app or own position count the sys_user_position rows of the active organization (GET /api/v1/data/sys_user_position?filter=position eq NAME); for everyone and the org_* identities count GET /api/v1/data/sys_member (all rows, or by role)",
+        "type a permission-set label (e.g. the contributor set's) into the search box, then a string no position or set carries",
+        "hover the people cell of guest and of platform_admin",
+        "adjust one app position (access-security.position-adjustment-door steps) and reload the list",
+        "GET /api/v1/security/suggested-bindings?status=pending; read the everyone row's chip; sign in as R and open the same list"
+      ],
+      "acceptance": [
+        {
+          "clause": "every position shows its source: 内置 for the audience anchors (everyone, guest), 平台 for a platform position, 「示例应用 自带」-style 〈app〉 自带 for a showcase position, 自建 for one the organization created",
+          "oracle": "dom",
+          "verify": "read data-testid position-source per row against sourceOf: anchor → builtin, a com.objectstack.* package → platform, a writable or organization-customization package → own, any other package → app",
+          "evidence": "row list with source badges"
+        },
+        {
+          "clause": "the people cell equals the holders the server counts (_holderCount). For app and own positions that count equals the active-organization sys_user_position rows of the position; for everyone it equals the organization's members, and for org_owner / org_admin / org_member / org_external the sys_member rows of that role (they have no grant rows: run-1221 read everyone 10, org_owner 1, org_member 9 against 0 sys_user_position rows)",
+          "oracle": "api",
+          "verify": "compare data-testid position-people with _holderCount from GET /api/v1/meta/position?include=grants, and with the sys_user_position count (app, own) or the sys_member count (everyone, org_*)",
+          "evidence": "the include=grants body beside the row and member counts and the cells"
+        },
+        {
+          "clause": "guest and platform_admin are not counted: the cell carries a reason tooltip (people.guest 不计人数：访客…, people.platform 不计人数：平台管理员…) instead of a number or a 0",
+          "oracle": "dom",
+          "verify": "hover the two cells; read the tooltip text; no other position shows that reason",
+          "evidence": "tooltip text per row"
+        },
+        {
+          "clause": "search narrows by position label or permission-set label, and a string matching nothing shows list.noMatch (没有匹配的岗位。)",
+          "oracle": "dom",
+          "verify": "row count before/after each search; data-testid setup-positions-no-match on the empty search",
+          "evidence": "row counts and the empty-state text"
+        },
+        {
+          "clause": "an adjusted app position carries the 已调整 badge in the list, and an unadjusted one does not; the everyone row shows the pending chip (list.pending, 「{n} 条应用建议待确认」) with n = the pending suggestion count (qa-access-personas step 10 makes one), for a manage_metadata holder only",
+          "oracle": "dom",
+          "verify": "data-testid setup-position-adjusted on the adjusted row only; data-testid setup-position-pending text vs the pending count; as R the chip is absent (the list reads suggestions only when canWrite) and the 新建岗位 button is absent",
+          "evidence": "admin and R screenshots of the list, the suggestions body"
+        }
+      ],
+      "negative": [
+        "a 0 in the people cell of guest or platform_admin is a FAIL: those positions are not counted, and absent is never zero (holderCountOf answers null)",
+        "a people cell that differs from the grant-row count is a FAIL even when it matches _holderCount: the server count is what the item checks"
+      ],
+      "traps": [
+        "hydration-race",
+        "stale-console-bundle",
+        "wrong-persona"
+      ],
+      "source": [
+        "#41276 (phase 1, positions list)",
+        "ui/packages/app-shell/src/views/setup/positions/PositionsListPage.tsx#PositionsListPage",
+        "ui/packages/app-shell/src/views/setup/positions/positionsUi.tsx#SourceBadge",
+        "ui/packages/app-shell/src/views/setup/positions/positionsUi.tsx#PeopleCount",
+        "ui/packages/app-shell/src/views/setup/positions/positionsModel.ts#peopleCountReasonOf",
+        "ui/packages/app-shell/src/views/setup/positions/positionsCopy.ts#ZH (list.*, people.*, source.* keys)",
+        "packages/rest/src/meta-item-read-gate.ts#describeMetaPositionList"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — the Setup Positions list (#41276 phase 1, #41764 platform-admin count reason) had no checklist item. Clauses read from the list page, its model and copy, and the include=grants step at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-21",
+          "change": "acceptance[1]: holder counts of everyone and org_* come from sys_member, not grant rows; acceptance[4] and the fixture name recipe step 10 for the pending chip (run-1221 UI CD1). Read against source at origin/main 5e53fe554e",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.setup-identity-positions-readonly",
+      "title": "The identity positions (everyone, guest, platform_admin, org_owner, org_admin) open read-only with their own intro, the Sets tab says why it is empty, and What they can do says administrators always have access",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 1,
+      "priority": "P2",
+      "surface": "browser",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs"
+        ]
+      },
+      "steps": [
+        "as admin open each of everyone, guest, platform_admin, org_owner, org_admin from the Positions list",
+        "on each read the intro line under the title, the Edit / More menu, the Sets tab and the What they can do tab"
+      ],
+      "acceptance": [
+        {
+          "clause": "each opens with its own intro: everyone page.intro.everyone (每位登录成员都有这个岗位…高权限不能放在这里), guest page.intro.guest, platform_admin page.intro.platformAdmin (平台运维身份，不由本组织分配…), org_owner and org_admin page.intro.orgIdentity (…在「用户与组织 → 当前组织」的「成员」中修改)",
+          "oracle": "dom",
+          "verify": "read the intro text per page against positionsCopy ZH",
+          "evidence": "intro text per position"
+        },
+        {
+          "clause": "none offers editing: no 编辑 button, no 删除岗位, no 添加权限集 (the set-add button is hidden on everyone and guest and on every non-own, non-app source)",
+          "oracle": "dom",
+          "verify": "data-testid position-set-add absent on all five; no edit or delete menu item",
+          "evidence": "DOM read per page"
+        },
+        {
+          "clause": "the Sets tab of platform_admin reads sets.emptyPlatformAdmin (这里没有权限集：平台管理员始终可以访问一切。) and org_admin's reads sets.emptyOrgAdmin (…凭在组织中的角色获得「组织管理员」权限集…)",
+          "oracle": "dom",
+          "verify": "Sets tab empty-state text on the two pages",
+          "evidence": "tab text"
+        },
+        {
+          "clause": "the What they can do tab of platform_admin reads what.platformAdmin (管理员始终可以访问，不在此逐个对象列出。) instead of an object table",
+          "oracle": "dom",
+          "verify": "What tab body on platform_admin",
+          "evidence": "tab text"
+        }
+      ],
+      "negative": [
+        "an editable name, description or set list on any of the five is a FAIL: their source is builtin or platform, and only an own position is edited in place (isEditableSource)"
+      ],
+      "traps": [
+        "hydration-race",
+        "stale-console-bundle"
+      ],
+      "source": [
+        "#41276 (phase 1)",
+        "ui/packages/app-shell/src/views/setup/positions/PositionPage.tsx#PositionPage",
+        "ui/packages/app-shell/src/views/setup/positions/PositionSetsTab.tsx#PositionSetsTab",
+        "ui/packages/app-shell/src/views/setup/positions/PositionWhatTab.tsx#PositionWhatTab",
+        "ui/packages/app-shell/src/views/setup/positions/positionsModel.ts#isEditableSource",
+        "ui/packages/app-shell/src/views/setup/positions/positionsCopy.ts#ZH (page.intro.*, sets.empty*, what.platformAdmin)"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — the identity positions' read-only pages had no item. Copy keys and the edit gate read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.setup-org-position-lifecycle",
+      "title": "An organization position is created, given and relieved of permission sets with the people affected shown first, its holder's access follows at once, it is deleted, and a concurrent write is refused rather than overwritten",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 2,
+      "priority": "P1",
+      "surface": "mixed",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata",
+        "member N (qa-access-personas step 4): no position, the everyone baseline only"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs",
+          "a second admin tab or an API client for the concurrent-write leg"
+        ],
+        "provisioning": {
+          "use": "qa-access-personas",
+          "why": "N (step 4) is the holder whose access flips in acceptance[3]; without the recipe that clause is blocked(fixture)"
+        }
+      },
+      "steps": [
+        "as admin: Positions → 新建岗位; open 系统名称（自动生成） and type new into it (a typed label always derives position_<stem>, so the reserved name is reached only through that field); read the refusal; then system name qa_desk, label QA Desk",
+        "on qa_desk add N through the Members tab; GET /api/v1/auth/me/permissions as N (baseline)",
+        "Sets tab → 添加权限集 → pick showcase_contributor; read the dialog effect line; add (on an organization position the add writes at once: there is no confirm dialog)",
+        "GET /api/v1/auth/me/permissions as N again; GET /api/v1/data/showcase_invoice as N (no baseline set names it: 403 before the add)",
+        "remove showcase_contributor (移除), read the confirm dialog, confirm; re-read N",
+        "open the page in two tabs; save a change in tab A; save a different change in tab B without reloading",
+        "More → 删除岗位; read the dialog; confirm; GET /api/v1/meta/position/qa_desk"
+      ],
+      "acceptance": [
+        {
+          "clause": "the system name `new` is refused in the form (form.keyReserved, 「new」是新建岗位表单的地址…) and nothing is written; a valid name creates the position in the organization customization package (form.where 保存在「组织定制」)",
+          "oracle": "dom",
+          "verify": "form error text; GET /api/v1/meta/position/new answers 404; the created row's _packageId",
+          "evidence": "form screenshot and the two reads"
+        },
+        {
+          "clause": "the add dialog states the effect before saving: pick.effect 添加后 {n} 人立即生效 with n = the position's holders; on an organization position the add then writes at once, with no confirm dialog and no impact panel (those are drawn for an installed app's position only, access-security.setup-app-position-adjust)",
+          "oracle": "dom",
+          "verify": "dialog text; n equals the Members tab count; after 添加 the set is listed with no intermediate dialog",
+          "evidence": "dialog screenshot"
+        },
+        {
+          "clause": "the add on an organization position is one draft save and its publish of the position, and no access-impact request is made",
+          "oracle": "network",
+          "verify": "PUT /api/v1/meta/position/qa_desk?mode=draft then its publish in the trace; no POST /api/v1/security/access-impact",
+          "evidence": "network trace"
+        },
+        {
+          "clause": "N's access follows at once, without re-login: after the add N's /auth/me/permissions lists the contributor object grants and GET /data/showcase_invoice goes 403 → 200; after the removal both return to the baseline",
+          "oracle": "api",
+          "verify": "N's session reused across the change; compare the three reads",
+          "evidence": "the three /auth/me/permissions bodies and the data reads"
+        },
+        {
+          "clause": "a write over a change made meanwhile is refused and nothing is overwritten: tab B shows write.conflict (这个岗位刚被别人改过，已重新读取。请再操作一次。) and the stored position carries tab A's change only",
+          "oracle": "dom",
+          "verify": "tab B toast; GET /api/v1/meta/position/qa_desk after both saves",
+          "evidence": "toast screenshot and the read"
+        },
+        {
+          "clause": "delete names who loses access (delete.body {n} 人将立即失去…) and removes the position: the read answers 404 and N's grants no longer include anything it gave",
+          "oracle": "api",
+          "verify": "GET /api/v1/meta/position/qa_desk → 404; N's /auth/me/permissions",
+          "evidence": "dialog text and the reads"
+        }
+      ],
+      "negative": [
+        "a tab-B save that lands over tab A's change is a FAIL: the write is pinned (If-None-Match / parentVersion, positionWrites.ts module doc)",
+        "an access flip that needs N to sign in again is a FAIL: grants resolve per request"
+      ],
+      "traps": [
+        "hydration-race",
+        "stale-console-bundle",
+        "auth-state-leak",
+        "cache-staleness"
+      ],
+      "source": [
+        "#41276 (phase 1)",
+        "ui/packages/app-shell/src/views/setup/positions/PositionFormDialog.tsx#PositionFormDialog",
+        "ui/packages/app-shell/src/views/setup/positions/positionsModel.ts#NEW_POSITION_SEGMENT",
+        "ui/packages/app-shell/src/views/setup/positions/AddPermissionSetDialog.tsx#AddPermissionSetDialog",
+        "ui/packages/app-shell/src/views/setup/positions/ConfirmWriteDialog.tsx#ConfirmWriteDialog",
+        "ui/packages/app-shell/src/views/setup/positions/positionWrites.ts#isWriteConflict",
+        "ui/packages/app-shell/src/views/setup/accessOverview/AccessImpactPanel.tsx#AccessImpactPanel",
+        "packages/runtime/src/domains/access-impact.ts#handleAccessImpactRequest"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — the organization position lifecycle in Setup had no item. The reserved key is NEW_POSITION_SEGMENT (`new`); writes are the item doors, pinned (positionWrites.ts). Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-21",
+          "change": "steps[0], [2], acceptance[1], [2]: the reserved name is typed into the system-name field; an organization position adds a set at once with no confirm dialog, impact panel or access-impact request (run-1221 UI CD2, CD3). Read against source at origin/main 5e53fe554e",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.setup-position-single-permission",
+      "title": "Adding a single permission to an installed app's position creates the position's own supplemental set, marked Only for this position, its holders gain exactly those operations, and removing the last one leaves no grant",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 1,
+      "priority": "P2",
+      "surface": "mixed",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata",
+        "member M (qa-access-personas step 3): holds the showcase_contributor position"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs"
+        ],
+        "provisioning": {
+          "use": "qa-access-personas",
+          "why": "M (step 3) holds showcase_contributor, the app position the single permission is added to; without it acceptance[2] is blocked(fixture)"
+        }
+      },
+      "steps": [
+        "as admin open the showcase_contributor position → Sets tab → 或者只加单项权限 / 添加权限; pick showcase_announcement, operations 查看 + 创建; confirm",
+        "GET /api/v1/meta/permission/position_showcase_contributor_extra; GET /api/v1/meta/position?include=grants and read showcase_contributor's _adjustment",
+        "as M: POST /api/v1/data/showcase_announcement (a minimal record)",
+        "open Setup → Permission sets and find position_showcase_contributor_extra",
+        "back on the position remove the single permission (本组织添加的单项权限 → 移除); re-read the set, the adjustment and M's create"
+      ],
+      "acceptance": [
+        {
+          "clause": "the flow is offered on an installed app's position only, and states where it writes: single.where 会为这个岗位建一份补充权限集「…」，只有这个岗位使用",
+          "oracle": "dom",
+          "verify": "the single-permission link is present on showcase_contributor and absent on an organization position and on everyone",
+          "evidence": "dialog screenshot"
+        },
+        {
+          "clause": "two writes land in order: the supplemental set position_showcase_contributor_extra carrying the object and operations, then the position adjustment adding it",
+          "oracle": "api",
+          "verify": "the set read shows objects.showcase_announcement {allowRead, allowCreate}; _adjustment.addedSets names it",
+          "evidence": "the two reads"
+        },
+        {
+          "clause": "M gains exactly the operations added: the create answers 201",
+          "oracle": "api",
+          "verify": "M's POST before (403) and after (201)",
+          "evidence": "both responses"
+        },
+        {
+          "clause": "the permission-set list marks the set 仅此岗位使用 (list.positionOnly)",
+          "oracle": "dom",
+          "verify": "row badge on position_showcase_contributor_extra",
+          "evidence": "list screenshot"
+        },
+        {
+          "clause": "removing the last single permission takes the grant away: M's create is 403 again, and the emptied set is used by no position (deleted, or left with single.setLeft saying it grants nobody)",
+          "oracle": "api",
+          "verify": "M's POST after removal; the set read and _adjustment",
+          "evidence": "responses and the toast text"
+        }
+      ],
+      "negative": [
+        "a supplemental set listed as used by any other position is a FAIL: it is that position's alone (supplementalSetName)"
+      ],
+      "traps": [
+        "stale-console-bundle",
+        "auth-state-leak"
+      ],
+      "source": [
+        "#41276",
+        "#41800 (S11 single permission)",
+        "ui/packages/app-shell/src/views/setup/positions/AddPermissionSetDialog.tsx#SinglePermissionFlow",
+        "ui/packages/app-shell/src/views/setup/positions/positionWrites.ts#addSinglePermission",
+        "ui/packages/app-shell/src/views/setup/positions/positionsModel.ts#supplementalSetName",
+        "ui/packages/app-shell/src/views/setup/positions/positionsCopy.ts#ZH (single.* keys)",
+        "ui/packages/app-shell/src/views/setup/permission-sets/permissionSetsCopy.ts#ZH (list.positionOnly)"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — card #41800's single-permission flow had no item. Correction of the brief: the flow exists on an installed app's position only (PositionSetsTab renders it when the position takes an adjustment), not on every position. Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.setup-app-position-adjust",
+      "title": "Adjusting an installed app's position in Setup: add and remove sets with the real impact shown first, the Adjusted banner names the difference, compare and per-set restore work, restore to the app default empties it, and the delegate warning names who loses reach",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 2,
+      "priority": "P1",
+      "surface": "mixed",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata",
+        "member M (qa-access-personas step 3): holds the showcase_contributor position",
+        "Ada Auditor (auditor.demo@example.com, demo persona): holds the showcase_auditor position",
+        "Mei Phone (phone.demo@example.com, demo persona)"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs",
+          "Ada Auditor and Mei Phone added to showcase_contributor through its Members tab (steps[0]); the DB is discarded after"
+        ],
+        "provisioning": {
+          "use": "qa-access-personas",
+          "why": "M (step 3) holds showcase_contributor; without it the impact panel has one holder and acceptance[4] cannot show a still-allowed line"
+        }
+      },
+      "steps": [
+        "as admin add Ada Auditor and Mei Phone to showcase_contributor (Members tab); open the Sets tab",
+        "添加权限集 → showcase_auditor; read the confirm dialog: the delegate warning and the impact panel; confirm",
+        "read the page: badge, banner, set list; GET /api/v1/meta/position?include=grants (showcase_contributor _adjustment)",
+        "remove the app's own set showcase_contributor; read the impact panel lines for Ada, Mei and M; confirm",
+        "对照应用默认; then 恢复 on the grey removed line; then 恢复为应用默认"
+      ],
+      "acceptance": [
+        {
+          "clause": "adding a set off the delegate's allowlist warns before saving: delegate.lose names the delegate set by label (现场运营委派管理员) and showcase_auditor's label (…不在他们可分配的权限集里) with delegate.waysBack",
+          "oracle": "dom",
+          "verify": "data-testid position-delegate-loss in the confirm dialog, its data-delegate attribute carrying the set LABEL 现场运营委派管理员 (not the name showcase_field_ops_delegate); no loss element when the added set is showcase_manager (allowlisted)",
+          "evidence": "dialog screenshots for both sets"
+        },
+        {
+          "clause": "after saving, the position reads 已调整 and the banner names the difference against the app (adjust.banner 与 〈app〉 的默认相比：加了「…」), and the served adjustment agrees",
+          "oracle": "api",
+          "verify": "_adjustment {status adjusted, addedSets [showcase_auditor]} on the include=grants read; page banner text",
+          "evidence": "the read and a page screenshot"
+        },
+        {
+          "clause": "removing the app's own set shows the real people affected: impact.total 涉及 3 人，其中 N 人会有变化, a line per person (impact.lose 将不能…), and impact.keep (仍能…，来自…) for a person another source still covers",
+          "oracle": "dom",
+          "verify": "panel text against POST /api/v1/security/access-impact in the trace (people[].lost, people[].remaining)",
+          "evidence": "dialog screenshot and the trace"
+        },
+        {
+          "clause": "compare lists only the sets that differ (compare.intro …只列出不同的权限集) with 本组织移除 on the removed one; per-set 恢复 brings the app set back; 恢复为应用默认 deletes the adjustment",
+          "oracle": "api",
+          "verify": "after per-set restore _adjustment.removedSets is empty; after restore-all the position carries no _adjustment (status none) and the 已调整 badge is gone",
+          "evidence": "reads after each step"
+        },
+        {
+          "clause": "EXPECTED-FAIL #42586 (open): for a person who loses edit on showcase_project, the impact must not list a field of that object as gained editable. Today Ada and Mei read 将不能…编辑、导出项目 and 将能编辑字段「预算」…; record the observed pair and score this clause fail against #42586 until it closes",
+          "oracle": "api",
+          "verify": "POST /api/v1/security/access-impact {positionExtension: {extend: showcase_contributor, removeSets: [showcase_contributor]}}; for Ada read lost.objects (showcase_project allowEdit) against gained.fields (showcase_project.budget editable)",
+          "evidence": "the answer for Ada and Mei"
+        }
+      ],
+      "negative": [
+        "a delegate warning when the added set is on the allowlist is a FAIL (delegatesLosingReach covers only sets off the list)",
+        "a removed app set still distributed to M after the save is a FAIL: M's /auth/me/permissions must drop the contributor grants unless another source holds them"
+      ],
+      "traps": [
+        "stale-console-bundle",
+        "hydration-race",
+        "auth-state-leak"
+      ],
+      "source": [
+        "#41276",
+        "#41796",
+        "#41800",
+        "#41802",
+        "#42586",
+        "ui/packages/app-shell/src/views/setup/positions/ConfirmWriteDialog.tsx#DelegateReachWarning",
+        "ui/packages/app-shell/src/views/setup/positions/positionsModel.ts#delegatesLosingReach",
+        "ui/packages/app-shell/src/views/setup/positions/positionsUi.tsx#CompareWithAppDefaultDialog",
+        "ui/packages/app-shell/src/views/setup/positions/positionWrites.ts#adjustPosition",
+        "ui/packages/app-shell/src/views/setup/positions/positionWrites.ts#restoreAppDefault",
+        "ui/packages/app-shell/src/views/setup/accessOverview/accessOverviewCopy.ts#ZH (impact.* keys)",
+        "packages/core/src/security/access-impact.ts#computeAccessImpact"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — card #41800's app-position adjustment page had no item. acceptance[4] is the expected-fail probe for #42586 (FOLLOW-UPS §23). Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-21",
+          "change": "acceptance[0]: data-delegate carries the set label, not its name (run-1221 UI CD4). Read against source at origin/main 5e53fe554e",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.setup-everyone-suggestion-ui",
+      "title": "On the everyone position an administrator accepts, declines and reconsiders an app's suggestion to give a set to every member, a fresh member gains it on accept, and a read-only admin is offered no button",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 2,
+      "priority": "P2",
+      "surface": "mixed",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata",
+        "member N (qa-access-personas step 4): no position, the everyone baseline only",
+        "read-only admin R (qa-access-personas step 5): holds qa_access_readonly — setup.access and studio.access, no manage_metadata, no manage_users"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs",
+          "a pending suggestion: qa-access-personas step 10 (qa_suggest_default, an isDefault set in com.qa.accessadmin) makes one; GET /api/v1/security/suggested-bindings?status=pending answers that row"
+        ],
+        "provisioning": {
+          "use": "qa-access-personas",
+          "why": "N (step 4) is the member whose access follows the accept; R (step 5) is the read-only viewer; step 10 makes the pending suggestion. Without step 10 every clause but acceptance[3] is blocked(fixture)"
+        }
+      },
+      "steps": [
+        "as admin open Positions → everyone → Sets tab; read the pending section",
+        "接受 one suggestion; read the toast; GET /api/v1/auth/me/permissions as N",
+        "不接受 it (revoking the acceptance); read 已不接受（n）; 重新考虑",
+        "sign in as R; open the same tab"
+      ],
+      "acceptance": [
+        {
+          "clause": "the pending section names the app and that nothing applies until accepted (suggest.note 〈app〉 建议把它给所有成员。接受前不会生效。)",
+          "oracle": "dom",
+          "verify": "data-testid position-suggestions-pending text",
+          "evidence": "tab screenshot"
+        },
+        {
+          "clause": "accept takes effect for every member: suggest.accepted toast, the set listed with sets.state.accepted, and N's grants include it without re-login",
+          "oracle": "api",
+          "verify": "N's /auth/me/permissions before and after; POST /api/v1/security/suggested-bindings/:id/confirm in the trace",
+          "evidence": "trace and both bodies"
+        },
+        {
+          "clause": "decline lists it under 已不接受（n） and N loses it; 重新考虑 puts it back to pending (suggest.reopened) and grants nothing until accepted",
+          "oracle": "api",
+          "verify": "dismiss and reopen calls in the trace; N's grants after each",
+          "evidence": "trace and bodies"
+        },
+        {
+          "clause": "R's everyone Sets tab shows no suggestions section at all, so no 接受 / 不接受 / 重新考虑: the list is read only when canWrite, and GET /api/v1/security/suggested-bindings answers R 403 (it requires manage_metadata)",
+          "oracle": "dom",
+          "verify": "as R: data-testid position-suggestions-pending, position-suggestion-accept, -decline and -reconsider all absent; the suggestions GET as R answers 403",
+          "evidence": "R screenshot and the 403"
+        }
+      ],
+      "negative": [
+        "a granted set for N while the suggestion is pending or reopened is a FAIL: a suggestion is never auto-bound"
+      ],
+      "traps": [
+        "wrong-persona",
+        "auth-state-leak",
+        "seed-data-thin"
+      ],
+      "source": [
+        "#41276",
+        "access-security.suggested-binding-loop (the API half)",
+        "ui/packages/app-shell/src/views/setup/positions/PositionSetsTab.tsx#PositionSetsTab",
+        "ui/packages/app-shell/src/views/setup/positions/positionsCopy.ts#ZH (suggest.* keys)",
+        "packages/runtime/src/domains/security.ts#handleSecurityRequest"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — the Setup half of the suggestion loop had no browser item; the API half stays access-security.suggested-binding-loop. Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-21",
+          "change": "fixture: recipe step 10 makes the pending suggestion; acceptance[3]: R sees no suggestions section, the read answers 403 (run-1221 UI CD5). Read against source at origin/main 5e53fe554e",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.setup-position-what-tab",
+      "title": "A position's What they can do tab shows per object the operations and record scope its holders get, which set each comes from, the everyone toggle, and restricted fields",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 1,
+      "priority": "P2",
+      "surface": "mixed",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs"
+        ]
+      },
+      "steps": [
+        "as admin open showcase_contributor → 能做什么; read the table",
+        "GET /api/v1/security/positions/showcase_contributor/object-access and with ?includeEveryone=true",
+        "toggle 包含全体成员的权限; read the table again",
+        "open showcase_client_liaison → 能做什么; read the 字段 column of showcase_project"
+      ],
+      "acceptance": [
+        {
+          "clause": "each row shows read/create/edit/delete/export/transfer and the two record scopes with the set it comes from (what.colFrom 来自), and it matches the server's per-object answer",
+          "oracle": "api",
+          "verify": "compare the table rows with the object-access body per object (operations, readScope, writeScope, sets)",
+          "evidence": "table screenshot and the body"
+        },
+        {
+          "clause": "the everyone toggle adds the baseline's rows, each marked what.viaEveryone 〈set〉（全体成员）",
+          "oracle": "network",
+          "verify": "the second read carries includeEveryone=true; baseline objects appear only with the toggle on",
+          "evidence": "trace and both tables"
+        },
+        {
+          "clause": "client_liaison's showcase_project row reads what.fieldsRestricted 3 个受限 (budget, spent, budget_remaining are readable false in the set)",
+          "oracle": "dom",
+          "verify": "the 字段 cell text",
+          "evidence": "row screenshot"
+        }
+      ],
+      "negative": [
+        "an unknown query parameter on object-access answers 400 VALIDATION_ERROR naming it (POSITION_OBJECT_ACCESS_QUERY_PARAMS is closed)"
+      ],
+      "traps": [
+        "stale-console-bundle"
+      ],
+      "source": [
+        "#41276",
+        "#41279",
+        "ui/packages/app-shell/src/views/setup/positions/PositionWhatTab.tsx#PositionWhatTab",
+        "ui/packages/app-shell/src/views/setup/positions/positionsCopy.ts#ZH (what.* keys)",
+        "packages/rest/src/security-routes.ts#POSITION_OBJECT_ACCESS_QUERY_PARAMS",
+        "examples/app-showcase/src/security/permission-sets.ts#ClientLiaisonPermissionSet"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — card #41279's What they can do tab had no item. Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.setup-position-members",
+      "title": "Position members in Setup: add with an end date, unit and note, refuse a past date, edit a row in place, move a person to another position in one all-or-nothing batch, end and re-add, filter counts, and the person's access follows at once",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 2,
+      "priority": "P1",
+      "surface": "mixed",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata",
+        "member N (qa-access-personas step 4): no position, the everyone baseline only"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs"
+        ],
+        "provisioning": {
+          "use": "qa-access-personas",
+          "why": "N (step 4) is the member added, edited, moved and ended; without it the access-follows clause is blocked(fixture)"
+        }
+      },
+      "steps": [
+        "as admin open showcase_manager → 成员 → 添加成员: pick N, 有效期 到 yesterday (read the refusal), then 30 days ahead, 所属部门 指定为 West Coast, 说明 \"QA\"",
+        "read the new row; GET /api/v1/data/sys_user_position?filter=user_id eq N (keep id, created_at, granted_by); GET /api/v1/auth/me/permissions as N",
+        "修改: change the note; save; re-read the row",
+        "调到其他岗位… → showcase_exec; confirm; read the trace and both positions' rows",
+        "make N's showcase_exec row ended: as admin PATCH /api/v1/data/sys_user_position/<id> {valid_until: <a past instant>} (a non-delegation row offers 修改 / 调到其他岗位… / 移除 only, and 移除 deletes the row; 提前结束 is offered on a delegation row); filter 已结束; 重新添加",
+        "read the filter chips (当前有效 / 30 天内到期 / 代理 / 已结束) against the rows"
+      ],
+      "acceptance": [
+        {
+          "clause": "a past end day is refused in the dialog (add.pickDay 请选择今天或之后的日期。) and nothing is written",
+          "oracle": "dom",
+          "verify": "dialog error; no new sys_user_position row",
+          "evidence": "dialog screenshot and the read"
+        },
+        {
+          "clause": "the add writes one row with valid_until = the day after the picked day at 00:00 in the organization zone, business_unit_id West Coast and reason QA, and N's grants include showcase_manager at once",
+          "oracle": "api",
+          "verify": "row fields; N's /auth/me/permissions reused session",
+          "evidence": "row and body"
+        },
+        {
+          "clause": "an edit is one update of the changed column: the row keeps its id, created_at and granted_by",
+          "oracle": "api",
+          "verify": "compare the row before and after 修改",
+          "evidence": "both reads"
+        },
+        {
+          "clause": "a move is ONE atomic POST /api/v1/batch (remove the old row, write the new one): showcase_manager no longer lists N, showcase_exec does, and N's grants swap; a refused op changes nothing (batch.failed names the step)",
+          "oracle": "network",
+          "verify": "one POST /api/v1/batch in the trace with two operations; rows after",
+          "evidence": "trace and reads"
+        },
+        {
+          "clause": "an ended row (valid_until past) stays in the table and is listed under 已结束, and re-adding replaces that ended row in the same batch (edit.reAddWhere) so N holds the position again",
+          "oracle": "api",
+          "verify": "rows after the PATCH and after re-add; POST /api/v1/batch for the re-add",
+          "evidence": "reads and trace"
+        },
+        {
+          "clause": "each filter chip's count equals the rows it shows",
+          "oracle": "dom",
+          "verify": "count per chip vs visible rows",
+          "evidence": "screenshots per chip"
+        }
+      ],
+      "negative": [
+        "a move done as two separate requests (a delete then an insert) is a FAIL: a refusal between them would leave N with neither position",
+        "an edit that deletes and re-creates the row (new id or created_at) is a FAIL"
+      ],
+      "traps": [
+        "stale-console-bundle",
+        "timezone-boundary",
+        "clock-skew",
+        "auth-state-leak"
+      ],
+      "source": [
+        "#41276",
+        "#41805",
+        "ui/packages/app-shell/src/views/setup/positions/members/MembersTab.tsx#MembersTab",
+        "ui/packages/app-shell/src/views/setup/positions/members/AddMembersDialog.tsx#AddMembersDialog",
+        "ui/packages/app-shell/src/views/setup/positions/members/MemberSettingsDialogs.tsx#MemberSettingsDialog",
+        "ui/packages/app-shell/src/views/setup/positions/members/MemberSettingsDialogs.tsx#MoveMemberDialog",
+        "ui/packages/app-shell/src/views/setup/positions/members/membersCopy.ts#ZH",
+        "packages/plugins/plugin-security/src/objects/sys-user-position.object.ts#valid_until"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — card #41805's member edit / move / re-add had no item. Writes read from membersModel.ts (one update; move and re-add as one POST /batch). Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-21",
+          "change": "steps[4], acceptance[4]: a non-delegation row has no 提前结束; the ended row is made by a PATCH of valid_until (run-1221 UI CD6). Read against source at origin/main 5e53fe554e",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.setup-members-delegated-admin",
+      "title": "A delegated administrator in Setup is offered only the people and units of its subtree and the positions it may assign, sees an out-of-scope position read-only, and a forged write outside its scope is refused 403 DELEGATION_SCOPE_VIOLATION",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 2,
+      "priority": "P1",
+      "surface": "mixed",
+      "personas": [
+        "delegated admin D (qa-access-personas step 6): holds the showcase_field_ops_delegate position (adminScope Field Operations subtree, assignable sets showcase_contributor and showcase_manager) and qa_access_readonly so it can open Setup",
+        "target T (qa-access-personas step 7): a member placed in the Field Operations unit (bu_field_ops)",
+        "target O (qa-access-personas step 7): a member placed in HQ Finance (bu_hq_finance), outside the delegate subtree",
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs"
+        ],
+        "provisioning": {
+          "use": "qa-access-personas",
+          "why": "D, T and O (steps 6-7) are the whole subject of this item; without the recipe every clause is blocked(fixture)"
+        }
+      },
+      "steps": [
+        "as D GET /api/v1/security/my-delegable-scope",
+        "as D open Positions → showcase_contributor → 成员 → 添加成员; read the candidate list and the 所属部门 picker",
+        "add T (in subtree) with 所属部门 指定为 Field Operations (the default 跟随本人 writes no business_unit_id, and the server refuses a delegate's unanchored assignment 403 PERMISSION_DENIED); then on a row 调到其他岗位… and read the targets",
+        "open showcase_exec → 成员 as D",
+        "as D POST /api/v1/data/sys_user_position {user_id: O, position: showcase_contributor} and {user_id: T, position: showcase_exec}"
+      ],
+      "acceptance": [
+        {
+          "clause": "the add dialog offers only units in the Field Operations subtree (Field Operations, West Coast, East Coast) and the add of T anchored on Field Operations succeeds",
+          "oracle": "dom",
+          "verify": "department picker options; T's row after the add (201 in the trace)",
+          "evidence": "dialog screenshot and trace"
+        },
+        {
+          "clause": "the move dialog marks every position D may not assign with move.outsideScope 不在你可以分配的范围内 and offers showcase_manager",
+          "oracle": "dom",
+          "verify": "target list rows against my-delegable-scope assignablePositions",
+          "evidence": "dialog screenshot and the scope body"
+        },
+        {
+          "clause": "an out-of-scope position's members tab is read-only for D (no 添加成员, no 移除)",
+          "oracle": "dom",
+          "verify": "showcase_exec members tab controls absent",
+          "evidence": "screenshot"
+        },
+        {
+          "clause": "a forged write outside the scope is refused 403 DELEGATION_SCOPE_VIOLATION and writes nothing: a target outside the subtree (O) and a position whose set is off the allowlist (showcase_exec)",
+          "oracle": "api",
+          "verify": "status and error.code of both POSTs; no row for either",
+          "evidence": "both responses"
+        }
+      ],
+      "negative": [
+        "D offered a unit outside Field Operations, or HQ Finance members as candidates, is a FAIL",
+        "a 403 PERMISSION_DENIED (not DELEGATION_SCOPE_VIOLATION) on the two forged writes is a FAIL: the scope refusal has its own code (errors.ts)"
+      ],
+      "traps": [
+        "wrong-persona",
+        "auth-state-leak",
+        "stale-console-bundle"
+      ],
+      "source": [
+        "#41276",
+        "#41805",
+        "ui/packages/app-shell/src/views/setup/positions/members/membersModel.ts#outsideDelegatedPositionScope",
+        "ui/packages/app-shell/src/views/setup/positions/members/MembersTab.tsx#MembersTab",
+        "packages/plugins/plugin-security/src/errors.ts#DelegationScopeViolationError",
+        "examples/app-showcase/src/security/permission-sets.ts#FieldOpsDelegatePermissionSet"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — the delegated administrator's Setup members surface had no item. Correction of the brief: D needs studio.access to open the page at all (AccessDirectoryPage), which the delegate set lacks, so the recipe grants D qa_access_readonly beside it. Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-21",
+          "change": "steps[2], acceptance[0]: the add of T is anchored on Field Operations; the default 跟随本人 is refused to a delegate (run-1221 UI). Read against source at origin/main 5e53fe554e",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.setup-permission-sets-list",
+      "title": "Setup Permission sets list marks high-privilege sets, adjusted app sets, position-only supplemental sets, unused sets, personal exceptions and system grants, matching the served usage",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 1,
+      "priority": "P2",
+      "surface": "mixed",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs",
+          "one adjusted app set and one supplemental set (access-security.setup-app-set-adjust and setup-position-single-permission leave both), one personal exception (setup-set-personal-exceptions)"
+        ]
+      },
+      "steps": [
+        "as admin open Setup → Permission Sets; read every row's badges and the people cell",
+        "GET /api/v1/meta/permission?include=usage"
+      ],
+      "acceptance": [
+        {
+          "clause": "high-privilege sets carry 高权限 (system functions, view/modify all, delete, transfer or export) — showcase_auditor and showcase_ops do, showcase_member_default does not",
+          "oracle": "dom",
+          "verify": "badge per row",
+          "evidence": "list screenshot"
+        },
+        {
+          "clause": "an adjusted app set reads 已调整 N 项 with N = its adjusted cells; a supplemental set reads 仅此岗位使用; a set no position uses reads 未使用",
+          "oracle": "api",
+          "verify": "compare with _adjustment.cells (source adjusted/added) and _usedByPositions from include=usage",
+          "evidence": "list and body"
+        },
+        {
+          "clause": "the people cell shows 个人例外 n 人 from _directHolderCount, and a platform-granted holding as 〈n〉（系统授予）",
+          "oracle": "api",
+          "verify": "cell text vs _holderCount / _directHolderCount",
+          "evidence": "list and body"
+        }
+      ],
+      "negative": [
+        "a 0 where the server served null is a FAIL: absent is never zero"
+      ],
+      "traps": [
+        "stale-console-bundle",
+        "seed-data-thin"
+      ],
+      "source": [
+        "#41276",
+        "#41280",
+        "#41588",
+        "ui/packages/app-shell/src/views/setup/permission-sets/PermissionSetsListPage.tsx#PermissionSetsListPage",
+        "ui/packages/app-shell/src/views/setup/permission-sets/permissionSetsCopy.ts#ZH (list.*, people.systemGrant)",
+        "packages/rest/src/meta-item-read-gate.ts#describeMetaPermissionList"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — the permission-set list badges had no item. Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.setup-org-set-editor",
+      "title": "An organization-owned permission set is edited across objects, fields, system functions, record-scope rules and apps: the dirty bar says how many people it reaches, a change that makes it high-privilege is called out, everyone-bound sets refuse high bits, leaving asks first, and holders' access follows",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 2,
+      "priority": "P1",
+      "surface": "mixed",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata",
+        "member N (qa-access-personas step 4): no position, the everyone baseline only"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs",
+          "an organization set qa_desk_set (新建权限集) held by N through an organization position"
+        ],
+        "provisioning": {
+          "use": "qa-access-personas",
+          "why": "N (step 4) is the holder whose access flips; step 10's qa_suggest_default, once accepted, is the organization set bound to everyone of acceptance[2]"
+        }
+      },
+      "steps": [
+        "as admin 新建权限集 qa_desk_set; give it to N through an organization position",
+        "open qa_desk_set; tick showcase_announcement 创建 on 对象权限 (the baseline only reads it); read the dirty bar; save; read N's access",
+        "tick 删除 on an object; read the notice before saving",
+        "accept qa-access-personas step 10's suggestion so qa_suggest_default (an organization-held set) is bound to everyone; open it and tick 查看全部 on an object; then open showcase_member_default → 调整, tick the same, and 保存 (in 调整 mode on an app set the client guard is not computed, so only the server's dry-run refusal shows)",
+        "make an unsaved change and navigate away (the guard is a native window.confirm: stub window.confirm first to capture its text, see the native-dialog-hang trap)"
+      ],
+      "acceptance": [
+        {
+          "clause": "the dirty bar reads save.dirty 有未保存的修改，保存后 {n} 人立即生效 with n = the holders",
+          "oracle": "dom",
+          "verify": "bar text; n vs the set's holder count",
+          "evidence": "screenshot"
+        },
+        {
+          "clause": "ticking delete calls out save.becameHigh 这次修改让它变成了高权限（含…）",
+          "oracle": "dom",
+          "verify": "notice text",
+          "evidence": "screenshot"
+        },
+        {
+          "clause": "a high bit on a set bound to everyone is refused: on qa_suggest_default the editor refuses before saving (guard.everyone / save.blocked 不能保存：…) and hides Save, and the server refuses the same body; on showcase_member_default in 调整 mode the dry run PUT …/adjustment?dryRun=true answers 400 (audience_floor) and nothing is saved",
+          "oracle": "api",
+          "verify": "the editor blocks Save on qa_suggest_default; the equivalent write answers 4xx; the adjust dry run on showcase_member_default answers 400",
+          "evidence": "screenshots and responses"
+        },
+        {
+          "clause": "leaving with unsaved changes asks save.leave 有未保存的修改。离开并放弃这些修改？",
+          "oracle": "dom",
+          "verify": "the guard dialog",
+          "evidence": "screenshot"
+        },
+        {
+          "clause": "N's access follows the save at once: create on showcase_announcement goes 403 → 201",
+          "oracle": "api",
+          "verify": "N's POST before and after",
+          "evidence": "both responses"
+        }
+      ],
+      "negative": [
+        "a saved set the server holds differently from what the editor shows after reload is a FAIL"
+      ],
+      "traps": [
+        "stale-console-bundle",
+        "auth-state-leak",
+        "native-dialog-hang"
+      ],
+      "source": [
+        "#41276",
+        "#41280",
+        "ui/packages/app-shell/src/views/setup/permission-sets/PermissionSetPage.tsx#PermissionSetPage",
+        "ui/packages/app-shell/src/views/setup/permission-sets/PermissionSetEditorTabs.tsx#ObjectPermissionsTab",
+        "ui/packages/app-shell/src/views/setup/permission-sets/permissionSetsCopy.ts#ZH (save.*, guard.*, tab.*)"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — the organization set editor had no item beyond access-security.permission-matrix-edit-loop (the API flip). Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-21",
+          "change": "steps[3], [4], acceptance[2], traps: the client guard shows on an organization set bound to everyone (recipe step 10), an app set in adjust mode shows only the server dry-run refusal; the leave guard is a native confirm (native-dialog-hang) (run-1221 UI CD7, CD10). Read against source at origin/main 5e53fe554e",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.setup-set-clone-and-delete",
+      "title": "New similar copies a permission set under a default name ending （新） with the same content, and deleting a set names the positions and people who lose it",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 1,
+      "priority": "P2",
+      "surface": "mixed",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs"
+        ]
+      },
+      "steps": [
+        "as admin open showcase_contributor (an app set) → 新建相似; read the default name; create",
+        "GET /api/v1/meta/permission/showcase_contributor and the copy; compare objects, fields, systemPermissions",
+        "give the copy to an organization position with a holder; 删除权限集 on the copy; read the dialog; confirm"
+      ],
+      "acceptance": [
+        {
+          "clause": "the default label is new.nameSuffix 〈label〉（新）and the copy goes through the server's clone door",
+          "oracle": "network",
+          "verify": "POST /api/v1/security/permission-sets/showcase_contributor/clone in the trace; dialog default label",
+          "evidence": "trace and screenshot"
+        },
+        {
+          "clause": "the copy's granting content equals the base",
+          "oracle": "api",
+          "verify": "objects, fields, systemPermissions, tabPermissions equal",
+          "evidence": "both reads"
+        },
+        {
+          "clause": "delete lists the using positions and people (delete.used 正在被 「…」 使用，共 n 人) and says it cannot be undone (delete.final)",
+          "oracle": "dom",
+          "verify": "dialog text",
+          "evidence": "screenshot"
+        }
+      ],
+      "negative": [
+        "a clone made by the client (a PUT of a copied body) instead of the clone door is a FAIL (permissionSetWrites.ts module doc)"
+      ],
+      "traps": [
+        "stale-console-bundle"
+      ],
+      "source": [
+        "#41276",
+        "#41280",
+        "ui/packages/app-shell/src/views/setup/permission-sets/SetFormDialogs.tsx#NewSetDialog",
+        "packages/runtime/src/domains/permission-set-clone.ts#isPermissionSetCloneWrite",
+        "ui/packages/app-shell/src/views/setup/permission-sets/permissionSetsCopy.ts#ZH (new.nameSuffix, delete.*)"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — New similar and delete in Setup had no item. Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.setup-app-set-adjust",
+      "title": "Adjusting an installed app's permission set in Setup: changed cells are marked with the app's value and restore one by one, the save dialog lists who is affected and asks to confirm a widening, the change history keeps the note, compare and restore-all work, and explain shows the adjusted cell",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "mixed",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata",
+        "Ada Auditor (auditor.demo@example.com, demo persona): holds the showcase_auditor position"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs"
+        ]
+      },
+      "steps": [
+        "as admin open showcase_auditor → 调整; untick 导出 on showcase_invoice; tick 创建 on showcase_invoice (showcase_invoice is in no baseline set, so the auditor set alone decides Ada's answer)",
+        "read the marked cells; 保存; read the save dialog; type a 说明; save with 确认放宽并保存",
+        "read the list badge, the 记录范围规则 tab, the 调整记录 tab, 对照应用默认",
+        "Access overview → 查某个人能否访问: Ada × showcase_invoice × 创建 and × 导出",
+        "恢复 on one cell; then 全部恢复"
+      ],
+      "acceptance": [
+        {
+          "clause": "each changed cell is marked adj.mark.adjusted 应用默认：〈value〉 with a per-cell 恢复",
+          "oracle": "dom",
+          "verify": "marked cells and their restore buttons",
+          "evidence": "screenshot"
+        },
+        {
+          "clause": "the save dialog lists the change (adj.save.change …→…, 放宽 on the widened one), the positions and people using the set (adj.save.used), a note field, the impact panel, and needs 确认放宽并保存 for the widening",
+          "oracle": "dom",
+          "verify": "dialog text; the dry run PUT …/adjustment?dryRun=true in the trace answers confirmationRequired true before the confirmed save",
+          "evidence": "dialog screenshot and trace"
+        },
+        {
+          "clause": "the list reads 已调整 2 项; record-scope rules are read-only in adjust mode (adj.rulesReadOnly); 调整记录 shows the save with its note (adj.history.note)",
+          "oracle": "dom",
+          "verify": "list badge, rules tab, history tab",
+          "evidence": "screenshots"
+        },
+        {
+          "clause": "explain shows the adjusted provenance: create answers yes with explain.adj.cellOn （本组织已调整；应用默认：不允许）, export answers no with explain.adj.cellOff",
+          "oracle": "dom",
+          "verify": "explain dialog sentences, matching POST /api/v1/security/explain contributors[].adjustment kind cell_adjusted",
+          "evidence": "dialog and trace"
+        },
+        {
+          "clause": "全部恢复 deletes the adjustment: the list badge goes and the served _adjustment status reads none",
+          "oracle": "api",
+          "verify": "GET /api/v1/meta/permission?include=usage after restore-all",
+          "evidence": "the read"
+        }
+      ],
+      "negative": [
+        "a widening saved without the confirmation is a FAIL (the door answers 400 VALIDATION_FAILED naming confirmWidening)"
+      ],
+      "traps": [
+        "stale-console-bundle",
+        "hydration-race"
+      ],
+      "source": [
+        "#41276",
+        "#41798",
+        "#41801",
+        "#41802",
+        "ui/packages/app-shell/src/views/setup/permission-sets/permissionSetAdjustmentUi.tsx#MarkedCell",
+        "ui/packages/app-shell/src/views/setup/permission-sets/permissionSetAdjustmentWrites.ts",
+        "ui/packages/app-shell/src/views/setup/permission-sets/permissionSetsCopy.ts#ZH (adj.* keys)",
+        "ui/packages/app-shell/src/views/setup/accessOverview/ExplainAccessDialog.tsx#ExplainAccessDialog"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — card #41801's set adjust-in-place page had no item. Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.setup-set-personal-exceptions",
+      "title": "Personal exceptions on a permission set need a person, an end date and a reason, warn on a high-privilege set, can be given an end or ended early, keep a platform-granted row untouched, and the person's access follows",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 2,
+      "priority": "P1",
+      "surface": "mixed",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata",
+        "member N (qa-access-personas step 4): no position, the everyone baseline only",
+        "read-only admin R (qa-access-personas step 5): holds qa_access_readonly — setup.access and studio.access, no manage_metadata, no manage_users"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs",
+          "an open-ended exception (no valid_until) written as admin through POST /api/v1/data/sys_user_permission_set, for the 补填到期 leg"
+        ],
+        "provisioning": {
+          "use": "qa-access-personas",
+          "why": "N is the person given the exception; R is the read-only viewer"
+        }
+      },
+      "steps": [
+        "as admin open showcase_auditor → 使用情况 → 个人例外 → ＋ 给某个人单独开: submit with no person, then no end, then no reason",
+        "pick N, end in 7 days, reason \"QA\"; read the high-privilege warning; add; read N's access",
+        "on the open-ended row 补填到期; on N's row 提前结束",
+        "read the platform-granted row (the dev admin's 长期（系统授予）); sign in as R and open the section"
+      ],
+      "acceptance": [
+        {
+          "clause": "each missing input is refused in the dialog in order (ex.addMissingPerson, ex.addMissingEnd 请选择今天或以后的到期日, ex.addMissingReason)",
+          "oracle": "dom",
+          "verify": "dialog errors; no row written",
+          "evidence": "screenshots"
+        },
+        {
+          "clause": "a high-privilege set warns ex.addHigh 这是高权限权限集（含…）",
+          "oracle": "dom",
+          "verify": "warning text on showcase_auditor",
+          "evidence": "screenshot"
+        },
+        {
+          "clause": "the add writes one sys_user_permission_set row with valid_until and reason, and N can read showcase_invoice at once (no baseline set names it)",
+          "oracle": "api",
+          "verify": "the row; N's GET /data/showcase_invoice before (403) and after (200)",
+          "evidence": "row and responses"
+        },
+        {
+          "clause": "提前结束 sets valid_until to now: the row stays in the table and leaves the list, and N's read is 403 again without re-login",
+          "oracle": "api",
+          "verify": "GET /data/sys_user_permission_set by id still answers the row; N's read",
+          "evidence": "reads"
+        },
+        {
+          "clause": "补填到期 gives the open-ended row an end; the platform-granted row offers neither 补填到期 nor 提前结束",
+          "oracle": "dom",
+          "verify": "row controls",
+          "evidence": "screenshot"
+        },
+        {
+          "clause": "R sees the section with ex.readOnly 你可以查看个人例外，但不能添加、结束或修改… and no add control. The line is drawn only after a successful read of sys_user_permission_set, which qa_access_readonly does not grant (qa-access-personas knownGaps[3]): on the recipe as written this clause is blocked(fixture). Under that refused read the section must not render a count of 0 (FOLLOW-UPS §24, issue to be filed)",
+          "oracle": "dom",
+          "verify": "as R, with R holding read on sys_user_permission_set; and as R without it, the count shown",
+          "evidence": "screenshots"
+        }
+      ],
+      "negative": [
+        "an ended exception deleted from the table is a FAIL: ending never deletes (exceptionsModel.ts module doc)"
+      ],
+      "traps": [
+        "wrong-persona",
+        "auth-state-leak",
+        "clock-skew"
+      ],
+      "source": [
+        "#41276",
+        "#41281",
+        "ui/packages/app-shell/src/views/setup/permission-sets/exceptions/PersonalExceptionsSection.tsx#PersonalExceptionsSection",
+        "ui/packages/app-shell/src/views/setup/permission-sets/exceptions/exceptionsModel.ts#missingForAdd",
+        "ui/packages/app-shell/src/views/setup/permission-sets/exceptions/exceptionsModel.ts#newExceptionPayload",
+        "ui/packages/app-shell/src/views/setup/permission-sets/permissionSetsCopy.ts#ZH (ex.* keys)"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — card #41281's personal exceptions had no item. Correction of the brief: an ended row stays in the table but is not listed. Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-21",
+          "change": "acceptance[5]: ex.readOnly needs a read of sys_user_permission_set that the recipe does not grant (blocked(fixture)); a refused read must not show 0 (run-1221 UI). Read against source at origin/main 5e53fe554e",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.setup-access-overview-rows",
+      "title": "Access overview rows: the filters, position chips including Adjusted, the personal-exception line, collapsed system objects and paging, and the overview door admits studio.access holders only",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 2,
+      "priority": "P2",
+      "surface": "mixed",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata",
+        "read-only admin R (qa-access-personas step 5): holds qa_access_readonly — setup.access and studio.access, no manage_metadata, no manage_users",
+        "delegated admin D (qa-access-personas step 6): holds the showcase_field_ops_delegate position (adminScope Field Operations subtree, assignable sets showcase_contributor and showcase_manager) and qa_access_readonly so it can open Setup",
+        "member N (qa-access-personas step 4): no position, the everyone baseline only",
+        "ops member (qa-access-personas step 8): holds the showcase_ops position — setup.access without studio.access"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs",
+          "one adjusted app position (access-security.position-adjustment-door) and one personal exception"
+        ],
+        "provisioning": {
+          "use": "qa-access-personas",
+          "why": "R, D, N and ops are the audience matrix of acceptance[3]"
+        }
+      },
+      "steps": [
+        "as admin open Setup → Access Overview; read the filter chips, the rows, the system-objects line and the more button",
+        "click 仅管理员; pick a position in 按岗位查看… (it opens that position's 能做什么 tab)",
+        "GET /api/v1/security/access-overview as admin, R, D, N and ops, each in its own session; then with ?x=1 as admin"
+      ],
+      "acceptance": [
+        {
+          "clause": "filter.all 全部 n and filter.adminOnly 仅管理员 n count the rows they show; 按岗位查看… opens the picked position's 能做什么 tab (it does not filter the overview table)",
+          "oracle": "dom",
+          "verify": "chip counts vs rows; the landed URL and tab after picking a position",
+          "evidence": "screenshots"
+        },
+        {
+          "clause": "a row names the positions that read it, the adjusted one marked 已调整 (chip.adjusted), and 另有 n 人（个人例外）where a direct grant reads it",
+          "oracle": "api",
+          "verify": "row text vs the overview body (positions, exception counts)",
+          "evidence": "screenshot and body"
+        },
+        {
+          "clause": "platform system objects are collapsed under 另有 n 个系统对象, and 再显示 n 个 pages the rest",
+          "oracle": "dom",
+          "verify": "system.more and more buttons",
+          "evidence": "screenshot"
+        },
+        {
+          "clause": "the door admits studio.access holders: 200 for admin, R and D; 403 PERMISSION_DENIED for N and ops; an unknown query parameter answers 400 VALIDATION_ERROR",
+          "oracle": "api",
+          "verify": "status per persona",
+          "evidence": "the five responses"
+        }
+      ],
+      "negative": [
+        "a 200 for ops is a FAIL: setup.access alone does not admit the overview (describeAccessOverview admits studio.access)"
+      ],
+      "traps": [
+        "wrong-persona",
+        "auth-state-leak",
+        "hydration-race"
+      ],
+      "source": [
+        "#41276",
+        "#41282",
+        "ui/packages/app-shell/src/views/setup/accessOverview/AccessOverviewPage.tsx#AccessOverviewPage",
+        "ui/packages/app-shell/src/views/setup/accessOverview/accessOverviewCopy.ts#ZH",
+        "packages/rest/src/security-routes.ts#ACCESS_OVERVIEW_QUERY_PARAMS"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — the access overview rows had no item. Correction of the brief: D answers 200, not 403, because the recipe's D holds studio.access (needed to open Setup); the door admits any studio.access holder. Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-21",
+          "change": "steps[1], acceptance[0]: 按岗位查看… opens the position's What tab, it does not filter (run-1221 UI CD9). Read against source at origin/main 5e53fe554e",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.setup-default-visibility-dialog",
+      "title": "The default-visibility dialog on an access-overview row tightens, widens only with a confirmation, restores the app default, explains why an object cannot be changed, and members' reads follow",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 2,
+      "priority": "P1",
+      "surface": "mixed",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata",
+        "member N (qa-access-personas step 4): no position, the everyone baseline only",
+        "member M (qa-access-personas step 3): holds the showcase_contributor position"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs",
+          "a seeded showcase_product record N does not own, for N's read"
+        ],
+        "provisioning": {
+          "use": "qa-access-personas",
+          "why": "N reads the record whose visibility changes"
+        },
+        "knownGaps": [
+          "no stock showcase object answers reason no_owner_field (run-1221 read 22 adjustable, 2 controlled_by_parent, 114 platform_object): the no-owner leg of acceptance[3] needs a scratch object with systemFields false in a writable package and is blocked(fixture) on the stock boot"
+        ]
+      },
+      "steps": [
+        "as admin Access Overview → the 产品 row (showcase_product, app default public_read_write) → 修改 → 只有负责人能看 → 保存 (所有人能看 would leave N's read unchanged: N holds read and no edit on products)",
+        "read the row (已调整, 应用默认：…, the restore button label); N GET /data/showcase_product",
+        "修改 → 所有人都能看和改: read the sentence and the checkbox; try 保存 without ticking; tick and save",
+        "恢复应用默认",
+        "open a controlled_by_parent row (an invoice line), a no-owner object row, and a platform object row"
+      ],
+      "acceptance": [
+        {
+          "clause": "tightening needs no confirmation and takes effect: the row reads 已调整 with owd.appDefault, and N's read of records N does not own drops (run-1221: 4 products → 0)",
+          "oracle": "api",
+          "verify": "PUT /api/v1/security/object-default-visibility/showcase_product {sharingModel: private} in the trace; N's reads before and after",
+          "evidence": "trace and reads"
+        },
+        {
+          "clause": "widening above the app value cannot be saved until the checkbox is ticked (owd.confirmNeeded / owd.widerThanApp 这个值仍比应用默认…宽，勾选确认后才能保存)",
+          "oracle": "dom",
+          "verify": "Save disabled; after ticking the PUT carries confirmWidening true and a changeNote",
+          "evidence": "screenshot and trace"
+        },
+        {
+          "clause": "恢复应用默认 sends sharingModel null and the row loses 已调整",
+          "oracle": "network",
+          "verify": "PUT body {sharingModel: null}",
+          "evidence": "trace"
+        },
+        {
+          "clause": "a controlled_by_parent row offers no edit and names its master (owd.reason.controlled_by_parent 跟随「…」); a no-owner object reads owd.reason.no_owner_field; a platform object reads owd.platform 平台对象，不能修改",
+          "oracle": "dom",
+          "verify": "row text",
+          "evidence": "screenshots"
+        },
+        {
+          "clause": "EXPECTED-FAIL #42406 (open): for a public_read → public_read_write widening the confirm checkbox and the restore label must name editing. Today they read 我确认放宽：更多成员会看到这些记录 and 恢复应用默认（成员会看到更多记录）; record the text and score this clause fail against #42406 until it closes",
+          "oracle": "dom",
+          "verify": "checkbox label in step 3; restore label after step 1",
+          "evidence": "screenshots"
+        }
+      ],
+      "negative": [
+        "a widening saved without the checkbox is a FAIL",
+        "a dialog shown to a caller without manage_metadata is a FAIL (the door reads and writes on manage_metadata alone)"
+      ],
+      "traps": [
+        "stale-console-bundle",
+        "auth-state-leak",
+        "eventual-consistency"
+      ],
+      "source": [
+        "#41276",
+        "#41795",
+        "#42406",
+        "ui/packages/app-shell/src/views/setup/accessOverview/AccessOverviewPage.tsx#DefaultVisibilityDialog",
+        "ui/packages/app-shell/src/views/setup/accessOverview/accessOverviewCopy.ts#ZH (owd.* keys)",
+        "packages/runtime/src/domains/object-default-visibility.ts#handleObjectDefaultVisibilityRequest"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — card #41795's dialog had no item. acceptance[4] is the expected-fail probe for #42406 (FOLLOW-UPS §23). Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-21",
+          "change": "steps[0], acceptance[0], knownGaps: tighten to 只有负责人能看 so N's read changes; the no_owner_field leg is blocked(fixture) on a stock boot (run-1221 UI CD8). Read against source at origin/main 5e53fe554e",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.setup-explain-dialog",
+      "title": "Explain access in Setup answers yes or no per operation for a chosen person, names every source the answer comes from including adjustments, gives the reason for a no, agrees with that person's real request, and is refused to a caller who may not read others' access",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "mixed",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata",
+        "member M (qa-access-personas step 3): holds the showcase_contributor position",
+        "member N (qa-access-personas step 4): no position, the everyone baseline only",
+        "read-only admin R (qa-access-personas step 5): holds qa_access_readonly — setup.access and studio.access, no manage_metadata, no manage_users"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs",
+          "one personal exception for N with an end date, and one adjusted cell (access-security.setup-app-set-adjust)"
+        ],
+        "provisioning": {
+          "use": "qa-access-personas",
+          "why": "M, N are the explained persons; R is the caller refused"
+        }
+      },
+      "steps": [
+        "as admin Access Overview → 查某个人能否访问: M × showcase_task × each of 查看/创建/编辑/删除/导出",
+        "N × the object N's exception grants; N × showcase_task × 删除",
+        "for each answer, the explained person makes the real request (GET/POST/PATCH/DELETE /data/showcase_task, GET /data/showcase_task/export)",
+        "sign in as R; ask the same explain"
+      ],
+      "acceptance": [
+        {
+          "clause": "each operation answers explain.yes 能〈op〉〈object〉 or explain.no, with explain.from listing every source: 岗位「…」 → 权限集「…」, 个人例外（至 …） → 权限集「…」, 所有成员的基础权限 → …",
+          "oracle": "dom",
+          "verify": "sentences vs POST /api/v1/security/explain contributors[].source",
+          "evidence": "dialog and trace"
+        },
+        {
+          "clause": "a no gives a reason (explain.why.crud …没有任何权限集给了「…」的〈op〉, or explain.why.crudNoPosition for N)",
+          "oracle": "dom",
+          "verify": "why sentence",
+          "evidence": "screenshot"
+        },
+        {
+          "clause": "every answer agrees with the person's real request: yes ⇔ 2xx, no ⇔ 403 (EXPORT_NOT_PERMITTED for export)",
+          "oracle": "api",
+          "verify": "one real request per explained operation",
+          "evidence": "the request/response pairs"
+        },
+        {
+          "clause": "R is refused: explain.forbidden 你无权查看其他人的访问权限。 (explaining another person needs manage_users, or an organization or delegated admin covering them)",
+          "oracle": "dom",
+          "verify": "R's dialog text; the POST answers 403",
+          "evidence": "screenshot and trace"
+        }
+      ],
+      "negative": [
+        "a yes where the real request is refused (or the reverse) is a FAIL — the dialog must render the server's answer"
+      ],
+      "traps": [
+        "wrong-persona",
+        "auth-state-leak",
+        "stale-console-bundle"
+      ],
+      "source": [
+        "#41276",
+        "#41282",
+        "#41642",
+        "#41802",
+        "ui/packages/app-shell/src/views/setup/accessOverview/ExplainAccessDialog.tsx#ExplainAccessDialog",
+        "ui/packages/app-shell/src/views/setup/accessOverview/accessOverviewCopy.ts#ZH (explain.* keys)",
+        "packages/plugins/plugin-security/src/security-plugin-explain-access.ts#mayDescribeAnotherUser"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — the Setup explain dialog had no item. Correction of the brief: R (studio.access, no manage_users) cannot explain another person, so R's leg is the refusal, not a working answer. Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.setup-access-readonly-admin",
+      "title": "A read-only access administrator (studio.access without manage_metadata) sees Positions, Permission sets and Access overview with a read-only banner and no write control, and every adjustment door refuses it and a delegated administrator",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "mixed",
+      "personas": [
+        "read-only admin R (qa-access-personas step 5): holds qa_access_readonly — setup.access and studio.access, no manage_metadata, no manage_users",
+        "delegated admin D (qa-access-personas step 6): holds the showcase_field_ops_delegate position (adminScope Field Operations subtree, assignable sets showcase_contributor and showcase_manager) and qa_access_readonly so it can open Setup",
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs"
+        ],
+        "provisioning": {
+          "use": "qa-access-personas",
+          "why": "R and D (steps 5-6) are the subject; without the recipe every clause is blocked(fixture)"
+        }
+      },
+      "steps": [
+        "as R open Positions, an app position, an organization position, Permission sets, an app set, Access overview",
+        "as R and as D: PUT /api/v1/security/positions/showcase_contributor/adjustment {addSets: [{name: showcase_auditor}]}; PUT /api/v1/security/permission-sets/showcase_auditor/adjustment?dryRun=true with the set's content; PUT /api/v1/security/object-default-visibility/showcase_product {sharingModel: private}; POST /api/v1/security/access-impact with a positionExtension"
+      ],
+      "acceptance": [
+        {
+          "clause": "each page shows its read-only banner (positions page.readOnly 你可以查看岗位和权限集，但不能修改…, permission sets page.readOnly, overview readOnly 你可以查看这一页，但不能修改。)",
+          "oracle": "dom",
+          "verify": "banner per page",
+          "evidence": "screenshots"
+        },
+        {
+          "clause": "no write control is drawn: no 新建岗位 / 新建权限集, no 编辑, 调整, 添加权限集, 添加成员, 接受, and no 修改 on an overview row (the default-visibility read is not even made)",
+          "oracle": "dom",
+          "verify": "controls absent; no GET /security/object-default-visibility in R's trace",
+          "evidence": "screenshots and trace"
+        },
+        {
+          "clause": "every door refuses R and D with 403 and writes nothing (the doors ask manage_metadata first)",
+          "oracle": "api",
+          "verify": "status of the four requests per persona; the position and set reads unchanged",
+          "evidence": "the eight responses"
+        }
+      ],
+      "negative": [
+        "a 2xx on any door for R or D is a FAIL: a delegated scope carries no manage_metadata (ADR-0168 D3)"
+      ],
+      "traps": [
+        "wrong-persona",
+        "auth-state-leak",
+        "stale-console-bundle"
+      ],
+      "source": [
+        "#41276",
+        "ui/packages/app-shell/src/hooks/useCanAuthorMetadata.ts#AUTHORING_CAPABILITY",
+        "ui/packages/app-shell/src/views/setup/positions/positionsCopy.ts#ZH (page.readOnly)",
+        "packages/runtime/src/domains/position-adjustment.ts#handlePositionAdjustmentWrite",
+        "packages/runtime/src/domains/permission-set-adjustment.ts#handlePermissionSetAdjustmentWrite",
+        "packages/runtime/src/domains/access-impact.ts#handleAccessImpactRequest"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — the read-only access administrator had no item. Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.object-default-visibility-door",
+      "title": "The object default-visibility door reads and sets an installed app's object's default visibility: tighten at once, widen only with a confirmation and a note, restore with null, refuse objects that cannot take one, and reconcile sharing rules after the write",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 2,
+      "priority": "P1",
+      "surface": "api",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata",
+        "member N (qa-access-personas step 4): no position, the everyone baseline only",
+        "member M (qa-access-personas step 3): holds the showcase_contributor position",
+        "ops member (qa-access-personas step 8): holds the showcase_ops position — setup.access without studio.access"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs",
+          "a seeded showcase_product record N does not own"
+        ],
+        "provisioning": {
+          "use": "qa-access-personas",
+          "why": "N reads the record; ops is the setup.access-only caller refused"
+        },
+        "knownGaps": [
+          "the walled refusal (403 under an isolated or group posture to a caller that is not the platform operator, walledCatalogWriteVerdict) needs the walled-boot fixture (RUNNER.md, \"A walled boot is a fixture of its own\"; node scripts/qa/qa-fixture.mjs walled-boot) and is not driven on the stock boot",
+          "no stock showcase object answers reason no_owner_field (run-1221): that leg of acceptance[4] needs a scratch object with systemFields false, a namespaced name and a declared sharingModel in a writable package"
+        ]
+      },
+      "steps": [
+        "as admin GET /api/v1/security/object-default-visibility and GET …/showcase_product",
+        "N: GET /data/showcase_product/<that record> (baseline: the app default public_read_write and member_default read let N see it)",
+        "PUT …/showcase_product {sharingModel: private}; N re-reads",
+        "widen an object whose app default is narrower than the value (width is judged against appDefault, not the current value, so on showcase_product nothing is wider): PUT …/showcase_announcement {sharingModel: public_read_write} (appDefault public_read) first with neither confirmWidening nor changeNote, then with confirmWidening only, then with both; read sys_metadata_history for the write",
+        "PUT …/showcase_product {sharingModel: null}",
+        "PUT on a controlled_by_parent object (showcase_invoice_line), a platform object (sys_user); the no-owner leg needs a scratch object (fixtures.knownGaps)",
+        "as ops GET the list"
+      ],
+      "acceptance": [
+        {
+          "clause": "each entry carries {object, label, effective, appDefault, adjusted, adjustable, reason?, package?}, sorted by object, and only objects an installed package ships are listed",
+          "oracle": "api",
+          "verify": "the list body",
+          "evidence": "body"
+        },
+        {
+          "clause": "a tighter value takes effect at once: N can no longer read a record N does not own",
+          "oracle": "api",
+          "verify": "N's GET 200 → 404 or 403",
+          "evidence": "both responses"
+        },
+        {
+          "clause": "a value wider than the app default without confirmWidening and changeNote answers 400 VALIDATION_FAILED with fields naming each missing one (both when both are missing, changeNote alone when only the confirmation is sent), and nothing is written; with both it is stored and the note is the history row's change_note",
+          "oracle": "api",
+          "verify": "response fields[] for showcase_announcement; entry unchanged (adjusted false) after each refusal; sys_metadata_history row for the pair's object_extension carries change_note",
+          "evidence": "responses and the history row"
+        },
+        {
+          "clause": "{sharingModel: null} restores: adjusted false, effective = appDefault",
+          "oracle": "api",
+          "verify": "the answer",
+          "evidence": "body"
+        },
+        {
+          "clause": "objects that take no adjustment are refused 400 VALIDATION_ERROR with reason controlled_by_parent (the sentence names the master), no_owner_field, or platform_object",
+          "oracle": "api",
+          "verify": "reason per object",
+          "evidence": "three responses"
+        },
+        {
+          "clause": "the answer of a write counts the sharing rules reconciled (reconciledRules), and a rule sharing the object with a unit reaches the records that exist once the object turns private",
+          "oracle": "api",
+          "verify": "reconciledRules in the PUT answer; a member in the rule's audience reads the existing record",
+          "evidence": "answer and the read"
+        },
+        {
+          "clause": "a caller without manage_metadata is refused 403 on the read as on the write (ops)",
+          "oracle": "api",
+          "verify": "ops GET",
+          "evidence": "response"
+        }
+      ],
+      "negative": [
+        "a stored widening without a note is a FAIL",
+        "a 200 for ops is a FAIL"
+      ],
+      "traps": [
+        "eventual-consistency",
+        "wrong-persona",
+        "auth-state-leak"
+      ],
+      "source": [
+        "#41276",
+        "#41794",
+        "#42029",
+        "packages/runtime/src/domains/object-default-visibility.ts#handleObjectDefaultVisibilityRequest",
+        "packages/runtime/src/domains/object-default-visibility.ts#objectDefaultVisibilityEntry",
+        "packages/runtime/src/domains/object-default-visibility.ts#OBJECT_DEFAULT_VISIBILITY_BODY_KEYS",
+        "packages/spec/src/data/object.zod.ts#objectDefaultVisibilityUnavailability"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — card #41794 (and its mount fix #42029) had no item. Correction of the brief: a widening needs BOTH confirmWidening and changeNote, and the note lands on sys_metadata_history.change_note; the read is gated on manage_metadata too. Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-21",
+          "change": "steps[3], [5], acceptance[2], knownGaps: the widen leg runs on showcase_announcement (width is judged against appDefault); the no_owner_field leg needs a scratch object (run-1221 API CD-1). Read against source at origin/main 5e53fe554e",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.position-adjustment-door",
+      "title": "The position adjustment door stores an installed app's position's added and removed sets as one row in the app's pair, holders follow on the next request, refusals write nothing, and a stale version is refused 409",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 2,
+      "priority": "P1",
+      "surface": "api",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata",
+        "member M (qa-access-personas step 3): holds the showcase_contributor position"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs"
+        ],
+        "provisioning": {
+          "use": "qa-access-personas",
+          "why": "M holds showcase_contributor, the holder whose access follows"
+        }
+      },
+      "steps": [
+        "as admin PUT /api/v1/security/positions/showcase_contributor/adjustment {addSets: [{name: showcase_auditor}], note: \"QA\"}; read M's /auth/me/permissions",
+        "repeat the same body; then {removeSets: [showcase_contributor]}; then {} (both lists empty)",
+        "refusals: addSets naming showcase_auditor twice; naming showcase_contributor (already declared); naming no_such_set; removeSets naming a set the position does not declare; PUT on everyone, on platform_admin, on org_member and org_owner; PUT on a position saved into the writable authored package com.qa.accessadmin (PUT /api/v1/meta/position/accessadmin_env_pos?package=com.qa.accessadmin first); PUT on no_such_position",
+        "save once and keep parentVersion; save another change; send a third with the first parentVersion",
+        "GET /api/v1/meta/position?include=grants"
+      ],
+      "acceptance": [
+        {
+          "clause": "a save answers outcome saved with the row stored in com.example.showcase.custom (customizationPackage) carrying extend showcase_contributor and basedOn the app version; the same body again answers unchanged; both lists empty answers deleted",
+          "oracle": "api",
+          "verify": "the three answers",
+          "evidence": "bodies"
+        },
+        {
+          "clause": "M gains the added set on the next request and loses the removed one, with no restart",
+          "oracle": "api",
+          "verify": "M's /auth/me/permissions after each",
+          "evidence": "bodies"
+        },
+        {
+          "clause": "each refused body answers 400 and writes nothing (no pair created on a refused first adjustment)",
+          "oracle": "api",
+          "verify": "status per refusal; GET /api/v1/packages/com.example.showcase.custom absent when the first request was refused",
+          "evidence": "responses"
+        },
+        {
+          "clause": "audience, identity, platform and environment-authored positions answer 400 VALIDATION_ERROR reason not_adjustable; an unknown position 404. EXPECTED-FAIL (FOLLOW-UPS §24, issue to be filed) on the environment-authored leg: a position in a writable authored package answers 409 RESOURCE_CONFLICT with no reason (\"Package … is writable: customize it directly…\"), nothing written; score that leg fail until it is fixed",
+          "oracle": "api",
+          "verify": "reason per position",
+          "evidence": "responses"
+        },
+        {
+          "clause": "a stale parentVersion answers 409 RESOURCE_CONFLICT reason changed_meanwhile",
+          "oracle": "api",
+          "verify": "third request",
+          "evidence": "response"
+        },
+        {
+          "clause": "the list read serves _grantedPermissionSets as enforced and _adjustment {status, addedSets, removedSets, appPermissionSets}",
+          "oracle": "api",
+          "verify": "showcase_contributor entry",
+          "evidence": "body"
+        }
+      ],
+      "negative": [
+        "a 2xx for a caller without manage_metadata is a FAIL (access-security.setup-access-readonly-admin)"
+      ],
+      "traps": [
+        "auth-state-leak",
+        "cache-staleness"
+      ],
+      "source": [
+        "#41276",
+        "#41796",
+        "#42030",
+        "packages/runtime/src/domains/position-adjustment.ts#handlePositionAdjustmentWrite",
+        "packages/runtime/src/domains/position-adjustment.ts#isPositionAdjustmentWrite",
+        "packages/rest/src/meta-item-read-gate.ts#describeMetaPositionList",
+        "packages/spec/src/kernel/customization-package.ts#customizationPackageId"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — card #41796's door had no item. Correction of the brief: the grants decorations are on the LIST read (GET /meta/position?include=grants), not the single-item read. Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-21",
+          "change": "steps[2], acceptance[3]: the environment-authored leg names its fixture and is expected-fail (409 without a reason, FOLLOW-UPS §24) (run-1221 API PD-1). Read against source at origin/main 5e53fe554e",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.adjustment-rows-setup-door-only",
+      "title": "The generic metadata doors refuse any change to a position or permission-set adjustment row and to an object extension's sharingModel, point to Setup, pass an identical body, and serve the rows locked",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 2,
+      "priority": "P1",
+      "surface": "api",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs",
+          "one stored position adjustment, one permission-set adjustment and one default-visibility adjustment (the three door items leave them)"
+        ]
+      },
+      "steps": [
+        "GET /api/v1/meta/position_extension/showcase_contributor?package=com.example.showcase.custom (and permission_extension/showcase_auditor)",
+        "PUT the same body back; PUT it with one set changed; PUT ?mode=draft with a change (then POST …/publish has nothing to publish: the draft is refused, so it answers 404 NO_DRAFT); DELETE the row",
+        "PUT /api/v1/meta/object_extension/showcase_product?package=com.example.showcase.custom with sharingModel changed, and with only a label changed"
+      ],
+      "acceptance": [
+        {
+          "clause": "every changing write (save, draft, delete) answers 400 VALIDATION_ERROR whose message names Setup (Only Setup → Positions adjusts an app's position; Only Setup → Permission sets adjusts an app's set) and nothing changes; a publish after the refused draft answers 404 NO_DRAFT",
+          "oracle": "api",
+          "verify": "status, message, row version after",
+          "evidence": "responses"
+        },
+        {
+          "clause": "an identical body passes",
+          "oracle": "api",
+          "verify": "the same-body PUT answers 2xx and the version is unchanged",
+          "evidence": "response"
+        },
+        {
+          "clause": "the served position and permission-set adjustment rows carry editable false, deletable false and the lock reason",
+          "oracle": "api",
+          "verify": "lock fields on the reads",
+          "evidence": "bodies"
+        },
+        {
+          "clause": "on object_extension only the sharingModel key is refused; another key of the same row saves",
+          "oracle": "api",
+          "verify": "the two PUTs",
+          "evidence": "responses"
+        }
+      ],
+      "negative": [
+        "a generic publish that changes the adjustment is a FAIL"
+      ],
+      "traps": [
+        "dispatcher-vs-hono-route"
+      ],
+      "source": [
+        "#41276",
+        "#42030",
+        "packages/metadata-protocol/src/protocol-position-adjustment-judge.ts#POSITION_ADJUSTMENT_LOCK_REASON",
+        "packages/metadata-protocol/src/protocol-position-adjustment-judge.ts#positionAdjustmentDoorRefusalError",
+        "packages/metadata-protocol/src/protocol-permission-set-adjustment-judge.ts#PERMISSION_SET_ADJUSTMENT_LOCK_REASON",
+        "packages/metadata-protocol/src/protocol-object-default-visibility-judge.ts#objectDefaultVisibilityChangeRefusal"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — the Setup-only judges had no item. The lock fields are served for position_extension and permission_extension; an object_extension row also holds Studio's added fields, so only its sharingModel change is judged. Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-21",
+          "change": "steps[1], acceptance[0]: the draft is refused, so a publish answers 404 NO_DRAFT (run-1221 API CD-2). Read against source at origin/main 5e53fe554e",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.permission-set-adjustment-door",
+      "title": "The permission-set adjustment door takes the whole edited set, stores only differing cells, answers a dry run without writing, needs a confirmation for any widening, and refuses audience-floor, shape and unenforceable-depth changes",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 2,
+      "priority": "P1",
+      "surface": "api",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs",
+          "the set's whole content read first (GET /api/v1/meta/permission/showcase_auditor) so each body is the edited whole"
+        ]
+      },
+      "steps": [
+        "PUT /api/v1/security/permission-sets/showcase_auditor/adjustment with the content minus one object entry",
+        "…?dryRun=true with showcase_inquiry allowCreate true added; then the same without dryRun and without confirmWidening; then with confirmWidening true and a note",
+        "the content unchanged (restore all)",
+        "PUT on showcase_member_default (bound to everyone) adding systemPermission setup.access; PUT on showcase_contributor with showcase_project allowRead false keeping allowEdit (showcase_auditor's entries carry viewAllRecords, which counts as read); a readScope unit on a showcase_contributor entry on an open-edition boot; ?dryRun=maybe"
+      ],
+      "acceptance": [
+        {
+          "clause": "leaving an app entry out answers 400 VALIDATION_ERROR reason left_out",
+          "oracle": "api",
+          "verify": "first response",
+          "evidence": "response"
+        },
+        {
+          "clause": "the dry run answers {dryRun true, outcome saved, widened [the cell], confirmationRequired true, holders} and writes nothing",
+          "oracle": "api",
+          "verify": "answer; no permission_extension row after",
+          "evidence": "body and read"
+        },
+        {
+          "clause": "the unconfirmed save answers 400 VALIDATION_FAILED naming confirmWidening, with widened and holders; the confirmed save answers outcome saved with only the differing cell in extension",
+          "oracle": "api",
+          "verify": "responses",
+          "evidence": "bodies"
+        },
+        {
+          "clause": "restoring every cell answers outcome deleted",
+          "oracle": "api",
+          "verify": "answer",
+          "evidence": "body"
+        },
+        {
+          "clause": "refusals: audience_floor for a set bound to everyone gaining a system permission, reason shape for edit without read, hierarchy_scope_unenforced where discovery capabilities.hierarchyScopes is false, and 400 VALIDATION_ERROR for a dryRun value other than true/false",
+          "oracle": "api",
+          "verify": "reason per request; GET /api/v1/discovery capabilities.hierarchyScopes",
+          "evidence": "responses"
+        }
+      ],
+      "negative": [
+        "a stored row carrying a cell equal to the app's is a FAIL (derivePermissionSetAdjustment drops it)"
+      ],
+      "traps": [
+        "silent-coercion"
+      ],
+      "source": [
+        "#41276",
+        "#41797",
+        "#41798",
+        "packages/runtime/src/domains/permission-set-adjustment.ts#handlePermissionSetAdjustmentWrite",
+        "packages/runtime/src/domains/permission-set-adjustment.ts#PERMISSION_SET_ADJUSTMENT_QUERY_PARAMS",
+        "packages/core/src/security/permission-set-adjustment-diff.ts#derivePermissionSetAdjustment",
+        "packages/spec/src/security/set-adjustment-door.zod.ts#PermissionSetAdjustmentAnswerSchema"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — card #41798's door had no item. Refusal reasons read from derivePermissionSetAdjustment (left_out, shape, …) and the door. Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-21",
+          "change": "steps[3]: the shape and depth refusals run on showcase_contributor, as showcase_auditor's viewAllRecords counts as read (run-1221 API CD-3). Read against source at origin/main 5e53fe554e",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.adjustment-enforced-every-door",
+      "title": "An adjusted permission-set cell is what every door enforces — list, get, create, delete, export, field security, the permissions read and the apps read — a set taken off a position stops granting everywhere, restore brings it back, and the console follows without re-login",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "mixed",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata",
+        "member M (qa-access-personas step 3): holds the showcase_contributor position"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs"
+        ],
+        "provisioning": {
+          "use": "qa-access-personas",
+          "why": "M holds showcase_contributor, whose set is adjusted"
+        }
+      },
+      "steps": [
+        "as admin adjust showcase_contributor (the set): showcase_project allowExport false; showcase_invoice allowCreate false; field showcase_project.budget readable false (confirmed where needed). showcase_project export and showcase_invoice are in no baseline set, so the contributor set alone decides M's answer",
+        "as M: GET /data/showcase_project/export; POST /data/showcase_invoice; GET /data/showcase_project/<id> (budget); /auth/me/permissions",
+        "adjust a cell wider (showcase_account allowCreate true, confirmed); as M POST /data/showcase_account",
+        "take showcase_contributor off the showcase_contributor position (position door); as M list, get, create on showcase_invoice; GET /api/v1/me/apps",
+        "restore both adjustments; repeat",
+        "in M's open console session: the project list's export button and the showcase app in the nav before and after, without signing in again"
+      ],
+      "acceptance": [
+        {
+          "clause": "export answers 403 EXPORT_NOT_PERMITTED after allowExport is adjusted off",
+          "oracle": "api",
+          "verify": "status and code",
+          "evidence": "response"
+        },
+        {
+          "clause": "create answers 403 after allowCreate is adjusted off; the budget field is absent from M's read; /auth/me/permissions shows the adjusted cells",
+          "oracle": "api",
+          "verify": "responses",
+          "evidence": "bodies"
+        },
+        {
+          "clause": "a widened cell lets M create",
+          "oracle": "api",
+          "verify": "POST /data/showcase_account 201",
+          "evidence": "response"
+        },
+        {
+          "clause": "with the set off the position M loses list, get and create on showcase_invoice, and /api/v1/me/apps drops any app only that set showed (record whether one does); restore brings each back",
+          "oracle": "api",
+          "verify": "responses before, during, after",
+          "evidence": "bodies"
+        },
+        {
+          "clause": "M's console follows: the export button and the app entry change without re-login (after a page reload at most)",
+          "oracle": "dom",
+          "verify": "console screenshots before and after each change",
+          "evidence": "screenshots"
+        }
+      ],
+      "negative": [
+        "any door still answering by the app's cell after the adjustment is a FAIL"
+      ],
+      "traps": [
+        "auth-state-leak",
+        "cache-staleness",
+        "stale-console-bundle"
+      ],
+      "source": [
+        "#41276",
+        "#41797",
+        "packages/rest/src/rest-server.ts#EXPORT_NOT_PERMITTED",
+        "packages/core/src/security/permission-set-adjustment.ts"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — card #41797 had no item. Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.access-impact-preview",
+      "title": "The access-impact door answers, for a proposed position, set or default-visibility change, who loses or gains what and what still allows it, pages the people, writes nothing, and refuses a malformed or non-adjustable proposal",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 2,
+      "priority": "P1",
+      "surface": "api",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata",
+        "member M (qa-access-personas step 3): holds the showcase_contributor position",
+        "Ada Auditor (auditor.demo@example.com, demo persona): holds the showcase_auditor position",
+        "Mei Phone (phone.demo@example.com, demo persona)"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs",
+          "Ada Auditor and Mei Phone added to showcase_contributor (DB discarded after)"
+        ],
+        "provisioning": {
+          "use": "qa-access-personas",
+          "why": "M is the third holder of showcase_contributor"
+        },
+        "knownGaps": [
+          "the walled refusal (403 under an isolated or group posture to a caller that is not the platform operator, walledCatalogWriteVerdict) needs the walled-boot fixture (RUNNER.md, \"A walled boot is a fixture of its own\"; node scripts/qa/qa-fixture.mjs walled-boot) and is not driven on the stock boot"
+        ]
+      },
+      "steps": [
+        "POST /api/v1/security/access-impact {positionExtension: {extend: showcase_contributor, removeSets: [showcase_contributor]}}",
+        "{permissionSet: {name: showcase_auditor, content: <whole set with one export off>}}; {sharingModel: {object: showcase_product, sharingModel: private}}",
+        "the position proposal with body keys limit 1 and offset 0, 1, 2 (limit and offset are body keys: as query parameters the door answers 400, it takes no query parameters)",
+        "a body with two arms; an empty body; a non-adjustable position (everyone)",
+        "GET the position and set afterwards; read sys_metadata_history"
+      ],
+      "acceptance": [
+        {
+          "clause": "each answer carries change, total, counts {holders, unchanged, unchangedStillAllowed, changedStillAllowed}, people with lost / gained / remaining, notices and rowLevelRules",
+          "oracle": "api",
+          "verify": "answer shape per arm",
+          "evidence": "bodies"
+        },
+        {
+          "clause": "limit and offset page the people; truncated is true when more holders remain",
+          "oracle": "api",
+          "verify": "limit 1 answer",
+          "evidence": "bodies"
+        },
+        {
+          "clause": "nothing is written: no metadata row, no history row",
+          "oracle": "api",
+          "verify": "reads after",
+          "evidence": "reads"
+        },
+        {
+          "clause": "two arms or none answer 400 VALIDATION_FAILED; a non-adjustable position answers 400 VALIDATION_ERROR reason not_adjustable",
+          "oracle": "api",
+          "verify": "responses",
+          "evidence": "responses"
+        },
+        {
+          "clause": "EXPECTED-FAIL #42586 (open): a person who loses allowEdit on showcase_project must not be listed with a showcase_project field gained editable. Today Ada and Mei are; score fail against #42586 until it closes",
+          "oracle": "api",
+          "verify": "Ada's lost.objects vs gained.fields in the first answer",
+          "evidence": "body"
+        }
+      ],
+      "negative": [
+        "a 2xx for a caller without manage_metadata is a FAIL"
+      ],
+      "traps": [
+        "silent-coercion"
+      ],
+      "source": [
+        "#41276",
+        "#41799",
+        "#41802",
+        "#42586",
+        "packages/runtime/src/domains/access-impact.ts#handleAccessImpactRequest",
+        "packages/spec/src/security/access-impact.zod.ts#AccessImpactAnswerSchema",
+        "packages/spec/src/security/access-impact.zod.ts#ACCESS_IMPACT_NOTICE_CODES",
+        "packages/core/src/security/access-impact.ts#computeAccessImpact"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — card #41799 had no item. acceptance[4] is the expected-fail probe for #42586. Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-21",
+          "change": "steps[2]: limit and offset are body keys (run-1221 API CD-4). Read against source at origin/main 5e53fe554e",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.explain-adjustment-provenance",
+      "title": "Explain says when an answer comes from the organization's adjustment: an adjusted or added cell, a set added to or removed from a position, and an adjusted default visibility, each with the app's value",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 1,
+      "priority": "P2",
+      "surface": "api",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata",
+        "member M (qa-access-personas step 3): holds the showcase_contributor position"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs"
+        ],
+        "provisioning": {
+          "use": "qa-access-personas",
+          "why": "M is the explained holder"
+        }
+      },
+      "steps": [
+        "adjust showcase_contributor (set): showcase_task allowExport false; add an object entry the app lacks",
+        "add showcase_manager to the showcase_contributor position; then remove showcase_contributor from it",
+        "set showcase_product default visibility private",
+        "POST /api/v1/security/explain {object, operation, userId: M} for each"
+      ],
+      "acceptance": [
+        {
+          "clause": "object_crud contributors carry adjustment {kind cell_adjusted, cell, appValue} for the adjusted cell and {kind row_added} for the added entry",
+          "oracle": "api",
+          "verify": "layers[].contributors[].adjustment",
+          "evidence": "bodies"
+        },
+        {
+          "clause": "a set added to the position carries {kind set_added_to_position, position}; a removed set appears on the principal layer with state removed and kind set_removed_from_position",
+          "oracle": "api",
+          "verify": "contributors",
+          "evidence": "bodies"
+        },
+        {
+          "clause": "the owd_baseline layer carries owd {model, effect, adjusted true, appDefault} for the adjusted object",
+          "oracle": "api",
+          "verify": "layers[] owd",
+          "evidence": "body"
+        }
+      ],
+      "negative": [
+        "an adjustment field on an answer that is the app's own is a FAIL"
+      ],
+      "source": [
+        "#41276",
+        "#41799",
+        "packages/spec/src/security/explain.zod.ts#ExplainAdjustmentSchema",
+        "packages/rest/src/security-routes.ts#registerSecurityExplainEndpoints"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — card #41799's explain provenance had no item. Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.access-adjustment-upgrade-report",
+      "title": "Before and after an app upgrade, every customer access adjustment is listed by class — in the dry-run plan, in the boot log, in the findings read and in the administrator notification — and stays in force after the upgrade",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 2,
+      "priority": "P1",
+      "surface": "mixed",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata"
+      ],
+      "fixtures": {
+        "app": "showcase, with examples/app-crm installed into it through `os package install`",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs",
+          "the CRM artifact built (`pnpm --filter @objectstack/example-crm build`, dist/objectstack.json, manifest version 4.0.0) and a 4.1.0 copy made with jq: one object's sharingModel changed to private, one set cell set to the value the adjustment holds, one position renamed with renamedFrom naming the old name",
+          "the CLI entry packages/cli/bin/run.js (dist/index.js exits 0 doing nothing)"
+        ]
+      },
+      "steps": [
+        "node packages/cli/bin/run.js package install <crm 4.0.0 artifact>",
+        "through the Setup doors adjust: crm_lead's default visibility to public_read (narrower: every CRM 4.0.0 object ships public_read_write, so a wider one is impossible; the 4.1.0 copy making crm_lead private turns it into in_force_wider_than_app), one CRM set cell, the CRM position to be renamed (addSets and a removeSets, so the rename leaves a tightening behind); and in the 4.1.0 copy add a set to one CRM position (vendor_added_set)",
+        "GET /api/v1/security/access-adjustment-findings",
+        "node packages/cli/bin/run.js package install <crm 4.1.0 artifact> --dry-run",
+        "install 4.1.0 for real; restart; read the boot log; read sys_notification for topic security.access_upgrade",
+        "read the adjusted object, set and position after the upgrade"
+      ],
+      "acceptance": [
+        {
+          "clause": "the dry run lists each adjustment under its heading by class — the two fail-open classes (orphan_tightening_lost, in_force_wider_than_app) first under the acknowledgement heading, then in_force_narrower_than_app / equal_to_app / orphan_harmless, then vendor_added_set as information — and installs nothing",
+          "oracle": "log",
+          "verify": "stdout of the dry run; the installed version unchanged",
+          "evidence": "CLI output"
+        },
+        {
+          "clause": "the findings read gives the same findings as the boot report, fail-open classes first with requiresAcknowledgement",
+          "oracle": "api",
+          "verify": "findings[] and apps[]",
+          "evidence": "body"
+        },
+        {
+          "clause": "the boot log carries one error line for the fail-open and unreadable cells (…need review…) and an info line for the rest",
+          "oracle": "log",
+          "verify": "boot log lines",
+          "evidence": "log excerpt"
+        },
+        {
+          "clause": "the administrator notification (topic security.access_upgrade) lists every finding",
+          "oracle": "api",
+          "verify": "sys_notification payload",
+          "evidence": "row"
+        },
+        {
+          "clause": "each adjustment is still in force after the upgrade",
+          "oracle": "api",
+          "verify": "reads after",
+          "evidence": "bodies"
+        },
+        {
+          "clause": "EXPECTED-FAIL #42587 (open): on a plain restart with no upgrade, the notice must not be framed as an upgrade, and lines must name labels. Today the title reads 升级改变了你的访问设置所覆盖的范围 and lines name API names and raw cell paths (objects.<object>.allowCreate, true/false); score fail against #42587 until it closes",
+          "oracle": "api",
+          "verify": "restart without installing; the new sys_notification title and lines",
+          "evidence": "row"
+        }
+      ],
+      "negative": [
+        "an adjustment rewritten or cleaned by the upgrade is a FAIL (no upgrade un-makes a customer's choice)"
+      ],
+      "traps": [
+        "destructive-in-place",
+        "stale-dist",
+        "first-boot-cold-start"
+      ],
+      "source": [
+        "#41276",
+        "#41803",
+        "#42587",
+        "packages/core/src/security/access-adjustment-findings.ts#ACCESS_ADJUSTMENT_CLASSES",
+        "packages/cli/src/utils/upgrade-plan.ts#renderAccessAdjustments",
+        "packages/runtime/src/domains/access-adjustment-findings.ts#ACCESS_ADJUSTMENT_FINDINGS_SEGMENT",
+        "packages/plugins/plugin-security/src/access-upgrade-report.ts#ACCESS_UPGRADE_TOPIC"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — card #41803 had no item. Classes read from ACCESS_ADJUSTMENT_CLASSES; the boot log line from access-upgrade-report.ts. acceptance[5] is the expected-fail probe for #42587. Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-21",
+          "change": "steps[1]: crm_lead is narrowed (no CRM object can be widened at 4.0.0), and the fixture adds a removeSets and a vendor-added set so every class of acceptance[0] occurs (run-1221 API CD-7). Read against source at origin/main 5e53fe554e",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.pair-disable-reverts-access",
+      "title": "Disabling, enabling or deleting an app's paired .custom package takes its access adjustments out of force and back, and the sharing rules of every object whose default visibility moved are reconciled",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 1,
+      "priority": "P2",
+      "surface": "api",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata",
+        "member N (qa-access-personas step 4): no position, the everyone baseline only",
+        "member M (qa-access-personas step 3): holds the showcase_contributor position"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs",
+          "a default-visibility adjustment on showcase_product and a position adjustment on showcase_contributor (the pair com.example.showcase.custom exists)"
+        ],
+        "provisioning": {
+          "use": "qa-access-personas",
+          "why": "N reads M's records; M holds the adjusted position"
+        }
+      },
+      "steps": [
+        "PATCH /api/v1/packages/com.example.showcase.custom/disable; read showcase_product's entry, M's grants, N's read",
+        "PATCH …/enable; read again",
+        "DELETE /api/v1/packages/com.example.showcase.custom; read again"
+      ],
+      "acceptance": [
+        {
+          "clause": "disabling the pair takes every adjustment out of force at once: effective returns to the app default and M loses the added set",
+          "oracle": "api",
+          "verify": "reads after disable",
+          "evidence": "bodies"
+        },
+        {
+          "clause": "enabling it brings them back",
+          "oracle": "api",
+          "verify": "reads after enable",
+          "evidence": "bodies"
+        },
+        {
+          "clause": "after each act the sharing rules of an object whose served default visibility moved are reconciled (a rule's audience reads the existing records once the object is narrower again)",
+          "oracle": "api",
+          "verify": "a rule-audience member's read after the act",
+          "evidence": "responses"
+        },
+        {
+          "clause": "deleting the pair removes the adjustments with it",
+          "oracle": "api",
+          "verify": "reads after delete; no position_extension row",
+          "evidence": "bodies"
+        }
+      ],
+      "negative": [
+        "a disable that leaves the adjustment served is a FAIL"
+      ],
+      "traps": [
+        "eventual-consistency"
+      ],
+      "source": [
+        "#41276",
+        "#42040",
+        "#41806 (open: listing the adjustments before the act is not on main)",
+        "packages/runtime/src/domains/package-sharing-reconcile.ts#servedDefaultVisibilities",
+        "packages/runtime/src/domains/package-sharing-reconcile.ts#reconcileChangedDefaultVisibilities"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — #42040 (reconcile after a pair act) had no item. The listing of adjustments before a disable is #41806, still open, so it is not asserted. Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.personal-grant-window-expiry",
+      "title": "A personal grant or position row stops granting when its end passes, without a restart; a future start grants nothing yet; the permissions read and explain follow; the ended row stays",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "api",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata",
+        "member N (qa-access-personas step 4): no position, the everyone baseline only"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs"
+        ],
+        "provisioning": {
+          "use": "qa-access-personas",
+          "why": "N is the grantee"
+        }
+      },
+      "steps": [
+        "record the server clock; POST /data/sys_user_permission_set {user_id: N, permission_set: showcase_auditor, valid_until: now + 2 minutes, reason: QA}",
+        "N GET /data/showcase_invoice (no baseline set names it); /auth/me/permissions; explain N × showcase_invoice × read",
+        "wait past the end; repeat",
+        "POST a sys_user_position row for N with valid_from tomorrow; read N"
+      ],
+      "acceptance": [
+        {
+          "clause": "inside the window N reads showcase_invoice and the explain source is direct with until = the end",
+          "oracle": "api",
+          "verify": "reads",
+          "evidence": "bodies"
+        },
+        {
+          "clause": "after the end N's read is refused and /auth/me/permissions drops the set, with no restart",
+          "oracle": "api",
+          "verify": "reads",
+          "evidence": "bodies"
+        },
+        {
+          "clause": "explain reports the grant as state expired",
+          "oracle": "api",
+          "verify": "contributor state",
+          "evidence": "body"
+        },
+        {
+          "clause": "the ended row is still in the table",
+          "oracle": "api",
+          "verify": "GET by id",
+          "evidence": "body"
+        },
+        {
+          "clause": "a future valid_from grants nothing yet",
+          "oracle": "api",
+          "verify": "N's reads",
+          "evidence": "bodies"
+        }
+      ],
+      "negative": [
+        "access surviving the end until a restart is a FAIL"
+      ],
+      "traps": [
+        "clock-skew",
+        "cache-staleness"
+      ],
+      "source": [
+        "#41276",
+        "#41642",
+        "packages/plugins/plugin-security/src/objects/sys-user-permission-set.object.ts#valid_until",
+        "packages/spec/src/security/explain.zod.ts#ExplainLayerSchema"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — grant windows (ADR-0091 D2) had no end-passes-live item. Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.delegated-admin-scope-live",
+      "title": "A delegated administrator assigns an allowlisted position to a member of its subtree, and is refused an off-list position, a member outside the subtree and a self-escalation; its delegable scope lists only what it may assign",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 2,
+      "priority": "P1",
+      "surface": "api",
+      "personas": [
+        "delegated admin D (qa-access-personas step 6): holds the showcase_field_ops_delegate position (adminScope Field Operations subtree, assignable sets showcase_contributor and showcase_manager) and qa_access_readonly so it can open Setup",
+        "target T (qa-access-personas step 7): a member placed in the Field Operations unit (bu_field_ops)",
+        "target O (qa-access-personas step 7): a member placed in HQ Finance (bu_hq_finance), outside the delegate subtree",
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs"
+        ],
+        "provisioning": {
+          "use": "qa-access-personas",
+          "why": "D, T, O are the subject; without them every clause is blocked(fixture)"
+        }
+      },
+      "steps": [
+        "as D GET /api/v1/security/my-delegable-scope",
+        "as D POST /data/sys_user_position {user_id: T, position: showcase_contributor, business_unit_id: bu_field_ops} (a delegate's insert carries its anchor: without business_unit_id every delegated insert answers 403 PERMISSION_DENIED \"no business_unit_id anchor\")",
+        "{user_id: T, position: showcase_exec}; {user_id: O, position: showcase_contributor}; {user_id: D, position: showcase_exec}"
+      ],
+      "acceptance": [
+        {
+          "clause": "the scope report lists placeableBusinessUnitIds bu_field_ops, bu_west_coast, bu_east_coast and assignablePositions showcase_contributor and showcase_manager, and no position distributing a set off the allowlist",
+          "oracle": "api",
+          "verify": "body (a position distributing no set, e.g. showcase_finance, may be listed — record it)",
+          "evidence": "body"
+        },
+        {
+          "clause": "the in-subtree allowlisted assignment answers 201",
+          "oracle": "api",
+          "verify": "response",
+          "evidence": "response"
+        },
+        {
+          "clause": "an off-list position, an out-of-subtree member and D assigning itself an off-list position each answer 403 DELEGATION_SCOPE_VIOLATION and write nothing",
+          "oracle": "api",
+          "verify": "responses",
+          "evidence": "responses"
+        }
+      ],
+      "negative": [
+        "this item is the delegated adminScope; organization administrators are access-security.org-admin-assignment-boundary"
+      ],
+      "traps": [
+        "wrong-persona",
+        "auth-state-leak"
+      ],
+      "source": [
+        "#41276",
+        "packages/plugins/plugin-security/src/delegated-admin-gate.ts#DelegatedAdminGate",
+        "packages/plugins/plugin-security/src/errors.ts#DelegationScopeViolationError",
+        "examples/app-showcase/src/security/permission-sets.ts#FieldOpsDelegatePermissionSet"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — the showcase delegate's live scope had no item (org-admin-assignment-boundary covers organization administrators). Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-21",
+          "change": "steps[1]: the in-subtree assignment carries business_unit_id (run-1221 API CD-5). Read against source at origin/main 5e53fe554e",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.delegate-reach-follows-position-sets",
+      "title": "A delegated administrator's reach follows the sets a position really distributes: an administrator adding an off-list set to a position takes it out of the delegate's reach, and restoring gives it back",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 2,
+      "priority": "P1",
+      "surface": "api",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata",
+        "delegated admin D (qa-access-personas step 6): holds the showcase_field_ops_delegate position (adminScope Field Operations subtree, assignable sets showcase_contributor and showcase_manager) and qa_access_readonly so it can open Setup",
+        "target T (qa-access-personas step 7): a member placed in the Field Operations unit (bu_field_ops)"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs"
+        ],
+        "provisioning": {
+          "use": "qa-access-personas",
+          "why": "D and T are the subject"
+        }
+      },
+      "steps": [
+        "as D assign T to showcase_contributor with business_unit_id bu_field_ops (201); then remove it",
+        "as admin PUT /api/v1/security/positions/showcase_contributor/adjustment {addSets: [{name: showcase_auditor}]}",
+        "as D repeat the assign (anchored); and edit / delete a showcase_contributor row of T that D created before the adjustment",
+        "as admin restore ({}); as D repeat, on rows D created (a row the admin created answers D 403 PERMISSION_DENIED in any state: it is not D's to change)"
+      ],
+      "acceptance": [
+        {
+          "clause": "with an off-list set added the delegate's assign, edit and delete on that position answer 403",
+          "oracle": "api",
+          "verify": "responses",
+          "evidence": "responses"
+        },
+        {
+          "clause": "my-delegable-scope no longer lists the position",
+          "oracle": "api",
+          "verify": "body",
+          "evidence": "body"
+        },
+        {
+          "clause": "after restore the assign answers 201 again",
+          "oracle": "api",
+          "verify": "response",
+          "evidence": "response"
+        }
+      ],
+      "negative": [
+        "a delegate still assigning a position whose effective sets leave its allowlist is a FAIL (ADR-0168 M3)"
+      ],
+      "traps": [
+        "auth-state-leak",
+        "cache-staleness"
+      ],
+      "source": [
+        "#41276",
+        "#41796",
+        "packages/plugins/plugin-security/src/delegated-admin-gate.ts#DelegatedAdminGate (setsCarriedByPosition reads positionGrantedSets, the effective sets)",
+        "packages/core/src/security/position-granted-sets.ts#positionGrantedSets"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — ADR-0168 M3. Verified landed: the delegated-admin gate's setsCarriedByPosition reads the effective sets through positionGrantedSets (#41796). Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-21",
+          "change": "steps[0], [2], [3]: assignments carry business_unit_id, and the edit/delete legs use rows D created (run-1221 API CD-5). Read against source at origin/main 5e53fe554e",
+          "ref": "#41276"
+        }
+      ]
+    },
+    {
+      "id": "access-security.external-member-baseline",
+      "title": "An external member resolves the external baseline, not the member baseline: it does not see an object's records through an org-wide default, and it sees a record shared with it",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 2,
+      "priority": "P2",
+      "surface": "api",
+      "personas": [
+        "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata",
+        "external member X: created by admin create-user, then demoted with POST /api/v1/auth/organization/update-member-role {memberId, role: external}",
+        "member N (qa-access-personas step 4): no position, the everyone baseline only"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs",
+          "X minted as the persona line says; its sys_member row reads role external before any clause"
+        ],
+        "provisioning": {
+          "use": "qa-access-personas",
+          "why": "N is the ordinary-member contrast"
+        }
+      },
+      "steps": [
+        "as X /auth/me/permissions; explain X × showcase_announcement × read",
+        "as X GET /data/showcase_announcement: 403, external_default grants no read on it; then as admin give X a direct sys_user_permission_set row of showcase_member_default (an object read with no row rule); as X and as N GET /data/showcase_announcement (public_read)",
+        "share one announcement with X (record share); as X GET it and GET one not shared"
+      ],
+      "acceptance": [
+        {
+          "clause": "X resolves external_default and not member_default (explain source external_baseline)",
+          "oracle": "api",
+          "verify": "bodies",
+          "evidence": "bodies"
+        },
+        {
+          "clause": "holding an object read, X still sees no announcement through the org-wide public_read default (an external principal meets private) while N sees them all; without the read X's list is 403, not 0 rows",
+          "oracle": "api",
+          "verify": "X's 403 before the grant; X's and N's counts after",
+          "evidence": "bodies"
+        },
+        {
+          "clause": "X lists only the shared record and reads it (200); the record not shared answers 404",
+          "oracle": "api",
+          "verify": "list and the two GETs",
+          "evidence": "responses"
+        }
+      ],
+      "negative": [
+        "X listed under the everyone anchor is a FAIL"
+      ],
+      "traps": [
+        "wrong-persona",
+        "auth-state-leak"
+      ],
+      "source": [
+        "#41276",
+        "packages/plugins/plugin-security/src/external-baseline.ts#humanBaselineFor",
+        "packages/plugins/plugin-security/src/objects/default-permission-sets.ts#EXTERNAL_DEFAULT_PERMISSION_SET",
+        "packages/core/src/security/external-owd-floor.ts"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "initial — the external baseline had no item. Fixture: create-user then update-member-role to external (a demotion is admitted, role-change-granted-set.ts). Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-21",
+          "change": "steps, acceptance[1], [2]: external_default grants no read, so X gets an object read first; then X lists only shared rows (run-1221 API CD-6). Read against source at origin/main 5e53fe554e",
+          "ref": "#41276"
         }
       ]
     }

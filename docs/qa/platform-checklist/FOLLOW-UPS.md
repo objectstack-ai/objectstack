@@ -1472,3 +1472,38 @@ Not a sweep: the roll-up that re-pointed the checklist at the Studio shell (ADR-
 - `studio-authoring.package-customization-counts-and-marks`: the 'Modified' badge on an override is read from `studioSourceKind`; only the 'New' badge and the filter were measured.
 - `automation.setup-packaged-automation-board`: the actions half (the ledger switch on the object designer's Actions tab), the dialog's refusals and the member posture; `automation.package-flow-override`: the run legs and the live-override copy; `automation.packaged-flow-clone-contract`: the cold-restart half.
 - Not reachable from the roll-up's container and therefore NOT MEASURED: the HotCRM legs of the walk (the ⌘K palette and the object designer on a second app), and any live assistant turn (no model key).
+
+## 23. Access administration (#41276, ADR-0168) — expected-fail probes, 2026-12-21
+
+31 items were added to `access-security` for the Setup access pages (Positions, Permission sets, Access overview) and the ADR-0168 adjustment doors, plus the area recipe `qa-access-personas` (read-only admin R, delegated admin D with in- and out-of-subtree targets, members M and N, an ops member). The recipe is authored from source and not yet replayed; the first run records the replay in it. Three clauses describe the correct contract and are scored fail until their defect closes:
+
+| Defect | Item and clause carrying the probe | What the run records |
+| --- | --- | --- |
+| #42406 (UI, p3): on a `public_read` → `public_read_write` widening the confirm checkbox and the restore label speak of seeing, not editing | `access-security.setup-default-visibility-dialog` acceptance[4] | the checkbox label and the restore-button label as shown |
+| #42586 (server, p2): the impact preview lists a field as gained editable for a person who loses edit on its object | `access-security.setup-app-position-adjust` acceptance[4]; `access-security.access-impact-preview` acceptance[4] | Ada's and Mei's `lost.objects` beside `gained.fields` after removing `showcase_contributor` from its own position |
+| #42587 (server, p2): the access-upgrade notice frames a plain restart as an upgrade and its lines use API names | `access-security.access-adjustment-upgrade-report` acceptance[5] | the `sys_notification` title and lines written by a restart with no install |
+
+When a defect closes, re-run its item and flip the clause in a new history row; do not delete the probe.
+
+Not asserted anywhere yet: listing the adjustments before a pair is disabled (#41806, open), so `access-security.pair-disable-reverts-access` covers the disable/enable/delete effect only.
+
+## 24. Access administration — defects measured by run-1221 (2026-12-21), issues filed
+
+The first runs of §23's items (API run and UI run, framework main `5e53fe554e`) replayed `qa-access-personas` (step 3 needs `--base-url`; step 10 added for a pending suggestion) and corrected 19 items in place, each with a revision-2 history row. #42586 and #42406 still reproduce. The non-security product defects they measured are below; each row names its issue.
+
+| Defect | Item and clause | Issue |
+| --- | --- | --- |
+| The position adjustment door answers 409 RESOURCE_CONFLICT with no reason for a position saved in a writable authored package, where its contract says 400 VALIDATION_ERROR reason `not_adjustable`; nothing is written | `access-security.position-adjustment-door` acceptance[3] (expected-fail on that leg) | #42598 |
+| A read refused for lack of `manage_metadata` (GET `/security/object-default-visibility` as ops or R) says "Saving a metadata item requires…"; a read is not a save | `access-security.object-default-visibility-door` acceptance[6] | #42598 |
+| The same dialog defaults 所属部门 to 跟随本人, which the server refuses to a delegate (no anchor), and the error prints the raw user id in English | `access-security.setup-members-delegated-admin` acceptance[0] | #42593 |
+| A delegate is shown 修改 / 调到其他岗位… / 移除 on unanchored rows the server will refuse it | `access-security.setup-members-delegated-admin` | #42593 |
+| In 调整 mode on `showcase_member_default` the everyone guard is skipped, Save stays enabled, and the server's refusal shows in English under zh-CN | `access-security.setup-org-set-editor` acceptance[2] | #42594 |
+| As a viewer whose read of `sys_user_permission_set` is refused, Personal exceptions renders 个人例外（0） beside the error instead of an unknown count | `access-security.setup-set-personal-exceptions` acceptance[5] | #42594 |
+| The object-level explain for M × task says every record is readable by default, ignoring the contributor set's row rule that hides every task from M; the record-level explain is right | `access-security.setup-explain-dialog` acceptance[0] | #42596 |
+| Set summaries in the picker and on cards omit 导出 although the set allows export (the impact panel reports it) | `access-security.setup-app-position-adjust` | #42594 |
+| The default-visibility impact panel tells every member the object becomes 「全部可看可改」 though no member holds edit on it (same family as #42586) | `access-security.setup-default-visibility-dialog` | #42586 |
+| Re-adding a personal exception over an ended row is a DELETE then a POST (two requests, not atomic, the ended history lost); members use one batch | `access-security.setup-set-personal-exceptions` | #42597 |
+| guest's empty Sets tab says its holders have the members' baseline, but guests are not members | `access-security.setup-identity-positions-readonly` | #42594 |
+| The single-permission object picker lists about 150 objects, including key and token stores, with duplicate labels and nothing to tell them apart | `access-security.setup-position-single-permission` | #42595 |
+
+Fixture gaps recorded in the items, not defects: no stock showcase object answers `no_owner_field`; `qa_access_readonly` grants R no read on `sys_user_permission_set`; M sees no task (row rule), so the explain edit leg has no record to edit.
