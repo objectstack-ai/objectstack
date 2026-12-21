@@ -194,6 +194,7 @@ const zhHant = {
     failed: '操作失敗',
     parallelFailed: '一個或多個並行操作失敗',
     serviceUnavailable: '此操作所需的服務在當前環境未啟用，請聯絡管理員。',
+    printInBrowser: '此處未設定列印為檔案，已為你開啟列印頁，請用瀏覽器列印此頁面。',
     selectExactlyOneRow: '此操作針對單條記錄，請只選擇一行。',
     selectRowFirst: '此操作針對單條記錄，請先選擇一行。',
     undo: '撤銷',
