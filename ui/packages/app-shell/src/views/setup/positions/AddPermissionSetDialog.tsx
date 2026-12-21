@@ -69,6 +69,7 @@ import {
   type SinglePermissionOutcome,
 } from './positionWrites.js';
 import { DelegateReachWarning } from './ConfirmWriteDialog.js';
+import { singlePermissionObjectOptions } from './singlePermissionObjects.js';
 
 export interface AddPermissionSetDialogProps {
   positionLabel: string;
@@ -386,14 +387,8 @@ export function SinglePermissionFlow({
   const existing = data.setsByName.get(setName);
   const setLabel = existing ? setLabelOf(data.setsByName, setName) : c('single.label', { position: label });
   const referenced = adjustment.addedSets.some((a) => a.name === setName);
-  const objects = React.useMemo(
-    () =>
-      (Array.isArray(items) ? items : [])
-        .filter((o): o is { name: string; label?: unknown } => !!o && typeof o.name === 'string')
-        .map((o) => ({ name: o.name, label: typeof o.label === 'string' && o.label ? o.label : o.name }))
-        .sort((a, b) => a.label.localeCompare(b.label)),
-    [items],
-  );
+  // objectstack#42595 — the objects 添加对象 offers an app's set: no platform object, shared labels told apart.
+  const objects = React.useMemo(() => singlePermissionObjectOptions(items), [items]);
   const rows = adjustedSetRows(adjustment);
   const losses = referenced
     ? []
