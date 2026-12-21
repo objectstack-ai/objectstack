@@ -1089,6 +1089,11 @@ function withoutWrittenItem(pending: readonly unknown[] | undefined, name: strin
     return pending?.filter((entry) => !(isRec(entry) && entry.name === name));
 }
 
+/** Whether `pending` holds a draft of the written item, by name. */
+function carriesWrittenItem(pending: readonly unknown[] | undefined, name: string): boolean {
+    return pending?.some((entry) => isRec(entry) && entry.name === name) === true;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // #20312 — an html page's source is compiled at save against the deployment's
 // SDUI component manifest (ADR-0080 §5).
@@ -1676,7 +1681,13 @@ export function evaluateRuntimeAuthoringGate(args: {
     // ordinary differential keeps the full fold, so every other object-door
     // rule judges exactly what it judged before (a draft that breaks a live
     // sibling under them still cancels, as it always has).
-    const subjectObjects = objectWriteFlows !== undefined && objectWriteFlows.length > 0
+    // [ADR-0144 "At build"] Stated too on an object write whose own draft is in
+    // the batch: the record-mode aggregate rule judges the stored datasets
+    // against it (`LIVE_SELF_PASS_ENTRIES` in `@objectstack/lint`), so an edit
+    // that newly leaves a stored dataset's total ungrouped is this write's at
+    // "Publish all" and the package-bound draft verdict, as at the item doors.
+    const subjectObjects = (objectWriteFlows !== undefined && objectWriteFlows.length > 0)
+        || (args.type === 'object' && carriesWrittenItem(args.pending?.objects, args.name))
         ? foldPendingObjectExtensions(
             mergePendingDeclarations(args.objects ?? [], withoutWrittenItem(args.pending?.objects, args.name)),
             args.pending?.objectExtensions,

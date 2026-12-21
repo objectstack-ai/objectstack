@@ -5170,6 +5170,11 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.agentRun.failure.skillUnresolved': '这个 AI 员工用到的技能无法使用（不存在、已关闭或不在可用范围内），没有运行',
   'engine.agentRun.failure.allowanceUncounted': '暂时无法计算 AI 用量额度，没有调用模型',
   'engine.agentRun.failure.modelFailed': '模型调用失败，没有得到回答',
+  // 模型供应商对失败的模型调用如何作答(objectstack#42608),每条带下一步。
+  'engine.agentRun.failure.modelKeyInvalid': '模型供应商拒绝了模型密钥（密钥无效、已过期，或没有使用这个模型的权限），没有得到回答；请检查密钥及其对该模型的权限',
+  'engine.agentRun.failure.modelRateLimited': '模型供应商因限流或额度用尽拒绝了调用，没有得到回答；请稍后再试，若一直失败，请到供应商处查看额度',
+  'engine.agentRun.failure.modelPaymentRequired': '模型供应商要求付款后才回答，没有得到回答；请到供应商处查看账户余额或账单',
+  'engine.agentRun.failure.modelUnavailable': '模型服务连不上或没有及时回答，没有得到回答；请稍后再试',
   'engine.agentRun.failure.recordChanged': '运行期间记录被改过，回答没有覆盖新的修改；请重新运行',
   'engine.agentRun.failure.recordGone': '写入回答时记录已不在，没有写入',
   'engine.agentRun.failure.fieldReadOnly': '这个字段在这条记录上是只读的（可能已锁定或已关闭），回答没有写入',
