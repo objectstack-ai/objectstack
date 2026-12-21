@@ -4191,6 +4191,17 @@ const es = {
     build: {
       noCapability: "La creación de aplicaciones no está disponible en este sistema: requiere el permiso «Gestionar metadatos», que su cuenta no tiene.",
       inStudio: "Nueva aplicación en blanco",
+      blankApp: {
+        description: "Ponle un nombre a tu aplicación. Se abre en cuanto se crea.",
+        nameLabel: "Nombre de la aplicación",
+        namePlaceholder: "p. ej., Servicio de campo",
+        creating: "Creando…",
+        nameTaken: "Este nombre ya está en uso. Prueba con otro.",
+        noIdentifier: "El nombre necesita letras latinas o caracteres chinos.",
+        failed: "No se pudo crear la aplicación: {{reason}}",
+        appFailed: "Se creó «{{name}}», pero su aplicación no se pudo abrir: {{reason}}",
+        created: "Se creó «{{name}}».",
+      },
     },
     template: {
       title: "Empezar con una plantilla",

@@ -1,16 +1,16 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The opener of the console's in-place New Package dialog
- * (`NewPackageDialogHost`), kept apart from the host so a door that only asks
- * for the opener does not reach the dialog's module graph.
+ * The opener of the console's in-place 「新建空白应用」 dialog
+ * (`NewPackageDialogHost`, `NewBlankAppDialog`), kept apart from the host so a
+ * door that only asks for the opener does not reach the dialog's module graph.
  *
  * @module
  */
 
 import * as React from 'react';
 
-/** Opens the console's New Package dialog over the current page. */
+/** Opens the console's 「新建空白应用」 dialog over the current page. */
 export type OpenNewPackageDialog = () => void;
 
 export const NewPackageDialogContext = React.createContext<OpenNewPackageDialog | null>(null);

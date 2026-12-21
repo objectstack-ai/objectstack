@@ -4187,6 +4187,17 @@ const fr = {
     build: {
       noCapability: "La création d'applications n'est pas disponible dans ce système : elle requiert l'autorisation « Gérer les métadonnées », que votre compte ne possède pas.",
       inStudio: "Nouvelle application vierge",
+      blankApp: {
+        description: "Donnez un nom à votre application. Elle s’ouvre dès sa création.",
+        nameLabel: "Nom de l’application",
+        namePlaceholder: "p. ex. Service terrain",
+        creating: "Création…",
+        nameTaken: "Ce nom est déjà utilisé. Essayez-en un autre.",
+        noIdentifier: "Le nom doit contenir des lettres latines ou des caractères chinois.",
+        failed: "Impossible de créer l’application : {{reason}}",
+        appFailed: "« {{name}} » a été créé, mais son application n’a pas pu s’ouvrir : {{reason}}",
+        created: "« {{name}} » créé.",
+      },
     },
     template: {
       title: "Partir d'un modèle",

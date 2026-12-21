@@ -4922,6 +4922,18 @@ const en = {
     build: {
       noCapability: 'Building apps isn\'t available in this system — it requires the “Manage Metadata” permission, which your account doesn\'t have.',
       inStudio: 'New blank app',
+      // The name-only 「新建空白应用」 dialog (NewBlankAppDialog): a name, Create, and the app opens.
+      blankApp: {
+        description: 'Give your app a name. It opens as soon as it is created.',
+        nameLabel: 'App name',
+        namePlaceholder: 'e.g. Field Service',
+        creating: 'Creating…',
+        nameTaken: 'This name is already taken. Try another one.',
+        noIdentifier: 'The name needs some Latin letters or Chinese characters.',
+        failed: 'Couldn’t create the app: {{reason}}',
+        appFailed: '“{{name}}” was created, but its app could not open: {{reason}}',
+        created: 'Created “{{name}}”.',
+      },
     },
     // Released keys kept unread (objectstack#39942 retired the template entry); their retirement is its own card.
     template: {
