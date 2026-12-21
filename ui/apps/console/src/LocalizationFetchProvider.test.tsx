@@ -25,7 +25,7 @@ import {
   useLocalization,
   useObjectTranslation,
 } from '@object-ui/i18n';
-import { formatDate, formatDateTime, setDisplayTimeZone } from '@object-ui/core';
+import { formatDate, formatDateTime, resolveDateMacros, setDisplayTimeZone } from '@object-ui/core';
 import { notifyDataChanged } from '@object-ui/react';
 // Test-only and off the `@object-ui/types` barrel; the vitest alias makes this
 // the same module instance the provider's `sharedGetJson` uses.
@@ -286,13 +286,16 @@ describe('LocalizationFetchProvider', () => {
   describe('the zone a host that declares `viewerTimeZone` shows', () => {
     /** 08:29 on Dec 21st in Shanghai. */
     const SIGN_UP = '2026-12-21T00:29:00.000Z';
+    /** Still Dec 20th in UTC, already Dec 21st in Shanghai. */
+    const LATE = '2026-12-20T18:00:00.000Z';
     const fetchMock = () => globalThis.fetch as never as ReturnType<typeof vi.fn>;
 
     function ZoneProbe() {
-      const { currency, timezone } = useLocalization();
+      const { currency, timezone, organizationTimezone } = useLocalization();
       return (
         <span data-testid="zone">
           {`${currency ?? '∅'}|${timezone ?? '∅'}|${formatDateTime(SIGN_UP, { locale: 'en-US' })}`}
+          {`|org ${organizationTimezone ?? '∅'}|today ${resolveDateMacros('{today}', new Date(LATE))}`}
         </span>
       );
     }
@@ -320,10 +323,11 @@ describe('LocalizationFetchProvider', () => {
     it('declared: a sign-up at 08:29 in Shanghai reads 08:29 there, before and after the served UTC arrives', async () => {
       await boot({ viewerTimeZone: true }, 'Asia/Shanghai');
 
-      expect(screen.getByTestId('zone')).toHaveTextContent('∅|Asia/Shanghai|Dec 21, 2026, 08:29 AM');
-      // The served currency still lands; the served zone does not.
+      expect(screen.getByTestId('zone')).toHaveTextContent('∅|Asia/Shanghai|Dec 21, 2026, 08:29 AM|org ∅|today 2026-12-21');
+      // The served currency lands. The served zone is kept as the organization's,
+      // never shown, and until it lands the viewer's zone does not stand in for it.
       await waitFor(() =>
-        expect(screen.getByTestId('zone')).toHaveTextContent('CNY|Asia/Shanghai|Dec 21, 2026, 08:29 AM'),
+        expect(screen.getByTestId('zone')).toHaveTextContent('CNY|Asia/Shanghai|Dec 21, 2026, 08:29 AM|org UTC|today 2026-12-21'),
       );
     });
 
@@ -345,7 +349,7 @@ describe('LocalizationFetchProvider', () => {
       await boot({ singleEnvironment: true }, 'Asia/Shanghai');
 
       await waitFor(() =>
-        expect(screen.getByTestId('zone')).toHaveTextContent('CNY|UTC|Dec 21, 2026, 12:29 AM'),
+        expect(screen.getByTestId('zone')).toHaveTextContent('CNY|UTC|Dec 21, 2026, 12:29 AM|org UTC|today 2026-12-20'),
       );
     });
   });

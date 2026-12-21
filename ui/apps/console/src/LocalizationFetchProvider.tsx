@@ -111,6 +111,10 @@
  * browser that reports no zone leaves it out, and then the date faces render
  * in the runtime's own zone. Currency and locale are the served ones either
  * way, and every other host keeps the served zone.
+ *
+ * The served zone still travels beside it as `organizationTimezone`, for the
+ * readers that mirror the server instead of drawing a time: the zone a create
+ * form pre-fills (ADR-0157 D7) and the day an exchange-rate preview uses.
  */
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -272,7 +276,7 @@ export function LocalizationFetchProvider({
   // Read at render: the console awaits the runtime config before it mounts.
   const viewerTimeZone = isViewerTimeZoneDeclared();
   const shown = useMemo<LocalizationValue>(
-    () => (viewerTimeZone ? { ...value, timezone: readBrowserTimeZone() } : value),
+    () => (viewerTimeZone ? { ...value, timezone: readBrowserTimeZone(), organizationTimezone: value.timezone } : value),
     [value, viewerTimeZone],
   );
 

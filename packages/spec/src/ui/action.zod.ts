@@ -2182,9 +2182,10 @@ const actionObject = () => strictObject({
    *   deployment's default time zone, set by `OS_LOCALIZATION_TIMEZONE` or a
    *   global setting and UTC when the deployment pins none: the zone the
    *   server answers and resolves `today` in, never the viewer's own; the one
-   *   exception is the cloud control plane, whose console draws instants in
-   *   the viewer's own zone because it has no workspace zone and its
-   *   customers span zones) and the display language, so the dialog and the list
+   *   exception is a host that declares `viewerTimeZone` in its runtime
+   *   config, the cloud control plane, whose console draws instants in the
+   *   viewer's own zone because it has no workspace zone and its customers
+   *   span zones) and the display language, so the dialog and the list
    *   beside it show the same date and time. A copy control copies the value
    *   as answered, the ISO string, unchanged. A value that is not such a
    *   string — a date-only `YYYY-MM-DD`, a date-time with no zone designator,

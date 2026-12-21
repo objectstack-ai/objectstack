@@ -1882,7 +1882,10 @@ const declaration: Pick<AppShellRuntimeConfig, 'viewerTimeZone'> = {
 ```
 
 - Only a literal `true` turns it on, and it is re-read from each payload.
-- It replaces the zone alone. Currency and locale stay the served ones.
+- It replaces the shown zone alone. Currency and locale stay the served ones.
+- A value that must match the server keeps the organization's zone, read from
+  `useLocalization().organizationTimezone`: the zone a create form pre-fills in
+  a required time-zone field, and the day an exchange-rate preview uses.
 - A client-resolved calendar token such as `{today}` follows the zone the page
   shows, so on such a host it names the viewer's day. The server still resolves
   its own tokens in the served zone. `{now}` is an instant and does not change.
