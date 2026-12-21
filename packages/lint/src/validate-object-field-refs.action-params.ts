@@ -6,7 +6,7 @@
  * shape of `FieldSchema.lookupFilters`) write, judged against the object graph
  * the way `validate-object-field-refs.ts` judges a field's own entries. The
  * walk lives in this sibling module; the rule's judges (`judge`, `refuseKey`,
- * `multiValuedSegment`) are the parent's, handed in, so one verdict sentence
+ * `judgeRecordArity`) are the parent's, handed in, so one verdict sentence
  * and one finding shape serve both halves.
  *
  * Three authoring errors, each parsed clean and each leaving the action
@@ -20,7 +20,9 @@
  *    declares under `attachedOnRead`. The picker leaves an entry whose value
  *    is empty out of its query, and a path the row does not carry is always
  *    empty. A path through or to a multi-valued or structured field is refused
- *    as on a field's own entries: the comparand is one value.
+ *    as on a field's own entries: under a scalar operator the comparand is one
+ *    value. Under `notIn` it is a list, so the path ends at a multi-valued
+ *    field, or at a leaf the block declares as one (`tags`).
  *  - **`lookupFilters[].field`** — a column of the CANDIDATE record, so a
  *    field of the object the param's picker searches: the param's own
  *    `reference`, else the borrowed field's target (`referenceTargetOf`,
@@ -41,7 +43,7 @@ import {
   recordsOf,
   type ObjectGraph,
 } from './object-graph.js';
-import { REFERENCE_VALUE_TYPES, referenceTargetOf } from '@objectstack/spec/data';
+import { isMultiValueField, REFERENCE_VALUE_TYPES, referenceTargetOf } from '@objectstack/spec/data';
 
 type AnyRec = Record<string, unknown>;
 
@@ -59,12 +61,25 @@ export interface ActionParamFilterJudges {
   }) => boolean;
   /** Push a finding this position words itself. */
   refuseKey: (at: { where: string; path: string }, message: string, hint: string) => void;
-  /** Where a resolved path stops reading ONE value, or `undefined`. */
-  multiValuedSegment: (
+  /**
+   * Push the finding when a resolved `$record` path reads a list where the
+   * entry's operator takes one value, or one value where it takes a list.
+   */
+  judgeRecordArity: (
+    at: { subject: string; where: string; path: string; singleValuedPrescription: string },
     objectName: string,
     segments: readonly string[],
-  ) => { how: string; field: string; object: string; what: string } | undefined;
+    entry: unknown,
+  ) => void;
 }
+
+/** The rule a `notIn` path breaks, as the finding ends. */
+export const RECORD_LIST_RULE = 'under notIn a $record path ends at a list.';
+
+/** The hint when a `notIn` path does not end at a list. */
+export const RECORD_LIST_PRESCRIPTION =
+  'End the path at a multi-valued field, at most one single-valued hop away: `notIn` takes the whole list. '
+  + 'To leave out one value, write `ne`.';
 
 const CANDIDATE_PRESCRIPTION =
   'Fix `field` — a param\'s picker filter runs on the object the picker searches, so it names a field of that '
@@ -89,13 +104,23 @@ function isRec(v: unknown): v is AnyRec {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
 
-/** Block name → its leaf keys, as `ObjectSchema.attachedOnRead` declares them. */
-function attachedBlocksOf(obj: AnyRec | undefined): Map<string, string[]> {
-  const out = new Map<string, string[]>();
+/**
+ * [#42083] Does this `lookupFilters` entry's operator take a `{ $record }` that
+ * names a LIST? `notIn` alone (`LOOKUP_FILTER_RECORD_LIST_OPERATOR`,
+ * `field.zod.ts`): the picker sends the whole list. Every other operator the
+ * parse admits beside a reference compares with ONE value.
+ */
+export function takesRecordList(entry: unknown): boolean {
+  return isRec(entry) && entry.operator === 'notIn';
+}
+
+/** Block name → (leaf key → value type), as `ObjectSchema.attachedOnRead` declares them. */
+function attachedBlocksOf(obj: AnyRec | undefined): Map<string, Map<string, unknown>> {
+  const out = new Map<string, Map<string, unknown>>();
   const declared = obj?.attachedOnRead;
   if (!isRec(declared)) return out;
   for (const [block, leaves] of Object.entries(declared)) {
-    if (isRec(leaves)) out.set(block, Object.keys(leaves));
+    if (isRec(leaves)) out.set(block, new Map(Object.entries(leaves)));
   }
   return out;
 }
@@ -111,7 +136,7 @@ export function judgeActionParamLookupFilters(
   graph: ObjectGraph,
   judges: ActionParamFilterJudges,
 ): void {
-  const { judge, refuseKey, multiValuedSegment } = judges;
+  const { judge, refuseKey, judgeRecordArity } = judges;
   const objects = recordsOf(stack.objects);
   const rawByName = new Map<string, AnyRec>();
   for (const obj of objects) {
@@ -198,14 +223,29 @@ export function judgeActionParamLookupFilters(
         const leaves = blocks.get(segments[0]!);
         if (leaves) {
           // A block the server attaches to the served row: BLOCK.LEAF, one of its declared leaves.
-          if (segments.length === 2 && leaves.includes(segments[1]!)) return;
+          if (segments.length === 2 && leaves.has(segments[1]!)) {
+            // A leaf's declared type says whether it is a list, by the predicate a field is judged by.
+            const type = nameOf(leaves.get(segments[1]!));
+            const isList = !!type && isMultiValueField({ type });
+            const takesList = takesRecordList(entry);
+            if (!type || isList === takesList) return;
+            refuseKey(
+              { where, path },
+              `${subject} "${recordPath}" is ${isList ? 'a list' : 'one value'} (\`${type}\`) in the attachedOnRead of `
+                + `object "${objectName}"; ${takesList ? RECORD_LIST_RULE : 'a scalar operator takes one value.'}`,
+              takesList
+                ? 'Name a leaf declared `tags`, or write `ne` to leave out the one value this leaf holds.'
+                : 'Write `notIn` to leave out everything the list holds, or name a leaf that holds one value.',
+            );
+            return;
+          }
           refuseKey(
             { where, path },
             segments.length === 1
               ? `${subject} "${recordPath}" names the attachedOnRead block "${segments[0]}" of object "${objectName}", `
                 + 'not one of its leaves.'
               : `${subject} "${recordPath}" names "${segments[1]}", which is not a leaf of the attachedOnRead block `
-                + `"${segments[0]}" of object "${objectName}" (leaves: ${leaves.join(', ')}).`,
+                + `"${segments[0]}" of object "${objectName}" (leaves: ${[...leaves.keys()].join(', ')}).`,
             RECORD_PRESCRIPTION,
           );
           return;
@@ -221,15 +261,12 @@ export function judgeActionParamLookupFilters(
           prescription: RECORD_PRESCRIPTION,
         });
         if (hit) return;
-        const multi = multiValuedSegment(objectName, segments);
-        if (multi) {
-          refuseKey(
-            { where, path },
-            `${subject} "${recordPath}" ${multi.how} "${multi.field}", ${multi.what} on object `
-              + `"${multi.object}"; a $record comparand is one value under a scalar operator.`,
-            SINGLE_VALUED_PRESCRIPTION,
-          );
-        }
+        judgeRecordArity(
+          { subject, where, path, singleValuedPrescription: SINGLE_VALUED_PRESCRIPTION },
+          objectName,
+          segments,
+          entry,
+        );
       });
     });
   };
