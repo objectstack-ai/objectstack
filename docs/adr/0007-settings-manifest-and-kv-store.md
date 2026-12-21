@@ -96,6 +96,15 @@ ObjectStack's protocol-first DNA matches Apple's: a small set of declarative spe
 
 *Amended 2026-12-20 (#42293; [ADR-0144](./0144-multi-currency-record-currency-dated-rates-write-time-home-projection.md) D4, ruling record [`7878579097`](https://github.com/objectstack-ai/objectstack/issues/41036#issuecomment-7878579097)): rung 1 read "← highest" with no exception. One key is excepted: `localization.currency`, the home currency. The home currency an organization's amounts were converted into is recorded in the database, as a `sys_platform_setting` row under the `internal:home-currency` namespace: one row per organization, and one for the deployment (amounts that belong to no organization). A row is written from the value the rungs answer when the currency is first found in use (the `OS_LOCALIZATION_CURRENCY` pin where one is in force), and is never overwritten. Once a row is recorded, the resolver answers its value for that organization (or the deployment) above every rung, the pin included: `locked=true`, with a `lockedReason` that says why, and `source` `tenant` (`global` for the deployment's row), never `env`. A boot whose `OS_LOCALIZATION_CURRENCY` pin differs from a recorded value is refused. The header of `packages/services/service-settings/src/localization-currency-record.ts` states when a row is written and when it is dropped.*
 
+> **Note (2026-12-21, card [#41425](https://github.com/objectstack-ai/objectstack/issues/41425); found by the L1 review of PR [#42418](https://github.com/objectstack-ai/objectstack/pull/42418), merge `81b3fcd6c`).** The sketch above, design principles 2, 3 and 6 below, §Storage schema, §Service surface and §Env override convention are out of step with `main` on the points below. No decision changes and none of that text is rewritten; it is read with this note.
+>
+> - **The cascade has a `global` rung.** The order is the env override, then global, tenant, user, then the default of rung 4 (`packages/services/service-settings/src/settings-service.ts#resolveKeyFromRows`; the env override is answered before the rows are read). A key declares one of three scopes, `global`, `tenant` or `user` (`packages/spec/src/system/settings-manifest.zod.ts#SpecifierScopeSchema`). Every key reads the global rung; a `tenant` or `user` key reads the tenant rung beneath it, and a `user` key the user rung beneath that.
+> - **`source` has five values**: `env`, `global`, `tenant`, `user` and `default` (`packages/spec/src/system/settings-manifest.zod.ts#ResolvedSettingValueSchema`).
+> - **`locked` is not only the env pin.** A stored row carries `locked` and `locked_reason` on the global and the tenant rung. A locked row at either rung makes the answer `locked: true`, whichever rung supplies the value. A write such a row refuses is answered `locked-by-global` or `locked-by-tenant`, where an env pin answers `locked-by-env` (`packages/services/service-settings/src/settings-service.ts#lockThatRefuses`). The recorded home currency of the note of 2026-12-20 is locked as well, with a `source` that is never `env`. So `locked` is not equivalent to `source === 'env'`, which is how §Service surface writes it.
+> - **Two tables hold values.** `sys_setting` holds the tenant and the user rung, and its `scope` is `tenant` or `user` (`packages/platform-objects/src/system/sys-setting.object.ts`, pinned by `packages/platform-objects/src/system/sys-setting.scope-options.test.ts`). The global rung is in `sys_platform_setting`, which has no organization column (`packages/platform-objects/src/system/sys-platform-setting.object.ts`; [ADR-0131](./0131-total-organization-ownership-no-null-organization-id.md) D7). That table also holds what the platform records once under a namespace that starts with `internal:`, the recorded home currency among it; those rows are not a rung. No row is stored at an `env` or a `runtime` scope. There is still no table per namespace.
+> - **The service's file** is `packages/services/service-settings/src/settings-service.ts`, with its types in `packages/services/service-settings/src/settings-service.types.ts`. There is no `settings.service.ts`.
+> - **An env variable's name starts with `OS_`.** The note of this date under §Env override convention gives the rule.
+
 ### Design principles (binding)
 
 1. **One manifest, many namespaces.** Each plugin exports any number of `SettingsManifest`s. A manifest is a declarative tree of `Specifier`s — never a React component, never a SQL DDL.
@@ -106,6 +115,8 @@ ObjectStack's protocol-first DNA matches Apple's: a small set of declarative spe
 6. **Env override is first-class.** Whenever `process.env[NS_KEY_UPPER]` is set, the resolver returns it with `source='env', locked=true` (`localization.currency` excepted once the home currency is recorded — §Resolution, note of 2026-12-20). Writes from UI are rejected with HTTP 409 + reason `"locked-by-env"`. A clear (`null`) is the one exception: the pin does not refuse it — the row locks and the key's write predicates still judge it like any clear — it sets the stored value beneath the override to `null` and changes nothing in force (the resolver still answers `source='env', locked=true`). *Amended 2026-11-05 (#30385): this sentence read "Writes from UI are rejected with HTTP 409 + reason `"locked-by-env"`." with no exception.* The UI surfaces this as a badge — never silently overwritten.
 7. **UI is system-owned.** Plugins must not ship custom React for normal settings. They get the standard `<SettingsView>` for free. Custom UI requires invoking the escape hatch.
 8. **Test actions are declarative.** Manifests declare `actions` with an HTTP handler descriptor. The UI renders standard buttons + toast. No bespoke component code.
+
+> **Note (2026-12-21, card [#41425](https://github.com/objectstack-ai/objectstack/issues/41425)).** Principles 2, 3 and 6 are read with the Note of this date under §Resolution: two tables hold values and none is per namespace; the layering principle 3 guarantees is env, global, tenant, user; and the variable principle 6 reads carries the `OS_` prefix. The principles are left as written.
 
 ## Specifier set
 
@@ -322,6 +333,8 @@ export interface SettingsService {
 }
 ```
 
+> **Note (2026-12-21, card [#41425](https://github.com/objectstack-ai/objectstack/issues/41425)).** The block's first comment names `settings.service.ts`. The file is `packages/services/service-settings/src/settings-service.ts`. `source` has five values, and `locked` is not equivalent to `source === 'env'`: see the Note of this date under §Resolution. This note covers the file name and `ResolvedValue` only; the method signatures beneath it are outside it. The block is left as written.
+
 ### REST surface
 
 | Method | Path | Body | Returns |
@@ -342,6 +355,8 @@ export interface SettingsService {
 | `feature_flags.ai_enabled` | `FEATURE_FLAGS_AI_ENABLED` |
 
 A `settings.env-overrides.json` allow-list MAY restrict which keys are eligible — by default all are.
+
+> **Note (2026-12-21, card [#41425](https://github.com/objectstack-ai/objectstack/issues/41425); found by the L1 review of PR [#42418](https://github.com/objectstack-ai/objectstack/pull/42418)).** `main` reads none of the three variables in the table. A key's variable is `OS_` followed by the namespace and the key joined by `_`, uppercased, with every dot and hyphen turned into `_` (`packages/services/service-settings/src/settings-service.types.ts#envKeyOf`). By that rule the table's three keys are read from `OS_MAIL_SMTP_HOST`, `OS_MAIL_SMTP_PASSWORD` and `OS_FEATURE_FLAGS_AI_ENABLED`. A variable with no `OS_` prefix pins nothing: no code in this repository reads one of those three names, and the v9 release notes record that the unprefixed names stopped being accepted (`content/docs/releases/v9.mdx`, its section 3). The sentence and the table above are left as written.
 
 ## Audit & history
 

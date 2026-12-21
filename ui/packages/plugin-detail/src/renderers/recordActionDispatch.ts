@@ -1,0 +1,48 @@
+/**
+ * ObjectUI
+ * Copyright (c) 2024-present ObjectStack Inc.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+import type { ActionDef } from '@object-ui/core';
+
+/**
+ * The def a record block's action is dispatched as (`record:quick_actions`,
+ * `record:alert`'s call to action): the record the block is bound to rides
+ * under `params._rowRecord`, the shape every record-bound dispatch site
+ * already hands the runner — `DeclaredActionsBar`, `page:header`, the grid's
+ * row actions and the related-record bridge (objectstack#42493).
+ *
+ * That stash is the ONE place the console runtime reads a dispatch's record
+ * from: a param's `defaultFromRow` default, an `api` target's `{field}`
+ * tokens, the `recordIdParam` seed, the generic update's record id and an
+ * `undoable` update's baseline. These blocks used to run `executeAction(name)`
+ * with no stash, so a `defaultFromRow` param opened empty there while the
+ * same action opened prefilled from the toolbar. Fixing the dispatch, rather
+ * than teaching the param handler a second source (the runner context's
+ * record), keeps one rule for every reader of the stash, not just the prompt.
+ *
+ * A spec-shaped `params` ARRAY moves to `actionParams` (the runner's
+ * param-dialog input), so `params` is free for the stash; a static-values
+ * `params` OBJECT keeps its values beside it. Always a FRESH object: the
+ * runner writes the collected values onto `action.params` in place, and the
+ * def the engine registered is the one the block dispatches on every click —
+ * dispatched by name, a second click found `params` already overwritten with
+ * the first run's values and opened no prompt at all.
+ */
+export function recordActionDispatch(action: ActionDef, record: unknown): ActionDef {
+  if (!record || typeof record !== 'object' || Array.isArray(record)) return { ...action };
+  const { params: rawParams, ...rest } = action as ActionDef & { params?: unknown };
+  const dispatch: Record<string, unknown> = { ...rest };
+  if (Array.isArray(rawParams)) {
+    if (!dispatch.actionParams && rawParams.length > 0) dispatch.actionParams = rawParams;
+    dispatch.params = { _rowRecord: record };
+  } else if (rawParams && typeof rawParams === 'object') {
+    dispatch.params = { ...(rawParams as Record<string, unknown>), _rowRecord: record };
+  } else {
+    dispatch.params = { _rowRecord: record };
+  }
+  return dispatch as ActionDef;
+}

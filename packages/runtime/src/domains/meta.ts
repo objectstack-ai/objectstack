@@ -1731,12 +1731,15 @@ export async function handleMetadataRequest(deps: DomainHandlerDeps, path: strin
                 cacheControl = projected.cacheControl;
             }
             // [ADR-0106 D1 · #42472] An `object_extension` is served without the
-            // names this caller cannot read, as the `/meta` item read serves it.
+            // names this caller cannot read, as the `/meta` item read serves it;
+            // one extending an object this caller is not served is this door's
+            // answer for a name with nothing published behind it.
             if (canonicalMetaUrlType(publishedType) === 'object_extension') {
                 const projected = await projectMetaObjectExtensionItem({
                     ...metaItemReadGateSources(deps, _context, protocol),
                     resolveObjectMasker: () => resolveObjectMasker(deps, _context, 'object'),
                 }, served);
+                if (projected.kind === 'withhold') return { handled: true, response: deps.error('Not found', 404) };
                 if (projected.kind === 'fault') return fieldVisibilityFault(deps, projected.object);
                 served = projected.document;
             }

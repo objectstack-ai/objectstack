@@ -15,4 +15,4 @@ Package `crm` ships item X in code, and package `hr` of another namespace holds 
 
 This applies to every type whose items a package keeps as its own beside another package's item of the name: `page`, `app`, `dataset`, `book`, `permission`, `tool`, `skill`, `ai_context` and `knowledge_source`.
 
-The fix for a caller: name the package, `DELETE /api/v1/meta/:type/:name?package=<id>` (in process, pass `packageId`). That delete removes that package's row as before. A delete naming no package of a name one package alone holds, a draft discard, and a `flow` delete answer as before.
+The fix for a caller: name the package, `DELETE /api/v1/meta/:type/:name?package=<id>` (in process, pass `packageId`). That delete removes that package's row as before. A delete naming no package of a name one package alone holds, and a `flow` delete answer as before.

@@ -877,17 +877,27 @@ export class ProtocolDiffDeleteLoadFacet {
                     // take its stored rows never registers that row, so it
                     // counted the shipper alone and the delete removed the
                     // package's own item while the read refused it. Active rows
-                    // only, as the read reads them; a draft discard answers as
-                    // before.
-                    if (targetState === 'active') {
-                        const ownItems = await ownItemHoldersRefusal(host, singularTypeForRepo, request.name, member);
-                        if (ownItems) {
-                            addressRefusal = packagelessAddressAmbiguityRefusal(
-                                'delete', request.type, request.name,
-                                ownItems.refusal.candidates.flatMap((candidate) => (candidate.kind === 'package' ? [candidate.packageId] : [])),
-                            );
-                            throw addressRefusal;
-                        }
+                    // only, as the read reads them.
+                    //
+                    // [#42027] …and a draft discard asks it too: the draft read
+                    // naming no package is refused by the same judgment over the
+                    // same active rows ({@link readMetaItemFace}), so the discard
+                    // that removed the package's own draft there is refused
+                    // naming each holder, as the read is. Not where the draft
+                    // the discard would remove is the package-unbound one
+                    // (`key: null`): it is no holder's draft, a discard naming
+                    // either holder never reaches it, so the discard naming
+                    // no package removes it, as before.
+                    const removesUnboundDraft = targetState === 'draft' && draftAddress !== undefined && draftAddress.kind === 'draft' && draftAddress.key === null;
+                    const ownItems = removesUnboundDraft
+                        ? undefined
+                        : await ownItemHoldersRefusal(host, singularTypeForRepo, request.name, member);
+                    if (ownItems) {
+                        addressRefusal = packagelessAddressAmbiguityRefusal(
+                            'delete', request.type, request.name,
+                            ownItems.refusal.candidates.flatMap((candidate) => (candidate.kind === 'package' ? [candidate.packageId] : [])),
+                        );
+                        throw addressRefusal;
                     }
                 }
                 // [#33904, ADR-0150 D4, ruling 6942962369] A delete naming no

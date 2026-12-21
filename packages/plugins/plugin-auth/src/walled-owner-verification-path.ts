@@ -169,11 +169,22 @@ export function devSeedAdminPassword(): string {
  * migration run the seed is not a verification path either. It wins over an
  * explicit `OS_SEED_ADMIN=1`: a migration run never provisions a login.
  *
+ * [#42490] A host can turn the seed off for ONE kernel: `AuthPlugin`'s
+ * `devAdminSeed: false` instance option, handed in here as `devAdminSeed`. It
+ * wins over every env clause, `NODE_ENV=development` and `OS_SEED_ADMIN=1`
+ * included, because the env is the process's and a host that runs many
+ * kernels in one process (the cloud control plane's environment kernels on a
+ * local stack) cannot set it per kernel. Off here means off for the walled
+ * owner check too, and for the stack's `demoStaff`, which the plugin gates on
+ * the same option. An absent option, or `true`, leaves the env clauses to
+ * decide, exactly as before.
+ *
  * "Armed" is a statement about CONFIGURATION, not about what the seed will do:
  * it also requires an empty database, which is runtime state neither the seed
  * nor this check can know at this point.
  */
-export function isDevAdminSeedArmed(): boolean {
+export function isDevAdminSeedArmed(devAdminSeed?: boolean): boolean {
+  if (devAdminSeed === false) return false;
   if (env().NODE_ENV !== 'development') return false;
   if (env()[MIGRATE_AND_EXIT_ENV] === '1') return false;
   const flag = String(env().OS_SEED_ADMIN ?? '').trim().toLowerCase();
@@ -230,6 +241,13 @@ export interface VerificationPathWiring {
    * not consultable (the predicate then keeps the pre-#12751 loud posture).
    */
   ownerAccountState: WalledOwnerAccountState;
+  /**
+   * [#42490] The `AuthPlugin` instance's `devAdminSeed` option, as configured.
+   * `false` means the seed is off for this kernel, so it is no verification
+   * path whatever the env says ({@link isDevAdminSeedArmed}). Absent leaves
+   * the env to decide.
+   */
+  devAdminSeed?: boolean;
 }
 
 /**
@@ -374,7 +392,7 @@ export function resolveWalledOwnerVerificationPathWarning(
   // purpose: a dev boot that declares some OTHER owner still dead-ends (the
   // seed spends the bootstrap carve-out on the seed address at kernel:ready,
   // so the [#12751] first-account stamp can never reach the owner).
-  const seedArmed = isDevAdminSeedArmed();
+  const seedArmed = isDevAdminSeedArmed(wiring.devAdminSeed);
   const seedStampsDeclaredOwner =
     seedArmed && isConfiguredPlatformAdminEmail(devSeedAdminEmail(), config);
 
