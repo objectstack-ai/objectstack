@@ -10,7 +10,7 @@ feat(spec): an agent's write-back can name up to five fields of its object
 
 Clause-②: yes (widening)
 Metadata-protocol: added
-Skills-docs: follow-up owed — skills/objectstack-ai/references/agents.md, skills/objectstack-ai/SKILL.md (teach `writeBack.fields` once the hosted run writes several fields)
+Skills-docs: follow-up #42580
 
 `writeBack` takes `fields` beside the single `field` it took before: one to five entries of `{ field, allowedValues? }`, one value written into each. A target names exactly one of the two spellings. Every agent written with `writeBack: { object, field }` parses, publishes and runs as before.
 
