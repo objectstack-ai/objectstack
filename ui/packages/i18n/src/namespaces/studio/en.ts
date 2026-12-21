@@ -5627,6 +5627,10 @@ const STUDIO_EN: Record<string, string> = {
   // Agent web search (the agent's webSearch): the Runs list's count and the test run's refusal.
   'engine.agentRun.runs.col.webSearches': 'Web searches',
   'engine.agentRun.runs.webSearchesN': 'Web searches: {count}',
+  // objectstack#41633 step 4 — what a run cost, in AI credits (creditsUsed); never tokens (ADR-0057 D5).
+  'engine.agentRun.runs.col.credits': 'Credits',
+  'engine.agentRun.runs.creditsN': '{credits} credits',
+  'engine.agentRun.runs.creditsNotMeasured': 'Not measured',
   'engine.agentRun.reason.webSearchUnavailable': 'this agent is set to search the web, and this environment cannot give the run a web search',
   'engine.agentRun.reason.webSearchUnavailableHint': 'Web search needs the Allow web search switch on in Setup › AI agents, and a model whose provider offers web search. To run without it, turn web search off in the Capabilities section of the form.',
   // Before a run: the agent's published definition asks for web search, and this environment cannot give it.

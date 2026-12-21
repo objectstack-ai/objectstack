@@ -7,7 +7,7 @@
  *
  *   - `full` — the "Runs" tab: filter chips, refresh, one row per run (status,
  *     start, what started it, whose identity it ran as, record, version, what it
- *     wrote, how many web searches it ran, duration); a failed or skipped row carries its reason on a line of
+ *     wrote, how many web searches it ran, what it cost in AI credits, duration); a failed or skipped row carries its reason on a line of
  *     its own, and a run a bound refused links to its chain's first run;
  *   - `recent` — the strip beside the test panel: the newest runs and a link to
  *     the full list.
@@ -36,6 +36,7 @@ import {
   type AgentRunsState,
 } from './agent-run-api.js';
 import { NotConfiguredNotice } from './AgentTestPanel.js';
+import { formatCredits } from '../../../layout/aiUsageReading.js';
 
 export type { AgentRunsFilter } from './agent-run-api.js';
 
@@ -125,6 +126,28 @@ export function formatRunStart(iso: string, displayLocale: string): string {
  */
 export function webSearchesText(run: AiAgentRun, displayLocale: string): string {
   return run.webSearches == null ? '' : run.webSearches.toLocaleString(displayLocale);
+}
+
+/**
+ * objectstack#41633 step 4 — what a run cost in AI credits (`creditsUsed`,
+ * cloud#6012), in the display locale, or `null` when the run carries none: a
+ * run recorded before the cost, a producer that does not stamp one, or a
+ * skipped run. Absent is "not measured", never 0. Credits only: the run's
+ * token counts are never shown (ADR-0057 D5).
+ */
+export function creditsUsedText(run: AiAgentRun, displayLocale: string): string | null {
+  return run.creditsUsed == null ? null : formatCredits(run.creditsUsed, displayLocale);
+}
+
+function CreditsCell({ run, displayLocale, locale }: { run: AiAgentRun; displayLocale: string; locale?: string }) {
+  const credits = creditsUsedText(run, displayLocale);
+  if (credits !== null) return <>{credits}</>;
+  const notMeasured = tr('engine.agentRun.runs.creditsNotMeasured', locale);
+  return (
+    <span title={notMeasured} aria-label={notMeasured} data-not-measured="">
+      —
+    </span>
+  );
 }
 
 function durationText(run: AiAgentRun, locale?: string): string {
@@ -416,7 +439,7 @@ function RunsTable({
   const th = 'px-3 py-2.5 text-left text-xs font-medium text-muted-foreground';
   return (
     <div className="overflow-x-auto rounded-xl border bg-card">
-      <table className="w-full min-w-[760px] border-separate border-spacing-0 text-[13px]" data-testid="agent-runs-table">
+      <table className="w-full min-w-[820px] border-separate border-spacing-0 text-[13px]" data-testid="agent-runs-table">
         <thead>
           <tr>
             <th scope="col" className={th}>{tr('engine.agentRun.runs.col.status', locale)}</th>
@@ -427,6 +450,7 @@ function RunsTable({
             <th scope="col" className={th}>{tr('engine.agentRun.runs.col.version', locale)}</th>
             <th scope="col" className={th}>{tr('engine.agentRun.runs.col.write', locale)}</th>
             <th scope="col" className={cn(th, 'text-right')}>{tr('engine.agentRun.runs.col.webSearches', locale)}</th>
+            <th scope="col" className={cn(th, 'text-right')}>{tr('engine.agentRun.runs.col.credits', locale)}</th>
             <th scope="col" className={cn(th, 'text-right')}>{tr('engine.agentRun.runs.col.duration', locale)}</th>
           </tr>
         </thead>
@@ -456,6 +480,9 @@ function RunsTable({
                   <td className={cn(td, 'text-right tabular-nums text-muted-foreground')} data-testid="agent-runs-web-searches">
                     {webSearchesText(run, displayLocale)}
                   </td>
+                  <td className={cn(td, 'text-right tabular-nums text-muted-foreground')} data-testid="agent-runs-credits">
+                    <CreditsCell run={run} displayLocale={displayLocale} locale={locale} />
+                  </td>
                   <td className={cn(td, 'whitespace-nowrap text-right text-muted-foreground')}>{durationText(run, locale)}</td>
                 </tr>
                 {reason && (
@@ -463,7 +490,7 @@ function RunsTable({
                     {/* Under the row, from the start column on: the reason belongs to that row. */}
                     <td className="px-3 pb-2.5" />
                     <td
-                      colSpan={8}
+                      colSpan={9}
                       className={cn(
                         'px-3 pb-2.5 text-xs',
                         run.status === 'skipped' ? 'text-warning-subtle-foreground' : 'text-danger-subtle-foreground',
@@ -519,10 +546,13 @@ function RecentRuns({
               {detailed && (() => {
                 // A skipped run that ran as nobody has neither half: no line of bare dashes.
                 const searches = webSearchesText(run, displayLocale);
+                const credits = creditsUsedText(run, displayLocale);
                 const meta = [
                   subjectText(run),
                   durationText(run, locale),
                   searches ? tFormat('engine.agentRun.runs.webSearchesN', locale, { count: searches }) : '—',
+                  // Not measured has no part here: the line carries only what was recorded.
+                  credits !== null ? tFormat('engine.agentRun.runs.creditsN', locale, { credits }) : '—',
                 ].filter((part) => part !== '—');
                 return meta.length > 0 ? <div className="mt-0.5 text-xs text-muted-foreground">{meta.join(' · ')}</div> : null;
               })()}
