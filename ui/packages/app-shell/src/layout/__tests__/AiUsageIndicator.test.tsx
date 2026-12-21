@@ -33,10 +33,7 @@ const openMock = vi.fn();
 vi.mock('../../console/marketplace/marketplaceApi', () => ({
   cloudConsoleUrl: vi.fn(() => 'https://cloud.example'),
 }));
-vi.mock('../../hooks/useAiUsage', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../hooks/useAiUsage')>()),
-  useAiUsage: vi.fn(),
-}));
+vi.mock('../../hooks/useAiUsage', () => ({ useAiUsage: vi.fn() }));
 // objectui#11799 — the indicator reads usage only while the agent catalog lists
 // an agent, so every case here is a viewer with AI on. AI off is pinned in
 // `AiUsageIndicator.aiOff-11799.test.tsx`, over the real catalog hook.

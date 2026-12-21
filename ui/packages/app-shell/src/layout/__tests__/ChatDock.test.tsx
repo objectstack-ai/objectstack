@@ -19,6 +19,11 @@
 // AiChatPage reads a dropped spreadsheet through `import('@object-ui/plugin-grid')`; load it
 // here so collection pays that transform, not a clocked case (check-test-source-alias).
 import '@object-ui/plugin-grid';
+// The same for the dock's other dynamic imports (expression permissions, metadata, CEL authoring).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
@@ -48,8 +53,7 @@ vi.mock('../../hooks', () => ({
 }));
 // The usage reading the 「···」 menu shows: the hook stands in for the endpoint.
 const usageState = { usage: null as null | { pool: Record<string, unknown>; credits?: Record<string, unknown> } };
-vi.mock('../../hooks/useAiUsage', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../hooks/useAiUsage')>()),
+vi.mock('../../hooks/useAiUsage', () => ({
   useAiUsage: () => ({ usage: usageState.usage, isLoading: false, error: undefined, refetch: () => {} }),
 }));
 // What the default body reports to the chrome (objectstack#35445); `undefined`

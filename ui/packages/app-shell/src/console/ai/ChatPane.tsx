@@ -63,7 +63,8 @@ import {
   type HydratedUIMessage,
 } from '../../hooks/useChatConversation.js';
 import { useReconcileOnError } from '../../hooks/useReconcileOnError.js';
-import { aiUsageCopyFor, useAiUsage } from '../../hooks/useAiUsage.js';
+import { useAiUsage } from '../../hooks/useAiUsage.js';
+import { aiUsageCopyFor } from '../../layout/aiUsageReading.js';
 import { isConversationZh } from './conversationLanguage.js';
 import { resolveAttachmentNoteText, type AttachmentNoteKey } from './outboundAgentText.js';
 import { appOfObject } from './appOfObject.js';

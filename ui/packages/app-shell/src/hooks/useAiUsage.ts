@@ -105,18 +105,6 @@ export interface AiUsageCopy {
 }
 
 /**
- * Server copy in the console's language: every Chinese script reads `zh`,
- * Japanese `ja`, Spanish `es`, every other language `en`.
- */
-export function aiUsageCopyFor(copy: AiUsageCopy, language: string | undefined): string {
-  const lang = (language ?? '').toLowerCase();
-  if (lang.startsWith('zh')) return copy.zh;
-  if (lang.startsWith('ja')) return copy.ja;
-  if (lang.startsWith('es')) return copy.es;
-  return copy.en;
-}
-
-/**
  * The organization's AI credit balance (cloud#5832), in credits. Never a token
  * count (D5). Every amount is a non-negative number of credits, to at most three
  * decimals.
