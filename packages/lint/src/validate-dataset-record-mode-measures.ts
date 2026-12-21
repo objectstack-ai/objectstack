@@ -10,9 +10,9 @@
  * edit that makes a summed field `record`-mode (or re-points its code or unit
  * field) newly breaks the stored datasets that total it ungrouped, and is
  * refused naming them; a dataset that was already ungrouped before the edit
- * is not that write's to answer for. Not at a package's "Publish all": that
- * door's stored pass already holds the written object's draft (see the
- * roster entry in `authoring-rules.ts`).
+ * is not that write's to answer for. A package's "Publish all" and the
+ * package-bound draft verdict refuse it too (see the roster entry in
+ * `authoring-rules.ts`).
  *
  * ## `measure-record-mode-ungrouped-refused`
  *

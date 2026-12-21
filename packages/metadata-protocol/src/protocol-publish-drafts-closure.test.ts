@@ -1000,15 +1000,33 @@ describe('a batch object edit that newly leaves a stored dataset\'s record-mode 
 
         expect(res, JSON.stringify(res.failed)).toMatchObject({ success: false, outcome: 'refused', publishedCount: 0 });
         expect(res.published).toEqual([]);
+        // A batch entry carries the refusal's `code`, never an HTTP status: the
+        // batch answers its outcome in the body. The 422 envelope the code names
+        // is pinned at the item door below, on the same edit.
         const causal = res.failed.find((f: any) => f.name === 'shyx_invoice')!;
-        expect({ code: causal?.code, status: (causal as any)?.status }, JSON.stringify(res.failed))
-            .toEqual({ code: 'INVALID_METADATA', status: 422 });
+        expect(causal?.code, JSON.stringify(res.failed)).toBe('INVALID_METADATA');
         const issues = ((causal as any).issues ?? []).filter((i: any) => i.rule === RECORD_MODE_RULE);
         expect(issues, JSON.stringify((causal as any).issues)).toHaveLength(1);
         expect(issues[0].where).toContain('dataset "shyx_invoice_ds"');
         // Nothing published: the live object row is still the plain amount.
         const live = [...rows.values()].find((r) => r.type === 'object' && r.name === 'shyx_invoice' && r.state === 'active')!;
         expect(JSON.parse(live.metadata).fields.amount.currencyConfig).toBeUndefined();
+    });
+
+    it('the item door: the same edit saved active is refused 422 with the same rule', async () => {
+        const { engine } = makeStubEngine();
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        await liveInvoiceWithTotals(protocol);
+
+        const object = recordModeInvoice();
+        const err: any = await (protocol as any)
+            .saveMetaItem({ type: 'object', name: object.name, item: object, packageId: PKG })
+            .then(() => null, (e: unknown) => e);
+
+        expect({ code: err?.code, status: err?.status }, String(err?.message)).toEqual({ code: 'INVALID_METADATA', status: 422 });
+        const issues = (err?.issues ?? []).filter((i: any) => i.rule === RECORD_MODE_RULE);
+        expect(issues, JSON.stringify(err?.issues)).toHaveLength(1);
+        expect(issues[0].where).toContain('dataset "shyx_invoice_ds"');
     });
 
     it('the package-bound draft verdict refuses the same draft with the same rule', async () => {
