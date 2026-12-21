@@ -243,7 +243,7 @@ describe('the rows', () => {
   });
 
   it('says a refused read in the server’s words, never as empty, and retries', async () => {
-    readRefusal = Object.assign(new Error('Permission denied: sys_user_permission_set'), { code: 'PERMISSION_DENIED' });
+    readRefusal = Object.assign(new Error('Store unreachable: sys_user_permission_set'), { code: 'SERVICE_UNAVAILABLE', httpStatus: 503 });
     await mount();
     expect(screen.getByTestId('permission-set-exceptions-read-failed')).toHaveTextContent('sys_user_permission_set');
     expect(screen.queryByTestId('permission-set-exceptions-empty')).toBeNull();
@@ -463,13 +463,44 @@ describe('a caller who may not write the rows', () => {
     );
   });
 
-  it('whose read is refused too sees only the refusal, never "you can view"', async () => {
+  it('whose read is refused too sees one line that the exceptions are not shown, never "you can view"', async () => {
     grants.write = false;
     readRefusal = Object.assign(new Error('Permission denied: sys_user_permission_set'), { code: 'PERMISSION_DENIED' });
     await mount();
-    expect(screen.getByTestId('permission-set-exceptions-read-failed')).toBeInTheDocument();
+    expect(screen.getByTestId('permission-set-exceptions-not-shown')).toBeInTheDocument();
     expect(screen.queryByTestId('permission-set-exceptions-read-only')).toBeNull();
     expect(screen.queryByTestId('permission-set-exceptions-add')).toBeNull();
+  });
+});
+
+/**
+ * objectstack#42594 — a read-only admin (no read on the grant rows) is told the
+ * exceptions are not shown, as the access overview says it, and the title
+ * carries no count: never 「个人例外（0）」 for a count nobody measured.
+ */
+describe('[#42594] a read refused for the caller\'s authority', () => {
+  for (const [loc, title, line] of [
+    ['en', 'Personal exceptions', 'Personal exceptions are not shown here: you cannot read grant records.'],
+    ['zh-CN', '个人例外', '这里没有显示个人例外：你无权查看授权记录。'],
+  ] as const) {
+    it(`titles the section with no count and says the exceptions are not shown, with no refusal and no retry (${loc})`, async () => {
+      locale.value = loc;
+      grants.write = false;
+      readRefusal = Object.assign(new Error('Permission denied: sys_user_permission_set'), { code: 'PERMISSION_DENIED', httpStatus: 403 });
+      await mount();
+      expect(screen.getByTestId('permission-set-exceptions-title').textContent).toBe(title);
+      expect(screen.getByTestId('permission-set-exceptions-not-shown')).toHaveTextContent(line);
+      expect(screen.queryByTestId('permission-set-exceptions-read-failed')).toBeNull();
+      expect(screen.queryByTestId('permission-set-exceptions-empty')).toBeNull();
+    });
+  }
+
+  it('a read that fails for another reason keeps the refusal and the retry, and still no count', async () => {
+    readRefusal = Object.assign(new Error('Service unavailable'), { code: 'SERVICE_UNAVAILABLE', httpStatus: 503 });
+    await mount();
+    expect(screen.getByTestId('permission-set-exceptions-read-failed')).toHaveTextContent('Service unavailable');
+    expect(screen.getByTestId('permission-set-exceptions-title').textContent).toBe('Personal exceptions');
+    expect(screen.queryByTestId('permission-set-exceptions-not-shown')).toBeNull();
   });
 });
 

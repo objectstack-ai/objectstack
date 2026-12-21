@@ -714,3 +714,54 @@ describe('[#41802] the impact panel in the save and 全部恢复 dialogs', () =>
     });
   });
 });
+
+/**
+ * objectstack#42594 — the audience floor in 「调整」 mode. A set bound to
+ * 全体成员 is guarded on the page as the organization's own sets are: the save
+ * bar says why and offers no save, and the door is not asked. A refusal the
+ * page cannot foresee (a public page requesting the set for visitors) comes
+ * back worded in the UI's language, never the door's English sentence.
+ */
+describe('[#42594] the audience floor in 「调整」 mode', () => {
+  const DOOR_SENTENCE = "Permission set 'crm_sales_user' is bound to everyone, and adjusted it would carry delete. Nothing was saved.";
+
+  for (const locale of ['zh-CN', 'en-US']) {
+    const copy = permissionSetsCopy(locale);
+
+    it(`a set bound to 全体成员 blocks the save on the page and asks the door nothing (${locale})`, () => {
+      held.locale = locale;
+      data = served({ sets: [{ ...SALES, _usedByPositions: ['sales_rep', 'sales_mgr', 'finance_approver', 'everyone'] }, ...SETS.slice(1)] });
+      mount('/crm_sales_user/objects');
+      fireEvent.click(screen.getByTestId('permission-set-adjust'));
+      fireEvent.click(flagOf('crm_account', 'allowDelete'));
+      const blocked = screen.getByTestId('permission-set-save-blocked');
+      expect(blocked.textContent).toContain(copy['save.blocked'].split('{reason}')[0]);
+      expect(screen.queryByTestId('permission-set-save')).toBeNull();
+      expect(door.submitAdjustment).not.toHaveBeenCalled();
+    });
+
+    it(`the door's audience_floor refusal reads in the UI's language, beside the cell and in the bar (${locale})`, async () => {
+      held.locale = locale;
+      door.submitAdjustment.mockResolvedValue({ kind: 'refused', status: 400, code: 'VALIDATION_ERROR', reason: 'audience_floor',
+        path: 'objects.crm_account.allowDelete', message: DOOR_SENTENCE });
+      mount('/crm_sales_user/objects');
+      fireEvent.click(screen.getByTestId('permission-set-adjust'));
+      fireEvent.click(flagOf('crm_account', 'allowDelete'));
+      fireEvent.click(screen.getByTestId('permission-set-save'));
+      const refusal = await screen.findByTestId('permission-set-cell-refused');
+      expect(refusal).toHaveTextContent(copy['adj.audienceFloor']);
+      expect(screen.getByTestId('permission-set-save-error')).toHaveTextContent(copy['adj.audienceFloor']);
+      expect(screen.getByTestId('permission-set-save-error').textContent).not.toContain('Nothing was saved');
+    });
+  }
+
+  it('any other refusal keeps the door\'s own sentence', async () => {
+    door.submitAdjustment.mockResolvedValue({ kind: 'refused', status: 400, code: 'VALIDATION_ERROR', reason: 'left_out',
+      message: 'The server refused this cell.' });
+    mount('/crm_sales_user/objects');
+    fireEvent.click(screen.getByTestId('permission-set-adjust'));
+    fireEvent.click(flagOf('crm_account', 'allowDelete'));
+    fireEvent.click(screen.getByTestId('permission-set-save'));
+    expect(await screen.findByTestId('permission-set-save-error')).toHaveTextContent('The server refused this cell.');
+  });
+});

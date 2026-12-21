@@ -313,8 +313,10 @@ export function PermissionSetPage(): React.ReactElement {
   const people = setHolderCountOf(set);
   const direct = directHolderCountOf(set);
 
-  // An adjustment's audience floor is the door's (`audience_floor`), judged on the composed set it would store.
-  const guard = dirty && !adjusting ? anchorGuardOf(current, anchorsOf(set), declared) : null;
+  // The audience floor guards 「调整」 too (objectstack#42594): `current` is the composed set an
+  // adjustment would store, the set the door's `audience_floor` judges. The door still decides,
+  // and its refusal is worded in the UI's language below (a guest door's request the page cannot see).
+  const guard = dirty ? anchorGuardOf(current, anchorsOf(set), declared) : null;
   const becameHighBit = dirty && !isHighPrivilege(base, declared) ? highPrivilegeBitOfSet(current, declared) : null;
 
   const capabilities: CapabilityRow[] = data.capabilities.map((cap) => ({
@@ -355,8 +357,15 @@ export function PermissionSetPage(): React.ReactElement {
   /** A refusal: the sentence in the save bar and, when it names a cell, beside that cell. */
   function showRefusal(outcome: Extract<AdjustmentOutcome, { kind: 'refused' }>) {
     const cell = refusedCellOf(outcome.path);
-    setRefused(cell ? { key: cellKey(cell.kind, cell.target, cell.cell), message: outcome.message } : null);
-    setSaveError(c('save.failed', { reason: outcome.message }));
+    const message = outcome.reason === 'audience_floor' ? audienceFloorSentence() : outcome.message;
+    setRefused(cell ? { key: cellKey(cell.kind, cell.target, cell.cell), message } : null);
+    setSaveError(c('save.failed', { reason: message }));
+  }
+
+  /** objectstack#42594 — the door's `audience_floor` refusal, in the UI's language, by the audience the set is bound to. */
+  function audienceFloorSentence(): string {
+    const anchors = set ? anchorsOf(set) : [];
+    return c(anchors.includes('everyone') ? 'adj.audienceFloor.everyone' : anchors.includes('guest') ? 'adj.audienceFloor.guest' : 'adj.audienceFloor');
   }
 
   /** 保存 in 「调整」 mode: ask the door what the save would do, then open the save dialog with its answer. */
@@ -394,7 +403,7 @@ export function PermissionSetPage(): React.ReactElement {
     }
     if (outcome.kind === 'refused') {
       showRefusal(outcome);
-      return outcome.message;
+      return outcome.reason === 'audience_floor' ? audienceFloorSentence() : outcome.message;
     }
     toast.success(outcome.outcome === 'deleted' ? c('adj.restoreAll.done') : c('adj.save.saved'));
     setAdjusting(false);
