@@ -21,6 +21,11 @@ import { AgentRunLinkHost } from '../../agentRunLinkHost';
 import type { AgentRunsState } from './agent-run-api';
 
 const canAuthor = vi.hoisted(() => ({ value: true }));
+const permissionsLoaded = vi.hoisted(() => ({ value: true }));
+vi.mock('@object-ui/permissions', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown> & { usePermissions: () => Record<string, unknown> }>();
+  return { ...actual, usePermissions: () => ({ ...actual.usePermissions(), isLoaded: permissionsLoaded.value }) };
+});
 vi.mock('../../../hooks/useCanAuthorMetadata', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useCanAuthorMetadata: () => canAuthor.value,
@@ -29,6 +34,7 @@ vi.mock('../../../hooks/useCanAuthorMetadata', async (importOriginal) => ({
 afterEach(() => {
   cleanup();
   canAuthor.value = true;
+  permissionsLoaded.value = true;
 });
 
 const run = (id: string): AiAgentRun => ({
@@ -114,6 +120,16 @@ describe('the console offers the run link to a metadata author only', () => {
     cleanup();
     canAuthor.value = true;
     render(<AgentRunLinkHost><Probe /></AgentRunLinkHost>);
+    expect(screen.getByTestId('probe').textContent).toBe('no link');
+  });
+
+  it('no link while the session\'s permissions are still loading, when the authoring check would fail open', () => {
+    permissionsLoaded.value = false;
+    render(
+      <MemoryRouter>
+        <AgentRunLinkHost><Probe /></AgentRunLinkHost>
+      </MemoryRouter>,
+    );
     expect(screen.getByTestId('probe').textContent).toBe('no link');
   });
 });

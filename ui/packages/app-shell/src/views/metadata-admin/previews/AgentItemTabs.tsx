@@ -143,9 +143,13 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, hasDraft, act
   const [runsSelection, setRunsSelection] = React.useState<AgentRunsSelection>(ALL_RUNS);
   // The run the page was opened at (`?agentRun=`, objectstack#41776): a
   // record's activity row links here, and Runs picks that run out.
-  const [focusRunId] = React.useState<string | null>(() =>
-    typeof window === 'undefined' ? null : readAgentRunFocus(window.location.search),
-  );
+  // Tied to the agent the page opened on, so moving to another agent on the
+  // same page picks out nothing.
+  const [opened] = React.useState(() => ({
+    agent: agentName,
+    run: typeof window === 'undefined' ? null : readAgentRunFocus(window.location.search),
+  }));
+  const focusRunId = opened.agent === agentName ? opened.run : null;
   // Test run's recent strip shows every run, whatever Runs is filtered to.
   const readSelection = activeTab === 'test' ? ALL_RUNS : runsSelection;
   const [backgroundReload, setBackgroundReload] = React.useState(0);

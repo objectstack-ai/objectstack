@@ -11,9 +11,9 @@ fix(activity): the run an AI employee's write names is always readable in the re
 Clause-②: yes (widening)
 Metadata-protocol: none
 
-A record's activity line for an AI employee's write reads 「AI 员工 工单摘要员（以 Dev Admin 身份） · 运行 run_…」. The run used to sit inside the actor text, which is cut at 40% of the line, so the run id was hidden on desktop and on a phone. The run is now its own piece after the actor and is never cut.
+A record's activity line for an AI employee's write reads 「AI 员工 工单摘要员（以 Dev Admin 身份） · 运行 run_…」. The run used to sit inside the actor text, which is cut at 40% of the line, so the run id was hidden on desktop and on a phone. The run is now its own piece after the actor. On a narrow line the actor is shortened first, so the run stays whole; only a run id longer than half the line is cut, and the row's tooltip still shows it in full.
 
-For a caller who may author metadata, the run is a link to the agent's Runs tab with that run highlighted (`/studio/~all/metadata/agent/<agent>?tab=runs&agentRun=<run>`). The Runs tab is shown only to those callers, so everyone else sees the run id as plain text. If the run is not among the runs loaded, the Runs tab says so.
+For a caller who may author metadata (once the session's permissions have loaded), the run is a link to the agent's Runs tab with that run highlighted (`/studio/~all/metadata/agent/<agent>?tab=runs&agentRun=<run>`). The Runs tab is shown only to those callers, so everyone else sees the run id as plain text. If the run is not among the runs loaded, the Runs tab says so.
 
 What widens:
 - `@object-ui/types`: `FeedItem` gains the optional `agentRun` (`agentName`, `runId`, `actorLead`, `runText`), set by `activityRowToFeedItem`.

@@ -11,6 +11,7 @@
 import * as React from 'react';
 import { Link, useInRouterContext } from 'react-router-dom';
 import { AgentRunLinkContext, type AgentRunLinkRenderer } from '@object-ui/react';
+import { usePermissions } from '@object-ui/permissions';
 import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
 import { agentRunAddress } from './metadata-admin/previews/agentRunAddress.js';
 
@@ -26,7 +27,11 @@ const renderAgentRunLink: AgentRunLinkRenderer = (run, text) => (
 
 /** Provides {@link AgentRunLinkContext} to everything below it. */
 export function AgentRunLinkHost({ children }: { children: React.ReactNode }) {
-  const canAuthor = useCanAuthorMetadata();
+  // Only on a loaded answer: the authoring check fails open while the
+  // session's permissions are still loading, and a link offered then would
+  // reach a reader who may not open the run.
+  const { isLoaded } = usePermissions();
+  const canAuthor = useCanAuthorMetadata() && isLoaded;
   // With no router above (a harness) no link is drawn rather than one that goes nowhere.
   const inRouter = useInRouterContext();
   return (
