@@ -104,6 +104,7 @@ function mount(options: Record<string, unknown> = {}): Map<string, RouteHandler>
   // registrar mounts now; the read route this file used to drive is the
   // dispatcher domain's alone. Same resolver, same gate, same seam.
   registerPackageRoutes(server, () => ({ publish: async () => ({ success: true }) }) as any, '/api/v1', {
+    resolveTenancyPosture: async () => undefined,
     resolveExecutionContext: CLEARS_THE_GATE,
     ...options,
   } as any);
@@ -212,6 +213,7 @@ describe('[#12537] a swallowed resolution does not bypass the gate', () => {
       use: () => {}, listen: async () => {}, close: async () => {},
     } as any;
     registerPackageRoutes(server, () => ({ publish }) as any, '/api/v1', {
+      resolveTenancyPosture: async () => undefined,
       resolveExecutionContext: REJECTS,
     } as any);
     const captured = await drive(routes, 'POST', PUBLISH_PATH, { body: PUBLISH_BODY });
@@ -230,6 +232,7 @@ describe('[#12537] a swallowed resolution does not bypass the gate', () => {
       use: () => {}, listen: async () => {}, close: async () => {},
     } as any;
     registerPackageRoutes(server, () => ({ publish }) as any, '/api/v1', {
+      resolveTenancyPosture: async () => undefined,
       resolveExecutionContext: CLEARS_THE_GATE,
     } as any);
     const captured = await drive(routes, 'POST', PUBLISH_PATH, { body: PUBLISH_BODY });
