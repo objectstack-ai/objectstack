@@ -13,18 +13,20 @@
   "labels": [
     "area:workflow",
     "domain:skills",
-    "pm:blocked",
+    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [],
+  "assignees": [
+    "sunhaolin"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-20T17:33:48Z",
-  "updated_at": "2026-12-21T00:45:26Z",
+  "updated_at": "2026-12-21T06:57:15Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42448",
   "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP\n\n## What is missing\n\nPR #42210 (card #39920, calendar subscriptions) adds an unauthenticated GET door: the personal calendar feed under `/calendar-feeds`, admitted by a per-view read-only token. The PR lists it under the anonymous-door sweep's class 2. ADR-0138 D2 has a dated **Amended** paragraph for every earlier door of class 2's shape. The precedents are the signed-out invitation preview (#26020, `docs/adr/0138-guest-model-anonymous-principal-doors-grants-and-organization.md` line 295) and the one-step acceptance plus the OAuth client-name read (#34257, line 315). The calendar feed has no such paragraph.\n\nL1-w found this on the #42210 delta (record relayed to the seat, head 5a0e0424): it is not a seventh door class, but an amendment is owed.\n\n## What the paragraph must say (from the precedents)\n\n- What admits the request: the token, stored only as a hash, with API-key revocation rules (ruling on #39920, the 2026-12-06 phase-1 section).\n- What it runs as: the link owner, through the engine read path.\n- The uniform refusal: a bad, reset or revoked token, or the org switch off, answers 404.\n- The enforcing file(s) in `packages/plugins/plugin-auth/src/calendar-feed-*.ts` and `packages/runtime/src/domains/calendar-feeds.ts`.\n- The rate-limit posture: the feed has no rate limit; say what stands in for one (precedent: the preview cites ADR-0121 D6).\n- The scope: personal private link only; a team public link was ruled out on #39920.\n- A top-of-file **Amended** index line, like the existing ones at lines 18–40.\n\n## Shape\n\n- docs/adr only: `docs/adr/0138-guest-model-anonymous-principal-doors-grants-and-organization.md`.\n- `dispatch-gates --tier`: `docs/adr/**` is the MANDATORY ceiling tier (effort xhigh).\n- Waits for #42210 to merge, so the paragraph can cite merged file paths.\n\nBlocked-by: #42210"

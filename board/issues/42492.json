@@ -1,0 +1,31 @@
+{
+  "number": 42492,
+  "kind": "issue",
+  "title": "marketplace door: refusal-text and pin follow-ups from the #42415 contract review (N16, N17, N27–N30)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-21T02:35:09Z",
+  "updated_at": "2026-12-21T06:51:14Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42492",
+  "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP\n\nBlocked-by: #42415\n\n## Problem\n\nThe contract review of PR #42415 (final record 7899670026, PASS at `8accd502`) left nits that each move the head, so they were folded into this card instead of re-running another review round on the PR:\n\n- **N27** — the double-held refusal message (`marketplace-install-local-plugin.ts` ~`:1569`) and the changeset say the standalone uninstall is refused while a customization package \"of the package (or of the app it belongs to)\" is installed. The registry refuses a package's uninstall only for that package's own pair (`packages/objectql/src/registry.ts` ~`:3854-3897`), so the parenthesis is false for a standalone install. The sentence also lists two of three refusal causes (the dependent-rule guard, `packages/runtime/src/domains/packages.ts` ~`:1423`).\n- **N28** — the message does not say that the extender blocking the uninstall can be a member of the carrying suite itself, in which case the whole suite must be uninstalled first.\n- **N29** — a dry run of an own-leftover re-delivery reads \"is not installed here\" and does not surface the `installed_record_missing` schema confirmation the real install asks for.\n- **N30** — door comments still list three holders.\n- **N16** — still unpinned: T3, the `catch` at ~`:7457`, T8, the rehydrate filling the registered-by Map, a refusal naming two kinds, the third remedy branch and the T18 fallback.\n- **N17** — a member held only inside another entry's unreadable file and not registered in this process (T15) is not seen.\n\nThe PR body copy of N27/N28 was already corrected on #42415; the message, changeset follow-up and pins are left here.\n\n## Ask\n\nCorrect the refusal text (N27, N28, N30), make the dry run say what the install will ask (N29), and add the missing pins (N16). Decide N17 by measurement: pin it as a known limit or close it. Text and tests only; nothing new is admitted (ruling 7897899114 on #42395)."
+}

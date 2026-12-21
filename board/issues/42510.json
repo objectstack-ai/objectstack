@@ -1,0 +1,34 @@
+{
+  "number": 42510,
+  "kind": "issue",
+  "title": "Setup permission sets: ticking then unticking View All loses the row's read depth (readScope), so the save stores the default",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-21T04:08:41Z",
+  "updated_at": "2026-12-21T08:08:44Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42510",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmRs1djSg59eH4MHV8Z\n\nFiling gate: ① product defect with a named site (reach: by code reading at origin/main b35a9d6ef7, noted live in the cloud#5973 retest that #42407 cites, and named by the #42407 dev; a save after an untick has not been driven end to end) · Source: fleet (L1 7901017207 on PR #42487)\nSuggested-grade: priority:p2 · an admin who ticks View All on an object and then unticks it, for example after the agent-ceiling refusal tells them to, saves a read depth they never chose.\n\nIf-never-done: in Setup › permission sets, ticking 查看全部 / View All on an object throws away the row's read depth (for example 全组织 / organization). Unticking it does not bring the depth back, so the next save stores no `readScope`, and holders fall back to the object's default read depth. That default can be narrower or wider than what the admin had set, and the editor gives no sign that anything changed.\n\n## Where (origin/main b35a9d6ef7)\n- `ui/packages/app-shell/src/views/setup/permission-sets/permissionSetsModel.ts:227` `withObjectFlag`: `if (row.viewAllRecords) delete row.readScope;`. The comment above it says the schema refuses a depth beside View All. `:228` does the same for `writeScope` under Modify All.\n- `PermissionSetEditorTabs.tsx:408-411` shows \"All\" in place of the scope select while View All is on, so the lost depth isn't visible until it is unticked.\n\n## Done when\nUnticking View All (or Modify All) restores the depth the row had before it was ticked, within the same edit session. The saved body still carries no depth beside View All / Modify All, as the schema requires. A model test pins tick, then untick, then the original `readScope` / `writeScope`.\n\n## For the dev\nDuplicate search: `repo:objectstack-ai/objectstack is:issue is:open readScope view all permission set editor` (0 hits on this). Related: #42407 (the refusal wording), PR #42487.\n"
+}

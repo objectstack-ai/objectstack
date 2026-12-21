@@ -1,0 +1,31 @@
+{
+  "number": 42544,
+  "kind": "issue",
+  "title": "queue guard: the release-bot exemption trusts commit attribution derived from the commit email, which a pusher can set",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "pm:queue",
+    "priority:p3",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-21T06:54:32Z",
+  "updated_at": "2026-12-21T07:26:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42544",
+  "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8CK47GXvD6SMGzNoyw\n\nFiling gate: ① tooling hardening with a named location (`scripts/pm/check-governed-queue-guard.mjs` `commitByReleaseBot`) · Source: L2 contract review 7903812348 on PR #42520 (#41909), finding S1, closed there by route (b): state the limit and carry the hardening on its own card.\nIf-never-done: fleet-efficiency — on a release that ships a narrowing, a hand commit carrying the release bot's noreply email drops the contract-review record half; the maintainer's enqueue or an authorized approval is still required, so nothing lands unattended.\nSuggested-grade: p3 · the human half stays required; the exposure is a lost review of a hand commit on narrowing releases only.\nDedupe: `commitByReleaseBot` → #41909 (the card that added it to the guard); `release bot attribution` → none.\n\n## What happens\n- `commitByReleaseBot` reads `author.login` / `committer.login` on the REST commit row. GitHub derives both from the commit email; the bot's commits are unsigned (`release.yml` runs changesets/action with `push-with-git-cli: true`; PR #40633's commit reads `verified: false, reason: unsigned`), and no ruleset covers `changeset-release/main`.\n- PR #42520 states this limit in the guard's header, the comment above `RELEASE_BOT_LOGIN`, and the refusal text.\n\n## Done when\n- The exemption rests on an authenticated signal (for example the pusher of the head sha, or a signed/verified bot commit), measured on a real release PR before it is relied on; or the maintainer rules the heuristic sufficient and this card closes not planned.\n- Self-test rows for a forged-attribution commit.\n- Tier H (guard instrument).\n- Also carry L2 nit N1 of 7903812348 here."
+}

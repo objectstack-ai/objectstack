@@ -1,0 +1,36 @@
+{
+  "number": 42519,
+  "kind": "pull_request",
+  "title": "feat(studio): show what each agent run cost in AI credits",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T05:14:40Z",
+  "updated_at": "2026-12-21T06:00:16Z",
+  "closed_at": "2026-12-21T06:00:14Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T06:00:14Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42519",
+  "body": "Fixes #41633\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：应用搭建里 AI 员工的「运行记录」表在「搜索次数」后面多了「积分」一列，显示这次运行花的 AI 积分；手机上每行的说明里多了「N 积分」。没有记录积分的运行（积分上线前的、跳过的）显示「—」，鼠标悬停提示「未计量」，不显示 0。不显示 token 数。因积分用完而失败的运行，原因改为「运行完成前 AI 积分用完了，没有写入」。\n- 为什么做：#41633 第 4 步，也是这张卡的最后一步；运行记录的 `creditsUsed` 字段由 #42483（spec）和 cloud#6024（cloud#6012，写入）提供。\n- 出错会怎样：最坏是这一列数字显示不对；不碰扣费和服务端。\n- 要你做什么：无（截图见 /mnt/project-files/evidence/objectstack-41633/pr3/）。\n\n## What changes\n\n- `ui/packages/app-shell/src/views/metadata-admin/previews/AgentRunsPanel.tsx`: a Credits column after Web searches reading `creditsUsed`, formatted with `formatCredits` from `layout/aiUsageReading.ts` (one decimal under 10, the display locale's digits). Absent ⇒ \"—\" with title/aria \"Not measured\", never 0. The phone rows add \"N credits\" to their detail line and leave it out when absent. `promptTokens` / `completionTokens` / `totalTokens` are not shown (ADR-0057 D5). The reason row spans the extra column.\n- `ui/packages/i18n/src/namespaces/studio/{en,zh}.ts`: `engine.agentRun.runs.col.credits`, `creditsN`, `creditsNotMeasured`. `engine.agentRun.failure.creditExhausted` is now worded in credits (\"the AI credits ran out…\" / 「…AI 积分用完了…」), matching the console's credit wording from #42485.\n\n## Tests\n\n- `AgentRunsPanel.test.tsx`: new describe: the column holds the cost, 0 stays 0, absent is a not-measured dash; no token count anywhere in the table; phone line with and without a cost; zh column and phone line. The existing row test now counts 10 cells; the credit_exhausted sentence follows the new wording.\n\nReadings at this head (container): `AgentRunsPanel`, `AgentItemTabs`, `AgentBackgroundPanel` tests 92 passed (90 after the wording commit); `vitest run packages/i18n/` + `ResourceEditPage.agentTabs-41899`: 117 files, 2,030 passed; app-shell `type-check`: clean (after rebuilding `@objectstack/spec` and `@object-ui/i18n` dist locally); `check-i18n-call-site-keys`, `check-i18n-en-drift`: OK.\n\n## Screens\n\nzh-CN and en, desktop and phone, under `/mnt/project-files/evidence/objectstack-41633/pr3/`: a runs list with recorded costs, a credit_exhausted failure, a skipped run and an older run with no cost. The agent and its runs are stubbed with the run record's shape (the showcase has no customer agent).\n\n## Acceptance notes\n\n- Acceptance 4: every run with a recorded cost shows it; a credit_exhausted failure shows the fixed reason and no record content. A run with no recorded cost reads as not measured, per the field's contract.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DieAVdcJqqMLvW7sLA\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DieAVdcJqqMLvW7sLA -->\n"
+}

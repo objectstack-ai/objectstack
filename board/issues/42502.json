@@ -1,0 +1,35 @@
+{
+  "number": 42502,
+  "kind": "issue",
+  "title": "spec(api): agent run doors take a package address (AiAgentRunsQuerySchema `package`, a query shape for POST run), for an agent name two packages hold (cloud#5793)",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "priority:p3"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T03:26:50Z",
+  "updated_at": "2026-12-21T05:21:59Z",
+  "closed_at": "2026-12-21T05:21:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42502",
+  "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP\n\nFiling gate: ② QA finding with a named location · Source: objectstack-ai/cloud#5793 (measured by its card thread at pin `f8c96bfc` and on main). Grade: priority:p3 · area:ai.\nPart of: objectstack-ai/cloud#5023\nClause-②: yes (widening) · Metadata-protocol: none\nDedupe: searched open issues for `AiAgentRunsQuerySchema` and \"agent run\" package query. No hit for the run doors (#41034 is the disable switch, landed via PR #42328).\n\n## 维护者速读\n\n- 两个应用包里有同名的 AI 员工时，cloud 的「运行」和「运行记录」入口都答 409「请按包指定」，可框架发布的接口形状不允许传包参数，所以这个员工既不能运行也查不到记录。\n- 本卡只在框架规范里给这两个入口加上可选的 `package` 参数；cloud 的实现随后在 cloud#5793 里做。\n- 要你做什么：无。\n\n## Measured\n\n1. `GET /api/v1/ai/agents/:agentName/runs` parses its query with the published `AiAgentRunsQuerySchema` (`packages/spec/src/api/ai-agent-run.zod.ts:335`), a `z.strictObject` of `limit`, `cursor`, `trigger`, `status`, `writeBack`, `chainRootRunId`. Its docblock says the set is closed and any other name answers 400, so `?package=` is a 400 today (cloud `customer-agent-run-route.ts:1033`).\n2. `POST /api/v1/ai/agents/:agentName/run` publishes a body only (`AiAgentRunRequestSchema`), with no package and no query shape.\n3. PR #42328 (disable switch) was itself a widening; its `?package=` lives in the runtime door's own query set, not in a published spec schema. So it is no cloud-only precedent here.\n\n## What\n\n- Add optional `package` (the package id, as the other ADR-0150 doors take it) to `AiAgentRunsQuerySchema`.\n- Publish a query shape for `POST …/run` (for example `AiAgentRunQuerySchema` with `package`), and name it in the door's contract.\n- Docblocks: with `package`, the name resolves inside that package only; without it, a name two packages hold keeps the 409.\n\n## Acceptance\n\n1. Both schemas accept `package` and still refuse any other unknown name (400).\n2. Spec tests pin the new field; the generated baselines and the spec-changes ledger move with it.\n3. On merge and the next cloud pin round, cloud#5793 implements the doors (unknown package 404, name not held 404, bare name with two holders 409)."
+}

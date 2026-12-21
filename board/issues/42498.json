@@ -1,0 +1,37 @@
+{
+  "number": 42498,
+  "kind": "pull_request",
+  "title": "fix(rest, runtime): a caller who cannot read a field does not receive its name from an object_extension read",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T03:04:41Z",
+  "updated_at": "2026-12-21T05:27:04Z",
+  "closed_at": "2026-12-21T05:27:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T05:27:02Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42498",
+  "body": "Fixes #42472\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 没有读取某字段权限的用户，在读取对象扩展元数据时也看不到该字段的名字，与读取对象本身时一致；有权限的用户与元数据作者看到的内容不变。\n- 属于字段级可见性收口：把对象文档已有的字段可见规则补到对象扩展的各个读取入口上。\n- 规则出错时只会让用户少看到扩展里的一些字段名或列，不影响数据读写，可直接撤回本改动。\n- 请审阅文末两条待定问题。\n\n## What changes\n\nA caller who cannot read a field does not receive its name from an `object_extension` read, as with the object document (ADR-0106 D1).\n\n- `@objectstack/metadata-core`: `applyObjectExtensionMask` / `relateObjectExtensionMaskPosture` (new module `object-extension-fls.ts`). Each name an extension carries is judged on the object it belongs to: the extended object for its added and patched fields, rules, indexes, field groups and field placements (through the object document's own reference table, not a copy); a list's child object for list-placement and `relatedLists` columns. Where the readable set cannot be determined, the names are withheld. A caller the object mask passes through (exempt author, no security service, mask off) is served the item by reference.\n- `@objectstack/rest`: `projectMetaObjectExtensionForCaller` / `projectMetaObjectExtensionItem` in `meta-item-read-gate.ts`, applied on the `/meta` item chain (validator computed over the served body), the list, `/layers`, and the REST `/published` read (`meta-item-history-routes.ts`).\n- `@objectstack/runtime`: the dispatcher's `/published` read applies the same projection.\n- `@objectstack/rest`: the default `GET /meta/object_extension/:name` read served from the shared item cache (`meta-item-read-routes.ts`) applies the same projection, and folds what was withheld into its validator the way the object document's masked arm does: callers served different bodies are handed different validators, a caller who can read every name is served the cached body and validator unchanged.\n\nFiles to read first, by risk:\n1. `packages/metadata-core/src/object-extension-fls.ts` — the rule and its fail-closed branches.\n2. `packages/rest/src/meta-item-read-routes.ts` — the cached arm's `object_extension` step and its fingerprint in the validator fold.\n3. `packages/rest/src/meta-item-read-gate.ts` — the item-chain arm (step 4b) and the list arm (step 7b).\n\n**CI round (head `c4255997`).** The item-read census gains an `object_extension` cell: a fixture extension `invoice_ext` (patches `amount` and `secret_margin`), compared across the dispatcher and RestServer for every probe and caller, plus a reference test that each caller gets the same `invoice` field names from the extension as from the object document. Every `object_extension` check now folds the URL type with `canonicalMetaUrlType`, so the rule holds on every spelling the protocol resolves to this type, including the plural; each door's test gained a plural case. Readings: runtime `src/domains/` 285 files, 9051 passed; rest extension suites 19 passed; files reading the changed sources: rest 969 passed, runtime 23 passed; typecheck and eslint exit 0.\n\n## Tests\n\n- `packages/metadata-core/src/object-extension-fls.test.ts` — the rule per position, fail closed, unchanged reference for a full reader.\n- `packages/rest/src/meta-object-extension-read.test.ts` — item, list, layered; full reader unchanged; undetermined posture fails closed; two callers get different validators.\n- `packages/rest/src/meta-object-extension-published-read.test.ts` — REST `/published`: denied name gone, full reader and exempt caller unchanged, undetermined fails closed, unevaluable posture answers 503 `FIELD_VISIBILITY_UNRESOLVED`.\n- `packages/rest/src/meta-object-extension-cached-read.test.ts` — the default cached item read: denied name gone; full reader served the cached item under the protocol validator and revalidates to 304; two callers handed different validators, neither revalidating the other; undetermined posture fails closed; unevaluable posture answers 503 `FIELD_VISIBILITY_UNRESOLVED`.\n- `packages/runtime/src/domains/meta-object-extension-read.test.ts` — dispatcher item, list, `/published`.\n\nAblation: disabling the REST `/published` arm turns 3 of its 5 cases red (denied name, undetermined, fault); disabling the cached-arm step turns 4 of its 5 cases red (all but the full reader); restored, green.\n\n<details><summary>Run at head 4c1120a092</summary>\n\n- rest: 8 files / 713 tests passed (the four extension suites plus `meta-object-fls`, `meta-alternate-door-read-gates`, `meta-item-memo`, `meta-item-cached-translation-etag`, `meta-item-envelope`)\n- metadata-core `object-extension-fls.test.ts`: 9 passed; runtime `meta-object-extension-read.test.ts`: 5 passed\n- typecheck rest, metadata-core, runtime: exit 0; eslint on the changed files: exit 0\n- overlap-check: VERDICT clean exit 0\n\n</details>\n\n## Acceptance notes\n\n- `/diff`, `/history` and `/audit` admit only a caller holding an authoring capability, which ADR-0106 D4 exempts from field projection, so no arm is owed there.\n- Open question (a): should an extension of an object the caller cannot read at all answer as absent, as the object document does? This PR applies the field rule only.\n- Open question (b): whether the same rule is owed on every other place an extension body is carried, beyond the `/meta` and `/published` reads, is outside this card and left for a decision.\n- Dotted `child.field` columns are judged on their root segment, as the object document judges them.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/rest exec vitest run --maxWorkers=2 src/meta-object-extension-published-read.test.ts src/meta-object-extension-read.test.ts src/meta-object-extension-cached-read.test.ts` — expect 17 tests passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmR4dbfZ4aKgeMjU4Rh\n\n**Text round (L1 rework 7901539186):** Clause-② corrected from `no` to `yes (widening)` in the changeset and this body; the diff adds published exports. Text only, new head e2f33a3d6d.\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmR4dbfZ4aKgeMjU4Rh -->"
+}

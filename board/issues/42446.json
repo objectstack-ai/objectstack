@@ -2,8 +2,8 @@
   "number": 42446,
   "kind": "issue",
   "title": "objectql registry: a list read moves registry.revision when stored overlay rows exist, so revision-keyed memos never hit there",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,8 +14,7 @@
     "area:ux",
     "domain:server",
     "finding",
-    "pm:dispatched",
-    "priority:p2"
+    "priority:p1"
   ],
   "assignees": [
     "os-steve"
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-20T17:19:26Z",
-  "updated_at": "2026-12-21T00:12:54Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-21T06:55:07Z",
+  "closed_at": "2026-12-21T04:21:26Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42446",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPJwWXPcQnSZpfnsgx\n\n## Finding\nSeen while building #42127 PR 3 (PR #42440, the bundle door's per-caller validator memo; report 7891071327): on a deployment that has stored overlay rows, a list read moves the objectql registry's `revision`. The memo keys on that revision, so there it rebuilds on every read — the same cost as main, never stale, but the 304 speed-up #42127 buys does not reach those deployments.\n\n## Change (root, not a workaround in the memo)\n- Make a list read leave `registry.revision` alone when nothing it registers changed (objectql registry), so `revision` moves only on a real change.\n\n## Done when\n- With stored overlay rows present, two list reads in a row leave `revision` unchanged, pinned by a test; the #42127 memo hits on the second bundle 304 in that setup."

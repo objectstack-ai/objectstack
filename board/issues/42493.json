@@ -1,0 +1,33 @@
+{
+  "number": 42493,
+  "kind": "issue",
+  "title": "Record quick actions: an action param with defaultFromRow opens empty, because record:quick_actions does not pass its bound record to the param prompt the way DeclaredActionsBar does",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-21T02:35:13Z",
+  "updated_at": "2026-12-21T08:09:51Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42493",
+  "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP\n\nFiling gate: ① product defect, cause read from code · Source: the premise step of objectstack-ai/cloud#5622 item 1 (a card thread from the cloud seat; report at cloud main `5335ea5`, rechecked on objectstack main `d6c23820`). Blocks objectstack-ai/cloud#5622 item 1. Grade: priority:p2 · area:ux.\nDedupe: searched open issues for `defaultFromRow quick actions`, `_rowRecord`, `rename dialog empty`. No hits.\n\n## 维护者速读\n\n- 问题：记录页上方「快捷操作」里的动作（例如组织设置里的「重命名」）弹出参数框时，当前值没有预填，用户只想改一个字也得重打整个名字。同一个动作从工具栏（DeclaredActionsBar）点就会预填。\n- 原因：快捷操作分发动作时没有把当前记录带给参数框，参数框只从这个带过来的记录里取默认值。\n- 要你做什么：无。\n\n## What main does today\n\n- `ui/packages/plugin-detail/src/renderers/record-quick-actions.tsx` runs `executeAction(name)` without stashing its bound record as `params._rowRecord`.\n- `ui/packages/app-shell/src/hooks/useConsoleActionRuntime.tsx` (about L297–303) seeds a param's `defaultFromRow` default only from `params._rowRecord`.\n- `ui/packages/app-shell/src/views/DeclaredActionsBar.tsx` does stash the record, so the same action prefills from the toolbar.\n\n## What\n\nPick one, whichever keeps one rule for every dispatch site:\n- `record:quick_actions` carries its bound record the way DeclaredActionsBar does;\n- the param handler falls back to the action context's record when `_rowRecord` is absent.\n\n## Acceptance\n\n1. An action with a `defaultFromRow` param, run from `record:quick_actions`, opens with the record's current value.\n2. The toolbar path is unchanged.\n3. Tests pin both dispatch sites.\n4. Cloud follow-up stays on cloud#5622: set `defaultFromRow` on `rename_organization.name` and `rename_environment.displayName` once the pin carries this.\n\n## Size\n\nS."
+}

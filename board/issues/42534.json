@@ -1,0 +1,37 @@
+{
+  "number": 42534,
+  "kind": "pull_request",
+  "title": "fix(runtime): a pair package's enable, disable or delete reconciles the sharing rules of the objects whose default visibility it changed",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T06:06:07Z",
+  "updated_at": "2026-12-21T07:29:35Z",
+  "closed_at": "2026-12-21T07:29:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T07:29:33Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42534",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #42040\nRuling-ref: 7867450854 · 2026-12-19T12:58Z · huangyiirene, decision card on #42040 · 「删前列清单，删后重算」\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：管理员停用、重新启用或删除某个应用的客户定制包后，靠共享规则看记录的人会在后台很快重新看到本该看到的全部记录，不再悄悄少看。\n- 为什么做：这是「删前列清单，删后重算」裁决里服务器的那一半，属于“客户可调整应用访问权限”这一专题。\n- 出错会怎样：重算排在请求返回之后在后台跑，失败只在日志里记一条警告，不影响停用或删除本身；改动可以直接撤回。\n- 要你做什么：评审通过后合并即可。删除带可见范围调整的定制包时返回“部分删除”并留下调整记录，这件事不在本 PR 范围，已另立决策卡 #42535。\n\n## What changes\n\n`PATCH /packages/:id/enable`, `PATCH /packages/:id/disable` and `DELETE /packages/:id` now snapshot each served object's default visibility before the registry changes and, after it has, queue `sharingRules.evaluateAllRulesForObject` for every object whose served value moved. The queue is serial and runs behind the door's answer (the bulk-write re-grant's shape); a failure is logged at `warn` and the door's answer is untouched. The delete door reconciles even on a `PACKAGE_DELETE_PARTIAL` answer, because the registry has already withdrawn the pair by then.\n\nNew code lives in `packages/runtime/src/domains/package-sharing-reconcile.ts`; `packages.ts` gains only the import and three call sites. `scripts/check-route-envelope.mjs` gains one ledger row declaring the new module `{ handBuilt: 0 }` (it builds no response), which that gate requires of every module under `domains/`. No request key, door, schema, export from a package entry, or error code is added.\n\n## Tests\n\nMeasured first on the showcase app, over HTTP (`pnpm dev -- --fresh`, `showcase_inquiry`, declared rule `showcase_share_new_inquiries_with_field_ops` plus an authored rule `status = contacted` to the same Field Operations subtree, recipient a West Coast member):\n\n<details><summary>Showcase measurement at aa79847d, before the fix</summary>\n\n- Baseline (private): recipient reads 2 (`new`, `contacted`).\n- Widened in Setup to `public_read`: records written then DO get rule share rows (a `read`-model object is not inert); disable left the recipient at 4 of 4. No loss on `public_read`.\n- Widened to `public_read_write`: two records written then got no share row.\n- `PATCH /packages/com.example.showcase.custom/disable`: served `private`; recipient reads 4 of 6 matching records.\n- `PATCH .../enable`: served `public_read_write` again; recipient reads all 7.\n- `DELETE /packages/com.example.showcase.custom`: answered `400 PACKAGE_DELETE_PARTIAL` (`registryRemoved: true`; the `object_extension` row and, in a second round, the `position_extension` row were refused by the Setup-only judges and stayed stored); served `private` in the process; recipient reads 4 of 7 matching.\n\n</details>\n\nNew HTTP pin on a real server, `packages/runtime/src/package-pair-sharing-reconcile.http.pin.test.ts`: an object the pair widens (app `private`, pair `public_read_write`) and one it tightens (the reverse), each with a declared rule and an authored rule to one position. For disable, enable and delete it reads what the recipient can read after the act and asserts it equals the records the two rules match on the object now served private.\n\nAblation (the reconcile call made a no-op, rerun, restored): disable reads 2 of 4, enable 0 of 2, delete 4 of 6; 3 failed, 1 passed. With the fix: 4 passed.\n\nUnit: `packages/runtime/src/domains/package-sharing-reconcile.test.ts` (diff in both directions, queue does not block the door, one failure does not stop the rest, no service ⇒ nothing queued).\n\nLocal runs at the head commit are listed in the os-dev report on the card. The whole `@objectstack/runtime` suite does not finish inside the container's foreground limit and is left to CI; the 31 runtime test files that drive the package doors pass (1172 tests).\n\n## Acceptance notes\n\n- Deleting a pair that holds a Setup adjustment answers `400 PACKAGE_DELETE_PARTIAL`: the package row and the registry entry go, the adjustment rows stay stored, and `POST /packages/:base/ensure-customization` later re-attaches them (measured: the widening came back on the re-created pair). This PR does not change that answer; the pin asserts what the process serves, not the status. Reported to the seat as an open question. Filed #42535.\n- The install door's `enableOnInstall` arms switch a package too; they are not wired here (the card names delete, disable and enable).\n\n## Verification\n\nRead first: `packages/runtime/src/domains/package-sharing-reconcile.ts` (the queue and the diff), then the three call sites in `packages.ts` (search `visibilityBefore`).\n\nTwo-minute check: `pnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/package-pair-sharing-reconcile.http.pin.test.ts` shows 4 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH8jmMEw8fGYX8kVHw1\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH8jmMEw8fGYX8kVHw1 -->\n"
+}

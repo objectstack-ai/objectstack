@@ -2,9 +2,9 @@
   "number": 42483,
   "kind": "pull_request",
   "title": "feat(spec): the agent run record carries the run's token usage and AI credit cost",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-21T01:00:08Z",
-  "updated_at": "2026-12-21T01:06:28Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 2,
+  "updated_at": "2026-12-21T03:06:49Z",
+  "closed_at": "2026-12-21T03:06:48Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T03:06:47Z",
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/42483",
   "body": "Fixes #42417\n\nClause-②: yes (widening)\nMetadata-protocol: added\nSkills-docs: none — producer-stamped run telemetry; no metadata author writes these keys (no skill under skills/ documents the run record's fields: grep for webSearches / durationMs finds none)\n\n## 维护者速读\n\n- 用户能看到什么变化：暂时无感。AI 员工的运行记录多了四个可选数字：本次运行用了多少 token（输入、输出、合计）和花了多少 AI 积分。由 cloud 的 AI 服务在运行结束时写入（objectstack-ai/cloud#6012），场景评测的成本表（#40918）和控制台运行面板（#41633）随后读取。\n- 为什么做：运行记录里只有耗时和网页搜索次数，没有 token 和积分，评测成本表的 token 列只能写「未测量」。\n- 出错会怎样：四个字段都是可选的，旧记录、旧宿主照常解析；最坏是读方看不到数字，撤回即可。\n- 要你做什么：无。（契约面登记了四个新键，所以版本级别是 minor。）契约复审（L2）由座位安排。\n\n## What changes\n\n`packages/spec/src/api/ai-agent-run.zod.ts`, `AiAgentRunSchema` gains four optional fields after `webSearches`:\n\n- `promptTokens`, `completionTokens`, `totalTokens`: non-negative integers, summed over every model call of the run. Names reuse `TokenUsageSchema` (`packages/spec/src/ai/usage.zod.ts`); a test holds the run record's `*Tokens` keys equal to that schema's keys.\n- `creditsUsed`: a non-negative number, the run's cost in AI credits. Precedent for the unit and the name: `GET /api/v1/ai/usage` serves `credits.usedThisMonth` (cloud#5832, `AiUsageCredits` in cloud `packages/objectos-runtime/src/ai-usage-endpoint-plugin.ts`), in credits via `creditsOf` (1 credit = $0.001, three decimals), so this is a number, not an integer. Scope addition on the card: comment 7898038634.\n\nEvery `describe()` says the producer (the AI service) stamps the value when the run ends, and that absent means not recorded, never zero, so a reader shows \"not measured\". No new export, so no ADR-0122 alias pin.\n\nGenerated (`check:generated --fix`): `authorable-surface/api.json` (four keys), `docs/references/api/ai-agent-run.md`. Changeset: `@objectstack/spec` minor. `Metadata-protocol: added`, not `none` as the claim read: the four keys enter the authorable-surface shard of the run record (`api/AiAgentRun`), and the Check Changeset gate reads a moved shard as an added protocol kind, graded at least `minor`.\n\n## Why\n\nRuling A on #40918 (7888815264): the scenario runner's cost table for background runs needs a token source on the wire. #41633 step 4 needs the credit cost per run for the console runs panel. The producer half is objectstack-ai/cloud#6012.\n\n## Verification\n\n- `packages/spec`: `vitest run src/api/ai-agent-run.test.ts` 51/51 (new: tokens present incl. zero, absent stays undefined, names equal `TokenUsageSchema`, negative/fractional refused per key; `creditsUsed` present incl. fractional and zero, absent, negative refused).\n- Ablation: with `promptTokens` loosened to `z.number()` and `creditsUsed` to `z.number()`, 2 cases fail; restored.\n- `check:generated`: all 14 artefacts up to date after `--fix`. `pnpm typecheck` (spec) clean. `check-test-source-alias` OK. eslint on both touched files clean.\n\nTwo-minute check: read the four `describe()` strings against the card's What and the scope addition.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DjdXp7WifTyHzTbHfp\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DjdXp7WifTyHzTbHfp -->\n"

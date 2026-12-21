@@ -1,0 +1,37 @@
+{
+  "number": 42527,
+  "kind": "pull_request",
+  "title": "feat(scenarios): the background table reads tokens and credits from the run rows",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T05:42:43Z",
+  "updated_at": "2026-12-21T06:25:06Z",
+  "closed_at": "2026-12-21T06:25:04Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T06:25:04Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42527",
+  "body": "Fixes #40918\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：后台卡每轮结束的分数和成本表里，token 一栏现在有真数了：取自运行记录自带的 `totalTokens`（附提示/补全拆分），显示总数和每次运行平均数；还新加了一栏积分（`creditsUsed`）。运行记录没带数的，照样写「未测」，绝不当 0，也绝不估算；部分运行带数时，格子里会写明「2 次里有 1 次」。\n- 为什么做：#40918 裁决 A 的最后一个 PR。#42417（运行记录带 token 和积分字段，#42483）和 cloud#6012（cloud #6024 在运行结束时写入）都已落地。\n- 出错会怎样：只影响内部评测工具；没跑任何真环境、没花 token。\n- 要你做什么：无。第一次真跑仍需要一套专用环境。\n\n## What changes\n\n- `packages/qa/scenarios/src/runner/background.ts`: each case's run facts keep the run row's `promptTokens`, `completionTokens`, `totalTokens` and `creditsUsed` when the row carries them. `cardTotals` sums tokens and credits over the card's ended runs that carry them (a failed run spent its tokens too), with `runs` of `of` saying how many did; prompt and completion are summed only when every counted run carries them. A card none of whose ended runs carries a count keeps `TOKENS_NOT_MEASURED` / `CREDITS_NOT_MEASURED` (reason reworded from \"the run record carries no token count yet\" to \"no ended run carries a token count\"). The table gains a Credits column; the Tokens cell reads `5,000 (mean 2,500 / run)`, plus `, 1 of 2 runs` when partial; the footer only appears when some card has a column not measured. The one-line card summary prints the same.\n- `docs/qa/scenarios/README.md`: the \"Background cards\" section says where tokens and credits come from and how absence reads.\n- Changeset: `@objectstack/scenarios` patch.\n- Implicit in claim 7902768829: the test file and the changeset.\n\n## Why\n\nRuling A on #40918 (7888815264): the card's acceptance is a score and cost table, with the token column real and never estimated. #42424 built the mode and fixture, #42436 the cards and the table; the run record now carries the counts (#42417 via #42483 in spec, producer stamping in cloud#6024), so this fills the column and closes the card.\n\n## Tests\n\n- `test/runner/background.test.ts`: the stand-in target now stamps the spec's optional usage fields on run rows (still parsed by `AiAgentRunsResponseSchema`). The round test carries counts on a graded run and a failed run and none on a later graded run: totals are `{ runs: 2, of: 3, total: 1500, prompt: 1350, completion: 150 }` and credits `1.6`, and the run without counts has no `totalTokens` / `creditsUsed` key. Table tests: a fully measured row, a partly measured row (`1 of 2 runs`), a stopped card reading not measured in both columns, a card whose runs carry no count reading \"not measured\" (never 0), and a run that really spent 0 reading a measured `0` with no footer.\n\nReadings at d4528f7d (container, spec rebuilt on main a03b7e8b): `vitest run test/runner/background.test.ts test/build/packed-tarball.test.ts`: 2 files, 30/30. `tsc --noEmit` on the package: clean. eslint on the touched files: clean. `check:doc-authoring`, `check:runner-env-posture`: OK.\n\n## Verification\n\nTwo-minute check: read `tokenTotals` / `tokensCell` in `background.ts`, then the \"never writes 0\" test in `test/runner/background.test.ts`.\n\n## Acceptance notes\n\n- No live round was run (ruling: recorded wire answers only). The first live round, on a dedicated environment the maintainer provides, is what reads real numbers into the table.\n- Credits are a unit of account to three decimals; the card sum is rounded once, not per run.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DkcxcAHerqnBBNTUw8\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DkcxcAHerqnBBNTUw8 -->\n"
+}

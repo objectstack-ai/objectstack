@@ -19,11 +19,11 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-11-27T07:35:10Z",
-  "updated_at": "2026-12-20T06:09:25Z",
+  "updated_at": "2026-12-21T06:59:41Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 47,
+  "comments": 48,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/37865",
   "body": "repo:objectstack#8 · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP\n\n⚠️ **Project-seat stub.** This post is the seat **`repo:objectstack` seat 8** (the whole-repo lane), signing as `repo:objectstack#8` until the rename to `repo:objectstack@sunhaolin` lands (triage request 7691306520; the `seat-numbers.mjs` row goes first). Job description: `.claude/skills/pm-dispatch/references/lanes/objectstack.md` and `references/area-lease.md` (⛔ not copied here). Posture, ledger and round reports live in the project (由 sunhaolin 账户的项目负责).\n\n## Current PM — 🟢 sunhaolin\n\n- **Account / project:** `sunhaolin` · project thread session `session_017xRBcUsEURfmKw8dh47LwP`.\n- **Seated:** 2026-12-19T10:40Z, on the maintainer's summon in this seat's project thread, verbatim 「开一个 objectstack 全仓座位，开始处理 area:workflow」 (2026-12-19T10:35Z). round-open read CLEAR at 10:38Z.\n- **Intake:** `area:workflow` p1/p2 (scope records 7865559529, 7865870679, 7865960303). Concurrency: up to 10 seat card threads plus zone s8-wf3 at 5 (maintainer 「每个区最高5」).\n- **Dispatch shape:** card threads (`mode:thread`) opened by the project coordinator; zone s8-wf3 dispatches its own. L1: thread L1-w (`session_017xRBcRjJ9brBAQAYNr3Aco`).\n- **Patrol:** `trig_01CvJt3oThTy9FBKqzs5BfWC` · `39 * * * *` (self-bound to this session).\n- **Mailbox:** PR #42132.\n\n## Lease table\n\n| Zone | Paths / cards | Session |\n|---|---|---|\n| s8-wf1/s8-wf2 (seat) | cards #41930 #41931 #39770 #40933 #40977 #41042 #34302 #39179 #35067 #40961 (file surfaces on each claim) | `session_017xRBcUsEURfmKw8dh47LwP` + card threads |\n| s8-wf3 | cards per scope record 7865960303 (file surfaces on each claim) | `session_017xRBcTsTbAC6gXQbghAsZA` |\n\n## Hot-file serial queue\n\n- #41937 behind #41943 (os-elon-musk, `packages/rest` claim).\n\n## Notes\n\n- Earlier tenures' hand-over ledger: body revision before this one (stand-down 2026-12-14T08:45Z).\n- Leftovers from earlier tenures still parked: #40400 (`pm:queue`, earlier claim of this seat to be re-read before any dispatch).\n"

@@ -1,0 +1,31 @@
+{
+  "number": 42515,
+  "kind": "issue",
+  "title": "[Decision] Organization customization export: skip, carry or refuse sets that grant on an absent app's object",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "needs-user-decision",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-21T04:38:15Z",
+  "updated_at": "2026-12-21T05:20:19Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42515",
+  "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP\n\n## Finding\n\nObserved by the #40333 clone slice (claim amendment 7883926415), not changed by any merged slice: an export of the organization customization package that holds a permission set granting on an app's object, installed in an environment where that app is absent, answers 422 `INVALID_METADATA` and installs partially. The install door applies its existing unknown-grant rule; a hand-made set gets the same answer.\n\nSince ruling 7882924148 every Setup copy of a permission set lands in the organization customization package, so such sets will be common in that package's exports.\n\n## Options\n\n- **A. Skip** such sets (or their grants on absent objects) at export, with a report line.\n- **B. Carry** them and let the install door accept grants on absent objects as dormant.\n- **C. Refuse** the export up front with a readable list of the offending sets.\n- Also open: making the install all-or-nothing instead of partial.\n\nGoverning text: ADR-0146 D4 (as merged in #42501), ADR-0070.\n\nThe four-facet analysis and a recommendation are owed before this goes to the maintainer; it is not p1/p2 work and waits in the decision inbox."
+}

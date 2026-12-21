@@ -1,0 +1,37 @@
+{
+  "number": 42501,
+  "kind": "pull_request",
+  "title": "docs(adr): ADR-0146 records that a permission set copied in Setup always lands in the organization customization package",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T03:26:26Z",
+  "updated_at": "2026-12-21T04:34:52Z",
+  "closed_at": "2026-12-21T04:34:50Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-21T04:34:50Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42501",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs4XC5w92fR4jWh2XwQhA8nv)_\n\nPart of #40333\nRuling-ref: 7882924148 — sunhaolin tapped option 1 「改服务端，副本都进组织定制」 on the decision card in the account's decision thread at 2026-12-20T07:52:21Z, recorded on #40333 as comment 7882924148; it upholds ruling record 7794435020 of 2026-12-17, 「A 一律存进「组织定制」」\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：用户无感，只改设计记录的文字；它把「在设置里复制权限集，副本一律存进组织定制」这条您已定的规则写进了记录。\n- 为什么做：属于「组织定制」包这组工作的收尾，记录里原来还写着「复制时让管理员选存进哪个包」，和您 12 月 17 日、12 月 20 日两次裁定以及已合并的功能不一致。\n- 出错会怎样：最坏是记录里某句话写得不准，后来的开发照着它做错；只加了注记、没有改写原有句子，可以直接撤回。\n- 要你做什么：请审阅这段新增文字并批准合并。\n\n## What changes\n\n`docs/adr/0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md`, add-only (no sentence rewritten), in five places, and one Status-line pointer in `docs/adr/0070-package-first-authoring.md`:\n\n- **Status line**: an \"Amended by note\" entry dated 2026-12-21 that quotes both taps and names the two notes below.\n- **D4**: a note bullet. The permission-set copy door asks the flow bullet's target rule as two closure questions; when the `package` it is given is the installed organization customization package (id and namespace together) it asks neither, and only the installed and writable questions remain. It says what stays: a same-id package under another namespace, every other target, a copy naming no package, the flow door, the mandatory new name.\n- **Merge question 19**: a note. Its second sentence (the copy \"keeps the landing-package choice ruled on 2026-12-03\") is overridden for the copy Setup's permission-set page makes, by the ruling of 2026-12-17 as upheld on 2026-12-20. It says what stays (Studio's \"Save as new\", ADR-0070 D1's note of 2026-12-03) and what is not decided (the export finding).\n- **Status-line pointers**: a paragraph dated 2026-12-21 for the ADR-0070 pointer below.\n- **ADR-0070, Status line**: an appended pointer dated 2026-12-21 (contract review finding S2, claim amendment 7900915389). Its D1 note of 2026-12-03 says \"Setup's clone dialog asks for the landing package\"; the pointer says the ruling stands, that Studio's pages alone draw that dialog now, and that the one copy Setup makes names the organization customization package and raises no ask.\n- **Refs**: one bullet for the two ruling records, the analysis, the two PRs and the export finding.\n\nThe notes describe what PR 42363 (the door) and PR 42489 (the console) already ship; no code changes here.\n\n## Tests\n\nNo test: docs only. Local gates on tree `f9c79fcf` (the first head): the 21 families `dispatch-gates.mjs --commands` derives were all run, each exit 0 (`--ran`: 21 derived, 21 run, 0 NOT-MEASURED). On the delta head `638148ec` the derivation is the same 21 and the seven ADR and docs families were re-run, each exit 0; the rest are read from CI. The 21 include `check-adr-links`, `check:adr-anchors`, `check:adr-index`, `check:adr-symbol-anchors`, `check:doc-authoring`, `check:pm-prior-rulings`, `check:doc-formula-expressions` and `check-comment-mask-corpus`.\n\n## Acceptance notes\n\n- Drafted on Fable at effort medium; the ADR mandate is xhigh and the thread cannot raise it. Claim amendment 7900432402 records the deviation, compensated by the contract-tier review of this text.\n- Contract review 7900890834 passed the first head with two should-fix findings, both answered in the delta: the false clause under merge question 19 is deleted (S1), and ADR-0070 gains the pointer above (S2). The pointer sits on ADR-0070's Status line, not under D1, because ADR-0146's *Status-line pointers* section puts such pointers there and nowhere else. Nits taken: D4 names Studio's dialog as the other caller, not the CLI or an AI tool; the 2026-12-17 tap is no longer called a decision-card tap; the Studio paragraph no longer speaks of a writable or loose source; the second unrun gap (what a holder sees after the App is uninstalled) is named; the D4 bullet joins its list. Nit not taken: the D4 bold sentence keeps \"A Setup copy\" as its subject, the wording the rulings and the card use, with the next sentences saying the exemption is the target's.\n- The D4 note says the exemption is the target's, not the surface's: the door has no input that says who asks, so any caller naming that package is answered as Setup is. That is what PR 42363 built.\n- Left on the card after this: the N4 docblock leftover and the export finding (comment 7883926415).\n\n## Verification\n\nRead first, by risk:\n\n1. The D4 note bullet (\"Note 2026-12-21\"), against `packages/runtime/src/domains/permission-set-clone.ts` (the `organizationCustomization` branch): the sentence must match what the door asks and what it still asks.\n2. The note under merge question 19: the two verbatim taps against records 7794435020 and 7882924148, and the \"What stays\" paragraph.\n3. The Status line entry.\n\nTwo-minute check: `git diff origin/main -- docs/adr | grep '^-' | grep -v '^---'` prints one line, ADR-0070's Status line, which comes back with the pointer appended.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcW5NFwoQ4GUpDEKhjN\n\n<!-- signed: repo:objectstack@sunhaolin · sunhaolin · session_017xRBcW5NFwoQ4GUpDEKhjN -->\n"
+}

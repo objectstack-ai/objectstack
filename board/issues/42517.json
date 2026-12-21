@@ -1,0 +1,31 @@
+{
+  "number": 42517,
+  "kind": "issue",
+  "title": "Calendar feed door: add a per-token rate limit",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-21T04:47:29Z",
+  "updated_at": "2026-12-21T05:20:22Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42517",
+  "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP\n\n## Problem\n\nThe calendar feed read door (ADR-0138 D2 note, PR #42508, card #42448) has no limiter of its own. A working link costs a lookup, the owner context, grants, the view and a query of up to 1000 whole rows with no field projection; responses are no-store with no validator, so every poll pays in full. Nothing bounds requests per link. The opt-in server-wide limiter (`server.security.rateLimit`) is off by default and keys on the caller's address, not the link. Contract review 7901693979 notes the note argues against a per-address limit but gives no reason against a per-token one. Precedent: the invitation preview door carries 10/60s.\n\n## Ruling\n\nThe maintainer chose on 2026-12-21: merge #42508 first, and add the per-token limit as a separate p2 card (this one).\n\n## Ask\n\nBound requests per feed token at the read door (a per-token window with a 429 answer), pin it, and update the ADR-0138 D2 note's rate-limit paragraph to name the limit.\n\nBlocked-by: #42508"
+}

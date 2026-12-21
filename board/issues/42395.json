@@ -2,8 +2,8 @@
   "number": 42395,
   "kind": "issue",
   "title": "Marketplace upgrade: a refused access adjustment names the app version it needs and says to upgrade the app first",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:package",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-20T12:50:25Z",
-  "updated_at": "2026-12-21T00:44:11Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-21T06:49:56Z",
+  "closed_at": "2026-12-21T06:48:51Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 8,
+  "comments": 9,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42395",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nSource: maintainer. Split out of #41803 (S43, scope 7's remainder) on the maintainer's word, 2026-12-20 (seat thread): 「拒绝并提示先升级应用 单独立卡」. Route ruled as 7885286279 on #41803 (option A).\nGrade: area:package · Feature · priority:p2 · Filing gate: ③ 「拒绝并提示先升级应用 单独立卡」\n\nPart of #41803\n\n## Premise (measured, dev report 7885130740 on #41803)\nAt the marketplace install door, a customer access adjustment that points at content the installed app version does not ship is refused, not held dormant:\n- position and permission extensions are refused whole (ADR-0168 D3.2 / D3.3);\n- an object extension of an object the app does not ship is refused (`protocol-object-extension-item.ts`, rule 4);\n- a field patch on a field the app does not ship is refused at step 2e.\n\nRe-check: `git grep -n \"D3.2\\|D3.3\" -- packages/cloud-connection packages/plugins/plugin-security` and read the refusal messages at those sites.\n\n## What is missing\nThe refusal says what was refused but not why in version terms. An administrator cannot tell that the adjustment needs a newer app version.\n\n## Done when\n- Every refusal above keeps refusing (no dormant adjustments, no contract change).\n- Each refusal names the version gap: which app version the adjustment needs (or that the installed version lacks the target), and says to upgrade the app first.\n- Tests pin each refusal's message on the real door; a control shows an adjustment whose target exists is unaffected.\n- `Ruling-ref: 7885286279` in the PR body.\n\nNot in scope: admitting dormant adjustments (option B) — not taken.\n\nIf-never-done: user-visible — an administrator sees a refusal with no hint that upgrading the app would let the adjustment apply"

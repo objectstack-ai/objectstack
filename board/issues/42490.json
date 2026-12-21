@@ -1,0 +1,31 @@
+{
+  "number": 42490,
+  "kind": "issue",
+  "title": "plugin-auth: an instance option to turn off the dev admin seed, so a host that runs many kernels under NODE_ENV=development (cloud local stack) does not seed admin@objectos.ai in every environment",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:cloud",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-21T02:28:36Z",
+  "updated_at": "2026-12-21T03:19:53Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42490",
+  "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP\n\nFiling gate: ① product defect, cause read from code · Source: the premise step of cloud#5928, run by the card thread from the cloud seat. Blocks objectstack-ai/cloud#5928, which blocks the acceptance of cloud#5023 on a local stack. Grade: priority:p2 · area:cloud.\nDedupe: searched open issues for `maybeSeedDevAdmin`, `isDevAdminSeedArmed`, `dev admin seed option`. No hits.\n\n## 维护者速读\n\n- 问题：cloud 本地栈用 `NODE_ENV=development` 启动，环境内核和控制面在同一个进程里，于是每个新环境都会按框架的开发管理员种子建一个 admin@objectos.ai / admin123。这个账号和环境创建者同邮箱、不同 id，创建者进不了自己的环境（「打开工作台」500）。\n- 做法：AuthPlugin 加一个实例选项（例如 `devAdminSeed: false`），宿主可以关掉开发管理员种子，连同它后面的 demoStaff 种子。cloud 在环境内核里传这个选项。\n- 要你做什么：无。托管环境跑 `NODE_ENV=production`，种子本来就关着，线上不受影响。\n\n## What main does today\n\n- `packages/plugins/plugin-auth/src/walled-owner-verification-path.ts:176` `isDevAdminSeedArmed()` reads only process env. No host can turn the seed off for one kernel.\n- In cloud, environment kernels share the control plane's process. Under the local stack's `NODE_ENV=development` the seed arms in every environment kernel. It fires on `kernel:ready` inside `kernel.bootstrap()`, before cloud's owner seed, and on a fresh environment DB it signs up `admin@objectos.ai` under a new id.\n- Cloud's `seedProjectOwner` then hits the unique email constraint, and `sso-exchange` returns 500 (cloud#5928).\n- Adopting or re-keying the seeded row on the cloud side would hand the creator's account a known password (`admin123`). So the fix is to not seed, not to reconcile.\n\n## What\n\nAdd an AuthPlugin instance option, for example `devAdminSeed?: boolean` defaulting to today's behaviour. When it is `false`, the dev admin seed and its demoStaff follow-on do not run, whatever `NODE_ENV` says. Document it next to `isDevAdminSeedArmed`.\n\n## Acceptance\n\n1. With `devAdminSeed: false` under `NODE_ENV=development`, a fresh kernel has no dev admin row and no demoStaff rows.\n2. Without the option, behaviour is unchanged. Tests pin both.\n3. Cloud follow-up stays on cloud#5928: the environment AuthPlugin build passes the option once the cloud pin carries this.\n\n## Size\n\nS."
+}

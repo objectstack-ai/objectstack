@@ -1,0 +1,31 @@
+{
+  "number": 42496,
+  "kind": "issue",
+  "title": "SDK: client.packages.upgrade sends only targetVersion, so an SDK caller cannot confirm a schema-changing upgrade (confirm_schema_upgrade)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-21T02:54:38Z",
+  "updated_at": "2026-12-21T03:20:08Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42496",
+  "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP\n\nFiling gate: ① gap read from code · Source: objectstack-ai/cloud#5267's premise re-read (a card thread from the cloud seat, at pin `f8c96bfc`). Grade: priority:p3 · area:package.\nDedupe: searched open issues for `packages.upgrade confirm`, `confirm_schema_upgrade SDK`. No hits.\n\n## 维护者速读\n\n- 控制台的应用升级会先读升级计划，再带确认标记（`confirm_schema_upgrade`）提交（objectstack#39138、#39191）。SDK 的 `client.packages.upgrade` 只发 `targetVersion`，用 SDK 升级时遇到要确认的结构变更就过不去。\n- 今天没有控制台路径用到它，所以是 p3。\n- 要你做什么：无。\n\n## What\n\n`client.packages.upgrade` accepts the confirmation the upgrade doors read: the plan's token, or `confirm_schema_upgrade`. It sends it, and documents reading the plan first. Mirror how the console dialog calls the door.\n\n## Acceptance\n\n1. An SDK caller can complete an upgrade whose plan needs confirmation.\n2. Without confirmation, the call answers the door's refusal as today.\n3. Tests pin both.\n\n## Size\n\nXS–S."
+}

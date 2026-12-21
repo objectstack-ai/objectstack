@@ -1,0 +1,37 @@
+{
+  "number": 42518,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol): the boot serves an unreadable permission set adjustment row closed, as the reads do",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T05:00:05Z",
+  "updated_at": "2026-12-21T07:01:40Z",
+  "closed_at": "2026-12-21T07:01:38Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T07:01:38Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42518",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsAZ9F8VbWvEispT3N6hP2ZE)_\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：客户对已安装应用的权限集做过调整后，如果这条调整记录的存储内容损坏（读不出来），服务启动加载时这条记录按最严处理：该权限集在修复前不授予任何权限，启动日志用一行 error 点名这条记录，并告诉管理员去「设置 → 权限集」重新调整或恢复应用默认值。\n- 为什么做：ADR-0168 D4.7 规定读不出来的访问调整记录一律按最严处理；启动加载和列表读取对这类记录走同一处登记。\n- 出错会怎样：只影响存储内容损坏的权限集调整记录；这类记录在修复前权限集不授予权限，持有该权限集的用户会暂时失去它授予的访问，管理员在设置页重新保存或恢复默认即可恢复。撤回本次改动即回到原行为。\n- 要你做什么：无\n\n## What changes\n\nThe rule: a stored `permission_extension` row of an app's paired `.custom` package whose body cannot be read is served closed by the boot hydration (ADR-0168 D4.7), as `object_extension` and `position_extension` rows are, and as the list read already serves it.\n\n- **`protocol-diff-delete-load.ts`** (`loadMetaFromDb`): the pair-adjustment branch asks the shared type test (`isPairAdjustmentType`). An unreadable `permission_extension` row is registered as the set's unreadable row, counted `loaded` and `invalid`, and named once at `error` with `[metadata_extension_unreadable]`.\n- **`protocol-permission-extension-item.ts`**: two functions, the twins of the position item's: `unreadableStoredPermissionExtensionReason` (the body is not an object, or names no set) and `serveUnreadableStoredPermissionExtension` (registers the row under its name with the unreadable mark and returns the boot line: what is served meanwhile and where it is repaired).\n- **`protocol-unreadable-pair-row.ts`**: the read-side hydration (`serveUnreadablePairRowClosed`) registers the row through the same function, so the boot and a read make one registration. The reason reader lives in the item module now; there it peels the ADR-0010 envelope before reading, as its position twin does (`extend` is no envelope key, so its answers are the same), and a row with an empty name answers \"not registered\" from the serving function instead of a refusal from the registration.\n\nNo spec, error-code ledger or exported name changes; the two new functions are not exported from `index.ts`.\n\n## Tests\n\n`packages/metadata-protocol/src/protocol-diff-delete-load.unreadable-pair-row.test.ts` (the boot's own suite, `loadMetaFromDb` from an empty registry) gains the permission shape beside its twins, 6 cases: the three unreadable bodies with their `loaded` / `invalid` / `errors` counts, registered item and line; a row with no name; a row bound to no package; and the control of a readable row. With the fix: `19 passed`. With the three sources restored to `origin/main`: `5 failed | 14 passed`.\n\n`packages/runtime/src/unreadable-pair-row-doors.http.pin.test.ts` gains one top-level `describe` (3 cases, the harness's real kernel, the loader run again on the live kernel): for each body that cannot be read (does not parse, names no set, is not an object), the stored row's bytes are replaced through the engine, the registry's stored-row registration is withdrawn as a new process starts without one, and the boot hydration runs again. Then: the registry holds the unreadable row, the security catalog serves the set with no object cells, exactly one `[metadata_extension_unreadable]` line names the row and the Setup page, the list and item reads name it without reopening it, and the Setup door restores the app's set.\n\n- With the fix: `Tests 8 passed (8)` (5 existing, 3 new).\n- Ablation: `packages/metadata-protocol/src` restored to `origin/main` (`aa79847d`), package rebuilt, same file: `Tests 3 failed | 5 passed (8)`; restored and rebuilt: `8 passed`.\n- `metadata-protocol`: the eight related files at the first head (`protocol-diff-delete-load.unreadable-pair-row`, `protocol-unreadable-pair-row`, `protocol-permission-extension-item`, `protocol-permission-set-adjustment-judge`, `protocol-position-extension-item`, `protocol.hydrate-overlay-canonical-type`, `protocol.load-meta-hydration-benign`, `protocol.register-item-call-sites`): 99 passed. `tsc --noEmit`: exit 0.\n\n## Acceptance notes\n\n- A security item is with the owner seat.\n- The pin hands the hydration's own `sys_metadata` reads the system context the boot has: once the kernel is up, the security middleware refuses a read that carries no principal, and the boot hydration runs before any request exists.\n- The second and third cases on the ablated tree go red on the row the first case leaves behind; the count above is of cases, not of independent causes.\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcTybgsBoV5M7hzpQph -->"
+}

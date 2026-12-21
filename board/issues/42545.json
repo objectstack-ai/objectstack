@@ -1,0 +1,30 @@
+{
+  "number": 42545,
+  "kind": "issue",
+  "title": "[Decision] ADR-0164 D4: what carries the loud signal for an agent on a deployment with no AI service, when it arrives by a door other than Studio",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "needs-user-decision",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-21T06:55:07Z",
+  "updated_at": "2026-12-21T07:26:26Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42545",
+  "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8CK47GXvD6SMGzNoyw\n\nFiling gate: ② a decision only the maintainer can make · Source: the weekly ADR-revisions card #41425, row of note 7895197839 (bullet 2), left unwritten by PR #42537 because a note would decide it (dev report 7903524240, open_questions).\nGoverning text: ADR-0078 (a declared capability the runtime does not honour must fail loudly); ADR-0164 D4 (names the Studio test panel as that loud signal).\nIf-never-done: stale-record — ADR-0164 D4 keeps naming a signal Studio no longer shows on a no-AI edition.\nSuggested-grade: p3 · a record gap; nothing is refused or lost today.\n\n## 维护者速读\n- 是什么：没开 AI 服务的部署上，Studio 现在会隐藏 agent / tool / skill 页面（PR #42431）。但 agent 还能从别的入口进来（元数据文件、装包、MCP 草稿入口），这时谁来大声提醒「这个 agent 跑不了」，ADR 没写。\n- 要你做什么：选 A 或 B（或 C 先不管）。\n- 推荐：B 如果严格按 ADR-0078；只想零成本就 A。\n\n## Options\n| | Option | Cost | Risk |\n|:--|:--|:--|:--|\n| A | Record that what main does is the signal: run routes answer 501, the record-change trigger logs once when no dispatcher is registered, Studio shows its notice at the type's address. One dated ADR-0164 note, no code. | none | None of these speaks at the door the agent entered by; reads ADR-0078 loosely. |\n| B | Build a signal at the door: a warning naming the agents that will not run, at `os validate`, publish/install, or once at boot. A card with code + tests (~1 day), then one ADR note. | ~1 day | Noise for packages that ship agents for paid editions; wording and level need the maintainer's word. |\n| C | Leave the record silent; carry the line to next week's ADR card. | none | The gap stays open. |\n\n## Four axes\n- Real business need: no measured author today reaches a no-AI deployment by metadata file or package with an agent; the case is real for the open edition (no AI service at all).\n- Long-term soundness: B is the contract-first shape (declare ⇒ enforce at the door); A documents tolerance.\n- Preventing AI authoring errors: B makes a metadata author learn at validate/install that the agent will not run; A leaves the AI author silent.\n- Startup focus: A costs nothing; B is one small card; no new gate is proposed beyond a warning.\n\nSeat recommendation: B if ADR-0078 is read strictly, else A. Nothing is written until ruled."
+}

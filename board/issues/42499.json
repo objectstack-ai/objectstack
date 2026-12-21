@@ -1,0 +1,37 @@
+{
+  "number": 42499,
+  "kind": "pull_request",
+  "title": "feat(console): AI usage panel with this month's credits by source and member",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T03:05:32Z",
+  "updated_at": "2026-12-21T03:59:44Z",
+  "closed_at": "2026-12-21T03:59:42Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T03:59:42Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42499",
+  "body": "Part of #41633\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：对话窗「···」菜单在积分读数下面多了一项「本月用量」，点开是一个面板：本环境本月已用积分、按来源（对话、Agent 运行、后台、批量、测试、联网搜索含次数、其他）每行一个数字和比例条、按成员（管理员看到前 5 名和「其他成员」，其他人只看到自己一行）。组织总用量比本环境多时，面板说明一句「整个组织（含其他环境）共用了 N」。\n- 为什么做：#41633 第 3 步；数据由 objectstack-ai/cloud#6015（cloud#6014）在 `/api/v1/ai/usage` 的 `credits` 下给出。\n- 出错会怎样：最坏是面板里的数字或文案不对；服务端不发拆分字段时菜单里没有这一项，与今天一致。不碰扣费和服务端。\n- 要你做什么：无（截图见 /mnt/project-files/evidence/objectstack-41633/pr2/）。\n\n## What changes\n\n- `ui/packages/app-shell/src/hooks/useAiUsage.ts`: reads cloud#6014's split fields on `credits` (`environmentUsedThisMonth`, `bySource`, `webSearches`, `byMemberScope`, `byMember`, `byMemberOther`) into `credits.split`. No `environmentUsedThisMonth` ⇒ no split. Each part stands or drops alone (an unreadable member list leaves the source split). A source this build does not know counts under `other`, so the parts still add up; `byMemberOther` is read only on the `organization` scope.\n- `ui/packages/app-shell/src/hooks/aiCreditSources.ts` (new): the source list in the billing tab's order, in its own module so the panel does not import the usage hook.\n- `ui/packages/app-shell/src/layout/AiUsageBreakdownDialog.tsx` (new): the panel. Total, a row per source with a `Progress` bar (the product blocks' usage-bar look), the web search count beside its row, a row per member (`You` on the self scope, `Everyone else` for `byMemberOther`). The figures are the server's: nothing is summed or scaled. When the organization's `usedThisMonth` is larger than the environment total, the description says so on its own line.\n- `ui/packages/app-shell/src/layout/ChatTitleBarActions.tsx`: the menu item \"Usage this month\" (`chat-dock-usage-details`) under the credit reading, shown only when the answer has a split; it opens the panel. `hasCreditSplit` lives in `aiUsageReading.ts`.\n- i18n: 12 `console.ai.usage.details*` keys and the `console.ai.usage.source.*` family in all eleven packs (zh-Hant regenerated). The source labels follow the cloud billing page's words (`AI_CREDIT_SOURCE_LABELS`). `ui/scripts/check-i18n-call-site-keys.mjs` declares the new dynamic family against `AI_CREDIT_SOURCES`; `detailsSearchCount` (\"Searches: 12\") is on the count-neutral tally list.\n\n## Why\n\nStep 3 of #41633: a panel that lists this month's use by source and the web searches, from the server, with no client-side totals. The producer (cloud#6015) also gives the member split under the cloud#5128 rule, so the panel shows it as the server scopes it.\n\n## Tests\n\n- `useAiUsage.test.ts`: the split read as sent; the self scope keeps no one else's total; an unknown source folds into `other`; no total ⇒ no split and the balance stands; a bad member list drops alone.\n- `AiUsageBreakdownDialog.test.tsx`: sources in billing order and their sum equals the total (acceptance 3); members plus `Everyone else` equal the total; self scope; the organization sentence and its control; no token wording.\n- `ChatDock.test.tsx`: the item opens the panel; control: no split, no item.\n\nReadings at this head (container): the four touched test files 97 passed, then ChatDock + panel 32 passed; `vitest run packages/i18n/ scripts/` green after the family and count-neutral entries (re-ran the 3 files that failed first: green); `type-check` of app-shell: clean; `check-i18n-call-site-keys`, `check-i18n-en-drift`, `check:test-source-alias`: OK; eslint on the touched files: no new warning.\n\n## Screens\n\nzh-CN and en, desktop, under `/mnt/project-files/evidence/objectstack-41633/pr2/`: the menu with the new item, the administrator's panel, and a member's own panel. The usage answer is stubbed with cloud#6015's shape.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DieAVdcJqqMLvW7sLA\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DieAVdcJqqMLvW7sLA -->\n"
+}

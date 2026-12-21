@@ -1,0 +1,37 @@
+{
+  "number": 42503,
+  "kind": "pull_request",
+  "title": "feat(spec): the agent run and runs routes take a package query parameter",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T03:36:23Z",
+  "updated_at": "2026-12-21T05:21:03Z",
+  "closed_at": "2026-12-21T05:21:01Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T05:21:01Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42503",
+  "body": "Fixes #42502\nPart of objectstack-ai/cloud#5023\n\nClause-②: yes (widening)\nMetadata-protocol: added\nSkills-docs: none — a query parameter on the run routes of a customer-built agent; no skill under skills/ documents these routes' parameters (grep for `chainRootRunId` / `AiAgentRunsQuery` under skills/ finds none)\n\n## 维护者速读\n\n- 用户能看到什么变化：暂时无感。两个应用包里有同名 AI 员工时，cloud 的「运行」和「运行记录」入口会答 409「请按包指定」，但框架发布的接口形状不允许传包参数。本 PR 只在框架规范里给这两个入口加上可选的 `package` 参数；cloud 的实现随后在 objectstack-ai/cloud#5793 里做。\n- 为什么做：没有这个参数，同名员工既不能运行也查不到记录。\n- 出错会怎样：参数是可选的，不带时行为与现在相同；两个查询集合仍然是封闭的（其他参数名照旧 400）。最坏是撤回。\n- 要你做什么：无。契约复审（L2）由座位安排。\n\n## What changes\n\n`packages/spec/src/api/ai-agent-run.zod.ts`:\n\n- `AiAgentRunsQuerySchema` (`GET /api/v1/ai/agents/:agentName/runs`) gains optional `package` (the package id, `min(1)`). Its docblock says `package` is not a filter: it picks which agent the path's name means, and the list is that agent's runs.\n- New `AiAgentRunQuerySchema` (`POST /api/v1/ai/agents/:agentName/run`), a `z.strictObject` with `package` only, plus the `AiAgentRunQuery` type (no `XParsed`: the schema is isomorphic, pinned `Iso_api_aiAgentRun__AiAgentRunQuerySchema` in `type-alias-convention.pin.test.ts`, 920 → 921, per contract review 7901190883). The module's route table names it as the run route's query; the body (`AiAgentRunRequestSchema`) is unchanged.\n- Both use one private `agentPackageParam()` so the two routes describe the parameter in the same words.\n- Module docblock, new paragraph \"Which agent a name means\": given `package`, the name resolves inside that package only (unknown package or a package that holds no agent of the name: 404); absent, the bare name resolves as before and a name two packages hold is refused 409 `RESOURCE_CONFLICT`. Precedent for the parameter: the activation door's `agent/:name?package=PKG` (`packages/runtime/src/route-ledger.ts`, ADR-0150 D3/D4).\n\nGenerated (`check:generated --fix`): `api-surface/api.json`, `authorable-surface/api.json` (two keys: `api/AiAgentRunQuery:package`, `api/AiAgentRunsQuery:package`), `declaration-map/api.json`, `export-origins/api.json`, `json-schema.manifest/api.json`, `docs/references/api/ai-agent-run.md`, `content/docs/references/index.mdx` (schema count 1830 → 1831), and the strictness-ledger count (`api/` 592 → 593, the new strict object). The spec-changes manifest is registry-derived (ADR-0087 D4) and fills `added[]` at release from the api-surface diff, so `src/migrations/spec-changes.ts` needs no entry. Changeset: `@objectstack/spec` minor, `Metadata-protocol: added` (the keys move the authorable-surface shard; precedent #42483).\n\n## Why\n\nobjectstack-ai/cloud#5793 stopped at Clause-②: the runs query is a published closed set, so `?package=` is a 400 today, and the run route publishes a body only. The producer can only answer \"address it by package\" once the published shape lets a caller send one.\n\n## Verification\n\n- `packages/spec`: `vitest run src/api/ai-agent-run.test.ts` 53/53 (new: runs query takes `package` beside `limit`, absent stays absent, empty refused, unknown name still refused; run query takes `package`, `{}` parses, empty refused, `dryRun`/`version` in the query refused).\n- Ablation: with `package` removed from the runs query and loosened to `z.string()` on the run query, both new cases fail; restored.\n- `check:generated --fix`: all stale artefacts rewritten and re-checked. `pnpm typecheck` (spec) clean incl. check:test-typecheck. `type-alias-convention.pin.test.ts` 3/3 with the new pin; `check-spec-parsed-alias` OK (921 pinned). `check-test-source-alias` OK. eslint on both touched files clean.\n\nTwo-minute check: read the `agentPackageParam` description and the \"Which agent a name means\" paragraph against the card's What.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DktXVmLJL889U3edmp\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DktXVmLJL889U3edmp -->\n"
+}

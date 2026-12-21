@@ -1,0 +1,31 @@
+{
+  "number": 42538,
+  "kind": "issue",
+  "title": "Related lists on a record page offer no Import: add it beside New, with the parent record filled in",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-21T06:20:48Z",
+  "updated_at": "2026-12-21T07:26:14Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42538",
+  "body": "### Edition\n\nObjectOS Community (self-hosted, this repository's code)\n\n### Version\n\n19.0.0. The code on `main` at 367cb602d8 (2026-12-21) is the same in this respect.\n\n### What happened / What you expected\n\n**Today:** a related list on a record page offers New but no Import, while the same object's own list page offers Import to the same user. To add many child records to one parent, the user has to leave the record, open the child object's list page, and import a file that repeats the parent in a column on every row. There is no metadata key that turns Import on for a related list.\n\n**Expected:** a related list offers Import next to New, under the same rules as the list page, and the imported rows are linked to the record the list hangs off.\n\nSuggested behaviour:\n\n- Import is offered when the list page would offer it for the child object: `userActions.import`, the object's effective API operations and the caller's create grant (the `listImport` row of `AFFORDANCE_GRANTS`). The `visibleWhen` / `disabledWhen` predicates of `userActions.import` bind to the parent record, as those of `userActions.create` already do on a related list.\n- The relationship field is filled with the current parent. The file does not need that column, the mapping step does not ask for it as a missing required field, and the downloaded template leaves it out.\n- A file that does carry the column and names a different parent should not silently link rows elsewhere. Which behaviour is right (refuse the row, or ignore the column and say so) is a design choice.\n- Import is withheld where New is withheld because the link would not be saved (`linkSurvivesCreate` in `RelatedRecordActionsBridge.tsx`), and where the author wrote `actions: []` on the list.\n- The list refreshes after the import, and validations, hooks and field permissions apply to the rows as they do for an import from the list page.\n\nWhere this stands in the code:\n\n- `ImportWizard` is mounted by the console only in `ui/packages/app-shell/src/views/ObjectView.tsx`.\n- `RelatedRecordHandlers` (`ui/packages/react/src/context/RelatedRecordActionsContext.tsx`) has `onCreate`, `onEdit`, `onDelete`, `onViewAll` and the action handlers, but nothing for import, and the header of `ui/packages/plugin-detail/src/RelatedList.tsx` draws no such button.\n- `ImportWizardProps` has no way to pass a fixed value for a field, so the wizard cannot be given the parent today.\n- \"View all\" does not help: it opens `ObjectDataPage`, which has no Import either.\n\nAn app can work around this with its own page and the import endpoint, but it would have to rebuild the wizard for each child object. A `list` action is not a good substitute, because it is also drawn on the child object's own list page, beside the built-in Import.\n\n### Steps\n\n1. Take an object with a master-detail or lookup field to a parent object, and a user who may create its records.\n2. Open the child object's list page. Import is offered.\n3. As the same user, open a parent record and select the child object's related list.\n4. New is offered. Import is not.\n"
+}

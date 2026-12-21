@@ -1,0 +1,37 @@
+{
+  "number": 42500,
+  "kind": "issue",
+  "title": "service-cluster: lease.test.ts \"keeps a lease the store did not answer for\" is timing-bound and fails in the merge queue",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "priority:p2",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-21T03:14:29Z",
+  "updated_at": "2026-12-21T05:03:59Z",
+  "closed_at": "2026-12-21T05:02:59Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42500",
+  "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP\n\n## Problem\n\n`packages/services/service-cluster/src/lease.test.ts` > `holdLease` > \"keeps a lease the store did not answer for, and renews again at the next beat\" uses real timers: `ttlMs: 30`, then `await pause(75)` and `expect(calls).toBeGreaterThanOrEqual(2)` (line 134). On a loaded runner the second renewal beat had not fired within 75 ms: `AssertionError: expected 1 to be greater than or equal to 2`.\n\nIt ejected PR #42415 from the merge queue on 2026-12-21 (merge-group CI run 50716931022, job 156500690558, Test Core 8/14). #42415 does not touch service-cluster.\n\n## Ask\n\nMake the test independent of wall-clock scheduling (fake timers, or await the renewal call itself instead of a fixed pause), keeping what it asserts: a renew error does not lose the lease and renewal resumes at the next beat. Check the sibling cases in the same file for the same pattern."
+}

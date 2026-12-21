@@ -1,0 +1,31 @@
+{
+  "number": 42533,
+  "kind": "issue",
+  "title": "Pin sealed-type and read-only-shipper cells in the packageless own-item save harness",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T06:06:04Z",
+  "updated_at": "2026-12-21T06:06:04Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42533",
+  "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP\n\n## Problem\n\nL1-w nit 1 on PR #42512 (card #42324): the harness `packages/runtime/src/meta-save-packageless-own-item-42324.integration.test.ts` has no cell for a sealed own-item type (`page`: the bare save answers 403 NOT_OVERRIDABLE ahead of the holder judgment) nor for a read-only shipper (ADR-0146 D11 403 before the holder judgment).\n\n## Ask\n\nAdd one `page` cell and one read-only shipper cell pinning the answer order.\n\nIf-never-done: unpinned-order"
+}

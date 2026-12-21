@@ -1,0 +1,29 @@
+{
+  "number": 42529,
+  "kind": "pull_request",
+  "title": "chore(ci): refresh the Test UI per-file timings dataset",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/xl",
+    "skip-changeset"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T05:52:26Z",
+  "updated_at": "2026-12-21T05:53:12Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42529",
+  "body": "Refreshes `ui/scripts/test-shard-timings.json`, the per-file dataset the Test UI\nshard split is balanced on. Opened automatically by\n`.github/workflows/ui-test-timings-refresh.yml`. Every byte came out of\n`ui/scripts/test-file-timings.mjs merge`; nothing here was hand-edited, and no bound,\ntimeout or matrix entry was touched.\n\nMeasured 2026-12-21T04:03:14Z, the median of 6 full-battery run(s):\n\n- run 50599607688 (schedule, `c027080cde`)\n- run 50622575407 (schedule, `85331c0672`)\n- run 50647617516 (schedule, `1de5d7f1f3`)\n- run 50673247947 (schedule, `5771104a5f`)\n- run 50698736336 (schedule, `44c2423d4b`)\n- run 50725303559 (schedule, `b35a9d6ef7`)\n\n7730 files, 36813.6 s summed over their workers.\n\n**Measured for the first time (519):**\n- `apps/console/src/__tests__/App.localizationAltitude-41268.test.tsx`\n- `apps/console/src/__tests__/earlyBootReads-39929.test.ts`\n- `apps/console/src/__tests__/page-table-block-types-41435.test.ts`\n- `apps/console/src/components/RootLandingRedirect.defaultOn-39476.test.tsx`\n- `apps/console/src/components/StudioRoute.chunkRecovery-41189.test.tsx`\n- `apps/console/src/components/StudioRoute.tabTitle-41095.test.tsx`\n- `apps/console/src/components/landingDefaultOn-39476.test.ts`\n- `apps/console/src/components/setupEntry.walled-40859.test.tsx`\n- `apps/console/src/design-token-sync.test.ts`\n- `apps/console/src/dev/DevRowActions.exportOff-39475.test.tsx`\n- `apps/console/src/index-css-no-role-overrides.test.ts`\n- `apps/console/src/index-css-theme-baseline.test.ts`\n- `apps/console/src/page-title-rule-41435.test.ts`\n- `apps/console/src/pages/auth/__tests__/AuthLayout.brand-logo.test.tsx`\n- `apps/console/src/pages/auth/__tests__/AuthLayout.brandPrimary-40330.test.tsx`\n- `apps/console/src/pages/auth/__tests__/LoginPage.firstOwnerSetup-40859.test.tsx`\n- `apps/console/src/pages/auth/__tests__/LoginPage.promptLogin-41590.test.tsx`\n- `apps/console/src/pages/auth/__tests__/LoginPage.signupDisabled-41397.test.tsx`\n- `apps/console/src/pages/auth/__tests__/LoginPage.wrongAccountRestart-40667.test.tsx`\n- `apps/console/src/pages/auth/__tests__/RegisterPage.consent-39869.test.tsx`\n- and 499 more\n\n**No longer measured: 21.**\n\n**The ten heaviest files:**\n- 66.4 s `scripts/__tests__/date-only-zone-pins-10183.test.ts`\n- 60.2 s `packages/cli/src/__tests__/cli-bin.test.ts`\n- 56.5 s `examples/schema-catalog/test/form-field-channel-effects-12130.test.tsx`\n- 52.2 s `packages/app-shell/src/views/ObjectView.listUrlState-11860.test.tsx`\n- 46.4 s `scripts/__tests__/check-i18n-call-site-keys.test.ts`\n- 41.0 s `scripts/__tests__/check-doc-example-shared-reader.test.ts`\n- 40.5 s `packages/app-shell/src/views/RecordDetailView.harness.test.tsx`\n- 38.9 s `packages/app-shell/src/views/studio-design/DataPillar.baseObjectExtension-28575.test.tsx`\n- 37.5 s `scripts/__tests__/check-i18n-dead-keys.test.ts`\n- 36.2 s `examples/schema-catalog/test/form-field-channel-census-12130.test.tsx`\n\n## Source\n\nEvery run below had all 16 `Test UI (N/16)` shards conclude\n`success` and all 16 `test-file-timings-N` reports retained; the log of\nthe run that opened this PR names every run it skipped and why.\n\n- https://github.com/objectstack-ai/objectstack/actions/runs/50725303559\n- https://github.com/objectstack-ai/objectstack/actions/runs/50698736336\n- https://github.com/objectstack-ai/objectstack/actions/runs/50673247947\n- https://github.com/objectstack-ai/objectstack/actions/runs/50647617516\n- https://github.com/objectstack-ai/objectstack/actions/runs/50622575407\n- https://github.com/objectstack-ai/objectstack/actions/runs/50599607688\n\nPushed and opened as the fleet App (`objectstack-fleet[bot]`), so this PR's own\nevents start CI: no push or reopen is needed to get its checks.\n"
+}

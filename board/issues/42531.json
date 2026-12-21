@@ -1,0 +1,31 @@
+{
+  "number": 42531,
+  "kind": "issue",
+  "title": "Metadata publish naming no package promotes a draft held under another package beside a shipper of the name",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-21T06:04:41Z",
+  "updated_at": "2026-12-21T06:20:15Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42531",
+  "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP\n\n## Problem\n\nFound by contract review 7902676991 (N3) on PR #42512 (card #42324); same data-loss class as #42324. In `protocol-history-and-publish.ts` the per-item publish naming no package resolves through `packagelessDraftAddress` and does not ask `ownItemHoldersRefusal`, which the read, layered read, delete and (after #42512) the save all ask. A draft stored under package hr (saved naming hr, or written by a bare draft save before #42512) of a dashboard/report/email_template name that crm ships is promoted into hr's row by a publish naming no package, while the bare read and the bare save refuse 409.\n\n## Ask\n\nMake the publish naming no package count the same holders and refuse naming both, in the compositions the ADR-0146 D11 close leaves open. Harness: `packages/runtime/src/meta-save-packageless-own-item-42324.integration.test.ts`."
+}

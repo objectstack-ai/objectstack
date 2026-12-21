@@ -1,0 +1,32 @@
+{
+  "number": 42555,
+  "kind": "issue",
+  "title": "Reports: the empty-state and loading texts are hard-coded English, so an empty report in a zh-CN console reads as an error",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "labels": [
+    "area:i18n",
+    "bug",
+    "domain:ui"
+  ],
+  "assignees": [
+    "os-bob"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T08:07:17Z",
+  "updated_at": "2026-12-21T08:12:31Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42555",
+  "body": "### Edition\n\nCommunity (self-hosted `objectstack dev`)\n\n### Version\n\n`@objectstack/console` 19.0.0. The strings are still hard-coded on `main` at `7a7d3b227`.\n\n### What happened / What you expected\n\nWith the console in zh-CN, a report whose dataset query returns no rows shows, on an otherwise Chinese page:\n\n> The dataset returned no rows for this report’s scope.\n\nThe query succeeds (HTTP 200); there is just no data. A user reads the untranslated sentence as an error: ours was reported to us as \"many of the reports fail\". The wording is also an implementer's (\"dataset\", \"scope\"), not a business user's.\n\nThe loading state beside it, `Running report…`, is hard-coded in the same file.\n\nIn a joined report the message repeats once per empty block.\n\n**Expected:** both strings come from the console's language packs, with plain wording for the empty state, for example \"No data\" / 「暂无数据」.\n\n**Where:** `ui/packages/plugin-report/src/DatasetReportRenderer.tsx`, lines 1129 and 1137. The file already imports `useSafeTranslate` from `@object-ui/i18n`.\n\n### Steps\n\n1. Run an app that has a dataset-bound report, with the console language set to zh-CN.\n2. Open the report as a user for whom the dataset has no rows.\n3. The page title and description are Chinese; the empty-state text is English. Seen on `summary`, `matrix` and `joined` reports.\n"
+}

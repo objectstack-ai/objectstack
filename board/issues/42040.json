@@ -2,8 +2,8 @@
   "number": 42040,
   "kind": "issue",
   "title": "Reconcile sharing rules after a customer pair (.custom) package is deleted, disabled or enabled",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:package",
     "domain:server",
-    "pm:blocked",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-yushun"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-18T17:01:11Z",
-  "updated_at": "2026-12-20T08:07:10Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-21T07:30:29Z",
+  "closed_at": "2026-12-21T07:29:35Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 7,
+  "comments": 12,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42040",
   "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAks3wjGmwMLF198Fay\n\nCategory ② (fleet follow-up) · Source: contract L2 early notice on PR #42019 (lead, unmeasured); seat call 2026-12-18 (os-bill) · Parent: #41992 · Re-scoped by ruling comment on this card (option 0, the maintainer's decision card 2026-12-19); original body by repo:objectstack@os-bill is the previous body revision.\n\n## 维护者速读\n- **问题**：删除、停用或重新启用客户定制包时，对象默认可见范围会回到应用的值，但共享规则不重算。定制包曾经**放宽**过的对象，回到较窄的值后，靠共享规则看记录的人会悄悄少看记录，重启也补不回应用自带规则的那部分。\n- **已裁**：删前列清单（并入 #41806 的对话框），删后重算（本卡）。\n\n## Scope\n1. Measure first, both directions, on the showcase app: what `deletePackage`, disable and enable of a pair do to its `object_extension` rows and to what a sharing-rule recipient can read (a declared rule and an administrator-authored rule), and whether the pair's `position_extension` / `permission_extension` rows leave the running process at once. If the widened-object loss does not reproduce, report a fork; do not build.\n2. After a pair is deleted, disabled or enabled, reconcile the sharing rules (`evaluateAllRulesForObject`) of each object whose served default visibility changed, queued after the door answers (as the bulk-write re-grant does), so a large object does not hold the request.\n3. Not here: the confirmation dialog (that is #41806's added scope line). No new request key, door or schema.\n\n## Done when\nFor each transition (delete, disable, enable) a pin on a showcase object with a declared rule and an authored rule reads what a rule recipient can read before and after, and the after-read matches the served default visibility with rules reconciled. Includes an HTTP test on a real server.\n\nIf-never-done: wrong-data — after a customer's pair package is deleted, disabled or enabled, people a sharing rule shares with silently read fewer records, and a restart does not heal it for app-declared rules.\n"
