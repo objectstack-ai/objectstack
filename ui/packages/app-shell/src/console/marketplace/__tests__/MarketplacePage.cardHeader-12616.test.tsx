@@ -49,6 +49,8 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 
 vi.mock('../../../assistant/assistantBus', () => ({ emitMetadataRefresh: () => {} }));
 
+// Loaded lazily by the page; its first load is paid during collection, not in a test's window.
+import '@objectstack/formula/eval-permissions';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../../runtime-config';
 import { MarketplacePage } from '../MarketplacePage';
 
