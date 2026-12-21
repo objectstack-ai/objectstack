@@ -53,7 +53,7 @@ export default defineSkill({
   `surface` ☁️ names the platform agent that takes them. Scope retrieval on the
   knowledge source (`aiExposed`, `source.where`).
 - **Your own agent is a job, not chat**: `instructions` run ☁️ on one record,
-  by hand or by `trigger`, and answer into a `writeBack` field:
+  by hand or by `trigger`, and answer into `writeBack` fields:
   [references/agents.md](./references/agents.md).
 - **One app's `ask` skills share 8,000 characters**
   (`PACKAGE_SKILL_TEXT_CAP`, `@objectstack/spec/ai`): each active skill with

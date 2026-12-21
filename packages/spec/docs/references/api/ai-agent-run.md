@@ -211,9 +211,14 @@ Allowed Values: `ROUTE_NOT_FOUND`
 * `credit_exhausted`
 * `stopped`
 * `empty_reply`
+* `write_back_answer_invalid`
 * `not_answered`
 * `skill_unresolved`
 * `allowance_uncounted`
+* `model_key_invalid`
+* `model_rate_limited`
+* `model_payment_required`
+* `model_unavailable`
 * `model_failed`
 * `record_changed`
 * `record_gone`

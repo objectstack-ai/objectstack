@@ -274,16 +274,34 @@ export const AiAgentRunSkipReasonSchema = lazySchema(() => z.enum([
  * - `credit_exhausted`: the AI allowance ran out during the run.
  * - `stopped`: the run was stopped before it finished.
  * - `empty_reply`: the model answered with no text.
+ * - `write_back_answer_invalid`: the model's final answer was not one JSON
+ *   object or did not fit the agent's `writeBack` target (its keys, a value's
+ *   type, a number's bounds, a select's options or the `allowedValues` it
+ *   lists), so nothing was written (`writeBack` is `none`). Which value, and why, is only in `error.message`.
  * - `not_answered`: the run ended without the agent's answer, for a reason the
  *   host does not name.
  * - `skill_unresolved`: a skill the agent uses could not be used, so the run did
  *   not start. Which skill, and why, is only in `error.message`.
  *
- * The model call:
+ * The model call. The four words that say how the model provider answered
+ * (objectstack#42608) name what a customer who brings their own model key can
+ * act on; they are declared ahead of the hosted producer that writes them
+ * (cloud#6039), and a producer that cannot tell a failure apart writes
+ * `model_failed`:
  *
  * - `allowance_uncounted`: the AI allowance could not be counted, so the model
  *   was not called.
- * - `model_failed`: the model call failed.
+ * - `model_key_invalid`: the model provider refused the key (401, 403): the
+ *   key is invalid, expired or revoked, or it has no permission for the model.
+ * - `model_rate_limited`: the model provider refused the call for its rate
+ *   limit or its quota (429). Providers answer both with the one status, so the
+ *   word covers a call made too fast and a quota that is used up.
+ * - `model_payment_required`: the model provider refused the call until the
+ *   account behind the key is paid for (402).
+ * - `model_unavailable`: the model service could not be reached or did not
+ *   answer (5xx, a dropped connection, a timeout).
+ * - `model_failed`: the model call failed for a reason none of the words above
+ *   names; the fallback for a model failure.
  *
  * The write of the reply (`writeBack` is `refused`):
  *
@@ -325,9 +343,14 @@ export const AiAgentRunFailureReasonSchema = lazySchema(() => z.enum([
   'credit_exhausted',
   'stopped',
   'empty_reply',
+  'write_back_answer_invalid',
   'not_answered',
   'skill_unresolved',
   'allowance_uncounted',
+  'model_key_invalid',
+  'model_rate_limited',
+  'model_payment_required',
+  'model_unavailable',
   'model_failed',
   'record_changed',
   'record_gone',

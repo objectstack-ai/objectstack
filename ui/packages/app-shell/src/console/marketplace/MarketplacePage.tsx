@@ -649,11 +649,12 @@ function MarketplacePageBody() {
     setOrgInstalling(pkg.id);
     setOrgMsg(null);
     const local = getRuntimeConfig().features.installLocal;
+    const name = localizePackage(pkg, language).displayName;
     try {
       if (local) {
         const result = await installLocal({ packageId: pkg.manifest_id || pkg.id, versionId: 'latest', ...confirmations });
         // objectstack#30326 — installed, its platform protocol range unchecked.
-        const protocolNote = protocolCheckSkippedText(result, pkg.display_name);
+        const protocolNote = protocolCheckSkippedText(result, name);
         // objectui#12098 — `hotLoaded: false` is the runtime's lenient path
         // (objectstack#22695): installed, loaded at its next restart. Nothing
         // of it is served until then, so the strip says so and nothing is
@@ -661,8 +662,8 @@ function MarketplacePageBody() {
         setOrgMsg({
           ok: true,
           text: result.hotLoaded
-            ? t('marketplace.org.installed', { defaultValue: `Installed ${pkg.display_name}`, name: pkg.display_name })
-            : t('marketplace.install.localLoadsAtRestart', { version: result.version, name: pkg.display_name }),
+            ? t('marketplace.org.installed', { defaultValue: `Installed ${name}`, name })
+            : t('marketplace.install.localLoadsAtRestart', { version: result.version, name }),
           ...(result.hotLoaded ? { credentials: { packageId: result.manifestId, note: result.credentialNote } } : {}),
           ...(protocolNote ? { protocolNote } : {}),
         });
@@ -685,7 +686,7 @@ function MarketplacePageBody() {
         // unmount, as on the package page: an operator who leaves this page
         // while the app deploys still gets the refreshed cache when it lands.
         // It waits for the version the answer names (objectui#12098).
-        void awaitServedOrgInstall(pkg.manifest_id, installResp?.installation?.version, pkg.display_name);
+        void awaitServedOrgInstall(pkg.manifest_id, installResp?.installation?.version, name);
         await load();
       }
     } catch (e: any) {
@@ -899,6 +900,9 @@ function MarketplacePageBody() {
           )}
           <div className={CARD_GRID}>
             {orgItems.map((pkg) => {
+              // objectstack#40900 — named in the reader's language, as the
+              // public cards below are.
+              const loc = localizePackage(pkg, language);
               const installEntry = installIndex.installed.get(pkg.manifest_id);
               const isInstalled = !!installEntry;
               // Uninstalled on the control plane, which keeps the row: the
@@ -912,7 +916,7 @@ function MarketplacePageBody() {
                 <Card key={pkg.id} className="flex flex-col" data-testid={`org-card-${pkg.manifest_id}`}>
                   <PackageCardHeader
                     iconUrl={pkg.icon_url}
-                    displayName={pkg.display_name}
+                    displayName={loc.displayName}
                     manifestId={pkg.manifest_id}
                     badge={pkg.visibility && (
                       <Badge variant="outline" className="self-start text-xs">{pkg.visibility}</Badge>
@@ -920,7 +924,7 @@ function MarketplacePageBody() {
                   />
                   <CardContent className="flex-1 flex flex-col gap-2">
                     <p className="text-sm text-muted-foreground line-clamp-2">
-                      {pkg.description || t('marketplace.noDescription')}
+                      {loc.description || t('marketplace.noDescription')}
                     </p>
                     <div className="flex items-center gap-2 mt-auto pt-2 flex-wrap">
                       {pkg.latest_version && (
@@ -1164,7 +1168,7 @@ function MarketplacePageBody() {
         <AlertDialogContent data-testid="org-install-confirm-dialog" aria-describedby={undefined}>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {t('marketplace.org.confirmTitle', { name: orgConfirm?.pkg.display_name ?? '' })}
+              {t('marketplace.org.confirmTitle', { name: orgConfirm ? localizePackage(orgConfirm.pkg, language).displayName : '' })}
             </AlertDialogTitle>
           </AlertDialogHeader>
           {orgConfirm && <InstallConfirmFindings refusal={orgConfirm.pending} door={orgConfirm.door} />}

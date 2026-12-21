@@ -100,6 +100,19 @@ describe('the live home-amount preview (ADR-0144 D5)', () => {
     }]);
   });
 
+  it('an instant\'s rate is dated on the organization\'s day, not the shown zone\'s, where the host shows the viewer\'s (objectstack#42495)', async () => {
+    const ds = rates({ USD: [['2026-01-01', 0.1389]] });
+    // Mar 15th in UTC, already Mar 16th in Shanghai.
+    const record = { amount: 1, currency_code: 'USD', invoice_date: '2026-03-15T18:00:00.000Z' };
+    render(
+      <LocalizationProvider value={{ locale: 'en-US', currency: 'CNY', timezone: 'Asia/Shanghai', organizationTimezone: 'UTC' }}>
+        <CurrencyField value={1} onChange={() => {}} field={AMOUNT} dependentValues={record} dataSource={ds} />
+      </LocalizationProvider>,
+    );
+    await waitFor(() => expect(ds.calls).toHaveLength(1));
+    expect(ds.calls[0].params.$filter.effective_date).toEqual({ $lte: '2026-03-15' });
+  });
+
   it('the home currency converts at 1 with no read, rounded half away from zero to the home digits', async () => {
     const ds = rates({});
     preview({ amount: 1.005, currency_code: 'CNY' }, ds);

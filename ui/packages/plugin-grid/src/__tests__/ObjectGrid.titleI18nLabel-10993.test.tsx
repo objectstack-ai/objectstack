@@ -9,12 +9,12 @@
  * `label` does (objectui#10993, batch 3).
  *
  * `title` is the legacy spelling of `label`. `ObjectGrid` reads it at exactly
- * two sites and only when `label` resolves to nothing: the data-table
- * `caption`, and the `viewLabel` that goes into the export file name. Both
+ * two sites and only when `label` resolves to nothing: the grid's
+ * title, and the `viewLabel` that goes into the export file name. Both
  * sites resolve `label` through the spec's `resolveI18nLabel` against
  * `useDisplayLocale()`, and both used to hand `title` on raw. The spec types
  * `title` as `I18nLabel` (a plain string or an inline per-locale map), and the
- * spec-side validator accepts the map, so an authored map reached the caption
+ * spec-side validator accepts the map, so an authored map reached the caption it drew then
  * as an object: the data-table threw "Objects are not valid as a React child"
  * and the block failed to render; in the file name it went through `String(…)`
  * and came out as `[object Object]`.
@@ -22,8 +22,8 @@
  * `ObjectGrid.labelI18nLabel-10993.test.tsx` is the `label` twin of this file.
  * It mounts the node the way a page does (the `{ type, properties }` document
  * through the real `SchemaRenderer` and the registered block) and reads the
- * table caption; this file does the same for `title`, and adds the export file
- * name, the second site, which the caption row cannot reach. No regional
+ * grid title; this file does the same for `title`, and adds the export file
+ * name, the second site, which the title rows cannot reach. No regional
  * locale is provided, so the display locale is the UI language. Every map lists
  * `en` FIRST, so under `zh` a resolver that fell back to `en` or to the first
  * entry would paint English and fail the row. The plain-string rows are the
@@ -89,13 +89,16 @@ function mountIn(language: string, authored: Record<string, unknown>) {
   );
 }
 
-/** The table caption, once the rows are on screen (reachability first). */
-async function captionOf(container: HTMLElement): Promise<string> {
+/** The grid title, once the rows are on screen (reachability first). */
+async function titleOf(container: HTMLElement): Promise<string> {
   await waitFor(() => expect(container.textContent ?? '').toContain('Alice'));
   expect(container.textContent ?? '').not.toContain('failed to render');
-  const caption = container.querySelector('caption');
-  expect(caption, 'the grid rendered no table caption').not.toBeNull();
-  return caption?.textContent ?? '';
+  // objectstack#42612 — drawn as the grid's title above its rows, no longer a
+  // `caption` under the last one.
+  const title = container.querySelector('[data-testid="object-grid-title"]');
+  expect(title, 'the grid rendered no title').not.toBeNull();
+  expect(container.querySelector('caption'), 'the title is drawn once, not again as a caption').toBeNull();
+  return title?.textContent ?? '';
 }
 
 /** The export button and its CSV item, by the accessible name each language gives them. */
@@ -135,21 +138,21 @@ async function exportedFileNameOf(
 }
 
 describe('object-grid title resolves an inline locale map like label does (objectui#10993)', () => {
-  describe('the table caption', () => {
+  describe('the grid title', () => {
     it('zh: paints the zh-CN entry', async () => {
       const { container } = mountIn('zh', { title: TITLE });
-      expect(await captionOf(container)).toBe('客户');
+      expect(await titleOf(container)).toBe('客户');
       expect(container.textContent ?? '').not.toContain('[object Object]');
     });
 
     it('en: paints the en entry', async () => {
       const { container } = mountIn('en', { title: TITLE });
-      expect(await captionOf(container)).toBe('Accounts');
+      expect(await titleOf(container)).toBe('Accounts');
     });
 
     it('CONTROL: a plain-string title renders exactly as authored, under zh', async () => {
       const { container } = mountIn('zh', { title: 'Accounts' });
-      expect(await captionOf(container)).toBe('Accounts');
+      expect(await titleOf(container)).toBe('Accounts');
     });
 
     it('label still wins over title: a label map resolves first, under zh', async () => {
@@ -157,12 +160,12 @@ describe('object-grid title resolves an inline locale map like label does (objec
         label: { en: 'Directory', 'zh-CN': '通讯录' },
         title: TITLE,
       });
-      expect(await captionOf(container)).toBe('通讯录');
+      expect(await titleOf(container)).toBe('通讯录');
     });
 
     it('title is reached only when label resolves to nothing: an empty label falls through to the title map, under zh', async () => {
       const { container } = mountIn('zh', { label: '', title: TITLE });
-      expect(await captionOf(container)).toBe('客户');
+      expect(await titleOf(container)).toBe('客户');
     });
   });
 

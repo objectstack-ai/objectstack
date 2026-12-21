@@ -1844,7 +1844,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
   // user, the organization's currency and time zone). A default the server
   // resolves per insert (`NOW()`, CEL) is left to the server.
   const perms = usePermissions();
-  const { currency: homeCurrency, timezone: homeTimeZone } = useLocalization();
+  const { currency: homeCurrency, organizationTimezone: homeTimeZone } = useLocalization();
   const newRowValuesByChild = useMemo(() => {
     const out: Record<string, Record<string, unknown>> = {};
     for (const [childObject, childSchema] of Object.entries(childSchemas)) {

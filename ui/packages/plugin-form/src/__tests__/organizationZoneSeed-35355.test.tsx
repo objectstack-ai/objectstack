@@ -76,5 +76,22 @@ describe('the create form opens on the organization time zone (ADR-0157 D7)', ()
       const unit = document.querySelector('[data-field="unit_zone"] input') as HTMLInputElement | null;
       expect(unit?.value ?? '').toBe('');
     });
+
+    it(`${host}: on a host that shows the viewer's zone, it still holds the organization's (objectstack#42495)`, async () => {
+      const base = { type: 'object-form', objectName: 'zone_calendar', mode: 'create' } as any;
+      const form = host === 'modal'
+        ? <ModalForm schema={{ ...base, formType: 'modal', open: true }} dataSource={ds as any} />
+        : <ObjectForm schema={base} dataSource={ds as any} />;
+      render(
+        <LocalizationProvider value={{ locale: 'en-US', timezone: 'America/New_York', organizationTimezone: 'Asia/Shanghai' }}>
+          {form}
+        </LocalizationProvider>,
+      );
+      await waitFor(() => {
+        const input = document.querySelector('[data-field="timezone"] input') as HTMLInputElement | null;
+        if (!input) throw new Error('form not ready');
+        expect(input.value).toBe('Asia/Shanghai');
+      }, { timeout: 5000 });
+    });
   }
 });

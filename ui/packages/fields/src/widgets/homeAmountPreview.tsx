@@ -95,7 +95,7 @@ export function useHomeAmountPreview(
   record: Readonly<Record<string, unknown>> | null | undefined,
   dataSource: unknown,
 ): HomeAmountPreviewState | undefined {
-  const { currency: homeSetting, timezone } = useLocalization();
+  const { currency: homeSetting, organizationTimezone } = useLocalization();
   const ctx = useContext(SchemaRendererContext);
   const source = (dataSource ?? ctx?.dataSource) as RateSource | null | undefined;
   const config = field?.currencyConfig;
@@ -112,7 +112,7 @@ export function useHomeAmountPreview(
   const dateValue = live && code !== homeCode && typeof home?.rateDate === 'string' ? record?.[home.rateDate] : undefined;
   // A `YYYY-MM-DD` value is its own day whatever zone is passed; an instant
   // (a `datetime`) takes the organization's day, as the engine takes it.
-  const date = blank(dateValue) ? undefined : documentDateOf(dateValue, timezone);
+  const date = blank(dateValue) ? undefined : documentDateOf(dateValue, organizationTimezone);
   const canRead = live && code !== homeCode && date !== undefined && typeof source?.find === 'function';
 
   const [answer, setAnswer] = useState<{ key: string; read: RateRead } | undefined>(undefined);
