@@ -6944,8 +6944,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * reverse-control pin, because the raw marker is not a guard and an
    * unguarded repair verb advances flows nobody decided:
    *
-   *  1. {@link assertLatestForRun} — this request is still the newest on its
-   *     run, so a superseded row cannot drive a later round or a later node;
+   *  1. {@link assertLatestForRun} — no later request on its run supersedes
+   *     this one, so a superseded row cannot drive a later round or a later node;
    *  2. `hasSuspendedRun` — a pause exists at all (strict: an unreadable store
    *     throws rather than reading as "not suspended");
    *  3. node identity — that pause is parked where THIS request's recorded
@@ -7003,7 +7003,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       );
     }
 
-    // ── GUARD 1. This request must still be the newest on its run.
+    // ── GUARD 1. No later request on its run may supersede this one.
     // A run outlives any one request: later rounds and later approval nodes
     // each mint their own. Without this, a superseded row's continuation walks
     // whatever pause the run is sitting on NOW — measured advancing a later
