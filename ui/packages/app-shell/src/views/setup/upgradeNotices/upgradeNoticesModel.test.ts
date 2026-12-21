@@ -139,17 +139,17 @@ describe('[#41804] each notice class says its sentence (zh, the design\'s words)
 
   it('S8: the app tightened the default visibility; the customer\'s wider value stays', () => {
     expect(say(f({ class: 'in_force_wider_than_app', type: 'object_extension', name: 'crm_account', cell: 'sharingModel', value: 'public_read', appValue: 'private' })))
-      .toBe('「客户」的默认可见范围：应用 4.1.0 改成了「仅负责人」。你的设置是「所有人可查看」，仍在生效，比应用新默认更宽。');
+      .toBe('「客户」的默认可见范围：应用 4.1.0 的默认是「仅负责人」。你的设置是「所有人可查看」，仍在生效，比应用默认更宽。');
   });
 
   it('S9: the app widened it; the customer\'s narrower value stays', () => {
     expect(say(f({ class: 'in_force_narrower_than_app', type: 'object_extension', name: 'crm_opportunity', cell: 'sharingModel', value: 'private', appValue: 'public_read' })))
-      .toBe('「商机」的默认可见范围：应用改成了「所有人可查看」。你的设置是「仅负责人」，仍在生效。');
+      .toBe('「商机」的默认可见范围：应用的默认是「所有人可查看」。你的设置是「仅负责人」，仍在生效。');
   });
 
   it('S35 case 1: 线索 × 删除', () => {
     const s35 = say(f({ class: 'in_force_wider_than_app', type: 'permission_extension', name: 'crm_sales_user', cell: 'objects.crm_lead.allowDelete', value: true, appValue: false }));
-    expect(s35).toContain('「线索 × 删除」：应用 4.1.0 改成了「不允许」。你的设置是「允许」，仍在生效，比应用新默认更宽。');
+    expect(s35).toContain('「线索 × 删除」：应用 4.1.0 的默认是「不允许」。你的设置是「允许」，仍在生效，比应用默认更宽。');
   });
 
   it('S32: information', () => {

@@ -98,8 +98,8 @@ describe('[#41804] the notices page', () => {
     expect(within(top[0]!).getByTestId('upgrade-notice-moveToNewName')).toHaveTextContent('迁到新名字');
     expect(within(top[0]!).getByTestId('upgrade-notice-cleanup')).toBeInTheDocument();
     // S8.
-    expect(top[1]).toHaveTextContent('「客户」的默认可见范围：应用 4.1.0 改成了「仅负责人」。你的设置是「所有人可查看」，仍在生效，比应用新默认更宽。');
-    expect(within(top[1]!).getByTestId('upgrade-notice-adopt')).toHaveTextContent('采用应用新默认');
+    expect(top[1]).toHaveTextContent('「客户」的默认可见范围：应用 4.1.0 的默认是「仅负责人」。你的设置是「所有人可查看」，仍在生效，比应用默认更宽。');
+    expect(within(top[1]!).getByTestId('upgrade-notice-adopt')).toHaveTextContent('采用应用默认');
 
     const app = screen.getByTestId('upgrade-notices-app');
     expect(app).toHaveTextContent('CRM 4.1.0');

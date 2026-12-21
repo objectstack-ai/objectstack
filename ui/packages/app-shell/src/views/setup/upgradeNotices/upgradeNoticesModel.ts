@@ -16,7 +16,7 @@
  *  - the page order: the two fail-open classes (`requiresAcknowledgement`) of
  *    every app first, under 「需要处理」; then the rest, grouped by app, each
  *    group in the server's order;
- *  - what each notice offers ({@link noticeActionsOf}): 「采用应用新默认」 on a
+ *  - what each notice offers ({@link noticeActionsOf}): 「采用应用默认」 on a
  *    value in force that differs from the app's, 「清理」 on one that no
  *    longer does anything (equal to the app's, or an orphan), 「迁到新名字」 on
  *    a position row left under a name the app renamed, 「删除这份调整」 on an
