@@ -224,6 +224,7 @@ import {
 // (`ExplainAccessHost`).
 import {
   explainAccessForCaller,
+  explainOperationsForCaller,
   type ExplainAccessHost,
 } from './security-plugin-explain-access.js';
 // [ADR-0090 D6/D12] One user's effective permission sets with their origins;
@@ -334,6 +335,7 @@ import {
   type PositionObjectAccess,
   type PermissionSetUsageSummary,
   type ExplainAccessRequest,
+  type ExplainOperationsRequest,
   type EffectiveAccess,
 } from '@objectstack/spec/contracts';
 import {
@@ -2389,7 +2391,7 @@ export class SecurityPlugin implements Plugin {
       const readQl = () => this.ql;
       const readTenancyPosture = () => this.tenancyPosture;
       const readEpoch = () => this.epoch;
-      const host: Pick<SecurityServiceHost, 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeObjectAccess' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
+      const host: Pick<SecurityServiceHost, 'acceptedDefaultPermissionSets' | 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'canExport' | 'canReadObject' | 'canWriteObject' | 'checkAuthoredRowWrite' | 'checkControlledByParentWrite' | 'declareEveryone' | 'delegatedAdminGate' | 'describeAccessOverview' | 'describeObjectAccess' | 'describeEffectiveAccess' | 'describePermissionSetUsage' | 'describePositionGrants' | 'describePositionObjectAccess' | 'epoch' | 'explainAccessForCaller' | 'explainOperationsForCaller' | 'getAuthoredRowWriteFilter' | 'getEffectiveObjectPermissions' | 'getMetadataReadableFields' | 'getMetadataReadableWithheldFields' | 'getObjectSecurityMeta' | 'getQueryableFields' | 'getReadFilter' | 'getReadableFields' | 'getRecordFieldAccess' | 'getWritableFields' | 'logger' | 'ownershipFloorAlternates' | 'permissionEvaluator' | 'platformBaselineSets' | 'ql' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
         acceptedDefaultPermissionSets: this.acceptedDefaultPermissionSets,
         baselinePermissionSets: this.baselinePermissionSets,
         bootstrapPermissionSets: this.bootstrapPermissionSets,
@@ -2408,6 +2410,7 @@ export class SecurityPlugin implements Plugin {
         describePermissionSetUsage: (...a) => this.describePermissionSetUsage(...a),
         get epoch() { return readEpoch(); },
         explainAccessForCaller: (...a) => this.explainAccessForCaller(...a),
+        explainOperationsForCaller: (...a) => this.explainOperationsForCaller(...a),
         getAuthoredRowWriteFilter: (...a) => this.getAuthoredRowWriteFilter(...a),
         getEffectiveObjectPermissions: (...a) => this.getEffectiveObjectPermissions(...a),
         getMetadataReadableFields: (...a) => this.getMetadataReadableFields(...a),
@@ -2684,6 +2687,29 @@ export class SecurityPlugin implements Plugin {
     request: ExplainAccessRequest,
     callerContext?: any,
   ): Promise<ExplainDecision> {
+    return explainAccessForCaller.call(this.explainCallerHost(), request, callerContext);
+  }
+
+  /**
+   * [#42434] {@link explainAccessForCaller} for several operations of one
+   * object (and one record) in one call — the security service's
+   * `explainOperations` (`ExplainOperationsRequest`). The caller and the
+   * explained context are settled once, as fresh as the singular call settles
+   * them; `answers[i]` answers `operations[i]`.
+   */
+  explainOperationsForCaller(
+    request: ExplainOperationsRequest,
+    callerContext?: any,
+  ): Promise<PromiseSettledResult<ExplainDecision>[]> {
+    return explainOperationsForCaller.call(
+      this.explainCallerHost(),
+      { ...request, operations: request.operations.map((op) => String(op)) },
+      callerContext,
+    );
+  }
+
+  /** The members of this plugin the explain answer reads, read live. */
+  private explainCallerHost() {
     // [#25223 cut 10] The body moved to `security-plugin-explain-access.ts` (see `ExplainAccessHost`).
     const readDelegatedAdminGate = () => this.delegatedAdminGate;
     const readPermissionEvaluator = () => this.permissionEvaluator;
@@ -2716,7 +2742,7 @@ export class SecurityPlugin implements Plugin {
       resolveWriteScopeForSharing: (...a) => this.resolveWriteScopeForSharing(...a),
       get tenancyPosture() { return readTenancyPosture(); },
     };
-    return explainAccessForCaller.call(host, request, callerContext);
+    return host;
   }
 
   /**

@@ -53,6 +53,11 @@
       "import": "./dist/namespaces/timesheet/index.js",
       "default": "./dist/namespaces/timesheet/index.js"
     },
+    "./namespaces/organization": {
+      "types": "./dist/namespaces/organization/index.d.ts",
+      "import": "./dist/namespaces/organization/index.js",
+      "default": "./dist/namespaces/organization/index.js"
+    },
     "./namespaces/calendar-subscription": {
       "types": "./dist/namespaces/calendar-subscription/index.d.ts",
       "import": "./dist/namespaces/calendar-subscription/index.js",

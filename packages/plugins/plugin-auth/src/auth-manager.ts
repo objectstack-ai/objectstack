@@ -108,6 +108,16 @@ import { MCP_OAUTH_SCOPES } from '@objectstack/spec/ai';
 import type { RegisteredErrorCode, StandardErrorCode } from '@objectstack/spec/api';
 import { AuthFeaturesConfigSchema, type OrganizationEditionChoice } from '@objectstack/spec/api';
 import { createObjectQLAdapterFactory, withSystemReadContext } from './objectql-adapter.js';
+import {
+  SESSION_READ_CACHE_TTL_ENV,
+  createSessionReadCache,
+  resolveSessionReadCacheTtlMs,
+  inCacheableSessionRead,
+  type CachedSessionControlsRow,
+  type SessionReadCache,
+  type SessionReadEviction,
+} from './session-read-cache.js';
+import { cacheableSessionReadApi } from './session-read-api.js';
 import { isPresentedInvitationPending } from './presented-invitation.js';
 import { type ExternalDirectoryDoorDeps } from './external-directory-door.js';
 import { roleChangeGrantDepsFor, type RoleChangeGrantDeps } from './role-change-granted-set.js';
@@ -2459,9 +2469,10 @@ export class AuthManager {
   private createDatabaseConfig(): Promise<any> {
     // [#25224 cut 7] The body moved to `auth-manager-database-secret.ts` (see `DatabaseSecretHost`).
     const readConfig = () => this.config;
-    const host: Pick<DatabaseSecretHost, 'config' | 'stageUserCreatedInRequest'> = {
+    const host: Pick<DatabaseSecretHost, 'config' | 'stageUserCreatedInRequest' | 'getSessionReadCache'> = {
       get config() { return readConfig(); },
       stageUserCreatedInRequest: (...a) => this.stageUserCreatedInRequest(...a),
+      getSessionReadCache: () => this.getSessionReadCache(),
     };
     return createDatabaseConfig.call(host);
   }
@@ -5121,7 +5132,65 @@ export class AuthManager {
    */
   async getApi(): Promise<Auth<any>['api']> {
     const auth = await this.getOrCreateAuth();
-    return auth.api;
+    // [#42430] With the session read cache on, the in-process `getSession` —
+    // every door's "who is calling" read — runs as a cacheable read; every
+    // other endpoint, and a `getSession` asking `disableCookieCache: true`,
+    // reads the table. With it off, the vendor's api object, unchanged.
+    if (!this.getSessionReadCache()) return auth.api;
+    return cacheableSessionReadApi(auth.api);
+  }
+
+  /** [#42430] The memo behind {@link getSessionReadCache}: one cache per data engine. */
+  private sessionReadCacheSlot: { engine: unknown; cache: SessionReadCache | undefined } | undefined;
+
+  /**
+   * [#42430] This manager's session read cache (`session-read-cache.ts`), or
+   * `undefined` for the uncached path: `OS_AUTH_SESSION_READ_CACHE_TTL_MS=0`,
+   * no data engine, or an engine with no observable write seam. Built once
+   * per data engine, before the first read, and its TTL logged once.
+   */
+  private getSessionReadCache(): SessionReadCache | undefined {
+    const engine = this.config.dataEngine;
+    if (this.sessionReadCacheSlot && this.sessionReadCacheSlot.engine === engine) return this.sessionReadCacheSlot.cache;
+    const ttlMs = resolveSessionReadCacheTtlMs();
+    const cache = engine ? createSessionReadCache({ engine, ttlMs }) : undefined;
+    this.sessionReadCacheSlot = { engine, cache };
+    // The startup line states the bound in force. An engine with no write
+    // seam (a test double) caches nothing and says nothing.
+    const line = cache
+      ? `[auth] session read cache ON: a session and its user are held in process for up to ${cache.ttlMs} ms `
+        + `(${SESSION_READ_CACHE_TTL_ENV}); writes through this engine evict at once, a write made outside this `
+        + 'process is seen up to that long late unless the host calls evictSessionReads().'
+      : engine && ttlMs === 0
+        ? `[auth] session read cache OFF (${SESSION_READ_CACHE_TTL_ENV}=0): every request reads sys_session and sys_user.`
+        : undefined;
+    if (line) {
+      if (this.config.logger?.info) this.config.logger.info(line);
+      else console.info(line);
+    }
+    return cache;
+  }
+
+  /**
+   * [#42430] The `sys_session` row this request's own session read already
+   * holds, for `enforceSessionControls` to judge instead of reading it a third
+   * time — inside a cacheable read only, and only while the entry is served;
+   * `undefined` (read the table) everywhere else and with the cache off.
+   */
+  private cachedSessionControlsRow(sessionId: string | undefined): CachedSessionControlsRow | undefined {
+    if (!inCacheableSessionRead()) return undefined;
+    return this.sessionReadCacheSlot?.cache?.sessionControlsRow(sessionId);
+  }
+
+  /**
+   * [#42430] Evict held session reads after a write to `sys_session` or
+   * `sys_user` that this process's engine did not carry — another instance,
+   * a control plane, a script writing the store directly. By session token,
+   * token hash (SHA-256 hex), session id, user id, or everything (the
+   * default). A no-op when the cache is off.
+   */
+  public evictSessionReads(what?: SessionReadEviction): void {
+    this.sessionReadCacheSlot?.cache?.evict(what);
   }
 
   /**
@@ -7931,12 +8000,13 @@ export class AuthManager {
   ): Promise<void> {
     // [#25224 cut 3] The body moved to `auth-manager-password-session-policy.ts` (see `PasswordSessionPolicyHost`).
     const readConfig = () => this.config;
-    const host: Pick<PasswordSessionPolicyHost, 'config' | 'getDataEngine' | 'getOrganizationAccessPolicy' | 'judgeSessionScoping' | 'logDurabilityDegradation'> = {
+    const host: Pick<PasswordSessionPolicyHost, 'config' | 'getDataEngine' | 'getOrganizationAccessPolicy' | 'judgeSessionScoping' | 'logDurabilityDegradation' | 'cachedSessionControlsRow'> = {
       get config() { return readConfig(); },
       getDataEngine: (...a) => this.getDataEngine(...a),
       getOrganizationAccessPolicy: (...a) => this.getOrganizationAccessPolicy(...a),
       judgeSessionScoping: (...a) => this.judgeSessionScoping(...a),
       logDurabilityDegradation: (...a) => this.logDurabilityDegradation(...a),
+      cachedSessionControlsRow: (...a) => this.cachedSessionControlsRow(...a),
     };
     return enforceSessionControls.call(host, sessionId, createdAtHint, organizationId, door);
   }

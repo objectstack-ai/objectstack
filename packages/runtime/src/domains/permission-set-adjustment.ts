@@ -41,7 +41,18 @@
  *    (`hierarchyScopeUnenforcedSentence`), on a save and a dry run alike.
  *    Only the derived difference is judged: a depth the app's own set ships
  *    and the request leaves as it is stays out of the row, so it is not
- *    refused, and restoring every cell is never refused.
+ *    refused, and restoring every cell is never refused;
+ *  - `400 VALIDATION_FAILED`: a row that leaves the set above the agent
+ *    ceiling while an AI service account holds it (ADR-0151 D3), with one
+ *    `fields` entry per breaching item and a `userMessage` in the caller's
+ *    language. The judge is the type's authoring gate (plugin-security's),
+ *    asked through the protocol's write with `judgeOnly` before the
+ *    confirmation and before the pair, on a save and a dry run alike, so the
+ *    save's own asking of it never meets a body it refuses here. Only a row
+ *    the request would store is judged: an unchanged one and restoring every
+ *    cell are never refused. A protocol that does not answer the judge-only
+ *    ask with `published: 'judged'` (one that does not support it) gets
+ *    `503 SERVICE_UNAVAILABLE`, and the door goes no further.
  *
  * ## Every other widening is confirmed, never refused
  *
@@ -62,9 +73,9 @@
  * `note` and the caller as actor, so the one version the save writes to
  * `sys_metadata_history` carries both (`change_note`, `recorded_by`); the
  * item doors judge the row as they judge any save
- * (`permissionExtensionItemRefusal`), and the door asks that gate first,
- * before it ensures the app's pair, so a refused first adjustment installs no
- * pair either. An emptied row (restoring every cell)
+ * (`permissionExtensionItemRefusal`), and the door asks that gate and the
+ * type's authoring gate first, before it ensures the app's pair, so a refused
+ * first adjustment installs no pair either. An emptied row (restoring every cell)
  * is deleted through the delete door, and the deletion's history row carries
  * the note too: the request's, or a sentence saying the set is the app's
  * again. A pending draft of the row the door did not write is not left
@@ -119,6 +130,7 @@ import {
     describePermissionSetAdjustment,
     describePermissionSetHolders,
     securityCatalogReaderOf,
+    userTextLocalesOf,
     type SecurityCatalogEntry,
 } from '@objectstack/core';
 import { readEffectiveTenancyPosture } from './activation-gate.js';
@@ -182,6 +194,7 @@ interface AdjustmentProtocol {
     /** The one write of the row (`protocol-permission-set-adjustment-write.ts`, `@objectstack/metadata-protocol`). */
     writePermissionSetAdjustment?(request: {
         name: string; packageId: string; item: AnyRecord | null; parentVersion: string | null; note?: string; actor?: string;
+        userTextLocales?: readonly string[]; judgeOnly?: boolean;
     }): Promise<unknown>;
     getMetaItem?(request: AnyRecord): Promise<unknown>;
     ensureCustomizationPackage?(request: { basePackageId: string }): Promise<{ packageId: string; created: boolean }>;
@@ -488,6 +501,39 @@ export async function handlePermissionSetAdjustmentWrite(
             confirmationRequired,
             holders,
         };
+        // A gate's refusal speaks the caller's language (`userMessage`).
+        const userTextLocales = userTextLocalesOf(ec);
+        let resolvedProtocol: AdjustmentProtocol | undefined;
+        const protocolOf = async () => resolvedProtocol ??= await deps.resolveServiceOrLoud(context, 'protocol');
+        const noProtocol = (): HttpDispatcherResult => ({
+            handled: true,
+            response: deps.error('The metadata protocol is not available, so nothing can be saved.', 503, { code: 'SERVICE_UNAVAILABLE' }),
+        });
+
+        // ── the type's authoring gate (save and dry run), before the
+        //    confirmation and the pair: the save asks it again, so a refusal
+        //    the save would answer is answered here, with nothing written ──
+        if (outcome === 'saved') {
+            const judging = await protocolOf();
+            if (typeof judging?.writePermissionSetAdjustment !== 'function') return noProtocol();
+            const judged = await judging.writePermissionSetAdjustment({
+                name, packageId: pair, item: row as unknown as AnyRecord, parentVersion: null, judgeOnly: true, userTextLocales,
+            });
+            // Only an answer of `judged` says nothing was written: a protocol
+            // that does not support judge-only gives no verdict this door can
+            // rely on, so the door stops here, before the confirmation and the pair.
+            if ((judged as { published?: unknown } | null | undefined)?.published !== 'judged') {
+                return {
+                    handled: true,
+                    response: deps.error(
+                        'The metadata protocol does not support judging an adjustment before it is saved, so this door cannot '
+                        + 'save it. Nothing further was done.',
+                        503, { code: 'SERVICE_UNAVAILABLE' },
+                    ),
+                };
+            }
+        }
+
         if (dryRun || outcome === 'unchanged') return { handled: true, response: deps.success(answer) };
         if (confirmationRequired) {
             return {
@@ -507,10 +553,8 @@ export async function handlePermissionSetAdjustmentWrite(
         }
 
         // ── the write, through the item doors ───────────────────────────────
-        const protocol: AdjustmentProtocol | undefined = await deps.resolveServiceOrLoud(context, 'protocol');
-        if (typeof protocol?.writePermissionSetAdjustment !== 'function') {
-            return { handled: true, response: deps.error('The metadata protocol is not available, so nothing can be saved.', 503, { code: 'SERVICE_UNAVAILABLE' }) };
-        }
+        const protocol = await protocolOf();
+        if (typeof protocol?.writePermissionSetAdjustment !== 'function') return noProtocol();
         // The row's own gate, before the pair is ensured: the save judges the
         // row again, and a difference it refuses leaves nothing behind — not
         // even the empty pair a first adjustment would otherwise install.
@@ -551,6 +595,7 @@ export async function handlePermissionSetAdjustmentWrite(
         await protocol.writePermissionSetAdjustment({
             name, packageId: pair, item: outcome === 'deleted' ? null : row as unknown as AnyRecord, parentVersion: live.version,
             ...(note !== undefined ? { note } : {}), ...(actorId !== undefined ? { actor: actorId } : {}),
+            userTextLocales,
         });
         return { handled: true, response: deps.success(answer) };
     } catch (err: any) {

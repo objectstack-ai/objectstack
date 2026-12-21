@@ -23,6 +23,7 @@
   "docs": [
     "content/docs/ai/actions-as-tools.mdx",
     "content/docs/ai/agents.mdx",
+    "content/docs/ai/community-edition.mdx",
     "content/docs/ai/connect-mcp.mdx",
     "content/docs/ai/index.mdx",
     "content/docs/ai/knowledge-rag.mdx",

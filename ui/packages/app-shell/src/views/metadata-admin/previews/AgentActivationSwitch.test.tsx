@@ -376,3 +376,43 @@ describe("ADR-0150 D4: a name two packages hold — the switch reads and writes 
     expect(isAgentActive([own(PKG_A, false), own(PKG_B, true)], NAME)).toBe(false);
   });
 });
+
+describe('both switches count: the switch says when the definition is inactive', () => {
+  it("a definition that says active: false shows the switch saying the agent is off whatever it shows, the ledger's chip still On", async () => {
+    render(<DetailsTop name="ticket_summarizer" draft={{ ...AUTHORED, active: false }} />);
+    await shownSwitch('true');
+    expect(screen.getByTestId('agent-activation-state').textContent).toBe('On');
+    expect(screen.getByTestId('agent-activation-definition-off').textContent?.trim()).toBeTruthy();
+  });
+
+  it('with the ledger on, the hint does not say the agent can run: the definition line stands in its place', async () => {
+    render(<DetailsTop name="ticket_summarizer" draft={{ ...AUTHORED, active: false }} />);
+    await shownSwitch('true');
+    const hint = screen.getByTestId('agent-activation-hint');
+    expect(hint.textContent).not.toContain('This agent can run.');
+    expect(hint).toContainElement(screen.getByTestId('agent-activation-definition-off'));
+    expect(screen.queryByText('This agent can run.')).toBeNull();
+  });
+
+  it('with the ledger off, the off-hint stays and the definition line follows it', async () => {
+    ledgerRows = [{ metadata_type: 'agent', name: 'ticket_summarizer', active: false }];
+    render(<DetailsTop name="ticket_summarizer" draft={{ ...AUTHORED, active: false }} />);
+    await shownSwitch('false');
+    expect(screen.getByTestId('agent-activation-hint').textContent).toMatch(/every run of this agent is refused/i);
+    expect(screen.getByTestId('agent-activation-definition-off')).toBeTruthy();
+  });
+
+  it('CONTROL: both on (definition active: true, no ledger row) shows no such line', async () => {
+    render(<DetailsTop name="invoice_checker" draft={PACKAGED} />);
+    await shownSwitch('true');
+    expect(screen.queryByTestId('agent-activation-definition-off')).toBeNull();
+    expect(screen.getByTestId('agent-activation-hint').textContent).toBe('This agent can run.');
+  });
+
+  it('CONTROL: a definition with no active key is active (the schema default) and shows no such line', async () => {
+    expect('active' in AUTHORED).toBe(false);
+    render(<DetailsTop name="ticket_summarizer" draft={AUTHORED} />);
+    await shownSwitch('true');
+    expect(screen.queryByTestId('agent-activation-definition-off')).toBeNull();
+  });
+});

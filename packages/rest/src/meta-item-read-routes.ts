@@ -129,8 +129,20 @@ import {
 import type { MetaRouteScope, TransportScopedMetaRequest } from './meta-collection-routes.js';
 import * as metaReadGate from './meta-item-read-gate.js';
 import { metaMemberSelector, type MetaReadGatePolicy } from './meta-item-read-gate.js';
+import { itemMemoDeclines } from './meta-item-memo.js';
 import { measureMetaRead } from './meta-read-timing.js';
 import { sendMetaRepresentation } from './meta-representation-validator.js';
+import { MetaValidatorMemo } from './meta-validator-memo.js';
+import {
+    consultedSchemaReadDelegate,
+    memoHit,
+    memoQueryKey,
+    readMetaMemoState,
+    recordingProbe,
+    rememberBuild,
+    sendMemoHit,
+    type MetaMemoState,
+} from './meta-validator-memo-state.js';
 import { refuseUnknownQueryParams } from './query-allowlist.js';
 import { refuseRepeatedQueryParams } from './query-multiplicity.js';
 import {
@@ -171,6 +183,8 @@ export interface MetaItemReadRouteHost {
     readonly STORED_VERSION_DOOR_POLICY: (typeof RestServer)['STORED_VERSION_DOOR_POLICY'];
     metaItemAnswerSources: RestServer['metaItemAnswerSources'];
     sendMetaReadRefusal: (typeof RestServer)['sendMetaReadRefusal'];
+    /** [#42127] The engine the validator memo reads (its identity and write epoch). */
+    objectQLProvider: RestServer['objectQLProvider'];
 }
 
 /** The `GET /meta/:type/:name` handler, as the route manager runs it. */
@@ -192,6 +206,8 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
     // (`meta-qualified-item-route.ts`, registered after every literal sibling)
     // answers through THIS handler, never a copy of it.
     let readItem: MetaItemReadHandler | undefined;
+    // [#42127] The item read's validator memo: this server's, in process.
+    const itemMemo = new MetaValidatorMemo();
 
     // GET /meta/:type/:name - Get specific item
     //
@@ -528,6 +544,62 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                     // in scope for it to compare against by accident.
                     const metaType = this.metaTypeSingular(req.params.type);
 
+                    // [#42127, ADR-0156 D3 as amended] The validator memo: a
+                    // revalidation the last build's validator still answers is
+                    // the same bodiless 304, read, gated, masked, translated
+                    // and hashed from nothing, before even the mask posture is
+                    // resolved. Its port table and declines are
+                    // `./meta-item-memo.ts`'s. A miss forgets the key; a build
+                    // that issues a validator with nothing moved under it
+                    // stores it again.
+                    const memoSources = this.metaItemAnswerSources(environmentId, req, p, { arms: 'all', app: 'gate' });
+                    const memoRequest = {
+                        environmentId,
+                        req,
+                        door: ['item', String(req.params.type), String(req.params.name), memoQueryKey(req.query)],
+                    };
+                    const memoState: MetaMemoState | undefined = metadata.enableCache !== false
+                        && !itemMemoDeclines(metaType, req.query, queryRefusal !== undefined && queryRefusal !== null)
+                        ? await readMetaMemoState(this, memoSources, p, memoRequest)
+                        : undefined;
+                    const witnesses = new Map<string, unknown>();
+                    const maskedObjects = new Set<string>();
+                    const builtAt = Date.now();
+                    if (memoState !== undefined) {
+                        const entry = await memoHit(itemMemo, memoState, req, memoSources);
+                        if (entry !== undefined) {
+                            sendMemoHit(res, entry.etag);
+                            return;
+                        }
+                        itemMemo.delete(memoState.key);
+                    }
+                    /** The answer ports, recording what the memo must witness or judge. */
+                    const recordedAnswerSources = (policy: MetaReadGatePolicy): metaReadGate.MetaItemAnswerSources => {
+                        const sources = this.metaItemAnswerSources(environmentId, req, p, policy);
+                        if (memoState === undefined) return sources;
+                        return {
+                            ...sources,
+                            serviceProbe: (caller) => recordingProbe(sources.serviceProbe(caller), witnesses),
+                            resolveObjectMasker: async () => {
+                                const masker = await sources.resolveObjectMasker();
+                                return (objectName) => {
+                                    maskedObjects.add(objectName);
+                                    return masker(objectName);
+                                };
+                            },
+                        };
+                    };
+                    /** Store what this build issued, when nothing moved under it. */
+                    const rememberItem = async (etag: string | undefined): Promise<void> => {
+                        if (memoState === undefined) return;
+                        rememberBuild(itemMemo, memoState, await readMetaMemoState(this, memoSources, p, memoRequest), {
+                            etag,
+                            witnesses,
+                            builtAt,
+                            declined: await consultedSchemaReadDelegate(memoState.engine, memoState.security, memoState.caller, maskedObjects),
+                        });
+                    };
+
                     // [ADR-0106 D2/D5] Resolve the caller's field-visibility
                     // posture ONCE, here, before any fetch — every exit
                     // below (layered, cached, uncached) projects through
@@ -537,6 +609,7 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                     // than a convention.
                     let maskPosture: ObjectSchemaMaskPosture;
                     try {
+                        maskedObjects.add(req.params.name);
                         maskPosture = await (await this.resolveObjectMasker(environmentId, req, metaType))(req.params.name);
                     } catch (maskError: any) {
                         if (maskError instanceof ObjectSchemaMaskEvaluationError) {
@@ -939,7 +1012,7 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                         let actionUndetermined = false;
                         if (actionProjects) {
                             const projected = await metaReadGate.projectMetaActionItem(
-                                this.metaItemAnswerSources(environmentId, req, p, { arms: 'all', app: 'gate' }),
+                                recordedAnswerSources({ arms: 'all', app: 'gate' }),
                                 cachedDocument,
                             );
                             if (projected.kind === 'withhold') {
@@ -1076,9 +1149,13 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                             // the protocol (`cacheRequest` above says why).
                             if (!besideJudged
                                 && normalizeIfNoneMatch(req.headers['if-none-match']) === value) {
+                                if (!besideJudged) await rememberItem(etagValue);
                                 res.status(304).send();
                                 return;
                             }
+                            // [#42127] A flow's registration is judged beside the
+                            // validator (`besideJudged`): flows decline the memo.
+                            await rememberItem(etagValue);
                         }
                         if (result.lastModified) {
                             res.header('Last-Modified', new Date(result.lastModified).toUTCString());
@@ -1195,7 +1272,7 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                         // (`isDraftRead` is false for them).
                         const readPolicy: MetaReadGatePolicy = readPolicyFor;
                         const answer = await metaReadGate.createMetaItemAnswer(
-                            this.metaItemAnswerSources(environmentId, req, p, readPolicy),
+                            recordedAnswerSources(readPolicy),
                             { metaType, name: req.params.name, policy: readPolicy, maskPosture },
                         )(envelope);
                         if (answer.kind === 'refuse') {
@@ -1216,6 +1293,7 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                         // one `app`, `dashboard`, `doc` and `book` always take
                         // (their gates keep them off the shared cache above),
                         // so before this they were served with no validator.
+                        await rememberItem(answer.etag);
                         res.header('Vary', 'Accept-Language');
                         sendMetaRepresentation(req, res, answer.envelope, answer, metadata.enableCache !== false);
                     }

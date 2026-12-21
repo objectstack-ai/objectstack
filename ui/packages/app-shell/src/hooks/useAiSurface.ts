@@ -40,7 +40,9 @@
  * @module
  */
 
+import { useCallback } from 'react';
 import { useAgents } from '@object-ui/plugin-chatbot/core';
+import { useAdapter } from '../providers/AdapterProvider.js';
 import { catalogServesBuild } from './surfaceAgent.js';
 import { resolveAiApiBase } from './aiApiBase.js';
 
@@ -70,7 +72,21 @@ export function useAiSurfaceEnabled(options: { enabled?: boolean } = {}): AiSurf
   // `enabled: false` asks nothing (objectstack#37833: the navigation gate asks
   // only while an app carries an `ai:chat` entry); the answer then reads as
   // loading, and the caller that turned the read off does not consult it.
-  const { agents, settled } = useAgents({ apiBase: resolveAiApiBase(), enabled: options.enabled ?? true });
+  // objectstack#42437 — past the catalog cache's lifetime, the held catalog
+  // answers and the refresh leaves once the record page reads on the wire
+  // have answered: opening a record after a pause sends it after the record's
+  // first read, not beside it. A host adapter without record page reads
+  // refreshes at once.
+  const adapter = useAdapter() as { recordPagesAnswered?: () => Promise<void> } | null;
+  const refreshAfter = useCallback(
+    () => (typeof adapter?.recordPagesAnswered === 'function' ? adapter.recordPagesAnswered() : undefined),
+    [adapter],
+  );
+  const { agents, settled } = useAgents({
+    apiBase: resolveAiApiBase(),
+    enabled: options.enabled ?? true,
+    refreshAfter,
+  });
 
   const enabled = agents.length > 0;
   return {

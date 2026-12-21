@@ -62,6 +62,8 @@ export interface ItemTypeTabs {
   detailsTop?: React.ReactNode;
   /** Drawn in the page header's action row. */
   headerAction?: React.ReactNode;
+  /** Lines the type's form shows under its top-level fields, keyed by field (`SchemaForm`'s `fieldNotes`). */
+  fieldNotes?: Readonly<Record<string, string>>;
 }
 
 export type ItemTypeTabsHook = (context: ItemTypeTabsContext) => ItemTypeTabs;

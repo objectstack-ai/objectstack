@@ -658,7 +658,16 @@ export class FindFacet {
       }
 
       try {
-          let result = deniedByWall ? [] : await driver.find(object, driverAst!, driverOptions);
+          // [#42434] A read that asks for no rows (`limit: 0`, the shape a
+          // count-only list read takes: `findData` with `count`, the record
+          // page's timeline, the Console's footer probe) answers no rows
+          // without a driver round trip. Every driver answers `limit: 0` with
+          // no rows (#6485), so the statement could only ever cost its round
+          // trip; the doors, the middleware chain, `beforeFind` and the
+          // boundary composition above still ran, and the hooks below still
+          // see the empty page.
+          const asksNoRows = driverAst?.limit === 0;
+          let result = deniedByWall || asksNoRows ? [] : await driver.find(object, driverAst!, driverOptions);
           // [latest per group] The driver answered the window: the request's
           // carriers read this back, and a read that comes back without it
           // was not served as one row per group.

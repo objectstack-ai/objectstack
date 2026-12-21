@@ -21,9 +21,12 @@
  *   - an item it does NOT hold is the by-name route's to answer, refusal
  *     included (Studio, objects outside the app, an item withheld from the
  *     caller);
- *   - re-entering an app, or reading past the adapter's cache lifetime, asks
- *     again with `If-None-Match`, the validator sent back byte-for-byte: a
- *     `304` keeps what is held;
+ *   - re-entering an app asks again with `If-None-Match`, the validator sent
+ *     back byte-for-byte: a `304` keeps what is held;
+ *   - reading past the adapter's cache lifetime asks again the same way, in
+ *     the background: what is held keeps answering, and the request leaves
+ *     once the record pages on the wire have answered (objectstack#42437), so
+ *     a record opened after a pause is read ahead of the revalidation;
  *   - a bundle served `no-store` answers the reads that waited on it and is
  *     not kept: later reads go by name until the app is entered again;
  *   - a metadata write the adapter sees, or an invalidation a host asks for,
@@ -88,6 +91,18 @@ interface AppBundleState {
   stale: boolean;
   /** The load on the wire; it settles with the items its answer gives the reads waiting on it. */
   inflight: Promise<AppBundleItems> | null;
+  /**
+   * [objectstack#42437] A revalidation past the lifetime, waiting for its turn
+   * or on the wire. Nothing waits on it: the held items answer until it lands.
+   */
+  background: Promise<AppBundleItems> | null;
+  /** Counts the loads asked, so an answer that a later load overtook is dropped. */
+  asked: number;
+}
+
+/** A fresh state: nothing held, asked before its first answer. */
+function unanswered(appId: string): AppBundleState {
+  return { appId, items: new Map(), checkedAt: 0, stale: true, inflight: null, background: null, asked: 0 };
 }
 
 /**
@@ -103,6 +118,13 @@ export class AppBundleStore {
     private readonly request: AppBundleRequest,
     /** How long an answer stands before a bundled read asks again (the adapter cache's lifetime). */
     private readonly ttlMs: number,
+    /**
+     * [objectstack#42437] What a revalidation past the lifetime waits for
+     * before it leaves: the adapter's record page reads on the wire. A record
+     * opened after a pause is the request the person is waiting on, and the
+     * revalidation would share the server (and its store) with it.
+     */
+    private readonly holdRevalidation: () => Promise<unknown> = () => Promise.resolve(),
   ) {}
 
   /**
@@ -120,7 +142,9 @@ export class AppBundleStore {
   /**
    * The bundled answer for `type` / `name`, or `undefined` when the active
    * bundle does not hold it (or no app was entered). Waits for a load in
-   * flight, and asks again first when the bundle is stale or past its lifetime.
+   * flight, and asks again first when the bundle is stale. Past its lifetime
+   * it answers from what it holds and asks again in the background
+   * ({@link revalidate}).
    */
   async read(type: string, name: string): Promise<AppBundleEntry | undefined> {
     const appId = this.active;
@@ -129,7 +153,8 @@ export class AppBundleStore {
     if (!state) return undefined;
     let items = state.items;
     if (state.inflight) items = await state.inflight;
-    else if (state.stale || Date.now() - state.checkedAt >= this.ttlMs) items = await this.ask(appId);
+    else if (state.stale) items = await this.ask(appId);
+    else if (Date.now() - state.checkedAt >= this.ttlMs) this.revalidate(appId, state);
     return items.get(type)?.get(name);
   }
 
@@ -143,8 +168,11 @@ export class AppBundleStore {
     const state = appId ? this.bundles.get(appId) : undefined;
     if (!appId || !state) return { status: 'none' };
     // `ask` keeps this state (it is the one held) and sets its `inflight`.
-    if (!state.inflight && (state.stale || Date.now() - state.checkedAt >= this.ttlMs)) this.ask(appId);
-    const inflight = state.inflight;
+    if (!state.inflight) {
+      if (state.stale) this.ask(appId);
+      else if (Date.now() - state.checkedAt >= this.ttlMs) this.revalidate(appId, state);
+    }
+    const inflight = state.inflight ?? state.background;
     // Never answered (a first load, or a reload after `clear()`, both start at
     // 0) is `pending`. An answer that held nothing (no bundle for this app) is
     // still an answer: its revalidation rides along as `settled`.
@@ -180,14 +208,41 @@ export class AppBundleStore {
    */
   clear(): void {
     for (const appId of Array.from(this.bundles.keys())) {
-      this.bundles.set(appId, { appId, items: new Map(), checkedAt: 0, stale: true, inflight: null });
+      this.bundles.set(appId, unanswered(appId));
     }
   }
 
-  private ask(appId: string): Promise<AppBundleItems> {
+  /**
+   * [objectstack#42437] Ask again past the lifetime without anyone waiting:
+   * the held items keep answering. The request leaves once
+   * {@link holdRevalidation} settles, unless a load (an entry, a write's
+   * re-read) or a `clear()` has taken its place by then.
+   */
+  private revalidate(appId: string, state: AppBundleState): void {
+    if (state.background) return;
+    const askedBefore = state.asked;
+    const background: Promise<AppBundleItems> = Promise.resolve()
+      .then(() => this.holdRevalidation())
+      .catch(() => undefined)
+      .then(() => {
+        if (this.bundles.get(appId) !== state) return state.items;
+        if (state.inflight) return state.inflight;
+        // Marked stale while it waited: the next read asks, and waits for it.
+        // Asked meanwhile (that load answered already): nothing left to ask.
+        if (state.stale || state.asked !== askedBefore) return state.items;
+        return this.ask(appId, true);
+      })
+      .finally(() => {
+        if (state.background === background) state.background = null;
+      });
+    state.background = background;
+  }
+
+  private ask(appId: string, inBackground = false): Promise<AppBundleItems> {
     const held = this.bundles.get(appId);
-    const state: AppBundleState = held ?? { appId, items: new Map(), checkedAt: 0, stale: true, inflight: null };
+    const state: AppBundleState = held ?? unanswered(appId);
     this.bundles.set(appId, state);
+    const asked = ++state.asked;
     const inflight = this.request(appId, state.items.size > 0 ? state.etag : undefined)
       .catch((): AppBundleAnswer => ({ status: 'absent' }))
       .then((answer) => {
@@ -195,7 +250,11 @@ export class AppBundleStore {
         // belongs to the world it left, so it is dropped.
         const current = this.bundles.get(appId);
         if (current !== state) return current?.items ?? new Map();
-        state.inflight = null;
+        // [objectstack#42437] A background answer that a later load overtook,
+        // or that a write marked stale while it was out, is dropped too: it
+        // may describe the world before that write.
+        if (inBackground && (asked !== state.asked || state.stale)) return state.items;
+        if (!inBackground) state.inflight = null;
         state.checkedAt = Date.now();
         state.stale = false;
         if (answer.status === 'fresh' && answer.noStore) {
@@ -212,7 +271,7 @@ export class AppBundleStore {
         }
         return state.items;
       });
-    state.inflight = inflight;
+    if (!inBackground) state.inflight = inflight;
     return inflight;
   }
 }
