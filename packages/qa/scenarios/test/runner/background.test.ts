@@ -28,6 +28,7 @@ import {
   ReplayWire,
   runBackgroundCard,
   targetFromEnv,
+  CREDITS_NOT_MEASURED,
   TOKENS_NOT_MEASURED,
   type RoundOptions,
   type Target,
@@ -84,6 +85,8 @@ interface Script {
   /** Runs-list reads that still show the run as running before it ends. */
   runningReads?: number;
   writeBack?: 'written' | 'none' | 'refused';
+  /** The counts the producer stamps at run end; left out, the row carries none (an older producer). */
+  usage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number; creditsUsed?: number };
 }
 
 interface StandIn {
@@ -146,6 +149,7 @@ function standIn(opts: {
                   writeBack: r.script.writeBack ?? (ended === 'succeeded' ? 'written' : 'none'),
                   ...(ended === 'failed' ? { error: { code: 'INTERNAL_ERROR', message: 'The model call failed.' } } : {}),
                   ...(ended === 'skipped' ? { skipReason: r.script.skipReason ?? 'paused' } : {}),
+                  ...(r.script.usage ?? {}),
                 }),
           };
         })
@@ -282,8 +286,8 @@ describe('background fixture', () => {
     const s = standIn({
       agent: LABEL_CARD.agent,
       scripts: [
-        { status: 'succeeded', value: 'Billing', durationMs: 4100, runningReads: 2 },
-        { status: 'failed', durationMs: 900 },
+        { status: 'succeeded', value: 'Billing', durationMs: 4100, runningReads: 2, usage: { promptTokens: 900, completionTokens: 100, totalTokens: 1000, creditsUsed: 1.2 } },
+        { status: 'failed', durationMs: 900, usage: { promptTokens: 450, completionTokens: 50, totalTokens: 500, creditsUsed: 0.4 } },
         { status: 'skipped', skipReason: 'paused' },
         { status: 'never' },
         { status: 'stuck' },
@@ -303,7 +307,10 @@ describe('background fixture', () => {
       ['invoice', 3, 'not_measured'],
       ['sync', 3, 'graded'],
     ]);
-    expect(rec.cases[0]).toMatchObject({ value: 'Billing', grade: { pass: true }, run: { status: 'succeeded', durationMs: 4100 } });
+    expect(rec.cases[0]).toMatchObject({ value: 'Billing', grade: { pass: true }, run: { status: 'succeeded', durationMs: 4100, promptTokens: 900, completionTokens: 100, totalTokens: 1000, creditsUsed: 1.2 } });
+    // The last run comes from a producer that stamps no counts: absent, never 0.
+    expect(rec.cases[5]!.run).not.toHaveProperty('totalTokens');
+    expect(rec.cases[5]!.run).not.toHaveProperty('creditsUsed');
     expect(rec.cases[2]!.reason).toContain('paused');
     expect(rec.cases[3]!.reason).toContain('no background run');
     expect(rec.cases[4]!.reason).toContain('still running');
@@ -316,7 +323,9 @@ describe('background fixture', () => {
       meanScore: 1 / 3,
       medianDurationMs: 3000,
       maxDurationMs: 4100,
-      tokens: TOKENS_NOT_MEASURED,
+      // A failed run spent its tokens too; the run that carries none is counted out, not as 0.
+      tokens: { measured: true, runs: 2, of: 3, total: 1500, prompt: 1350, completion: 150 },
+      credits: { measured: true, runs: 2, of: 3, used: 1.6 },
     });
     // Every record the round created is deleted again.
     expect(s.deleted).toEqual(['rec_1', 'rec_2', 'rec_3', 'rec_4', 'rec_5', 'rec_6']);
@@ -343,7 +352,7 @@ describe('background fixture', () => {
 
     const inactive = standIn({ agent: { ...LABEL_CARD.agent, active: false }, scripts: [] });
     expect((await runBackgroundCard(await signedInWire(inactive), card, 'sha', roundOpts())).notMeasured).toContain('inactive');
-    expect(cardTotals([])).toMatchObject({ ended: 0, tokens: TOKENS_NOT_MEASURED });
+    expect(cardTotals([])).toMatchObject({ ended: 0, tokens: TOKENS_NOT_MEASURED, credits: CREDITS_NOT_MEASURED });
   });
 });
 
@@ -476,16 +485,36 @@ describe('the background cards of the open library', () => {
 });
 
 describe('the round table', () => {
-  it('has one row per card with the score and the cost columns, tokens not measured, and a card that stopped says why', () => {
-    const base = { kind: 'objectstack-scenario-background-run/1', cardSha256: 'x', grader: 'label', startedAt: '2026-12-20T15:00:00.000Z', wire: 'replay', repeats: 3 } as const;
+  const base = { kind: 'objectstack-scenario-background-run/1', cardSha256: 'x', grader: 'label', startedAt: '2026-12-20T15:00:00.000Z', wire: 'replay', repeats: 3 } as const;
+  const graded = (usage: Record<string, number> = {}) => ({ case: 'a', repeat: 1, outcome: 'graded' as const, grade: { pass: true, score: 1, checks: [] }, run: { id: 'r', status: 'succeeded' as const, writeBack: 'written' as const, durationMs: 4000, ...usage } });
+
+  it('has one row per card with the score and the cost columns, the run rows\' own tokens and credits, and a card that stopped says why', () => {
+    const measured = [graded({ promptTokens: 1800, completionTokens: 200, totalTokens: 2000, creditsUsed: 2.5 }), graded({ promptTokens: 2700, completionTokens: 300, totalTokens: 3000, creditsUsed: 3.75 })];
+    const partly = [graded({ totalTokens: 1234, creditsUsed: 0.5 }), graded()];
     const table = renderBackgroundTable([
-      { ...base, card: 'ticket_classify', agent: { name: 'ticket_classifier', model: 'm1', definitionSha256: 'abcdef0123456789' }, cases: [{ case: 'a', repeat: 1, outcome: 'graded', grade: { pass: true, score: 1, checks: [] }, run: { id: 'r', status: 'succeeded', writeBack: 'written', durationMs: 4000 } }, { case: 'a', repeat: 2, outcome: 'not_measured', reason: 'skipped' }], totals: cardTotals([{ case: 'a', repeat: 1, outcome: 'graded', grade: { pass: true, score: 1, checks: [] }, run: { id: 'r', status: 'succeeded', writeBack: 'written', durationMs: 4000 } }]) },
+      { ...base, card: 'ticket_classify', agent: { name: 'ticket_classifier', model: 'm1', definitionSha256: 'abcdef0123456789' }, cases: measured, totals: cardTotals(measured) },
+      { ...base, card: 'ticket_partly', agent: { name: 'ticket_classifier', model: 'm1' }, cases: partly, totals: cardTotals(partly) },
       { ...base, card: 'ticket_summary', agent: { name: 'ticket_summarizer' }, notMeasured: 'the target serves no agent runs (501 NOT_IMPLEMENTED) | x', cases: [], totals: cardTotals([]) },
     ]);
     const lines = table.split('\n');
-    expect(lines[0]).toContain('| Tokens |');
-    expect(lines[2]).toBe('| ticket_classify | m1 · abcdef012345 | 1/2 | 1/1 | 1.00 | 4000 / 4000 | — | not measured |');
-    expect(lines[3]).toContain('nothing measured: the target serves no agent runs (501 NOT_IMPLEMENTED) \\| x');
-    expect(table).toContain('Tokens: not measured (the run record carries no token count yet).');
+    expect(lines[0]).toContain('| Tokens | Credits |');
+    expect(lines[2]).toBe('| ticket_classify | m1 · abcdef012345 | 2/2 | 2/2 | 1.00 | 4000 / 4000 | — | 5,000 (mean 2,500 / run) | 6.25 |');
+    // An ended run that carries no count is named, not read as 0.
+    expect(lines[3]).toContain('| 1,234 (mean 1,234 / run, 1 of 2 runs) | 0.5 (1 of 2 runs) |');
+    expect(lines[4]).toContain('nothing measured: the target serves no agent runs (501 NOT_IMPLEMENTED) \\| x');
+    expect(lines[4]).toMatch(/\| not measured \| not measured \|$/);
+    expect(table).toContain('Tokens: not measured where');
+  });
+
+  it('never writes 0 for a card whose ended runs carry no count, and drops the footer when every card measured', () => {
+    const none = [graded(), graded()];
+    expect(cardTotals(none)).toMatchObject({ tokens: TOKENS_NOT_MEASURED, credits: CREDITS_NOT_MEASURED });
+    const row = renderBackgroundTable([{ ...base, card: 'c', agent: { name: 'n' }, cases: none, totals: cardTotals(none) }]).split('\n')[2]!;
+    expect(row).toMatch(/\| not measured \| not measured \|$/);
+    // A run that really spent 0 tokens is a measured 0.
+    const zero = [graded({ totalTokens: 0, creditsUsed: 0 })];
+    const table = renderBackgroundTable([{ ...base, card: 'z', agent: { name: 'n' }, cases: zero, totals: cardTotals(zero) }]);
+    expect(table.split('\n')[2]).toMatch(/\| 0 \(mean 0 \/ run\) \| 0 \|$/);
+    expect(table).not.toContain('never estimated');
   });
 });
