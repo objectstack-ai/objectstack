@@ -2795,6 +2795,9 @@ const BRIEF_DELTA_ROUND_LINES = Object.freeze([
   'A DELTA round (an earlier record on this PR left a must-fix or should-fix open): the PR input is the diff',
   '  from the reviewed head to this one, plus those open findings, and nothing else. The full enumeration and',
   "  the sentence-by-sentence reading belong to the first round's brief alone.",
+  "  The record's whole-PR lines (its scope line and every arm line it carries) keep the reviewed head's",
+  '  record values unless the delta itself changes the answer: the brief hands over that record with the',
+  '  open findings, and the reviewer copies them.',
 ]);
 
 /** Where the brief's copyable region starts and ends. */
@@ -4332,7 +4335,7 @@ export async function selfTest() {
   t('⭐ the brief carries the READ-ONLY rule in the ⛔ form: no worktree, no build, no test run, no gate re-run, no ablation', says(BRIEF_BODY, '⛔ READ-ONLY') && ['No worktree', 'no checkout', 'no build', 'no test run', 'no gate re-run', 'no ablation'].every((s) => says(BRIEF_BODY, s)));
   t('…and says the check-runs on the head ARE the gate verdicts', says(BRIEF_BODY, 'check-runs') && says(BRIEF_BODY, 'ARE the gate verdicts'));
   t('…and is adversarial: not the dispatch order, not the dispatching seat\'s conclusions', says(BRIEF_BODY, 'Not the dispatch order') && says(BRIEF_BODY, "dispatching seat's own conclusions"));
-  t('…and a DELTA round reads the reviewed-head-to-this-head diff and the open findings alone, the full enumeration left to the first round', BRIEF_DELTA_ROUND_LINES.every((l) => says(BRIEF_BODY, l)) && says(BRIEF_BODY, 'from the reviewed head to this one, plus those open findings, and nothing else') && says(BRIEF_BODY, "belong to the first round's brief alone"));
+  t('…and a DELTA round reads the reviewed-head-to-this-head diff and the open findings alone, the full enumeration left to the first round, while the whole-PR lines keep the reviewed head\'s values unless the delta changes the answer', BRIEF_DELTA_ROUND_LINES.every((l) => says(BRIEF_BODY, l)) && says(BRIEF_BODY, 'from the reviewed head to this one, plus those open findings, and nothing else') && says(BRIEF_BODY, "belong to the first round's brief alone") && says(BRIEF_BODY, "whole-PR lines (its scope line and every arm line it carries) keep the reviewed head's\n  record values unless the delta itself changes the answer") && says(BRIEF_BODY, 'the reviewer copies them'));
   t('…and names the record\'s `Local-runs:` line with both values, so a deviation is written where `readLocalRuns` reads it', says(BRIEF_BODY, 'Local-runs:') && says(BRIEF_BODY, 'probe — REASON') && says(BRIEF_BODY, '`none`'));
   t('…and points at `--template` for the record rather than restating it, and at the ONE thread set for where it lands', says(BRIEF_BODY, 'record-recognisers.mjs --template') && says(BRIEF_BODY, REVIEW_OF_RECORD_LOCATION));
   t('…and scopes scratch to the PR-named directory, reading nothing not written this round', says(BRIEF_BODY, '/pr-') && says(BRIEF_BODY, 'did not write this round'));
