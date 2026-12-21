@@ -91,6 +91,8 @@ vi.mock('sonner', () => {
 });
 
 import { useConsoleActionRuntime } from '../useConsoleActionRuntime';
+// The loader's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 const PARAMS = [{ name: 'subject', label: 'Subject', type: 'text' }] as any[];
 
