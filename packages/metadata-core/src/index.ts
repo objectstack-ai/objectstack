@@ -85,6 +85,11 @@ export * from './injected-system-columns.js';
 // projection rather than a copy each.
 export * from './object-schema-fls.js';
 
+// [ADR-0106 D1 · #42472] The same per-caller field-name rule for an
+// `object_extension` item, judged on the object each name belongs to, shared by
+// every exit that serves one (`@objectstack/rest`, `@objectstack/runtime`).
+export * from './object-extension-fls.js';
+
 // [#7730 / #7774] The i18n-bundle DISCRIMINATOR table — which metadata types
 // are identified by `(name, <field>)` rather than by `name` alone — sunk here
 // by the same criterion as the governance table above. `@objectstack/objectql`
