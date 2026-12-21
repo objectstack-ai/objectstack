@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 // Loaded at module top so collection, not a clocked case, pays the transform
 // of the dependency `rest-server.ts` reaches lazily (`check:test-source-alias`).
 import '@objectstack/objectql';
-import type { ObjectSchemaMaskPosture } from '@objectstack/metadata-core';
+import { ObjectSchemaMaskEvaluationError, type ObjectSchemaMaskPosture } from '@objectstack/metadata-core';
 import { RestServer } from './rest-server.js';
 
 const PUBLISHED = '/api/v1/meta/:type/:name/published';
@@ -75,7 +75,6 @@ function readPublished(account: ObjectSchemaMaskPosture | 'mask-fault') {
         async (objectName: string): Promise<ObjectSchemaMaskPosture> => {
             if (metaType !== 'object' || objectName !== 'account') return { kind: 'passthrough', reason: 'not-applicable' };
             if (account === 'mask-fault') {
-                const { ObjectSchemaMaskEvaluationError } = await import('@objectstack/metadata-core');
                 throw new ObjectSchemaMaskEvaluationError('account', new Error('security store down'));
             }
             return account;
