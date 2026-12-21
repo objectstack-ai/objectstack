@@ -63,7 +63,7 @@ import {
   type HydratedUIMessage,
 } from '../../hooks/useChatConversation.js';
 import { useReconcileOnError } from '../../hooks/useReconcileOnError.js';
-import { useAiUsage } from '../../hooks/useAiUsage.js';
+import { aiUsageCopyFor, useAiUsage } from '../../hooks/useAiUsage.js';
 import { isConversationZh } from './conversationLanguage.js';
 import { resolveAttachmentNoteText, type AttachmentNoteKey } from './outboundAgentText.js';
 import { appOfObject } from './appOfObject.js';
@@ -394,15 +394,6 @@ export function ChatPane({
   // pane mounts while the catalog is still loading, and a server without an
   // AI service answers that catalog empty and `/models` with a 501.
   const { models: aiModels, defaultModelId } = useAiModels({ apiBase, enabled: agents.length > 0 });
-  // objectstack#33660 — the allowance the picker sets each model's multiplier
-  // against. Asked only once some model carries a multiplier: without one the
-  // picker has nothing to say about the allowance.
-  const { usage: aiUsage } = useAiUsage({
-    apiBase,
-    enabled: aiModels.some((m) => m.costMultiplier !== undefined),
-  });
-  const allowanceUsedFraction =
-    aiUsage && !aiUsage.pool.unmetered && aiUsage.pool.fraction !== null ? aiUsage.pool.fraction : undefined;
   const selectedApp = activeAppPackageId || undefined;
   // The pick outlives this pane only when the host holds it (see the props).
   const [paneSelectedModelId, setPaneSelectedModelId] = useState<string | undefined>(undefined);
@@ -494,6 +485,30 @@ export function ChatPane({
   // fold-SENSITIVE is the cache write, and it is sensitive in the direction it
   // wants — see the comment on that effect.
   const runtimeMessages = useMemo(() => toRuntimeMessages(messages), [messages]);
+
+  // objectstack#33660 — the allowance the picker sets each model's multiplier
+  // against. Asked only once some model carries a multiplier: without one the
+  // picker has nothing to say about the allowance.
+  // objectstack#41633 — and once the last answer's turn ended because the AI
+  // credits ran out: the notice under it offers the button the balance calls
+  // for (`topUp` on a paid plan, `upgrade` on Free), which the turn end itself
+  // does not say.
+  const lastRuntimeMessage = runtimeMessages[runtimeMessages.length - 1];
+  const creditEndedTurn =
+    lastRuntimeMessage?.role === 'assistant' && lastRuntimeMessage.turnEnd?.reason === 'credit_exhausted';
+  const { usage: aiUsage } = useAiUsage({
+    apiBase,
+    enabled: aiModels.some((m) => m.costMultiplier !== undefined) || creditEndedTurn,
+  });
+  const allowanceUsedFraction =
+    aiUsage && !aiUsage.pool.unmetered && aiUsage.pool.fraction !== null ? aiUsage.pool.fraction : undefined;
+  const creditAction: 'upgrade' | 'topUp' | null = aiUsage?.pool.upgrade
+    ? 'upgrade'
+    : aiUsage?.pool.topUp
+      ? 'topUp'
+      : null;
+  const creditActionLabels = aiUsage?.credits?.notice?.actionLabels;
+  const creditActionLabel = creditActionLabels ? aiUsageCopyFor(creditActionLabels, language) : undefined;
 
   // The cache write is the one measured behaviour change of objectui#4437, and
   // it is a fix: `sanitizeChatMessagesForCache` declares its parameter's role as
@@ -902,6 +917,8 @@ export function ChatPane({
             ? () => window.open(getUpgradeUrl() ?? cloudConsoleUrl(), '_blank', 'noopener,noreferrer')
             : undefined
         }
+        creditAction={creditAction}
+        creditActionLabel={creditActionLabel}
         onInputChange={noteComposerInput}
         onOpenRecord={openRecord}
         onOpenList={openList}

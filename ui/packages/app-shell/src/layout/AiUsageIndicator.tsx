@@ -26,13 +26,17 @@
  * whole indicator renders nothing — a missing endpoint degrades to no widget, never
  * a broken one.
  *
- * cloud#5159 — a paid plan's answer may carry `tiers`: the caller's personal
- * share and the team pool it overflows into. Then, and only then, the popover
- * widens from one figure to two: one row per tier (its status word, its used
- * share and its reset), in place of the pool's own figure, and the server's
- * notice once turns draw on the team pool. The ring and the popover's status,
- * reset line and CTA keep reading `pool` — the binding reading. With no `tiers`
- * (Free, self-hosted, an older backend) nothing here changes.
+ * cloud#5832 / objectstack#41633 — on the credit balance the indicator speaks
+ * credits. When the answer carries `credits` (the organization's credit ledger
+ * is on), the trigger shows the balance beside the gauge, and the popover shows
+ * the balance, this month's use, the purchased credits left and the date of the
+ * next monthly grant, in place of the pool's percentage. A credit is a unit of
+ * account (1 credit = US$0.001 of model cost), never a token count, so D5 holds;
+ * no model name is shown either. At 0 the popover shows the server's own
+ * sentence and the button its `upgrade` / `topUp` flags call for (worded by the
+ * server where it words it), the same as the composer's 429 notice. With no
+ * `credits` (self-hosted, an environment with no ledger, an older backend) the
+ * indicator is the pool's ratio exactly as before.
  *
  * objectui#11799 — and with AI off it asks nothing. AI is on for this viewer when
  * the access-filtered agent catalog at the same base (`GET {apiBase}/agents`)
@@ -46,7 +50,7 @@ import * as React from 'react';
 import { cn, Button, Popover, PopoverTrigger, PopoverContent } from '@object-ui/components';
 import { formatNumber, useObjectTranslation } from '@object-ui/i18n';
 import { useAgents } from '@object-ui/plugin-chatbot/core';
-import { useAiUsage, type AiMeterUsage, type AiUsageTier, type AiUsageTierNotice } from '../hooks/useAiUsage.js';
+import { aiUsageCopyFor, useAiUsage, type AiMeterUsage, type AiUsageCredits } from '../hooks/useAiUsage.js';
 import { cloudConsoleUrl } from '../console/marketplace/marketplaceApi.js';
 import { getUpgradeUrl } from '../runtime-config.js';
 
@@ -56,9 +60,9 @@ export const NEAR_FULL = 0.8;
 const ONE_HOUR_MS = 60 * 60 * 1000;
 const ONE_DAY_MS = 24 * ONE_HOUR_MS;
 
-type Tone = 'ok' | 'low' | 'full';
+export type Tone = 'ok' | 'low' | 'full';
 
-function toneFor(fraction: number): Tone {
+export function toneFor(fraction: number): Tone {
   if (fraction >= 1) return 'full';
   if (fraction >= NEAR_FULL) return 'low';
   return 'ok';
@@ -135,15 +139,39 @@ function MeterGauge({ fraction, tone, size = 16 }: { fraction: number; tone: Ton
 }
 
 /**
- * The notice in the console's language. The cloud endpoint writes four
- * (en, zh, ja, es); every Chinese script reads `zh`, every other language `en`.
+ * An amount of credits as the console's locale spells a number. Whole credits
+ * from 10 up; below that one decimal, so a balance of 0.4 is never drawn as an
+ * empty "0" while it can still be spent.
  */
-function noticeForLanguage(notice: AiUsageTierNotice, language: string | undefined): string {
-  const lang = (language ?? '').toLowerCase();
-  if (lang.startsWith('zh')) return notice.zh;
-  if (lang.startsWith('ja')) return notice.ja;
-  if (lang.startsWith('es')) return notice.es;
-  return notice.en;
+export function formatCredits(value: number, language: string | undefined, compact = false): string {
+  const small = value > 0 && value < 10;
+  return formatNumber(value, {
+    locale: language,
+    maximumFractionDigits: small || compact ? 1 : 0,
+    ...(compact ? { notation: 'compact' as const } : {}),
+  });
+}
+
+/**
+ * The next grant's date, as the server names it: the UTC calendar day (the
+ * composer's 429 sentence names the same UTC date), so a viewer west of UTC
+ * never reads the day before.
+ */
+export function formatGrantDate(iso: string, language: string | undefined): string | null {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Intl.DateTimeFormat(language || 'en', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  }).format(d);
+}
+
+/** The tone of a credit balance: spent at 0, else the pool's fraction decides. */
+export function creditTone(credits: AiUsageCredits, fraction: number): Tone {
+  if (credits.balance <= 0) return 'full';
+  return toneFor(Math.min(fraction, 0.999));
 }
 
 export interface AiUsageIndicatorProps {
@@ -185,7 +213,8 @@ export function AiUsageIndicator({ apiBase, enabled = true, className }: AiUsage
   const { pool } = usage;
   if (pool.unmetered || pool.fraction === null) return null;
   const fraction = pool.fraction;
-  const tone = toneFor(fraction);
+  const credits = usage.credits;
+  const tone = credits ? creditTone(credits, fraction) : toneFor(fraction);
   const usedPercent = formatNumber(fraction, { locale: language, style: 'percent', maximumFractionDigits: 0 });
 
   const statusLabel = (level: Tone): string => {
@@ -233,27 +262,30 @@ export function AiUsageIndicator({ apiBase, enabled = true, className }: AiUsage
   // (objectui#7253).
   const ctaUrl = getUpgradeUrl() ?? cloudConsoleUrl();
   const showCta = tone !== 'ok' && (pool.upgrade || pool.topUp) && !!ctaUrl;
-  const reset = resetLabel(pool);
+  const reset = credits ? null : resetLabel(pool);
+  // The button's words: the server's own once it words them (a spent balance's
+  // `notice.actionLabels`), else ours; either way the verb follows the flags —
+  // `upgrade` only where the server says upgrade, never on a top-up plan.
+  const ctaLabel = credits?.notice?.actionLabels
+    ? aiUsageCopyFor(credits.notice.actionLabels, language)
+    : pool.upgrade
+      ? t('console.ai.usage.ctaUpgrade', { defaultValue: 'Upgrade to keep going' })
+      : t('console.ai.usage.ctaTopUp', { defaultValue: 'Top up credits' });
+  const notice = credits?.notice ? aiUsageCopyFor(credits.notice.messages, language) : null;
+  const balanceText = credits ? formatCredits(credits.balance, language) : null;
+  const grantDate = credits ? formatGrantDate(credits.nextGrantAt, language) : null;
 
-  // cloud#5159 — the paid plan's two tiers. A tier carries no window kind, so
-  // its reset counts down from its own `resetsAt` (days, then hours inside the
-  // final day); null ⇒ no line, never guessed client-side.
-  const tiers = usage.tiers;
-  const tierRows: Array<{ id: 'personal' | 'team-pool'; label: string; tier: AiUsageTier }> = [];
-  if (tiers) {
-    if (tiers.personal)
-      tierRows.push({
-        id: 'personal',
-        label: t('console.ai.usage.tierPersonal', { defaultValue: 'Personal allowance' }),
-        tier: tiers.personal,
-      });
-    tierRows.push({
-      id: 'team-pool',
-      label: t('console.ai.usage.tierTeamPool', { defaultValue: 'Team pool' }),
-      tier: tiers.teamPool,
-    });
-  }
-  const notice = tiers?.notice ? noticeForLanguage(tiers.notice, language) : null;
+  const cta = showCta ? (
+    <Button
+      variant="link"
+      size="sm"
+      className="mt-1 h-auto p-0 text-xs"
+      data-testid="ai-usage-cta"
+      onClick={() => window.open(ctaUrl, '_blank', 'noopener,noreferrer')}
+    >
+      {ctaLabel}
+    </Button>
+  ) : null;
 
   return (
     <Popover>
@@ -263,13 +295,27 @@ export function AiUsageIndicator({ apiBase, enabled = true, className }: AiUsage
           size="sm"
           data-testid="ai-usage-indicator"
           className={cn('h-7 gap-1.5 px-1.5 text-muted-foreground hover:text-foreground', className)}
-          aria-label={t('console.ai.usage.ariaLabel', {
-            defaultValue: 'AI usage: {{status}}',
-            status: statusLabel(tone),
-          })}
+          aria-label={
+            credits
+              ? t('console.ai.usage.creditsAriaLabel', {
+                  defaultValue: 'AI credits: {{balance}} left',
+                  balance: balanceText,
+                })
+              : t('console.ai.usage.ariaLabel', {
+                  defaultValue: 'AI usage: {{status}}',
+                  status: statusLabel(tone),
+                })
+          }
         >
           <MeterGauge fraction={fraction} tone={tone} />
-          {tone !== 'ok' ? (
+          {credits ? (
+            <span
+              className={cn('text-xs font-medium tabular-nums', statusColorClass(tone))}
+              data-testid="ai-usage-balance-compact"
+            >
+              {formatCredits(credits.balance, language, true)}
+            </span>
+          ) : tone !== 'ok' ? (
             <span className={cn('hidden text-xs font-medium sm:inline', statusColorClass(tone))}>
               {statusLabel(tone)}
             </span>
@@ -278,69 +324,67 @@ export function AiUsageIndicator({ apiBase, enabled = true, className }: AiUsage
       </PopoverTrigger>
       <PopoverContent align="end" className="w-64 p-3" data-testid="ai-usage-popover">
         <div className="mb-2 text-xs font-medium text-foreground/80">
-          {t('console.ai.usage.title', { defaultValue: 'AI usage' })}
+          {credits
+            ? t('console.ai.usage.creditsTitle', { defaultValue: 'AI credits' })
+            : t('console.ai.usage.title', { defaultValue: 'AI usage' })}
         </div>
         <div className="flex items-start gap-2.5">
           <MeterGauge fraction={fraction} tone={tone} size={22} />
           <div className="min-w-0 flex-1">
             <div className={cn('text-sm font-medium', statusColorClass(tone))}>{statusLabel(tone)}</div>
-            {tiers ? null : (
+            {credits ? (
+              <div className="text-xs tabular-nums text-foreground" data-testid="ai-usage-balance">
+                {t('console.ai.usage.creditsLeft', { balance: balanceText, defaultValue: '{{balance}} credits left' })}
+              </div>
+            ) : (
               <div className="text-xs tabular-nums text-foreground" data-testid="ai-usage-pool-used">
                 {t('console.ai.usage.poolUsed', { percent: usedPercent, defaultValue: '{{percent}} used' })}
               </div>
             )}
             {reset ? <div className="text-xs text-muted-foreground">{reset}</div> : null}
-            {showCta ? (
-              <Button
-                variant="link"
-                size="sm"
-                className="mt-1 h-auto p-0 text-xs"
-                data-testid="ai-usage-cta"
-                onClick={() => window.open(ctaUrl, '_blank', 'noopener,noreferrer')}
-              >
-                {pool.upgrade
-                  ? t('console.ai.usage.ctaUpgrade', { defaultValue: 'Upgrade to keep going' })
-                  : t('console.ai.usage.ctaTopUp', { defaultValue: 'Add credits to continue' })}
-              </Button>
-            ) : null}
+            {credits ? null : cta}
           </div>
         </div>
-        {tierRows.length > 0 ? (
-          <div className="mt-3 space-y-2 border-t pt-2" data-testid="ai-usage-tiers">
-            {tierRows.map(({ id, label, tier }) => {
-              const tierTone = toneFor(tier.fraction);
-              const tierReset = tier.resetsAt && now !== null ? weeklyResetLabel(tier.resetsAt, now) : null;
-              return (
-                <div key={id} className="min-w-0" data-testid={`ai-usage-tier-${id}`}>
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="truncate text-xs font-medium text-foreground/80">{label}</span>
-                    <span className={cn('shrink-0 text-xs', statusColorClass(tierTone))}>{statusLabel(tierTone)}</span>
-                  </div>
-                  <div className="text-xs tabular-nums text-foreground" data-testid={`ai-usage-tier-${id}-used`}>
-                    {t('console.ai.usage.poolUsed', {
-                      percent: formatNumber(tier.fraction, {
-                        locale: language,
-                        style: 'percent',
-                        maximumFractionDigits: 0,
-                      }),
-                      defaultValue: '{{percent}} used',
-                    })}
-                  </div>
-                  {tierReset ? <div className="text-xs text-muted-foreground">{tierReset}</div> : null}
-                </div>
-              );
-            })}
-          </div>
+        {credits ? (
+          <dl className="mt-3 space-y-1 border-t pt-2 text-xs" data-testid="ai-usage-credits">
+            <div className="flex items-baseline justify-between gap-2">
+              <dt className="text-muted-foreground">
+                {t('console.ai.usage.creditsUsedThisMonth', { defaultValue: 'Used this month' })}
+              </dt>
+              <dd className="tabular-nums text-foreground" data-testid="ai-usage-used-this-month">
+                {formatCredits(credits.usedThisMonth, language)}
+              </dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-2">
+              <dt className="text-muted-foreground">
+                {t('console.ai.usage.creditsPurchased', { defaultValue: 'Purchased credits left' })}
+              </dt>
+              <dd className="tabular-nums text-foreground" data-testid="ai-usage-purchased">
+                {formatCredits(credits.purchasedRemaining, language)}
+              </dd>
+            </div>
+            {grantDate ? (
+              <div className="flex items-baseline justify-between gap-2">
+                <dt className="text-muted-foreground">
+                  {t('console.ai.usage.creditsNextGrant', { defaultValue: 'Next monthly grant' })}
+                </dt>
+                <dd className="text-foreground" data-testid="ai-usage-next-grant">
+                  {grantDate}
+                </dd>
+              </div>
+            ) : null}
+          </dl>
         ) : null}
         {notice ? (
           <div
             className="mt-2 rounded-md bg-muted px-2 py-1.5 text-xs text-foreground"
             role="status"
-            data-testid="ai-usage-tier-notice"
+            data-testid="ai-usage-credit-notice"
           >
             {notice}
           </div>
         ) : null}
+        {credits ? cta : null}
       </PopoverContent>
     </Popover>
   );

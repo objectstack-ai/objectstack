@@ -13,7 +13,7 @@
 import * as React from 'react';
 import { useObjectTranslation, useSafeTranslate } from '@object-ui/i18n';
 import { AlertCircle, RefreshCw, XCircle, TriangleAlert } from 'lucide-react';
-import { isRateLimitError, parseAiQuotaError, summarizeChatError } from '../tool-display';
+import { aiQuotaCopyFor, isRateLimitError, parseAiQuotaError, summarizeChatError } from '../tool-display';
 
 /**
  * Inline notice for a message that couldn't be SENT (rejected before reaching
@@ -108,11 +108,17 @@ export function formatSizeLimit(bytes: number, locale: string): string {
  * the in-app locale, not `navigator.language`, which ignored the locale
  * switcher entirely (objectui#2871).
  *
+ * A spent AI credit balance's refusal (cloud#5834) carries its sentence and its
+ * button's label in four languages (`messages`, `actionLabels`); those are read
+ * in the console's language first, so ja and es read their own words too, and
+ * the pair above stays for a refusal that carries neither.
+ *
  * The title and the action follow the refusal's own next-step flags, never a
- * default: `topUp` offers a credit pack, `upgrade` offers the plan upgrade, and
+ * default: `topUp` offers a credit top-up, `upgrade` offers the plan upgrade, and
  * a refusal with neither (a developer organization) gets a neutral title and
  * NO action — waiting is the only exit, and the server's sentence already says
- * when it frees up.
+ * when it frees up. The server's label words the button only where a flag calls
+ * for one, so it can never put a button on a refusal with no next step.
  */
 function useAiQuotaCopy(
   error: unknown,
@@ -122,20 +128,84 @@ function useAiQuotaCopy(
   const quota = React.useMemo(() => parseAiQuotaError(error), [error]);
   if (!quota) return null;
   const isZh = language.toLowerCase().startsWith('zh');
+  const serverText = quota.messages
+    ? aiQuotaCopyFor(quota.messages, language)
+    : isZh
+      ? quota.message
+      : quota.messageEn ?? quota.message;
+  const ownCta = quota.topUp
+    ? tt('chatbotQuota.buyCredits', 'Top up credits')
+    : quota.upgrade
+      ? tt('chatbotQuota.upgradePlan', 'Upgrade plan')
+      : null;
   return {
-    text:
-      (isZh ? quota.message : quota.messageEn ?? quota.message) ||
-      tt('chatbotQuota.fallbackMessage', 'You have reached your AI quota.'),
+    text: serverText || tt('chatbotQuota.fallbackMessage', 'Your AI credits are used up.'),
     title:
       quota.upgrade && !quota.topUp
         ? tt('chatbotQuota.title', 'Upgrade needed')
-        : tt('chatbotQuota.limitTitle', 'AI limit reached'),
-    cta: quota.topUp
-      ? tt('chatbotQuota.buyCredits', 'Buy a credit pack')
-      : quota.upgrade
-        ? tt('chatbotQuota.upgradePlan', 'Upgrade plan')
-        : null,
+        : tt('chatbotQuota.limitTitle', 'AI credits used up'),
+    cta: ownCta && quota.actionLabels ? aiQuotaCopyFor(quota.actionLabels, language) : ownCta,
   };
+}
+
+/**
+ * objectstack#41633 — the notice under an answer whose turn the server ended
+ * because the AI credit balance ran out (turn end reason `credit_exhausted`,
+ * cloud#5048): the answer is the wrap-up the server wrote with what was left,
+ * and the next message will be refused until credits are added. A fixed
+ * sentence (the turn end carries none), and the one button the host's reading
+ * of the balance calls for: `topUp` on a paid plan, `upgrade` on Free, none
+ * when the host knows neither (a Developer Edition, a runtime with no control
+ * plane, a balance not read yet) — never a guessed verb.
+ */
+export function CreditExhaustedTurnNotice({
+  action,
+  actionLabel,
+  onUpgrade,
+}: {
+  action?: 'upgrade' | 'topUp' | null;
+  /** The server's own words for the button, when it words it. */
+  actionLabel?: string;
+  onUpgrade?: () => void;
+}) {
+  const tt = useSafeTranslate();
+  const cta =
+    action && onUpgrade
+      ? (actionLabel ??
+        (action === 'topUp'
+          ? tt('chatbotQuota.buyCredits', 'Top up credits')
+          : tt('chatbotQuota.upgradePlan', 'Upgrade plan')))
+      : null;
+  return (
+    <div className="border-t bg-background px-3 py-2 text-sm" role="status" data-testid="chat-credit-exhausted-turn">
+      <div className="rounded-md border border-amber-300/40 bg-amber-50/60 px-3 py-2 text-foreground dark:bg-amber-950/20">
+        <div className="flex items-start gap-2">
+          <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+          <div className="min-w-0 flex-1">
+            <div className="font-medium leading-snug text-foreground">
+              {tt('chatbotQuota.limitTitle', 'AI credits used up')}
+            </div>
+            <div className="mt-0.5 break-words leading-snug text-muted-foreground">
+              {tt(
+                'chatbotQuota.turnCreditExhausted',
+                'The AI credits ran out during this answer, so it was cut short.',
+              )}
+            </div>
+          </div>
+          {cta ? (
+            <button
+              type="button"
+              onClick={onUpgrade}
+              data-testid="chat-credit-exhausted-cta"
+              className="inline-flex h-7 shrink-0 items-center rounded-md border border-amber-400/50 bg-background px-2 text-xs font-medium text-amber-700 hover:bg-amber-100/60 dark:text-amber-300"
+            >
+              {cta}
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function ErrorBanner({

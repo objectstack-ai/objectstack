@@ -10,22 +10,25 @@
  * endpoint speaks a D5-SAFE shape — FRACTIONS of the pool's cap, never a raw
  * token count — so nothing here (or downstream) can leak a token number.
  *
- * Wire shape: `{ pool, breakdown, tiers }`. `pool` is the one reading that gates;
- * `breakdown` is an observation-only split of that same pool into app-building
- * vs data Q&A (cloud ADR-0015). The reader is strict: it reads this shape and no
- * other — the retired per-meter `{ meters: { build, dataChat } }` answer parses
- * to `null` — so the next wire change is a failed parse, not a silent second
- * dialect. `breakdown` is optional upstream (cloud#2133 lets the endpoint keep
- * it, it does not require it), so its ABSENCE is a normal reading and never a
- * parse failure.
+ * Wire shape: `{ pool, breakdown?, credits? }`. `pool` is the one reading that
+ * gates; `breakdown` is an observation-only split of that same pool into
+ * app-building vs data Q&A (cloud ADR-0015). The reader is strict: it reads this
+ * shape and no other — the retired per-meter `{ meters: { build, dataChat } }`
+ * answer parses to `null` — so the next wire change is a failed parse, not a
+ * silent second dialect. `breakdown` is optional upstream (cloud#2133 lets the
+ * endpoint keep it, it does not require it), so its ABSENCE is a normal reading
+ * and never a parse failure.
  *
- * `tiers` (cloud#5159) is optional the same way: a paid plan with a known caller
- * also reports the two tiers of its allowance — the caller's personal share and
- * the team pool it overflows into — plus the notice to show once turns draw on
- * the pool. Free, self-hosted and older backends omit it. A `tiers` that is not
- * the declared shape is dropped on its own and the `{ pool, breakdown }` reading
- * stands: the ring is drawn from `pool` alone, so a bad tier answer costs the
- * two-tier detail, never the ring.
+ * `credits` (cloud#5832) is optional the same way: once the organization's AI
+ * credit ledger is on, the answer carries the balance in credits (1 credit =
+ * US$0.001 of model cost — a unit of account, never a token count, so D5
+ * holds): what is left, its included and purchased parts, this month's use and
+ * the next grant, plus the server's own sentence and button once the balance is
+ * spent. A self-hosted runtime, an environment with no ledger and an older
+ * backend omit it, and the indicator then draws the pool's ratio as before. A
+ * `credits` that is not the declared shape is dropped on its own and the
+ * `{ pool, breakdown }` reading stands. The two allowance tiers an older paid
+ * plan reported (cloud#5159) are gone on every plan and are no longer read.
  *
  * Refetch triggers, cheap and event-driven (no busy polling):
  *   - on mount / apiBase change,
@@ -50,9 +53,10 @@ function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Respon
 /**
  * The binding window. `weekly` is the cloud quota policy's one rolling window
  * (the 7-day budget, cloud PR #1852) and the only kind the control plane emits
- * since cloud#5815 retired the 5-hour pace window.
- * `daily` / `monthly` are what control planes before cloud#2574 still emit, so
- * they stay until every deployed control plane has stopped emitting them.
+ * since cloud#5815 retired the 5-hour pace window, until the credit ledger is
+ * on: then the reading is the balance and the kind is `monthly`, its reset the
+ * next grant (cloud#5832). `daily` is what control planes before cloud#2574
+ * still emit, so it stays until every deployed control plane has stopped.
  */
 export type AiUsageResetKind = 'daily' | 'weekly' | 'monthly';
 export type AiUsagePlanType = 'free' | 'paid';
@@ -71,13 +75,13 @@ export interface AiMeterUsage {
   /**
    * Best-effort reset instant (ISO); null when unknown. Weekly (the rolling
    * 7-day window, cloud PR #1852): null while nothing is counted in that
-   * window yet — never guessed client-side (objectui#7371). Monthly: null, the
-   * billing-cycle anchor is not known at this layer.
+   * window yet — never guessed client-side (objectui#7371). Monthly, on the
+   * credit balance: the next grant, the same instant as `credits.nextGrantAt`.
    */
   resetsAt: string | null;
   /** Free-tier upgrade CTA applies. */
   upgrade: boolean;
-  /** Paid credit-pack top-up CTA applies (monthly window only). */
+  /** Paid credit-pack top-up CTA applies. On the credit balance both CTAs apply only once it is spent. */
   topUp: boolean;
 }
 
@@ -92,16 +96,8 @@ export interface AiUsageBreakdown {
   dataChat: number | null;
 }
 
-/** One tier of a paid plan's allowance: a fraction of THAT tier's cap. Never tokens. */
-export interface AiUsageTier {
-  /** 0..1 of this tier's cap. */
-  fraction: number;
-  /** Best-effort reset instant (ISO); null when unknown — never guessed client-side. */
-  resetsAt: string | null;
-}
-
-/** The server's notice, in the four languages the cloud endpoint writes. */
-export interface AiUsageTierNotice {
+/** One sentence or label in each of the four languages the cloud endpoint writes. */
+export interface AiUsageCopy {
   en: string;
   zh: string;
   ja: string;
@@ -109,19 +105,39 @@ export interface AiUsageTierNotice {
 }
 
 /**
- * The two tiers of a paid plan's allowance (cloud#5159): the caller's personal
- * share, and the team pool it overflows into once that share is used up.
- * Observation only — `pool` stays the reading that blocks.
+ * Server copy in the console's language: every Chinese script reads `zh`,
+ * Japanese `ja`, Spanish `es`, every other language `en`.
  */
-export interface AiUsageTiers {
-  /** The caller's personal share; null for a pool-only caller (an AI service account). */
-  personal: AiUsageTier | null;
-  /** The team pool, credit packs included. */
-  teamPool: AiUsageTier;
-  /** The personal share is used up and turns draw on the team pool. */
-  usingTeamPool: boolean;
-  /** Non-null exactly when `usingTeamPool`: the notice to show the caller. */
-  notice: AiUsageTierNotice | null;
+export function aiUsageCopyFor(copy: AiUsageCopy, language: string | undefined): string {
+  const lang = (language ?? '').toLowerCase();
+  if (lang.startsWith('zh')) return copy.zh;
+  if (lang.startsWith('ja')) return copy.ja;
+  if (lang.startsWith('es')) return copy.es;
+  return copy.en;
+}
+
+/**
+ * The organization's AI credit balance (cloud#5832), in credits. Never a token
+ * count (D5). Every amount is a non-negative number of credits, to at most three
+ * decimals.
+ */
+export interface AiUsageCredits {
+  /** What may still be spent: included plus purchased. */
+  balance: number;
+  /** This month's included credits left. */
+  includedRemaining: number;
+  /** Purchased (top-up) credits left. */
+  purchasedRemaining: number;
+  /** The organization's use since this month's grant. */
+  usedThisMonth: number;
+  /** When the next monthly grant is due (ISO). */
+  nextGrantAt: string;
+  /**
+   * Present only once the balance is spent: the sentence the 429 of a spent
+   * balance carries, and its button's label where the plan has a next step
+   * (absent on the Developer Edition).
+   */
+  notice?: { messages: AiUsageCopy; actionLabels?: AiUsageCopy };
 }
 
 export interface AiUsageResponse {
@@ -129,8 +145,8 @@ export interface AiUsageResponse {
   pool: AiMeterUsage;
   /** Read-only split of the same pool. Absent when the runtime does not report it. */
   breakdown?: AiUsageBreakdown;
-  /** The paid plan's two allowance tiers. Absent on Free, self-hosted and older backends. */
-  tiers?: AiUsageTiers;
+  /** The credit balance. Absent where no credit ledger is on (self-hosted, older backends). */
+  credits?: AiUsageCredits;
 }
 
 export interface UseAiUsageOptions {
@@ -177,17 +193,8 @@ function isBreakdown(v: unknown): v is AiUsageBreakdown {
   return isFractionOrNull(b.build) && isFractionOrNull(b.dataChat);
 }
 
-/** A tier, copied to exactly its declared fields; null when `v` is not one. */
-function readTier(v: unknown): AiUsageTier | null {
-  if (!v || typeof v !== 'object') return null;
-  const t = v as Record<string, unknown>;
-  if (typeof t.fraction !== 'number' || !Number.isFinite(t.fraction)) return null;
-  if (t.resetsAt !== null && typeof t.resetsAt !== 'string') return null;
-  return { fraction: t.fraction, resetsAt: t.resetsAt };
-}
-
-/** The notice, copied to exactly its four languages; null when `v` is not one. */
-function readNotice(v: unknown): AiUsageTierNotice | null {
+/** The copy, taken to exactly its four languages; null when `v` is not one. */
+function readCopy(v: unknown): AiUsageCopy | null {
   if (!v || typeof v !== 'object') return null;
   const n = v as Record<string, unknown>;
   if (typeof n.en !== 'string' || typeof n.zh !== 'string' || typeof n.ja !== 'string' || typeof n.es !== 'string')
@@ -195,30 +202,52 @@ function readNotice(v: unknown): AiUsageTierNotice | null {
   return { en: n.en, zh: n.zh, ja: n.ja, es: n.es };
 }
 
-/**
- * `tiers` in exactly its declared shape, or `undefined` when it is anything else
- * (see the file header: a bad `tiers` drops on its own).
- */
-function readTiers(v: unknown): AiUsageTiers | undefined {
-  if (!v || typeof v !== 'object') return undefined;
-  const t = v as Record<string, unknown>;
-  const teamPool = readTier(t.teamPool);
-  if (!teamPool || typeof t.usingTeamPool !== 'boolean') return undefined;
-  const personal = t.personal === null ? null : readTier(t.personal);
-  if (personal === null && t.personal !== null) return undefined;
-  const notice = t.notice === null ? null : readNotice(t.notice);
-  if (notice === null && t.notice !== null) return undefined;
-  return { personal, teamPool, usingTeamPool: t.usingTeamPool, notice };
+function isCreditAmount(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0;
 }
 
 /**
- * Read the wire payload as `{ pool, breakdown?, tiers? }` — and only as that.
+ * `credits` in exactly its declared shape, or `undefined` when it is anything
+ * else (see the file header: a bad `credits` drops on its own). A notice that is
+ * not the declared shape drops the whole block: a spent balance with no
+ * readable sentence would otherwise read as a balance with nothing to say.
+ */
+function readCredits(v: unknown): AiUsageCredits | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const c = v as Record<string, unknown>;
+  const { balance, includedRemaining, purchasedRemaining, usedThisMonth, nextGrantAt } = c;
+  if (
+    !isCreditAmount(balance) ||
+    !isCreditAmount(includedRemaining) ||
+    !isCreditAmount(purchasedRemaining) ||
+    !isCreditAmount(usedThisMonth) ||
+    typeof nextGrantAt !== 'string' ||
+    !Number.isFinite(Date.parse(nextGrantAt))
+  )
+    return undefined;
+  const out: AiUsageCredits = { balance, includedRemaining, purchasedRemaining, usedThisMonth, nextGrantAt };
+  if (c.notice !== undefined) {
+    const n = c.notice as Record<string, unknown> | null;
+    const messages = n && typeof n === 'object' ? readCopy(n.messages) : null;
+    if (!messages) return undefined;
+    if (n!.actionLabels === undefined) out.notice = { messages };
+    else {
+      const actionLabels = readCopy(n!.actionLabels);
+      if (!actionLabels) return undefined;
+      out.notice = { messages, actionLabels };
+    }
+  }
+  return out;
+}
+
+/**
+ * Read the wire payload as `{ pool, breakdown?, credits? }` — and only as that.
  * `null` means the answer is not this shape (see the file header for why no
  * second shape is read).
  */
 function parseUsage(payload: unknown): AiUsageResponse | null {
   if (!payload || typeof payload !== 'object') return null;
-  const { pool, breakdown, tiers } = payload as { pool?: unknown; breakdown?: unknown; tiers?: unknown };
+  const { pool, breakdown, credits } = payload as { pool?: unknown; breakdown?: unknown; credits?: unknown };
   if (!isPool(pool)) return null;
   const out: AiUsageResponse = { pool };
   // Absent `breakdown` is a normal reading (optional upstream, cloud#2133), never
@@ -227,11 +256,11 @@ function parseUsage(payload: unknown): AiUsageResponse | null {
     if (!isBreakdown(breakdown)) return null;
     out.breakdown = { build: breakdown.build, dataChat: breakdown.dataChat };
   }
-  // Absent `tiers` is the Free / self-hosted / older-backend reading. A
+  // Absent `credits` is the self-hosted / no-ledger / older-backend reading. A
   // malformed one drops alone; the pool and its split still stand.
-  if (tiers !== undefined) {
-    const read = readTiers(tiers);
-    if (read) out.tiers = read;
+  if (credits !== undefined) {
+    const read = readCredits(credits);
+    if (read) out.credits = read;
   }
   return out;
 }
