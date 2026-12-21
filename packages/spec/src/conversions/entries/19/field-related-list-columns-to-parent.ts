@@ -32,13 +32,14 @@ import { findPlacingGroup, groupAt, groupPath, namesList, withGroupAt } from './
  *    order, as the stack can know it: the lists a lookup this stack's
  *    extension adds to another package's child brings (that child registers
  *    first), in extension order, then the children of `objects[]`, each
- *    child's relationship fields in field order, those this stack's own
- *    extensions of the child add after its own (as `defineStack` merges
- *    them). A child the stack does not
- *    carry is not known here; its list stays at `'*'`, after the lists named
- *    ahead, even where its package registers first, and the children the
- *    stack's extensions reach are taken in extension order, which need not be
- *    the order their packages register in. Other packages' tabs CAN move,
+ *    child's relationship fields in its merged field order (as `defineStack`
+ *    and the registry merge them): its own fields where it declares them, a
+ *    field its own extension redeclares included, then those its extensions
+ *    add. A child the stack does not carry is not known here; its list stays
+ *    at `'*'`, after the lists named ahead, even where its package registers
+ *    first, and the children the stack's extensions reach are taken in
+ *    extension order, which need not be the order their packages register
+ *    in. Other packages' tabs CAN move,
  *    and the notice names each: a list placement another package writes on
  *    the parent with no anchor stands right before `'*'`, so after the lists
  *    named here; and a parent this pass turns from undeclared to declared
@@ -129,9 +130,10 @@ function derivesList(owner: Dict, name: string, def: Dict): boolean {
 
 /**
  * The object `objects[]` defines as `name`, with the fields this stack's own
- * extensions of it add folded in after its own (as `defineStack` merges a
- * stack's extension of its own object), or `undefined` for an object the
- * stack does not define.
+ * extensions of it add folded in after its own and a field one redeclares
+ * replaced where the object declares it (as `defineStack` merges a stack's
+ * extension of its own object), or `undefined` for an object the stack does
+ * not define.
  */
 function mergedObject(stack: Dict, name: string): Dict | undefined {
   const objects = Array.isArray(stack.objects) ? stack.objects : [];
@@ -221,17 +223,18 @@ function equalsDerivedColumns(childDef: unknown, columns: unknown): boolean {
 }
 
 /**
- * Every FK list of `parent` this stack carries, in registration order as the
- * stack knows it: the lists a lookup this stack's extension adds to another
- * package's child brings, in extension order, then each object of
- * `objects[]`'s lists in merged field order (its own fields, then those this
- * stack's own extensions of it add, as `defineStack` merges them).
- */
-/**
  * The extension index of this stack that last redeclares `field` of its own
  * object `name` after position `after` (-1: the object's own declaration),
  * else `undefined`. The registry replaces the whole field by the later
  * writer, so an earlier definition of it, its key included, is never served.
+ *
+ * "Last" is array order, with no reading of `priority` (L2 N13): `defineStack`
+ * refuses a second `objectExtensions` entry with the same `extend` in one
+ * stack (`collectDuplicateEntryErrors`, "Object extension of '...' is declared
+ * twice"), and the registry keeps one extension of a target per package, the
+ * last entry, so a stack's own extensions of one own object never meet in the
+ * priority fold. Only a stack `defineStack` refuses carries two, and of those
+ * the last entry is the one the runtime keeps.
  */
 function redeclaredBy(stack: Dict, name: string, after: number, field: string): number | undefined {
   const extensions = Array.isArray(stack.objectExtensions) ? stack.objectExtensions : [];
@@ -242,45 +245,46 @@ function redeclaredBy(stack: Dict, name: string, after: number, field: string): 
   return last;
 }
 
-/** `fields` without those a later extension of this stack's own object `name` redeclares. */
-function unlessRedeclared(stack: Dict, name: string, after: number, fields: Dict): Dict {
-  const out: Dict = {};
-  for (const [field, def] of Object.entries(fields)) if (redeclaredBy(stack, name, after, field) === undefined) out[field] = def;
-  return out;
-}
-
+/**
+ * Every FK list of `parent` this stack carries, in registration order as the
+ * stack knows it: the lists a lookup this stack's extension adds to another
+ * package's child brings, in extension order, then each object of
+ * `objects[]`'s lists in its merged field order (`mergedObject`, as
+ * `defineStack` and the registry fold merge a stack's extension of its own
+ * object): the object's own fields where it declares them, then those its
+ * extensions add. Each field is taken at that merged position and attributed
+ * to its last writer: a field an extension redeclares keeps the place the
+ * object gave it, and is that extension's site, never the object's own as
+ * well (L2 N11, S6).
+ */
 function listsOf(stack: Dict, parent: string): ListSite[] {
   const out: ListSite[] = [];
   const objects = Array.isArray(stack.objects) ? stack.objects : [];
   const extensions = Array.isArray(stack.objectExtensions) ? stack.objectExtensions : [];
   const defined = new Set(objects.flatMap((o) => (isDict(o) && typeof o.name === 'string' ? [o.name] : [])));
-  const push = (collection: ListSite['collection'], ownerIndex: number, child: string, holder: Dict, fields: Dict) => {
-    for (const [field, def] of Object.entries(fields)) {
-      if (!isDict(def) || def.reference !== parent || !derivesList(holder, field, def)) continue;
-      out.push({
-        collection, ownerIndex, child, field,
-        list: listNameOf(stack, collection, child, field, parent),
-        ...(KEY in def ? { columns: def[KEY] } : {}),
-      });
-    }
+  const push = (collection: ListSite['collection'], ownerIndex: number, child: string, holder: Dict, field: string, def: unknown) => {
+    if (!isDict(def) || def.reference !== parent || !derivesList(holder, field, def)) return;
+    out.push({
+      collection, ownerIndex, child, field,
+      list: listNameOf(stack, collection, child, field, parent),
+      ...(KEY in def ? { columns: def[KEY] } : {}),
+    });
   };
   extensions.forEach((ext, ownerIndex) => {
     if (!isDict(ext) || !isDict(ext.fields) || typeof ext.extend !== 'string' || ext.extend.length === 0) return;
-    if (!defined.has(ext.extend)) push('objectExtensions', ownerIndex, ext.extend, ext, ext.fields);
+    if (defined.has(ext.extend)) return;
+    for (const [field, def] of Object.entries(ext.fields)) push('objectExtensions', ownerIndex, ext.extend, ext, field, def);
   });
   objects.forEach((owner, ownerIndex) => {
     if (!isDict(owner) || typeof owner.name !== 'string' || owner.name.length === 0) return;
     const name = owner.name;
-    // Merged by name, the last writer's definition winning (as `defineStack` and the registry fold them):
-    // a field an extension redeclares is that extension's site, never the object's own as well (L2 N11).
-    push('objects', ownerIndex, name, owner, unlessRedeclared(stack, name, -1, isDict(owner.fields) ? owner.fields : {}));
-    // The fields the stack's own extensions add to its own object follow the object's own,
-    // judged on the object (its `enable`).
-    extensions.forEach((ext, extIndex) => {
-      if (isDict(ext) && ext.extend === name && isDict(ext.fields)) {
-        push('objectExtensions', extIndex, name, owner, unlessRedeclared(stack, name, extIndex, ext.fields));
-      }
-    });
+    const merged = mergedObject(stack, name);
+    // Judged on the object (its `enable`), whoever wrote the field.
+    for (const field of Object.keys(isDict(merged?.fields) ? merged.fields : {})) {
+      const writer = redeclaredBy(stack, name, -1, field);
+      if (writer === undefined) push('objects', ownerIndex, name, owner, field, (owner.fields as Dict)[field]);
+      else push('objectExtensions', writer, name, owner, field, ((extensions[writer] as Dict).fields as Dict)[field]);
+    }
   });
   return out;
 }

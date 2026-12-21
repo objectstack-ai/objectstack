@@ -406,6 +406,32 @@ describe('field-related-list-columns-to-parent — a parent another package defi
     expect(parsed.error!.issues.some((i) => i.path.join('.').startsWith('fields.acct'))).toBe(true);
   });
 
+  it("a lookup the own extension redeclares keeps the place the object declared it: two lists of one child keep their order, ahead of '*' and in a split entry (L2 S6)", () => {
+    const deal = (acct: Record<string, unknown>, acct2: Record<string, unknown>) => ({
+      name: 'deal',
+      fields: { name: { type: 'text' }, acct: { type: 'lookup', reference: 'acct', ...acct }, acct2: { type: 'lookup', reference: 'acct', ...acct2 } },
+    });
+    const redeclare = (extra: Record<string, unknown> = {}) => ({
+      extend: 'deal',
+      fields: { acct: { type: 'lookup', reference: 'acct', label: 'Account', ...extra } },
+    });
+
+    // The redeclared (earlier) list carries columns: nothing is drawn before it.
+    const first = run({ objects: [account(), deal({}, {})], objectExtensions: [redeclare({ relatedListColumns: ['status'] })] });
+    expect(first.out.objects![0]!.relatedLists).toEqual([{ list: 'deal.acct', columns: ['status'] }, '*']);
+
+    // The later list carries columns: the redeclared one is drawn before it, and is named ahead of it.
+    const second = run({ objects: [account(), deal({}, { relatedListColumns: ['name'] })], objectExtensions: [redeclare()] });
+    expect(second.out.objects![0]!.relatedLists).toEqual(['deal.acct', { list: 'deal.acct2', columns: ['name'] }, '*']);
+
+    // A bare entry naming both is split in the merged field order.
+    const split = run({
+      objects: [account({ relatedLists: ['deal', '*'] }), deal({}, {})],
+      objectExtensions: [redeclare({ relatedListColumns: ['status'] })],
+    });
+    expect(split.out.objects![0]!.relatedLists).toEqual([{ list: 'deal.acct', columns: ['status'] }, 'deal.acct2', '*']);
+  });
+
   it('at rest, deletes the columns with a notice naming what to write (the one-row seam adds no extension)', () => {
     const { out, notices } = run({ objects: [childOf('memo', { relatedListColumns: ['status'] })] }, { atRest: true });
     expect(out.objectExtensions).toBeUndefined();
