@@ -244,7 +244,7 @@ export function judgeActionParamLookupFilters(
             segments.length === 1
               ? `${subject} "${recordPath}" names the attachedOnRead block "${segments[0]}" of object "${objectName}", `
                 + 'not one of its leaves.'
-              : `${subject} "${recordPath}" names "${segments[1]}", which is not a leaf of the attachedOnRead block `
+              : `${subject} "${recordPath}" names "${segments[1]}", not a leaf of the attachedOnRead block `
                 + `"${segments[0]}" of object "${objectName}" (leaves: ${[...leaves.keys()].join(', ')}).`,
             RECORD_PRESCRIPTION,
           );

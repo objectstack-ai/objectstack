@@ -334,11 +334,9 @@ describe('sys_approval_request — the served viewer block conforms to attachedO
     it('an email slot is not a user id: the list leaves it out, and the door takes the person behind it', async () => {
       await open('ids_email', 'u_sub', { approvers: [{ type: 'user', value: 'u_app' }, { type: 'user', value: 'u_two@example.com' }], behavior: 'unanimous' });
       const row: any = await svc.getRequest(ids.ids_email, asUser('u_app'));
-      const byEmail = row.pending_approvers.includes('u_two@example.com');
-      expect(row.viewer.reassign_refused_user_ids).toEqual(byEmail ? ['u_app'] : ['u_app', 'u_two']);
-      const move = svc.reassign(ids.ids_email, { to: 'u_two' } as any, asUser('u_app'));
-      if (byEmail) await expect(move).resolves.toBeDefined();
-      else await expect(move).rejects.toThrow(PENDING('u_two'));
+      expect(row.pending_approvers).toContain('u_two@example.com');
+      expect(row.viewer.reassign_refused_user_ids).toEqual(['u_app']);
+      await svc.reassign(ids.ids_email, { to: 'u_two' } as any, asUser('u_app'));
     });
   });
 
