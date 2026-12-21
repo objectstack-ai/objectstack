@@ -327,6 +327,22 @@ export interface AppShellRuntimeConfig {
    */
   hideSingleAppSwitcher?: boolean;
   /**
+   * The host declares that this console renders instants in each viewer's own
+   * time zone, the browser's, instead of the zone
+   * `GET /api/v1/auth/me/localization` answers (objectstack#42495). Meant for
+   * the cloud control plane: it has no workspace zone of its own, and its
+   * customers span zones.
+   *
+   * A workspace or environment console never serves it. There the served zone
+   * (the workspace's, else the deployment's default) is the one everybody
+   * reads, and the one the server resolves `today` in.
+   *
+   * Optional and OFF unless served: only a real `true` turns it on (see
+   * {@link isViewerTimeZoneDeclared}). Re-derived from each payload in full,
+   * like `hideSingleAppSwitcher`: a later payload without it withdraws it.
+   */
+  viewerTimeZone?: boolean;
+  /**
    * The deployment was started from a code project (objectstack#41119): the
    * top-level `codeProject` `RuntimeConfigPlugin` serves, observed from the
    * boot — `os dev`, `os start` or `os serve` with the project's
@@ -400,6 +416,8 @@ const defaults: AppShellRuntimeConfig = {
   telemetry: {},
   // The switcher is drawn until a host asks otherwise (objectui#12913).
   hideSingleAppSwitcher: false,
+  // Instants render in the served zone until a host declares otherwise.
+  viewerTimeZone: false,
 };
 
 /** Valid {@link PlatformStage} values, for validating server-pushed config. */
@@ -512,6 +530,9 @@ export async function initRuntimeConfig(baseUrl: string = ''): Promise<void> {
       // objectui#12913 — a host's request, so only a real `true` turns it on;
       // `'true'`, `1` and an absent key all keep the switcher.
       hideSingleAppSwitcher: body.hideSingleAppSwitcher === true,
+      // objectstack#42495 — a host's declaration, so only a real `true` turns
+      // it on; anything else keeps the served zone.
+      viewerTimeZone: body.viewerTimeZone === true,
       // objectstack#41119 — only a real `true` says the deployment was
       // started from a code project; anything else says nothing.
       codeProject: body.codeProject === true,
@@ -864,6 +885,17 @@ export function isCodeProjectRuntime(): boolean {
  */
 export function isSingleAppSwitcherHidden(): boolean {
   return current.hideSingleAppSwitcher === true;
+}
+
+/**
+ * Has the host declared that instants render in the viewer's own time zone?
+ * (objectstack#42495, {@link AppShellRuntimeConfig.viewerTimeZone})
+ *
+ * Fails CLOSED (`=== true`): a runtime that does not serve the key, every
+ * workspace and environment console included, keeps the served zone.
+ */
+export function isViewerTimeZoneDeclared(): boolean {
+  return current.viewerTimeZone === true;
 }
 
 /**

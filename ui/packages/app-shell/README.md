@@ -1862,6 +1862,33 @@ const request: Pick<AppShellRuntimeConfig, 'hideSingleAppSwitcher'> = {
 - The product mark still links home, and the platform-stage chip still follows
   the app's name.
 
+## Times in the viewer's own zone (host declaration)
+
+The console renders instants in the zone `GET /api/v1/auth/me/localization`
+answers: the workspace's, else the deployment's default. A host with no
+workspace zone whose viewers span zones, such as the cloud control plane, can
+have each viewer read times in their browser's zone, by serving one key in its
+runtime config:
+
+```ts
+// packages/app-shell/src/runtime-config.ts — `AppShellRuntimeConfig.viewerTimeZone`
+import type { AppShellRuntimeConfig } from '@object-ui/app-shell';
+
+// The fragment a host adds to its `GET /api/v1/runtime/config` payload.
+// Optional: a payload without it keeps the served zone.
+const declaration: Pick<AppShellRuntimeConfig, 'viewerTimeZone'> = {
+  viewerTimeZone: true,
+};
+```
+
+- Only a literal `true` turns it on, and it is re-read from each payload.
+- It replaces the zone alone. Currency and locale stay the served ones.
+- A client-resolved calendar token such as `{today}` follows the zone the page
+  shows, so on such a host it names the viewer's day. The server still resolves
+  its own tokens in the served zone. `{now}` is an instant and does not change.
+- ⛔ Not for a workspace or environment console, where everybody shares one
+  `today`.
+
 ## Links
 
 - 📚 [Documentation](https://objectstack.ai/docs/frontend/app-shell)

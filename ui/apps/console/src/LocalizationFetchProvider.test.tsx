@@ -31,6 +31,7 @@ import { notifyDataChanged } from '@object-ui/react';
 // the same module instance the provider's `sharedGetJson` uses.
 import { resetInflightGetsForTesting } from '../../../packages/types/src/http-inflight';
 import { clearSharedDiscoveryCache } from '../../../packages/data-objectstack/src/sharedDiscovery';
+import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../../packages/app-shell/src/runtime-config';
 import { LocalizationFetchProvider } from './LocalizationFetchProvider';
 import { __resetPreferredLocaleForTests, loadPreferredLocale, seedTenantLanguage } from './languageSeed';
 // Not on the `@object-ui/auth` barrel; the vitest alias maps that barrel to
@@ -279,6 +280,76 @@ describe('LocalizationFetchProvider', () => {
 
   // objectstack#27498 — the language switch writes `sys_user.locale` AFTER it
   // remounts this provider, so the remount's read can answer the old language.
+  // objectstack#42495: the cloud control plane declares `viewerTimeZone` in its
+  // runtime config, and each viewer reads instants in their browser's zone. The
+  // config goes through the real `initRuntimeConfig`, as at boot.
+  describe('the zone a host that declares `viewerTimeZone` shows', () => {
+    /** 08:29 on Dec 21st in Shanghai. */
+    const SIGN_UP = '2026-12-21T00:29:00.000Z';
+    const fetchMock = () => globalThis.fetch as never as ReturnType<typeof vi.fn>;
+
+    function ZoneProbe() {
+      const { currency, timezone } = useLocalization();
+      return (
+        <span data-testid="zone">
+          {`${currency ?? '∅'}|${timezone ?? '∅'}|${formatDateTime(SIGN_UP, { locale: 'en-US' })}`}
+        </span>
+      );
+    }
+
+    async function boot(runtimeConfig: Record<string, unknown>, browserZone: string | undefined) {
+      const real = Intl.DateTimeFormat.prototype.resolvedOptions;
+      vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (this: Intl.DateTimeFormat) {
+        return { ...real.call(this), timeZone: browserZone as string };
+      });
+      fetchMock().mockResolvedValueOnce(ok(runtimeConfig));
+      await initRuntimeConfig();
+      fetchMock().mockResolvedValue(ok({ authenticated: true, currency: 'CNY', locale: 'en-US', timezone: 'UTC' }));
+      render(
+        <LocalizationFetchProvider endpoint={ENDPOINT}>
+          <ZoneProbe />
+        </LocalizationFetchProvider>,
+      );
+    }
+
+    afterEach(() => {
+      resetRuntimeConfigForTesting();
+      setDisplayTimeZone(undefined);
+    });
+
+    it('declared: a sign-up at 08:29 in Shanghai reads 08:29 there, before and after the served UTC arrives', async () => {
+      await boot({ viewerTimeZone: true }, 'Asia/Shanghai');
+
+      expect(screen.getByTestId('zone')).toHaveTextContent('∅|Asia/Shanghai|Dec 21, 2026, 08:29 AM');
+      // The served currency still lands; the served zone does not.
+      await waitFor(() =>
+        expect(screen.getByTestId('zone')).toHaveTextContent('CNY|Asia/Shanghai|Dec 21, 2026, 08:29 AM'),
+      );
+    });
+
+    it('declared: a viewer in another zone reads the same instant in theirs', async () => {
+      await boot({ viewerTimeZone: true }, 'America/New_York');
+
+      await waitFor(() =>
+        expect(screen.getByTestId('zone')).toHaveTextContent('CNY|America/New_York|Dec 20, 2026, 07:29 PM'),
+      );
+    });
+
+    it('declared, but the browser reports no zone: the served zone is still not taken', async () => {
+      await boot({ viewerTimeZone: true }, undefined);
+
+      await waitFor(() => expect(screen.getByTestId('zone')).toHaveTextContent('CNY|∅|'));
+    });
+
+    it('not declared (a workspace or environment console): the served zone renders, whatever the browser says', async () => {
+      await boot({ singleEnvironment: true }, 'Asia/Shanghai');
+
+      await waitFor(() =>
+        expect(screen.getByTestId('zone')).toHaveTextContent('CNY|UTC|Dec 21, 2026, 12:29 AM'),
+      );
+    });
+  });
+
   describe('re-reads after a write to the signed-in user\'s own row', () => {
     const fetchMock = () => globalThis.fetch as never as ReturnType<typeof vi.fn>;
 

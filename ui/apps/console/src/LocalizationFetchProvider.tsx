@@ -101,8 +101,18 @@
  * states the stored Bearer exactly as the seed and `index.html`'s parse-time
  * request do, so the three still share one request; why the Bearer goes in the
  * init rather than through `createAuthenticatedFetch` is written there.
+ *
+ * ## The control plane shows each viewer their own zone (objectstack#42495)
+ *
+ * A host that declares `viewerTimeZone` in its runtime config (the cloud
+ * control plane) gets the browser's zone in place of the served `timezone`,
+ * from the first render on. The zone is handed on by NAME, not left out: a
+ * reader that counts days (`calendarZone`) takes an absent zone as UTC. Only a
+ * browser that reports no zone leaves it out, and then the date faces render
+ * in the runtime's own zone. Currency and locale are the served ones either
+ * way, and every other host keeps the served zone.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   LocalizationProvider,
   cacheLanguageSeed,
@@ -112,6 +122,8 @@ import {
 } from '@object-ui/i18n';
 import { getSessionOwnerChangeCount, useAuth } from '@object-ui/auth';
 import { meLocalizationInit, startedPreferredLocale, takeEarlySeedRequest, takeSettledSeedAnswer } from './languageSeed';
+import { isViewerTimeZoneDeclared } from '@object-ui/app-shell';
+import { readBrowserTimeZone } from '@object-ui/core';
 import { useDataInvalidation } from '@object-ui/react';
 import {
   HttpFetchError,
@@ -257,5 +269,12 @@ export function LocalizationFetchProvider({
     };
   }, [endpoint, userRowWrites, statedLanguage]);
 
-  return <LocalizationProvider value={value}>{children}</LocalizationProvider>;
+  // Read at render: the console awaits the runtime config before it mounts.
+  const viewerTimeZone = isViewerTimeZoneDeclared();
+  const shown = useMemo<LocalizationValue>(
+    () => (viewerTimeZone ? { ...value, timezone: readBrowserTimeZone() } : value),
+    [value, viewerTimeZone],
+  );
+
+  return <LocalizationProvider value={shown}>{children}</LocalizationProvider>;
 }
