@@ -27,7 +27,7 @@ import { render, screen, waitFor, cleanup } from '@testing-library/react';
 import { RecordContextProvider } from '@object-ui/react';
 import { activityRowToFeedItem } from '../recordActivityFeed';
 import { RecordActivityRenderer } from '../record-activity';
-import { AgentRunLinkContext, type AgentRunLinkRenderer } from '../../agentRunLink';
+import { AgentRunLinkContext, type AgentRunLinkRenderer } from '@object-ui/react';
 
 const ADA = { id: 'u-ada', name: 'Ada Lovelace' };
 

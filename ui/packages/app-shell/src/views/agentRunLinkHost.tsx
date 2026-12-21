@@ -10,7 +10,7 @@
 
 import * as React from 'react';
 import { Link, useInRouterContext } from 'react-router-dom';
-import { AgentRunLinkContext, type AgentRunLinkRenderer } from '@object-ui/plugin-detail';
+import { AgentRunLinkContext, type AgentRunLinkRenderer } from '@object-ui/react';
 import { useCanAuthorMetadata } from '../hooks/useCanAuthorMetadata.js';
 import { agentRunAddress } from './metadata-admin/previews/agentRunAddress.js';
 

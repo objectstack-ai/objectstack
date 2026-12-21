@@ -99,9 +99,6 @@ export {
   isRefusedFeedRead,
 } from './renderers/recordActivityFeed';
 export type { SysActivityRow } from './renderers/recordActivityFeed';
-// objectstack#41776: the host links the run an AI employee's activity row names.
-export { AgentRunLinkContext } from './agentRunLink';
-export type { AgentRunLinkRenderer, FeedAgentRun } from './agentRunLink';
 
 export { RecordDetailDrawer, deriveRecordPageHref } from './RecordDetailDrawer';
 export type { RecordDetailDrawerProps } from './RecordDetailDrawer';

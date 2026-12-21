@@ -38,11 +38,10 @@ import { RichTextCommentInput } from './RichTextCommentInput';
 import { CommentAttachment, type Attachment } from './CommentAttachment';
 import { CommentBody } from './CommentAuthorControls';
 import { useDisplayLocale } from '@object-ui/i18n';
-import { useRecordContext } from '@object-ui/react';
+import { AgentRunLinkContext, useRecordContext } from '@object-ui/react';
 import { useDetailTranslation } from './useDetailTranslation';
 import { CommentAuthorAvatar } from './CommentAuthorAvatar';
 import { FieldChangeItem } from './FieldChangeItem';
-import { AgentRunLinkContext } from './agentRunLink';
 import { useFieldChangeWording } from './fieldChangeText';
 import {
   foldFeedItems,

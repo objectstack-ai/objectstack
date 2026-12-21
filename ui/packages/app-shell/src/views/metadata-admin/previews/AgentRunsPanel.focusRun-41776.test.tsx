@@ -14,7 +14,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { AiAgentRun } from '@objectstack/spec/api';
-import { AgentRunLinkContext } from '@object-ui/plugin-detail';
+import { AgentRunLinkContext } from '@object-ui/react';
 import { AgentRunsPanel } from './AgentRunsPanel';
 import { agentRunAddress, readAgentRunFocus } from './agentRunAddress';
 import { AgentRunLinkHost } from '../../agentRunLinkHost';

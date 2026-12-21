@@ -9,7 +9,8 @@
  *
  * The host owns both the address and who may follow it: the agent's Runs tab
  * is a metadata-authoring surface, so the console provides a link only to a
- * caller who may author metadata.
+ * caller who may author metadata. It lives here, not beside the timeline, so
+ * the console shell can provide it without loading the timeline's package.
  */
 
 import * as React from 'react';
