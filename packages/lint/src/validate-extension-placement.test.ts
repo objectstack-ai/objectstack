@@ -93,6 +93,19 @@ describe('validateExtensionPlacement', () => {
     expect(validateExtensionPlacement({ objects: [], objectExtensions: [{ extend: 'account', place: [{ list: 'contract' }] }] })).toEqual([]);
   });
 
+  it('an artifact whose top level repeats its package body reports each placement once, from the body', () => {
+    const ext = { extend: 'account', place: [{ list: 'contract' }] };
+    const artifact = {
+      objects: [account({ relatedLists: undefined })],
+      objectExtensions: [ext],
+      packages: [{ manifest: { objects: [account({ relatedLists: undefined })], objectExtensions: [ext] } }],
+    };
+    expect(rules(artifact)).toEqual([`${EXTENSION_PLACEMENT_NOT_APPLIED}@packages[0].manifest.objectExtensions[0].place[0]`]);
+    // Control: the same stack without packages[] reads its top level.
+    expect(rules({ objects: artifact.objects, objectExtensions: [ext] }))
+      .toEqual([`${EXTENSION_PLACEMENT_NOT_APPLIED}@objectExtensions[0].place[0]`]);
+  });
+
   it('runs in the reference-integrity suite', () => {
     const findings = validateReferenceIntegrity(stackWith([{ list: 'contract', after: 'invoice' }]) as never);
     expect(findings.some((f) => f.rule === EXTENSION_PLACEMENT_ANCHOR_MISSING)).toBe(true);

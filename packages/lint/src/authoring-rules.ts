@@ -1552,8 +1552,19 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // wiring to (measured: 85 phantom orphans on the showcase bundle with the
     // rule unrestricted, 0 of 287 keys restricted). Apps and their navigation
     // stay unjudged at this door: the snapshot carries no apps.
+    // [#42394] `object_extension` joins, NARROW by the same mechanism: an
+    // extension write reaches exactly `validateRelatedListRefs`, the one member
+    // that declares `object_extension`, so the placing groups Studio's layout
+    // editor writes on a `.custom` extension (`fieldGroups`, `place[].group`)
+    // are judged with the extended object as parent: the group's `relatedList`
+    // name (`related-list-ref-unknown`) and the child fields it shows
+    // (`related-list-column-unknown`). The written entry is the snapshot's own
+    // `objectExtensions` member and the baseline carries none, so a finding on
+    // it is never cancelled; no context collection is added. Measured before
+    // crossing: at 19.0.0 this door ran no suite and stored a group naming no
+    // inbound relationship, which drew nothing (a narrowing).
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['flow', 'view', 'object', 'dataset', 'report', 'page', 'action', 'translation'],
+    runtimeTypes: ['flow', 'view', 'object', 'dataset', 'report', 'page', 'action', 'translation', 'object_extension'],
     run: (stack, ctx) => validateReferenceIntegrity(stack, ctx),
   },
   // ADR-0078 / #5068 — the SDUI component-props gate. `PageComponent.properties`

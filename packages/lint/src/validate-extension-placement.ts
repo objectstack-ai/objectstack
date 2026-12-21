@@ -69,7 +69,13 @@ interface Extension {
   readonly fields: readonly AnyRec[];
 }
 
-/** Every `objectExtensions` entry of the stack and of each package body, with its path. */
+/**
+ * Every `objectExtensions` entry, with its path, read as
+ * `objectExtensionsByTarget` reads them: with `packages[]`, each package
+ * body's; without it, the stack's own. An artifact's top level repeats its
+ * bodies' collections (the union stack `os build` judges folds them back), so
+ * reading both reported each placement twice.
+ */
 function extensionsOf(stack: AnyRec): Extension[] {
   const out: Extension[] = [];
   const collect = (entries: unknown, at: string): void => {
@@ -79,13 +85,14 @@ function extensionsOf(stack: AnyRec): Extension[] {
       out.push({ at: `${at}objectExtensions[${i}]`, target: ext.extend, place: ext.place, fields: recordsOf(ext.fields) });
     });
   };
-  collect(stack.objectExtensions, '');
-  if (Array.isArray(stack.packages)) {
-    stack.packages.forEach((entry, j) => {
-      const body = isRec(entry) ? entry.manifest : undefined;
-      if (isRec(body)) collect(body.objectExtensions, `packages[${j}].manifest.`);
-    });
+  if (!Array.isArray(stack.packages)) {
+    collect(stack.objectExtensions, '');
+    return out;
   }
+  stack.packages.forEach((entry, j) => {
+    const body = isRec(entry) ? entry.manifest : undefined;
+    if (isRec(body)) collect(body.objectExtensions, `packages[${j}].manifest.`);
+  });
   return out;
 }
 
