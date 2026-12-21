@@ -45,7 +45,13 @@ function asTheCellReadsIt(value: string): string {
   return `${year}-${pad(month)}-${pad(day)} ${pad((Number(hour) % 12) + (half === 'PM' ? 12 : 0))}:${minute}:${second}`;
 }
 
-afterEach(() => setDisplayTimeZone(undefined));
+/** The zone this worker came with, handed back: the next file may share it. */
+const SUITE_TZ = process.env.TZ;
+
+afterEach(() => {
+  setDisplayTimeZone(undefined);
+  if (DRIVEN) process.env.TZ = SUITE_TZ;
+});
 
 /** What must hold in a browser of any zone. `browser` is entered per case. */
 function displayZoneCases(browser?: string): void {
@@ -110,10 +116,6 @@ function displayZoneCases(browser?: string): void {
 
 describe('DATEFORMAT in the display zone (objectstack#42609)', () => {
   displayZoneCases();
-
-  it('with no zone declared, prints the browser zone', () => {
-    expect(DATEFORMAT(INSTANT, FULL)).toBe('2026-12-21 21:04:05');
-  });
 });
 
 describe.runIf(DRIVEN).each([

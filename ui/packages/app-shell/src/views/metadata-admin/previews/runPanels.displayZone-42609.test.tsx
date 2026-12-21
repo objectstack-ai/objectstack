@@ -39,10 +39,14 @@ const EAST = 'Asia/Shanghai';
 /** Monday 13:04 in the west, Tuesday 05:04 in the east. */
 const INSTANT = '2026-12-21T21:04:05.000Z';
 
+/** The zone this worker came with, handed back: the next file may share it. */
+const SUITE_TZ = process.env.TZ;
+
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  if (DRIVEN) process.env.TZ = SUITE_TZ;
 });
 
 function session(timezone: string | undefined, node: React.ReactNode) {
