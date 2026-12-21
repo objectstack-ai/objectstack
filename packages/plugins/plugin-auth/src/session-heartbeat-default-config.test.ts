@@ -18,6 +18,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// Paid during collection, not inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/core/egress';
 import { assertEngineFindOnePredicate, assertEngineUpdateDispatch } from '@objectstack/objectql';
 import { AuthManager } from './auth-manager.js';
 import { SESSION_HEARTBEAT_MEMO_MAX } from './auth-manager-password-session-policy.js';
