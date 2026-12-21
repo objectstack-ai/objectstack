@@ -125,6 +125,36 @@ describe('storedObjectRowsBatch', () => {
       const draftChild = row(TITLED_CHILD, { state: 'draft' });
       expect(storedObjectRowsBatch([draftParent, draftChild, t]).has(t)).toBe(false);
     });
+
+    // #42373 item 3: a draft translation row beside active object rows.
+    it('a draft translation row beside only active object rows moves its string, read off the active rows', () => {
+      const t = tRow('zh', ZH, { state: 'draft' });
+      const batch = storedObjectRowsBatch([row(parent([LINES])), row(TITLED_CHILD), t]);
+      expect(batch.has(t)).toBe(true);
+      const served = servedFromStoredBatch(batch, t) as any;
+      expect(served.objects.sb_order._sections.lines.label).toBe('明细');
+      expect(served.objects.sb_order_line.fields.order).toEqual({ label: '订单' });
+    });
+
+    it('a draft translation row reads a draft object row of its state before the active row of that name', () => {
+      // Draft parent (only in draft) beside the active child: both are read.
+      const t = tRow('zh', ZH, { state: 'draft' });
+      const draftParent = row(parent([LINES]), { state: 'draft' });
+      expect(storedObjectRowsBatch([draftParent, row(TITLED_CHILD), t]).has(t)).toBe(true);
+      // A draft child row without the title shadows the active child that has
+      // it: nothing moves, so the batch does not answer the row.
+      const untitled = { ...TITLED_CHILD, fields: { order: { type: 'master_detail', reference: 'sb_order' } } };
+      const shadowed = storedObjectRowsBatch([
+        row(parent([LINES])), row(TITLED_CHILD), row(untitled, { state: 'draft' }), t,
+      ]);
+      expect(shadowed.has(t)).toBe(false);
+    });
+
+    it('an active translation row never reads a draft object row', () => {
+      const t = tRow('zh', ZH);
+      const draftChild = row(TITLED_CHILD, { state: 'draft' });
+      expect(storedObjectRowsBatch([row(parent([LINES])), draftChild, t]).has(t)).toBe(false);
+    });
   });
 });
 
