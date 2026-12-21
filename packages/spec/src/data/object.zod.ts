@@ -7409,7 +7409,7 @@ function objectExtensionSharingModelDescription(): string {
     'it: `private` (owner-only), `public_read` (everyone reads, the owner writes) or `public_read_write`. ' +
     'Tighter or wider than the app\'s value alike, it wins and is never compared with the app\'s (ADR-0168 ' +
     'D2). Written only by the object extension of the paired `.custom` package of the App the object belongs ' +
-    'to, normally through Setup, which writes this key alone and drops a value equal to the app\'s. Any other ' +
+    'to, normally through Setup, which writes this key alone (with its `basedOn`, the app\'s version at the write) and drops a value equal to the app\'s. Any other ' +
     'package is refused at publish, by `os validate` / `os build` and at install, and what reaches the ' +
     'registry past those doors is not applied and is named in the boot log. Refused, and never applied, on a ' +
     'platform object, on an object the app declares `controlled_by_parent`, and on an object with no owner ' +
@@ -7674,7 +7674,8 @@ export const ObjectExtensionSchema = lazySchema(() => strictObject({
    */
   basedOn: z.string().min(1).optional().describe(
     'The app\'s version when the default visibility (`sharingModel`) was last written or kept — advice for the ' +
-    'upgrade notice only',
+    'upgrade notice only. Setup writes it beside the key; authored anywhere else, or without `sharingModel`, it ' +
+    'does nothing',
   ),
 
   /** Merge priority. Higher number applied later (wins on conflict). Default: 200 */

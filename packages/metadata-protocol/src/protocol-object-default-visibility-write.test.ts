@@ -107,4 +107,11 @@ describe('[ADR-0168 D3] writeObjectDefaultVisibility stamps `basedOn` beside the
         expect(withLabel.saves.map((s) => s.item)).toEqual([{ extend: 'crm_case', label: 'Case' }]);
         expect(withLabel.deletes).toEqual([]);
     });
+
+    it('a `basedOn` left with no value is taken off by the app\'s value', async () => {
+        const orphan = hostWith([{ state: 'active', metadata: { extend: 'crm_case', basedOn: '4.0.0', label: 'Case' } }]);
+        const outcome = await writeObjectDefaultVisibility.call(orphan.host, { object: 'crm_case', packageId: PAIR, sharingModel: null, basedOn: '4.1.0' });
+        expect(outcome.published).toBe('written');
+        expect(orphan.saves.map((s) => s.item)).toEqual([{ extend: 'crm_case', label: 'Case' }]);
+    });
 });

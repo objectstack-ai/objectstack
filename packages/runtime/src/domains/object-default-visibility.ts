@@ -17,11 +17,11 @@
  * none of the three, which serves the object `private` until it is repaired
  * (ADR-0168 D4.7); a save through this door repairs it.
  *
- * ## The write — this key alone (ADR-0168 D3.1, R10)
+ * ## The write — this key alone, with its `basedOn` (ADR-0168 D3.1, D3, R10)
  *
  * The customer's difference is the `sharingModel` of the object extension
  * row of the app's paired `.custom` package, the row Studio's added fields and
- * arrangement live in. The door writes that ONE key through the metadata
+ * arrangement live in. The door writes that ONE key (and its `basedOn`) through the metadata
  * protocol's `writeObjectDefaultVisibility`, its one write, which saves and
  * deletes through the protocol's own doors, so every gate a save asks (the
  * item gate's role judge included) judges it, the history and audit rows are
@@ -370,7 +370,7 @@ export async function handleObjectDefaultVisibilityRequest(
             pair = (await protocol.ensureCustomizationPackage({ basePackageId: owner.packageId! })).packageId;
         }
 
-        // The key alone, in the pair's pending draft and published row: the
+        // The key alone (with its `basedOn`), in the pair's pending draft and published row: the
         // protocol's one write of it, which the generic doors refuse.
         // The app's version at the write, stamped beside the key (ADR-0168 D3).
         const basedOn = (registry.getPackage?.(owner.packageId!)?.manifest as { version?: unknown } | undefined)?.version;

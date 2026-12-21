@@ -101,15 +101,20 @@ function withSharingModel(body: AnyRecord, value: string | null, basedOn: string
     return { ...rest, sharingModel: value, ...(basedOn !== undefined ? { basedOn } : {}) };
 }
 
-/** Whether `body` already holds the value and the `basedOn` a write of them would leave. */
+/**
+ * Whether `body` already holds the value and the `basedOn` a write of them
+ * would leave: for `null`, neither key (a `basedOn` with no value is taken off).
+ */
 function holds(body: AnyRecord, value: string | null, basedOn: string | undefined): boolean {
     if ((body.sharingModel ?? null) !== value) return false;
-    return value === null || (body.basedOn ?? undefined) === basedOn;
+    return value === null ? body.basedOn === undefined : (body.basedOn ?? undefined) === basedOn;
 }
 
 /**
  * Whether a published body says nothing but its target (its default
- * `priority` and its `basedOn`, which is advice and no content, aside).
+ * `priority` aside). `basedOn` is advice, never content: it is listed so the
+ * rule cannot count it, although {@link withSharingModel} already takes it
+ * off with the key.
  */
 function isEmptyExtension(body: AnyRecord): boolean {
     return Object.keys(body).every((key) => key === 'extend' || key === 'priority' || key === 'basedOn' || key.startsWith('_'));
