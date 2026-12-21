@@ -64,9 +64,6 @@ export type StoredPairRowReading =
     | { readonly readable: true; readonly body: unknown }
     | { readonly readable: false; readonly reason: string };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
-
 /**
  * Read a stored pair row's body (`metadata`: the column, a string or an
  * object): the body when it can be read far enough to say what it adjusts,

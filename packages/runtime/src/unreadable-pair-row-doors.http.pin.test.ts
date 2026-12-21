@@ -330,9 +330,11 @@ describe('[ADR-0168 D4.7] an unreadable permission_extension row across a restar
       // kernel is up the security middleware asks every read for a principal, so the pin hands the
       // hydration's own reads the system opt-in the boot has.
       const find = ql.find.bind(ql);
-      vi.spyOn(ql, 'find').mockImplementation((object: string, query: any, ...rest: unknown[]) => find(
-        object, object.startsWith('sys_metadata') && query?.context === undefined ? { ...query, context: { isSystem: true } } : query, ...rest,
-      ));
+      vi.spyOn(ql, 'find').mockImplementation((...args: unknown[]) => {
+        const [object, query, ...rest] = args as [string, Record<string, unknown> | undefined, ...unknown[]];
+        const asBoot = object.startsWith('sys_metadata') && query?.context === undefined;
+        return find(object, asBoot ? { ...query, context: { isSystem: true } } : query, ...rest);
+      });
       const result = await protocol.loadMetaFromDb();
       expect(result.storeUnavailable).toBe(false);
 
