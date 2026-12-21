@@ -24,7 +24,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { RecordContextProvider, ActionProvider } from '@object-ui/react';
-import { RecordQuickActionsRenderer, quickActionDispatch } from '../record-quick-actions';
+import { RecordQuickActionsRenderer } from '../record-quick-actions';
+import { recordActionDispatch } from '../recordActionDispatch';
 
 const RECORD = { id: 'org_1', name: 'Acme Holdings' };
 const PARAMS = [{ name: 'name', label: 'Organization name', type: 'text', defaultFromRow: true }];
@@ -75,10 +76,10 @@ describe('record:quick_actions — the bound record rides the dispatch (objectst
   });
 });
 
-describe('quickActionDispatch', () => {
+describe('recordActionDispatch', () => {
   it('moves a params ARRAY to actionParams and leaves the def it was given untouched', () => {
     const def = { ...RENAME } as any;
-    const out = quickActionDispatch(def, RECORD) as any;
+    const out = recordActionDispatch(def, RECORD) as any;
     expect(out.actionParams).toBe(PARAMS);
     expect(out.params).toEqual({ _rowRecord: RECORD });
     expect(def.params).toBe(PARAMS);
@@ -86,13 +87,13 @@ describe('quickActionDispatch', () => {
   });
 
   it('keeps static param values beside the stash', () => {
-    const out = quickActionDispatch({ name: 'a', type: 'api', params: { status: 'done' } } as any, RECORD) as any;
+    const out = recordActionDispatch({ name: 'a', type: 'api', params: { status: 'done' } } as any, RECORD) as any;
     expect(out.params).toEqual({ status: 'done', _rowRecord: RECORD });
   });
 
   it('with no record, dispatches a fresh copy of the def as it was', () => {
     const def = { name: 'a', type: 'script', params: PARAMS } as any;
-    const out = quickActionDispatch(def, undefined);
+    const out = recordActionDispatch(def, undefined);
     expect(out).toEqual(def);
     expect(out).not.toBe(def);
   });

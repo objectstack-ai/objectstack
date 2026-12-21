@@ -36,6 +36,7 @@ import { actionFoldedIntoMenu, resolveDeclaredActionIds } from '@object-ui/types
 import type { DeclaredActionsRefusal } from '@object-ui/types';
 import { useRecordAriaProps, type AuthoredRecordAria } from './recordComponentAria';
 import { recordBindingBlock } from './recordBinding';
+import { recordActionDispatch } from './recordActionDispatch';
 
 const splitDesigner = (props: Record<string, any>) => {
   const { 'data-obj-id': id, 'data-obj-type': type, style, ...rest } = props || {};
@@ -62,42 +63,6 @@ const SPEC_ACTION_TO_BUTTON_VARIANT: Record<
   ghost: 'ghost',
   link: 'link',
 };
-
-/**
- * The def a quick action is dispatched as: the record the bar is bound to rides
- * under `params._rowRecord`, the shape every record-bound dispatch site already
- * hands the runner — `DeclaredActionsBar`, `page:header`, the grid's row
- * actions and the related-record bridge (objectstack#42493).
- *
- * That stash is the ONE place the console runtime reads a dispatch's record
- * from: a param's `defaultFromRow` default, an `api` target's `{field}`
- * tokens, the `recordIdParam` seed, the generic update's record id and an
- * `undoable` update's baseline. This bar used to run `executeAction(name)`
- * with no stash, so a `defaultFromRow` param opened empty here while the same
- * action opened prefilled from the toolbar. Fixing it here, rather than
- * teaching the param handler a second source (the runner context's record),
- * keeps one rule for every reader of the stash, not just the param prompt.
- *
- * A spec-shaped `params` ARRAY moves to `actionParams` (the runner's
- * param-dialog input), so `params` is free for the stash; a static-values
- * `params` OBJECT keeps its values beside it. Always a FRESH object: the
- * runner writes the collected values onto `action.params` in place, and the
- * def the engine registered is the one this bar dispatches on every click.
- */
-export function quickActionDispatch(action: ActionDef, record: unknown): ActionDef {
-  if (!record || typeof record !== 'object' || Array.isArray(record)) return { ...action };
-  const { params: rawParams, ...rest } = action as ActionDef & { params?: unknown };
-  const dispatch: Record<string, unknown> = { ...rest };
-  if (Array.isArray(rawParams)) {
-    if (!dispatch.actionParams && rawParams.length > 0) dispatch.actionParams = rawParams;
-    dispatch.params = { _rowRecord: record };
-  } else if (rawParams && typeof rawParams === 'object') {
-    dispatch.params = { ...(rawParams as Record<string, unknown>), _rowRecord: record };
-  } else {
-    dispatch.params = { _rowRecord: record };
-  }
-  return dispatch as ActionDef;
-}
 
 /** A stable empty array, so an absent `actions` / `actionNames` does not mint one per render. */
 const EMPTY_DECLARED_ACTIONS: readonly unknown[] = Object.freeze([]);
@@ -285,7 +250,7 @@ const RecordQuickActionsBody: React.FC<RecordQuickActionsRendererProps> = ({
   /**
    * Localize once, before the defs reach `useActionEngine` (objectui#4265).
    *
-   * The button's dispatch (`quickActionDispatch`) is a copy of the def out of
+   * The button's dispatch (`recordActionDispatch`) is a copy of the def out of
    * THIS array, and the button below
    * renders `action.label` out of the same array — so localizing here is what
    * keeps the button and the confirm dialog on one bundle entry. Resolving only
@@ -452,7 +417,7 @@ const RecordQuickActionsBody: React.FC<RecordQuickActionsRendererProps> = ({
           label={(action.label as string) || `Action ${idx + 1}`}
           onRun={async () => {
             if (typeof action.onClick === 'function') await action.onClick();
-            else if (action.name) await engine.getRunner().execute(quickActionDispatch(action, ctx?.data));
+            else if (action.name) await engine.getRunner().execute(recordActionDispatch(action, ctx?.data));
           }}
         />
       ))}
