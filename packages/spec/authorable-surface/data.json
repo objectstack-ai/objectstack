@@ -752,6 +752,7 @@
     "data/ObjectDependencyNode:object",
     "data/ObjectDependencyNode:references",
     "data/ObjectExtension:actionLayout",
+    "data/ObjectExtension:basedOn",
     "data/ObjectExtension:description",
     "data/ObjectExtension:extend",
     "data/ObjectExtension:fieldGroups",
