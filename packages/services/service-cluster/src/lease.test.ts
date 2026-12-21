@@ -1,6 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ILock, LockAcquireOptions, LockHandle } from '@objectstack/spec/contracts';
 import { holdLease, leaseSlotKey } from './lease.js';
 import { MemoryLock } from './memory/lock.js';
@@ -13,8 +13,6 @@ runLeaseContract('memory', async () => {
     const lock = new MemoryLock();
     return { a: lock, b: lock, close: () => lock.close() };
 });
-
-const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** A lock whose handles renew as `renew` says, to drive the renewal outcomes. */
 function scriptedLock(renew: (handle: { held: boolean }) => Promise<void>): {
@@ -98,104 +96,145 @@ describe('holdLease', () => {
         await expect(holdLease(lock, 'k', { ttlMs: 100 })).rejects.toThrow('store unreachable');
     });
 
-    it('reports a lease lost once, when a renewal answers "not held", and frees it', async () => {
-        const { lock, released } = scriptedLock(async (state) => {
-            state.held = false;
-            throw new Error('no longer held');
+    describe('on a stepped clock', () => {
+        // The renewal beat, the deadline and the lease's clock (performance.now)
+        // all run on fake timers here: each case steps the clock past the
+        // instants it reads, so a loaded runner cannot delay a beat past an
+        // assertion (#42500).
+        beforeEach(() => {
+            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
         });
-        const onLost = vi.fn();
-        const onRenewError = vi.fn();
-        const lease = await holdLease(lock, 'k', { ttlMs: 30, onLost, onRenewError });
-        await pause(60);
-        expect(lease!.isHeld()).toBe(false);
-        expect(onLost).toHaveBeenCalledTimes(1);
-        expect(onLost.mock.calls[0]![0]).toBe(lease);
-        expect((onLost.mock.calls[0]![1] as Error).message).toBe('no longer held');
-        expect(onRenewError).not.toHaveBeenCalled();
-        expect(released).toEqual(['k']);
-        await pause(60);
-        expect(onLost).toHaveBeenCalledTimes(1);
-        await lease!.release();
-        expect(released).toEqual(['k']);
-    });
-
-    it('keeps a lease the store did not answer for, and renews again at the next beat', async () => {
-        let calls = 0;
-        const { lock } = scriptedLock(async () => {
-            calls += 1;
-            if (calls === 1) throw new Error('timeout');
+        afterEach(() => {
+            vi.useRealTimers();
         });
-        const onLost = vi.fn();
-        const onRenewError = vi.fn();
-        const lease = await holdLease(lock, 'k', { ttlMs: 30, onLost, onRenewError });
-        await pause(75);
-        expect(onRenewError).toHaveBeenCalledTimes(1);
-        expect((onRenewError.mock.calls[0]![1] as Error).message).toBe('timeout');
-        expect(calls).toBeGreaterThanOrEqual(2);
-        expect(onLost).not.toHaveBeenCalled();
-        expect(lease!.isHeld()).toBe(true);
-        await lease!.release();
-    });
 
-    it('a throwing onRenewError neither rejects unhandled nor stops renewal', async () => {
-        const unhandled: unknown[] = [];
-        const listen = (reason: unknown) => { unhandled.push(reason); };
-        process.on('unhandledRejection', listen);
-        try {
+        it('reports a lease lost once, when a renewal answers "not held", and frees it', async () => {
+            const { lock, released } = scriptedLock(async (state) => {
+                state.held = false;
+                throw new Error('no longer held');
+            });
+            const onLost = vi.fn();
+            const onRenewError = vi.fn();
+            const lease = await holdLease(lock, 'k', { ttlMs: 30, onLost, onRenewError });
+            // The first beat (ttlMs / 3 = 10 ms) is answered "not held".
+            await vi.advanceTimersByTimeAsync(10);
+            expect(lease!.isHeld()).toBe(false);
+            expect(onLost).toHaveBeenCalledTimes(1);
+            expect(onLost.mock.calls[0]![0]).toBe(lease);
+            expect((onLost.mock.calls[0]![1] as Error).message).toBe('no longer held');
+            expect(onRenewError).not.toHaveBeenCalled();
+            expect(released).toEqual(['k']);
+            // Past the deadline too: still reported once.
+            await vi.advanceTimersByTimeAsync(60);
+            expect(onLost).toHaveBeenCalledTimes(1);
+            await lease!.release();
+            expect(released).toEqual(['k']);
+        });
+
+        it('keeps a lease the store did not answer for, and renews again at the next beat', async () => {
             let calls = 0;
             const { lock } = scriptedLock(async () => {
                 calls += 1;
                 if (calls === 1) throw new Error('timeout');
             });
-            const onRenewError = vi.fn(() => { throw new Error('caller bug'); });
-            const lease = await holdLease(lock, 'k', { ttlMs: 150, onRenewError });
-            await pause(170);
+            const onLost = vi.fn();
+            const onRenewError = vi.fn();
+            const lease = await holdLease(lock, 'k', { ttlMs: 30, onLost, onRenewError });
+            // First beat at 10 ms: the store does not answer.
+            await vi.advanceTimersByTimeAsync(10);
+            expect(calls).toBe(1);
             expect(onRenewError).toHaveBeenCalledTimes(1);
-            // The beat after the throwing callback still ran, and renewed.
-            expect(calls).toBeGreaterThanOrEqual(2);
+            expect((onRenewError.mock.calls[0]![1] as Error).message).toBe('timeout');
+            expect(lease!.isHeld()).toBe(true);
+            // Next beat at 20 ms, before the 30 ms deadline: renewed.
+            await vi.advanceTimersByTimeAsync(10);
+            expect(calls).toBe(2);
+            // Well past the first deadline: the renewal moved it, the lease holds.
+            await vi.advanceTimersByTimeAsync(45);
+            expect(calls).toBeGreaterThanOrEqual(6);
+            expect(onRenewError).toHaveBeenCalledTimes(1);
+            expect(onLost).not.toHaveBeenCalled();
             expect(lease!.isHeld()).toBe(true);
             await lease!.release();
-            await pause(0);
-            expect(unhandled).toEqual([]);
-        } finally {
-            process.off('unhandledRejection', listen);
-        }
-    });
+        });
 
-    it('a throwing onLost does not reject unhandled', async () => {
-        const unhandled: unknown[] = [];
-        const listen = (reason: unknown) => { unhandled.push(reason); };
-        process.on('unhandledRejection', listen);
-        try {
-            const { lock } = scriptedLock(async (state) => {
-                state.held = false;
-                throw new Error('no longer held');
-            });
-            const onLost = vi.fn(() => { throw new Error('caller bug'); });
-            const lease = await holdLease(lock, 'k', { ttlMs: 30, onLost });
-            await pause(60);
-            expect(onLost).toHaveBeenCalledTimes(1);
+        it('a throwing onRenewError neither rejects unhandled nor stops renewal', async () => {
+            const unhandled: unknown[] = [];
+            const listen = (reason: unknown) => { unhandled.push(reason); };
+            process.on('unhandledRejection', listen);
+            try {
+                let calls = 0;
+                const { lock } = scriptedLock(async () => {
+                    calls += 1;
+                    if (calls === 1) throw new Error('timeout');
+                });
+                const onRenewError = vi.fn(() => { throw new Error('caller bug'); });
+                const lease = await holdLease(lock, 'k', { ttlMs: 150, onRenewError });
+                // Beats at 50 and 100 ms: the first fails, its callback throws.
+                await vi.advanceTimersByTimeAsync(50);
+                expect(onRenewError).toHaveBeenCalledTimes(1);
+                await vi.advanceTimersByTimeAsync(50);
+                // The beat after the throwing callback still ran, and renewed.
+                expect(calls).toBe(2);
+                expect(lease!.isHeld()).toBe(true);
+                await lease!.release();
+                await vi.advanceTimersByTimeAsync(0);
+                expect(unhandled).toEqual([]);
+            } finally {
+                process.off('unhandledRejection', listen);
+            }
+        });
+
+        it('a throwing onLost does not reject unhandled', async () => {
+            const unhandled: unknown[] = [];
+            const listen = (reason: unknown) => { unhandled.push(reason); };
+            process.on('unhandledRejection', listen);
+            try {
+                const { lock } = scriptedLock(async (state) => {
+                    state.held = false;
+                    throw new Error('no longer held');
+                });
+                const onLost = vi.fn(() => { throw new Error('caller bug'); });
+                const lease = await holdLease(lock, 'k', { ttlMs: 30, onLost });
+                await vi.advanceTimersByTimeAsync(10);
+                expect(onLost).toHaveBeenCalledTimes(1);
+                expect(lease!.isHeld()).toBe(false);
+                await vi.advanceTimersByTimeAsync(0);
+                expect(unhandled).toEqual([]);
+            } finally {
+                process.off('unhandledRejection', listen);
+            }
+        });
+
+        it('reports a lease lost at its deadline when renewals hang, whatever the handle says', async () => {
+            // The store never answers a renewal, and the handle keeps claiming it holds.
+            const { lock, released } = scriptedLock(() => new Promise<void>(() => {}));
+            const onLost = vi.fn();
+            const lease = await holdLease(lock, 'k', { ttlMs: 60, onLost });
+            expect(lease!.isHeld()).toBe(true);
+            // Just before the deadline the lease still holds.
+            await vi.advanceTimersByTimeAsync(59);
+            expect(lease!.isHeld()).toBe(true);
+            expect(onLost).not.toHaveBeenCalled();
+            // At the deadline it is reported lost, once.
+            await vi.advanceTimersByTimeAsync(1);
             expect(lease!.isHeld()).toBe(false);
-            await pause(0);
-            expect(unhandled).toEqual([]);
-        } finally {
-            process.off('unhandledRejection', listen);
-        }
-    });
+            expect(onLost).toHaveBeenCalledTimes(1);
+            expect((onLost.mock.calls[0]![1] as Error).message).toMatch(/deadline/);
+            expect(released).toEqual(['k']);
+        });
 
-    it('reports a lease lost at its deadline when renewals hang, whatever the handle says', async () => {
-        // The store never answers a renewal, and the handle keeps claiming it holds.
-        const { lock, released } = scriptedLock(() => new Promise<void>(() => {}));
-        const onLost = vi.fn();
-        const started = Date.now();
-        const lease = await holdLease(lock, 'k', { ttlMs: 60, onLost });
-        expect(lease!.isHeld()).toBe(true);
-        await pause(150);
-        expect(lease!.isHeld()).toBe(false);
-        expect(onLost).toHaveBeenCalledTimes(1);
-        expect((onLost.mock.calls[0]![1] as Error).message).toMatch(/deadline/);
-        expect(released).toEqual(['k']);
-        expect(Date.now() - started).toBeLessThan(400);
+        it('stops renewing once released', async () => {
+            const renew = vi.fn(async () => {});
+            const { lock } = scriptedLock(renew);
+            const lease = await holdLease(lock, 'k', { ttlMs: 30 });
+            await vi.advanceTimersByTimeAsync(25);
+            expect(renew).toHaveBeenCalledTimes(2);
+            await lease!.release();
+            await vi.advanceTimersByTimeAsync(60);
+            expect(renew).toHaveBeenCalledTimes(2);
+            expect(lease!.isHeld()).toBe(false);
+        });
     });
 
     it('reads its own deadline in isHeld(), before its timer can fire', async () => {
@@ -207,18 +246,6 @@ describe('holdLease', () => {
         while (performance.now() < until) { /* stalled process */ }
         expect(lease!.isHeld()).toBe(false);
         await lease!.release();
-    });
-
-    it('stops renewing once released', async () => {
-        const renew = vi.fn(async () => {});
-        const { lock } = scriptedLock(renew);
-        const lease = await holdLease(lock, 'k', { ttlMs: 30 });
-        await pause(25);
-        await lease!.release();
-        const after = renew.mock.calls.length;
-        await pause(60);
-        expect(renew.mock.calls.length).toBe(after);
-        expect(lease!.isHeld()).toBe(false);
     });
 
     it('answers null after waitMs when no slot frees', async () => {
