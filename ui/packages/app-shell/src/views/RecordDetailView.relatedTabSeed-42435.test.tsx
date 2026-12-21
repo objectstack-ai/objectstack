@@ -54,7 +54,7 @@ import { __resetRecordApprovalsStore } from '../hooks/useRecordApprovals';
 import { RecordDetailView } from './RecordDetailView';
 // The loader's `import()` target, paid at collection (check:test-source-alias).
 import '@objectstack/formula/eval-permissions';
-import { _resetRecordPageShownTabs, recordPageRelatedWithOpenTab } from './recordPagePayload';
+import { _resetRecordPageShownTabs, recordPageRelatedWithOpenTab, recordRouteFirstPaintRequestOf } from './recordPagePayload';
 
 const BASE = 'http://test.local';
 const OBJECT = 'os_42435_account';
@@ -119,6 +119,8 @@ function answerFor(r: Req): unknown {
 }
 
 let requests: Req[] = [];
+/** objectstack#42591 — while set, the first `/page` request (the record's) answers only when it settles. */
+let firstPaintHeld: Promise<void> | null = null;
 
 function transport() {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -128,6 +130,7 @@ function transport() {
     if (path.endsWith('/api/v1/discovery')) return json({ success: true, data: { capabilities: {}, routes: {} } });
     const r: Req = { method, path, body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined };
     requests.push(r);
+    if (firstPaintHeld && isFirstPaint(r)) await firstPaintHeld;
     return json(answerFor(r));
   });
 }
@@ -137,6 +140,8 @@ async function idle() {
 }
 
 const isPage = (r: Req) => r.method === 'POST' && /\/page$/.test(r.path);
+/** The open's first request: the record, without the follow-up's parts. */
+const isFirstPaint = (r: Req) => isPage(r) && r.body?.approvals !== true;
 const followUps = () => requests.filter((r) => isPage(r) && r.body?.approvals === true);
 /** The child lists' own reads (`GET /data/<child>?…`), by child, with the rows they asked. */
 const childReads = () => requests
@@ -153,6 +158,7 @@ beforeEach(() => {
   __resetRecordApprovalsStore();
   RelatedCountStore._reset();
   _resetRecordPageShownTabs();
+  firstPaintHeld = null;
   rootWidth = 1440;
   Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1440 });
   const measure = HTMLElement.prototype.getBoundingClientRect;
@@ -188,7 +194,7 @@ async function boot() {
       </MemoryRouter>
     </React.StrictMode>,
   );
-  return { open };
+  return { open, ds };
 }
 
 const activeTab = (container: HTMLElement) =>
@@ -199,14 +205,14 @@ const activeTab = (container: HTMLElement) =>
 describe('objectstack#42435 — the related tab a record page opens on is read once', () => {
   it('pinned: the next open of the object asks the first tab at the tab window and the tab reads nothing of its own', async () => {
     const { open } = await boot();
-    // The first open of the object in this session: the page has not shown a
-    // tab yet when its follow-up goes out, so the tab still reads its own
-    // window (the limit this change leaves, named in the PR).
+    // objectstack#42591 — the first open of the object in this session joins
+    // too: the page lays the tab out before its follow-up goes out (the
+    // describe below pins the open's two moments).
     const first = open('a1');
     await idle();
     expect(activeTab(first.container)).toBe(TAB);
-    expect(topsOf(followUps()[0])).toEqual({ os_42435_contact: 3, os_42435_deal: 3 });
-    expect(childReads()).toEqual([CHILDREN[0]]);
+    expect(topsOf(followUps()[0])).toEqual({ os_42435_contact: 50, os_42435_deal: 3 });
+    expect(childReads()).toEqual([]);
     first.unmount();
 
     requests = [];
@@ -263,5 +269,53 @@ describe('objectstack#42435 — recordPageRelatedWithOpenTab', () => {
     expect(recordPageRelatedWithOpenTab(twice, 'a.p')).toBe(twice);
     const wide = [list('a', 'p', 80)];
     expect(recordPageRelatedWithOpenTab(wide, 'a.p')).toBe(wide);
+  });
+});
+
+describe('objectstack#42591 — the first open after a page load joins the follow-up too', () => {
+  // A full reload of `/OBJ/record/ID`, and the first in-app open after the
+  // list was loaded, open the object with nothing remembered: the tab the page
+  // lays out on is known only once it has laid out, which is while the first
+  // request is still out (staging, director#1: the tab's own read at 203 ms,
+  // the follow-up at 545 ms). The follow-up is built when it goes out, and the
+  // laid-out tab widens it, so the tab's first window rides it.
+
+  it('a full reload: the page lays the tab out while the record is out, and the follow-up carries the tab', async () => {
+    let release!: () => void;
+    firstPaintHeld = new Promise<void>((done) => { release = done; });
+    const { open } = await boot();
+    const view = open('a1');
+    await idle();
+    // Laid out on its first tab while the record is out: nothing read for it.
+    expect(activeTab(view.container)).toBe(TAB);
+    expect(followUps()).toHaveLength(0);
+    expect(childReads()).toEqual([]);
+    release();
+    await idle();
+    expect(followUps()).toHaveLength(1);
+    expect(topsOf(followUps()[0])).toEqual({ os_42435_contact: 50, os_42435_deal: 3 });
+    expect(childReads()).toEqual([]);
+    const panel = view.container.querySelector(`[data-related-enlarged="${TAB}"]`)!;
+    expect(panel.textContent).toContain('os_42435_contact row 6');
+    expect(RelatedCountStore.get(CHILDREN[0], 'account', 'a1')).toBe(TOTAL.os_42435_contact);
+  });
+
+  it('the first in-app open after a list load: the list\'s press asked the first request, which answered before the page mounted', async () => {
+    const { open, ds } = await boot();
+    // The list's press (objectstack#42428) asks the route's first request.
+    const request = recordRouteFirstPaintRequestOf({ objectName: OBJECT, objectDef: accountDef as never, perms: null, dataSource: ds });
+    await ds.prefetchRecordPage(OBJECT, 'a1', request!);
+    expect(requests.filter(isFirstPaint)).toHaveLength(1);
+    const view = open('a1');
+    await idle();
+    expect(activeTab(view.container)).toBe(TAB);
+    // The page took the press's answer: one first request in all.
+    expect(requests.filter(isFirstPaint)).toHaveLength(1);
+    expect(followUps()).toHaveLength(1);
+    expect(topsOf(followUps()[0])).toEqual({ os_42435_contact: 50, os_42435_deal: 3 });
+    expect(childReads()).toEqual([]);
+    const panel = view.container.querySelector(`[data-related-enlarged="${TAB}"]`)!;
+    expect(panel.textContent).toContain('os_42435_contact row 6');
+    expect(panel.textContent).not.toContain(`${CHILDREN[0]} own`);
   });
 });
