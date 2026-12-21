@@ -3782,6 +3782,18 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "オブジェクト",
         helpText: "実行結果をレコードに書き込むオブジェクト。"
       },
+      "writeBack.fields": {
+        label: "Fields",
+        helpText: "The fields a run writes, 1 to 5, each once. Choose the object first; each row offers its fields."
+      },
+      "writeBack.fields.field": {
+        label: "Field",
+        helpText: "A text, textarea, markdown, number, boolean or single-value select field of that object."
+      },
+      "writeBack.fields.allowedValues": {
+        label: "Allowed values",
+        helpText: "Select fields only: the option values a run may write, by their stored value. Leave empty to allow every option."
+      },
       "writeBack.field": {
         label: "項目",
         helpText: "実行結果を書き込む、そのオブジェクトの項目（テキスト・テキストエリア・Markdown 項目）。先にオブジェクトを選ぶと、その項目が一覧に表示されます。"

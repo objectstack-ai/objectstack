@@ -18,6 +18,12 @@
  */
 
 export const jaJPGeneratedSourceHashes: Readonly<Record<string, string>> = {
+  "metadataForms.agent.fields.writeBack.fields.allowedValues.helpText": "024f188dc4eee8c2",
+  "metadataForms.agent.fields.writeBack.fields.allowedValues.label": "c2516c86815a57c0",
+  "metadataForms.agent.fields.writeBack.fields.field.helpText": "2606d825c1154b95",
+  "metadataForms.agent.fields.writeBack.fields.field.label": "e21c314685cd95ca",
+  "metadataForms.agent.fields.writeBack.fields.helpText": "2fb11119c38220e9",
+  "metadataForms.agent.fields.writeBack.fields.label": "f316ec6025047133",
   "objects.sys_calendar_feed._actions.delete_calendar_feed.confirmText": "537ce2088a764b3b",
   "objects.sys_calendar_feed._actions.delete_calendar_feed.label": "e67a90d3b9166729",
   "objects.sys_calendar_feed._actions.delete_calendar_feed.successMessage": "4fdc89aeea5fada6",

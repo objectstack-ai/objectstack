@@ -3709,7 +3709,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       write_back: {
         label: "Write-back",
-        description: "Where a run writes its answer on the record it ran against."
+        description: "Where a run writes its answer on the record it ran against: one object, and up to five of its fields."
       },
       trigger: {
         label: "Background trigger",
@@ -3776,19 +3776,31 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       writeBack: {
         label: "Write Back",
-        helpText: "The object and the text, textarea or markdown field a run's answer is written into. Publish refuses an object or field that does not exist, and a field of any other type."
+        helpText: "The object, and the fields of it (1 to 5) a run writes one value into each: text, textarea, markdown, number, boolean or single-value select. Publish refuses an object or field that does not exist, a field of any other type or named twice, a multi-value select, a select without its own options, and a number without both a minimum and a maximum."
       },
       "writeBack.object": {
         label: "Object",
-        helpText: "The object whose records a run writes its answer to."
+        helpText: "The object whose records a run writes to."
+      },
+      "writeBack.fields": {
+        label: "Fields",
+        helpText: "The fields a run writes, 1 to 5, each once. Choose the object first; each row offers its fields."
+      },
+      "writeBack.fields.field": {
+        label: "Field",
+        helpText: "A text, textarea, markdown, number, boolean or single-value select field of that object."
+      },
+      "writeBack.fields.allowedValues": {
+        label: "Allowed values",
+        helpText: "Select fields only: the option values a run may write, by their stored value. Leave empty to allow every option."
       },
       "writeBack.field": {
-        label: "Field",
-        helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."
+        label: "Field (older single-field form)",
+        helpText: "This agent names its one write-back field the older way. It still works. To write more fields, clear this and list every field under Fields: a target cannot use both."
       },
       trigger: {
         label: "Trigger",
-        helpText: "When the agent runs in the background: on create, update or write (either) of a record of the write-back object, when the optional CEL condition over record and previous holds. Needs a write-back target. An edit that changes only the write-back field never starts a run. Runs only where the deployment provides a background runner."
+        helpText: "When the agent runs in the background: on create, update or write (either) of a record of the write-back object, when the optional CEL condition over record and previous holds. Needs a write-back target. An edit that changes only write-back fields never starts a run. Runs only where the deployment provides a background runner."
       },
       guardrails: {
         label: "Guardrails",

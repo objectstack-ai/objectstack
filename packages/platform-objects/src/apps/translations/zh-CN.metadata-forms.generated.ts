@@ -3709,7 +3709,7 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       write_back: {
         label: "回写",
-        description: "运行结果写回到所运行记录的哪个位置。"
+        description: "运行结果写回到所运行记录的哪个位置：一个对象，以及它的最多五个字段。"
       },
       trigger: {
         label: "后台触发",
@@ -3776,15 +3776,27 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       writeBack: {
         label: "回写字段",
-        helpText: "运行结果写入的对象及其文本、多行文本或 Markdown 字段。对象或字段不存在、或字段为其他类型时，发布会被拒绝。"
+        helpText: "运行结果写入的对象，以及它的字段（1 到 5 个），每个字段写入一个值：文本、多行文本、Markdown、数字、布尔或单选字段。发布时会拒绝不存在的对象或字段、其他类型或重复列出的字段、多选字段、没有自带选项的单选字段，以及没有同时设定最小值和最大值的数字字段。"
       },
       "writeBack.object": {
         label: "对象",
-        helpText: "运行结果写入其记录的对象。"
+        helpText: "运行写入其记录的对象。"
+      },
+      "writeBack.fields": {
+        label: "字段",
+        helpText: "运行写入的字段，1 到 5 个，每个只列一次。请先选择对象，每一行都会列出它的字段。"
+      },
+      "writeBack.fields.field": {
+        label: "字段",
+        helpText: "该对象的文本、多行文本、Markdown、数字、布尔或单选字段。"
+      },
+      "writeBack.fields.allowedValues": {
+        label: "允许的值",
+        helpText: "仅用于单选字段：运行可以写入的选项值，按存储值填写。留空表示允许所有选项。"
       },
       "writeBack.field": {
-        label: "字段",
-        helpText: "运行结果写入的该对象字段：文本、多行文本或 Markdown 字段。请先选择对象，列表中会列出它的字段。"
+        label: "字段（旧的单字段写法）",
+        helpText: "此智能体用旧写法指定了唯一的回写字段，仍然有效。要写入更多字段，请清空此项，并在“字段”下列出所有字段：两种写法不能同时使用。"
       },
       trigger: {
         label: "触发器",

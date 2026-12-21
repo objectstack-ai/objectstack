@@ -216,9 +216,10 @@ describe('MetadataResourceEditPage — rebinding the object clears the fields it
     await waitFor(() => expect(fieldTrigger()).toHaveTextContent('Ticket AI summary'), { timeout: 8000 });
     await rebindTo('Task');
     await waitFor(() => expect(mockClient.get).toHaveBeenCalledWith('object', 'acme_task'), { timeout: 8000 });
-    // Cleared: the trigger draws the empty choice, not the stale name.
-    await waitFor(() => expect(fieldTrigger()).toHaveTextContent('— None —'), { timeout: 8000 });
-    expect(fieldTrigger()).not.toHaveTextContent('ai_summary');
+    // Cleared. #41535: the older single-field row is drawn only while it holds a
+    // field, so clearing it takes the row away rather than leaving the stale name.
+    await waitFor(() => expect(screen.queryByRole('combobox', { name: /^Field/ })).toBeNull(), { timeout: 8000 });
+    expect(screen.queryByText('ai_summary')).toBeNull();
   });
 
   it('agent: a write-back field the new object also has stays', async () => {

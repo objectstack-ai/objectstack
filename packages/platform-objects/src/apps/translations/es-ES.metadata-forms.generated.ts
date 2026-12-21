@@ -3782,6 +3782,18 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Objeto",
         helpText: "El objeto en cuyos registros una ejecución escribe su respuesta."
       },
+      "writeBack.fields": {
+        label: "Fields",
+        helpText: "The fields a run writes, 1 to 5, each once. Choose the object first; each row offers its fields."
+      },
+      "writeBack.fields.field": {
+        label: "Field",
+        helpText: "A text, textarea, markdown, number, boolean or single-value select field of that object."
+      },
+      "writeBack.fields.allowedValues": {
+        label: "Allowed values",
+        helpText: "Select fields only: the option values a run may write, by their stored value. Leave empty to allow every option."
+      },
       "writeBack.field": {
         label: "Campo",
         helpText: "El campo de ese objeto en el que se escribe la respuesta: un campo de texto, área de texto o markdown. Elija primero el objeto; la lista ofrece sus campos."
