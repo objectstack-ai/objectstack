@@ -11,6 +11,7 @@
  *  - the organization switched calendar subscriptions off;
  *  - the owner banned (a directory deactivation bans), or gone;
  *  - the owner no longer a member of the link's organization;
+ *  - the owner held by an account-scope authentication policy;
  *  - a token minted in another organization reads that organization's view
  *    only as its owner there, never this one's records;
  *  - a record the owner cannot see, and a field the owner cannot read, are
@@ -18,7 +19,7 @@
  *  - a view that is no longer a calendar view.
  */
 
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
@@ -26,6 +27,7 @@ import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plug
 import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 
+import { AuthManager } from './auth-manager.js';
 import { authIdentityObjects } from './manifest.js';
 import {
   CALENDAR_FEED_CREATE_ROUTE,
@@ -126,6 +128,8 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
   let sessionUser: { id: string; org: string; impersonatedBy?: string } | undefined;
   const routes = new Map<string, Handler>();
   let publicOrigin: string | undefined = 'https://os.example';
+  /** The auth service's per-user posture computation; none by default, as a service with no policy. */
+  let authGates: ((userId: string, options?: { organizationId?: string }) => Promise<unknown[]>) | undefined;
 
   const deps = (): CalendarFeedRoutesDeps => ({
     getEngine: () => ql as never,
@@ -146,6 +150,7 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
           ? { user: { id: sessionUser.id }, session: { id: `ses_${sessionUser.id}`, userId: sessionUser.id, activeOrganizationId: sessionUser.org, ...(sessionUser.impersonatedBy ? { impersonatedBy: sessionUser.impersonatedBy } : {}) } }
           : null),
       },
+      ...(authGates ? { resolveUserAuthGates: authGates } : {}),
     }) as never,
     tenancy: undefined,
     resolveDeleteCaller: async () => undefined,
@@ -319,6 +324,75 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
     expect(await feed(raw)).toBeDefined();
     await ql.delete('sys_member', { where: { id: member.id }, ...SYS } as never);
     expect(await feed(raw)).toBeUndefined();
+  });
+
+  describe('the link meets the authentication policy its owner\'s API key meets', () => {
+    afterEach(() => { authGates = undefined; });
+
+    /** The real posture computation, over the same engine. */
+    const policy = (config: Record<string, unknown>) => {
+      const manager = new AuthManager({
+        secret: 'test-secret-at-least-32-chars-long-feed',
+        baseUrl: 'http://localhost:3000',
+        dataEngine: ql as never,
+        ...config,
+      } as never);
+      authGates = (userId, options) => manager.resolveUserAuthGates(userId, options);
+    };
+    const longAgo = '2020-01-01T00:00:00.000Z';
+
+    it('an account-scope hold answers the one 404 and deletes nothing; the link serves again when the owner meets the policy', async () => {
+      const { raw, id } = await link(BOB);
+      policy({ mfaRequirement: 'everyone', mfaGracePeriodDays: 7, plugins: { twoFactor: true } });
+      await ql.update('sys_user', { id: BOB, mfa_required_at: longAgo, two_factor_enabled: false }, SYS as never);
+      try {
+        const held = await call('GET', CALENDAR_FEED_READ_ROUTE, { params: { token: raw } });
+        const unknown = await call('GET', CALENDAR_FEED_READ_ROUTE, { params: { token: generateCalendarFeedToken().raw } });
+        expect(held.status).toBe(404);
+        expect(held.body?.error?.code).toBe('RESOURCE_NOT_FOUND');
+        expect(held.body, 'the answer never says why').toEqual(unknown.body);
+        expect(held.headers).toEqual(unknown.headers);
+        const row = await ql.findOne(CALENDAR_FEED_OBJECT, { where: { id }, ...SYS } as never) as Record<string, any>;
+        expect(row?.id).toBe(id);
+        expect(row.last_used_at ?? null, 'a refused read is no use of the link').toBeNull();
+
+        await ql.update('sys_user', { id: BOB, two_factor_enabled: true }, SYS as never);
+        expect((await call('GET', CALENDAR_FEED_READ_ROUTE, { params: { token: raw } })).status).toBe(200);
+      } finally {
+        await ql.update('sys_user', { id: BOB, mfa_required_at: null, two_factor_enabled: false }, SYS as never);
+      }
+    });
+
+    it('CONTROL: a credential-scope posture (an expired password) holds password sign-in alone, and the link serves', async () => {
+      const { raw } = await link(BOB);
+      policy({ passwordExpiryDays: 30 });
+      await ql.update('sys_user', { id: BOB, password_changed_at: longAgo }, SYS as never);
+      try {
+        expect((await authGates!(BOB)).map((gate) => (gate as { code: string }).code)).toEqual(['PASSWORD_EXPIRED']);
+        expect(await feed(raw)).toBeDefined();
+      } finally {
+        await ql.update('sys_user', { id: BOB, password_changed_at: null }, SYS as never);
+      }
+    });
+
+    it('the policy asked is the one of the link\'s own organization', async () => {
+      const here = await link(ALICE);
+      const there = await link(ALICE, OTHER_ORG);
+      authGates = async (_userId, options) => (options?.organizationId === OTHER_ORG
+        ? [{ code: 'MFA_REQUIRED', message: 'Set up an authenticator app.' }]
+        : []);
+      expect(await feed(here.raw)).toBeDefined();
+      expect(await feed(there.raw)).toBeUndefined();
+    });
+
+    it('a posture that cannot be computed is no admission: 503, never the calendar', async () => {
+      const { raw } = await link(ALICE);
+      authGates = async () => { throw new Error('posture unavailable (test)'); };
+      const answer = await call('GET', CALENDAR_FEED_READ_ROUTE, { params: { token: raw } });
+      expect(answer.status).toBe(503);
+      expect(answer.body?.error?.code).toBe('SERVICE_UNAVAILABLE');
+      expect(answer.sent).toBeUndefined();
+    });
   });
 
   it('a link made in an organization its owner does not belong to does not serve', async () => {
