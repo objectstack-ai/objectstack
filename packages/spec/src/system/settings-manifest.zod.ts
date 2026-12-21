@@ -919,9 +919,19 @@ export const ResolvedSettingValueSchema = lazySchema(() => z.object({
   source: z.enum(['env', 'global', 'tenant', 'user', 'default']).describe('Resolution source'),
 
   /**
-   * True when the value cannot be overridden from the UI. Today this
-   * is exactly `source === 'env'`, but tenant-locking is a planned
-   * extension (e.g. control-plane locks a tenant value).
+   * True when the value cannot be overridden from the UI. `source` alone
+   * does not decide it: the settings service sets it in three cases today,
+   * each with a `lockedReason`.
+   *
+   * - An `OS_*` environment override in force: `source` is `'env'`.
+   * - A stored `global` or `tenant` row whose own lock flag is set: the
+   *   lock holds the effective value against every rung below that row,
+   *   and `source` names the rung that answers (`cascadeChain` shows the
+   *   locking entry).
+   * - A value recorded in the database that answers the key above the
+   *   cascade, environment included. Today that is the recorded home
+   *   currency on `localization.currency`, with `source` `'global'` or
+   *   `'tenant'`.
    */
   locked: z.boolean().describe('Cannot be overridden from UI'),
 

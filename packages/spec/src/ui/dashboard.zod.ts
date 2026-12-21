@@ -1621,10 +1621,15 @@ export const GlobalFilterSchema = lazySchema(() => strictObject({
    * `dimensions` is a separate namespace, the one `widgets[].dimensions[]`
    * selects from BY NAME (`widget-dimension-unknown`, also severity error).
    * That separation is a statement about the AUTHORABLE SURFACE only — it is
-   * NOT a claim that an object field can never serve as a dimension: the
-   * analytics query API does accept an object's own field as an ad-hoc
-   * dimension without the dataset declaring it, and `widget-dimension-unknown`
-   * is what holds that line for authored dashboards.
+   * NOT a claim that an object field can never serve as a dimension. A
+   * dataset query (`POST /analytics/dataset/query`, single and batch, and
+   * the `query_dataset` tool) answers the dataset's declared members only and
+   * refuses any other with `INVALID_FIELD` / 400. The cube door
+   * (`POST /analytics/query`) is not a dataset: for an object no cube is
+   * configured over it infers a cube from the members the request names, so
+   * an own field of that object serves there as an ad-hoc dimension
+   * (`ensureCube` in `@objectstack/service-analytics`). For authored
+   * dashboards `widget-dimension-unknown` holds the line.
    */
   field: z.string().describe('Field name to filter on — at the authoring layer it resolves against the object behind each bound widget\'s dataset (`dataset.object`), not against that dataset\'s declared `dimensions`; enforced by the lint rule `dashboard-filter-field-unknown` (severity error)')
     .meta({ title: 'Field' }),
@@ -1672,15 +1677,26 @@ export const GlobalFilterSchema = lazySchema(() => strictObject({
    * spellings by {@link checkGlobalFilterDateDefaultValue}: a preset name, an
    * ISO date, or a date-macro token.
    *
-   * On any other filter, a text filter above all, it may be the period-key
-   * placeholder `{current_iso_week}` (`PERIOD_KEY_TOKENS` in
-   * `@objectstack/spec/data`), resolved each time the dashboard opens to the
-   * current ISO week's key (`2026-W47`, in the workspace time zone): the
-   * filter bar shows that key, editable, and it filters a text column keyed
-   * by ISO week. A literal key (`'2026-W47'`) stays a fixed default. A date
-   * filter refuses the placeholder, because a week key is not a date.
+   * On any other filter, a string default is judged at publish exactly as a
+   * value inside a filter is (`FILTER_TOKEN_UNKNOWN`): a literal, or the
+   * whole string one placeholder from three vocabularies, each resolved each
+   * time the dashboard opens and shown resolved in the filter bar, editable:
+   *
+   * - a context token (`CONTEXT_TOKENS` in `@objectstack/spec/data`):
+   *   `{current_user_id}` or `{current_org_id}` becomes the signed-in user's
+   *   or the active organization's id, so an owner filter can default to
+   *   "my records". `{record_id}` is refused, because a dashboard has no
+   *   record in context;
+   * - a date macro (`{today}`, `{30_days_ago}`), which becomes that ISO date;
+   * - the period-key placeholder `{current_iso_week}` (`PERIOD_KEY_TOKENS`),
+   *   which becomes the current ISO week's key (`2026-W47`, in the workspace
+   *   time zone), for a text column keyed by ISO week. A literal key
+   *   (`'2026-W47'`) stays a fixed default. A date filter refuses this
+   *   placeholder, because a week key is not a date.
+   *
+   * An unknown or misspelt placeholder is refused at publish.
    */
-  defaultValue: z.union([z.string(), z.number(), z.boolean()]).optional().describe('Default filter value. On a date filter: a preset name, an ISO date or a date-macro token. On a text filter keyed by ISO week, `{current_iso_week}` resolves to the current week key (e.g. `2026-W47`) each time the dashboard opens').meta({ title: 'Default Value' }),
+  defaultValue: z.union([z.string(), z.number(), z.boolean()]).optional().describe('Default filter value. On a date filter: a preset name, an ISO date or a date-macro token. On any other filter: a literal, or one placeholder resolved each time the dashboard opens and shown resolved, editable: a context token (`{current_user_id}`, `{current_org_id}`), a date macro (e.g. `{today}`), or `{current_iso_week}` (the current week key, e.g. `2026-W47`). `{record_id}` and unknown placeholders are refused at publish').meta({ title: 'Default Value' }),
 
   /** Filter application scope */
   scope: z.enum(['dashboard', 'widget']).default('dashboard').describe('Filter application scope').meta({ title: 'Scope' }),
