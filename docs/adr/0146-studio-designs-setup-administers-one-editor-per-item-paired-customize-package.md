@@ -38,7 +38,7 @@ It lands by the maintainer's hand-merge of the PR cut from #30881.
 · **Superseded in part by [ADR-0168](./0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md)** (2026-12-17, card [#41793](https://github.com/objectstack-ai/objectstack/issues/41793), maintainer, verbatim: 「对于客户安装的软件包，其中的对象权限客户应该有完全的控制全」 and 「包括岗位和权限集的自定义」): [D6](#d6)'s second rule no longer means that an installed app's permission sets and positions cannot be customized. They are adjusted in place, under their own names, through a difference item of the app's paired `.custom` package; what the rule refuses, a same-name whole item of `permission`, `position` or `capability`, stands. [D10](#d10)'s object extension gains one key that reaches access, `sharingModel`, written by the pair alone. The notes of this date under D6 and D10 say what is superseded and what stays, and "Which types" in [D2](#d2) points at the D6 note; no sentence of this record is rewritten. It lands by the maintainer's merge of the PR cut from #41793.
 · **Amended by note** (2026-12-19, card [#41899](https://github.com/objectstack-ai/objectstack/issues/41899), on the maintainer's words of 2026-12-18 on the agent page's screenshots of PR [#41779](https://github.com/objectstack-ai/objectstack/pull/41779), verbatim as that card records them: 「截图同意，但是我的问题是这个预览本身有价值吗」 and 「试运行等也应该拆到顶部tab吧，这里的设计预览很奇怪」, and on the maintainer's ruling of 2026-12-20 on the mockup, verbatim as card comment 7878152045 records it: 「认可,开关放「详情」顶部」): a type may contribute tabs of its own to the item page, and the agent is the first — a customer agent's test run, runs and background runs become top tabs of its page, and the agent loses its Preview tab and its canvas. The note of this date under [D1](#d1) says what changes and what stays. It is an add-only note: no sentence of this record is rewritten. It lands by the hand-merge or authorized approval of the PR that carries it, Part of #41899, ahead of the code PR.
 · **Amended by note** (2026-12-20, card [#41414](https://github.com/objectstack-ai/objectstack/issues/41414), PR [#42340](https://github.com/objectstack-ai/objectstack/pull/42340), on the seat's ruling in claim amendment 1, record [`7882584918`](https://github.com/objectstack-ai/objectstack/issues/41414#issuecomment-7882584918) on that card): the pair's `relatedLists` has one exception to "Nothing is merged entry by entry" in [D10](#d10)'s note of 2026-11-24. An entry that shows a list and authors no `label` keeps the `label` of the replaced entry of that exact list, and nothing else of it, so the title that protocol 19.1 moves from a relationship field onto the owner's entry is not lost under a paired arrangement. The note of this date under [D10](#d10) states the exception and its bounds; a pointer to it is added in the 2026-11-24 note, and no sentence of this record is otherwise rewritten. It lands by the hand-merge or authorized approval of PR #42340, Part of #41414.
-· **Amended by note** (2026-12-21, card [#40333](https://github.com/objectstack-ai/objectstack/issues/40333), on two rulings the maintainer gave by a tap on a decision card: on 2026-12-17 at 03:50Z, as ruling record [`7794435020`](https://github.com/objectstack-ai/objectstack/issues/40333#issuecomment-7794435020) carries it, verbatim 「A 一律存进「组织定制」」 on 「在设置里复制权限集，副本存进哪个包？」; and on 2026-12-20 at 07:52:21Z, as ruling record [`7882924148`](https://github.com/objectstack-ai/objectstack/issues/40333#issuecomment-7882924148) carries it, verbatim 「改服务端，副本都进组织定制」 on 「决定在设置里复制权限集时，副本存进哪里」, which upholds the first after a measurement found the server refusing that landing): a permission set copied on Setup's permission-set page always lands in the organization customization package, without the ask, and the form says so before the save. This overrides the second sentence of [merge question 19](#decided-here-where-the-rulings-were-silent-for-the-maintainers-merge), which kept the landing-package choice for that copy. The permission-set copy door asks no dependency-closure question when the package it is given is the installed organization customization package, so the copy is judged as the plain create into that package is. The notes of this date under merge question 19 and in [D4](#d4) say what changes and what stays. It is an add-only note: no sentence of this record is rewritten. The note describes what PR [#42363](https://github.com/objectstack-ai/objectstack/pull/42363) (the server door, merged 2026-12-20 as `61864b9971`) and PR [#42489](https://github.com/objectstack-ai/objectstack/pull/42489) (the console, merged 2026-12-21 as `c1e522c0eb`) ship, and lands after them. It lands by the hand-merge or authorized approval of the PR that carries it, Part of #40333.
+· **Amended by note** (2026-12-21, card [#40333](https://github.com/objectstack-ai/objectstack/issues/40333), on two rulings the maintainer gave, each by a tap: on 2026-12-17 at 03:50Z, as ruling record [`7794435020`](https://github.com/objectstack-ai/objectstack/issues/40333#issuecomment-7794435020) carries it, verbatim 「A 一律存进「组织定制」」 on 「在设置里复制权限集，副本存进哪个包？」; and on 2026-12-20 at 07:52:21Z, as ruling record [`7882924148`](https://github.com/objectstack-ai/objectstack/issues/40333#issuecomment-7882924148) carries it, verbatim 「改服务端，副本都进组织定制」 on 「决定在设置里复制权限集时，副本存进哪里」, which upholds the first after a measurement found the server refusing that landing): a permission set copied on Setup's permission-set page always lands in the organization customization package, without the ask, and the form says so before the save. This overrides the second sentence of [merge question 19](#decided-here-where-the-rulings-were-silent-for-the-maintainers-merge), which kept the landing-package choice for that copy. The permission-set copy door asks no dependency-closure question when the package it is given is the installed organization customization package, so the copy is judged as the plain create into that package is. The notes of this date under merge question 19 and in [D4](#d4) say what changes and what stays. It is an add-only note: no sentence of this record is rewritten. The note describes what PR [#42363](https://github.com/objectstack-ai/objectstack/pull/42363) (the server door, merged 2026-12-20 as `61864b9971`) and PR [#42489](https://github.com/objectstack-ai/objectstack/pull/42489) (the console, merged 2026-12-21 as `c1e522c0eb`) ship, and lands after them. It lands by the hand-merge or authorized approval of the PR that carries it, Part of #40333.
 **Decided by**: the maintainer, 2026-10-30, in the desktop session that re-planned the epic, verbatim and
 untranslated as epic #28236 records them — the direction 「方向定为包级覆盖：代码和 Studio 用同一机制，定制都进 .custom。」; the suffix 「同意 后缀改成 .custom」; the eight questions 「等我拍板的 8 个问题，全部同意」; the extension
 fields 「扩展字段用 __c 后缀，只有 .custom 包能用。」; the item toolbar 「同意新增 2h「Studio 项工具栏」并放在 2a 之前」;
@@ -844,8 +844,7 @@ Fork D), not one of the §9 walls. This record moves the switch to where the ite
   counts" in the retirement bullet, and in Q8, is a condition of a retirement that has landed: Setup ships no
   Packaged automation page at `origin/main` `151e8123`. Decision 9 of epic #36890 moves the page those counts are
   drawn on ([D3](#d3)) and reopens nothing here.
-
-- **Note 2026-12-21 — a permission-set copy into the organization customization package asks no closure question**
+- **Note (2026-12-21) — a permission-set copy into the organization customization package asks no closure question**
   (card [#40333](https://github.com/objectstack-ai/objectstack/issues/40333); ruling records [`7794435020`](https://github.com/objectstack-ai/objectstack/issues/40333#issuecomment-7794435020)
   and [`7882924148`](https://github.com/objectstack-ai/objectstack/issues/40333#issuecomment-7882924148); built by PR [#42363](https://github.com/objectstack-ai/objectstack/pull/42363)).
   The clone bullet above states the target rule for a flow: a given target "must be an installed **writable** package
@@ -861,8 +860,9 @@ Fork D), not one of the §9 walls. This record moves the switch to where the ite
   the save into that package already admitted a set granting on an installed App's objects, while the copy door
   refused the same landing `409 RESOURCE_CONFLICT` for a copy of an App's set and for a copy of a set already in the
   package that grants on an App's object. A copy is now judged as the plain create into the package is. The exemption
-  belongs to the target and not to the surface: the door has no input that says who asks, so the CLI or an AI tool
-  that names this package as `package` is answered as Setup is. What stays: a package that only shares the id, under
+  belongs to the target and not to the surface: the door has no input that says who asks, so any caller that names
+  this package as `package` is answered as Setup is. Studio's "Save as new" dialog is one: it reaches the exemption
+  when the person picks this package after the door's `422`. What stays: a package that only shares the id, under
   another namespace, is an author's package and is asked both questions; every other target, a pair included, is
   asked the rule as written; a copy that names no package lands where it did, and one with no package to land in is
   still refused (ADR-0070 D1's note of 2026-12-03); the flow copy door is unchanged, and the package takes no flow
@@ -1438,6 +1438,11 @@ narrowed for that package; D5 itself stands. ADR-0084 gains its first and is the
 narrowed. Their rows are the last two of the [Supersede table](#supersede-table). The count of eight, here and in
 the [Consequences](#consequences), is the count of 2026-10-31.
 
+**Amended 2026-12-21** (card #40333). One pointer is added with the note of this date under merge question 19.
+ADR-0070 gains a third, in the second form, because no ruling of that record is reversed: its D1 note of 2026-12-03
+says "Setup's clone dialog asks for the landing package", and the pointer says that Studio's pages alone draw that
+dialog now, and that the one copy Setup makes names the organization customization package and raises no ask.
+
 ## Decided here where the rulings were silent (for the maintainer's merge)
 
 Merging accepts them; an objection names the number. The two edges the contract review named beside them — the scope
@@ -1629,8 +1634,8 @@ of Q1's refusal and `action` — were ruled by the maintainer on 2026-10-31 (dec
     > copied in Setup always lands in this package.** The second sentence above, "Setup's copy of a permission set
     > keeps the landing-package choice ruled on 2026-12-03 (ADR-0070 D1's note of that date), with this package among
     > the writable packages it offers once the package exists", is overridden for the copy that Setup's permission-set
-    > page makes. This record's text did not decide where that copy lands, and the maintainer ruled it: by a tap on a
-    > decision card on 2026-12-17 at 03:50Z, as the first record carries it, verbatim 「A 一律存进「组织定制」」 on
+    > page makes. The maintainer ruled where that copy lands, by a tap on 2026-12-17 at 03:50Z, as the first record
+    > carries it, verbatim 「A 一律存进「组织定制」」 on
     > 「在设置里复制权限集，副本存进哪个包？」. The copy lands in the organization customization package, whichever
     > package holds its source. The form says so before the save and raises no ask, and where the deployment does not
     > have the package yet the save asks the ensure door first, as Setup's create does. The record gives the reason:
@@ -1648,12 +1653,14 @@ of Q1's refusal and `action` — were ruled by the maintainer on 2026-10-31 (dec
     >
     > **What stays.** The first and the third sentence above stand. A copy made in Studio by "Save as new" is
     > unchanged: without asking, a copy of a set a read-only package ships lands in that package's pair
-    > ([D3](#d3), [D6](#d6)), and a copy of a set a writable package holds lands in that package, this one included.
-    > Where its source has no package to land in, a set a kernel package ships or a loose one, its dialog
+    > ([D3](#d3), [D6](#d6)). Where the door answers that the copy has no package to land in, as it does for a set a
+    > kernel package ships, the dialog
     > (`ui/packages/app-shell/src/views/metadata-admin/PermissionSetCloneDialog.tsx`) keeps the choice of 2026-12-03 and
-    > offers this package among the writable packages that take a permission set. ADR-0070 D1's note of that date is
-    > not reversed: the door still refuses a copy with no package to land in, and the dialog that note names still
-    > asks where it is drawn. Nothing is moved: a copy made before this date stays in the package it was saved in
+    > offers this package among the writable packages that take a permission set. What ADR-0070 D1's note of that
+    > date rules is not reversed: the door still refuses a copy with no package to land in, and that dialog still
+    > asks. The note calls it "Setup's clone dialog". Studio's pages alone draw it now, and the one copy Setup makes,
+    > on its permission-set page, raises no ask; ADR-0070's Status line carries a pointer of this date that says so
+    > ([Status-line pointers](#status-line-pointers)). Nothing is moved: a copy made before this date stays in the package it was saved in
     > ([D3](#d3), *Nothing is moved*).
     >
     > **Not decided.** An export of this package that holds a set granting on an App's object installs only where
@@ -1662,6 +1669,8 @@ of Q1's refusal and `action` — were ruled by the maintainer on 2026-10-31 (dec
     > (`packages/qa/dogfood/test/organization-customization-export-reinstall.dogfood.test.ts`, pinned as observed).
     > Whether such an export should skip, carry or refuse those sets is not ruled; the finding is recorded in
     > [comment 7883926415](https://github.com/objectstack-ai/objectstack/issues/40333#issuecomment-7883926415) on the card.
+    > What a holder of a copied set sees after the App whose objects it grants on is uninstalled was not run either
+    > (the second record names both gaps).
 20. **The ensure door is the package's own** ([D3](#d3), amended 2026-12-09). The card asks for creation
     "by the ensure door on first use". The pairs' door, `POST /api/v1/packages/:id/ensure-customization`, is asked
     with a base, and this package has none. So it has a door of its own with the same contract: it creates the
@@ -1785,7 +1794,7 @@ of Q1's refusal and `action` — were ruled by the maintainer on 2026-10-31 (dec
   2026-12-17, verbatim 「A 一律存进「组织定制」」; analysis
   [7882683704](https://github.com/objectstack-ai/objectstack/issues/40333#issuecomment-7882683704) for the measurement that found the
   copy door refusing that landing; ruling record
-  [`7882924148`](https://github.com/objectstack-ai/objectstack/issues/40333#issuecomment-7882924148) for his tap of 2026-12-20 that
+  [`7882924148`](https://github.com/objectstack-ai/objectstack/issues/40333#issuecomment-7882924148) for the maintainer's tap of 2026-12-20 that
   upholds it, verbatim 「改服务端，副本都进组织定制」; PR [#42363](https://github.com/objectstack-ai/objectstack/pull/42363)
   for the door and PR [#42489](https://github.com/objectstack-ai/objectstack/pull/42489) for the console; and
   [comment 7883926415](https://github.com/objectstack-ai/objectstack/issues/40333#issuecomment-7883926415) for the export
