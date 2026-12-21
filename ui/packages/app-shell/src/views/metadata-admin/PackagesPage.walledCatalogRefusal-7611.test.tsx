@@ -34,6 +34,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter } from 'react-router-dom';
 
 import { PackageDetailSheet, PackagesPage, type InstalledPackageRow } from './PackagesPage';
+// Pay the source's dynamic loads during collection, never inside a clocked case (check:test-source-alias).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 
 type Posture = 'group' | 'isolated';
 
@@ -48,6 +52,8 @@ const PKG: InstalledPackageRow = {
   // refuses a row without either, each by its own name (objectui#12790).
   source: 'authored',
   writable: true,
+  // The uninstall door's verdict (objectstack#40333), `true` for a writable base.
+  uninstallable: true,
 };
 
 /** `walledCatalogWriteVerdict`'s refusal sentence (`@objectstack/metadata-core` at `4806b18aea`), for a position. */

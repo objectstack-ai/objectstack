@@ -32,6 +32,7 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  Badge,
   Button,
   Input,
   Label,
@@ -188,29 +189,36 @@ export function deletePackage(id: string, mode: PackageDeleteMode): Promise<unkn
 }
 
 /**
- * What a served package row says about its lifecycle: the two verdicts the
+ * What a served package row says about its lifecycle: the three verdicts the
  * read doors stamp on it (`writable`, objectstack#14375; `disableable`,
- * objectstack#28318) and whether it is in service. Every key is optional: a
- * key the row does not carry as a boolean is an answer the server did not
- * give, and offers nothing.
+ * objectstack#28318; `uninstallable`, objectstack#40333) and whether it is in
+ * service. Every key is optional: a key the row does not carry as a boolean
+ * is an answer the server did not give, and offers nothing.
  */
 export interface PackageLifecycleFacts {
   writable?: boolean;
   disableable?: boolean;
+  /**
+   * objectstack#40333 — the uninstall door's verdict, which the duplicate-source
+   * and manifest-edit doors answer too. ⛔ Never derived from `writable`: the
+   * organization customization package is writable and not uninstallable.
+   */
+  uninstallable?: boolean;
   enabled?: boolean;
   status?: string;
 }
 
 /**
  * One package's lifecycle facts, read from its detail door
- * (`GET /packages/:id`, which stamps the same two verdicts the list door
- * does). For a surface that holds no served row of its own: Studio's menu.
+ * (`GET /packages/:id`, which stamps the same verdicts the list door does).
+ * For a surface that holds no served row of its own: Studio's menu.
  */
 export async function readPackageLifecycle(id: string): Promise<PackageLifecycleFacts> {
   const row = await packagesApiJson<Record<string, unknown> | null>(packagePath(id));
   return {
     ...(typeof row?.writable === 'boolean' ? { writable: row.writable } : {}),
     ...(typeof row?.disableable === 'boolean' ? { disableable: row.disableable } : {}),
+    ...(typeof row?.uninstallable === 'boolean' ? { uninstallable: row.uninstallable } : {}),
     ...(typeof row?.enabled === 'boolean' ? { enabled: row.enabled } : {}),
     ...(typeof row?.status === 'string' ? { status: row.status } : {}),
   };
@@ -238,8 +246,10 @@ export interface PackageLifecycleOffers {
  *    `scope` (a module of an installed app is `disableable` and not
  *    `writable`);
  *  - Enable — any disabled package: the enable door has no writability gate;
- *  - Delete — a package the server calls `writable`, one authored in this
- *    environment.
+ *  - Delete — a package the server calls `uninstallable` (objectstack#40333),
+ *    the uninstall door's own verdict: a writable base authored in this
+ *    environment, never the organization customization package, which is
+ *    writable and kept by the platform.
  *
  * And none of them to a caller who does not hold `manage_metadata`
  * (`canManage`, `useCanAuthorMetadata`): every package write door requires
@@ -256,8 +266,43 @@ export function packageLifecycleOffers(
   return {
     disable: enabled && row.disableable === true,
     enable: !enabled,
-    delete: row.writable === true,
+    delete: row.uninstallable === true,
   };
+}
+
+/**
+ * objectstack#40333 (ADR-0146 D3 as amended 2026-12-09) — a package the
+ * platform keeps fixed: the server lets it be authored into (`writable`) and
+ * refuses to disable, uninstall, duplicate or re-describe it (`disableable`
+ * and `uninstallable` both false). Today that is the organization
+ * customization package 「组织定制」. Read from the three served verdicts,
+ * ⛔ never from the package id; a verdict the row does not carry decides
+ * nothing, so no mark is drawn.
+ */
+export function isPlatformFixedPackage(row: PackageLifecycleFacts | null | undefined): boolean {
+  return !!row && row.writable === true && row.disableable === false && row.uninstallable === false;
+}
+
+/**
+ * objectstack#40333 — the 平台固定 mark of a package the platform keeps
+ * ({@link isPlatformFixedPackage}: writable, never disabled or uninstalled),
+ * beside its name in the list and in the detail sheet. Its title says what
+ * the mark means, so the absent lifecycle actions are explained where the
+ * package is seen.
+ */
+export function PlatformFixedBadge({ pkg }: { pkg: PackageLifecycleFacts }) {
+  const locale = useMetadataLocale();
+  if (!isPlatformFixedPackage(pkg)) return null;
+  return (
+    <Badge
+      variant="outline"
+      className="shrink-0 font-normal"
+      title={t('engine.packages.platformFixedHint', locale)}
+      data-testid="pkg-platform-fixed"
+    >
+      {t('engine.packages.platformFixed', locale)}
+    </Badge>
+  );
 }
 
 /* -------------------------------------------------------------------------- */

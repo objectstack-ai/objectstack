@@ -198,6 +198,9 @@ export const ru: TranslationData = {
   packages: {
     'com.objectstack.workbench': { name: 'Рабочее место' },
     'com.objectstack.platform-objects.work': { name: 'Задачи и заметки' },
+    // objectstack#40333 — the deployment's organization customization package
+    // (ADR-0146 D3), where Setup's positions and permission sets are saved.
+    'com.objectstack.organization-customization': { name: 'Настройки организации' },
   },
 
   dashboards: {

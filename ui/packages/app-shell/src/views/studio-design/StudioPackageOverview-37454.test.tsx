@@ -108,6 +108,9 @@ vi.mock('../../preview/DraftChangesPanel', () => ({
 
 import { toast } from 'sonner';
 import { StudioDesignSurface } from './StudioDesignSurface';
+// Pay the source's dynamic loads during collection, never inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import { StudioPillarRedirect } from './StudioPillarRedirect';
 import { t, tFormat } from '../metadata-admin/i18n';
 import { formatChangedAt } from '../metadata-admin/listChangedAt';
@@ -214,7 +217,7 @@ beforeEach(() => {
           (r) => r.manifest.id === decodeURIComponent(detail[1]),
         );
         return row
-          ? json({ success: true, data: { ...row, disableable: row.writable === true } })
+          ? json({ success: true, data: { ...row, disableable: row.writable === true, uninstallable: row.writable === true } })
           : json({ success: false, error: { code: 'not_found', message: 'Package not found' } }, 404);
       }
       const door = /^\/api\/v1\/packages\/([^/]+)\/(commits|export|revert)$/.exec(path);

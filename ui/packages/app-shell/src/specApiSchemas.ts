@@ -13,6 +13,7 @@
  */
 export {
   EnsureCustomizationPackageResponseSchema,
+  EnsureOrganizationCustomizationPackageResponseSchema,
   GetDataResponseSchema,
   GetMetaItemLayeredResponseSchema,
   GetMetaItemResponseSchema,

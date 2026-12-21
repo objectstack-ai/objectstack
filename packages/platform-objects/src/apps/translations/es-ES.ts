@@ -187,6 +187,9 @@ export const esES: TranslationData = {
   packages: {
     'com.objectstack.workbench': { name: 'Área de trabajo' },
     'com.objectstack.platform-objects.work': { name: 'Tareas y notas' },
+    // objectstack#40333 — the deployment's organization customization package
+    // (ADR-0146 D3), where Setup's positions and permission sets are saved.
+    'com.objectstack.organization-customization': { name: 'Personalizaciones de la organización' },
   },
 
   dashboards: {

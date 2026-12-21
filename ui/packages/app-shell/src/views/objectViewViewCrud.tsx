@@ -81,6 +81,7 @@ function useDeferredPackageCreateAsk(): {
                 open={!!pending}
                 preselect={pending?.preselect ?? null}
                 typeLabel={pending?.typeLabel}
+                type={pending?.type}
                 onAnswer={onAnswer}
             />
         </Suspense>
@@ -105,7 +106,7 @@ export function useRuntimeCreateApp(): RuntimeCreateApp & { askDialog: ReactElem
     return useMemo(
         () => ({
             packageId,
-            askPackage: ({ preselect }) => ask({ preselect }),
+            askPackage: ({ preselect, type }) => ask({ preselect, type }),
             askDialog: dialog,
         }),
         [packageId, ask, dialog],

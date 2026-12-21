@@ -198,6 +198,9 @@ export const ptBR: TranslationData = {
   packages: {
     'com.objectstack.workbench': { name: 'Área de trabalho' },
     'com.objectstack.platform-objects.work': { name: 'Tarefas e notas' },
+    // objectstack#40333 — the deployment's organization customization package
+    // (ADR-0146 D3), where Setup's positions and permission sets are saved.
+    'com.objectstack.organization-customization': { name: 'Personalizações da organização' },
   },
 
   dashboards: {

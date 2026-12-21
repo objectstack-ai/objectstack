@@ -107,6 +107,9 @@ vi.mock('../../preview/DraftChangesPanel', () => ({ DraftChangesPanel: () => nul
 
 import { toast } from 'sonner';
 import { StudioDesignSurface } from './StudioDesignSurface';
+// Pay the source's dynamic loads during collection, never inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import { StudioPillarRedirect } from './StudioPillarRedirect';
 import { t, tFormat } from '../metadata-admin/i18n';
 import { setupPackagePath } from '../metadata-admin/packageSource';
@@ -195,8 +198,11 @@ beforeEach(() => {
   srv.writes = [];
   srv.reads = [];
   srv.enabled = { [OWN]: true, [INSTALLED]: true };
-  // An authored package: writable, so disableable. A marketplace app: neither.
-  srv.verdicts = { [OWN]: { writable: true, disableable: true }, [INSTALLED]: { writable: false, disableable: false } };
+  // An authored package: writable, so disableable and uninstallable. A marketplace app: none of them.
+  srv.verdicts = {
+    [OWN]: { writable: true, disableable: true, uninstallable: true },
+    [INSTALLED]: { writable: false, disableable: false, uninstallable: false },
+  };
   srv.exports = {};
   srv.deleted = new Set();
   srv.refuseNextWrite = null;
@@ -666,7 +672,7 @@ describe('Disable, Enable and Delete are drawn from the package’s served verdi
   });
 
   it('a module of an installed app (disableable, not writable) draws Disable and no Delete', async () => {
-    srv.verdicts[INSTALLED] = { writable: false, disableable: true };
+    srv.verdicts[INSTALLED] = { writable: false, disableable: true, uninstallable: false };
     renderAt(`/studio/${INSTALLED}/overview`);
     await settledOn('Vendor CRM');
     const content = await openMenu();
@@ -675,10 +681,38 @@ describe('Disable, Enable and Delete are drawn from the package’s served verdi
     expect(isGreyed('disable')).toBe(false);
   });
 
+  it.each(['en-US', 'zh-CN'] as const)(
+    '%s: [objectstack#40333] a writable package the platform keeps (never disabled or uninstalled) opens on the 平台固定 mark, Edit and Duplicate greyed, no Disable or Delete',
+    async (locale) => {
+      localeFixture = locale;
+      srv.verdicts[OWN] = { writable: true, disableable: false, uninstallable: false };
+      renderAt(`/studio/${OWN}/overview`);
+      await settledOn('Sales');
+      const content = await openMenu();
+      const mark = await within(content).findByTestId('studio-package-menu-platform-fixed', undefined, { timeout: 8000 });
+      expect(mark).toHaveTextContent(locale === 'zh-CN' ? '平台固定' : 'Platform-fixed');
+      expect(drawnRows(content)).toEqual([...PLAIN_ROWS]);
+      expect(isGreyed('edit')).toBe(true);
+      expect(isGreyed('duplicate')).toBe(true);
+      expect(screen.getByTestId('studio-package-menu-edit-reason')).toHaveTextContent(
+        locale === 'zh-CN' ? '由平台保留' : 'The platform keeps this package',
+      );
+      expect(isGreyed('manage')).toBe(false);
+    },
+  );
+
+  it('CONTROL: an authored package draws no 平台固定 mark', async () => {
+    renderAt(`/studio/${OWN}/overview`);
+    await settledOn('Sales');
+    const content = await openMenu();
+    await lifecycleRead();
+    expect(within(content).queryByTestId('studio-package-menu-platform-fixed')).toBeNull();
+  });
+
   it('a detail row that carries no verdict draws none of the three', async () => {
     // The detail row is served, and silent on both verdicts: nothing is
     // inferred from the LIST row, which still says `writable: true`.
-    srv.verdicts[OWN] = { writable: undefined, disableable: undefined };
+    srv.verdicts[OWN] = { writable: undefined, disableable: undefined, uninstallable: undefined };
     renderAt(`/studio/${OWN}/overview`);
     await settledOn('Sales');
     const content = await openMenu();
@@ -772,12 +806,16 @@ describe('Disable, Enable and Delete are drawn from the package’s served verdi
 
   it('the one rule both surfaces ask: packageLifecycleOffers', () => {
     const none = { disable: false, enable: false, delete: false };
-    expect(packageLifecycleOffers({ writable: true, disableable: true, enabled: true }, true)).toEqual({ disable: true, enable: false, delete: true });
+    expect(packageLifecycleOffers({ writable: true, disableable: true, uninstallable: true, enabled: true }, true)).toEqual({ disable: true, enable: false, delete: true });
     // A module of an installed app: disableable, never deletable.
-    expect(packageLifecycleOffers({ writable: false, disableable: true, enabled: true }, true)).toEqual({ disable: true, enable: false, delete: false });
+    expect(packageLifecycleOffers({ writable: false, disableable: true, uninstallable: false, enabled: true }, true)).toEqual({ disable: true, enable: false, delete: false });
     // Enable has no writability gate; `status` reads disabled the way `enabled: false` does.
     expect(packageLifecycleOffers({ writable: false, disableable: false, enabled: false }, true)).toEqual({ disable: false, enable: true, delete: false });
-    expect(packageLifecycleOffers({ writable: true, disableable: true, status: 'disabled' }, true)).toEqual({ disable: false, enable: true, delete: true });
+    expect(packageLifecycleOffers({ writable: true, disableable: true, uninstallable: true, status: 'disabled' }, true)).toEqual({ disable: false, enable: true, delete: true });
+    // objectstack#40333 — Delete reads `uninstallable`, never `writable`: the
+    // organization customization package is writable and offers none of the three.
+    expect(packageLifecycleOffers({ writable: true, disableable: false, uninstallable: false, enabled: true }, true)).toEqual(none);
+    expect(packageLifecycleOffers({ writable: true, disableable: true, enabled: true }, true)).toEqual({ disable: true, enable: false, delete: false });
     // Only a served `true` offers: no verdict, nothing.
     expect(packageLifecycleOffers({ enabled: true }, true)).toEqual(none);
     expect(packageLifecycleOffers({ writable: 'yes', disableable: 1, enabled: true } as never, true)).toEqual(none);
@@ -999,6 +1037,7 @@ describe('Setup → Packages and Studio render the same two confirmations (objec
     source: 'authored',
     writable: true,
     disableable: true,
+    uninstallable: true,
   };
   function renderSetupSheet() {
     return render(

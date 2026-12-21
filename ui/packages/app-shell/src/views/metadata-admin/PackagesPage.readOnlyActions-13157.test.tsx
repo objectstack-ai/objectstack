@@ -37,6 +37,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 
 import { PackageDetailSheet, type InstalledPackageRow } from './PackagesPage';
+// Pay the source's dynamic loads during collection, never inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/formula-return';
 import { t } from './i18n';
 // Pay the source's dynamic `@objectstack/lint` and `@objectstack/metadata-core` loads during collection,
 // never inside a clocked case.
@@ -74,6 +76,8 @@ function row(
     // The disable door's verdict as the server serves it for a non-module
     // package (objectstack#28318): disableable exactly when writable.
     disableable: writable === true,
+    // The uninstall door's verdict (objectstack#40333): a writable base's.
+    uninstallable: writable === true,
   };
 }
 
@@ -176,6 +180,29 @@ describe('PackageDetailSheet offers write actions only on a writable package (ob
     await renderSheet(row(false, { scope: 'project', enabled: false }));
     expect(screen.getByRole('button', { name: label('enable') })).toBeInTheDocument();
     expect(offered(WRITES)).toEqual([]);
+  });
+
+  it('a platform-fixed package (writable, neither disableable nor uninstallable: objectstack#40333) carries the mark and offers neither Disable nor Delete', async () => {
+    await renderSheet({ ...row(true), disableable: false, uninstallable: false });
+    expect(screen.getByTestId('pkg-platform-fixed')).toHaveTextContent(t('engine.packages.platformFixed', 'en'));
+    expect(screen.getByTestId('pkg-detail-platform-fixed-reason')).toHaveTextContent(
+      t('engine.packages.platformFixedHint', 'en'),
+    );
+    expect(offered(WRITES)).toEqual([]);
+    expect(offered(READS)).toEqual(READS);
+  });
+
+  it('CONTROL: a writable package that is disableable carries no platform-fixed mark', async () => {
+    await renderSheet(row(true));
+    expect(screen.queryByTestId('pkg-platform-fixed')).toBeNull();
+    expect(screen.queryByTestId('pkg-detail-platform-fixed-reason')).toBeNull();
+  });
+
+  it('a writable package served without an uninstallable verdict is offered no Delete: the verdict is never derived from writable', async () => {
+    const { uninstallable: _dropped, ...rest } = row(true);
+    await renderSheet(rest);
+    expect(offered(WRITES)).toEqual(['disable']);
+    expect(screen.queryByTestId('pkg-platform-fixed')).toBeNull();
   });
 });
 

@@ -30,6 +30,7 @@
  */
 
 import {
+  ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
   customizationPackageId,
   deriveNamespaceFromPackageId,
   isManifestPackageId,
@@ -71,6 +72,21 @@ export interface PkgEntry {
    * kernel packages this list leaves out (ADR-0016 §3.8).
    */
   kernel?: true;
+  /**
+   * objectstack#40333 — the metadata types the package takes, as the row
+   * serves them (`admittedTypes`, ADR-0146 D3 merge question 18): present
+   * only on a package that restricts them, the organization customization
+   * package. A create offers such a package for a type only where this
+   * admits it (`PackageCreateAsk.tsx`). Read as served, ⛔ never inferred
+   * from the id.
+   */
+  admittedTypes?: readonly string[];
+}
+
+/** The served `admittedTypes` of a row: an array of strings, else absent. */
+function servedAdmittedTypes(row: Record<string, unknown>): readonly string[] | undefined {
+  const served = row.admittedTypes;
+  return Array.isArray(served) && served.every((t) => typeof t === 'string') ? (served as string[]) : undefined;
 }
 
 /**
@@ -122,7 +138,15 @@ export function parsePackages(payload: unknown): PkgEntry[] {
       (typeof p.name === 'string' && p.name.trim() ? p.name : undefined);
     const flatScope = typeof p.scope === 'string' ? p.scope : '';
     const kernel = flatScope === 'system' || flatScope === 'cloud';
-    out.push({ id, name: declaredName ?? id, writable, namespace, ...(kernel ? { kernel: true as const } : {}) });
+    const admittedTypes = servedAdmittedTypes(p);
+    out.push({
+      id,
+      name: declaredName ?? id,
+      writable,
+      namespace,
+      ...(kernel ? { kernel: true as const } : {}),
+      ...(admittedTypes ? { admittedTypes } : {}),
+    });
   }
   return out;
 }
@@ -175,6 +199,8 @@ export interface ListedPackageManifest {
   enabled?: boolean;
   /** objectstack#37454 — the row's served `source` (`code`, `marketplace`, `authored`), read as is; absent when not a string. */
   source?: string;
+  /** objectstack#40333 — the row's served `admittedTypes` ({@link PkgEntry.admittedTypes}); absent on a package that restricts no type. */
+  admittedTypes?: readonly string[];
 }
 
 /**
@@ -195,6 +221,7 @@ export function parseListedPackageManifests(payload: unknown): ReadonlyMap<strin
     // The verdict rule of `parsePackages`: the server's, else the heuristic.
     const writable = typeof p.writable === 'boolean' ? p.writable : scope !== 'project';
     const name = typeof m.name === 'string' && m.name.trim() ? m.name : id;
+    const admittedTypes = servedAdmittedTypes(p);
     out.set(id, {
       id,
       name,
@@ -202,6 +229,7 @@ export function parseListedPackageManifests(payload: unknown): ReadonlyMap<strin
       manifest: m,
       ...(typeof p.enabled === 'boolean' ? { enabled: p.enabled } : {}),
       ...(typeof p.source === 'string' && p.source ? { source: p.source } : {}),
+      ...(admittedTypes ? { admittedTypes } : {}),
     });
   }
   return out;
@@ -320,6 +348,83 @@ export async function ensureCustomizationPackage(baseId: string): Promise<Ensure
     window.dispatchEvent(new CustomEvent('objectui:packages-changed'));
   }
   return { basePackageId, packageId, namespace, created, writable };
+}
+
+/**
+ * objectstack#40333 (ADR-0146 D3 as amended 2026-12-09, merge question 20) —
+ * the answer of the organization customization package's ensure door, as
+ * Setup reads it. The spec's own declaration
+ * (`EnsureOrganizationCustomizationPackageResponseSchema`) judges it.
+ */
+export interface EnsuredOrganizationCustomizationPackage {
+  packageId: string;
+  /** True when this call created the package (HTTP 201), false when it was there (200). */
+  created: boolean;
+  writable: boolean;
+}
+
+/**
+ * `POST /api/v1/packages/ensure-organization-customization`: the deployment's
+ * one organization customization package (「组织定制」), created on first use,
+ * the ONE creation path of it. Sends no body (the door reads none: the
+ * package's id, namespace and name are the platform's). Rejects with the
+ * server's sentence and its `status`, as {@link ensureCustomizationPackage}
+ * does; a created package is a new row of the package list, so the list
+ * reads are forgotten and `objectui:packages-changed` is announced.
+ */
+export async function ensureOrganizationCustomizationPackage(): Promise<EnsuredOrganizationCustomizationPackage> {
+  const res = await authFetch('/api/v1/packages/ensure-organization-customization', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { Accept: 'application/json' },
+  }).finally(forgetPackageListReads);
+  const payload = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!res.ok) {
+    throw Object.assign(new Error(readEnvelopeFailureText(payload) ?? `HTTP ${res.status}`), { status: res.status });
+  }
+  const { EnsureOrganizationCustomizationPackageResponseSchema } = await import('../../specApiSchemas.js');
+  const parsed = EnsureOrganizationCustomizationPackageResponseSchema.safeParse(payload?.data);
+  if (!parsed.success) {
+    throw new Error('The organization customization package was answered with a body its declaration refuses.');
+  }
+  const { packageId, created, writable } = parsed.data;
+  if (created && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('objectui:packages-changed'));
+  }
+  return { packageId, created, writable };
+}
+
+/**
+ * objectstack#40333 — where a Setup create of a position or a permission set
+ * lands (ADR-0146 D3 as amended 2026-12-09; ruling 7794435020 for a copy):
+ * the organization customization package, without the package ask.
+ *
+ *  - `package` — the package, as listed writable, or as the ensure door
+ *    answers it when the list does not name it yet (it is created then);
+ *  - `read-only` — the package is there and the server does not let this
+ *    deployment write it;
+ *  - `refused` — the ensure door refused, with its sentence (a walled
+ *    deployment's tenant administrator is answered `403`).
+ *
+ * Nothing is written before the person saves: the door is asked at the save.
+ */
+export type OrganizationCustomizationLanding =
+  | { kind: 'package'; packageId: string }
+  | { kind: 'read-only' }
+  | { kind: 'refused'; message: string };
+
+export async function organizationCustomizationLanding(
+  /** The package's listed row, `undefined` when the list does not name it or was not read. */
+  listed: { writable: boolean } | undefined,
+  ensure: () => Promise<EnsuredOrganizationCustomizationPackage> = ensureOrganizationCustomizationPackage,
+): Promise<OrganizationCustomizationLanding> {
+  if (listed) return listed.writable ? { kind: 'package', packageId: ORGANIZATION_CUSTOMIZATION_PACKAGE_ID } : { kind: 'read-only' };
+  try {
+    const ensured = await ensure();
+    return ensured.writable ? { kind: 'package', packageId: ensured.packageId } : { kind: 'read-only' };
+  } catch (err) {
+    return { kind: 'refused', message: err instanceof Error && err.message ? err.message : String(err) };
+  }
 }
 
 /**

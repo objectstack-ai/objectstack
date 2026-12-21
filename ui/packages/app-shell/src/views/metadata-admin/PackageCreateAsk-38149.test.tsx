@@ -43,6 +43,9 @@ vi.mock('./PackagesPage.js', () => ({
 }));
 
 import { PackageCreateAskDialog, packageAskOptions, usePackageCreateAsk } from './PackageCreateAsk';
+// Pay the source's dynamic loads during collection, never inside a clocked case (check:test-source-alias).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 afterEach(() => cleanup());
 
@@ -65,6 +68,34 @@ function open(props: Partial<React.ComponentProps<typeof PackageCreateAskDialog>
 describe('packageAskOptions: the server verdict, kernel packages out, by name (objectstack#38149)', () => {
   it('keeps the writable, drops the read-only and the kernel, and sorts by name', () => {
     expect(packageAskOptions(LIST).map((p) => p.id)).toEqual(['app.alpha', 'app.zulu']);
+  });
+});
+
+describe('packageAskOptions: a package serving admittedTypes (objectstack#40333, ruling 7867403089 Q2 A)', () => {
+  const ORG = entry('com.objectstack.organization-customization', 'Organization customization', {
+    admittedTypes: ['position', 'permission'],
+  });
+  const WITH_ORG = [...LIST, ORG];
+
+  it('is offered FIRST for a type it admits', () => {
+    expect(packageAskOptions(WITH_ORG, 'position').map((p) => p.id)).toEqual([ORG.id, 'app.alpha', 'app.zulu']);
+    expect(packageAskOptions(WITH_ORG, 'permission').map((p) => p.id)).toEqual([ORG.id, 'app.alpha', 'app.zulu']);
+  });
+
+  it('is left out for a type it does not admit, which the server would refuse', () => {
+    expect(packageAskOptions(WITH_ORG, 'view').map((p) => p.id)).toEqual(['app.alpha', 'app.zulu']);
+  });
+
+  it('CONTROL: an ask naming no type keeps the name order, as before', () => {
+    expect(packageAskOptions(WITH_ORG).map((p) => p.id)).toEqual(['app.alpha', ORG.id, 'app.zulu']);
+  });
+
+  it('the dialog asked for a type it does not admit offers no such package', async () => {
+    render(
+      <PackageCreateAskDialog open type="dashboard" onAnswer={vi.fn()} readPackages={async () => WITH_ORG} />,
+    );
+    await screen.findByTestId('package-create-ask-option-app.alpha');
+    expect(screen.queryByTestId(`package-create-ask-option-${ORG.id}`)).toBeNull();
   });
 });
 

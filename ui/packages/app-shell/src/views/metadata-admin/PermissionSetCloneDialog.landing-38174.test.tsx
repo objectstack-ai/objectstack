@@ -12,7 +12,10 @@
  *  - the choice sends the clone again, same source, with the chosen package
  *    as the body's `package`;
  *  - with no writable package the server's sentence stands alone;
- *  - a `422` of any other code is the server's sentence, with no pick.
+ *  - a `422` of any other code is the server's sentence, with no pick;
+ *  - objectstack#40333 — a package whose served row restricts its types
+ *    (the organization customization package) is offered first where it takes
+ *    a permission set, and not at all where it does not.
  */
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -20,6 +23,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { WritablePackageIds } from './studioListSource';
 
 const writable = vi.hoisted(() => ({ ids: [] as string[] }));
+/** The served `admittedTypes` of the listed packages that restrict them. */
+const restricted = vi.hoisted(() => ({ byId: {} as Record<string, string[]> }));
 
 vi.mock('./studioListSource', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./studioListSource')>();
@@ -27,6 +32,20 @@ vi.mock('./studioListSource', async (importOriginal) => {
     ...actual,
     useWritablePackageIds: (enabled: boolean): WritablePackageIds =>
       enabled ? { status: 'read', ids: new Set(writable.ids) } : { status: 'off' },
+  };
+});
+
+vi.mock('../studio-design/packages-io', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../studio-design/packages-io')>();
+  return {
+    ...actual,
+    fetchListedPackageManifests: async () =>
+      new Map(
+        writable.ids.map((id) => [
+          id,
+          { id, name: id, writable: true, manifest: { id }, ...(restricted.byId[id] ? { admittedTypes: restricted.byId[id] } : {}) },
+        ]),
+      ),
   };
 });
 
@@ -60,6 +79,7 @@ function stubFetch(...answers: Array<{ status: number; body: unknown }>): Call[]
 
 beforeEach(() => {
   writable.ids = ['com.acme.sales', 'com.acme.crm'];
+  restricted.byId = {};
 });
 
 afterEach(() => {
@@ -134,5 +154,48 @@ describe('PermissionSetCloneDialog — a copy with no package to land in (object
     submit();
     expect((await screen.findByRole('alert')).textContent).toBe(said);
     expect(screen.queryByTestId('perm-clone-landing-pick')).toBeNull();
+  });
+
+  it('[objectstack#40333] the organization customization package is offered first where it takes a permission set, and a copy into it lands', async () => {
+    const ORG = 'com.objectstack.organization-customization';
+    writable.ids = ['com.acme.sales', ORG, 'com.acme.crm'];
+    restricted.byId = { [ORG]: ['position', 'permission'] };
+    // The clone door takes a copy into 组织定制 from any source, an app's included
+    // (objectstack#42363: no closure question there), so the chosen landing is a 200.
+    const calls = stubFetch(
+      { status: 422, body: LANDING_REFUSED },
+      { status: 200, body: { ...CLONED, data: { ...CLONED.data, package: ORG } } },
+    );
+    const { onCloned, submit } = renderDialog('com.acme.crm');
+    submit();
+    const pick = await screen.findByTestId('perm-clone-landing-pick');
+    await waitFor(() =>
+      expect([...pick.querySelectorAll('button')].map((b) => b.getAttribute('data-testid'))).toEqual([
+        `perm-clone-landing-${ORG}`,
+        'perm-clone-landing-com.acme.crm',
+        'perm-clone-landing-com.acme.sales',
+      ]),
+    );
+    fireEvent.click(screen.getByTestId(`perm-clone-landing-${ORG}`));
+    await waitFor(() => expect(onCloned).toHaveBeenCalledTimes(1));
+    expect(onCloned.mock.calls[0][0]).toMatchObject({ name: 'my_rep', package: ORG });
+    expect(calls[1]).toEqual({
+      url: `${DOOR}?package=com.acme.crm`,
+      body: `{"name":"my_rep","label":"My rep","description":"","package":"${ORG}"}`,
+    });
+  });
+
+  it('[objectstack#40333] a package whose served types leave out permission sets is not offered', async () => {
+    writable.ids = ['com.acme.sales', 'com.acme.positions'];
+    restricted.byId = { 'com.acme.positions': ['position'] };
+    stubFetch({ status: 422, body: LANDING_REFUSED });
+    const { submit } = renderDialog();
+    submit();
+    const pick = await screen.findByTestId('perm-clone-landing-pick');
+    await waitFor(() =>
+      expect([...pick.querySelectorAll('button')].map((b) => b.getAttribute('data-testid'))).toEqual([
+        'perm-clone-landing-com.acme.sales',
+      ]),
+    );
   });
 });

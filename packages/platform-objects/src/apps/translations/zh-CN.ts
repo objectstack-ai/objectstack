@@ -192,6 +192,9 @@ export const zhCN: TranslationData = {
   packages: {
     'com.objectstack.workbench': { name: '工作台' },
     'com.objectstack.platform-objects.work': { name: '任务和备忘' },
+    // objectstack#40333 — the deployment's organization customization package
+    // (ADR-0146 D3), where Setup's positions and permission sets are saved.
+    'com.objectstack.organization-customization': { name: '组织定制' },
   },
 
   dashboards: {

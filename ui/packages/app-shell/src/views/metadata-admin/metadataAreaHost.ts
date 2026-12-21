@@ -56,6 +56,13 @@ export interface MetadataAreaHost {
    * customization to create with, or the ensure door refuses this caller.
    */
   pairCreate?: boolean;
+  /**
+   * objectstack#40333 — the types the open package takes, where its served
+   * row restricts them (`admittedTypes`: the organization customization
+   * package takes positions and permission sets). A list offers its create
+   * only for a type this admits. Absent: no type is withheld.
+   */
+  admittedTypes?: readonly string[];
 }
 
 export const MetadataAreaHostContext = React.createContext<MetadataAreaHost | null>(null);

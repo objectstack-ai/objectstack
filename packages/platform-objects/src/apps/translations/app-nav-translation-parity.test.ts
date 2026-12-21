@@ -68,6 +68,7 @@ import { de } from './de.js';
 import { ko } from './ko.js';
 import { SetupAppTranslations } from './setup.translation.js';
 import { WORK_OBJECTS_MANIFEST } from '../../plugin.js';
+import { ORGANIZATION_CUSTOMIZATION_PACKAGE_ID, ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME } from '@objectstack/spec/kernel';
 
 const LOCALES = { en, 'zh-CN': zhCN, 'ja-JP': jaJP, 'es-ES': esES, 'zh-Hant': zhHant, ar, fr, 'pt-BR': ptBR, ru, de, ko } as const;
 
@@ -452,5 +453,29 @@ describe('every locale bundle names the Tasks and Notes package', () => {
 
   it('en names the package by the manifest\'s own name', () => {
     expect(SetupAppTranslations.en.packages?.[WORK_PACKAGE_ID]?.name).toBe(WORK_OBJECTS_MANIFEST.name);
+  });
+});
+
+// ── The organization customization package's name, per locale ───────────────
+//
+// [#40333, ADR-0146 D3] The deployment's one organization customization
+// package is created by its ensure door with the English manifest name
+// (`ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME`); every other language comes from
+// the platform's translations of the package (`packages.<id>.name`), never from
+// the spec module. Setup's installed-apps list and Studio draw it by that row,
+// so each served bundle names it, and zh-CN says 组织定制, the word the Setup
+// position and permission-set forms already use for where they save.
+describe('every locale bundle names the organization customization package', () => {
+  for (const [locale, data] of Object.entries(SetupAppTranslations)) {
+    it(`${locale} — packages['${ORGANIZATION_CUSTOMIZATION_PACKAGE_ID}'].name is a name`, () => {
+      const name = data.packages?.[ORGANIZATION_CUSTOMIZATION_PACKAGE_ID]?.name;
+      expect(name, `${locale} carries no packages['${ORGANIZATION_CUSTOMIZATION_PACKAGE_ID}'].name`).toBeTypeOf('string');
+      expect((name as string).trim()).not.toBe('');
+    });
+  }
+
+  it('en names it by the manifest\'s own name, zh-CN by 组织定制', () => {
+    expect(SetupAppTranslations.en.packages?.[ORGANIZATION_CUSTOMIZATION_PACKAGE_ID]?.name).toBe(ORGANIZATION_CUSTOMIZATION_PACKAGE_NAME);
+    expect(SetupAppTranslations['zh-CN'].packages?.[ORGANIZATION_CUSTOMIZATION_PACKAGE_ID]?.name).toBe('组织定制');
   });
 });

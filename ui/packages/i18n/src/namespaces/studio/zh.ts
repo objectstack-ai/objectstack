@@ -1938,6 +1938,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.packages.create.createdWithApp': '已创建软件包「{name}」及其应用。',
   // objectstack#8270 — 这条正是在 zh 控制台里显示为英文原文的服务端拒绝信息。
   'engine.packages.noCapability': '你没有在本系统管理软件包的权限 — 该操作需要「管理元数据」权限。',
+  'engine.packages.platformFixed': '平台固定',
+  'engine.packages.platformFixedHint': '这个软件包由平台保留：其中保存的内容可以编辑，但软件包本身不能停用、删除、复制或修改信息。',
   'engine.packages.form.basics': '基本信息',
   'engine.packages.form.advanced': '高级',
   'engine.packages.form.namespace': '命名空间',

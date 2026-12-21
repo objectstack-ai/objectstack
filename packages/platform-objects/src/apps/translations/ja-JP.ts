@@ -187,6 +187,9 @@ export const jaJP: TranslationData = {
   packages: {
     'com.objectstack.workbench': { name: 'ワークベンチ' },
     'com.objectstack.platform-objects.work': { name: 'タスクとメモ' },
+    // objectstack#40333 — the deployment's organization customization package
+    // (ADR-0146 D3), where Setup's positions and permission sets are saved.
+    'com.objectstack.organization-customization': { name: '組織のカスタマイズ' },
   },
 
   dashboards: {
