@@ -1,6 +1,7 @@
 ---
 '@object-ui/types': patch
 '@object-ui/plugin-detail': patch
+'@object-ui/react': patch
 '@object-ui/app-shell': patch
 '@object-ui/i18n': patch
 ---
@@ -16,7 +17,7 @@ For a caller who may author metadata, the run is a link to the agent's Runs tab 
 
 What widens:
 - `@object-ui/types`: `FeedItem` gains the optional `agentRun` (`agentName`, `runId`, `actorLead`, `runText`), set by `activityRowToFeedItem`.
-- `@object-ui/plugin-detail`: new exports `AgentRunLinkContext`, `AgentRunLinkRenderer` and `FeedAgentRun`. The host uses them to link the run.
+- `@object-ui/react`: new exports `AgentRunLinkContext`, `AgentRunLinkRenderer` and `FeedAgentRun`. The host uses them to link the run, and the record timeline in `@object-ui/plugin-detail` reads them.
 - `@object-ui/app-shell`: `AgentRunsPanel` takes `focusRunId`. `AGENT_RUN_FOCUS_PARAM` (`agentRun`) joins the reserved URL params.
 
 No metadata changed. Nothing to migrate.
