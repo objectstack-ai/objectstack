@@ -5,6 +5,7 @@ import type { IStorageService } from '@objectstack/spec/contracts';
 import type { FileRecord } from './metadata-store.js';
 import { isFileUploader } from './upload-ownership.js';
 import { preRecordBindingOf } from './pre-record-upload.js';
+import { deleteFileBytes } from './file-byte-delete.js';
 
 /**
  * sys_file orphan lifecycle (#2755, ADR-0057).
@@ -789,7 +790,7 @@ export function createSysFileReapGuard(
             );
             continue;
           }
-          if (storage && typeof row.key === 'string' && row.key) await storage.delete(row.key);
+          if (storage && typeof row.key === 'string' && row.key) await deleteFileBytes(storage, { id, key: row.key }, logger);
           confirmed.push(id);
         } catch (err) {
           logger.warn(
@@ -847,7 +848,7 @@ export function createSysFileReapGuard(
             );
             continue;
           }
-          if (storage && typeof fresh!.key === 'string' && fresh!.key) await storage.delete(fresh!.key);
+          if (storage && typeof fresh!.key === 'string' && fresh!.key) await deleteFileBytes(storage, { id, key: fresh!.key }, logger);
           confirmed.push(id);
         } catch (err) {
           logger.warn(
@@ -875,7 +876,7 @@ export function createSysFileReapGuard(
             keptGateClosed += 1;
             continue;
           }
-          if (storage && typeof row.key === 'string' && row.key) await storage.delete(row.key);
+          if (storage && typeof row.key === 'string' && row.key) await deleteFileBytes(storage, { id, key: row.key }, logger);
           confirmed.push(id);
         } catch (err) {
           logger.warn(
