@@ -295,7 +295,7 @@ describe('[ADR-0168 D3.1] the door sets an installed app\'s object default visib
     it('[ADR-0168 D3] each write stamps the app\'s version as `basedOn` beside the key; it is no content, and goes with the key', async () => {
         const rig = await boot();
         await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'private' });
-        expect((await rig.rows())[0]!.body).toEqual({ extend: OPPORTUNITY, sharingModel: 'private', basedOn: '4.0.0', priority: 200 });
+        expect((await rig.rows())[0]!.body).toEqual({ extend: OPPORTUNITY, sharingModel: 'private', basedOn: '4.0.0' });
 
         // A row kept under an earlier version: the same value written again re-stamps it, and leaves a history row.
         await rig.protocol.saveMetaItem({
