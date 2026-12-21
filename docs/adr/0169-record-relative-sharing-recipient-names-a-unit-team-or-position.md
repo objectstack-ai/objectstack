@@ -10,13 +10,6 @@
 - **Reverses nothing.** No accepted decision is overturned. Three texts that describe the surface move with the implementation, listed in [D6](#d6--what-moves-with-the-key).
 - **Why a new record and not an amendment.** Ruling `7879749085` asks for "a design note (ADR amendment)". No accepted record owns the `field` recipient: its decision lives in a ruling on #14103 and in docblocks, and the membership-driven recompute it depends on lives in module headers. The change also crosses three records (ADR-0057 D5 for units, ADR-0090 D3 for teams and positions, ADR-0142 D7 for the admission precedent). An amendment to any one of them would put this decision in a record whose title does not name it. So the note is a new Proposed record. The dated pointer notes ADR-0057 D5 and ADR-0090 D3 are owed are ⛔ not in this diff; they land with the governed edit that records the maintainer's answers in this record's Status line.
 
-## 维护者速读
-
-- 用户能看到什么变化：共享规则里「按记录上的字段共享」除了用户字段，也能指向记录上的业务单位字段（可选含下级）；之后是团队、岗位。导入数据后不用再另跑脚本生成共享。
-- 为什么做：按单位归属数据的应用（制度归口单位、合同签约主体、客户区域团队）现在只能每个单位写一条规则，或自己写脚本。
-- 出错会怎样：最坏情况是离开单位的人还看得到记录。所以本稿的底线是：成员或单位树一变，撤权在那次写入返回前完成；哪一种收件人做不到这一点，那一种就不发布。
-- 要你做什么：答文末五个问题。其中第 1 问是两次裁定范围不一致（12-01 只做业务单位，12-20 写了单位、团队、岗位），本稿按较新的一次写全三种、业务单位先做，请确认。
-
 ## TL;DR
 
 1. **Shape.** `type: 'field'` keeps its meaning (the recipient is read from the matched record) and gains one optional key, proposed name `expandAs`, whose values are the existing recipient-kind words: `business_unit`, `unit_and_subordinates`, later `team` and `position`. Absent means the column holds users, as today. The kind is declared on the rule, never inferred from the field's type ([D1](#d1--the-authoring-shape-one-optional-key-on-the-field-recipient-declared-never-inferred)).
