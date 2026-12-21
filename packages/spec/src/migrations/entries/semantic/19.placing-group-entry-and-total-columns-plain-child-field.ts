@@ -65,8 +65,11 @@ export const entry: SemanticMigration = {
     + 'on `os validate`, `os build` and `os lint`, and at the runtime metadata write door, where a save of the '
     + 'object (Studio, REST, MCP) is refused 422 INVALID_METADATA at fieldGroups[i].formColumns[j].name or '
     + 'fieldGroups[i].amountField. An object extension\'s placing groups are now judged against the child the '
-    + 'same way, with the extended object as the parent, on `os validate`, `os build` and `os lint` only: an '
-    + 'object_extension write does not run this check. There is no D2 conversion: which child field the '
+    + 'same way, with the extended object as the parent: on `os validate`, `os build` and `os lint`, and at '
+    + 'the runtime metadata write door, where a save of the object extension (Studio, REST, MCP) is refused '
+    + '422 INVALID_METADATA at objectExtensions[0].fieldGroups[i] or objectExtensions[0].place[k].group, '
+    + 'followed by .tableColumns[j], .formColumns[j].name or .amountField (the save door\'s side is entry '
+    + 'object-extension-placing-group-judged-at-save). There is no D2 conversion: which child field the '
     + 'author meant is not recorded. A STORED sys_metadata object row carrying such a group is not rewritten '
     + 'and still loads and registers unchanged; its next save through the metadata write door is refused until '
     + 'it is fixed. A value the 18-to-19 conversion field-inline-grid-keys-to-placing-group moved from a '
@@ -77,8 +80,9 @@ export const entry: SemanticMigration = {
     + 'deployed metadata was NOT measured. ADR-0087',
   acceptanceCriteria:
     'os validate reports no related-list-column-unknown finding at a placing group\'s formColumns[].name, '
-    + 'amountField or tableColumns, on an object or an object extension, and a save of each changed object '
-    + 'through the metadata write door answers 200 instead of 422. On the parent\'s create and edit forms each '
+    + 'amountField or tableColumns, on an object or an object extension, and a save of each changed object or '
+    + 'object extension through the metadata write door answers 200 instead of 422. On the parent\'s create '
+    + 'and edit forms each '
     + 'entry cell saves into the child row, a computed value moved onto a child field is stored with the row, '
     + 'and the grid footer shows the total of the named child field. A group whose tableColumns read a '
     + 'resolving dotted path parses and publishes byte-identically to before.',
