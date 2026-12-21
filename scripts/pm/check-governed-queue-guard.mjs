@@ -641,6 +641,21 @@
  * the one question left open is a read that did not answer (a card's labels or timeline, the pull's path list). A
  * pull that names no card, or more cards than this leg reads, was read: exit 10.
  *
+ * ### The release bot's Version Packages PR owes the human half alone (#41909, folding #39863)
+ *
+ * changesets/action renders every changeset's text into the Version Packages PR body, so a release that ships a
+ * narrowing carries the changeset's `Clause-②: no (narrowing)` line in its body as an indented changelog copy, and
+ * this leg read it as a declaration and asked a machine-generated pull for a contract review. Each such narrowing was
+ * reviewed on the pull request that wrote its changeset, and `check-owed-reviews.mjs` already names this pull not
+ * owed. Both readers now judge it by ONE predicate, `releaseBotSkip` (defined in this file, below the ruled-narrowing
+ * arm, and re-exported to that reader by `check-owed-reviews.release-bot.mjs`): the pull's author is the release bot,
+ * its head is a `changeset-release/*` ref, and every commit the head's commit list names is authored and committed by
+ * the bot's account. When all three hold the record half is not owed and no thread is read; the human half is owed
+ * exactly as before, so the maintainer's own enqueue still lands it and nothing else does. One commit by anyone else,
+ * or a commit list that was not read, keeps the pull judged as any other: both halves, exit 10, or 11 when the unread
+ * list is what left the record half open. The commit list is read for a candidate alone, under the same
+ * `pull-requests: read` scope.
+ *
  * ## Exit codes — the refusal is impossible to read as clean
  *
  *   0  CLEAR    — nothing governed in the diff (no API call was made), or every
@@ -3514,6 +3529,67 @@ export async function ruledNarrowingArm({ body, paths, repo, stage, recordBody =
   return { holds: false, reasons: cardReasons, unread: !fact };
 }
 
+// ── the release bot's Version Packages PR: the human half alone (#39863, #41909) ─
+//
+// ONE predicate, two readers: this leg, and `check-owed-reviews.mjs`, which imports it through its sibling
+// `check-owed-reviews.release-bot.mjs` (a re-export of the seven names below). It lives HERE, not in that sibling,
+// because every module this guard imports statically is a Tier H register row (the S1 pin): a predicate the guard
+// reads from an ungoverned file could be loosened without the maintainer. Pure: no read.
+//
+// `release.yml`'s version-pr job (changesets/action under the default token) opens the PR as `RELEASE_BOT_LOGIN` on a
+// `RELEASE_HEAD_PREFIX` head and commits the version bump as the same bot; it renders each changeset's text into the
+// PR body as an indented changelog entry, so a narrowing changeset's `Clause-②: no (narrowing)` line arrives in the
+// body as a copy. Each narrowing it ships was reviewed on the pull request that wrote its changeset, and the
+// maintainer releases by hand (「发版都是人工，而且发版pr没什么需要审核的内容吧？」), so such a pull owes no contract
+// review: `check-owed-reviews.mjs` drops it from the owed list, and the narrowed leg holds it to the human half alone.
+//
+// The three conditions, all of them, fail closed:
+//   - the pull's author is `RELEASE_BOT_LOGIN`;
+//   - its head ref starts with `RELEASE_HEAD_PREFIX`;
+//   - EVERY commit on the head, as `GET /pulls/N/commits` lists it, is authored AND committed by `RELEASE_BOT_LOGIN`
+//     (the linked GitHub account, never the free-text git name). One commit by anyone else — a hand push onto the
+//     release branch, a commit the bot only committed — keeps the pull judged exactly as today. An unread or empty
+//     commit list, or one at the endpoint's 250-commit cap, proves nothing and keeps it judged as today too.
+
+/** The release bot's login, as REST names the author of the PR and of each commit it made (measured on PR #40633). */
+export const RELEASE_BOT_LOGIN = 'github-actions[bot]';
+/** The head ref changesets/action pushes the version commit to. */
+export const RELEASE_HEAD_PREFIX = 'changeset-release/';
+/** The words a skipped pull is named with on a report (the card's own spelling). */
+export const RELEASE_SKIP_NOTE = 'release bot Version Packages PR, not owed';
+/** `GET /pulls/N/commits` lists at most this many commits: a list that long may not be the whole head. */
+export const PULL_COMMITS_CAP = 250;
+
+/** Is this pull opened by the release bot on a release head — the only pulls whose commits are read? Pure. */
+export function releaseBotCandidate(pull) {
+  return pull?.user?.login === RELEASE_BOT_LOGIN && String(pull?.head?.ref ?? '').startsWith(RELEASE_HEAD_PREFIX);
+}
+
+/** Is this REST commit row authored and committed by the release bot's account? Pure. */
+export function commitByReleaseBot(commit) {
+  return commit?.author?.login === RELEASE_BOT_LOGIN && commit?.committer?.login === RELEASE_BOT_LOGIN;
+}
+
+/**
+ * The skip reading of one pull: null when it is no candidate; `{ skip: true, reason }` when all three conditions
+ * hold; `{ skip: false, reason }` naming what kept a candidate listed. `pull.headCommits` is the REST commit list,
+ * or null when it was not read. Pure.
+ */
+export function releaseBotSkip(pull) {
+  if (!releaseBotCandidate(pull)) return null;
+  const head = `author ${RELEASE_BOT_LOGIN}, head \`${pull.head.ref}\``;
+  const commits = pull.headCommits;
+  if (!Array.isArray(commits)) return { skip: false, reason: `release-bot head listed: its commits were not read (${head})` };
+  if (commits.length === 0) return { skip: false, reason: `release-bot head listed: no commit was read on it (${head})` };
+  if (commits.length >= PULL_COMMITS_CAP) return { skip: false, reason: `release-bot head listed: ${commits.length} commits reach the list's cap of ${PULL_COMMITS_CAP}, so not every commit was read (${head})` };
+  const foreign = commits.filter((c) => !commitByReleaseBot(c));
+  if (foreign.length > 0) {
+    const who = foreign.slice(0, 3).map((c) => `${String(c?.sha ?? '?').slice(0, 12)} by ${c?.author?.login ?? c?.commit?.author?.name ?? '?'}${c?.committer?.login && c.committer.login !== c?.author?.login ? `, committed by ${c.committer.login}` : ''}`);
+    return { skip: false, reason: `release-bot head listed: ${foreign.length} of ${commits.length} commit(s) not by the release bot (${who.join('; ')}${foreign.length > 3 ? '; …' : ''})` };
+  }
+  return { skip: true, reason: `${RELEASE_SKIP_NOTE} — ${head}, all ${commits.length} commit(s) by the release bot` };
+}
+
 /**
  * ONE queued pull request, judged. Pure.
  *
@@ -3527,8 +3603,13 @@ export async function ruledNarrowingArm({ body, paths, repo, stage, recordBody =
  *   unreadable    its body or a changeset could not be read, or a half that would decide could not be.
  *
  * ⛔ BOTH halves, never either: the approval is who lands it, the record is the review the narrowing face owes.
+ * The one pull that owes the human half ALONE is the release bot's Version Packages PR, `release` reading
+ * `skip: true` (`releaseBotSkip`, the predicate `check-owed-reviews.mjs` drops it from the owed list by): its
+ * declarations are the changelog copies of changesets each reviewed on its own pull. A candidate that does not read
+ * `skip: true` (one non-bot commit, a commit list unread) is judged exactly as any other pull, and the reason rides
+ * the record half's refusal; an unread list there is `unreadable`, never `refused`.
  */
-export function narrowedReading({ pr, body = null, changesets = null, approval = null, enqueue = null, record = null, arm = null }) {
+export function narrowedReading({ pr, body = null, changesets = null, approval = null, enqueue = null, record = null, arm = null, release = null }) {
   if (typeof body !== 'string') return { pr, state: 'unreadable', declarations: [], reasons: ['its pull request body could not be read, so what it declares is unknown'] };
   if (!changesets || changesets.measured !== true) return { pr, state: 'unreadable', declarations: [], reasons: [`its changesets were not read (${changesets?.reason ?? 'no reading'}), so what they declare is unknown`] };
   const declarations = [
@@ -3553,7 +3634,12 @@ export function narrowedReading({ pr, body = null, changesets = null, approval =
       reasons.push(`no authorized APPROVED review is on record (authorized: ${GOVERNED_APPROVERS.join(', ')})${outside}, and no authorized account enqueued it${armWords}`);
     }
   }
-  if (record?.state !== 'stands' || record?.verdict !== 'PASS') {
+  const exempt = release?.skip === true;
+  if (!exempt && (record?.state !== 'stands' || record?.verdict !== 'PASS')) {
+    if (release !== null) {
+      if (release.unread === true) unreadable = true;
+      reasons.push(`it is not the release bot's own Version Packages PR, the one pull that owes no record here: ${release.reason}`);
+    }
     if (!record || record.state === 'unreadable') {
       unreadable = true;
       reasons.push(`its contract-review record could not be read (${record?.reason ?? 'no record reading was recorded'})`);
@@ -3561,7 +3647,7 @@ export function narrowedReading({ pr, body = null, changesets = null, approval =
     else if (record.state === 'not-pass') reasons.push(`its contract-review record does not read a clean PASS: ${record.verdictReason ?? 'no reason recorded'}`);
     else reasons.push(`its contract-review record does not stand (${record.state})`);
   }
-  return { pr, state: reasons.length === 0 ? 'cleared' : unreadable ? 'unreadable' : 'refused', declarations, reasons, by: human, record: record ?? null };
+  return { pr, state: reasons.length === 0 ? 'cleared' : unreadable ? 'unreadable' : 'refused', declarations, reasons, by: human, record: exempt ? null : record ?? null, release };
 }
 
 /**
@@ -3587,10 +3673,12 @@ export function narrowedGuardVerdict({ event, repo, pulls = [], readings = new M
  * is read (`queuedPullsInGroup`, so a bare sibling cannot carry a declared narrowing through): one pull read
  * for its body, and its changesets off the committed trees. ⭐ Everything past that is read ONLY for a pull
  * request that declares a narrowing: the review list (reused from the governed leg's `approvals` where that leg
- * read it), the timeline when no approval holds, and the record threads. A throw is caught into an
+ * read it), the timeline when no approval holds, the head's commit list when the pull is a release-bot candidate
+ * (`releaseBotCandidate`, off the author and head ref the pull read answered), and — unless that list makes it the
+ * release bot's own Version Packages PR (`releaseBotSkip`) — the record threads. A throw is caught into an
  * `unreadable` reading, never a pass and never an escaping rejection.
  */
-export async function runNarrowedGuard({ event, repo, rows, namedPull = null, fetchPull, fetchReviews = null, fetchTimeline = null, fetchComments = null, fetchLabels = null, loadRecognisers = loadRecordRecognisers, approvals = new Map(), runGit = null, baseRef = null }) {
+export async function runNarrowedGuard({ event, repo, rows, namedPull = null, fetchPull, fetchReviews = null, fetchTimeline = null, fetchComments = null, fetchLabels = null, fetchCommits = null, loadRecognisers = loadRecordRecognisers, approvals = new Map(), runGit = null, baseRef = null }) {
   assertGovernedRepo(repo, 'runNarrowedGuard');
   if (event !== EVENT_MERGE_GROUP) return narrowedGuardVerdict({ event, repo });
   const pulls = queuedPullsInGroup(rows, namedPull);
@@ -3648,6 +3736,30 @@ export async function runNarrowedGuard({ event, repo, rows, namedPull = null, fe
         }
       }
     }
+    // ── the release bot's Version Packages PR (#41909): its commit list, read for that candidate alone ──
+    // `releaseBotSkip`, the predicate `check-owed-reviews.mjs` reads, off the author and head this pull read already
+    // answered. Skipped, it owes the human half alone and no thread is read; any other reading keeps the record half.
+    let release = null;
+    const candidate = { user: { login: pull?.author ?? '' }, head: { ref: pull?.headRef ?? '' } };
+    if (releaseBotCandidate(candidate)) {
+      let headCommits = null;
+      let unreadWhy = null;
+      if (typeof fetchCommits !== 'function') unreadWhy = 'no commit reader was supplied to the narrowed leg';
+      else {
+        try {
+          apiCalls += 1;
+          headCommits = await fetchCommits(pr);
+        } catch (error) {
+          unreadWhy = `the commit list could not be read (${why(error)})`;
+        }
+      }
+      const skip = releaseBotSkip({ ...candidate, headCommits });
+      release = unreadWhy === null ? skip : { ...skip, unread: true, reason: `${skip.reason}; ${unreadWhy}` };
+    }
+    if (release?.skip === true) {
+      readings.set(pr, narrowedReading({ pr, body, changesets, approval, enqueue, release }));
+      continue;
+    }
     if (recognisers === null) {
       try {
         recognisers = await loadRecognisers();
@@ -3697,7 +3809,7 @@ export async function runNarrowedGuard({ event, repo, rows, namedPull = null, fe
         });
       }
     }
-    readings.set(pr, narrowedReading({ pr, body, changesets, approval, enqueue, record, arm }));
+    readings.set(pr, narrowedReading({ pr, body, changesets, approval, enqueue, record, arm, release }));
   }
   return narrowedGuardVerdict({ event, repo, pulls, readings, apiCalls });
 }
@@ -3721,18 +3833,20 @@ export function renderNarrowedVerdict(verdict) {
         : entry.by === 'ruled'
           ? `the ruled-narrowing arm in its place (${RULED_NARROWING_RULING}: a \`${RULING_REF_KEY}:\` line and the narrowing declared in its body, \`${RULING_REF_VERIFIED_KEY}: yes\` and \`Security-touching: no\` on its record, no governed path, no card ever labelled \`security\`)`
           : "the maintainer's own enqueue from an authorized account";
-      lines.push('', `  #${entry.pr} — ✅ declares a narrowing, and both halves are on record: ${human}, and a PASS contract review for its head (${entry.record?.where ?? 'a'} comment ${entry.record?.id ?? '(no id)'}).`, ...declared(entry));
+      if (entry.release?.skip === true) lines.push('', `  #${entry.pr} — ✅ declares a narrowing only as the changelog the release bot rendered from changesets each reviewed on its own pull, so it owes the human half alone, and that is on record: ${human}. No contract-review record is owed (${entry.release.reason}).`, ...declared(entry));
+      else lines.push('', `  #${entry.pr} — ✅ declares a narrowing, and both halves are on record: ${human}, and a PASS contract review for its head (${entry.record?.where ?? 'a'} comment ${entry.record?.id ?? '(no id)'}).`, ...declared(entry));
     } else {
       lines.push('', `  #${entry.pr} — ⛔ ${entry.declarations.length > 0 ? 'declares a narrowing and is NOT cleared' : 'could NOT be read'}:`, ...declared(entry), ...entry.reasons.map((r) => `        ⛔ ${r}`));
     }
   }
   if (verdict.conclusion === 'clear') {
     const cleared = verdict.entries.filter((e) => e.state === 'cleared').length;
+    const released = verdict.entries.filter((e) => e.state === 'cleared' && e.release?.skip === true).length;
     lines.push(
       '',
       cleared === 0
         ? '  ✅  CLEAR — no queued pull request declares a narrowing (`Metadata-protocol: narrowed`, or a `Clause-②:` line with'
-        : `  ✅  CLEAR — ${cleared} queued pull request(s) declare a narrowing and each carries both halves; no other declares one (\`Metadata-protocol: narrowed\`, or a \`Clause-②:\` line with`,
+        : `  ✅  CLEAR — ${cleared} queued pull request(s) declare a narrowing and each carries both halves${released > 0 ? ` (${released} of them the release bot's own Version Packages PR, which owes the human half alone)` : ''}; no other declares one (\`Metadata-protocol: narrowed\`, or a \`Clause-②:\` line with`,
       '      the `(narrowing)` arm), read off each PR body and each changeset its commits touch. `added`, `semantic` and `none` are not this leg\'s.',
     );
     return lines.join('\n');
@@ -3764,6 +3878,8 @@ export function renderNarrowedVerdict(verdict) {
     `           and the record below reading \`${RULING_REF_VERIFIED_KEY}: yes\` and \`Security-touching: no\` (no \`Tier-evidence: declared\` line);`,
     `        2. the record half: a \`## Contract review\` comment on ${REVIEW_OF_RECORD_LOCATION} naming the CURRENT head, standing at the`,
     '           tier its face maps to (`Served-tier:`), one `**VERDICT: PASS**`, no FAIL and no open must-fix or should-fix.',
+    `      The release bot's own Version Packages PR owes the human half alone: author ${RELEASE_BOT_LOGIN}, a \`${RELEASE_HEAD_PREFIX}*\` head, and every`,
+    '      commit on it authored and committed by that account; one commit by anyone else and it owes both, as above.',
     '      Until both hold the pull request waits OUT of the queue, in draft (the pull-back of AGENTS.md Prime Directive #14).',
     '      ⛔ "Edit this check" and rewording the declaration are not ways through: the declaration is what the release',
     '         level and the release notes are read from.',
@@ -4135,8 +4251,32 @@ export function makePullReader({ apiUrl, slug, token, fetchImpl = fetch }) {
       // The FORK predicate off the same object (#33501, S3): a fork head keeps a skills PR Tier H.
       fork: forkVerdict(row),
       headRef: String(row?.head?.ref ?? ''),
+      // The author's login off the same object (#41909): the narrowed leg asks `releaseBotCandidate` with it.
+      author: String(row?.user?.login ?? ''),
       size: pair === null ? null : { ...pair, source: `GET /repos/${slug}/pulls/${pull}` },
     };
+  };
+}
+
+/**
+ * The head's COMMITS, paginated (#41909) — read by the narrowed leg for a release-bot candidate alone, so
+ * `releaseBotSkip` can ask whether every commit is the bot's. `GET /pulls/N/commits` lists at most
+ * `PULL_COMMITS_CAP` commits, so three pages of 100 reach past it and the predicate's own cap reading decides on a
+ * list that long. Same channel and scope as the pull read: `pull-requests: read`, nothing wider. Throws on any
+ * non-2xx and on a non-array body; the caller turns the throw into an unread list, never a skip.
+ */
+export function makePullCommitsReader({ apiUrl, slug, token, fetchImpl = fetch, perPage = 100, maxPages = 3 }) {
+  return async function fetchCommits(pull) {
+    const all = [];
+    for (let page = 1; page <= maxPages; page += 1) {
+      const res = await fetchImpl(`${apiUrl}/repos/${slug}/pulls/${pull}/commits?per_page=${perPage}&page=${page}`, { headers: apiHeaders(token) });
+      if (!res.ok) throw new Error(`GET /repos/${slug}/pulls/${pull}/commits answered HTTP ${res.status}`);
+      const batch = await res.json();
+      if (!Array.isArray(batch)) throw new Error(`the commits endpoint answered a non-array body for #${pull}`);
+      all.push(...batch);
+      if (batch.length < perPage) return all;
+    }
+    return all;
   };
 }
 
@@ -4334,7 +4474,7 @@ export function toolchainNeededAnswer({ eventName, read }) {
  * request is read once (`oncePerPull`).
  */
 async function judgeRows({ context, repo, rowsRead, rows, lifted, notes, readers, runGit, loadRecognisers }) {
-  const { fetchReviews, fetchPull, fetchComments, fetchTimeline, fetchLabels } = readers;
+  const { fetchReviews, fetchPull, fetchComments, fetchTimeline, fetchLabels, fetchCommits } = readers;
   const verdict = await runGuard({ event: context.event, repo, rows, fetchReviews, fetchPull, fetchComments, fetchTimeline, fetchLabels, loadRecognisers, lifted, runGit, baseRef: context.baseSha ?? null, pullBody: context.body ?? null });
   // The SIZE leg (#19036): every queued pull request, through the same pull
   // reader the governed leg reads heads with. `merge_group` only, '' on the
@@ -4367,6 +4507,7 @@ async function judgeRows({ context, repo, rowsRead, rows, lifted, notes, readers
     fetchTimeline,
     fetchComments,
     fetchLabels,
+    fetchCommits,
     approvals: new Map(verdict.entries.map((e) => [e.pr, e.enqueue === undefined ? e.approval : { ...e.approval, enqueue: e.enqueue }])),
     loadRecognisers,
     runGit,
@@ -4404,8 +4545,9 @@ function makeRunReaders(env, where) {
   const fetchComments = makeCommentReader(reader);
   const fetchTimeline = makeTimelineReader(reader);
   const fetchLabels = makeLabelReader(reader);
+  const fetchCommits = makePullCommitsReader(reader);
 
-  return { fetchReviews, fetchPull, fetchComments, fetchTimeline, fetchLabels };
+  return { fetchReviews, fetchPull, fetchComments, fetchTimeline, fetchLabels, fetchCommits };
 }
 
 async function main() {
@@ -4651,7 +4793,7 @@ export async function selfTest() {
   // as the reader answers a pull object without the pair. Spelled once, so a
   // fixture can never disagree with `makePullReader` about what a pull row is.
   const SAME_REPO = Object.freeze({ measured: true, isFork: false, headRepo: 'o/r', baseRepo: 'o/r' });
-  const pull = (sha = HEAD, { body = '', headRef = '', size = null, labels = [], fork = SAME_REPO } = {}) => ({ sha, body, headRef, size, labels, fork });
+  const pull = (sha = HEAD, { body = '', headRef = '', size = null, labels = [], fork = SAME_REPO, author = '' } = {}) => ({ sha, body, headRef, size, labels, fork, author });
   const authorizedPass = (login = GOVERNED_APPROVERS[0]) => authorizedApprovalVerdict([approvedAt(login, HEAD)], HEAD);
   // The same authorized approval, on a commit that is no longer the head. Under
   // the retired sha pin this exact fixture was the REFUSAL case.
@@ -8231,7 +8373,7 @@ export async function selfTest() {
     const ADDED = `Fixes #${REF_CARD}\n\nClause-②: yes\nMetadata-protocol: added\n`;
     const changeset = (body) => `---\n'@objectstack/spec': minor\n---\n\n${body}\n`;
     let reads = [];
-    const narrowRun = async ({ body = NARROW, files = [SPEC], changesetText = null, reviews = [], timeline = [], comments = [], event = EVENT_MERGE_GROUP, pullThrows = false, reviewsThrow = false, commentsThrow = false, approvals = new Map(), runGit = undefined, recognisers = live, extraRows = [], labels = [], labelsThrow = false, headRef = `claude/issue-${REF_CARD}-x`, rows = null, namedPull = null } = {}) => {
+    const narrowRun = async ({ body = NARROW, files = [SPEC], changesetText = null, reviews = [], timeline = [], comments = [], event = EVENT_MERGE_GROUP, pullThrows = false, reviewsThrow = false, commentsThrow = false, approvals = new Map(), runGit = undefined, recognisers = live, extraRows = [], labels = [], labelsThrow = false, headRef = `claude/issue-${REF_CARD}-x`, rows = null, namedPull = null, author = 'os-tesla', commits = [], commitsThrow = false, fetchCommits = undefined } = {}) => {
       reads = [];
       const paths = changesetText === null ? files : [...files, CS];
       return runNarrowedGuard({
@@ -8239,7 +8381,8 @@ export async function selfTest() {
         event,
         rows: rows ?? [row(70, paths, 'c'.repeat(40)), ...extraRows],
         namedPull,
-        fetchPull: async (n) => { reads.push(`pull ${n}`); if (pullThrows) throw new Error('HTTP 502'); return pull(REF_HEAD, { body: n === 70 ? body : 'Fixes #1', headRef }); },
+        fetchPull: async (n) => { reads.push(`pull ${n}`); if (pullThrows) throw new Error('HTTP 502'); return pull(REF_HEAD, { body: n === 70 ? body : 'Fixes #1', headRef, author }); },
+        fetchCommits: fetchCommits !== undefined ? fetchCommits : async (n) => { reads.push(`commits ${n}`); if (commitsThrow) throw new Error('HTTP 502'); return commits; },
         fetchReviews: async (n) => { reads.push(`reviews ${n}`); if (reviewsThrow) throw new Error('HTTP 403'); return reviews; },
         fetchTimeline: async (n) => { reads.push(`timeline ${n}`); return timeline; },
         fetchComments: async (n) => { reads.push(`comments ${n}`); if (commentsThrow) throw new Error('HTTP 502'); return n === 70 ? comments : []; },
