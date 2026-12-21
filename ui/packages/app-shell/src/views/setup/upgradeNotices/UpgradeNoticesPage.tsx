@@ -31,9 +31,10 @@ import {
   cn,
 } from '@object-ui/components';
 import { toast } from 'sonner';
+import { BellRing } from 'lucide-react';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import { useCanAuthorMetadata } from '../../../hooks/useCanAuthorMetadata.js';
-import { useShellSidebarExpandSlot } from '../../../layout/shellPageActionsSlot.js';
+import { PageHeader } from '../../../layout/PageHeader.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { useSetupPermissionSets } from '../permission-sets/useSetupPermissionSets.js';
 import { useSetupPositions } from '../positions/useSetupPositions.js';
@@ -84,7 +85,6 @@ function UpgradeNotices(): React.ReactElement {
   const positionsData = useSetupPositions({ canWrite: false });
   const { items: objectItems } = useMetadataType('object');
   const client = useMetadataClient();
-  const renderSidebarExpand = useShellSidebarExpandSlot();
   const [busy, setBusy] = React.useState<string | null>(null);
   const [pending, setPending] = React.useState<Pending | null>(null);
 
@@ -205,15 +205,9 @@ function UpgradeNotices(): React.ReactElement {
   }
 
   return (
-    <div className="space-y-4 p-4 sm:p-6" data-testid="upgrade-notices-page">
-      <div className="flex flex-wrap items-start gap-2">
-        {renderSidebarExpand ? <div className="shrink-0">{renderSidebarExpand()}</div> : null}
-        <div className="min-w-0 flex-1">
-          <h1 className="text-lg font-semibold">{c('title')}</h1>
-          <p className="text-sm text-muted-foreground">{c('subtitle')}</p>
-        </div>
-      </div>
-      {body}
+    <div className="flex h-full flex-col overflow-auto" data-testid="upgrade-notices-page">
+      <PageHeader title={c('title')} subtitle={c('subtitle')} icon={<BellRing className="h-4 w-4" />} />
+      <div className="space-y-4 p-4 sm:p-6">{body}</div>
       <Dialog open={pending !== null} onOpenChange={(open) => (!open ? setPending(null) : undefined)}>
         <DialogContent data-testid="upgrade-notices-confirm">
           <DialogHeader>
@@ -293,7 +287,7 @@ export function NoticeRow(props: {
       aria-busy={props.busy || undefined}
     >
       <div className="min-w-0 flex-1 space-y-1">
-        {props.appLabel ? <Badge variant="outline" className="text-[11px]">{props.appLabel}</Badge> : null}
+        {props.appLabel ? <Badge variant="outline" className="text-2xs">{props.appLabel}</Badge> : null}
         <p className="text-sm">{props.sentence}</p>
       </div>
       {actions.length > 0 ? (

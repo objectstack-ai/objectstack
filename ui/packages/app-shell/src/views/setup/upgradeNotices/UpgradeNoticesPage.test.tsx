@@ -24,7 +24,7 @@ vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
   useMetadataLocale: () => 'zh-CN',
 }));
 vi.mock('../../../hooks/useCanAuthorMetadata.js', () => ({ useCanAuthorMetadata: () => state.canWrite }));
-vi.mock('../../../layout/shellPageActionsSlot.js', () => ({ useShellSidebarExpandSlot: () => null }));
+vi.mock('../../../layout/shellPageActionsSlot.js', () => ({ useShellSidebarExpandSlot: () => null, useShellPageActionsSlot: () => null }));
 vi.mock('../../../providers/MetadataProvider.js', () => ({
   useMetadataType: (type: string) => ({
     items: type === 'object' ? [{ name: 'crm_account', label: '客户' }, { name: 'crm_lead', label: '线索' }] : [],

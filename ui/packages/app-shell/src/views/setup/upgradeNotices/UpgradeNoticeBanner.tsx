@@ -48,7 +48,7 @@ export function UpgradeNoticeLink(props: {
   return (
     <Link
       to={UPGRADE_NOTICES_PATH}
-      className="mt-1 block text-xs text-amber-700 hover:underline dark:text-amber-400"
+      className="mt-1 block text-xs text-warning hover:underline"
       data-testid="upgrade-notice-link"
       data-name={props.name}
     >
