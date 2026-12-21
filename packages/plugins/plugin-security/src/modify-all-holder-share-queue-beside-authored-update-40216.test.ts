@@ -330,23 +330,96 @@ describe('[#40216] a Modify All holder beside an authored update policy: an edit
     });
   }
 
-  // A row the holder owns stays the owner term's, stand-in check included:
-  // whether the holder may hand such a row to someone else is #40217's
-  // question, and the answer stays where it was. The holder here holds an
-  // explicit transfer grant, so the ownership step admits the change and the
-  // refusal is the stand-in check's: the stored row is neither the holder's
-  // nor one the policy admits.
+  // [#40217, ruling of record 7879726543] A row the holder owns but did not
+  // create is written as a plain owner's row is: no stand-in check on its new
+  // image, so the holder may hand it to someone else. The transfer the bit
+  // implies is enough. Measured before the fix: every owner change below was
+  // refused (403), by id and by filter, with and without an explicit grant.
   for (const [how, write] of [['by id', updateById], ['by filter', updateByFilter]] as const) {
-    it(`${SECRET}: ${how}, a holder with a transfer grant still cannot hand its own open row, which it did not create, to someone else`, async () => {
-      const id = await seed(SECRET, MODIFY_ALL, CREATOR);
-      await share(SECRET, id, MODIFY_ALL, 'edit');
-      const context = member(MODIFY_ALL, ADMIN_TRANSFER.name);
-      expect(await write(SECRET, id, { name: 'kept mine' }, context)).toEqual({ kind: 'landed' });
-      const out = await write(SECRET, id, { owner_id: STRANGER }, context);
-      expect(out).toEqual({ kind: 'refused', code: 'PERMISSION_DENIED', status: 403 });
-      expect(await ownerOf(SECRET, id), 'the owner stays').toBe(MODIFY_ALL);
+    describe(`a holder hands over a row it owns but did not create, ${how}`, () => {
+      for (const object of OWNED) {
+        it(`${object}: a plain owner with a transfer grant hands its row over (the parity baseline)`, async () => {
+          const id = await seed(object, OWNER, CREATOR);
+          expect(await write(object, id, { owner_id: STRANGER }, member(OWNER, REP_TRANSFER.name))).toEqual({ kind: 'landed' });
+          expect(await ownerOf(object, id)).toBe(STRANGER);
+        });
+
+        for (const [grant, set] of [['the implied transfer', ADMIN], ['an explicit transfer grant', ADMIN_TRANSFER]] as const) {
+          it(`${object}: with ${grant}, an ordinary edit and the hand-over both land`, async () => {
+            const id = await seed(object, MODIFY_ALL, CREATOR);
+            const context = member(MODIFY_ALL, set.name);
+            expect(await write(object, id, { name: 'kept mine' }, context)).toEqual({ kind: 'landed' });
+            expect(await ownerOf(object, id)).toBe(MODIFY_ALL);
+            expect(await write(object, id, { owner_id: STRANGER, name: 'handed over' }, context)).toEqual({ kind: 'landed' });
+            expect(await ownerOf(object, id)).toBe(STRANGER);
+            expect(await nameOf(object, id)).toBe('handed over');
+          });
+        }
+
+        it(`${object}: an edit share beside the ownership changes nothing: the implied transfer still moves the row`, async () => {
+          const id = await seed(object, MODIFY_ALL, CREATOR);
+          await share(object, id, MODIFY_ALL, 'edit');
+          expect(await write(object, id, { owner_id: STRANGER }, holder())).toEqual({ kind: 'landed' });
+          expect(await ownerOf(object, id)).toBe(STRANGER);
+        });
+
+        it(`${object}: once handed over, the row is no longer the holder's to write`, async () => {
+          const id = await seed(object, MODIFY_ALL, CREATOR);
+          expect(await write(object, id, { owner_id: STRANGER }, holder())).toEqual({ kind: 'landed' });
+          await write(object, id, { owner_id: OWNER, name: 'taken back' }, holder());
+          expect(await ownerOf(object, id)).toBe(STRANGER);
+          expect(await nameOf(object, id)).toBe(id);
+        });
+
+        it(`${object}: a row someone else owns is still refused, taken or handed on`, async () => {
+          for (const target of [MODIFY_ALL, OWNER]) {
+            const id = await seed(object, STRANGER, CREATOR);
+            const out = await write(object, id, { owner_id: target }, holder());
+            if (how === 'by id') expect(out.kind).toBe('refused');
+            expect(await ownerOf(object, id), `to ${target}`).toBe(STRANGER);
+          }
+        });
+      }
+
+      it(`${GUARDED}: a declared check still bounds the hand-over`, async () => {
+        const id = await seed(GUARDED, MODIFY_ALL, CREATOR);
+        expect((await write(GUARDED, id, { owner_id: STRANGER, name: 'forbidden' }, holder())).kind).toBe('refused');
+        expect(await ownerOf(GUARDED, id)).toBe(MODIFY_ALL);
+        expect(await write(GUARDED, id, { owner_id: STRANGER, name: 'fine' }, holder())).toEqual({ kind: 'landed' });
+        expect(await ownerOf(GUARDED, id)).toBe(STRANGER);
+      });
     });
   }
+
+  it('by filter, one hand-over: the owned row moves; shared, queued and unrelated rows stay without an explicit transfer grant', async () => {
+    for (const object of OWNED) {
+      const owned = await seed(object, MODIFY_ALL, CREATOR);
+      const others = [
+        await basisRow(object, 'edit share', MODIFY_ALL),
+        await basisRow(object, 'queue', MODIFY_ALL),
+        await basisRow(object, 'none', MODIFY_ALL),
+      ];
+      const before = await Promise.all(others.map((id) => ownerOf(object, id)));
+      expect(await outcomeOf(ql.update(object, { owner_id: OWNER }, {
+        where: { id: { $in: [owned, ...others] } }, multi: true, context: holder(),
+      } as never))).toEqual({ kind: 'landed' });
+      expect(await ownerOf(object, owned), `${object}: the owned row`).toBe(OWNER);
+      expect(await Promise.all(others.map((id) => ownerOf(object, id))), `${object}: the other rows`).toEqual(before);
+    }
+  });
+
+  it('a delegated hand-over made for the holder keeps the refusal it had', async () => {
+    await (ql as unknown as { getDriver(o: string): { create(o: string, r: unknown): Promise<unknown> } })
+      .getDriver('sys_user_permission_set')
+      .create('sys_user_permission_set', { id: 'ups_mah_holder', user_id: MODIFY_ALL, permission_set: ADMIN.name, organization_id: ORG })
+      .catch(() => undefined);
+    const context = { ...member(ORG_DEPTH, ADMIN.name), onBehalfOf: { userId: MODIFY_ALL } };
+    for (const write of [updateById, updateByFilter]) {
+      const id = await seed(SECRET, MODIFY_ALL, CREATOR);
+      await write(SECRET, id, { owner_id: STRANGER }, context);
+      expect(await ownerOf(SECRET, id)).toBe(MODIFY_ALL);
+    }
+  });
 
   // On a row an `edit` share or the queue admits, the holder changes its owner
   // exactly as a member with the same share or queue membership does: refused
