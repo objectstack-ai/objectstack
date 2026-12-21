@@ -2735,6 +2735,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // opens after the open asks the page nothing again.
   const openTabOfRef = useRef<() => string | undefined>(() => undefined);
   openTabOfRef.current = () => (objectName ? recordPageOpenTabOf(objectName, !!embedded, enlargedRelatedParam) : undefined);
+  // objectstack#42591 — the opens whose follow-up waits for the page to lay out.
+  const recordPageLaidOut = useRef(new Set<() => void>());
   useLayoutEffect(() => {
     if (!recordPagePlan || !objectName || !pureRecordId || typeof dataSource?.getRecordPage !== 'function') {
       recordPageRead.current = null;
@@ -2758,11 +2760,13 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     const payload: Promise<RecordPagePayload | null> = dataSource.getRecordPage(objectName, pureRecordId, recordPageFirstPaintRequestOf(plan));
     // objectstack#42591 — the follow-up is built when it goes out, so the tab
     // the page lays out on before then joins it (`openRecordPageTab`).
+    const pageLaidOut = new Promise<void>((done) => { recordPageLaidOut.current.add(done); });
     const parts = askRecordPageFollowUp({
       objectName,
       recordId: pureRecordId,
       plan,
       first: payload,
+      laidOut: pageLaidOut,
       ask: (request) => dataSource.getRecordPage!(objectName, pureRecordId, request),
     });
     recordPageRead.current = {
@@ -2779,6 +2783,18 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     };
     seedRecordPageReaders({ payload, followUp: parts, objectName, recordId: pureRecordId, principal: recordPagePrincipal, ...plan });
   }, [recordPagePlan, objectName, pureRecordId, dataSource, recordPagePrincipal]);
+  // objectstack#42591 — the open's follow-up waits for the page to have laid
+  // out: its first commit past the loading skeleton. Released in a layout
+  // effect, and the follow-up is built a microtask later, so the passes React
+  // runs before it yields (the columns measuring their width, pinning, and
+  // reporting the tab they open on) have run first. Every open still waiting
+  // is released, so none is left unsent.
+  useLayoutEffect(() => {
+    if (isLoading || recordPageLaidOut.current.size === 0) return;
+    const waiting = Array.from(recordPageLaidOut.current);
+    recordPageLaidOut.current.clear();
+    for (const release of waiting) release();
+  });
 
   // The records a pane step shows (objectstack#27056's `upcoming`; both
   // neighbours since objectstack#27545): their payloads are asked once this

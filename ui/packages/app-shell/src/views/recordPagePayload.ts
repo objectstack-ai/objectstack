@@ -330,12 +330,15 @@ const pendingFollowUpKey = (objectName: string, recordId: string) => `${objectNa
  * objectstack#42591 — an open's follow-up request (objectstack#41788), built
  * when it goes out rather than when the page asked its payload. The first open
  * of an object after a page load has no remembered tab
- * ({@link recordPageOpenTabOf}) when the page asks, and the page lays out on
- * its tab while the first request is still out: {@link openRecordPageTab},
- * called as the page lays the tab out, asks that list at the tab's window in
- * the follow-up still to go and seeds the store with it, so the tab joins the
- * follow-up instead of reading its first window beside it. Once the follow-up
- * is out nothing changes: a tab laid out after it reads its own rows, as before.
+ * ({@link recordPageOpenTabOf}) when the page asks: the page knows its tab
+ * only once it has laid out, which is after it asked (the payload goes out in
+ * the commit that draws the loading skeleton). So the follow-up waits for the
+ * page to have laid out (`laidOut`) as well as for the first answer, and
+ * {@link openRecordPageTab}, called as the page lays the tab out, asks that
+ * list at the tab's window in the follow-up still to go and seeds the store
+ * with it: the tab joins the follow-up instead of reading its first window
+ * beside it. Once the follow-up is out nothing changes: a tab laid out after
+ * it reads its own rows, as before.
  *
  * `parts` settles as the follow-up answers, or as the first does where the
  * plan asks nothing more (`null` for a record the first answered no row for).
@@ -346,10 +349,15 @@ export function askRecordPageFollowUp(args: {
   plan: RecordPagePlan;
   /** The open's first request. */
   first: Promise<RecordPagePayload | null>;
+  /**
+   * Settles once the page has laid out (its first commit past the loading
+   * skeleton): the follow-up waits for it as well as for the first answer.
+   */
+  laidOut: Promise<void>;
   /** Sends a request of the record's page (`DataSource.getRecordPage`). */
   ask: (request: RecordPageRequest) => Promise<RecordPagePayload | null>;
 }): Promise<RecordPagePayload | null> {
-  const { objectName, recordId, plan, first, ask } = args;
+  const { objectName, recordId, plan, first, laidOut, ask } = args;
   if (!recordPageFollowUpRequestOf(plan)) return first;
   let related = plan.related;
   const key = pendingFollowUpKey(objectName, recordId);
@@ -371,7 +379,8 @@ export function askRecordPageFollowUp(args: {
     if (pending.size === 0 && pendingFollowUps.get(key) === pending) pendingFollowUps.delete(key);
   };
   parts = first.then(
-    (page) => {
+    async (page) => {
+      if (page) await laidOut;
       settle();
       return page ? ask(recordPageFollowUpRequestOf({ ...plan, related })!) : null;
     },
