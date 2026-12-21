@@ -796,7 +796,7 @@ describe('[ADR-0150 D4] a name two packages hold: each holder asks its own switc
     expect(await agentSwitchedOff(r.engine, 'ticket_summary')).toBe(true);
     await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: r.ctx } as any);
     await settle();
-    expect(r.sent).toEqual([{ agent: 'ticket_summary', object: 'ticket', recordId: 't1', event: 'create', organizationId: 'org_1' }]);
+    expect(r.sent).toEqual([{ agent: 'ticket_summary', packageId: PKG_B, object: 'ticket', recordId: 't1', event: 'create', organizationId: 'org_1' }]);
     expect(offLog(r, PKG_A), "A's trigger read A's switch off").toBe(true);
     expect(offLog(r, PKG_B), "B's trigger never read A's switch as its own").toBe(false);
   });
@@ -871,5 +871,35 @@ describe('[ADR-0150 D4] a name two packages hold: each holder asks its own switc
       expect(r.trigger.boundAgents()).toEqual(['ticket_summary', 'ticket_summary']);
       expect(await handedOver(r, 't1')).toBe(2);
     }
+  });
+
+  it('both holders on: one save hands over two messages the host tells apart by their package', async () => {
+    const r = await rig({ agents: [holderOf(PKG_A), holderOf(PKG_B)] });
+    await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: r.ctx } as any);
+    await settle();
+    expect(r.sent.map((m) => [m.agent, m.packageId, m.recordId]).sort()).toEqual([
+      ['ticket_summary', PKG_A, 't1'],
+      ['ticket_summary', PKG_B, 't1'],
+    ]);
+  });
+
+  it('a body that names no package hands over a message with no package (CONTROL), beside a packaged holder that does', async () => {
+    const r = await rig({ agents: [holderOf(PKG_A), packageLess()] });
+    await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: r.ctx } as any);
+    await settle();
+    const [none, held] = [r.sent.filter((m) => !('packageId' in m)), r.sent.filter((m) => 'packageId' in m)];
+    expect(none, 'the package-less holder').toHaveLength(1);
+    expect(held.map((m) => m.packageId), 'the packaged holder').toEqual([PKG_A]);
+  });
+
+  it("a refusal by a bound carries its holder's package too", async () => {
+    const r = await rig({ agents: [holderOf(PKG_B)] });
+    const chain = { rootRunId: 'run_0', runId: 'run_1', agentId: 'ticket_summary', length: 1 };
+    await r.engine.insert('ticket', { id: 't1', title: 'A' }, { context: agentWrite(r.ctx, chain) } as any);
+    await settle();
+    expect(r.sent).toEqual([]);
+    expect(r.refused).toEqual([{
+      agent: 'ticket_summary', packageId: PKG_B, object: 'ticket', recordId: 't1', event: 'create', organizationId: 'org_1', chain, bound: 'same_agent',
+    }]);
   });
 });

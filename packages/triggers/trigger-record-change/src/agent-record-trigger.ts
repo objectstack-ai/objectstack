@@ -543,6 +543,9 @@ export class AgentRecordTrigger {
             }
             const message: AgentRunDispatch = {
                 agent: binding.agent,
+                // The holder, so the host asks this holder's switch and tells
+                // two holders' messages for one save apart.
+                ...(binding.packageId !== undefined ? { packageId: binding.packageId } : {}),
                 object: binding.object,
                 recordId,
                 event,
