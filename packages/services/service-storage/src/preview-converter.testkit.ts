@@ -73,7 +73,7 @@ export async function startFakeConverter(): Promise<FakeConverter> {
       // Gotenberg 9 refuses a form field it does not know (its 8.x page-range
       // name included), so the fake does too: a renamed field fails here.
       const body = fake.requests[fake.requests.length - 1].body;
-      const fields = [...body.matchAll(/name="([^"]+)"/g)].map((m) => m[1]);
+      const fields = [...body.matchAll(/form-data; name="([^"]+)"/g)].map((m) => m[1]);
       const unknown = fields.find((f) => !['files', 'singlePage', 'nativePages'].includes(f));
       const answer: FakeConversionAnswer = unknown
         ? { kind: 'status', status: 400, body: `Invalid form data: form field '${unknown}' is unknown to this route` }
