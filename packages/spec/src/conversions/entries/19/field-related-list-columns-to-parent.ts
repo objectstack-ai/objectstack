@@ -133,13 +133,19 @@ function derivesList(owner: Dict, name: string, def: Dict): boolean {
  * extensions of it add folded in after its own and a field one redeclares
  * replaced where the object declares it (as `defineStack` merges a stack's
  * extension of its own object), or `undefined` for an object the stack does
- * not define.
+ * not define. Where several entries share the name (the stored door hands
+ * every object row of a state as one `objects[]`), every entry's fields are
+ * folded, in entry order, and an entry with no field map adds none (L2 S7);
+ * the other keys are the first entry's.
  */
 function mergedObject(stack: Dict, name: string): Dict | undefined {
   const objects = Array.isArray(stack.objects) ? stack.objects : [];
   const own = objects.find((o) => isDict(o) && o.name === name);
   if (!isDict(own)) return undefined;
-  let fields: Dict = isDict(own.fields) ? { ...own.fields } : {};
+  let fields: Dict = {};
+  for (const o of objects) {
+    if (isDict(o) && o.name === name && isDict(o.fields)) fields = { ...fields, ...o.fields };
+  }
   for (const ext of Array.isArray(stack.objectExtensions) ? stack.objectExtensions : []) {
     if (isDict(ext) && ext.extend === name && isDict(ext.fields)) fields = { ...fields, ...ext.fields };
   }
@@ -234,13 +240,29 @@ function equalsDerivedColumns(childDef: unknown, columns: unknown): boolean {
  * twice"), and the registry keeps one extension of a target per package, the
  * last entry, so a stack's own extensions of one own object never meet in the
  * priority fold. Only a stack `defineStack` refuses carries two, and of those
- * the last entry is the one the runtime keeps.
+ * this takes the last entry that declares the field (`mergedObject` folds
+ * every entry, so the two differ only where the last entry does not carry
+ * the field).
  */
 function redeclaredBy(stack: Dict, name: string, after: number, field: string): number | undefined {
   const extensions = Array.isArray(stack.objectExtensions) ? stack.objectExtensions : [];
   let last: number | undefined;
   extensions.forEach((ext, i) => {
     if (i > after && isDict(ext) && ext.extend === name && isDict(ext.fields) && Object.prototype.hasOwnProperty.call(ext.fields, field)) last = i;
+  });
+  return last;
+}
+
+/**
+ * The index of the last `objects[]` entry named `name` whose field map
+ * declares `field` after position `after`, else `undefined`: the entry whose
+ * definition of it this pass reads where several entries share the name.
+ */
+function lastEntryDeclaring(stack: Dict, name: string, field: string, after = -1): number | undefined {
+  const objects = Array.isArray(stack.objects) ? stack.objects : [];
+  let last: number | undefined;
+  objects.forEach((o, i) => {
+    if (i > after && isDict(o) && o.name === name && isDict(o.fields) && Object.prototype.hasOwnProperty.call(o.fields, field)) last = i;
   });
   return last;
 }
@@ -255,7 +277,10 @@ function redeclaredBy(stack: Dict, name: string, after: number, field: string): 
  * extensions add. Each field is taken at that merged position and attributed
  * to its last writer: a field an extension redeclares keeps the place the
  * object gave it, and is that extension's site, never the object's own as
- * well (L2 N11, S6).
+ * well (L2 N11, S6). Where several `objects[]` entries share a name, the
+ * name is taken once, at its first entry, and a field's definition is read off
+ * the last entry that declares it, so a field only a later entry declares is
+ * a site too and an entry with no field map throws nothing (L2 S7).
  */
 function listsOf(stack: Dict, parent: string): ListSite[] {
   const out: ListSite[] = [];
@@ -275,15 +300,25 @@ function listsOf(stack: Dict, parent: string): ListSite[] {
     if (defined.has(ext.extend)) return;
     for (const [field, def] of Object.entries(ext.fields)) push('objectExtensions', ownerIndex, ext.extend, ext, field, def);
   });
-  objects.forEach((owner, ownerIndex) => {
+  const taken = new Set<string>();
+  objects.forEach((owner) => {
     if (!isDict(owner) || typeof owner.name !== 'string' || owner.name.length === 0) return;
     const name = owner.name;
+    if (taken.has(name)) return;
+    taken.add(name);
     const merged = mergedObject(stack, name);
-    // Judged on the object (its `enable`), whoever wrote the field.
     for (const field of Object.keys(isDict(merged?.fields) ? merged.fields : {})) {
       const writer = redeclaredBy(stack, name, -1, field);
-      if (writer === undefined) push('objects', ownerIndex, name, owner, field, (owner.fields as Dict)[field]);
-      else push('objectExtensions', writer, name, owner, field, ((extensions[writer] as Dict).fields as Dict)[field]);
+      if (writer !== undefined) {
+        // Judged on the object (its first entry's `enable`), as the first phase judges it.
+        push('objectExtensions', writer, name, owner, field, ((extensions[writer] as Dict).fields as Dict)[field]);
+        continue;
+      }
+      // Read off the entry that wrote it, judged on that entry, as the first phase judges it.
+      const entry = lastEntryDeclaring(stack, name, field);
+      if (entry === undefined) continue;
+      const holder = objects[entry] as Dict;
+      push('objects', entry, name, holder, field, (holder.fields as Dict)[field]);
     }
   });
   return out;
@@ -629,6 +664,12 @@ const fieldRelatedListColumnsToParent: MetadataConversion = {
             : redeclaredBy(next, ownObject, collection === 'objects' ? -1 : ownerIndex, field);
           if (replacedBy !== undefined) {
             drop(`objectExtensions[${replacedBy}] redeclares '${child}.${field}', and its definition is the one served, so these columns showed nowhere`);
+            continue;
+          }
+          // Two objects[] entries of one name (the stored door): the later definition is the one read (L2 S7).
+          const laterEntry = collection === 'objects' ? lastEntryDeclaring(next, child, field, ownerIndex) : undefined;
+          if (laterEntry !== undefined) {
+            drop(`objects[${laterEntry}] is '${child}' too and declares '${child}.${field}' again; its definition is the one this pass reads, so these columns are not moved`);
             continue;
           }
           if (!RELATIONSHIP_TYPES.has(def.type) || typeof def.reference !== 'string') {

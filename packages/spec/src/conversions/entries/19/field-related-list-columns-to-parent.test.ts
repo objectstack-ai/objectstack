@@ -440,6 +440,46 @@ describe('field-related-list-columns-to-parent — a parent another package defi
   });
 });
 
+describe('field-related-list-columns-to-parent — two objects[] entries of one name (the stored door, L2 S7)', () => {
+  // The stored door hands every object row of a state as one objects[]: two entries can share a name.
+  const keyLeft = (out: Stack) => JSON.stringify(out).includes('relatedListColumns');
+
+  it('never throws where one of the entries has no field map, and the columns still move', () => {
+    for (const atRest of [false, true]) {
+      const later = run({ objects: [account(), childOf('memo', { relatedListColumns: ['status'] }), { name: 'memo', label: 'Memo' }] }, { atRest });
+      expect(later.out.objects![0]!.relatedLists).toEqual([{ list: 'memo', columns: ['status'] }, '*']);
+      expect(keyLeft(later.out)).toBe(false);
+
+      const earlier = run({ objects: [account(), { name: 'memo', label: 'Memo' }, childOf('memo', { relatedListColumns: ['status'] })] }, { atRest });
+      expect(earlier.out.objects![0]!.relatedLists).toEqual([{ list: 'memo', columns: ['status'] }, '*']);
+      expect(keyLeft(earlier.out)).toBe(false);
+    }
+  });
+
+  it('a field only the later entry declares is a site: its definition is read off that entry and no key is left behind', () => {
+    const { out, notices } = run({
+      objects: [
+        account(),
+        { name: 'memo', fields: { name: { type: 'text' } } },
+        { name: 'memo', fields: { acct: { type: 'lookup', reference: 'acct', relatedListColumns: ['status'] } } },
+      ],
+    });
+    expect(out.objects![0]!.relatedLists).toEqual([{ list: 'memo', columns: ['status'] }, '*']);
+    expect(out.objects![2]!.fields.acct).toEqual({ type: 'lookup', reference: 'acct' });
+    expect(notices.some((n) => n.from.startsWith('objects[2].fields.acct.relatedListColumns'))).toBe(true);
+    expect(keyLeft(out)).toBe(false);
+  });
+
+  it('a field both entries declare is the later entry\'s site; the earlier columns are deleted with a notice', () => {
+    const { out, notices } = run({
+      objects: [account(), childOf('memo', { relatedListColumns: ['name'] }), childOf('memo', { relatedListColumns: ['status'] })],
+    });
+    expect(out.objects![0]!.relatedLists).toEqual([{ list: 'memo', columns: ['status'] }, '*']);
+    expect(notices.find((n) => n.path === 'objects[1].fields.acct.relatedListColumns')!.to).toContain('objects[2]');
+    expect(keyLeft(out)).toBe(false);
+  });
+});
+
 describe('field-related-list-columns-to-parent — idempotent by construction', () => {
   it('a second pass finds no key and emits nothing', () => {
     const stack = {
