@@ -22,8 +22,8 @@ import type { AgentRunsState } from './agent-run-api';
 
 const canAuthor = vi.hoisted(() => ({ value: true }));
 const permissionsLoaded = vi.hoisted(() => ({ value: true }));
-vi.mock('@object-ui/permissions', async (importOriginal) => {
-  const actual = await importOriginal<Record<string, unknown> & { usePermissions: () => Record<string, unknown> }>();
+vi.mock('@object-ui/permissions', async () => {
+  const actual = await vi.importActual<typeof import('@object-ui/permissions')>('@object-ui/permissions');
   return { ...actual, usePermissions: () => ({ ...actual.usePermissions(), isLoaded: permissionsLoaded.value }) };
 });
 vi.mock('../../../hooks/useCanAuthorMetadata', async (importOriginal) => ({
