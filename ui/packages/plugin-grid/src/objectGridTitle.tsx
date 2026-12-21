@@ -14,24 +14,14 @@
  * display locale; a page bundle's translation reaches `label` before the
  * renderer does. A grid with neither draws no title and no empty strip.
  *
+ * The text is resolved by `resolveObjectGridTitle` (`./objectGridTitleText`).
+ *
  * The title is drawn where the reader looks first, above the rows, in the
  * treatment a chart's title and a compact list's title take, instead of as a
  * muted `caption` under the last row (and none at all over an empty grid).
  */
 
 import React from 'react';
-import type { ObjectGridSchema } from '@object-ui/types';
-import { resolveI18nLabel } from '@objectstack/spec/browser-safe';
-
-/** The grid's resolved title text, or `undefined` when it declares none. */
-export function resolveObjectGridTitle(
-  schema: Pick<ObjectGridSchema, 'label' | 'title'>,
-  displayLocale: string,
-): string | undefined {
-  return resolveI18nLabel(schema.label, displayLocale)
-    || resolveI18nLabel(schema.title, displayLocale)
-    || undefined;
-}
 
 /** The grid's title line, or `null` when there is no text to draw. */
 export function ObjectGridTitle({ id, text }: { id: string; text: string | undefined }): React.ReactElement | null {
