@@ -1629,7 +1629,7 @@ export const ERROR_CODE_LEDGER = {
     // under `@objectstack/metadata-protocol`: provenance, not identity.
     'INVALID_METADATA',
     'INVALID_REQUEST',
-    'MANIFEST_CONFLICT',             // manifest_id already defined by local code
+    'MANIFEST_CONFLICT',             // manifest_id already defined by local code, or a package the artifact delivers is held by another install, local code, an unrecorded install or an unreadable install record (details.heldElsewhere)
     'MARKETPLACE_PROXY_FAILED',
     'MARKETPLACE_STORAGE_FAILED',    // install-record read/write failed
     'MARKETPLACE_UNAVAILABLE',

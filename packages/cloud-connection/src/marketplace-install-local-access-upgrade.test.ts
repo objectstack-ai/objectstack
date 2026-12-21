@@ -32,7 +32,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 // [#21321] An install binds the package's handlers through
@@ -80,7 +80,13 @@ interface AccessState {
     ledger: Row[];
     customerSets: Row[];
     failLedger?: boolean;
+    /** [ADR-0168 D3] The adjustment rows of the vendor's pair, as the registry serves them. */
+    pair?: { positionExtensions?: Row[]; permissionExtensions?: Row[]; objectExtensions?: Row[] };
+    /** [M1] The pair of another member of a multi-package artifact, as the registry serves it. */
+    memberPair?: { member: string; positionExtensions?: Row[]; objectExtensions?: Row[] };
 }
+
+const PAIR = `${VENDOR}.custom`;
 
 /** The registry as the boot left it with version 1 installed, and the engine the check reads through. */
 function accessEngine(state: AccessState, installed: Row) {
@@ -91,7 +97,7 @@ function accessEngine(state: AccessState, installed: Row) {
     };
     for (const def of installed.permissions as Row[]) put('permission', def);
     for (const def of installed.positions as Row[]) put('position', def);
-    for (const def of installed.capabilities as Row[]) put('capability', def);
+    for (const def of (installed.capabilities as Row[] | undefined) ?? []) put('capability', def);
     // The registry injects system fields into every object it registers.
     const objects = new Map<string, Row>();
     for (const object of installed.objects as Row[]) {
@@ -102,11 +108,29 @@ function accessEngine(state: AccessState, installed: Row) {
     }
     objects.set('sys_metadata_activation', { name: 'sys_metadata_activation', fields: {} });
     objects.set('sys_sharing_rule', { name: 'sys_sharing_rule', fields: {} });
+    for (const [type, rows] of [
+        ['position_extension', state.pair?.positionExtensions ?? []],
+        ['permission_extension', state.pair?.permissionExtensions ?? []],
+    ] as const) {
+        if (!items.has(type)) items.set(type, new Map());
+        for (const row of rows) items.get(type)!.set(row.extend as string, { name: row.extend, ...row, _packageId: PAIR });
+    }
+    const memberPairId = state.memberPair ? `${state.memberPair.member}.custom` : undefined;
+    for (const row of state.memberPair?.positionExtensions ?? []) {
+        items.get('position_extension')!.set(`${memberPairId}:${row.extend}`, { name: row.extend, ...row, _packageId: memberPairId });
+    }
+    const members = new Map(((installed.packages as Row[] | undefined) ?? []).map((e) => [(e.manifest as Row).id as string, e.manifest]));
     const registry = {
         getItem: (type: string, name: string) => items.get(type)?.get(name),
         listItems: (type: string) => [...(items.get(type)?.values() ?? [])],
+        getObjectExtensionsOf: (id: string) => (id === PAIR ? state.pair?.objectExtensions ?? []
+            : id === memberPairId ? state.memberPair?.objectExtensions ?? [] : []),
+        getAllPackages: () => [
+            ...(state.pair ? [{ manifest: { id: PAIR } }] : []),
+            ...(memberPairId ? [{ manifest: { id: memberPairId } }] : []),
+        ],
         isPackageDisabled: () => false,
-        getPackage: (id: string) => (id === VENDOR ? { manifest: installed } : undefined),
+        getPackage: (id: string) => (id === VENDOR || id === installed.id ? { manifest: installed } : members.has(id) ? { manifest: members.get(id) } : undefined),
     };
     const tables: Record<string, Row[]> = { sys_metadata_activation: state.ledger, sys_sharing_rule: [] };
     return {
@@ -123,7 +147,7 @@ function accessEngine(state: AccessState, installed: Row) {
 
 function accessCheck(state: AccessState, installed: Row) {
     const engine = accessEngine(state, installed);
-    const declared = (installed.sharingRules as Row[]).map((r) => ({ name: r.name as string, object: r.object as string, packageId: VENDOR }));
+    const declared = ((installed.sharingRules as Row[] | undefined) ?? []).map((r) => ({ name: r.name as string, object: r.object as string, packageId: VENDOR }));
     const check = createAccessUpgradeCheck({
         engine: () => engine,
         metadata: () => ({
@@ -186,9 +210,9 @@ type Caller = 'administrator' | 'operator' | 'tenant-administrator';
  */
 async function mountWithV1(
     state: AccessState,
-    options: { posture?: 'single' | 'isolated' | 'group'; caller?: Caller; withCheck?: boolean } = {},
+    options: { posture?: 'single' | 'isolated' | 'group'; caller?: Caller; withCheck?: boolean; installed?: Row; registered?: Row[] } = {},
 ) {
-    const installed = vendorBody('1.0.0', V1);
+    const installed = options.installed ?? vendorBody('1.0.0', V1);
     const { check } = accessCheck(state, installed);
     const register = vi.fn();
     const rawApp = makeRawApp();
@@ -196,7 +220,12 @@ async function mountWithV1(
     const services: Record<string, any> = {
         manifest: { register },
         auth: installerAuthService(INSTALLER),
-        objectql: withInstallerGrants({ syncSchemas: vi.fn(async () => undefined) }, INSTALLER),
+        objectql: withInstallerGrants({
+            syncSchemas: vi.fn(async () => undefined),
+            // [M3/S5] The registry's packages, as the door's holder reads see them: the ones listed at `kernel:ready`
+            // are this runtime's local code, one pushed after it a registered package no ledger entry records.
+            ...(options.registered ? { registry: { getAllPackages: () => options.registered } } : {}),
+        }, INSTALLER),
         ...(options.withCheck === false ? {} : { [ACCESS_UPGRADE_CHECK_SERVICE]: { check } }),
     };
     const hooks = new Map<string, any>();
@@ -223,7 +252,7 @@ async function mountWithV1(
     const posture = options.posture ?? 'single';
     if (posture !== 'single') process.env[POSTURE_ENV] = posture;
     if (options.caller !== 'tenant-administrator') restoreOwner = declareInstallerPlatformOwner(INSTALLER);
-    return { install, register, check, logger };
+    return { install, register, check, logger, plugin };
 }
 
 const ledgerVersion = (): string | undefined => new LocalManifestSource(dir).read(VENDOR).entry?.version;
@@ -415,5 +444,527 @@ describe('[ADR-0126 §6 wall 3] what the door refuses on, and what it does not',
         expect(res.status).toBe(200);
         expect(register).toHaveBeenCalledTimes(1);
         expect(logger.warn.mock.calls.some(([m]: any[]) => String(m).includes('no access upgrade check ran'))).toBe(true);
+    });
+});
+
+/**
+ * [ADR-0168 D2, D4] The door lists the customer's access adjustments the
+ * upgrade meets — what the plan lists, from the real check — every standing
+ * one, the fail-open classes first. Here version 1 already held the app value
+ * the customer's adjustment is wider than, so it is unchanged by the upgrade:
+ * listed, never asked, and not part of the finding set's token (the gate on a
+ * changed one is the next describe).
+ */
+describe('[ADR-0168 D2] install-local lists the access adjustments an upgrade meets', () => {
+    /** Version 1 with acme_deal readable by everyone; version 2 tightens it and adds a set to the position. */
+    const withAccess = (body: Row, sharingModel: string, addedSet?: string): Row => ({
+        ...body,
+        objects: (body.objects as Row[]).map((o) => ({ ...o, sharingModel })),
+        ...(addedSet ? {
+            permissions: [...(body.permissions as Row[]), { name: addedSet, label: 'Quote user', objects: { acme_deal: { allowRead: true } } }],
+            positions: (body.positions as Row[]).map((p) => ({ ...p, permissionSets: [...(p.permissionSets as string[]), addedSet] })),
+        } : {}),
+    });
+    const pair = {
+        // S8: the customer opened the deal wider than version 2's `private`.
+        objectExtensions: [{ extend: 'acme_deal', sharingModel: 'public_read' }],
+        // S9-shaped: the customer took the sales set off the lead position.
+        positionExtensions: [{ extend: V1.position, removeSets: [V1.set] }],
+    };
+    const v2 = () => withAccess(vendorBody('2.0.0', V1), 'private', 'acme_quote_user');
+    const classes = (list: Row[]) => list.map((f) => [f.class, f.type, f.name, f.cell ?? f.set]);
+    const EXPECTED = [
+        ['in_force_wider_than_app', 'object_extension', 'acme_deal', 'sharingModel'],
+        ['in_force_narrower_than_app', 'position_extension', V1.position, `removeSets.${V1.set}`],
+        ['vendor_added_set', 'position_extension', V1.position, 'acme_quote_user'],
+    ];
+
+    async function mountV1(state: AccessState) {
+        const h = await mountWithV1(state);
+        // Version 1 as the ledger holds it, with its sharing model.
+        const entry = new LocalManifestSource(dir).read(VENDOR).entry!;
+        new LocalManifestSource(dir).write({ ...entry, manifest: withAccess(entry.manifest, 'private') });
+        return h;
+    }
+
+    it('a clean upgrade installs, and its answer lists every standing adjustment, the fail-open ones first', async () => {
+        const { install, register } = await mountV1({ ledger: [], customerSets: [], pair });
+        const res = await install(makeC({ manifest: v2() }));
+        expect(res.status).toBe(200);
+        expect(register).toHaveBeenCalledTimes(1);
+        const listed = res.payload.data.accessAdjustments as Row[];
+        expect(classes(listed)).toEqual(EXPECTED);
+        expect(listed.map((f) => f.requiresAcknowledgement)).toEqual([true, false, false]);
+        expect(listed.map((f) => (f.acknowledgement as Row | undefined)?.required)).toEqual([false, undefined, undefined]);
+        expect(listed[0]).toMatchObject({ appValue: 'private', value: 'public_read' });
+        expect(listed[0]).not.toHaveProperty('appValueBefore');
+        expect(listed[0].describe).toContain('is still in force and is wider than the app\'s');
+        expect(listed[2].describe).toContain('adds the permission set acme_quote_user');
+    });
+
+    it('a refusal lists them in details.adjustments, beside the findings, and the unchanged ones are not part of its token', async () => {
+        const capability = TYPES[3];
+        const upgrade = withAccess(vendorBody('2.0.0', capability.upgrade), 'private', 'acme_quote_user');
+        const without = await mountV1(capability.state());
+        const plain = await without.install(makeC({ manifest: upgrade }));
+        rmSync(dir, { recursive: true, force: true });
+        dir = mkdtempSync(join(tmpdir(), 'mil-access-'));
+        const { install, register } = await mountV1({ ...capability.state(), pair });
+        const res = await install(makeC({ manifest: upgrade }));
+        expect(res.status).toBe(409);
+        expect(res.payload.error.details.findings).toHaveLength(1);
+        expect(classes(res.payload.error.details.adjustments)).toEqual(EXPECTED);
+        expect(res.payload.error.message).toContain('3 access adjustment(s) made in this system stand beside the upgrade');
+        expect(res.payload.error.message).toContain('None of them is part of this confirmation.');
+        expect(res.payload.error.message).toContain(
+            "Unchanged from the installed version, so needing no acknowledgement: object_extension 'acme_deal', sharingModel.");
+        expect(res.payload.error.details.findingSet).toBe(plain.payload.error.details.findingSet);
+        expect(plain.payload.error.details).not.toHaveProperty('adjustments');
+        expect(register).not.toHaveBeenCalled();
+
+        const confirmed = await install(makeC({ manifest: upgrade, confirmAccessUpgrade: res.payload.error.details.findingSet }));
+        expect(confirmed.status).toBe(200);
+        expect(classes(confirmed.payload.data.accessAdjustments)).toEqual(EXPECTED);
+    });
+
+    it('an app with no adjustment adds no key to the answer', async () => {
+        const { install } = await mountV1({ ledger: [], customerSets: [] });
+        const res = await install(makeC({ manifest: v2() }));
+        expect(res.status).toBe(200);
+        expect(res.payload.data).not.toHaveProperty('accessAdjustments');
+    });
+
+    /**
+     * [ruling 7877990623, S32 = B] The door records the plan's
+     * `vendor_added_set` findings in the package's ledger entry, and serves
+     * them read-only to the boot's access upgrade report under the name that
+     * report asks for (plugin-security's `ACCESS_UPGRADE_RECORD_SERVICE`; the
+     * replay itself is pinned in `access-upgrade-report.test.ts` and, wired, in
+     * `access-upgrade-report.wiring.test.ts`).
+     */
+    type UpgradeRecord = { vendorAddedSets(id: string): Array<{ position: string; set: string }> | undefined };
+    async function recordService(plugin: MarketplaceInstallLocalPlugin): Promise<UpgradeRecord> {
+        const registered: Record<string, unknown> = {};
+        await plugin.init({
+            registerService: (name: string, service: unknown) => { registered[name] = service; },
+            getService: (name: string) => { throw new Error(`no ${name}`); },
+            logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+        } as any);
+        expect(plugin.providesServices).toContain('marketplace.accessUpgradeRecord');
+        return registered['marketplace.accessUpgradeRecord'] as UpgradeRecord;
+    }
+    const recorded = () => new LocalManifestSource(dir).read(VENDOR).entry?.accessUpgradeVendorAddedSets;
+    /** Deep-frozen, so a write to a stored adjustment row would throw; the bytes are compared too. */
+    const frozen = <T>(value: T): T => {
+        if (value && typeof value === 'object') { Object.values(value).forEach(frozen); Object.freeze(value); }
+        return value;
+    };
+
+    it('S32: the upgrade records the plan\'s information line in the ledger entry, and the record answers it; the rows stay byte-identical', async () => {
+        const frozenPair = frozen(structuredClone(pair));
+        const rowsBefore = JSON.stringify(frozenPair);
+        const { install, plugin } = await mountV1({ ledger: [], customerSets: [], pair: frozenPair });
+        expect(recorded()).toBeUndefined(); // a fresh install has no previous version, so no such line
+        const res = await install(makeC({ manifest: v2() }));
+        expect(res.status).toBe(200);
+        const listed = (res.payload.data.accessAdjustments as Row[]).filter((f) => f.class === 'vendor_added_set');
+        expect(recorded()).toEqual(listed.map((f) => ({ position: f.name, set: f.set })));
+        expect(recorded()).toEqual([{ position: V1.position, set: 'acme_quote_user' }]);
+        const record = await recordService(plugin);
+        expect(record.vendorAddedSets(VENDOR)).toEqual([{ position: V1.position, set: 'acme_quote_user' }]);
+        // An app the door never installed (loaded from code) has no record.
+        expect(record.vendorAddedSets('com.acme.from_code')).toBeUndefined();
+        expect(JSON.stringify(frozenPair)).toBe(rowsBefore);
+    });
+
+    it('S32: the next upgrade replaces the line — with its own sets, or with none', async () => {
+        const { install, plugin } = await mountV1({ ledger: [], customerSets: [], pair });
+        expect((await install(makeC({ manifest: v2() }))).status).toBe(200);
+        expect(recorded()).toEqual([{ position: V1.position, set: 'acme_quote_user' }]);
+
+        const v3 = withAccess({ ...v2(), version: '3.0.0' }, 'private', 'acme_export_user');
+        expect((await install(makeC({ manifest: v3 }))).status).toBe(200);
+        expect(recorded()).toEqual([{ position: V1.position, set: 'acme_export_user' }]);
+
+        expect((await install(makeC({ manifest: { ...v3, version: '3.1.0' } }))).status).toBe(200);
+        expect(recorded()).toBeUndefined();
+        expect((await recordService(plugin)).vendorAddedSets(VENDOR)).toEqual([]);
+    });
+});
+
+/**
+ * [ruling 7882563871, option A 「全部列出,只确认有变化的」] The door lists every
+ * standing adjustment, and asks an acknowledgement only for a fail-open one
+ * (`orphan_tightening_lost`, `in_force_wider_than_app`) this upgrade CHANGES
+ * against the installed version (the ledger entry): new at its cell, or with
+ * another class or app value. That subset is a finding: it refuses the upgrade
+ * `409 ACCESS_UPGRADE_CONFIRMATION_REQUIRED` and is in the finding set's token.
+ * The real check, through the door's real refusal.
+ */
+describe('[ADR-0168 D2] install-local asks an acknowledgement only for the fail-open adjustments the upgrade changes', () => {
+    const withModel = (body: Row, sharingModel: string): Row => ({
+        ...body, objects: (body.objects as Row[]).map((o) => ({ ...o, sharingModel })),
+    });
+    /** Mount with version 1 installed, and the ledger's version 1 given `sharingModel`. */
+    async function mountV1(state: AccessState, sharingModel = 'private') {
+        const h = await mountWithV1(state);
+        const entry = new LocalManifestSource(dir).read(VENDOR).entry!;
+        new LocalManifestSource(dir).write({ ...entry, manifest: withModel(entry.manifest, sharingModel) });
+        return h;
+    }
+    const asked = (res: any): Row[] => (res.payload.error.details.findings as Row[]).filter((f) => f.kind === 'access-adjustment');
+    const ident = (f: Row) => [f.class, f.type, f.name, f.cell ?? null];
+    const ledgerEntry = () => new LocalManifestSource(dir).read(VENDOR).entry;
+    // Shipped by no version: the customer's removal of it is a tightening a rename left behind, before and after.
+    const RETIRED = { extend: V1.position, removeSets: ['acme_retired_set'] };
+
+    it('a NEW orphan_tightening_lost needs the acknowledgement: refused 409 naming it; its token installs', async () => {
+        // Version 2 renames the position the customer took the sales set off.
+        const state: AccessState = { ledger: [], customerSets: [], pair: { positionExtensions: [{ extend: V1.position, removeSets: [V1.set] }] } };
+        const { install, register } = await mountV1(state);
+        const v2 = withModel(vendorBody('2.0.0', V1), 'private');
+        v2.positions = [{ name: 'acme_team_lead', label: 'Team lead', renamedFrom: [V1.position], permissionSets: [V1.set] }];
+        const res = await install(makeC({ manifest: v2 }));
+        expect(res.status).toBe(409);
+        expect(res.payload.error.code).toBe('ACCESS_UPGRADE_CONFIRMATION_REQUIRED');
+        expect(asked(res).map(ident)).toEqual([['orphan_tightening_lost', 'position_extension', V1.position, null]]);
+        expect(asked(res)[0]).toMatchObject({ renamedTo: 'acme_team_lead', acknowledgement: { required: true } });
+        expect(asked(res)[0].describe).toMatch(/needs your acknowledgement of it\.$/);
+        expect(res.payload.error.details.findings).toHaveLength(1); // nothing else: the subset alone refuses
+        expect(res.payload.error.message).toContain(String(asked(res)[0].describe));
+        expect(res.payload.error.message).toContain('1 of them this upgrade changes compared with the installed version');
+        expect(register).not.toHaveBeenCalled();
+        expect(ledgerEntry()?.version).toBe('1.0.0');
+
+        const findingSet = res.payload.error.details.findingSet;
+        const ok = await install(makeC({ manifest: v2, confirmAccessUpgrade: findingSet }));
+        expect(ok.status).toBe(200);
+        expect(register).toHaveBeenCalledTimes(1);
+        expect(ledgerEntry()?.accessUpgradeConfirmation).toMatchObject({ findingSet, confirmedBy: INSTALLER });
+        expect((ok.payload.data.accessAdjustments as Row[]).map(ident)).toEqual(asked(res).map(ident));
+    });
+
+    it('an UNCHANGED orphan_tightening_lost needs none: it stays listed, and the upgrade installs with no acknowledgement', async () => {
+        const state: AccessState = { ledger: [], customerSets: [], pair: { positionExtensions: [RETIRED] } };
+        const { install, register } = await mountV1(state);
+        const res = await install(makeC({ manifest: withModel(vendorBody('2.0.0', V1), 'private') }));
+        expect(res.status).toBe(200);
+        expect(register).toHaveBeenCalledTimes(1);
+        const listed = res.payload.data.accessAdjustments as Row[];
+        expect(listed.map(ident)).toEqual([['orphan_tightening_lost', 'position_extension', V1.position, 'removeSets.acme_retired_set']]);
+        expect(listed[0].acknowledgement).toEqual({
+            required: false,
+            key: 'messages.securityAccessUpgradeAdjustmentAcknowledgeUnchanged',
+            describe: 'It is unchanged from the installed version, so it needs no acknowledgement.',
+        });
+        expect(ledgerEntry()?.accessUpgradeConfirmation).toBeUndefined();
+    });
+
+    it('a CHANGED in_force_wider_than_app needs it — the app value moved under it; the refusal names the unchanged one as needing none', async () => {
+        // Version 1 shares the deal public_read, version 2 private; the customer's public_read_write is wider than both.
+        const state: AccessState = {
+            ledger: [], customerSets: [],
+            pair: { objectExtensions: [{ extend: 'acme_deal', sharingModel: 'public_read_write' }], positionExtensions: [RETIRED] },
+        };
+        const { install, register } = await mountV1(state, 'public_read');
+        const res = await install(makeC({ manifest: withModel(vendorBody('2.0.0', V1), 'private') }));
+        expect(res.status).toBe(409);
+        expect(asked(res).map(ident)).toEqual([['in_force_wider_than_app', 'object_extension', 'acme_deal', 'sharingModel']]);
+        expect(asked(res)[0]).toMatchObject({ value: 'public_read_write', appValue: 'private', appValueBefore: 'public_read' });
+        const listed = res.payload.error.details.adjustments as Row[];
+        expect(listed.map((f) => [...ident(f), (f.acknowledgement as Row).required])).toEqual([
+            ['orphan_tightening_lost', 'position_extension', V1.position, 'removeSets.acme_retired_set', false],
+            ['in_force_wider_than_app', 'object_extension', 'acme_deal', 'sharingModel', true],
+        ]);
+        expect(res.payload.error.message).toContain(
+            `Unchanged from the installed version, so needing no acknowledgement: position_extension '${V1.position}', removeSets.acme_retired_set.`);
+        expect(register).not.toHaveBeenCalled();
+    });
+
+    it('a stale acknowledgement is refused once the subset changes, and the fresh token installs', async () => {
+        const state: AccessState = { ledger: [], customerSets: [], pair: { objectExtensions: [{ extend: 'acme_deal', sharingModel: 'public_read_write' }] } };
+        const { install, register } = await mountV1(state, 'public_read');
+        const v2 = withModel(vendorBody('2.0.0', V1), 'private');
+        const first = await install(makeC({ manifest: v2 }));
+        expect(first.status).toBe(409);
+        const stale = first.payload.error.details.findingSet;
+        // The customer's adjustment changes after the token was issued: the same upgrade asks about another value.
+        state.pair!.objectExtensions![0].sharingModel = 'public_read';
+        const again = await install(makeC({ manifest: v2, confirmAccessUpgrade: stale }));
+        expect(again.status).toBe(409);
+        expect(again.payload.error.details.findingSet).not.toBe(stale);
+        expect(asked(again).map((f) => [f.class, f.value])).toEqual([['in_force_wider_than_app', 'public_read']]);
+        expect(again.payload.error.message).toContain('does not confirm these findings');
+        expect(register).not.toHaveBeenCalled();
+
+        const ok = await install(makeC({ manifest: v2, confirmAccessUpgrade: again.payload.error.details.findingSet }));
+        expect(ok.status).toBe(200);
+        expect(register).toHaveBeenCalledTimes(1);
+    });
+
+    it('an upgrade whose subset is empty installs with no acknowledgement — a new information line and an unchanged wider value are listed only', async () => {
+        const state: AccessState = {
+            ledger: [], customerSets: [],
+            pair: { objectExtensions: [{ extend: 'acme_deal', sharingModel: 'public_read' }], positionExtensions: [{ extend: V1.position, removeSets: [V1.set] }] },
+        };
+        const { install, register } = await mountV1(state, 'private');
+        const v2 = withModel(vendorBody('2.0.0', V1), 'private');
+        v2.permissions = [...(v2.permissions as Row[]), { name: 'acme_quote_user', label: 'Quote user', objects: { acme_deal: { allowRead: true } } }];
+        v2.positions = [{ name: V1.position, label: 'Lead', permissionSets: [V1.set, 'acme_quote_user'] }];
+        const res = await install(makeC({ manifest: v2 }));
+        expect(res.status).toBe(200);
+        expect(register).toHaveBeenCalledTimes(1);
+        const listed = res.payload.data.accessAdjustments as Row[];
+        expect(listed.map((f) => [f.class, (f.acknowledgement as Row | undefined)?.required])).toEqual([
+            ['in_force_wider_than_app', false],
+            ['in_force_narrower_than_app', undefined],
+            ['vendor_added_set', undefined],
+        ]);
+        expect(ledgerEntry()?.accessUpgradeConfirmation).toBeUndefined();
+    });
+});
+
+/**
+ * [M1, contract review 7888817074] A multi-package artifact through the door:
+ * a changed fail-open adjustment in another member's pair is asked like the
+ * artifact id's own, and the S32 record of a member's position resolves to the
+ * artifact's ledger entry, so the boot report does not read the member as
+ * loaded from code.
+ */
+describe('[ADR-0168 D2] install-local reads every member\'s pair of a multi-package artifact', () => {
+    const MEMBER = 'com.acme.helper';
+    const memberBody = (version: string, sharingModel: string, positionSets: string[] = ['helper_user']): Row => ({
+        id: MEMBER, namespace: 'helper', version, type: 'app', name: 'Helper',
+        objects: [{ name: 'helper_note', label: 'Note', sharingModel, fields: { title: { type: 'text' } } }],
+        permissions: [
+            { name: 'helper_user', label: 'Helper user', objects: { helper_note: { allowRead: true } } },
+            ...(positionSets.includes('helper_editor') ? [{ name: 'helper_editor', label: 'Helper editor', objects: { helper_note: { allowRead: true, allowEdit: true } } }] : []),
+        ],
+        positions: [{ name: 'helper_lead', label: 'Helper lead', permissionSets: positionSets }],
+    });
+    const bundle = (version: string, member: Row): Row => {
+        const vendor = { ...vendorBody(version, V1), type: 'app', name: 'Acme', sharingRules: [] };
+        return { ...vendor, packages: [{ manifest: vendor }, { manifest: member }] };
+    };
+    const memberPair = {
+        member: MEMBER,
+        objectExtensions: [{ extend: 'helper_note', sharingModel: 'public_read_write' }],
+        positionExtensions: [{ extend: 'helper_lead', removeSets: ['helper_retired'] }],
+    };
+    const ident = (f: Row) => [f.class, f.type, f.package, f.name, f.cell ?? f.set ?? null];
+
+    it('a member\'s CHANGED wider adjustment refuses the upgrade 409 naming it; its token installs', async () => {
+        const v1 = bundle('1.0.0', memberBody('1.0.0', 'public_read'));
+        const { install, register } = await mountWithV1({ ledger: [], customerSets: [], memberPair }, { installed: v1 });
+        const v2 = bundle('2.0.0', memberBody('2.0.0', 'private'));
+        const res = await install(makeC({ manifest: v2 }));
+        expect(res.status, JSON.stringify(res.payload).slice(0, 800)).toBe(409);
+        const asked = (res.payload.error.details.findings as Row[]).filter((f) => f.kind === 'access-adjustment');
+        expect(asked.map(ident)).toEqual([['in_force_wider_than_app', 'object_extension', MEMBER, 'helper_note', 'sharingModel']]);
+        expect(register).not.toHaveBeenCalled();
+        const ok = await install(makeC({ manifest: v2, confirmAccessUpgrade: res.payload.error.details.findingSet }));
+        expect(ok.status).toBe(200);
+    });
+
+    it('CONTROL: the member\'s app value unchanged installs with no acknowledgement, the adjustment listed', async () => {
+        const v1 = bundle('1.0.0', memberBody('1.0.0', 'public_read'));
+        const { install, register } = await mountWithV1({ ledger: [], customerSets: [], memberPair }, { installed: v1 });
+        const res = await install(makeC({ manifest: bundle('2.0.0', memberBody('2.0.0', 'public_read')) }));
+        expect(res.status, JSON.stringify(res.payload).slice(0, 800)).toBe(200);
+        expect(register).toHaveBeenCalledTimes(1);
+        const listed = res.payload.data.accessAdjustments as Row[];
+        expect(listed.map((f) => [...ident(f), (f.acknowledgement as Row | undefined)?.required ?? null])).toEqual([
+            ['orphan_tightening_lost', 'position_extension', MEMBER, 'helper_lead', 'removeSets.helper_retired', false],
+            ['in_force_wider_than_app', 'object_extension', MEMBER, 'helper_note', 'sharingModel', false],
+        ]);
+    });
+
+    // [M3, contract review 7890281103] One package, one install unit: an artifact that delivers a package
+    // another install holds is refused before any write, so no package has two installed bodies.
+    const SUITE = 'com.acme.suite';
+    const suite = (member: Row): Row => ({ id: SUITE, namespace: 'suite', version: '1.0.0', type: 'app', name: 'Suite', packages: [{ manifest: member }] });
+
+    it('[M3] a new artifact delivering a package installed on its own id is refused 409 MANIFEST_CONFLICT before any write, naming both', async () => {
+        const { install, register, check } = await mountWithV1({ ledger: [], customerSets: [], memberPair }, { installed: memberBody('1.0.0', 'public_read') });
+        const res = await install(makeC({ manifest: suite(memberBody('2.0.0', 'private')) }));
+        expect(res.status).toBe(409);
+        expect(res.payload.error.code).toBe('MANIFEST_CONFLICT');
+        expect(res.payload.error.message).toBe(`Package '${SUITE}' cannot be installed: it delivers '${MEMBER}', which the install of `
+            + `'${MEMBER}' holds. A package is held by one install at a time. Install it through the install that holds it, `
+            + 'or uninstall that one first. Nothing was installed or written.');
+        expect(res.payload.error.details).toEqual({ manifestId: SUITE, heldElsewhere: [{ package: MEMBER, kind: 'install', install: MEMBER, heldBy: `the install of '${MEMBER}'` }] });
+        expect(check).not.toHaveBeenCalled();
+        expect(register).not.toHaveBeenCalled();
+        expect(new LocalManifestSource(dir).read(SUITE).entry).toBeNull();
+    });
+
+    it('[M3] a package a bundle carries, installed again on its own id, is refused naming the bundle\'s install', async () => {
+        const v1 = bundle('1.0.0', memberBody('1.0.0', 'public_read'));
+        const { install, register } = await mountWithV1({ ledger: [], customerSets: [], memberPair }, { installed: v1 });
+        const res = await install(makeC({ manifest: memberBody('2.0.0', 'private') }));
+        expect(res.status).toBe(409);
+        expect(res.payload.error.code).toBe('MANIFEST_CONFLICT');
+        expect(res.payload.error.details.heldElsewhere).toEqual([{ package: MEMBER, kind: 'install', install: VENDOR, heldBy: `the install of '${VENDOR}'` }]);
+        expect(register).not.toHaveBeenCalled();
+        expect(new LocalManifestSource(dir).read(MEMBER).entry).toBeNull();
+    });
+
+    it('[M3] CONTROL: a new artifact delivering no package another install holds installs', async () => {
+        const { install, register } = await mountWithV1({ ledger: [], customerSets: [] }, { installed: memberBody('1.0.0', 'public_read') });
+        const other = { ...memberBody('1.0.0', 'public_read'), id: 'com.acme.other', namespace: 'other', objects: [], permissions: [], positions: [] };
+        const res = await install(makeC({ manifest: suite(other) }));
+        expect(res.status, JSON.stringify(res.payload).slice(0, 800)).toBe(200);
+        expect(register).toHaveBeenCalledTimes(1);
+    });
+
+    // [N16, contract review 7896477984] Every holder kind has its own pin and its own remedy.
+    const tail = 'Nothing was installed or written.';
+    const lone = (id: string): Row => ({ ...memberBody('1.0.0', 'public_read'), id, namespace: id.split('.').pop(), objects: [], permissions: [], positions: [] });
+
+    it('[N16] a refused artifact is refused the same under dryRun: true, and nothing is written', async () => {
+        const { install, register, check } = await mountWithV1({ ledger: [], customerSets: [], memberPair }, { installed: memberBody('1.0.0', 'public_read') });
+        const res = await install(makeC({ manifest: suite(memberBody('2.0.0', 'private')), dryRun: true }));
+        expect(res.status).toBe(409);
+        expect(res.payload.error.code).toBe('MANIFEST_CONFLICT');
+        expect(res.payload.error.details.heldElsewhere.map((h: Row) => h.kind)).toEqual(['install']);
+        expect(check).not.toHaveBeenCalled();
+        expect(register).not.toHaveBeenCalled();
+        expect(new LocalManifestSource(dir).read(SUITE).entry).toBeNull();
+    });
+
+    it('[N16] a package this runtime\'s local code holds is refused naming local code, with its own remedy', async () => {
+        const LOCAL = 'com.acme.local';
+        const { install, register } = await mountWithV1({ ledger: [], customerSets: [] }, { registered: [{ manifest: { id: LOCAL } }] });
+        const res = await install(makeC({ manifest: suite(lone(LOCAL)) }));
+        expect(res.status).toBe(409);
+        expect(res.payload.error.details.heldElsewhere).toEqual([{ package: LOCAL, kind: 'local-code', heldBy: "this runtime's local code" }]);
+        expect(res.payload.error.message).toBe(`Package '${SUITE}' cannot be installed: it delivers '${LOCAL}', which this runtime's local code `
+            + `holds. A package is held by one install at a time. Remove it from this runtime's configuration first; a package the `
+            + `platform itself registers cannot be delivered by an install. ${tail}`);
+        expect(register).not.toHaveBeenCalled();
+    });
+
+    it('[N16] a registered package no install record accounts for is refused as unrecorded, with the restart remedy', async () => {
+        const ORPHAN = 'com.acme.orphan';
+        const registered: Row[] = [];
+        const { install, register } = await mountWithV1({ ledger: [], customerSets: [] }, { registered });
+        registered.push({ manifest: { id: ORPHAN } });
+        const res = await install(makeC({ manifest: suite(lone(ORPHAN)) }));
+        expect(res.status).toBe(409);
+        expect(res.payload.error.details.heldElsewhere).toEqual([{ package: ORPHAN, kind: 'unrecorded', heldBy: 'an earlier install whose record this runtime no longer holds' }]);
+        expect(res.payload.error.message.endsWith('Restart this runtime (this door then registers again only what its install records hold), then install again. '
+            + tail)).toBe(true);
+        expect(register).not.toHaveBeenCalled();
+    });
+
+    it('[S5, M4] the same artifact\'s own leftover (registered by it, its record lost) is its own unit, and its re-delivery runs both upgrade gates; another artifact is still refused', async () => {
+        const PART = 'com.acme.part';
+        const registered: Row[] = [];
+        const { install, register, check } = await mountWithV1({ ledger: [], customerSets: [] }, { registered });
+        const first = await install(makeC({ manifest: suite(lone(PART)) }));
+        expect(first.status, JSON.stringify(first.payload).slice(0, 800)).toBe(200);
+        // The real registry holds one row per `packages[]` entry and none under a composed artifact's own id
+        // (`@objectstack/objectql` plugin.ts): only the part is registered.
+        registered.push({ manifest: { id: PART } });
+        const ledger = new LocalManifestSource(dir);
+        unlinkSync(join(ledger.dir, ledger.fileNameOf(SUITE)));
+        register.mockClear();
+        check.mockClear();
+        const again = await install(makeC({ manifest: suite(lone(PART)) }));
+        // Not refused as held elsewhere: the access check runs, and the schema gate, with no installed body for
+        // the suite, asks its `installed_record_missing` finding before any write.
+        expect(again.status, JSON.stringify(again.payload).slice(0, 800)).toBe(409);
+        expect(again.payload.error.code).toBe('SCHEMA_UPGRADE_CONFIRMATION_REQUIRED');
+        expect(again.payload.error.details.findings.map((f: Row) => f.kind)).toEqual(['installed_record_missing']);
+        expect(check).toHaveBeenCalledTimes(1);
+        expect(register).not.toHaveBeenCalled();
+        const confirmed = await install(makeC({ manifest: suite(lone(PART)), confirmSchemaUpgrade: again.payload.error.details.findingSet }));
+        expect(confirmed.status, JSON.stringify(confirmed.payload).slice(0, 800)).toBe(200);
+        expect(register).toHaveBeenCalledTimes(1);
+        expect(ledger.read(SUITE).entry?.schemaUpgradeConfirmation?.findingSet).toBe(again.payload.error.details.findingSet);
+        // CONTROL: the leftover is not another artifact's to take.
+        const other = { id: 'com.acme.other', namespace: 'other', version: '1.0.0', type: 'app', name: 'Other', packages: [{ manifest: lone(PART) }] };
+        unlinkSync(join(ledger.dir, ledger.fileNameOf(SUITE)));
+        const refused = await install(makeC({ manifest: other }));
+        expect(refused.status).toBe(409);
+        expect(refused.payload.error.details.heldElsewhere.map((h: Row) => [h.package, h.kind])).toEqual([[PART, 'unrecorded']]);
+    });
+
+    // [S4, ruling 7897899114 「列为已知限制」] A runtime from before this change: the bundle VENDOR carries
+    // MEMBER, and MEMBER is also installed on its own id. The way out is to remove the standalone install.
+    const doubleHeld = async () => {
+        const v1 = bundle('1.0.0', memberBody('1.0.0', 'public_read'));
+        const mounted = await mountWithV1({ ledger: [], customerSets: [], memberPair }, { installed: v1 });
+        const ledger = new LocalManifestSource(dir);
+        writeFileSync(join(ledger.dir, ledger.fileNameOf(MEMBER)), JSON.stringify({
+            packageId: MEMBER, versionId: 'v1', manifestId: MEMBER, version: '1.0.0',
+            manifest: memberBody('1.0.0', 'public_read'), installedAt: '2026-01-01T00:00:00.000Z', installedBy: null,
+        }));
+        expect(ledger.read(MEMBER).entry?.manifestId).toBe(MEMBER);
+        return mounted;
+    };
+    const consequences = `That uninstall is refused, naming what blocks it, while a customization package of '${MEMBER}' `
+        + '(or of the app it belongs to) is installed or another package extends its objects: a customization package must '
+        + `be deleted first, and the customizations made in it are lost. The uninstall also withdraws '${MEMBER}' from the `
+        + `running runtime and revokes the grants that name its permission sets; '${MEMBER}' is served again once the install `
+        + `that still holds it is upgraded or the runtime restarts, and those grants must be made again. ${tail}`;
+
+    it('[S4] the carrying artifact\'s upgrade is refused, naming the standalone install as the one to remove', async () => {
+        const { install, register } = await doubleHeld();
+        const res = await install(makeC({ manifest: bundle('2.0.0', memberBody('2.0.0', 'public_read')) }));
+        expect(res.status, JSON.stringify(res.payload).slice(0, 800)).toBe(409);
+        expect(res.payload.error.details.heldElsewhere).toEqual([
+            { package: MEMBER, kind: 'install', install: MEMBER, alsoHeldBy: VENDOR, heldBy: `the install of '${MEMBER}'` },
+        ]);
+        expect(res.payload.error.message).not.toContain('Install it through the install that holds it');
+        expect(res.payload.error.message.endsWith(`'${MEMBER}' is already held by two installs here, '${MEMBER}' and '${VENDOR}', `
+            + 'so neither can be upgraded with a version that still delivers it. The way out is to uninstall the standalone '
+            + `install of '${MEMBER}', then install this artifact again. ${consequences}`)).toBe(true);
+        expect(register).not.toHaveBeenCalled();
+    });
+
+    it('[S4] the standalone install\'s own upgrade is refused, saying to remove it and upgrade through the carrier', async () => {
+        const { install, register } = await doubleHeld();
+        const res = await install(makeC({ manifest: memberBody('2.0.0', 'public_read') }));
+        expect(res.status, JSON.stringify(res.payload).slice(0, 800)).toBe(409);
+        expect(res.payload.error.details.heldElsewhere).toEqual([
+            { package: MEMBER, kind: 'install', install: VENDOR, alsoHeldBy: MEMBER, heldBy: `the install of '${VENDOR}'` },
+        ]);
+        expect(res.payload.error.message.endsWith(`'${MEMBER}' is already held by two installs here, '${VENDOR}' and '${MEMBER}', `
+            + 'so neither can be upgraded with a version that still delivers it. The way out is to uninstall this standalone '
+            + `install of '${MEMBER}' and upgrade '${MEMBER}' through the install of '${VENDOR}' from then on: installing `
+            + `'${MEMBER}' on its own again is refused while that install delivers it. ${consequences}`)).toBe(true);
+        expect(register).not.toHaveBeenCalled();
+    });
+
+    it('[N17] a package whose install record file cannot be read is refused naming that file', async () => {
+        const { install, register } = await mountWithV1({ ledger: [], customerSets: [] });
+        const ledger = new LocalManifestSource(dir);
+        const file = ledger.fileNameOf(MEMBER);
+        writeFileSync(join(ledger.dir, file), '{ not json');
+        const res = await install(makeC({ manifest: suite(memberBody('1.0.0', 'public_read')) }));
+        expect(res.status).toBe(409);
+        expect(res.payload.error.details.heldElsewhere).toEqual([{ package: MEMBER, kind: 'unreadable', file, heldBy: `an install whose record file '${file}' cannot be read` }]);
+        expect(res.payload.error.message.endsWith(`Repair or remove the unreadable install record file first. ${tail}`)).toBe(true);
+        expect(register).not.toHaveBeenCalled();
+    });
+
+    it('S32: a set the upgrade adds to a member\'s adjusted position is recorded under that member, and its record answers', async () => {
+        const v1 = bundle('1.0.0', memberBody('1.0.0', 'public_read'));
+        const { install, plugin } = await mountWithV1({ ledger: [], customerSets: [], memberPair }, { installed: v1 });
+        const res = await install(makeC({ manifest: bundle('2.0.0', memberBody('2.0.0', 'public_read', ['helper_user', 'helper_editor'])) }));
+        expect(res.status, JSON.stringify(res.payload).slice(0, 800)).toBe(200);
+        expect(new LocalManifestSource(dir).read(VENDOR).entry?.accessUpgradeVendorAddedSets)
+            .toEqual([{ position: 'helper_lead', set: 'helper_editor', package: MEMBER }]);
+        const registered: Record<string, any> = {};
+        await plugin.init({
+            registerService: (name: string, service: unknown) => { registered[name] = service; },
+            getService: (name: string) => { throw new Error(`no ${name}`); },
+            logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+        } as any);
+        const record = registered['marketplace.accessUpgradeRecord'];
+        expect(record.vendorAddedSets(MEMBER)).toEqual([{ position: 'helper_lead', set: 'helper_editor' }]);
+        expect(record.vendorAddedSets(VENDOR)).toEqual([]);
+        expect(record.vendorAddedSets('com.acme.from_code')).toBeUndefined();
     });
 });

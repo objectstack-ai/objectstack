@@ -140,7 +140,14 @@
  *          with `confirmAccessUpgrade: <token>` installs, and records the
  *          confirmation in the ledger entry. A check that could not read
  *          answers `503 SERVICE_UNAVAILABLE`. Under a wall only the operator
- *          reaches this step (ADR-0131 D12 items 7–8).
+ *          reaches this step (ADR-0131 D12 items 7–8). [ADR-0168 D2, D4] The
+ *          same check lists the customer's access adjustments the upgrade
+ *          meets, every standing one with the fail-open classes first, in the
+ *          refusal's `details.adjustments` and the answer's
+ *          `accessAdjustments`. [ruling 7882563871] A fail-open one this
+ *          upgrade changes against the installed version is also a finding:
+ *          it refuses the upgrade and is in the token; an unchanged one is
+ *          listed, never asked.
  *
  *          [epic cloud#3652 D3, #30885] After that check, a field rename the
  *          package declares (`renamedFrom`) is read against the physical
@@ -272,6 +279,7 @@ import {
     // both artifact shapes: every seed door reads `data` through it
     // ({@link seedDatasetsOf}).
     resolveStackCollection,
+    stackPackageBodies,
 } from '@objectstack/core';
 import {
     resolveTenancyPosture,
@@ -382,7 +390,17 @@ import {
     type SeedOwnerStampInput,
     type SeedOwnerStampResult,
 } from './marketplace-install-local-seed-owner.js';
-import { planCustomizationPairInstall, type PairInstallItem, type PairInstallSubject } from './marketplace-install-local-customization-pair.js';
+import {
+    isVersionGapItem,
+    pairReplacedAdjustments,
+    pairReplacedAdjustmentsSentence,
+    pairVersionGapNoticeOf,
+    planCustomizationPairInstall,
+    type PairInstallItem,
+    type PairInstallSubject,
+    type PairInstalledAppRegistry,
+    type PairVersionGapNotice,
+} from './marketplace-install-local-customization-pair.js';
 import {
     INSTALL_RENAME_PLANNER_SERVICE,
     carryInstallDeclaredRenames,
@@ -777,6 +795,16 @@ const ACCESS_UPGRADE_CONFIRMATION_STATUS = 409;
 const ACCESS_UPGRADE_CHECK_SERVICE = 'security.accessUpgradeCheck';
 
 /**
+ * [ADR-0168 D2, ruling 7877990623 (S32)] The read-only service this door
+ * registers over its ledger for the security plugin's boot report, under the
+ * name that report asks for (`access-upgrade-report.ts`): the permission sets
+ * each package's last install added to a position the customer adjusted
+ * (`InstalledManifestEntry.accessUpgradeVendorAddedSets`). `undefined` for a
+ * package the ledger holds no entry for: an app loaded from code.
+ */
+const ACCESS_UPGRADE_RECORD_SERVICE = 'marketplace.accessUpgradeRecord';
+
+/**
  * [epic cloud#3652 Q3, #30884] The verdict when the ledger holds no installed
  * side to compare: the ledger file would not parse, its entry carries no
  * package body, or neither the ledger nor the registry (an orphaned install's
@@ -814,18 +842,64 @@ function ledgerRecordUnavailableVerdict(
 /** A finding of the access upgrade check, as this door reads it (`access-upgrade-report.ts`). */
 type AccessFinding = Record<string, any>;
 
+/**
+ * [ADR-0168 D2, S32] The `vendor_added_set` findings of the adjustments step
+ * 2c listed, as the ledger entry records them; no key when there is none.
+ */
+function vendorAddedSetsOf(
+    adjustments: AccessFinding[] | null | undefined,
+    manifestId: string,
+): Pick<InstalledManifestEntry, 'accessUpgradeVendorAddedSets'> {
+    // A member of a multi-package artifact other than the artifact's own id
+    // names its package, so the record resolves to that member.
+    const added = (adjustments ?? [])
+        .filter((f) => f?.class === 'vendor_added_set' && typeof f.name === 'string' && typeof f.set === 'string')
+        .map((f) => ({
+            position: f.name as string,
+            set: f.set as string,
+            ...(typeof f.package === 'string' && f.package !== manifestId ? { package: f.package as string } : {}),
+        }));
+    return added.length > 0 ? { accessUpgradeVendorAddedSets: added } : {};
+}
+
+/**
+ * [ADR-0168 D2, S32] The sets the last install of `packageId` added to a
+ * position the customer adjusted, off the ledger: its own entry, or, for a
+ * member of a multi-package artifact, the entry of the artifact that carries
+ * it (the members are registered under their own ids, the ledger keys the
+ * artifact). `undefined` when no entry installed it: an app loaded from code.
+ */
+function accessUpgradeRecordOf(
+    ledger: Pick<LocalManifestSource, 'read' | 'list'>,
+    packageId: string,
+): Array<{ position: string; set: string }> | undefined {
+    const pick = (entry: InstalledManifestEntry, ownId: string) => (entry.accessUpgradeVendorAddedSets ?? [])
+        .filter((s) => (s.package ?? ownId) === packageId)
+        .map(({ position, set }) => ({ position, set }));
+    const own = ledger.read(packageId).entry;
+    if (own) return pick(own, packageId);
+    for (const entry of ledger.list().entries) {
+        const members = Array.isArray(entry?.manifest?.packages) ? entry.manifest.packages : [];
+        if (members.some((m: any) => m?.manifest?.id === packageId)) return pick(entry, entry.manifestId);
+    }
+    return undefined;
+}
+
 /** The check's answer, as this door reads it (`access-upgrade-check.ts` declares it). */
 type AccessUpgradeCheckAnswer =
-    | { outcome: 'clean' }
+    | { outcome: 'clean'; adjustments?: AccessFinding[] | null }
     | {
         outcome: 'findings';
         findingSet: string;
+        adjustments?: AccessFinding[] | null;
         findings: {
             orphans: AccessFinding[];
             reEnablements: AccessFinding[];
             collisions: AccessFinding[];
             brokenReferences: AccessFinding[];
             uncoveredDenies: AccessFinding[];
+            /** [ruling 7882563871] The listed adjustments this upgrade asks an acknowledgement for; absent from an older check. */
+            adjustments?: AccessFinding[];
         };
     }
     | { outcome: 'stopped'; stop?: string; reading: string; error?: string };
@@ -885,8 +959,19 @@ function describeAccessFindings(report: Extract<AccessUpgradeCheckAnswer, { outc
                 + 'for it, so the field stays open through it.',
         });
     }
+    // [ruling 7882563871] An adjustment this upgrade changes, as the check
+    // listed it: its sentence, and the one that says it needs acknowledging.
+    for (const a of report.adjustments ?? []) {
+        out.push({
+            kind: 'access-adjustment', ...a,
+            describe: `${String(a.describe ?? '')}${a.acknowledgement?.describe ? ` ${a.acknowledgement.describe}` : ''}`,
+        });
+    }
     return out;
 }
+
+/** `type 'name', cell` — how the refusal names a listed adjustment. */
+const adjustmentLabel = (f: AccessFinding): string => `${f.type} '${f.name}'${f.cell ? `, ${f.cell}` : ''}`;
 
 /**
  * [ADR-0131 D6] The one verb the `unmanaged` install mode calls: the
@@ -1423,6 +1508,76 @@ function installedUnitPackageIds(manifestId: string, entryManifest: unknown): st
     });
     const ids = [...new Set(orderHydrationBatch<string>(nodes).ordered.reverse())];
     return ids.includes(manifestId) ? ids : [...ids, manifestId];
+}
+
+/** The `packages[]` member ids a stored ledger manifest carries, as the ledger wrote them. */
+function memberIdsOfManifest(manifest: unknown): string[] {
+    const list = (manifest as { packages?: unknown } | null | undefined)?.packages;
+    return (Array.isArray(list) ? list : [])
+        .map((m: any) => m?.manifest?.id)
+        .filter((id: unknown): id is string => typeof id === 'string');
+}
+
+/**
+ * [M3, S5, N21] One package an artifact delivers that another install unit
+ * holds (`409 MANIFEST_CONFLICT`, `details.heldElsewhere[]`). `kind` says which
+ * holder, as a fact a reader can branch on; `heldBy` is the same holder in the
+ * message's words.
+ *
+ *   'install'     — another ledger entry, as its own id or a member of its
+ *                   artifact (`install` is that entry's manifest id)
+ *   'local-code'  — registered before this door rehydrated its installs: the
+ *                   host's configuration, or a package the platform registers
+ *   'unrecorded'  — registered by an install whose ledger entry is gone
+ *   'unreadable'  — a ledger file named after the package that cannot be read
+ *                   (`file` is its basename)
+ */
+export interface HeldElsewhere {
+    package: string;
+    kind: 'install' | 'local-code' | 'unrecorded' | 'unreadable';
+    install?: string;
+    file?: string;
+    /**
+     * [S4, ruling 7897899114 「列为已知限制」] Set when the artifact being
+     * installed already holds the package too: two installs hold it, a state
+     * an earlier version allowed. A known limit: neither install can be
+     * upgraded, and the message names the one way out.
+     */
+    alsoHeldBy?: string;
+    heldBy: string;
+}
+
+/** The remedy sentence for each holder kind a refusal names, once per kind, in a fixed order. */
+function heldElsewhereRemedies(held: readonly HeldElsewhere[]): string {
+    const kinds = new Set(held.map((h) => h.kind));
+    const out: string[] = [];
+    if (held.some((h) => h.kind === 'install' && h.alsoHeldBy === undefined)) {
+        out.push('Install it through the install that holds it, or uninstall that one first.');
+    }
+    for (const h of held) {
+        if (h.kind !== 'install' || h.alsoHeldBy === undefined) continue;
+        // [S4, ruling 7897899114 「列为已知限制」: remove the standalone install]
+        const p = h.package;
+        const way = h.install === p
+            ? `The way out is to uninstall the standalone install of '${p}', then install this artifact again.`
+            : h.alsoHeldBy === p
+                ? `The way out is to uninstall this standalone install of '${p}' and upgrade '${p}' through the install of `
+                    + `'${h.install}' from then on: installing '${p}' on its own again is refused while that install delivers it.`
+                : `The way out is to uninstall the install of '${h.install}', then install this artifact again.`;
+        out.push(`'${p}' is already held by two installs here, '${h.install}' and '${h.alsoHeldBy}', so neither can be `
+            + `upgraded with a version that still delivers it. ${way} That uninstall is refused, naming what blocks it, `
+            + `while a customization package of '${p}' (or of the app it belongs to) is installed or another package extends `
+            + 'its objects: a customization package must be deleted first, and the customizations made in it are lost. '
+            + `The uninstall also withdraws '${p}' from the running runtime and revokes the grants that name its permission `
+            + `sets; '${p}' is served again once the install that still holds it is upgraded or the runtime restarts, and `
+            + 'those grants must be made again.');
+    }
+    if (kinds.has('local-code')) {
+        out.push("Remove it from this runtime's configuration first; a package the platform itself registers cannot be delivered by an install.");
+    }
+    if (kinds.has('unrecorded')) out.push('Restart this runtime (this door then registers again only what its install records hold), then install again.');
+    if (kinds.has('unreadable')) out.push('Repair or remove the unreadable install record file first.');
+    return out.join(' ');
 }
 
 /**
@@ -2107,10 +2262,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
     readonly version = '1.0.0';
 
     /**
-     * [#30964] Services init() registers on every path (ADR-0116): the in-process install door, and [#31801] the
-     * read-only declared-rename planner.
+     * [#30964] Services init() registers on every path (ADR-0116): the in-process install door, [#31801] the
+     * read-only declared-rename planner, and [ADR-0168 D2] the read-only record of what each install's upgrade
+     * added to an adjusted position.
      */
-    readonly providesServices = [INSTALL_LOCAL_DOOR_SERVICE, INSTALL_RENAME_PLANNER_SERVICE];
+    readonly providesServices = [INSTALL_LOCAL_DOOR_SERVICE, INSTALL_RENAME_PLANNER_SERVICE, ACCESS_UPGRADE_RECORD_SERVICE];
 
     /**
      * [#40004, ADR-0116] init() registers `sys_unmanaged_copy` through ObjectQL's `manifest` service, so ObjectQL
@@ -2131,6 +2287,18 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * install whose ledger entry went missing.
      */
     private readonly bootUserCodeIds = new Set<string>();
+    /**
+     * [S5, contract review 7896477984] Which artifact registered each package
+     * id in THIS process: the install door and the rehydrate record every id
+     * a successful register delivered (the artifact's own and each
+     * `packages[]` member's). {@link packagesHeldElsewhere} reads it to tell a
+     * registered package with no ledger entry that this same artifact left
+     * behind (a ledger write that failed after the register, a member an
+     * upgrade dropped, a partial uninstall) from one another install left: the
+     * first is the artifact's own unit, the second is held elsewhere. In
+     * memory only: a restart registers nothing the ledger does not record.
+     */
+    private readonly registeredBy = new Map<string, string>();
     /**
      * [#21822, #31566] What this boot's `kernel:ready` rehydrate refused to
      * load — under ADR-0087 D1's handshake, or because the engine refused its
@@ -2195,6 +2363,13 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             heldUnmanagedCopyOf: (sourcePackageId: string) => findHeldUnmanagedCopy(this.unmanagedCopies, ctx, sourcePackageId),
         };
         ctx.registerService?.(INSTALL_LOCAL_DOOR_SERVICE, door);
+        // [ADR-0168 D2, S32] What each install's upgrade added to a position
+        // the customer adjusted, read off this door's ledger for the boot's
+        // access upgrade report ({@link ACCESS_UPGRADE_RECORD_SERVICE}).
+        ctx.registerService?.(ACCESS_UPGRADE_RECORD_SERVICE, {
+            vendorAddedSets: (packageId: string): Array<{ position: string; set: string }> | undefined =>
+                accessUpgradeRecordOf(this.ledger, packageId),
+        });
 
         // [#31801, cloud#3862] The declared-rename planner, read-only, as its
         // own service: what step 2c″ of the door would carry and refuse for
@@ -2407,6 +2582,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 // written before that rule included.
                 try {
                     await manifestService!.register(asMarketplaceRegistration(converted), { source: 'marketplace' });
+                    this.noteRegisteredBy(entry.manifestId, converted);
                 } catch (err: unknown) {
                     // [#31566] A register the engine REFUSED (a declared 4xx,
                     // {@link isDeclaredRegisterRefusal}) is a ledger entry an
@@ -3921,6 +4097,38 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             }, 409);
         }
 
+        // 2·. [M3, contract review 7890281103] ⭐ ONE PACKAGE, ONE INSTALL
+        //     UNIT. An artifact that delivers a package another install unit
+        //     holds here (another ledger entry, as its own id or a member of
+        //     its artifact; local code; an unrecorded install) is refused
+        //     `409 MANIFEST_CONFLICT` before any write. Two units holding one
+        //     id would each keep a body of it, so an upgrade through either
+        //     would be compared with a version that may no longer be in force,
+        //     and its access upgrade record would land in one unit and be read
+        //     from the other.
+        const { held: heldElsewhere, ownLeftovers } = this.packagesHeldElsewhere(ctx, manifestId, converted);
+        if (heldElsewhere.length > 0) {
+            return c.json({
+                success: false,
+                error: {
+                    code: 'MANIFEST_CONFLICT',
+                    message: `Package '${manifestId}' cannot be installed: it delivers `
+                        + heldElsewhere.map((h) => `'${h.package}', which ${h.heldBy} holds`).join('; ')
+                        + `. A package is held by one install at a time. ${heldElsewhereRemedies(heldElsewhere)} `
+                        + 'Nothing was installed or written.',
+                    details: { manifestId, heldElsewhere },
+                },
+            }, 409);
+        }
+        // [M4, contract review 7898641877] An install that re-delivers its own
+        // leftovers (packages it registered in this process whose record is
+        // gone) replaces bodies in force, so it is an upgrade even when the
+        // artifact's own id has no ledger entry and no registry row: the access
+        // and schema gates run. With no installed body for the artifact the
+        // schema gate answers its `installed_record_missing` finding, whose
+        // token admits the re-install, confirmed and recorded.
+        const upgrade = conflict === 'marketplace' || ownLeftovers.length > 0;
+
         // 2a. [#28039] The package's datasources are registered as code and
         //     connected in step 4b′, so a name another holder already owns —
         //     the host's `default`, a datasource created in Setup or another
@@ -4067,10 +4275,12 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //     admission's: under a wall, the operator alone (the D12 refusal
         //     above); under `single`, a `manage_metadata` holder.
         let accessUpgradeConfirmation: InstalledEntry['accessUpgradeConfirmation'];
-        if (conflict === 'marketplace') {
+        let accessAdjustments: AccessFinding[] | null | undefined;
+        if (upgrade) {
             const access = await this.evaluateAccessUpgradeGate(ctx, manifestId, converted, previousEntry, body, userId);
             if (access.refusal) return c.json(access.refusal.body, access.refusal.status);
             accessUpgradeConfirmation = access.confirmation;
+            accessAdjustments = access.adjustments;
         }
 
         // 2c″. [epic cloud#3652 D3 「写进清单 renamedFrom」, #30885] ⭐ A DECLARED
@@ -4090,7 +4300,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             ctx,
             manifestId,
             converted,
-            conflict === 'marketplace' ? this.installedPackageSide(ctx, manifestId, previousLookup) : null,
+            upgrade ? this.installedPackageSide(ctx, manifestId, previousLookup) : null,
         );
         if (declaredRenames.refusal) return c.json(declaredRenames.refusal.body, declaredRenames.refusal.status);
 
@@ -4108,7 +4318,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //      which answers its own token first; removed fields and seed
         //      changes are the dry run's to report, never refused.
         let schemaUpgradeConfirmation: InstalledEntry['schemaUpgradeConfirmation'];
-        if (conflict === 'marketplace') {
+        if (upgrade) {
             const schema = await this.evaluateSchemaUpgradeGate(ctx, manifestId, converted, previousLookup, body, userId);
             if (schema.refusal) return c.json(schema.refusal.body, schema.refusal.status);
             schemaUpgradeConfirmation = schema.confirmation;
@@ -4252,6 +4462,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             // member of a `packages[]` bundle too, whatever its entry states
             // ([#28534], {@link asMarketplaceRegistration}).
             await manifestService.register(asMarketplaceRegistration(converted), { source: 'marketplace' });
+            this.noteRegisteredBy(manifestId, converted);
         } catch (err: any) {
             const registerError = String(err?.message ?? err);
             // For offline file imports we treat a register failure as a hard
@@ -4317,6 +4528,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             ...(accessUpgradeConfirmation ? { accessUpgradeConfirmation } : {}),
             // [#30884] The confirmation step 2c′ admitted, recorded.
             ...(schemaUpgradeConfirmation ? { schemaUpgradeConfirmation } : {}),
+            // [ADR-0168 D2, ruling 7877990623 (S32)] The sets this upgrade added
+            // to an adjusted position, as step 2c listed them: the boot report
+            // replays them until the next install replaces this entry.
+            ...vendorAddedSetsOf(accessAdjustments, manifestId),
         };
         try {
             this.ledger.write(entry);
@@ -4486,7 +4701,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 // installer is told, not only the server log. Omitted when the
                 // range was checked, so that answer's key set is unchanged.
                 ...(protocolCheckSkipped !== undefined ? { protocolCheckSkipped } : {}),
-                upgradedFrom: conflict === 'marketplace' ? 'previous-marketplace-version' : null,
+                upgradedFrom: upgrade ? 'previous-marketplace-version' : null,
                 // [ADR-0146 D2, #28410] Names installed dependents already held,
                 // undeclared, that this version now ships (step 2d). Omitted when
                 // there are none, so that answer's key set is unchanged.
@@ -4495,6 +4710,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 // the object, its table, the old key and the new. Omitted when
                 // none was, so that answer's key set is unchanged.
                 ...(renamesCarried.length > 0 ? { renamesCarried } : {}),
+                // [ADR-0168 D2, D4] The customer's access adjustments this
+                // upgrade met (step 2c), the fail-open classes first; `null`
+                // when they could not be read. Omitted when there are none,
+                // so that answer's key set is unchanged.
+                ...(accessAdjustments !== undefined ? { accessAdjustments } : {}),
                 // [#35390] Each stored computed field whose existing rows step
                 // 4d filled, or did not finish filling — the metadata doors'
                 // `advisories`, same rule ids and element shape. Omitted when
@@ -5412,6 +5632,21 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *   is the confirmation of the findings it names: one that no longer
      *   matches (the findings changed since it was issued) is refused again
      *   with the fresh set, and a bare `true` confirms nothing.
+     *
+     * [ADR-0168 D2, D4] Either way the check lists the customer's access
+     * adjustments the upgrade meets — every standing one, the fail-open
+     * classes first, each with its sentence — as `adjustments` (`null`: they
+     * could not be read). The refusal carries them in `details.adjustments`
+     * and the install's answer as `accessAdjustments`.
+     *
+     * [ruling 7882563871, 「全部列出,只确认有变化的」] A fail-open adjustment
+     * (`orphan_tightening_lost`, `in_force_wider_than_app`) this upgrade
+     * changes against the installed version is also among the findings
+     * (`findings.adjustments`, `kind: 'access-adjustment'`): it refuses, and
+     * the token covers it, so a token issued before it changed is stale. The
+     * refusal names each one, and names the listed fail-open adjustments that
+     * are unchanged and so need no acknowledgement. Every other adjustment is
+     * listed only.
      */
     private evaluateAccessUpgradeGate = async (
         ctx: PluginContext,
@@ -5423,6 +5658,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
     ): Promise<{
         refusal?: { body: Record<string, unknown>; status: 409 | 503 };
         confirmation?: InstalledEntry['accessUpgradeConfirmation'];
+        /** The access adjustments the check listed; absent when no check ran or it lists none. */
+        adjustments?: AccessFinding[] | null;
     }> => {
         let checker: AccessUpgradeCheckService | undefined;
         try { checker = ctx.getService<AccessUpgradeCheckService>(ACCESS_UPGRADE_CHECK_SERVICE); } catch { /* not composed */ }
@@ -5444,7 +5681,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         } catch (err: any) {
             answer = { outcome: 'stopped', reading: 'the access upgrade check', error: String(err?.message ?? err) };
         }
-        if (answer.outcome === 'clean') return {};
+        // An older security plugin sends no `adjustments`: nothing is listed.
+        const listed = answer.outcome !== 'stopped' && answer.adjustments !== undefined
+            && (answer.adjustments === null || answer.adjustments.length > 0)
+            ? { adjustments: answer.adjustments } : {};
+        if (answer.outcome === 'clean') return listed;
         if (answer.outcome === 'stopped') {
             ctx.logger?.warn?.(
                 `[MarketplaceInstallLocal] upgrade of ${manifestId} refused: the access upgrade check could not read `
@@ -5476,9 +5717,26 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 `[MarketplaceInstallLocal] upgrade of ${manifestId} confirmed by ${userId} over its access findings `
                 + `(${findingSet}); the boot report raises whatever still stands`,
             );
-            return { confirmation: { findingSet, confirmedBy: userId, confirmedAt } };
+            return { confirmation: { findingSet, confirmedBy: userId, confirmedAt }, ...listed };
         }
         const findings = describeAccessFindings(answer.findings);
+        const adjustments = 'adjustments' in listed ? listed.adjustments : undefined;
+        const asked = findings.filter((f) => f.kind === 'access-adjustment').length;
+        const unchanged = (adjustments ?? []).filter((f) => f?.acknowledgement?.required === false);
+        const adjustmentNote = adjustments === null
+            ? ' The customer\'s access adjustments this upgrade meets could not be read.'
+            : adjustments !== undefined
+                ? ` ${adjustments.length} access adjustment(s) made in this system stand beside the upgrade, listed in `
+                    + '`details.adjustments` (those that need review first); the upgrade keeps each. '
+                    + (asked > 0
+                        ? `${asked} of them this upgrade changes compared with the installed version: they are among the `
+                            + 'findings above, and this confirmation covers them.'
+                        : 'None of them is part of this confirmation.')
+                    + (unchanged.length > 0
+                        ? ` Unchanged from the installed version, so needing no acknowledgement: `
+                            + `${unchanged.map(adjustmentLabel).join('; ')}.`
+                        : '')
+                : '';
         const stale = token !== undefined
             ? ' The confirmation sent does not confirm these findings: a confirmation is the finding set\'s token from '
                 + 'this refusal, it no longer matches once the findings change, and `true` confirms nothing.'
@@ -5497,11 +5755,12 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                         message: `Upgrading "${manifestId}" would change what access choices made in this system cover — `
                             + `${findings.length} finding(s): ${findings.map((f) => f.describe).join(' ')} `
                             + 'Nothing was installed or written. Review each finding; to upgrade anyway, send the same '
-                            + `request with "confirmAccessUpgrade": "${findingSet}".${stale}`,
+                            + `request with "confirmAccessUpgrade": "${findingSet}".${stale}${adjustmentNote}`,
                         details: {
                             manifestId,
                             findingSet,
                             findings,
+                            ...listed,
                             confirmWith: {
                                 body: { confirmAccessUpgrade: findingSet },
                                 cli: `os package install … --confirm-access-upgrade ${findingSet}`,
@@ -6683,6 +6942,12 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *     'publish'` and the pair as its package — the save door a Studio edit
      *     takes, which judges each item as it judges that edit.
      *
+     * [S43, ruling A] An adjustment that names content the app installed here
+     * lacks (a pair made on a newer version) is refused as before, never held
+     * dormant; the refusal of step 1 or 2e, or of step 4 for that item, also names the
+     * version gap and says to upgrade the app first (`details.versionGap`,
+     * `pairVersionGapNoticeOf`).
+     *
      * A write the save door refuses answers failure, never success, naming the
      * item, with the save's own code and status. A pair THIS install created
      * is deleted again (its ensure and every write undone), so nothing of the
@@ -6695,7 +6960,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * rehydrated at boot: the pair's rows and its `sys_packages` record are its
      * persistence, as on the environment that authored it. An item the pair
      * already holds that the body does not carry is left as it is — the install
-     * writes the package's items, it deletes none. Seed `data` is not loaded
+     * writes the package's items, it deletes none. An item it carries is saved
+     * whole over the pair's row of that name, so each access adjustment it
+     * replaces with another value is logged before the first write and listed
+     * in the answer (`replacedAdjustments`). Seed `data` is not loaded
      * (it is data, not an item), and the answer says so.
      */
     private installCustomizationPair = async (
@@ -6715,15 +6983,20 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             c.json({ success: false, error: { code, message, ...(details ? { details } : {}) } }, status as any);
 
         // 1. The body, converted forward, walked into its items.
+        let ql: PackageWritabilityEngine | undefined;
+        try { ql = ctx.getService<PackageWritabilityEngine>('objectql'); } catch { /* no data engine */ }
         const converted = flattenPackageBody(this.convertPackageBodyForward(ctx, manifest));
+        // [S43, ruling A] What the body's adjustments name that the app
+        // installed here lacks: a refusal below says so, and to upgrade first.
+        const versionGap = pairVersionGapNoticeOf(ql?.registry as PairInstalledAppRegistry | undefined, baseId, converted);
         const plan = planCustomizationPairInstall(converted);
         if (!plan.ok) {
             const shown = plan.problems.slice(0, 5).join('; ');
             return refuse(UNRUNNABLE_REFUSAL_STATUS, UNRUNNABLE_REFUSAL_CODE,
                 `Package '${manifestId}' cannot be installed as the paired customization package of '${baseId}': `
                 + `${shown}${plan.problems.length > 5 ? ` (+${plan.problems.length - 5} more)` : ''}. Nothing was installed `
-                + 'or written.',
-                { problems: [...plan.problems] });
+                + `or written.${versionGap ? ` ${versionGap.describe}` : ''}`,
+                { problems: [...plan.problems], ...(versionGap ? { versionGap } : {}) });
         }
 
         // 2. The managed install's 2d and 2e, before any write.
@@ -6731,8 +7004,12 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         if (overrideGate.refusals.length > 0) return c.json(overrideGateRefusalBody(manifestId, overrideGate.refusals), 403);
         const patchTargetRefusals = this.fieldPatchTargetRefusalsOf(ctx, converted);
         if (patchTargetRefusals.length > 0) {
+            // [S43, ruling A] A patch on a field the installed app lacks: the
+            // refusal also names the version gap, as step 1's does.
             return refuse(UNRUNNABLE_REFUSAL_STATUS, UNRUNNABLE_REFUSAL_CODE,
-                fieldPatchTargetRefusalMessage(manifestId, patchTargetRefusals), { refusals: patchTargetRefusals });
+                fieldPatchTargetRefusalMessage(manifestId, patchTargetRefusals)
+                + (versionGap ? ` ${versionGap.describe}` : ''),
+                { refusals: patchTargetRefusals, ...(versionGap ? { versionGap } : {}) });
         }
         const redeclaredRefusals = this.redeclaredOwnerFieldRefusalsOf(ctx, converted, manifestId);
         if (redeclaredRefusals.length > 0) {
@@ -6741,8 +7018,6 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         }
 
         // 3. The pair here: declared as the ensure door writes it, writable.
-        let ql: PackageWritabilityEngine | undefined;
-        try { ql = ctx.getService<PackageWritabilityEngine>('objectql'); } catch { /* no data engine */ }
         const getInstalled = (id: string) => ql?.registry?.getPackage?.(id);
         const manifestRefusal = customizationPairManifestRefusal(declaredPackageManifest(converted), getInstalled);
         if (manifestRefusal !== undefined) {
@@ -6793,6 +7068,19 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 + 'install it: its metadata protocol has no ensure door for the pair or no save door for its items. '
                 + 'Upgrade @objectstack/metadata-protocol alongside @objectstack/cloud-connection. Nothing was installed '
                 + 'or written.');
+        }
+
+        // 3c. [ADR-0168 D2] The access adjustments the pair holds here that the
+        //     body's rows replace with another value — said before anything is
+        //     written, and listed in the answer ({@link pairReplacedAdjustments}).
+        const heldExtensions = (ql?.registry as { getObjectExtensionsOf?(id: string): unknown } | undefined)
+            ?.getObjectExtensionsOf?.(manifestId);
+        const replacedAdjustments = pairReplacedAdjustments(plan.items, (target) => (Array.isArray(heldExtensions)
+            ? heldExtensions.find((row: unknown) => isPlainObject(row) && row.extend === target) as Record<string, unknown> | undefined
+            : undefined));
+        if (replacedAdjustments.length > 0) {
+            ctx.logger?.warn?.(`[MarketplaceInstallLocal] install of ${manifestId}: `
+                + pairReplacedAdjustmentsSentence(manifestId, replacedAdjustments));
         }
 
         let created: boolean;
@@ -6852,6 +7140,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 );
                 return this.pairInstallWriteFailure(c, ctx, remove.bind(protocol), {
                     manifestId, baseId, created, userId, err, failed: entry, written, notWritten,
+                    ...(isVersionGapItem(versionGap, entry) ? { versionGap } : {}),
                 });
             }
         }
@@ -6874,6 +7163,12 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 customizationPair: { basePackageId: baseId, packageId: manifestId, created, writable: true },
                 writtenCount: written.length,
                 written,
+                // [ADR-0168 D2] The access adjustments this install replaced
+                // with another value (step 3c). Omitted when none was, so that
+                // answer's key set is unchanged.
+                ...(replacedAdjustments.length > 0
+                    ? { replacedAdjustments, replacedAdjustmentsNote: pairReplacedAdjustmentsSentence(manifestId, replacedAdjustments) }
+                    : {}),
                 // [#28640 ruling ③A] Omitted when the export withheld none.
                 ...(withheldMaps.length > 0 ? { withheldMaps: [...withheldMaps] } : {}),
                 // [#30326] Omitted when the handshake checked the package's range.
@@ -7109,9 +7404,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             failed: PairInstallItem;
             written: ReadonlyArray<{ type: string; name: string }>;
             notWritten: ReadonlyArray<{ type: string; name: string }>;
+            /** [S43, ruling A] The failed item names content the app installed here lacks. */
+            versionGap?: PairVersionGapNotice;
         },
     ): Promise<Response> => {
-        const { manifestId, baseId, created, userId, err, failed, written, notWritten } = args;
+        const { manifestId, baseId, created, userId, err, failed, written, notWritten, versionGap } = args;
         const resolved = resolveThrownHttpError(err, 500);
         // The caller logged the save's own words at `error` before handing
         // the failure here, so the fallback's promise of a log line holds.
@@ -7148,15 +7445,85 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             error: {
                 code: resolved.code,
                 message: `Package '${manifestId}' was not installed into the pair of '${baseId}': ${failed.type} `
-                    + `'${failed.name}' (\`${failed.path}\`) could not be written — ${reason.replace(/[.\s]+$/, '')}. ${outcome}`,
+                    + `'${failed.name}' (\`${failed.path}\`) could not be written — ${reason.replace(/[.\s]+$/, '')}. ${outcome}`
+                    + (versionGap ? ` ${versionGap.describe}` : ''),
                 details: {
                     failed: { type: failed.type, name: failed.name, path: failed.path },
                     written: [...written],
                     notWritten: [...notWritten],
                     ...(details ? { cause: details } : {}),
+                    ...(versionGap ? { versionGap } : {}),
                 },
             },
         }, resolved.status as any);
+    };
+
+    /**
+     * [M2/M3, contract reviews 7889587738 and 7890281103] Each package this
+     * artifact delivers (its own id and every `packages[]` member) that
+     * ANOTHER install unit holds here: another ledger entry (its own id, or an
+     * artifact that carries it as a member), this runtime's local code, or a
+     * registered package no ledger entry accounts for. A package id belongs to
+     * one install unit, so the access upgrade check always has one installed
+     * version to compare and the S32 record one entry to land in. The unit
+     * this artifact re-installs (its own ledger entry, with the members it
+     * stored) is not another. An unreadable `packages[]` names nothing here:
+     * the resolver's refusal at the steps before answers it.
+     */
+    private packagesHeldElsewhere = (
+        ctx: PluginContext,
+        manifestId: string,
+        converted: unknown,
+    ): { held: HeldElsewhere[]; ownLeftovers: string[] } => {
+        let members: Array<Record<string, unknown>>;
+        try { members = stackPackageBodies(converted); } catch { return { held: [], ownLeftovers: [] }; }
+        const delivered = [...new Set([manifestId, ...members.map((m) => m.id).filter((id): id is string => typeof id === 'string' && id !== '')])];
+        const own = this.ledger.read(manifestId).entry;
+        const ownUnit = new Set<string>(own ? [manifestId, ...memberIdsOfManifest(own.manifest)] : [manifestId]);
+        const listing = this.ledger.list();
+        const others = listing.entries.filter((e) => e.manifestId !== manifestId);
+        // [N17] A ledger file that cannot be read is an install this door
+        // cannot see into: the package its file is named after is held by it.
+        const unreadable = new Set(listing.skipped.map((s) => s.file));
+        const held: HeldElsewhere[] = [];
+        const ownLeftovers: string[] = [];
+        for (const id of delivered) {
+            const carrier = others.find((e) => e.manifestId === id || memberIdsOfManifest(e.manifest).includes(id));
+            if (carrier) {
+                held.push({
+                    package: id, kind: 'install', install: carrier.manifestId, heldBy: `the install of '${carrier.manifestId}'`,
+                    // [S4, ruling 7897899114 「列为已知限制」] This artifact's own install holds it too.
+                    ...(own && ownUnit.has(id) ? { alsoHeldBy: manifestId } : {}),
+                });
+                continue;
+            }
+            if (ownUnit.has(id)) continue;
+            const file = this.ledger.fileNameOf(id);
+            if (unreadable.has(file)) {
+                held.push({ package: id, kind: 'unreadable', file, heldBy: `an install whose record file '${file}' cannot be read` });
+                continue;
+            }
+            const known = this.findConflict(ctx, id);
+            if (known === 'user-code') {
+                held.push({ package: id, kind: 'local-code', heldBy: "this runtime's local code" });
+            } else if (known === 'marketplace') {
+                // [S5] Registered with no ledger entry: this artifact's own
+                // leftover (it registered the id in this process) is its unit,
+                // and its re-delivery is an upgrade (M4); anything else is an
+                // install whose record is gone.
+                if (this.registeredBy.get(id) === manifestId) ownLeftovers.push(id);
+                else held.push({ package: id, kind: 'unrecorded', heldBy: 'an earlier install whose record this runtime no longer holds' });
+            }
+        }
+        return { held, ownLeftovers };
+    };
+
+    /** [S5] Records every package id a successful register of `manifestId`'s artifact delivered. */
+    private noteRegisteredBy = (manifestId: string, converted: unknown): void => {
+        this.registeredBy.set(manifestId, manifestId);
+        let members: Array<Record<string, unknown>>;
+        try { members = stackPackageBodies(converted); } catch { return; }
+        for (const m of members) if (typeof m.id === 'string' && m.id !== '') this.registeredBy.set(m.id, manifestId);
     };
 
     /**
