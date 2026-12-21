@@ -113,7 +113,7 @@ describe('AiAgentRunSchema.error.reason (objectstack#42135)', () => {
   const failed = { ...run, status: 'failed', writeBack: 'none', error: { code: 'PERMISSION_DENIED', message: 'm' } } as const;
 
   it('takes one closed word per failure sentence the hosted producer writes', () => {
-    expect(AiAgentRunFailureReasonSchema.options).toHaveLength(31);
+    expect(AiAgentRunFailureReasonSchema.options).toHaveLength(32);
     for (const reason of AiAgentRunFailureReasonSchema.options) {
       expect(AiAgentRunSchema.safeParse({ ...failed, error: { ...failed.error, reason } }).success, reason).toBe(true);
     }
@@ -135,6 +135,12 @@ describe('AiAgentRunSchema.error.reason (objectstack#42135)', () => {
 
   it('is optional: a run with no word still parses, message is its fallback', () => {
     expect(AiAgentRunSchema.parse(failed).error).toEqual({ code: 'PERMISSION_DENIED', message: 'm' });
+  });
+
+  it('names a final answer that does not fit the write-back target (objectstack#42636), with nothing written', () => {
+    const invalid = { ...failed, error: { code: 'WRITE_BACK_ANSWER_INVALID', message: '"score" is outside its range', reason: 'write_back_answer_invalid' } };
+    expect(AiAgentRunSchema.parse(invalid).error?.reason).toBe('write_back_answer_invalid');
+    expect(AiAgentRunsResponseSchema.parse({ runs: [invalid] }).runs[0].error?.reason).toBe('write_back_answer_invalid');
   });
 
   it('refuses a word outside the closed set, and a word that is not a string', () => {

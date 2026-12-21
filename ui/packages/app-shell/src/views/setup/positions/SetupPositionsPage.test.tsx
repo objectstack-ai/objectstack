@@ -40,6 +40,9 @@
  *     (S14) mount the shared impact panel, fed with the row the write would
  *     leave, unsaved (the access-impact door a fetch double, down unless a case
  *     serves it); with the door unavailable each dialog still saves.
+ *  8. objectstack#42649 — 「添加权限」 offers the hierarchy record scopes only
+ *     when discovery says they are enforced, and words the publish gate's
+ *     refusal of a stored one.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -50,9 +53,10 @@ import '@objectstack/metadata-core';
 import '@objectstack/formula/formula-return';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SidebarProvider } from '@object-ui/components';
+import { AdapterCtx } from '@object-ui/react';
 import { toast } from 'sonner';
 import type { AccessImpactAnswer, AccessImpactPerson } from '@objectstack/spec/security';
 import type { ServedPermissionSet, ServedPosition } from './positionsModel.js';
@@ -1476,4 +1480,93 @@ describe('[#42594] the set summary names export; the guest empty line is its own
       expect(screen.getByTestId('position-sets-empty').textContent).toBe(copy['sets.emptyGuest']);
     });
   }
+});
+
+/**
+ * objectstack#42649 — the single-permission dialog offers the record scopes the
+ * publish accepts on this deployment (ADR-0168 R12), and a hierarchy depth
+ * the set already stores is refused in the reader's words.
+ */
+describe('[#42649] 「添加权限」 offers only the record scopes this deployment enforces', () => {
+  const EXTRA = 'position_sales_rep_extra';
+  const none = { status: 'none', adjusted: false, addedSets: [], removedSets: [], appPermissionSets: ['crm_sales_user'] };
+  const enforced = (enabled: boolean) => async () => ({ capabilities: { hierarchyScopes: { enabled } } });
+
+  /** The dialog on the app position's What tab, over an adapter whose discovery answers `discovery` (`null`: no adapter). */
+  async function openDialog(discovery: (() => Promise<unknown>) | null) {
+    catalog.positions = POSITIONS.map((p) => (p.name === 'sales_rep' ? { ...p, _adjustment: none } : p));
+    held.objects = [{ name: 'crm_lead', label: 'Lead', _packageId: CRM }];
+    const getDiscovery = discovery && vi.fn(discovery);
+    // The What tab's own table reads through the same adapter; it is not under test, so it never answers.
+    const getClient = () => ({ security: { describePositionObjectAccess: () => new Promise(() => {}) } });
+    render(
+      <AdapterCtx.Provider value={(getDiscovery && { getDiscovery, getClient }) as never}>
+        <MemoryRouter initialEntries={[`${BASE}/sales_rep/what`]}>
+          <Routes>
+            <Route path={`${BASE}/*`} element={<SetupPositionsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </AdapterCtx.Provider>,
+    );
+    fireEvent.click(await screen.findByTestId('position-single-add'));
+    await screen.findByTestId('position-single-dialog');
+    if (getDiscovery) await waitFor(() => expect(getDiscovery).toHaveBeenCalled());
+    // Lets the discovery answer (or its refusal) reach the dialog.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+  }
+  const scopeSelect = () => screen.getByTestId('position-single-scope') as HTMLSelectElement;
+  const offered = () => [...scopeSelect().options].map((o) => o.value);
+  const add = () => {
+    fireEvent.change(screen.getByTestId('position-single-object'), { target: { value: 'crm_lead' } });
+    fireEvent.click(screen.getByTestId('position-single-confirm'));
+  };
+  /** The set's publish refused by the authoring gate, one issue per rule. */
+  const refusePublish = (...rules: string[]) => {
+    door.client.publish = async () => {
+      throw Object.assign(new Error('permission/position_sales_rep_extra failed author-time validation'), {
+        status: 422,
+        code: 'INVALID_METADATA',
+        issues: rules.map((rule) => ({ rule, path: 'permissions', message: 'raw diagnostic', severity: 'error' })),
+      });
+    };
+  };
+
+  it('`{ enabled: true }`: every scope is offered, and a hierarchy depth is written to the set', async () => {
+    await openDialog(enforced(true));
+    expect(offered()).toEqual(['', 'own', 'own_and_reports', 'unit', 'unit_and_below', 'org']);
+    fireEvent.change(scopeSelect(), { target: { value: 'unit' } });
+    add();
+    await waitFor(() => expect(adjustDoor.sent).toHaveLength(1));
+    expect(door.liveOf('permission', EXTRA, CUSTOM)).toMatchObject({ objects: { crm_lead: { allowRead: true, readScope: 'unit' } } });
+  });
+
+  it.each<[string, (() => Promise<unknown>) | null]>([
+    ['`{ enabled: false }`', enforced(false)],
+    ['the key absent', async () => ({ capabilities: {} })],
+    ['an unreadable discovery', async () => { throw new Error('discovery unreachable'); }],
+    ['no adapter', null],
+  ])('%s: only the default, own and the whole organization', async (_name, discovery) => {
+    await openDialog(discovery);
+    expect(offered()).toEqual(['', 'own', 'org']);
+  });
+
+  it.each(['zh-CN', 'en-US'])('a refusal for a hierarchy scope is said in the reader\'s words (%s)', async (locale) => {
+    held.locale = locale;
+    await openDialog(enforced(false));
+    refusePublish('hierarchy-scope-capability-required', 'hierarchy-scope-capability-required');
+    add();
+    const copy = positionsCopy(locale);
+    const set = fill(copy['single.label'], { position: '销售代表' });
+    expect((await screen.findByTestId('position-single-error')).textContent).toBe(fill(copy['single.scopeNotEnforced'], { set }));
+    expect(adjustDoor.sent).toEqual([]);
+  });
+
+  it('CONTROL — a refusal that names another rule as well keeps the server\'s sentence', async () => {
+    await openDialog(enforced(false));
+    refusePublish('hierarchy-scope-capability-required', 'some-other-rule');
+    add();
+    expect(await screen.findByTestId('position-single-error')).toHaveTextContent('failed author-time validation');
+  });
 });

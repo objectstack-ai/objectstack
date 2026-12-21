@@ -211,6 +211,7 @@ Allowed Values: `ROUTE_NOT_FOUND`
 * `credit_exhausted`
 * `stopped`
 * `empty_reply`
+* `write_back_answer_invalid`
 * `not_answered`
 * `skill_unresolved`
 * `allowance_uncounted`
