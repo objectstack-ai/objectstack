@@ -5,6 +5,8 @@
 // `/meta` item, list and layered chains every transport runs.
 
 import { describe, expect, it } from 'vitest';
+import '@objectstack/spec/ui';
+import '@objectstack/spec/system';
 import type { ObjectSchemaMaskPosture } from '@objectstack/metadata-core';
 import { createMetaItemAnswer, createMetaLayeredAnswer, createMetaListAnswer } from './meta-item-read-gate';
 
@@ -53,7 +55,7 @@ async function readItem(account: ObjectSchemaMaskPosture) {
         metaType: 'object_extension', name: 'account_ext', policy: POLICY, maskPosture: NOT_APPLICABLE,
     })({ type: 'object_extension', name: 'account_ext', item: copy() });
     if (answer.kind !== 'serve') throw new Error(`not served: ${answer.kind}`);
-    return answer;
+    return answer as { envelope: any; etag?: string };
 }
 
 async function readList(account: ObjectSchemaMaskPosture) {

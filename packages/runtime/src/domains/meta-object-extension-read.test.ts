@@ -6,7 +6,8 @@
  * read, as with the object document: the item read, the list, and
  * `/published`. Driven through `dispatch()`, as `createHonoApp` mounts it.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import '@objectstack/metadata';
 import { HttpDispatcher } from '../http-dispatcher.js';
 
 const ACCOUNT = { name: 'account', label: 'Account', fields: { name: { type: 'text' }, secret_score: { type: 'number' } } };
@@ -30,12 +31,12 @@ const find = (type: unknown, name: unknown): any => (STORE[singular(type)] ?? []
 /** A caller reading `readable[object]` on each object; an object it omits is undetermined. */
 function dispatcherFor(readable: Record<string, string[] | undefined>) {
     const protocol = {
-        getMetaTypes: vi.fn(async () => ({ types: Object.keys(STORE) })),
-        getMetaItems: vi.fn(async ({ type }: any) => clone(STORE[singular(type)] ?? [])),
-        getMetaItem: vi.fn(async ({ type, name }: any) => {
+        getMetaTypes: async () => ({ types: ['object', 'object_extension'] }),
+        getMetaItems: async ({ type }: any) => clone(STORE[singular(type)] ?? []),
+        getMetaItem: async ({ type, name }: any) => {
             const found = find(type, name);
             return { type: singular(type), name, item: found ? clone(found) : undefined, lock: 'none', editable: true, deletable: true, resettable: false };
-        }),
+        },
     };
     const services: Record<string, unknown> = {
         protocol,

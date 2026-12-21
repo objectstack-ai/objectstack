@@ -72,7 +72,7 @@ describe('applyObjectExtensionMask', () => {
             project([...ACCOUNT_FIELDS, 'tier', 'hidden_rating', 'margin'], { invoice: ['number', 'amount'] }), item,
         );
         const { document } = applyObjectExtensionMask(item, posture, ACCOUNT_FIELDS);
-        expect(document.place.find((entry: any) => entry.list === 'invoice').columns).toEqual(['number', 'amount']);
+        expect(document.place.find((entry: any) => entry.list === 'invoice')?.columns).toEqual(['number', 'amount']);
     });
 
     it('a list naming the extended object itself is judged there', async () => {
@@ -81,7 +81,7 @@ describe('applyObjectExtensionMask', () => {
             project(['name', 'industry', 'tier', 'hidden_rating'], { invoice: ['number', 'margin', 'amount'] }), item,
         );
         const { document } = applyObjectExtensionMask(item, posture, ACCOUNT_FIELDS);
-        expect(document.place.find((entry: any) => entry.list === 'account').columns).toEqual(['name']);
+        expect(document.place.find((entry: any) => entry.list === 'account')?.columns).toEqual(['name']);
     });
 
     it('fails closed when a child was never related or is undetermined', () => {
