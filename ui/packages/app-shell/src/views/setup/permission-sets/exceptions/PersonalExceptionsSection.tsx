@@ -17,7 +17,8 @@
  *  - 给某个人单独开 writes a row with an end (`valid_until`, the close of the
  *    chosen day in the organization's zone) and a reason; both are required
  *    here (phase 1: the server does not yet require them). A person whose row
- *    has ended gets a fresh row in its place (`planException`).
+ *    has ended gets a fresh row in its place, in one atomic batch
+ *    (`planException`, `planReAdd`).
  *  - 补填到期, on a row an administrator wrote with no end, updates its
  *    `valid_until` (and its reason, when one is typed).
  *  - 提前结束 asks, then sets `valid_until` to now: the row ends, it is not
@@ -85,7 +86,9 @@ import {
   newExceptionPayload,
   orderRows,
   planException,
+  planReAdd,
   statusOf,
+  type ExceptionBatchOp,
   type ExceptionRow,
 } from './exceptionsModel.js';
 import { readExceptionsData, type ExceptionsData } from './exceptionsReads.js';
@@ -95,6 +98,8 @@ type DataSource = {
   create: (object: string, body: Record<string, unknown>) => Promise<unknown>;
   update: (object: string, id: string, body: Record<string, unknown>) => Promise<unknown>;
   delete: (object: string, id: string) => Promise<unknown>;
+  /** The cross-object `POST /batch`: every op commits, or none does. */
+  batchTransaction: (operations: ExceptionBatchOp[]) => Promise<unknown>;
 };
 
 export interface PersonalExceptionsSectionProps {
@@ -212,23 +217,17 @@ export function PersonalExceptionsSection({
         return null;
       }
       if (plan.refusedSystemRow) return c('ex.systemRowEnded');
-      // The replace is two requests: once the ended row is deleted, a refused
-      // create leaves neither row, so that refusal says the old record is gone.
-      let removedEnded = false;
       try {
         if (plan.replaces) {
-          try {
-            await adapter.delete(GRANT_OBJECT, plan.replaces);
-            removedEnded = true;
-          } catch (err) {
-            if (!isRowAlreadyGone(err)) throw err;
-          }
+          // One request (objectstack#42597): the ended row goes and the new one
+          // lands, or neither does and the ended row stays as it was.
+          await adapter.batchTransaction(planReAdd(setName, choice.userId, plan.replaces, validUntil, choice.reason));
+        } else {
+          await adapter.create(GRANT_OBJECT, newExceptionPayload(setName, choice.userId, validUntil, choice.reason));
         }
-        await adapter.create(GRANT_OBJECT, newExceptionPayload(setName, choice.userId, validUntil, choice.reason));
       } catch (err) {
-        if (removedEnded && !isRowAlreadyThere(err)) {
-          await settle();
-          return c('ex.replacedThenRefused', { reason: said(err) || c('ex.refused') });
+        if (plan.replaces && !isRowAlreadyGone(err) && !isRowAlreadyThere(err)) {
+          return c('ex.reAddRefused', { reason: said(err) || c('ex.refused') });
         }
         return refused(err);
       }

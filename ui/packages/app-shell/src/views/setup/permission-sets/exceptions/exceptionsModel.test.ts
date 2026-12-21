@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, expect, it } from 'vitest';
-import { exceptionHolderCount, exceptionRowsOf, isRowOfSet, missingForAdd, planException } from './exceptionsModel';
+import { exceptionHolderCount, exceptionRowsOf, isRowOfSet, missingForAdd, planException, planReAdd } from './exceptionsModel';
 
 const NOW = Date.parse('2026-12-14T03:00:00.000Z');
 const DAY = 24 * 60 * 60 * 1000;
@@ -62,5 +62,12 @@ describe('personal exceptions model (objectstack#41281)', () => {
     expect(missingForAdd({ userId: 'u', endDay: null, reason: '' })).toBe('end');
     expect(missingForAdd({ userId: 'u', endDay: '2027-01-01', reason: '  ' })).toBe('reason');
     expect(missingForAdd({ userId: 'u', endDay: '2027-01-01', reason: 'why' })).toBeNull();
+  });
+
+  it('plans a re-add as one batch: remove the ended row, then write the new one (objectstack#42597)', () => {
+    expect(planReAdd('s', 'u3', 'd', '2027-01-01T00:00:00.000Z', '  Back  ')).toEqual([
+      { object: 'sys_user_permission_set', action: 'delete', id: 'd' },
+      { object: 'sys_user_permission_set', action: 'create', data: { user_id: 'u3', permission_set: 's', valid_until: '2027-01-01T00:00:00.000Z', reason: 'Back' } },
+    ]);
   });
 });
