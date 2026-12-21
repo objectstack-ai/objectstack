@@ -113,9 +113,23 @@ describe('AiAgentRunSchema.error.reason (objectstack#42135)', () => {
   const failed = { ...run, status: 'failed', writeBack: 'none', error: { code: 'PERMISSION_DENIED', message: 'm' } } as const;
 
   it('takes one closed word per failure sentence the hosted producer writes', () => {
-    expect(AiAgentRunFailureReasonSchema.options).toHaveLength(27);
+    expect(AiAgentRunFailureReasonSchema.options).toHaveLength(31);
     for (const reason of AiAgentRunFailureReasonSchema.options) {
       expect(AiAgentRunSchema.safeParse({ ...failed, error: { ...failed.error, reason } }).success, reason).toBe(true);
+    }
+  });
+
+  it('names how the model provider answered, and keeps model_failed as the fallback (objectstack#42608)', () => {
+    const modelWords = AiAgentRunFailureReasonSchema.options.filter((reason) => reason.startsWith('model_'));
+    expect(modelWords).toEqual([
+      'model_key_invalid',
+      'model_rate_limited',
+      'model_payment_required',
+      'model_unavailable',
+      'model_failed',
+    ]);
+    for (const reason of modelWords) {
+      expect(AiAgentRunSchema.parse({ ...failed, error: { code: 'SERVICE_UNAVAILABLE', message: 'm', reason } }).error?.reason).toBe(reason);
     }
   });
 
