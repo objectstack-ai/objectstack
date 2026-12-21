@@ -531,3 +531,67 @@ describe('the access adjustments of an upgraded app (ADR-0168 D2, D4)', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('access adjustments'), expect.objectContaining({ error: 'registry gone' }));
   });
 });
+
+describe('the incoming sets above the AI ceiling that an AI account holds (ADR-0151 D3, ruling 7880044818 B)', () => {
+  const LEAD = { name: 'acme_lead', fields: { name: { type: 'text' } } };
+  const crm = (version: string) => ({ id: 'com.acme.crm', version, objects: [LEAD], permissions: [{ name: 'acme_ai_reader' }] });
+  const CLAMP = {
+    set: 'acme_ai_reader', packageId: 'com.acme.crm', items: ['objects.acme_lead.viewAllRecords'],
+    accounts: [{ id: 'usr_bot', displayName: 'Field Assistant', direct: true, positions: [] }], remedy: { readScope: 'org' as const },
+  };
+
+  it('with the plan service: its answer, asked with the INCOMING artifact; the schema plan is untouched', async () => {
+    const engine = await makeEngine([LEAD], {});
+    const agentCeilingPlan = vi.fn(async () => [CLAMP]);
+    const v2 = crm('2.0.0');
+    const { plan, environment } = await planPackageUpgrade(engine, crm('1.0.0'), v2, { agentCeilingPlan });
+    expect(agentCeilingPlan).toHaveBeenCalledWith(v2);
+    expect(environment.agentCeilingClamps).toEqual([CLAMP]);
+    // Advice only: the comparison a refusal reads names nothing.
+    expect(isEmptyPackageUpgradePlan(plan)).toBe(true);
+  });
+
+  it('without the service the class is absent, never an empty answer; a reading that fails is null and told', async () => {
+    const engine = await makeEngine([LEAD], {});
+    expect((await planPackageUpgrade(engine, crm('1.0.0'), crm('2.0.0'))).environment).not.toHaveProperty('agentCeilingClamps');
+
+    const warn = vi.fn();
+    const agentCeilingPlan = vi.fn(async () => { throw new Error('sys_user_permission_set unreachable'); });
+    expect((await planPackageUpgrade(engine, crm('1.0.0'), crm('2.0.0'), { agentCeilingPlan, warn })).environment.agentCeilingClamps).toBeNull();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('AI service accounts'), expect.objectContaining({ error: 'sys_user_permission_set unreachable' }));
+  });
+
+  it("the `manifest` service's planUpgrade asks the service a plugin registered after the engine, when the plan is asked", async () => {
+    const planAgentCeiling = vi.fn(async () => [CLAMP]);
+    const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
+    await kernel.use(new ObjectQLPlugin({ registerProtocol: false } as any));
+    await kernel.use({
+      name: 'test.security', version: '1.0.0', dependencies: ['com.objectstack.engine.objectql'],
+      init: async (ctx: any) => { ctx.registerService('security.agentCeilingPlan', { planAgentCeiling }); },
+    } as any);
+    await kernel.bootstrap();
+    try {
+      kernel.getService<ObjectQL>('objectql').registerDriver(makeDriver({}) as any, true);
+      const manifest = kernel.getService<{ planUpgrade(a: unknown, b: unknown): ReturnType<typeof planPackageUpgrade> }>('manifest');
+      const v2 = crm('2.0.0');
+      const { environment } = await manifest.planUpgrade(crm('1.0.0'), v2);
+      expect(planAgentCeiling).toHaveBeenCalledWith(v2);
+      expect(environment.agentCeilingClamps).toEqual([CLAMP]);
+    } finally {
+      await kernel.shutdown();
+    }
+  });
+
+  it("CONTROL: a composition without the service — the `manifest` service's plan carries no such class", async () => {
+    const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
+    await kernel.use(new ObjectQLPlugin({ registerProtocol: false } as any));
+    await kernel.bootstrap();
+    try {
+      kernel.getService<ObjectQL>('objectql').registerDriver(makeDriver({}) as any, true);
+      const manifest = kernel.getService<{ planUpgrade(a: unknown, b: unknown): ReturnType<typeof planPackageUpgrade> }>('manifest');
+      expect((await manifest.planUpgrade(crm('1.0.0'), crm('2.0.0'))).environment).not.toHaveProperty('agentCeilingClamps');
+    } finally {
+      await kernel.shutdown();
+    }
+  });
+});

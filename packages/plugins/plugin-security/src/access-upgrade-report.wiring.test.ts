@@ -32,7 +32,9 @@
  * carries what the AI ceiling clears, while an AI service account holds the
  * set (directly or through a position), completes and is reported, naming the
  * account, the clamped items and the remedy; a set no AI account holds, or
- * one within the ceiling, reports nothing.
+ * one within the ceiling, reports nothing. And before the upgrade: the plan
+ * service the plugin registers answers the incoming set over the ceiling,
+ * held now by the AI account, from the real holder rows.
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -211,7 +213,7 @@ async function boot(
   }
 
   for (const handler of hooks.get('kernel:bootstrapped') ?? []) await handler();
-  return { emit, logger, hooks };
+  return { emit, logger, hooks, ctx };
 }
 
 describe('[ADR-0126 §6 wall 3] the access upgrade report, wired at kernel:bootstrapped', () => {
@@ -434,6 +436,46 @@ describe('[#42306] an upgrade that brings a set an AI account holds over the AI 
     const { emit, logger } = await boot('single', false, undefined, {}, { breach: false, holds: 'direct' });
     expect(emit).not.toHaveBeenCalled();
     expect(logger.error.mock.calls.some(([m]: any[]) => String(m).includes('package-shipped permission set(s) carry'))).toBe(false);
+  });
+});
+
+// [#42306] The fourth channel: the upgrade plan BEFORE the upgrade asks the
+// service the plugin registers, over the real engine and the real holder rows.
+describe('[#42306] the upgrade plan service the plugin registers', () => {
+  const planService = (ctx: any) => {
+    const call = ctx.registerService.mock.calls.find(([name]: any[]) => name === 'security.agentCeilingPlan');
+    return call?.[1] as { planAgentCeiling(incoming: unknown): Promise<unknown[]> } | undefined;
+  };
+  const incoming = (viewAllRecords: boolean) => ({
+    id: VENDOR, version: '2.0.0',
+    permissions: [{ name: AI_SET, label: 'AI reader', objects: { u1_case: { allowRead: true, viewAllRecords } } }],
+  });
+
+  for (const holds of ['direct', 'position'] as const) {
+    it(`answers an incoming set above the ceiling that the AI account holds now (${holds}), and refuses nothing`, async () => {
+      // The installed set stays within the ceiling: the environment as it stands before the upgrade.
+      const { ctx, emit } = await boot('single', false, undefined, {}, { breach: false, holds });
+      expect(emit).not.toHaveBeenCalled();
+      const service = planService(ctx);
+      expect(typeof service?.planAgentCeiling).toBe('function');
+      expect(await service!.planAgentCeiling(incoming(true))).toEqual([{
+        set: AI_SET,
+        packageId: VENDOR,
+        items: ['objects.u1_case.viewAllRecords'],
+        accounts: [{
+          id: AI_ACCOUNT.id, displayName: AI_ACCOUNT.name,
+          direct: holds === 'direct', positions: holds === 'position' ? [AI_POSITION] : [],
+        }],
+        remedy: { readScope: 'org' },
+      }]);
+    });
+  }
+
+  it('CONTROL: an incoming set within the ceiling, or one no AI account holds, answers nothing', async () => {
+    const held = await boot('single', false, undefined, {}, { breach: false, holds: 'direct' });
+    expect(await planService(held.ctx)!.planAgentCeiling(incoming(false))).toEqual([]);
+    const unheld = await boot('single', false, undefined, {}, { breach: false, holds: 'none' });
+    expect(await planService(unheld.ctx)!.planAgentCeiling(incoming(true))).toEqual([]);
   });
 });
 
