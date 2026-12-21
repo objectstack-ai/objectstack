@@ -37,19 +37,15 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
   useAuth: () => ({ user: { id: 'u1', name: 'User', image: null }, activeOrganization: null }),
   createAuthenticatedFetch: () => vi.fn(),
 }));
-vi.mock('@object-ui/i18n', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@object-ui/i18n')>()),
-  useObjectLabel: () => ({
-    fieldLabel: (_o: any, _n: any, l: any) => l,
-    fieldOptionLabel: (_o: any, _f: any, _v: any, l: any) => l,
-    actionParamText: (_o: any, _a: any, _p: any, _attr: any, fallback: any) => fallback,
-    actionParamOptionLabel: (_o: any, _a: any, _p: any, _v: any, fallback: any) => fallback,
-    actionDescription: (_o: any, _a: any, fallback: any) => fallback,
-    actionSubmitText: (_o: any, _a: any, fallback: any) => fallback,
-    actionCancelText: (_o: any, _a: any, fallback: any) => fallback,
-    actionResultDialog: (_o: any, _a: any, spec: any) => spec,
-  }),
-}));
+// Only the metadata label lookups are stood in for (no object metadata is
+// mounted): every lookup answers its authored fallback, its last argument.
+vi.mock('@object-ui/i18n', async (importOriginal) => {
+  const passthrough = new Proxy({}, { get: () => (...args: unknown[]) => args[args.length - 1] });
+  return {
+    ...(await importOriginal<typeof import('@object-ui/i18n')>()),
+    useObjectLabel: () => passthrough,
+  };
+});
 vi.mock('../useActionModal', () => ({
   useActionModal: () => ({
     modalHandler: vi.fn(async () => ({ success: true })),
@@ -72,14 +68,18 @@ import { DeclaredActionsBar } from '../../views/DeclaredActionsBar';
 void getLazyFieldWidget;
 afterEach(() => cleanup());
 
-/** A rename-style action: one text param defaulted from the record's own field. */
+/**
+ * A rename-style action: one text param defaulted from the record's own value.
+ * Not field-backed, so the toolbar leg (which receives `actions` and therefore
+ * fetches no object def) draws the same control as the quick-action leg.
+ */
 const RENAME = {
   name: 'rename_organization',
   label: 'Rename',
   type: 'api',
   target: '/api/v1/orgs/{id}/rename',
   locations: ['record_page'],
-  params: [{ name: 'name', field: 'name', label: 'Organization name', type: 'text', defaultFromRow: true, required: true }],
+  params: [{ name: 'name', label: 'Organization name', type: 'text', defaultFromRow: true, required: true }],
 };
 const ORG_OBJECT = {
   name: 'sys_organization',
