@@ -329,8 +329,33 @@ function relationshipsOf(body: unknown): Array<[string, string]> {
   return out;
 }
 
-/** A batch notice about a key of a field of the stack's object at `position`: `objects[N].fields.FIELD.KEY`. */
-const STACK_FIELD_KEY = /^objects\[(\d+)\]\.fields\.([^.]+)\.[^.]+$/;
+/** A batch notice about a key of a field of the row at the head of a stack: `objects[0].fields.FIELD.KEY`. */
+const HEAD_FIELD_KEY = /^objects\[0\]\.fields\.([^.]+)\.[^.]+$/;
+
+/**
+ * The `reference` a stack member's relationship is rewritten to where the rule
+ * did not choose the stack's row as its parent: no object carries it (an object
+ * name is snake_case), so a batch entry finds no parent for it in the stack and
+ * the member's keys move onto no row. Only a member is rewritten, never the
+ * row whose item is answered, and the notices about a member are not read.
+ */
+const NO_PARENT_IN_STACK = '#not-this-row';
+
+/**
+ * A stack member `body` with each relationship whose parent the rule did not
+ * choose as the stack's row pointed at no object ({@link NO_PARENT_IN_STACK}):
+ * `keep(field, reference)` says which it chose.
+ */
+function withRelationshipsKept(body: unknown, keep: (field: string, reference: string) => boolean): unknown {
+  if (!isBody(body) || !isBody(body.fields)) return body;
+  let fields: Record<string, unknown> | undefined;
+  for (const [field, reference] of relationshipsOf(body)) {
+    if (keep(field, reference)) continue;
+    fields ??= { ...body.fields };
+    fields[field] = { ...(body.fields[field] as Record<string, unknown>), reference: NO_PARENT_IN_STACK };
+  }
+  return fields ? { ...body, fields } : body;
+}
 
 /**
  * [#42314 item 1] The object rows of one state's batch, two of which carry
@@ -345,9 +370,15 @@ const STACK_FIELD_KEY = /^objects\[(\d+)\]\.fields\.([^.]+)\.[^.]+$/;
  * neither, and the notice says why.
  *
  * Each row has converted once through the chain without the batch entries
- * (`perRow`, its notices `rowNotices`); the batch entries then run, for each
- * row, over a stack of that row, the parents of its relationships, and the
- * children whose relationship's parent it is.
+ * (`perRow`, its notices `rowNotices`); the batch entries then run twice for
+ * each row `j`. First over `j` and the parents of its relationships: what
+ * moves off `j`. Then over that result and the children whose relationship's
+ * parent is `j`: what moves onto `j`. In both stacks a member's relationship
+ * reaches `j` only where the rule chose `j` as its parent; every other
+ * relationship of a member points at no object. So a parent that refers back
+ * to its child, or a same-named row the rule refused, never receives a value
+ * through the stack built for it, and a child's own relationship never lands
+ * on a member the rule did not choose.
  * Answers the rows a move touches, as {@link storedObjectRowsBatch} does, and
  * a child whose value moved onto no row for the reason above.
  */
@@ -390,46 +421,57 @@ function objectRowsByPackage<R extends StoredRowLike>(
   const out = new Map<R, StoredObjectBatchEntry>();
   batch.forEach((b, i) => {
     if (!isBody(perRow[i])) return;
-    // The row first of its name, and each parent first of its: a batch entry reads the first.
-    const first = new Set<number>([i, ...parents[i]]);
-    const firstNames = new Set([...first].map((j) => objectNameOf({ row: batch[j].row, body: perRow[j] as Record<string, unknown> })));
-    const members = [...new Set([i, ...parents[i], ...children[i]])].filter((j) => isBody(perRow[j])).sort((x, y) => x - y);
-    const shadowed = (j: number) => !first.has(j)
-      && firstNames.has(objectNameOf({ row: batch[j].row, body: perRow[j] as Record<string, unknown> }));
-    const stack = [...members.filter((j) => !shadowed(j)), ...members.filter(shadowed)];
-    const position = stack.indexOf(i);
     const notices = [...rowNotices[i]];
     const unplaced = new Set<ConversionNotice>();
     let moved = false;
-    const items = applyConversionsToStoredItems('object', stack.map((j) => perRow[j]), {
-      excludeConversionIds: rest,
-      onNotice: (notice, indexes) => {
-        if (!indexes.includes(position)) return;
-        if (indexes.length > 1) {
-          moved = true;
-          notices.push(notice);
-          return;
-        }
-        const match = STACK_FIELD_KEY.exec(notice.path);
-        const parent = match && Number(match[1]) === position ? unplacedFields[i].get(match[2]) : undefined;
-        if (parent === undefined) {
-          notices.push(notice);
-          return;
-        }
-        const carriers = (named.get(parent) ?? []).map((j) => batch[j].row);
-        const why = `${carriers.length} stored ${state} object rows are named '${parent}' (packages: `
-          + `${packagesText(carriers)}), and not exactly one of them is of this row's package `
-          + `(${packagesText([b.row])}), so the value moved onto none of them`;
-        const to = notice.to.startsWith('(') && notice.to.endsWith(')')
-          ? `${notice.to.slice(0, -1)}; ${why})`
-          : `${notice.to} (${why})`;
-        const said = { ...notice, to, message: notice.message.replace(`→ '${notice.to}'`, `→ '${to}'`) };
-        unplaced.add(said);
-        notices.push(said);
-      },
-    });
-    if (moved) out.set(b.row, { item: items[position], notices, ...(unplaced.size > 0 ? { unplaced } : {}) });
-    else if (unplaced.size > 0) out.set(b.row, { item: items[position], notices, unplaced, moved: false });
+    /**
+     * The batch entries over `i` at the head of a stack of `members`, read only
+     * for what reaches `i`; `delivers` says whether a member's relationship may.
+     */
+    const runFor = (head: unknown, members: readonly number[], delivers: boolean): unknown => {
+      const stack = [head, ...members.map((j) => withRelationshipsKept(
+        perRow[j],
+        (_, reference) => delivers && parentOf(j, reference) === i,
+      ))];
+      const [item] = applyConversionsToStoredItems('object', stack, {
+        excludeConversionIds: rest,
+        onNotice: (notice, indexes) => {
+          if (!indexes.includes(0)) return;
+          if (indexes.length > 1) {
+            moved = true;
+            notices.push(notice);
+            return;
+          }
+          const match = HEAD_FIELD_KEY.exec(notice.path);
+          const parent = match ? unplacedFields[i].get(match[1]) : undefined;
+          if (parent === undefined) {
+            notices.push(notice);
+            return;
+          }
+          const carriers = (named.get(parent) ?? []).map((j) => batch[j].row);
+          const why = `${carriers.length} stored ${state} object rows are named '${parent}' (packages: `
+            + `${packagesText(carriers)}), and not exactly one of them is of this row's package `
+            + `(${packagesText([b.row])}), so the value moved onto none of them`;
+          const to = notice.to.startsWith('(') && notice.to.endsWith(')')
+            ? `${notice.to.slice(0, -1)}; ${why})`
+            : `${notice.to} (${why})`;
+          const said = { ...notice, to, message: notice.message.replace(`→ '${notice.to}'`, `→ '${to}'`) };
+          unplaced.add(said);
+          notices.push(said);
+        },
+      });
+      return item;
+    };
+    // What moves off `i`: its parents beside it, none of which carries the name
+    // of a relationship of `i` the rule placed nowhere (each parent's name is one
+    // the rule placed). No parent delivers here: one whose relationship the rule
+    // placed on `i` is a child of `i` below, so its value lands once.
+    const off = runFor(perRow[i], [...parents[i]].filter((j) => j !== i && isBody(perRow[j])).sort((x, y) => x - y), false);
+    // What moves onto `i`: every key `i` gives has left it above, so a child
+    // carrying a name `i` refers to receives nothing here.
+    const item = runFor(off, [...children[i]].filter((j) => j !== i && isBody(perRow[j])).sort((x, y) => x - y), true);
+    if (moved) out.set(b.row, { item, notices, ...(unplaced.size > 0 ? { unplaced } : {}) });
+    else if (unplaced.size > 0) out.set(b.row, { item, notices, unplaced, moved: false });
   });
   return out;
 }

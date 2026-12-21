@@ -396,6 +396,77 @@ describe('storedObjectRowsBatch — two stored object rows of the parent\'s name
     expect(batch.get(c)?.moved).toBe(false);
   });
 
+  /** A parent row that refers back to the child: its own relationship names `sb_order_line`. */
+  const referringBack = () => ({ ...parent([LINES]), fields: { last_line: { type: 'lookup', reference: 'sb_order_line' } } });
+
+  it('no row of the child\'s package, and a parent row refers back to the child: no row receives the values', () => {
+    for (const order of ['core first', 'vendor first'] as const) {
+      for (const vendorRefersBack of [false, true]) {
+        const label = `${order}, vendor ${vendorRefersBack ? 'refers back too' : 'does not refer back'}`;
+        const core = row(referringBack(), { package_id: 'com.acme.core' });
+        const vendor = row(vendorRefersBack ? referringBack() : parent([LINES]), { package_id: 'com.vendor' });
+        const c = row(CHILD, { package_id: 'com.acme.sales' });
+        const batch = storedObjectRowsBatch(order === 'core first' ? [core, vendor, c] : [vendor, core, c]);
+        for (const refused of [core, vendor]) {
+          expect(batch.has(refused), label).toBe(false);
+          const served = batch.get(refused)?.item ?? JSON.parse(refused.metadata);
+          expect(groupsOf(served)[0], label).toEqual(LINES);
+        }
+        const entry = batch.get(c);
+        expect(entry?.moved, label).toBe(false);
+        expect(entry?.unplaced?.size, label).toBe(3);
+        expect((entry?.item as any).fields.order, label).toEqual({ type: 'master_detail', reference: 'sb_order' });
+      }
+    }
+  });
+
+  it('the child\'s package has a row, and the other row refers back to the child: only the child\'s package row receives the values', () => {
+    for (const order of ['core first', 'sales first'] as const) {
+      const core = row(referringBack(), { package_id: 'com.acme.core' });
+      const sales = row(parent([LINES]), { package_id: 'com.acme.sales' });
+      const c = row(CHILD, { package_id: 'com.acme.sales' });
+      const batch = storedObjectRowsBatch(order === 'core first' ? [core, sales, c] : [sales, core, c]);
+      expect(groupsOf(batch.get(sales)?.item)[0], order).toEqual(MOVED);
+      expect(batch.has(core), order).toBe(false);
+      expect(batch.get(c)?.moved, order).toBeUndefined();
+      expect((batch.get(c)?.item as any).fields.order, order).toEqual({ type: 'master_detail', reference: 'sb_order' });
+    }
+  });
+
+  it('a parent whose own relationship the rule placed on the child still gives the child its value, once', () => {
+    // `core` refers back to the child with a related-list title the batch moves:
+    // the rule places that relationship on the one `sb_order_line` row, so the
+    // child receives it, while the child's own values land on `sales` only.
+    const titled = { ...parent([LINES]), fields: { last_line: { type: 'lookup', reference: 'sb_order_line', relatedListTitle: 'Orders' } } };
+    const core = row(titled, { package_id: 'com.acme.core' });
+    const sales = row(parent([LINES]), { package_id: 'com.acme.sales' });
+    const c = row(CHILD, { package_id: 'com.acme.sales' });
+    const batch = storedObjectRowsBatch([core, sales, c]);
+    expect(groupsOf(batch.get(sales)?.item)[0]).toEqual(MOVED);
+    expect(batch.get(core)?.moved).toBeUndefined();
+    expect((batch.get(core)?.item as any).fields.last_line).toEqual({ type: 'lookup', reference: 'sb_order_line' });
+    const childItem = batch.get(c)?.item as any;
+    expect(JSON.stringify(childItem)).toContain('Orders');
+    expect(JSON.stringify(childItem).split('Orders').length).toBe(2);
+    expect(groupsOf(batch.get(core)?.item)[0]).toEqual(LINES);
+  });
+
+  it('a parent and child that each place a relationship on the other: each value moves once, each notice once', () => {
+    // `sales` is the child's parent and refers back to the child: it is both a
+    // parent of the child's stack and a child of it.
+    const titled = { ...parent([LINES]), fields: { last_line: { type: 'lookup', reference: 'sb_order_line', relatedListTitle: 'Orders' } } };
+    const core = row(parent([LINES]), { package_id: 'com.acme.core' });
+    const sales = row(titled, { package_id: 'com.acme.sales' });
+    const c = row(CHILD, { package_id: 'com.acme.sales' });
+    const batch = storedObjectRowsBatch([core, sales, c]);
+    expect(groupsOf(batch.get(sales)?.item)[0]).toEqual(MOVED);
+    expect(batch.has(core)).toBe(false);
+    const notices = batch.get(c)?.notices ?? [];
+    const titles = notices.filter((n) => n.conversionId === 'field-title-keys-to-parent');
+    expect(titles.length).toBe(1);
+    expect(new Set(notices.map((n) => `${n.conversionId} ${n.path}`)).size).toBe(notices.length);
+  });
+
   it('a name only one row carries still moves across packages beside a same-named pair elsewhere', () => {
     const p = row(parent([LINES]), { package_id: 'com.acme.core' });
     const c = row(CHILD, { package_id: 'com.acme.sales' });
