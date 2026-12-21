@@ -343,15 +343,15 @@ describe('objectstack#42591 — askRecordPageFollowUp', () => {
   const answer = { object: 'a', id: 'r1', record: { id: 'r1' }, related: [] } as never;
 
   it('asks the tab laid out before the follow-up goes out at the tab window; one laid out after it changes nothing', async () => {
-    let answerFirst!: (page: unknown) => void;
-    const first = new Promise<any>((done) => { answerFirst = done; });
-    const asked: any[] = [];
-    const parts = askRecordPageFollowUp({ objectName: 'a', recordId: 'r1', plan, first, ask: async (request) => { asked.push(request); return answer; } });
+    let answerFirst!: (page: never) => void;
+    const first = new Promise<never>((done) => { answerFirst = done; });
+    const asked: Array<{ related: Array<{ top: number }> }> = [];
+    const parts = askRecordPageFollowUp({ objectName: 'a', recordId: 'r1', plan, first, ask: async (request) => { asked.push(request as never); return answer; } });
     openRecordPageTab('a', 'r2', 'c.p'); // another record's tab: not this open's
     openRecordPageTab('a', 'r1', 'c.p');
     answerFirst(answer);
     await parts;
-    expect(asked.map((r) => r.related.map((l: any) => l.top))).toEqual([[50, 3]]);
+    expect(asked.map((r) => r.related.map((l) => l.top))).toEqual([[50, 3]]);
     openRecordPageTab('a', 'r1', 'd.p');
     expect(asked).toHaveLength(1);
   });
