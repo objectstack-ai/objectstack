@@ -222,7 +222,12 @@ describe('[#41804] 「保持我的设置」: the row as it is in force, through 
       url: '/api/v1/security/permission-sets/crm_sales_user/adjustment?package=com.example.crm',
       method: 'PUT',
       body: {
-        permissionSet: { objects: SALES_USER._adjustment!.composed!.objects },
+        permissionSet: {
+          objects: {
+            crm_account: { allowRead: true, allowEdit: true, allowExport: false },
+            crm_lead: { allowRead: true, allowDelete: true },
+          },
+        },
         confirmWidening: true,
         acknowledge: true,
       },
