@@ -63,6 +63,7 @@ import type {
 import type { PermissionEvaluator, FieldVoteSources } from './permission-evaluator.js';
 import { superuserBypassBitForOperation } from './permission-evaluator.js';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
+import { rowRuleSetNames, rowRuleSetsApply, type RowRuleCollector } from './explain-row-rule-sets.js';
 import { ExplainObjectNotFoundError } from './errors.js';
 import { RLS_DENY_FILTER, compiledObjectDefaultRowScopeOf, compiledPolicyNameOf } from './rls-compiler.js';
 import {
@@ -388,6 +389,14 @@ export interface ExplainEngineDeps {
     engineOperation: string,
     context: any,
   ) => Promise<Record<string, unknown> | null | undefined>;
+  /**
+   * [#42596] The middleware's row-level-security collection (`collectRLSPolicies`)
+   * for the explained principal, asked for the same operation as
+   * {@link computeRlsFilter}. Names the held sets whose own row rules narrow a
+   * read, as the `rls` layer's contributors (`explain-row-rule-sets.ts`).
+   * Absent, those contributors stay empty.
+   */
+  collectRowRules?: RowRuleCollector;
   /** The middleware's merged FLS mask (field requiredPermissions folded in). */
   getFieldMask: (
     sets: PermissionSet[],
@@ -3888,6 +3897,17 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
   // [#25234 ruling A] The declared membership keys this object's policies read,
   // as the composition above staged them on this context.
   const membershipKeys = await membershipKeyOutcomesFor(context, object);
+  // [#42596] The held sets whose own row rules narrow this read, so a reader
+  // can name them: the verdict alone also reads `narrows` for the tenant wall.
+  // A collection that throws names no set; the filter above already decided.
+  let rowRuleSets: string[] = [];
+  if (readFilter && !denyAll && !vamaEffective && rowRuleSetsApply(operation) && deps.collectRowRules) {
+    try {
+      rowRuleSets = rowRuleSetNames(sets, deps.collectRowRules(sets, object, rlsOp, context));
+    } catch {
+      rowRuleSets = [];
+    }
+  }
   layers.push({
     layer: 'rls',
     verdict: denyAll ? 'denies' : readFilter ? 'narrows' : 'not_applicable',
@@ -3901,7 +3921,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
           (objectDefaults.length > 0 ? objectDefaultRowScopeSource(object, objectDefaults) : '')
         : 'No RLS policy applies.') +
       (membershipKeys.length > 0 ? await membershipKeySource(deps, membershipKeys) : ''),
-    contributors: [],
+    contributors: rowRuleSets.map(setContributor),
   });
 
   const allowed = !capsDeny && crudAllowed && !denyAll && !delegatorMissing;

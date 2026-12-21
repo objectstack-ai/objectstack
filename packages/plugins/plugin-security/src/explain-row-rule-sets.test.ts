@@ -1,0 +1,128 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#42596] The `rls` layer names the held sets whose own row rules narrow a
+ * read, so Setup's "check a person's access" can say whose rule hides the
+ * rows instead of the object's default visibility.
+ *
+ * The collector here is the RLS compiler's own applicability filter over the
+ * held sets' authored policies, which is what `collectRLSPolicies` hands the
+ * engine for a set-authored rule.
+ */
+
+import { describe, it, expect } from 'vitest';
+import { ExplainDecisionSchema, PermissionSetSchema, type PermissionSet } from '@objectstack/spec/security';
+import { PermissionEvaluator } from './permission-evaluator';
+import { explainAccess, type ExplainEngineDeps } from './explain-engine';
+import { RLSCompiler } from './rls-compiler';
+import { rowRuleSetNames } from './explain-row-rule-sets';
+import type { RowRuleCollector } from './explain-row-rule-sets';
+
+const OBJ = 'showcase_task';
+const SCHEMA = { name: OBJ, sharingModel: 'public_read_write' };
+
+/** The issue's set: it grants the object and narrows its reads to the caller's own tasks. */
+const CONTRIBUTOR = PermissionSetSchema.parse({
+  name: 'showcase_contributor',
+  objects: { [OBJ]: { allowRead: true, allowCreate: true, allowEdit: true, allowExport: true } },
+  rowLevelSecurity: [
+    { name: 'task_own_rows', object: OBJ, operation: 'select', using: 'assignee == current_user.email', enabled: true },
+  ],
+});
+/** Held beside it, granting the object with no row rule of its own. */
+const MEMBER = PermissionSetSchema.parse({ name: 'member_default', objects: { [OBJ]: { allowRead: true } } });
+/** Its row rule is switched off, so it narrows nothing. */
+const SWITCHED_OFF = PermissionSetSchema.parse({
+  name: 'archived_rules',
+  objects: {},
+  rowLevelSecurity: [{ name: 'old_rule', object: OBJ, operation: 'select', using: 'owner_id == current_user.id', enabled: false }],
+});
+const ADMIN = PermissionSetSchema.parse({
+  name: 'org_admin',
+  objects: { '*': { allowRead: true, allowEdit: true, viewAllRecords: true, modifyAllRecords: true } },
+});
+
+const compiler = new RLSCompiler();
+const collector: RowRuleCollector = (sets, object, op, context) =>
+  compiler.getApplicablePolicies(object, op, sets.flatMap((s) => s.rowLevelSecurity ?? []), context?.positions ?? []);
+
+const CTX = { userId: 'u1', positions: ['contributor'], permissions: [] };
+
+function deps(sets: PermissionSet[], over: Partial<ExplainEngineDeps> = {}): ExplainEngineDeps {
+  return {
+    ql: { getSchema: () => SCHEMA } as any,
+    resolveSets: async () => sets,
+    evaluator: new PermissionEvaluator(),
+    getObjectSecurityMeta: async () => ({
+      isPrivate: false,
+      requiredPermissions: { all: [], read: [], create: [], update: [], delete: [] },
+      fieldRequiredPermissions: {},
+    }),
+    requiredCaps: () => [],
+    // The door's composed filter: the tenant wall AND the contributor's own-rows rule.
+    computeRlsFilter: async () => ({ $and: [{ organization_id: 'o1' }, { assignee: 'm@example.com' }] }),
+    getFieldMask: () => ({}),
+    getPartialMaskRules: async () => ({}),
+    baselinePermissionSets: ['member_default'],
+    tenancyPosture: 'single',
+    collectRowRules: collector,
+    ...over,
+  };
+}
+
+async function rlsOf(d: ExplainEngineDeps, operation: 'read' | 'export' | 'update' = 'read') {
+  const decision = await explainAccess(d, { object: OBJ, operation, context: CTX });
+  ExplainDecisionSchema.parse(decision);
+  return decision.layers.find((l) => l.layer === 'rls')!;
+}
+
+describe('[#42596] the rls layer names the sets whose row rules narrow the read', () => {
+  it('names the set whose row rule narrows an object-level read, and no set without one', async () => {
+    const rls = await rlsOf(deps([MEMBER, CONTRIBUTOR, SWITCHED_OFF]));
+    expect(rls.verdict).toBe('narrows');
+    expect(rls.contributors).toEqual([expect.objectContaining({ kind: 'permission_set', name: 'showcase_contributor' })]);
+  });
+
+  it('an export reads the same rows, so it names the same set', async () => {
+    const rls = await rlsOf(deps([MEMBER, CONTRIBUTOR]), 'export');
+    expect((rls.contributors ?? []).map((c) => c.name)).toEqual(['showcase_contributor']);
+  });
+
+  it('a narrowing no held set authored (the tenant wall alone) names none', async () => {
+    const rls = await rlsOf(deps([MEMBER], { computeRlsFilter: async () => ({ organization_id: 'o1' }) }));
+    expect(rls.verdict).toBe('narrows');
+    expect(rls.contributors).toEqual([]);
+  });
+
+  it('a View All bypass names none: the rule does not narrow that caller', async () => {
+    const rls = await rlsOf(deps([ADMIN, CONTRIBUTOR]));
+    expect(rls.contributors).toEqual([]);
+  });
+
+  it('a write question names none: its row scope is not the raw collection', async () => {
+    const rls = await rlsOf(deps([MEMBER, CONTRIBUTOR]), 'update');
+    expect(rls.contributors).toEqual([]);
+  });
+
+  it('a collection that throws names none and leaves the verdict to the filter', async () => {
+    const rls = await rlsOf(deps([CONTRIBUTOR], { collectRowRules: () => { throw new Error('boom'); } }));
+    expect(rls.verdict).toBe('narrows');
+    expect(rls.contributors).toEqual([]);
+  });
+
+  it('an engine without the collector stays as it was: no contributors', async () => {
+    const rls = await rlsOf(deps([CONTRIBUTOR], { collectRowRules: undefined }));
+    expect(rls.contributors).toEqual([]);
+  });
+});
+
+describe('[#42596] rowRuleSetNames', () => {
+  it('credits a policy to the set that authored that very policy object, each set once, in held order', () => {
+    const [rule] = CONTRIBUTOR.rowLevelSecurity!;
+    const lookalike = { ...rule };
+    const twin = PermissionSetSchema.parse({ name: 'twin', objects: {}, rowLevelSecurity: [] });
+    twin.rowLevelSecurity = [lookalike];
+    expect(rowRuleSetNames([twin, CONTRIBUTOR, CONTRIBUTOR], [rule])).toEqual(['showcase_contributor']);
+    expect(rowRuleSetNames([CONTRIBUTOR], [])).toEqual([]);
+  });
+});
