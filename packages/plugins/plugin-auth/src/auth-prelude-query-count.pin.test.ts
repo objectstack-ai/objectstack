@@ -129,6 +129,8 @@ afterEach(async () => {
 interface Recording {
   /** The object each driver call read or wrote, in issue order. */
   objects: string[];
+  /** [#42465] `verb:object` for each of those calls, in the same order. */
+  calls: string[];
   /** Round trips, by the leg definition above. */
   legs: number;
 }
@@ -137,7 +139,7 @@ interface Recording {
 function probeDriver(driver: Record<string, any>) {
   let on = false;
   let inFlight = 0;
-  let current: Recording = { objects: [], legs: 0 };
+  let current: Recording = { objects: [], calls: [], legs: 0 };
   for (const verb of ['find', 'findOne', 'count', 'aggregate', 'create', 'update', 'upsert', 'delete',
     'bulkCreate', 'bulkUpdate', 'bulkDelete', 'updateMany', 'deleteMany']) {
     const original = driver[verb]?.bind(driver);
@@ -147,6 +149,7 @@ function probeDriver(driver: Record<string, any>) {
       if (inFlight === 0) current.legs += 1;
       inFlight += 1;
       current.objects.push(String(object));
+      current.calls.push(`${verb}:${String(object)}`);
       try {
         await new Promise((resolve) => setTimeout(resolve, 0));
         return await original(object, ...rest);
@@ -157,7 +160,7 @@ function probeDriver(driver: Record<string, any>) {
   }
   return {
     async measure<T>(run: () => Promise<T>): Promise<{ result: T } & Recording> {
-      current = { objects: [], legs: 0 };
+      current = { objects: [], calls: [], legs: 0 };
       on = true;
       try {
         const result = await run();
@@ -231,6 +234,8 @@ interface RigOptions {
    * golden of what an authenticated request issues with the cache off.
    */
   sessionReadCacheTtl?: string;
+  /** [#42465] The deployment's idle limit (ADR-0069 D4), in minutes; off when absent. */
+  sessionIdleTimeoutMinutes?: number;
 }
 
 /** A signed-in user whose session has an active organization, on a warmed engine. */
@@ -257,6 +262,7 @@ async function signedInRig(options: RigOptions = {}) {
     baseUrl: BASE,
     dataEngine: engine as never,
     ...(options.lockoutThreshold ? { lockoutThreshold: options.lockoutThreshold, lockoutDurationMinutes: 15 } : {}),
+    ...(options.sessionIdleTimeoutMinutes ? { sessionIdleTimeoutMinutes: options.sessionIdleTimeoutMinutes } : {}),
   } as never);
   const signedUp = await manager.handleRequest(new Request(`${AUTH}/sign-up/email`, {
     method: 'POST',
@@ -977,4 +983,70 @@ describe('[#42430] the session read cache on (its one-hour default)', () => {
     const strip = (c: any) => ({ userId: !!c.userId, tenantId: c.tenantId, positions: c.positions, permissions: c.permissions });
     expect(strip(await on.prelude())).toEqual(strip(await off.prelude()));
   }, 60_000);
+});
+
+describe('[#42465] after a pause, requests that arrive together pay one heartbeat', () => {
+  /** The idle the card measured: past every 30 s and 60 s bound the prelude holds. */
+  const PAUSE_MS = 5 * 60_000;
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Every driver call that is not a read. */
+  const writesOf = (calls: string[]): string[] => calls.filter((c) => !/^(find|findOne|count|aggregate):/.test(c));
+
+  /** Three preludes together — the record open's identity reads — after `pauseMs` of no request. */
+  async function burstAfter(rig: Awaited<ReturnType<typeof signedInRig>>, pauseMs: number) {
+    vi.setSystemTime(Date.now() + pauseMs);
+    return rig.probe.measure(() => Promise.all([rig.prelude(), rig.prelude(), rig.prelude()]));
+  }
+
+  it.each([
+    ['the session read cache on', '3600000'],
+    ['the session read cache off', '0'],
+  ])('%s, an idle limit on: the burst after the pause writes the heartbeat once, the warm burst never', async (_label, ttl) => {
+    const rig = await signedInRig({ sessionReadCacheTtl: ttl, sessionIdleTimeoutMinutes: 30 });
+    vi.useFakeTimers({ toFake: ['Date'] });
+
+    const idle = await burstAfter(rig, PAUSE_MS);
+    const warm = await burstAfter(rig, 2_000);
+
+    expect(idle.result.map((c: any) => c.userId)).toEqual([rig.userId, rig.userId, rig.userId]);
+    expect(warm.result.map((c: any) => c.userId)).toEqual([rig.userId, rig.userId, rig.userId]);
+    // Before #42465 each of the three wrote it: ['update:sys_session' × 3].
+    expect(writesOf(idle.calls)).toEqual(['update:sys_session']);
+    expect(writesOf(warm.calls)).toEqual([]);
+  }, 60_000);
+
+  it('a revocation after the burst fails the very next request, the claimed heartbeat notwithstanding', async () => {
+    for (const ttl of ['3600000', '0']) {
+      const rig = await signedInRig({ sessionReadCacheTtl: ttl, sessionIdleTimeoutMinutes: 30 });
+      vi.useFakeTimers({ toFake: ['Date'] });
+      await burstAfter(rig, PAUSE_MS);
+
+      const now = Date.now();
+      await rig.engine.update('sys_session', { id: rig.sessionId, revoked_at: new Date(now), expires_at: new Date(now - 1_000) }, SYS);
+      const next: any = await rig.prelude();
+
+      expect(next.userId, `TTL ${ttl}`).toBeUndefined();
+      vi.useRealTimers();
+    }
+  }, 120_000);
+
+  it('a forced password change issued after the burst holds the very next request', async () => {
+    for (const ttl of ['3600000', '0']) {
+      const rig = await signedInRig({ sessionReadCacheTtl: ttl, sessionIdleTimeoutMinutes: 30 });
+      vi.useFakeTimers({ toFake: ['Date'] });
+      await burstAfter(rig, PAUSE_MS);
+
+      // What the administrator's set-user-password route does (`admin-user-endpoints.ts`).
+      await rig.engine.update('sys_user', { id: rig.userId, must_change_password: true }, SYS);
+      rig.manager.noteMustChangePasswordIssued();
+      const next: any = await rig.api.getSession(inProcessSessionReadInput(rig.headers));
+
+      expect(next?.user?.id, `TTL ${ttl}`).toBe(rig.userId);
+      expect(next?.user?.authGate?.code, `TTL ${ttl}`).toBe('PASSWORD_RESET_REQUIRED');
+      vi.useRealTimers();
+    }
+  }, 120_000);
 });
