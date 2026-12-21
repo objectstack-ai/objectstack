@@ -318,12 +318,19 @@ export function storedKeysAwaitingBatchPass(body: unknown): string[] {
  * loses nothing the pass would place: a key on a field that is not a
  * relationship (the pass deletes it too: it never acted), and a field whose
  * `reference` is the row itself (the one-row read holds the parent then and
- * converts it as the batch does), and a `relatedListColumns` the pass deletes
- * with the parent beside it too ({@link deletedWithParentBeside}: columns
- * equal to the child's `highlightFields` led by its name field, or a
- * relationship that derives no list). Kept although the pass places nothing:
- * a key whose parent is not a stored row of the state (a code-defined
- * object), since the body alone does not say which rows the pass reads; the
+ * converts it as the batch does), and the only two `relatedListColumns`
+ * shapes the pass deletes whatever the parent row says
+ * ({@link deletedWithParentBeside}: columns equal to the child's
+ * `highlightFields` led by its name field, or a relationship that derives no
+ * list). Every other key is kept, whether the pass then places it or only
+ * deletes it, since the body alone does not say which rows the pass reads or
+ * what they declare. Kept although the pass places nothing: any key whose
+ * parent is not a stored row of the state (a code-defined object); and a
+ * `relatedListColumns` whose parent row makes the pass delete it (a
+ * `relatedLists` that is not a list, or names other entries but no `'*'` and
+ * none that draws the list, with no field group placing it; an entry that
+ * declares its own `columns`; a placing group that declares its own
+ * `tableColumns`), or a draft child whose parent has only an active row. The
  * save then waits for a pass that deletes the key. Any row that is not an
  * object row answers nothing: its notice paths are not `objects[0].…`.
  */

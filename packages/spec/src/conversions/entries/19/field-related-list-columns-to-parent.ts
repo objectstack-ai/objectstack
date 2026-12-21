@@ -58,9 +58,9 @@ import { findPlacingGroup, groupAt, groupPath, namesList, withGroupAt } from './
  *    parent naming the list, else its first extension, which is added when
  *    the stack has none; a bare placement naming several lists of a child
  *    this stack defines is split as above, and one naming another package's
- *    child, which names lists this stack does not carry, is left as it is:
- *    the columns go on a `child.field` placement of their own, written
- *    before it), and onto a group any extension of the parent places
+ *    child, which `defineStack` refuses and the registry never applies, is
+ *    left as it is, its own columns included: the columns go on a
+ *    `child.field` placement of their own, written before it), and onto a group any extension of the parent places
  *    for the list as its `tableColumns`. A new placement has no anchor, so
  *    it stands at the end of the parent's named tabs, ahead of the other
  *    packages' lists no entry names. A placement's columns apply where
@@ -78,6 +78,10 @@ import { findPlacingGroup, groupAt, groupPath, namesList, withGroupAt } from './
  *    `relatedList: false`, or one of a child that declares
  *    `enable.apiEnabled: false` (the data API does not expose it), no list is
  *    derived: deleted.
+ *  - On a field of an object this stack defines that the stack's own
+ *    extension of it redeclares: the registry serves the extension's whole
+ *    definition, so these columns never showed: deleted. The extension's
+ *    field is the one site of that relationship.
  *
  * Applies after `field-related-list-placement-removed` (order 6.5), which may
  * add the group a former `'primary'` list needs, and before the 19.1 moves
@@ -223,6 +227,28 @@ function equalsDerivedColumns(childDef: unknown, columns: unknown): boolean {
  * `objects[]`'s lists in merged field order (its own fields, then those this
  * stack's own extensions of it add, as `defineStack` merges them).
  */
+/**
+ * The extension index of this stack that last redeclares `field` of its own
+ * object `name` after position `after` (-1: the object's own declaration),
+ * else `undefined`. The registry replaces the whole field by the later
+ * writer, so an earlier definition of it, its key included, is never served.
+ */
+function redeclaredBy(stack: Dict, name: string, after: number, field: string): number | undefined {
+  const extensions = Array.isArray(stack.objectExtensions) ? stack.objectExtensions : [];
+  let last: number | undefined;
+  extensions.forEach((ext, i) => {
+    if (i > after && isDict(ext) && ext.extend === name && isDict(ext.fields) && Object.prototype.hasOwnProperty.call(ext.fields, field)) last = i;
+  });
+  return last;
+}
+
+/** `fields` without those a later extension of this stack's own object `name` redeclares. */
+function unlessRedeclared(stack: Dict, name: string, after: number, fields: Dict): Dict {
+  const out: Dict = {};
+  for (const [field, def] of Object.entries(fields)) if (redeclaredBy(stack, name, after, field) === undefined) out[field] = def;
+  return out;
+}
+
 function listsOf(stack: Dict, parent: string): ListSite[] {
   const out: ListSite[] = [];
   const objects = Array.isArray(stack.objects) ? stack.objects : [];
@@ -245,11 +271,15 @@ function listsOf(stack: Dict, parent: string): ListSite[] {
   objects.forEach((owner, ownerIndex) => {
     if (!isDict(owner) || typeof owner.name !== 'string' || owner.name.length === 0) return;
     const name = owner.name;
-    push('objects', ownerIndex, name, owner, isDict(owner.fields) ? owner.fields : {});
+    // Merged by name, the last writer's definition winning (as `defineStack` and the registry fold them):
+    // a field an extension redeclares is that extension's site, never the object's own as well (L2 N11).
+    push('objects', ownerIndex, name, owner, unlessRedeclared(stack, name, -1, isDict(owner.fields) ? owner.fields : {}));
     // The fields the stack's own extensions add to its own object follow the object's own,
     // judged on the object (its `enable`).
     extensions.forEach((ext, extIndex) => {
-      if (isDict(ext) && ext.extend === name && isDict(ext.fields)) push('objectExtensions', extIndex, name, owner, ext.fields);
+      if (isDict(ext) && ext.extend === name && isDict(ext.fields)) {
+        push('objectExtensions', extIndex, name, owner, unlessRedeclared(stack, name, extIndex, ext.fields));
+      }
     });
   });
   return out;
@@ -487,22 +517,25 @@ function moveToPlacement(
     extIndex = found.extIndex;
     const place = placeOf(extIndex);
     const entry = place[found.at] as Dict;
-    if (entry.columns !== undefined) {
+    // A bare placement of another package's child is refused at `defineStack` and skipped by the registry
+    // fold, so it applies nothing, its own columns included: judged before them (L2 N10 on PR #42445).
+    const merged = entry.list === child ? mergedObject(next, child) : undefined;
+    const unplacedBare = entry.list === child && !merged;
+    if (entry.columns !== undefined && !unplacedBare) {
       emit({ from: describeColumns(columns), to: `(removed: the list placement '${String(entry.list)}' on objectExtensions[${extIndex}], the extension of '${parent}', declares its own columns, which stand)`, path: from });
       return next;
     }
     // A bare placement naming several lists of the child is split (one entry's columns reach every list it names).
-    const merged = entry.list === child ? mergedObject(next, child) : undefined;
     const parts = merged
       ? relationshipsTo(merged, parent).filter((f) => derivesList(merged, f, (merged.fields as Dict)[f] as Dict))
       : [];
-    if (entry.list === child && !merged) {
-      // Another package's child: the bare placement names lists this stack does not carry, and its columns
-      // would reach every one of them, so this list's columns go on a `child.field` placement of their own.
+    if (unplacedBare) {
+      // Another package's child: `defineStack` refuses the bare placement and the registry fold skips it, so it
+      // is left as it is and this list's columns go on the `child.field` placement the package may write.
       place.splice(found.at, 0, { list: id, columns });
       to = `the list placement { list: '${id}', columns } on objectExtensions[${extIndex}], written before the placement `
-        + `'${child}' (which names every list of '${child}' on '${parent}', and one placement's columns apply to every list `
-        + `it names; ${caveat})`;
+        + `'${child}', which is left as it is (a bare placement of another package's child is refused at defineStack and `
+        + `not applied; ${caveat})`;
     } else if (parts.length > 1) {
       const split = parts.map((f) => (f === field ? { ...entry, list: `${child}.${f}`, columns } : { ...entry, list: `${child}.${f}` }));
       place.splice(found.at, 1, ...split);
@@ -586,6 +619,14 @@ const fieldRelatedListColumnsToParent: MetadataConversion = {
             next = withoutKey(next, collection, ownerIndex, field);
             emit({ from: describeColumns(columns), to: `(removed: ${why})`, path });
           };
+          // A definition a later extension of this stack's own object replaces is never served (L2 N11).
+          const ownObject = collection === 'objects' ? child : objectIndex.has(child) ? child : undefined;
+          const replacedBy = ownObject === undefined ? undefined
+            : redeclaredBy(next, ownObject, collection === 'objects' ? -1 : ownerIndex, field);
+          if (replacedBy !== undefined) {
+            drop(`objectExtensions[${replacedBy}] redeclares '${child}.${field}', and its definition is the one served, so these columns showed nowhere`);
+            continue;
+          }
           if (!RELATIONSHIP_TYPES.has(def.type) || typeof def.reference !== 'string') {
             drop('not a relationship, the key listed nothing');
             continue;

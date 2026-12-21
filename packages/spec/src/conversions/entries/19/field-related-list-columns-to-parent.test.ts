@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ALL_CONVERSIONS } from '../../registry.js';
 import type { ConversionApplication, ConversionTodoDetail } from '../../types.js';
+import { ObjectExtensionSchema } from '../../../data/object.zod.js';
 
 const conversion = () => ALL_CONVERSIONS.find((c) => c.id === 'field-related-list-columns-to-parent')!;
 
@@ -361,6 +362,48 @@ describe('field-related-list-columns-to-parent — a parent another package defi
     expect(notices).toHaveLength(1);
     expect(notices[0]!.to).toContain("written before the placement 'expense'");
     expect(notices[0]!.to).not.toContain('declares its own columns');
+  });
+
+  it("a bare placement of another package's child that declares its own columns applies nothing, so the lookup's columns still get a child.field placement (L2 N10)", () => {
+    const stack = {
+      objectExtensions: [
+        { extend: 'expense', fields: { acct: { type: 'lookup', reference: 'acct', relatedListColumns: ['amount'] } } },
+        { extend: 'acct', place: [{ list: 'expense', columns: ['name'] }] },
+      ],
+    };
+    const { out, notices } = run(stack);
+    expect(out.objectExtensions![1]!.place).toEqual([
+      { list: 'expense.acct', columns: ['amount'] },
+      { list: 'expense', columns: ['name'] },
+    ]);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]!.to).not.toContain('which stand');
+    expect(notices[0]!.to).toContain('which is left as it is');
+  });
+
+  it("an own extension that redeclares the object's lookup is the one site of that relationship; the replaced definition's columns are deleted (L2 N11)", () => {
+    const stack = {
+      objects: [
+        account(),
+        { name: 'deal', fields: { name: { type: 'text' }, acct: { type: 'lookup', reference: 'acct', relatedListColumns: ['name'] } } },
+      ],
+      objectExtensions: [{ extend: 'deal', fields: { acct: { type: 'lookup', reference: 'acct', label: 'Account', relatedListColumns: ['status'] } } }],
+    };
+    const { out, notices } = run(stack);
+    // One relationship, counted once: the served (extension's) columns move, named as the extension's list.
+    expect(out.objects![0]!.relatedLists).toEqual([{ list: 'deal.acct', columns: ['status'] }, '*']);
+    expect(out.objects![1]!.fields.acct).toEqual({ type: 'lookup', reference: 'acct' });
+    expect(out.objectExtensions![0]!.fields.acct).toEqual({ type: 'lookup', reference: 'acct', label: 'Account' });
+    expect(notices.find((n) => n.path === 'objects[1].fields.acct.relatedListColumns')!.to).toContain('objectExtensions[0] redeclares');
+
+    // Redeclared without columns: the object's own columns were never served, so they are deleted and nothing is written.
+    const quiet = run({ ...stack, objectExtensions: [{ extend: 'deal', fields: { acct: { type: 'lookup', reference: 'acct', label: 'Account' } } }] });
+    expect(quiet.out.objects![0]!.relatedLists).toBeUndefined();
+    expect(quiet.out.objects![1]!.fields.acct).toEqual({ type: 'lookup', reference: 'acct' });
+    // A redeclaration with no `reference` cannot reach the count: the field schema refuses it.
+    const parsed = ObjectExtensionSchema.safeParse({ extend: 'deal', fields: { acct: { type: 'lookup', label: 'Account' } } });
+    expect(parsed.success).toBe(false);
+    expect(parsed.error!.issues.some((i) => i.path.join('.').startsWith('fields.acct'))).toBe(true);
   });
 
   it('at rest, deletes the columns with a notice naming what to write (the one-row seam adds no extension)', () => {
