@@ -142,3 +142,75 @@ describe('applyObjectExtensionMask', () => {
         expect(a.fingerprint).not.toBe(b.fingerprint);
     });
 });
+
+describe('[ADR-0106, ruling record 6787890900] an extension follows its extended object', () => {
+    it('a hidden posture serves nothing, whatever the field half', () => {
+        for (const fields of [
+            project([...ACCOUNT_FIELDS, 'tier', 'hidden_rating']),
+            { kind: 'undetermined' } as const,
+            { kind: 'passthrough', reason: 'not-applicable' } as const,
+        ]) {
+            const result = applyObjectExtensionMask(extension(), { kind: 'hidden', fields }, ACCOUNT_FIELDS);
+            expect(result.hidden, fields.kind).toBe(true);
+            expect(result.document, fields.kind).toEqual({});
+        }
+    });
+
+    it('every other posture is not hidden', async () => {
+        const item = extension();
+        for (const posture of [
+            await relateObjectExtensionMaskPosture(project(['name']), item),
+            { kind: 'undetermined' } as const,
+            { kind: 'passthrough', reason: 'exempt' } as const,
+        ]) {
+            expect(applyObjectExtensionMask(item, posture, ACCOUNT_FIELDS).hidden, posture.kind).toBe(false);
+        }
+    });
+});
+
+describe('the validator changes whenever the served body does: malformed list columns', () => {
+    // Every shape below has its `columns` removed for every projected caller,
+    // whatever they read; each must enter the fingerprint.
+    const MALFORMED: Record<string, Record<string, unknown>> = {
+        'relatedLists columns that is no list': { relatedLists: [{ list: 'invoice', columns: 'number' }] },
+        'a relatedLists entry naming no child': { relatedLists: [{ columns: ['number'] }] },
+        'a relatedLists entry naming an empty child': { relatedLists: [{ list: '', columns: ['number'] }] },
+        'a relatedLists column that is no string': { relatedLists: [{ list: 'invoice', columns: ['number', 7] }] },
+        'a list placement whose columns is no list': { place: [{ list: 'invoice', columns: { a: 1 } }] },
+        'a list placement naming an empty child': { place: [{ list: '', columns: ['number'] }] },
+        'a list placement column that is no string': { place: [{ list: 'invoice', columns: [null, 'number'] }] },
+        'an own-object list column that is no string': { place: [{ list: 'account', columns: ['name', 3] }] },
+    };
+
+    for (const [label, shape] of Object.entries(MALFORMED)) {
+        it(`${label}: removed for a full reader, and fingerprinted`, async () => {
+            const item = { extend: 'account', ...shape };
+            const posture = await relateObjectExtensionMaskPosture(project(ACCOUNT_FIELDS, { invoice: ['number'] }), item);
+            const result = applyObjectExtensionMask(item, posture, ACCOUNT_FIELDS);
+            expect(result.document).not.toBe(item);
+            expect(result.fingerprint).not.toBe('');
+        });
+    }
+
+    it('the relate step never asks about the unattributed read', async () => {
+        const asked: string[] = [];
+        const posture: ObjectSchemaMaskPosture = {
+            kind: 'project',
+            readable: new Set(ACCOUNT_FIELDS),
+            relate: async (object) => {
+                asked.push(object);
+                return new Set(['number']);
+            },
+        };
+        await relateObjectExtensionMaskPosture(posture, { extend: 'account', ...MALFORMED['a relatedLists entry naming no child'] });
+        await relateObjectExtensionMaskPosture(posture, { extend: 'account', ...MALFORMED['a relatedLists column that is no string'] });
+        expect(asked).toEqual(['invoice']);
+    });
+
+    it('a well-formed item a full reader reads whole still keeps no fingerprint', async () => {
+        const item = { extend: 'account', relatedLists: [{ list: 'invoice', columns: ['number'] }], place: [{ list: 'account', columns: ['name'] }] };
+        const result = applyObjectExtensionMask(item, await relateObjectExtensionMaskPosture(project(ACCOUNT_FIELDS, { invoice: ['number'] }), item), ACCOUNT_FIELDS);
+        expect(result.document).toBe(item);
+        expect(result.fingerprint).toBe('');
+    });
+});
