@@ -7913,10 +7913,14 @@ export class ObjectStackProtocolImplementation implements
      * binding, `null` for the package-unbound draft alone.
      *
      * An `ambiguous` address (two or more packages, refused by those doors)
-     * keeps what the read served before: the package-unbound draft, the row
-     * `headAt` answers there, else (`bestEffort`) the first draft row of any
-     * package, the best-effort first match ADR-0048 §3.3 states, served with
-     * `version: null`.
+     * serves the package-unbound draft, the row `headAt` answers there. With
+     * none (`bestEffort`), drafts of the name held by two or more packages
+     * are refused by the strict read too ([#42621]: `409 RESOURCE_CONFLICT`,
+     * `ambiguous-in-environment`, naming the draft holders, in
+     * `readMetaItem`); fewer than two draft holders (an address ambiguous on
+     * its active rows alone), and the draft-overlay preview, keep the
+     * best-effort first draft row of any package, the first match ADR-0048
+     * §3.3 states, served with `version: null`.
      *
      * Before, the read took its content from the item's ACTIVE rows
      * ({@link packagelessReadAddress}). Over an item never published into a

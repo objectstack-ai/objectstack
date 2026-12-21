@@ -2054,13 +2054,46 @@ describe('[#23715] the strict draft read naming no package serves its content fr
         expect(read.version).toBe((await readDraftAt(f, P)).version);
     });
 
-    it('CONTROL: drafts bound to two packages and none package-unbound are still served best-effort, with no version (the save naming none is refused there)', async () => {
-        const f = { ...makeProtocol(), name: 'u23715_two_drafts' };
-        await f.protocol.saveMetaItem({ type: 'app', name: f.name, item: app(f.name, { label: 'q' }), packageId: Q, mode: 'draft' });
-        await f.protocol.saveMetaItem({ type: 'app', name: f.name, item: app(f.name, { label: 'r' }), packageId: R, mode: 'draft' });
-        const read = await readDraft(f);
-        expect(['q', 'r']).toContain(read.item.label);
-        expect(read.version).toBeNull();
+    it('[#42621] drafts bound to two packages, none package-unbound, no active row: refused 409 naming both draft holders, in either save order; naming a package serves its draft', async () => {
+        for (const [first, second] of [[Q, R], [R, Q]] as const) {
+            const f = { ...makeProtocol(), name: `u42621_two_drafts_${first === Q ? 'q_first' : 'r_first'}` };
+            await f.protocol.saveMetaItem({ type: 'app', name: f.name, item: app(f.name, { label: first }), packageId: first, mode: 'draft' });
+            await f.protocol.saveMetaItem({ type: 'app', name: f.name, item: app(f.name, { label: second }), packageId: second, mode: 'draft' });
+            expect(f.rows('app', f.name, 'active'), f.name).toEqual([]);
+
+            const refused = await refusalOf(() => readDraft(f));
+            const envelope = resolveThrownHttpError(refused);
+            expect(envelope.status, f.name).toBe(409);
+            expect(envelope.code, f.name).toBe('RESOURCE_CONFLICT');
+            expect(refused.refusal, f.name).toMatchObject({
+                reason: 'ambiguous-in-environment',
+                candidates: [Q, R].sort().map((packageId) => ({ kind: 'package', packageId })),
+            });
+            expect(refused.message, f.name).toContain(Q);
+            expect(refused.message, f.name).toContain(R);
+
+            // Naming a package serves that package's draft, as before.
+            for (const pkg of [Q, R]) {
+                const read = await readDraftAt(f, pkg);
+                expect(read.item, `${f.name} ${pkg}`).toMatchObject({ label: pkg, _packageId: pkg });
+                expect(read.version, `${f.name} ${pkg}`).toEqual(expect.any(String));
+            }
+
+            // The other doors naming no package already refuse the same rows, and still do.
+            const save = resolveThrownHttpError(await refusalOf(() => f.protocol.saveMetaItem({
+                type: 'app', name: f.name, item: app(f.name, { label: 'x' }), mode: 'draft',
+            })));
+            expect(save.status, f.name).toBe(409);
+            const discard = resolveThrownHttpError(await refusalOf(() => f.protocol.deleteMetaItem({
+                type: 'app', name: f.name, state: 'draft',
+            } as any)));
+            expect(discard.status, f.name).toBe(409);
+            const publish = resolveThrownHttpError(await refusalOf(() => f.protocol.publishMetaItem({ type: 'app', name: f.name })));
+            expect(publish.status, f.name).toBe(409);
+            expect(publish.code, f.name).toBe('RESOURCE_CONFLICT');
+            // Refused, nothing moved: both drafts stand as they were.
+            expect(drafts(f).sort(), f.name).toEqual([`${Q}@${Q}`, `${R}@${R}`].sort());
+        }
     });
 });
 

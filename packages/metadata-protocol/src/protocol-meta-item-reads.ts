@@ -1250,11 +1250,35 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
         if (!record && readState === 'active' && wantedMember !== undefined && typeof contentPackageId === 'string') {
             record = await host.findPairAddedMemberRow(request.type, request.name, contentPackageId, member, wantedMember, activeRows);
         }
-        // [#23715] Two or more packages and no package-unbound draft: the
-        // best-effort first match ADR-0048 §3.3 states, as before, served
-        // with `version: null` (no row at the address the save naming none
-        // resolves, and that save is refused there).
+        // [#23715] Two or more packages and no package-unbound draft: no
+        // row stands at the address the save naming none resolves, and
+        // that save is refused there.
+        // [#42621] Drafts of the name held by two or more packages: refused
+        // `409 RESOURCE_CONFLICT`, `ambiguous-in-environment`, naming the
+        // draft holders, as the draft save, the per-item publish and the
+        // draft discard naming no package refuse them, and as the published
+        // read refuses a name two packages hold (ruling 6893582352 on
+        // #33264). Before, the read served the first draft row the store
+        // returned, so a caller reading an agent draft by bare name could act
+        // on another package's draft. Fewer than two draft holders (the
+        // address is ambiguous on its active rows alone): the best-effort
+        // first match, as before, with `version: null`.
         if (!record && readState === 'draft' && draftContentAddress?.bestEffort) {
+            const draftHolders = await host.packagelessAddress(
+                pluralToSingular(request.type), request.name, member, 'draft',
+            );
+            if (draftHolders.candidates.length > 1) {
+                const base: Omit<PackageScopedRefusal, 'message'> = {
+                    status: 'refused',
+                    reason: 'ambiguous-in-environment',
+                    type: pluralToSingular(request.type) as PackageScopedRefusal['type'],
+                    name: request.name,
+                    callerPackageId: null,
+                    candidates: [...draftHolders.candidates].sort()
+                        .map((packageId) => ({ kind: 'package' as const, packageId })),
+                };
+                throw new PackageScopedNameRefusedError({ ...base, message: packageScopedRefusalMessage(base) });
+            }
             record = (await host.findServedOverlayRow({
                 type: request.type,
                 name: request.name,
