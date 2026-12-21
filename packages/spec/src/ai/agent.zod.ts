@@ -8,6 +8,7 @@ import { MetadataProtectionFields } from '../kernel/metadata-protection.zod';
 import { lazySchema } from '../shared/lazy-schema';
 import { aiJsonSchemaSlot } from '../shared/ai-json-schema-slot';
 import { strictObject } from '../shared/strict-object';
+import { requiredOneOf } from '../shared/refinement-projection';
 import { EvaluatedExpressionInputSchema } from '../shared/expression.zod';
 
 /**
@@ -639,11 +640,16 @@ export const AgentSchema = lazySchema(() => strictObject({
     })).min(1).max(AGENT_WRITE_BACK_MAX_FIELDS, { message: AGENT_WRITE_BACK_TOO_MANY_FIELDS_MESSAGE }).optional().describe(
       `The fields a run writes, 1 to ${AGENT_WRITE_BACK_MAX_FIELDS}, each named once. Set this or field, not both`,
     ),
-  }).superRefine((target, ctx) => {
-    if ((target.field === undefined) === (target.fields === undefined)) {
-      ctx.addIssue({ code: 'custom', path: target.fields === undefined ? ['fields'] : ['field'], message: AGENT_WRITE_BACK_ONE_SPELLING_MESSAGE });
-    }
-  }).optional().describe(
+  })
+    // "at least one": projected into the published JSON Schema (`anyOf`).
+    .refine(requiredOneOf(['field', 'fields']), { message: AGENT_WRITE_BACK_ONE_SPELLING_MESSAGE, path: ['fields'] })
+    // "not both": no projectable arm states it, so the published schema is
+    // wider here (dropped-refinements.baseline.json).
+    .superRefine((target, ctx) => {
+      if (target.field !== undefined && target.fields !== undefined) {
+        ctx.addIssue({ code: 'custom', path: ['field'], message: AGENT_WRITE_BACK_ONE_SPELLING_MESSAGE });
+      }
+    }).optional().describe(
     `Write-back target of a run's answer: one object and 1 to ${AGENT_WRITE_BACK_MAX_FIELDS} of its fields `
     + '(text, textarea, markdown, number, boolean or single-value select), checked at publish',
   ),
