@@ -1035,7 +1035,7 @@ export const FlowEdgeSchema = lazySchema(() => strictObject(
    * therefore not part of the unconditional parallel fan-out; when a conditional
    * sibling wins, this edge's target records a `skipped` step instead.
    *
-   * Enforced by `AutomationEngine.traverseNext` since #4414. It had promised
+   * Enforced by `RunModule.traverseNext` since #4414. It had promised
    * exactly this since it was declared and had **zero readers** for as long: an
    * author who marked the fallback edge got an ordinary unconditional edge that
    * ran on every pass, alongside whichever branch actually matched. Combining it
@@ -1109,7 +1109,7 @@ export const FlowSchema = lazySchema(() => strictObject(
       // file already names, where a rename would be actively wrong. The trigger
       // does not move to `type`; it moves to the START node's `config`, which
       // is where `resolveFlowTriggerKind` (`automation/flow-trigger-kind.ts`)
-      // and the engine's `AutomationEngine.resolveTriggerBinding` read it from.
+      // and the engine's `ExtensionsModule.resolveTriggerBinding` read it from.
       trigger:
         '`trigger` is not a Flow field — a record-change flow binds its trigger on the ' +
         'START node\'s `config` (`{ objectName, triggerType, condition }`, where `triggerType` ' +

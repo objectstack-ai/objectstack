@@ -327,8 +327,8 @@ describe('migration chain (ADR-0087 D3)', () => {
   // "Done when" line `gen:upgrade-guide` projects verbatim, so a caveat that has
   // been overtaken by an enforcement is a published instruction to hand-audit a
   // mistake the engine now refuses on its own. #6746 (#6667) added
-  // `AutomationEngine.refuseUndeclaredSuspension`
-  // (`packages/services/service-automation/src/engine.ts`), called from
+  // `SuspensionModule.refuseUndeclaredSuspension`
+  // (`packages/services/service-automation/src/engine-suspension.ts`), called from
   // `executeNode` on every `result.suspend === true`, which made this entry's
   // "warned about by NEITHER channel — check those by hand" false in the
   // direction that costs a reader work. #6749 fixed the TSDoc half; this is the
