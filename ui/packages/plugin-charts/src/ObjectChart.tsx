@@ -6,6 +6,7 @@ import { normalizeChartSchema } from './normalizeChartSchema';
 import { ComponentRegistry, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, FilterOperatorError, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, resolveContextTokens, shiftFilterByCompareTo, compareToTrendLabelKey, chartTypeIgnoresCompareTo, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, deriveDimensionLabelMaps, dimensionOptionTranslator, loadDimensionFieldMeta, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DimensionFieldMeta, type CompareToConfig, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, Dialog, DialogContent, DialogHeader, DialogTitle, RefreshIndicator, Button, ChartSkeleton, DataEmptyState } from '@object-ui/components';
 import { AlertCircle, ArrowUpRight, Inbox } from 'lucide-react';
+import { chartLoadFailureKind, CHART_LOAD_FAILURE_MESSAGE_KEY, type ChartLoadFailureKind } from './chartLoadFailure';
 import { builtinAggregateLabels, useSafeFieldLabel, useSafeTranslate, useObjectTranslation, pickLocalized } from '@object-ui/i18n';
 import type { BaseSchema, DrillDownConfig, ObjectChartSchema, ObjectDataTableSchema } from '@object-ui/types';
 
@@ -542,7 +543,9 @@ export const ObjectChart = (props: ObjectChartProps) => {
     const hasInline = Array.isArray(schema.data) && schema.data.length > 0;
     return !hasInline && (!!schema.objectName || !!schema.dataset);
   });
-  const [error, setError] = useState<string | null>(null);
+  // The failure's KIND, never its message: the message is written for a
+  // developer and stays in the console (`chartLoadFailure.ts`).
+  const [error, setError] = useState<ChartLoadFailureKind | null>(null);
   // Drill-down click event — must be declared with the other hooks (above
   // any conditional early return) to keep hook order stable between renders.
   const [drillEvent, setDrillEvent] = useState<DrillEvent | null>(null);
@@ -1012,7 +1015,7 @@ export const ObjectChart = (props: ObjectChartProps) => {
       } catch (e) {
           console.error('[ObjectChart] Fetch error:', e);
           if (mounted.current) {
-              setError(e instanceof Error ? e.message : 'Failed to load chart data');
+              setError(chartLoadFailureKind(e));
           }
       } finally {
           if (mounted.current) setLoading(false);
@@ -1552,10 +1555,10 @@ export const ObjectChart = (props: ObjectChartProps) => {
   // Error state — show the error prominently so issues are not hidden
   if (error) {
       return (
-        <div className={"flex flex-col items-center justify-center gap-2 p-4 " + (schema.className || '')} data-testid="chart-error" role="alert">
-          <AlertCircle className="h-6 w-6 text-destructive opacity-60" />
-          <p className="text-xs text-destructive font-medium">Failed to load chart data</p>
-          <p className="text-xs text-muted-foreground max-w-xs text-center">{error}</p>
+        <div className={"flex flex-col items-center justify-center gap-2 p-4 " + (schema.className || '')} data-testid="chart-error" data-error-kind={error} role="alert">
+          <AlertCircle className="h-6 w-6 text-destructive opacity-60" aria-hidden />
+          <p className="text-xs text-destructive font-medium">{t('chart.loadFailed')}</p>
+          <p className="text-xs text-muted-foreground max-w-xs text-center">{t(CHART_LOAD_FAILURE_MESSAGE_KEY[error])}</p>
         </div>
       );
   }
