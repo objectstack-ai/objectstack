@@ -315,7 +315,7 @@ download only.** Nothing ships the converter for you, and the scaffold's
 | `OS_STORAGE_PREVIEW_CONVERTER_PASSWORD` | — | Basic Auth password the converter expects. |
 | `OS_STORAGE_PREVIEW_MAX_SOURCE_MB` | `30` | Largest file sent for conversion, in MiB. A larger file stays download only. |
 | `OS_STORAGE_PREVIEW_MAX_PAGES` | `50` | Pages converted per file. Conversion time follows the page count, not the file size. |
-| `OS_STORAGE_PREVIEW_TIMEOUT_SECONDS` | `35` | How long the app waits for one conversion. Keep it above the converter's `--api-timeout`. This is the real backstop: even with the page cap, LibreOffice may lay out the whole document before it exports the first pages, so a very long spreadsheet ends here and stays download only. |
+| `OS_STORAGE_PREVIEW_TIMEOUT_SECONDS` | `25` | How long the app waits for one conversion. Keep it **below** the converter's `--api-timeout`: the converter answers its own timeout and a full queue with the same `503`, so the app's deadline must fire first for a slow file to be recorded as too slow rather than retried as busy. This is the real backstop: even with the page cap, LibreOffice may lay out the whole document before it exports the first pages, so a very long spreadsheet ends here and stays download only. |
 
 Set all three of URL, username and password, or none. A URL with credentials in
 it (`http://user:pass@…`), a URL that is not `http(s)`, or only one of username
@@ -351,7 +351,7 @@ services:
       - --api-disable-download-from       # never fetch a URL a request names
       - --webhook-disable                 # never call back out
       - --api-body-limit=31MiB            # OS_STORAGE_PREVIEW_MAX_SOURCE_MB plus 1
-      - --api-timeout=30s                 # below OS_STORAGE_PREVIEW_TIMEOUT_SECONDS
+      - --api-timeout=30s                 # above OS_STORAGE_PREVIEW_TIMEOUT_SECONDS
       - --libreoffice-max-queue-size=8    # app replicas × 2, then answer busy
       - --libreoffice-restart-after=1     # a fresh LibreOffice for every file
       - --libreoffice-auto-start
@@ -402,7 +402,8 @@ Why each setting is there:
 - **Body limit, queue and timeout** match the app's own limits, so the converter
   refuses what the app would never send and answers "busy" instead of piling up
   work. When you raise `OS_STORAGE_PREVIEW_MAX_SOURCE_MB`, raise
-  `--api-body-limit` with it.
+  `--api-body-limit` with it; when you raise `OS_STORAGE_PREVIEW_TIMEOUT_SECONDS`,
+  keep `--api-timeout` above it.
 - **One CPU is enough.** LibreOffice converts on one thread; more CPUs do not make
   a file faster. A 30 MB document peaked under 500 MiB in our measurements.
 
