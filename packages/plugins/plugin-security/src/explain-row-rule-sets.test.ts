@@ -17,6 +17,7 @@ import { explainAccess, type ExplainEngineDeps } from './explain-engine';
 import { RLSCompiler } from './rls-compiler';
 import { rowRuleSetNames } from './explain-row-rule-sets';
 import type { RowRuleCollector } from './explain-row-rule-sets';
+import { bindTestSecurityCatalog } from './__tests__/security-catalog.testkit.js';
 
 const OBJ = 'showcase_task';
 const SCHEMA = { name: OBJ, sharingModel: 'public_read_write' };
@@ -92,6 +93,21 @@ describe('[#42596] the rls layer names the sets whose row rules narrow the read'
     expect(crud.contributors).toEqual([expect.objectContaining({ name: 'showcase_contributor', source: { kind: 'baseline' } })]);
     const rls = decision.layers.find((l) => l.layer === 'rls')!;
     expect(rls.contributors).toEqual([{ kind: 'permission_set', name: 'showcase_contributor', via: expect.any(String) }]);
+  });
+
+  it('a set held through a position: the object_crud contributor has its source, the rls one has exactly kind, name and via', async () => {
+    const ql = bindTestSecurityCatalog({ getSchema: () => SCHEMA }, {
+      positions: [{ name: 'contributor', permissionSets: ['showcase_contributor'] }],
+      permissions: [CONTRIBUTOR],
+    });
+    const context = { ...CTX, permissions: ['showcase_contributor'], directPermissions: [] };
+    const decision = await explainAccess(deps([CONTRIBUTOR], { ql: ql as any }), { object: OBJ, operation: 'read', context });
+    const crud = decision.layers.find((l) => l.layer === 'object_crud')!;
+    expect(crud.contributors?.[0]?.source).toEqual({ kind: 'position', position: 'contributor' });
+    const rls = decision.layers.find((l) => l.layer === 'rls')!;
+    expect(rls.contributors).toHaveLength(1);
+    expect(Object.keys(rls.contributors![0]!).sort()).toEqual(['kind', 'name', 'via']);
+    expect(rls.contributors![0]).toMatchObject({ kind: 'permission_set', name: 'showcase_contributor' });
   });
 
   it('an export reads the same rows, so it names the same set', async () => {
