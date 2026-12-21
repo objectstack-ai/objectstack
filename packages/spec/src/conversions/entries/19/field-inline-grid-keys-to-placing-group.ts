@@ -82,6 +82,15 @@ export interface GroupSite {
   readonly key: string;
 }
 
+/** The child object a group's `relatedList` places (`child` or `child.field`, bare or as `{ list }`), if any. */
+function placedChild(group: Dict): string | undefined {
+  const raw = group.relatedList;
+  const list = typeof raw === 'string' ? raw : isDict(raw) && typeof raw.list === 'string' ? raw.list : '';
+  const dot = list.indexOf('.');
+  const name = dot === -1 ? list : list.slice(0, dot);
+  return name.length > 0 ? name : undefined;
+}
+
 const keyOf = (group: unknown): string => (isDict(group) && typeof group.key === 'string' ? group.key : '');
 const anchorName = (value: unknown): string | undefined => (typeof value === 'string' && value.length > 0 ? value : undefined);
 
@@ -102,12 +111,12 @@ interface ServedSlot {
  * `@objectstack/objectql`):
  *
  *  - Which extensions of the parent are drawn. A stack that names its package
- *    (`manifest.id`) is that one package's: the runtime keeps one extension
+ *    (`manifest.id`, or the root `id` of a package body) is that one package's: the runtime keeps one extension
  *    of a target per package, the last entry (`defineStack` refuses a
  *    second), so only the last `objectExtensions[]` entry extending the
  *    parent is drawn. A stack that names no package (stored rows read beside
- *    one another, each row its own package's) cannot say whose an entry is,
- *    so every entry is drawn.
+ *    one another, each row its own package's, not a package body, which
+ *    carries its `id`) cannot say whose an entry is, so every entry is drawn.
  *  - An extension's `fieldGroups` replace the parent's whole only where its
  *    package is the parent's paired `.custom` package. In a stack that names
  *    its package, the parent this pass finds in `objects[]` is that
@@ -128,13 +137,18 @@ interface ServedSlot {
  *    naming the same list is the one drawn. A placed group is not added
  *    where the parent declares no `fieldGroups`, where its key is a group of
  *    the parent's or one already added, or (in a stack that names its
- *    package) where the child it places is not an object of this stack:
- *    another package's child is arranged by its owner.
+ *    package) where the child its own `relatedList` places is not an object
+ *    of this stack, whichever list is looked up: another package's child is
+ *    arranged by its owner, so such a group brings no anchor and claims no
+ *    key.
  */
 export function findPlacingGroup(stack: Dict, parent: string, parentIndex: number, child: string, field: string): GroupSite | undefined {
   const objects = stack.objects as unknown[];
   const extensions = Array.isArray(stack.objectExtensions) ? stack.objectExtensions : [];
-  const packageNamed = isDict(stack.manifest) && typeof stack.manifest.id === 'string' && stack.manifest.id.length > 0;
+  // A stack names its package at `manifest.id`; a package body (`packages[i].manifest`, which the artifact
+  // replay and `os migrate meta` hand this pass as a stack) carries its `id` at the root.
+  const named = (value: unknown): boolean => typeof value === 'string' && value.length > 0;
+  const packageNamed = named(stack.id) || (isDict(stack.manifest) && named(stack.manifest.id));
   const extending: number[] = [];
   extensions.forEach((ext, i) => {
     if (isDict(ext) && ext.extend === parent) extending.push(i);
@@ -158,7 +172,7 @@ export function findPlacingGroup(stack: Dict, parent: string, parentIndex: numbe
     site: { collection: 'objects', ownerIndex: parentIndex, holder: 'fieldGroups', index, key: keyOf(group) },
   }));
   const ownKeys = new Set(slots.map((slot) => slot.name).filter((name) => name.length > 0));
-  const childHere = objects.some((o) => isDict(o) && o.name === child);
+  const objectNames = new Set(objects.map((o) => (isDict(o) && typeof o.name === 'string' ? o.name : '')));
   const added = new Set<string>();
   interface Job { readonly slot: ServedSlot; readonly after?: string; readonly before?: string }
   const jobs: Job[] = [];
@@ -176,7 +190,10 @@ export function findPlacingGroup(stack: Dict, parent: string, parentIndex: numbe
       if (!isDict(entry) || !isDict(entry.group)) return;
       const key = keyOf(entry.group);
       if (key.length === 0 || ownKeys.has(key) || added.has(key)) return;
-      if (packageNamed && namesList(entry.group, child, field) && !childHere) return;
+      // Judged by the child the group itself places, whatever list is looked up: the fold adds no group
+      // placing another package's child, so it brings no anchor and claims no key.
+      const placed = placedChild(entry.group);
+      if (packageNamed && placed !== undefined && !objectNames.has(placed)) return;
       added.add(key);
       jobs.push({
         slot: { name: key, group: entry.group, site: { collection: 'objectExtensions', ownerIndex: i, holder: 'place', index, key } },

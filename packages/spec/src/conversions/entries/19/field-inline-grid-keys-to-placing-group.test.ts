@@ -164,4 +164,99 @@ describe('field-inline-grid-keys-to-placing-group — the group the served paren
     const stack = { ...MANIFEST, objects: [parent([{ key: 'basic', label: 'Basic' }]), child], objectExtensions: [{ extend: 'order', place: [placed] }] };
     expect(findPlacingGroup(stack, 'order', 0, 'order_line', 'order')).toBeUndefined();
   });
+
+  it("reads a package body's root id as naming its package: an extension's fieldGroups are not the pair's", () => {
+    // A body (`packages[i].manifest`) carries its id at the root and no `manifest` key.
+    const { out } = run({
+      id: 'com.acme.orders',
+      version: '1.0.0',
+      objects: [parent([ownGroup]), child],
+      objectExtensions: [{ extend: 'order', fieldGroups: [{ key: 'ext_lines', label: 'Lines', relatedList: 'order_line' }] }],
+    });
+    expect(out.objects[0]!.fieldGroups[0].amountField).toBe('amount');
+    expect(out.objectExtensions![0]!.fieldGroups[0]).not.toHaveProperty('amountField');
+  });
+
+  it("brings no anchor from a placed group placing another package's child, whichever list is looked up", () => {
+    // The fold serves `lines, mine`: `x` places `other_child`, which is not this package's, so it is not added
+    // and `mine` (after `x`) goes last.
+    const stack = {
+      ...MANIFEST,
+      objects: [parent([ownGroup]), child],
+      objectExtensions: [{
+        extend: 'order',
+        place: [
+          { group: { key: 'x', label: 'X', relatedList: 'other_child' }, before: 'lines' },
+          { group: { key: 'mine', label: 'Mine', relatedList: 'order_line' }, after: 'x' },
+        ],
+      }],
+    };
+    expect(findPlacingGroup(stack, 'order', 0, 'order_line', 'order')).toMatchObject({ collection: 'objects', holder: 'fieldGroups', index: 0 });
+  });
+
+  it("claims no key with a placed group placing another package's child: a later group with that key is added", () => {
+    const stack = {
+      ...MANIFEST,
+      objects: [parent([{ key: 'basic', label: 'Basic' }]), child],
+      objectExtensions: [{
+        extend: 'order',
+        place: [
+          { group: { key: 'k', label: 'X', relatedList: { list: 'other_child' } } },
+          { group: { key: 'k', label: 'Lines', relatedList: 'order_line' } },
+        ],
+      }],
+    };
+    expect(findPlacingGroup(stack, 'order', 0, 'order_line', 'order')).toMatchObject({ holder: 'place', index: 1 });
+  });
+
+  it('draws no placed group whose key an earlier placed group already added', () => {
+    const stack = {
+      ...MANIFEST,
+      objects: [parent([{ key: 'basic', label: 'Basic' }]), child],
+      objectExtensions: [{
+        extend: 'order',
+        place: [{ group: { key: 'k', label: 'K' } }, { group: { key: 'k', label: 'Lines', relatedList: 'order_line' } }],
+      }],
+    };
+    expect(findPlacingGroup(stack, 'order', 0, 'order_line', 'order')).toBeUndefined();
+  });
+
+  it('keeps placement order for a run of groups placed after one anchor', () => {
+    const stack = {
+      ...MANIFEST,
+      objects: [parent([{ key: 'basic', label: 'Basic' }]), child],
+      objectExtensions: [{
+        extend: 'order',
+        place: [
+          { group: { key: 'a', label: 'A', relatedList: 'order_line' }, after: 'basic' },
+          { group: { key: 'b', label: 'B', relatedList: 'order_line' }, after: 'basic' },
+        ],
+      }],
+    };
+    expect(findPlacingGroup(stack, 'order', 0, 'order_line', 'order')).toMatchObject({ holder: 'place', index: 0, key: 'a' });
+  });
+
+  it('places entries in ascending priority, not entry order', () => {
+    // A stack that names no package draws every entry.
+    const stack = {
+      objects: [parent([{ key: 'basic', label: 'Basic' }]), child],
+      objectExtensions: [
+        { extend: 'order', priority: 300, place: [{ group: { key: 'a', label: 'A', relatedList: 'order_line' }, before: 'basic' }] },
+        { extend: 'order', priority: 100, place: [{ group: { key: 'b', label: 'B', relatedList: 'order_line' }, before: 'basic' }] },
+      ],
+    };
+    expect(findPlacingGroup(stack, 'order', 0, 'order_line', 'order')).toMatchObject({ ownerIndex: 1, key: 'b' });
+  });
+
+  it('lets after win where a placement writes both anchors', () => {
+    const stack = {
+      ...MANIFEST,
+      objects: [parent([{ key: 'head', label: 'Head', relatedList: 'order_line' }, { key: 'tail', label: 'Tail' }]), child],
+      objectExtensions: [{
+        extend: 'order',
+        place: [{ group: { key: 'placed_lines', label: 'Lines', relatedList: 'order_line' }, after: 'tail', before: 'head' }],
+      }],
+    };
+    expect(findPlacingGroup(stack, 'order', 0, 'order_line', 'order')).toMatchObject({ collection: 'objects', index: 0 });
+  });
 });
