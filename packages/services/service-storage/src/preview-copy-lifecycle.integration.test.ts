@@ -109,6 +109,7 @@ function tables(seed: { files?: Array<Record<string, unknown>>; attachments?: Ar
   };
   const matches = (row: Record<string, unknown>, where: Record<string, unknown>) =>
     Object.entries(where).every(([k, v]) => {
+      if (k.startsWith('$')) throw new Error(`fake driver: unsupported operator ${k}`);
       if (v && typeof v === 'object' && '$in' in (v as object)) return ((v as { $in: unknown[] }).$in).includes(row[k]);
       return row[k] === v;
     });

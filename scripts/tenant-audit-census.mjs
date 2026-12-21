@@ -1787,12 +1787,6 @@ export const UNTYPED_RECEIVERS = [
     engine: false,
     what: 'a `Set` of channel subscriptions read out of `this.channelIndex`',
   },
-  {
-    file: 'packages/services/service-storage/src/attachment-lifecycle.ts',
-    receiver: 'storage',
-    engine: false,
-    what: 'the blob-storage backend -- `delete(row.key)` removes BYTES by storage key, not a row by object name',
-  },
 ];
 
 /**
