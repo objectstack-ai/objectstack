@@ -5113,7 +5113,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.agentRun.failure.noProgress': '运行没有进展，已被停止，没有写入',
   'engine.agentRun.failure.outputTruncated': '模型的输出在运行完成前被截断，没有写入',
   'engine.agentRun.failure.guardrailRefused': 'AI 员工的护栏在回答前拦下了这次运行，没有写入',
-  'engine.agentRun.failure.creditExhausted': '运行完成前 AI 用量额度用完了，没有写入',
+  'engine.agentRun.failure.creditExhausted': '运行完成前 AI 积分用完了，没有写入',
   'engine.agentRun.failure.stopped': '运行在完成前被停止，没有写入',
   'engine.agentRun.failure.emptyReply': '模型的回答是空的，没有写入',
   'engine.agentRun.failure.notAnswered': '运行结束时没有得到 AI 员工的回答，没有写入',

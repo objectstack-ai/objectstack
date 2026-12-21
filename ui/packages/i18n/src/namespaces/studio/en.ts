@@ -5649,7 +5649,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentRun.failure.noProgress': 'the run stopped making progress, so it was stopped and nothing was written',
   'engine.agentRun.failure.outputTruncated': 'the model’s output was cut off before the run finished, so nothing was written',
   'engine.agentRun.failure.guardrailRefused': 'one of the agent’s guardrails stopped the run before it answered, so nothing was written',
-  'engine.agentRun.failure.creditExhausted': 'the AI allowance ran out before the run finished, so nothing was written',
+  'engine.agentRun.failure.creditExhausted': 'the AI credits ran out before the run finished, so nothing was written',
   'engine.agentRun.failure.stopped': 'the run was stopped before it finished, so nothing was written',
   'engine.agentRun.failure.emptyReply': 'the model answered with no text, so nothing was written',
   'engine.agentRun.failure.notAnswered': 'the run ended without the agent’s answer, so nothing was written',

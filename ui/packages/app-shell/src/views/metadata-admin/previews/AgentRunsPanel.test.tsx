@@ -509,7 +509,7 @@ describe('[#42135] a failed run says why in the display language, from its failu
         variant="full"
       />,
     );
-    const sentence = 'Why: the AI allowance ran out before the run finished, so nothing was written';
+    const sentence = 'Why: the AI credits ran out before the run finished, so nothing was written';
     expect(reasonLines()).toEqual([sentence]);
     const items = within(screen.getByTestId('agent-runs-stacked-list')).getAllByRole('listitem');
     expect(items[0].textContent).toContain(sentence);
