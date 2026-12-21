@@ -1,0 +1,153 @@
+// objectstack#42573 — the rows of an oversized .xlsx a preview converts.
+import { describe, expect, it } from 'vitest';
+import { cutXlsxForPreview } from './preview-xlsx-cut.js';
+import { rowsIn, sheetXml, unzip, workbook, zip } from './preview-xlsx-cut.testkit.js';
+
+const LIMITS = { maxSheetRows: 1000, maxWorkbookRows: 10_000, smallSheetBytes: 64 * 1024 };
+
+describe('cutXlsxForPreview (objectstack#42573)', () => {
+  it('answers a 500-row workbook byte for byte, inflating nothing', async () => {
+    const source = workbook([sheetXml(500)]);
+    const out = await cutXlsxForPreview(source, { maxSheetRows: 1000, maxWorkbookRows: 10_000 });
+    expect(out.cut).toBe(false);
+    expect(out.fallback).toBeUndefined();
+    expect(out.bytes).toBe(source);
+  });
+
+  it('cuts an oversized sheet to its first 1,000 rows and keeps the rest of the sheet and every other entry', async () => {
+    const source = workbook([sheetXml(5000)]);
+    const out = await cutXlsxForPreview(source, LIMITS);
+    expect(out).toMatchObject({ cut: true, sheetsCut: 1 });
+    const before = unzip(source);
+    const after = unzip(out.bytes);
+    expect([...after.keys()]).toEqual([...before.keys()]);
+    const sheet = after.get('xl/worksheets/sheet1.xml')!.data.toString('utf8');
+    expect(rowsIn(Buffer.from(sheet))).toBe(1000);
+    expect(sheet).toContain('<row r="1000">');
+    expect(sheet).not.toContain('<row r="1001">');
+    // What follows the rows is copied as it was: the merged range past the cut, the page setup.
+    expect(sheet).toMatch(/<\/sheetData><mergeCells count="1"><mergeCell ref="A4999:B5000"\/><\/mergeCells><pageMargins [^>]*\/><\/worksheet>$/);
+    // And what precedes them: the declaration, the dimension (left as it was), the start of the data.
+    expect(sheet.split('<row')[0]).toBe(sheetXml(5000).toString('utf8').split('<row')[0]);
+    // Every other entry is copied as stored, the shared strings included.
+    for (const name of before.keys()) {
+      if (name === 'xl/worksheets/sheet1.xml') continue;
+      expect(after.get(name)!.stored.equals(before.get(name)!.stored)).toBe(true);
+    }
+  });
+
+  it('counts row elements, not their optional r attribute', async () => {
+    const out = await cutXlsxForPreview(workbook([sheetXml(3000, { withR: false })]), LIMITS);
+    expect(out.cut).toBe(true);
+    expect(rowsIn(unzip(out.bytes).get('xl/worksheets/sheet1.xml')!.data)).toBe(1000);
+  });
+
+  it('spends a workbook budget: 30 sheets of 5,000 rows send 10,000 rows, and later sheets keep none', async () => {
+    const sheets = Array.from({ length: 30 }, () => sheetXml(5000, { cells: 1 }));
+    const out = await cutXlsxForPreview(workbook(sheets), LIMITS);
+    expect(out).toMatchObject({ cut: true, sheetsCut: 30 });
+    const after = unzip(out.bytes);
+    const counts = sheets.map((_, i) => rowsIn(after.get(`xl/worksheets/sheet${i + 1}.xml`)!.data));
+    expect(counts.reduce((a, b) => a + b, 0)).toBe(10_000);
+    expect(counts.slice(0, 10)).toEqual(Array(10).fill(1000));
+    expect(counts.slice(10)).toEqual(Array(20).fill(0));
+    // No sheet is removed, and a sheet with no rows left still closes its data.
+    expect(after.get('xl/worksheets/sheet30.xml')!.data.toString('utf8')).toContain('<sheetData></sheetData><mergeCells');
+  });
+
+  it('takes sheets in their number order (sheet2 before sheet10) for the budget', async () => {
+    const sheets = Array.from({ length: 10 }, () => sheetXml(1500, { cells: 1 }));
+    const out = await cutXlsxForPreview(workbook(sheets), { ...LIMITS, maxWorkbookRows: 2500 });
+    const after = unzip(out.bytes);
+    expect(rowsIn(after.get('xl/worksheets/sheet1.xml')!.data)).toBe(1000);
+    expect(rowsIn(after.get('xl/worksheets/sheet2.xml')!.data)).toBe(1000);
+    expect(rowsIn(after.get('xl/worksheets/sheet3.xml')!.data)).toBe(500);
+    expect(rowsIn(after.get('xl/worksheets/sheet10.xml')!.data)).toBe(0);
+  });
+
+  it('leaves a large sheet with no more rows than it may keep as stored', async () => {
+    const big = sheetXml(900, { cells: 20 });
+    const source = workbook([big]);
+    const out = await cutXlsxForPreview(source, LIMITS);
+    expect(out.cut).toBe(false);
+    expect(out.bytes).toBe(source);
+  });
+
+  it('reads stored entries and entries written with a data descriptor', async () => {
+    const source = zip([
+      { name: 'xl/workbook.xml', data: Buffer.from('<workbook/>'), descriptor: true },
+      { name: 'xl/worksheets/sheet1.xml', data: sheetXml(2000), method: 0 },
+      { name: 'xl/worksheets/sheet2.xml', data: sheetXml(2000), descriptor: true },
+    ]);
+    const out = await cutXlsxForPreview(source, LIMITS);
+    expect(out).toMatchObject({ cut: true, sheetsCut: 2 });
+    const after = unzip(out.bytes);
+    expect(rowsIn(after.get('xl/worksheets/sheet1.xml')!.data)).toBe(1000);
+    expect(rowsIn(after.get('xl/worksheets/sheet2.xml')!.data)).toBe(1000);
+    expect(after.get('xl/workbook.xml')!.data.toString()).toBe('<workbook/>');
+  });
+
+  it('carries a shared strings table of a million entries through unchanged', async () => {
+    const sst = Buffer.from(`<sst count="1000000">${'<si><t>x</t></si>'.repeat(1_000_000)}</sst>`);
+    const source = workbook([sheetXml(3000)], [{ name: 'xl/sharedStrings2.xml', data: sst }]);
+    const out = await cutXlsxForPreview(source, LIMITS);
+    expect(out.cut).toBe(true);
+    expect(unzip(out.bytes).get('xl/sharedStrings2.xml')!.stored.equals(unzip(source).get('xl/sharedStrings2.xml')!.stored)).toBe(true);
+  });
+
+  describe('anything it does not understand answers the original, never an exception', () => {
+    it('not a zip', async () => {
+      const source = Buffer.from('this is not a workbook at all, just some bytes');
+      const out = await cutXlsxForPreview(source, LIMITS);
+      expect(out).toMatchObject({ cut: false, fallback: 'not a zip: no end of central directory' });
+      expect(out.bytes).toBe(source);
+    });
+
+    it('a truncated zip', async () => {
+      const full = workbook([sheetXml(3000)]);
+      const source = Buffer.concat([full.subarray(0, 200), full.subarray(full.length - 22)]);
+      const out = await cutXlsxForPreview(source, LIMITS);
+      expect(out.cut).toBe(false);
+      expect(out.fallback).toBeTruthy();
+      expect(out.bytes).toBe(source);
+    });
+
+    it('a sheet that inflates past the cap (a zip bomb)', async () => {
+      const source = workbook([sheetXml(5000)]);
+      const out = await cutXlsxForPreview(source, { ...LIMITS, maxInflatedBytes: 100 * 1024 });
+      expect(out).toMatchObject({ cut: false, fallback: 'the inflate cap' });
+      expect(out.bytes).toBe(source);
+    });
+
+    it('an entry whose deflate stream is corrupt', async () => {
+      const source = workbook([sheetXml(3000)]);
+      const entries = unzip(source);
+      const sheet = entries.get('xl/worksheets/sheet1.xml')!;
+      const at = source.indexOf(sheet.stored);
+      const broken = Buffer.from(source);
+      broken.fill(0xff, at + 10, at + 400);
+      const out = await cutXlsxForPreview(broken, LIMITS);
+      expect(out.cut).toBe(false);
+      expect(out.fallback).toMatch(/fails to inflate|sheetData/);
+      expect(out.bytes).toBe(broken);
+    });
+
+    it('a sheet whose elements carry a namespace prefix', async () => {
+      const source = workbook([sheetXml(3000, { prefix: 'x' })]);
+      const out = await cutXlsxForPreview(source, LIMITS);
+      expect(out).toMatchObject({ cut: false, fallback: 'a sheet without an unprefixed <sheetData>' });
+    });
+
+    it('an encrypted entry', async () => {
+      const source = workbook([sheetXml(3000)]);
+      // Set flag bit 0 on the first central directory entry.
+      let eocd = source.length - 22;
+      while (source.readUInt32LE(eocd) !== 0x06054b50) eocd--;
+      const cd = source.readUInt32LE(eocd + 16);
+      const encrypted = Buffer.from(source);
+      encrypted.writeUInt16LE(1, cd + 8);
+      const out = await cutXlsxForPreview(encrypted, LIMITS);
+      expect(out).toMatchObject({ cut: false, fallback: 'an encrypted entry' });
+    });
+  });
+});

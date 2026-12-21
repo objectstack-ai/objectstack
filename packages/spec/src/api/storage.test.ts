@@ -13,6 +13,7 @@ import {
   CompleteChunkedUploadResponseSchema,
   UploadProgressSchema,
   FileDownloadUrlResponseSchema,
+  FilePreviewUrlResponseSchema,
   RawUploadResponseSchema,
   StorageApiContracts,
   UploadScopeSchema,
@@ -697,6 +698,27 @@ describe('FileDownloadUrlResponseSchema', () => {
 
   it('should reject a missing url', () => {
     expect(() => FileDownloadUrlResponseSchema.parse({ success: true, data: {} })).toThrow();
+  });
+});
+
+describe('FilePreviewUrlResponseSchema (objectstack#42573)', () => {
+  it('accepts the download shape: a PDF holding the whole file', () => {
+    const resp = FilePreviewUrlResponseSchema.parse({ success: true, data: { url: '/api/v1/storage/_local/raw/t.s' } });
+    expect(resp.data.truncation).toBeUndefined();
+  });
+
+  it('accepts the limits a cut .xlsx copy was converted from', () => {
+    const resp = FilePreviewUrlResponseSchema.parse({
+      success: true,
+      data: { url: 'https://cdn.example.com/p.pdf', truncation: { maxSheetRows: 1000, maxWorkbookRows: 10000 } },
+    });
+    expect(resp.data.truncation).toEqual({ maxSheetRows: 1000, maxWorkbookRows: 10000 });
+  });
+
+  it('rejects a truncation that is not two positive whole numbers', () => {
+    for (const truncation of [{ maxSheetRows: 0, maxWorkbookRows: 10 }, { maxSheetRows: 1.5, maxWorkbookRows: 10 }, { maxSheetRows: 10 }]) {
+      expect(() => FilePreviewUrlResponseSchema.parse({ success: true, data: { url: 'u', truncation } })).toThrow();
+    }
   });
 });
 

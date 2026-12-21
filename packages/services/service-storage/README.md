@@ -186,6 +186,19 @@ plugin option (`preview: { … }`, also accepted by `mountStorageRoutes` and
 | `maxSourceMb` | `OS_STORAGE_PREVIEW_MAX_SOURCE_MB` | 30 |
 | `timeoutSeconds` | `OS_STORAGE_PREVIEW_TIMEOUT_SECONDS` | 25 (keep the converter's `API_TIMEOUT` above it) |
 | `maxPages` | `OS_STORAGE_PREVIEW_MAX_PAGES` | 50 (the first pages only) |
+| `maxSheetRows` | `OS_STORAGE_PREVIEW_MAX_SHEET_ROWS` | 1000 (rows of each `.xlsx` sheet converted) |
+| `maxWorkbookRows` | `OS_STORAGE_PREVIEW_MAX_WORKBOOK_ROWS` | 10000 (rows of a whole `.xlsx` workbook converted) |
+
+An `.xlsx` is converted from a copy cut to the first `maxSheetRows` rows of
+each sheet and `maxWorkbookRows` in all, in sheet order (a sheet met once
+the workbook's rows are spent keeps none): the converter lays out a whole
+workbook before its first page, so a long sheet would otherwise always time
+out. The cut drops only the row elements past the limit; every other part of
+the workbook is copied as stored, a workbook whose sheets are small is sent
+unchanged, and anything the cut does not understand is sent as it is
+(`preview-xlsx-cut.ts`). When rows were left out, `GET …/preview/url`
+answers `{ url, truncation: { maxSheetRows, maxWorkbookRows } }` and the
+console says so above the preview. The download is always the original file.
 
 A failure that is the document's own is recorded in the read-only
 `sys_file.preview_state` column and answered from it until the converter's

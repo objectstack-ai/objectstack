@@ -25,6 +25,7 @@ import {
   type PreviewFetch,
 } from './preview-converter.js';
 import { FAKE_PDF, startFakeConverter, type FakeConverter } from './preview-converter.testkit.js';
+import { sheetXml, workbook } from './preview-xlsx-cut.testkit.js';
 
 const BASE = '/api/v1/storage';
 const URL_ROUTE = `${BASE}/files/:fileId/preview/url`;
@@ -632,7 +633,7 @@ describe('the preview converter configuration', () => {
     );
     expect(r).toEqual({
       state: 'configured',
-      resolved: { url: 'http://gotenberg:3000', credentials: null, maxSourceBytes: 30 * 1024 * 1024, timeoutMs: 25_000, maxPages: 50 },
+      resolved: { url: 'http://gotenberg:3000', credentials: null, maxSourceBytes: 30 * 1024 * 1024, timeoutMs: 25_000, maxPages: 50, maxSheetRows: 1000, maxWorkbookRows: 10_000 },
     });
   });
 
@@ -644,10 +645,12 @@ describe('the preview converter configuration', () => {
       OS_STORAGE_PREVIEW_MAX_SOURCE_MB: '10',
       OS_STORAGE_PREVIEW_TIMEOUT_SECONDS: '60',
       OS_STORAGE_PREVIEW_MAX_PAGES: '20',
+      OS_STORAGE_PREVIEW_MAX_SHEET_ROWS: '500',
+      OS_STORAGE_PREVIEW_MAX_WORKBOOK_ROWS: '2000',
     });
     expect(r).toEqual({
       state: 'configured',
-      resolved: { url: 'https://convert.example.com', credentials: { username: 'u', password: 'p' }, maxSourceBytes: 10 * 1024 * 1024, timeoutMs: 60_000, maxPages: 20 },
+      resolved: { url: 'https://convert.example.com', credentials: { username: 'u', password: 'p' }, maxSourceBytes: 10 * 1024 * 1024, timeoutMs: 60_000, maxPages: 20, maxSheetRows: 500, maxWorkbookRows: 2000 },
     });
   });
 
@@ -659,6 +662,8 @@ describe('the preview converter configuration', () => {
     ['an address with a query', { OS_STORAGE_PREVIEW_CONVERTER_URL: 'http://gotenberg:3000/?token=topsecret' }],
     ['a page cap that is not a whole number', { OS_STORAGE_PREVIEW_CONVERTER_URL: 'http://gotenberg:3000', OS_STORAGE_PREVIEW_MAX_PAGES: '2.5' }],
     ['a cap that is not a positive number', { OS_STORAGE_PREVIEW_CONVERTER_URL: 'http://gotenberg:3000', OS_STORAGE_PREVIEW_MAX_SOURCE_MB: '-1' }],
+    ['a sheet row limit that is not a whole number', { OS_STORAGE_PREVIEW_CONVERTER_URL: 'http://gotenberg:3000', OS_STORAGE_PREVIEW_MAX_SHEET_ROWS: '10.5' }],
+    ['a workbook row limit of zero', { OS_STORAGE_PREVIEW_CONVERTER_URL: 'http://gotenberg:3000', OS_STORAGE_PREVIEW_MAX_WORKBOOK_ROWS: '0' }],
   ];
   for (const [name, env] of MISCONFIGURED) {
     it(`${name} is misconfigured, and the reason carries no secret`, () => {
@@ -674,5 +679,89 @@ describe('the preview converter configuration', () => {
     expect(previewableTypeOf({ mime_type: 'application/vnd.ms-excel', name: 'x' })).toEqual({ ext: 'xls', spreadsheet: true });
     expect(previewableTypeOf({ mime_type: 'text/html', name: 'evil.docx' })).toBeNull();
     expect(previewableTypeOf({ mime_type: 'application/octet-stream', name: 'page.html' })).toBeNull();
+  });
+});
+
+describe('an .xlsx preview is converted from its first rows (objectstack#42573)', () => {
+  let fake: FakeConverter;
+  beforeEach(async () => { fake = await startFakeConverter(); });
+  afterEach(async () => { await fake.close(); });
+
+  async function seedWorkbook(adapter: LocalStorageAdapter, store: StorageMetadataStore, bytes: Buffer, over: Partial<FileRecord> = {}) {
+    seq += 1;
+    const id = `f-xlsx-${seq}`;
+    const rec: FileRecord = { id, key: `user/${id}.xlsx`, name: 'big.xlsx', mime_type: XLSX, size: bytes.length, status: 'committed', ...over };
+    await adapter.upload(rec.key, bytes);
+    return store.createFile(rec);
+  }
+
+  it('a long sheet reaches the converter cut, and both the answer and the record say so', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    // 30,000 rows: far past the 2 MiB of sheets the cut leaves alone.
+    const file = await seedWorkbook(adapter, store, workbook([sheetXml(30_000)]));
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+
+    const first = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+    expect(first.status).toBe(200);
+    expect(envelopeViolations(first.body)).toEqual([]);
+    expect(first.body.data).toEqual({ url: expect.any(String), truncation: { maxSheetRows: 1000, maxWorkbookRows: 10_000 } });
+    const sent = fake.conversions()[0].body;
+    expect(sent.length).toBeLessThan(Number(file.size) / 10);
+    expect(readPreviewState((await store.getFile(file.id))?.preview_state)).toMatchObject({
+      status: 'ready',
+      truncation: { maxSheetRows: 1000, maxWorkbookRows: 10_000 },
+    });
+
+    // The stored PDF answers the same, with nothing sent again; the 302 door just redirects.
+    const again = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+    expect(again.body.data.truncation).toEqual({ maxSheetRows: 1000, maxWorkbookRows: 10_000 });
+    expect((await drive(routes, REDIRECT_ROUTE, { params: { fileId: file.id } })).status).toBe(302);
+    expect(fake.conversions()).toHaveLength(1);
+  });
+
+  it("the host's row limits are the ones applied and reported", async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedWorkbook(adapter, store, workbook([sheetXml(30_000)]));
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url, maxSheetRows: 200, maxWorkbookRows: 300 } });
+    const answer = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+    expect(answer.body.data.truncation).toEqual({ maxSheetRows: 200, maxWorkbookRows: 300 });
+    expect(fake.conversions()[0].body).not.toContain('row 200 cell 0');
+  });
+
+  it('a small workbook reaches the converter byte for byte, and the answer carries no truncation', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const bytes = workbook([sheetXml(500)]);
+    const file = await seedWorkbook(adapter, store, bytes);
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    const answer = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+    expect(answer.body.data).toEqual({ url: expect.any(String) });
+    expect(fake.conversions()[0].body).toContain(bytes.toString('latin1'));
+    expect(readPreviewState((await store.getFile(file.id))?.preview_state)?.truncation).toBeUndefined();
+  });
+
+  it('a workbook the cut does not understand is sent as it is, as before', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const bytes = workbook([sheetXml(30_000, { prefix: 'x' })]);
+    const file = await seedWorkbook(adapter, store, bytes);
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    const answer = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+    expect(answer.status).toBe(200);
+    expect(answer.body.data.truncation).toBeUndefined();
+    expect(fake.conversions()[0].body).toContain(bytes.toString('latin1'));
+  });
+
+  it('a .docx or an .xls is never rewritten', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const bytes = workbook([sheetXml(30_000)]);
+    const xls = await seedWorkbook(adapter, store, bytes, { name: 'old.xls', mime_type: 'application/vnd.ms-excel' });
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    const answer = await drive(routes, URL_ROUTE, { params: { fileId: xls.id } });
+    expect(answer.body.data.truncation).toBeUndefined();
+    expect(fake.conversions()[0].body).toContain(bytes.toString('latin1'));
   });
 });
