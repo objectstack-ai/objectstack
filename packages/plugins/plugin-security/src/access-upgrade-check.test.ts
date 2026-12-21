@@ -322,7 +322,7 @@ describe('[ADR-0168 D2] the check lists the access adjustments the upgrade meets
     const [wider, , , added] = result.adjustments!;
     expect(wider).toMatchObject({ value: 'public_read', appValue: 'private', appValueBefore: 'public_read_write', requiresAcknowledgement: true });
     expect(wider.describe).toBe(
-      "Object 'u2_deal', sharingModel: the app's value is private; your setting public_read is still in force and is wider "
+      "Object 'u2_deal', sharingModel: the app's value is 'private'; your setting 'public_read' is still in force and is wider "
         + "than the app's. Review it in Setup: adopt the app's value, or keep yours.",
     );
     expect(added.describe).toContain('adds the permission set u2_quote_user');
