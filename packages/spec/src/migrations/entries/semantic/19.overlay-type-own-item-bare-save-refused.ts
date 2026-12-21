@@ -21,14 +21,17 @@ export const entry: SemanticMigration = {
     'The save naming no package of a dashboard, report or email_template (PUT /api/v1/meta/TYPE/NAME, and the '
     + 'in-process saveMetaItem with no packageId, publish and draft), for a name an installed package ships while the '
     + 'environment stores an active row of it bound to another package that ships none of the name, is no shipper\'s '
-    + 'customization pair, declares a namespace that differs from the namespace every shipper declares, and whose '
-    + 'body declares no overrides; also where the environment stores its own package-unbound overlay row of the name '
-    + 'beside that row',
+    + 'customization pair, declares a namespace that differs from the namespace every shipper declares, does not '
+    + 'depend on a shipper (all three types are ones a declared override applies to), and whose body declares no '
+    + 'overrides; also where the environment stores its own package-unbound overlay row of the name beside that row. '
+    + 'Only where the save reaches its address judgment: where the one shipper is read-only and its customization '
+    + 'pair can be ensured, the save naming no package answered 403 NOT_OVERRIDABLE before this change and still does '
+    + '(ADR-0146 D11), with or without the other package\'s row',
   replacement:
     'Name the package: PUT /api/v1/meta/TYPE/NAME?package=ID (in process, pass packageId). That save writes that '
     + 'package\'s item as before. A save naming no package of such a name, which answered success and rewrote the '
     + 'other package\'s own row (or wrote its draft under that package) in most registration orders, now answers 409 '
-    + 'RESOURCE_CONFLICT (reason ambiguous-in-environment) naming each holder and writes nothing. Where the '
+    + 'RESOURCE_CONFLICT naming each holder in its message and writes nothing. Where the '
     + 'environment also stores its own package-unbound overlay row of the name, the save naming no package rewrote '
     + 'the other package\'s own row and left the overlay; it now answers the same 409 and both rows stay. To edit '
     + 'that overlay, first delete the other package\'s item (DELETE ?package=ID of that package) if it is no longer '
@@ -40,7 +43,7 @@ export const entry: SemanticMigration = {
     + 'the delete naming no package refused it. Two packages hold the name, so the save picks neither. There is no '
     + 'mechanical rewrite: which package\'s item a caller meant is a judgement about that caller.',
   acceptanceCriteria:
-    'For every such row, in both registration orders, on a kernel bound to an environment and on one with none, and '
+    'For every such row the save reaches (outside the ADR-0146 D11 403 above), in both registration orders, on a kernel bound to an environment and on one with none, and '
     + 'whether the row was saved through the metadata door or laid by the store: PUT /api/v1/meta/TYPE/NAME naming '
     + 'no package, publish or draft, answers 409 RESOURCE_CONFLICT naming both packages and no row or draft is '
     + 'written; beside the environment\'s own overlay row of the name both rows stay; and every caller that saved the '

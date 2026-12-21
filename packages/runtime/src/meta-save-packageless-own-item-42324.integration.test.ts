@@ -14,10 +14,10 @@
  *
  * The save asked the registry alone, which counts hr's row only where it was
  * laid before crm's X registered, and otherwise took the row's package as its
- * address: the save answered success and rewrote hr's own row in 6 of the 8
+ * address: the save answered success and rewrote hr's own row in 5 of the 8
  * cells (both kernels × both registration orders × hr's row saved through the
  * door or laid by the store and hydrated), and the draft save wrote its draft
- * at hr in the same 6. Beside the environment's own package-unbound overlay
+ * at hr in the same 5. Beside the environment's own package-unbound overlay
  * of X, the save rewrote hr's row, not the overlay, in all 4 cells.
  *
  * ## TO (pinned here)
