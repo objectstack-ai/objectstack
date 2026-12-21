@@ -42,6 +42,9 @@ import {
   registerCalendarFeedRoutes,
   type CalendarFeedRoutesDeps,
 } from './calendar-feed-routes.js';
+// The SSO discovery egress guard the auth manager loads with a dynamic import,
+// paid here, during collection (check-test-source-alias, "The source reach").
+import '@objectstack/core/egress';
 
 const EVENT = 'cfi_event';
 const ORG = 'org_cfi';
