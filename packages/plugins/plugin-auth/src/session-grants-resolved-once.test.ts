@@ -222,8 +222,9 @@ const arrange = async (config: Record<string, unknown> = {}) => {
  * deployment — on a session's first request and then at most once a minute.
  * So the warm-up is one request per session: each writes exactly that
  * heartbeat, and every request after it inside the minute writes nothing,
- * which is the steady state of a live session. A write inside the request is
- * still declined across — pinned below with that same heartbeat.
+ * which is the steady state of a live session. [#42464, ADR-0127 D8] That
+ * heartbeat no longer sends step 2 to read afresh; a write to a grant-bearing
+ * object inside the request still does — both pinned below.
  */
 const arrangeWarm = async () => {
   const a = await arrange();
@@ -385,25 +386,61 @@ describe.concurrent('the real customSession hook and resolveAuthzContext resolve
   it.each([
     ['the default config (no session limit)', {}],
     ['an idle timeout', { sessionIdleTimeoutMinutes: 30 }],
-  ])('a write inside the request (the heartbeat, under %s): the memo declines, the envelope is unchanged', async (_label, config) => {
+  ])('the heartbeat written inside the request (under %s): step 2 is still served, the envelope is unchanged', async (_label, config) => {
     // [ADR-0069 D4] The hook stamps the session's `last_activity_at` AFTER it
     // resolved the grants — at most once a minute, and on a session's first
     // request since sign-in. [#25343] On every deployment, not only where an
-    // idle timeout is configured: that once-a-minute request is the one that
-    // pays the second resolution.
+    // idle timeout is configured. [#42464, ADR-0127 D8] The envelope reads
+    // nothing from `sys_session`, so core's request memo leaves that write out,
+    // as the cross-request grants cache does: the once-a-minute request no
+    // longer pays a second resolution. (Before the fix this count was 2.)
     const a = await arrange(config);
     // Register core's write observer with an anonymous request first (no
-    // session, nothing written), so the ONLY reason left for the member's
-    // first request to read twice is the write inside it.
+    // session, nothing written), so the member's first request is the one the
+    // count is about and the heartbeat is the only write inside it.
     const observersBefore = a.probe.middlewareCount();
     const anonymous = await resolveRequest(a, null);
     expect(anonymous.writes).toEqual([]);
     expect(a.probe.middlewareCount()).toBe(observersBefore + 1);
     const first = await resolveRequest(a, a.bearers.member);
-    // The write happened between the hook's resolution and step 2…
-    expect(first.writes).toContain('update sys_session');
-    // …so step 2 read afresh: two resolutions, the pre-memo count.
+    // The heartbeat happened between the hook's resolution and step 2…
+    expect(first.writes).toEqual(['update sys_session']);
+    // …and step 2 was served: one resolution.
+    expect(countOf(first.reads, 'sys_user_position')).toBe(1);
+    expect(countOf(first.reads, 'sys_user_permission_set')).toBe(1);
+    const warm = await resolveRequestWithoutMemo(a, a.bearers.member);
+    expect(first.value).toEqual(warm.value);
+  });
+
+  it('control: a grant written beside the heartbeat, inside the request, still sends step 2 to read afresh', async () => {
+    // The exclusion is `sys_session` alone. A user permission-set grant that
+    // lands between the hook's resolution and step 2 (here: at the heartbeat's
+    // own moment) is a grants write, so step 2 reads afresh and the envelope
+    // carries the new grant. A memo that ignored every write would serve the
+    // hook's resolution here: one read, and no `review_extra` in the envelope.
+    const a = await arrange();
+    await a.engine.insert('sys_permission_set', { id: 'ps_review_extra', name: 'review_extra' });
+    await resolveRequest(a, null);
+    const heartbeat = a.engine.update;
+    let armed = true;
+    a.engine.update = async (...args: any[]) => {
+      if (armed && args[0] === 'sys_session') {
+        armed = false;
+        await a.engine.insert('sys_user_permission_set', {
+          user_id: a.ids.memberId,
+          permission_set_id: 'ps_review_extra',
+          permission_set: 'review_extra',
+          organization_id: ORG,
+        });
+      }
+      return heartbeat(...args);
+    };
+    const first = await resolveRequest(a, a.bearers.member);
+    expect(armed).toBe(false);
+    expect(first.writes).toEqual(['insert sys_user_permission_set', 'update sys_session']);
     expect(countOf(first.reads, 'sys_user_position')).toBe(2);
+    expect(countOf(first.reads, 'sys_user_permission_set')).toBe(2);
+    expect(first.value.permissions).toContain('review_extra');
     const warm = await resolveRequestWithoutMemo(a, a.bearers.member);
     expect(first.value).toEqual(warm.value);
   });
