@@ -47,6 +47,7 @@ import { useLocalization, useDisplayLocale } from '@object-ui/i18n';
 import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
 import { ObjectGridTitle } from './objectGridTitle';
 import { resolveObjectGridTitle } from './objectGridTitleText';
+import { groupingLevelLabel } from './objectGridGroupingText';
 import { stateMachineNextValues } from './inline-edit-options';
 import { isStateMachineField, stateLabelOf, type StateChangeConfirm } from './objectGridStateConfirm';
 import { useCellRequiredPrompt } from './objectGridRequiredPrompt';
@@ -5175,11 +5176,16 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // class for a group header. Only fields of type select/status get colored
   // pills — matching the cell renderer's color scheme so the same value
   // looks the same in the grouped header and the cell.
-  const resolveGroupHeader = (field: string, label: string) => {
+  // The caption is the grouping level's own `label` where it declares one
+  // (`GroupingFieldSchema.label`), else the field's label as before.
+  const groupingLevels = usableGroupingFields(schema.grouping?.fields);
+  const resolveGroupHeader = (field: string, label: string, depth: number) => {
     const fieldDef = objectSchema?.fields?.[field] as any;
-    const fieldLabel = schema.objectName
-      ? resolveFieldLabel(schema.objectName, field, fieldDef?.label || field)
-      : (fieldDef?.label || field);
+    const level = groupingLevels[depth];
+    const fieldLabel = groupingLevelLabel(level?.field === field ? level : undefined, displayLocale)
+      ?? (schema.objectName
+        ? resolveFieldLabel(schema.objectName, field, fieldDef?.label || field)
+        : (fieldDef?.label || field));
     let labelColorClass: string | undefined;
     let labelColorStyle: React.CSSProperties | undefined;
     const ftype = fieldDef?.type;
@@ -5287,7 +5293,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   const groupBandsOf = (list: typeof groups): NonNullable<ObjectGridDataTableSchema['rowGroups']> => {
     const bands: NonNullable<ObjectGridDataTableSchema['rowGroups']> = [];
     const visit = (group: typeof groups[number]) => {
-      const { fieldLabel, labelColorClass, labelColorStyle } = resolveGroupHeader(group.field, group.label);
+      const { fieldLabel, labelColorClass, labelColorStyle } = resolveGroupHeader(group.field, group.label, group.depth);
       const heading = groupHeadingOf(group);
       const openLeaf = !group.collapsed && group.subgroups.length === 0;
       bands.push({
