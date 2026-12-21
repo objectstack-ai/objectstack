@@ -529,6 +529,26 @@ describe.each(STRATEGIES)('a query over a field a disabled package withholds —
     }
   });
 
+  it('THE DURATION PREVIEW PIN: a duration measure over drafted seed rows is refused with the measure envelope and no rows with P off, and answers with P on', async () => {
+    const preview = { previewDrafts: true };
+    const reads: DurationRead[] = [
+      ['draft preview, duration.from', (c) => service.queryDataset(INLINE_DURATIONS, { measures: ['active_hours'], dimensions: ['expense'] }, c, preview), 'crm_started'],
+      ['draft preview, duration.to', (c) => service.queryDataset(INLINE_DURATIONS, { measures: ['until_end_hours'], dimensions: ['expense'] }, c, preview), 'crm_ended'],
+    ];
+    const admitted = await durationAnswersWithPOff(reads, 'admit', CONTEXT);
+    const refused = await durationAnswersWithPOff(reads, 'refuse', CONTEXT);
+    for (const [read, , field] of reads) {
+      expectDurationRefusal(admitted[read], read, field);
+      expectPackageSentence(admitted[read].message, read);
+      expectDurationRefusal(refused[read], read, field);
+      expectTypoSentence(refused[read].message, read);
+    }
+    // CONTROL: the rows are the drafted seed's (`s1`), on either strategy.
+    enable();
+    const served = await outcome(() => service.queryDataset(INLINE_DURATIONS, { measures: ['active_hours', 'until_end_hours'], dimensions: ['expense'] }, CONTEXT, preview));
+    expect(served.rows, JSON.stringify(served)).toEqual([{ expense: 's1', active_hours: 2, until_end_hours: 3 }]);
+  });
+
   it('THE DURATION LIST PIN: with P off, a duration refusal offers the dataset\'s other working duration measures, and none whose column is withheld', async () => {
     const reads: DurationRead[] = [
       ...durationReads,
