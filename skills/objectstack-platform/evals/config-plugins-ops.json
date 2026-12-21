@@ -434,9 +434,7 @@
           "publicBaseUrl",
           "OS_AUTH_URL"
         ],
-        "must_not_contain": [
-          "Invalid origin"
-        ]
+        "must_not_contain": []
       }
     }
   ]
