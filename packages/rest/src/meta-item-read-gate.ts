@@ -4825,12 +4825,15 @@ const OBJECT_EXTENSION_META_TYPE = 'object_extension';
 /**
  * [ADR-0106 D1 · #42472] What {@link projectMetaObjectExtensionForCaller}
  * answers for one `object_extension` item: `serve` the item as this caller is
- * served it (the same reference when nothing is withheld), or `fault` when the
- * caller's field visibility on the extended object cannot be evaluated, which
- * the door answers as its field-visibility fault.
+ * served it (the same reference when nothing is withheld), `withhold` when the
+ * object read would not serve this caller the object the item extends (the
+ * door answers it as a name with nothing behind it, and a list leaves it
+ * out), or `fault` when the caller's visibility on the extended object cannot
+ * be evaluated, which the door answers as its field-visibility fault.
  */
 export type MetaObjectExtensionProjection =
     | { kind: 'serve'; document: any; fingerprint: string }
+    | { kind: 'withhold' }
     | { kind: 'fault'; object: string };
 
 /**
@@ -4844,6 +4847,12 @@ export type MetaObjectExtensionProjection =
  * or an expression is recognised. Asked by every door that serves the item:
  * the `/meta` item, list and layered chains on both transports, and the
  * runtime `/published` read.
+ *
+ * [ADR-0106, ruling record 6787890900] The extension follows the object it
+ * extends: a caller the object read answers as for a name that names no
+ * object (the posture is `hidden`, the object read's own decision) is
+ * answered `withhold`, before any name is judged. A posture that cannot be
+ * evaluated is the `fault`, never a served item.
  */
 export async function projectMetaObjectExtensionForCaller(
     sources: MetaActionProjectionSources,
@@ -4860,10 +4869,12 @@ export async function projectMetaObjectExtensionForCaller(
         if (error instanceof ObjectSchemaMaskEvaluationError) return { kind: 'fault', object: extend };
         throw error;
     }
+    if (posture.kind === 'hidden') return { kind: 'withhold' };
     if (objectSchemaFieldPosture(posture).kind === 'passthrough') return { kind: 'serve', document: extension, fingerprint: '' };
     const definition = await sources.readObject(extend);
     const declared = projectableObject(definition) ? Object.keys(definition.fields as Record<string, unknown>) : undefined;
     const masked = applyObjectExtensionMask(extension, await relateObjectExtensionMaskPosture(posture, extension), declared);
+    if (masked.hidden) return { kind: 'withhold' };
     return { kind: 'serve', document: masked.document, fingerprint: masked.fingerprint };
 }
 
@@ -4884,9 +4895,10 @@ export async function projectMetaObjectExtensionItem(
 
 /**
  * [ADR-0106 D1 · #42472] Every item of a listed `object_extension` page as
- * this caller is served it. One extended object whose field visibility cannot
- * be evaluated fails the whole list (`ok: false`, naming it), as the `object`
- * list does.
+ * this caller is served it; an item extending an object this caller is not
+ * served is left out, as the `object` list leaves that object out. One
+ * extended object whose visibility cannot be evaluated fails the whole list
+ * (`ok: false`, naming it), as the `object` list does.
  */
 async function projectMetaObjectExtensionList(
     sources: MetaActionProjectionSources,
@@ -4896,6 +4908,7 @@ async function projectMetaObjectExtensionList(
     for (const item of items) {
         const projected = await projectMetaObjectExtensionForCaller(sources, item);
         if (projected.kind === 'fault') return { ok: false, object: projected.object };
+        if (projected.kind === 'withhold') continue;
         served.push(projected.document);
     }
     return { ok: true, items: served };
@@ -5542,7 +5555,9 @@ export function createMetaListAnswer(
                     metaActionProjectionSources(sources, await sources.resolveObjectMasker()), list,
                 );
                 if (!projected.ok) return projected;
-                if (projected.items.some((item, i) => item !== list[i])) visible = withItems(visible, projected.items);
+                if (projected.items.length !== list.length || projected.items.some((item, i) => item !== list[i])) {
+                    visible = withItems(visible, projected.items);
+                }
             }
         }
 
@@ -5735,9 +5750,11 @@ export function createMetaItemAnswer(
         // 4b. [ADR-0106 D1 · #42472] `object_extension` — served without the
         //     names this caller cannot read, judged on the object each belongs
         //     to. The validator below is over the served body, so it varies
-        //     with what was withheld.
+        //     with what was withheld. An extension of an object this caller is
+        //     not served is answered `absent`, as step 1 answers that object.
         if (canonicalMetaUrlType(metaType) === OBJECT_EXTENSION_META_TYPE) {
             const projected = await projectMetaObjectExtensionItem(sources, visible);
+            if (projected.kind === 'withhold') return { kind: 'refuse', refusal: { reason: 'absent' } };
             if (projected.kind === 'fault') return { kind: 'mask-fault', object: projected.object };
             visible = projected.document;
         }
@@ -6121,12 +6138,15 @@ export function createMetaLayeredAnswer(
         }
 
         // 3b. [ADR-0106 D1 · #42472] `object_extension` — every present layer
-        //     without the names this caller cannot read.
+        //     without the names this caller cannot read; any layer extending an
+        //     object this caller is not served answers the whole read `absent`,
+        //     ⛔ never a layered view with a layer missing.
         if (canonicalMetaUrlType(metaType) === OBJECT_EXTENSION_META_TYPE) {
             const extensionSources = metaActionProjectionSources(sources, await sources.resolveObjectMasker());
             for (const layer of present) {
                 const document = served.get(layer);
                 const projected = await projectMetaObjectExtensionForCaller(extensionSources, document);
+                if (projected.kind === 'withhold') return { kind: 'refuse', refusal: { reason: 'absent' } };
                 if (projected.kind === 'fault') return { kind: 'mask-fault', object: projected.object };
                 if (projected.document !== document) served.set(layer, projected.document);
             }
