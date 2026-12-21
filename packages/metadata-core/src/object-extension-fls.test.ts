@@ -6,7 +6,7 @@ import {
     objectExtensionChildReads,
     relateObjectExtensionMaskPosture,
 } from './object-extension-fls.js';
-import type { ObjectSchemaMaskPosture } from './object-schema-fls.js';
+import { objectSchemaFieldPosture, type ObjectSchemaFieldPosture, type ObjectSchemaMaskPosture } from './object-schema-fls.js';
 
 /** [ADR-0106 D1 · #42472] A caller who cannot read a field does not receive its name from an extension read. */
 
@@ -145,11 +145,12 @@ describe('applyObjectExtensionMask', () => {
 
 describe('[ADR-0106, ruling record 6787890900] an extension follows its extended object', () => {
     it('a hidden posture serves nothing, whatever the field half', () => {
-        for (const fields of [
-            project([...ACCOUNT_FIELDS, 'tier', 'hidden_rating']),
-            { kind: 'undetermined' } as const,
-            { kind: 'passthrough', reason: 'not-applicable' } as const,
-        ]) {
+        const fieldHalves: ObjectSchemaFieldPosture[] = [
+            objectSchemaFieldPosture(project([...ACCOUNT_FIELDS, 'tier', 'hidden_rating'])),
+            { kind: 'undetermined' },
+            { kind: 'passthrough', reason: 'not-applicable' },
+        ];
+        for (const fields of fieldHalves) {
             const result = applyObjectExtensionMask(extension(), { kind: 'hidden', fields }, ACCOUNT_FIELDS);
             expect(result.hidden, fields.kind).toBe(true);
             expect(result.document, fields.kind).toEqual({});
