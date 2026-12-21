@@ -6,7 +6,7 @@
 
 fix(security): a permission set served closed keeps what it denies
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 When an organization's adjustment of an app's permission set cannot be read, the set grants nothing until the adjustment is repaired or deleted (ADR-0168 D4.7). The closed set keeps its denials: a field it closes and a tab the app's set hides stay closed.
