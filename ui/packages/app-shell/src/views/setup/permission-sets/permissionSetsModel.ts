@@ -242,7 +242,7 @@ type DroppedDepths = { readScope?: string; writeScope?: string };
 
 function stashOrRestoreDepth(row: ObjectGrant, key: 'readScope' | 'writeScope', all: boolean): void {
   const dropped = (row as Record<symbol, DroppedDepths | undefined>)[DROPPED_DEPTHS];
-  let next: DroppedDepths | undefined = dropped;
+  let next: DroppedDepths | undefined;
   if (all) {
     if (row[key] === undefined) return;
     next = { ...dropped, [key]: row[key] };
