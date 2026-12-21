@@ -556,14 +556,17 @@ describe('#40712 — the delivery lookup draws a recent-deliveries list on the w
         const field: any = SysHttpDeliveryWebhookLink.fields.webhook_id;
         expect(field).toMatchObject({ type: 'lookup', reference: SysWebhook.name, deleteBehavior: 'set_null', readonly: true });
         expect(field.relatedList).not.toBe(false);
-        expect(field.relatedListColumns).toEqual(['event', 'status', 'response_code', 'attempts', 'updated_at']);
-        for (const column of field.relatedListColumns) expect(Object.keys((HttpDelivery as any).fields)).toContain(column);
+        // [#41415] The FK's `relatedListColumns` retired in 19.1: the columns
+        // are the parent entry's, beside its title.
+        expect(field).not.toHaveProperty('relatedListColumns');
         expect(SysHttpDeliveryWebhookLink.indexes).toContainEqual({ fields: ['webhook_id'] });
-        // The title is the parent's: the webhook names the list, ahead of the others.
+        // The title and columns are the parent's: the webhook names the list, ahead of the others.
+        const columns = ['event', 'status', 'response_code', 'attempts', 'updated_at'];
         expect((SysWebhook as any).relatedLists).toEqual([
-            { list: 'sys_http_delivery.webhook_id', label: 'Recent deliveries' },
+            { list: 'sys_http_delivery.webhook_id', label: 'Recent deliveries', columns },
             '*',
         ]);
+        for (const column of columns) expect(Object.keys((HttpDelivery as any).fields)).toContain(column);
     });
 
     it('the registered schema carries webhook_id only once the extension is registered', async () => {

@@ -224,9 +224,8 @@ keys nothing changes.
   `sys_attachment` (attachments: shown only when listed, and only with files enabled),
   `sys_approval_request` (approvals: when unlisted, after the listed tabs) and `sys_activity`
   (the activity stream: when unlisted, last). An entry `{ list, label, columns }` gives one list
-  its own title and child-field columns (the title is the parent's: the child field's
-  `relatedListTitle` retired in 19.1), the columns winning over the child field's
-  `relatedListColumns`; a built-in is written only as its bare name.
+  its own title and child-field columns (both are the parent's: the child field keys that
+  carried them retired in 19.1); a built-in is written only as its bare name.
 - **`'*'` is "the remaining lists".** The bare entry `'*'`, written once, draws every list the
   undeclared page would show that no other entry names at its place, in registration order and
   as the undeclared page draws it (a table a field group places keeps its tab). A built-in tab

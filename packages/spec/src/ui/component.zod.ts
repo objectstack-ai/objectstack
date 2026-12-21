@@ -1767,15 +1767,15 @@ export const RecordRelatedListProps = strictObject({
    * the list view's own sentence naming the mix and the repair
    * (`list-columns-mix.ts`).
    *
-   * ⛔ The sibling `field.relatedListColumns` (`field.zod.ts`) is NOT widened
-   * with it — that key is child field-name STRINGS only (#9227), and the
-   * `field-column-lists-canonicalized` conversion that folds its object entries
-   * back to strings stays as ruled.
+   * ⛔ The parent's declared list columns (`relatedLists[].columns`, a field
+   * group's `tableColumns`, `object.zod.ts`) are NOT widened with it — they are
+   * child field-name STRINGS only, as the retired FK `relatedListColumns` was
+   * (#9227, retired in 19.1, #41415).
    */
   columns: z.union([
     z.array(z.string()),       // field names
     z.array(ListColumnSchema), // the saved view's own per-column decoration
-  ], { error: listViewColumnsUnionError }).optional().describe('Fields to display in the related list — either plain field-name strings, or the same per-column entries a saved list view declares (`ListColumn`: `field`, plus `label`, `width`, `align`, `hidden`, `sortable`, `summary`, …). A view-supplied list may arrive in the `ListColumn` spelling: objectui composes a saved view\'s `columns` onto this block verbatim, and this key declares the SAME union as `listViews[].columns`. One spelling per list — the two arms are exclusive, so an array mixing strings and column objects is refused. Optional: when omitted, columns derive from the related object\'s highlightFields / default list columns (a related list is just another surface that lists that object). Override chain: child highlightFields → field-level relatedListColumns (field-name strings only) → this inline list.'),
+  ], { error: listViewColumnsUnionError }).optional().describe('Fields to display in the related list — either plain field-name strings, or the same per-column entries a saved list view declares (`ListColumn`: `field`, plus `label`, `width`, `align`, `hidden`, `sortable`, `summary`, …). A view-supplied list may arrive in the `ListColumn` spelling: objectui composes a saved view\'s `columns` onto this block verbatim, and this key declares the SAME union as `listViews[].columns`. One spelling per list — the two arms are exclusive, so an array mixing strings and column objects is refused. Optional: when omitted, columns derive from the related object\'s highlightFields / default list columns (a related list is just another surface that lists that object). Override chain: child highlightFields → the parent\'s relatedLists entry columns (field-name strings only) → this inline list.'),
   sort: z.union([
     z.string(),
     z.array(strictObject({

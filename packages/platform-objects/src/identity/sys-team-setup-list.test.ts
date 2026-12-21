@@ -91,12 +91,15 @@ describe('sys_team record page — Team Members is the first tab', () => {
     ),
   ];
 
+  /** An entry's list name: a bare string, or the object form's `list` (#41415: the Members entry names its columns). */
+  const names = () => (team.relatedLists ?? []).map((e) => (typeof e === 'string' ? e : (e as { list?: string }).list));
+
   it('lists the members first', () => {
-    expect(team.relatedLists?.[0]).toBe('sys_team_member');
+    expect(names()[0]).toBe('sys_team_member');
   });
 
   it('names every list a relationship into sys_team derives, so none is hidden', () => {
     expect(derivedChildren).toContain('sys_team_member');
-    expect([...(team.relatedLists ?? [])].sort()).toEqual([...derivedChildren].sort());
+    expect([...names()].sort()).toEqual([...derivedChildren].sort());
   });
 });

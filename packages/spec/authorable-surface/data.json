@@ -366,7 +366,7 @@
     "data/Field:referenceNameVisible",
     "data/Field:referenceVia",
     "data/Field:relatedList",
-    "data/Field:relatedListColumns",
+    "data/Field:relatedListColumns [RETIRED]",
     "data/Field:relatedListFilter",
     "data/Field:relatedListTitle [RETIRED]",
     "data/Field:renamedFrom",

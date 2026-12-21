@@ -67,11 +67,16 @@ export const SysWebhook = ObjectSchema.create({
 
   // [#40712] The webhook's own deliveries, newest first (the child's default
   // list sort), through `sys_http_delivery.webhook_id`, the lookup the outbox
-  // writes on each delivery of a stored webhook. Its columns are the FK's
-  // `relatedListColumns`; the title is the parent's to say. `'*'` keeps every
-  // other list (the record's built-in tabs) after it, in default order.
+  // writes on each delivery of a stored webhook. Its title and columns are the
+  // parent's to say (the FK's `relatedListColumns` retired in 19.1, #41415).
+  // `'*'` keeps every other list (the record's built-in tabs) after it, in
+  // default order.
   relatedLists: [
-    { list: 'sys_http_delivery.webhook_id', label: 'Recent deliveries' },
+    {
+      list: 'sys_http_delivery.webhook_id',
+      label: 'Recent deliveries',
+      columns: ['event', 'status', 'response_code', 'attempts', 'updated_at'],
+    },
     '*',
   ],
 
@@ -530,7 +535,6 @@ export const SysHttpDeliveryWebhookLink = {
       required: false,
       readonly: true,
       deleteBehavior: 'set_null',
-      relatedListColumns: ['event', 'status', 'response_code', 'attempts', 'updated_at'],
       description:
         'The webhook that sent this delivery. Empty for a flow call and for a webhook declared in code, '
         + 'which has no record of its own.',

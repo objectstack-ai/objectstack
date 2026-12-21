@@ -1039,10 +1039,6 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "相依欄位",
         helpText: "此欄位的可選項所依賴的同一記錄上的欄位：在它們都有值之前，表單會暫緩此欄位，任一變化時重新計算。lookup 用它們篩選候選記錄——寫欄位名時篩選被參照物件上同名的欄位，{field, param} 則指定另一個欄位。選項類欄位在此列出父欄位名；逐項規則寫在各選項的 visibleWhen 中。"
       },
-      relatedListColumns: {
-        label: "相關清單欄",
-        helpText: "父記錄詳細資料頁面上此關係的相關清單的欄，寫作本物件（即子物件）的欄位名，例如 name、status。未設定：從子物件推導。只寫名稱——標籤、儲存格類型和格式都來自子物件的欄位定義。"
-      },
       expression: {
         label: "運算式",
         helpText: "計算此欄位值所用的 CEL 運算式。公式欄位：讀取時計算，不儲存欄。其他欄位：由引擎根據每次寫入所儲存的列計算並儲存，因此用戶端提交的值不會生效。"

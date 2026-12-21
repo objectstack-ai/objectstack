@@ -318,8 +318,21 @@ export function storedKeysAwaitingBatchPass(body: unknown): string[] {
  * loses nothing the pass would place: a key on a field that is not a
  * relationship (the pass deletes it too: it never acted), and a field whose
  * `reference` is the row itself (the one-row read holds the parent then and
- * converts it as the batch does). Any row that is not an object row answers
- * nothing: its notice paths are not `objects[0].…`.
+ * converts it as the batch does), and the only two `relatedListColumns`
+ * shapes the pass deletes whatever the parent row says
+ * ({@link deletedWithParentBeside}: columns equal to the child's
+ * `highlightFields` led by its name field, or a relationship that derives no
+ * list). Every other key is kept, whether the pass then places it or only
+ * deletes it, since the body alone does not say which rows the pass reads or
+ * what they declare. Kept although the pass places nothing: any key whose
+ * parent is not a stored row of the state (a code-defined object); and a
+ * `relatedListColumns` whose parent row makes the pass delete it (a
+ * `relatedLists` that is not a list, or names other entries but no `'*'` and
+ * none that draws the list, with no field group placing it; an entry that
+ * declares its own `columns`; a placing group that declares its own
+ * `tableColumns`), or a draft child whose parent has only an active row. The
+ * save then waits for a pass that deletes the key. Any row that is not an
+ * object row answers nothing: its notice paths are not `objects[0].…`.
  */
 export function batchPassKeyOfNotice(body: unknown, notice: ConversionNotice): string | undefined {
   if (!storedBatchConversionIds().includes(notice.conversionId)) return undefined;
@@ -332,7 +345,32 @@ export function batchPassKeyOfNotice(body: unknown, notice: ConversionNotice): s
   const def = (fields as Record<string, unknown>)[match[1]] as { type?: unknown; reference?: unknown } | undefined;
   if (!def || !RELATIONSHIP_TYPES.has(def.type) || typeof def.reference !== 'string') return undefined;
   if (def.reference === own.name) return undefined;
+  if (match[2] === RELATED_LIST_COLUMNS && deletedWithParentBeside(body, def.reference, notice)) return undefined;
   return `fields.${match[1]}.${match[2]}`;
+}
+
+/** The batch entry that moves a child FK's `relatedListColumns` onto the parent (#41415). */
+const RELATED_LIST_COLUMNS_CONVERSION = 'field-related-list-columns-to-parent';
+const RELATED_LIST_COLUMNS = 'relatedListColumns';
+
+/**
+ * Does the stored pass delete this `relatedListColumns` notice's key even with
+ * the parent row beside the child? Read off the batch entry itself: the row
+ * converts as a batch with a stand-in parent row of the `reference` name, and
+ * the entry deletes the key on the child's own path there exactly when it
+ * places it nowhere (columns the list derives anyway, a relationship that
+ * derives no list); a move is reported on the parent's path instead (#41415,
+ * L2 ③ on PR #42445).
+ */
+function deletedWithParentBeside(body: object, parent: string, notice: ConversionNotice): boolean {
+  if (notice.conversionId !== RELATED_LIST_COLUMNS_CONVERSION) return false;
+  let deleted = false;
+  applyConversionsToStoredItems('object', [body, { name: parent, fields: {} }], {
+    onNotice: (n, indexes) => {
+      if (n.conversionId === RELATED_LIST_COLUMNS_CONVERSION && n.path === notice.path && !indexes.includes(1)) deleted = true;
+    },
+  });
+  return deleted;
 }
 
 /**

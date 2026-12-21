@@ -53,8 +53,8 @@ export const RELATED_LIST_COLUMN_UNKNOWN_EXPLANATION: RuleExplanation = {
   paragraphs: [
     'A `relatedLists` entry may be written `{ list, label, columns }` to give that related list its own ' +
       'title and columns on the parent object. The columns are field names of the CHILD object, the one ' +
-      'whose rows the list shows, exactly as the child FK\'s `relatedListColumns` names them; they win over ' +
-      'that key wherever the list is drawn.',
+      'whose rows the list shows; they serve wherever the list is drawn (its tab, and the table a field ' +
+      'group places unless the group declares its own `tableColumns`).',
     'A column that is no field of the child draws an empty column, silently, so it is an error on ' +
       '`os validate`, `os build` and at the runtime publish gate. Judged against every child the entry ' +
       'names whose fields this rule can see (the authored fields and the registry-injected columns); a ' +

@@ -4,8 +4,8 @@
  * [#15254 — object-level field-name list reference integrity] Every field name
  * an OBJECT names in one of its own field-name LISTS — `highlightFields`,
  * `publicSharing.redactFields`, `indexes[].fields` — and every field name one
- * of its FIELDS names in a field-level list (`relatedListColumns`,
- * `lookupColumns`, `lookupFilters[].field`, `dependsOn`, #20432) must name a
+ * of its FIELDS names in a field-level list (`lookupColumns`,
+ * `lookupFilters[].field`, `dependsOn`, #20432) must name a
  * field the object that list addresses actually has; so must the title pointer
  * (`nameField` / `displayNameField`) and each `activityMilestones[].field`
  * (#33101).
@@ -98,8 +98,6 @@
  * no other authoring door read them for existence: a misspelling surfaced only
  * when a user opened the view or the picker, or never.
  *
- *  - **`relatedListColumns[]`** — the columns of the related list the parent's
- *    detail page derives from this relationship.
  *  - **`lookupColumns[]`** (both arms: a name, or `{ field }`) — the columns
  *    of this field's record picker.
  *  - **`lookupFilters[].field`** — the picker's base filter.
@@ -195,9 +193,6 @@
  * the objectui pin (`.objectui-sha` `dd3f7e1b`):
  *
  * ```
- * relatedListColumns[i]      OWNER      deriveRelatedLists.ts — the related list
- *                                       lists the CHILD's rows, and the child is
- *                                       the object that owns the FK field
  * lookupColumns[i] / .field  REFERENCE  LookupField.tsx — picker columns over
  *                                       the referenced object's records
  * lookupFilters[i].field     REFERENCE  LookupField.tsx `lookupFiltersToRecord`
@@ -229,9 +224,10 @@
  * `lookupColumns`, `dependsOn` and `indexes[].fields` are read VERBATIM by
  * their readers — a picker column key, a record key, a physical column — so
  * a dotted name there addresses nothing and is judged as one name, never
- * walked as a relationship path. `relatedListColumns`,
- * `lookupFilters[].field` and `lookupFilters[].value.$record` keep the
- * family's path resolution — the last bounded to one hop.
+ * walked as a relationship path. `lookupFilters[].field` and
+ * `lookupFilters[].value.$record` keep the family's path resolution — the
+ * last bounded to one hop. (A related list's columns are the parent's since
+ * 19.1, #41415, judged by `validate-related-list-refs`.)
  *
  * On `dependsOn`, a bare name that misses on the owner is reported once,
  * there; the same name is not reported a second time against the referenced
@@ -600,16 +596,6 @@ function readRecordReference(entry: unknown): SlotRead | undefined {
 }
 
 const FIELD_NAME_SLOTS: readonly FieldNameSlot[] = [
-  {
-    key: 'relatedListColumns',
-    address: 'owner',
-    verbatim: false,
-    read: readString,
-    prescription:
-      'Fix the column name — a related-list column is a field of the object that declares this '
-      + 'relationship (the child whose rows the list shows) — or drop the entry and let the '
-      + 'columns derive.',
-  },
   {
     key: 'lookupColumns',
     address: 'reference',

@@ -26,7 +26,9 @@ import {
     LOOKUP_AUTOFILL_PAIR_POSITIONS,
     OBJECT_REFERENCE_POSITIONS,
     ACTION_NOTICE_POSITIONS,
+    UNATTRIBUTED_READ,
     mentionsDenied,
+    objectOverrideReads,
 } from './object-schema-fls-references.js';
 import {
     FLS_CONTRACT_OBJECT,
@@ -353,12 +355,118 @@ describe('[ADR-0106 D1] references to a denied field — object level', () => {
     });
 
     it('[#35899] serves a relatedLists object entry whose columns share the denied field\'s name', () => {
-        // The columns are fields of the CHILD, governed by the child's own
-        // projection; filtering them against THIS object's denied set would
-        // drop an unrelated child column.
+        // The columns are fields of the CHILD, judged on the child (#41415);
+        // filtering them against THIS object's denied set would drop an
+        // unrelated child column.
         const entries = [{ list: 'task', label: 'Open tasks', columns: ['subject', 'secret_score'] }, 'sys_activity'];
-        const served = mask({ name: 'thing', fields: fieldsWith({}), relatedLists: entries });
+        const served = applyObjectSchemaMask({ name: 'thing', fields: fieldsWith({}), relatedLists: entries }, {
+            kind: 'project', readable: new Set(['id', 'title']), related: new Map([['task', new Set(['subject', 'secret_score'])]]),
+        }).document as Record<string, any>;
         expect(served.relatedLists).toEqual(entries);
+    });
+
+    describe('[#41415] a relatedLists entry\'s columns are judged on the CHILD its list names', () => {
+        /** The caller reads `id`, `title` here and `childReadable` on `task`. */
+        const maskWithChild = (document: Record<string, unknown>, childReadable: string[] | undefined) =>
+            applyObjectSchemaMask(document, {
+                kind: 'project',
+                readable: new Set(['id', 'title', 'secret_score']),
+                related: new Map([['task', childReadable === undefined ? undefined : new Set(childReadable)]]),
+            });
+        const entries = [
+            { list: 'task.thing_id', label: 'Open tasks', columns: ['subject', 'hidden_cost', 'due'] },
+            'sys_activity',
+            { list: 'task', label: 'All tasks' },
+        ];
+
+        it('filters out a column the caller cannot read on the child, keeping the readable ones in order', () => {
+            const result = maskWithChild({ name: 'thing', fields: fieldsWith({}), relatedLists: entries }, ['subject', 'due']);
+            // Nothing of THIS object is denied, yet the body varies with the child read.
+            expect(result.denied).toEqual([]);
+            expect(result.fingerprint).not.toBe('');
+            expect((result.document as any).relatedLists).toEqual([
+                { list: 'task.thing_id', label: 'Open tasks', columns: ['subject', 'due'] },
+                'sys_activity',
+                { list: 'task', label: 'All tasks' },
+            ]);
+        });
+
+        it('filters a list placement an object extension folded onto the parent the same way', () => {
+            // The registry fold writes a list placement's `label` / `columns`
+            // onto the parent's entry; the served document carries them there.
+            const placed = [{ list: 'task', columns: ['hidden_cost', 'subject'] }, '*'];
+            const result = maskWithChild({ name: 'thing', fields: fieldsWith({}), relatedLists: placed }, ['subject']);
+            expect((result.document as any).relatedLists).toEqual([{ list: 'task', columns: ['subject'] }, '*']);
+        });
+
+        it('serves the columns whole to a caller who reads every named child field', () => {
+            const result = maskWithChild({ name: 'thing', fields: fieldsWith({}), relatedLists: entries }, ['subject', 'hidden_cost', 'due']);
+            expect((result.document as any).relatedLists).toBe(entries);
+        });
+
+        it('deletes columns the child read empties, so the tab falls back to the child\'s derived columns', () => {
+            const result = maskWithChild({ name: 'thing', fields: fieldsWith({}), relatedLists: entries }, ['other']);
+            expect((result.document as any).relatedLists[0]).toEqual({ list: 'task.thing_id', label: 'Open tasks' });
+        });
+
+        it('fails closed when the child\'s readable set is undetermined or was never related', () => {
+            const expected = [{ list: 'task.thing_id', label: 'Open tasks' }, 'sys_activity', { list: 'task', label: 'All tasks' }];
+            const undetermined = maskWithChild({ name: 'thing', fields: fieldsWith({}), relatedLists: entries }, undefined);
+            expect((undetermined.document as any).relatedLists).toEqual(expected);
+            const unrelated = applyObjectSchemaMask({ name: 'thing', fields: fieldsWith({}), relatedLists: entries }, project(['id', 'title', 'secret_score']));
+            expect((unrelated.document as any).relatedLists).toEqual(expected);
+        });
+
+        it('leaves entries without columns untouched', () => {
+            const bare = ['task', { list: 'task.thing_id', label: 'Open tasks' }, 'sys_activity'];
+            const result = maskWithChild({ name: 'thing', fields: fieldsWith({}), relatedLists: bare }, undefined);
+            expect(result.fingerprint).toBe('');
+            expect((result.document as any).relatedLists).toBe(bare);
+        });
+
+        it('relates the caller on the child each entry names, asking once', async () => {
+            const asked: string[] = [];
+            const posture: ObjectSchemaMaskPosture = {
+                kind: 'project', readable: new Set(['id', 'title']),
+                relate: async (object) => { asked.push(object); return new Set(['subject']); },
+            };
+            const document = { name: 'thing', fields: fieldsWith({}), relatedLists: [...entries, { list: 'task', columns: ['due'] }] };
+            const related = await relateObjectSchemaMaskPosture(posture, document);
+            expect(asked).toEqual(['task']);
+            expect([...(related as any).related.get('task')]).toEqual(['subject']);
+        });
+
+        it('removes an entry\'s columns the scrub cannot attribute even when nothing else starts the walk (L2 N7)', async () => {
+            // No `list`, `columns` that is no list, a column that is no string: the
+            // scrub removes them whatever the caller reads, so the reads list names
+            // the unattributed read, which is never asked about and always unreadable.
+            const odd = [{ columns: ['subject'] }, { list: 'task', columns: 'subject' }, { list: 'thing.parent_id', columns: [7, 'title'] }];
+            const document = { name: 'thing', fields: fieldsWith({}), relatedLists: odd };
+            expect(objectOverrideReads(document)).toEqual([UNATTRIBUTED_READ, UNATTRIBUTED_READ, UNATTRIBUTED_READ]);
+            const asked: string[] = [];
+            const posture = await relateObjectSchemaMaskPosture({
+                kind: 'project', readable: new Set(['id', 'title', 'secret_score']),
+                relate: async (object) => { asked.push(object); return new Set(['subject']); },
+            }, document);
+            expect(asked).toEqual([]);
+            const result = applyObjectSchemaMask(document, posture);
+            expect(result.denied).toEqual([]);
+            expect(result.fingerprint).not.toBe('');
+            expect((result.document as any).relatedLists).toEqual([{}, { list: 'task' }, { list: 'thing.parent_id', columns: ['title'] }]);
+        });
+
+        it('reads a dotted column on the child by its root field', () => {
+            const document = { name: 'thing', fields: fieldsWith({}), relatedLists: [{ list: 'task', columns: ['owner.name', 'due'] }] };
+            expect(objectOverrideReads(document)).toEqual([{ object: 'task', field: 'owner' }, { object: 'task', field: 'due' }]);
+            const result = maskWithChild(document, ['owner']);
+            expect((result.document as any).relatedLists).toEqual([{ list: 'task', columns: ['owner.name'] }]);
+        });
+
+        it('judges a list of this object\'s own children against THIS object\'s denied set', () => {
+            const self = [{ list: 'thing.parent_id', columns: ['title', 'secret_score'] }];
+            const served = mask({ name: 'thing', fields: fieldsWith({}), relatedLists: self });
+            expect(served.relatedLists).toEqual([{ list: 'thing.parent_id', columns: ['title'] }]);
+        });
     });
 
     describe('[#41414] a placing group\'s table keys are judged on the CHILD it places', () => {
@@ -1055,10 +1163,11 @@ describe('the published contract fixture meets the stage-field rule', () => {
     // the parse refuses them, and a base-shape refusal stops the object's
     // refinements, the stage-field rule among them. They are stripped before
     // the parse: this block judges the stage field, not those keys.
+    // [#41415] Its `relatedListColumns`, retired in 19.1.0 too, the same way.
     const withoutRetiredGridKeys = (doc: unknown) => {
         const copy = JSON.parse(JSON.stringify(doc));
         for (const def of Object.values(copy.fields ?? {}) as Array<Record<string, unknown>>) {
-            for (const key of ['inlineEdit', 'inlineColumns', 'inlineAmountField']) delete def[key];
+            for (const key of ['inlineEdit', 'inlineColumns', 'inlineAmountField', 'relatedListColumns']) delete def[key];
         }
         return copy;
     };
