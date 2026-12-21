@@ -104,7 +104,7 @@ import { UnmanagedCopyAction, UnmanagedCopyBadge } from './UnmanagedCopyInstalle
 import { useDependencyMissingText } from './dependencyMissing.js';
 import { useProtocolCheckSkippedText } from './protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from './ProtocolCheckSkippedNote.js';
-import { extensionsBeyondPackage, installPreviewOf, sampleRecordsForLocale, type InstallPreview } from './installPreview.js';
+import { extensionsBeyondPackage, installPreviewOf, sampleRecordsForLocale, suggestedGrantLabel, type InstallPreview } from './installPreview.js';
 import { languageName, seedLanguageDiffers, useInstallConfirmReadings } from './installConfirmReadings.js';
 import {
   forgetSampleData,
@@ -2359,8 +2359,9 @@ function MarketplacePackagePageBody() {
               {localPreviewRead.preview.suggestedGrants.some((set) => !confirmReadings.acceptedGrants.has(set)) && (
                 <ul className="space-y-1" data-testid="install-preview-suggestions">
                   {localPreviewRead.preview.suggestedGrants.filter((set) => !confirmReadings.acceptedGrants.has(set)).map((set) => (
-                    // objectstack#39802 — the set's label, its name only without one.
-                    <li key={set}>{t('marketplace.install.preview.suggestsEveryone', { set: localPreviewRead.preview?.suggestedGrantLabels[set] ?? set })}</li>
+                    // objectstack#39802, #40900 — the set's label in the reader's
+                    // language, its name only without one.
+                    <li key={set}>{t('marketplace.install.preview.suggestsEveryone', { set: localPreviewRead.preview ? suggestedGrantLabel(localPreviewRead.preview, set, language) : set })}</li>
                   ))}
                 </ul>
               )}
