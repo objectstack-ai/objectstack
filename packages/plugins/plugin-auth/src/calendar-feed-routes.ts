@@ -142,7 +142,12 @@ export interface CalendarFeedRoutesDeps {
   getMetadata(): CalendarFeedMetadata | undefined;
   /** `undefined` when no settings service is registered: subscriptions are on. */
   getSettings(): CalendarFeedSettings | undefined;
-  /** The deployment's public origin, when one resolves. */
+  /**
+   * The deployment's public origin, read when a link is built: what the
+   * kernel's `public-origin` resolver answers (`publicOriginService`,
+   * `@objectstack/core`; ADR-0043, URL clause as amended), `undefined` when it
+   * answers none. ⛔ Never derived from the request.
+   */
   getPublicOrigin(): string | undefined;
   /** The auth service sessions are read through. */
   getAuth(): RequestAuthService | undefined;
@@ -204,26 +209,24 @@ function resolveSessionCaller(req: IHttpRequest, deps: CalendarFeedRoutesDeps): 
   }) as Promise<ExecutionContext | undefined>;
 }
 
-function firstHeader(req: IHttpRequest, name: string): string | undefined {
-  const v = req.headers?.[name] ?? req.headers?.[name.toLowerCase()];
-  const s = Array.isArray(v) ? v[0] : v;
-  return typeof s === 'string' && s.trim() ? s.split(',')[0].trim() : undefined;
-}
-
-/** The origin the link is built on: the deployment's public origin, else the request's own. */
-function originOf(req: IHttpRequest, deps: CalendarFeedRoutesDeps): string | undefined {
-  const configured = deps.getPublicOrigin();
-  if (configured) return configured.replace(/\/+$/, '');
-  const host = firstHeader(req, 'x-forwarded-host') ?? firstHeader(req, 'host');
-  if (!host) return undefined;
-  const proto = firstHeader(req, 'x-forwarded-proto') ?? 'http';
-  return `${proto === 'https' ? 'https' : 'http'}://${host}`;
+/**
+ * The origin the link is built on: the deployment's public origin, the one
+ * every link that leaves the Console is built under, else none.
+ *
+ * ⛔ Never the request's `Host` / `X-Forwarded-Host`: whoever sends the request
+ * names those, so a link built on them points wherever the sender chose, and
+ * the resolver's contract is "else none, never a guessed address". With no
+ * origin the answer carries the path alone, and the Console completes it with
+ * its own server's origin.
+ */
+function originOf(deps: CalendarFeedRoutesDeps): string | undefined {
+  return deps.getPublicOrigin()?.replace(/\/+$/, '') || undefined;
 }
 
 /** The link a token reads at: absolute when an origin is known. */
-function feedUrl(req: IHttpRequest, deps: CalendarFeedRoutesDeps, raw: string): { url: string; path: string } {
+function feedUrl(deps: CalendarFeedRoutesDeps, raw: string): { url: string; path: string } {
   const path = CALENDAR_FEED_READ_ROUTE.replace(':token', raw);
-  const origin = originOf(req, deps);
+  const origin = originOf(deps);
   return { path, url: origin ? `${origin}${path}` : path };
 }
 
@@ -370,7 +373,7 @@ async function handleCreate(req: IHttpRequest, res: IHttpResponse, deps: Calenda
       token_hash: token.hash,
     }, { context: { ...SYSTEM_CONTEXT, ...writerOf(context), tenantId: organizationId } });
     const id = (inserted as { id?: unknown } | undefined)?.id;
-    sendOk(res, { id, label: view.label, token_prefix: token.prefix, ...feedUrl(req, deps, token.raw) }, 201);
+    sendOk(res, { id, label: view.label, token_prefix: token.prefix, ...feedUrl(deps, token.raw) }, 201);
   } catch (err) {
     answerThrown(res, err, 'The calendar link could not be made because of an error on the server.', where);
   }
@@ -410,7 +413,7 @@ async function handleReset(req: IHttpRequest, res: IHttpResponse, deps: Calendar
     await engine.update(CALENDAR_FEED_OBJECT, { id, token_hash: token.hash, token_prefix: token.prefix, last_used_at: null }, {
       context: { ...SYSTEM_CONTEXT, ...writerOf(context), ...(organizationId ? { tenantId: organizationId } : {}) },
     });
-    sendOk(res, { id, label: row.label, token_prefix: token.prefix, ...feedUrl(req, deps, token.raw) });
+    sendOk(res, { id, label: row.label, token_prefix: token.prefix, ...feedUrl(deps, token.raw) });
   } catch (err) {
     answerThrown(res, err, 'The calendar link could not be reset because of an error on the server.', where);
   }
