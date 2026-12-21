@@ -183,6 +183,30 @@ describe('MetadataClient', () => {
     expect(plain.reason).toBeUndefined();
   });
 
+  it("carries a refusal's userMessage from both door shapes beside the diagnostic message, and none when it marked none", async () => {
+    const refusing = (body: unknown) => new MetadataClient({
+      baseUrl: 'http://localhost:3000',
+      fetch: mockFetch(async () =>
+        new Response(JSON.stringify(body), { status: 400, headers: { 'content-type': 'application/json' } })),
+    });
+    const message = "Permission set 'field_ops' cannot be saved with objects.case.viewAllRecords.";
+    const userMessage = '此权限集无法保存「工单的查看全部」。';
+    // The dispatcher's nested envelope.
+    await expect(refusing({ success: false, error: { message, code: 'VALIDATION_FAILED', userMessage } })
+      .save('permission', 'field_ops', {})).rejects.toMatchObject({ status: 400, code: 'VALIDATION_FAILED', message, userMessage });
+    // The REST door's flat body.
+    await expect(refusing({ error: message, code: 'VALIDATION_FAILED', userMessage })
+      .save('permission', 'field_ops', {})).rejects.toMatchObject({ status: 400, message, userMessage });
+    // CONTROL: no sentence marked, or an empty one.
+    for (const body of [
+      { success: false, error: { message, code: 'VALIDATION_FAILED' } },
+      { success: false, error: { message, code: 'VALIDATION_FAILED', userMessage: '  ' } },
+    ]) {
+      const plain = (await refusing(body).save('permission', 'field_ops', {}).catch((e: unknown) => e)) as { userMessage?: string };
+      expect(plain.userMessage).toBeUndefined();
+    }
+  });
+
   it('listDrafts requests /meta/_drafts with packageId + type and parses {drafts}', async () => {
     const seen: string[] = [];
     const c = new MetadataClient({

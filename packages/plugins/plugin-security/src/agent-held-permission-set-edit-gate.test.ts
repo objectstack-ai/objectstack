@@ -22,6 +22,7 @@ import {
   agentHeldPermissionSetEditGate,
   registerPermissionSetSaveGates,
 } from './agent-held-permission-set-edit-gate.js';
+import { denialLabels } from './security-plugin-authz-middleware.js';
 
 type Row = Record<string, unknown>;
 
@@ -289,6 +290,68 @@ describe('agent-held permission-set edit gate', () => {
     await expect(agentHeldPermissionSetEditGate(engine, { warn })({ name: SET, body: breaching })).resolves.toBeUndefined();
     expect(warn).toHaveBeenCalledOnce();
     expect(warn.mock.calls[0]![1]).toMatchObject({ name: SET, error: expect.stringContaining('position catalog') });
+  });
+});
+
+/**
+ * The object's label in the request's locale: the gate is handed the plugin's
+ * `denialLabels` (the metadata route's rule) over an i18n service that ships a
+ * `zh-CN` row for `account` and an `en` pack with none, as `os serve` hands a
+ * deployment's translations over.
+ */
+describe('the userMessage names each object by its label in the request\'s locale', () => {
+  const bundles: Record<string, Record<string, unknown>> = {
+    'zh-CN': { objects: { account: { label: '客户' } } },
+    en: {},
+  };
+  const i18n = {
+    t: (key: string) => key,
+    getLocales: () => Object.keys(bundles),
+    getTranslations: (locale: string) => bundles[locale] ?? {},
+    getDefaultLocale: () => 'en',
+    getFallbackLocale: () => 'en',
+    getSourceLocale: () => 'en',
+  };
+  const ctx = { getService: (name: string) => (name === 'i18n' ? i18n : undefined) } as never;
+  const labelsIn = <T extends { name: string }>(doc: T, locale: string): T => denialLabels(ctx, doc as never, locale) as T;
+  const held = () => makeEngine({ users: [BOT], grants: [{ user_id: 'usr_bot', permission_set: SET }] });
+
+  it('zh-CN: the zh sentence names the object by its zh-CN label, not its base label', async () => {
+    const gate = agentHeldPermissionSetEditGate(held(), undefined, labelsIn);
+    const env = resolveThrownHttpError(await refusalOf(() => gate({ name: SET, body: breaching, userTextLocales: ['zh-CN'] })));
+    expect(env).toMatchObject({ status: 400, code: 'VALIDATION_FAILED' });
+    expect(env.userMessage).toContain('客户的查看全部');
+    expect(env.userMessage).not.toContain('Account');
+    // The diagnostic is unchanged: it names the item by its path.
+    expect(env.message).toContain('objects.account.viewAllRecords');
+  });
+
+  it('CONTROL — en reads the base label, as before', async () => {
+    const gate = agentHeldPermissionSetEditGate(held(), undefined, labelsIn);
+    const env = resolveThrownHttpError(await refusalOf(() => gate({ name: SET, body: breaching, userTextLocales: ['en-US'] })));
+    expect(env.userMessage).toContain('View All on Account');
+  });
+
+  it('CONTROL — a locale the deployment has no row for, or a translator that throws, falls back to the base label', async () => {
+    const noRow = agentHeldPermissionSetEditGate(held(), undefined, (doc) => doc);
+    const a = resolveThrownHttpError(await refusalOf(() => noRow({ name: SET, body: breaching, userTextLocales: ['zh-CN'] })));
+    expect(a.userMessage).toContain('Account的查看全部');
+    const throwing = agentHeldPermissionSetEditGate(held(), undefined, () => {
+      throw new Error('i18n down');
+    });
+    const b = resolveThrownHttpError(await refusalOf(() => throwing({ name: SET, body: breaching, userTextLocales: ['zh-CN'] })));
+    expect(b).toMatchObject({ status: 400, code: 'VALIDATION_FAILED' });
+    expect(b.userMessage).toContain('Account的查看全部');
+  });
+
+  it('registerPermissionSetSaveGates hands the translator to the gate it registers', async () => {
+    const gates = new Map<string, (ctx: any) => Promise<void>>();
+    const engine = held();
+    (engine.registry as any).listItems = () => [];
+    registerPermissionSetSaveGates({ registerAuthoringGate: (type: string, gate: any) => gates.set(type, gate) }, engine, undefined, labelsIn);
+    const env = resolveThrownHttpError(await refusalOf(() =>
+      gates.get('permission')!({ type: 'permission', name: SET, body: breaching, userTextLocales: ['zh-CN'] })));
+    expect(env.userMessage).toContain('客户的查看全部');
   });
 });
 

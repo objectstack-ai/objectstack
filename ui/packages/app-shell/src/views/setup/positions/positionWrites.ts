@@ -229,8 +229,16 @@ export function isWriteConflict(error: unknown): boolean {
 /** The adjustment door's reason for a row that moved after the change was read. */
 const CHANGED_MEANWHILE = 'changed_meanwhile';
 
-/** The server's sentence out of a refusal, or `''` when it gave none. */
+/**
+ * The server's sentence out of a refusal, or `''` when it gave none: the
+ * sentence the producer marked for the person (`userMessage`, ADR-0112,
+ * already in the request's language) when it sent one, else the diagnostic
+ * `message`. Every Setup and Studio access editor words a refused write
+ * through this one reader.
+ */
 export function refusalSentence(error: unknown): string {
+  const marked = (error as { userMessage?: unknown } | null | undefined)?.userMessage;
+  if (typeof marked === 'string' && marked.trim() !== '') return marked;
   if (error instanceof Error && error.message) return error.message;
   if (typeof error === 'string') return error;
   return '';
@@ -315,12 +323,14 @@ export async function submitPositionAdjustment(
     const code = typeof error?.code === 'string' ? error.code : undefined;
     const details = error && isRecord(error.details) ? error.details : {};
     const reason = typeof details.reason === 'string' ? details.reason : undefined;
+    const userMessage = typeof error?.userMessage === 'string' && error.userMessage.trim() !== '' ? error.userMessage : undefined;
     return {
       kind: 'refused',
       error: Object.assign(new Error(actionErrorDetail(json, '')), {
         status: res.status,
         ...(code ? { code } : {}),
         ...(reason ? { reason } : {}),
+        ...(userMessage ? { userMessage } : {}),
         body: json,
       }),
     };
