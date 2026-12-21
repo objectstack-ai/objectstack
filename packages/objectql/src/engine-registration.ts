@@ -143,6 +143,7 @@ export function objectExtensionContribution(ext: any): {
     name: string; fields: unknown; fieldPatches: unknown; label: unknown; pluralLabel: unknown;
     description: unknown; validations: unknown; indexes: unknown; place: unknown;
     fieldGroups: unknown; relatedLists: unknown; actionLayout: unknown; sharingModel: unknown;
+    basedOn?: unknown;
   };
   priority: number;
 } {
@@ -178,6 +179,12 @@ export function objectExtensionContribution(ext: any): {
       // (`applyCustomSharingModel`): only the object's pair's value is
       // served, never as a scalar of the priority merge.
       sharingModel: ext.sharingModel,
+      // [ADR-0168 D3, #42587] The app's version the extension was written
+      // on (`ObjectExtensionSchema.basedOn`), kept on the contribution so
+      // `getObjectExtensionsOf` returns it to the access upgrade notice, its
+      // one consumer. The registry fold copies its keys by name, so it never
+      // reaches the served object.
+      basedOn: ext.basedOn,
     },
     priority: ext.priority ?? 200,
   };

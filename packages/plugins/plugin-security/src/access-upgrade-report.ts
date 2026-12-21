@@ -120,6 +120,14 @@
  * notification's event in Setup, which the body names. The log lines stay
  * for the operator; the notice never sends an administrator to them.
  *
+ * A report whose only findings are access adjustments, on apps whose every
+ * adjustment row was written on the version installed now (each row's
+ * `basedOn`), is not about an upgrade: its title and opening say the
+ * customer's adjustments differ from the app (`securityAccessAdjustmentNotice*`).
+ * Every other report keeps the upgrade's title and opening. The choice is the
+ * notice's wording alone: the findings, their classes and what they ask are
+ * the same either way.
+ *
  * ## When it runs
  *
  * At `kernel:bootstrapped`, beside the catalog reference report: every
@@ -296,6 +304,9 @@ function grantsEditBit(entry: Record<string, unknown>): boolean {
   return entry.allowEdit === true && objectPermissionGrants(entry as EffectiveObjectPermission, 'allowEdit');
 }
 
+/** Item 6: authored labels of the adjusted items, by finding type, then API name. */
+export type AccessAdjustmentLabels = Partial<Record<AccessAdjustmentFinding['type'], Record<string, string>>>;
+
 export interface AccessUpgradeReport {
   orphans: LedgerOrphan[];
   reEnablements: SuspectedReEnablement[];
@@ -306,6 +317,21 @@ export interface AccessUpgradeReport {
   adjustments: AccessAdjustmentFinding[];
   /** Item 6: the apps loaded from code with an adjusted position, for which only the plan lists S32. */
   planOnlyVendorAddedSets?: string[];
+  /**
+   * Item 6: `true` when every adjustment row records the app version it was
+   * written on (`basedOn`) and that version is the one installed now — no
+   * upgrade since any adjustment. Absent when a row records none, records
+   * another, or no row was read. It changes no finding; the notice reads it.
+   */
+  adjustedOnInstalledVersions?: boolean;
+  /**
+   * Item 6: the authored label of each adjusted permission set, position and
+   * object, by finding type then API name — the notice names them by label
+   * (the set and position as their translation key with this as its
+   * fallback, the object as its label param). It changes no finding and is
+   * not in the digest; absent where nothing was read.
+   */
+  adjustmentLabels?: AccessAdjustmentLabels;
   /** Package-shipped sets above the agent ceiling that AI service accounts hold (item 7). */
   agentCeilingClamps: AgentCeilingClamp[];
   /** What this composition does not provide; the parts that need it were not judged. */
@@ -671,6 +697,16 @@ function readBootAdjustments(
     const manifestOf = (base: string) => registry.getPackage?.(base)?.manifest;
     const rows = readAccessAdjustmentRows(registry).filter((row) => manifestOf(row.base) !== undefined);
     const findings = classifyAccessAdjustments(rows, { current: (base) => appAccessSideOf(manifestOf(base)) });
+    // Whether an upgrade came after an adjustment is read from what each row
+    // recorded at its write (`basedOn`), never inferred from the findings'
+    // classes. Every row kind keeps it on its registered contribution, the
+    // object extension's included (`objectExtensionContribution`).
+    const installedVersion = (base: string): unknown => (manifestOf(base) as { version?: unknown } | undefined)?.version;
+    if (rows.length > 0 && rows.every((row) => typeof row.body?.basedOn === 'string' && row.body.basedOn === installedVersion(row.base))) {
+      report.adjustedOnInstalledVersions = true;
+    }
+    const labels = adjustmentLabelsOf(findings, (base) => manifestOf(base), engine);
+    if (labels !== undefined) report.adjustmentLabels = labels;
     const adjusted = rows.filter((row) => row.type === 'position_extension');
     const planOnly: string[] = [];
     for (const base of [...new Set(adjusted.map((row) => row.base))].sort()) {
@@ -689,6 +725,42 @@ function readBootAdjustments(
   } catch (e) {
     throw new ReportStop('adjustments-unreadable', 'the access adjustments in the registry', e);
   }
+}
+
+/** An object's served label; a read that throws names it by API name, never stops the report. */
+function objectLabelOf(engine: AccessUpgradeReportEngine, name: string): unknown {
+  try {
+    return (engine.getObject(name) as { label?: unknown } | null | undefined)?.label;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Item 6: the authored label of each adjusted item, read where the app
+ * declares it — a permission set or position from the installed app's
+ * manifest (`permissions[]` / `positions[]`), an object from the engine's
+ * served definition. A name with no label read is left out: the notice then
+ * names it by its API name, as before.
+ */
+function adjustmentLabelsOf(
+  findings: readonly AccessAdjustmentFinding[],
+  manifestOf: (base: string) => unknown,
+  engine: AccessUpgradeReportEngine,
+): AccessAdjustmentLabels | undefined {
+  const out: AccessAdjustmentLabels = {};
+  const labelIn = (list: unknown, name: string): unknown =>
+    Array.isArray(list) ? (list.find((item) => (item as { name?: unknown } | null)?.name === name) as { label?: unknown } | undefined)?.label : undefined;
+  for (const f of findings) {
+    if (out[f.type]?.[f.name] !== undefined) continue;
+    const manifest = manifestOf(f.package) as { permissions?: unknown; positions?: unknown } | undefined;
+    const label = f.type === 'permission_extension' ? labelIn(manifest?.permissions, f.name)
+      : f.type === 'position_extension' ? labelIn(manifest?.positions, f.name)
+        : objectLabelOf(engine, f.name);
+    if (typeof label !== 'string' || label === '') continue;
+    (out[f.type] ??= {})[f.name] = label;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 /** Does the report carry anything an administrator must hear? */
@@ -974,12 +1046,35 @@ const ADJUSTMENT_KIND: Readonly<Record<AccessAdjustmentFinding['type'], UpgradeR
 
 const valueText = (value: unknown): string => (value === undefined ? '' : typeof value === 'string' ? value : JSON.stringify(value));
 
+/** A catalog key's id segment: the messaging service refuses a key of any other shape at emit. */
+const KEY_SEGMENT = /^[A-Za-z0-9_-]+$/;
+/** The translation face that labels each adjusted item type (`TranslationBundle`); an object's label is its own param. */
+const LABEL_FACE: Readonly<Partial<Record<AccessAdjustmentFinding['type'], string>>> = {
+  permission_extension: 'permissions',
+  position_extension: 'positions',
+};
+
+/**
+ * `{{name}}` of an adjustment line. With `labels` (the boot notice): the
+ * object by its label param, the set or position by its translation key
+ * (`permissions.NAME.label` / `positions.NAME.label`), each falling back to
+ * the authored label, else the API name. Without (the plan's sentence, a
+ * developer surface): the API name.
+ */
+function adjustmentNameParam(f: AccessAdjustmentFinding, labels: AccessAdjustmentLabels | undefined): AccessNoticeParam {
+  if (labels === undefined) return f.name;
+  const fallback = labels[f.type]?.[f.name] ?? f.name;
+  if (f.type === 'object_extension') return { object: f.name, fallback };
+  const face = LABEL_FACE[f.type];
+  return face !== undefined && KEY_SEGMENT.test(f.name) ? { key: `${face}.${f.name}.label`, fallback } : fallback;
+}
+
 /** One adjustment finding as one listed item (item 6): its sentence, and whether it asks for action. */
-function adjustmentNoticeItem(f: AccessAdjustmentFinding): AccessNoticeItem {
+function adjustmentNoticeItem(f: AccessAdjustmentFinding, labels?: AccessAdjustmentLabels): AccessNoticeItem {
   const kindId = ADJUSTMENT_KIND[f.type];
   const params: Record<string, AccessNoticeParam> = {
     kind: { key: messageKey(kindId), fallback: EN[kindId] },
-    name: f.name,
+    name: adjustmentNameParam(f, labels),
     cell: f.cell ?? '',
     value: valueText(f.value),
     appValue: valueText(f.appValue),
@@ -1011,7 +1106,7 @@ export function accessAdjustmentSentence(f: AccessAdjustmentFinding): string {
 /** Each finding as one listed item, in the order the log reports them; the fail-open adjustments first. */
 function accessNoticeItems(report: AccessUpgradeReport): AccessNoticeItem[] {
   const items: AccessNoticeItem[] = [];
-  const adjustments = report.adjustments.map(adjustmentNoticeItem);
+  const adjustments = report.adjustments.map((f) => adjustmentNoticeItem(f, report.adjustmentLabels ?? {}));
   items.push(...adjustments.filter((item) => item.needsAction));
   const add = (id: UpgradeReportTopicMessageId, params: Record<string, AccessNoticeParam>, needsAction = true): void => {
     items.push({ id, params, needsAction });
@@ -1073,19 +1168,26 @@ export function accessUpgradeNotice(report: AccessUpgradeReport): AccessUpgradeN
   if (all.length > shown.length) {
     shown.push({ id: 'securityAccessUpgradeItemMore', params: { count: String(all.length - shown.length) }, needsAction: false });
   }
-  const bodyId: UpgradeReportTopicMessageId = all.some((item) => item.needsAction)
-    ? 'securityAccessUpgradeNoticeBody'
-    : 'securityAccessUpgradeNoticeBodyNoAction';
+  // Only adjustment findings, on apps not upgraded since they were written:
+  // the notice speaks of adjustments that differ from the app, not of an upgrade.
+  const adjustmentsOnly = report.adjustedOnInstalledVersions === true && report.adjustments.length > 0
+    && report.orphans.length + report.reEnablements.length + report.collisions.length + report.brokenReferences.length
+      + report.uncoveredDenies.length + report.agentCeilingClamps.length === 0;
+  const needsAction = all.some((item) => item.needsAction);
+  const titleId: UpgradeReportTopicMessageId = adjustmentsOnly ? 'securityAccessAdjustmentNoticeTitle' : 'securityAccessUpgradeNoticeTitle';
+  const bodyId: UpgradeReportTopicMessageId = adjustmentsOnly
+    ? (needsAction ? 'securityAccessAdjustmentNoticeBody' : 'securityAccessAdjustmentNoticeBodyNoAction')
+    : (needsAction ? 'securityAccessUpgradeNoticeBody' : 'securityAccessUpgradeNoticeBodyNoAction');
   const list = shown.map((item) => ({ key: messageKey(item.id), params: item.params, fallback: fillNotice(EN[item.id], item.params) }));
   const separator = {
     key: messageKey('securityUpgradeImpactNoticeItemSeparator'),
     fallback: EN.securityUpgradeImpactNoticeItemSeparator,
   };
   return {
-    title: EN.securityAccessUpgradeNoticeTitle,
+    title: EN[titleId],
     body: fillNotice(EN[bodyId], { findings: list.map((item) => item.fallback).join(separator.fallback) }),
     keyedText: {
-      titleKey: messageKey('securityAccessUpgradeNoticeTitle'),
+      titleKey: messageKey(titleId),
       bodyKey: messageKey(bodyId),
       params: { findings: { list, separator } },
     },

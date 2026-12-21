@@ -21,7 +21,9 @@
  * item, what changed and the step it suggests (`../upgrade-impact-notice.ts`).
  * The access upgrade report's notice is built the same way
  * (`securityAccessUpgradeNotice*`, `securityAccessUpgradeKind*`,
- * `securityAccessUpgradeItem*`, `../access-upgrade-report.ts`), and its body
+ * `securityAccessUpgradeItem*`, `../access-upgrade-report.ts`; with
+ * `securityAccessAdjustmentNotice*` as its title and opening when its only
+ * findings are adjustments made on the installed app version), and its body
  * names the Setup page holding the full findings: Setup, Notifications,
  * Notification Events, spelled in each locale with the labels the Setup app's
  * own pack serves (`@objectstack/platform-objects`, `apps/translations/*.ts`).
@@ -134,6 +136,11 @@ export const enUpgradeReportTopicMessages = {
     "A package upgrade renamed, removed or collided with a sharing rule, permission set, position or capability your access settings name. Nothing was changed. Review each item below and take the step it suggests:\n• {{findings}}\nThe full findings are in this notification's event under Setup › Notifications › Notification Events.",
   securityAccessUpgradeNoticeBodyNoAction:
     "A package upgrade removed access items your settings name. Nothing was changed, and nothing here needs your action:\n• {{findings}}\nThe full findings are in this notification's event under Setup › Notifications › Notification Events.",
+  securityAccessAdjustmentNoticeTitle: 'Your access adjustments differ from the app',
+  securityAccessAdjustmentNoticeBody:
+    'Your access adjustments differ from what the app ships, and the app has not been upgraded since you made them. Nothing was changed. Review each item below and take the step it suggests:\n• {{findings}}\nThe full findings are in this notification\'s event under Setup › Notifications › Notification Events.',
+  securityAccessAdjustmentNoticeBodyNoAction:
+    'Your access adjustments differ from what the app ships, and the app has not been upgraded since you made them. Nothing was changed, and nothing here needs your action:\n• {{findings}}\nThe full findings are in this notification\'s event under Setup › Notifications › Notification Events.',
   securityAccessUpgradeKindPermissionSet: 'Permission set',
   securityAccessUpgradeKindPosition: 'Position',
   securityAccessUpgradeKindSharingRule: 'Sharing rule',
@@ -261,6 +268,11 @@ export const zhCNUpgradeReportTopicMessages: LocaleMessages = {
     '软件包升级重命名、移除了你的访问设置所指向的共享规则、权限集、岗位或能力，或与其同名冲突。系统未做任何更改。请逐项查看下列内容，并按建议处理：\n• {{findings}}\n完整的发现见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。',
   securityAccessUpgradeNoticeBodyNoAction:
     '软件包升级移除了你的访问设置所指向的项。系统未做任何更改，以下内容都无需你处理：\n• {{findings}}\n完整的发现见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。',
+  securityAccessAdjustmentNoticeTitle: '你的访问调整与应用自带的设置不同',
+  securityAccessAdjustmentNoticeBody:
+    '你在系统设置中所做的访问调整与应用自带的设置不同，做出这些调整之后应用没有升级过。系统未做任何更改。请逐项查看下列内容，并按建议处理：\n• {{findings}}\n完整的发现见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。',
+  securityAccessAdjustmentNoticeBodyNoAction:
+    '你在系统设置中所做的访问调整与应用自带的设置不同，做出这些调整之后应用没有升级过。系统未做任何更改，以下内容都无需你处理：\n• {{findings}}\n完整的发现见“系统设置 › 消息通知 › 通知事件”中的这条通知事件。',
   securityAccessUpgradeKindPermissionSet: '权限集',
   securityAccessUpgradeKindPosition: '岗位',
   securityAccessUpgradeKindSharingRule: '共享规则',
@@ -382,6 +394,11 @@ export const zhHantUpgradeReportTopicMessages: LocaleMessages = {
     '套件升級重新命名、移除了你的存取設定所指向的共用規則、權限集、職位或功能，或與其同名衝突。系統未做任何變更。請逐項檢視下列內容，並依建議處理：\n• {{findings}}\n完整的發現見「系統設定 › 訊息通知 › 通知事件」中的這則通知事件。',
   securityAccessUpgradeNoticeBodyNoAction:
     '套件升級移除了你的存取設定所指向的項目。系統未做任何變更，以下內容都不需要你處理：\n• {{findings}}\n完整的發現見「系統設定 › 訊息通知 › 通知事件」中的這則通知事件。',
+  securityAccessAdjustmentNoticeTitle: '你的存取調整與應用程式內建的設定不同',
+  securityAccessAdjustmentNoticeBody:
+    '你在系統設定中所做的存取調整與應用程式內建的設定不同，做出這些調整之後應用程式沒有升級過。系統未做任何變更。請逐項檢視下列內容，並依建議處理：\n• {{findings}}\n完整的發現見「系統設定 › 訊息通知 › 通知事件」中的這則通知事件。',
+  securityAccessAdjustmentNoticeBodyNoAction:
+    '你在系統設定中所做的存取調整與應用程式內建的設定不同，做出這些調整之後應用程式沒有升級過。系統未做任何變更，以下內容都不需要你處理：\n• {{findings}}\n完整的發現見「系統設定 › 訊息通知 › 通知事件」中的這則通知事件。',
   securityAccessUpgradeKindPermissionSet: '權限集',
   securityAccessUpgradeKindPosition: '職位',
   securityAccessUpgradeKindSharingRule: '共用規則',
@@ -507,6 +524,11 @@ export const jaJPUpgradeReportTopicMessages: LocaleMessages = {
     'パッケージのアップグレードで、アクセス設定が参照している共有ルール、権限セット、ポジション、または機能の名前が変わった、削除された、または同名の項目と衝突しました。システムは何も変更していません。以下の各項目を確認し、推奨される対応を行ってください：\n• {{findings}}\nすべての検出事項は「セットアップ › 通知 › 通知イベント」のこの通知のイベントにあります。',
   securityAccessUpgradeNoticeBodyNoAction:
     'パッケージのアップグレードで、設定が参照しているアクセス項目が削除されました。システムは何も変更しておらず、以下のいずれも対応は不要です：\n• {{findings}}\nすべての検出事項は「セットアップ › 通知 › 通知イベント」のこの通知のイベントにあります。',
+  securityAccessAdjustmentNoticeTitle: 'アクセスの調整がアプリの設定と異なります',
+  securityAccessAdjustmentNoticeBody:
+    'セットアップで行ったアクセスの調整がアプリの設定と異なります。調整を行って以降、アプリはアップグレードされていません。システムは何も変更していません。以下の各項目を確認し、推奨される対応を行ってください：\n• {{findings}}\nすべての検出事項は「セットアップ › 通知 › 通知イベント」のこの通知のイベントにあります。',
+  securityAccessAdjustmentNoticeBodyNoAction:
+    'セットアップで行ったアクセスの調整がアプリの設定と異なります。調整を行って以降、アプリはアップグレードされていません。システムは何も変更しておらず、以下のいずれも対応は不要です：\n• {{findings}}\nすべての検出事項は「セットアップ › 通知 › 通知イベント」のこの通知のイベントにあります。',
   securityAccessUpgradeKindPermissionSet: '権限セット',
   securityAccessUpgradeKindPosition: 'ポジション',
   securityAccessUpgradeKindSharingRule: '共有ルール',
@@ -636,6 +658,11 @@ export const esESUpgradeReportTopicMessages: LocaleMessages = {
     'Una actualización de paquete renombró o eliminó una regla de uso compartido, un conjunto de permisos, un puesto o una capacidad que nombra su configuración de acceso, o coincidió con su nombre. No se cambió nada. Revise cada elemento a continuación y siga el paso que se sugiere:\n• {{findings}}\nTodos los hallazgos están en el evento de esta notificación, en Configuración › Notificaciones › Eventos de notificación.',
   securityAccessUpgradeNoticeBodyNoAction:
     'Una actualización de paquete eliminó elementos de acceso que nombra su configuración. No se cambió nada y nada de esto requiere su intervención:\n• {{findings}}\nTodos los hallazgos están en el evento de esta notificación, en Configuración › Notificaciones › Eventos de notificación.',
+  securityAccessAdjustmentNoticeTitle: 'Sus ajustes de acceso difieren de la aplicación',
+  securityAccessAdjustmentNoticeBody:
+    'Sus ajustes de acceso difieren de lo que incluye la aplicación, y la aplicación no se ha actualizado desde que los hizo. No se cambió nada. Revise cada elemento a continuación y siga el paso que se sugiere:\n• {{findings}}\nTodos los hallazgos están en el evento de esta notificación, en Configuración › Notificaciones › Eventos de notificación.',
+  securityAccessAdjustmentNoticeBodyNoAction:
+    'Sus ajustes de acceso difieren de lo que incluye la aplicación, y la aplicación no se ha actualizado desde que los hizo. No se cambió nada y nada de esto requiere su intervención:\n• {{findings}}\nTodos los hallazgos están en el evento de esta notificación, en Configuración › Notificaciones › Eventos de notificación.',
   securityAccessUpgradeKindPermissionSet: 'Conjunto de permisos',
   securityAccessUpgradeKindPosition: 'Puesto',
   securityAccessUpgradeKindSharingRule: 'Regla de uso compartido',
@@ -765,6 +792,11 @@ export const frUpgradeReportTopicMessages: LocaleMessages = {
     'Une mise à niveau de package a renommé ou supprimé une règle de partage, un ensemble d’autorisations, un poste ou une capacité que vos paramètres d’accès nomment, ou est entrée en collision avec eux. Rien n’a été modifié. Examinez chaque élément ci-dessous et suivez l’étape suggérée :\n• {{findings}}\nTous les constats figurent dans l’événement de cette notification, sous Configuration › Notifications › Événements de notification.',
   securityAccessUpgradeNoticeBodyNoAction:
     'Une mise à niveau de package a supprimé des éléments d’accès que vos paramètres nomment. Rien n’a été modifié, et rien ici ne demande d’action de votre part :\n• {{findings}}\nTous les constats figurent dans l’événement de cette notification, sous Configuration › Notifications › Événements de notification.',
+  securityAccessAdjustmentNoticeTitle: 'Vos ajustements d’accès diffèrent de l’application',
+  securityAccessAdjustmentNoticeBody:
+    'Vos ajustements d’accès diffèrent de ce que fournit l’application, et l’application n’a pas été mise à niveau depuis que vous les avez faits. Rien n’a été modifié. Examinez chaque élément ci-dessous et suivez l’étape suggérée :\n• {{findings}}\nTous les constats figurent dans l’événement de cette notification, sous Configuration › Notifications › Événements de notification.',
+  securityAccessAdjustmentNoticeBodyNoAction:
+    'Vos ajustements d’accès diffèrent de ce que fournit l’application, et l’application n’a pas été mise à niveau depuis que vous les avez faits. Rien n’a été modifié, et rien ici ne demande d’action de votre part :\n• {{findings}}\nTous les constats figurent dans l’événement de cette notification, sous Configuration › Notifications › Événements de notification.',
   securityAccessUpgradeKindPermissionSet: 'Ensemble d’autorisations',
   securityAccessUpgradeKindPosition: 'Poste',
   securityAccessUpgradeKindSharingRule: 'Règle de partage',
@@ -894,6 +926,11 @@ export const ptBRUpgradeReportTopicMessages: LocaleMessages = {
     'Uma atualização de pacote renomeou ou removeu uma regra de compartilhamento, um conjunto de permissões, um cargo ou uma capacidade que suas configurações de acesso nomeiam, ou colidiu com eles. Nada foi alterado. Revise cada item abaixo e siga a etapa sugerida:\n• {{findings}}\nTodas as constatações estão no evento desta notificação, em Configuração › Notificações › Eventos de notificação.',
   securityAccessUpgradeNoticeBodyNoAction:
     'Uma atualização de pacote removeu itens de acesso que suas configurações nomeiam. Nada foi alterado, e nada aqui exige ação sua:\n• {{findings}}\nTodas as constatações estão no evento desta notificação, em Configuração › Notificações › Eventos de notificação.',
+  securityAccessAdjustmentNoticeTitle: 'Seus ajustes de acesso diferem do aplicativo',
+  securityAccessAdjustmentNoticeBody:
+    'Seus ajustes de acesso diferem do que o aplicativo fornece, e o aplicativo não foi atualizado desde que você os fez. Nada foi alterado. Revise cada item abaixo e siga a etapa sugerida:\n• {{findings}}\nTodas as constatações estão no evento desta notificação, em Configuração › Notificações › Eventos de notificação.',
+  securityAccessAdjustmentNoticeBodyNoAction:
+    'Seus ajustes de acesso diferem do que o aplicativo fornece, e o aplicativo não foi atualizado desde que você os fez. Nada foi alterado, e nada aqui exige ação sua:\n• {{findings}}\nTodas as constatações estão no evento desta notificação, em Configuração › Notificações › Eventos de notificação.',
   securityAccessUpgradeKindPermissionSet: 'Conjunto de permissões',
   securityAccessUpgradeKindPosition: 'Cargo',
   securityAccessUpgradeKindSharingRule: 'Regra de compartilhamento',
@@ -1023,6 +1060,11 @@ export const deUpgradeReportTopicMessages: LocaleMessages = {
     'Ein Paket-Upgrade hat eine Freigaberegel, einen Berechtigungssatz, eine Position oder eine Fähigkeit, die Ihre Zugriffseinstellungen nennen, umbenannt, entfernt oder ist mit ihr kollidiert. Es wurde nichts geändert. Prüfen Sie jedes Element unten und führen Sie den vorgeschlagenen Schritt aus:\n• {{findings}}\nAlle Befunde stehen im Ereignis dieser Benachrichtigung unter Setup › Benachrichtigungen › Benachrichtigungsereignisse.',
   securityAccessUpgradeNoticeBodyNoAction:
     'Ein Paket-Upgrade hat Zugriffselemente entfernt, die Ihre Einstellungen nennen. Es wurde nichts geändert, und nichts davon erfordert eine Aktion von Ihnen:\n• {{findings}}\nAlle Befunde stehen im Ereignis dieser Benachrichtigung unter Setup › Benachrichtigungen › Benachrichtigungsereignisse.',
+  securityAccessAdjustmentNoticeTitle: 'Ihre Zugriffsanpassungen weichen von der App ab',
+  securityAccessAdjustmentNoticeBody:
+    'Ihre Zugriffsanpassungen weichen von dem ab, was die App mitliefert, und die App wurde seit Ihren Anpassungen nicht aktualisiert. Es wurde nichts geändert. Prüfen Sie jedes Element unten und führen Sie den vorgeschlagenen Schritt aus:\n• {{findings}}\nAlle Befunde stehen im Ereignis dieser Benachrichtigung unter Setup › Benachrichtigungen › Benachrichtigungsereignisse.',
+  securityAccessAdjustmentNoticeBodyNoAction:
+    'Ihre Zugriffsanpassungen weichen von dem ab, was die App mitliefert, und die App wurde seit Ihren Anpassungen nicht aktualisiert. Es wurde nichts geändert, und nichts davon erfordert eine Aktion von Ihnen:\n• {{findings}}\nAlle Befunde stehen im Ereignis dieser Benachrichtigung unter Setup › Benachrichtigungen › Benachrichtigungsereignisse.',
   securityAccessUpgradeKindPermissionSet: 'Berechtigungssatz',
   securityAccessUpgradeKindPosition: 'Position',
   securityAccessUpgradeKindSharingRule: 'Freigaberegel',
@@ -1152,6 +1194,11 @@ export const ruUpgradeReportTopicMessages: LocaleMessages = {
     'Обновление пакета переименовало или удалило правило общего доступа, набор разрешений, должность или возможность, на которые ссылаются ваши настройки доступа, либо совпало с ними по имени. Ничего не изменено. Проверьте каждый элемент ниже и выполните предложенный шаг:\n• {{findings}}\nВсе находки — в событии этого уведомления в разделе «Настройка › Уведомления › События уведомлений».',
   securityAccessUpgradeNoticeBodyNoAction:
     'Обновление пакета удалило элементы доступа, на которые ссылаются ваши настройки. Ничего не изменено, и ничто здесь не требует ваших действий:\n• {{findings}}\nВсе находки — в событии этого уведомления в разделе «Настройка › Уведомления › События уведомлений».',
+  securityAccessAdjustmentNoticeTitle: 'Ваши настройки доступа отличаются от приложения',
+  securityAccessAdjustmentNoticeBody:
+    'Ваши настройки доступа отличаются от того, что поставляет приложение, и приложение не обновлялось с тех пор, как вы их внесли. Ничего не изменено. Проверьте каждый элемент ниже и выполните предложенный шаг:\n• {{findings}}\nВсе находки — в событии этого уведомления в разделе «Настройка › Уведомления › События уведомлений».',
+  securityAccessAdjustmentNoticeBodyNoAction:
+    'Ваши настройки доступа отличаются от того, что поставляет приложение, и приложение не обновлялось с тех пор, как вы их внесли. Ничего не изменено, и ничто здесь не требует ваших действий:\n• {{findings}}\nВсе находки — в событии этого уведомления в разделе «Настройка › Уведомления › События уведомлений».',
   securityAccessUpgradeKindPermissionSet: 'Набор разрешений',
   securityAccessUpgradeKindPosition: 'Должность',
   securityAccessUpgradeKindSharingRule: 'Правило общего доступа',
@@ -1279,6 +1326,11 @@ export const koUpgradeReportTopicMessages: LocaleMessages = {
     '패키지 업그레이드로 액세스 설정이 가리키는 공유 규칙, 권한 집합, 직위 또는 기능의 이름이 바뀌었거나, 제거되었거나, 같은 이름과 충돌했습니다. 변경된 것은 없습니다. 아래 각 항목을 검토하고 권장 조치를 따르세요:\n• {{findings}}\n전체 발견 사항은 설정 › 알림 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
   securityAccessUpgradeNoticeBodyNoAction:
     '패키지 업그레이드로 설정이 가리키는 액세스 항목이 제거되었습니다. 변경된 것은 없으며, 아래 내용은 모두 조치가 필요하지 않습니다:\n• {{findings}}\n전체 발견 사항은 설정 › 알림 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
+  securityAccessAdjustmentNoticeTitle: '액세스 조정이 앱과 다릅니다',
+  securityAccessAdjustmentNoticeBody:
+    '설정에서 한 액세스 조정이 앱이 제공하는 값과 다르며, 조정한 이후 앱은 업그레이드되지 않았습니다. 변경된 것은 없습니다. 아래 각 항목을 검토하고 권장 조치를 따르세요:\n• {{findings}}\n전체 발견 사항은 설정 › 알림 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
+  securityAccessAdjustmentNoticeBodyNoAction:
+    '설정에서 한 액세스 조정이 앱이 제공하는 값과 다르며, 조정한 이후 앱은 업그레이드되지 않았습니다. 변경된 것은 없으며, 아래 내용은 모두 조치가 필요하지 않습니다:\n• {{findings}}\n전체 발견 사항은 설정 › 알림 › 알림 이벤트에 있는 이 알림의 이벤트에서 볼 수 있습니다.',
   securityAccessUpgradeKindPermissionSet: '권한 집합',
   securityAccessUpgradeKindPosition: '직위',
   securityAccessUpgradeKindSharingRule: '공유 규칙',
@@ -1407,6 +1459,11 @@ export const arUpgradeReportTopicMessages: LocaleMessages = {
     'أعادت ترقية حزمة تسمية قاعدة مشاركة أو مجموعة أذونات أو منصب أو قدرة تسمّيها إعدادات الوصول لديك، أو أزالتها، أو تعارضت معها في الاسم. لم يُغيَّر شيء. راجع كل عنصر أدناه واتّبع الخطوة المقترحة:\n• {{findings}}\nجميع النتائج في حدث هذا الإشعار ضمن الإعداد › الإشعارات › أحداث الإشعارات.',
   securityAccessUpgradeNoticeBodyNoAction:
     'أزالت ترقية حزمة عناصر وصول تسمّيها إعداداتك. لم يُغيَّر شيء، ولا شيء هنا يحتاج إلى إجراء منك:\n• {{findings}}\nجميع النتائج في حدث هذا الإشعار ضمن الإعداد › الإشعارات › أحداث الإشعارات.',
+  securityAccessAdjustmentNoticeTitle: 'تختلف تعديلات الوصول لديك عن التطبيق',
+  securityAccessAdjustmentNoticeBody:
+    'تختلف تعديلات الوصول التي أجريتها عمّا يوفّره التطبيق، ولم تتم ترقية التطبيق منذ أن أجريتها. لم يُغيَّر شيء. راجع كل عنصر أدناه واتّبع الخطوة المقترحة:\n• {{findings}}\nجميع النتائج في حدث هذا الإشعار ضمن الإعداد › الإشعارات › أحداث الإشعارات.',
+  securityAccessAdjustmentNoticeBodyNoAction:
+    'تختلف تعديلات الوصول التي أجريتها عمّا يوفّره التطبيق، ولم تتم ترقية التطبيق منذ أن أجريتها. لم يُغيَّر شيء، ولا شيء هنا يحتاج إلى إجراء منك:\n• {{findings}}\nجميع النتائج في حدث هذا الإشعار ضمن الإعداد › الإشعارات › أحداث الإشعارات.',
   securityAccessUpgradeKindPermissionSet: 'مجموعة الأذونات',
   securityAccessUpgradeKindPosition: 'المنصب',
   securityAccessUpgradeKindSharingRule: 'قاعدة المشاركة',
