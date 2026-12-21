@@ -79,6 +79,7 @@ const EN = {
   'add.notePlaceholder': 'For example: new hire, acting role',
   'add.where':
     'Each person’s department follows their own department by default, and moves when they move; set one when needed.',
+  'add.whereDelegate': 'Each person you add is recorded under the department you pick, and stays there when they move.',
   'add.whereOrganization': 'Only members of this organization can be picked.',
   'add.confirm': 'Add',
   'add.loading': 'Loading the people you can add…',
@@ -193,6 +194,7 @@ const ZH: Record<MembersCopyKey, string> = {
   'add.note': '说明（可选）',
   'add.notePlaceholder': '例如：新入职、兼任',
   'add.where': '所属部门默认跟随每个人自己的部门，调部门后自动跟着变；需要时可单独指定。',
+  'add.whereDelegate': '添加的成员会记在你选的部门下，本人调部门后也不会跟着变。',
   'add.whereOrganization': '只能选择本组织的成员。',
   'add.confirm': '添加',
   'add.loading': '正在读取可以添加的人…',

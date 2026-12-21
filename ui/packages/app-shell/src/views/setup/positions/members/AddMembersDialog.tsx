@@ -308,7 +308,7 @@ export function AddMembersDialog({
           </div>
 
           <p className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-            {c('add.where')}
+            {c(unitRequired ? 'add.whereDelegate' : 'add.where')}
             {organizationMembersOnly ? c('add.whereOrganization') : ''}
           </p>
 

@@ -528,6 +528,8 @@ describe('objectstack#42593 — a delegated administrator adds only inside their
     await waitFor(() => expect(screen.getByTestId('position-members-add-unit')).toHaveValue('bu_east'));
     expect(screen.queryByTestId('position-members-add-follow')).toBeNull();
     expect(screen.getByTestId('position-members-add-dialog')).toHaveTextContent('You manage people only in your own departments');
+    expect(screen.getByTestId('position-members-add-dialog')).toHaveTextContent('recorded under the department you pick');
+    expect(screen.getByTestId('position-members-add-dialog')).not.toHaveTextContent('follows their own department by default');
     pick('u_4');
     fireEvent.click(screen.getByTestId('position-members-add-confirm'));
     await waitFor(() =>
@@ -551,6 +553,7 @@ describe('objectstack#42593 — a delegated administrator adds only inside their
     await mount();
     await openAdd();
     expect(await screen.findByTestId('position-members-add-follow')).toBeInTheDocument();
+    expect(screen.getByTestId('position-members-add-dialog')).toHaveTextContent('follows their own department by default');
   });
 
   it('a row anchored outside their departments, or anchored nowhere, offers no Edit, Move or Remove', async () => {
