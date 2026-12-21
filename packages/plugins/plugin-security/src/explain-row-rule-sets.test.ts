@@ -83,6 +83,17 @@ describe('[#42596] the rls layer names the sets whose row rules narrow the read'
     expect(rls.contributors).toEqual([expect.objectContaining({ kind: 'permission_set', name: 'showcase_contributor' })]);
   });
 
+  it('an rls contributor carries no `source`, even where the object_crud one does', async () => {
+    // The contract carries `source` on the object_crud and vama_bypass layers
+    // only. A baseline set is a channel the engine always establishes.
+    const d = deps([CONTRIBUTOR], { baselinePermissionSets: ['showcase_contributor'] });
+    const decision = await explainAccess(d, { object: OBJ, operation: 'read', context: CTX });
+    const crud = decision.layers.find((l) => l.layer === 'object_crud')!;
+    expect(crud.contributors).toEqual([expect.objectContaining({ name: 'showcase_contributor', source: { kind: 'baseline' } })]);
+    const rls = decision.layers.find((l) => l.layer === 'rls')!;
+    expect(rls.contributors).toEqual([{ kind: 'permission_set', name: 'showcase_contributor', via: expect.any(String) }]);
+  });
+
   it('an export reads the same rows, so it names the same set', async () => {
     const rls = await rlsOf(deps([MEMBER, CONTRIBUTOR]), 'export');
     expect((rls.contributors ?? []).map((c) => c.name)).toEqual(['showcase_contributor']);

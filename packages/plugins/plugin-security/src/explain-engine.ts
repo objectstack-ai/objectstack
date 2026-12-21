@@ -3921,7 +3921,9 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
           (objectDefaults.length > 0 ? objectDefaultRowScopeSource(object, objectDefaults) : '')
         : 'No RLS policy applies.') +
       (membershipKeys.length > 0 ? await membershipKeySource(deps, membershipKeys) : ''),
-    contributors: rowRuleSets.map(setContributor),
+    // Name and channel only: the contract carries `source` on the object_crud
+    // and vama_bypass layers alone (ExplainLayerSchema, `source`).
+    contributors: rowRuleSets.map((n) => ({ kind: 'permission_set' as const, name: n, via: viaOf(n) })),
   });
 
   const allowed = !capsDeny && crudAllowed && !denyAll && !delegatorMissing;
