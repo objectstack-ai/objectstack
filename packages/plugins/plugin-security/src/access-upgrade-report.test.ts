@@ -933,9 +933,9 @@ describe('item 6: the access adjustments after the upgrade are the plan\'s findi
       const stamp = <T extends Record<string, unknown>>(row: T, i: number): T => (basedOn[i] === undefined ? row : { ...row, basedOn: basedOn[i] });
       return {
         ...structuredClone(PAIR_BODY),
-        // In force on V410: crm_account public_read is wider than the app's private; export on is wider than the app's off.
-        objectExtensions: [stamp({ extend: 'crm_account', sharingModel: 'public_read' }, 0)],
-        positionExtensions: [],
+        objectExtensions: [],
+        // In force on V410: a set added to the position, and export on where the app has it off — both wider.
+        positionExtensions: [stamp({ extend: 'crm_sales_rep', addSets: [{ name: 'crm_manager', package: CRM }] }, 0)],
         permissionExtensions: [stamp({ extend: 'crm_sales_user', package: CRM, objects: { crm_account: { allowExport: true } } }, 1)],
       };
     };
@@ -954,8 +954,8 @@ describe('item 6: the access adjustments after the upgrade are the plan\'s findi
       const r = await bootAt(pairAt(['4.1.0', '4.1.0']));
       expect(r.report.adjustedOnInstalledVersions).toBe(true);
       expect(r.report.adjustments.map(shape)).toEqual([
-        ['in_force_wider_than_app', 'object_extension', 'crm_account', 'sharingModel'],
         ['in_force_wider_than_app', 'permission_extension', 'crm_sales_user', 'objects.crm_account.allowExport'],
+        ['in_force_wider_than_app', 'position_extension', 'crm_sales_rep', 'addSets.crm_manager'],
       ]);
       const notice = accessUpgradeNotice(r.report);
       expect(notice.keyedText.titleKey).toBe('messages.securityAccessAdjustmentNoticeTitle');
@@ -976,11 +976,23 @@ describe('item 6: the access adjustments after the upgrade are the plan\'s findi
     });
 
     it('only a narrower adjustment: the adjustment opening that says nothing needs action', async () => {
-      const pair = { ...pairAt(['4.1.0']), permissionExtensions: [] };
-      pair.objectExtensions = [{ extend: 'crm_opportunity', sharingModel: 'private', basedOn: '4.1.0' } as any];
-      const notice = accessUpgradeNotice((await bootAt(pair)).report);
+      const pair = { ...pairAt([]), positionExtensions: [], permissionExtensions: [
+        { extend: 'crm_manager', package: CRM, basedOn: '4.1.0', objects: { crm_account: { allowRead: false } } },
+      ] };
+      const r = await bootAt(pair);
+      expect(r.report.adjustments.map((f) => f.class)).toEqual(['in_force_narrower_than_app']);
+      const notice = accessUpgradeNotice(r.report);
       expect(notice.keyedText.bodyKey).toBe('messages.securityAccessAdjustmentNoticeBodyNoAction');
       expect(notice.body.startsWith(`${OPENING}Nothing was changed, and nothing here needs your action:`)).toBe(true);
+    });
+
+    // The registry keeps no `basedOn` on an object extension's contribution,
+    // so a pair with an object row is never read as unchanged.
+    it('CONTROL: an object row, whatever it recorded, keeps the upgrade title', async () => {
+      const pair = { ...pairAt(['4.1.0', '4.1.0']), objectExtensions: [{ extend: 'crm_opportunity', sharingModel: 'private', basedOn: '4.1.0' }] };
+      const r = await bootAt(pair);
+      expect(r.report.adjustedOnInstalledVersions).toBeUndefined();
+      expect(accessUpgradeNotice(r.report).keyedText.titleKey).toBe('messages.securityAccessUpgradeNoticeTitle');
     });
 
     it('CONTROL: a row written on another version, or recording none, keeps the upgrade title', async () => {

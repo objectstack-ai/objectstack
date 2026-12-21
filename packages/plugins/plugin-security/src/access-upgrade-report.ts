@@ -687,7 +687,9 @@ function readBootAdjustments(
     const rows = readAccessAdjustmentRows(registry).filter((row) => manifestOf(row.base) !== undefined);
     const findings = classifyAccessAdjustments(rows, { current: (base) => appAccessSideOf(manifestOf(base)) });
     // Whether an upgrade came after an adjustment is read from what each row
-    // recorded at its write, never inferred from the findings' classes.
+    // recorded at its write (`basedOn`), never inferred from the findings'
+    // classes. An object extension's registered contribution keeps no
+    // `basedOn`, so a pair with an object row cannot be read as unchanged.
     const installedVersion = (base: string): unknown => (manifestOf(base) as { version?: unknown } | undefined)?.version;
     if (rows.length > 0 && rows.every((row) => typeof row.body?.basedOn === 'string' && row.body.basedOn === installedVersion(row.base))) {
       report.adjustedOnInstalledVersions = true;
