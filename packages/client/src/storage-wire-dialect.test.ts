@@ -22,6 +22,8 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { ObjectStackClient } from './index';
+// Paid during collection, never inside a case's clocked window (realtime-api.ts loads it lazily).
+import '@objectstack/spec/api';
 
 function clientReturning(body: any) {
   const fetchMock = vi.fn().mockResolvedValue({

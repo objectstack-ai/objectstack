@@ -2,7 +2,7 @@
 
 /**
  * `sys_file`'s storage-owned columns (`key`, `mime_type`, `size`, `status`,
- * `etag`) cannot be set or changed by a write that does not come from the
+ * `etag`, `preview_state`) cannot be set or changed by a write that does not come from the
  * storage service.
  *
  * Two checks trust them: a file field refuses a file whose upload never

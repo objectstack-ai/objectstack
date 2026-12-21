@@ -1,0 +1,25 @@
+---
+'@objectstack/service-storage': patch
+'@objectstack/client': patch
+'@objectstack/spec': patch
+---
+
+feat(service-storage): Office files can be previewed as PDF through an optional converter; with none configured they stay download-only
+
+Clause-②: no
+Metadata-protocol: none
+
+⚠️ Ship in the same release as the lifecycle of the derived preview PDF. This change writes PDF copies to storage; the lifecycle change deletes them with their source. A release carrying this one alone leaves copies nothing reclaims.
+
+Two storage routes serve the PDF copy of a Word, Excel or PowerPoint file (docx, xlsx, pptx, doc, xls, ppt):
+
+- `GET /api/v1/storage/files/:fileId/preview/url` answers `{ success: true, data: { url } }`; `client.storage.getPreviewUrl(fileId)` calls it.
+- `GET /api/v1/storage/files/:fileId/preview` answers a 302 to the same link, for a browser tab.
+
+Both are gated exactly as the download routes: a caller the download refuses gets the same status, code and message. The link points at the PDF copy, inline, named after the file plus `.pdf`, for as long as the file's own download link would last.
+
+The first request converts the file through a Gotenberg-compatible converter and stores the PDF under `_derived/preview/<fileId>.pdf`, with no `sys_file` row of its own; later requests read the stored copy. The file name is never sent, only `source.<ext>`. Spreadsheets are converted one page per sheet.
+
+Configuration is the host's alone, never a `storage` setting. Each plugin option (`preview: { converterUrl, converterUsername, converterPassword, maxSourceMb, timeoutSeconds }`, also accepted by `mountStorageRoutes` and `registerStorageRoutes`) wins over its environment variable: `OS_STORAGE_PREVIEW_CONVERTER_URL`, `OS_STORAGE_PREVIEW_CONVERTER_USERNAME`, `OS_STORAGE_PREVIEW_CONVERTER_PASSWORD`, `OS_STORAGE_PREVIEW_MAX_SOURCE_MB` (default 30) and `OS_STORAGE_PREVIEW_TIMEOUT_SECONDS` (default 35). With no converter, both routes answer `404 PREVIEW_NOT_CONFIGURED` and read nothing; nothing else about storage changes. A configuration that cannot be used (credentials inside the URL, a username without a password) is reported once at start and treated as not configured.
+
+Each outcome a client can act on has its own code, with a `userMessage` in English or Simplified Chinese: `PREVIEW_TYPE_UNSUPPORTED` (415), `PREVIEW_SOURCE_TOO_LARGE` (413), `PREVIEW_PASSWORD_PROTECTED` (422), `PREVIEW_CONVERSION_FAILED` (422), `PREVIEW_CONVERTER_BUSY` (503), `PREVIEW_CONVERTER_TIMEOUT` (504) and `PREVIEW_CONVERTER_UNREACHABLE` (502). A password-protected file, a failed conversion and a timeout are recorded in the new read-only `sys_file.preview_state` column and answered from it until the converter's version changes. A busy or unreachable converter is not recorded.
