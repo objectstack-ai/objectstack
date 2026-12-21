@@ -34,7 +34,9 @@
  *
  * Days are counted on the organization's calendar: the zone the session's
  * localization serves (`useLocalization().timezone`), UTC where none is known,
- * the deployment's own default. An end day the admin picks is inclusive, so it
+ * the deployment's own default. On a host that declares `viewerTimeZone` (the
+ * cloud control plane, objectstack#42495) that is the viewer's zone, so the
+ * day picked is the day the page shows. An end day the admin picks is inclusive, so it
  * is stored as the next day's 00:00 in that zone.
  */
 
