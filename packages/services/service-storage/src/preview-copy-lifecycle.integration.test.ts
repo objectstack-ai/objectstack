@@ -31,6 +31,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import type { IStorageService } from '@objectstack/spec/contracts';
+import { assertEngineFindOnePredicate, assertEngineUpdateDispatch } from '@objectstack/objectql';
 
 const fakeS3 = vi.hoisted(() => {
   const objects = new Map<string, Buffer>();
@@ -118,9 +119,11 @@ function tables(seed: { files?: Array<Record<string, unknown>>; attachments?: Ar
       return typeof options?.limit === 'number' ? rows.slice(0, options.limit) : rows;
     },
     async findOne(object, options: any) {
+      assertEngineFindOnePredicate(object, options);
       return (data[object] ?? []).find((r) => matches(r, options?.where ?? {})) ?? null;
     },
-    async update(object, patch: any) {
+    async update(object, patch: any, options?: any) {
+      assertEngineUpdateDispatch(patch, options);
       const row = data[object].find((r) => r.id === patch.id);
       if (row) Object.assign(row, patch);
       return row;
