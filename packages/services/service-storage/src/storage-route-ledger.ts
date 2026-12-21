@@ -114,6 +114,12 @@ export const STORAGE_ROUTE_LEDGER: readonly StorageRouteLedgerEntry[] = [
   { route: 'GET /api/v1/storage/files/:fileId', family: 'download', disposition: 'server-only',
     note: 'stable 302 to the same signed URL. This is the value objectql stamps into file/image field payloads (engine.ts buildFileValue), followed verbatim by <img src>/<a href> — a browser URL, not an SDK call. The SDK resolves via the /url sibling above.' },
 
+  // ── Office preview (the PDF copy of an Office file) ───────────────────────
+  { route: 'GET /api/v1/storage/files/:fileId/preview/url', family: 'preview', disposition: 'sdk', client: 'storage.getPreviewUrl',
+    note: 'JSON { success: true, data: { url } } — the signed URL of the derived PDF of an Office file, gated exactly as the download (/files/:fileId/url) and then by the preview door: 501 PREVIEW_NOT_CONFIGURED with no converter, else PREVIEW_* refusals carrying a userMessage' },
+  { route: 'GET /api/v1/storage/files/:fileId/preview', family: 'preview', disposition: 'server-only',
+    note: 'stable 302 to the same derived-PDF signed URL — a browser URL a phone opens in a new tab, not an SDK call; the SDK-shaped sibling is /preview/url above' },
+
   // ── single-use upload link (#30892) ───────────────────────────────────────
   { route: 'GET /api/v1/storage/upload-links/:token', family: 'upload-link', disposition: 'server-only',
     note: 'the page an upload link opens: a file picker that PUTs to the same address. Minted for a signed-in user by createUploadLinkAs (the MCP create_upload_link tool) and usable only by that user, signed in: no session answers 401 AUTH_REQUIRED (JSON), and a used, expired or unknown token, or another user\'s link, answers one 404 page. A usable one names no record, field or user. Written in the request\'s language (Accept-Language, else the workspace default, else English). HTML, not the JSON envelope: a browser page, never an SDK call.' },

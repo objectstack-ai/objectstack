@@ -71,6 +71,18 @@ describe('storage.getDownloadUrl reads the signed URL off either dialect (#3689)
   });
 });
 
+describe('storage.getPreviewUrl reads the derived PDF URL off the preview door', () => {
+  it('asks /files/:fileId/preview/url and resolves the enveloped url', async () => {
+    const { client, fetchMock } = clientReturning({
+      success: true,
+      data: { url: '/api/v1/storage/_local/raw/cHJldmlldw.c2ln' },
+    });
+
+    await expect(client.storage.getPreviewUrl('f1')).resolves.toBe('/api/v1/storage/_local/raw/cHJldmlldw.c2ln');
+    expect(fetchMock.mock.calls[0][0]).toBe('http://localhost:3000/api/v1/storage/files/f1/preview/url');
+  });
+});
+
 describe('the enveloped storage responses match their declared return types (#3689)', () => {
   /**
    * These methods hand back the whole envelope by design — their declared

@@ -1,0 +1,369 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * The Office preview converter: where it is, which files go to it, and the one
+ * request that turns a document into a PDF.
+ *
+ * ## Configuration comes from the host alone
+ *
+ * The converter is a Gotenberg-compatible service this deployment reaches over
+ * HTTP. Its address and credentials are host configuration: a plugin option, a
+ * `mountStorageRoutes` option, or one of the `OS_STORAGE_PREVIEW_*` environment
+ * variables below (an option wins over its variable). ⛔ None of them is a key
+ * in the `storage` settings namespace: an administrator inside a deployment who
+ * could set the address could send every file of the deployment to a host of
+ * their choosing — the rule `keyPrefix` already follows.
+ *
+ * Nothing is guessed. No address is `unconfigured`, and the preview doors
+ * answer "not configured" without reading a byte. An address that does not
+ * parse, credentials written inside the URL, or a username without a password
+ * (or the reverse) is `misconfigured`: said once at start, and every request is
+ * then answered as not configured, as `service-print` does.
+ *
+ * ## The address and credentials never leave this module in text
+ *
+ * No log line and no error message carries the URL's path, the username or the
+ * password: {@link describeConverterUrl} gives the scheme and host only.
+ *
+ * ## What is sent
+ *
+ * One `POST {converter}/forms/libreoffice/convert`, multipart, Basic Auth, the
+ * file under a name this code generates (`source.<ext>`) — never the user's
+ * file name. Only the types on {@link PREVIEWABLE_TYPES} are ever sent: the
+ * converter accepts many more (html among them), and nothing outside the list
+ * reaches it. A spreadsheet is sent with `singlePage=true`, so a wide sheet is
+ * not cut across pages. The answer is accepted only when its bytes begin with
+ * `%PDF`.
+ */
+
+/** The environment variable naming the converter's base URL. */
+export const PREVIEW_CONVERTER_URL_ENV = 'OS_STORAGE_PREVIEW_CONVERTER_URL';
+/** The environment variable naming the converter's Basic Auth username. */
+export const PREVIEW_CONVERTER_USERNAME_ENV = 'OS_STORAGE_PREVIEW_CONVERTER_USERNAME';
+/** The environment variable naming the converter's Basic Auth password. */
+export const PREVIEW_CONVERTER_PASSWORD_ENV = 'OS_STORAGE_PREVIEW_CONVERTER_PASSWORD';
+/** The environment variable naming the largest source file sent for conversion, in MB (MiB). */
+export const PREVIEW_MAX_SOURCE_MB_ENV = 'OS_STORAGE_PREVIEW_MAX_SOURCE_MB';
+/** The environment variable naming how long one conversion may take, in seconds. */
+export const PREVIEW_TIMEOUT_SECONDS_ENV = 'OS_STORAGE_PREVIEW_TIMEOUT_SECONDS';
+
+/** The source cap when none is configured, in MB (MiB). */
+export const DEFAULT_PREVIEW_MAX_SOURCE_MB = 30;
+/**
+ * The conversion timeout when none is configured, in seconds: slightly above
+ * Gotenberg's own default request limit (30 s), so the converter's own answer
+ * normally arrives first.
+ */
+export const DEFAULT_PREVIEW_TIMEOUT_SECONDS = 35;
+
+/** The host's preview options: a plugin option or a `mountStorageRoutes` option. Each wins over its variable. */
+export interface StoragePreviewOptions {
+  /** The converter's base URL (`http://gotenberg:3000`). Environment: `OS_STORAGE_PREVIEW_CONVERTER_URL`. */
+  converterUrl?: string;
+  /** Basic Auth username. Environment: `OS_STORAGE_PREVIEW_CONVERTER_USERNAME`. */
+  converterUsername?: string;
+  /** Basic Auth password. Environment: `OS_STORAGE_PREVIEW_CONVERTER_PASSWORD`. A secret: never logged. */
+  converterPassword?: string;
+  /** The largest source file sent for conversion, in MB (MiB). Environment: `OS_STORAGE_PREVIEW_MAX_SOURCE_MB`. @default 30 */
+  maxSourceMb?: number;
+  /** How long one conversion may take, in seconds. Environment: `OS_STORAGE_PREVIEW_TIMEOUT_SECONDS`. @default 35 */
+  timeoutSeconds?: number;
+}
+
+/** A converter that is fully configured. */
+export interface ResolvedPreviewConverter {
+  /** The base URL, without a trailing slash. Never logged: describe it with {@link describeConverterUrl}. */
+  url: string;
+  /** Basic Auth credentials, or `null` when the converter takes none. Never logged. */
+  credentials: { username: string; password: string } | null;
+  /** The source cap, in bytes. */
+  maxSourceBytes: number;
+  /** The conversion timeout, in milliseconds. */
+  timeoutMs: number;
+}
+
+/** The configuration as read: a converter, or why there is none. */
+export type PreviewConverterResolution =
+  | { state: 'configured'; resolved: ResolvedPreviewConverter }
+  | { state: 'unconfigured' }
+  | { state: 'misconfigured'; reason: string };
+
+/** A configured string: non-empty after trimming, or nothing. */
+function setting(option: string | undefined, env: string | undefined): string | undefined {
+  const value = option !== undefined ? option : env;
+  if (value === undefined) return undefined;
+  const trimmed = String(value).trim();
+  return trimmed === '' ? undefined : trimmed;
+}
+
+/** A configured positive number, the default when unset, or the sentence naming what is wrong. */
+function positiveNumber(
+  option: number | undefined,
+  env: string | undefined,
+  fallback: number,
+  name: string,
+): number | string {
+  if (option !== undefined) {
+    return typeof option === 'number' && Number.isFinite(option) && option > 0
+      ? option
+      : `${name} must be a positive number.`;
+  }
+  const raw = setting(undefined, env);
+  if (raw === undefined) return fallback;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : `${name} must be a positive number.`;
+}
+
+/**
+ * The converter URL as a log line or a message may name it: its scheme and
+ * host, never its path, credentials or query; for a value that does not parse,
+ * a statement that it does not, never the value.
+ */
+export function describeConverterUrl(value: string): string {
+  try {
+    const url = new URL(value);
+    return `${url.protocol}//${url.host}`;
+  } catch {
+    return '(a value that is not a URL)';
+  }
+}
+
+/**
+ * Read the converter from the host's options and the environment. Pure: the
+ * same inputs always give the same answer.
+ */
+export function resolvePreviewConverter(
+  options: StoragePreviewOptions | undefined,
+  env: Readonly<Record<string, string | undefined>>,
+): PreviewConverterResolution {
+  const opts = options ?? {};
+  const url = setting(opts.converterUrl, env[PREVIEW_CONVERTER_URL_ENV]);
+  const username = setting(opts.converterUsername, env[PREVIEW_CONVERTER_USERNAME_ENV]);
+  const password = setting(opts.converterPassword, env[PREVIEW_CONVERTER_PASSWORD_ENV]);
+  if (url === undefined) {
+    if (username !== undefined || password !== undefined) {
+      return {
+        state: 'misconfigured',
+        reason:
+          `Preview converter credentials are set but ${PREVIEW_CONVERTER_URL_ENV} (or preview.converterUrl) is not, ` +
+          'so there is no converter to send them to. Set the converter address, or remove the credentials.',
+      };
+    }
+    return { state: 'unconfigured' };
+  }
+
+  let parsed: URL | null = null;
+  try {
+    parsed = new URL(url);
+  } catch {
+    parsed = null;
+  }
+  if (!parsed || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) {
+    return {
+      state: 'misconfigured',
+      reason: `${PREVIEW_CONVERTER_URL_ENV} (or preview.converterUrl) must be an http:// or https:// URL; it is ${describeConverterUrl(url)}.`,
+    };
+  }
+  if (parsed.username !== '' || parsed.password !== '') {
+    // Credentials inside the URL would ride every line that names it; the
+    // value is not echoed here either.
+    return {
+      state: 'misconfigured',
+      reason:
+        `${PREVIEW_CONVERTER_URL_ENV} (or preview.converterUrl) carries credentials (user:password@). Move them to ` +
+        `${PREVIEW_CONVERTER_USERNAME_ENV} and ${PREVIEW_CONVERTER_PASSWORD_ENV} and remove them from the URL.`,
+    };
+  }
+  if (parsed.search !== '' || parsed.hash !== '') {
+    return {
+      state: 'misconfigured',
+      reason: `${PREVIEW_CONVERTER_URL_ENV} (or preview.converterUrl) must be the converter's base URL, with no query or fragment; it is ${describeConverterUrl(url)} with one.`,
+    };
+  }
+  if ((username === undefined) !== (password === undefined)) {
+    return {
+      state: 'misconfigured',
+      reason:
+        `The preview converter needs both ${PREVIEW_CONVERTER_USERNAME_ENV} and ${PREVIEW_CONVERTER_PASSWORD_ENV} ` +
+        '(or preview.converterUsername and preview.converterPassword), or neither; only one is set.',
+    };
+  }
+
+  const maxSourceMb = positiveNumber(opts.maxSourceMb, env[PREVIEW_MAX_SOURCE_MB_ENV], DEFAULT_PREVIEW_MAX_SOURCE_MB, `${PREVIEW_MAX_SOURCE_MB_ENV} (or preview.maxSourceMb)`);
+  if (typeof maxSourceMb === 'string') return { state: 'misconfigured', reason: maxSourceMb };
+  const timeoutSeconds = positiveNumber(opts.timeoutSeconds, env[PREVIEW_TIMEOUT_SECONDS_ENV], DEFAULT_PREVIEW_TIMEOUT_SECONDS, `${PREVIEW_TIMEOUT_SECONDS_ENV} (or preview.timeoutSeconds)`);
+  if (typeof timeoutSeconds === 'string') return { state: 'misconfigured', reason: timeoutSeconds };
+
+  return {
+    state: 'configured',
+    resolved: {
+      url: url.replace(/\/+$/, ''),
+      credentials: username !== undefined && password !== undefined ? { username, password } : null,
+      maxSourceBytes: Math.floor(maxSourceMb * 1024 * 1024),
+      timeoutMs: Math.floor(timeoutSeconds * 1000),
+    },
+  };
+}
+
+// ── Which files are previewable ─────────────────────────────────────────────
+
+/** One previewable type: the extension the converter is told, and whether it is a spreadsheet. */
+export interface PreviewableType {
+  ext: 'docx' | 'xlsx' | 'pptx' | 'doc' | 'xls' | 'ppt';
+  spreadsheet: boolean;
+}
+
+/**
+ * The previewable types, by recorded MIME type. Nothing outside this list is
+ * ever sent to the converter.
+ */
+export const PREVIEWABLE_TYPES: Readonly<Record<string, PreviewableType>> = Object.freeze({
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': { ext: 'docx', spreadsheet: false },
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': { ext: 'xlsx', spreadsheet: true },
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': { ext: 'pptx', spreadsheet: false },
+  'application/msword': { ext: 'doc', spreadsheet: false },
+  'application/vnd.ms-excel': { ext: 'xls', spreadsheet: true },
+  'application/vnd.ms-powerpoint': { ext: 'ppt', spreadsheet: false },
+});
+
+/** The same list by file extension: the fallback when the recorded MIME type names none of the above. */
+const PREVIEWABLE_BY_EXTENSION: Readonly<Record<string, PreviewableType>> = Object.freeze(
+  Object.fromEntries(Object.values(PREVIEWABLE_TYPES).map((t) => [t.ext, t])),
+);
+
+/**
+ * The MIME types an upload commonly records for a file whose real type only
+ * its name tells: a browser or a client that does not know the type. Only for
+ * these is the extension consulted; a file recorded as any other type (a PDF,
+ * an image, HTML) is never re-read as an Office file because of its name.
+ */
+const UNSPECIFIC_MIME_TYPES = new Set(['', 'application/octet-stream', 'application/zip', 'binary/octet-stream']);
+
+/**
+ * The previewable type of a file, decided from its recorded MIME type with the
+ * extension of its name as the fallback for an unspecific type, or `null`.
+ */
+export function previewableTypeOf(file: { mime_type?: string | null; name?: string | null }): PreviewableType | null {
+  const essence = String(file.mime_type ?? '').split(';')[0].trim().toLowerCase();
+  const byMime = PREVIEWABLE_TYPES[essence];
+  if (byMime) return byMime;
+  if (!UNSPECIFIC_MIME_TYPES.has(essence)) return null;
+  const name = String(file.name ?? '');
+  const dot = name.lastIndexOf('.');
+  if (dot < 0) return null;
+  return PREVIEWABLE_BY_EXTENSION[name.slice(dot + 1).toLowerCase()] ?? null;
+}
+
+// ── The request ─────────────────────────────────────────────────────────────
+
+/**
+ * Why a conversion produced no PDF. Each is answered with its own code
+ * (`preview-door.ts`):
+ *
+ *  - `password_protected` — the converter's 400 saying a password is needed;
+ *  - `conversion_failed`  — any other refusal, or an answer that is not a PDF;
+ *  - `busy`               — the converter's 503 (its queue is full);
+ *  - `timeout`            — no answer within the configured timeout;
+ *  - `unreachable`        — the request never reached the converter.
+ */
+export type ConversionFailure = 'password_protected' | 'conversion_failed' | 'busy' | 'timeout' | 'unreachable';
+
+/** The outcome of one conversion. */
+export type ConversionOutcome = { ok: true; pdf: Buffer } | { ok: false; failure: ConversionFailure; detail: string };
+
+/** The `fetch` the client sends with; injected by tests. */
+export type PreviewFetch = (input: string, init: RequestInit) => Promise<Response>;
+
+const PDF_SIGNATURE = Buffer.from('%PDF', 'latin1');
+
+function authHeaders(converter: ResolvedPreviewConverter): Record<string, string> {
+  if (!converter.credentials) return {};
+  const token = Buffer.from(`${converter.credentials.username}:${converter.credentials.password}`, 'utf8').toString('base64');
+  return { authorization: `Basic ${token}` };
+}
+
+function isAbort(err: unknown): boolean {
+  const name = (err as { name?: unknown } | null)?.name;
+  return name === 'AbortError' || name === 'TimeoutError';
+}
+
+/**
+ * Convert one document. Never throws for a converter outcome: a refusal, a
+ * non-PDF answer, a 503, a timeout and a transport failure each come back as
+ * a {@link ConversionOutcome}. `detail` names the status, never the address.
+ */
+export async function convertToPdf(
+  converter: ResolvedPreviewConverter,
+  source: Buffer,
+  type: PreviewableType,
+  fetchImpl: PreviewFetch = fetch as PreviewFetch,
+): Promise<ConversionOutcome> {
+  const form = new FormData();
+  form.append('files', new Blob([new Uint8Array(source)]), `source.${type.ext}`);
+  if (type.spreadsheet) form.append('singlePage', 'true');
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), converter.timeoutMs);
+  let response: Response;
+  try {
+    response = await fetchImpl(`${converter.url}/forms/libreoffice/convert`, {
+      method: 'POST',
+      headers: authHeaders(converter),
+      body: form,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    clearTimeout(timer);
+    if (isAbort(err)) return { ok: false, failure: 'timeout', detail: `no answer within ${converter.timeoutMs} ms` };
+    return { ok: false, failure: 'unreachable', detail: 'the converter could not be reached' };
+  }
+  try {
+    if (response.status === 503) return { ok: false, failure: 'busy', detail: 'the converter answered 503' };
+    if (response.status === 400) {
+      const text = await response.text().catch(() => '');
+      return /password/i.test(text)
+        ? { ok: false, failure: 'password_protected', detail: 'the converter answered 400: a password is required' }
+        : { ok: false, failure: 'conversion_failed', detail: 'the converter answered 400' };
+    }
+    if (response.status !== 200) {
+      return { ok: false, failure: 'conversion_failed', detail: `the converter answered ${response.status}` };
+    }
+    const pdf = Buffer.from(await response.arrayBuffer());
+    if (pdf.length < PDF_SIGNATURE.length || !pdf.subarray(0, PDF_SIGNATURE.length).equals(PDF_SIGNATURE)) {
+      return { ok: false, failure: 'conversion_failed', detail: 'the converter answered 200 with bytes that are not a PDF' };
+    }
+    return { ok: true, pdf };
+  } catch (err) {
+    if (isAbort(err)) return { ok: false, failure: 'timeout', detail: `no answer within ${converter.timeoutMs} ms` };
+    return { ok: false, failure: 'conversion_failed', detail: 'the converter answer could not be read' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * The converter's version (`GET {converter}/version`), or `'unknown'` when it
+ * cannot be read. Recorded beside a preview outcome, so a converter upgrade
+ * allows a failed file one new attempt.
+ */
+export async function readConverterVersion(
+  converter: ResolvedPreviewConverter,
+  fetchImpl: PreviewFetch = fetch as PreviewFetch,
+): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.min(converter.timeoutMs, 5000));
+  try {
+    const response = await fetchImpl(`${converter.url}/version`, {
+      method: 'GET',
+      headers: authHeaders(converter),
+      signal: controller.signal,
+    });
+    if (response.status !== 200) return 'unknown';
+    const text = (await response.text()).trim();
+    return text === '' ? 'unknown' : text.slice(0, 64);
+  } catch {
+    return 'unknown';
+  } finally {
+    clearTimeout(timer);
+  }
+}

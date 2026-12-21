@@ -649,6 +649,17 @@ export const ERROR_CODE_LEDGER = {
     // carries more than the door accepts — one code a client branches on
     // without reading the status. Provenance, not identity (see above).
     'PAYLOAD_TOO_LARGE',
+    // The Office preview door (`GET /files/:fileId/preview` and `…/preview/url`,
+    // `preview-door.ts`), answered only to a caller the download gate admitted,
+    // each with a `userMessage` (`preview-copy.ts`).
+    'PREVIEW_CONVERSION_FAILED',     // 422: the converter refused the document or answered bytes that are not a PDF; recorded, not retried until the converter version changes
+    'PREVIEW_CONVERTER_BUSY',        // 503: the converter answered 503 (its queue is full); not recorded
+    'PREVIEW_CONVERTER_TIMEOUT',     // 504: the conversion ran past OS_STORAGE_PREVIEW_TIMEOUT_SECONDS; recorded
+    'PREVIEW_CONVERTER_UNREACHABLE', // 502: the request never reached the converter; not recorded
+    'PREVIEW_NOT_CONFIGURED',        // 501: no converter configured (or one that cannot be read) — Office files are download-only; no byte is read
+    'PREVIEW_PASSWORD_PROTECTED',    // 422: the converter needs a password to open the document; recorded
+    'PREVIEW_SOURCE_TOO_LARGE',      // 413: sys_file.size over OS_STORAGE_PREVIEW_MAX_SOURCE_MB, judged before a byte is read
+    'PREVIEW_TYPE_UNSUPPORTED',      // 415: not docx, xlsx, pptx, doc, xls or ppt; nothing is sent to the converter
     // [#32734] 409 from `create_upload_link` for a file field of a record a
     // pending approval locks (`record-file-access.ts`, asked of
     // `IApprovalService.getRecordLock` before a link is minted), so no link is
