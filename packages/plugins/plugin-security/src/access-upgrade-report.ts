@@ -120,6 +120,14 @@
  * notification's event in Setup, which the body names. The log lines stay
  * for the operator; the notice never sends an administrator to them.
  *
+ * A report whose only findings are access adjustments, on apps whose every
+ * adjustment row was written on the version installed now (each row's
+ * `basedOn`), is not about an upgrade: its title and opening say the
+ * customer's adjustments differ from the app (`securityAccessAdjustmentNotice*`).
+ * Every other report keeps the upgrade's title and opening. The choice is the
+ * notice's wording alone: the findings, their classes and what they ask are
+ * the same either way.
+ *
  * ## When it runs
  *
  * At `kernel:bootstrapped`, beside the catalog reference report: every
@@ -306,6 +314,13 @@ export interface AccessUpgradeReport {
   adjustments: AccessAdjustmentFinding[];
   /** Item 6: the apps loaded from code with an adjusted position, for which only the plan lists S32. */
   planOnlyVendorAddedSets?: string[];
+  /**
+   * Item 6: `true` when every adjustment row records the app version it was
+   * written on (`basedOn`) and that version is the one installed now — no
+   * upgrade since any adjustment. Absent when a row records none, records
+   * another, or no row was read. It changes no finding; the notice reads it.
+   */
+  adjustedOnInstalledVersions?: boolean;
   /** Package-shipped sets above the agent ceiling that AI service accounts hold (item 7). */
   agentCeilingClamps: AgentCeilingClamp[];
   /** What this composition does not provide; the parts that need it were not judged. */
@@ -671,6 +686,12 @@ function readBootAdjustments(
     const manifestOf = (base: string) => registry.getPackage?.(base)?.manifest;
     const rows = readAccessAdjustmentRows(registry).filter((row) => manifestOf(row.base) !== undefined);
     const findings = classifyAccessAdjustments(rows, { current: (base) => appAccessSideOf(manifestOf(base)) });
+    // Whether an upgrade came after an adjustment is read from what each row
+    // recorded at its write, never inferred from the findings' classes.
+    const installedVersion = (base: string): unknown => (manifestOf(base) as { version?: unknown } | undefined)?.version;
+    if (rows.length > 0 && rows.every((row) => typeof row.body?.basedOn === 'string' && row.body.basedOn === installedVersion(row.base))) {
+      report.adjustedOnInstalledVersions = true;
+    }
     const adjusted = rows.filter((row) => row.type === 'position_extension');
     const planOnly: string[] = [];
     for (const base of [...new Set(adjusted.map((row) => row.base))].sort()) {
@@ -1073,19 +1094,26 @@ export function accessUpgradeNotice(report: AccessUpgradeReport): AccessUpgradeN
   if (all.length > shown.length) {
     shown.push({ id: 'securityAccessUpgradeItemMore', params: { count: String(all.length - shown.length) }, needsAction: false });
   }
-  const bodyId: UpgradeReportTopicMessageId = all.some((item) => item.needsAction)
-    ? 'securityAccessUpgradeNoticeBody'
-    : 'securityAccessUpgradeNoticeBodyNoAction';
+  // Only adjustment findings, on apps not upgraded since they were written:
+  // the notice speaks of adjustments that differ from the app, not of an upgrade.
+  const adjustmentsOnly = report.adjustedOnInstalledVersions === true && report.adjustments.length > 0
+    && report.orphans.length + report.reEnablements.length + report.collisions.length + report.brokenReferences.length
+      + report.uncoveredDenies.length + report.agentCeilingClamps.length === 0;
+  const needsAction = all.some((item) => item.needsAction);
+  const titleId: UpgradeReportTopicMessageId = adjustmentsOnly ? 'securityAccessAdjustmentNoticeTitle' : 'securityAccessUpgradeNoticeTitle';
+  const bodyId: UpgradeReportTopicMessageId = adjustmentsOnly
+    ? (needsAction ? 'securityAccessAdjustmentNoticeBody' : 'securityAccessAdjustmentNoticeBodyNoAction')
+    : (needsAction ? 'securityAccessUpgradeNoticeBody' : 'securityAccessUpgradeNoticeBodyNoAction');
   const list = shown.map((item) => ({ key: messageKey(item.id), params: item.params, fallback: fillNotice(EN[item.id], item.params) }));
   const separator = {
     key: messageKey('securityUpgradeImpactNoticeItemSeparator'),
     fallback: EN.securityUpgradeImpactNoticeItemSeparator,
   };
   return {
-    title: EN.securityAccessUpgradeNoticeTitle,
+    title: EN[titleId],
     body: fillNotice(EN[bodyId], { findings: list.map((item) => item.fallback).join(separator.fallback) }),
     keyedText: {
-      titleKey: messageKey('securityAccessUpgradeNoticeTitle'),
+      titleKey: messageKey(titleId),
       bodyKey: messageKey(bodyId),
       params: { findings: { list, separator } },
     },

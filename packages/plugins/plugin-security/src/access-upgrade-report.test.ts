@@ -612,6 +612,19 @@ describe('[#40643] the access upgrade notice', () => {
     expect(notice.body.split('\n').slice(-2)).toEqual(['• 5 more item(s) are not listed here.', SETUP_EN]);
   });
 
+  it('[#42587] zh-CN: the adjustment title and opening say the adjustments differ from the app, not an upgrade', () => {
+    const zh = (SecurityTranslations['zh-CN'] as { messages: Record<string, string> }).messages;
+    expect(zh.securityAccessAdjustmentNoticeTitle).toBe('你的访问调整与应用自带的设置不同');
+    expect(zh.securityAccessAdjustmentNoticeBody.startsWith('你在系统设置中所做的访问调整与应用自带的设置不同，做出这些调整之后应用没有升级过。系统未做任何更改。')).toBe(true);
+    for (const locale of Object.keys(SecurityTranslations)) {
+      const messages = (SecurityTranslations[locale] as { messages: Record<string, string> }).messages;
+      for (const id of ['securityAccessAdjustmentNoticeTitle', 'securityAccessAdjustmentNoticeBody', 'securityAccessAdjustmentNoticeBodyNoAction']) {
+        expect(messages[id], `${locale} ${id}`).not.toBe(messages[id.replace('Adjustment', 'Upgrade')]);
+      }
+      expect(messages.securityAccessAdjustmentNoticeBody, locale).toContain('{{findings}}');
+    }
+  });
+
   it('zh-CN: the body names 系统设置 › 消息通知 › 通知事件 and no server log', () => {
     const zh = (SecurityTranslations['zh-CN'] as { messages: Record<string, string> }).messages;
     expect(zh.securityAccessUpgradeNoticeTitle).toBe('升级改变了你的访问设置所覆盖的范围');
@@ -631,7 +644,10 @@ describe('[#40643] the access upgrade notice', () => {
       const path = [pack?.label, pack?.navigation?.group_notifications?.label, pack?.navigation?.nav_notification_events?.label];
       expect(path.every((segment) => typeof segment === 'string' && segment !== ''), locale).toBe(true);
       const messages = (SecurityTranslations[locale] as { messages: Record<string, string> }).messages;
-      for (const id of ['securityAccessUpgradeNoticeBody', 'securityAccessUpgradeNoticeBodyNoAction']) {
+      for (const id of [
+        'securityAccessUpgradeNoticeBody', 'securityAccessUpgradeNoticeBodyNoAction',
+        'securityAccessAdjustmentNoticeBody', 'securityAccessAdjustmentNoticeBodyNoAction',
+      ]) {
         expect(messages[id], `${locale} ${id}`).toContain(path.join(' › '));
         expect(messages[id], `${locale} ${id}`).not.toMatch(/server log|\[security\]|日志|日誌|ログ|registro del servidor/);
       }
@@ -907,6 +923,85 @@ describe('item 6: the access adjustments after the upgrade are the plan\'s findi
     expect(r.report.planOnlyVendorAddedSets).toBeUndefined();
     expect(record.vendorAddedSets).not.toHaveBeenCalled();
     expect(r.log.info.mock.calls.some(([m]) => String(m).includes('is loaded from code'))).toBe(false);
+  });
+
+  // [#42587] Adjustments made on the installed version, and nothing else: the
+  // notice names adjustments that differ from the app, never an upgrade. Read
+  // from each row's recorded `basedOn` against the installed manifest version.
+  describe('[#42587] the notice for adjustments with no upgrade since', () => {
+    const pairAt = (basedOn: Array<string | undefined>) => {
+      const stamp = <T extends Record<string, unknown>>(row: T, i: number): T => (basedOn[i] === undefined ? row : { ...row, basedOn: basedOn[i] });
+      return {
+        ...structuredClone(PAIR_BODY),
+        // In force on V410: crm_account public_read is wider than the app's private; export on is wider than the app's off.
+        objectExtensions: [stamp({ extend: 'crm_account', sharingModel: 'public_read' }, 0)],
+        positionExtensions: [],
+        permissionExtensions: [stamp({ extend: 'crm_sales_user', package: CRM, objects: { crm_account: { allowExport: true } } }, 1)],
+      };
+    };
+    const bootAt = async (pair: Record<string, unknown>) => {
+      const ql = new ObjectQL();
+      (ql.registry as { logLevel?: string }).logLevel = 'silent';
+      ql.registerApp(V410 as any);
+      ql.registerApp(pair as any);
+      const d = deployment({});
+      (d.engine as any).registry = ql.registry;
+      return boot(d, 'single');
+    };
+    const OPENING = 'Your access adjustments differ from what the app ships, and the app has not been upgraded since you made them. ';
+
+    it('every row written on the installed version: the adjustment title and opening, the same findings and digest', async () => {
+      const r = await bootAt(pairAt(['4.1.0', '4.1.0']));
+      expect(r.report.adjustedOnInstalledVersions).toBe(true);
+      expect(r.report.adjustments.map(shape)).toEqual([
+        ['in_force_wider_than_app', 'object_extension', 'crm_account', 'sharingModel'],
+        ['in_force_wider_than_app', 'permission_extension', 'crm_sales_user', 'objects.crm_account.allowExport'],
+      ]);
+      const notice = accessUpgradeNotice(r.report);
+      expect(notice.keyedText.titleKey).toBe('messages.securityAccessAdjustmentNoticeTitle');
+      expect(notice.keyedText.bodyKey).toBe('messages.securityAccessAdjustmentNoticeBody');
+      expect(notice.title).toBe('Your access adjustments differ from the app');
+      expect(notice.body.startsWith(`${OPENING}Nothing was changed. Review each item below`)).toBe(true);
+      expect(notice.body).not.toMatch(/upgrade (renamed|removed)|An upgrade changed/);
+      const call = r.messaging.emit.mock.calls[0][0] as any;
+      expect(call.payload.title).toBe(notice.title);
+      expect(call.keyedText.titleKey).toBe('messages.securityAccessAdjustmentNoticeTitle');
+
+      // Security posture: the wording alone moves. The same rows with no
+      // `basedOn` give the same findings, acknowledgements and digest.
+      const unstamped = await bootAt(pairAt([undefined, undefined]));
+      expect(unstamped.report.adjustments).toEqual(r.report.adjustments);
+      expect(r.report.adjustments.every((f) => f.requiresAcknowledgement)).toBe(true);
+      expect(accessUpgradeDedupKey(unstamped.report)).toBe(accessUpgradeDedupKey(r.report));
+    });
+
+    it('only a narrower adjustment: the adjustment opening that says nothing needs action', async () => {
+      const pair = { ...pairAt(['4.1.0']), permissionExtensions: [] };
+      pair.objectExtensions = [{ extend: 'crm_opportunity', sharingModel: 'private', basedOn: '4.1.0' } as any];
+      const notice = accessUpgradeNotice((await bootAt(pair)).report);
+      expect(notice.keyedText.bodyKey).toBe('messages.securityAccessAdjustmentNoticeBodyNoAction');
+      expect(notice.body.startsWith(`${OPENING}Nothing was changed, and nothing here needs your action:`)).toBe(true);
+    });
+
+    it('CONTROL: a row written on another version, or recording none, keeps the upgrade title', async () => {
+      for (const basedOn of [['4.1.0', '4.0.0'], ['4.1.0', undefined]]) {
+        const r = await bootAt(pairAt(basedOn));
+        expect(r.report.adjustedOnInstalledVersions, String(basedOn)).toBeUndefined();
+        const notice = accessUpgradeNotice(r.report);
+        expect(notice.keyedText.titleKey).toBe('messages.securityAccessUpgradeNoticeTitle');
+        expect(notice.keyedText.bodyKey).toBe('messages.securityAccessUpgradeNoticeBody');
+      }
+    });
+
+    it('CONTROL: a finding beside the adjustments keeps the upgrade title', async () => {
+      const r = await bootAt(pairAt(['4.1.0', '4.1.0']));
+      const notice = accessUpgradeNotice({
+        ...r.report,
+        orphans: [{ type: 'permission', name: 'old_rep', packageId: CRM, switchedOff: true }],
+      });
+      expect(notice.keyedText.titleKey).toBe('messages.securityAccessUpgradeNoticeTitle');
+      expect(notice.keyedText.bodyKey).toBe('messages.securityAccessUpgradeNoticeBody');
+    });
   });
 });
 
