@@ -1,5 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import type { StoragePreviewOptions } from './preview-converter.js';
 import { STANDALONE_IMAGE_SERVICE, createStandaloneImageReader } from './standalone-image-read.js';
 import type { Plugin, PluginContext } from '@objectstack/core';
 import {
@@ -206,6 +207,13 @@ export interface StorageServicePluginOptions {
    * adapter constructor-driven (useful in tests). Default: true.
    */
   bindToSettings?: boolean;
+  /**
+   * The Office preview converter, host configuration only (each key wins over
+   * its `OS_STORAGE_PREVIEW_*` environment variable). Unset: Office files stay
+   * download-only and the preview doors answer `PREVIEW_NOT_CONFIGURED`.
+   * Never a `storage` settings key.
+   */
+  preview?: StoragePreviewOptions;
   /**
    * Optional explicit metrics backend. Wins over the service-registry
    * lookup. Mostly an escape hatch for tests; production hosts should
@@ -837,6 +845,7 @@ export class StorageServicePlugin implements Plugin {
             presignedTtl: this.options.presignedTtl,
             sessionTtl: this.options.sessionTtl,
             maxUploadMb: this.options.maxUploadMb,
+            preview: this.options.preview,
             logger: ctx.logger,
           });
 
@@ -1346,6 +1355,8 @@ export interface StorageRoutesComposition {
   /** The host's upload bound — validated by the routes' registration. */
   maxUploadMb?: HostMaxUploadMb;
   downloadTtl?: number;
+  /** The host's Office preview converter options (`StorageRoutesOptions.preview`). */
+  preview?: StoragePreviewOptions;
   logger?: { info(msg: string): void; warn(msg: string): void };
 }
 
@@ -1441,6 +1452,7 @@ export function composeStorageRoutes(
       maxUploadMb: composition.maxUploadMb,
       limitsSnapshot,
       downloadTtl: composition.downloadTtl,
+      preview: composition.preview,
       resolveSession,
       authorizeFileRead,
       resolveFileHolder,

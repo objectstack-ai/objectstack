@@ -3778,6 +3778,18 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Object",
         helpText: "The object whose records a run writes its answer to."
       },
+      "writeBack.fields": {
+        label: "الحقول",
+        helpText: "الحقول التي يكتبها التشغيل، من 1 إلى 5، كل منها مرة واحدة. اختر الكائن أولًا؛ يعرض كل صف حقوله."
+      },
+      "writeBack.fields.field": {
+        label: "الحقل",
+        helpText: "حقل نص أو منطقة نص أو markdown أو رقم أو قيمة منطقية أو اختيار بقيمة واحدة من ذلك الكائن."
+      },
+      "writeBack.fields.allowedValues": {
+        label: "القيم المسموح بها",
+        helpText: "لحقول الاختيار فقط: قيم الخيارات التي يمكن للتشغيل كتابتها، بقيمتها المخزنة. اتركه فارغًا للسماح بكل الخيارات."
+      },
       "writeBack.field": {
         label: "Field",
         helpText: "The field of that object the answer is written into: a text, textarea or markdown field. Choose the object first; the list offers its fields."

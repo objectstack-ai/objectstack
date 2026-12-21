@@ -49,6 +49,8 @@
     "AiAgentRunErrorSchema": "src/api/ai-agent-run.zod.ts#AiAgentRunErrorSchema (const)",
     "AiAgentRunFailureReason": "src/api/ai-agent-run.zod.ts#AiAgentRunFailureReason (type)",
     "AiAgentRunFailureReasonSchema": "src/api/ai-agent-run.zod.ts#AiAgentRunFailureReasonSchema (const)",
+    "AiAgentRunFieldValue": "src/api/ai-agent-run.zod.ts#AiAgentRunFieldValue (type)",
+    "AiAgentRunFieldValueSchema": "src/api/ai-agent-run.zod.ts#AiAgentRunFieldValueSchema (const)",
     "AiAgentRunQuery": "src/api/ai-agent-run.zod.ts#AiAgentRunQuery (type)",
     "AiAgentRunQuerySchema": "src/api/ai-agent-run.zod.ts#AiAgentRunQuerySchema (const)",
     "AiAgentRunRefusalReason": "src/api/ai-agent-run.zod.ts#AiAgentRunRefusalReason (type)",

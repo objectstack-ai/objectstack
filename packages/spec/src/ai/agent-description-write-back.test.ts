@@ -1,7 +1,15 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, expect, it } from 'vitest';
-import { AGENT_DEFAULT_ROLE, AGENT_WRITE_BACK_FIELD_TYPES, AgentSchema } from './agent.zod';
+import {
+  AGENT_DEFAULT_ROLE,
+  AGENT_WRITE_BACK_FIELD_TYPES,
+  AGENT_WRITE_BACK_MAX_FIELDS,
+  AGENT_WRITE_BACK_ONE_SPELLING_MESSAGE,
+  AGENT_WRITE_BACK_TOO_MANY_FIELDS_MESSAGE,
+  AgentSchema,
+  agentWriteBackTargets,
+} from './agent.zod';
 import { agentForm } from './agent.metadata-form';
 import { getMetadataCreateSeed } from '../kernel/metadata-create-seeds';
 
@@ -39,8 +47,61 @@ describe('AgentSchema — role default, description, writeBack (cloud#5023 slice
     expect(extra.error?.issues.some((i) => i.code === 'unrecognized_keys')).toBe(true);
   });
 
-  it('names the three long-text field types a target may be', () => {
-    expect([...AGENT_WRITE_BACK_FIELD_TYPES]).toEqual(['text', 'textarea', 'markdown']);
+  it('names the field types a target may be: the long-text types, number, boolean and select (#41535)', () => {
+    expect([...AGENT_WRITE_BACK_FIELD_TYPES]).toEqual(['text', 'textarea', 'markdown', 'number', 'boolean', 'select']);
+  });
+});
+
+describe('AgentSchema — writeBack.fields, several fields of one record (#41535, ADR-0164 D6 Note of 2026-12-16)', () => {
+  const target = (writeBack: Record<string, unknown>) => AgentSchema.safeParse({ ...minimal, writeBack });
+
+  it('parses one to five fields, each with optional allowed values', () => {
+    const parsed = target({
+      object: 'support_ticket',
+      fields: [{ field: 'ai_summary' }, { field: 'priority', allowedValues: ['high', 'low'] }, { field: 'score' }],
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data.writeBack?.fields).toEqual([
+      { field: 'ai_summary' },
+      { field: 'priority', allowedValues: ['high', 'low'] },
+      { field: 'score' },
+    ]);
+    const five = Array.from({ length: AGENT_WRITE_BACK_MAX_FIELDS }, (_, i) => ({ field: `f${i}` }));
+    expect(target({ object: 'support_ticket', fields: five }).success).toBe(true);
+  });
+
+  it('refuses a sixth field, with the reason', () => {
+    const six = Array.from({ length: AGENT_WRITE_BACK_MAX_FIELDS + 1 }, (_, i) => ({ field: `f${i}` }));
+    const parsed = target({ object: 'support_ticket', fields: six });
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues.map((i) => i.message)).toContain(AGENT_WRITE_BACK_TOO_MANY_FIELDS_MESSAGE);
+  });
+
+  it('refuses an empty list, both spellings at once, and neither', () => {
+    expect(target({ object: 'support_ticket', fields: [] }).success).toBe(false);
+    const both = target({ object: 'support_ticket', field: 'ai_summary', fields: [{ field: 'ai_note' }] });
+    expect(both.success).toBe(false);
+    expect(both.error?.issues.map((i) => i.message)).toContain(AGENT_WRITE_BACK_ONE_SPELLING_MESSAGE);
+    const neither = target({ object: 'support_ticket' });
+    expect(neither.error?.issues.map((i) => i.message)).toContain(AGENT_WRITE_BACK_ONE_SPELLING_MESSAGE);
+  });
+
+  it('refuses an entry key it does not declare, and an empty allowed-values list', () => {
+    const extra = target({ object: 'support_ticket', fields: [{ field: 'ai_summary', mode: 'append' }] });
+    expect(extra.error?.issues.some((i) => i.code === 'unrecognized_keys')).toBe(true);
+    expect(target({ object: 'support_ticket', fields: [{ field: 'priority', allowedValues: [] }] }).success).toBe(false);
+  });
+
+  it('reads either spelling as one list of fields', () => {
+    expect(agentWriteBackTargets({ object: 'support_ticket', field: 'ai_summary' })).toEqual([{ field: 'ai_summary' }]);
+    expect(agentWriteBackTargets({ object: 'support_ticket', fields: [{ field: 'a' }, { field: 'b', allowedValues: ['x'] }] }))
+      .toEqual([{ field: 'a' }, { field: 'b', allowedValues: ['x'] }]);
+    for (const none of [undefined, null, 'x', [], {}, { object: 'support_ticket' }, { object: 'o', field: '' }]) {
+      expect(agentWriteBackTargets(none)).toEqual([]);
+    }
+    // Residue in an unparsed body is left out, never thrown on.
+    expect(agentWriteBackTargets({ object: 'o', fields: [null, { field: '' }, { field: 'c', allowedValues: [1, 'y'] }] }))
+      .toEqual([{ field: 'c', allowedValues: ['y'] }]);
   });
 });
 
@@ -56,13 +117,21 @@ describe('agent form and create seed (cloud#5023 slice 1)', () => {
   // #41506: a bare `writeBack` composite left Studio's field picker with no
   // object to list the fields of. The rows declare the picker's `dependsOn`,
   // which is what binds its catalog to `writeBack.object`.
-  it('declares the write-back rows: an object picker, and a field picker that depends on it', () => {
+  it('declares the write-back rows: an object picker, a repeater of field pickers, and the older single field', () => {
     const writeBack = entries.find((f) => typeof f !== 'string' && f.field === 'writeBack');
     expect(writeBack).toMatchObject({ type: 'composite' });
     const rows = (typeof writeBack !== 'string' && writeBack?.fields) || [];
     expect(rows).toEqual([
       expect.objectContaining({ field: 'object', widget: 'ref:object' }),
-      expect.objectContaining({ field: 'field', widget: 'field-ref', dependsOn: 'object' }),
+      expect.objectContaining({ field: 'fields', type: 'repeater', dependsOn: 'object' }),
+      // #41535: drawn only on an agent that still holds it.
+      expect.objectContaining({ field: 'field', widget: 'field-ref', dependsOn: 'object', visibleWhen: { dialect: 'cel', source: 'data.field != null' } }),
+    ]);
+    const repeater = rows.find((r) => typeof r !== 'string' && r.field === 'fields');
+    const entryRows = (typeof repeater !== 'string' && repeater?.fields) || [];
+    expect(entryRows).toEqual([
+      expect.objectContaining({ field: 'field', widget: 'field-ref', acceptedFieldTypes: [...AGENT_WRITE_BACK_FIELD_TYPES] }),
+      expect.objectContaining({ field: 'allowedValues' }),
     ]);
     // The rows are exactly the keys the target declares, so what they write parses.
     const shape = (AgentSchema.shape.writeBack.unwrap() as unknown as { shape: Record<string, unknown> }).shape;

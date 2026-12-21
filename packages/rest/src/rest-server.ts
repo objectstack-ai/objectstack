@@ -183,9 +183,10 @@ import type {
 // doors (#6994/#7095) refuse.
 // `PUBLIC_FORM_SERVER_MANAGED_FIELDS`, read only by the anonymous form doors, moved with
 // `registerFormEndpoints`' body to `form-routes.ts` (#23050 slice 11).
-// `canonicalMetaUrlType`, read only by the published read's code-store fallback, moved with
-// that door to `meta-item-history-routes.ts` (#23050 slice 13e).
-import { pluralToSingular } from '@objectstack/spec/shared';
+// [#42509] `canonicalMetaUrlType` is THE fold of a `/meta/:type` segment: the protocol
+// resolves a URL type by it (`canonicalMetaType`), and `metaTypeSingular` below hands
+// every fixed-name gate its one result.
+import { canonicalMetaUrlType } from '@objectstack/spec/shared';
 // `stripReadDecorations`, read only by the analytics dataset door, moved with that door to
 // `analytics-routes.ts` (#23050 slice 5).
 // [#20193] THE per-caller read gate of a `/meta/:type/:name` document, and the
@@ -3261,10 +3262,17 @@ export class RestServer {
      * the top (`const metaType = RestServer.metaTypeSingular(req.params.type)`)
      * and every gate reads that local: a gate added later has no raw param in
      * scope to compare against.
+     *
+     * [#42509] The fold is `canonicalMetaUrlType` — the one the protocol
+     * resolves a URL type by (`canonicalMetaType`) and the runtime dispatcher's
+     * `/meta` domain folds by — never the manifest-collection map
+     * (`pluralToSingular`), which leaves a served plural such as
+     * `object_extensions` or `knowledge_sources` as written: a gate keyed on
+     * the singular would then never run for the spelling the protocol serves.
      */
     private static metaTypeSingular(type: unknown): string {
         const t = typeof type === 'string' ? type : '';
-        return pluralToSingular(t);
+        return canonicalMetaUrlType(t);
     }
 
     /**

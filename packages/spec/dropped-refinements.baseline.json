@@ -3,7 +3,7 @@
   "measured": {
     "zod": "4.4.3",
     "publishedSchemasWithDroppedRefinements": 294,
-    "droppedRefinementSites": 1293,
+    "droppedRefinementSites": 1298,
     "refinementSitesThatDidProject": 880,
     "refinementSitesWithNoJsonFormToCompare": 0
   },
@@ -11,7 +11,8 @@
     "ai/Agent": {
       "sites": [
         "memory",
-        "structuredOutput.schema"
+        "structuredOutput.schema",
+        "writeBack"
       ]
     },
     "ai/AskQuestion": {
@@ -174,6 +175,7 @@
         "manifest.actions.element.in.texts.valueType",
         "manifest.agents.element.memory",
         "manifest.agents.element.structuredOutput.schema",
+        "manifest.agents.element.writeBack",
         "manifest.aiContexts.element.related",
         "manifest.aiContexts.element.related.element.orderBy",
         "manifest.aiContexts.element.related.element.where.lazy",
@@ -375,6 +377,7 @@
         "data.options[1].manifest.actions.element.in.texts.valueType",
         "data.options[1].manifest.agents.element.memory",
         "data.options[1].manifest.agents.element.structuredOutput.schema",
+        "data.options[1].manifest.agents.element.writeBack",
         "data.options[1].manifest.aiContexts.element.related",
         "data.options[1].manifest.aiContexts.element.related.element.orderBy",
         "data.options[1].manifest.aiContexts.element.related.element.where.lazy",
@@ -563,6 +566,7 @@
         "options[1].manifest.actions.element.in.texts.valueType",
         "options[1].manifest.agents.element.memory",
         "options[1].manifest.agents.element.structuredOutput.schema",
+        "options[1].manifest.agents.element.writeBack",
         "options[1].manifest.aiContexts.element.related",
         "options[1].manifest.aiContexts.element.related.element.orderBy",
         "options[1].manifest.aiContexts.element.related.element.where.lazy",
@@ -676,6 +680,7 @@
         "data.packages.element.options[1].manifest.actions.element.in.texts.valueType",
         "data.packages.element.options[1].manifest.agents.element.memory",
         "data.packages.element.options[1].manifest.agents.element.structuredOutput.schema",
+        "data.packages.element.options[1].manifest.agents.element.writeBack",
         "data.packages.element.options[1].manifest.aiContexts.element.related",
         "data.packages.element.options[1].manifest.aiContexts.element.related.element.orderBy",
         "data.packages.element.options[1].manifest.aiContexts.element.related.element.where.lazy",

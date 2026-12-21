@@ -38,6 +38,8 @@ export { InvalidMaxUploadMbError } from './storage-limits.js';
 // which stay internal): the consumer gets the door, never a handle on the
 // ADR-0104 D3 download gate, so the platform keeps one definition of it.
 export { mountStorageRoutes } from './mount-storage-routes.js';
+// The Office preview converter's host options (plugin, `registerStorageRoutes`, `mountStorageRoutes`).
+export type { StoragePreviewOptions } from './preview-converter.js';
 export type {
   MountStorageRoutesOptions,
   StorageRouteKernel,
@@ -88,6 +90,13 @@ export type {
   VerifyReferencesEngine,
   VerifyReferencesOptions,
 } from './verify-file-references.js';
+export { reconcilePreviewCopies, formatPreviewCopyReconciliation } from './preview-copy-reconciliation.js';
+export type {
+  PreviewCopyOrphan,
+  PreviewCopyReconciliation,
+  PreviewCopyReconciliationEngine,
+  PreviewCopyReconciliationOptions,
+} from './preview-copy-reconciliation.js';
 export { backfillFileReferences, formatBackfillReport } from './backfill-file-references.js';
 export type {
   BackfillAction,

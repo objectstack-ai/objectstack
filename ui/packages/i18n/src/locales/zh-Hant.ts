@@ -373,6 +373,11 @@ const zhHant = {
       truncatedRows: '僅顯示前 {{limit}} 行。',
       truncatedLines: '僅顯示前 {{limit}} 行文本。',
       empty: '此檔案為空。',
+      generating: '正在生成預覽…',
+      passwordProtected: '此檔案受密碼保護，無法預覽，請下載。',
+      previewFailed: '無法生成此檔案的預覽，請下載。',
+      converterBusy: '預覽服務繁忙，請稍後重試，或下載檔案。',
+      retry: '重試',
     },
     image: {
       upload: '上傳圖片',
@@ -4288,7 +4293,7 @@ const zhHant = {
     addApp: '新增應用',
     appOpened: '{{time}}開啟',
     build: {
-      noCapability: '本系統不提供構建應用功能 — 它需要「管理中繼資料」權限,而你的賬號沒有該權限。',
+      noCapability: '你的賬號還沒有構建應用的權限（需要「管理中繼資料」），請聯絡管理員開通。',
       inStudio: '新建空白應用',
       blankApp: {
         description: '給應用起個名字，建立後會立即開啟。',

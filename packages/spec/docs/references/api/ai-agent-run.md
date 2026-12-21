@@ -54,8 +54,8 @@ with `package` (objectstack#42502; the producer side is cloud#5793).
 ## TypeScript Usage
 
 ```typescript
-import { AiAgentRunSchema, AiAgentRunAllowanceDetailsSchema, AiAgentRunErrorSchema, AiAgentRunErrorCodeSchema, AiAgentRunFailureReasonSchema, AiAgentRunQuerySchema, AiAgentRunRefusalReasonSchema, AiAgentRunRequestSchema, AiAgentRunResponseSchema, AiAgentRunSkipReasonSchema, AiAgentRunStatusSchema, AiAgentRunTriggerSchema, AiAgentRunVersionSchema, AiAgentRunWriteOutcomeSchema, AiAgentRunsQuerySchema, AiAgentRunsResponseSchema, AiAgentRunsTriggerFilterSchema, AiAgentWebSearchAvailabilitySchema, AiAgentWebSearchUnavailableCauseSchema } from '@objectstack/spec/api';
-import type { AiAgentRun, AiAgentRunAllowanceDetails, AiAgentRunError, AiAgentRunErrorCode, AiAgentRunFailureReason, AiAgentRunQuery, AiAgentRunRefusalReason, AiAgentRunRequest, AiAgentRunResponse, AiAgentRunSkipReason, AiAgentRunStatus, AiAgentRunTrigger, AiAgentRunVersion, AiAgentRunWriteOutcome, AiAgentRunsQuery, AiAgentRunsResponse, AiAgentRunsTriggerFilter, AiAgentWebSearchAvailability, AiAgentWebSearchUnavailableCause } from '@objectstack/spec/api';
+import { AiAgentRunSchema, AiAgentRunAllowanceDetailsSchema, AiAgentRunErrorSchema, AiAgentRunErrorCodeSchema, AiAgentRunFailureReasonSchema, AiAgentRunFieldValueSchema, AiAgentRunQuerySchema, AiAgentRunRefusalReasonSchema, AiAgentRunRequestSchema, AiAgentRunResponseSchema, AiAgentRunSkipReasonSchema, AiAgentRunStatusSchema, AiAgentRunTriggerSchema, AiAgentRunVersionSchema, AiAgentRunWriteOutcomeSchema, AiAgentRunsQuerySchema, AiAgentRunsResponseSchema, AiAgentRunsTriggerFilterSchema, AiAgentWebSearchAvailabilitySchema, AiAgentWebSearchUnavailableCauseSchema } from '@objectstack/spec/api';
+import type { AiAgentRun, AiAgentRunAllowanceDetails, AiAgentRunError, AiAgentRunErrorCode, AiAgentRunFailureReason, AiAgentRunFieldValue, AiAgentRunQuery, AiAgentRunRefusalReason, AiAgentRunRequest, AiAgentRunResponse, AiAgentRunSkipReason, AiAgentRunStatus, AiAgentRunTrigger, AiAgentRunVersion, AiAgentRunWriteOutcome, AiAgentRunsQuery, AiAgentRunsResponse, AiAgentRunsTriggerFilter, AiAgentWebSearchAvailability, AiAgentWebSearchUnavailableCause } from '@objectstack/spec/api';
 
 // Validate data
 const result = AiAgentRunSchema.parse(data);
@@ -75,7 +75,8 @@ const result = AiAgentRunSchema.parse(data);
 | **definitionVersion** | `string` | optional | Which published definition ran, as the history of the agent numbers it; absent for a draft run |
 | **object** | `string` | ✅ | Object of the record the run was given (the writeBack object at run time) |
 | **recordId** | `string` | ✅ | The record the run was given |
-| **field** | `string` | ✅ | The writeBack field at run time: where a write goes, or went. Every run has one: an agent that declares no writeBack is refused before it runs (agent_has_no_write_back) |
+| **field** | `string` | ✅ | The writeBack field at run time: where a write goes, or went; the first of fields when the target names several. Every run has one: an agent that declares no writeBack is refused before it runs (agent_has_no_write_back) |
+| **fields** | `string[]` | optional | Every writeBack field at run time, in the order the definition names them (agentWriteBackTargets); field is the first. Absent on a run recorded before several fields, and on a producer that does not stamp it: read it as [field] then |
 | **trigger** | `Enum<'test_panel' \| 'record_create' \| 'record_update'>` | optional | What started the run: test_panel (a person, from the test panel), record_create or record_update (the agent's trigger, in the background). Absent reads as test_panel: a producer that predates background runs records no other kind |
 | **startedBy** | `{ id: string; name?: string }` | optional | Who ran it. Absent until the account was entered: a queued run (listed as running), and a run skipped before the entrance (no_account among them) |
 | **startedAt** | `string` | ✅ | Start time (ISO 8601) |
@@ -232,6 +233,13 @@ Allowed Values: `ROUTE_NOT_FOUND`
 
 ---
 
+## AiAgentRunFieldValue
+
+**Type:** `string | number | boolean`
+
+
+---
+
 ## AiAgentRunQuery
 
 ### Properties
@@ -299,6 +307,7 @@ This schema accepts one of the following structures:
 | :--- | :--- | :--- | :--- |
 | **run** | `{ id: string; agentName: string; version: Enum<'published' \| 'draft'>; definitionVersion?: string; … }` | ✅ | The run, as recorded |
 | **reply** | `string` | optional | The model's reply; absent when the model call failed |
+| **values** | `Record<string, string \| number \| boolean>` | optional | The value the model gave each write-back field, by field name: what a run that writes writes, and what a preview would have written. Returned to the person who ran it only, and never stored. Absent when the model call failed, and on a producer that answers reply only |
 
 ### Nested Shape: `AiAgentRunResponse.run`
 
@@ -310,7 +319,8 @@ This schema accepts one of the following structures:
 | **definitionVersion** | `string` | optional | Which published definition ran, as the history of the agent numbers it; absent for a draft run |
 | **object** | `string` | ✅ | Object of the record the run was given (the writeBack object at run time) |
 | **recordId** | `string` | ✅ | The record the run was given |
-| **field** | `string` | ✅ | The writeBack field at run time: where a write goes, or went. Every run has one: an agent that declares no writeBack is refused before it runs (agent_has_no_write_back) |
+| **field** | `string` | ✅ | The writeBack field at run time: where a write goes, or went; the first of fields when the target names several. Every run has one: an agent that declares no writeBack is refused before it runs (agent_has_no_write_back) |
+| **fields** | `string[]` | optional | Every writeBack field at run time, in the order the definition names them (agentWriteBackTargets); field is the first. Absent on a run recorded before several fields, and on a producer that does not stamp it: read it as [field] then |
 | **trigger** | `Enum<'test_panel' \| 'record_create' \| 'record_update'>` | optional | What started the run: test_panel (a person, from the test panel), record_create or record_update (the agent's trigger, in the background). Absent reads as test_panel: a producer that predates background runs records no other kind |
 | **startedBy** | `{ id: string; name?: string }` | optional | Who ran it. Absent until the account was entered: a queued run (listed as running), and a run skipped before the entrance (no_account among them) |
 | **startedAt** | `string` | ✅ | Start time (ISO 8601) |
@@ -442,7 +452,8 @@ running: not ended yet (a list read while it runs); succeeded: the model answere
 | **definitionVersion** | `string` | optional | Which published definition ran, as the history of the agent numbers it; absent for a draft run |
 | **object** | `string` | ✅ | Object of the record the run was given (the writeBack object at run time) |
 | **recordId** | `string` | ✅ | The record the run was given |
-| **field** | `string` | ✅ | The writeBack field at run time: where a write goes, or went. Every run has one: an agent that declares no writeBack is refused before it runs (agent_has_no_write_back) |
+| **field** | `string` | ✅ | The writeBack field at run time: where a write goes, or went; the first of fields when the target names several. Every run has one: an agent that declares no writeBack is refused before it runs (agent_has_no_write_back) |
+| **fields** | `string[]` | optional | Every writeBack field at run time, in the order the definition names them (agentWriteBackTargets); field is the first. Absent on a run recorded before several fields, and on a producer that does not stamp it: read it as [field] then |
 | **trigger** | `Enum<'test_panel' \| 'record_create' \| 'record_update'>` | optional | What started the run: test_panel (a person, from the test panel), record_create or record_update (the agent's trigger, in the background). Absent reads as test_panel: a producer that predates background runs records no other kind |
 | **startedBy** | `{ id: string; name?: string }` | optional | Who ran it. Absent until the account was entered: a queued run (listed as running), and a run skipped before the entrance (no_account among them) |
 | **startedAt** | `string` | ✅ | Start time (ISO 8601) |

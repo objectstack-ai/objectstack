@@ -670,13 +670,13 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
    * read through. Throws the server's code on a refusal.
    */
   const signedUrlFor = React.useCallback(
-    async (row: AttachmentRow): Promise<string> => {
+    async (row: AttachmentRow, door: '/url' | '/preview/url' = '/url'): Promise<string> => {
       // The stable `/files/:fileId` endpoint now requires an authenticated
       // session for attachments-scope files (objectstack-ai/objectstack#2970) — an <a href> can't
       // carry the Bearer token. Fetch a short-lived signed URL with auth,
       // then open it (the signed URL itself needs no credentials).
       const res = await authFetch(
-        `${baseUrl}/api/v1/storage/files/${encodeURIComponent(row.file_id)}/url`,
+        `${baseUrl}/api/v1/storage/files/${encodeURIComponent(row.file_id)}${door}`,
       );
       if (!res.ok) {
         let code: string | undefined;
@@ -695,7 +695,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
         } catch {
           /* non-JSON body */
         }
-        throw Object.assign(new Error(code ?? `Download failed (${res.status})`), { code });
+        throw Object.assign(new Error(code ?? `Download failed (${res.status})`), { code, status: res.status });
       }
       const body = await res.json();
       // Both URL dialects, for the same independent-deploy reason as the
@@ -740,6 +740,30 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
         return await signedUrlFor(row);
       } catch (err) {
         // The download's own copy for the download's own refusal.
+        throw Object.assign(new Error(friendlyError(err)), { cause: err });
+      }
+    },
+    [rows, signedUrlFor, friendlyError, t],
+  );
+  /**
+   * An Office file's PDF copy (objectstack#42549), minted by the storage
+   * preview door after the download's own check. The door's `PREVIEW_*` code
+   * goes to the dialog, which draws its state; the download gate's refusal is
+   * the download's own copy, as for every other file.
+   */
+  const previewCopyUrl = React.useCallback(
+    async (file: FilePreviewItem): Promise<string> => {
+      const row = rows.find((r) => r.file_id === file.id);
+      if (!row) throw new Error(t('fields.filePreview.loadFailed', { defaultValue: 'The preview could not be loaded.' }));
+      try {
+        return await signedUrlFor(row, '/preview/url');
+      } catch (err: any) {
+        if (typeof err?.code === 'string' && err.code.startsWith('PREVIEW_')) throw err;
+        // A server older than the preview door has no such route: its 404 is
+        // not the file's, and the file is download only, as it was there.
+        if (err?.status === 404 && err?.code !== 'FILE_NOT_FOUND') {
+          throw Object.assign(new Error('PREVIEW_NOT_CONFIGURED'), { code: 'PREVIEW_NOT_CONFIGURED' });
+        }
         throw Object.assign(new Error(friendlyError(err)), { cause: err });
       }
     },
@@ -1091,6 +1115,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
           onOpenChange={(open) => !open && setPreviewIndex(null)}
           onIndexChange={setPreviewIndex}
           resolveUrl={previewSignedUrl}
+          resolvePreviewUrl={previewCopyUrl}
           onDownload={(_file, index) => {
             const row = rows[index];
             if (row) void handleDownload(row);

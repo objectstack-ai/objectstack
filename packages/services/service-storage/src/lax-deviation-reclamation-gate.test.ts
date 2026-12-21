@@ -188,8 +188,8 @@ describe('the reclamation gate refuses to delete bytes while a deviation stands 
     // The guard ran TWICE in this test: withheld first, authorised second. So the
     // count is the whole point — 1 proves the withheld pass deleted nothing, and
     // `toHaveBeenCalledWith` alone would pass just the same if it had (#15607).
-    expect(s.delete).toHaveBeenCalledTimes(1);
-    expect(s.delete).toHaveBeenCalledWith('user/f1.png');
+    // The source's bytes, then its preview PDF copy — and nothing else.
+    expect((s.delete as ReturnType<typeof vi.fn>).mock.calls).toEqual([['user/f1.png'], ['_derived/preview/f1.pdf']]);
   });
 
   it('still reaps ATTACHMENT-scope tombstones — they never rode on this flag', async () => {
@@ -209,8 +209,8 @@ describe('the reclamation gate refuses to delete bytes while a deviation stands 
     // evidence error in the other direction.
     expect(confirmed).toEqual(['a1']);
     // One attachment-scope tombstone ⇒ exactly one byte delete (#15607).
-    expect(s.delete).toHaveBeenCalledTimes(1);
-    expect(s.delete).toHaveBeenCalledWith('attachments/a1.bin');
+    // The source's bytes, then its preview PDF copy — and nothing else.
+    expect((s.delete as ReturnType<typeof vi.fn>).mock.calls).toEqual([['attachments/a1.bin'], ['_derived/preview/a1.pdf']]);
   });
 });
 

@@ -336,6 +336,11 @@ const de = {
       truncatedRows: "Die ersten {{limit}} Zeilen werden angezeigt.",
       truncatedLines: "Die ersten {{limit}} Textzeilen werden angezeigt.",
       empty: "Diese Datei ist leer.",
+      generating: "Vorschau wird erstellt…",
+      passwordProtected: "Diese Datei ist passwortgeschützt und kann nicht in der Vorschau angezeigt werden. Bitte laden Sie sie herunter.",
+      previewFailed: "Für diese Datei konnte keine Vorschau erstellt werden. Bitte laden Sie sie herunter.",
+      converterBusy: "Der Vorschaudienst ist ausgelastet. Versuchen Sie es gleich noch einmal oder laden Sie die Datei herunter.",
+      retry: "Erneut versuchen",
     },
     image: {
       upload: "Bild hochladen",
@@ -4107,7 +4112,7 @@ const de = {
   },
   home: {
     build: {
-      noCapability: "Das Erstellen von Apps ist in diesem System nicht verfügbar — es erfordert die Berechtigung „Metadaten verwalten“, die Ihr Konto nicht besitzt.",
+      noCapability: "Ihr Konto darf noch keine Apps erstellen — dafür ist die Berechtigung „Metadaten verwalten“ nötig. Bitten Sie einen Administrator, sie Ihnen zu erteilen.",
       inStudio: "Neue leere App",
       blankApp: {
         description: "Geben Sie Ihrer App einen Namen. Sie öffnet sich, sobald sie erstellt ist.",
