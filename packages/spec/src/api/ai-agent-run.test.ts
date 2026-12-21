@@ -26,6 +26,7 @@ import {
   AiAgentWebSearchAvailabilitySchema,
   AiAgentWebSearchUnavailableCauseSchema,
 } from './index';
+import { TokenUsageSchema } from '../ai/index';
 
 const run = {
   id: 'run_8f2a',
@@ -326,6 +327,47 @@ describe('AiAgentRunSchema.webSearches (cloud#5791)', () => {
     expect(parsed).not.toHaveProperty('webSearchQueries');
     expect(parsed).not.toHaveProperty('webSearchResults');
     expect(Object.keys(AiAgentRunSchema.shape).filter((k) => k.startsWith('webSearch'))).toEqual(['webSearches']);
+  });
+});
+
+describe('AiAgentRunSchema token usage', () => {
+  const usage = { promptTokens: 1200, completionTokens: 300, totalTokens: 1500 };
+
+  it('parses a run with its token usage, zero included', () => {
+    expect(AiAgentRunSchema.parse({ ...run, ...usage })).toMatchObject(usage);
+    expect(AiAgentRunSchema.parse({ ...run, promptTokens: 10, completionTokens: 0, totalTokens: 10 }).completionTokens).toBe(0);
+  });
+
+  it('parses a run that recorded no usage: the counts stay absent, never zero', () => {
+    const parsed = AiAgentRunSchema.parse(run);
+    expect(parsed.promptTokens).toBeUndefined();
+    expect(parsed.completionTokens).toBeUndefined();
+    expect(parsed.totalTokens).toBeUndefined();
+  });
+
+  it('reuses the names of the token usage record', () => {
+    expect(Object.keys(AiAgentRunSchema.shape).filter((k) => k.endsWith('Tokens')).sort())
+      .toEqual(Object.keys(TokenUsageSchema.shape).sort());
+  });
+
+  it.each(['promptTokens', 'completionTokens', 'totalTokens'])('refuses a negative or fractional %s', (key) => {
+    expect(AiAgentRunSchema.safeParse({ ...run, [key]: -1 }).success).toBe(false);
+    expect(AiAgentRunSchema.safeParse({ ...run, [key]: 1.5 }).success).toBe(false);
+  });
+});
+
+describe('AiAgentRunSchema.creditsUsed', () => {
+  it('parses a run with its credit cost, fractional and zero included', () => {
+    expect(AiAgentRunSchema.parse({ ...run, creditsUsed: 4.125 }).creditsUsed).toBe(4.125);
+    expect(AiAgentRunSchema.parse({ ...run, creditsUsed: 0 }).creditsUsed).toBe(0);
+  });
+
+  it('parses a run that recorded no cost: the field stays absent, never zero', () => {
+    expect(AiAgentRunSchema.parse(run).creditsUsed).toBeUndefined();
+  });
+
+  it('refuses a negative cost', () => {
+    expect(AiAgentRunSchema.safeParse({ ...run, creditsUsed: -0.001 }).success).toBe(false);
   });
 });
 

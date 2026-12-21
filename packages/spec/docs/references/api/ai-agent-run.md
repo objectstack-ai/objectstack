@@ -79,6 +79,10 @@ const result = AiAgentRunSchema.parse(data);
 | **skipReason** | `Enum<'no_account' \| 'account_suspended' \| 'account_retired' \| 'agent_disabled' \| 'agent_inactive' \| 'agent_changed' \| 'paused' \| 'record_not_readable' \| … +12 more>` | optional | Why the run was skipped; present when status is skipped |
 | **chainRootRunId** | `string` | optional | Id of the first run of the agent chain this run belongs to (ADR-0165 D6); its own id on a run that started a chain. Absent on a run recorded before chains, and on a test-panel run whose producer does not stamp one |
 | **webSearches** | `integer` | optional | How many web searches the model provider ran for this run (the agent's webSearch). A count only: the queries and the results are never recorded (ADR-0164 point 7). Absent on a run recorded before the count, and on a producer that does not stamp one |
+| **promptTokens** | `integer` | optional | Prompt tokens the run consumed, summed over every model call of the run; stamped by the producer (the AI service) when the run ends. Absent means not recorded (a run recorded before the count, a producer that does not stamp one, or a provider that reported no usage), never zero: a reader shows it as not measured |
+| **completionTokens** | `integer` | optional | Completion tokens the run generated, summed over every model call of the run; stamped by the producer (the AI service) when the run ends. Absent means not recorded, never zero: a reader shows it as not measured |
+| **totalTokens** | `integer` | optional | Total tokens of the run (prompt plus completion), summed over every model call of the run; stamped by the producer (the AI service) when the run ends. Absent means not recorded, never zero: a reader shows it as not measured |
+| **creditsUsed** | `number` | optional | AI credits the run cost, in the credit unit the usage reading serves (credits.usedThisMonth: 1 credit = $0.001, to three decimals; a unit of account, not a token count); stamped by the producer (the AI service) when the run ends. Absent means not recorded (a run recorded before the cost, or a producer that does not stamp one), never zero: a reader shows it as not measured |
 
 ### Allowed Values: `AiAgentRun.skipReason`
 
@@ -299,6 +303,10 @@ This schema accepts one of the following structures:
 | **skipReason** | `Enum<'no_account' \| 'account_suspended' \| 'account_retired' \| 'agent_disabled' \| …>` | optional | Why the run was skipped; present when status is skipped |
 | **chainRootRunId** | `string` | optional | Id of the first run of the agent chain this run belongs to (ADR-0165 D6); its own id on a run that started a chain. Absent on a run recorded before chains, and on a test-panel run whose producer does not stamp one |
 | **webSearches** | `integer` | optional | How many web searches the model provider ran for this run (the agent's webSearch). A count only: the queries and the results are never recorded (ADR-0164 point 7). Absent on a run recorded before the count, and on a producer that does not stamp one |
+| **promptTokens** | `integer` | optional | Prompt tokens the run consumed, summed over every model call of the run; stamped by the producer (the AI service) when the run ends. Absent means not recorded (a run recorded before the count, a producer that does not stamp one, or a provider that reported no usage), never zero: a reader shows it as not measured |
+| **completionTokens** | `integer` | optional | Completion tokens the run generated, summed over every model call of the run; stamped by the producer (the AI service) when the run ends. Absent means not recorded, never zero: a reader shows it as not measured |
+| **totalTokens** | `integer` | optional | Total tokens of the run (prompt plus completion), summed over every model call of the run; stamped by the producer (the AI service) when the run ends. Absent means not recorded, never zero: a reader shows it as not measured |
+| **creditsUsed** | `number` | optional | AI credits the run cost, in the credit unit the usage reading serves (credits.usedThisMonth: 1 credit = $0.001, to three decimals; a unit of account, not a token count); stamped by the producer (the AI service) when the run ends. Absent means not recorded (a run recorded before the cost, or a producer that does not stamp one), never zero: a reader shows it as not measured |
 
 
 ---
@@ -426,6 +434,10 @@ running: not ended yet (a list read while it runs); succeeded: the model answere
 | **skipReason** | `Enum<'no_account' \| 'account_suspended' \| 'account_retired' \| 'agent_disabled' \| …>` | optional | Why the run was skipped; present when status is skipped |
 | **chainRootRunId** | `string` | optional | Id of the first run of the agent chain this run belongs to (ADR-0165 D6); its own id on a run that started a chain. Absent on a run recorded before chains, and on a test-panel run whose producer does not stamp one |
 | **webSearches** | `integer` | optional | How many web searches the model provider ran for this run (the agent's webSearch). A count only: the queries and the results are never recorded (ADR-0164 point 7). Absent on a run recorded before the count, and on a producer that does not stamp one |
+| **promptTokens** | `integer` | optional | Prompt tokens the run consumed, summed over every model call of the run; stamped by the producer (the AI service) when the run ends. Absent means not recorded (a run recorded before the count, a producer that does not stamp one, or a provider that reported no usage), never zero: a reader shows it as not measured |
+| **completionTokens** | `integer` | optional | Completion tokens the run generated, summed over every model call of the run; stamped by the producer (the AI service) when the run ends. Absent means not recorded, never zero: a reader shows it as not measured |
+| **totalTokens** | `integer` | optional | Total tokens of the run (prompt plus completion), summed over every model call of the run; stamped by the producer (the AI service) when the run ends. Absent means not recorded, never zero: a reader shows it as not measured |
+| **creditsUsed** | `number` | optional | AI credits the run cost, in the credit unit the usage reading serves (credits.usedThisMonth: 1 credit = $0.001, to three decimals; a unit of account, not a token count); stamped by the producer (the AI service) when the run ends. Absent means not recorded (a run recorded before the cost, or a producer that does not stamp one), never zero: a reader shows it as not measured |
 
 
 ---
