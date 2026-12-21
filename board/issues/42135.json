@@ -2,8 +2,8 @@
   "number": 42135,
   "kind": "issue",
   "title": "Agent run records: a failed run's reason shows in English in a Chinese console; add a failure-reason word to the run contract and map it like skip reasons",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ux",
     "domain:spec",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-19T10:46:16Z",
-  "updated_at": "2026-12-20T15:21:29Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-21T00:47:37Z",
+  "closed_at": "2026-12-21T00:46:52Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 10,
+  "comments": 11,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42135",
   "body": "repo:objectstack@os-bob · os-bob · session_012dn2AfhmWQh8sumr4FEaNA\n\nFiling gate: ① product defect with a named landing point and a reproduction · Source: fleet — cloud's acceptance run of objectstack-ai/cloud#5701 (steps 5 and 6), zone report objectstack-ai/cloud#5974 comment 7865032926 (open question 1, recommendation A).\nGrading: area:ux (i18n) · Bug · suggested p2 (North Star UX rule; core feature ⑤ \"a Chinese interface shows no stray English\") · size M.\nreach: zh-CN console, hosted stack (cloud main `6a57cbe2f`, pin `15a0e9ed`), agent → run records tab: skipped runs read 原因：AI 服务账号已停用 and similar, while failed runs read raw English, e.g. \"The agent or its background runs were turned off while the run ran, so the reply was not written.\" (evidence `step6-n-running-run-failed-on-pause.png`, `step5-e-run-failed-credit-exhausted-mid-run.png`).\n\n## 维护者速读\n- 问题：中文界面下，AI 员工运行记录里「失败」的原因是英文，「跳过」的原因是中文。\n- 做法：照跳过原因的做法——运行记录契约给失败加一个原因词，控制台按词显示本地化文字；平台约一个 PR，云端再跟一个小改动写入这个词。\n- 要你做什么：无（跳过原因已有先例）。\n\n## What is wrong (origin/main `c4ade50cc8`)\n- `packages/spec/src/api/ai-agent-run.zod.ts:285-292` — a run's `error` is `{ code: z.string(), message }`; `message` is \"words the panel shows\". Skip reasons have a closed word (`AiAgentRunSkipReasonSchema`, `:199`); failures have none.\n- `ui/packages/app-shell/src/views/metadata-admin/previews/AgentRunsPanel.tsx:135-160` maps each skip word to a studio i18n key (`SKIP_KEY`, `skipReasonText`); `reasonOf` (`:164-167`) shows a failed run's `error.message` verbatim.\n- `error.code` cannot be the key: the producer (cloud `packages/service-ai/src/agent-run/background-executor.ts:1736` and `:1749`) writes `PERMISSION_DENIED` for two different sentences, `SERVICE_UNAVAILABLE` for three, and `RUN_SKILL_UNRESOLVED` interpolates skill names (zone report above).\n\n## Fix direction\n- [ ] Spec: add an optional closed `error.reason` (a failure-reason enum, exported like the skip list) to the run record, with one word per failure sentence the producers write today (the zone report lists cloud's: `run-stops.ts:36-162`, `background-executor.ts:283-304`, `customer-agent-run-route.ts:773-886`). Keep `message` as the fallback for an unknown or absent word.\n- [ ] Console: `AgentRunsPanel` maps `error.reason` to studio keys (en, zh and the other studio locales) the way `SKIP_KEY` does; no word, or an unknown word, falls back to `message`.\n- [ ] Pins: one reason per locale renders localized; an unknown reason renders `message`.\n- [ ] Then the cloud card writes the word beside `error_code` (cloud remainder of objectstack-ai/cloud#5974).\n\n## Premise re-check\n```\ngit show origin/main:packages/spec/src/api/ai-agent-run.zod.ts | sed -n 284,293p\ngit show origin/main:ui/packages/app-shell/src/views/metadata-admin/previews/AgentRunsPanel.tsx | sed -n 164,167p\n```\n\nDedupe: open objectstack issues `AgentRunsPanel failed reason`, `agent run failure reason locale`, `error.reason agent run`, `failed run reason English` — 0 matching (#42089 is the web-search pre-run read, #41776 the record feed). Sibling: the Free-plan save refusal card filed beside this one (different producer and surface).\nReader: the `repo:objectstack` seat on `area:ux`; one PR across `packages/spec` and `ui/`.\n\nSource: fleet — seat repo:objectstack@os-bob, from objectstack-ai/cloud#5701 / objectstack-ai/cloud#5974.\n\n<!-- signed: repo:objectstack@os-bob · os-bob · session_012dn2AfhmWQh8sumr4FEaNA -->"

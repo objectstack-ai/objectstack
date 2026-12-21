@@ -2,8 +2,8 @@
   "number": 42430,
   "kind": "issue",
   "title": "Session read: cache \"who is calling\" (sys_session by token + sys_user) in process for 60 s, evicted by any write to those rows — maintainer ruling 2026-12-21 re-opens ADR-0127 D7 / #4785 for an in-process cache only",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -22,9 +22,13 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-20T16:05:05Z",
-  "updated_at": "2026-12-20T19:52:04Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-21T00:53:52Z",
+  "closed_at": "2026-12-21T00:53:52Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 8,
   "locked": false,

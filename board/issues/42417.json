@@ -13,18 +13,20 @@
   "labels": [
     "area:ai",
     "domain:spec",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "zhuangjianguo"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-20T14:54:36Z",
-  "updated_at": "2026-12-20T15:19:22Z",
+  "updated_at": "2026-12-21T01:05:19Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42417",
   "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\nFiling gate: ① owed by a ruling, measured · Source: fleet (ruling A on #40918, comment 7888815264, execution item 3; analysis 7882064754) · Parent: objectstack-ai/cloud#5023\nDedupe: searched open issues for `agent run token usage`: none (#41633 shows a run's cost in credits in the console; it does not add a token count to the record).\nIf-never-done: blocks #40918 — the scenario runner's cost table for background runs has no token source on the wire, so its token column stays \"not measured\" and #40918's acceptance (score and cost table) cannot close.\n\n## Reach\nreach: by code reading at origin/main.\n- The agent run record (`packages/spec/src/api/ai-agent-run.zod.ts`) carries `durationMs` (:281) and `webSearches` (:298) and no token count. `git grep -n -i \"token\" origin/main -- packages/spec/src/api/ai-agent-run.zod.ts` returns nothing about usage.\n- Name precedent: `promptTokens`, `completionTokens`, `totalTokens` in `packages/spec/src/ai/usage.zod.ts:30-32`. Same-record precedent for an optional producer-stamped count: `webSearches` (PR #41736).\n\n## What\nAdd an optional usage count to the run record, reusing the existing names (`promptTokens`, `completionTokens`, `totalTokens`, non-negative integers, optional), described as stamped by the producer (cloud's AI service) at run end; absent means not recorded, never zero. No reader in this repository beyond the schema and its generated surfaces; the scenario runner (#40918) reads it when present.\n\n## Out of scope\n- Stamping the count: cloud's AI service, a cloud card filed beside this one.\n- Showing tokens in any console UI (#41633 shows credits, by design no token numbers).\n\n## Done when\nThe run record accepts and serves the three optional counts; schema pins for present / absent; Clause-② yes (widening), so the PR owes an L2 at CONTRACT_REVIEW_TIER.\n\nSerial: touches `packages/spec/src/api/ai-agent-run.zod.ts`, also claimed by #42135 (in flight); claim after #42135's PR merges."

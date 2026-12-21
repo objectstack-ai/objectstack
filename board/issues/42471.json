@@ -1,0 +1,36 @@
+{
+  "number": 42471,
+  "kind": "pull_request",
+  "title": "fix(setup): the organization owner and administrator positions no longer say their holders have only everyone's access",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T22:07:36Z",
+  "updated_at": "2026-12-20T22:51:50Z",
+  "closed_at": "2026-12-20T22:51:48Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T22:51:48Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42471",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #42263\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：管理员在“设置 → 岗位”打开组织所有者或组织管理员的“权限集”页，不再看到“担任者只有全体成员的权限”这句错话，改为说明他们凭成员角色获得组织管理员权限集；四个组织身份岗位的介绍也不再说“谁担任由你决定”，改为指向“用户与组织 → 当前组织”的成员列表。\n- 为什么做：岗位权限页面说了与实际权限不符的话，属于“岗位页面说真话”这一组修正，替看这个页面给人授权的管理员解决误导。\n- 出错会怎样：只改页面文字，不改任何权限；如果文字仍有不准，管理员看到的只是说明，可以直接撤回这次改动。\n- 要你做什么：无。\n\n## What changes\n\nThe Setup positions page, for the four organization identity positions only (`org_owner`, `org_admin`, `org_member`, `org_external`). Copy only; no authorization behaviour moves.\n\nWhat each identity's holders actually get, read from the server's resolver (ADR-0095 D2/D3) on `origin/main` b19ac409:\n\n| Identity | Rung | Where it comes from |\n|---|---|---|\n| `org_owner`, `org_admin` | `TENANT_ADMIN` | a member whose role contains `owner` or `admin` is granted an organization administrator set (`packages/plugins/plugin-security/src/auto-org-admin-grant.ts:282`); the resolver derives the rung from that grant (`packages/core/src/security/resolve-authz-context.ts:3196-3206`, `packages/core/src/security/posture-ladder.ts:131-136`). The position itself names no set. |\n| `org_member` | `MEMBER` | holds the `everyone` anchor (`resolve-authz-context.ts:2134`, `:2285`); the position names no set. |\n| `org_external` | `EXTERNAL` | the `everyone` anchor is withheld (`resolve-authz-context.ts:2134`, `:2285`, `holdsExternalIdentity`); its identity names `external_default` (`packages/plugins/plugin-security/src/builtin-positions.ts:91`). |\n\nSo:\n\n- **Permission sets tab.** `org_owner` / `org_admin` with no set named now say: \"No permission sets here: holders get an Organization Administrator permission set from their role in the organization, not from this position.\" / 「这里没有权限集：担任者凭在组织中的角色获得「组织管理员」权限集，不来自这个岗位。」 The copy names the set family, not \"every record\": on a wall-less posture the grant is the no-bypass variant (`auto-org-admin-grant.ts` module doc, ADR-0105 D4), so \"sees all records\" would be false there. `org_member` keeps the generic line, which is true for it. `org_external` draws no empty line at all (its tab lists `external_default`), so the card's hypothesis about it does not reach this line; measured live below. An admin-created position with no sets keeps today's line; `platform_admin` keeps its line.\n- **Intro (scope line 7877039709).** For a writer, the four org identity positions no longer end \"you decide who holds it\" / 「谁担任由你决定」. They say who holds it follows each member's role, changed on the Members tab of Users & Organization → Organization / 「用户与组织 → 当前组织」的「成员」. That route is real: it is `nav_organization` in `packages/platform-objects/src/apps/setup-nav.contributions.ts`, and its Members tab's row menu offers 更改角色 / change role (screenshot named in the dev report). Any other platform-sourced position keeps `page.intro.platform`. The read-only intro is unchanged.\n\nFiles: `PositionSetsTab.tsx` (empty-line branch keyed on the spec's `BUILTIN_IDENTITY_ORG_OWNER` / `BUILTIN_IDENTITY_ORG_ADMIN`), `PositionPage.tsx` (intro branch keyed on `isBuiltinIdentityPosition`), `positionsCopy.ts` (two keys, en and zh; the file carries no other locale), `SetupPositionsPage.test.tsx`.\n\n## Tests\n\n<details><summary>Pins and ablation</summary>\n\nNew top-level `describe('[#42263] the organization identities say nothing false about access')` in the existing harness file: per identity and per locale, the empty line and the intro (`org_owner`, `org_admin`, `org_member`, `org_external`, plus the controls `platform_admin` and an admin-created position with no sets). Existing pins that asserted the old false sentences for `org_admin` (`#42203` intro, `#42248` empty line, the writer's-intro control) now assert the new keys.\n\n`cd ui && pnpm exec vitest run packages/app-shell/src/views/setup/positions/`: 8 files, 291 tests passed.\n\nAblation 1 (`scripts/ablation-replace.mjs`, mutation landed, blob restored to HEAD): `orgAdminIdentity ? 'sets.emptyOrgAdmin' : 'sets.empty'` replaced by `'sets.empty'`. 4 failed / 106 passed: exactly the `org_owner` and `org_admin` cases in zh-CN and en; the controls stayed green.\n\nAblation 2: `isBuiltinIdentityPosition(position.name)` replaced by `false`. 11 failed / 99 passed: every org identity intro case.\n\n</details>\n\n## Acceptance notes\n\n- `org_external`: the card asked to check whether the generic line is false for it too. It would be (no `everyone` anchor), but the line never draws there: its identity names `external_default`, served as `permissionSets: ['external_default']` on a fresh showcase. No branch was added for a state that does not occur.\n- The intro names the Setup route in words, not as a link: the intro is plain text, and the route's address depends on the active organization's id.\n\n## Verification\n\nFresh showcase (`objectstack dev --ui --seed-admin`, own port, console built from this branch), signed in as the seeded admin. Screenshots for desktop 1440 and phone 390 in zh-CN and en: `org_admin` (Permission sets tab and intro), the control own position with no sets, and `platform_admin`. Also `org_external` on desktop, and the Members tab role menu under 当前组织. The files are named in the dev report on the card.\n\nRead first:\n1. `PositionSetsTab.tsx`, the empty-line ternary: the only behaviour change on the tab.\n2. `PositionPage.tsx` `introOf`: the identity branch sits inside the writer branch only.\n3. `positionsCopy.ts`, the two new keys.\n\nTwo-minute check: open Setup → Positions → 组织管理员 → 权限集. You should see 「这里没有权限集：担任者凭在组织中的角色获得「组织管理员」权限集，不来自这个岗位。」, and an intro ending 「在「用户与组织 → 当前组织」的「成员」中修改。」\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH8jmMEw8fGYX8kVHw1\n"
+}

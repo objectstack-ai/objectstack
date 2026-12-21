@@ -1,0 +1,37 @@
+{
+  "number": 42476,
+  "kind": "pull_request",
+  "title": "perf(console): read a record opened after a pause ahead of the bundle and catalog refresh",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T22:52:04Z",
+  "updated_at": "2026-12-20T23:52:54Z",
+  "closed_at": "2026-12-20T23:52:53Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T23:52:52Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42476",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9DSRoZMWVaQDo6ZWu8tEiKf)_\n\nPart of #42437 (PR 2: the client part, the seat's ruling after #42443). The card does not close on this PR: its absolute target is confirmed after deploy through #42273.\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：离开五分钟以上再点开记录时，记录的 `/page` 不再排在应用包重新校验和 AI 助手目录刷新之后。本地（每条语句 25 ms）空闲后第一次 `/page` 从 2.88–2.93 s 降到 1.25 s，热态 0.97–1.02 s。\n- 为什么这样做：空闲后这两个请求和 `/page` 同时发出，本地存储一次只答一条语句，`/page` 排在约 113 条语句后面；而且一个打包的元数据读取要等应用包重新校验完成。\n- 出错会怎样：过期的应用包先照旧使用，后台在记录读完后再校验；元数据写入后下一次读取仍然等待新答案，和以前一样。\n- 要你做什么：无。适配器和 `useAgents` 各新增一个可选成员（扩展），由 L1 评审线程记录，不需要维护者操作。\n\n## What changes\n\n1. **`AppBundleStore` revalidates in the background past its lifetime** (`ui/packages/data-objectstack/src/app-bundle.ts`). A bundled read past the 5-minute TTL answers from the bundle held and starts a background revalidation, which waits on a hold the store is given (third constructor argument, default: none). The background answer is dropped if a newer ask overtook it or a write made the state stale, so a metadata write still makes the next read ask and wait, as before. A background ask never becomes the store's inflight load.\n2. **The adapter holds it until the record page reads answer** (`ui/packages/data-objectstack/src/index.ts`): `ObjectStackAdapter.recordPagesAnswered()` (new, public) settles when the record `/page` reads on the wire have answered; the store's hold is that.\n3. **The agent catalog does the same** (`ui/packages/plugin-chatbot/src/useAgents.ts`): `UseAgentsOptions.refreshAfter` (new, optional). Past the 30 s cache lifetime, with a cached answer and a `refreshAfter`, the hook answers the cached agents and refreshes after the gate settles. Without it, nothing changes.\n4. **The console wires it** (`ui/packages/app-shell/src/hooks/useAiSurface.ts`): passes `refreshAfter` as the adapter's `recordPagesAnswered()` when the adapter has it.\n\n## Why\n\n#42437: the first record `/page` after an idle pause is slow. Measured locally with a real idle wait (330 s, not a browser-clock fast-forward, which only idles the browser): the bundle revalidation (its server 304 memo expires at the 30 s compile-cache bound and rebuilds) and the agents refresh go out beside the `/page`, the store answers one statement at a time, and `/page` queues behind ~113 statements.\n\n## Verification\n\n**Method**: `pnpm dev:crm` in this container, every driver statement delayed 25 ms by a throwaway preload; Playwright opens a record from the list in the Console after a real 330 s wait; Server-Timing and statement logs read around the click.\n\n| Reading | First `/page` after idle | Warm |\n|---|---|---|\n| `main` | 2.88–2.93 s (113 statements queued) | 0.80–1.15 s |\n| this PR | 1.245–1.256 s (~50 statements) | 0.97–1.02 s |\n\nMeasured, not projected. The remaining gap to warm is server-side 30 s caches re-read after idle: filed as #42463 (settings and org-by-slug re-reads) and #42464 (grants resolved twice per request); the bundle 304 memo after idle is #42127's. Not measured: a hosted store (the 300 ms target is confirmed after deploy through #42273, an accepted deviation on the card's Done-when).\n\nTests: 158 related test files / 1675 tests pass; `data-objectstack` + `plugin-chatbot` suites 233 files / 2484 tests pass; `dispatch-gates.mjs --commands` 42 derived, all exit 0 (gate record posted as a comment).\n\nNew pins:\n- `appBundleRevalidationAfterRecordPage-42437.test.ts` (5): a read past the TTL answers from the held bundle; the revalidation leaves only after the hold; a write in between makes the next read ask and wait; an overtaken background answer is dropped.\n- `useAgents.refreshAfter-42437.test.tsx` (4) and `useAiSurface.refreshAfter-42437.test.tsx` (3): the cached catalog answers first and refreshes after the gate; no gate, no change.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (No spec change.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` untouched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmPbzBiWxNikV24Jk1H\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmPbzBiWxNikV24Jk1H -->\n"
+}

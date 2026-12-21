@@ -1,0 +1,32 @@
+{
+  "number": 42468,
+  "kind": "issue",
+  "title": "Permission-set adjustment door: ask the agent-ceiling judgement through its own protocol member, not a flag on the write",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-20T21:24:59Z",
+  "updated_at": "2026-12-21T00:11:57Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42468",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmRpjD1aRkbpKmp9mZW\n\nFiling gate: outlet (4), contract text out of step with the rule it states · Source: fleet — L2 record 7894240036 on PR #42411 (#42189), nits N7 and N8, asked to be filed by L1 (thread of seat repo:objectstack@os-steve) and the seat.\nreach: read, not run (the L2 record reads it from the door and the protocol code at head 867ef11d).\n\n## What\nAfter PR #42411 the Setup door (`PUT /security/permission-sets/:name/adjustment`, `packages/runtime/src/domains/permission-set-adjustment.ts`) asks the agent-ceiling judgement before confirmation and the pair by calling the protocol's `writePermissionSetAdjustment` with `judgeOnly`, and refuses with 503 unless the answer is `published: 'judged'`.\n- N7: an ask that must write nothing is expressed as a call to a write method, so \"nothing written\" rests on the protocol honouring a flag, and the door learns that only after the ask. The rule: a judge-only ask should be its own protocol member (for example a `judgePermissionSetAdjustment`) that the door feature-detects before it asks; the write method then loses `judgeOnly` and the `'judged'` answer. Until then, the door's docblock should say \"nothing further\" for the 503 sentence in its \"Refused, nothing written\" list, as the answer text already does.\n- N8 (wording): the changeset names `PermissionSetAdjustmentWriteOutcome['published']`, which the package entry does not export by name (it is reachable as the return type of `writePermissionSetAdjustment`); the PR body's \"What changes\" bullet on locales is stale. The changeset text ships in the release notes, so the follow-up's changeset should name the member the way a consumer can reach it.\n\n## Direction (for triage; not ruled)\nOne PR in `@objectstack/metadata-protocol` + `@objectstack/runtime`: add the judge member, have the door feature-detect it (503 when absent, as now), drop `judgeOnly` from the write request. Retiring `'judged'` from a public answer type is a Clause-② change; the PR declares it.\n\nDedupe words: judgeOnly, judged, writePermissionSetAdjustment judge member, permission set adjustment door 503, agent ceiling judge-only.\n\nBlocked-by: #42189 (PR #42411 lands first)\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRpjD1aRkbpKmp9mZW -->"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 42474,
+  "kind": "pull_request",
+  "title": "fix(core): access impact reports a View All-only holder's lost or gained write on a sharing_model change",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T22:39:47Z",
+  "updated_at": "2026-12-21T00:46:52Z",
+  "closed_at": "2026-12-21T00:46:50Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T00:46:50Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42474",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9T5KV3WkYgf4ZFUsV1iXsiB)_\n\nFixes #42439\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在设置里调整对象的默认可见范围时，影响预览现在会把\"能查看全部记录、但不能修改全部记录\"的人正确列为受影响，并计入受影响人数；以前这些人被显示为不受影响。\n- 属于访问影响预览的准确性修复：让管理员批准改动前看到的人数与实际影响一致。\n- 若出错，预览会多报或少报受影响人数，但不会改变任何人的实际权限，回滚这次改动即可恢复。\n- 无\n\n## What changes\n\n`packages/core/src/security/access-impact.ts`, the `sharing_model` branch of `judgeResolution`: the `lost` / `gained` record entry was skipped for anyone holding a View All bypass (`bypass.length === 0` guard). That is right only while the change stays below `public`: View All reads every record but never writes one (`holdsSuperuserBypass`: \"View All never widens a write\"). Each person is now judged against the baseline they actually meet, which is what the schema's `records` describe says (\"The record baseline the person meets on the object\"):\n\n- Modify All: always `public`, so the holder never changes.\n- View All (without Modify All): never below `read`, so the holder still loses or gains write when the change crosses `public`.\n- Anyone else: the object's baseline, as before. External members keep the owner-only floor, as before.\n\nEvery ordering, checked:\n\n| from → to | View All-only holder before | after |\n|---|---|---|\n| `public_read_write` / `controlled_by_parent` → `public_read` (the card) | unchanged, `lost` empty | changed, `lost.records` `public → read`, counted in `total` |\n| `public_read_write` / `controlled_by_parent` → `private` | unchanged, listed in `remaining` | changed, `lost.records` `public → read` (read is kept, write is lost) |\n| `public_read` / `private` → `public_read_write` | unchanged, `gained` empty | changed, `gained.records` `read → public` |\n| `public_read` ↔ `private`, equal values, `controlled_by_parent` ↔ `public_read_write` | unchanged | unchanged (no difference) |\n\nThe second and third rows are the same guard on the same line, so they are fixed here too. A Modify All holder is unchanged in every ordering. `remaining` and its construction are untouched; a changed person still carries `remaining: []` in this branch, as before.\n\nNo schema, key or door shape changes; the door is not yet released.\n\n## Tests\n\n<details><summary>core access-impact tests at b1ebd55f58: 14 passed</summary>\n\n`pnpm --filter @objectstack/core exec vitest run --maxWorkers=2 src/security/access-impact.test.ts` → `Tests 14 passed (14)`.\n\nPins in `access-impact.test.ts`, the sharing-model `describe`:\n- `public_read_write` and `controlled_by_parent` → `public_read`, with a reader, a View All holder and a Modify All holder: View All holder `changed: true`, `lost.records` `[{ object, from: 'public', to: 'read' }]`, `remaining: []`; Modify All holder `changed: false`, `lost.records` empty, `remaining` names `modifyAllRecords`; `total` 2; counts `{ holders: 3, unchanged: 1, unchangedStillAllowed: 1, changedStillAllowed: 0 }`. (The previous pin asserted the View All holder `changed: false`, which was the defect.)\n- `public_read_write` → `private`: View All holder loses `public → read`; Modify All unchanged; `total` 2.\n- `public_read` → `public_read_write`: View All holder gains `read → public`; Modify All unchanged; `total` 2.\n\n</details>\n\n<details><summary>Ablation: source reverted, tests kept: 4 red</summary>\n\nWith `access-impact.ts` restored from `origin/main` and the new tests in place: `Tests 4 failed | 10 passed (14)`, the four failures being exactly the four pins above. Source restored afterwards.\n\n</details>\n\n<details><summary>core package, full: test + typecheck green</summary>\n\n`pnpm --filter @objectstack/core test && pnpm --filter @objectstack/core typecheck` → `Test Files 181 passed (181)`, `Tests 4149 passed (4149)`, typecheck exit 0.\n\n</details>\n\n## Acceptance notes\n\n- `ui/packages/app-shell/src/views/setup/accessOverview/AccessOverviewPage.test.tsx` mentions `sharing_model` with access impact; it renders a mocked answer and does not exercise this producer, so it is not touched.\n- A holder whose sets give read but no `allowEdit` is still reported as losing `public → read` on a write-only narrowing, as before this change (the branch judges baselines, not edit grants). Unchanged here; noted, not filed.\n\n## Verification\n\nRead first: `packages/core/src/security/access-impact.ts`, the `if (!external)` block in the `sharing_model` branch (the risk hunk: the `meets` clamp).\n\nTwo-minute check: `pnpm --filter @objectstack/core exec vitest run --maxWorkers=2 src/security/access-impact.test.ts`; expect 14 passed, among them \"a write-only narrowing (public_read_write to public_read) takes write from the View All holder\".\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRs1djSg59eH4MHV8Z\n"
+}

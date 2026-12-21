@@ -1,0 +1,31 @@
+{
+  "number": 42486,
+  "kind": "issue",
+  "title": "skills: operations.md says the Turso driver is Cloud / EE only and that the CLI fails on libsql:// URLs",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:skills",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T01:32:24Z",
+  "updated_at": "2026-12-21T01:32:24Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42486",
+  "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP\n\n## Problem\n\n`skills/objectstack-platform/references/operations.md` (driver table, around line 160) says the Turso driver is \"**Cloud / EE only**. The open-core CLI recognizes `libsql://` URLs but **fails loudly** (`UnsupportedDriverError`)\".\n\nOn main (98dfead6) both halves are false:\n- `@objectstack/driver-turso` is a public package in this repo (`packages/drivers/driver-turso/`).\n- `packages/cli/src/utils/storage-driver.ts` (around lines 313-321) classifies `libsql://` and `https://*.turso.*` URLs as `turso` and, since #5602, constructs a `turso` definition that loads `@objectstack/driver-turso` (an optional package). When the package is missing, the error is `MissingDriverPackageError`, not `UnsupportedDriverError`.\n\nAn admin or an AI following the skill concludes that Turso cannot be used with the open-source CLI, and does not install the driver package.\n\nFound by the contract review of PR #42479 (record 7898641407, nit N6). The sentence predates that PR; it is on main.\n\n## Ask\n\nCorrect the table row: Turso is an optional open-source driver package; a `libsql://` URL loads it, and a missing package fails with `MissingDriverPackageError` naming the package to install. Follow the skills ratchet rules (cut restatements first)."
+}

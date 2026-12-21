@@ -20,11 +20,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-20T09:52:11Z",
-  "updated_at": "2026-12-20T17:13:58Z",
+  "updated_at": "2026-12-20T23:42:01Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42373",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYnzohydt8vKrzxjxK\n\nFiling gate: ① product defect with named sites (reach: contract L2 7883766598 nits N1–N3 on PR #42340) · Source: topic #41407 · Part of #41414\nSuggested-grade: priority:p3 · edge cases of a landed title move; the common case keeps every title.\n\nIf-never-done: an object with two titled relationships to one parent shows one title on both lists, a converted parent's titled list jumps to the first tab without the changeset saying so, and a draft translation row loses its moved strings.\n\n## Change\n1. **Two titled relationships from one child to one parent beside a bare `child` entry** (L2 N1): the conversion `19/field-title-keys-to-parent.ts` puts the first title on the bare entry and deletes the second, so both lists show the first. Split the bare entry per field (`child.fk1`, `child.fk2`) so each keeps its own title, or leave the second as a TODO notice.\n2. **`[{ list, label }, '*']` makes the titled list the first tab** (L2 N2): where the parent declared no `relatedLists`, the written entry sits before `'*'`. Either keep its automatic position or say in the 19.1 changeset / ADR-0035 note that it moves first.\n3. **A draft translation row beside active object rows** (L2 N3): the stored translation pass finds no object row of its own state, so its `relatedListTitle` / `inlineTitle` strings are deleted, not moved. Resolve against the active object row, or leave the strings with a notice.\n\n## Done when\nEach item pinned (positive + negative) at the conversion / stored translation pass; changeset or docs line for item 2 if the order stays.\n\n## For the dev\nReader: os-jerry-ai (owns topic #41407 since Bill's 12-20 07:32Z hand-over, 7882723513). Sites: `packages/spec/src/conversions/entries/19/field-title-keys-to-parent.ts`, `packages/metadata-protocol/src/stored-object-rows-batch.ts` (translation rows), `.changeset/41414-fk-title-keys-retired.md` (shipped; item 2 wording goes in a new changeset), `docs/adr/0035-config-driven-master-detail.md` (Tier H if touched). Duplicate search: `repo:objectstack-ai/objectstack is:issue field-title-keys-to-parent` (none)."

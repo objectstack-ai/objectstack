@@ -1,0 +1,34 @@
+{
+  "number": 42463,
+  "kind": "issue",
+  "title": "After a 30 s pause every request re-reads the settings and the organization by slug: concurrent requests each read them again, with no shared read",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-20T20:42:37Z",
+  "updated_at": "2026-12-21T01:52:21Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42463",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPbzBiWxNikV24Jk1H\n\nCategory: ① user-visible experience defect · Source: fleet (residue of #42437's split, filed as the seat directed)\nreach: public entry, measured once — local `examples/app-crm` (`pnpm dev:crm -- --fresh`, `main` 0b0e31fa + #42457's server change, which touches neither), every driver statement delayed 25 ms by a throwaway preload, statements logged. A record opened from the `crm_account` list after a real 5.5 min idle (Playwright, a waited pause, not a faked browser clock), with the Console's bundle and agent-catalog reads held in the browser until the first `/page` answered, so only the presence read (`GET /meta/object?names=sys_audit_log,sys_comment_reaction`) and the first `/page` ran.\nReader: the server request path (domain:server) — the settings service's read cache and the authz organization memo (`DEFAULT_ORGANIZATION_MEMO_TTL_MS`, 30 s, `packages/core/src/security/resolve-authz-context.ts`).\nDedupe: #42437 (its client half is PR 2 in that card's thread), #42430 (session read cache: the `sys_session` controls reads and `last_activity_at` writes in the same window are that card's, not this one's), #42127 (bundle 304 validator memo bound). None of them covers these reads.\n\n## What the reading shows\n\nThe two requests that leave together on the open, in the 1.6 s before the first `/page` answers (63 statements, one connection, so they queue):\n\n| Read | Statements after the pause | Warm (same open, no pause) |\n|---|---|---|\n| `sys_platform_setting where namespace = ?` | 4 (2 namespaces × 2 requests) | 0 |\n| `sys_setting where namespace = ? and (scope …)` | 4 | 0 |\n| `sys_organization where slug = ?` | 2 (1 per request) | 0 |\n| `sys_setting` value read, `count(*) sys_user where must_change_password` | 1 + 1 | 0 |\n\nEach concurrent request reads the same rows again: nothing shares a read that is already on the wire, so N requests after a pause pay N copies. At 25 ms per statement these are about 0.3 s of the first `/page`'s 1.58 s.\n\n## Scope\n1. Find which cache answers each read when warm, and its lifetime.\n2. Fix so a burst of requests after a pause pays one read: share the in-flight read (single flight), or keep the entry past the lifetime while one request refreshes it — whichever the owning ADR allows.\n\n## Done when\n- The local reading above, `main` vs branch, shows one copy of each read across the concurrent requests after the pause (not one per request).\n\nGrading: area:ux · Bug · priority:p2 (raises the first `/page` after a pause, #42437)"
+}

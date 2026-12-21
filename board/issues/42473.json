@@ -1,0 +1,37 @@
+{
+  "number": 42473,
+  "kind": "pull_request",
+  "title": "fix(formula): template date formatter prints a date-only value's own day on any host zone",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T22:37:06Z",
+  "updated_at": "2026-12-21T00:46:52Z",
+  "closed_at": "2026-12-21T00:46:50Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T00:46:50Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42473",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9T5KV3WkYgf4ZFUsV1iXsiB)_\nFixes #42460\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:服务器部署在美洲等时区时,校验提示等模板里的日期不再比用户填写的早一天,其他时区不受影响。\n- 为什么做:修复模板日期显示的时区缺陷,替所有看到拒绝提示的用户解决日期错位问题。\n- 出错会怎样:若有问题,带时间的日期值仍按原方式显示,只影响纯日期的显示文字,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\nThe template `date` formatter formats a date-only string (`YYYY-MM-DD`) with `timeZone: 'UTC'`. `new Date('2026-12-31')` is that day's UTC midnight, so formatting it in the host zone printed Dec 30 on any server west of UTC. Formatting it in UTC prints the day the value names on every host, which is ADR-0053's tz-naive intent for `Field.date` and the same answer `date:iso` already gave.\n\nInputs with a time part (an ISO instant, a `Date`, an epoch number) handed to `date` keep rendering their host-local day, unchanged: an instant has no single calendar day, and moving it is not this defect. `datetime` is untouched.\n\nRead first:\n1. `packages/formula/src/template-engine.ts`: the `date` formatter and `isDateOnlyString`. The risk hunk is the regex: it matches the exact `YYYY-MM-DD` spelling only (no trim), because a padded string parses as local time in V8 and would move east of UTC if formatted in UTC.\n2. `packages/formula/src/template-engine.test.ts`, the new `template `date` formatter under the server host zone` block: runs the formatter under four host zones by assigning `process.env.TZ`.\n\nTwo-minute check: `cd packages/formula && pnpm exec vitest run --maxWorkers=2 src/template-engine.test.ts` shows 16 passed; revert `template-engine.ts` and the New York and Los Angeles cases fail with `Expected \"Dec 31, 2026\" / Received \"Dec 30, 2026\"`.\n\n## Tests\n\n<details><summary>New test, red before the fix, green after</summary>\n\nBefore (fix reverted on disk, test kept):\n\n```\n× prints the date-only value's own day with the host in America/New_York\n× prints the date-only value's own day with the host in America/Los_Angeles\nExpected: \"Dec 31, 2026\"\nReceived: \"Dec 30, 2026\"\nTests  2 failed | 14 passed (16)\n```\n\nAfter, the whole formula package at `6d22eeeb1c`:\n\n```\npnpm --filter @objectstack/formula test       Test Files 82 passed (82) · Tests 2758 passed (2758)\npnpm --filter @objectstack/formula typecheck  exit 0 (tsc --noEmit + check-test-typecheck)\n```\n</details>\n\n<details><summary>End to end through a save (measured, probe not committed)</summary>\n\nA throwaway engine test copied from `packages/objectql/src/engine-rule-message-rendering.test.ts`: an object with a `date` field `start_date` and a script validation rule whose message is `Start {{ record.start_date | date:medium }} is invalid`; `engine.insert` with `start_date: '2026-12-31'`, `TZ=America/New_York`, locale `en-US`. The refusal's field message:\n\n- formula built from `origin/main`: `Start Dec 30, 2026 is invalid`\n- formula built from this branch: `Start Dec 31, 2026 is invalid`\n\nThe probe file was deleted after the reading.\n</details>\n\n## Acceptance notes\n\n- Local gates are a declared narrowing: the formula package's test and typecheck plus 10 of the 67 derived families (changeset gates, nul-bytes, doc-authoring, issue-citations, test-source-alias, cross-package-test-inputs, temporal-live-filter, published-files), all exit 0. The other 57 are left to CI.\n- `Temporal Conformance (live PG + MySQL)` is scheduled by this path but does not run on a PR. Its first run is the merge-queue build.\n- An instant handed to `date` still renders the host-local day, not the reference `timezone` the context carries. Whether `date` over an instant should honour the reference zone is a separate question and is not changed here.\n\n## Verification\n\nHead `6d22eeeb1c`: `26a72862f1` (fix), `11bd01764e` (patch changeset for `@objectstack/formula`), `6d22eeeb1c` (test kept in `template-engine.test.ts`).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRs1djSg59eH4MHV8Z\n"
+}

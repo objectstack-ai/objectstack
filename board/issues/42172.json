@@ -2,8 +2,8 @@
   "number": 42172,
   "kind": "issue",
   "title": "ADR-0019 addendum: name the decision-admission seam and state that recall is asked (owed by the #39145 ruling)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:workflow",
     "domain:docs",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-19T13:00:02Z",
-  "updated_at": "2026-12-20T17:55:46Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T23:40:11Z",
+  "closed_at": "2026-12-20T23:18:27Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42172",
   "body": "repo:objectstack#8 · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP\n\n## Ask\n\nAdd a dated, add-only addendum to `docs/adr/0019-approval-as-flow-node.md` that names the decision-admission seam (`registerDecisionAdmission`, built by PR #39143 under ruling record 7344644972) and states that a recall is asked too, as the verb `recall`, for the submitter, a system context and the override alike, after recall's own refusals and before its audit row.\n\n## Why\n\nRuling 7447207335 on #39145 (maintainer, letter A, step 3 of analysis 7446830948 \"After the ruling\") owes this addendum beside the framework PR; it was to be filed by triage and no card exists (search `ADR-0019 recall` finds none). `git show origin/main:docs/adr/0019-approval-as-flow-node.md | grep -n -i admission` answers 0 hits today: the ADR says \"Approve / reject / recall ... remain required capabilities\" but has no text on the admission seam or on who may veto a recall. The contract review of PR #39143 (record 7347782447, ③) asked for it as a should-fix.\n\n## Shape\n\n- Separate add-only PR on the governed path (`docs/adr/**`, Tier H): lands by maintainer approval.\n- Lands after the #39145 framework PR (#42169 at this filing), so the addendum describes code that is on main.\n- Cite ruling records 7344644972 and 7447207335.\n\nRefs #39145"

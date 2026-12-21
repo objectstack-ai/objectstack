@@ -1,0 +1,33 @@
+{
+  "number": 42485,
+  "kind": "pull_request",
+  "title": "feat(console): show the AI credit balance and word the AI limit notices in credits",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T01:23:31Z",
+  "updated_at": "2026-12-21T02:17:30Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42485",
+  "body": "Part of #41633\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：对话框右上角「···」菜单里的 AI 用量改成积分口径：剩余积分、本月已用、充值积分余额、下次每月发放日期。积分用完时显示服务端的那句提示和一个按钮（付费方案「充值积分」，Free「升级方案」，Developer Edition 不显示按钮）。发送被拒（429）的提示也改用服务端的四语文案和按钮名；回答中途因积分用完而收尾时，输入框上方出现固定提示和对应按钮。私有部署、没开积分账本的环境照旧显示百分比。\n- 为什么做：托管 AI 改用积分（objectstack-ai/cloud#5023 裁定），服务端已由 objectstack-ai/cloud#5832 发出 `credits` 字段，前端还在画比例和周额度。\n- 出错会怎样：只影响控制台的 AI 用量显示和额度提示；不显示 token 数，不显示模型型号。\n- 要你做什么：无。按来源 / 按成员的用量明细等 objectstack-ai/cloud#6014 给字段；每次运行的积分等 #42417 和 objectstack-ai/cloud#6012。这两部分各开后续 PR。\n\n## What changes\n\n- `ui/packages/app-shell/src/hooks/useAiUsage.ts`: reads the optional `credits` block `GET /api/v1/ai/usage` serves once the credit ledger is on (`balance`, `includedRemaining`, `purchasedRemaining`, `usedThisMonth`, `nextGrantAt`, and at 0 a `notice` with the four-language sentence and, where there is a next step, the button label). A malformed block drops on its own; the pool reading stands. The retired paid-plan `tiers` (personal share and team pool) are no longer read. `aiUsageCopyFor` picks the server copy for the console language.\n- `ui/packages/app-shell/src/layout/ChatTitleBarActions.tsx`: the chat's 「···」 menu is where the usage reading is drawn today (`AiUsageIndicator` is not mounted since the menu took it over). On credits it shows the balance, this month's use, the purchased credits left and the next grant's UTC date; spent reads \"Limit reached\" and marks the trigger whatever the fraction; the button follows `upgrade` / `topUp` and takes the server's label when it sends one.\n- `ui/packages/app-shell/src/layout/AiUsageIndicator.tsx`: the same reading (balance on the trigger, credit rows in the popover, the spent notice and button), the tier rows removed.\n- `ui/packages/app-shell/src/layout/aiUsageReading.ts` (new): the helpers both surfaces share (tone, credit and date formatting).\n- `ui/packages/plugin-chatbot/src/tool-display.ts`, `chat/composerNotices.tsx`: the 429 parse reads `error.details.messages` / `actionLabels` (cloud#5834); the banner shows them in the console language (ja and es too), its titles and buttons in credit words. New `CreditExhaustedTurnNotice`.\n- `ui/packages/plugin-chatbot/src/ChatbotEnhanced.tsx`, `chat/types.ts`, `chat/resumableTurn.ts`: when the last answer's turn end reason is `credit_exhausted`, a fixed notice sits above the composer with the button `creditAction` names (new props `creditAction`, `creditActionLabel`; none when the host knows no next step).\n- `ui/packages/app-shell/src/console/ai/ChatPane.tsx`: reads the usage once the last answer ended on credits and passes the button to the chat.\n- `ui/packages/i18n/src/locales/*`: new `console.ai.usage.credits*` keys and `chatbotQuota.turnCreditExhausted`, credit wording for `ctaTopUp` and `chatbotQuota.*`, tier keys removed, in every pack (key parity); zh-Hant regenerated.\n- Changeset: `@object-ui/app-shell`, `@object-ui/plugin-chatbot`, `@object-ui/i18n` patch.\n- Beyond the claim's file list: `ChatTitleBarActions.tsx` (the mounted surface), `aiUsageReading.ts`, `ChatPane.tsx`, `tool-display.ts`, `chat/types.ts`, `chat/resumableTurn.ts`, the other locale packs, the tests and the changeset.\n\n## Why\n\nSteps 1, 2, 5, 6 and 7 of #41633. Premise read at objectstack b5358051 / cloud 3ab071a: `/ai/usage` serves `credits` and no `tiers`. Step 3 (usage by source, by member, web searches) waits on objectstack-ai/cloud#6014; step 4 (credits per run) waits on #42417 and objectstack-ai/cloud#6012.\n\n## Tests\n\n- `useAiUsage.test.ts`: a valid `credits` read beside the pool; a spent balance with and without a button label; extra keys dropped; no `credits` reads the pool as before; seven malformed shapes drop alone.\n- `AiUsageIndicator.test.tsx`: balance and this month's use shown; UTC grant date; a balance under 10 keeps a decimal; paid at 0 offers top-up and never \"upgrade\"; Free at 0 offers upgrade; `upgrade:false, topUp:true` with no label reads top-up; Developer Edition at 0 has no button; server copy per language; no `credits` keeps the percentage. Through the real parser too.\n- `ChatDock.test.tsx`: the menu's credit rows; a spent balance marks the trigger and shows the sentence.\n- `ChatbotEnhanced.quotaResetPromise-7587.test.tsx`: the 429's four-language sentence and button in ja / es / en; a label with no flag draws no button; the parse takes copy only when all four languages are text; the `credit_exhausted` turn notice with top-up, upgrade, no button, and a control.\n\nReadings at this head (container): `vitest run` over `packages/i18n`, `packages/plugin-chatbot`, `packages/app-shell/src/{layout,hooks,console/ai}`: 583 files, 6,287 tests passed before the zh-Hant regeneration and one fixture removal; the touched files re-run green after them (layout, hooks, i18n parity and zh-Hant: 321 files, 3,055 tests). `type-check` of i18n, plugin-chatbot and app-shell: clean. `check-i18n-en-drift`, `check-i18n-call-site-keys`: OK. eslint on the touched files: no new warning.\n\n## Acceptance notes\n\n- Acceptance 5: `git grep -n -E \"usingTeamPool|团队共享额度\" -- ui` has no hit outside changelogs.\n- The card asks for the next grant and purchased balance on hover; the reading is in a click menu (as the usage reading is today), so they show when it opens.\n- The `credit_exhausted` notice's button comes from the usage read, because the turn end carries no plan; until that read answers there is no button.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DieAVdcJqqMLvW7sLA\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DieAVdcJqqMLvW7sLA -->\n"
+}

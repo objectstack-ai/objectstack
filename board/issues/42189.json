@@ -2,8 +2,8 @@
   "number": 42189,
   "kind": "issue",
   "title": "Permission sets: adjusting an app-shipped set (permission_extension) can add View All / Modify All / View All Fields to a set an AI service account holds with no save-time refusal; gate it as ruled on #42134",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ai",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-19T13:58:55Z",
-  "updated_at": "2026-12-20T18:06:10Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T23:22:17Z",
+  "closed_at": "2026-12-20T23:21:19Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 10,
+  "comments": 11,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42189",
   "body": "repo:objectstack@os-bob · os-bob · session_012dn2AfhmWQh8sumr4FEaNA\n\nFiling gate: ① product defect with a named landing point; the direction is the maintainer's ruling on #42134 applied to a second door · Source: fleet — contract review of PR #42166, comment 7867276707, boundary flag ③-4 (\"Same ruled harm, one door over … File a follow-up card with this reach\").\nGrading: area:ai · Bug · suggested p2 (same harm and grade as #42134: an administrator's edit silently cuts an AI employee's access, and nobody tells them; not a daily path) · size S.\nreach: read, not run (the review says so). Path: Setup → an installed app's permission set → adjust it (ADR-0168 D3.3: the customer's cells are stored as a `permission_extension` item, merged in PR #42039) → tick View All on an object, for a set an AI service account holds. Nothing refuses the save. At read time the agent ceiling clamp strips the grant, so the AI account silently does not get it, exactly the case #42134's ruling makes loud on the `permission` door.\n\n## Ruling this applies (from #42134)\nbob chose 「拒绝保存并说明原因」 with the card's sentence 「管理员当场看到哪些 AI 账号持有、哪项越界,并被提示改用「读取范围:全组织」;人和 AI 共用的权限集要先拆开。」 (recorded verbatim under `## Ruling` on #42134). #42134's card letter covers the `permission` metadata door only. This card carries the same refusal to the adjustment door the review found uncovered.\n\n## What is wrong (origin/main `86102ab842a`)\n- `packages/spec/src/security/permission-extension.zod.ts:84-86` (and the cell list at 175-176) — a `permission_extension` item accepts `viewAllRecords`, `modifyAllRecords`, `viewAllFields` and the destructive keys on an app's object.\n- `packages/metadata-protocol/src/protocol-authoring-gate.ts:206-210` — the save and restore paths judge an extension item only with `permissionExtensionItemRefusal` (its shape against the app's set). It applies no agent-ceiling check.\n- No authoring gate is registered for the `permission_extension` type. The registered ones are `object` (`object-posture-gate.ts:146`), `position` (`agent-ceiling-grant-refusal.ts:347`) and `permission` (`packaged-permission-set-lock-gate.ts:118`). The `permission` lock sends every edit of a package-declared set away from the `permission` door, so the gate PR #42166 adds on that door (`agent-held-permission-set-edit-gate.ts`, composed beside the lock) never sees an app-shipped set.\n- What still holds: the read-time clamp (`packages/plugins/plugin-security/src/agent-ceiling-clamp.ts:50-53`, applied at `security-plugin-permission-sets.ts:235`). The AI account never actually holds View All, so this is loudness, not a grant.\n\n## Fix direction\n- [ ] Builds on PR #42166: register the same agent-held ceiling check on `permission_extension` saves (draft save, active save, restore). Judge the set as composed (the app's set plus the extension's cells) with `agentCeilingBreaches()`, or at least the cells the extension adds. Read holders of the extended set (directly and through positions) with `agentHoldersOfPermissionSet` from `agent-held-permission-set-edit-gate.ts`.\n- [ ] Same refusal as #42134: `400 VALIDATION_FAILED`. It names the holding AI accounts and the breaching items and points to `readScope: 'org'`. For a set people and AI accounts share, it says to split the set first. Localized the same way (`userMessage` from the request locale).\n- [ ] The protocol keeps one gate per type, so register a gate for `permission_extension` itself (no existing gate to compose with). Keep `permissionExtensionItemRefusal` running first.\n- [ ] Pins: a breaching extension of an app set an AI account holds (directly, and through a position) is refused naming the account and the item; the same extension on a set no AI account holds saves; a within-ceiling extension (`readScope: org`) saves; the clamp is unchanged.\n- [ ] Narrowing: a save that was accepted becomes refused, so declare it the way PR #42166 does (`Metadata-protocol: narrowed`, `Clause-②: no (narrowing)`, an ADR-0087 semantic ledger entry), or extend that PR's entry if it has not shipped yet.\n- [ ] Out of scope, as on #42134: package upgrades stay on the clamp only.\n\nBlocked-by: #42166\n\n## Premise re-check\n```\ngit grep -n \"registerAuthoringGate('permission_extension'\" origin/main -- packages/plugins/plugin-security/src\ngit show origin/main:packages/spec/src/security/permission-extension.zod.ts | grep -n 'viewAllRecords'\ngit ls-tree --name-only origin/main packages/plugins/plugin-security/src/ | grep agent-held-permission-set-edit-gate\n```\nIf the first prints a gate that calls `agentCeilingBreaches`, this card is done. The third prints the file once PR #42166 has merged, which is when this card unblocks.\n\nDedupe: open objectstack issues `permission_extension agent ceiling`, `permission extension viewAllRecords`, `agent-held permission set` — only #42134 (the `permission` door, ruled; its card letter and PR #42166 do not cover this door; the PR's dev report lists only the publish and upgrade paths). #41987 (skills teaching in-place adjustment) is text only.\nReader: the seat that lands PR #42166 or the next `repo:objectstack` seat on `area:ai`; one PR in `plugin-security` after PR #42166 merges.\n\nSource: fleet — seat repo:objectstack@os-bob, from the contract review of PR #42166 (comment 7867276707, flag ③-4), ruling on #42134.\n\n<!-- signed: repo:objectstack@os-bob · os-bob · session_012dn2AfhmWQh8sumr4FEaNA -->"

@@ -1,0 +1,36 @@
+{
+  "number": 42470,
+  "kind": "pull_request",
+  "title": "fix(studio): size the item editor canvas / inspector split in percent",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-20T21:53:55Z",
+  "updated_at": "2026-12-20T22:43:05Z",
+  "closed_at": "2026-12-20T22:43:04Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-20T22:43:04Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42470",
+  "body": "Part of #42449 — this PR lands the unit half (the sizes are percent strings). The 390 px overprint half is dropped as premise-false: the measurement below shows the units do not cause it, and App Studio is desktop-only (it already shows a desktop notice at that width). The zone closes #42449 after this lands.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- Studio 的条目编辑器里,作者拖窄检查器时不会再越过 22% 的下限,上次拖好的宽度下次打开原样还原;默认 62/38 不变。\n- 属于 Studio 界面打磨,替在窄窗口里编辑元数据的作者解决尺寸单位读错的问题。\n- 出错时只是检查器宽度不对,不碰数据,可直接撤回。\n- 无需你决定:手机宽度下检查器标签重叠不是单位造成的;Studio 本就只支持桌面,窄屏已显示「桌面专用」提示,这一半按前提不成立关闭。\n\n## What changes\n\n`ResourceEditPage.tsx` hands the canvas / inspector `ResizablePanel`s percent strings instead of bare numbers. react-resizable-panels v4 reads a number as pixels (its own `PanelProps` docs: \"Numbers are interpreted as pixels\"), which the file's `resize()` note already recorded.\n\n- canvas: `defaultSize` is `100 − inspector` percent (62 % by default), `minSize=\"30%\"`;\n- inspector: `defaultSize` is the stored size as a percent (38 % by default), `minSize=\"22%\"`, `collapsedSize=\"0%\"`;\n- the stored value (`metadata-edit:inspector-size`, a bare number written from `asPercentage`) keeps its format and is still read as a percent, so existing values carry over.\n\nMeasured on a live `--fresh` showcase backend with the Console on Vite (item: `app/showcase_app`, Preview tab, inspector open), panel widths from `[data-panel]`:\n\n| case | width | before (origin/main) | after |\n|---|---|---|---|\n| default | 1280 | 600 / 368 (62 / 38) | 600 / 368 (62 / 38) |\n| default | 390 | 207 / 127 (62 / 38) | 207 / 127 (62 / 38) |\n| stored size 45 | 1280 | 561 / 407 (58 / 42) | 532 / 436 (55 / 45) |\n| stored size 45 | 390 | 194 / 140 | 184 / 150 |\n| drag separator to 80 % | 1280 | inspector 191 px (20 %, past the floor) | inspector 213 px (22 %, held) |\n| drag separator to 80 % | 390 | inspector 64 px | inspector 73 px (22 %, held) |\n\nThe default split was already 62 / 38 on main: v4 scales defaults that do not fill the group, so `62` and `38` pixels were scaled up in proportion. The defects the bare numbers did cause are the floor (22 px instead of 22 %) and the stored size (45 scaled against a fixed 62 gives 42 %).\n\n## Tests\n\n<details><summary>New pin: ResourceEditPage.panelPercentSizes-42449.test.tsx (4 cases)</summary>\n\n- every size prop on both panels is a `%` string, never a number;\n- a stored size `45` opens the inspector at `'45%'` beside a `'55%'` canvas;\n- CONTROL: an out-of-range stored size (`5`) is ignored, 62 % / 38 % stand;\n- hiding then showing the inspector calls `resize('0%')` then `resize('45%')`.\n\nRed on origin/main (`defaultSize=62: expected 'number' to be 'string'`), green on the head: `Tests 4 passed (4)`.\n\nAblations (through `scripts/ablation-replace.mjs`, restored blob equal to HEAD, `git diff HEAD` empty after each):\n- `minSize=\"22%\"` back to `minSize={22}`: case 1 red, `minSize=22: expected 'number' to be 'string'`;\n- canvas `defaultSize` back to a fixed `\"62%\"`: case 2 red, `expected '62%' to be '55%'`.\n</details>\n\n<details><summary>Package runs</summary>\n\n- `pnpm --dir ui exec vitest run --maxWorkers=2 packages/app-shell/src/views/metadata-admin/ResourceEditPage.` — Test Files 76 passed (76), Tests 413 passed (413).\n- `pnpm --filter @object-ui/app-shell type-check` (src and `tsconfig.test.json`) — exit 0, 0 `error TS`.\n- The full `@object-ui/app-shell` suite is left to CI (Test UI).\n</details>\n\n## Screenshots\n\nLight theme, admin, item `app/showcase_app` on the Preview tab with the inspector open, showcase package (read-only, so the locked banner shows). Files are in the seat's project folder `objectstack-seat-os-steve/card-42449/`:\n\n- `before-1280.png` / `after-1280.png` — 1280 px, default split: identical, 62 / 38.\n- `before-390.png` / `after-390.png` — 390 px, default split: identical; the inspector is 127 px (38 % of the 334 px group) and its Name / Label labels still overprint, before and after.\n- `before-stored45-1280.png` / `after-stored45-1280.png` — 1280 px with a stored size of 45: 42 % before, 45 % after.\n- `before-stored45-390.png` / `after-stored45-390.png` — the same at 390 px.\n\nUI quality check: the diff changes sizes only, no new block or text. At 390 px the inspector overprint remains (see Acceptance notes); App Studio already shows \"App Studio is built for a desktop screen.\" at that width.\n\n## Acceptance notes\n\n- The card's \"Done when\" asks that at 390 \"no inspector label overprints\". The units do not cause that: 127 px is exactly 38 % of the editor at 390 px, before and after. App Studio is desktop-only and already shows its desktop notice at that width, so the zone drops that half as premise-false and closes the card after this lands; no layout change is owed.\n- Same-family spots outside this card, not changed and not measured live: the schema-driven `resizable` renderer and the form's field panes in `@object-ui/components` pass author- or group-supplied `defaultSize` / `minSize` straight to v4, so a number there is also read as pixels.\n\n## Verification\n\nRead first: `ResourceEditPage.tsx`, the two `ResizablePanel` blocks (the canvas `defaultSize` derived from the inspector, and the inspector's `minSize` / `collapsedSize`).\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/ResourceEditPage.panelPercentSizes-42449.test.tsx` — expect `Tests 4 passed (4)`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRs1djSg59eH4MHV8Z\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRs1djSg59eH4MHV8Z -->\n"
+}

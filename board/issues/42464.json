@@ -1,0 +1,32 @@
+{
+  "number": 42464,
+  "kind": "issue",
+  "title": "After a 30 s pause each request resolves the caller's grants twice",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-20T20:43:34Z",
+  "updated_at": "2026-12-20T21:16:25Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42464",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPbzBiWxNikV24Jk1H\n\nCategory: ① user-visible experience defect · Source: fleet (residue of #42437's split, filed as the seat directed)\nreach: public entry, measured once — same reading as the sibling card on settings and organization reads: local `examples/app-crm`, 25 ms per statement, a record opened from the `crm_account` list after a real 5.5 min idle, the Console's bundle and agent-catalog reads held until the first `/page` answered, so two requests ran (the presence read `GET /meta/object?names=…` and the first `/page`).\nReader: the server request path (domain:server) — caller resolution in `packages/core/src/security/resolve-authz-context.ts` (the grants cache is off by default, `OS_AUTHZ_GRANTS_CACHE_TTL_MS`).\nDedupe: #42437 (its client half), #42430 (session read cache), #42434 PR 3 #42457 (the record page's explain part resolving per operation — a different site: these reads are the request's own caller resolution).\n\n## What the reading shows\n\nOne caller resolution is 6 statements: `sys_user`, `sys_member` × 2, `sys_user_permission_set`, `sys_metadata_activation`, `sys_user_position`.\n\n| Window | Requests | Caller resolutions | Statements |\n|---|---|---|---|\n| Warm open (no pause), until the first `/page` answers | 2 | 2 | 12 |\n| After the pause, until the first `/page` answers | 2 | 4 | 24 |\n\nSo after a pause each request resolves its caller twice. The second resolution follows the 30 s memos expiring (`sys_organization where slug = ?` is read once per request in the same window), which suggests a path that resolves again when the organization memo misses. That is not shown yet. At 25 ms per statement the extra resolutions are about 0.3 s of the first `/page`'s 1.58 s.\n\n## Scope\n1. Find what makes the second resolution after a pause (the statement log of one request is enough: `BENCH_SQL_LOG` method of #40640, or a counter around the resolver).\n2. Fix so a request resolves its caller once, pause or not, within the force-fresh rules that apply (#11971, ADR-0127 D7/D8).\n\n## Done when\n- The local reading above, `main` vs branch, shows one caller resolution per request after the pause.\n\nGrading: area:ux · Bug · priority:p2 (raises the first `/page` after a pause, #42437)"
+}

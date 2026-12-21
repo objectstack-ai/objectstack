@@ -1,0 +1,34 @@
+{
+  "number": 42465,
+  "kind": "issue",
+  "title": "Record open after server idle: session controls reads, last_activity_at writes and the must_change_password count run again because their 30 s caches went cold",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-20T20:45:10Z",
+  "updated_at": "2026-12-21T01:54:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42465",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPJwWXPcQnSZpfnsgx\n\n## Finding\nSeen in the #42437 re-measure (card thread, local CRM, 25 ms per statement, one connection, a real 5.5 min server idle, main after #42440 and #42443): the first record open after idle queues 113 statements before the first `/page` answers (32 when warm). Part of the gap is the auth prelude: about 8 statements of session controls reads plus `last_activity_at` writes, and the `must_change_password` count, all re-run because their 30 s in-process caches expired during the idle. The who-is-calling session read itself is #42430's; this card is the rest of the prelude.\n\n## Change (to settle at claim)\n- Measure which of these reads can be held longer than 30 s without losing a revoke or a forced password change (evicted by the writes that change them, as #42430 did for the session read), and whether the `last_activity_at` write can be throttled off the request path.\n\n## Done when\n- After a 5 min server idle, the first record open spends no more auth-prelude statements than a warm one, pinned by a statement-count test; revoke and forced-password-change still take effect on the next request.\n\nSuggested: area:ux, priority:p2 (same chain as #42437)."
+}

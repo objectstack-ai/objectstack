@@ -22,11 +22,11 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-15T06:49:26Z",
-  "updated_at": "2026-12-20T19:55:09Z",
+  "updated_at": "2026-12-21T00:53:49Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 7,
+  "comments": 13,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41415",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmSWqTbku1V69X5CaUN\n\nFiling gate: **③ maintainer direct order** · Source: the maintainer, 2026-12-15, this account's fleet project, verbatim: 「用fable完整的分析一下，然后开始立专题卡，p2 ，你开专区处理」 (06:34Z), under his principles 「子表放在哪里属于布局，不应该定义在字段上」 (01:56Z) and 「这种还是应该以主动声明为准」 (06:07Z).\nPart of: #41407 · Suggested-grade: priority:p2 (the maintainer's word) · Analysis: fable, seat file decisions/layout-topic-plan-2026-12-15.md (read at objectstack f4d68310, hotcrm 5b16c0f)\n\n## Problem\nA record page's list columns are still declared on the child's FK (`field.zod.ts:2571`, read at `deriveRelatedLists.ts:694`), although the parent's `relatedLists[].columns` already wins (`:781-782`). The maintainer confirmed retirement as the end state (06:24Z, 「relatedListColumns 所以就是完全用不到了对吧」). N1 and N2 close the two blockers.\n\n## Change\n1. Stop teaching it: descriptions, lint hints and docs (`content/docs/data-modeling/{fields,field-types}.mdx`, `ui/pages.mdx`) name the parent keys. Skills via S1.\n2. `retiredKey()` tombstone with a conversion:\n   - parent in the same package: `{ list: 'child.field', columns }` in its `relatedLists`, appending `'*'` if it declared none;\n   - parent in another package of the stack: `place: [{ list, columns }]` on the child package's extension;\n   - columns equal to the child's `highlightFields`: delete;\n   - unprovable cases: a notice plus the D3 semantic entry.\n3. `validate-object-field-refs` drops its rule (`packages/lint/src/validate-object-field-refs.ts:603`).\n\n## Migration\n- objectstack: 3 sites (showcase invoice, project, task).\n- hotcrm: 62 sites (56 object files + 6 extensions, 31 files; 20 cross-package; only 4 equal `highlightFields`). Converted by hotcrm H2 before hotcrm adopts the release carrying the tombstone. Run the conversion against hotcrm's tree as an acceptance fixture.\n\n## Done when\n- The key fails tsc and parse. `os migrate meta` converts the fixture, with notices counted.\n- Showcase related lists show the same columns before and after.\n- No doc or lint text prescribes it (tree-scoped absence pin). The ledger row is `dead`.\n\nClause-②: yes (narrowing) · Metadata-protocol: narrowed · Governed: ADR-0035 note; S1 part 2.\nDepends-on: N1, N2, N4, S1, hotcrm H2 (soft). Size: M.\n\nBlocked-by: #41414\n"

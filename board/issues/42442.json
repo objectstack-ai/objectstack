@@ -2,8 +2,8 @@
   "number": 42442,
   "kind": "issue",
   "title": "ADR-0164 D4: dated Note for #42404 (Studio hides agent/tool/skill with no AI service)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:ai",
     "domain:docs",
     "finding",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-20T16:55:39Z",
-  "updated_at": "2026-12-20T18:17:44Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-20T23:06:28Z",
+  "closed_at": "2026-12-20T23:05:31Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42442",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPJwWXPcQnSZpfnsgx\n\n## Finding\nCard #42404 item 5 is not in its PR #42431 (the card thread kept the code PR non-governed): ADR-0164 D4 still says that on an edition with no AI service an agent can be created and published and the test panel tells the user it will not run. After #42404 the Studio hides agent, tool records and skill on such a deployment, so D4 needs a dated Note after that sentence pointing to #42404.\n\n## Change\n- `docs/adr/0164-*.md`, D4: one dated Note after the sentence above, naming #42404 / PR #42431 and the deployment-level signal it uses (discovery first, else one authenticated probe; 501 = no AI service).\n\n## Done when\n- The Note is on main after PR #42431 merges; the PR is governed (`docs/adr/**`) and goes through the seat hand-off.\n\nBlocked-by: #42431 lands first (the Note describes merged behaviour)."

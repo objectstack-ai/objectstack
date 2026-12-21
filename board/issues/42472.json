@@ -1,0 +1,34 @@
+{
+  "number": 42472,
+  "kind": "issue",
+  "title": "The object_extension metadata read is served without the per-caller field scrub the object document gets",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "finding",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-20T22:29:26Z",
+  "updated_at": "2026-12-21T01:21:13Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42472",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPJwWXPcQnSZpfnsgx\n\n## Finding\nSeen in the contract review of PR #42445 (#41415, zone ost-L). The served `object` document withholds, per caller, the names of fields that caller cannot read (ADR-0106 D1). The `object_extension` metadata read does not apply the same rule to the field names an extension item carries. Record values are not affected.\n\n## Change\n- Give the `object_extension` metadata read the same per-caller, fail-closed field-name rule the `object` document read has, judged against the object each name belongs to, on every transport that serves it.\n\n## Done when\n- A caller who cannot read a field does not receive its name from an `object_extension` read; pinned by a test per transport; a caller who can read it sees the item unchanged.\n\nSuggested: area:ux, priority:p2. PR #42445 lands after this card (its conversion moves more names onto this read)."
+}

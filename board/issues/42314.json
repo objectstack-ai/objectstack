@@ -20,11 +20,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-20T04:34:33Z",
-  "updated_at": "2026-12-20T18:34:36Z",
+  "updated_at": "2026-12-20T23:42:52Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 9,
+  "comments": 10,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42314",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYnzohydt8vKrzxjxK\n\nFiling gate: ① product defect with named sites (reach: contract L2 7879626971 nits N1–N3 on PR #42201 and review 7880256282 N1 + zone L1 7880157284 N2 on PR #42296) · Source: topic #41407 · Part of #41414\nSuggested-grade: priority:p3 · edge cases of a landed move; none loses data in the common case.\n\nIf-never-done: in rare environments a stored child's moved layout lands on a row nobody serves, boot does double work, and lint passes a dotted total or a group on an extension that draws empty.\n\n## Change\n1. **Two stored object rows with one name** (#42201 L2 N1): `storedObjectRowsBatch` takes the first row with the parent's name. Prefer the row of the child's package; else do not move and say so in the notice.\n2. **Boot converts each stored object row twice** (#42201 L2 N2): rows the batch did not touch are converted alone a second time. Reuse the batch result.\n3. **In-stack pass does not check the extension is the object's pair** (#42201 L2 N3): `findPlacingGroup` accepts any `objectExtensions[]` with `extend === parent`; check it is the pair the served parent draws (and the placed-group-before-own-group splice case).\n4. **Dotted `amountField` / `formColumns[].name`** (#42296 review N1): `validate-related-list-refs.ts` passes a dotted path that resolves; a total or an editable cell over a relationship path means nothing — require a plain field of the child.\n5. **Extension groups unjudged** (#42296 L1 N2): an object extension's `fieldGroups` and `place[].group` are not walked for `tableColumns` / `formColumns` / `amountField`.\n\n## Done when\nEach item pinned (positive + negative); items 1–3 at the batch helper / conversion, 4–5 in the lint test.\n\n## For the dev\nReader: zone ob-layout (repo:objectstack@os-bill). Sites: `packages/metadata-protocol/src/stored-object-rows-batch.ts`, `packages/spec/src/conversions/stored.ts`, `packages/spec/src/conversions/entries/19/field-inline-grid-keys-to-placing-group.ts`, `packages/lint/src/validate-related-list-refs.ts`. Duplicate search: `repo:objectstack-ai/objectstack is:issue storedObjectRowsBatch` (none)."
