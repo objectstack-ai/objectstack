@@ -60,6 +60,27 @@ describe('field-inline-grid-keys-to-placing-group — the group the served paren
     expect(out.objects[0]!.fieldGroups[0]).not.toHaveProperty('amountField');
   });
 
+  it("does not fall through to the parent's own group when the stored pair's fieldGroups, served whole, lack the list", () => {
+    const placed = { group: { key: 'placed_lines', label: 'Lines', relatedList: 'order_line' } };
+    const { out, notices } = run({
+      objects: [parent([ownGroup]), child],
+      objectExtensions: [
+        { extend: 'order', fieldGroups: [{ key: 'basic', label: 'Basic' }] },
+        { extend: 'order', place: [placed] },
+      ],
+    });
+    expect(out.objects[0]!.fieldGroups[0]).not.toHaveProperty('amountField');
+    expect(out.objectExtensions![0]!.fieldGroups[0]).not.toHaveProperty('amountField');
+    expect(out.objectExtensions![1]!.place[0].group).not.toHaveProperty('amountField');
+    expect(out.objects[1]!.fields.order).not.toHaveProperty('inlineAmountField');
+    expect(notices.map((n) => n.to).join('\n')).toContain("no field group of 'order' places 'order_line.order'");
+  });
+
+  it('reads an empty stored pair fieldGroups as the served list: nothing names the list', () => {
+    const stack = { objects: [parent([ownGroup]), child], objectExtensions: [{ extend: 'order', fieldGroups: [] }] };
+    expect(findPlacingGroup(stack, 'order', 0, 'order_line', 'order')).toBeUndefined();
+  });
+
   it('draws only the last extension of the parent in a stack that names its package: an earlier entry is dropped', () => {
     const placed = { group: { key: 'placed_lines', label: 'Lines', relatedList: 'order_line' } };
     const { out, notices } = run({

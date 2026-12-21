@@ -115,7 +115,13 @@ interface ServedSlot {
  *    `@objectstack/metadata-core`): no extension of it there is drawn for
  *    `fieldGroups`. In a stack that names none, a stored extension row that
  *    carries `fieldGroups` passed the save door, which refuses them from any
- *    writer but the pair, so it is read as the pair's.
+ *    writer but the pair, so it is read as the pair's. The fold applies the
+ *    pair's list last and whole (`registry-custom-arrangement.ts`): the first
+ *    drawn extension whose `fieldGroups` is a list (an empty one included)
+ *    answers alone, its first group naming the list or `undefined`, never
+ *    the parent's own groups or the placed groups, which it replaces. Where
+ *    several drawn entries write one, the first entry is read; the fold
+ *    serves the App's first pair, which an entry here does not name.
  *  - Otherwise the parent's own groups, with each drawn extension's placed
  *    groups (`place[].group`) spliced in after / before their anchor, or
  *    last, in rounds: a placed group spliced before the parent's own group
@@ -136,10 +142,12 @@ export function findPlacingGroup(stack: Dict, parent: string, parentIndex: numbe
   const drawn = packageNamed ? extending.slice(-1) : extending;
   if (!packageNamed) {
     for (const i of drawn) {
+      // The fold serves only a list (`servedWriter`); a written value of another shape is not applied.
       const groups = (extensions[i] as Dict).fieldGroups;
       if (!Array.isArray(groups)) continue;
+      // The served list, whole: the parent's own groups and the placed groups are not drawn.
       const at = groups.findIndex((g) => namesList(g, child, field));
-      if (at !== -1) return { collection: 'objectExtensions', ownerIndex: i, holder: 'fieldGroups', index: at, key: keyOf(groups[at]) };
+      return at === -1 ? undefined : { collection: 'objectExtensions', ownerIndex: i, holder: 'fieldGroups', index: at, key: keyOf(groups[at]) };
     }
   }
   const own = (objects[parentIndex] as Dict).fieldGroups;
@@ -154,7 +162,10 @@ export function findPlacingGroup(stack: Dict, parent: string, parentIndex: numbe
   const added = new Set<string>();
   interface Job { readonly slot: ServedSlot; readonly after?: string; readonly before?: string }
   const jobs: Job[] = [];
-  // Placement order: ascending priority, then the order the entries are read in.
+  // Placement order: ascending priority, then the order the entries are read in. The fold breaks a
+  // priority tie by package id, which an `objectExtensions[]` entry does not carry; so in a stack that
+  // names no package, two packages' groups placed at one anchor and one priority come out in entry order.
+  // In a stack that names its package one entry is drawn, and the two orders agree.
   const ordered = drawn
     .map((i) => ({ i, priority: typeof (extensions[i] as Dict).priority === 'number' ? (extensions[i] as Dict).priority as number : 200 }))
     .sort((a, b) => a.priority - b.priority || a.i - b.i);
