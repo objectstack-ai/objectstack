@@ -157,6 +157,28 @@ describe('AiAgentRunResponseSchema / AiAgentRunsResponseSchema', () => {
   });
 });
 
+describe('several write-back fields (#41535, ADR-0164 D6 Note of 2026-12-16)', () => {
+  it('a run record names every field, field staying the first; a record without fields still parses', () => {
+    const several = { ...run, fields: ['ai_summary', 'priority', 'score'] };
+    expect(AiAgentRunSchema.parse(several).fields).toEqual(['ai_summary', 'priority', 'score']);
+    expect(AiAgentRunSchema.safeParse(run).success).toBe(true);
+    expect(AiAgentRunSchema.safeParse({ ...run, fields: [] }).success).toBe(false);
+  });
+
+  it('the run answer hands each field\'s value to the caller, beside reply; the list never carries values', () => {
+    const answered = AiAgentRunResponseSchema.parse({
+      run: { ...run, fields: ['ai_summary', 'priority', 'score', 'urgent'] },
+      reply: 'Summary.',
+      values: { ai_summary: 'Summary.', priority: 'high', score: 7, urgent: true },
+    });
+    expect(answered.values).toEqual({ ai_summary: 'Summary.', priority: 'high', score: 7, urgent: true });
+    expect(AiAgentRunResponseSchema.safeParse({ run, reply: 'x' }).success).toBe(true);
+    expect(AiAgentRunResponseSchema.safeParse({ run, values: { priority: ['high'] } }).success).toBe(false);
+    const listed = AiAgentRunsResponseSchema.parse({ runs: [{ ...run, values: { ai_summary: 'x' } }] });
+    expect('values' in (listed.runs[0] as object)).toBe(false);
+  });
+});
+
 describe('the run and runs routes take a package (ADR-0150 D3/D4, objectstack#42502)', () => {
   it('the runs query takes package beside its filters, and stays closed', () => {
     expect(AiAgentRunsQuerySchema.parse({ package: 'com.acme.support', limit: '20' }))

@@ -46,8 +46,13 @@ const rowAt = (form: { sections?: Array<{ fields?: Array<string | Row> }> }, pat
 };
 
 describe('the two forms that declare it (#41517, #41697)', () => {
-  it('the agent write-back field picker accepts the write-back field types', () => {
+  it('the agent write-back field pickers accept the write-back field types', () => {
     expect(rowAt(agentForm, ['writeBack', 'field'])).toMatchObject({
+      widget: 'field-ref',
+      acceptedFieldTypes: [...AGENT_WRITE_BACK_FIELD_TYPES],
+    });
+    // #41535: each row of the `fields` repeater.
+    expect(rowAt(agentForm, ['writeBack', 'fields', 'field'])).toMatchObject({
       widget: 'field-ref',
       acceptedFieldTypes: [...AGENT_WRITE_BACK_FIELD_TYPES],
     });

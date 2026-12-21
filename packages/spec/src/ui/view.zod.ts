@@ -4314,8 +4314,8 @@ const FormFieldBaseSchema = lazySchema(() => {
   /**
    * [#41517] The field types a field picker row accepts. Read by the Studio's
    * `field-ref` and `field-multi` pickers, which offer only the bound object's
-   * fields of these types: an agent's write-back field takes text, textarea or
-   * markdown (`AGENT_WRITE_BACK_FIELD_TYPES`), a context pack's body field a
+   * fields of these types: an agent's write-back fields take the types in
+   * `AGENT_WRITE_BACK_FIELD_TYPES`, a context pack's body field a
    * long-text type (`AI_CONTEXT_BODY_FIELD_TYPES`). A stored value of another
    * type stays shown, marked, so the author can see and replace it.
    *

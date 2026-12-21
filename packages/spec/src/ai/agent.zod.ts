@@ -373,11 +373,68 @@ function checkAgentMemoryContract(
 export const AGENT_DEFAULT_ROLE = 'A helpful assistant.';
 
 /**
- * The field types an agent's `writeBack.field` may name: the plain long-text
- * types (cloud#5023 slice 1). Any other type, `html` and `richtext` included,
- * is refused at publish.
+ * The field types a field of an agent's `writeBack` may be (ADR-0164 D6, the
+ * Note of 2026-12-16): the plain long-text types of cloud#5023 slice 1, and
+ * `number`, `boolean` and single-value `select` since card #41535. Any other
+ * type, `html` and `richtext` included, is refused at publish, and so are a
+ * multi-value select, a select with no inline options and a number without
+ * both a `min` and a `max` (`validateAgentWriteBack`, `@objectstack/lint`).
  */
-export const AGENT_WRITE_BACK_FIELD_TYPES = ['text', 'textarea', 'markdown'] as const;
+export const AGENT_WRITE_BACK_FIELD_TYPES = ['text', 'textarea', 'markdown', 'number', 'boolean', 'select'] as const;
+
+/** The most fields one agent's `writeBack` may name (ADR-0164 D6, the Note of 2026-12-16). */
+export const AGENT_WRITE_BACK_MAX_FIELDS = 5;
+
+/** The refusal of a `writeBack` that names both `field` and `fields`, or neither. */
+export const AGENT_WRITE_BACK_ONE_SPELLING_MESSAGE =
+  'A write-back target names its fields one way: `fields` (a list of 1 to '
+  + `${AGENT_WRITE_BACK_MAX_FIELDS} entries), or \`field\` (one field, the older spelling of \`fields: [{ field }]\`). `
+  + 'Set exactly one of them.';
+
+/** The refusal of a `writeBack.fields` list longer than {@link AGENT_WRITE_BACK_MAX_FIELDS}. */
+export const AGENT_WRITE_BACK_TOO_MANY_FIELDS_MESSAGE =
+  `A run writes at most ${AGENT_WRITE_BACK_MAX_FIELDS} fields of one record: list at most `
+  + `${AGENT_WRITE_BACK_MAX_FIELDS} entries in \`writeBack.fields\`, or split the work between agents.`;
+
+/** One field of a write-back target, as {@link agentWriteBackTargets} reads it. */
+export interface AgentWriteBackTarget {
+  /** The field of `writeBack.object` a run writes. */
+  readonly field: string;
+  /** On a select field: the option values a run may write, when the author narrowed them. */
+  readonly allowedValues?: readonly string[];
+}
+
+/**
+ * The fields an agent's `writeBack` names, in order, read the same way
+ * whichever spelling the author used: `fields` as written, or the older
+ * single `field` as a one-entry list. Safe on any shape (an unparsed body, a
+ * stored row): what is not a non-empty field name is left out, and a body with
+ * no target reads as `[]`. When a body carries both spellings (which the parse
+ * refuses), `fields` is read.
+ *
+ * Every reader of the target reads it through this one function: the publish
+ * gate (`@objectstack/lint`), the record trigger
+ * (`@objectstack/trigger-record-change`), Studio's panels and the hosted run
+ * executor, so a definition in either spelling means one thing everywhere.
+ */
+export function agentWriteBackTargets(writeBack: unknown): AgentWriteBackTarget[] {
+  if (!writeBack || typeof writeBack !== 'object' || Array.isArray(writeBack)) return [];
+  const { field, fields } = writeBack as { field?: unknown; fields?: unknown };
+  if (Array.isArray(fields)) {
+    const out: AgentWriteBackTarget[] = [];
+    for (const entry of fields) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+      const { field: name, allowedValues } = entry as { field?: unknown; allowedValues?: unknown };
+      if (typeof name !== 'string' || name === '') continue;
+      const values = Array.isArray(allowedValues)
+        ? allowedValues.filter((v): v is string => typeof v === 'string')
+        : undefined;
+      out.push(values !== undefined ? { field: name, allowedValues: values } : { field: name });
+    }
+    return out;
+  }
+  return typeof field === 'string' && field !== '' ? [{ field }] : [];
+}
 
 /**
  * [ADR-0165 D1] The saves an agent's `trigger.on` may name: `create` after an
@@ -538,23 +595,57 @@ export const AgentSchema = lazySchema(() => strictObject({
   ),
 
   /**
-   * Where a run's answer is written: one long-text field of one object
-   * (`text`, `textarea` or `markdown`, {@link AGENT_WRITE_BACK_FIELD_TYPES}).
-   * A run against a record of `object` writes its final answer into `field`
-   * of that record. The target is judged at publish (`os validate` / `build`
-   * and the metadata publish door): an object the stack does not have, a
-   * field it does not declare, or a field of another type is refused with the
-   * reason.
+   * Where a run's answer is written (ADR-0164 D6 and its Note of 2026-12-16):
+   * one object, and up to {@link AGENT_WRITE_BACK_MAX_FIELDS} of its fields,
+   * each of a type in {@link AGENT_WRITE_BACK_FIELD_TYPES}. A run against a
+   * record of `object` writes one value into each field, in one write, or
+   * nothing.
+   *
+   * The fields are named one of two ways, exactly one of them: `fields`, a
+   * list of `{ field, allowedValues? }`, or `field`, one field name, which is
+   * the older spelling of `fields: [{ field }]` and means the same. Read either
+   * through {@link agentWriteBackTargets}. `allowedValues` narrows a select
+   * field to some of its options.
+   *
+   * The target is judged at publish (`os validate` / `build` and the metadata
+   * publish door, `validateAgentWriteBack`): an object the stack does not
+   * have, a field it does not declare, a field of another type, a field named
+   * twice, a multi-value select, a select with no inline options, a number
+   * without both a `min` and a `max`, and `allowedValues` that are not options
+   * of a select are refused with the reason.
    */
   writeBack: strictObject({
     surface: 'this write-back target',
     history: AGENT_HISTORY,
-    aliases: { objectName: 'object', fieldName: 'field' },
+    aliases: { objectName: 'object', fieldName: 'field', targets: 'fields' },
   }, {
     object: z.string().min(1).describe('The object whose records a run writes to'),
-    field: z.string().min(1).describe('The text, textarea or markdown field of that object the answer is written into'),
+    field: z.string().min(1).optional().describe(
+      'One field of that object a run writes: the older spelling of fields: [{ field }]. Set this or fields, not both',
+    ),
+    fields: z.array(strictObject({
+      surface: 'this write-back field',
+      history: 'This shape is closed from its first release: a key it does not declare would be dropped, and the run '
+        + 'would write the field without whatever the key was meant to narrow.',
+      aliases: { name: 'field', values: 'allowedValues', options: 'allowedValues' },
+    }, {
+      field: z.string().min(1).describe(
+        'A field of the write-back object: text, textarea, markdown, number (with min and max), boolean or '
+        + 'single-value select (with inline options)',
+      ),
+      allowedValues: z.array(z.string().min(1)).min(1).optional().describe(
+        'On a select field only: the option values a run may write, a subset of the field\'s options. Absent: any option',
+      ),
+    })).min(1).max(AGENT_WRITE_BACK_MAX_FIELDS, { message: AGENT_WRITE_BACK_TOO_MANY_FIELDS_MESSAGE }).optional().describe(
+      `The fields a run writes, 1 to ${AGENT_WRITE_BACK_MAX_FIELDS}, each named once. Set this or field, not both`,
+    ),
+  }).superRefine((target, ctx) => {
+    if ((target.field === undefined) === (target.fields === undefined)) {
+      ctx.addIssue({ code: 'custom', path: target.fields === undefined ? ['fields'] : ['field'], message: AGENT_WRITE_BACK_ONE_SPELLING_MESSAGE });
+    }
   }).optional().describe(
-    "Write-back target of a run's answer: one text, textarea or markdown field of one object, checked at publish",
+    `Write-back target of a run's answer: one object and 1 to ${AGENT_WRITE_BACK_MAX_FIELDS} of its fields `
+    + '(text, textarea, markdown, number, boolean or single-value select), checked at publish',
   ),
 
   /**
@@ -575,7 +666,7 @@ export const AgentSchema = lazySchema(() => strictObject({
    * through the validator a flow's start condition goes through, and a
    * condition that does not parse is refused there; one that still cannot be
    * evaluated at a save starts nothing and is logged. An update that changed
-   * nothing but the write-back field never starts a run.
+   * nothing but write-back fields never starts a run.
    *
    * Read by `@objectstack/trigger-record-change` (`AgentRecordTrigger`), which
    * binds a published, active agent's trigger only where a host registered an
