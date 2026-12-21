@@ -30,6 +30,12 @@
  * `{ pool, breakdown }` reading stands. The two allowance tiers an older paid
  * plan reported (cloud#5159) are gone on every plan and are no longer read.
  *
+ * Beside the balance, `credits` may carry THIS environment's own use this month
+ * split by source, by member and web searches (cloud#6014): read into
+ * `credits.split`, each part on its own, and left out when the server sends no
+ * `environmentUsedThisMonth`. The server makes the parts add up; nothing here
+ * sums or scales them.
+ *
  * Refetch triggers, cheap and event-driven (no busy polling):
  *   - on mount / apiBase change,
  *   - on the `AI_USAGE_REFRESH_EVENT` the chat engine fires after a turn finishes
@@ -44,6 +50,7 @@
 import * as React from 'react';
 import { AI_USAGE_REFRESH_EVENT } from '@object-ui/plugin-chatbot/core';
 import { createAuthenticatedFetch } from '@object-ui/auth';
+import { AI_CREDIT_SOURCES, type AiCreditSource } from './aiCreditSources.js';
 
 /** The console's authenticated fetch: the stored bearer token beside the session cookie. */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -126,6 +133,41 @@ export interface AiUsageCredits {
    * (absent on the Developer Edition).
    */
   notice?: { messages: AiUsageCopy; actionLabels?: AiUsageCopy };
+  /**
+   * This ENVIRONMENT's own use this month, split by source and by member
+   * (cloud#6014). Absent when the server sends no split (an older backend, a
+   * failed read on its side) or one this reader cannot take.
+   */
+  split?: AiUsageCreditSplit;
+}
+
+/** A source this build does not know counts under `other`, so the parts still add up. */
+export { AI_CREDIT_SOURCES, type AiCreditSource };
+
+/** One member's line, in credits. `name` is absent on the caller's own line. */
+export interface AiCreditMember {
+  userId: string;
+  name?: string;
+  credits: number;
+}
+
+/**
+ * This environment's use this month (cloud#6014), in credits, never tokens and
+ * never a model id. Every part adds up to {@link total} on the server's side;
+ * this reader only takes it, it does not sum anything itself.
+ */
+export interface AiUsageCreditSplit {
+  /** The environment's own use this month (`environmentUsedThisMonth`), at most the organization's. */
+  total: number;
+  /** Use by source; a source with no use has no key. */
+  bySource: Partial<Record<AiCreditSource, number>>;
+  /** Web searches this month and their credits (the `web_search` part of {@link bySource}). */
+  webSearches?: { count: number; credits: number };
+  /**
+   * `organization`: an administrator's view, every member (the five largest by
+   * name, the rest in `other`). `self`: the caller's own line only.
+   */
+  members?: { scope: 'organization' | 'self'; lines: AiCreditMember[]; other?: number };
 }
 
 export interface AiUsageResponse {
@@ -194,6 +236,53 @@ function isCreditAmount(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v) && v >= 0;
 }
 
+function readMember(v: unknown): AiCreditMember | null {
+  if (!v || typeof v !== 'object') return null;
+  const m = v as Record<string, unknown>;
+  if (typeof m.userId !== 'string' || !isCreditAmount(m.credits)) return null;
+  if (m.name !== undefined && typeof m.name !== 'string') return null;
+  const name = typeof m.name === 'string' && m.name.trim() ? m.name.trim() : undefined;
+  return name ? { userId: m.userId, name, credits: m.credits } : { userId: m.userId, credits: m.credits };
+}
+
+/**
+ * The split's fields on `credits` (cloud#6014), or `undefined` when there is no
+ * total to split. Each part stands or drops on its own: an unreadable member
+ * split leaves the source split standing, and the other way round.
+ */
+function readSplit(c: Record<string, unknown>): AiUsageCreditSplit | undefined {
+  if (!isCreditAmount(c.environmentUsedThisMonth)) return undefined;
+  const out: AiUsageCreditSplit = { total: c.environmentUsedThisMonth, bySource: {} };
+  if (c.bySource && typeof c.bySource === 'object' && !Array.isArray(c.bySource)) {
+    for (const [key, value] of Object.entries(c.bySource as Record<string, unknown>)) {
+      if (!isCreditAmount(value) || value === 0) continue;
+      const source: AiCreditSource = (AI_CREDIT_SOURCES as readonly string[]).includes(key)
+        ? (key as AiCreditSource)
+        : 'other';
+      out.bySource[source] = (out.bySource[source] ?? 0) + value;
+    }
+  }
+  const searches = c.webSearches as Record<string, unknown> | undefined;
+  if (
+    searches &&
+    typeof searches === 'object' &&
+    isCreditAmount(searches.count) &&
+    Number.isInteger(searches.count) &&
+    isCreditAmount(searches.credits)
+  )
+    out.webSearches = { count: searches.count, credits: searches.credits };
+  const scope = c.byMemberScope;
+  if ((scope === 'organization' || scope === 'self') && Array.isArray(c.byMember)) {
+    const lines = c.byMember.map(readMember);
+    if (lines.every((l): l is AiCreditMember => l !== null)) {
+      out.members = { scope, lines };
+      // Only an administrator's view has the rest of the organization's members.
+      if (scope === 'organization' && isCreditAmount(c.byMemberOther)) out.members.other = c.byMemberOther;
+    }
+  }
+  return out;
+}
+
 /**
  * `credits` in exactly its declared shape, or `undefined` when it is anything
  * else (see the file header: a bad `credits` drops on its own). A notice that is
@@ -225,6 +314,8 @@ function readCredits(v: unknown): AiUsageCredits | undefined {
       out.notice = { messages, actionLabels };
     }
   }
+  const split = readSplit(c);
+  if (split) out.split = split;
   return out;
 }
 

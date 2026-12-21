@@ -358,6 +358,38 @@ describe('the drawer title bar is one row: History, 「···」, Close (objects
     expect(screen.queryByTestId('chat-dock-more-usage-alert')).toBeNull();
   });
 
+  // objectstack#41633 step 3 — the month's split (cloud#6014) opens in its own panel.
+  it("with the month's split on the answer the menu opens the usage panel", async () => {
+    usageState.usage = {
+      pool: { fraction: 0.2, unmetered: false, upgrade: false, topUp: false },
+      credits: {
+        balance: 12340,
+        includedRemaining: 11840,
+        purchasedRemaining: 500,
+        usedThisMonth: 3210,
+        nextGrantAt: '2027-01-01T00:00:00.000Z',
+        split: { total: 3210, bySource: { chat: 3000, web_search: 210 }, webSearches: { count: 21, credits: 210 } },
+      },
+    };
+    render(<ChatDockPanel dock={dockState()} />);
+    await screen.findByTestId('default-dock-body');
+    const item = within(openMenu()).getByTestId('chat-dock-usage-details');
+    fireEvent.click(item);
+    const panel = await screen.findByTestId('ai-usage-breakdown');
+    expect(within(panel).getByTestId('ai-usage-source-chat')).toBeInTheDocument();
+    expect(within(panel).getByTestId('ai-usage-source-web_search')).toBeInTheDocument();
+  });
+
+  it('CONTROL: no split on the answer, no usage-panel item', async () => {
+    usageState.usage = {
+      pool: { fraction: 0.2, unmetered: false, upgrade: false, topUp: false },
+      credits: { balance: 12340, includedRemaining: 11840, purchasedRemaining: 500, usedThisMonth: 3210, nextGrantAt: '2027-01-01T00:00:00.000Z' },
+    };
+    render(<ChatDockPanel dock={dockState()} />);
+    await screen.findByTestId('default-dock-body');
+    expect(within(openMenu()).queryByTestId('chat-dock-usage-details')).toBeNull();
+  });
+
   it('a spent balance marks the trigger and shows the server sentence, whatever the fraction', async () => {
     usageState.usage = {
       pool: { fraction: 0.5, unmetered: false, upgrade: false, topUp: true },

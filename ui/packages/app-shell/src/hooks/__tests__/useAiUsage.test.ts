@@ -154,6 +154,72 @@ describe('useAiUsage', () => {
       expect(r.usage).not.toHaveProperty('credits');
       expect(r.error).toBeUndefined();
     });
+
+    // objectstack#41633 step 3 — this environment's month, split (cloud#6014).
+    describe('the month split on `credits`', () => {
+      const SPLIT_WIRE = {
+        environmentUsedThisMonth: 3000,
+        bySource: { chat: 1800, agent_run: 900, web_search: 120, agent_test: 180 },
+        webSearches: { count: 12, credits: 120 },
+        byMemberScope: 'organization',
+        byMember: [
+          { userId: 'u1', name: 'Ada', credits: 2000 },
+          { userId: 'u2', name: 'Grace', credits: 600 },
+        ],
+        byMemberOther: 400,
+      };
+
+      it('reads the split into `credits.split`, the server figures as sent', async () => {
+        const r = await read({ pool: CREDIT_POOL, credits: { ...CREDITS, ...SPLIT_WIRE } });
+        expect(r.usage?.credits).toEqual({
+          ...CREDITS,
+          split: {
+            total: 3000,
+            bySource: { chat: 1800, agent_run: 900, web_search: 120, agent_test: 180 },
+            webSearches: { count: 12, credits: 120 },
+            members: {
+              scope: 'organization',
+              lines: [
+                { userId: 'u1', name: 'Ada', credits: 2000 },
+                { userId: 'u2', name: 'Grace', credits: 600 },
+              ],
+              other: 400,
+            },
+          },
+        });
+      });
+
+      it("a member's own view has their line and no one else's total", async () => {
+        const r = await read({
+          pool: CREDIT_POOL,
+          credits: { ...CREDITS, environmentUsedThisMonth: 3000, byMemberScope: 'self', byMember: [{ userId: 'u2', credits: 600 }], byMemberOther: 2400 },
+        });
+        expect(r.usage?.credits?.split?.members).toEqual({ scope: 'self', lines: [{ userId: 'u2', credits: 600 }] });
+      });
+
+      it('a source this build does not know counts as other, so the parts still add up', async () => {
+        const r = await read({
+          pool: CREDIT_POOL,
+          credits: { ...CREDITS, environmentUsedThisMonth: 100, bySource: { chat: 60, voice: 30, other: 10 } },
+        });
+        expect(r.usage?.credits?.split?.bySource).toEqual({ chat: 60, other: 40 });
+      });
+
+      it('with no environment total there is no split, and the balance stands', async () => {
+        const { environmentUsedThisMonth: _omit, ...rest } = SPLIT_WIRE;
+        const r = await read({ pool: CREDIT_POOL, credits: { ...CREDITS, ...rest } });
+        expect(r.usage?.credits).toEqual(CREDITS);
+      });
+
+      it('an unreadable member split drops alone; the source split stands', async () => {
+        const r = await read({
+          pool: CREDIT_POOL,
+          credits: { ...CREDITS, ...SPLIT_WIRE, byMember: [{ userId: 'u1', credits: -5 }] },
+        });
+        expect(r.usage?.credits?.split?.members).toBeUndefined();
+        expect(r.usage?.credits?.split?.bySource.chat).toBe(1800);
+      });
+    });
   });
 
   it('fails soft on a non-2xx (endpoint absent on an older backend) — usage stays null', async () => {

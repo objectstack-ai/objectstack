@@ -107,6 +107,8 @@ const COUNT_NEUTRAL = {
    *  or after a label or verb — so nothing has to agree with it. */
   tally: [
     'lookup.showAllResults',
+    // objectstack#41633 — "Searches: 12", the number after a label.
+    'console.ai.usage.detailsSearchCount',
     'fields.textarea.characterCount',
     'fields.textarea.charactersRemaining',
     'table.totalRecords',
