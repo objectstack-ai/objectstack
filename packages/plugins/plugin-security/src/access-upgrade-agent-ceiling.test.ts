@@ -46,11 +46,12 @@ function environment(opts: { grants?: Row[]; assignments?: Row[]; failOn?: strin
     async find(object: string, options: Record<string, any>): Promise<Row[]> {
       if (opts.failOn === object) throw new Error(`${object} is unreachable`);
       const where = (options.where ?? {}) as Row;
-      return (tables[object] ?? []).filter((row) =>
+      const rows = (tables[object] ?? []).filter((row) =>
         Object.entries(where).every(([k, v]) => {
           if (v && typeof v === 'object' && Array.isArray((v as any).$in)) return (v as any).$in.includes(row[k]);
           return v && typeof v === 'object' ? true : row[k] === v;
         }));
+      return typeof options?.limit === 'number' ? rows.slice(0, options.limit) : rows;
     },
   };
   const entries: SecurityCatalogEntry[] = [
