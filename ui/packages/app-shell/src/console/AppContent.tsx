@@ -84,6 +84,7 @@ import {
 import { usePermissions } from '@object-ui/permissions';
 import { resolveAffordance } from '@object-ui/core';
 import { holdsSetupAccess } from '../views/setup/accessDirectoryRef.js';
+import { AgentRunLinkHost } from '../views/agentRunLinkHost.js';
 import { NO_RECORD_DRAWERS_OPENING, NO_RECORD_PAGE_DRAWERS_OPEN, RecordDrawerOpeningProvider, RecordPageDrawerOpenProvider, useRecordFormOpensOverDrawers, type RecordDrawersOpening, type RecordPageDrawersOpen } from '../views/recordDrawerStack.js';
 import { skeletonKindForPath, skeletonKindForTarget } from './skeletonKindForPath.js';
 import { landingAwareSkeletonKind } from './lastLandingKind.js';
@@ -1756,6 +1757,8 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
       >
       <RecordDrawerOpeningProvider value={setRecordDrawersOpening}>
       <RecordPageDrawerOpenProvider value={setRecordPageDrawersOpen}>
+      {/* objectstack#41776 — an activity row's AI employee run links to the agent's Runs tab, for an author. */}
+      <AgentRunLinkHost>
       <ConsoleLayout
         activeAppName={activeApp.name}
         activeApp={activeApp}
@@ -2000,6 +2003,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
             </ConsoleFormOwnerLine>
           )}
       </ConsoleLayout>
+      </AgentRunLinkHost>
       </RecordPageDrawerOpenProvider>
       </RecordDrawerOpeningProvider>
       </FilterScopeProvider>
