@@ -181,7 +181,7 @@ import { PackagesFacet } from './registry-packages.js';
 import { AppsFacet } from './registry-apps.js';
 // [#33949 codemod] Plugins, kinds, shared picklists and reset: the methods of the same names below hand the bodies what they read (`PicklistsHost`).
 import { PicklistsFacet, type StoredPicklistExtensionAnswer, type StoredPicklistExtensionRequest } from './registry-picklists.js';
-import { installSchemaRegistryRevision, schemaRegistryRevisionOf } from './registry-revision.js';
+import { installSchemaRegistryRevision, isUnchangedItemRegistration, markWriteUnchanged, schemaRegistryRevisionOf } from './registry-revision.js';
 // [#33949 codemod] The facets' hosts, one per registry, which the static block at the end of the class builds.
 import {
   appsHost, bareNamesHost, itemsHost, namespacesAndClaimsHost, objectRegistrationHost, packageAddressingHost,
@@ -4212,9 +4212,8 @@ export class SchemaRegistry {
       ? withDisc(`${packageId}:${baseName}`)
       : rowPackage !== undefined ? overlaySlotKey(rowPackage, bareKey) : bareKey;
 
-    if (collection.has(storageKey)) {
-      this.log(`[Registry] Overwriting ${type}: ${storageKey}`);
-    }
+    const unchanged = isUnchangedItemRegistration(collection, storageKey, item, { packagelessActionName: type === 'action' && !packageId && rowPackage === undefined ? bareKey : undefined, recordsPackageBody: packageId !== undefined && this.openPackageBody?.packageId === packageId });
+    if (collection.has(storageKey)) this.log(`[Registry] ${unchanged ? 'Unchanged' : 'Overwriting'} ${type}: ${storageKey}`);
 
     // ADR-0048 — cross-package base-layer collision. When a code package
     // registers a bare-named generic item, refuse it loudly if a DIFFERENT
@@ -4354,6 +4353,7 @@ export class SchemaRegistry {
     if (packageId !== undefined && this.openPackageBody?.packageId === packageId) {
       this.openPackageBody.written.add(packageBodySlot(type, storageKey));
     }
+    if (unchanged) return markWriteUnchanged(this); // [ADR-0156 D2] An equal body changed no answer (registry-revision.ts): no move, no cache drop.
     if (type === 'picklist') this.invalidateAll();
     // [#24400] A bound action is attached to its target on read
     // ({@link attachBoundActions}); drop that object's cached fold.
