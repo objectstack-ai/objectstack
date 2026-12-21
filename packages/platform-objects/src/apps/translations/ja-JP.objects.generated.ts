@@ -437,6 +437,17 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         confirmText: "この AI サービスアカウントを再開しますか？API キーはすぐに再び使えるようになり、アカウント自身の権限で動作します。責任者は引き続き所属組織の有効なメンバーである必要があります。",
         successMessage: "AI サービスアカウントを再開しました"
       },
+      set_service_account_owner: {
+        label: "責任者を設定",
+        description: "この AI サービスアカウントの責任者として別の人を指定します。アカウント自身の権限と API キーはそのまま維持されます。停止中のアカウントは、再開するまで停止したままです。",
+        successMessage: "責任者を更新しました",
+        params: {
+          ownerId: {
+            label: "新しい責任者",
+            helpText: "アカウントが所属する組織の有効なメンバーを指定してください。それ以外の人は拒否されます。"
+          }
+        }
+      },
       update_my_profile: {
         label: "プロフィール更新",
         successMessage: "プロフィールを更新しました"

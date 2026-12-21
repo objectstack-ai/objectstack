@@ -437,6 +437,17 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         confirmText: "Réactiver ce compte de service IA ? Ses clés d'API fonctionnent de nouveau immédiatement, avec les autorisations propres du compte. Son responsable doit toujours être un membre actif de son organisation.",
         successMessage: "Compte de service IA réactivé"
       },
+      set_service_account_owner: {
+        label: "Définir le responsable du compte",
+        description: "Désignez une autre personne comme responsable de ce compte de service IA. Le compte conserve ses propres autorisations et ses clés d'API. Un compte suspendu le reste jusqu'à sa réactivation.",
+        successMessage: "Responsable du compte mis à jour",
+        params: {
+          ownerId: {
+            label: "Nouveau responsable",
+            helpText: "Une personne qui est membre actif de l'organisation du compte. Toute autre personne est refusée."
+          }
+        }
+      },
       update_my_profile: {
         label: "Mettre à jour le profil",
         successMessage: "Profil mis à jour"

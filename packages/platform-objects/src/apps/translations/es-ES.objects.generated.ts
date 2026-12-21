@@ -437,6 +437,17 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         confirmText: "¿Reanudar esta cuenta de servicio de IA? Sus claves de API vuelven a funcionar de inmediato, con los permisos propios de la cuenta. Su responsable debe seguir siendo un miembro activo de su organización.",
         successMessage: "Cuenta de servicio de IA reanudada"
       },
+      set_service_account_owner: {
+        label: "Establecer responsable",
+        description: "Designa a otra persona como responsable de esta cuenta de servicio de IA. La cuenta conserva sus propios permisos y claves de API. Una cuenta suspendida sigue suspendida hasta que se reanude.",
+        successMessage: "Responsable actualizado",
+        params: {
+          ownerId: {
+            label: "Nuevo responsable",
+            helpText: "Una persona que sea miembro activo de la organización de la cuenta. Se rechaza a cualquier otra."
+          }
+        }
+      },
       update_my_profile: {
         label: "Actualizar perfil",
         successMessage: "Perfil actualizado"
