@@ -261,3 +261,15 @@ describe('RecordDetailView — the param dialog\'s submit verb (objectstack#2815
     expect(asked[0].fallback).toBeUndefined();
   });
 });
+
+describe('RecordDetailView — a danger action\'s param dialog submit is destructive', () => {
+  it('hands the dialog `destructive` for `variant: \'danger\'`', async () => {
+    await collectParams({ name: 'void_call', label: 'Void Call', objectName: OBJECT_NAME, variant: 'danger' });
+    expect(paramDialogState.destructive).toBe(true);
+  });
+
+  it('hands the dialog no `destructive` for any other variant', async () => {
+    await collectParams({ name: 'log_call', label: 'Log Call', objectName: OBJECT_NAME, variant: 'primary' });
+    expect(paramDialogState.destructive).toBeUndefined();
+  });
+});

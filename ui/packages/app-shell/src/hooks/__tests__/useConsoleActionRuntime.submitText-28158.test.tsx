@@ -158,3 +158,15 @@ describe('useConsoleActionRuntime — the param dialog\'s submit verb (objectsta
     expect(asked[0].fallback).toBeUndefined();
   });
 });
+
+describe('useConsoleActionRuntime — a danger action\'s param dialog submit is destructive', () => {
+  it('hands the dialog `destructive` for `variant: \'danger\'`', async () => {
+    await collectParams({ name: 'cancel_org', label: 'Cancel organization', objectName: 'crm_contact', variant: 'danger' });
+    expect(paramDialogState.destructive).toBe(true);
+  });
+
+  it('hands the dialog no `destructive` for any other variant', async () => {
+    await collectParams({ name: 'send_email', label: 'Send Email', objectName: 'crm_contact', variant: 'primary' });
+    expect(paramDialogState.destructive).toBeUndefined();
+  });
+});
