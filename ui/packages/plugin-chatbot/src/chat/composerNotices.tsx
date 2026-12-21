@@ -178,14 +178,14 @@ export function CreditExhaustedTurnNotice({
       : null;
   return (
     <div className="border-t bg-background px-3 py-2 text-sm" role="status" data-testid="chat-credit-exhausted-turn">
-      <div className="rounded-md border border-amber-300/40 bg-amber-50/60 px-3 py-2 text-foreground dark:bg-amber-950/20">
+      <div className="rounded-md border border-warning/30 bg-warning-subtle px-3 py-2 text-warning-subtle-foreground">
         <div className="flex items-start gap-2">
-          <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+          <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
           <div className="min-w-0 flex-1">
-            <div className="font-medium leading-snug text-foreground">
+            <div className="font-medium leading-snug">
               {tt('chatbotQuota.limitTitle', 'AI credits used up')}
             </div>
-            <div className="mt-0.5 break-words leading-snug text-muted-foreground">
+            <div className="mt-0.5 break-words leading-snug">
               {tt(
                 'chatbotQuota.turnCreditExhausted',
                 'The AI credits ran out during this answer, so it was cut short.',
@@ -197,7 +197,7 @@ export function CreditExhaustedTurnNotice({
               type="button"
               onClick={onUpgrade}
               data-testid="chat-credit-exhausted-cta"
-              className="inline-flex h-7 shrink-0 items-center rounded-md border border-amber-400/50 bg-background px-2 text-xs font-medium text-amber-700 hover:bg-amber-100/60 dark:text-amber-300"
+              className="inline-flex h-7 shrink-0 items-center rounded-md border border-warning/40 bg-background px-2 text-xs font-medium text-warning hover:bg-warning-subtle"
             >
               {cta}
             </button>
