@@ -30,6 +30,12 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { SchemaForm } from './SchemaForm';
+// The form reaches these behind dynamic imports (the tool-binding widget, the
+// CEL condition builder and its return-type inference); paid here at
+// collection, never inside a case's clock.
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 afterEach(cleanup);
 
@@ -267,5 +273,89 @@ describe('objectui#10367 — SchemaForm keeps the required `*` out of the access
 
     expect(container.querySelector('[data-required-marker]')).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Title' })).not.toHaveAttribute('aria-required');
+  });
+});
+
+/**
+ * objectstack#42400 — `/meta/types` serves the OUTPUT derivation of each Zod
+ * schema, which lists every `.default()` key under `required` (measured: a
+ * validation rule's `active`, `events`, `priority` and `severity` in every arm).
+ * The parse fills such a key when it is absent, so the author never has to:
+ * the form draws no `*` and no `aria-required` on it. A required key with no
+ * `default` keeps both, and a form layout row's own `required: true` is read
+ * as declared.
+ */
+describe('objectstack#42400 — a required key that carries a default is not drawn as required', () => {
+  /** The served validation-rule member's shape, trimmed to the keys under test. */
+  const ruleSchema = {
+    type: 'object',
+    properties: {
+      message: { type: 'string' },
+      priority: { type: 'number', default: 100 },
+      severity: { type: 'string', enum: ['error', 'warning', 'info'], default: 'error' },
+      events: { type: 'array', items: { type: 'string', enum: ['insert', 'update', 'delete'] }, default: ['insert', 'update'] },
+    },
+    required: ['message', 'priority', 'severity', 'events'],
+  };
+
+  /** The `label` whose text, marker aside, is `name`. */
+  const labelFor = (container: HTMLElement, name: string): HTMLLabelElement => {
+    const hit = Array.from(container.querySelectorAll('label')).find(
+      (l) => (l.textContent ?? '').replace('*', '').trim() === name,
+    );
+    expect(hit, `a label named ${name}`).toBeDefined();
+    return hit!;
+  };
+
+  it('flat form: the defaulted keys draw no marker and no aria-required; the undefaulted key keeps both', () => {
+    const { container } = render(<SchemaForm schema={ruleSchema as never} value={{}} onChange={() => {}} />);
+
+    for (const name of ['Priority', 'Severity', 'Events']) {
+      expect(labelFor(container, name).querySelector('[data-required-marker]'), name).toBeNull();
+    }
+    expect(screen.getByRole('spinbutton', { name: 'Priority' })).not.toHaveAttribute('aria-required');
+
+    expect(labelFor(container, 'Message').querySelector('[data-required-marker]')).not.toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Message' })).toHaveAttribute('aria-required', 'true');
+  });
+
+  it('a nested object form applies the same reading to its own required keys', () => {
+    const { container } = render(
+      <SchemaForm
+        schema={{ type: 'object', properties: { rule: ruleSchema }, required: ['rule'] } as never}
+        value={{ rule: { message: 'x' } }}
+        onChange={() => {}}
+      />,
+    );
+
+    expect(labelFor(container, 'Priority').querySelector('[data-required-marker]')).toBeNull();
+    expect(screen.getByRole('spinbutton', { name: 'Priority' })).not.toHaveAttribute('aria-required');
+    expect(labelFor(container, 'Message').querySelector('[data-required-marker]')).not.toBeNull();
+  });
+
+  it('sectioned layout: a row with no `required` of its own reads the schema; a row declaring `required: true` keeps its marker', () => {
+    const { container } = render(
+      <SchemaForm
+        schema={ruleSchema as never}
+        form={
+          {
+            type: 'simple',
+            sections: [
+              {
+                label: 'Rule',
+                fields: [{ field: 'message' }, { field: 'priority' }, { field: 'severity', required: true }],
+              },
+            ],
+          } as never
+        }
+        value={{}}
+        onChange={() => {}}
+      />,
+    );
+
+    expect(labelFor(container, 'Message').querySelector('[data-required-marker]')).not.toBeNull();
+    expect(labelFor(container, 'Priority').querySelector('[data-required-marker]')).toBeNull();
+    // The layout's own override is honoured as declared, default or not.
+    expect(labelFor(container, 'Severity').querySelector('[data-required-marker]')).not.toBeNull();
   });
 });

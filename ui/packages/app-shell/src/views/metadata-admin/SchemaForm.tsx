@@ -1571,7 +1571,7 @@ function SchemaFormBody({
           idPath={idPath}
           schema={props[key]}
           value={(v as Record<string, unknown>)[key]}
-          required={required.includes(key)}
+          required={authorMustFill(required, props, key)}
           formIssues={issuesByHead.get(key)}
           note={fieldNotes?.[key]}
           readOnly={readOnly}
@@ -1973,7 +1973,7 @@ function SectionedSchemaForm({
                     ...(f.placeholder ? { placeholder: f.placeholder } : {}),
                   }}
                   value={value[f.field]}
-                  required={f.required ?? required.includes(f.field)}
+                  required={f.required ?? authorMustFill(required, props, f.field)}
                   formIssues={issuesByHead.get(f.field)}
                   note={fieldNotes?.[f.field]}
                   readOnly={rowReadOnly(f)}
@@ -3104,10 +3104,27 @@ function unsetOptionalObject(value: unknown, required: boolean | undefined): boo
 export function emptyObjectRefused(schema: JsonSchema | undefined): boolean {
   const required = Array.isArray(schema?.required) ? (schema!.required as unknown[]) : [];
   const props = (schema?.properties ?? {}) as Record<string, unknown>;
-  return required.some((k) => {
-    const node = typeof k === 'string' ? props[k] : undefined;
-    return !(node && typeof node === 'object' && 'default' in (node as object));
-  });
+  return required.some((k) => typeof k === 'string' && authorMustFill(required, props, k));
+}
+
+/**
+ * Whether the author must fill `key` (objectstack#42400): the object node lists
+ * it under `required` AND its property node carries no `default`. `/meta/types`
+ * serves the OUTPUT derivation, where every `.default()` key is listed as
+ * required although the parse fills it when absent — a validation rule's
+ * `events`, `priority` and `severity`, a field's `searchable` / `hidden` — so a
+ * schema-derived requirement drawn from `required` alone puts a `*` on keys the
+ * author can leave alone. A form layout row's own `required` is a deliberate
+ * override and is read as declared, never through this.
+ */
+function authorMustFill(
+  required: readonly unknown[],
+  props: Record<string, unknown>,
+  key: string,
+): boolean {
+  if (!required.includes(key)) return false;
+  const node = props[key];
+  return !(node && typeof node === 'object' && 'default' in (node as object));
 }
 
 function CompositeField({
@@ -3273,10 +3290,7 @@ function RepeaterField({
     const rowParent = { ...schema, items: rowItems } as JsonSchema;
     const rowProps = (rowItems.properties ?? {}) as Record<string, JsonSchema>;
     const rowRequired = Array.isArray(rowItems.required) ? (rowItems.required as string[]) : [];
-    const rowRequires = (f: string) => {
-      const node = rowProps[f];
-      return rowRequired.includes(f) && !(node && typeof node === 'object' && 'default' in node);
-    };
+    const rowRequires = (f: string) => authorMustFill(rowRequired, rowProps, f);
     // A declared child of a UNION row that states no `required` of its own
     // takes this row's member's (objectstack#41737): members may disagree on a
     // key (a navigation separator's `id` is optional, every other member's is
