@@ -8,7 +8,7 @@
  * (`buildDefaultPageSchema`).
  */
 
-import { useState, useEffect, useLayoutEffect, useCallback, useContext, useMemo, useRef, type ReactElement } from 'react';
+import { startTransition, useState, useEffect, useLayoutEffect, useCallback, useContext, useMemo, useRef, type ReactElement } from 'react';
 import { useParams, useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom';
 import { activityRowToFeedItem, buildCommentThreads, CommentsButton, CommentsPage, RecordCommentsInPanelContext, composeImpersonatedActor, IMPERSONATED_ACTOR_FALLBACK, auditEntriesToFeedItems, bodyTableIdsOf, claimQueuedRecord, RECORD_PAGE_TIMELINE_PANEL, RECORD_TIMELINE_PANEL_MAX_ENTRIES, RecordFieldChangesContext, RecordFieldHistoryContext, RecordTimelineTotalContext, RecordViewApprovalsContext, DefaultRecordPageContext, EMPTY_RELATED_ARRANGEMENT, InlineEditSaveBar, RECORD_PAGE_DETAILS_WIDTH, RecordBodyTablesContext, RecordFormOpenerContext, RecordMetaFooter, RecordPageColumns, buildDefaultPageColumns, buildDefaultPageSchema, fieldTabIdOfField, recordSitsInQueue, resolveTitleField, useQueueClaimOffered, useRecordEditable, useRecordPageTier } from '@object-ui/plugin-detail';
 // objectstack#36075 — the comment panel's unresolved count and the moderator's verdict.
@@ -1128,9 +1128,11 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // showed at the tab's window (`recordPageOpenTabOf`).
   // objectstack#42591 — and this open's follow-up, when it has not gone out
   // yet, asks the list it shows at the tab's window too (`openRecordPageTab`):
-  // the first open of the object has nothing remembered.
+  // the first open of the object has nothing remembered. The columns report
+  // before paint, so the state this view keeps is set as a transition, never
+  // a render ahead of the paint.
   const reportShownRecordTab = useCallback((id: string) => {
-    setShownRecordTab(id);
+    startTransition(() => setShownRecordTab(id));
     if (!objectName) return;
     rememberRecordPageShownTab(objectName, !!embedded, id);
     if (recordId) openRecordPageTab(objectName, recordId, id);
@@ -2735,8 +2737,6 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // opens after the open asks the page nothing again.
   const openTabOfRef = useRef<() => string | undefined>(() => undefined);
   openTabOfRef.current = () => (objectName ? recordPageOpenTabOf(objectName, !!embedded, enlargedRelatedParam) : undefined);
-  // objectstack#42591 — the opens whose follow-up waits for the page to lay out.
-  const recordPageLaidOut = useRef(new Set<() => void>());
   useLayoutEffect(() => {
     if (!recordPagePlan || !objectName || !pureRecordId || typeof dataSource?.getRecordPage !== 'function') {
       recordPageRead.current = null;
@@ -2760,13 +2760,11 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     const payload: Promise<RecordPagePayload | null> = dataSource.getRecordPage(objectName, pureRecordId, recordPageFirstPaintRequestOf(plan));
     // objectstack#42591 — the follow-up is built when it goes out, so the tab
     // the page lays out on before then joins it (`openRecordPageTab`).
-    const pageLaidOut = new Promise<void>((done) => { recordPageLaidOut.current.add(done); });
     const parts = askRecordPageFollowUp({
       objectName,
       recordId: pureRecordId,
       plan,
       first: payload,
-      laidOut: pageLaidOut,
       ask: (request) => dataSource.getRecordPage!(objectName, pureRecordId, request),
     });
     recordPageRead.current = {
@@ -2783,18 +2781,6 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     };
     seedRecordPageReaders({ payload, followUp: parts, objectName, recordId: pureRecordId, principal: recordPagePrincipal, ...plan });
   }, [recordPagePlan, objectName, pureRecordId, dataSource, recordPagePrincipal]);
-  // objectstack#42591 — the open's follow-up waits for the page to have laid
-  // out: its first commit past the loading skeleton. Released in a layout
-  // effect, and the follow-up is built a microtask later, so the passes React
-  // runs before it yields (the columns measuring their width, pinning, and
-  // reporting the tab they open on) have run first. Every open still waiting
-  // is released, so none is left unsent.
-  useLayoutEffect(() => {
-    if (isLoading || recordPageLaidOut.current.size === 0) return;
-    const waiting = Array.from(recordPageLaidOut.current);
-    recordPageLaidOut.current.clear();
-    for (const release of waiting) release();
-  });
 
   // The records a pane step shows (objectstack#27056's `upcoming`; both
   // neighbours since objectstack#27545): their payloads are asked once this

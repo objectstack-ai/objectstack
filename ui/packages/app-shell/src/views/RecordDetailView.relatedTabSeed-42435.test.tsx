@@ -54,7 +54,7 @@ import { __resetRecordApprovalsStore } from '../hooks/useRecordApprovals';
 import { RecordDetailView } from './RecordDetailView';
 // The loader's `import()` target, paid at collection (check:test-source-alias).
 import '@objectstack/formula/eval-permissions';
-import { _resetRecordPageShownTabs, recordPageRelatedWithOpenTab, recordRouteFirstPaintRequestOf } from './recordPagePayload';
+import { _resetRecordPageShownTabs, askRecordPageFollowUp, openRecordPageTab, recordPageRelatedWithOpenTab, recordRouteFirstPaintRequestOf } from './recordPagePayload';
 
 const BASE = 'http://test.local';
 const OBJECT = 'os_42435_account';
@@ -205,14 +205,15 @@ const activeTab = (container: HTMLElement) =>
 describe('objectstack#42435 — the related tab a record page opens on is read once', () => {
   it('pinned: the next open of the object asks the first tab at the tab window and the tab reads nothing of its own', async () => {
     const { open } = await boot();
-    // objectstack#42591 — the first open of the object in this session joins
-    // too: the page lays the tab out before its follow-up goes out (the
-    // describe below pins the open's two moments).
+    // The first open of the object in this session, its record answered
+    // before the page laid out: the follow-up has gone out before the page
+    // shows a tab, so the tab still reads its own window (the limit named in
+    // objectstack#42591's describe below).
     const first = open('a1');
     await idle();
     expect(activeTab(first.container)).toBe(TAB);
-    expect(topsOf(followUps()[0])).toEqual({ os_42435_contact: 50, os_42435_deal: 3 });
-    expect(childReads()).toEqual([]);
+    expect(topsOf(followUps()[0])).toEqual({ os_42435_contact: 3, os_42435_deal: 3 });
+    expect(childReads()).toEqual([CHILDREN[0]]);
     first.unmount();
 
     requests = [];
@@ -272,20 +273,15 @@ describe('objectstack#42435 — recordPageRelatedWithOpenTab', () => {
   });
 });
 
-describe('objectstack#42591 — the first open after a page load joins the follow-up too', () => {
+describe('objectstack#42591 — the first open after a page load joins the follow-up when the page lays out first', () => {
   // A full reload of `/OBJ/record/ID`, and the first in-app open after the
-  // list was loaded, open the object with nothing remembered: the tab the page
-  // lays out on is known only once it has laid out, which is while the first
-  // request is still out (staging, director#1: the tab's own read at 203 ms,
-  // the follow-up at 545 ms). The follow-up is built when it goes out, and the
-  // laid-out tab widens it, so the tab's first window rides it.
+  // list was loaded, open the object with nothing remembered: the page knows
+  // the tab it opens on only once it has laid out. On staging it lays out
+  // while the record is still out (director#1: the tab's own read at 203 ms,
+  // the follow-up at 545 ms), so the follow-up, built when it goes out, asks
+  // the laid-out tab's list at the tab's window and the tab joins it.
 
-  it('a full reload: the page lays the tab out while the record is out, and the follow-up carries the tab', async () => {
-    let release!: () => void;
-    firstPaintHeld = new Promise<void>((done) => { release = done; });
-    const { open } = await boot();
-    const view = open('a1');
-    await idle();
+  async function opensOnTabWithoutOwnRead(view: { container: HTMLElement }, rec: string, release: () => void) {
     // Laid out on its first tab while the record is out: nothing read for it.
     expect(activeTab(view.container)).toBe(TAB);
     expect(followUps()).toHaveLength(0);
@@ -295,27 +291,75 @@ describe('objectstack#42591 — the first open after a page load joins the follo
     expect(followUps()).toHaveLength(1);
     expect(topsOf(followUps()[0])).toEqual({ os_42435_contact: 50, os_42435_deal: 3 });
     expect(childReads()).toEqual([]);
-    const panel = view.container.querySelector(`[data-related-enlarged="${TAB}"]`)!;
-    expect(panel.textContent).toContain('os_42435_contact row 6');
-    expect(RelatedCountStore.get(CHILDREN[0], 'account', 'a1')).toBe(TOTAL.os_42435_contact);
-  });
-
-  it('the first in-app open after a list load: the list\'s press asked the first request, which answered before the page mounted', async () => {
-    const { open, ds } = await boot();
-    // The list's press (objectstack#42428) asks the route's first request.
-    const request = recordRouteFirstPaintRequestOf({ objectName: OBJECT, objectDef: accountDef as never, perms: null, dataSource: ds });
-    await ds.prefetchRecordPage(OBJECT, 'a1', request!);
-    expect(requests.filter(isFirstPaint)).toHaveLength(1);
-    const view = open('a1');
-    await idle();
-    expect(activeTab(view.container)).toBe(TAB);
-    // The page took the press's answer: one first request in all.
-    expect(requests.filter(isFirstPaint)).toHaveLength(1);
-    expect(followUps()).toHaveLength(1);
-    expect(topsOf(followUps()[0])).toEqual({ os_42435_contact: 50, os_42435_deal: 3 });
-    expect(childReads()).toEqual([]);
+    // The tab still shows its rows: the follow-up's.
     const panel = view.container.querySelector(`[data-related-enlarged="${TAB}"]`)!;
     expect(panel.textContent).toContain('os_42435_contact row 6');
     expect(panel.textContent).not.toContain(`${CHILDREN[0]} own`);
+    expect(RelatedCountStore.get(CHILDREN[0], 'account', rec)).toBe(TOTAL.os_42435_contact);
+  }
+
+  it('a full reload of the record page: the follow-up carries the tab the page laid out on', async () => {
+    let release!: () => void;
+    firstPaintHeld = new Promise<void>((done) => { release = done; });
+    const { open } = await boot();
+    const view = open('a1');
+    await idle();
+    await opensOnTabWithoutOwnRead(view, 'a1', release);
+  });
+
+  it('the first in-app open after a list load: the press asked the first request, still out when the page lays out', async () => {
+    let release!: () => void;
+    firstPaintHeld = new Promise<void>((done) => { release = done; });
+    const { open, ds } = await boot();
+    // The list's press (objectstack#42428) asks the route's first request.
+    const request = recordRouteFirstPaintRequestOf({ objectName: OBJECT, objectDef: accountDef as never, perms: null, dataSource: ds });
+    void ds.prefetchRecordPage(OBJECT, 'a1', request!);
+    const view = open('a1');
+    await idle();
+    // The page joined the press's request: one first request in all.
+    expect(requests.filter(isFirstPaint)).toHaveLength(1);
+    await opensOnTabWithoutOwnRead(view, 'a1', release);
+    expect(requests.filter(isFirstPaint)).toHaveLength(1);
+  });
+
+  it('the limit: a record that answered before the page laid out sends its follow-up first, and the tab reads its own window', async () => {
+    const { open, ds } = await boot();
+    const request = recordRouteFirstPaintRequestOf({ objectName: OBJECT, objectDef: accountDef as never, perms: null, dataSource: ds });
+    await ds.prefetchRecordPage(OBJECT, 'a1', request!);
+    const view = open('a1');
+    await idle();
+    expect(activeTab(view.container)).toBe(TAB);
+    expect(topsOf(followUps()[0])).toEqual({ os_42435_contact: 3, os_42435_deal: 3 });
+    expect(childReads()).toEqual([CHILDREN[0]]);
+    expect(view.container.querySelector(`[data-related-enlarged="${TAB}"]`)!.textContent).toContain(`${CHILDREN[0]} own 6`);
+  });
+});
+
+describe('objectstack#42591 — askRecordPageFollowUp', () => {
+  const plan = {
+    expand: [], explain: [], fieldAccess: false, approvals: true,
+    related: [{ object: 'c', field: 'p', top: 3 }, { object: 'd', field: 'p', top: 3 }],
+  };
+  const answer = { object: 'a', id: 'r1', record: { id: 'r1' }, related: [] } as never;
+
+  it('asks the tab laid out before the follow-up goes out at the tab window; one laid out after it changes nothing', async () => {
+    let answerFirst!: (page: unknown) => void;
+    const first = new Promise<any>((done) => { answerFirst = done; });
+    const asked: any[] = [];
+    const parts = askRecordPageFollowUp({ objectName: 'a', recordId: 'r1', plan, first, ask: async (request) => { asked.push(request); return answer; } });
+    openRecordPageTab('a', 'r2', 'c.p'); // another record's tab: not this open's
+    openRecordPageTab('a', 'r1', 'c.p');
+    answerFirst(answer);
+    await parts;
+    expect(asked.map((r) => r.related.map((l: any) => l.top))).toEqual([[50, 3]]);
+    openRecordPageTab('a', 'r1', 'd.p');
+    expect(asked).toHaveLength(1);
+  });
+
+  it('asks nothing more for a record the first request answered no row for', async () => {
+    const asked: unknown[] = [];
+    const parts = askRecordPageFollowUp({ objectName: 'a', recordId: 'r1', plan, first: Promise.resolve(null), ask: async (request) => { asked.push(request); return answer; } });
+    expect(await parts).toBeNull();
+    expect(asked).toEqual([]);
   });
 });
