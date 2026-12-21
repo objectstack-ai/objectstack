@@ -73,6 +73,8 @@ const EN = {
   'add.departmentPick': 'Set to',
   'add.departmentHint': 'Decides which department “my department” and “my department and below” count from.',
   'add.departmentsFailed': 'Could not read the departments: {reason}',
+  'add.departmentHintDelegate': 'You manage people only in your own departments: pick one of them. It decides which department “my department” and “my department and below” count from.',
+  'add.departmentNoneDelegate': 'You manage no department where people can be placed, so you cannot add members here.',
   'add.note': 'Note (optional)',
   'add.notePlaceholder': 'For example: new hire, acting role',
   'add.where':
@@ -127,6 +129,8 @@ const EN = {
   cancel: 'Cancel',
   'write.failed': 'The change was not saved: {reason}',
   'write.refused': 'The server refused the change.',
+  'write.outsideAuthority': 'This is outside what you may manage; an administrator of the whole organization can change it.',
+  'write.outsideAuthorityDetail': 'This is outside what you may manage; an administrator of the whole organization can change it. (Server: {detail})',
   'write.conflict': 'Someone else just changed the members of this position; they have been read again. Please try once more.',
   'write.working': 'Saving…',
 };
@@ -184,6 +188,8 @@ const ZH: Record<MembersCopyKey, string> = {
   'add.departmentPick': '指定为',
   'add.departmentHint': '决定「本部门」「本部门及下级」从哪个部门算。',
   'add.departmentsFailed': '没有读到部门：{reason}',
+  'add.departmentHintDelegate': '你只能管理自己负责的部门里的人，请从中选一个。它决定「本部门」「本部门及下级」从哪个部门算。',
+  'add.departmentNoneDelegate': '你没有可以安排人员的部门，所以不能在这里添加成员。',
   'add.note': '说明（可选）',
   'add.notePlaceholder': '例如：新入职、兼任',
   'add.where': '所属部门默认跟随每个人自己的部门，调部门后自动跟着变；需要时可单独指定。',
@@ -236,6 +242,8 @@ const ZH: Record<MembersCopyKey, string> = {
   cancel: '取消',
   'write.failed': '保存没有成功：{reason}',
   'write.refused': '服务器拒绝了这次修改。',
+  'write.outsideAuthority': '这超出了你能管理的范围，需要整个组织的管理员来修改。',
+  'write.outsideAuthorityDetail': '这超出了你能管理的范围，需要整个组织的管理员来修改。（服务器说明：{detail}）',
   'write.conflict': '这个岗位的成员刚被别人改过，已重新读取。请再操作一次。',
   'write.working': '正在保存…',
 };
