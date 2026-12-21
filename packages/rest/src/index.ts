@@ -187,6 +187,8 @@ export {
     metaTypeWriteRefusal,
     projectMetaActionForCaller,
     projectMetaActionItem,
+    projectMetaObjectExtensionForCaller,
+    projectMetaObjectExtensionItem,
     projectMetaObjectSchema,
     refuseUnknownMetaListType,
     STORED_VERSION_DOOR_POLICY,
