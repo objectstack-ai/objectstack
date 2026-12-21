@@ -881,8 +881,15 @@ export class ProtocolDiffDeleteLoadFacet {
                     // naming no package is refused by the same judgment over the
                     // same active rows ({@link readMetaItemFace}), so the discard
                     // that removed the package's own draft there is refused
-                    // naming each holder, as the read is.
-                    const ownItems = await ownItemHoldersRefusal(host, singularTypeForRepo, request.name, member);
+                    // naming each holder, as the read is. Not where the draft
+                    // the discard would remove is the package-unbound one
+                    // (`key: null`): it is no holder's draft, a discard naming
+                    // either holder never reaches it, so the discard naming
+                    // no package removes it, as before.
+                    const removesUnboundDraft = targetState === 'draft' && draftAddress !== undefined && draftAddress.key === null;
+                    const ownItems = removesUnboundDraft
+                        ? undefined
+                        : await ownItemHoldersRefusal(host, singularTypeForRepo, request.name, member);
                     if (ownItems) {
                         addressRefusal = packagelessAddressAmbiguityRefusal(
                             'delete', request.type, request.name,
