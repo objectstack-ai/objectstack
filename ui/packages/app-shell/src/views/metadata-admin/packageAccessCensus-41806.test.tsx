@@ -147,7 +147,7 @@ describe('Disable confirmation — the access adjustments that stop applying (ob
     };
     const { dialog } = openDisable();
     const item = await within(dialog).findByTestId('pkg-census-visibility-item');
-    expect(item).toHaveTextContent('Opportunity: private → app default public_read (wider)');
+    expect(item).toHaveTextContent('Opportunity: Only the owner can see → app default Everyone can see (wider)');
     expect(within(dialog).queryByTestId('pkg-census-tightenings')).toBeNull();
     expect(within(dialog).getByTestId('pkg-detail-disable-confirm')).toBeDisabled();
   });
@@ -210,6 +210,6 @@ describe('the census readers', () => {
   it('words each cell kind in Chinese', () => {
     expect(describeCensusAdjustment(S46.adjustments[0]!, 'zh-CN')).toBe('CRM Sales User：Account · 导出关闭（应用默认：允许）');
     expect(describeCensusAdjustment(S46.adjustments[1]!, 'zh-CN')).toBe('岗位「Finance Approver」不带权限集「CRM Sales User」');
-    expect(describeCensusAdjustment(VISIBILITY, 'zh-CN')).toBe('Opportunity：private → 应用默认 public_read（更宽）');
+    expect(describeCensusAdjustment(VISIBILITY, 'zh-CN')).toBe('Opportunity：只有负责人能看 → 应用默认 所有人能看（更宽）');
   });
 });

@@ -136,6 +136,13 @@ const CELL_KEYS: Record<string, string> = {
 
 const K = 'engine.packages.detail.census';
 
+/** A default-visibility value in words (the permission editor's `perm.owd.*` copy), else as served. */
+function visibilityWords(value: unknown, locale: SupportedLocale): string {
+  const key = `perm.owd.${String(value ?? '')}`;
+  const words = t(key, locale);
+  return words && words !== key ? words : String(value ?? '');
+}
+
 /** One tightening (or default-visibility change), worded from the cell. */
 export function describeCensusAdjustment(a: CensusAdjustment, locale: SupportedLocale): string {
   const target = a.label ?? a.name;
@@ -145,8 +152,8 @@ export function describeCensusAdjustment(a: CensusAdjustment, locale: SupportedL
   if (isDefaultVisibility(a)) {
     return tFormat(`${K}.defaultVisibility`, locale, {
       object: a.label ?? a.name,
-      value: String(a.value ?? ''),
-      appValue: String(a.appValue ?? ''),
+      value: visibilityWords(a.value, locale),
+      appValue: visibilityWords(a.appValue, locale),
       direction: t(a.direction === 'tightening' ? `${K}.directionWider` : `${K}.directionNarrower`, locale),
     });
   }
