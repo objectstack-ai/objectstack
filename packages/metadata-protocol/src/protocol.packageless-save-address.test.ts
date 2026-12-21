@@ -2309,6 +2309,64 @@ describe('[#23715] the strict draft read naming no package serves its content fr
         expect(await listed()).toHaveLength(1);
         expect(await pending()).toEqual([f.name]);
     });
+
+    it('[#42707] one enabled draft holder beside a disabled one: the bare publish promotes its draft, as the bare save and discard act there', async () => {
+        const s = await draftsIn('u42707_one_enabled_save', [R, Q]);
+        disable(s, [R]);
+        const saved = await s.protocol.saveMetaItem({ type: 'app', name: s.name, item: app(s.name, { label: 'edited' }), mode: 'draft' });
+        expect(saved.success).toBe(true);
+        expect(drafts(s).sort()).toEqual([`${R}@${R}`, `edited@${Q}`].sort());
+        await s.protocol.deleteMetaItem({ type: 'app', name: s.name, state: 'draft' } as any);
+        expect(drafts(s)).toEqual([`${R}@${R}`]);
+        // The publish, at the same holder: Q's draft becomes Q's active row, and R's draft stays.
+        const f = await draftsIn('u42707_one_enabled_publish', [R, Q]);
+        disable(f, [R]);
+        const published = await f.protocol.publishMetaItem({ type: 'app', name: f.name });
+        expect(published.success).toBe(true);
+        expect(f.rows('app', f.name, 'active').map((r) => `${JSON.parse(r.metadata).label}@${r.package_id}`)).toEqual([`${Q}@${Q}`]);
+        expect(drafts(f)).toEqual([`${R}@${R}`]);
+    });
+
+    it('[#42707] two enabled draft holders beside a disabled one: the bare publish refuses naming only the enabled two, as the bare save and discard do', async () => {
+        const f = await draftsIn('u42707_two_enabled', [R, P, Q]);
+        disable(f, [R]);
+        const doors = {
+            publish: () => f.protocol.publishMetaItem({ type: 'app', name: f.name }),
+            save: () => f.protocol.saveMetaItem({ type: 'app', name: f.name, item: app(f.name, { label: 'x' }), mode: 'draft' }),
+            discard: () => f.protocol.deleteMetaItem({ type: 'app', name: f.name, state: 'draft' } as any),
+        };
+        for (const [door, run] of Object.entries(doors)) {
+            const refused = await refusalOf(run);
+            const envelope = resolveThrownHttpError(refused);
+            expect(envelope.status, door).toBe(409);
+            expect(envelope.code, door).toBe('RESOURCE_CONFLICT');
+            expect(refused.message, door).toContain(P);
+            expect(refused.message, door).toContain(Q);
+            expect(refused.message, door).not.toContain(R);
+        }
+        expect(f.rows('app', f.name, 'active')).toEqual([]);
+        expect(drafts(f).sort()).toEqual([`${P}@${P}`, `${Q}@${Q}`, `${R}@${R}`].sort());
+    });
+
+    it('[#42707] active rows bound to a disabled package beside one enabled holder: the bare publish promotes the enabled holder\'s draft, as the bare discard acts there', async () => {
+        const arrange = async (name: string) => {
+            const f = { ...makeProtocol(), name };
+            await f.protocol.saveMetaItem({ type: 'app', name, item: app(name, { label: 'live R' }), packageId: R });
+            await f.protocol.saveMetaItem({ type: 'app', name, item: app(name, { label: Q }), packageId: Q, mode: 'draft' });
+            disable(f, [R]);
+            Object.assign(f.engine.registry, { packageScopedHoldersOf: () => [Q] });
+            return f;
+        };
+        const d = await arrange('u42707_disabled_active_discard');
+        await d.protocol.deleteMetaItem({ type: 'app', name: d.name, state: 'draft' } as any);
+        expect(drafts(d)).toEqual([]);
+        const f = await arrange('u42707_disabled_active_publish');
+        const published = await f.protocol.publishMetaItem({ type: 'app', name: f.name });
+        expect(published.success).toBe(true);
+        expect(f.rows('app', f.name, 'active').map((r) => `${JSON.parse(r.metadata).label}@${r.package_id}`).sort())
+            .toEqual([`live R@${R}`, `${Q}@${Q}`].sort());
+        expect(drafts(f)).toEqual([]);
+    });
 });
 
 /**
