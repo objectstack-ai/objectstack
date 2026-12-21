@@ -690,6 +690,12 @@ describe('[#41804] the clearing request takes off a value the object no longer t
         const refused = await rig.call('PUT', '/crm_case', { sharingModel: 'private' });
         expect(refused.response?.status).toBe(400);
         expect(await rig.rows()).toHaveLength(1);
+        // 「保持」 has nothing in force to keep: the value no longer applies. Refused naming `acknowledge`, nothing written.
+        const rowsBefore = await rig.rows();
+        const kept = await rig.call('PUT', '/crm_case', { acknowledge: true });
+        expect(kept.response?.status, JSON.stringify(kept.response?.body)).toBe(400);
+        expect(kept.response?.body?.error?.details?.fields?.[0]?.field).toBe('acknowledge');
+        expect(await rig.rows()).toEqual(rowsBefore);
 
         const cleared = await rig.call('PUT', '/crm_case', { sharingModel: null, changeNote: 'the case follows its opportunity now' });
         expect(cleared.response?.status, JSON.stringify(cleared.response?.body)).toBe(200);

@@ -22,8 +22,9 @@
  *
  * `acknowledge: true` is 「保持我的设置」 after an app upgrade (#41804, ruling
  * 7910347415): `permissionSet` is the set as it is in force, no cell changes,
- * and the row is written again only to re-stamp `basedOn` with the app's
- * current version (`unchanged` when it already holds it). Content that differs
+ * and the stored row is written again as it is (a cell that now equals the
+ * app's value included) only to re-stamp `basedOn` with the app's current
+ * version (`unchanged` when it already holds it). Content that differs
  * from the set in force, or a set with no readable adjustment, is refused
  * `400 VALIDATION_FAILED` naming `acknowledge`.
  *
@@ -275,6 +276,16 @@ function canonicalJson(value: unknown): string {
 }
 
 /** Do two rows carry the same cells? (`null`: no row.) */
+/** A set's four adjustable maps, as the request's `permissionSet` carries them. */
+function adjustableContentOf(definition: unknown): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    if (!isRecord(definition)) return out;
+    for (const key of ['objects', 'fields', 'systemPermissions', 'tabPermissions'] as const) {
+        if (definition[key] !== undefined) out[key] = definition[key];
+    }
+    return out;
+}
+
 function sameCells(a: unknown, b: unknown): boolean {
     const cellsOf = (x: unknown) => {
         if (!isRecord(x)) return null;
@@ -560,25 +571,42 @@ export async function handlePermissionSetAdjustmentWrite(
         // ── what a save does ────────────────────────────────────────────────
         const stored = entry.adjustment;
         const basedOn = (registry.getPackage?.(owner)?.manifest as { version?: unknown } | undefined)?.version;
-        const row: PermissionExtensionParsed | null = derivation.empty ? null : {
+        const derivedRow: PermissionExtensionParsed | null = derivation.empty ? null : {
             extend: name, package: owner,
             ...(typeof basedOn === 'string' && basedOn !== '' ? { basedOn } : {}),
             ...derivation.cells,
         } as PermissionExtensionParsed;
-        // [#41804, ruling 7910347415] 「保持」: the set as it is in force, kept.
-        // No cell changes; the row is written again only to re-stamp `basedOn`.
+        // [ruling 7910347415] 「保持」: the set as it is in force, kept. No cell
+        // changes: the content sent must work out to the same difference as the
+        // set in force does (a stored cell now equal to the app's drops out of
+        // both), and the stored row is written again as it is, cells equal to
+        // the app's included, only to re-stamp `basedOn`.
         const keeps = request.acknowledge === true;
-        if (keeps && (row === null || stored?.status !== 'adjusted' || !sameCells(stored.extension, row))) {
-            throw validationFailure(
-                `\`acknowledge: true\` keeps the adjustment of permission set '${name}' as it is in force, so \`permissionSet\` must be `
-                + 'the set as it is in force, and the set must carry a readable adjustment. Nothing was saved.',
-                [{ field: 'acknowledge', code: 'invalid_value', message: 'the content sent is not the adjusted set in force' }],
-            );
+        let row = derivedRow;
+        if (keeps) {
+            const kept = stored?.status === 'adjusted' && isRecord(stored.extension) ? stored.extension : null;
+            const inForce = kept ? derivePermissionSetAdjustment({
+                name, app, inForce: entry.definition, edited: adjustableContentOf(entry.definition) as Parameters<typeof derivePermissionSetAdjustment>[0]['edited'],
+            }) : null;
+            if (!kept || !inForce?.ok || !sameCells(inForce.derivation.cells, derivation.cells)) {
+                throw validationFailure(
+                    `\`acknowledge: true\` keeps the adjustment of permission set '${name}' as it is in force, so \`permissionSet\` must be `
+                    + 'the set as it is in force, and the set must carry a readable adjustment. Nothing was saved.',
+                    [{ field: 'acknowledge', code: 'invalid_value', message: 'the content sent is not the adjusted set in force' }],
+                );
+            }
+            const { basedOn: _previous, ...cells } = kept as PermissionExtensionParsed;
+            row = {
+                ...cells,
+                ...(typeof basedOn === 'string' && basedOn !== '' ? { basedOn } : {}),
+            } as PermissionExtensionParsed;
         }
         const storedBasedOn = stored?.status === 'adjusted' && isRecord(stored.extension) ? stored.extension.basedOn : undefined;
         const outcome: PermissionSetAdjustmentAnswerParsed['outcome'] = row === null
             ? (stored ? 'deleted' : 'unchanged')
-            : (stored?.status === 'adjusted' && sameCells(stored.extension, row) && (!keeps || storedBasedOn === row.basedOn) ? 'unchanged' : 'saved');
+            : keeps
+                ? (storedBasedOn === row.basedOn ? 'unchanged' : 'saved')
+                : (stored?.status === 'adjusted' && sameCells(stored.extension, row) ? 'unchanged' : 'saved');
         const confirmationRequired = derivation.widened.length > 0 && request.confirmWidening !== true;
         const summary = describePermissionSetAdjustment({
             definition: derivation.composed,

@@ -30,9 +30,11 @@
  *  - `?dryRun=true` answers the same without writing, a widening included.
  *  - `acknowledge: true` keeps the adjustment as it is after an app upgrade
  *    (ruling 7910347415): the content sent is the set as it is in force, the
- *    door changes no cell and only re-stamps the row's `basedOn` with the
- *    app's current version. Content that differs from the set in force is
- *    refused `400 VALIDATION_FAILED` naming `acknowledge`, nothing written.
+ *    door writes the stored row again as it is (a cell that now equals the
+ *    app's value included) and only re-stamps its `basedOn` with the app's
+ *    current version. Content that differs from the set in force, or a set
+ *    with no readable adjustment, is refused `400 VALIDATION_FAILED` naming
+ *    `acknowledge`, nothing written.
  *
  * Every save leaves a version in the row's history, with the caller and the
  * `note`.

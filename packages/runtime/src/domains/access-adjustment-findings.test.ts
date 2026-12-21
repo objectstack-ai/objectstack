@@ -191,6 +191,41 @@ describe('[ADR-0168 D2] the access adjustment findings door', () => {
         expect(after.findings.map((f: any) => f.basedOn)).toEqual(['4.0.1', '4.0.1', '4.0.1']);
     }, 120_000);
 
+    it('[#41804] 「保持」 keeps a set whose stored cell now equals the app\'s, as stored; a dry run writes nothing; a set with no adjustment is refused', async () => {
+        const rig = await boot();
+        // CRM 4.0.1 stops exporting accounts for sales users: the customer's stored `allowExport: false` now equals the app's.
+        const registry: any = rig.engine.registry;
+        const manifest = JSON.parse(JSON.stringify(registry.getPackage(CRM).manifest));
+        manifest.version = '4.0.1';
+        manifest.permissions.find((p: any) => p.name === SALES_USER).objects.crm_account.allowExport = false;
+        rig.engine.registerApp(manifest);
+        const upgraded = (await rig.read()).response?.body?.data;
+        expect(brief(upgraded.findings)).toContain(`equal_to_app permission_extension ${SALES_USER} objects.crm_account.allowExport `);
+
+        const inForce = salesUserAsShipped();
+        inForce.objects.crm_account!.allowExport = false;
+        const rowsBefore = await rig.rows();
+        // A dry run answers and writes nothing.
+        const dry = await rig.put(SALES_USER, { permissionSet: inForce, acknowledge: true }, ADMIN(), { package: CRM, dryRun: 'true' });
+        expect(dry.response?.status, JSON.stringify(dry.response?.body)).toBe(200);
+        expect(dry.response?.body?.data).toMatchObject({ dryRun: true, outcome: 'saved' });
+        expect(await rig.rows()).toEqual(rowsBefore);
+        // Kept: the stored row is written again as it is, the equal cell included, under 4.0.1.
+        const kept = await rig.put(SALES_USER, { permissionSet: inForce, acknowledge: true }, ADMIN(), { package: CRM });
+        expect(kept.response?.status, JSON.stringify(kept.response?.body)).toBe(200);
+        expect(kept.response?.body?.data).toMatchObject({ outcome: 'saved', widened: [] });
+        expect(kept.response?.body?.data?.extension).toMatchObject({ basedOn: '4.0.1', objects: { crm_account: { allowExport: false } } });
+        const set = (await rig.rows()).find((r: any) => r.name === SALES_USER);
+        expect(set?.body).toMatchObject({ basedOn: '4.0.1', objects: { crm_account: { allowExport: false } } });
+        expect((await rig.read()).response?.body?.data?.findings.find((f: any) => f.type === 'permission_extension'))
+            .toMatchObject({ class: 'equal_to_app', basedOn: '4.0.1' });
+
+        // A set the customer never adjusted has nothing to keep: refused, nothing written.
+        const none = await rig.put('crm_member', { permissionSet: { objects: { crm_case: { allowRead: true } } }, acknowledge: true }, ADMIN(), { package: CRM });
+        expect(none.response?.status, JSON.stringify(none.response?.body)).toBe(400);
+        expect(none.response?.body?.error?.details?.fields?.[0]?.field).toBe('acknowledge');
+    }, 120_000);
+
     it('refuses a caller without manage_metadata, a query parameter, another method and a deeper path', async () => {
         const rig = await boot();
         expect((await rig.read(DELEGATE())).response?.status).toBe(403);
