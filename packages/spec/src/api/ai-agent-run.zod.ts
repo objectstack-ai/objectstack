@@ -13,7 +13,7 @@ import { DispatcherErrorCode } from './dispatcher.zod';
  *
  * | Method | Path | Request | `data` on success |
  * |:--|:--|:--|:--|
- * | POST | `/api/v1/ai/agents/:agentName/run`  | {@link AiAgentRunRequestSchema} | {@link AiAgentRunResponseSchema} |
+ * | POST | `/api/v1/ai/agents/:agentName/run`  | {@link AiAgentRunQuerySchema} (query), {@link AiAgentRunRequestSchema} (body) | {@link AiAgentRunResponseSchema} |
  * | GET  | `/api/v1/ai/agents/:agentName/runs` | {@link AiAgentRunsQuerySchema} (query) | {@link AiAgentRunsResponseSchema} |
  * | GET  | `/api/v1/ai/agents/:agentName/web-search` | none | {@link AiAgentWebSearchAvailabilitySchema} |
  *
@@ -44,7 +44,27 @@ import { DispatcherErrorCode } from './dispatcher.zod';
  * or failed; a refused write is a failed run (ADR-0164 D6). A request refused
  * before the model was called is answered with an error, and with a named
  * reason where {@link AiAgentRunRefusalReasonSchema} names one; it costs nothing.
+ *
+ * **Which agent a name means.** An agent's name is unique inside its package,
+ * not across packages (ADR-0150 D3/D4), so the run and runs routes take an
+ * optional `package` query parameter, the package id, as the other ADR-0150
+ * doors do (`agent/:name?package=PKG` on the activation door). Given, the
+ * name resolves inside that package only: an unknown package, or a package
+ * that holds no agent of the name, is 404. Absent, the bare name resolves as
+ * before, and a name two packages hold is refused 409, so the caller retries
+ * with `package` (objectstack#42502; the producer side is cloud#5793).
  */
+
+/**
+ * The `package` query parameter of the run and runs routes (ADR-0150 D3/D4).
+ * Shared by {@link AiAgentRunQuerySchema} and {@link AiAgentRunsQuerySchema}
+ * so the two routes resolve a name the same way.
+ */
+const agentPackageParam = () => z.string().min(1).optional().describe(
+  'Id of the package that holds the agent. Given, the name resolves inside that package only: an unknown '
+  + 'package, or one that holds no agent of the name, is 404. Absent, the bare name resolves, and a name two '
+  + 'packages hold is refused 409 RESOURCE_CONFLICT; retry with package',
+);
 
 // ── Which definition a run executes ───────────────────────────────────────
 
@@ -108,6 +128,17 @@ export const AiAgentRunRequestSchema = lazySchema(() => z.union([
     version: z.literal('draft').describe('Run the saved draft, preview only'),
   }),
 ]));
+
+/**
+ * `POST /api/v1/ai/agents/:agentName/run` query. The parameter set is closed:
+ * the schema is strict, so a name outside it fails the parse and the producer
+ * answers 400 VALIDATION_ERROR rather than dropping it. `package` picks the
+ * agent when two packages hold its name (see the module's notes on which
+ * agent a name means); the body ({@link AiAgentRunRequestSchema}) is unchanged.
+ */
+export const AiAgentRunQuerySchema = lazySchema(() => z.strictObject({
+  package: agentPackageParam(),
+}));
 
 // ── The run record ────────────────────────────────────────────────────────
 
@@ -451,8 +482,12 @@ export const AiAgentRunsTriggerFilterSchema = lazySchema(() => z.enum(['backgrou
  * newest runs that match and `nextCursor` pages through matches only: a filter
  * never narrows only the rows a client has already loaded. Filters combine
  * with AND.
+ *
+ * `package` is not a filter: it picks which agent the path's name means when
+ * two packages hold it, and the list is that agent's runs only.
  */
 export const AiAgentRunsQuerySchema = lazySchema(() => z.strictObject({
+  package: agentPackageParam(),
   limit: z.coerce.number().int().min(1).max(100).optional().describe('Page size, 1 to 100 (the producer\'s default when absent)'),
   cursor: z.string().optional().describe('The nextCursor of the previous page'),
   trigger: AiAgentRunsTriggerFilterSchema.optional().describe(
@@ -726,6 +761,7 @@ export function makeAiAgentRunErrorSchema<const TCodes extends readonly [string,
 // ── Types ─────────────────────────────────────────────────────────────────
 
 export type AiAgentRunVersion = z.input<typeof AiAgentRunVersionSchema>;
+export type AiAgentRunQuery = z.input<typeof AiAgentRunQuerySchema>;
 export type AiAgentRunRequest = z.input<typeof AiAgentRunRequestSchema>;
 export type AiAgentRunStatus = z.input<typeof AiAgentRunStatusSchema>;
 export type AiAgentRunTrigger = z.input<typeof AiAgentRunTriggerSchema>;

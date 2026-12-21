@@ -24,6 +24,7 @@
     "api/AiAgentRunError",
     "api/AiAgentRunErrorCode",
     "api/AiAgentRunFailureReason",
+    "api/AiAgentRunQuery",
     "api/AiAgentRunRefusalReason",
     "api/AiAgentRunRequest",
     "api/AiAgentRunResponse",
