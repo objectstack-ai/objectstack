@@ -422,6 +422,20 @@
           "enforce: false"
         ]
       }
+    },
+    {
+      "id": 25,
+      "prompt": "Production runs `os start` with `OS_AUTH_URL=https://crm.example.com`. We compose the approvals plugin with `publicBaseUrl: 'https://approvals.example.com'` so approval e-mails link there, and now the server will not start. Why, and what is the fix?",
+      "expected_output": "The boot fails with `PublicOriginRegistrationError`, and the message names both settings: `os serve` hands `OS_AUTH_URL` to plugin-auth's `baseUrl`, which registers it as the deployment's public origin, and the approvals plugin's `publicBaseUrl` registers a second one. A deployment has one public origin, and every link that leaves the Console (sign-in, invitation, approval e-mail, Slack) is built under it. Set both to the same address, or drop `publicBaseUrl` so approval links follow `OS_AUTH_URL`. It is not a request-time 403 or CORS fault to fix in the proxy.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "PublicOriginRegistrationError",
+          "publicBaseUrl",
+          "OS_AUTH_URL"
+        ],
+        "must_not_contain": []
+      }
     }
   ]
 }
