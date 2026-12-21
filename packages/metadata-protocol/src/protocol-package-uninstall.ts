@@ -455,7 +455,7 @@ const PAIR_ADJUSTMENT_PASSES: ReadonlyMap<string, <R extends object>(request: R)
  * door's own trail, as a Setup restore's does: the history tombstone, here
  * with a note naming the uninstall, and the `sys_metadata_audit` row.
  */
-export function withPairUninstallPass<T extends { type: string; name: string; packageId?: string | null }>(packageId: string, request: T): T {
+export function withPairUninstallPass<T extends { type: string; name: string; packageId?: string | null }>(packageId: string, request: T): T & { message?: string } {
     if (!isCustomizationPackage(packageId) || request.packageId !== packageId) return request;
     const mark = PAIR_ADJUSTMENT_PASSES.get(pluralToSingular(canonicalMetaType(String(request.type))));
     if (mark === undefined) return request;
