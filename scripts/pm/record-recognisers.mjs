@@ -2783,6 +2783,18 @@ const BRIEF_GRADE_LINES = Object.freeze([
   "     ⛔ Judge the tree, never the PR body's account of it.",
 ]);
 
+/**
+ * What a DELTA round reads (`references/contract-review.md`: a delta round's brief carries only the
+ * old-head..new-head diff and the still-open must-fix/should-fix findings). Without it the brief's one
+ * input set is the net diff against `main`, read sentence by sentence, and a seat that starts a delta
+ * brief from this template hands its reviewer the whole PR again on every round.
+ */
+const BRIEF_DELTA_ROUND_LINES = Object.freeze([
+  'A DELTA round (an earlier record on this PR left a must-fix or should-fix open): the PR input is the diff',
+  '  from the reviewed head to this one, plus those open findings, and nothing else. The full enumeration and',
+  "  the sentence-by-sentence reading belong to the first round's brief alone.",
+]);
+
 /** Where the brief's copyable region starts and ends. */
 export const BRIEF_TEMPLATE_FENCE_START = '----- copy from here; replace every placeholder -----';
 export const BRIEF_TEMPLATE_FENCE_END = '----- to here -----';
@@ -2936,6 +2948,7 @@ export function contractReviewBriefLines(values = {}) {
     `  · PR #${pr}: its body, its file list, and the net diff against \`main\` at \`${headSha}\``,
     `  · the check-runs on \`${headSha}\`: their conclusions ARE the gate verdicts`,
     "⛔ Not the dispatch order, ⛔ not the dispatching seat's own conclusions — this brief is adversarial by design.",
+    ...BRIEF_DELTA_ROUND_LINES,
     '',
     ...scopeLines,
     ...lowRiskLines,
@@ -4317,6 +4330,7 @@ export async function selfTest() {
   t('⭐ the brief carries the READ-ONLY rule in the ⛔ form: no worktree, no build, no test run, no gate re-run, no ablation', says(BRIEF_BODY, '⛔ READ-ONLY') && ['No worktree', 'no checkout', 'no build', 'no test run', 'no gate re-run', 'no ablation'].every((s) => says(BRIEF_BODY, s)));
   t('…and says the check-runs on the head ARE the gate verdicts', says(BRIEF_BODY, 'check-runs') && says(BRIEF_BODY, 'ARE the gate verdicts'));
   t('…and is adversarial: not the dispatch order, not the dispatching seat\'s conclusions', says(BRIEF_BODY, 'Not the dispatch order') && says(BRIEF_BODY, "dispatching seat's own conclusions"));
+  t('…and a DELTA round reads the reviewed-head-to-this-head diff and the open findings alone, the full enumeration left to the first round', BRIEF_DELTA_ROUND_LINES.every((l) => says(BRIEF_BODY, l)) && says(BRIEF_BODY, 'from the reviewed head to this one, plus those open findings, and nothing else') && says(BRIEF_BODY, "belong to the first round's brief alone"));
   t('…and names the record\'s `Local-runs:` line with both values, so a deviation is written where `readLocalRuns` reads it', says(BRIEF_BODY, 'Local-runs:') && says(BRIEF_BODY, 'probe — REASON') && says(BRIEF_BODY, '`none`'));
   t('…and points at `--template` for the record rather than restating it, and at the ONE thread set for where it lands', says(BRIEF_BODY, 'record-recognisers.mjs --template') && says(BRIEF_BODY, REVIEW_OF_RECORD_LOCATION));
   t('…and scopes scratch to the PR-named directory, reading nothing not written this round', says(BRIEF_BODY, '/pr-') && says(BRIEF_BODY, 'did not write this round'));
