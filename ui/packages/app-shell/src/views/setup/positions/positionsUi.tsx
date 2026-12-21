@@ -150,6 +150,7 @@ const OP_KEY: Record<SummaryOp, PositionsCopyKey> = {
   create: 'ops.create',
   edit: 'ops.edit',
   delete: 'ops.delete',
+  export: 'ops.export',
 };
 
 /**

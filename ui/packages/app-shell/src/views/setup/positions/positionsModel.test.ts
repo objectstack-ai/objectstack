@@ -224,6 +224,24 @@ describe('one set\'s summary groups (objectGrantGroups)', () => {
       { objects: ['note'], ops: ['read'] },
     ]);
   });
+
+  // objectstack#42594 — export is a capability the summary names, after the other four.
+  it('names export, so a set granting it does not read like one that does not', () => {
+    expect(
+      objectGrantGroups({
+        name: 's',
+        objects: {
+          inquiry: { allowRead: true, allowEdit: true, allowExport: true },
+          contact: { allowRead: true, allowExport: true },
+          note: { allowRead: true },
+        },
+      }),
+    ).toEqual([
+      { objects: ['inquiry'], ops: ['read', 'edit', 'export'] },
+      { objects: ['contact'], ops: ['read', 'export'] },
+      { objects: ['note'], ops: ['read'] },
+    ]);
+  });
 });
 
 // ─── objectstack#41800 — an app's position adjusted in place ────────────────
