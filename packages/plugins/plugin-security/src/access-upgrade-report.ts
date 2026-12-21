@@ -61,7 +61,8 @@
  *    directly or through a position (`agentHoldersOfPermissionSet`). The
  *    upgrade is never refused for it and the clamp at evaluation stays the
  *    guarantee; the finding names the accounts, the clamped items and the
- *    remedy (`readScope: 'org'` on the object).
+ *    remedy (`readScope: 'org'` on the object). The reading lives in
+ *    `access-upgrade-agent-ceiling.ts`, which the upgrade plan reads too.
  *
  * ## Two limits, both forced (ADR-0126 §9)
  *
@@ -140,7 +141,12 @@ import {
 import { isTenantAuthored } from '@objectstack/metadata-core';
 import { objectPermissionGrants, type EffectiveObjectPermission } from '@objectstack/spec/security';
 import { agentCeilingBreaches } from './agent-ceiling-clamp.js';
-import { agentHoldersOfPermissionSet, type AgentHolderOfSet } from './agent-held-permission-set-edit-gate.js';
+import {
+  AGENT_HOLDER_OBJECT,
+  AgentCeilingHolderReadError,
+  readAgentCeilingClamps,
+  type AgentCeilingClamp,
+} from './access-upgrade-agent-ceiling.js';
 import {
   deliverUpgradeReport,
   type UpgradeReportDelivery,
@@ -211,16 +217,8 @@ export interface AccessUpgradeReportDeps {
   agentCeiling?: boolean;
 }
 
-/** Item 7: a package-shipped set above the agent ceiling that AI service accounts hold. */
-export interface AgentCeilingClamp {
-  set: string;
-  packageId: string;
-  /** What the ceiling clears for the accounts, as `agentCeilingBreaches` phrases it. */
-  items: string[];
-  accounts: AgentHolderOfSet[];
-  /** What keeps the read intent: the object's `readScope` at `'org'`, which the clamp never clears. */
-  remedy: { readScope: 'org' };
-}
+/** Item 7: a package-shipped set above the agent ceiling that AI service accounts hold (`access-upgrade-agent-ceiling.ts`). */
+export type { AgentCeilingClamp };
 
 /** A ledger row whose name the registry does not resolve. */
 export interface LedgerOrphan {
@@ -625,7 +623,12 @@ export async function collectAccessUpgradeFindings(
     // Only a set above the ceiling needs its holders read, so only then is an absent `sys_user` named.
     const aboveCeiling = managedSets.filter((set) => agentCeilingBreaches(set.definition).length > 0);
     if (deps.agentCeiling !== false && aboveCeiling.length > 0 && has(AGENT_HOLDER_OBJECT)) {
-      report.agentCeilingClamps = await readAgentCeilingClamps(engine, deps.catalog, aboveCeiling);
+      try {
+        report.agentCeilingClamps = await readAgentCeilingClamps(engine, deps.catalog, aboveCeiling);
+      } catch (e) {
+        if (e instanceof AgentCeilingHolderReadError) throw new ReportStop('scan-unreadable', e.reading, e.reason);
+        throw e;
+      }
     }
   } catch (e) {
     if (!(e instanceof ReportStop)) throw e;
@@ -686,46 +689,6 @@ function readBootAdjustments(
   } catch (e) {
     throw new ReportStop('adjustments-unreadable', 'the access adjustments in the registry', e);
   }
-}
-
-/** The table the AI service accounts are read from (`isAgentAccountRow`); absent ⇒ item 7 is not judged. */
-const AGENT_HOLDER_OBJECT = 'sys_user';
-
-/**
- * Item 7: each package-shipped set the ceiling would clamp, with the AI
- * service accounts holding it as `agentHoldersOfPermissionSet` reads them.
- * A holder read that did not complete stops the report: an unread holder is
- * never "no AI account holds it".
- */
-async function readAgentCeilingClamps(
-  engine: AccessUpgradeReportEngine,
-  catalog: SecurityCatalogReader,
-  managedSets: readonly SecurityCatalogEntry[],
-): Promise<AgentCeilingClamp[]> {
-  const holderEngine = {
-    find: async (object: string, query: Record<string, unknown>) => {
-      const rows = await engine.find(object, query);
-      return Array.isArray(rows) ? rows : [];
-    },
-    getSchema: (object: string) => engine.getObject(object),
-    registry: engine.registry,
-  };
-  const out: AgentCeilingClamp[] = [];
-  for (const set of managedSets) {
-    const items = agentCeilingBreaches(set.definition);
-    if (items.length === 0 || set.packageId === undefined) continue;
-    const reading = `the AI service accounts holding permission set '${set.name}'`;
-    let read;
-    try {
-      read = await agentHoldersOfPermissionSet(holderEngine, catalog, set.name, set.packageId);
-    } catch (e) {
-      throw new ReportStop('scan-unreadable', reading, e);
-    }
-    if (read.degraded !== undefined) throw new ReportStop('scan-unreadable', reading, new Error(read.degraded));
-    if (read.holders.length === 0) continue;
-    out.push({ set: set.name, packageId: set.packageId, items, accounts: read.holders, remedy: { readScope: 'org' } });
-  }
-  return out.sort((a, b) => (a.set < b.set ? -1 : a.set > b.set ? 1 : a.packageId < b.packageId ? -1 : 1));
 }
 
 /** Does the report carry anything an administrator must hear? */

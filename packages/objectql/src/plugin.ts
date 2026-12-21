@@ -94,7 +94,7 @@ import { SecurityCatalogNameConflictError, findEnvironmentHeldSecurityCatalogNam
 import { sealBareNameHoldersAtColdBoot } from './registry.js';
 import { backfillActivationLedgerAtBoot } from './activation-ledger-backfill.js';
 import { BARE_NAME_COLD_BOOT_MODE } from './bare-name-one-holder.js';
-import { planPackageUpgrade, type UpgradeServedOverride } from './package-upgrade-environment.js';
+import { agentCeilingPlanOption, planPackageUpgrade, type UpgradeServedOverride } from './package-upgrade-environment.js';
 // [ADR-0029 D3] The registry's own refusal of a second owner — read, never
 // re-derived, when a residual object's name is already owned.
 import { ObjectOwnershipConflictError, collectManifestBoundActions, collectManifestObjectNames, describeBoundActionCollision, describeUnboundActionTargets, FIND_BOUND_ACTION_COLLISIONS, type BoundActionCollision } from './registry.js';
@@ -1235,6 +1235,7 @@ export class ObjectQLPlugin implements Plugin {
           ...(typeof listServedOverrides === 'function'
             ? { listOverrides: (packageId: string) => listServedOverrides.call(protocol, { packageId }) }
             : {}),
+          ...agentCeilingPlanOption((name) => ctx.getService(name)),
         });
       },
     });
