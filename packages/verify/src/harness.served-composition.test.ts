@@ -138,7 +138,9 @@ describe('the always-on slate `serve` mounts for every app is mounted', () => {
  * up, not that it is temporarily unavailable.
  */
 describe('the print service is composed for every app, with no browser', () => {
-  const PRINT = CAPABILITY_PROVIDERS.print!.identities[0]!;
+  // The name PrintServicePlugin registers, written out: read off the provider
+  // row, a row that stopped naming it would also blind the count below.
+  const PRINT = 'com.objectstack.service.print';
   const printRequest = { recordId: 'svc_ticket_1', app: 'svc', object: 'svc_ticket', page: 'svc_ticket_print' };
 
   it('an app that requires nothing: the print door answers 503 SERVICE_UNAVAILABLE with the not-set-up sentence', async () => {
