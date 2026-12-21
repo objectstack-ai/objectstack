@@ -41,6 +41,11 @@ withdrawn ([the second dated note under D2's table](#d2--the-closed-list-of-door
 recorded on the card in [`7427918387`](https://github.com/objectstack-ai/objectstack/issues/39547#issuecomment-7427918387))
 — D2: the branding logo door, `GET /api/v1/branding/logo`, is admitted beside the runtime-config bootstrap reads,
 outside the guest model by construction ([the 2026-12-07 note under D2's table](#d2--the-closed-list-of-doors)).
+· **Amended** (2026-12-21, the maintainer's 2026-12-06 scope on [#39920](https://github.com/objectstack-ai/objectstack/issues/39920),
+with the deferral of this note recorded on [#42448](https://github.com/objectstack-ai/objectstack/issues/42448) in
+[`7897918063`](https://github.com/objectstack-ai/objectstack/issues/42448#issuecomment-7897918063), maintainer 「批准延后,先落地(推荐)」)
+— D2: the calendar feed, `GET /api/v1/calendar-feeds/:token/calendar.ics`, is admitted as a class-2-shaped door, with no
+rate limit of its own ([the 2026-12-21 note under D2's table](#d2--the-closed-list-of-doors)).
 **Decided by**: the maintainer's ruling on [#22146](https://github.com/objectstack-ai/objectstack/issues/22146)
 (comment [`6054113537`](https://github.com/objectstack-ai/objectstack/issues/22146#issuecomment-6054113537),
 decision batch #290 item 1, 2026-10-08, 「22146 同意」): **A on all eight questions, and G2 on the
@@ -425,6 +430,70 @@ is made publicly readable. Why: the console's pre-sign-in branding is already th
 reason, and the logo is part of it; nothing the door does needs a class of its own. The door lands
 in PR [#40114](https://github.com/objectstack-ai/objectstack/pull/40114), and the sweep's classification gains it in
 its `console-bootstrap` row after this note, as criterion 2 orders.
+
+**Amended 2026-12-21 — the calendar feed, a class-2-shaped door.** The maintainer's 2026-12-06 scope on card
+[#39920](https://github.com/objectstack-ai/objectstack/issues/39920) (the card's section 「2026-12-06 一期范围」, confirmed
+2026-12-06T15:02Z) admits one more door of class 2's shape, not a seventh class:
+`GET /api/v1/calendar-feeds/:token/calendar.ics`, the iCal feed of one calendar view, so a calendar app, which cannot
+sign in, can poll a person's own subscription link. The door landed in PR
+[#42210](https://github.com/objectstack-ai/objectstack/pull/42210) without this note; the maintainer deferred the note
+to card [#42448](https://github.com/objectstack-ai/objectstack/issues/42448)
+([`7897918063`](https://github.com/objectstack-ai/objectstack/issues/42448#issuecomment-7897918063), 「批准延后,先落地(推荐)」),
+so D2 did not name the door between that merge and this note.
+
+What admits the request: the token in the path, the capability token. It is 256 random bits behind the visible prefix
+`osc_`, handed out once, when the link is made or reset, and stored only as its SHA-256 hash; it is never an API key
+(`osk_`), and the API-key door never admits it. A link is made, reset and deleted by its owner through three doors
+beside this one, which need an authenticated caller and are not on this list. The link stops admitting as an API key does:
+on every read the door requires that the owner exists and is not banned (a directory deactivation bans), and is still
+a member of the link's organization; and every password reset that ends the account's API keys deletes its links, in
+every organization. No hook has to fire for a link to stop serving, because each condition is read again on every
+request.
+
+What it runs as: the link's owner, and this is where the door differs from the other doors of class 2's shape, which
+evaluate no principal. After validation it is a read of the records of that one view, through the data engine's read
+path under the owner's security context as resolved at that moment, so the owner's object grant, row scope, field
+read rules and organization wall decide every answer, and a field or record the owner cannot read never reaches an
+event. It is not a read of one record: it serves the view's records whose start falls between three months back and
+twelve months ahead, at most 1000, under the view's current filter. The view must still be a calendar view that the
+owner reaches. The session is never read, so a signed-in caller gets what the token gets; on a hosted kernel the
+dispatcher's membership gate skips this one `GET` path for the same reason, as it skips the share-link resolve, and
+the three managing doors stay gated.
+
+The uniform refusal: every link that does not serve answers one `404 RESOURCE_NOT_FOUND` with one message and
+`Cache-Control: no-store`, and says nothing about why. That covers a token that is malformed or unknown, one a reset
+replaced, a deleted link, the organization's switch (`calendar_feeds.enabled`) off, an owner who is gone, banned or no
+longer a member, a view that is gone, is no longer a calendar view or is out of the owner's reach, and a read the
+engine refuses the owner. Two answers are not that 404 and neither depends on the token: a request that carries any
+query parameter answers 400 before the token is read, and a store that cannot be read answers 503 (any other server
+fault 500), never an empty calendar.
+
+The rate-limit posture: the door carries no rate limit, per address or per token. In this it departs from the two
+notes above, whose doors each carry one as ADR-0121 D6 requires of a door that admits an anonymous caller. D6's own
+gate is a publish refusal on a declared `authRequired: false` endpoint; this door is a route the platform mounts, so
+no gate asks it for a limit. What stands in for one, as `main` has it: guessing is not a route in, since a token is
+256 random bits and a wrong one is told nothing; a malformed token is refused before any store is read; a well-formed
+unknown token costs one lookup on the globally unique index of the hash; and a served read is bounded by the window
+and the 1000-record cap, with the link's last-used time written at most once an hour. What nothing bounds: how often
+the holder of a working link, or anyone sending well-formed tokens, may ask; each such request costs the reads above,
+and the organization's switch, a reset and a delete are the only brakes. A per-address limit of the kind the preview
+carries would not be keyed on the subscriber here: a hosted calendar service fetches the link from its own servers,
+so one address stands for many people's links. This note records the posture and does not rule it. Accepting it is
+the maintainer's, on this note's Tier H hand-off; a limit, if one is ruled owed, is its own card.
+
+The scope: a personal private link only, one link per person per view. A team or public link, served to whoever
+holds it and not as a named owner's own read, was ruled out on the same card (「不考虑」, with no design kept in
+reserve for it), so this note admits no such door, and one would be a new amendment of this record.
+
+Enforced by `packages/plugins/plugin-auth/src/calendar-feed-routes.ts#registerCalendarFeedRoutes`, whose feed door
+judges the link in `#readCalendarFeed`; the view and the owner's read are
+`packages/plugins/plugin-auth/src/calendar-feed-source.ts`, and the reset arm is
+`packages/plugins/plugin-auth/src/calendar-feed-revocation.ts#endCalendarFeeds`. Ledgered in
+`packages/plugins/plugin-auth/src/calendar-feed-route-ledger.ts`. A kernel that owns no `http.server` reaches the
+same registration through `packages/runtime/src/domains/calendar-feeds.ts#createCalendarFeedsDomain`, which forwards
+the four door shapes unread and adds no credential; `#isCalendarFeedReadPath` in that file is the membership skip's
+predicate. The anonymous-door sweep's classification lists the route under class 2, and
+`packages/qa/dogfood/test/calendar-feed.dogfood.test.ts` proves the door at the wire with no credential.
 
 **Outside the guest model by construction**, and not on the list:
 
