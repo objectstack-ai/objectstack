@@ -124,7 +124,7 @@
 // opposite (#18160, ruling D on #17712, 2026-09-14):
 //
 //     COLLISION            -> rename yours; restore theirs from base
-//     DELIBERATE CORRECTION -> do NOT restore it; declare it on the PR, the seat's record confirms
+//     DELIBERATE CORRECTION -> do NOT restore it; name it on a `Changeset-correction:` PR-body line
 //
 // The second class is a PR that changed behaviour a PENDING release note
 // describes and corrected that note in the same stroke. It is refused exactly as
@@ -135,6 +135,23 @@
 // `min` / `max`, rewriting `.changeset/aggregate-field-type-compatibility.md`,
 // which had said booleans were refused). Where the two classes are rendered and
 // how they are held equal is at `FOREIGN_TWO_CLASS_LINES`.
+//
+// The DECLARED correction settles (ruling A on #42615, ruling record
+// 7930334339, 2026-12-21). Until then the second class stayed red after it was
+// declared and confirmed, which told every reader of the PR's checks about a
+// failure that was not one. Now a PR-body line per corrected note,
+//
+//     Changeset-correction: .changeset/FILE.md — REASON
+//
+// settles EXACTLY the files it names, here and in the workflow's `Require a
+// changeset` step (`--correction-only`), with a notice naming each. Every other
+// foreign row stays refused -- a collision author never names the note they
+// overwrote, so COLLISION keeps its red -- a name the diff does not modify
+// clears nothing and is reported, and a malformed line is ignored and reported.
+// The rows judged are unchanged: same filter, same `--no-renames`, same merge
+// base. The reader and its rules live in `changeset-correction-line.mjs`; the
+// body comes from the event payload (`$GITHUB_EVENT_PATH`, or `--event <file>`),
+// and with no payload the verdict is exactly the pre-ruling one.
 //
 // Ruled 2026-09-13 (director seat, decision batch #130 item 3) on #17712, as
 // option A'. The census the ruling rests on, taken on `origin/main` at
@@ -231,6 +248,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import {
+  CORRECTION_KEY,
+  CORRECTION_LINE_SHAPE,
+  judgeCorrections,
+  readCorrectionLines,
+  readEventBody,
+  renderCorrectionReading,
+} from './changeset-correction-line.mjs';
 import { gitFreeEnv } from './git-env.mjs';
 import { isEntrypoint } from './invoked-as.mjs';
 
@@ -553,11 +578,16 @@ export const FOREIGN_REMEDY = 'rename yours; restore theirs from base';
  * the PR body and seats to hold the landing until the maintainer answered,
  * while the rule already placed the confirmation with the dispatching seat's
  * own record (pm-dispatch references/landing-operations.md): its ACCEPT for a
- * text-only diff, otherwise its same-head at-tier contract-review PASS. The
- * verdict is unchanged; only the way out is spelled so nobody waits.
+ * text-only diff, otherwise its same-head at-tier contract-review PASS.
+ *
+ * Ruling A on #42615 (ruling record 7930334339) made the declaration the
+ * switch: the remedy now hands the author the exact line that settles the note,
+ * instead of telling them to leave the check red. The seat still reads that line
+ * and confirms it by its record -- a false declaration sits in the PR body,
+ * where the review reads it.
  */
 export const FOREIGN_CORRECTION_REMEDY =
-  'do NOT restore it -- declare the DELIBERATE CORRECTION on the PR, naming each note; the dispatching seat confirms it by its own record (its ACCEPT, or its same-head at-tier contract-review PASS: pm-dispatch references/landing-operations.md), never a maintainer wait';
+  `do NOT restore it -- name each corrected note on a PR-body line of its own, \`${CORRECTION_LINE_SHAPE}\`, and this check settles exactly the notes named and goes green for them; the dispatching seat confirms it by its own record (its ACCEPT, or its same-head at-tier contract-review PASS: pm-dispatch references/landing-operations.md), never a maintainer wait`;
 
 // ONE source for the two-class remedy, rendered TWICE: as indented lines in the
 // human body, and joined into the single line a `::error` annotation has to be.
@@ -615,18 +645,24 @@ function reportForeign(rows) {
       'above is the one thing not to do: the note you rewrote describes behaviour THIS PR',
       'changed, so restoring it from the base republishes a sentence that is now false, and',
       'no label and no diff shape makes that safe. Correcting a pending release note is a',
-      'decision about a release rather than a refactor -- declare it on the PR as a',
-      'DELIBERATE CORRECTION, naming each note and quoting the corrected sentences. Who',
-      'confirms it is the dispatching seat, by its own record: its ACCEPT for a text-only',
-      'diff, otherwise its same-head at-tier contract-review PASS (pm-dispatch',
-      'references/landing-operations.md). Do not ask the maintainer to confirm it, and do',
-      'not wait for one; this gate stays red either way, and staying red is what puts the',
-      'correction in front of that record instead of routing around it.',
+      'decision about a release rather than a refactor -- declare it in the PR body, one',
+      'line per corrected note, and say there what changed under it:',
+      '',
+      `       ${CORRECTION_LINE_SHAPE}`,
+      '',
+      'This check then settles exactly the notes named and goes green for them, with a',
+      'notice naming each (the body is re-read when the PR is edited, so no push is',
+      'needed). A row the body does not name stays refused: the diff cannot tell a',
+      'correction from a collision, and a collision author never names the note they',
+      'overwrote. Who confirms the line is the dispatching seat, by its own record: its',
+      'ACCEPT for a text-only diff, otherwise its same-head at-tier contract-review PASS',
+      '(pm-dispatch references/landing-operations.md).',
+      'Do not ask the maintainer to confirm it, and do not wait for one.',
     ].join('\n'),
   );
   for (const { file } of rows) {
     console.error(
-      `::error file=${file}::${file} exists on the merge base and was not added by this PR, so changing or deleting it silently replaces somebody else's release note (#17712). ${FOREIGN_TWO_CLASS_TEXT}`,
+      `::error file=${file}::${file} exists on the merge base and was not added by this PR, so changing or deleting it silently replaces somebody else's release note (#17712). ${FOREIGN_TWO_CLASS_TEXT} For this file the line is: ${CORRECTION_LINE_SHAPE.replace('.changeset/FILE.md', file)}`,
     );
   }
 }
@@ -1773,8 +1809,9 @@ function selfTest() {
 
       // ── Past a designed red (#20784) ─────────────────────────────────────────
       //
-      // Two steps of this job are red BY DESIGN on the DELIBERATE CORRECTION
-      // class, and the red is left standing: route 0 of `Require a changeset`,
+      // Two steps of this job are red on an UNDECLARED DELIBERATE CORRECTION
+      // (a foreign row no `Changeset-correction:` line names, ruling A on
+      // #42615), and that red is left standing: route 0 of `Require a changeset`,
       // and this gate's own foreign-changeset refusal. The three steps after
       // this gate -- the ADR-0087 disposition, the live allow-major read that
       // feeds the major guard, and the major guard itself -- are independent
@@ -2310,6 +2347,11 @@ if (!invokedDirectly) {
   };
   const head = readFlag('--head') ?? 'HEAD';
   const requested = readFlag('--base');
+  // Ruling A on #42615: the PR body's `Changeset-correction:` lines, read from
+  // the event payload CI puts on disk (`--event <file>` names one by hand). No
+  // payload reads as no lines, which is the pre-ruling verdict exactly.
+  const body = readEventBody(readFlag('--event') ?? process.env.GITHUB_EVENT_PATH ?? null);
+  const correctionOnly = argv.includes('--correction-only');
 
   let base = null;
   let baseLabel = requested;
@@ -2346,12 +2388,34 @@ if (!invokedDirectly) {
     process.exit(1);
   }
   const { violations, exempt, ok, base: from } = result;
-  const { foreign } = foreignResult;
+  const { foreign: allForeign } = foreignResult;
+  const settlement = judgeCorrections(allForeign, body);
+  // Only the rows no correction line names are refused below.
+  const foreign = settlement.unsettled;
   // The starting commit is printed on both verdicts, and it is not decoration:
   // #6129 hid for as long as it did because nothing in any log said where the
   // diff began, so a gate reading the wrong side of a fork looked exactly like a
   // gate reading the right one.
   console.log(`Diffing ${head} from ${from.slice(0, 9)} (merge base with ${baseLabel}).`);
+
+  // `--correction-only` is route 0 of the workflow's `Require a changeset`
+  // step, asked on a PR that adds no changeset: exit 0 exactly when the diff has
+  // foreign rows and the body names every one of them. On a pass the step below
+  // (the full run) prints the annotations, so this prints plain lines; on a
+  // refusal that step is skipped, so this one annotates what kept it red.
+  if (correctionOnly) {
+    const settles = settlement.routeZeroSettles;
+    for (const line of renderCorrectionReading(settlement, settlement.malformed, { annotate: !settles })) console.log(line);
+    if (settles) {
+      console.log(`✓ Every changeset row this PR changes is a declared correction (${settlement.settled.map((r) => r.file).join(', ')}), so it needs no changeset of its own.`);
+      process.exit(0);
+    }
+    for (const { file, status } of foreign) {
+      console.log(`::error file=${file}::${file} is ${status === 'D' ? 'deleted' : 'changed'} by this PR and no ${CORRECTION_KEY} line in the PR body names it, so it is not settled.`);
+    }
+    if (allForeign.length === 0) console.log('This PR changes no changeset from the merge base either, so route 0 does not apply.');
+    process.exit(1);
+  }
 
   // Both rules are reported before either exits. An author who has done two
   // things wrong should learn both from one run: exiting on the first would
@@ -2366,10 +2430,13 @@ if (!invokedDirectly) {
     if (exempt.length) parts.push(`${exempt.length} pre-existing empty changeset(s) touched but exempt`);
     console.log(`✓ No empty-frontmatter changeset introduced by this diff (${parts.join(', ')}).`);
   }
+  for (const line of renderCorrectionReading(settlement, settlement.malformed)) console.log(line);
   if (foreign.length) {
     if (refused) console.error('');
     reportForeign(foreign);
     refused = true;
+  } else if (settlement.settled.length) {
+    console.log(`✓ Every changeset from the merge base this diff modifies or deletes is a declared correction: ${settlement.settled.map((r) => r.file).join(', ')}.`);
   } else {
     console.log('✓ No changeset from the merge base modified or deleted by this diff (#17712).');
   }
