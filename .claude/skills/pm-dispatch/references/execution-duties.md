@@ -92,7 +92,7 @@
 
 ## 派发
 
-- 一单一次 `Agent` 调用,`subagent_type` 为 `os-dev`,后台并行;`mode:thread` 一卡一线程见 runbook。
+- 一单一次 `Agent` 调用,`subagent_type` 为 `os-dev`,同批一次发出即并行;宿主无后台选项 ⇒ 全批返回前本线程收不到任何消息;`mode:thread` 一卡一线程见 runbook。
 - 档位与 effort 取值只住本节末〈定档〉:认领、派发、开线程与起子代理前照它定,⛔ 不凭记忆。
 - 实施卡文件面 ⛔ 不含 `docs/adr/**`、`skills/**`、`SKILL.md`、`os-dev.md`:各立 `domain:skills` 卡;例外仅新增:枚举行(见 `domains/skills.md`)随实施卡同笔,派发令文件面只点该行。
 - 双向钉例外:必需门禁双向钉住 `docs/adr/**` 文本与代码同集、两半单独各被实测拒(派发令引两条拒因)⇒ 一卡一 PR 带门禁改动与该词表值的完整 ADR 描述,文件面点名 ADR 与节;Tier H,一次契约审核档 L2;只限被钉词表及其描述;任一半单独实测绿 ⇒ 照旧拆卡,dev 报分叉;⛔ 两向都不静默改道。
