@@ -87,5 +87,6 @@ export function accessKeyServingPhrase(refusal: unknown): string | undefined {
 /** {@link accessKeyServingPhrase}, as the tail of a line that ends in the refusal's own message; empty when there is none. */
 export function accessKeyServingSuffix(refusal: unknown): string {
     const phrase = accessKeyServingPhrase(refusal);
-    return phrase === undefined ? '' : `. ${phrase}`;
+    if (phrase === undefined) return '';
+    return `${refusal instanceof Error && refusal.message.endsWith('.') ? '' : '.'} ${phrase}`;
 }
