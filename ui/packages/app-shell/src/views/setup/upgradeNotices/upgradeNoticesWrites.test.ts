@@ -14,7 +14,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
   createAuthenticatedFetch: () => vi.fn(),
 }));
 
-import { fetchUpgradeFindings, runNoticeAction, type NoticeWriteIo } from './upgradeNoticesWrites.js';
+import { fetchUpgradeFindings, keepRow, runNoticeAction, type NoticeWriteIo } from './upgradeNoticesWrites.js';
 import type { UpgradeFinding } from './upgradeNoticesModel.js';
 import type { ServedPermissionSetUsage } from '../permission-sets/permissionSetsModel.js';
 
@@ -205,5 +205,49 @@ describe('[#41804] position: the position door, the row less one cell, or both l
     const { calls, io } = rig({ crm_sales_rep: REP });
     await runNoticeAction(finding({ class: 'equal_to_app', type: 'position_extension', name: 'crm_sales_rep', cell: 'addSets.crm_member' }), 'cleanup', io);
     expect(calls.every((call) => !call.url.includes('/meta/'))).toBe(true);
+  });
+});
+
+describe('[#41804] 「保持我的设置」: the row as it is in force, through its own door, no value changed', () => {
+  it('a default visibility: the object door with `{ acknowledge: true }` alone', async () => {
+    const { calls, io } = rig();
+    expect(await keepRow({ type: 'object_extension', name: 'crm_account', package: CRM }, io)).toEqual({ kind: 'done' });
+    expect(calls).toEqual([{ url: '/api/v1/security/object-default-visibility/crm_account', method: 'PUT', body: { acknowledge: true } }]);
+  });
+
+  it('a permission set: the set door with the set in force, every adjusted cell as it is, and `acknowledge: true`', async () => {
+    const { calls, io } = rig();
+    expect(await keepRow({ type: 'permission_extension', name: 'crm_sales_user', package: CRM }, io)).toEqual({ kind: 'done' });
+    expect(calls).toEqual([{
+      url: '/api/v1/security/permission-sets/crm_sales_user/adjustment?package=com.example.crm',
+      method: 'PUT',
+      body: {
+        permissionSet: { objects: SALES_USER._adjustment!.composed!.objects },
+        confirmWidening: true,
+        acknowledge: true,
+      },
+    }]);
+  });
+
+  it('a position: the position door with the row\'s own lists, unchanged', async () => {
+    const { calls, io } = rig({ crm_sales_rep: { extend: 'crm_sales_rep', addSets: [{ name: 'crm_member', package: CRM }], removeSets: ['crm_sales_user'], basedOn: '4.0.0' } });
+    expect(await keepRow({ type: 'position_extension', name: 'crm_sales_rep', package: CRM }, io)).toEqual({ kind: 'done' });
+    expect(calls).toEqual([{
+      url: '/api/v1/security/positions/crm_sales_rep/adjustment',
+      method: 'PUT',
+      body: { addSets: [{ name: 'crm_member', package: CRM }], removeSets: ['crm_sales_user'] },
+    }]);
+  });
+
+  it('a refusal keeps the door\'s sentence; a set or a row it cannot read writes nothing', async () => {
+    const { io } = rig();
+    io.fetchImpl = vi.fn(async () => json(400, { success: false, error: { code: 'VALIDATION_FAILED', message: 'the content sent is not the adjusted set in force' } }));
+    const refused = await keepRow({ type: 'permission_extension', name: 'crm_sales_user', package: CRM }, io);
+    expect(refused).toEqual({ kind: 'refused', message: expect.stringContaining('not the adjusted set in force') });
+
+    const none = rig();
+    expect((await keepRow({ type: 'permission_extension', name: 'crm_gone', package: CRM }, none.io)).kind).toBe('refused');
+    expect((await keepRow({ type: 'position_extension', name: 'crm_gone_rep', package: CRM }, none.io)).kind).toBe('refused');
+    expect(none.calls).toEqual([]);
   });
 });
