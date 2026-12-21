@@ -38,6 +38,8 @@ vi.mock('../../../custom/resizable', async (importOriginal) => {
   return { ...actual, ResizablePanel: RecordingPanel };
 });
 
+// The source under test reaches a dynamic import of this module: its first load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
+import '@object-ui/react-runtime';
 // Registers the renderers at module scope (object-ui/no-dynamic-import-in-test-hook).
 import '../../../renderers';
 
