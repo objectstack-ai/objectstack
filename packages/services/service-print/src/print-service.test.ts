@@ -197,6 +197,26 @@ describe('PrintService — the engine (step ②)', () => {
     expectNothingStarted(h);
   });
 
+  it('a probe failure that quotes the remote token or endpoint never reaches status() or the refusal', async () => {
+    const bearer = 'bearer-token-4e8b-do-not-echo';
+    const endpoint = 'wss://api.example.com/devtools/browser?key=endpoint-secret-31c';
+    const h = await harness({
+      placement: {
+        state: 'configured',
+        resolved: { placement: 'remote', target: endpoint, consoleUrl: CONSOLE, token: bearer },
+      },
+      probeError: new Error(`401 Unauthorized: Bearer ${bearer} at ${endpoint}`),
+    });
+    const status = h.service.status();
+    expect(status.state).toBe('unavailable');
+    expect(status.reason).toContain('[redacted]');
+    expect(status.reason).not.toContain(bearer);
+    expect(status.reason).not.toContain('endpoint-secret-31c');
+    const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
+    expect([r.code, r.status]).toEqual(['SERVICE_UNAVAILABLE', 503]);
+    expect(r.message).not.toContain(bearer);
+  });
+
   it('an unreachable engine is re-probed only AFTER step 4: an unknown page is refused 404 with no browser started', async () => {
     const h = await harness({ probeError: new Error('connect ECONNREFUSED'), page: undefined });
     const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));

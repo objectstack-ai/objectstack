@@ -336,7 +336,19 @@ export class PrintService implements IPrintService, IPrintDoorService {
         const { version } = await driver.probe(PRINT_PROBE_TIMEOUT_MS);
         this.lastProbe = { ok: true, version };
       } catch (err) {
-        this.lastProbe = { ok: false, reason: String((err as Error)?.message ?? err) };
+        // The driver redacts its own errors; this is the second line, so the
+        // reason `status()` answers can never carry the endpoint or the token.
+        const { placement } = this.deps;
+        // A local executable's path is no secret, and the driver names it on purpose.
+        const secrets =
+          placement.state === 'configured' && placement.resolved.placement === 'remote'
+            ? [placement.resolved.target, placement.resolved.token]
+            : [];
+        const reason = secrets.reduce<string>(
+          (text, secret) => (secret ? text.split(secret).join('[redacted]') : text),
+          String((err as Error)?.message ?? err),
+        );
+        this.lastProbe = { ok: false, reason };
       }
     }
     return this.status();
