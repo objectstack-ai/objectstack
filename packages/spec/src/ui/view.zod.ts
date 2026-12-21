@@ -1562,6 +1562,15 @@ const groupByFieldCheck = (view: GroupByFieldView) => (raw: string, ctx: z.Refin
  * (#17360's ruling, {@link groupingOrderByPaddedRefusal}). The header set is
  * sorted whole: a `limit` on the header query slices before any sort (the
  * "Header cardinality is unbounded" limit on {@link GroupingConfigSchema}).
+ *
+ * `label` and `nullLabel` are presentation only, and both are `I18nLabel`s.
+ * `label` is the level's heading where the field's own label is too broad for
+ * this view (one `client_id` field is "Agent" in one grid and "OAuth client"
+ * in the next); it follows `UserFilterFieldSchema.label`, a display override
+ * that defaults to the field label. `nullLabel` names the empty group; it
+ * follows `DatasetDimensionSchema.nullLabel`, the display name of a dimension's
+ * null bucket. Neither enters the group header query: the groups, their keys
+ * and their counts are the same with or without them.
  */
 export const GroupingFieldSchema = lazySchema(() => strictObject({
   surface: 'this grouping field',
@@ -1596,6 +1605,16 @@ export const GroupingFieldSchema = lazySchema(() => strictObject({
       + 'min/max over a string orders by collation, which differs between backends, so the server refuses it',
     ),
   collapsed: z.boolean().default(false).describe('Collapse groups by default (presentation only)'),
+  label: I18nLabelSchema.optional().describe(
+    'Heading for this grouping level, shown beside each group\'s value (presentation only) — for when '
+    + 'the field means something narrower in this view than its own label says. Default: the field\'s '
+    + 'label. A string, or an inline locale map resolved in the reader\'s language',
+  ),
+  nullLabel: I18nLabelSchema.optional().describe(
+    'Heading of this level\'s empty group — the rows with no value in the grouping field (presentation '
+    + 'only: which rows fall in the group is unchanged). Default: the consumer\'s own empty word. A string, '
+    + 'or an inline locale map resolved in the reader\'s language',
+  ),
 }));
 
 /**
