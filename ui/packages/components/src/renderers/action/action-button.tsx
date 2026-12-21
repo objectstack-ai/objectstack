@@ -21,7 +21,7 @@ import React, { forwardRef, useCallback, useRef, useState } from 'react';
 import { ComponentRegistry } from '@object-ui/core';
 import type { ActionDef } from '@object-ui/core';
 import type { UIActionSchema } from '@object-ui/types';
-import { useAction, useRecordContext } from '@object-ui/react';
+import { useAction } from '@object-ui/react';
 import { useCondition, toPredicateInput, usePredicateRecordContext } from '@object-ui/react';
 import { Button } from '../../ui';
 import { cn } from '../../lib/utils';
@@ -31,83 +31,11 @@ import { resolveIcon } from './resolve-icon';
 import { hasDeclaredVisibilityGate } from './visibility-gate';
 import { addressOpens, useAutoTriggerOnce } from './auto-trigger';
 import { readStaticParamValues } from './static-params';
+import { useRecordInScope, withRecordStash } from './record-stash';
 import { renderableLabel } from './renderable-label';
 import { toButtonVariant, toRunnerVariant } from './runner-variant';
 import { DisabledReasonTrigger, describedByWithReason, useDisabledReason } from './disabled-reason';
 import type { RendererHostProps } from '../../lib/renderer-host-props';
-
-/** A record value: a plain object, never `null` or an array. */
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value != null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-/**
- * Whether the action's input list declares a param seeded from the record
- * (`defaultFromRow`), read the way the seeder reads it (a truthy flag on an
- * entry of the `ActionParam[]` list).
- */
-function declaresRowDefault(params: unknown): boolean {
-  return Array.isArray(params) && params.some((param) => Boolean(asRecord(param)?.defaultFromRow));
-}
-
-/**
- * The static values this button hands the runner, with the record in scope
- * attached under `params._rowRecord` for one of two named readers, and for no
- * other action.
- *
- * 1. The Undo baseline of an `undoable` update of that record (objectui#11168,
- *    ruling B on objectui#11754, record 6030342264), below.
- * 2. The param prompt of an action that declares a `defaultFromRow` param
- *    (objectstack#42567). The console's prompt seeds such a param from
- *    `params._rowRecord` and from nothing else, so the stash is what makes
- *    the button open that prompt prefilled, as the record page's
- *    declared-actions bar, `page:header` and the grid's rows already do.
- *    Ruling B keeps the stash to named readers because the stash has other
- *    readers (below); this leg keeps that: a button whose action declares no
- *    `defaultFromRow` param attaches exactly what leg 1 attaches, and the
- *    record-identity guard below applies to both legs, so no stash names a
- *    record the dispatch does not act on.
- *
- * The runner's `operation: 'update'` path offers Undo only when the invoking
- * surface hands it the record the update writes, under `params._rowRecord`: it
- * reads the prior value of every written field off that record
- * (`captureUpdateUndoData`). The record page's declared-actions bar, the
- * related-record bridge, `page:header` and the grid's rows already hand it one.
- * This button handed it nothing, so a declared `undoable` was dropped one hop
- * before the runner. This is the same spelling those hosts use; the dispatch
- * strips the stash before it POSTs.
- *
- * Attached only when all of these hold, and otherwise `values` is returned
- * as it came, the same object:
- *
- * - the action declares `undoable` and `operation: 'update'`, the path the
- *   ruling names, or it declares a `defaultFromRow` param (leg 2 above). On
- *   an `api` action the console's handler reads the stash for more than Undo
- *   (it fills `{field}` tokens in the URL and seeds `recordIdParam`), and
- *   neither leg widens that path to an action that names neither reader.
- * - a record is in scope.
- * - the update writes THAT record. The id the dispatch resolves (an explicit
- *   `recordId` value, else the record's `recordIdField`, `id` by default) must
- *   be the record's own `id`, because the runner keys the Undo by
- *   `recordId ?? record.id`. A button in a record's scope that writes another
- *   record would otherwise get the scoped record's values as its Undo, and an
- *   Undo that restores the wrong values is worse than none. The same holds for
- *   a prompt: a param seeded from a record the action does not act on is a
- *   wrong default, so that button keeps opening its prompt unseeded.
- */
-function withRecordStash(
-  schema: Pick<UIActionSchema, 'undoable' | 'operation' | 'recordIdField' | 'params'>,
-  values: Record<string, unknown> | undefined,
-  record: Record<string, unknown> | undefined,
-): Record<string, unknown> | undefined {
-  const undoBaseline = Boolean(schema.undoable) && schema.operation === 'update';
-  if ((!undoBaseline && !declaresRowDefault(schema.params)) || !record) return values;
-  const writtenId = values?.recordId ?? record[schema.recordIdField || 'id'];
-  if (writtenId == null || record.id == null || String(writtenId) !== String(record.id)) return values;
-  return { ...values, _rowRecord: record };
-}
 
 /**
  * The declared props. `schema` is `UIActionSchema` (objectui#4418): every key
@@ -203,14 +131,8 @@ const ActionButtonRenderer = forwardRef<
     const recordData = usePredicateRecordContext(data);
 
     // The record in scope for an `undoable` update's Undo baseline and a
-    // `defaultFromRow` param's prompt default (see `withRecordStash`): the row
-    // the host binds through `data` (a table's row, `DetailView`'s header, an
-    // `action:bar` member), else the record page's own record. An authored
-    // record page renders this node through `SchemaRenderer` with no `data`;
-    // its record is the `RecordContext` one, the record `${record.*}` in
-    // `properties` reads.
-    const recordContext = useRecordContext();
-    const recordInScope = asRecord(data) ?? asRecord(recordContext?.data);
+    // `defaultFromRow` param's prompt default (see `./record-stash`).
+    const recordInScope = useRecordInScope(data);
 
     // Evaluate visibility and disabled conditions with record data context.
     // `visible` fails CLOSED on a throwing predicate (mirrors ActionEngine's
@@ -300,6 +222,7 @@ const ActionButtonRenderer = forwardRef<
           schema,
           readStaticParamValues(schema, 'action:button'),
           recordInScope,
+          { undoBaseline: true },
         );
         const paramsPayload: ActionDef = Array.isArray(schema.params)
           ? { actionParams: schema.params as any, params: staticValues }
@@ -592,7 +515,7 @@ ComponentRegistry.register('button', ActionButtonRenderer, {
   // record it writes, and this block handed it none. Ruling B on objectui#11754
   // (record 6030342264) made the block deliver it: an `undoable` update of the
   // record in scope now carries that record as its Undo baseline
-  // (`withRecordStash` above), and the key is published at the end of this
+  // (`withRecordStash` in `./record-stash`), and the key is published at the end of this
   // list. Pinned in `__tests__/action-button-undoable-11168.test.tsx`.
   // `endpoint` is not on this row: 17.6.0 refuses it in favour of `target`.
   //
