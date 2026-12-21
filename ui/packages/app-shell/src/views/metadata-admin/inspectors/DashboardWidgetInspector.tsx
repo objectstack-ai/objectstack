@@ -43,6 +43,12 @@ import { t, tFormat } from '../i18n.js';
 // The spec's `I18nLabel` resolver (new in @objectstack/spec 17.0.0-rc.6),
 // aliased apart from objectui's same-named translation-KEY resolver.
 import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
+import {
+  CALENDAR_DATE_TYPES,
+  INSTANT_TYPES,
+  filterOperatorFieldTypeFit,
+  numberComparandFieldVerdict,
+} from '@objectstack/spec/data';
 // The WRITE-side twin of that resolver (objectui#5301) — see the Title field.
 import { setLocalized } from '@object-ui/i18n';
 import { InspectorCheckboxField, InspectorReorderButtons, moveArray } from './_shared.js';
@@ -173,16 +179,54 @@ export function datasetSwitchPatch(
   return patch;
 }
 
+/** The dimension slice a filter row's picker reads. */
+type FilterPickerDimension = Pick<DatasetDimensionInfo, 'name' | 'label' | 'type' | 'field' | 'fieldType'>;
+
 /**
- * The fields a filter row's picker offers: the bound dataset's dimensions, and
- * for a date filter (the built-in date range, or a global filter of
- * `type: 'date'`) only the dimensions declared `type: 'date'`. A date filter
- * compares its field against a date window, so a text, number or lookup field
- * matches no row and the widget reads zero; the publish rule
- * `dashboard-filter-field-unknown` refuses that binding by the field's own
- * type, and the picker no longer offers it. A dimension of no declared type
- * reads as a string (the analytics compiler's `dimensionType`), so it is not
- * offered either. The combo still accepts a typed value, which the rule judges.
+ * Whether a filter of `filterType` can be bound to the field a dimension
+ * reads, judged the way the publish rule `dashboard-filter-field-unknown`
+ * judges it: on the OBJECT FIELD's declared type (`fieldType`), read from the
+ * dataset object's field catalog. Until that catalog answers, or for a field
+ * it does not list, the dimension's own declared `type` decides, as before.
+ *
+ * - A date filter (the built-in date range, or `type: 'date'`) compares a
+ *   date window: a `date` or `datetime` field.
+ * - A `number` filter compares for equality with a number: a numeric field
+ *   (the spec's `numberComparandFieldVerdict`), or a `formula`, which the rule
+ *   does not judge.
+ * - A `text` filter searches for text: a field the engine allows a text
+ *   search on (`filterOperatorFieldTypeFit` for `$contains`). A global filter
+ *   with no `type` is a text filter at runtime, so its row offers the same.
+ * - A `select` or `lookup` filter offers every dimension.
+ */
+function filterFieldFits(filterType: DashboardFilterDef['type'], d: FilterPickerDimension): boolean {
+  const fieldType = d.fieldType;
+  switch (filterType) {
+    case 'dateRange':
+    case 'date':
+      return fieldType !== undefined
+        ? CALENDAR_DATE_TYPES.has(fieldType) || INSTANT_TYPES.has(fieldType)
+        : d.type === 'date';
+    case 'number':
+      return fieldType !== undefined
+        ? numberComparandFieldVerdict({ type: fieldType }) !== 'not-judged'
+        : d.type === 'number';
+    case 'text':
+      return fieldType !== undefined
+        ? filterOperatorFieldTypeFit('$contains', { type: fieldType }) !== 'unfit'
+        : d.type !== 'number' && d.type !== 'date' && d.type !== 'boolean';
+    default:
+      return true;
+  }
+}
+
+/**
+ * The fields a filter row's picker offers: the bound dataset's dimensions
+ * whose field the filter can compare ({@link filterFieldFits}). The publish
+ * rule refuses a date, number or text filter bound to a field of another
+ * type, so the picker does not offer one; a dimension that reads a date field
+ * is offered on the Date row whatever type the dimension itself declares. The
+ * combo still accepts a typed value, which the rule judges.
  *
  * Each option's value is the OBJECT FIELD the dimension reads (its `field`,
  * else its name: `columnIdentity()`), never the dimension name: a binding
@@ -192,14 +236,13 @@ export function datasetSwitchPatch(
  * `entry_date`) are one option, labelled by the first.
  */
 export function filterBindingFieldOptions(
-  dimensions: ReadonlyArray<Pick<DatasetDimensionInfo, 'name' | 'label' | 'type' | 'field'>>,
+  dimensions: ReadonlyArray<FilterPickerDimension>,
   def: Pick<DashboardFilterDef, 'type'>,
 ): InspectorComboOption[] {
-  const isDateFilter = def.type === 'dateRange' || def.type === 'date';
   const options: InspectorComboOption[] = [];
   const seen = new Set<string>();
   for (const d of dimensions) {
-    if (isDateFilter && d.type !== 'date') continue;
+    if (!filterFieldFits(def.type, d)) continue;
     const field = columnIdentity(d) ?? d.name;
     if (seen.has(field)) continue;
     seen.add(field);
@@ -304,16 +347,20 @@ export function DashboardWidgetInspector({
   // dimensions (the fields a widget filter can target), replacing the removed
   // object-field source. Each option stores the object field the dimension
   // reads, which is what the publish rule resolves; the combo prints that
-  // value itself, so the label is the author's text alone. A date filter's
-  // row offers the date dimensions only (`filterBindingFieldOptions`).
-  const fieldComboOptions: InspectorComboOption[] = React.useMemo(
-    () => filterBindingFieldOptions(semantics.dimensions, { type: 'text' }),
-    [semantics.dimensions],
-  );
-  const dateFieldComboOptions: InspectorComboOption[] = React.useMemo(
-    () => filterBindingFieldOptions(semantics.dimensions, { type: 'dateRange' }),
-    [semantics.dimensions],
-  );
+  // value itself, so the label is the author's text alone. Each row offers
+  // the fields its filter's type can compare (`filterBindingFieldOptions`),
+  // one list per filter type.
+  const fieldComboOptionsFor = React.useMemo(() => {
+    const byType = new Map<string, InspectorComboOption[]>();
+    return (def: Pick<DashboardFilterDef, 'type'>): InspectorComboOption[] => {
+      let options = byType.get(def.type);
+      if (!options) {
+        options = filterBindingFieldOptions(semantics.dimensions, def);
+        byType.set(def.type, options);
+      }
+      return options;
+    };
+  }, [semantics.dimensions]);
 
   // ── Dashboard filter bindings (framework#2501) ─────────────────────────
   // The dashboard's own dateRange + globalFilters declarations, normalized
@@ -692,7 +739,7 @@ export function DashboardWidgetInspector({
                         })}
                         value={override}
                         onCommit={(v) => setBinding(v ? v : undefined)}
-                        options={def.type === 'dateRange' || def.type === 'date' ? dateFieldComboOptions : fieldComboOptions}
+                        options={fieldComboOptionsFor(def)}
                         placeholder={filterDefaultPlaceholder(def)}
                         searchPlaceholder={t('engine.form.searchFields', locale)}
                         disabled={readOnly}
