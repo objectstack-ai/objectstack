@@ -1,0 +1,223 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * The life of a fence counter: `RedisLock` keeps one Redis key per lock key to
+ * number its acquisitions, and that key must expire without ever letting a
+ * token go backwards.
+ *
+ * Every case runs twice: against a real `redis-server` (skipped, and saying
+ * so, where the binary is not on PATH) and against `ioredis-mock`, so a runner
+ * without the binary still pins the behaviour. The lock contract itself runs
+ * on the mock in `redis.contract.test.ts`; here it runs on the real server too.
+ *
+ * The counter lives for a day past the lease, so a lapse is brought about by
+ * shortening its remaining life from outside, never by waiting it out.
+ */
+
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer, type AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { Redis } from 'ioredis';
+// @ts-expect-error — ioredis-mock has no published types
+import RedisMock from 'ioredis-mock';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { runLockContract } from '@objectstack/service-cluster/testing';
+
+import { RedisLock } from './lock.js';
+
+const REDIS_SERVER = spawnSync('redis-server', ['--version'], { stdio: 'ignore' }).status === 0;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+let suffix = 0;
+const uniquePrefix = () => `f${++suffix}:`;
+
+/** Let the counters under `prefix` run out of life, and wait until they are gone. */
+async function lapseCounters(client: Redis, prefix: string): Promise<void> {
+    const counters = await client.keys(`${prefix}fence:*`);
+    expect(counters.length).toBeGreaterThan(0);
+    for (const key of counters) await client.pexpire(key, 1);
+    await new Promise((r) => setTimeout(r, 20));
+}
+
+/** The server's clock in microseconds. */
+async function serverMicros(client: Redis): Promise<bigint> {
+    const [seconds, micros] = await client.time();
+    return BigInt(seconds) * 1_000_000n + BigInt(micros);
+}
+
+function runFenceCases(connectTo: (db: number) => Redis): void {
+    async function open() {
+        const client = connectTo(0);
+        const prefix = uniquePrefix();
+        const lock = new RedisLock({ client, keyPrefix: prefix });
+        return { client, prefix, lock, close: async () => { await lock.close(); await client.quit(); } };
+    }
+
+    it('every distinct key leaves a counter that expires, and none remains after it does', async () => {
+        const { client, prefix, lock, close } = await open();
+        const before = await serverMicros(client);
+        for (let i = 0; i < 64; i += 1) {
+            const h = await lock.acquire(`k${i}`, { ttlMs: 5_000 });
+            // Seeded from the clock: at or after the first reading, never after the last.
+            expect(h!.fencingToken).toBeGreaterThan(before);
+            expect(h!.fencingToken).toBeLessThanOrEqual((await serverMicros(client)) + 1n);
+            await h!.release();
+            const life = await client.pttl(`${prefix}fence:k${i}`);
+            expect(life).toBeGreaterThan(DAY_MS);
+            expect(life).toBeLessThanOrEqual(DAY_MS + 5_000);
+        }
+        await lapseCounters(client, prefix);
+        expect(await client.keys(`${prefix}*`)).toEqual([]);
+        await close();
+    });
+
+    it('tokens count up while the counter lives, a refused acquire included', async () => {
+        const { lock, close } = await open();
+        const h1 = await lock.acquire('k');
+        expect(await lock.acquire('k')).toBeNull();
+        await h1!.release();
+        const h2 = await lock.acquire('k');
+        expect(h2!.fencingToken).toBe(h1!.fencingToken + 2n);
+        await h2!.release();
+        await close();
+    });
+
+    it('an acquire after the counter lapsed gets a higher token than every earlier one', async () => {
+        const { client, prefix, lock, close } = await open();
+        let last = 0n;
+        for (let round = 0; round < 3; round += 1) {
+            for (let i = 0; i < 20; i += 1) {
+                const h = await lock.acquire('k');
+                expect(h!.fencingToken).toBeGreaterThan(last);
+                last = h!.fencingToken;
+                await h!.release();
+            }
+            await lapseCounters(client, prefix);
+        }
+        await close();
+    });
+
+    it('a counter that lapses under a held and renewed lock does not let the next holder fall below it', async () => {
+        const { client, prefix, lock, close } = await open();
+        const held = await lock.acquire('k', { ttlMs: 2_000 });
+        await lapseCounters(client, prefix);
+        await held!.renew();
+        expect(await lock.acquire('k')).toBeNull();
+        await held!.release();
+        const next = await lock.acquire('k');
+        expect(next!.fencingToken).toBeGreaterThan(held!.fencingToken);
+        await next!.release();
+        await close();
+    });
+
+    it('an acquire with a short TTL does not shorten the life a long lease armed', async () => {
+        const { client, prefix, lock, close } = await open();
+        const long = await lock.acquire('k', { ttlMs: 7 * DAY_MS });
+        expect(await lock.acquire('k', { ttlMs: 1_000 })).toBeNull();
+        expect(await client.pttl(`${prefix}fence:k`)).toBeGreaterThan(7 * DAY_MS);
+        await long!.release();
+        await close();
+    });
+
+    it('a counter stored without an expiry keeps counting, gains one, and restarts above itself', async () => {
+        const { client, prefix, lock, close } = await open();
+        await client.set(`${prefix}fence:k`, '41');
+        const h1 = await lock.acquire('k');
+        expect(h1!.fencingToken).toBe(42n);
+        expect(await client.pttl(`${prefix}fence:k`)).toBeGreaterThan(DAY_MS);
+        await h1!.release();
+        await lapseCounters(client, prefix);
+        const h2 = await lock.acquire('k');
+        expect(h2!.fencingToken).toBeGreaterThan(42n);
+        await h2!.release();
+        await close();
+    });
+
+    it('counts, expires and restarts on a counter client that is not the lock client', async () => {
+        const client = connectTo(0);
+        const counterClient = connectTo(1);
+        const prefix = uniquePrefix();
+        const lock = new RedisLock({ client, counterClient, keyPrefix: prefix });
+        const h1 = await lock.acquire('k');
+        expect(await client.keys(`${prefix}*`)).toEqual([`${prefix}lock:k`]);
+        expect(await counterClient.keys(`${prefix}*`)).toEqual([`${prefix}fence:k`]);
+        expect(await counterClient.pttl(`${prefix}fence:k`)).toBeGreaterThan(DAY_MS);
+        await h1!.release();
+        await lapseCounters(counterClient, prefix);
+        const h2 = await lock.acquire('k');
+        expect(h2!.fencingToken).toBeGreaterThan(h1!.fencingToken);
+        await h2!.release();
+        await lock.close();
+        await client.quit();
+        await counterClient.quit();
+    });
+}
+
+describe('RedisLock fence counter — redis(mock)', () => {
+    // The mock's TIME is no clock: it answers `Date`'s seconds, rounded, beside
+    // the sub-second part of `process.hrtime()`, which has another origin, so
+    // two readings can go backwards. This hrtime makes the two halves one clock.
+    const hrtime = process.hrtime;
+    beforeAll(() => {
+        const nanos = () => ((Date.now() + 500) % 1000) * 1e6;
+        process.hrtime = Object.assign(() => [0, nanos()] as [number, number], { bigint: hrtime.bigint });
+    });
+    afterAll(() => { process.hrtime = hrtime; });
+
+    runFenceCases((db) => new RedisMock({ db }));
+});
+
+describe.skipIf(!REDIS_SERVER)(
+    'RedisLock on a real redis-server (skipped when redis-server is not on PATH)',
+    () => {
+        let dir = '';
+        let port = 0;
+        let server: ChildProcess | undefined;
+
+        beforeAll(async () => {
+            dir = mkdtempSync(join(tmpdir(), 'os-redis-fence-'));
+            port = await new Promise<number>((answer, fail) => {
+                const probe = createServer();
+                probe.once('error', fail);
+                probe.listen(0, '127.0.0.1', () => {
+                    const free = (probe.address() as AddressInfo).port;
+                    probe.close(() => answer(free));
+                });
+            });
+            server = spawn(
+                'redis-server',
+                ['--port', String(port), '--bind', '127.0.0.1', '--save', '', '--appendonly', 'no', '--dir', dir],
+                { stdio: 'ignore' },
+            );
+            // ioredis retries the refused connections until the server listens.
+            const client = new Redis({ port, host: '127.0.0.1', maxRetriesPerRequest: null });
+            client.on('error', () => {});
+            await client.ping();
+            await client.quit();
+        }, 15_000);
+
+        afterAll(async () => {
+            if (server && server.exitCode === null) {
+                const exited = new Promise((r) => server!.once('exit', r));
+                server.kill('SIGKILL');
+                await exited;
+            }
+            if (dir) rmSync(dir, { recursive: true, force: true });
+        });
+
+        const connectTo = (db: number) => new Redis({ port, host: '127.0.0.1', db });
+
+        describe('fence counter', () => runFenceCases(connectTo));
+
+        const clients: Redis[] = [];
+        afterAll(async () => { await Promise.all(clients.map((c) => c.quit())); });
+        runLockContract('redis(real)', async () => {
+            const client = connectTo(0);
+            clients.push(client);
+            return new RedisLock({ client, keyPrefix: uniquePrefix() });
+        });
+    },
+);
