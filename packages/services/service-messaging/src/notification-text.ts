@@ -28,7 +28,10 @@
  *    or, spelled `{ key, fallback }`, is itself the recipient-language text of
  *    the catalog entry `key`, else `fallback`; or, spelled
  *    `{ object, fallback }`, is the label of the object whose API name is
- *    `object`, in the recipient's language, else `fallback`; or [#36853],
+ *    `object`, in the recipient's language, else `fallback`; or [#42617]
+ *    spelled `{ permissionSet, fallback }`, `{ position, fallback }` or
+ *    `{ object, field, fallback }`, is the label of that permission set,
+ *    position or field, in the recipient's language, else `fallback`; or [#36853],
  *    spelled `{ list, separator }`, is a list of catalog sentences, each with
  *    its own params, every item rendered in the recipient's language (else
  *    its `fallback`) and the items joined by the separator entry, so a list
@@ -44,6 +47,17 @@
  *    to, and a renamed packaged object reads its rename. A `{ key }` param
  *    still resolves through `t()`: rows stored before the typed param existed
  *    render exactly as they did.
+ *  - [#42617] A permission set's, a position's and a field's label are
+ *    METADATA too, resolved the same way, never by `t()`: a set by
+ *    `translatePermissionSet` (`permissions.<name>.label`, as
+ *    `GET /meta/permission` serves it), a position by `translatePosition`
+ *    (`positions.<name>.label`, as `GET /meta/position` serves it), each over
+ *    the label the producer read where it read the item (the param's
+ *    `fallback`, so this service reads no security catalog); a field by
+ *    `translateObject` over the object's served field and its packaged base,
+ *    as `GET /meta/object/:name` serves the field. Same resolve options as the
+ *    object's, so a reader in the declared `sourceLocale` reads the authored
+ *    label.
  *  - The literal `payload.title` / `payload.body` stay the text delivered
  *    whenever a key cannot be rendered: no `i18n` service, a key with no entry
  *    in the recipient's locale or in the catalog's own fallback locale, a
@@ -81,8 +95,11 @@ import type { IDataEngine } from '@objectstack/spec/contracts';
 import {
     resolveBundleLocale,
     translateObject,
+    translatePermissionSet,
+    translatePosition,
     type ObjectLike,
     type ResolveOptions,
+    type SecurityCatalogItemLike,
     type TranslationBundle,
 } from '@objectstack/spec/system';
 import { RECIPIENT_LOCALE_FIELD, USER_OBJECT, resolveRecipientLocale } from './recipient-locale.js';
@@ -106,7 +123,10 @@ export type NotificationTextParam = NotificationScalarParam | NotificationListPa
 export type NotificationScalarParam =
     | string
     | { readonly key: string; readonly fallback: string }
-    | NotificationObjectLabelParam;
+    | NotificationObjectLabelParam
+    | NotificationPermissionSetLabelParam
+    | NotificationPositionLabelParam
+    | NotificationFieldLabelParam;
 
 /**
  * [#36853] A `{{name}}` value that is a list read in the recipient's language:
@@ -145,6 +165,49 @@ export interface NotificationListItem {
 export interface NotificationObjectLabelParam {
     /** The object's API name (`ObjectSchema.name`), never its label: the param names the object, the render picks its label. */
     readonly object: string;
+    readonly fallback: string;
+}
+
+/**
+ * [#42617] A `{{name}}` value that is the label of the permission set whose
+ * name `permissionSet` holds (`sales_manager`), in the recipient's language, as
+ * `GET /meta/permission` serves it: `translatePermissionSet` over
+ * `{ name, label: fallback }` with the metadata route's resolve options, so
+ * the bundle's `permissions.<name>.label` row in the recipient's locale (or the
+ * declared fallback chain) answers, and the authored label otherwise.
+ */
+export interface NotificationPermissionSetLabelParam {
+    /** The permission set's name, never its label: the param names the set, the render picks its label. */
+    readonly permissionSet: string;
+    /** The set's authored label as the producer read it: what the translation overlays, and the text when nothing resolves. */
+    readonly fallback: string;
+}
+
+/**
+ * [#42617] A `{{name}}` value that is the label of the position whose name
+ * `position` holds, in the recipient's language, as `GET /meta/position`
+ * serves it: `translatePosition` over `{ name, label: fallback }`, with the
+ * same resolve options as {@link NotificationPermissionSetLabelParam}.
+ */
+export interface NotificationPositionLabelParam {
+    /** The position's name, never its label. */
+    readonly position: string;
+    /** The position's authored label as the producer read it: what the translation overlays, and the text when nothing resolves. */
+    readonly fallback: string;
+}
+
+/**
+ * [#42617] A `{{name}}` value that is the label of field `field` of the object
+ * whose API name `object` holds, in the recipient's language, as
+ * `GET /meta/object/:name` serves the field: `translateObject` over the
+ * object's served field and its packaged base, with the metadata route's
+ * resolve options. `fallback` is the text when nothing resolves.
+ */
+export interface NotificationFieldLabelParam {
+    /** The object's API name (`crm_deal`). */
+    readonly object: string;
+    /** The field's API name on that object (`amount`), never its label. */
+    readonly field: string;
     readonly fallback: string;
 }
 
@@ -197,6 +260,9 @@ const PARAM_NAME_SHAPE = /^\w+$/;
 const TEXT_MEMBERS: ReadonlySet<string> = new Set(['titleKey', 'bodyKey', 'params']);
 const KEYED_PARAM_MEMBERS: ReadonlySet<string> = new Set(['key', 'fallback']);
 const OBJECT_LABEL_PARAM_MEMBERS: ReadonlySet<string> = new Set(['object', 'fallback']);
+const PERMISSION_SET_LABEL_PARAM_MEMBERS: ReadonlySet<string> = new Set(['permissionSet', 'fallback']);
+const POSITION_LABEL_PARAM_MEMBERS: ReadonlySet<string> = new Set(['position', 'fallback']);
+const FIELD_LABEL_PARAM_MEMBERS: ReadonlySet<string> = new Set(['object', 'field', 'fallback']);
 const LIST_PARAM_MEMBERS: ReadonlySet<string> = new Set(['list', 'separator']);
 const LIST_ITEM_MEMBERS: ReadonlySet<string> = new Set(['key', 'params', 'fallback']);
 
@@ -213,6 +279,13 @@ export const NOTIFICATION_LIST_PARAM_MAX_ITEMS = 100;
  * param names too.
  */
 const OBJECT_NAME_SHAPE = /^[A-Za-z0-9_-]+$/;
+
+/**
+ * [#42617] A permission set's, a position's or a field's name: the same one
+ * segment, so every set or position a `{ key: 'permissions.<set>.label' }`
+ * param could name, the typed param names too.
+ */
+const METADATA_NAME_SHAPE = OBJECT_NAME_SHAPE;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -251,7 +324,25 @@ function problemOf(value: unknown): string | undefined {
 /** The first thing wrong with `param` as a {@link NotificationScalarParam} at `at`, or `undefined`. */
 function scalarParamProblem(at: string, param: unknown): string | undefined {
     if (typeof param === 'string') return undefined;
-    if (!isPlainObject(param)) return `${at} must be a string, { key, fallback }, { object, fallback } or { list, separator }`;
+    if (!isPlainObject(param)) {
+        return `${at} must be a string, { key, fallback }, { object, fallback }, { permissionSet, fallback }, ` +
+            '{ position, fallback }, { object, field, fallback } or { list, separator }';
+    }
+    // [#42617] A set's, a position's or a field's label, each a closed shape.
+    if ('permissionSet' in param) {
+        return namedLabelParamProblem(at, param, 'permissionSet', PERMISSION_SET_LABEL_PARAM_MEMBERS, "a permission set's name such as 'sales_manager'");
+    }
+    if ('position' in param) {
+        return namedLabelParamProblem(at, param, 'position', POSITION_LABEL_PARAM_MEMBERS, "a position's name such as 'regional_manager'");
+    }
+    if ('field' in param) {
+        const problem = namedLabelParamProblem(at, param, 'field', FIELD_LABEL_PARAM_MEMBERS, "a field's API name such as 'amount'");
+        if (problem !== undefined) return problem;
+        if (typeof param.object !== 'string' || !OBJECT_NAME_SHAPE.test(param.object)) {
+            return `${at}.object must be an object's API name such as 'crm_deal' (got ${JSON.stringify(param.object)})`;
+        }
+        return undefined;
+    }
     if ('object' in param) {
         for (const member of Object.keys(param)) {
             if (!OBJECT_LABEL_PARAM_MEMBERS.has(member)) {
@@ -265,6 +356,25 @@ function scalarParamProblem(at: string, param: unknown): string | undefined {
         return undefined;
     }
     return keyedParamProblem(at, param);
+}
+
+/** [#42617] The first thing wrong with `param` as a typed label param naming its item by `member`, or `undefined`. */
+function namedLabelParamProblem(
+    at: string,
+    param: Record<string, unknown>,
+    member: 'permissionSet' | 'position' | 'field',
+    members: ReadonlySet<string>,
+    expected: string,
+): string | undefined {
+    for (const name of Object.keys(param)) {
+        if (!members.has(name)) return `${at} has an undeclared member '${name}' (declared: ${[...members].join(', ')})`;
+    }
+    const value = param[member];
+    if (typeof value !== 'string' || !METADATA_NAME_SHAPE.test(value)) {
+        return `${at}.${member} must be ${expected} (got ${JSON.stringify(value)})`;
+    }
+    if (typeof param.fallback !== 'string') return `${at}.fallback must be a string`;
+    return undefined;
 }
 
 /** The first thing wrong with `param` as `{ key, fallback }` at `at`, or `undefined`. */
@@ -468,12 +578,15 @@ export class NotificationTextRenderer {
         const params: Record<string, string> = {};
         // [#35384] Built on the first object label this render asks, once.
         let translation: { value: MetaLabelTranslation | undefined } | undefined;
+        const meta = (): MetaLabelTranslation | undefined =>
+            (translation ??= { value: metaLabelTranslation(i18n, locale) }).value;
         const scalar = (param: NotificationScalarParam): string => {
             if (typeof param === 'string') return param;
-            if ('object' in param) {
-                translation ??= { value: metaLabelTranslation(i18n, locale) };
-                return this.objectLabel(translation.value, param.object) ?? param.fallback;
-            }
+            // [#42617] A set's, a position's, a field's label: metadata, never `t()`.
+            if ('permissionSet' in param) return securityCatalogLabel(meta(), 'permission', param.permissionSet, param.fallback) ?? param.fallback;
+            if ('position' in param) return securityCatalogLabel(meta(), 'position', param.position, param.fallback) ?? param.fallback;
+            if ('field' in param) return this.fieldLabel(meta(), param.object, param.field) ?? param.fallback;
+            if ('object' in param) return this.objectLabel(meta(), param.object) ?? param.fallback;
             return lookup(i18n, param.key, locale) ?? param.fallback;
         };
         for (const [name, param] of Object.entries(keys.params ?? {})) {
@@ -521,6 +634,30 @@ export class NotificationTextRenderer {
                 ...translation.options,
                 ...(packagedBase !== undefined ? { packagedBase } : {}),
             }).label);
+        } catch {
+            return undefined;
+        }
+    }
+
+    /**
+     * [#42617] The label of field `fieldName` of `objectName` as
+     * `GET /meta/object/:name` serves the field in the options' locale:
+     * `translateObject` over the object's served field (its `label`, a
+     * code extension's rename included) with the object's packaged base, the
+     * same reads {@link objectLabel} makes. `undefined` when nothing resolves.
+     */
+    private fieldLabel(translation: MetaLabelTranslation | undefined, objectName: string, fieldName: string): string | undefined {
+        if (!translation) return undefined;
+        try {
+            const data = this.opts.getData() as unknown as ObjectLabelSource | undefined;
+            const served = labelText(servedFieldDef(servedObjectDef(data, objectName), fieldName)?.label);
+            const doc: ObjectLike = { name: objectName, fields: { [fieldName]: served !== undefined ? { label: served } : {} } };
+            const packagedBase = packagedBaseOf(data, objectName);
+            const translated = translateObject(doc, translation.bundle, {
+                ...translation.options,
+                ...(packagedBase !== undefined ? { packagedBase } : {}),
+            }).fields as Record<string, { label?: unknown }> | undefined;
+            return labelText(translated?.[fieldName]?.label);
         } catch {
             return undefined;
         }
@@ -609,6 +746,37 @@ function servedObjectDef(source: ObjectLabelSource | undefined, objectName: stri
     try {
         const def = source.getSchema(objectName);
         return def && typeof def === 'object' ? (def as Record<string, unknown>) : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+/** [#42617] Field `fieldName` of a served object definition, whether its `fields` is a map or a list. */
+function servedFieldDef(def: Record<string, unknown> | undefined, fieldName: string): Record<string, unknown> | undefined {
+    const fields = def?.fields;
+    const field = Array.isArray(fields)
+        ? fields.find((f) => (f as { name?: unknown } | null)?.name === fieldName)
+        : fields && typeof fields === 'object' ? (fields as Record<string, unknown>)[fieldName] : undefined;
+    return field && typeof field === 'object' ? (field as Record<string, unknown>) : undefined;
+}
+
+/**
+ * [#42617] The label of a permission set or a position as `GET /meta/permission`
+ * / `GET /meta/position` serves it in the options' locale: the spec's
+ * translator of its type over `{ name, label: authored }`. `undefined` when
+ * there is no translation to resolve with, or a throw.
+ */
+function securityCatalogLabel(
+    translation: MetaLabelTranslation | undefined,
+    type: 'permission' | 'position',
+    name: string,
+    authored: string,
+): string | undefined {
+    if (!translation) return undefined;
+    try {
+        const doc: SecurityCatalogItemLike = { name, label: authored };
+        const translate = type === 'permission' ? translatePermissionSet : translatePosition;
+        return labelText(translate(doc, translation.bundle, translation.options).label);
     } catch {
         return undefined;
     }

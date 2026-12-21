@@ -3,7 +3,8 @@
 /**
  * Setup → upgrade notices (objectstack#41804, scope 2): the same findings
  * where the administrator already is — a banner on an adjusted permission
- * set's page and a line on an object's row in the access overview — each
+ * set's or position's page and a line on an object's row in the access
+ * overview — each
  * linking to the notices page. The banner draws nothing when there is no
  * finding about the row, or the findings were not read (a caller who cannot
  * manage metadata).
@@ -18,7 +19,11 @@ import { findingsFor, type AdjustmentRowType, type UpgradeFindingsAnswer } from 
 import { useUpgradeFindings } from './useUpgradeFindings.js';
 
 /** A page's banner for one row: reads the findings itself. */
-export function UpgradeNoticeBanner(props: { type: 'permission_extension'; name: string; enabled: boolean }): React.ReactElement | null {
+export function UpgradeNoticeBanner(props: {
+  type: 'permission_extension' | 'position_extension';
+  name: string;
+  enabled: boolean;
+}): React.ReactElement | null {
   const { c } = useUpgradeNoticesCopy();
   const { read } = useUpgradeFindings(props.enabled);
   const answer = read.state === 'ready' ? read.answer : null;
@@ -27,7 +32,7 @@ export function UpgradeNoticeBanner(props: { type: 'permission_extension'; name:
   return (
     <Alert data-testid="upgrade-notice-banner" data-name={props.name}>
       <AlertDescription>
-        {c('banner.set', { n })}{' '}
+        {c(props.type === 'position_extension' ? 'banner.position' : 'banner.set', { n })}{' '}
         <Link to={UPGRADE_NOTICES_PATH} className="text-primary hover:underline" data-testid="upgrade-notice-banner-link">
           {c('banner.open')}
         </Link>

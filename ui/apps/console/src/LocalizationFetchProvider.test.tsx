@@ -25,12 +25,13 @@ import {
   useLocalization,
   useObjectTranslation,
 } from '@object-ui/i18n';
-import { formatDate, formatDateTime, setDisplayTimeZone } from '@object-ui/core';
+import { formatDate, formatDateTime, resolveDateMacros, setDisplayTimeZone } from '@object-ui/core';
 import { notifyDataChanged } from '@object-ui/react';
 // Test-only and off the `@object-ui/types` barrel; the vitest alias makes this
 // the same module instance the provider's `sharedGetJson` uses.
 import { resetInflightGetsForTesting } from '../../../packages/types/src/http-inflight';
 import { clearSharedDiscoveryCache } from '../../../packages/data-objectstack/src/sharedDiscovery';
+import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../../packages/app-shell/src/runtime-config';
 import { LocalizationFetchProvider } from './LocalizationFetchProvider';
 import { __resetPreferredLocaleForTests, loadPreferredLocale, seedTenantLanguage } from './languageSeed';
 // Not on the `@object-ui/auth` barrel; the vitest alias maps that barrel to
@@ -279,6 +280,80 @@ describe('LocalizationFetchProvider', () => {
 
   // objectstack#27498 — the language switch writes `sys_user.locale` AFTER it
   // remounts this provider, so the remount's read can answer the old language.
+  // objectstack#42495: the cloud control plane declares `viewerTimeZone` in its
+  // runtime config, and each viewer reads instants in their browser's zone. The
+  // config goes through the real `initRuntimeConfig`, as at boot.
+  describe('the zone a host that declares `viewerTimeZone` shows', () => {
+    /** 08:29 on Dec 21st in Shanghai. */
+    const SIGN_UP = '2026-12-21T00:29:00.000Z';
+    /** Still Dec 20th in UTC, already Dec 21st in Shanghai. */
+    const LATE = '2026-12-20T18:00:00.000Z';
+    const fetchMock = () => globalThis.fetch as never as ReturnType<typeof vi.fn>;
+
+    function ZoneProbe() {
+      const { currency, timezone, organizationTimezone } = useLocalization();
+      return (
+        <span data-testid="zone">
+          {`${currency ?? '∅'}|${timezone ?? '∅'}|${formatDateTime(SIGN_UP, { locale: 'en-US' })}`}
+          {`|org ${organizationTimezone ?? '∅'}|today ${resolveDateMacros('{today}', new Date(LATE))}`}
+        </span>
+      );
+    }
+
+    async function boot(runtimeConfig: Record<string, unknown>, browserZone: string | undefined) {
+      const real = Intl.DateTimeFormat.prototype.resolvedOptions;
+      vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (this: Intl.DateTimeFormat) {
+        return { ...real.call(this), timeZone: browserZone as string };
+      });
+      fetchMock().mockResolvedValueOnce(ok(runtimeConfig));
+      await initRuntimeConfig();
+      fetchMock().mockResolvedValue(ok({ authenticated: true, currency: 'CNY', locale: 'en-US', timezone: 'UTC' }));
+      render(
+        <LocalizationFetchProvider endpoint={ENDPOINT}>
+          <ZoneProbe />
+        </LocalizationFetchProvider>,
+      );
+    }
+
+    afterEach(() => {
+      resetRuntimeConfigForTesting();
+      setDisplayTimeZone(undefined);
+    });
+
+    it('declared: a sign-up at 08:29 in Shanghai reads 08:29 there, before and after the served UTC arrives', async () => {
+      await boot({ viewerTimeZone: true }, 'Asia/Shanghai');
+
+      expect(screen.getByTestId('zone')).toHaveTextContent('∅|Asia/Shanghai|Dec 21, 2026, 08:29 AM|org ∅|today 2026-12-21');
+      // The served currency lands. The served zone is kept as the organization's,
+      // never shown, and until it lands the viewer's zone does not stand in for it.
+      await waitFor(() =>
+        expect(screen.getByTestId('zone')).toHaveTextContent('CNY|Asia/Shanghai|Dec 21, 2026, 08:29 AM|org UTC|today 2026-12-21'),
+      );
+    });
+
+    it('declared: a viewer in another zone reads the same instant in theirs', async () => {
+      await boot({ viewerTimeZone: true }, 'America/New_York');
+
+      await waitFor(() =>
+        expect(screen.getByTestId('zone')).toHaveTextContent('CNY|America/New_York|Dec 20, 2026, 07:29 PM'),
+      );
+    });
+
+    it('declared, but the browser reports no zone: the served zone is still not taken', async () => {
+      await boot({ viewerTimeZone: true }, undefined);
+
+      await waitFor(() => expect(screen.getByTestId('zone')).toHaveTextContent('CNY|∅|'));
+    });
+
+    it('not declared (a workspace or environment console): the served zone renders, whatever the browser says', async () => {
+      await boot({ singleEnvironment: true }, 'Asia/Shanghai');
+
+      await waitFor(() =>
+        expect(screen.getByTestId('zone')).toHaveTextContent('CNY|UTC|Dec 21, 2026, 12:29 AM|org UTC|today 2026-12-20'),
+      );
+    });
+  });
+
   describe('re-reads after a write to the signed-in user\'s own row', () => {
     const fetchMock = () => globalThis.fetch as never as ReturnType<typeof vi.fn>;
 

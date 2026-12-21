@@ -237,6 +237,10 @@ export function ZoneLabel() {
   reads back the zone those faces use (`undefined` for a name the runtime does
   not know). Without one, instants render in the viewer's zone. There is one
   display zone per page, and unmounting the provider clears it.
+- `organizationTimezone` (IANA) is the organization's zone as the server resolves
+  it, for a value that must match what the server stores or computes. It reads
+  back `timezone` unless the provider states it, which a host does when it shows
+  each viewer their own zone.
 
 #### The first day of the week
 

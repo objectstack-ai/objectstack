@@ -308,7 +308,7 @@ const GRID_QUERY_INPUTS: ComponentInput[] = [
   { name: 'filter', type: 'array', description: 'Base query filter — the `ViewFilterRule` array `[{ field, operator, value }, ...]`, lowered to `$filter`. The canonical spelling — the retired `defaultFilters` is not read (`@objectstack/spec` 18 refuses it by name).' },
   // ── identity ──────────────────────────────────────────────────────────────
   // `label` is an `I18nLabel` in the spec row (`ComponentPropsMap['object-grid']`),
-  // and every read of it in `ObjectGrid` (the table caption, the export title,
+  // and every read of it in `ObjectGrid` (the grid's title, the export title,
   // the record-detail overlay heading) resolves a map with the spec's
   // `resolveI18nLabel` against `useDisplayLocale()`. So both arms are declared,
   // as `ComponentInput.type` prescribes for a key whose render site resolves the
@@ -320,7 +320,7 @@ const GRID_QUERY_INPUTS: ComponentInput[] = [
     name: 'label',
     type: ['string', 'object'],
     description:
-      'Grid label, used as the table caption, as the export file title and in the record-detail overlay heading. The canonical spelling — the deprecated `title` is only read when this is absent. Accepts either a plain string or an inline per-locale map (`{ en: "Accounts", "zh-CN": "客户" }`) — the `I18nLabel` union the contract admits on this key — and the grid resolves the map against the display locale (the workspace\'s regional default when one is configured, otherwise the active UI language), falling back through base language, a region-qualified sibling, `default`, then `en`, and finally to any remaining entry.',
+      'Grid label, drawn as the grid\'s title above its rows, and used as the export file title and in the record-detail overlay heading. Leave it out and the grid draws no title. The canonical spelling — the deprecated `title` is only read when this is absent. Accepts either a plain string or an inline per-locale map (`{ en: "Accounts", "zh-CN": "客户" }`) — the `I18nLabel` union the contract admits on this key — and the grid resolves the map against the display locale (the workspace\'s regional default when one is configured, otherwise the active UI language), falling back through base language, a region-qualified sibling, `default`, then `en`, and finally to any remaining entry.',
   },
   // `description` (objectui#11068 honoured it; objectui#11227 publishes it now
   // that the spec row declares it, at 17.6.0) is an `I18nLabel` in the row too,

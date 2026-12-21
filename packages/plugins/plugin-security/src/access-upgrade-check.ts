@@ -49,7 +49,7 @@
  * the plan reads them), each cell judged against its base's INCOMING body, with
  * that base's previous body as the installed version — the classification the
  * upgrade plan reads
- * (`classifyAccessAdjustments`, `@objectstack/core`), so the door lists what
+ * (`classifyAccessUpgradeAdjustments`, `@objectstack/core`), so the door lists what
  * the plan lists, `vendor_added_set` included. It answers every standing
  * adjustment, not only those this upgrade moved, the fail-open classes
  * (`orphan_tightening_lost`, `in_force_wider_than_app`) first, each with the
@@ -61,7 +61,8 @@
  *
  * [ruling 7882563871, option A 「全部列出,只确认有变化的」] Of those, the
  * upgrade asks an acknowledgement only for the fail-open findings it CHANGES
- * against the installed version ({@link accessAdjustmentsToAcknowledge}):
+ * against the installed version (the comparison lives in `@objectstack/core`,
+ * where the upgrade plan reads it too: `accessAdjustmentsToAcknowledge`):
  *
  * - the same rows are classified a second time against the installed version
  *   alone — what the boot report found while that version was installed;
@@ -81,7 +82,11 @@
  * That subset joins the delta as its `adjustments`, so it makes the answer
  * `findings` and is in `findingSet` — the one token the door's confirmation
  * reads. A token issued for another subset no longer matches. Each listed
- * fail-open finding says which it is (`acknowledgement`).
+ * fail-open finding says which it is (`acknowledgement`). Every unchanged
+ * finding, of any class, carries `unchanged`, its row's `basedOn` and the
+ * `installedVersion` it was compared with: the door records from them which
+ * cells Setup's upgrade notices need not list
+ * (`marketplace-install-local-adjustment-record.ts`).
  *
  * ## Never: a set above the AI ceiling
  *
@@ -99,7 +104,7 @@
 
 import {
   appAccessSideOf,
-  classifyAccessAdjustments,
+  classifyAccessUpgradeAdjustments,
   createSecurityCatalogReader,
   readAccessAdjustmentRows,
   stackPackageBodies,
@@ -149,9 +154,16 @@ export interface AccessAdjustmentAcknowledgement {
 
 /**
  * One access adjustment as the door lists it: the finding, and the sentence
- * that says it; a fail-open one also says whether it needs acknowledging.
+ * that says it; a fail-open one also says whether it needs acknowledging. An
+ * `unchanged` one also carries the version its row was written or kept under
+ * (`basedOn`) and the installed version it was compared with, where known.
  */
-export type DoorAccessAdjustment = AccessAdjustmentFinding & { describe: string; acknowledgement?: AccessAdjustmentAcknowledgement };
+export type DoorAccessAdjustment = AccessAdjustmentFinding & {
+  describe: string;
+  acknowledgement?: AccessAdjustmentAcknowledgement;
+  basedOn?: string;
+  installedVersion?: string;
+};
 
 export type AccessUpgradeCheckResult =
   /** `adjustments`: every standing adjustment of the pairs of the packages the upgrade carries; `null` when they could not be read. */
@@ -332,37 +344,8 @@ function registeredManifest(engine: AccessUpgradeCheckEngine, packageId: string)
   return typeof registry?.getPackage === 'function' ? registry.getPackage(packageId)?.manifest : undefined;
 }
 
-/** What identifies a finding across the two classifications: the cell of the row. */
-const findingIdentity = (f: AccessAdjustmentFinding): string => key([f.package, f.type, f.name, f.cell ?? null, f.set ?? null]);
-/** What an acknowledgement covers of it: its class and the values it was judged on. */
-const findingJudgement = (f: AccessAdjustmentFinding): string =>
-  key([f.class, f.value ?? null, f.appValue ?? null, f.missing ?? null, f.renamedTo ?? null, f.reason ?? null]);
-
-/**
- * [ruling 7882563871] The fail-open findings of `incoming` (the rows judged
- * against the incoming version) this upgrade changes: those `installed` (the
- * same rows judged against the installed version) holds no identical finding
- * for — new at that cell, or with another class or value (module doc). Every
- * fail-open finding when there is no installed version (`undefined`). Pure;
- * in `incoming`'s order.
- */
-export function accessAdjustmentsToAcknowledge<T extends AccessAdjustmentFinding>(
-  incoming: readonly T[],
-  installed: readonly AccessAdjustmentFinding[] | undefined,
-): T[] {
-  const asked = incoming.filter((f) => f.requiresAcknowledgement);
-  if (installed === undefined) return asked;
-  const before = new Map<string, Set<string>>();
-  for (const f of installed) {
-    const id = findingIdentity(f);
-    if (!before.has(id)) before.set(id, new Set());
-    before.get(id)!.add(findingJudgement(f));
-  }
-  return asked.filter((f) => {
-    const held = before.get(findingIdentity(f));
-    return held === undefined || !held.has(findingJudgement(f));
-  });
-}
+/** The comparison, where the upgrade plan reads it too (module doc). */
+export { accessAdjustmentsToAcknowledge } from '@objectstack/core';
 
 /** The acknowledgement a listed fail-open finding carries (module doc). */
 export function accessAdjustmentAcknowledgement(required: boolean): AccessAdjustmentAcknowledgement {
@@ -430,21 +413,25 @@ function readDoorAdjustments(
   const currentOf = (base: string) => sideOf(`after\u0000${base}`, () => after.get(base));
   const previousOf = (base: string) => sideOf(`before\u0000${base}`, () => before.get(base) ?? registeredManifest(engine, base));
   const rows = readAccessAdjustmentRows(registry as AccessAdjustmentRegistry, bases);
-  const findings = classifyAccessAdjustments(rows, { current: currentOf, previous: previousOf });
-  // [ruling 7882563871] Per base: against what the installed version of that
-  // base found, or, with no installed version of it, every fail-open finding.
-  const compared = rows.filter((row) => previousOf(row.base) !== undefined);
-  const installed = classifyAccessAdjustments(compared, { current: previousOf });
-  const unbaselined = new Set([...bases].filter((base) => previousOf(base) === undefined));
-  const asked = new Set([
-    ...accessAdjustmentsToAcknowledge(findings.filter((f) => !unbaselined.has(f.package)), installed),
-    ...accessAdjustmentsToAcknowledge(findings.filter((f) => unbaselined.has(f.package)), undefined),
-  ]);
-  const listed = findings.map((f): DoorAccessAdjustment => ({
-    ...f,
-    describe: accessAdjustmentSentence(f),
-    ...(f.requiresAcknowledgement ? { acknowledgement: accessAdjustmentAcknowledgement(asked.has(f)) } : {}),
-  }));
+  // [ruling 7882563871] Each finding the installed version of its base already
+  // gave is marked `unchanged`; with no installed version, none is.
+  const findings = classifyAccessUpgradeAdjustments(rows, { current: currentOf, previous: previousOf });
+  const versionOf = (base: string): string | undefined => {
+    const body = (before.get(base) ?? registeredManifest(engine, base)) as { version?: unknown } | undefined;
+    return typeof body?.version === 'string' && body.version !== '' ? body.version : undefined;
+  };
+  const basedOnOf = new Map(rows.map((row) => [key([row.base, row.type, row.name]), row.body?.basedOn]));
+  const listed = findings.map((f): DoorAccessAdjustment => {
+    const basedOn = f.unchanged ? basedOnOf.get(key([f.package, f.type, f.name])) : undefined;
+    const installedVersion = f.unchanged ? versionOf(f.package) : undefined;
+    return {
+      ...f,
+      describe: accessAdjustmentSentence(f),
+      ...(f.requiresAcknowledgement ? { acknowledgement: accessAdjustmentAcknowledgement(f.unchanged !== true) } : {}),
+      ...(typeof basedOn === 'string' && basedOn !== '' ? { basedOn } : {}),
+      ...(installedVersion !== undefined ? { installedVersion } : {}),
+    };
+  });
   return { listed, acknowledge: listed.filter((f) => f.acknowledgement?.required === true) };
 }
 

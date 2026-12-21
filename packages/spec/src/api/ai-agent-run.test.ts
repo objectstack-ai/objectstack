@@ -113,14 +113,34 @@ describe('AiAgentRunSchema.error.reason (objectstack#42135)', () => {
   const failed = { ...run, status: 'failed', writeBack: 'none', error: { code: 'PERMISSION_DENIED', message: 'm' } } as const;
 
   it('takes one closed word per failure sentence the hosted producer writes', () => {
-    expect(AiAgentRunFailureReasonSchema.options).toHaveLength(27);
+    expect(AiAgentRunFailureReasonSchema.options).toHaveLength(32);
     for (const reason of AiAgentRunFailureReasonSchema.options) {
       expect(AiAgentRunSchema.safeParse({ ...failed, error: { ...failed.error, reason } }).success, reason).toBe(true);
     }
   });
 
+  it('names how the model provider answered, and keeps model_failed as the fallback (objectstack#42608)', () => {
+    const modelWords = AiAgentRunFailureReasonSchema.options.filter((reason) => reason.startsWith('model_'));
+    expect(modelWords).toEqual([
+      'model_key_invalid',
+      'model_rate_limited',
+      'model_payment_required',
+      'model_unavailable',
+      'model_failed',
+    ]);
+    for (const reason of modelWords) {
+      expect(AiAgentRunSchema.parse({ ...failed, error: { code: 'SERVICE_UNAVAILABLE', message: 'm', reason } }).error?.reason).toBe(reason);
+    }
+  });
+
   it('is optional: a run with no word still parses, message is its fallback', () => {
     expect(AiAgentRunSchema.parse(failed).error).toEqual({ code: 'PERMISSION_DENIED', message: 'm' });
+  });
+
+  it('names a final answer that does not fit the write-back target (objectstack#42636), with nothing written', () => {
+    const invalid = { ...failed, error: { code: 'WRITE_BACK_ANSWER_INVALID', message: '"score" is outside its range', reason: 'write_back_answer_invalid' } };
+    expect(AiAgentRunSchema.parse(invalid).error?.reason).toBe('write_back_answer_invalid');
+    expect(AiAgentRunsResponseSchema.parse({ runs: [invalid] }).runs[0].error?.reason).toBe('write_back_answer_invalid');
   });
 
   it('refuses a word outside the closed set, and a word that is not a string', () => {

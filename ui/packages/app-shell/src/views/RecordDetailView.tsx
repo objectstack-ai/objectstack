@@ -67,11 +67,14 @@ import {
   recordPageRelatedLists,
   recordPageRelatedWithOpenTab,
   rememberRecordPageShownTab,
+  askRecordPageFollowUp,
+  openRecordPageTab,
   recordPageStreamsRequestOf,
   recordPageTimeline,
   seedRecordPageReaders,
   type RecordPageStreamsAsk,
 } from './recordPagePayload.js';
+import { recordListRowOf } from './recordListRowState.js';
 import { applySavedRecordEcho } from './recordSaveEcho.js';
 import { authoredRecordPageApplies } from './recordPageSurface.js';
 import { withPageTabsUrlSync } from '../utils/pageTabsUrlSync.js';
@@ -1124,10 +1127,15 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const [shownRecordTab, setShownRecordTab] = useState<string | null>(null);
   // objectstack#42435 — and the next open of this object asks the list it
   // showed at the tab's window (`recordPageOpenTabOf`).
+  // objectstack#42591 — and this open's follow-up, when it has not gone out
+  // yet, asks the list it shows at the tab's window too (`openRecordPageTab`):
+  // the first open of the object has nothing remembered.
   const reportShownRecordTab = useCallback((id: string) => {
     setShownRecordTab(id);
-    if (objectName) rememberRecordPageShownTab(objectName, !!embedded, id);
-  }, [objectName, embedded]);
+    if (!objectName) return;
+    rememberRecordPageShownTab(objectName, !!embedded, id);
+    if (recordId) openRecordPageTab(objectName, recordId, id);
+  }, [objectName, embedded, recordId]);
   const [pageRecord, setPageRecord] = useState<any>(null);
   // objectstack#34586 — a request opened from the approvals queue: the top
   // bar's 「处理后打开下一条」, and the next request once a decision takes this
@@ -1439,6 +1447,31 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     && typeof pageRecord === 'object'
     && !perms.check(objectName, 'read').allowed;
   const readablePageRecord = serverReadsRecord ? pageRecord : readableRow(pageRecord, perms, objectName);
+
+  // objectstack#42428 — the row the list showed for this record, when the page
+  // was opened from one (`recordListRowState.ts`): handed to the page's blocks
+  // as `RecordContext.provisionalData` while the record's own read is out, so
+  // the title and the fields the row carries draw at once, marked provisional,
+  // and the read's answer replaces them. Only before this record's row is
+  // held, and only while its read has not ended another way (not found,
+  // refused, failed), so a provisional row never outlives the read. Read
+  // through the same mirror as the loaded row, so a field the viewer may not
+  // read is not drawn from it either. Keyed on the row's content, so a
+  // history-state copy (a tab switch replaces the entry) is the same row.
+  const listRowJson = (() => {
+    const row = recordListRowOf(location.state, objectName, pureRecordId);
+    return row ? JSON.stringify(row) : '';
+  })();
+  const listRow = useMemo<Record<string, unknown> | null>(
+    () => (listRowJson ? JSON.parse(listRowJson) : null),
+    [listRowJson],
+  );
+  const provisionalRecord =
+    listRow
+    && pageRecordFor !== routeRecordKey
+    && (pageRecordStatus === 'idle' || pageRecordStatus === 'loading')
+      ? readableRow(listRow, perms, objectName)
+      : null;
 
   // objectstack#35415 — on an approval request's page, what the page's own
   // reads of a record learned (`recordReadReport.ts`): the title links to the
@@ -2749,10 +2782,15 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     // as long). A record the first answers no row for (`null`, the record
     // read's 404) is asked nothing more; a refused first refuses the parts too.
     const payload: Promise<RecordPagePayload | null> = dataSource.getRecordPage(objectName, pureRecordId, recordPageFirstPaintRequestOf(plan));
-    const followUpRequest = recordPageFollowUpRequestOf(plan);
-    const parts: Promise<RecordPagePayload | null> = followUpRequest
-      ? payload.then((page) => (page ? dataSource.getRecordPage!(objectName, pureRecordId, followUpRequest) : null))
-      : payload;
+    // objectstack#42591 — the follow-up is built when it goes out, so the tab
+    // the page lays out on before then joins it (`openRecordPageTab`).
+    const parts = askRecordPageFollowUp({
+      objectName,
+      recordId: pureRecordId,
+      plan,
+      first: payload,
+      ask: (request) => dataSource.getRecordPage!(objectName, pureRecordId, request),
+    });
     recordPageRead.current = {
       recordKey: JSON.stringify([objectName, pureRecordId, JSON.stringify(plan.expand)]),
       generation: recordPageGenerationRef.current,
@@ -4962,12 +5000,16 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // While a step reads the next record the header still holds the record
   // left, so the bar names the route's record by its object until the page
   // holds it (objectstack#35412), and the header's name waits hidden.
-  const barNamesRecord = barClaimed && holdsRouteRecord;
+  // objectstack#42428 — or until the header names it from the list's row:
+  // the header reads that row only while it holds no record at all, so what
+  // it names then is the route's record.
+  const barRecordIsRoutes = holdsRouteRecord || (!!provisionalRecord && !readablePageRecord);
+  const barNamesRecord = barClaimed && barRecordIsRoutes;
   const barTitleSlotEl = (
     <span
       ref={setBarTitleSlot}
       className="flex min-w-0 items-center empty:hidden"
-      hidden={barClaimed && !holdsRouteRecord}
+      hidden={barClaimed && !barRecordIsRoutes}
       data-record-bar-title=""
     />
   );
@@ -5391,6 +5433,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         objectName={objectName!}
         recordId={pureRecordId}
         data={readablePageRecord}
+        provisionalData={provisionalRecord}
         // objectstack#39376 — the page's blocks read the object here (a
         // `{ group }` section takes its label and members from it), so under
         // the design mode they draw the staged field layout; elsewhere this
