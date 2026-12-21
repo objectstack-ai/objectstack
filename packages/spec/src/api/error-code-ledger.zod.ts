@@ -656,7 +656,7 @@ export const ERROR_CODE_LEDGER = {
     'PREVIEW_CONVERTER_BUSY',        // 503: the converter answered 503 (its queue is full); not recorded
     'PREVIEW_CONVERTER_TIMEOUT',     // 504: the conversion ran past OS_STORAGE_PREVIEW_TIMEOUT_SECONDS; recorded
     'PREVIEW_CONVERTER_UNREACHABLE', // 502: the request never reached the converter; not recorded
-    'PREVIEW_NOT_CONFIGURED',        // 501: no converter configured (or one that cannot be read) — Office files are download-only; no byte is read
+    'PREVIEW_NOT_CONFIGURED',        // 404: no converter configured (or one that cannot be read) — Office files are download-only; no byte is read
     'PREVIEW_PASSWORD_PROTECTED',    // 422: the converter needs a password to open the document; recorded
     'PREVIEW_SOURCE_TOO_LARGE',      // 413: sys_file.size over OS_STORAGE_PREVIEW_MAX_SOURCE_MB, judged before a byte is read
     'PREVIEW_TYPE_UNSUPPORTED',      // 415: not docx, xlsx, pptx, doc, xls or ppt; nothing is sent to the converter

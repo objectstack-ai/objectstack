@@ -225,12 +225,13 @@ describe('sys_file storage-owned columns are not writable outside the storage se
     size: 999,
     status: 'committed',
     etag: 'forged-etag',
+    preview_state: '{"status":"failed","reason":"PREVIEW_CONVERSION_FAILED","converterVersion":"forged","at":""}',
   } as const;
   /** What a caller would write over a COMMITTED file: every value differs from the one the service wrote. */
   const FORGED_OVER_COMMITTED = { ...FORGED, status: 'pending' } as const;
 
-  it('declares exactly the five storage-owned columns, each readonly on sys_file', () => {
-    expect([...SYS_FILE_STORAGE_OWNED_COLUMNS].sort()).toEqual(['etag', 'key', 'mime_type', 'size', 'status']);
+  it('declares exactly the six storage-owned columns, each readonly on sys_file', () => {
+    expect([...SYS_FILE_STORAGE_OWNED_COLUMNS].sort()).toEqual(['etag', 'key', 'mime_type', 'preview_state', 'size', 'status']);
     for (const column of SYS_FILE_STORAGE_OWNED_COLUMNS) {
       expect((SystemFile.fields as Record<string, { readonly?: boolean }>)[column]?.readonly, column).toBe(true);
     }
@@ -276,7 +277,7 @@ describe('sys_file storage-owned columns are not writable outside the storage se
 
     await engine.insert('sys_file', { id: fileId, name: 'forged.png', owner_id: WRITER, ...FORGED } as any, { context: WRITER_CTX });
 
-    expect(await owned(fileId)).toEqual({ key: null, mime_type: null, size: null, status: 'pending', etag: null });
+    expect(await owned(fileId)).toEqual({ key: null, mime_type: null, size: null, status: 'pending', etag: null, preview_state: null });
     expect((await fileRow(fileId))?.name).toBe('forged.png');
     const id = `m_${++seq}`;
     expect(await failureOf(
@@ -293,7 +294,7 @@ describe('sys_file storage-owned columns are not writable outside the storage se
       { id: b, name: 'b.png', status: 'committed' },
     ] as any, { context: WRITER_CTX });
 
-    const startsPending = { key: null, mime_type: null, size: null, status: 'pending', etag: null };
+    const startsPending = { key: null, mime_type: null, size: null, status: 'pending', etag: null, preview_state: null };
     expect(await owned(a)).toEqual(startsPending);
     expect(await owned(b)).toEqual(startsPending);
   });

@@ -539,7 +539,7 @@ export interface StorageRoutesOptions {
    * The Office preview converter (`GET /files/:fileId/preview` and
    * `…/preview/url`), host configuration only: each key wins over its
    * `OS_STORAGE_PREVIEW_*` environment variable (`preview-converter.ts`).
-   * Neither set: the preview doors answer `501 PREVIEW_NOT_CONFIGURED` and read
+   * Neither set: the preview doors answer `404 PREVIEW_NOT_CONFIGURED` and read
    * no byte; nothing else about storage changes. ⛔ Never bound to the
    * `storage` settings namespace — an administrator who could set the address
    * could send every file to a host of their choosing.
@@ -1938,7 +1938,7 @@ export function registerStorageFamily(
   // and `authorizeDownload` first, unchanged, so a caller is refused here with
   // exactly the status, code and message the download gives for the same file.
   // Only an admitted caller reaches the preview door (`preview-door.ts`). No
-  // converter configured: `501 PREVIEW_NOT_CONFIGURED`, and no byte is read.
+  // converter configured: `404 PREVIEW_NOT_CONFIGURED`, and no byte is read.
   //
   // The link is minted for the derived PDF with the source's TTL,
   // `application/pdf`, inline, named after the source plus `.pdf`. The doors

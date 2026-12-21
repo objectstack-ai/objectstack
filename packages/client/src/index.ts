@@ -6255,7 +6255,7 @@ export class ObjectStackClient {
      * Get a short-lived URL of the PDF preview of an Office file (docx, xlsx,
      * pptx, doc, xls, ppt). Gated exactly as {@link getDownloadUrl}; the server
      * converts the file on the first request. A deployment with no preview
-     * converter answers `PREVIEW_NOT_CONFIGURED` (501) — the file is then
+     * converter answers `PREVIEW_NOT_CONFIGURED` (404) — the file is then
      * download-only — and other `PREVIEW_*` codes say why a file has no preview.
      */
     getPreviewUrl: async (fileId: string): Promise<string> => {

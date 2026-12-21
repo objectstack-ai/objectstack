@@ -94,8 +94,13 @@ export interface PreviewRefusal {
 export type PreviewAnswer = { ok: true; key: string } | PreviewRefusal;
 
 const REFUSALS: Record<PreviewRefusalCode, { status: number; message: string }> = {
+  // 404, not 501: a deployment with no converter is working as configured,
+  // and a 5xx would put an `error` line in the server-fault log on every
+  // preview a person opens (the declared-capability-absence exemption covers
+  // the standard `NOT_IMPLEMENTED` code only). The code tells it apart from a
+  // missing file.
   PREVIEW_NOT_CONFIGURED: {
-    status: 501,
+    status: 404,
     message:
       'No preview converter is configured on this deployment, so Office files can only be downloaded. ' +
       'The host sets OS_STORAGE_PREVIEW_CONVERTER_URL (or the storage plugin\'s preview.converterUrl).',

@@ -1,0 +1,476 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * The Office preview doors (`GET /files/:fileId/preview/url` and
+ * `GET /files/:fileId/preview`) against a real fake converter on a loopback
+ * port: the download gate answers first and unchanged, no converter means no
+ * byte read, a conversion is stored once and shared, and each failure answers
+ * its own code — the permanent ones from the record on the next request.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { promises as fs } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { envelopeViolations } from '@objectstack/spec/api';
+import type { IHttpRequest, IHttpResponse, RouteHandler } from '@objectstack/spec/contracts';
+import { LocalStorageAdapter } from './local-storage-adapter.js';
+import { StorageMetadataStore, type FileRecord } from './metadata-store.js';
+import { registerStorageRoutes, type StorageRoutesOptions } from './storage-routes.js';
+import { previewDerivedKey, readPreviewState } from './preview-door.js';
+import {
+  PREVIEW_CONVERTER_URL_ENV,
+  previewableTypeOf,
+  resolvePreviewConverter,
+} from './preview-converter.js';
+import { FAKE_PDF, startFakeConverter, type FakeConverter } from './preview-converter.testkit.js';
+
+const BASE = '/api/v1/storage';
+const URL_ROUTE = `${BASE}/files/:fileId/preview/url`;
+const REDIRECT_ROUTE = `${BASE}/files/:fileId/preview`;
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+interface Captured {
+  status: number;
+  body: any;
+  headers: Record<string, string>;
+}
+
+function mount(storage: any, store: StorageMetadataStore, routeOpts: Partial<StorageRoutesOptions> = {}) {
+  const routes = new Map<string, RouteHandler>();
+  const http = {
+    get: (p: string, h: RouteHandler) => { routes.set(`GET:${p}`, h); },
+    post: (p: string, h: RouteHandler) => { routes.set(`POST:${p}`, h); },
+    put: (p: string, h: RouteHandler) => { routes.set(`PUT:${p}`, h); },
+    delete: () => {},
+    patch: () => {},
+    use: () => {},
+    listen: async () => {},
+    close: async () => {},
+  };
+  registerStorageRoutes(http as any, storage, store, {
+    basePath: BASE,
+    logger: { info: () => {}, warn: () => {} },
+    ...routeOpts,
+  });
+  return routes;
+}
+
+async function drive(
+  routes: Map<string, RouteHandler>,
+  path: string,
+  req: Partial<IHttpRequest> = {},
+): Promise<Captured> {
+  const handler = routes.get(`GET:${path}`);
+  if (!handler) throw new Error(`no handler for GET ${path}`);
+  const captured: Captured = { status: 200, body: undefined, headers: {} };
+  const res: any = {
+    json(data: any) { captured.body = data; },
+    send() {},
+    status(code: number) { captured.status = code; return res; },
+    header(name: string, value: string) { captured.headers[name.toLowerCase()] = value; return res; },
+  };
+  await handler(
+    { params: {}, query: {}, body: undefined, headers: {}, method: 'GET', path, ...req } as IHttpRequest,
+    res as IHttpResponse,
+  );
+  return captured;
+}
+
+async function tmpAdapter(): Promise<LocalStorageAdapter> {
+  const rootDir = join(tmpdir(), `os-preview-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  await fs.mkdir(rootDir, { recursive: true });
+  return new LocalStorageAdapter({ rootDir, signingSecret: 'test-secret' });
+}
+
+let seq = 0;
+/** A committed file with bytes in the adapter. */
+async function seedFile(
+  adapter: LocalStorageAdapter,
+  store: StorageMetadataStore,
+  over: Partial<FileRecord> = {},
+): Promise<FileRecord> {
+  seq += 1;
+  const id = over.id ?? `f-preview-${seq}`;
+  const bytes = Buffer.from('PK\u0003\u0004 a pretend office document');
+  const rec: FileRecord = {
+    id,
+    key: `user/${id}.docx`,
+    name: 'Quarterly Report (confidential).docx',
+    mime_type: DOCX,
+    size: bytes.length,
+    status: 'committed',
+    ...over,
+  };
+  await adapter.upload(rec.key, bytes);
+  return store.createFile(rec);
+}
+
+const RECORDED_FAILURES: Array<{ name: string; answer: FakeConverter['answer']; status: number; code: string }> = [
+  {
+    name: 'a password-protected document (the converter\'s 400)',
+    answer: { kind: 'status', status: 400, body: 'LibreOffice failed to process a document: a password may be required, or, if one has been given, it is invalid.' },
+    status: 422,
+    code: 'PREVIEW_PASSWORD_PROTECTED',
+  },
+  { name: 'a converter that answers non-PDF bytes', answer: { kind: 'pdf', body: '<html>not a pdf</html>' }, status: 422, code: 'PREVIEW_CONVERSION_FAILED' },
+  { name: 'any other converter refusal', answer: { kind: 'status', status: 500 }, status: 422, code: 'PREVIEW_CONVERSION_FAILED' },
+];
+
+describe('the preview doors with no converter configured', () => {
+  const saved = process.env[PREVIEW_CONVERTER_URL_ENV];
+  beforeEach(() => { delete process.env[PREVIEW_CONVERTER_URL_ENV]; });
+  afterEach(() => { if (saved !== undefined) process.env[PREVIEW_CONVERTER_URL_ENV] = saved; });
+
+  for (const route of [URL_ROUTE, REDIRECT_ROUTE]) {
+    it(`${route} answers 404 PREVIEW_NOT_CONFIGURED and reads no byte`, async () => {
+      const adapter = await tmpAdapter();
+      const store = new StorageMetadataStore(null);
+      const file = await seedFile(adapter, store);
+      const download = vi.spyOn(adapter, 'download');
+      const upload = vi.spyOn(adapter, 'upload');
+      const routes = mount(adapter, store);
+
+      const answer = await drive(routes, route, { params: { fileId: file.id }, headers: { 'accept-language': 'zh-CN' } });
+      expect(answer.status).toBe(404);
+      expect(answer.body.error.code).toBe('PREVIEW_NOT_CONFIGURED');
+      expect(answer.body.error.userMessage).toBe('此文件暂不支持在线预览，请下载后查看。');
+      expect(envelopeViolations(answer.body)).toEqual([]);
+      expect(download).not.toHaveBeenCalled();
+      expect(upload).not.toHaveBeenCalled();
+      expect((await store.getFile(file.id))?.preview_state ?? null).toBeNull();
+    });
+  }
+
+  it('a misconfigured converter is said once at registration and answered as not configured', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store);
+    const warn = vi.fn();
+    const routes = mount(adapter, store, {
+      preview: { converterUrl: 'http://admin:hunter2@gotenberg.internal:3000' },
+      logger: { info: () => {}, warn },
+    });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).not.toContain('hunter2');
+    const answer = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+    expect(answer.body.error.code).toBe('PREVIEW_NOT_CONFIGURED');
+    expect(answer.body.error.userMessage).toBe('Online preview is not available for this file. Download it to open it.');
+  });
+});
+
+describe('the preview doors answer the download gate first, unchanged', () => {
+  let fake: FakeConverter;
+  beforeEach(async () => { fake = await startFakeConverter(); });
+  afterEach(async () => { await fake.close(); });
+
+  it('a caller the download refuses gets the download\'s status, code and message from both preview doors', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const attached = await seedFile(adapter, store, { scope: 'attachments' });
+    const fieldOwned = await seedFile(adapter, store, { ref_object: 'account', ref_id: 'a1', ref_field: 'contract' });
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url }, authorizeFileRead: async () => 'deny' });
+
+    for (const file of [attached, fieldOwned]) {
+      const download = await drive(routes, `${BASE}/files/:fileId/url`, { params: { fileId: file.id } });
+      expect(download.status).toBe(403);
+      for (const route of [URL_ROUTE, REDIRECT_ROUTE]) {
+        const preview = await drive(routes, route, { params: { fileId: file.id } });
+        expect(preview.status).toBe(download.status);
+        expect(preview.body).toEqual(download.body);
+      }
+    }
+    expect(fake.requests).toEqual([]);
+  });
+
+  it('an anonymous caller and an unknown file get the download\'s answers too', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const unclaimed = await seedFile(adapter, store);
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url }, resolveSession: async () => null });
+
+    for (const fileId of [unclaimed.id, 'no-such-file']) {
+      const download = await drive(routes, `${BASE}/files/:fileId`, { params: { fileId } });
+      const preview = await drive(routes, REDIRECT_ROUTE, { params: { fileId } });
+      expect(preview.status).toBe(download.status);
+      expect(preview.body).toEqual(download.body);
+    }
+    expect(fake.requests).toEqual([]);
+  });
+
+  it('a query parameter is refused 400 before anything is read', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store);
+    const getFile = vi.spyOn(store, 'getFile');
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    const answer = await drive(routes, URL_ROUTE, { params: { fileId: file.id }, query: { format: 'pdf' } as any });
+    expect(answer.status).toBe(400);
+    expect(answer.body.error.code).toBe('VALIDATION_ERROR');
+    expect(getFile).not.toHaveBeenCalled();
+  });
+});
+
+describe('the preview doors with a converter', () => {
+  let fake: FakeConverter;
+  beforeEach(async () => { fake = await startFakeConverter(); });
+  afterEach(async () => { await fake.close(); });
+
+  it('the first request converts and stores; the second reads the stored PDF and sends nothing', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store);
+    const routes = mount(adapter, store, {
+      preview: { converterUrl: fake.url, converterUsername: 'os', converterPassword: 's3cret' },
+    });
+
+    const first = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+    expect(first.status).toBe(200);
+    expect(envelopeViolations(first.body)).toEqual([]);
+    expect(typeof first.body.data.url).toBe('string');
+    expect(fake.conversions()).toHaveLength(1);
+
+    const sent = fake.conversions()[0];
+    expect(sent.authorization).toBe(`Basic ${Buffer.from('os:s3cret').toString('base64')}`);
+    expect(sent.body).toContain('filename="source.docx"');
+    expect(sent.body).not.toContain('Quarterly Report');
+    expect(sent.body).not.toContain('singlePage');
+
+    expect((await adapter.download(previewDerivedKey(file.id))).toString('latin1')).toBe(FAKE_PDF);
+    const state = readPreviewState((await store.getFile(file.id))?.preview_state);
+    expect(state).toMatchObject({ status: 'ready', converterVersion: '8.0.0' });
+
+    const second = await drive(routes, REDIRECT_ROUTE, { params: { fileId: file.id } });
+    expect(second.status).toBe(302);
+    expect(second.headers.location).toBeTruthy();
+    expect(fake.conversions()).toHaveLength(1);
+  });
+
+  it('the link is the derived PDF, named after the source plus .pdf, served inline as application/pdf', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store);
+    const signed = vi.spyOn(adapter, 'getPresignedDownload');
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+    expect(signed).toHaveBeenCalledWith(previewDerivedKey(file.id), expect.any(Number), {
+      filename: 'Quarterly Report (confidential).docx.pdf',
+      contentType: 'application/pdf',
+    });
+  });
+
+  it('a spreadsheet is sent with singlePage=true', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store, { mime_type: XLSX, name: 'wide.xlsx' });
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    expect((await drive(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
+    expect(fake.conversions()[0].body).toContain('filename="source.xlsx"');
+    expect(fake.conversions()[0].body).toMatch(/name="singlePage"\r\n\r\ntrue/);
+  });
+
+  it('two simultaneous requests for one file reach the converter once', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store);
+    fake.delayMs = 100;
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    const [a, b] = await Promise.all([
+      drive(routes, URL_ROUTE, { params: { fileId: file.id } }),
+      drive(routes, REDIRECT_ROUTE, { params: { fileId: file.id } }),
+    ]);
+    expect(a.status).toBe(200);
+    expect(b.status).toBe(302);
+    expect(fake.conversions()).toHaveLength(1);
+  });
+
+  it('at most two conversions are in flight at once in a process', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const files = await Promise.all([1, 2, 3, 4].map(() => seedFile(adapter, store)));
+    fake.delayMs = 80;
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    const answers = await Promise.all(files.map((f) => drive(routes, URL_ROUTE, { params: { fileId: f.id } })));
+    expect(answers.map((a) => a.status)).toEqual([200, 200, 200, 200]);
+    expect(fake.conversions()).toHaveLength(4);
+    expect(fake.peakInFlight).toBe(2);
+  });
+
+  it('a source over the cap is refused 413 from sys_file.size, before any byte is read', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store, { size: 2 * 1024 * 1024 });
+    const download = vi.spyOn(adapter, 'download');
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url, maxSourceMb: 1 } });
+    const answer = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+    expect(answer.status).toBe(413);
+    expect(answer.body.error.code).toBe('PREVIEW_SOURCE_TOO_LARGE');
+    expect(download).not.toHaveBeenCalled();
+    expect(fake.requests).toEqual([]);
+  });
+
+  it('a type off the list is refused 415 and nothing is sent — html included', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const html = await seedFile(adapter, store, { mime_type: 'text/html', name: 'page.docx' });
+    const pdf = await seedFile(adapter, store, { mime_type: 'application/pdf', name: 'x.pdf' });
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    for (const file of [html, pdf]) {
+      const answer = await drive(routes, URL_ROUTE, { params: { fileId: file.id }, headers: { 'accept-language': 'zh-CN,zh;q=0.9' } });
+      expect(answer.status).toBe(415);
+      expect(answer.body.error.code).toBe('PREVIEW_TYPE_UNSUPPORTED');
+      expect(answer.body.error.userMessage).toBe('此类型的文件无法预览，请下载后查看。');
+    }
+    expect(fake.requests).toEqual([]);
+  });
+
+  for (const c of RECORDED_FAILURES) {
+    it(`${c.name} answers ${c.status} ${c.code}, is recorded, and is not retried`, async () => {
+      const adapter = await tmpAdapter();
+      const store = new StorageMetadataStore(null);
+      const file = await seedFile(adapter, store);
+      fake.answer = c.answer;
+      const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+
+      const first = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+      expect(first.status).toBe(c.status);
+      expect(first.body.error.code).toBe(c.code);
+      expect(envelopeViolations(first.body)).toEqual([]);
+      expect(readPreviewState((await store.getFile(file.id))?.preview_state)).toMatchObject({ status: 'failed', reason: c.code });
+      expect(await adapter.exists(previewDerivedKey(file.id))).toBe(false);
+
+      fake.answer = { kind: 'pdf' };
+      const again = await drive(routes, REDIRECT_ROUTE, { params: { fileId: file.id } });
+      expect(again.status).toBe(c.status);
+      expect(again.body.error.code).toBe(c.code);
+      expect(fake.conversions()).toHaveLength(1);
+    });
+  }
+
+  it('a timeout answers 504 PREVIEW_CONVERTER_TIMEOUT and is recorded', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store);
+    fake.answer = { kind: 'hang' };
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url, timeoutSeconds: 0.2 } });
+    const first = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+    expect(first.status).toBe(504);
+    expect(first.body.error.code).toBe('PREVIEW_CONVERTER_TIMEOUT');
+    fake.answer = { kind: 'pdf' };
+    const again = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+    expect(again.body.error.code).toBe('PREVIEW_CONVERTER_TIMEOUT');
+    expect(fake.conversions()).toHaveLength(1);
+  });
+
+  it('a busy converter (503) answers PREVIEW_CONVERTER_BUSY and is NOT recorded: the next request tries again', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store);
+    fake.answer = { kind: 'status', status: 503 };
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    const first = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+    expect(first.status).toBe(503);
+    expect(first.body.error.code).toBe('PREVIEW_CONVERTER_BUSY');
+    expect((await store.getFile(file.id))?.preview_state ?? null).toBeNull();
+    fake.answer = { kind: 'pdf' };
+    expect((await drive(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
+    expect(fake.conversions()).toHaveLength(2);
+  });
+
+  it('an unreachable converter answers 502 PREVIEW_CONVERTER_UNREACHABLE, not recorded', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store);
+    const deadUrl = fake.url;
+    await fake.close();
+    const routes = mount(adapter, store, { preview: { converterUrl: deadUrl } });
+    const answer = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+    expect(answer.status).toBe(502);
+    expect(answer.body.error.code).toBe('PREVIEW_CONVERTER_UNREACHABLE');
+    expect((await store.getFile(file.id))?.preview_state ?? null).toBeNull();
+    fake = await startFakeConverter(); // for afterEach
+  });
+
+  it('a changed converter version allows one new attempt after a recorded failure', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store);
+    fake.answer = { kind: 'status', status: 500 };
+    expect((await drive(mount(adapter, store, { preview: { converterUrl: fake.url } }), URL_ROUTE, { params: { fileId: file.id } })).status).toBe(422);
+
+    // A new mount reads the version afresh (the read is reused for minutes within one door).
+    fake.version = '8.1.0';
+    fake.answer = { kind: 'pdf' };
+    const answer = await drive(mount(adapter, store, { preview: { converterUrl: fake.url } }), URL_ROUTE, { params: { fileId: file.id } });
+    expect(answer.status).toBe(200);
+    expect(fake.conversions()).toHaveLength(2);
+    expect(readPreviewState((await store.getFile(file.id))?.preview_state)).toMatchObject({ status: 'ready', converterVersion: '8.1.0' });
+  });
+
+  it('a ready record whose PDF is gone is converted again', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store);
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    expect((await drive(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
+    await adapter.delete(previewDerivedKey(file.id));
+    expect((await drive(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
+    expect(fake.conversions()).toHaveLength(2);
+  });
+});
+
+describe('the preview converter configuration', () => {
+  it('nothing set is unconfigured', () => {
+    expect(resolvePreviewConverter(undefined, {})).toEqual({ state: 'unconfigured' });
+  });
+
+  it('options win over the environment, with the defaults for cap and timeout', () => {
+    const r = resolvePreviewConverter(
+      { converterUrl: 'http://gotenberg:3000/' },
+      { OS_STORAGE_PREVIEW_CONVERTER_URL: 'http://other:3000' },
+    );
+    expect(r).toEqual({
+      state: 'configured',
+      resolved: { url: 'http://gotenberg:3000', credentials: null, maxSourceBytes: 30 * 1024 * 1024, timeoutMs: 35_000 },
+    });
+  });
+
+  it('the environment configures everything', () => {
+    const r = resolvePreviewConverter(undefined, {
+      OS_STORAGE_PREVIEW_CONVERTER_URL: 'https://convert.example.com',
+      OS_STORAGE_PREVIEW_CONVERTER_USERNAME: 'u',
+      OS_STORAGE_PREVIEW_CONVERTER_PASSWORD: 'p',
+      OS_STORAGE_PREVIEW_MAX_SOURCE_MB: '10',
+      OS_STORAGE_PREVIEW_TIMEOUT_SECONDS: '60',
+    });
+    expect(r).toEqual({
+      state: 'configured',
+      resolved: { url: 'https://convert.example.com', credentials: { username: 'u', password: 'p' }, maxSourceBytes: 10 * 1024 * 1024, timeoutMs: 60_000 },
+    });
+  });
+
+  const MISCONFIGURED: Array<[string, Record<string, string>]> = [
+    ['credentials inside the URL', { OS_STORAGE_PREVIEW_CONVERTER_URL: 'http://u:topsecret@gotenberg:3000' }],
+    ['a username without a password', { OS_STORAGE_PREVIEW_CONVERTER_URL: 'http://gotenberg:3000', OS_STORAGE_PREVIEW_CONVERTER_USERNAME: 'u' }],
+    ['a password without an address', { OS_STORAGE_PREVIEW_CONVERTER_PASSWORD: 'topsecret' }],
+    ['an address that is not http(s)', { OS_STORAGE_PREVIEW_CONVERTER_URL: 'ftp://gotenberg/topsecret' }],
+    ['an address with a query', { OS_STORAGE_PREVIEW_CONVERTER_URL: 'http://gotenberg:3000/?token=topsecret' }],
+    ['a cap that is not a positive number', { OS_STORAGE_PREVIEW_CONVERTER_URL: 'http://gotenberg:3000', OS_STORAGE_PREVIEW_MAX_SOURCE_MB: '-1' }],
+  ];
+  for (const [name, env] of MISCONFIGURED) {
+    it(`${name} is misconfigured, and the reason carries no secret`, () => {
+      const r = resolvePreviewConverter(undefined, env);
+      expect(r.state).toBe('misconfigured');
+      expect(r.state === 'misconfigured' && r.reason).not.toContain('topsecret');
+    });
+  }
+
+  it('the type is decided by the recorded MIME type, the extension only for an unspecific one', () => {
+    expect(previewableTypeOf({ mime_type: DOCX, name: 'a.bin' })?.ext).toBe('docx');
+    expect(previewableTypeOf({ mime_type: 'application/octet-stream', name: 'A.PPTX' })?.ext).toBe('pptx');
+    expect(previewableTypeOf({ mime_type: 'application/vnd.ms-excel', name: 'x' })).toEqual({ ext: 'xls', spreadsheet: true });
+    expect(previewableTypeOf({ mime_type: 'text/html', name: 'evil.docx' })).toBeNull();
+    expect(previewableTypeOf({ mime_type: 'application/octet-stream', name: 'page.html' })).toBeNull();
+  });
+});
