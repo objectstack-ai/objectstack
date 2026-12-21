@@ -20,6 +20,12 @@
  * child's values. Nothing here writes; the stored pass's `--apply` re-saves
  * both rows through the save door.
  *
+ * Two object rows of one name in a state (#42314 item 1): a batch entry reads
+ * a parent as the first object of its name, so such a batch is read row by
+ * row instead ({@link objectRowsByPackage}): a child's values land on the row
+ * of the parent's name in the child's own package, and on no row where not
+ * exactly one is, with a notice saying so.
+ *
  * Stored translation rows (#41414 PR 2b): the 19.1 entry
  * `field-title-keys-to-parent` moves a child FK's `relatedListTitle` /
  * `inlineTitle` onto the parent, and a bundle's

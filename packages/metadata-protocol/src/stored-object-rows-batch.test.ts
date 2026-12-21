@@ -331,3 +331,79 @@ describe('storedKeysAwaitingBatchPass — the keys only the stored pass can plac
     expect(err.message).toContain('"os migrate meta --stored --apply" over every type (no --type) first');
   });
 });
+
+describe('storedObjectRowsBatch — two stored object rows of the parent\'s name (#42314 item 1)', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const MOVED = { ...LINES, inlineEdit: 'form', formColumns: [{ name: 'qty' }], amountField: 'amount' };
+  const groupsOf = (item: unknown) => (item as { fieldGroups: unknown[] }).fieldGroups;
+
+  it('the child\'s values land on the row of the child\'s package, whichever row comes first', () => {
+    for (const order of ['core first', 'sales first'] as const) {
+      const core = row(parent([LINES]), { package_id: 'com.acme.core' });
+      const sales = row(parent([LINES]), { package_id: 'com.acme.sales' });
+      const c = row(CHILD, { package_id: 'com.acme.sales' });
+      const rows = order === 'core first' ? [core, sales, c] : [sales, core, c];
+      const batch = storedObjectRowsBatch(rows);
+      expect(groupsOf(batch.get(sales)?.item)[0], order).toEqual(MOVED);
+      expect(batch.has(core), order).toBe(false);
+      expect((batch.get(c)?.item as any).fields.order, order).toEqual({ type: 'master_detail', reference: 'sb_order' });
+      expect(batch.get(c)?.moved, order).toBeUndefined();
+    }
+  });
+
+  it('no row of the child\'s package: the values move onto neither row, and the notice says why', () => {
+    const core = row(parent([LINES]), { package_id: 'com.acme.core' });
+    const vendor = row(parent([LINES]), { package_id: 'com.vendor' });
+    const c = row(CHILD, { package_id: 'com.acme.sales' });
+    const batch = storedObjectRowsBatch([core, vendor, c]);
+    expect(batch.has(core)).toBe(false);
+    expect(batch.has(vendor)).toBe(false);
+    const entry = batch.get(c);
+    expect(entry?.moved).toBe(false);
+    expect((entry?.item as any).fields.order).toEqual({ type: 'master_detail', reference: 'sb_order' });
+    const said = entry?.notices.filter((n) => entry.unplaced?.has(n)) ?? [];
+    expect(said.map((n) => n.path.replace(/^objects\[\d+\]/, 'objects[i]'))).toEqual([
+      'objects[i].fields.order.inlineEdit',
+      'objects[i].fields.order.inlineColumns',
+      'objects[i].fields.order.inlineAmountField',
+    ]);
+    for (const n of said) {
+      expect(n.to).toContain("2 stored active object rows are named 'sb_order' (packages: 'com.acme.core', 'com.vendor')");
+      expect(n.to).toContain("this row's package ('com.acme.sales')");
+      expect(n.message).toContain(n.to);
+    }
+    servedFromStoredBatch(batch, c);
+    const lines = (console.warn as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((x) => String(x[0]));
+    expect(lines.length).toBe(3);
+    for (const line of lines) {
+      expect(line).toContain('moved onto none of them');
+      expect(line).not.toContain('this move spans two rows');
+    }
+  });
+
+  it('two rows of the name in the child\'s own package are no answer either', () => {
+    const a = row(parent([LINES]), { package_id: 'com.acme.sales', id: 'a' });
+    const b = row(parent([LINES]), { package_id: 'com.acme.sales', id: 'b' });
+    const c = row(CHILD, { package_id: 'com.acme.sales' });
+    const batch = storedObjectRowsBatch([a, b, c]);
+    expect(batch.has(a) || batch.has(b)).toBe(false);
+    expect(batch.get(c)?.moved).toBe(false);
+  });
+
+  it('a name only one row carries still moves across packages beside a same-named pair elsewhere', () => {
+    const p = row(parent([LINES]), { package_id: 'com.acme.core' });
+    const c = row(CHILD, { package_id: 'com.acme.sales' });
+    const twinA = row({ name: 'sb_twin', label: 'Twin', fields: {} }, { package_id: 'com.a' });
+    const twinB = row({ name: 'sb_twin', label: 'Twin', fields: {} }, { package_id: 'com.b' });
+    const batch = storedObjectRowsBatch([twinA, p, twinB, c]);
+    expect(groupsOf(batch.get(p)?.item)[0]).toEqual(MOVED);
+    expect(batch.get(c)?.notices.some((n) => n.to === "inlineEdit on the field group 'lines'")).toBe(true);
+    expect(batch.has(twinA) || batch.has(twinB)).toBe(false);
+  });
+});
