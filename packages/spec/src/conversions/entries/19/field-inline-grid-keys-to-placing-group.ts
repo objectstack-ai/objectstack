@@ -19,11 +19,12 @@ import { type Dict, isDict } from '../shared.js';
  *  - On a field that is not a `lookup` / `master_detail` the keys never acted:
  *    deleted.
  *  - On a relationship whose parent (`reference`) is in `objects[]`, the group
- *    that places the child is the one the served parent draws: a group of a
- *    `.custom` extension's `fieldGroups` naming the list where one writes
- *    them (they replace the parent's whole), else the parent's own group
- *    naming it, else a group an extension of the parent places
- *    (`place[].group`) naming it. A group names the list as the readers judge
+ *    that places the child is the one the served parent draws
+ *    ({@link findPlacingGroup}): the first group naming the list in the
+ *    parent's served `fieldGroups`, its own groups with the placed groups
+ *    (`place[].group`) of the extension the runtime keeps spliced in, or the
+ *    `fieldGroups` of the parent's `.custom` pair where that replaces them. A
+ *    group names the list as the readers judge
  *    it: `child` names every FK of that child, `child.field` one. The value
  *    moves onto that group, unless the group already declares the key, which
  *    the readers already preferred: then it is deleted, and the notice says
@@ -81,30 +82,163 @@ export interface GroupSite {
   readonly key: string;
 }
 
-/** The group the served parent draws for `child.field`, or `undefined` (see the module doc). */
+/** The child object a group's `relatedList` places (`child` or `child.field`, bare or as `{ list }`), if any. */
+function placedChild(group: Dict): string | undefined {
+  const raw = group.relatedList;
+  const list = typeof raw === 'string' ? raw : isDict(raw) && typeof raw.list === 'string' ? raw.list : '';
+  const dot = list.indexOf('.');
+  const name = dot === -1 ? list : list.slice(0, dot);
+  return name.length > 0 ? name : undefined;
+}
+
+const keyOf = (group: unknown): string => (isDict(group) && typeof group.key === 'string' ? group.key : '');
+const anchorName = (value: unknown): string | undefined => (typeof value === 'string' && value.length > 0 ? value : undefined);
+
+/** One slot of the parent's served `fieldGroups`, as the registry fold arranges them. */
+interface ServedSlot {
+  readonly name: string;
+  readonly group: unknown;
+  readonly site: GroupSite;
+  readonly placedAfter?: string;
+}
+
+/**
+ * The group the served parent draws for `child.field`, or `undefined`: the
+ * FIRST group of the parent's served `fieldGroups` naming the list, as the
+ * readers take it (`placingGroupOf` / `placingGroupOverrides`), the served
+ * list arranged as the registry fold arranges it (ADR-0146 D10,
+ * `registry-extension-placement.ts` then `registry-custom-arrangement.ts` in
+ * `@objectstack/objectql`):
+ *
+ *  - Which extensions of the parent are drawn. A stack that names its package
+ *    (`manifest.id`, or the root `id` of a package body) is that one package's: the runtime keeps one extension
+ *    of a target per package, the last entry (`defineStack` refuses a
+ *    second), so only the last `objectExtensions[]` entry extending the
+ *    parent is drawn. A stack that names no package (stored rows read beside
+ *    one another, each row its own package's, not a package body, which
+ *    carries its `id`) cannot say whose an entry is, so every entry is drawn.
+ *  - An extension's `fieldGroups` replace the parent's whole only where its
+ *    package is the parent's paired `.custom` package. In a stack that names
+ *    its package, the parent this pass finds in `objects[]` is that
+ *    package's own, and a package is never its own pair (`pairsOf`,
+ *    `@objectstack/metadata-core`): no extension of it there is drawn for
+ *    `fieldGroups`. In a stack that names none, a stored extension row that
+ *    carries `fieldGroups` passed the save door, which refuses them from any
+ *    writer but the pair, so it is read as the pair's. The fold applies the
+ *    pair's list last and whole (`registry-custom-arrangement.ts`): the first
+ *    drawn extension whose `fieldGroups` is a list (an empty one included)
+ *    answers alone, its first group naming the list or `undefined`, never
+ *    the parent's own groups or the placed groups, which it replaces. Where
+ *    several drawn entries write one, the first entry is read; the fold
+ *    serves the App's first pair, which an entry here does not name.
+ *  - Otherwise the parent's own groups, with each drawn extension's placed
+ *    groups (`place[].group`) spliced in after / before their anchor, or
+ *    last, in rounds: a placed group spliced before the parent's own group
+ *    naming the same list is the one drawn. A placed group is not added
+ *    where the parent declares no `fieldGroups`, where its key is a group of
+ *    the parent's or one already added, or (in a stack that names its
+ *    package) where the child its own `relatedList` places is not an object
+ *    of this stack, whichever list is looked up: another package's child is
+ *    arranged by its owner, so such a group brings no anchor and claims no
+ *    key.
+ */
 export function findPlacingGroup(stack: Dict, parent: string, parentIndex: number, child: string, field: string): GroupSite | undefined {
   const objects = stack.objects as unknown[];
   const extensions = Array.isArray(stack.objectExtensions) ? stack.objectExtensions : [];
-  const keyOf = (group: unknown): string => (isDict(group) && typeof group.key === 'string' ? group.key : '');
-  // A `.custom` extension's `fieldGroups` replace the parent's whole.
-  for (let i = 0; i < extensions.length; i += 1) {
-    const ext = extensions[i];
-    if (!isDict(ext) || ext.extend !== parent || !Array.isArray(ext.fieldGroups)) continue;
-    const at = ext.fieldGroups.findIndex((g) => namesList(g, child, field));
-    if (at !== -1) return { collection: 'objectExtensions', ownerIndex: i, holder: 'fieldGroups', index: at, key: keyOf(ext.fieldGroups[at]) };
+  // A stack names its package at `manifest.id`; a package body (`packages[i].manifest`, which the artifact
+  // replay and `os migrate meta` hand this pass as a stack) carries its `id` at the root.
+  const named = (value: unknown): boolean => typeof value === 'string' && value.length > 0;
+  const packageNamed = named(stack.id) || (isDict(stack.manifest) && named(stack.manifest.id));
+  const extending: number[] = [];
+  extensions.forEach((ext, i) => {
+    if (isDict(ext) && ext.extend === parent) extending.push(i);
+  });
+  const drawn = packageNamed ? extending.slice(-1) : extending;
+  if (!packageNamed) {
+    for (const i of drawn) {
+      // The fold serves only a list (`servedWriter`); a written value of another shape is not applied.
+      const groups = (extensions[i] as Dict).fieldGroups;
+      if (!Array.isArray(groups)) continue;
+      // The served list, whole: the parent's own groups and the placed groups are not drawn.
+      const at = groups.findIndex((g) => namesList(g, child, field));
+      return at === -1 ? undefined : { collection: 'objectExtensions', ownerIndex: i, holder: 'fieldGroups', index: at, key: keyOf(groups[at]) };
+    }
   }
   const own = (objects[parentIndex] as Dict).fieldGroups;
-  if (Array.isArray(own)) {
-    const at = own.findIndex((g) => namesList(g, child, field));
-    if (at !== -1) return { collection: 'objects', ownerIndex: parentIndex, holder: 'fieldGroups', index: at, key: keyOf(own[at]) };
+  if (!Array.isArray(own) || own.length === 0) return undefined;
+  const slots: ServedSlot[] = own.map((group, index) => ({
+    name: keyOf(group),
+    group,
+    site: { collection: 'objects', ownerIndex: parentIndex, holder: 'fieldGroups', index, key: keyOf(group) },
+  }));
+  const ownKeys = new Set(slots.map((slot) => slot.name).filter((name) => name.length > 0));
+  const objectNames = new Set(objects.map((o) => (isDict(o) && typeof o.name === 'string' ? o.name : '')));
+  const added = new Set<string>();
+  interface Job { readonly slot: ServedSlot; readonly after?: string; readonly before?: string }
+  const jobs: Job[] = [];
+  // Placement order: ascending priority, then the order the entries are read in. The fold breaks a
+  // priority tie by package id, which an `objectExtensions[]` entry does not carry; so in a stack that
+  // names no package, two packages' groups placed at one anchor and one priority come out in entry order.
+  // In a stack that names its package one entry is drawn, and the two orders agree.
+  const ordered = drawn
+    .map((i) => ({ i, priority: typeof (extensions[i] as Dict).priority === 'number' ? (extensions[i] as Dict).priority as number : 200 }))
+    .sort((a, b) => a.priority - b.priority || a.i - b.i);
+  for (const { i } of ordered) {
+    const place = (extensions[i] as Dict).place;
+    if (!Array.isArray(place)) continue;
+    place.forEach((entry, index) => {
+      if (!isDict(entry) || !isDict(entry.group)) return;
+      const key = keyOf(entry.group);
+      if (key.length === 0 || ownKeys.has(key) || added.has(key)) return;
+      // Judged by the child the group itself places, whatever list is looked up: the fold adds no group
+      // placing another package's child, so it brings no anchor and claims no key.
+      const placed = placedChild(entry.group);
+      if (packageNamed && placed !== undefined && !objectNames.has(placed)) return;
+      added.add(key);
+      jobs.push({
+        slot: { name: key, group: entry.group, site: { collection: 'objectExtensions', ownerIndex: i, holder: 'place', index, key } },
+        after: anchorName(entry.after),
+        before: anchorName(entry.after) === undefined ? anchorName(entry.before) : undefined,
+      });
+    });
   }
-  for (let i = 0; i < extensions.length; i += 1) {
-    const ext = extensions[i];
-    if (!isDict(ext) || ext.extend !== parent || !Array.isArray(ext.place)) continue;
-    const at = ext.place.findIndex((entry) => isDict(entry) && namesList(entry.group, child, field));
-    if (at !== -1) return { collection: 'objectExtensions', ownerIndex: i, holder: 'place', index: at, key: keyOf((ext.place[at] as Dict).group) };
+  const splice = (job: Job): void => {
+    if (job.after !== undefined) {
+      const at = slots.findIndex((slot) => slot.name === job.after);
+      if (at !== -1) {
+        let index = at + 1;
+        while (index < slots.length && slots[index]!.placedAfter === job.after) index += 1;
+        slots.splice(index, 0, { ...job.slot, placedAfter: job.after });
+        return;
+      }
+    } else if (job.before !== undefined) {
+      const at = slots.findIndex((slot) => slot.name === job.before);
+      if (at !== -1) {
+        slots.splice(at, 0, job.slot);
+        return;
+      }
+    }
+    slots.push(job.slot);
+  };
+  // In rounds: an anchor another placed group brings is found whatever order the two are written in.
+  let waiting = jobs;
+  let progressed = true;
+  while (waiting.length > 0 && progressed) {
+    progressed = false;
+    const next: Job[] = [];
+    for (const job of waiting) {
+      const anchor = job.after ?? job.before;
+      if (anchor !== undefined && !slots.some((slot) => slot.name === anchor)) {
+        next.push(job);
+        continue;
+      }
+      splice(job);
+      progressed = true;
+    }
+    waiting = next;
   }
-  return undefined;
+  for (const job of waiting) splice(job);
+  return slots.find((slot) => namesList(slot.group, child, field))?.site;
 }
 
 /** The path of a group site, for notices. */
