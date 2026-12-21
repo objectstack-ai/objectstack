@@ -33,6 +33,7 @@ import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { I18nProvider } from '@object-ui/i18n';
+import * as React from 'react';
 import { ChatbotEnhanced } from '../ChatbotEnhanced';
 import { parseAiQuotaError } from '../tool-display';
 
@@ -166,7 +167,7 @@ describe('quota banner — title and action follow upgrade / topUp (cloud#4853)'
     expect(screen.queryByRole('button', { name: '升级方案' })).toBeNull();
     expect(banner.querySelectorAll('button')).toHaveLength(0);
     // The notice still says when it frees up: the server's sentence, verbatim.
-    expect(banner.textContent).toBe(`AI 额度已用尽${DEVELOPER_ZH}`);
+    expect(banner.textContent).toBe(`AI 积分已用完${DEVELOPER_ZH}`);
   });
 
   it('paid plan, weekly allowance (topUp:true): a top-up action, not an upgrade', () => {
@@ -177,7 +178,7 @@ describe('quota banner — title and action follow upgrade / topUp (cloud#4853)'
     );
     expect(banner).not.toHaveTextContent('需要升级');
     expect(screen.queryByRole('button', { name: '升级方案' })).toBeNull();
-    screen.getByRole('button', { name: '购买额度包' }).click();
+    screen.getByRole('button', { name: '充值积分' }).click();
     expect(onUpgrade).toHaveBeenCalledTimes(1);
   });
 
@@ -185,5 +186,113 @@ describe('quota banner — title and action follow upgrade / topUp (cloud#4853)'
     const banner = renderZh(refusal({ messageEn: FREE_PLAN_EN, upgrade: true }, FREE_PLAN_ZH));
     expect(banner).toHaveTextContent('需要升级');
     expect(screen.getByRole('button', { name: '升级方案' })).toBeInTheDocument();
+  });
+});
+
+// objectstack#41633 — a spent AI credit balance's 429 (cloud#5834) carries its
+// sentence and button label in four languages; the banner reads them in the
+// console's language, and the button's verb still follows the flags.
+describe('a spent credit balance: the server copy in the console language', () => {
+  const MESSAGES = {
+    en: "This month's AI credits are used up. Top up to keep going.",
+    zh: '本月 AI 积分已用完，充值后可继续使用。',
+    ja: '今月の AI クレジットを使い切りました。追加購入すると続けられます。',
+    es: 'Se agotaron los créditos de IA de este mes. Recargue para continuar.',
+  };
+  const LABELS = { en: 'Top up credits', zh: '充值积分', ja: 'クレジットを追加購入', es: 'Recargar créditos' };
+
+  function spent(details: Record<string, unknown>): Error {
+    const e = new Error(
+      JSON.stringify({
+        success: false,
+        error: { code: 'AI_ALLOWANCE_EXHAUSTED', message: MESSAGES.zh, category: 'rate_limit', details },
+      }),
+    ) as Error & { notSent?: boolean; status?: number };
+    e.notSent = true;
+    e.status = 429;
+    return e;
+  }
+
+  function renderIn(language: string, error: Error, onUpgrade = vi.fn()) {
+    render(
+      <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
+        <ChatbotEnhanced placeholder="Ask…" messages={[]} onSendMessage={vi.fn()} onUpgrade={onUpgrade} error={error} />
+      </I18nProvider>,
+    );
+    return screen.getByRole('alert');
+  }
+
+  it.each([
+    ['ja', MESSAGES.ja, LABELS.ja],
+    ['es', MESSAGES.es, LABELS.es],
+    ['en', MESSAGES.en, LABELS.en],
+  ])('%s: the sentence and the button in that language', (language, text, label) => {
+    const banner = renderIn(language, spent({ messageEn: MESSAGES.en, upgrade: false, topUp: true, messages: MESSAGES, actionLabels: LABELS }));
+    expect(banner).toHaveTextContent(text);
+    expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
+  });
+
+  it('a label with no flag behind it draws no button', () => {
+    const banner = renderIn('en', spent({ messageEn: MESSAGES.en, upgrade: false, topUp: false, messages: MESSAGES, actionLabels: LABELS }));
+    expect(banner.querySelectorAll('button')).toHaveLength(0);
+  });
+
+  it('parses `messages` and `actionLabels` only when every language is text', () => {
+    expect(parseAiQuotaError(spent({ topUp: true, messages: MESSAGES, actionLabels: LABELS }))).toMatchObject({
+      messages: MESSAGES,
+      actionLabels: LABELS,
+    });
+    const partial = parseAiQuotaError(spent({ topUp: true, messages: { en: 'x', zh: 'x' }, actionLabels: 'Top up' }));
+    expect(partial).not.toHaveProperty('messages');
+    expect(partial).not.toHaveProperty('actionLabels');
+  });
+});
+
+// objectstack#41633 — a turn the server ended because the credits ran out
+// (turn end reason `credit_exhausted`, cloud#5048) gets a fixed notice above
+// the composer, with the one button the host's reading of the balance names.
+describe('an answer whose turn ended because the AI credits ran out', () => {
+  const ended = (reason: string) => [
+    { id: 'u1', role: 'user' as const, content: 'Summarize the pipeline' },
+    {
+      id: 'a1',
+      role: 'assistant' as const,
+      content: 'Here is what I found before stopping.',
+      turnEnd: { turnId: 't1', reason, wrapUp: true, resumable: false, resumesLeft: 0, stopped: false },
+    },
+  ];
+
+  function renderEnded(props: Partial<React.ComponentProps<typeof ChatbotEnhanced>>, reason = 'credit_exhausted') {
+    render(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
+        <ChatbotEnhanced placeholder="Ask…" messages={ended(reason) as never} onSendMessage={vi.fn()} {...props} />
+      </I18nProvider>,
+    );
+  }
+
+  it('a paid plan: the fixed sentence and the top-up button', () => {
+    const onUpgrade = vi.fn();
+    renderEnded({ onUpgrade, creditAction: 'topUp' });
+    const notice = screen.getByTestId('chat-credit-exhausted-turn');
+    expect(notice).toHaveTextContent('AI credits used up');
+    expect(notice).toHaveTextContent('The AI credits ran out during this answer, so it was cut short.');
+    screen.getByRole('button', { name: 'Top up credits' }).click();
+    expect(onUpgrade).toHaveBeenCalledTimes(1);
+  });
+
+  it('Free: the upgrade button, worded by the server where it words it', () => {
+    renderEnded({ onUpgrade: vi.fn(), creditAction: 'upgrade', creditActionLabel: 'Upgrade plan' });
+    expect(screen.getByRole('button', { name: 'Upgrade plan' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Top up credits' })).toBeNull();
+  });
+
+  it('no next step known (no reading yet, a Developer Edition): the sentence and no button', () => {
+    renderEnded({ onUpgrade: vi.fn(), creditAction: null });
+    expect(screen.getByTestId('chat-credit-exhausted-turn').querySelectorAll('button')).toHaveLength(0);
+  });
+
+  it('CONTROL: a turn that ended for another reason draws no notice', () => {
+    renderEnded({ onUpgrade: vi.fn(), creditAction: 'topUp' }, 'answered');
+    expect(screen.queryByTestId('chat-credit-exhausted-turn')).toBeNull();
   });
 });

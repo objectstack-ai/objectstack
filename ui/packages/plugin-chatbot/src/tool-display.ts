@@ -235,6 +235,46 @@ export interface AiQuotaError {
    * that needs the answer.
    */
   resetsTonight?: boolean;
+  /**
+   * cloud#5834 — a spent AI credit balance's refusal carries its sentence in
+   * the four languages the cloud writes (`error.details.messages`), and its
+   * button's label the same way (`error.details.actionLabels`, absent where
+   * there is no button). Present only when every language is text; the
+   * `message` / `messageEn` pair stays for a refusal that carries neither.
+   */
+  messages?: AiQuotaCopy;
+  actionLabels?: AiQuotaCopy;
+}
+
+/** One sentence or label in each of the four languages the cloud endpoint writes. */
+export interface AiQuotaCopy {
+  en: string;
+  zh: string;
+  ja: string;
+  es: string;
+}
+
+/** The copy taken to exactly its four languages, or undefined when `v` is not one. */
+function asAiQuotaCopy(v: unknown): AiQuotaCopy | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const c = v as Record<string, unknown>;
+  const en = asText(c.en);
+  const zh = asText(c.zh);
+  const ja = asText(c.ja);
+  const es = asText(c.es);
+  return en && zh && ja && es ? { en, zh, ja, es } : undefined;
+}
+
+/**
+ * Server copy in the console's language: every Chinese script reads `zh`,
+ * Japanese `ja`, Spanish `es`, every other language `en`.
+ */
+export function aiQuotaCopyFor(copy: AiQuotaCopy, language: string | undefined): string {
+  const lang = (language ?? '').toLowerCase();
+  if (lang.startsWith('zh')) return copy.zh;
+  if (lang.startsWith('ja')) return copy.ja;
+  if (lang.startsWith('es')) return copy.es;
+  return copy.en;
 }
 
 const AI_QUOTA_CODES = new Set<string>([
@@ -387,7 +427,17 @@ export function parseAiQuotaError(err: unknown): AiQuotaError | null {
     upgrade: asFlag(details?.upgrade, body.upgrade),
     topUp: asFlag(details?.topUp, body.topUp),
     resetsTonight: asOptionalFlag(details?.resetsTonight, body.resetsTonight),
+    ...optionalCopy('messages', asAiQuotaCopy(details?.messages)),
+    ...optionalCopy('actionLabels', asAiQuotaCopy(details?.actionLabels)),
   };
+}
+
+/** `{ [key]: copy }` when there is copy, else nothing — so an absent field stays absent. */
+function optionalCopy<K extends 'messages' | 'actionLabels'>(
+  key: K,
+  copy: AiQuotaCopy | undefined,
+): Partial<Record<K, AiQuotaCopy>> {
+  return copy ? ({ [key]: copy } as Partial<Record<K, AiQuotaCopy>>) : {};
 }
 
 /**

@@ -3285,12 +3285,16 @@ const en = {
         resetsWeeklyHours_one: 'Resets in {{count}} hour',
         resetsWeeklyHours_other: 'Resets in {{count}} hours',
         ctaUpgrade: 'Upgrade to keep going',
-        ctaTopUp: 'Add credits to continue',
+        ctaTopUp: 'Top up credits',
         ariaLabel: 'AI usage: {{status}}',
-        // cloud#5159 — a paid plan's two allowance tiers, one popover row each,
-        // shown only when the usage answer carries `tiers`.
-        tierPersonal: 'Personal allowance',
-        tierTeamPool: 'Team pool',
+        // objectstack#41633 — the credit balance (cloud#5832), shown only when the
+        // usage answer carries `credits`. Credits, never a token count (D5).
+        creditsTitle: 'AI credits',
+        creditsLeft: '{{balance}} credits left',
+        creditsUsedThisMonth: 'Used this month',
+        creditsPurchased: 'Purchased credits left',
+        creditsNextGrant: 'Next monthly grant',
+        creditsAriaLabel: 'AI credits: {{balance}} left',
       },
       openChats: 'Open chats',
       chats: 'Chats',
@@ -6177,10 +6181,11 @@ const en = {
   },
   chatbotQuota: {
     title: 'Upgrade needed',
-    limitTitle: 'AI limit reached',
-    fallbackMessage: 'You have reached your AI quota.',
-    buyCredits: 'Buy a credit pack',
+    limitTitle: 'AI credits used up',
+    fallbackMessage: 'Your AI credits are used up.',
+    buyCredits: 'Top up credits',
     upgradePlan: 'Upgrade plan',
+    turnCreditExhausted: 'The AI credits ran out during this answer, so it was cut short.',
   },
   environment: {
     setUpProduction: 'Set up your production environment',
