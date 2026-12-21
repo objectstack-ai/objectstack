@@ -372,6 +372,7 @@ const zhHant = {
       pdfOutside: '在此裝置上，PDF 會在新標籤頁或系統檢視器中開啟。',
       truncatedRows: '僅顯示前 {{limit}} 行。',
       truncatedLines: '僅顯示前 {{limit}} 行文本。',
+      truncatedSheets: '僅顯示每個工作表的前 {{limit}} 列，完整內容請下載檔案查看。',
       empty: '此檔案為空。',
       generating: '正在生成預覽…',
       passwordProtected: '此檔案受密碼保護，無法預覽，請下載。',

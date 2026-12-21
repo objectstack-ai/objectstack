@@ -335,6 +335,7 @@ const de = {
       pdfOutside: "Auf diesem Gerät öffnet sich eine PDF-Datei in einem neuen Tab oder im Viewer des Geräts.",
       truncatedRows: "Die ersten {{limit}} Zeilen werden angezeigt.",
       truncatedLines: "Die ersten {{limit}} Textzeilen werden angezeigt.",
+      truncatedSheets: "Es werden die ersten {{limit}} Zeilen jedes Tabellenblatts angezeigt. Laden Sie die Datei herunter, um den vollständigen Inhalt zu sehen.",
       empty: "Diese Datei ist leer.",
       generating: "Vorschau wird erstellt…",
       passwordProtected: "Diese Datei ist passwortgeschützt und kann nicht in der Vorschau angezeigt werden. Bitte laden Sie sie herunter.",

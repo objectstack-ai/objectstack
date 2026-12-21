@@ -338,6 +338,7 @@ const pt = {
       pdfOutside: "Neste dispositivo, um PDF abre em uma nova guia ou no visualizador do dispositivo.",
       truncatedRows: "Mostrando as primeiras {{limit}} linhas da tabela.",
       truncatedLines: "Mostrando as primeiras {{limit}} linhas.",
+      truncatedSheets: "Mostrando as primeiras {{limit}} linhas de cada planilha. Baixe o arquivo para ver o conteúdo completo.",
       empty: "Este arquivo está vazio.",
       generating: "Gerando a pré-visualização…",
       passwordProtected: "Este arquivo é protegido por senha e não pode ser pré-visualizado. Baixe-o.",
