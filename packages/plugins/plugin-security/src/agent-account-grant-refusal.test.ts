@@ -662,6 +662,7 @@ describe('[#32600] a disabled package\'s set or position is judged on its defini
       items: Array<Record<string, unknown> & { __type: string }>,
       fail: { sets?: boolean; positions?: boolean; refused?: readonly string[]; list?: boolean },
       kept?: { list?: (type: string) => Promise<unknown>; listDiagnosed?: (type: string) => Promise<unknown> },
+      onReference?: (type: string, name: string, scope: any) => void,
     ) {
       const bound: Record<string, (ctx: any) => Promise<void>> = {};
       const listed = (type: string) => items.filter((i) => i.__type === type);
@@ -685,7 +686,8 @@ describe('[#32600] a disabled package\'s set or position is judged on its defini
           const item = served(type, name);
           return item ? { type, name, definition: item, source: 'registry', packageId: item._packageId } : undefined;
         },
-        resolveReference: async (type: string, name: string) => {
+        resolveReference: async (type: string, name: string, scope?: unknown) => {
+          onReference?.(type, name, scope);
           if (type === 'permission' && fail.sets) throw unreadable();
           if (fail.refused?.includes(name)) return { status: 'refused', reason: 'ambiguous', message: `qa: two holders of '${name}'` };
           const item = served(type, name);
@@ -779,6 +781,30 @@ describe('[#32600] a disabled package\'s set or position is judged on its defini
           }))), 'position', 'ops_meta_chief');
           expect(env.fields[0].message).toContain(`'ops_super' (objects.crm_lead.viewAllRecords)`);
         }
+      });
+
+      it('a position that was read, binding a set whose reference cannot be read: the metadata service\'s served holder of that set breaching the ceiling refuses at `position`', async () => {
+        for (const kept of keeping([set('ops_meta_super', OPS, BREACH)])) {
+          const h = alone([position('ops_desk', OPS, ['ops_meta_super'])], { sets: true }, kept);
+          const env = expectAccountRefusal(await refusalOf(() => h.insert(ctxOf('sys_user_position', {
+            user_id: 'u_bot', position: 'ops_desk',
+          }))), 'position', 'ops_desk');
+          expect(env.fields[0].message).toContain(`'ops_meta_super' (objects.crm_lead.viewAllRecords)`);
+        }
+      });
+
+      it('a position only the metadata service keeps reads its sets as that reader\'s entry: `source` metadata, its own package', async () => {
+        const scopes: any[] = [];
+        const h = alone(
+          [set('ops_clerk', OPS, WITHIN)],
+          { positions: true },
+          { list: async (type: string) => (type === 'position' ? [position('ops_meta_desk', OPS, ['ops_clerk'])] : [])
+            .map(({ __type, ...rest }) => rest) },
+          (type, name, scope) => { if (type === 'permission' && name === 'ops_clerk') scopes.push(scope); },
+        );
+        await expect(h.insert(ctxOf('sys_user_position', { user_id: 'u_bot', position: 'ops_meta_desk' }))).resolves.toBeUndefined();
+        expect(scopes).toHaveLength(1);
+        expect(scopes[0]?.position).toMatchObject({ type: 'position', name: 'ops_meta_desk', source: 'metadata', packageId: OPS });
       });
 
       it('CONTROL: where the catalog reads whole, the metadata service\'s served holder changes nothing the catalog serves', async () => {
