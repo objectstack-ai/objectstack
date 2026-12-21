@@ -35,6 +35,8 @@ export interface AddMembersChoice {
   endDay: string | null;
   businessUnitId: string | null;
   reason: string;
+  /** The picked people's names as the dialog listed them, for a refusal that names someone not yet a member. */
+  labels: Record<string, string>;
 }
 
 export interface AddMembersDialogProps {
@@ -45,6 +47,12 @@ export interface AddMembersDialogProps {
   loadCandidates: () => Promise<MemberCandidates>;
   /** Reads the departments an add may anchor at; absent where the composition has none. */
   loadUnits?: () => Promise<MemberUnit[]>;
+  /**
+   * A delegated administrator: every add names a department inside their own
+   * (the server refuses an add with none), so 跟随本人 is not offered and a
+   * department must be picked before 保存.
+   */
+  unitRequired?: boolean;
   /** The people offered are the active organization's members. */
   organizationMembersOnly: boolean;
   /** Writes the add; answers the refusal text to show, or `null` when every person landed. */
@@ -62,6 +70,7 @@ export function AddMembersDialog({
   nowMs,
   loadCandidates,
   loadUnits,
+  unitRequired = false,
   organizationMembersOnly,
   onAdd,
   onClose,
@@ -76,7 +85,7 @@ export function AddMembersDialog({
   const [picked, setPicked] = React.useState<string[]>([]);
   const [validity, setValidity] = React.useState<'longTerm' | 'until'>('longTerm');
   const [endDay, setEndDay] = React.useState(() => dayOf(nowMs + DEFAULT_END_OFFSET_DAYS * 24 * 60 * 60 * 1000, zone));
-  const [anchor, setAnchor] = React.useState<'follow' | 'pick'>('follow');
+  const [anchor, setAnchor] = React.useState<'follow' | 'pick'>(unitRequired ? 'pick' : 'follow');
   const [unitId, setUnitId] = React.useState('');
   const [reason, setReason] = React.useState('');
   const [busy, setBusy] = React.useState(false);
@@ -86,6 +95,7 @@ export function AddMembersDialog({
   const loadCandidatesRef = React.useRef(loadCandidates);
   const loadUnitsRef = React.useRef(loadUnits);
   const saidRef = React.useRef(said);
+  const unitRequiredRef = React.useRef(unitRequired);
   React.useEffect(() => {
     let cancelled = false;
     loadCandidatesRef.current().then(
@@ -93,7 +103,12 @@ export function AddMembersDialog({
       (err) => !cancelled && setCandidatesFailed(saidRef.current(err)),
     );
     loadUnitsRef.current?.().then(
-      (answer) => !cancelled && setUnits(answer),
+      (answer) => {
+        if (cancelled) return;
+        setUnits(answer);
+        // One department to pick from: it is the only answer a delegate has, so it is picked.
+        if (unitRequiredRef.current && answer.length === 1) setUnitId(answer[0]!.id);
+      },
       (err) => !cancelled && setUnitsFailed(saidRef.current(err)),
     );
     return () => {
@@ -105,7 +120,7 @@ export function AddMembersDialog({
     matchesSearch(query, [p.label, p.email, p.unitId ? candidates?.units.get(p.unitId) : null]),
   );
   const endDayValid = validity === 'longTerm' || isPickableEndDay(endDay, nowMs, zone);
-  const anchorValid = anchor === 'follow' || unitId !== '';
+  const anchorValid = (anchor === 'follow' && !unitRequired) || unitId !== '';
   const canSubmit = picked.length > 0 && endDayValid && anchorValid && !busy;
 
   const toggle = (id: string, on: boolean) =>
@@ -118,8 +133,11 @@ export function AddMembersDialog({
       const refusal = await onAdd({
         userIds: picked,
         endDay: validity === 'until' ? endDay : null,
-        businessUnitId: anchor === 'pick' ? unitId : null,
+        businessUnitId: anchor === 'pick' || unitRequired ? unitId : null,
         reason,
+        labels: Object.fromEntries(
+          (candidates?.people ?? []).filter((p) => picked.includes(p.id)).map((p) => [p.id, p.label]),
+        ),
       });
       if (refusal === null) onClose();
       else setError(refusal);
@@ -231,10 +249,12 @@ export function AddMembersDialog({
                 onValueChange={(v) => setAnchor(v as 'follow' | 'pick')}
                 className="flex flex-wrap items-center gap-4"
               >
-                <label className="flex items-center gap-1.5 text-sm">
-                  <RadioGroupItem value="follow" data-testid="position-members-add-follow" />
-                  {c('add.departmentFollow')}
-                </label>
+                {!unitRequired && (
+                  <label className="flex items-center gap-1.5 text-sm">
+                    <RadioGroupItem value="follow" data-testid="position-members-add-follow" />
+                    {c('add.departmentFollow')}
+                  </label>
+                )}
                 {units && units.length > 0 && (
                   <label className="flex flex-wrap items-center gap-1.5 text-sm">
                     <RadioGroupItem value="pick" data-testid="position-members-add-pick-unit" />
@@ -259,7 +279,14 @@ export function AddMembersDialog({
                   </label>
                 )}
               </RadioGroup>
-              <p className="text-xs text-muted-foreground">{c('add.departmentHint')}</p>
+              <p className="text-xs text-muted-foreground">
+                {c(unitRequired ? 'add.departmentHintDelegate' : 'add.departmentHint')}
+              </p>
+              {unitRequired && units !== null && units.length === 0 && (
+                <p className="text-xs text-destructive" role="alert" data-testid="position-members-add-no-unit">
+                  {c('add.departmentNoneDelegate')}
+                </p>
+              )}
               {unitsFailed !== null && (
                 <p className="text-xs text-destructive" role="alert">
                   {c('add.departmentsFailed', { reason: unitsFailed })}
@@ -281,7 +308,7 @@ export function AddMembersDialog({
           </div>
 
           <p className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-            {c('add.where')}
+            {c(unitRequired ? 'add.whereDelegate' : 'add.where')}
             {organizationMembersOnly ? c('add.whereOrganization') : ''}
           </p>
 
