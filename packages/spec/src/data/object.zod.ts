@@ -7411,7 +7411,7 @@ function objectExtensionSharingModelDescription(): string {
     'it: `private` (owner-only), `public_read` (everyone reads, the owner writes) or `public_read_write`. ' +
     'Tighter or wider than the app\'s value alike, it wins and is never compared with the app\'s (ADR-0168 ' +
     'D2). Written only by the object extension of the paired `.custom` package of the App the object belongs ' +
-    'to, normally through Setup, which writes this key alone and drops a value equal to the app\'s. Any other ' +
+    'to, normally through Setup, which writes this key alone (with its `basedOn`, the app\'s version at the write) and drops a value equal to the app\'s. Any other ' +
     'package is refused at publish, by `os validate` / `os build` and at install, and what reaches the ' +
     'registry past those doors is not applied and is named in the boot log. Refused, and never applied, on a ' +
     'platform object, on an object the app declares `controlled_by_parent`, and on an object with no owner ' +
@@ -7663,6 +7663,22 @@ export const ObjectExtensionSchema = lazySchema(() => strictObject({
         'no adjustment (ADR-0168 D3.1).'
       : undefined),
   }).optional().describe(objectExtensionSharingModelDescription()),
+
+  /**
+   * [ADR-0168 D3] The app's version when `sharingModel` was last written or
+   * kept, as on a position or permission-set adjustment
+   * (`PositionExtensionSchema.basedOn`, `PermissionExtensionSchema.basedOn`):
+   * advice for the upgrade notice only, gating nothing (ADR-0146 D2). The
+   * Setup default-visibility door stamps it on every write of the key and
+   * takes it off with the key; it is not content, so a row left with only its
+   * target and this key is deleted. Not an access key: the fold never applies
+   * it to the object.
+   */
+  basedOn: z.string().min(1).optional().describe(
+    'The app\'s version when the default visibility (`sharingModel`) was last written or kept — advice for the ' +
+    'upgrade notice only. Setup writes it beside the key; authored anywhere else, or without `sharingModel`, it ' +
+    'does nothing',
+  ),
 
   /** Merge priority. Higher number applied later (wins on conflict). Default: 200 */
   priority: z.number().int().min(0).max(999).default(200).describe('Merge priority (higher = applied later)'),
