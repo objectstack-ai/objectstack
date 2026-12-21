@@ -225,7 +225,7 @@ export class ApprovalRuns {
    * Read as a SIBLING of {@link resumeCodeOf}, never as a substitute: the two
    * answer different questions and the stranded exit proves they are not
    * interchangeable. It reports `status: 'stranded'` and **no `code` at all**
-   * (`service-automation` `engine.ts`, the resume catch arm), so a door that
+   * (`service-automation` `run-resume.ts`, the resume catch arm), so a door that
    * reads only the code sees an unnamed failure and cannot tell a repairable
    * strand from a dead run — which is how the platform's own repairability
    * signal had a producer and zero consumers until this call site.

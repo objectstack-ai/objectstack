@@ -1035,8 +1035,9 @@ export const FlowEdgeSchema = lazySchema(() => strictObject(
    * therefore not part of the unconditional parallel fan-out; when a conditional
    * sibling wins, this edge's target records a `skipped` step instead.
    *
-   * Enforced by `RunModule.traverseNext` since #4414. It had promised
-   * exactly this since it was declared and had **zero readers** for as long: an
+   * Enforced by the engine's edge traversal since #4414 (now
+   * `RunModule.traverseNext`). It had promised exactly this since it was
+   * declared and had **zero readers** for as long: an
    * author who marked the fallback edge got an ordinary unconditional edge that
    * ran on every pass, alongside whichever branch actually matched. Combining it
    * with `condition` on the same edge is self-contradictory (BPMN forbids a
