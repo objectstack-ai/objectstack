@@ -46,6 +46,12 @@
 import type { ActionDef, ActionResult } from '@object-ui/core';
 import { errorCodeIs } from '@object-ui/types';
 
+/**
+ * How long the sentence stays up beside the opened page: it explains a page
+ * the user did not ask for, so it outlasts the default toast.
+ */
+export const PRINT_FALLBACK_TOAST_MS = 10_000;
+
 /** The print door's path, as an app's print action names it in `target`. */
 export const PRINT_DOOR_PATH = '/api/v1/print/records';
 

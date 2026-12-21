@@ -96,7 +96,7 @@ import type { TranslateFn } from '@object-ui/i18n';
 import { apiActionRefusalResult } from '../utils/flowResponse.js';
 import { invitationVerifyEmailPromptPath, isAcceptNeedsVerifiedEmail } from '../console/organizations/orgErrorMessage.js';
 import { findDeclaredApiAction, isAttachmentAnswer, isSameOriginApiTarget, readApiActionDoorSuccess, saveAttachmentAnswer, sendApiActionThroughDoor } from '../utils/apiActionDoor.js';
-import { browserPrintFallback, printDoorBody } from '../utils/printBrowserFallback.js';
+import { browserPrintFallback, printDoorBody, PRINT_FALLBACK_TOAST_MS } from '../utils/printBrowserFallback.js';
 import { useNavigationContext, useRecordBreadcrumbTitle } from '../context/NavigationContext.js';
 // Audit provenance renders as the one-line <RecordMetaFooter>; the other
 // framework-injected bookkeeping columns are hidden from the body outright.
@@ -1783,7 +1783,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
             reportsRefusal: context?.reportsRefusal === true,
             message: t('actions.printInBrowser'),
             navigate: (path) => navigate(path),
-            notify: (message) => toast.info(message),
+            notify: (message) => toast.info(message, { duration: PRINT_FALLBACK_TOAST_MS }),
           });
           if (printFallback) return printFallback;
           if (isAcceptNeedsVerifiedEmail(json)) {

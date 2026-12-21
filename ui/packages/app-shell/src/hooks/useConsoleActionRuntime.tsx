@@ -68,7 +68,7 @@ import {
   sendApiActionThroughDoor,
 } from '../utils/apiActionDoor.js';
 import { createConsoleServerActionHandler } from '../utils/consoleServerAction.js';
-import { browserPrintFallback, printDoorBody } from '../utils/printBrowserFallback.js';
+import { browserPrintFallback, printDoorBody, PRINT_FALLBACK_TOAST_MS } from '../utils/printBrowserFallback.js';
 import { withNewTabUrlFastPath } from '../utils/newTabUrlFastPath.js';
 import { modalTargetRefusalMessage } from '../utils/modalTargetDiagnostics.js';
 import { actionContextOrg } from '../utils/actionContextOrg.js';
@@ -556,7 +556,7 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
             reportsRefusal: context?.reportsRefusal === true,
             message: t('actions.printInBrowser'),
             navigate: (path) => navigate(path),
-            notify: (message) => toast.info(message),
+            notify: (message) => toast.info(message, { duration: PRINT_FALLBACK_TOAST_MS }),
           });
           if (printFallback) return printFallback;
           const entitlementSpec = entitlementDialogFromError(body, t);

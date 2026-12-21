@@ -23,6 +23,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { builtInLocales, registerBuiltInLocales } from '@object-ui/i18n/locales';
+// Paid during collection, not inside a clocked test: the runtime reaches it
+// through `ExpressionProvider` (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 const { navigateSpy, toastSpy, lang } = vi.hoisted(() => ({
   navigateSpy: vi.fn(),
@@ -135,7 +138,7 @@ describe('objectstack#42539 — no print engine here: the print page opens for t
     expect(String(authFetchSpy.mock.calls[0][0])).toContain('/api/v1/actions/crm_quote/print_quote');
     expect(navigateSpy).toHaveBeenCalledTimes(1);
     expect(navigateSpy).toHaveBeenCalledWith(PRINT_PAGE);
-    expect(toastSpy.info).toHaveBeenCalledWith(EN);
+    expect(toastSpy.info).toHaveBeenCalledWith(EN, expect.anything());
     expect(EN).not.toBe('actions.printInBrowser');
     // No error toast (no `error`), and no success toast claiming a download.
     expect(out).toEqual({ success: false });
@@ -149,7 +152,7 @@ describe('objectstack#42539 — no print engine here: the print page opens for t
 
     const zh = builtInLocales['zh-Hans'].actions.printInBrowser;
     expect(zh).not.toBe(EN);
-    expect(toastSpy.info).toHaveBeenCalledWith(zh);
+    expect(toastSpy.info).toHaveBeenCalledWith(zh, expect.anything());
   });
 
   it('an undeclared click on the print door (direct fetch) falls back the same way', async () => {
