@@ -101,7 +101,7 @@ import { PICKLIST_EXTENSION_TYPE, picklistExtensionItemRefusal } from './protoco
 import { POSITION_EXTENSION_TYPE, positionExtensionItemRefusal, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
 import { PERMISSION_EXTENSION_TYPE, permissionExtensionItemRefusal, type PermissionExtensionRegistry } from './protocol-permission-extension-item.js';
 import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
-import { rowHeldBaseAddressOf, servedAddressJudgment } from './protocol-meta-item-face.js';
+import { ownItemHoldersRefusal, rowHeldBaseAddressOf, servedAddressJudgment } from './protocol-meta-item-face.js';
 import { overlayMemberValue } from './migrations/overlay-index.js';
 import { packagelessContentPackage, shippingPackageIds } from './protocol-environment-rows.js';
 import type { StoredOverlayRow } from './item-lock.js';
@@ -881,6 +881,18 @@ export class ProtocolSaveFacet {
             // disabled holder on another object is never a served holder, so
             // the one enabled holder on the body's object takes the write.
             const member = itemDiscriminator(writeType, request.item);
+            // [#42324, #34402 ruling A 7666203447, ADR-0150 D3, #34348] FIRST,
+            // the holders the read naming no package counts beside a
+            // package's OWN stored item of a name another enabled package
+            // ships ({@link ownItemHoldersRefusal}, the read's and the
+            // delete's judgment): two holders, refused naming each, and
+            // nothing written. The judgments below ask the registry, which
+            // counts such a row only where it was laid before the shipper
+            // registered, so the save took the row's package as its address
+            // and rewrote that package's own item while the read refused it.
+            // Beside the environment's own overlay too: the read refuses
+            // there, so the save edits neither row.
+            if (!environmentOwnAction) await refuseBesideOwnItemHolders(host, request.type, writeType, request.name, member);
             const served = environmentOwnAction
                 ? undefined
                 : (keyed !== undefined
@@ -947,6 +959,20 @@ export class ProtocolSaveFacet {
         // [ADR-0150 D4] …asked of the body this save writes, so an action
         // draft the environment owns is judged as the package-unbound draft
         // the repository writes it as.
+        // [#42324] …and the draft save naming no package asks the same
+        // holders first: it wrote its draft at the row's package by the same
+        // registration order, and publishing that draft rewrote the other
+        // package's own item.
+        if (
+            mode === 'draft'
+            && request.packageId == null
+            && request.source === undefined
+            && request.writeFace !== 'package-duplicate'
+        ) {
+            await refuseBesideOwnItemHolders(
+                host, request.type, singularType, request.name, itemDiscriminator(singularType, request.item),
+            );
+        }
         let draftAddress = mode === 'draft'
             && request.packageId == null
             && request.source === undefined
@@ -3910,6 +3936,26 @@ export async function packagelessRowHeldBaseDraftAddress(
     const base = await packagelessRowHeldBaseAddress(host, type, name, member);
     if (base === undefined) return address;
     return { kind: address.drafts.candidates.includes(base) ? 'draft' : 'none', key: base, into: base, drafts: address.drafts };
+}
+
+/**
+ * [#42324, #34402 ruling A 7666203447, ADR-0150 D3, #34348] Throws the
+ * refusal a save naming no package answers beside a package's OWN stored
+ * item of a name another enabled package ships: the holders the read and the
+ * delete naming no package count ({@link ownItemHoldersRefusal}), named each,
+ * `409 RESOURCE_CONFLICT`, nothing written. Returns when there is no such
+ * second holder, leaving the save's own address judgment as it was.
+ */
+export async function refuseBesideOwnItemHolders(
+    host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf' | 'readItemActiveRows' | 'declinesStoredRow' | 'rethrowUnlessMetadataStoreUnprovisioned'>,
+    requestType: string, type: string, name: string, member: string | undefined,
+): Promise<void> {
+    const ownItems = await ownItemHoldersRefusal(host, type, name, member);
+    if (!ownItems) return;
+    throw packagelessAddressAmbiguityRefusal(
+        'save', requestType, name,
+        ownItems.refusal.candidates.flatMap((candidate) => (candidate.kind === 'package' ? [candidate.packageId] : [])),
+    );
 }
 
 /**
