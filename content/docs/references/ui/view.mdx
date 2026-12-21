@@ -736,7 +736,7 @@ Record grouping configuration — SERVER-SIDE: the set of groups and every numbe
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **fields** | `{ field: string; order?: Enum<'asc' \| 'desc'>; orderBy?: string; collapsed?: boolean }[]` | ✅ | Fields to group by, in nesting order — the first entry is the outermost group and each later entry nests one level deeper (at least one field); the same order as the group header query's `groupBy` |
+| **fields** | `{ field: string; order?: Enum<'asc' \| 'desc'>; orderBy?: string; collapsed?: boolean; … }[]` | ✅ | Fields to group by, in nesting order — the first entry is the outermost group and each later entry nests one level deeper (at least one field); the same order as the group header query's `groupBy` |
 
 ### Nested Shape: `GroupingConfig.fields[number]`
 
@@ -746,6 +746,8 @@ Record grouping configuration — SERVER-SIDE: the set of groups and every numbe
 | **order** | `Enum<'asc' \| 'desc'>` | optional (default: `"asc"`) | Group sort order — applied by the consumer over the header rows (the aggregate query itself sorts nothing): by the group key, or by the `orderBy` value each header row carries when `orderBy` is set |
 | **orderBy** | `string` | optional | Field whose value orders this level's groups, when that is not the grouping field — a field of the same object; default: the grouping field itself, so the groups order by their own key. The group header query then carries, per group, the smallest value of this field for `order: asc` and the largest for `desc` (each group sits where its first row would if the rows were sorted by this field), and the consumer sorts the header rows by it; a group with no value here sorts last in both directions, and equal values fall back to the group key in the same direction. NO leading or trailing whitespace (compiled verbatim, as `field` is). A numeric, temporal or boolean field: min/max over a string orders by collation, which differs between backends, so the server refuses it |
 | **collapsed** | `boolean` | optional (default: `false`) | Collapse groups by default (presentation only) |
+| **label** | `string \| Record<string, string>` | optional | Heading for this grouping level, shown beside each group's value (presentation only) — for when the field means something narrower in this view than its own label says. Default: the field's label. A string, or an inline locale map resolved in the reader's language |
+| **nullLabel** | `string \| Record<string, string>` | optional | Heading of this level's empty group — the rows with no value in the grouping field (presentation only: which rows fall in the group is unchanged). Default: the consumer's own empty word. A string, or an inline locale map resolved in the reader's language |
 
 
 ---
@@ -760,6 +762,8 @@ Record grouping configuration — SERVER-SIDE: the set of groups and every numbe
 | **order** | `Enum<'asc' \| 'desc'>` | optional (default: `"asc"`) | Group sort order — applied by the consumer over the header rows (the aggregate query itself sorts nothing): by the group key, or by the `orderBy` value each header row carries when `orderBy` is set |
 | **orderBy** | `string` | optional | Field whose value orders this level's groups, when that is not the grouping field — a field of the same object; default: the grouping field itself, so the groups order by their own key. The group header query then carries, per group, the smallest value of this field for `order: asc` and the largest for `desc` (each group sits where its first row would if the rows were sorted by this field), and the consumer sorts the header rows by it; a group with no value here sorts last in both directions, and equal values fall back to the group key in the same direction. NO leading or trailing whitespace (compiled verbatim, as `field` is). A numeric, temporal or boolean field: min/max over a string orders by collation, which differs between backends, so the server refuses it |
 | **collapsed** | `boolean` | optional (default: `false`) | Collapse groups by default (presentation only) |
+| **label** | `string \| Record<string, string>` | optional | Heading for this grouping level, shown beside each group's value (presentation only) — for when the field means something narrower in this view than its own label says. Default: the field's label. A string, or an inline locale map resolved in the reader's language |
+| **nullLabel** | `string \| Record<string, string>` | optional | Heading of this level's empty group — the rows with no value in the grouping field (presentation only: which rows fall in the group is unchanged). Default: the consumer's own empty word. A string, or an inline locale map resolved in the reader's language |
 
 
 ---
@@ -1288,7 +1292,7 @@ An any-of group: `{ or: [rule, ...] }` matches a record when ANY of its rules ma
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **fields** | `{ field: string; order?: Enum<'asc' \| 'desc'>; orderBy?: string; collapsed?: boolean }[]` | ✅ | Fields to group by, in nesting order — the first entry is the outermost group and each later entry nests one level deeper (at least one field); the same order as the group header query's `groupBy` |
+| **fields** | `{ field: string; order?: Enum<'asc' \| 'desc'>; orderBy?: string; collapsed?: boolean; … }[]` | ✅ | Fields to group by, in nesting order — the first entry is the outermost group and each later entry nests one level deeper (at least one field); the same order as the group header query's `groupBy` |
 
 ### Nested Shape: `ListView.rowColor`
 
@@ -1757,7 +1761,7 @@ An any-of group: `{ or: [rule, ...] }` matches a record when ANY of its rules ma
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **fields** | `{ field: string; order?: Enum<'asc' \| 'desc'>; orderBy?: string; collapsed?: boolean }[]` | ✅ | Fields to group by, in nesting order — the first entry is the outermost group and each later entry nests one level deeper (at least one field); the same order as the group header query's `groupBy` |
+| **fields** | `{ field: string; order?: Enum<'asc' \| 'desc'>; orderBy?: string; collapsed?: boolean; … }[]` | ✅ | Fields to group by, in nesting order — the first entry is the outermost group and each later entry nests one level deeper (at least one field); the same order as the group header query's `groupBy` |
 
 ### Nested Shape: `ObjectListView.rowColor`
 
