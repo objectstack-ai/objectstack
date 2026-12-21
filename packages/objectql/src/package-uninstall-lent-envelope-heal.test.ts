@@ -770,6 +770,33 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
         await p.hydrate('view');
         expect(p.entry(all), 'after the next list read').toEqual(withA.entry(all));
       });
+      // [#39769] …and the same reinstall over two stored containers of one
+      // name. Both expand to a list A does not ship (`account.admin_added`),
+      // which the declined bound row lays too, so the row laid last holds it.
+      // FROM, package-less first: the carried package-less row was laid after
+      // the bound one, so the name answered the package-less list until the
+      // next list read of views. TO: the name answers a restart with A.
+      it(`N5: a package-less container beside a container of that name bound to C, ${order}: A uninstalled and installed again, each name equals a restart with A in the install's own turn`, async () => {
+        const free = rowsOf(null)[0]!;
+        const bound = { ...rowsOf(C)[0]!, id: 'view_bound', metadata: JSON.stringify({ name: 'account', ...container('bound', { admin_added: grid('bound admin') }) }) };
+        const rows = order === 'package-less first' ? [free, bound] : [bound, free];
+        const p = bootC(rows);
+        p.installA();
+        await p.hydrate('view');
+        p.registry.uninstallPackage(A);
+        await settle();
+        p.installA();
+        const inTurn = NAMES.map((n) => [n, p.entry(n)]); // read before anything awaits
+        const withA = await restartWith(rows, ['A']);
+        const added = 'account.admin_added';
+        expect(withA.entry(added), 'PREMISE: of the list only the rows declare, the row stored last answers')
+          .toMatchObject({ label: order === 'package-less first' ? 'bound admin' : 'env admin' });
+        expect(inTurn).toEqual(NAMES.map((n) => [n, withA.entry(n)]));
+        await settle();
+        expect(p.entry(added)).toEqual(withA.entry(added));
+        await p.hydrate('view');
+        for (const n of NAMES) expect(p.entry(n), `${n}, after the next list read`).toEqual(withA.entry(n));
+      });
       it(`S2: a package-less container beside a container of that name bound to A, under a container name B ships, ${order}: after A's uninstall each name equals a restart with B`, async () => {
         const free = rowsOf(null)[0]!;
         const bound = { ...rowsOf(A)[0]!, id: 'view_bound', metadata: JSON.stringify({ name: 'account', ...container('bound', { admin_added: grid('bound admin') }) }) };
