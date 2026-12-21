@@ -29,6 +29,9 @@ import { I18nProvider } from '@object-ui/i18n';
 // Module scope, per AGENTS.md 测试纪律: the dialog's widgets sit behind
 // `React.lazy`, and this barrel statically re-exports them.
 import { getLazyFieldWidget } from '@object-ui/fields';
+// Same rule for the permission evaluator the runtime reaches lazily: its first
+// load is paid during collection, not inside a test's clock.
+import '@objectstack/formula/eval-permissions';
 import { RecordQuickActionsRenderer } from '@object-ui/plugin-detail';
 
 vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }));
