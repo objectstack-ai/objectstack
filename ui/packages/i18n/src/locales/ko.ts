@@ -335,6 +335,11 @@ const ko = {
       truncatedRows: "처음 {{limit}}개 행만 표시합니다.",
       truncatedLines: "처음 {{limit}}줄만 표시합니다.",
       empty: "빈 파일입니다.",
+      generating: "미리보기를 생성하는 중…",
+      passwordProtected: "암호로 보호된 파일이라 미리 볼 수 없습니다. 다운로드하세요.",
+      previewFailed: "이 파일의 미리보기를 생성하지 못했습니다. 다운로드하세요.",
+      converterBusy: "미리보기 서비스가 혼잡합니다. 잠시 후 다시 시도하거나 파일을 다운로드하세요.",
+      retry: "다시 시도",
     },
     image: {
       upload: "이미지 업로드",

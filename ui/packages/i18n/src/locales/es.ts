@@ -343,6 +343,11 @@ const es = {
       truncatedRows: "Se muestran las primeras {{limit}} filas.",
       truncatedLines: "Se muestran las primeras {{limit}} líneas.",
       empty: "Este archivo está vacío.",
+      generating: "Generando la vista previa…",
+      passwordProtected: "Este archivo está protegido con contraseña y no se puede previsualizar. Descárgalo.",
+      previewFailed: "No se pudo generar una vista previa de este archivo. Descárgalo.",
+      converterBusy: "El servicio de vista previa está ocupado. Inténtalo de nuevo en un momento o descarga el archivo.",
+      retry: "Reintentar",
     },
     image: {
       upload: "Subir imagen",

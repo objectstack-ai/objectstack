@@ -338,6 +338,11 @@ const fr = {
       truncatedRows: "Affichage des {{limit}} premières lignes du tableau.",
       truncatedLines: "Affichage des {{limit}} premières lignes.",
       empty: "Ce fichier est vide.",
+      generating: "Génération de l'aperçu…",
+      passwordProtected: "Ce fichier est protégé par un mot de passe et ne peut pas être prévisualisé. Veuillez le télécharger.",
+      previewFailed: "Impossible de générer un aperçu de ce fichier. Veuillez le télécharger.",
+      converterBusy: "Le service d'aperçu est occupé. Réessayez dans un instant ou téléchargez le fichier.",
+      retry: "Réessayer",
     },
     image: {
       upload: "Téléverser une image",
