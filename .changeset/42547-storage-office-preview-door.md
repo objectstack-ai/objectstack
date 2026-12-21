@@ -16,7 +16,7 @@ Two storage routes serve the PDF copy of a Word, Excel or PowerPoint file (docx,
 - `GET /api/v1/storage/files/:fileId/preview/url` answers `{ success: true, data: { url } }`; `client.storage.getPreviewUrl(fileId)` calls it.
 - `GET /api/v1/storage/files/:fileId/preview` answers a 302 to the same link, for a browser tab.
 
-Both are gated exactly as the download routes: a caller the download refuses gets the same status, code and message. The link points at the PDF copy, inline, named after the file plus `.pdf`, for as long as the file's own download link would last.
+Both are gated as the download routes, with one difference: no anonymous caller is admitted, a public file included, so a request with no sign-in and no API key is answered `401 AUTH_REQUIRED` before anything is read. Any other caller the download refuses gets the same status, code and message. The link points at the PDF copy, inline, named after the file plus `.pdf`, for as long as the file's own download link would last.
 
 The first request converts the file through a Gotenberg-compatible converter and stores the PDF under `_derived/preview/<fileId>.pdf`, with no `sys_file` row of its own; later requests read the stored copy. The file name is never sent, only `source.<ext>`. Spreadsheets are converted one page per sheet.
 

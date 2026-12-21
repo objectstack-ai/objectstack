@@ -186,18 +186,79 @@ describe('the preview doors answer the download gate first, unchanged', () => {
     expect(fake.requests).toEqual([]);
   });
 
-  it('an anonymous caller and an unknown file get the download\'s answers too', async () => {
+  // ADR-0138 D2: the `public_read` download is an anonymous door class; the
+  // preview is not one, so an unauthenticated request is answered 401 before
+  // the query, the file, its type or size, or the converter is looked at.
+  it('an anonymous caller is answered 401 AUTH_REQUIRED by both preview doors before anything is read', async () => {
     const adapter = await tmpAdapter();
     const store = new StorageMetadataStore(null);
     const unclaimed = await seedFile(adapter, store);
-    const routes = mount(adapter, store, { preview: { converterUrl: fake.url }, resolveSession: async () => null });
+    const publicRead = await seedFile(adapter, store, { acl: 'public_read' });
+    const offList = await seedFile(adapter, store, { mime_type: 'text/html', name: 'page.html' });
+    const authorizeFileRead = vi.fn(async () => 'allow' as const);
+    const getFile = vi.spyOn(store, 'getFile');
+    const download = vi.spyOn(adapter, 'download');
+    const routes = mount(adapter, store, {
+      preview: { converterUrl: fake.url },
+      resolveSession: async () => null,
+      authorizeFileRead,
+    });
 
-    for (const fileId of [unclaimed.id, 'no-such-file']) {
-      const download = await drive(routes, `${BASE}/files/:fileId`, { params: { fileId } });
-      const preview = await drive(routes, REDIRECT_ROUTE, { params: { fileId } });
-      expect(preview.status).toBe(download.status);
-      expect(preview.body).toEqual(download.body);
+    for (const route of [URL_ROUTE, REDIRECT_ROUTE]) {
+      for (const fileId of [unclaimed.id, publicRead.id, offList.id, 'no-such-file']) {
+        for (const query of [{}, { format: 'pdf' }]) {
+          const answer = await drive(routes, route, { params: { fileId }, query: query as any });
+          expect(answer.status, `${route} ${fileId}`).toBe(401);
+          expect(answer.body.error.code).toBe('AUTH_REQUIRED');
+          expect(envelopeViolations(answer.body)).toEqual([]);
+          expect(answer.headers.location).toBeUndefined();
+        }
+      }
     }
+    expect(getFile).not.toHaveBeenCalled();
+    expect(authorizeFileRead).not.toHaveBeenCalled();
+    expect(download).not.toHaveBeenCalled();
+    expect(fake.requests).toEqual([]);
+
+    // Control: the same public_read file and unknown id still get the download's door answers.
+    const publicDownload = await drive(routes, `${BASE}/files/:fileId`, { params: { fileId: publicRead.id } });
+    expect(publicDownload.status).toBe(302);
+    const unknownDownload = await drive(routes, `${BASE}/files/:fileId`, { params: { fileId: 'no-such-file' } });
+    expect(unknownDownload.status).toBe(404);
+  });
+
+  it('a signed-in caller passes the 401 gate and gets the download\'s answers for an unknown file', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const routes = mount(adapter, store, {
+      preview: { converterUrl: fake.url },
+      resolveSession: async () => ({ userId: 'u1' }),
+    });
+    const download = await drive(routes, `${BASE}/files/:fileId`, { params: { fileId: 'no-such-file' } });
+    const preview = await drive(routes, REDIRECT_ROUTE, { params: { fileId: 'no-such-file' } });
+    expect(download.status).toBe(404);
+    expect(preview.status).toBe(404);
+    expect(preview.body).toEqual(download.body);
+    expect(fake.requests).toEqual([]);
+  });
+
+  it('a request carrying only an API key is judged by the authorizer, public_read included', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const publicRead = await seedFile(adapter, store, { acl: 'public_read', ref_object: 'account', ref_id: 'a1', ref_field: 'logo' });
+    const authorizeFileRead = vi.fn(async () => 'unauthenticated' as const);
+    const routes = mount(adapter, store, {
+      preview: { converterUrl: fake.url },
+      resolveSession: async () => null,
+      authorizeFileRead,
+    });
+    const answer = await drive(routes, URL_ROUTE, {
+      params: { fileId: publicRead.id },
+      headers: { 'x-api-key': 'osk_not_a_real_key' },
+    });
+    expect(authorizeFileRead).toHaveBeenCalledTimes(1);
+    expect(answer.status).toBe(401);
+    expect(answer.body.error.code).toBe('AUTH_REQUIRED');
     expect(fake.requests).toEqual([]);
   });
 
