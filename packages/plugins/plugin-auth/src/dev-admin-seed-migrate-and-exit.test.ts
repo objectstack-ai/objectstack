@@ -29,6 +29,8 @@
  */
 
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
+// Paid at collection, not inside a clocked case (`pnpm check:test-source-alias`).
+import '@objectstack/core/egress';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import type { PluginContext } from '@objectstack/core';
