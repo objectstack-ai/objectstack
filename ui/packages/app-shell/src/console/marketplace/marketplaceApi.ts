@@ -1292,6 +1292,12 @@ export interface OrgPackageSummary {
   category?: string | null;
   icon_url?: string | null;
   visibility?: string;
+  /**
+   * The listing's per-locale copy, as on {@link MarketplacePackageSummary}
+   * (objectstack#40900). Absent on a control plane that does not serve it yet,
+   * `null` for a package that ships none: both read the base fields.
+   */
+  translations?: MarketplacePackageTranslations | null;
   latest_version?: string | null;
 }
 export interface OrgPackagesResult {
