@@ -4127,9 +4127,13 @@ export class AuthPlugin implements Plugin {
       getEngine: () => this.authManager?.getDataEngine() as unknown as CalendarFeedDoorEngine | undefined,
       getMetadata: () => optional<CalendarFeedMetadata>('metadata'),
       getSettings: () => optional<CalendarFeedSettings>('settings'),
-      // A configured base URL is the public origin; a host-filled loopback
-      // default is not, and the request's own origin is used instead.
-      getPublicOrigin: () => (this.options.baseUrl && this.options.baseUrlDefaulted !== true ? this.options.baseUrl : undefined),
+      // [ADR-0043, URL clause as amended] The link is built under the
+      // deployment's ONE public origin, read per request from the kernel's
+      // resolver: a configured, non-loopback `baseUrl` is a registrant there
+      // (`registerAuthBaseUrl`), else another registrant or `OS_AUTH_URL` /
+      // `BETTER_AUTH_URL` / `OS_BASE_URL`. None ⇒ the path alone, never an
+      // origin read from the request's headers.
+      getPublicOrigin: () => publicOriginService(ctx).resolve().origin,
       getAuth: () => (this.authManager ?? undefined) as unknown as RequestAuthService | undefined,
       tenancy: () => this.tenancy ?? undefined,
       resolveDeleteCaller: this.personalViewDoorDeps().resolveCaller,
