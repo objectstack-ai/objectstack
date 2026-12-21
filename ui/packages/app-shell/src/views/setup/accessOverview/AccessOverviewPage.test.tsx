@@ -68,6 +68,10 @@ const OBJECT_ITEMS = vi.hoisted(() => [
   { name: 'crm_price_book', label: '价目表', sharingModel: 'public_read_write', _packageId: 'com.hotcrm' },
   { name: 'showcase_contact', label: '联系人（Showcase）', sharingModel: 'private', _packageId: 'com.hotcrm' },
 ]);
+// objectstack#41804 — the upgrade notices read is its own door; this suite does not serve it.
+vi.mock('../upgradeNotices/useUpgradeFindings.js', () => ({
+  useUpgradeFindings: () => ({ read: { state: 'off' }, refresh: async () => undefined }),
+}));
 vi.mock('../../../providers/MetadataProvider.js', () => ({ useMetadataType: () => ({ items: OBJECT_ITEMS }) }));
 vi.mock('@object-ui/react', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

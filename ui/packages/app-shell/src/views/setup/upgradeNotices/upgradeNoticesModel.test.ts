@@ -1,0 +1,175 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * objectstack#41804 — the upgrade notices' grouping and order (the two
+ * fail-open classes of every app at the top of the page, then each app's
+ * others), what each class offers and which action asks to confirm, and the
+ * sentence each notice class says (the design's S8, S9, S32, S34, S35, S36).
+ */
+
+import { describe, expect, it } from 'vitest';
+import {
+  asksConfirmation,
+  groupNotices,
+  movedLists,
+  noticeActionsOf,
+  positionCellOf,
+  positionListsWithout,
+  readFindingsAnswer,
+  setCellOf,
+  type UpgradeFinding,
+} from './upgradeNoticesModel.js';
+import { upgradeNoticesCopy } from './upgradeNoticesCopy.js';
+import { noticeSentence, type NoticeLabels } from './upgradeNoticesText.js';
+import { fill } from '../positions/positionsCopy.js';
+
+const CRM = 'com.example.crm';
+const SHOWCASE = 'com.example.showcase';
+
+const f = (over: Partial<UpgradeFinding> & Pick<UpgradeFinding, 'class' | 'type' | 'name'>): UpgradeFinding => ({
+  package: CRM,
+  requiresAcknowledgement: over.class === 'orphan_tightening_lost' || over.class === 'in_force_wider_than_app',
+  ...over,
+});
+
+describe('[#41804] the door answer is read defensively', () => {
+  it('keeps the findings, apps and plan-only list; drops an entry of no known class or type', () => {
+    const answer = readFindingsAnswer({
+      success: true,
+      data: {
+        findings: [
+          { class: 'equal_to_app', type: 'permission_extension', name: 's', package: CRM, cell: 'objects.a.allowRead', value: true, appValue: true, requiresAcknowledgement: false },
+          { class: 'made_up', type: 'permission_extension', name: 's', package: CRM },
+          { class: 'equal_to_app', type: 'view', name: 's', package: CRM },
+        ],
+        apps: [{ package: CRM, customizationPackage: `${CRM}.custom`, version: '4.1.0' }],
+        planOnlyVendorAddedSets: [SHOWCASE],
+      },
+    });
+    expect(answer?.findings).toHaveLength(1);
+    expect(answer?.apps).toEqual([{ package: CRM, customizationPackage: `${CRM}.custom`, version: '4.1.0' }]);
+    expect(answer?.planOnlyVendorAddedSets).toEqual([SHOWCASE]);
+    expect(readFindingsAnswer({ data: { nothing: true } })).toBeNull();
+  });
+});
+
+describe('[#41804] grouping and order: the fail-open classes are at the top of the page', () => {
+  it('fail-open findings of every app come first, in class order; then one group per app', () => {
+    const answer = {
+      apps: [{ package: CRM, customizationPackage: `${CRM}.custom` }, { package: SHOWCASE, customizationPackage: `${SHOWCASE}.custom` }],
+      planOnlyVendorAddedSets: [],
+      findings: [
+        f({ class: 'equal_to_app', type: 'permission_extension', name: 'crm_sales_user', cell: 'objects.crm_account.allowExport' }),
+        f({ class: 'in_force_wider_than_app', type: 'object_extension', name: 'crm_account', cell: 'sharingModel' }),
+        f({ class: 'vendor_added_set', type: 'position_extension', name: 'crm_sales_rep', set: 'crm_quote_user', package: SHOWCASE }),
+        f({ class: 'orphan_tightening_lost', type: 'position_extension', name: 'showcase_rep', package: SHOWCASE, renamedTo: 'showcase_agent' }),
+        f({ class: 'unreadable', type: 'permission_extension', name: 'crm_broken' }),
+      ],
+    };
+    const groups = groupNotices(answer);
+    expect(groups.map((g) => [g.kind, g.package ?? '', g.findings.map((x) => x.class)])).toEqual([
+      ['attention', '', ['orphan_tightening_lost', 'in_force_wider_than_app']],
+      ['app', CRM, ['unreadable', 'equal_to_app']],
+      ['app', SHOWCASE, ['vendor_added_set']],
+    ]);
+    expect(groupNotices({ apps: [], findings: [], planOnlyVendorAddedSets: [] })).toEqual([]);
+  });
+});
+
+describe('[#41804] what each class offers, and which action asks to confirm', () => {
+  it('offers per class', () => {
+    expect(noticeActionsOf(f({ class: 'in_force_wider_than_app', type: 'object_extension', name: 'o', cell: 'sharingModel' }))).toEqual(['adopt']);
+    expect(noticeActionsOf(f({ class: 'in_force_narrower_than_app', type: 'object_extension', name: 'o', cell: 'sharingModel' }))).toEqual(['adopt']);
+    expect(noticeActionsOf(f({ class: 'equal_to_app', type: 'permission_extension', name: 's', cell: 'objects.a.allowRead' }))).toEqual(['cleanup']);
+    expect(noticeActionsOf(f({ class: 'orphan_harmless', type: 'permission_extension', name: 's' }))).toEqual(['cleanup']);
+    expect(noticeActionsOf(f({ class: 'orphan_tightening_lost', type: 'permission_extension', name: 's' }))).toEqual(['cleanup']);
+    // S34: a position renamed with renamedFrom moves; one that was only deleted is cleaned.
+    expect(noticeActionsOf(f({ class: 'orphan_tightening_lost', type: 'position_extension', name: 'p', renamedTo: 'q' }))).toEqual(['moveToNewName', 'cleanup']);
+    expect(noticeActionsOf(f({ class: 'orphan_tightening_lost', type: 'position_extension', name: 'p' }))).toEqual(['cleanup']);
+    // scope 4: an unreadable adjustment has one way out.
+    expect(noticeActionsOf(f({ class: 'unreadable', type: 'position_extension', name: 'p' }))).toEqual(['deleteAdjustment']);
+    // S32 is information.
+    expect(noticeActionsOf(f({ class: 'vendor_added_set', type: 'position_extension', name: 'p', set: 's' }))).toEqual([]);
+  });
+
+  it('adopting a wider app value asks to confirm; a narrower one does not; moving asks once', () => {
+    const narrowerMine = f({ class: 'in_force_narrower_than_app', type: 'object_extension', name: 'o', cell: 'sharingModel' });
+    const widerMine = f({ class: 'in_force_wider_than_app', type: 'object_extension', name: 'o', cell: 'sharingModel' });
+    expect(asksConfirmation(narrowerMine, 'adopt')).toBe(true);
+    expect(asksConfirmation(widerMine, 'adopt')).toBe(false);
+    expect(asksConfirmation(widerMine, 'cleanup')).toBe(false);
+    expect(asksConfirmation(f({ class: 'orphan_tightening_lost', type: 'position_extension', name: 'p', renamedTo: 'q' }), 'moveToNewName')).toBe(true);
+  });
+});
+
+describe('[#41804] cells as the writes address them', () => {
+  it('reads set and position cells', () => {
+    expect(setCellOf('objects.crm_lead.allowDelete')).toEqual({ kind: 'object', target: 'crm_lead', cell: 'allowDelete' });
+    expect(setCellOf('fields.crm_account.annual_revenue.readable')).toEqual({ kind: 'field', target: 'crm_account.annual_revenue', cell: 'readable' });
+    expect(setCellOf('systemPermissions.crm.forecast')).toEqual({ kind: 'systemPermission', target: 'crm.forecast' });
+    expect(setCellOf('tabPermissions.crm')).toEqual({ kind: 'tab', target: 'crm' });
+    expect(setCellOf(undefined)).toBeNull();
+    expect(positionCellOf('addSets.crm_member')).toEqual({ list: 'addSets', set: 'crm_member' });
+    expect(positionCellOf('removeSets.crm_sales_user')).toEqual({ list: 'removeSets', set: 'crm_sales_user' });
+    expect(positionCellOf('sharingModel')).toBeNull();
+  });
+
+  it('a position cell put back, and S34: the moved row keeps every entry once', () => {
+    const lists = { addSets: [{ name: 'crm_member', package: CRM }], removeSets: ['crm_sales_user'] };
+    expect(positionListsWithout(lists, { list: 'addSets', set: 'crm_member' })).toEqual({ addSets: [], removeSets: ['crm_sales_user'] });
+    expect(positionListsWithout(lists, { list: 'removeSets', set: 'crm_sales_user' })).toEqual({ addSets: [{ name: 'crm_member', package: CRM }], removeSets: [] });
+    expect(movedLists({ addSets: [], removeSets: ['crm_sales_user'] }, null)).toEqual({ addSets: [], removeSets: ['crm_sales_user'] });
+    expect(movedLists(lists, { addSets: [{ name: 'crm_member' }], removeSets: [] })).toEqual({
+      addSets: [{ name: 'crm_member' }],
+      removeSets: ['crm_sales_user'],
+    });
+  });
+});
+
+describe('[#41804] each notice class says its sentence (zh, the design\'s words)', () => {
+  const table = upgradeNoticesCopy('zh-CN');
+  const c = (key: keyof typeof table, values?: Record<string, string | number>) => (values ? fill(table[key], values) : table[key]);
+  const labels: NoticeLabels = {
+    object: (n) => ({ crm_account: '客户', crm_opportunity: '商机', crm_lead: '线索' })[n] ?? n,
+    set: (n) => ({ crm_quote_user: '报价用户', crm_sales_user: '销售用户' })[n] ?? n,
+    position: (n) => ({ crm_sales_rep: '销售代表', crm_finance_approver: '财务审批' })[n] ?? n,
+    version: (pkg) => (pkg === CRM ? '4.1.0' : undefined),
+  };
+  const say = (x: UpgradeFinding) => noticeSentence(x, c, 'zh-CN', labels);
+
+  it('S8: the app tightened the default visibility; the customer\'s wider value stays', () => {
+    expect(say(f({ class: 'in_force_wider_than_app', type: 'object_extension', name: 'crm_account', cell: 'sharingModel', value: 'public_read', appValue: 'private' })))
+      .toBe('「客户」的默认可见范围：应用 4.1.0 改成了「仅负责人」。你的设置是「所有人可查看」，仍在生效，比应用新默认更宽。');
+  });
+
+  it('S9: the app widened it; the customer\'s narrower value stays', () => {
+    expect(say(f({ class: 'in_force_narrower_than_app', type: 'object_extension', name: 'crm_opportunity', cell: 'sharingModel', value: 'private', appValue: 'public_read' })))
+      .toBe('「商机」的默认可见范围：应用改成了「所有人可查看」。你的设置是「仅负责人」，仍在生效。');
+  });
+
+  it('S35 case 1: 线索 × 删除', () => {
+    const s35 = say(f({ class: 'in_force_wider_than_app', type: 'permission_extension', name: 'crm_sales_user', cell: 'objects.crm_lead.allowDelete', value: true, appValue: false }));
+    expect(s35).toContain('「线索 × 删除」：应用 4.1.0 改成了「不允许」。你的设置是「允许」，仍在生效，比应用新默认更宽。');
+  });
+
+  it('S32: information', () => {
+    expect(say(f({ class: 'vendor_added_set', type: 'position_extension', name: 'crm_sales_rep', set: 'crm_quote_user' })))
+      .toBe('应用给「销售代表」新增了权限集「报价用户」，已生效。');
+  });
+
+  it('S34: harmless and lost orphans, the rename named', () => {
+    expect(say(f({ class: 'orphan_harmless', type: 'permission_extension', name: 'crm_sales_user' }))).toContain('这处调整不再起作用');
+    const lost = say(f({ class: 'orphan_tightening_lost', type: 'position_extension', name: 'crm_sales_rep', renamedTo: 'crm_finance_approver' }));
+    expect(lost).toContain('这处收紧在新版本里不再生效，请重新设置');
+    expect(lost).toContain('「财务审批」');
+  });
+
+  it('S36 second version: equal to the app', () => {
+    expect(say(f({ class: 'equal_to_app', type: 'permission_extension', name: 'crm_sales_user', cell: 'objects.crm_account.allowExport', value: false, appValue: false })))
+      .toContain('与应用默认相同，可以清理');
+  });
+
+  it('an unreadable adjustment says why', () => {
+    expect(say(f({ class: 'unreadable', type: 'permission_extension', name: 'crm_sales_user', reason: 'bad json' }))).toContain('（bad json）');
+  });
+});

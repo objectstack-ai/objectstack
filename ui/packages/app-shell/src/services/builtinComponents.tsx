@@ -24,7 +24,7 @@ import { CONNECTOR_CREDENTIALS_REF } from '../views/setup/connectorCredentials.j
 import { CONNECTOR_CONNECTIONS_REF } from '../views/setup/connectorConnections.js';
 import { PERMISSION_SET_ASSIGNMENT_REF, POSITION_HOLDERS_REF } from '../views/setup/peopleAssignments.js';
 import { RECYCLE_BIN_REF } from '../views/setup/recycleBin.js';
-import { ACCESS_DIRECTORY_REF, ACCESS_OVERVIEW_REF } from '../views/setup/accessDirectoryRef.js';
+import { ACCESS_DIRECTORY_REF, ACCESS_OVERVIEW_REF, UPGRADE_NOTICES_REF } from '../views/setup/accessDirectoryRef.js';
 import { PUBLIC_FORMS_REF } from '../views/setup/publicFormsRef.js';
 import {
   isAggregatedViewContainer,
@@ -149,6 +149,9 @@ const AccessDirectoryPage = lazyPage('positions and permissions', () =>
 );
 const AccessOverviewPage = lazyPage('access overview', () =>
   import('../views/setup/accessOverview/AccessOverviewPage.js').then((m) => m.AccessOverviewPage),
+);
+const UpgradeNoticesPage = lazyPage('upgrade notices', () =>
+  import('../views/setup/upgradeNotices/UpgradeNoticesPage.js').then((m) => m.UpgradeNoticesPage),
 );
 const RecycleBinPage = lazyPage('recycle bin', () =>
   import('../views/setup/RecycleBinPage.js').then((m) => m.RecycleBinPage),
@@ -322,6 +325,19 @@ registerAppComponent({
   label: 'Access Overview',
   source: '@object-ui/app-shell',
   component: AccessOverviewPage,
+});
+
+/**
+ * Setup → Access & Sharing → Upgrade Notices (objectstack#41804): after an app
+ * upgrade, every access adjustment the upgrade touched, with what the
+ * administrator can do about each. The entry naming this ref is
+ * `@objectstack/platform-objects`' Setup navigation contribution.
+ */
+registerAppComponent({
+  ref: UPGRADE_NOTICES_REF,
+  label: 'Upgrade Notices',
+  source: '@object-ui/app-shell',
+  component: UpgradeNoticesPage,
 });
 
 /**

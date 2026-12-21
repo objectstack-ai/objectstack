@@ -97,6 +97,7 @@ export const esES: TranslationData = {
         nav_scim_credentials: { label: 'Credenciales SCIM' },
         nav_api_keys: { label: 'Claves API' },
         nav_access_overview: { label: 'Resumen de acceso' },
+        nav_upgrade_notices: { label: 'Avisos de actualización' },
         nav_access_positions: { label: 'Puestos', keywords: ['Miembros de posiciones'] },
         nav_access_permission_sets: { label: 'Conjuntos de permisos', keywords: ['Concesiones de conjuntos de permisos'] },
 

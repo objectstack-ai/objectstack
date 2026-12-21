@@ -30,6 +30,16 @@ export const ACCESS_DIRECTORY_CAPABILITY = 'studio.access';
  */
 export const ACCESS_OVERVIEW_REF = 'security:access-overview';
 
+/**
+ * The Setup upgrade notices' ref (objectstack#41804): after an app upgrade,
+ * the access adjustments it touched. Its entry asks the same
+ * {@link ACCESS_DIRECTORY_CAPABILITY}; the findings door asks `manage_metadata`.
+ */
+export const UPGRADE_NOTICES_REF = 'security:upgrade-notices';
+
+/** The notices page's address inside the Setup app (the banners link here). */
+export const UPGRADE_NOTICES_PATH = `/apps/setup/component/${componentRefToUrlSegments(UPGRADE_NOTICES_REF).join('/')}`;
+
 /** The page's root inside the Setup app. */
 export const ACCESS_DIRECTORY_PATH = `/apps/setup/component/${componentRefToUrlSegments(ACCESS_DIRECTORY_REF).join('/')}`;
 

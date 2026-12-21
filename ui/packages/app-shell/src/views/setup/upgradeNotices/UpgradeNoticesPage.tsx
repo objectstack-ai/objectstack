@@ -1,0 +1,317 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * Setup → Access & Sharing → Upgrade Notices (objectstack#41804, epic
+ * objectstack#41276 phase 2, ADR-0168 D2): after an app upgrade, every
+ * customer access adjustment the upgrade touched, one notice each, with what
+ * the administrator can do about it. The fail-open classes of every app come
+ * first (risks R2, R4); the rest are grouped by app.
+ *
+ * The page reads the findings door and the reads the permission-set and
+ * position pages already make (labels, the set in force); every action goes
+ * through the door that owns the row (`upgradeNoticesWrites.ts`). An upgrade
+ * never changes an adjustment by itself: nothing here runs without a click.
+ * Only a caller who manages metadata sees the notices and their actions
+ * (the findings door answers anyone else `403`).
+ */
+
+import * as React from 'react';
+import {
+  Alert,
+  AlertDescription,
+  Badge,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Skeleton,
+  cn,
+} from '@object-ui/components';
+import { toast } from 'sonner';
+import { useMetadataType } from '../../../providers/MetadataProvider.js';
+import { useCanAuthorMetadata } from '../../../hooks/useCanAuthorMetadata.js';
+import { useShellSidebarExpandSlot } from '../../../layout/shellPageActionsSlot.js';
+import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
+import { useSetupPermissionSets } from '../permission-sets/useSetupPermissionSets.js';
+import { useSetupPositions } from '../positions/useSetupPositions.js';
+import { useUpgradeNoticesCopy, type UpgradeNoticesC } from './upgradeNoticesCopy.js';
+import {
+  asksConfirmation,
+  findingKey,
+  groupNotices,
+  noticeActionsOf,
+  type UpgradeFinding,
+  type UpgradeFindingsAnswer,
+  type UpgradeNoticeAction,
+} from './upgradeNoticesModel.js';
+import { noticeSentence, subjectText, valueText, type NoticeLabels } from './upgradeNoticesText.js';
+import { runNoticeAction, type NoticeWriteIo } from './upgradeNoticesWrites.js';
+import { useUpgradeFindings } from './useUpgradeFindings.js';
+
+const label = (item: { name?: unknown; label?: unknown } | undefined, name: string): string =>
+  typeof item?.label === 'string' && item.label ? item.label : name;
+
+export function UpgradeNoticesPage(): React.ReactElement {
+  const { c } = useUpgradeNoticesCopy();
+  const canWrite = useCanAuthorMetadata();
+  if (!canWrite) {
+    return (
+      <div className="p-4 sm:p-6" data-testid="upgrade-notices-page">
+        <Alert data-testid="upgrade-notices-not-allowed">
+          <AlertDescription>{c('notAllowed')}</AlertDescription>
+        </Alert>
+      </div>
+    );
+  }
+  return <UpgradeNotices />;
+}
+
+/** A pending confirmation: the finding, the action, and the sentence to show. */
+interface Pending {
+  finding: UpgradeFinding;
+  action: UpgradeNoticeAction;
+  title: string;
+  body: string;
+}
+
+function UpgradeNotices(): React.ReactElement {
+  const { c, locale } = useUpgradeNoticesCopy();
+  const { read, refresh } = useUpgradeFindings(true);
+  const setsData = useSetupPermissionSets();
+  const positionsData = useSetupPositions({ canWrite: false });
+  const { items: objectItems } = useMetadataType('object');
+  const client = useMetadataClient();
+  const renderSidebarExpand = useShellSidebarExpandSlot();
+  const [busy, setBusy] = React.useState<string | null>(null);
+  const [pending, setPending] = React.useState<Pending | null>(null);
+
+  const answer: UpgradeFindingsAnswer | null = read.state === 'ready' ? read.answer : null;
+
+  const objects = Array.isArray(objectItems) ? (objectItems as Array<{ name?: unknown; label?: unknown }>) : [];
+  const labels: NoticeLabels = {
+    object: (name) => label(objects.find((o) => o.name === name), name),
+    set: (name) => label(setsData.sets.find((s) => s.name === name), name),
+    position: (name) => label(positionsData.positions.find((p) => p.name === name), name),
+    version: (pkg) => answer?.apps.find((a) => a.package === pkg)?.version,
+  };
+  const appName = (pkg: string): string => {
+    const name = setsData.packages?.get(pkg)?.name;
+    return typeof name === 'string' && name ? name : pkg;
+  };
+
+  const io: NoticeWriteIo = {
+    sets: setsData.sets,
+    pairOf: (pkg) => answer?.apps.find((a) => a.package === pkg)?.customizationPackage ?? `${pkg}.custom`,
+    readPositionRow: async (position, pair) =>
+      (await client.get<Record<string, unknown>>('position_extension', position, { packageId: pair })) ?? null,
+    fallback: (status) => c('refusedFallback', { status }),
+  };
+
+  const run = async (f: UpgradeFinding, action: UpgradeNoticeAction, confirmed: boolean): Promise<void> => {
+    setBusy(findingKey(f));
+    try {
+      const outcome = await runNoticeAction(f, action, io, confirmed);
+      if (outcome.kind === 'confirm') {
+        // The set door found a widening the page did not ask about: ask now.
+        setPending(confirmationOf(f, 'adopt', c, locale, labels));
+        return;
+      }
+      if (outcome.kind === 'refused') {
+        toast.error(c('refused', { reason: outcome.message || c('readBeforeFailed') }));
+        return;
+      }
+      toast.success(c(`done.${action}` as 'done.adopt', { name: f.renamedTo ? labels.position(f.renamedTo) : '' }));
+      await Promise.all([refresh(), setsData.refresh(), positionsData.refresh()]);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const onAction = (f: UpgradeFinding, action: UpgradeNoticeAction) => {
+    if (asksConfirmation(f, action)) setPending(confirmationOf(f, action, c, locale, labels));
+    else void run(f, action, false);
+  };
+
+  let body: React.ReactNode;
+  if (read.state === 'loading' || read.state === 'off') {
+    body = <Skeleton className="h-40 w-full" data-testid="upgrade-notices-loading" aria-label={c('loading')} />;
+  } else if (read.state === 'forbidden') {
+    body = (
+      <Alert data-testid="upgrade-notices-not-allowed">
+        <AlertDescription>{c('notAllowed')}</AlertDescription>
+      </Alert>
+    );
+  } else if (read.state === 'failed') {
+    body = (
+      <div className="space-y-2" data-testid="upgrade-notices-failed">
+        <p className="text-sm text-destructive">{c('failed', { reason: read.message })}</p>
+        <Button size="sm" variant="outline" onClick={() => void refresh()}>
+          {c('retry')}
+        </Button>
+      </div>
+    );
+  } else {
+    const groups = groupNotices(read.answer);
+    body = (
+      <div className="space-y-6">
+        {groups.length === 0 ? (
+          <p className="text-sm text-muted-foreground" data-testid="upgrade-notices-empty">{c('empty')}</p>
+        ) : null}
+        {groups.map((group) => {
+          const attention = group.kind === 'attention';
+          const app = group.package ? read.answer.apps.find((a) => a.package === group.package) : undefined;
+          return (
+            <section
+              key={attention ? 'attention' : group.package}
+              className="space-y-2"
+              data-testid={attention ? 'upgrade-notices-attention' : 'upgrade-notices-app'}
+              data-package={group.package}
+            >
+              <div>
+                <h2 className={cn('text-sm font-semibold', attention && 'text-destructive')}>
+                  {attention
+                    ? c('group.attention')
+                    : c('group.app', { app: appName(group.package!), version: app?.version ?? '' }).trim()}
+                </h2>
+                {attention ? <p className="text-xs text-muted-foreground">{c('group.attentionHint')}</p> : null}
+              </div>
+              <ul className="divide-y rounded-md border">
+                {group.findings.map((f) => (
+                  <NoticeRow
+                    key={findingKey(f)}
+                    finding={f}
+                    sentence={noticeSentence(f, c, locale, labels)}
+                    appLabel={attention ? appName(f.package) : undefined}
+                    c={c}
+                    busy={busy === findingKey(f)}
+                    disabled={busy !== null}
+                    onAction={(action) => onAction(f, action)}
+                  />
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+        {read.answer.planOnlyVendorAddedSets.length > 0 ? (
+          <p className="text-xs text-muted-foreground" data-testid="upgrade-notices-plan-only">
+            {c('planOnly', { apps: read.answer.planOnlyVendorAddedSets.map(appName).join('、') })}
+          </p>
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4 p-4 sm:p-6" data-testid="upgrade-notices-page">
+      <div className="flex flex-wrap items-start gap-2">
+        {renderSidebarExpand ? <div className="shrink-0">{renderSidebarExpand()}</div> : null}
+        <div className="min-w-0 flex-1">
+          <h1 className="text-lg font-semibold">{c('title')}</h1>
+          <p className="text-sm text-muted-foreground">{c('subtitle')}</p>
+        </div>
+      </div>
+      {body}
+      <Dialog open={pending !== null} onOpenChange={(open) => (!open ? setPending(null) : undefined)}>
+        <DialogContent data-testid="upgrade-notices-confirm">
+          <DialogHeader>
+            <DialogTitle>{pending?.title}</DialogTitle>
+            <DialogDescription>{pending?.body}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPending(null)}>
+              {c('confirm.cancel')}
+            </Button>
+            <Button
+              onClick={() => {
+                const p = pending;
+                setPending(null);
+                if (p) void run(p.finding, p.action, true);
+              }}
+              data-testid="upgrade-notices-confirm-ok"
+            >
+              {c('confirm.ok')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+/** The confirmation an action asks for. */
+export function confirmationOf(
+  f: UpgradeFinding,
+  action: UpgradeNoticeAction,
+  c: UpgradeNoticesC,
+  locale: string,
+  labels: NoticeLabels,
+): Pending {
+  if (action === 'moveToNewName' && f.renamedTo) {
+    const name = labels.position(f.renamedTo);
+    return {
+      finding: f,
+      action,
+      title: c('confirm.moveTitle', { name }),
+      body: c('confirm.moveBody', { old: labels.position(f.name), name }),
+    };
+  }
+  return {
+    finding: f,
+    action,
+    title: c('confirm.adoptTitle'),
+    body: c('confirm.adoptBody', {
+      subject: subjectText(f, c, locale, labels),
+      app: valueText(f.appValue, c, locale),
+      mine: valueText(f.value, c, locale),
+    }),
+  };
+}
+
+/** One notice: its sentence and its buttons. */
+export function NoticeRow(props: {
+  finding: UpgradeFinding;
+  sentence: string;
+  /** The app's name, on a notice listed outside its app's group. */
+  appLabel?: string;
+  c: UpgradeNoticesC;
+  busy: boolean;
+  disabled: boolean;
+  onAction: (action: UpgradeNoticeAction) => void;
+}): React.ReactElement {
+  const { finding: f, c } = props;
+  const actions = noticeActionsOf(f);
+  return (
+    <li
+      className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-start sm:justify-between"
+      data-testid="upgrade-notice"
+      data-class={f.class}
+      data-type={f.type}
+      data-name={f.name}
+      aria-busy={props.busy || undefined}
+    >
+      <div className="min-w-0 flex-1 space-y-1">
+        {props.appLabel ? <Badge variant="outline" className="text-[11px]">{props.appLabel}</Badge> : null}
+        <p className="text-sm">{props.sentence}</p>
+      </div>
+      {actions.length > 0 ? (
+        <div className="flex shrink-0 flex-wrap gap-2">
+          {actions.map((action, i) => (
+            <Button
+              key={action}
+              size="sm"
+              variant={i === 0 ? 'default' : 'outline'}
+              disabled={props.disabled}
+              onClick={() => props.onAction(action)}
+              data-testid={`upgrade-notice-${action}`}
+            >
+              {c(`action.${action}` as 'action.adopt')}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+    </li>
+  );
+}

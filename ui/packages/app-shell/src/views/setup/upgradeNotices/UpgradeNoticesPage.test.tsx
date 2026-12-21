@@ -1,0 +1,171 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * objectstack#41804 — the upgrade notices page: the fail-open notices at the
+ * top, then each app's; every notice class says its sentence with its own
+ * buttons; adopting a wider app value asks first, a narrower one does not;
+ * 迁到新名字 asks once; only a metadata manager sees the notices. The banner
+ * and the access-overview line link to the page.
+ */
+
+import '@testing-library/jest-dom/vitest';
+import * as React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+
+const CRM = 'com.example.crm';
+
+const state = vi.hoisted(() => ({ canWrite: true }));
+const run = vi.hoisted(() => vi.fn());
+
+vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useMetadataLocale: () => 'zh-CN',
+}));
+vi.mock('../../../hooks/useCanAuthorMetadata.js', () => ({ useCanAuthorMetadata: () => state.canWrite }));
+vi.mock('../../../layout/shellPageActionsSlot.js', () => ({ useShellSidebarExpandSlot: () => null }));
+vi.mock('../../../providers/MetadataProvider.js', () => ({
+  useMetadataType: (type: string) => ({
+    items: type === 'object' ? [{ name: 'crm_account', label: '客户' }, { name: 'crm_lead', label: '线索' }] : [],
+  }),
+}));
+vi.mock('../../metadata-admin/useMetadata.js', () => ({ useMetadataClient: () => ({ get: vi.fn(async () => null) }) }));
+vi.mock('../permission-sets/useSetupPermissionSets.js', () => ({
+  useSetupPermissionSets: () => ({
+    sets: [{ name: 'crm_sales_user', label: '销售用户', _packageId: CRM }, { name: 'crm_quote_user', label: '报价用户', _packageId: CRM }],
+    packages: new Map([[CRM, { id: CRM, name: 'CRM', writable: true }]]),
+    refresh: async () => undefined,
+  }),
+}));
+vi.mock('../positions/useSetupPositions.js', () => ({
+  useSetupPositions: () => ({
+    positions: [{ name: 'crm_sales_rep', label: '销售代表' }, { name: 'crm_account_rep', label: '客户代表' }],
+    refresh: async () => undefined,
+  }),
+}));
+
+const ANSWER = {
+  apps: [{ package: CRM, customizationPackage: `${CRM}.custom`, version: '4.1.0' }],
+  planOnlyVendorAddedSets: [],
+  findings: [
+    { class: 'orphan_tightening_lost', type: 'position_extension', name: 'crm_sales_rep', package: CRM, renamedTo: 'crm_account_rep', requiresAcknowledgement: true },
+    { class: 'in_force_wider_than_app', type: 'object_extension', name: 'crm_account', package: CRM, cell: 'sharingModel', value: 'public_read', appValue: 'private', requiresAcknowledgement: true },
+    { class: 'unreadable', type: 'permission_extension', name: 'crm_sales_user', package: CRM, reason: 'bad json', requiresAcknowledgement: false },
+    { class: 'in_force_narrower_than_app', type: 'permission_extension', name: 'crm_sales_user', package: CRM, cell: 'objects.crm_lead.allowRead', value: false, appValue: true, requiresAcknowledgement: false },
+    { class: 'equal_to_app', type: 'permission_extension', name: 'crm_sales_user', package: CRM, cell: 'objects.crm_account.allowExport', value: false, appValue: false, requiresAcknowledgement: false },
+    { class: 'orphan_harmless', type: 'permission_extension', name: 'crm_old_set', package: CRM, requiresAcknowledgement: false },
+    { class: 'vendor_added_set', type: 'position_extension', name: 'crm_sales_rep', package: CRM, set: 'crm_quote_user', requiresAcknowledgement: false },
+  ],
+};
+
+vi.mock('./useUpgradeFindings.js', () => ({
+  useUpgradeFindings: (enabled = true) => ({
+    read: enabled ? { state: 'ready', answer: ANSWER } : { state: 'off' },
+    refresh: async () => undefined,
+  }),
+}));
+vi.mock('./upgradeNoticesWrites.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  runNoticeAction: run,
+}));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+import { UpgradeNoticesPage } from './UpgradeNoticesPage.js';
+import { UpgradeNoticeBanner, UpgradeNoticeLink } from './UpgradeNoticeBanner.js';
+import { readFindingsAnswer } from './upgradeNoticesModel.js';
+
+const draw = () => render(<MemoryRouter><UpgradeNoticesPage /></MemoryRouter>);
+
+beforeEach(() => {
+  state.canWrite = true;
+  run.mockResolvedValue({ kind: 'done' });
+});
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe('[#41804] the notices page', () => {
+  it('lists the fail-open notices first, then the app\'s, each class with its sentence and buttons', () => {
+    draw();
+    const attention = screen.getByTestId('upgrade-notices-attention');
+    expect(within(attention).getByText('需要处理')).toBeInTheDocument();
+    const top = within(attention).getAllByTestId('upgrade-notice');
+    expect(top.map((n) => n.dataset.class)).toEqual(['orphan_tightening_lost', 'in_force_wider_than_app']);
+    // S34: lost tightening on a renamed position — move, or clean up.
+    expect(top[0]).toHaveTextContent('这处收紧在新版本里不再生效，请重新设置');
+    expect(within(top[0]!).getByTestId('upgrade-notice-moveToNewName')).toHaveTextContent('迁到新名字');
+    expect(within(top[0]!).getByTestId('upgrade-notice-cleanup')).toBeInTheDocument();
+    // S8.
+    expect(top[1]).toHaveTextContent('「客户」的默认可见范围：应用 4.1.0 改成了「仅负责人」。你的设置是「所有人可查看」，仍在生效，比应用新默认更宽。');
+    expect(within(top[1]!).getByTestId('upgrade-notice-adopt')).toHaveTextContent('采用应用新默认');
+
+    const app = screen.getByTestId('upgrade-notices-app');
+    expect(app).toHaveTextContent('CRM 4.1.0');
+    const rest = within(app).getAllByTestId('upgrade-notice');
+    expect(rest.map((n) => n.dataset.class)).toEqual(['unreadable', 'in_force_narrower_than_app', 'equal_to_app', 'orphan_harmless', 'vendor_added_set']);
+    expect(within(rest[0]!).getByTestId('upgrade-notice-deleteAdjustment')).toHaveTextContent('删除这份调整');
+    expect(rest[2]).toHaveTextContent('与应用默认相同，可以清理');
+    expect(rest[3]).toHaveTextContent('这处调整不再起作用');
+    // S32 is information: no button.
+    expect(rest[4]).toHaveTextContent('应用给「销售代表」新增了权限集「报价用户」，已生效。');
+    expect(within(rest[4]!).queryByRole('button')).toBeNull();
+    // 「保持我的设置」 waits for its ruling: not offered.
+    expect(screen.queryByText(/保持我的设置/)).toBeNull();
+  });
+
+  it('adopting a narrower app value writes at once; a wider one asks to confirm first', async () => {
+    draw();
+    fireEvent.click(within(screen.getAllByTestId('upgrade-notice')[1]!).getByTestId('upgrade-notice-adopt'));
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(run.mock.calls[0]![1]).toBe('adopt');
+    expect(run.mock.calls[0]![3]).toBe(false);
+
+    const narrower = screen.getAllByTestId('upgrade-notice').find((n) => n.dataset.class === 'in_force_narrower_than_app')!;
+    fireEvent.click(within(narrower).getByTestId('upgrade-notice-adopt'));
+    const dialog = await screen.findByTestId('upgrade-notices-confirm');
+    expect(dialog).toHaveTextContent('应用的值「允许」比你的设置「不允许」更宽');
+    expect(run).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('upgrade-notices-confirm-ok'));
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+    expect(run.mock.calls[1]![3]).toBe(true);
+  });
+
+  it('迁到新名字 asks once, naming the new name', async () => {
+    draw();
+    fireEvent.click(within(screen.getAllByTestId('upgrade-notice')[0]!).getByTestId('upgrade-notice-moveToNewName'));
+    const dialog = await screen.findByTestId('upgrade-notices-confirm');
+    expect(dialog).toHaveTextContent('把调整迁到「客户代表」？');
+    fireEvent.click(screen.getByTestId('upgrade-notices-confirm-ok'));
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(run.mock.calls[0]![1]).toBe('moveToNewName');
+  });
+
+  it('only a metadata manager sees the notices and their actions', () => {
+    state.canWrite = false;
+    draw();
+    expect(screen.getByTestId('upgrade-notices-not-allowed')).toBeInTheDocument();
+    expect(screen.queryByTestId('upgrade-notice')).toBeNull();
+  });
+});
+
+describe('[#41804] where the administrator already is', () => {
+  it('a set\'s banner counts its notices and links to the page; nothing when the findings are not read', () => {
+    render(<MemoryRouter><UpgradeNoticeBanner type="permission_extension" name="crm_sales_user" enabled /></MemoryRouter>);
+    expect(screen.getByTestId('upgrade-notice-banner')).toHaveTextContent('3 条提示');
+    expect(screen.getByTestId('upgrade-notice-banner-link')).toHaveAttribute('href', '/apps/setup/component/security/upgrade-notices');
+    cleanup();
+    render(<MemoryRouter><UpgradeNoticeBanner type="permission_extension" name="crm_sales_user" enabled={false} /></MemoryRouter>);
+    expect(screen.queryByTestId('upgrade-notice-banner')).toBeNull();
+  });
+
+  it('an object\'s row in the access overview says how many notices it has', () => {
+    const answer = readFindingsAnswer(ANSWER);
+    render(<MemoryRouter><UpgradeNoticeLink answer={answer} type="object_extension" name="crm_account" /></MemoryRouter>);
+    expect(screen.getByTestId('upgrade-notice-link')).toHaveTextContent('1 条升级提示');
+    cleanup();
+    render(<MemoryRouter><UpgradeNoticeLink answer={answer} type="object_extension" name="crm_lead" /></MemoryRouter>);
+    expect(screen.queryByTestId('upgrade-notice-link')).toBeNull();
+  });
+});
