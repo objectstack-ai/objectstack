@@ -5000,12 +5000,16 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // While a step reads the next record the header still holds the record
   // left, so the bar names the route's record by its object until the page
   // holds it (objectstack#35412), and the header's name waits hidden.
-  const barNamesRecord = barClaimed && holdsRouteRecord;
+  // objectstack#42428 — or until the header names it from the list's row:
+  // the header reads that row only while it holds no record at all, so what
+  // it names then is the route's record.
+  const barRecordIsRoutes = holdsRouteRecord || (!!provisionalRecord && !readablePageRecord);
+  const barNamesRecord = barClaimed && barRecordIsRoutes;
   const barTitleSlotEl = (
     <span
       ref={setBarTitleSlot}
       className="flex min-w-0 items-center empty:hidden"
-      hidden={barClaimed && !holdsRouteRecord}
+      hidden={barClaimed && !barRecordIsRoutes}
       data-record-bar-title=""
     />
   );

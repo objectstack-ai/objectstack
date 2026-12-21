@@ -286,6 +286,10 @@ describe('a record opened from a list draws the list row until its read answers 
     expect((await screen.findAllByText(LIST_ROW.title)).length).toBeGreaterThan(0);
     expect(screen.getAllByText(LIST_ROW.stage).length).toBeGreaterThan(0);
     expect(document.querySelector('[data-record-provisional]')).not.toBeNull();
+    // The top bar shows the header's name for the record (it is the route's).
+    const barTitle = document.querySelector('[data-record-bar-title]');
+    expect(barTitle?.textContent).toContain(LIST_ROW.title);
+    expect(barTitle?.hasAttribute('hidden')).toBe(false);
     // A field the row does not carry is loading, not empty.
     expect(document.querySelectorAll('[data-detail-field-pending]').length).toBeGreaterThan(0);
 
