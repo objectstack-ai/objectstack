@@ -15,10 +15,19 @@ plugins: [new PrintServicePlugin()];
 |:---|:---|:---|
 | `OS_PRINT_CHROMIUM_PATH` | `chromiumPath` | A local Chromium executable (local placement) |
 | `OS_PRINT_BROWSER_ENDPOINT` | `browserEndpoint` | A remote browser's DevTools WebSocket endpoint (remote placement) |
+| `OS_PRINT_BROWSER_TOKEN` | `browserToken` | A token the remote browser authenticates the connection by, sent as `Authorization: Bearer` on every connection (remote placement only; the token itself, no `Bearer ` prefix) |
 | `OS_PRINT_CONSOLE_URL` | `consoleUrl` | The console's URL as that browser reaches it, `/_console` included |
 
 Configure one placement. The plugin probes the engine at startup and reports an
-absent, misconfigured or unreachable one once, with the setting to fix.
+absent, misconfigured or unreachable one once, with the setting to fix. A token
+with no remote endpoint, or beside a local executable, is misconfigured. The
+endpoint and the token are never logged.
+
+The requesting user's session cookie, and the token, travel in the DevTools
+connection: use `wss://` for a remote browser, with `ws://` in two cases only —
+a browser on loopback, or one on a private container network this host shares
+with it (a compose network, a cluster Service), typically behind a token. Off
+that network it stays `wss://`.
 
 ```ts
 const print = kernel.getService<IPrintService>('print');
