@@ -167,7 +167,6 @@ import {
 // `readDeclaredQueryNumber` in `rest-server.ts`.
 import { AuditMetaItemRequestSchema, DiffMetaItemRequestSchema, HistoryMetaItemRequestSchema, RollbackMetaItemRequestSchema } from '@objectstack/spec/api';
 import type { AuditMetaItemRequest, DiffMetaItemRequest, HistoryMetaItemRequest, PublishMetaItemRequest } from '@objectstack/spec/api';
-import { canonicalMetaUrlType } from '@objectstack/spec/shared';
 import { handleRouteError, sendFieldVisibilityFault, thrownAnswerIsBareNotFound } from './error-response.js';
 import type { MetaRouteScope, TransportScopedMetaRequest } from './meta-collection-routes.js';
 import {
@@ -1307,6 +1306,8 @@ export function registerMetaItemPublishedRoute(this: MetaItemPublishedRouteHost,
                     // `crm_admin_runbook` read its body here, and an object's
                     // unreadable fields were served whole. Both exits below
                     // send through `servePublished`.
+                    // [#42509] The door's ONE fold of `:type` (`canonicalMetaUrlType`,
+                    // the protocol's): every type-keyed check below reads it.
                     const publishedMetaType = this.metaTypeSingular(type);
                     let publishedMaskPosture: ObjectSchemaMaskPosture;
                     try {
@@ -1372,7 +1373,7 @@ export function registerMetaItemPublishedRoute(this: MetaItemPublishedRouteHost,
                         // read serves it; one extending an object this caller
                         // is not served is this door's answer for a name with
                         // nothing published behind it.
-                        if (canonicalMetaUrlType(publishedMetaType) === 'object_extension') {
+                        if (publishedMetaType === 'object_extension') {
                             const projected = await projectMetaObjectExtensionItem({
                                 ...this.metaListSource(gateProtocol, environmentId),
                                 resolveObjectMasker: () => this.resolveObjectMasker(environmentId, req, 'object'),
@@ -1435,7 +1436,7 @@ export function registerMetaItemPublishedRoute(this: MetaItemPublishedRouteHost,
                             const envelope = await publishedProtocol.getMetaItem({ type, name });
                             withheld = registry.isPackageDisabled(envelope?.packageId) === true;
                             const owner = envelope?.packageId;
-                            const ownerType = canonicalMetaUrlType(type);
+                            const ownerType = publishedMetaType;
                             if (!withheld && typeof owner === 'string' && typeof registry.packageScopedHoldersOf === 'function'
                                 && ownerType !== 'action') {
                                 const holders: readonly string[] = registry.packageScopedHoldersOf(
@@ -1558,7 +1559,7 @@ export function registerMetaItemPublishedRoute(this: MetaItemPublishedRouteHost,
                     // `@objectstack/metadata-protocol`).
                     let data = withheld
                         ? undefined
-                        : await (svc as any).getPublished(canonicalMetaUrlType(type), name, ...(mixedOwner !== undefined ? [mixedOwner] : []));
+                        : await (svc as any).getPublished(publishedMetaType, name, ...(mixedOwner !== undefined ? [mixedOwner] : []));
                     const stamp = (data as { _packageId?: unknown } | null | undefined)?._packageId;
                     if (mixedOwner !== undefined && typeof stamp === 'string' && stamp !== mixedOwner && mixedHolders.includes(stamp)) {
                         data = publishedCode;
@@ -1568,7 +1569,7 @@ export function registerMetaItemPublishedRoute(this: MetaItemPublishedRouteHost,
                     // own package-less entry (one or more enabled holders beside it, #34452):
                     // that entry answers first, never the holder registered last.
                     const codeStamp = (publishedCode as { _packageId?: unknown } | null | undefined)?._packageId;
-                    if (canonicalMetaUrlType(type) === 'doc' && publishedCode != null && (typeof codeStamp !== 'string' || codeStamp === '' || codeStamp === 'sys_metadata')
+                    if (publishedMetaType === 'doc' && publishedCode != null && (typeof codeStamp !== 'string' || codeStamp === '' || codeStamp === 'sys_metadata')
                         && typeof stamp === 'string' && stamp !== '' && stamp !== 'sys_metadata') {
                         data = publishedCode;
                     }
