@@ -193,6 +193,7 @@ const FAILURE_KEY: Record<AiAgentRunFailureReason, string> = {
   credit_exhausted: 'engine.agentRun.failure.creditExhausted',
   stopped: 'engine.agentRun.failure.stopped',
   empty_reply: 'engine.agentRun.failure.emptyReply',
+  write_back_answer_invalid: 'engine.agentRun.failure.writeBackAnswerInvalid',
   not_answered: 'engine.agentRun.failure.notAnswered',
   skill_unresolved: 'engine.agentRun.failure.skillUnresolved',
   allowance_uncounted: 'engine.agentRun.failure.allowanceUncounted',
