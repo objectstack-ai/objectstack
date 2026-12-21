@@ -932,6 +932,14 @@ export interface MetadataError extends Error {
    * `AiAgentSaveRefusalReasonSchema`). Absent when the refusal named none.
    */
   reason?: string;
+  /**
+   * The refusal's sentence for the person who saved, already in their
+   * language (ADR-0112 `userMessage`), when the producer marked one: under
+   * `error` on the dispatcher's envelope, at the top level of the REST door's
+   * flat body. Absent when the refusal carried none; `message` stays the
+   * diagnostic.
+   */
+  userMessage?: string;
 }
 
 const META_PREFIX = '/meta';
@@ -1044,6 +1052,11 @@ async function parseError(res: Response): Promise<MetadataError> {
     (details && typeof details === 'object' ? details.reason : undefined) ??
     (bodyObj?.details && typeof bodyObj.details === 'object' ? bodyObj.details.reason : undefined);
   if (typeof reason === 'string' && reason !== '') err.reason = reason;
+  // The marked sentence for the person: beside `message` under the
+  // dispatcher's `error` object, at the top level of the REST door's flat body.
+  const userMessage =
+    (errNode && typeof errNode === 'object' ? errNode.userMessage : undefined) ?? bodyObj?.userMessage;
+  if (typeof userMessage === 'string' && userMessage.trim() !== '') err.userMessage = userMessage;
   return err;
 }
 

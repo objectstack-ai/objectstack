@@ -242,3 +242,59 @@ describe('[ADR-0168 D4.7] the position delete resync keeps an unreadable remaini
         expect(line).not.toContain('as if the row were absent');
     });
 });
+
+describe('[ADR-0168 D4.7] an unreadable permission_extension row of the pair is served closed at boot', () => {
+    const SET = 'todo_editor';
+    /** The pair's registered rows of the set, as the security catalog reads them. */
+    const registered = (items: Map<string, Array<Record<string, unknown>>>) => (items.get('permission_extension') ?? []).filter((i) => i.name === SET);
+    const BODIES = [
+        { label: 'a body that does not parse', metadata: '{"extend":', reason: 'its body does not parse' },
+        { label: 'a body that is not an object', metadata: '[1,2]', reason: 'its body is not an object (an array)' },
+        { label: 'a body that names no set', metadata: '{"objects":{"todo_task":{"allowRead":true}}}', reason: 'its body names no permission set (no `extend`)' },
+    ] as const;
+
+    for (const body of BODIES) {
+        it(`${body.label}: boot completes, the set's row stands as unreadable, and one line names the row`, async () => {
+            const { protocol, items } = boot([row('permission_extension', SET, PAIR, body.metadata)]);
+            const result = await protocol.loadMetaFromDb();
+            expect(result).toMatchObject({ loaded: 1, invalid: 1, errors: 0, storeUnavailable: false });
+            // The unreadable mark and the row's address; no key of the stored body.
+            expect(registered(items)).toEqual([{ name: SET, _unreadableBody: true, _storedRow: true, _packageId: PAIR }]);
+            const lines = unreadableLines();
+            expect(lines).toHaveLength(1);
+            expect(lines[0]).toContain(`stored permission_extension/${SET} of package '${PAIR}' cannot be read: ${body.reason}`);
+            expect(lines[0]).toContain('the set grants nothing until the row is repaired or deleted');
+            expect(lines[0]).toContain('Setup → Permission sets');
+            expect(warnLines.some((l) => l.includes('Failed to hydrate permission_extension'))).toBe(false);
+        });
+    }
+
+    it('a row with no name is named and closes nothing; the boot completes', async () => {
+        const { protocol, items } = boot([row('permission_extension', '', PAIR, '{}')]);
+        const result = await protocol.loadMetaFromDb();
+        expect(result).toMatchObject({ loaded: 0, invalid: 0, errors: 1 });
+        expect(items.get('permission_extension')).toBeUndefined();
+        expect(unreadableLines()).toHaveLength(1);
+        expect(unreadableLines()[0]).toContain('The row has no name');
+        expect(unreadableLines()[0]).toContain('closes nothing');
+    });
+
+    it('a row bound to no package is named and closes nothing; the boot completes', async () => {
+        const { protocol, items } = boot([row('permission_extension', SET, null, '{"extend":')]);
+        const result = await protocol.loadMetaFromDb();
+        expect(result).toMatchObject({ loaded: 0, invalid: 0, errors: 1 });
+        expect(items.get('permission_extension')).toBeUndefined();
+        expect(unreadableLines()).toHaveLength(1);
+        expect(unreadableLines()[0]).toContain('it is bound to no package');
+        expect(unreadableLines()[0]).toContain('closes nothing');
+    });
+
+    it('CONTROL: a readable row of the pair registers its own body, with no unreadable line', async () => {
+        const stored = { extend: SET, package: APP, objects: { todo_task: { allowDelete: false } } };
+        const { protocol, items } = boot([row('permission_extension', SET, PAIR, JSON.stringify(stored))]);
+        const result = await protocol.loadMetaFromDb();
+        expect(result).toMatchObject({ loaded: 1, errors: 0 });
+        expect(registered(items)).toEqual([{ ...stored, name: SET, _storedRow: true, _packageId: PAIR }]);
+        expect(unreadableLines()).toHaveLength(0);
+    });
+});

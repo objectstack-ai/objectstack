@@ -61,9 +61,11 @@ import { bindPackagelessGrantSetNamesAtBoot, registerPackagelessGrantSetNameHook
 import { backfillStoredPermissionSetPackagesAtBoot } from './stored-permission-set-package-backfill.js';
 import { createPositionRenameCarryRuns } from './position-renamed-holder-carry.js';
 import {
+  ACCESS_UPGRADE_RECORD_SERVICE,
   reportAccessUpgrade,
   SHARING_RULES_SERVICE,
   type AccessUpgradeNotifier,
+  type AccessUpgradeRecordReader,
   type DeclaredSharingRuleReader,
 } from './access-upgrade-report.js';
 import { reportUpgradeImpact, SETTINGS_SERVICE, type SettingsManifestReader } from './upgrade-impact-report.js';
@@ -346,12 +348,13 @@ export function registerStartHooks(
         // protocol keeps: a save above the agent ceiling of a set an AI
         // service account holds is refused, naming the accounts and the
         // items (`agent-held-permission-set-edit-gate.ts`).
-        registerPermissionSetSaveGates(protocol, ql, ctx.logger);
+        // Each object the refusal names is labelled in the request's locale.
+        registerPermissionSetSaveGates(protocol, ql, ctx.logger, (doc, locale) => denialLabels(ctx, doc, locale));
         // [ADR-0151 D3, ADR-0168 D3.3] The same refusal at the adjustment of an
         // app's set: the lock above sends every edit of a set an app ships to
         // its `permission_extension` row, so that door judges the set as the
         // adjustment would leave it (`permission-extension-agent-ceiling-gate.ts`).
-        registerPermissionExtensionAgentCeilingGate(protocol, ql, ctx.logger);
+        registerPermissionExtensionAgentCeilingGate(protocol, ql, ctx.logger, (doc, locale) => denialLabels(ctx, doc, locale));
         // [maintainer ruling 2026-08-24 — 「同意 第一步(创业阶段,Salesforce
         // 式)」, item 3] The DETECTION READING for sets that were already
         // silently forked before the save door was locked: count + NAMES,
@@ -484,10 +487,16 @@ export function registerStartHooks(
         };
         const sharingRules = optional<Partial<DeclaredSharingRuleReader>>(SHARING_RULES_SERVICE);
         const messaging = optional<Partial<AccessUpgradeNotifier>>('messaging');
+        // [ADR-0168 D2, ruling 7877990623 (S32)] The marketplace door's
+        // install record, which the report replays a set an upgrade added to
+        // an adjusted position from; absent without the door.
+        const upgradeRecord = optional<Partial<AccessUpgradeRecordReader>>(ACCESS_UPGRADE_RECORD_SERVICE);
         await reportAccessUpgrade(ql as any, {
           catalog: createSecurityCatalogReader({ registry: (ql as any).registry, metadata: this.metadata }),
           sharingRules: typeof sharingRules?.listDeclaredRules === 'function'
             ? (sharingRules as DeclaredSharingRuleReader) : undefined,
+          upgradeRecord: typeof upgradeRecord?.vendorAddedSets === 'function'
+            ? (upgradeRecord as AccessUpgradeRecordReader) : undefined,
           messaging: typeof messaging?.emit === 'function' ? (messaging as AccessUpgradeNotifier) : undefined,
           walled: postureEnforcesWall(this.tenancyPosture),
           logger: ctx.logger,

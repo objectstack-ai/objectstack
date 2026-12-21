@@ -56,7 +56,7 @@ import { isPlainRecord } from '@objectstack/spec/data';
 import { customizationBasePackageId, isCustomizationPackage } from '@objectstack/spec/kernel';
 import { PermissionExtensionSchema, type PermissionExtensionParsed } from '@objectstack/spec/security';
 import { agentCeilingBreaches } from './agent-ceiling-clamp.js';
-import { refuseAgentHeldBreaches } from './agent-held-permission-set-edit-gate.js';
+import { refuseAgentHeldBreaches, type LabelsIn } from './agent-held-permission-set-edit-gate.js';
 
 /** The metadata type this gate registers on (ADR-0168 D3.3). */
 const PERMISSION_EXTENSION_TYPE = 'permission_extension';
@@ -124,7 +124,7 @@ async function appSetOf(engine: GateEngine, name: string, base: string): Promise
  * the app's set above the agent ceiling while an AI service account holds the
  * set (module note).
  */
-export function permissionExtensionAgentCeilingGate(engine: GateEngine | null | undefined, logger?: Logger) {
+export function permissionExtensionAgentCeilingGate(engine: GateEngine | null | undefined, logger?: Logger, labelsIn?: LabelsIn) {
   return async (ctx: PermissionExtensionAgentCeilingGateContext): Promise<void> => {
     if (!engine || typeof ctx?.name !== 'string' || ctx.name === '') return;
     const adjustment = adjustmentOf(ctx.name, ctx.body, ctx.packageId);
@@ -152,7 +152,7 @@ export function permissionExtensionAgentCeilingGate(engine: GateEngine | null | 
       target: adjustment.base,
       breaches,
       ...(ctx.userTextLocales !== undefined ? { userTextLocales: ctx.userTextLocales } : {}),
-    }, logger);
+    }, logger, labelsIn);
   };
 }
 
@@ -163,8 +163,8 @@ export function permissionExtensionAgentCeilingGate(engine: GateEngine | null | 
  * gate. Feature-detected, as the sibling gates are: a protocol without the
  * seam keeps its behavior, and the call answers `false`.
  */
-export function registerPermissionExtensionAgentCeilingGate(protocol: any, ql: any, logger?: Logger): boolean {
+export function registerPermissionExtensionAgentCeilingGate(protocol: any, ql: any, logger?: Logger, labelsIn?: LabelsIn): boolean {
   if (!protocol || typeof protocol.registerAuthoringGate !== 'function') return false;
-  protocol.registerAuthoringGate(PERMISSION_EXTENSION_TYPE, permissionExtensionAgentCeilingGate(ql, logger));
+  protocol.registerAuthoringGate(PERMISSION_EXTENSION_TYPE, permissionExtensionAgentCeilingGate(ql, logger, labelsIn));
   return true;
 }

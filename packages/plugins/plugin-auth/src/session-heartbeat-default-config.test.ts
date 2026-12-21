@@ -18,6 +18,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// Paid during collection, not inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/core/egress';
 import { assertEngineFindOnePredicate, assertEngineUpdateDispatch } from '@objectstack/objectql';
 import { AuthManager } from './auth-manager.js';
 import { SESSION_HEARTBEAT_MEMO_MAX } from './auth-manager-password-session-policy.js';
@@ -225,5 +227,91 @@ describe('[#25343] with a session limit configured, every request still reads (t
 
     expect(engine.findOne).toHaveBeenCalledTimes(2);
     expect(heartbeatWrites(engine)).toHaveLength(1);
+  });
+});
+
+describe('[#42465] requests that arrive together after a pause write the heartbeat once', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(T0);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ['idle timeout', { sessionIdleTimeoutMinutes: 15 }],
+    ['absolute max', { sessionAbsoluteMaxHours: 24 }],
+  ])('%s on: three requests together each read the row and write the heartbeat once between them', async (_label, cfg) => {
+    const engine = sessionEngine([session('s1', new Date(T0 - 5 * MINUTE))]);
+    const { enforce } = manager(engine, cfg);
+
+    await Promise.all([enforce('s1'), enforce('s1'), enforce('s1')]);
+
+    // Every request still judges the limits on the row; only the write is shared.
+    expect(engine.findOne).toHaveBeenCalledTimes(3);
+    expect(heartbeatWrites(engine)).toHaveLength(1);
+    expect(engine.byId.get('s1')!.last_activity_at!.getTime()).toBe(T0);
+  });
+
+  it('no limit configured: three requests together read the row once and write the heartbeat once', async () => {
+    const engine = sessionEngine([session('s1', new Date(T0 - 5 * MINUTE))]);
+    const { enforce } = manager(engine);
+
+    await Promise.all([enforce('s1'), enforce('s1'), enforce('s1')]);
+
+    expect(engine.findOne).toHaveBeenCalledTimes(1);
+    expect(heartbeatWrites(engine)).toHaveLength(1);
+  });
+
+  it('a minute after the shared write, the next request past the throttle writes again', async () => {
+    const engine = sessionEngine([session('s1', new Date(T0 - 5 * MINUTE))]);
+    const { enforce } = manager(engine, { sessionIdleTimeoutMinutes: 15 });
+
+    await Promise.all([enforce('s1'), enforce('s1')]);
+    vi.setSystemTime(T0 + MINUTE + SECOND);
+    await Promise.all([enforce('s1'), enforce('s1')]);
+
+    expect(heartbeatWrites(engine)).toHaveLength(2);
+    expect(engine.byId.get('s1')!.last_activity_at!.getTime()).toBe(T0 + MINUTE + SECOND);
+  });
+
+  it('a heartbeat write that fails drops its claim: the next request writes it', async () => {
+    const engine = sessionEngine([session('s1', new Date(T0 - 5 * MINUTE))]);
+    let failOnce = true;
+    const update = engine.update.getMockImplementation()!;
+    engine.update.mockImplementation(async (...args: any[]) => {
+      if (failOnce) {
+        failOnce = false;
+        throw new Error('driver unavailable');
+      }
+      return update(...(args as [string, any, any]));
+    });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { enforce } = manager(engine, { sessionIdleTimeoutMinutes: 15 });
+
+    await enforce('s1');
+    expect(engine.byId.get('s1')!.last_activity_at!.getTime()).toBe(T0 - 5 * MINUTE);
+
+    vi.setSystemTime(T0 + SECOND);
+    await enforce('s1');
+
+    expect(heartbeatWrites(engine)).toHaveLength(2);
+    expect(engine.byId.get('s1')!.last_activity_at!.getTime()).toBe(T0 + SECOND);
+    error.mockRestore();
+  });
+
+  it('a session over its idle limit is revoked by the request that finds it, whatever heartbeat is claimed', async () => {
+    const engine = sessionEngine([session('s1', new Date(T0 - 5 * MINUTE))]);
+    const { enforce } = manager(engine, { sessionIdleTimeoutMinutes: 15 });
+
+    await Promise.all([enforce('s1'), enforce('s1')]);
+    // Idle past the limit: the next request revokes, the claim of the earlier write notwithstanding.
+    vi.setSystemTime(T0 + 16 * MINUTE);
+    await enforce('s1');
+
+    const revocations = engine.update.mock.calls.filter(([, patch]: any[]) => 'revoked_at' in patch);
+    expect(revocations).toHaveLength(1);
+    expect(engine.byId.get('s1')!.revoked_at).not.toBeNull();
   });
 });
