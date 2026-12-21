@@ -35,6 +35,7 @@ import { hasDeclaredVisibilityGate } from './visibility-gate';
 import { addressOpens, useAutoTriggerOnce } from './auto-trigger';
 import { withRenderableLabel } from './renderable-label';
 import { readActionEntryParamValues } from './static-params';
+import { useRecordInScope, withRecordStash } from './record-stash';
 import { toButtonVariant, toRunnerVariant } from './runner-variant';
 import { DisabledReasonMenuLabel, menuItemReasonAria, useDisabledReason } from './disabled-reason';
 import type { RendererHostProps } from '../../lib/renderer-host-props';
@@ -270,6 +271,9 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
 
     // The row bound the three canonical ways — see `usePredicateRecordContext`.
     const recordData = usePredicateRecordContext(data);
+    // The record in scope for a member's `defaultFromRow` param prompt default
+    // (see `./record-stash`): the bound row, else the record page's own record.
+    const recordInScope = useRecordInScope(data);
 
     // Fails CLOSED on a throwing predicate — mirrors ActionEngine's
     // getActionsForLocation contract (see action-button.tsx for rationale).
@@ -316,8 +320,19 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
           // `action:button` node, whose `params` object carries them (the spec's
           // member prescription, objectui#11638). That holds for an `action:bar`
           // member spilled into this menu too.
+          //
+          // A member whose action declares a `defaultFromRow` param carries the
+          // record in scope under `_rowRecord`, the one value its prompt seeds
+          // that param from, as on `action:button` (leg 2 of `withRecordStash`;
+          // the Undo-baseline leg is `action:button`'s alone). Any other member
+          // is handed exactly what it was handed before.
+          // The stash rides in its own `ActionDef`-annotated binding whose two
+          // branches are literals: `{}` adds no key at all (not `params: undefined`),
+          // and the forward-parity gate can read both branches.
+          const rowStash = withRecordStash(action, undefined, recordInScope, { undoBaseline: false });
+          const rowStashPayload: ActionDef = rowStash ? { params: rowStash } : {};
           const paramsPayload: ActionDef = Array.isArray(action.params)
-            ? { actionParams: action.params as any }
+            ? { actionParams: action.params as any, ...rowStashPayload }
             : { params: readActionEntryParamValues(action, action.type, 'action:menu') };
           // An address opens a dialog or a confirmation, never runs an action
           // directly: `addressOpens` judges the exact object the runner receives
@@ -407,7 +422,7 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
           setLoading(false);
         }
       },
-      [runnerExecute, runner],
+      [runnerExecute, runner, recordInScope],
     );
 
     if (schema.visible && !isVisible) return null;

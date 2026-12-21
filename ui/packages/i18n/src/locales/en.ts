@@ -2360,6 +2360,9 @@ const en = {
     loading: 'Loading chart…',
     refreshing: 'Refreshing…',
     nullCategory: '(None)',
+    loadFailed: 'Couldn\u2019t load chart data',
+    loadFailedConfig: 'This chart\u2019s settings don\u2019t match its data. Ask an administrator to check them.',
+    loadFailedUnavailable: 'The data is temporarily unavailable. Try again later.',
     // The refusal a scatter renders when handed more than one series
     // (objectui#7194): it binds ONE measure, so a second series was painted at
     // the first one's y values. One short sentence on purpose — this pack is

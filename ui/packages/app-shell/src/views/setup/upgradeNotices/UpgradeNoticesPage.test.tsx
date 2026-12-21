@@ -198,3 +198,29 @@ describe('[#41804] where the administrator already is', () => {
     expect(screen.queryByTestId('upgrade-notice-link')).toBeNull();
   });
 });
+
+describe('[#41804] the position page banner', () => {
+  it('a position with an open notice shows the position sentence, counted, and links to the page', () => {
+    render(<MemoryRouter><UpgradeNoticeBanner type="position_extension" name="crm_sales_rep" enabled /></MemoryRouter>);
+    const banner = screen.getByTestId('upgrade-notice-banner');
+    expect(banner).toHaveAttribute('data-name', 'crm_sales_rep');
+    expect(banner).toHaveTextContent('应用升级碰到了这个岗位的调整：2 条提示。');
+    expect(banner).not.toHaveTextContent('权限集');
+    expect(screen.getByTestId('upgrade-notice-banner-link')).toHaveAttribute('href', '/apps/setup/component/security/upgrade-notices');
+  });
+
+  it('a position with no notice draws nothing', () => {
+    render(<MemoryRouter><UpgradeNoticeBanner type="position_extension" name="crm_account_rep" enabled /></MemoryRouter>);
+    expect(screen.queryByTestId('upgrade-notice-banner')).toBeNull();
+  });
+
+  it('control: a permission set\'s banner still says the set sentence', () => {
+    render(<MemoryRouter><UpgradeNoticeBanner type="permission_extension" name="crm_sales_user" enabled /></MemoryRouter>);
+    expect(screen.getByTestId('upgrade-notice-banner')).toHaveTextContent('应用升级碰到了这个权限集的调整：3 条提示。');
+  });
+
+  it('a caller who cannot write draws nothing, even with notices on the position', () => {
+    render(<MemoryRouter><UpgradeNoticeBanner type="position_extension" name="crm_sales_rep" enabled={false} /></MemoryRouter>);
+    expect(screen.queryByTestId('upgrade-notice-banner')).toBeNull();
+  });
+});
