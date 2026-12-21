@@ -14,6 +14,8 @@ import { MemoryRouter, type Location } from 'react-router-dom';
 
 import { useObjectViewRecordNavigation } from './objectViewRecordNavigation';
 import { RECORD_LIST_ROW_STATE, listRowsById, recordListRowOf, recordListRowStateOf } from './recordListRowState';
+// The loader's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 const ROWS = [
   { id: 'r-1', name: 'Acme', status: 'open', owner: { id: 'u1', name: 'Ada' } },
