@@ -51,6 +51,9 @@
  * - every sign-in account linked to it other than its password, every OAuth
  *   application it registered (disabled) and every SCIM credential it minted
  *   (revoked);
+ * - every calendar subscription link it made (deleted): a link reads the
+ *   account's calendar with no sign-in, and whoever knew the seed password
+ *   could have made one;
  * - every live session the account opened acting as another account
  *   (`sys_session.impersonated_by`), tombstoned the same way: it acts for the
  *   stamped account, whoever it reads as (`forced-reset-revocation.ts`
@@ -137,6 +140,8 @@ export interface RetiredDevSeedAccount {
   authorizedApps: number;
   ownedApps: number;
   scimCredentials: number;
+  /** Calendar subscription links it made, deleted (`calendar-feed-revocation.ts`). */
+  calendarLinks: number;
 }
 
 /** What one boot's retirement did. */
@@ -283,18 +288,19 @@ export async function retireDevSeedCredentials(host: {
       authorizedApps: revocation.authorizedApps,
       ownedApps: revocation.ownedApps,
       scimCredentials: revocation.scimCredentials,
+      calendarLinks: revocation.calendarLinks,
     };
     retired.push(account);
     const ended =
       account.sessions + account.cachedSessions + account.apiKeys + account.signInAccounts
-      + account.authorizedApps + account.ownedApps + account.scimCredentials;
+      + account.authorizedApps + account.ownedApps + account.scimCredentials + account.calendarLinks;
     if (ended > 0) {
       host.logger?.warn(
         `[auth] user ${userId} was created by the development seed and still has its seed password, so this server, `
           + `which is not in development mode, retired what it was issued: ${account.sessions + account.cachedSessions} `
           + `session(s), ${account.apiKeys} API key(s), ${account.signInAccounts} linked sign-in account(s), `
-          + `${account.authorizedApps} authorized app(s), ${account.ownedApps} registered OAuth application(s) and `
-          + `${account.scimCredentials} SCIM credential(s), with its password-reset tokens. The account signs in again `
+          + `${account.authorizedApps} authorized app(s), ${account.ownedApps} registered OAuth application(s), `
+          + `${account.scimCredentials} SCIM credential(s) and ${account.calendarLinks} calendar link(s), with its password-reset tokens. The account signs in again `
           + `once an operator sets a new password with \`${OPERATOR_PASSWORD_RESET_COMMAND} <email>\`.`,
       );
     }

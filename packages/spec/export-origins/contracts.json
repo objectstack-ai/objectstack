@@ -212,6 +212,7 @@
     "IBasicServiceRegistry": "src/contracts/service-registry.ts#IBasicServiceRegistry (interface)",
     "IBusinessUnitGraphService": "src/contracts/sharing-service.ts#IBusinessUnitGraphService (interface)",
     "ICacheService": "src/contracts/cache-service.ts#ICacheService (interface)",
+    "ICalendarFeedDoorsService": "src/contracts/calendar-feed-doors-service.ts#ICalendarFeedDoorsService (interface)",
     "ICloudBindingService": "src/contracts/cloud-binding-service.ts#ICloudBindingService (interface)",
     "IClusterService": "src/contracts/cluster-service.ts#IClusterService (interface)",
     "ICommentDoorsService": "src/contracts/comment-doors-service.ts#ICommentDoorsService (interface)",

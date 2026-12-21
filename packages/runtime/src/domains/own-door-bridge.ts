@@ -46,7 +46,10 @@
  * `HttpDispatcher.enforceProjectMembership`), so a session that still owes an
  * authentication step, or a signed-in caller who is not a member of the
  * request's environment, is stopped before the member runs: stricter than the
- * self-hosted mount, never looser.
+ * self-hosted mount, never looser. One exception, outside this bridge's
+ * judgement: the calendar link read (`calendar-feeds.ts`) is skipped by the
+ * membership gate, as the public share-link resolve is, because its token is
+ * its only credential.
  *
  * ## The slot is the REQUEST kernel's, read per request
  *
@@ -86,7 +89,7 @@ import type { DomainHandlerDeps, DomainRequest, DomainRoute } from '../domain-ha
 
 /** One door's method and route pattern, as a dispatcher path (API prefix stripped). */
 export interface OwnDoorShape {
-    readonly method: 'DELETE' | 'PATCH' | 'PUT' | 'POST';
+    readonly method: 'DELETE' | 'PATCH' | 'PUT' | 'POST' | 'GET';
     readonly pattern: string;
 }
 

@@ -358,6 +358,17 @@ export const esES: PlatformTranslationData = {
       },
     },
 
+    calendar_feeds: {
+      title: 'Suscripciones de calendario',
+      description: 'Si los miembros de esta organización pueden suscribirse a vistas de calendario desde Apple Calendar, Google Calendar u Outlook mediante un enlace privado.',
+      keys: {
+        enabled: {
+          label: 'Permitir suscripciones de calendario',
+          help: 'Si está activado, un miembro puede crear un enlace privado a una vista de calendario y añadirlo a su propia aplicación de calendario; la aplicación solo lee lo que ese miembro puede ver. Al desactivarlo, todos los enlaces de esta organización dejan de funcionar al instante y no se pueden crear nuevos. Al volver a activarlo, los enlaces que no se eliminaron vuelven a funcionar.',
+        },
+      },
+    },
+
     access_policy: {
       title: 'Política de acceso',
       description: 'Las restricciones de inicio de sesión de esta organización. Los ajustes de autenticación de la implementación siempre se aplican; estos solo pueden añadirles restricciones.',

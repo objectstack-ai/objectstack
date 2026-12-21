@@ -43,6 +43,7 @@ export const fr: TranslationData = {
         nav_account_memberships: { label: 'Mes organisations' },
         nav_account_linked: { label: 'Comptes liés' },
         nav_account_sessions: { label: 'Sessions actives' },
+        nav_account_calendar_feeds: { label: 'Abonnements d’agenda' },
         nav_account_api_keys: { label: 'Clés API' },
         nav_account_oauth_apps: { label: 'Applications OAuth' },
         // Contributed at runtime by `@objectstack/mcp` into
@@ -125,6 +126,7 @@ export const fr: TranslationData = {
         nav_settings_branding: { label: 'Image de marque' },
         nav_settings_auth: { label: 'Méthodes de connexion', keywords: ['Authentification'] },
         nav_settings_access_policy: { label: 'Politique d’accès' },
+        nav_settings_calendar_feeds: { label: 'Abonnements d’agenda' },
         nav_settings_storage: { label: 'Stockage des fichiers' },
         nav_settings_ai: { label: 'Service de modèles d’IA', keywords: ['IA et Embedder'] },
         nav_settings_knowledge: { label: 'Connaissances' },

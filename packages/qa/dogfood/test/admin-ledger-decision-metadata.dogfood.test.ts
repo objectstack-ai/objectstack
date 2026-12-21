@@ -104,9 +104,10 @@ const VALUE: Record<ClassName, string | null> = { masked: SUBJECT.role, gated: n
  * reset. `revokedSessions`, `revokedApiKeys`, `revokedSignInAccounts`,
  * `revokedAuthorizedApps`, `revokedOwnedApps` (the OAuth applications the user
  * registered, disabled), `revokedScimCredentials` (the SCIM credentials the user
- * minted, revoked) and `revocationComplete` are what the revocation landed,
- * counts only, written only when the switch was on. This fixture's reset leaves
- * the switch at its default, so its row carries all seven.
+ * minted, revoked), `revokedCalendarLinks` (the calendar links the user owned,
+ * deleted) and `revocationComplete` are what the revocation landed, counts
+ * only, written only when the switch was on. This fixture's reset leaves the
+ * switch at its default, so its row carries all eight.
  */
 const CREATE_EVENT = 'user.admin_created';
 const PASSWORD_SET_EVENT = 'user.admin_password_set';
@@ -121,6 +122,7 @@ const DECISIONS: Record<string, { required: string[]; optional: string[] }> = {
       'revokedAuthorizedApps',
       'revokedOwnedApps',
       'revokedScimCredentials',
+      'revokedCalendarLinks',
       'revocationComplete',
     ],
   },

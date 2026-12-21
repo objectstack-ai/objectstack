@@ -1742,6 +1742,90 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_calendar_feed: {
+    label: "Calendar Subscription",
+    pluralLabel: "Calendar Subscriptions",
+    description: "Private calendar subscription links. Each link shows one calendar view in a calendar app, with its owner's access.",
+    fields: {
+      id: {
+        label: "Calendar Subscription ID"
+      },
+      created_at: {
+        label: "Created At"
+      },
+      updated_at: {
+        label: "Updated At"
+      },
+      user_id: {
+        label: "Owner",
+        help: "The person this link belongs to. The link reads with this person's access."
+      },
+      label: {
+        label: "Name",
+        help: "The calendar view's name when the link was created; calendar apps show it as the calendar's name."
+      },
+      object_name: {
+        label: "Object",
+        help: "The object the calendar view lists (its machine name)."
+      },
+      view_source: {
+        label: "View Source",
+        help: "Whether the link serves a calendar view of the object or one of the owner's own views.",
+        options: {
+          package: "Calendar view",
+          personal: "My view"
+        }
+      },
+      view_name: {
+        label: "View",
+        help: "The calendar view the link serves: the view's name for a calendar view, the view's id for one of My views."
+      },
+      record_url_base: {
+        label: "Record Address",
+        help: "The console address each event's \"Open in the platform\" link starts from, captured when the link was made."
+      },
+      token_prefix: {
+        label: "Link Prefix",
+        help: "The start of the link's secret, to tell links apart. The rest of the secret is never stored."
+      },
+      token_hash: {
+        label: "Hashed Link Secret",
+        help: "Hash of the link's secret — never exposed to clients."
+      },
+      last_used_at: {
+        label: "Last Used At",
+        help: "When a calendar app last read this link, recorded at most once an hour."
+      }
+    },
+    _views: {
+      mine: {
+        label: "My Calendar Subscriptions",
+        emptyState: {
+          title: "You have no calendar subscriptions",
+          message: "Open a calendar view and choose Subscribe to calendar to get a private link for your calendar app."
+        }
+      }
+    },
+    _actions: {
+      reset_calendar_feed: {
+        label: "Reset Link",
+        confirmText: "Reset this calendar link? The old link stops working at once, and every calendar app subscribed with it stops updating until you subscribe again with the new link.",
+        resultDialog: {
+          title: "New calendar link",
+          description: "Copy the new link now: it is shown only once. Anyone who has the link can see these events, so do not forward it.",
+          acknowledge: "I have copied the link",
+          fields: {
+            url: "Calendar link"
+          }
+        }
+      },
+      delete_calendar_feed: {
+        label: "Delete Link",
+        confirmText: "Delete this calendar link? Calendar apps subscribed with it stop updating at once.",
+        successMessage: "Calendar link deleted"
+      }
+    }
+  },
   sys_oauth_application: {
     label: "Приложение OAuth",
     pluralLabel: "Приложения OAuth",

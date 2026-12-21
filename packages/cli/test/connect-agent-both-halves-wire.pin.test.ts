@@ -234,8 +234,9 @@ describe('#17647 — Connect-an-Agent visibility: BOTH halves, over the wire', (
         // after Profile (#39902); 20 until the Notifications and Approvals
         // entries, `nav_account_notifications` and `nav_account_approvals`,
         // left the Inbox group: the bell and the workbench own those pages
-        // (#39886).)
-        expect(navIds(account.body?.item)).toHaveLength(18);
+        // (#39886); 18 until the Calendar Subscriptions entry,
+        // `nav_account_calendar_feeds`, joined the Security group (#39920).)
+        expect(navIds(account.body?.item)).toHaveLength(19);
         expect(navIds(account.body?.item)).not.toContain('nav_account_mobile_app');
         expect(navIds(account.body?.item)).not.toContain('nav_account_notifications');
         expect(navIds(account.body?.item)).not.toContain('nav_account_approvals');

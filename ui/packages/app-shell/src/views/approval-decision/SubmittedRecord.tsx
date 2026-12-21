@@ -17,7 +17,8 @@
  *
  * - {@link SubmittedRecordCard}: every field the reader may read, in the
  *   sections and the order of the object's DEFAULT record page.
- * - {@link SubmittedChildTables}: the record's child tables, read-only.
+ * - {@link SubmittedChildTables}: the record's child tables, read-only; a row
+ *   opens to read in a sheet.
  * - {@link SubmittedAttachmentsCard}: the record's attachment fields, in the
  *   page's right rail.
  *
@@ -102,6 +103,18 @@
  * Add, edit, delete or row action: the request page never edits the record.
  * They are drawn only once the record itself read.
  *
+ * ## A child row opens to read
+ *
+ * A child table shows a few columns, and the approver may need the rest of a
+ * line to decide (objectstack#42481). A click on a row opens that row in a
+ * sheet over the request, read-only: the row read in full (`findOne`, the
+ * record page's read; the row as listed until it lands, or when it fails),
+ * drawn in the child's default record page sections with the reader's field
+ * permissions applied, the way this card draws the record itself, with no
+ * edit, delete or action. Not the record drawer: the inbox embeds the request
+ * with no drawer host, and the drawer draws the child's own page with its
+ * actions. Closing the sheet leaves the request where it was.
+ *
  * ## Read through the approval: the snapshot as served
  *
  * A pending approver routinely holds no read of the object they approve; the
@@ -158,8 +171,19 @@
  */
 
 import * as React from 'react';
-import { Badge, EmptyValue, LazyIcon, cn, type FormSectionNavItem } from '@object-ui/components';
-import { withoutDeniedFields } from '@object-ui/core';
+import {
+  Badge,
+  EmptyValue,
+  LazyIcon,
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  cn,
+  type FormSectionNavItem,
+} from '@object-ui/components';
+import { getRecordDisplayName, withoutDeniedFields } from '@object-ui/core';
 import { isSystemManagedField } from '@object-ui/types';
 import { useSafeFieldLabel } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
@@ -563,6 +587,52 @@ function SectionNav({ items, labelledBy }: {
 }
 
 /**
+ * A model's fields in its object's default record page sections: the section
+ * links, then each section's heading and its fields. The "As submitted" card
+ * and a child row's read-only sheet draw the same body.
+ */
+function FieldSections({ model, labelledBy }: { model: SubmittedRecordModel; labelledBy: string }) {
+  const labels = useFieldLabels(model);
+  const { plan } = model;
+  const anchorOf = (index: number) => `${labelledBy}-section-${index}`;
+  return (
+    <>
+      <SectionNav
+        labelledBy={labelledBy}
+        items={plan.sections.flatMap((section, i) =>
+          section.label ? [{ key: section.key, label: section.label, anchorId: anchorOf(i) }] : [],
+        )}
+      />
+      {plan.sections.length > 0 && <div className="space-y-6 px-4 py-3">
+        {plan.sections.map((section, i) => (
+          <div key={section.key} data-submitted-section={section.key}>
+            {section.label && <SectionHeading id={anchorOf(i)} label={section.label} icon={section.icon} />}
+            <dl className={cn('grid gap-x-6 gap-y-3 text-sm', section.label && 'pt-2.5', gridColumns(section.columns))}>
+              {section.fields.map((field) => {
+                const type = model.objectDef.fields[field.key]?.type;
+                return (
+                  <div
+                    key={field.key}
+                    className={cn('min-w-0', typeof type === 'string' && isWideFieldType(type) && 'col-span-full')}
+                    data-submitted-field={field.key}
+                    data-changed={field.changed ? 'true' : undefined}
+                  >
+                    <dt className="text-xs text-muted-foreground">{labels.get(field.key)}</dt>
+                    <dd className="break-words" title={model.display?.[field.key]}>
+                      <SubmittedValue model={model} field={field} />
+                    </dd>
+                  </div>
+                );
+              })}
+            </dl>
+          </div>
+        ))}
+      </div>}
+    </>
+  );
+}
+
+/**
  * The record as submitted, in its default record page's sections, headed "As
  * submitted" with the object's label, and a link to the record when it read.
  */
@@ -571,12 +641,10 @@ export function SubmittedRecordCard({ model, className }: { model: SubmittedReco
   const { objectLabel } = useSafeFieldLabel() as unknown as {
     objectLabel: (def: { name: string; label: string }) => string;
   };
-  const labels = useFieldLabels(model);
   const recordLinks = useRelatedRecordActions();
   const headingId = React.useId();
   const { plan, current } = model;
   if (plan.sections.length === 0 && !model.noFieldAccess) return null;
-  const anchorOf = (index: number) => `${headingId}-section-${index}`;
 
   // A snapshot drawn as served is headed with the label the service sent, and
   // never with the object's machine name in its place.
@@ -634,37 +702,7 @@ export function SubmittedRecordCard({ model, className }: { model: SubmittedReco
           }))}
         </p>
       )}
-      <SectionNav
-        labelledBy={headingId}
-        items={plan.sections.flatMap((section, i) =>
-          section.label ? [{ key: section.key, label: section.label, anchorId: anchorOf(i) }] : [],
-        )}
-      />
-      {plan.sections.length > 0 && <div className="space-y-6 px-4 py-3">
-        {plan.sections.map((section, i) => (
-          <div key={section.key} data-submitted-section={section.key}>
-            {section.label && <SectionHeading id={anchorOf(i)} label={section.label} icon={section.icon} />}
-            <dl className={cn('grid gap-x-6 gap-y-3 text-sm', section.label && 'pt-2.5', gridColumns(section.columns))}>
-              {section.fields.map((field) => {
-                const type = model.objectDef.fields[field.key]?.type;
-                return (
-                  <div
-                    key={field.key}
-                    className={cn('min-w-0', typeof type === 'string' && isWideFieldType(type) && 'col-span-full')}
-                    data-submitted-field={field.key}
-                    data-changed={field.changed ? 'true' : undefined}
-                  >
-                    <dt className="text-xs text-muted-foreground">{labels.get(field.key)}</dt>
-                    <dd className="break-words" title={model.display?.[field.key]}>
-                      <SubmittedValue model={model} field={field} />
-                    </dd>
-                  </div>
-                );
-              })}
-            </dl>
-          </div>
-        ))}
-      </div>}
+      <FieldSections model={model} labelledBy={headingId} />
     </section>
   );
 }
@@ -740,6 +778,8 @@ export function SubmittedChildTables({ model, className }: { model: SubmittedRec
   const perms = usePermissions();
   const dataSource = useAdapter();
   const readable = model.current.status === 'readable' && model.recordId !== null;
+  // The child row open in the read-only sheet (see "A child row opens to read" above).
+  const [openRow, setOpenRow] = React.useState<OpenChildRow | null>(null);
 
   const tables = React.useMemo(() => {
     if (!readable) return [];
@@ -782,10 +822,146 @@ export function SubmittedChildTables({ model, className }: { model: SubmittedRec
               {...(Array.isArray(relation.columns) && relation.columns.length > 0 ? { columns: relation.columns } : {})}
               {...(relation.sort && relation.sort.length > 0 ? { defaultSort: relation.sort } : {})}
               {...(relation.filter ? { filter: relation.filter as never } : {})}
+              onRowClick={(row: Record<string, unknown> | null | undefined) => {
+                const id = row?.id ?? row?._id;
+                if (id === null || id === undefined || String(id) === '') return;
+                setOpenRow({ objectName: relation.childObject, recordId: String(id), row: row! });
+              }}
             />
           </section>
         );
       })}
+      <ChildRowSheet openRow={openRow} onClose={() => setOpenRow(null)} />
     </div>
+  );
+}
+
+/** The child row the sheet shows: its object, its id, and the row as the table listed it. */
+interface OpenChildRow {
+  objectName: string;
+  recordId: string;
+  row: Record<string, unknown>;
+}
+
+/**
+ * One child row, read in full, as a model the field sections draw: the
+ * child's definition and default record page sections, the row narrowed by
+ * the reader's field permissions, and nothing marked changed (a child row has
+ * no submitted copy to compare with). Until the full read lands, and when it
+ * fails, the row as the table listed it is drawn: the reader has just seen it.
+ */
+function useChildRowModel(openRow: OpenChildRow | null): SubmittedRecordModel | null {
+  const objectName = openRow?.objectName ?? null;
+  const recordId = openRow?.recordId ?? null;
+  const { item } = useMetadataItem('object', objectName);
+  const dataSource = useAdapter();
+  const perms = usePermissions();
+  const { t } = useObjectTranslation();
+  const { sectionLabel } = useSafeFieldLabel();
+  const key = objectName !== null && recordId !== null ? `${objectName}::${recordId}` : null;
+  const [read, setRead] = React.useState<{ key: string; row: Record<string, unknown> } | null>(null);
+
+  React.useEffect(() => {
+    if (key === null || objectName === null || recordId === null || typeof dataSource?.findOne !== 'function') return;
+    let cancelled = false;
+    new Promise<unknown>((resolve) => resolve(dataSource.findOne(objectName, recordId))).then(
+      (row) => {
+        if (cancelled || !row || typeof row !== 'object' || Array.isArray(row)) return;
+        setRead({ key, row: row as Record<string, unknown> });
+      },
+      () => {
+        /* the listed row stays drawn */
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [key, objectName, recordId, dataSource]);
+
+  const objectDef = objectName === null ? null : definitionOf(item, objectName);
+  const fullRow = read && read.key === key ? read.row : null;
+  return React.useMemo(() => {
+    if (openRow === null || objectDef === null) return null;
+    const row = withoutDeniedFields(fullRow ?? openRow.row, perms, openRow.objectName);
+    const plan = planSubmittedRecord(resolveSections(objectDef, sectionLabel, t), objectDef.fields, row, null);
+    return {
+      objectName: openRow.objectName,
+      recordId: openRow.recordId,
+      objectDef,
+      snapshot: row,
+      display: undefined,
+      plan,
+      current: { status: 'readable', row },
+      noFieldAccess: plan.sections.length === 0 && plan.attachments.length === 0,
+      face: 'declared',
+    };
+  }, [openRow, objectDef, fullRow, perms, sectionLabel, t]);
+}
+
+/**
+ * The read-only sheet a child row opens in, over the request (see "A child row
+ * opens to read" above): the row's title and object, the note that it is the
+ * current row, and its fields in the child's default record page sections. No
+ * edit, delete or action: the request page never edits the record.
+ */
+function ChildRowSheet({ openRow, onClose }: { openRow: OpenChildRow | null; onClose: () => void }) {
+  const { t, language } = useObjectTranslation();
+  const { objectLabel } = useSafeFieldLabel() as unknown as {
+    objectLabel: (def: { name: string; label: string }) => string;
+  };
+  const model = useChildRowModel(openRow);
+  const headingId = React.useId();
+  const title = model ? getRecordDisplayName(model.objectDef, model.snapshot) : '';
+  const objectName = model ? servedObjectLabel(model.objectDef, language, objectLabel, model.objectName) : '';
+  return (
+    <Sheet open={openRow !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <SheetContent
+        side="right"
+        className="@container flex w-full flex-col gap-0 overflow-y-auto p-0 sm:max-w-xl"
+        data-testid="submitted-child-row"
+        data-object={openRow?.objectName}
+        data-record-id={openRow?.recordId}
+      >
+        <SheetHeader className="border-b px-4 py-3 pr-12 text-left">
+          <SheetTitle id={headingId} className="break-words text-base">{title}</SheetTitle>
+          <SheetDescription className="text-xs">
+            {objectName}
+            {objectName ? ' · ' : ''}
+            {String(t('approvalsInbox.snapshotChildCurrent', {
+              defaultValue: 'Current rows: the submission does not keep child rows.',
+            }))}
+          </SheetDescription>
+        </SheetHeader>
+        {model && <ChildRowBody model={model} labelledBy={headingId} />}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/** The open child row's fields: its sections, then its attachment fields. */
+function ChildRowBody({ model, labelledBy }: { model: SubmittedRecordModel; labelledBy: string }) {
+  const { t } = useObjectTranslation();
+  const labels = useFieldLabels(model);
+  return (
+    <>
+      {model.noFieldAccess && (
+        <p className="px-4 py-3 text-sm text-muted-foreground" data-testid="submitted-child-row-no-access">
+          {String(t('approvalsInbox.snapshotNoFieldAccess', {
+            defaultValue: "You don't have access to this object's fields; ask an administrator.",
+          }))}
+        </p>
+      )}
+      <FieldSections model={model} labelledBy={labelledBy} />
+      {model.plan.attachments.length > 0 && (
+        <dl className="grid gap-y-3 px-4 pb-4 text-sm">
+          {model.plan.attachments.map((field) => (
+            <div key={field.key} className="min-w-0" data-submitted-field={field.key}>
+              <dt className="text-xs text-muted-foreground">{labels.get(field.key)}</dt>
+              <dd className="break-words"><SubmittedValue model={model} field={field} /></dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </>
   );
 }

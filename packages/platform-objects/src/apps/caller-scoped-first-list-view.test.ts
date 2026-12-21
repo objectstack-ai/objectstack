@@ -196,7 +196,11 @@ describe('the population is derived from Setup and Account navigation (#21972)',
     // `sys_member` declares `mine` alone; only the Account app names it, with
     // `viewName: 'mine'`. Meeting (a) would take a new unscoped view, which is
     // a decision this card reported rather than made.
-    expect(ONLY_CALLER_SCOPED).toEqual(['sys_member']);
+    // [#39920] `sys_calendar_feed` declares `mine` alone too, on purpose: a
+    // calendar link is its owner's credential, the object has no
+    // administering page, and only the Account app names it, with
+    // `viewName: 'mine'`.
+    expect(ONLY_CALLER_SCOPED).toEqual(['sys_calendar_feed', 'sys_member']);
   });
 });
 

@@ -191,6 +191,20 @@ export const ACCOUNT_APP: App = {
           icon: 'monitor-smartphone',
           requiresObject: 'sys_session',
         },
+        {
+          // [#39920] The person's private calendar subscription links: each
+          // row is a link they made from a calendar view's Subscribe to calendar
+          // button. A link is a credential (whoever holds it reads that
+          // calendar as them), so it sits beside sessions; the rows' reset
+          // and delete actions are the own-link doors.
+          id: 'nav_account_calendar_feeds',
+          type: 'object',
+          label: 'Calendar Subscriptions',
+          objectName: 'sys_calendar_feed',
+          viewName: 'mine',
+          icon: 'calendar-sync',
+          requiresObject: 'sys_calendar_feed',
+        },
       ],
     },
 

@@ -406,6 +406,17 @@ export const ptBR: PlatformTranslationData = {
         },
       },
     },
+    calendar_feeds: {
+      title: 'Assinaturas de calendário',
+      description: 'Se os membros desta organização podem assinar visualizações de calendário no Apple Calendar, Google Agenda ou Outlook por meio de um link privado.',
+      keys: {
+        enabled: {
+          label: 'Permitir assinaturas de calendário',
+          help: 'Ativado, um membro pode criar um link privado para uma visualização de calendário e adicioná-lo ao próprio aplicativo de calendário; o aplicativo lê apenas o que esse membro pode ver. Desativado, todos os links desta organização param imediatamente e nenhum link novo pode ser criado. Reativado, os links que não foram excluídos voltam a funcionar.',
+        },
+      },
+    },
+
     access_policy: {
       title: 'Política de acesso',
       description: 'As restrições de login desta organização. As configurações de autenticação da implantação sempre se aplicam; estas só podem acrescentar restrições.',

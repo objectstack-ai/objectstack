@@ -909,6 +909,10 @@ const HIGH_RISK = [
   // selects) through a sibling entry point on both faces; proven e2e on the
   // real SecurityPlugin at the self-hosted mount and on the hosted dispatcher.
   'comment-threads-read-session',
+  // #39920 — the calendar feed answers object data (one calendar view's
+  // events, read as the link's owner) to a caller with no session, through a
+  // sibling entry point; proven e2e at the wire path on the real SecurityPlugin.
+  'calendar-feed-doors',
   // ADR-0138 D2 — the six door classes. Each SERVES object data, or a file's
   // bytes, to a caller with no session, so each owes the end-to-end proof
   // that it admits exactly its declared subject and refuses the rest.
@@ -1091,6 +1095,8 @@ describe('the ledger-sourced population and its baseline bite', () => {
       // [#36506] classified by `own-row-doors-session`.
       'dispatcher-domain:route-ledger.ts:/attachments',
       'dispatcher-domain:route-ledger.ts:/automation',
+      // [#39920] classified by `calendar-feed-doors`: it arrived classified.
+      'dispatcher-domain:route-ledger.ts:/calendar-feeds',
       // [#36469] classified by `comment-doors-session`.
       'dispatcher-domain:route-ledger.ts:/comments',
       // [ADR-0138 D2, second slice] classified by `anonymous-deny-data`.

@@ -215,6 +215,11 @@ const CALLERS: Record<string, Classification> = {
     door: 'the runtime-config timing gate',
     calls: { resolveRequestExecutionContext: 1 },
   },
+  'packages/plugins/plugin-auth/src/calendar-feed-routes.ts': {
+    kind: 'session-only',
+    door: 'the calendar link create and reset doors',
+    calls: { resolveRequestExecutionContext: 1 },
+  },
 };
 
 const SCAN_TIMEOUT_MS = 60_000;

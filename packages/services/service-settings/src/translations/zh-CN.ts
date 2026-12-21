@@ -413,6 +413,17 @@ export const zhCN: PlatformTranslationData = {
       },
     },
 
+    calendar_feeds: {
+      title: '日历订阅',
+      description: '是否允许本组织成员通过私人链接，把日历视图订阅到 Apple 日历、Google 日历或 Outlook。',
+      keys: {
+        enabled: {
+          label: '允许日历订阅',
+          help: '开启后，成员可以为日历视图生成私人链接并添加到自己的日历应用；日历应用只能读到该成员自己能看到的内容。关闭后，本组织的所有链接立即停止返回数据，也不能再生成新链接。重新开启后，未删除的链接恢复可用。',
+        },
+      },
+    },
+
     access_policy: {
       title: '访问策略',
       description: '本组织的登录限制。部署的认证设置始终生效；这里只能在其之上追加限制。',

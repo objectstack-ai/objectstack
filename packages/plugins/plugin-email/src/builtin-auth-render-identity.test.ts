@@ -73,6 +73,8 @@ const DATA = {
   ssoProviderCount: 1,
   ssoProviders: 'acme-<okta>',
   twoFactorCount: 1,
+  // The calendar links a reset deleted (`auth.password_reset_notice`).
+  calendarLinkCount: 2,
 };
 
 /**
@@ -304,23 +306,23 @@ const RENDERED: Record<string, { subject: string; html: string; text: string }> 
   // the commit that added it.
   'auth.password_reset_notice@en-US': {
     subject: 'Your Acme & <Co> password was reset',
-    html: 'cfe66a9be62c9fca2ffc6c7741bae8cdfa6370f044f53150df1e7836c595eebe',
-    text: 'fe4c7abcb04647784ef91b64d73526232cebd7820fc7f6be87e2aa021477758d',
+    html: 'b7a1325467b8191f855d71905c170762bb3ddfb6fe838e453944fe97511a7d31',
+    text: 'c2c0b7e022cf67be90ee586b4da70065bc44b0f21e7831b718501d4efd15dcc2',
   },
   'auth.password_reset_notice@zh-CN': {
     subject: '您的 Acme & <Co> 密码已重置',
-    html: '6feda45239cff27532830c3ed00158c85c9a13c15f1b13a7af6dd73645b406fd',
-    text: '06bc6463daa3e947c2661a9aa4f0676e53359ddeb191396cc61aa3a01cc9af93',
+    html: '33aeb3d8391800c377e4ffaa8b5cc08c2c5c42f57215e74df02ef52a91d8fc07',
+    text: 'bdb60294bceb39f6fa32b88572c1d597e4bfcca4b51c938663a8bf76a7699b94',
   },
   'auth.password_reset_notice@ja-JP': {
     subject: 'Acme & <Co> のパスワードがリセットされました',
-    html: '9361fa8acc8b23e4c02b85d78e152877f10e407cfb5281123f35c039de875fe9',
-    text: '70d9536271075c9009ab4c00ae705d9a3555e149f675c6b44f6a52c89631f063',
+    html: 'bf6f72e1dffa057ead2b94b647792bea95c47a997a0ab3e1dc6967f1004d1c14',
+    text: '4497f3d11f676b20908b4bfae0609a4b90def3422b07a20fdd700f31a0373453',
   },
   'auth.password_reset_notice@es-ES': {
     subject: 'Se ha restablecido tu contraseña de Acme & <Co>',
-    html: '34e36b195961fa6f1e3763540b870ac4692a3eb29f172f520934c1854e8099a4',
-    text: '7f1e20fc6134db5a2a18647e21e0f8e1769e2380778dd9c35ce2eee962ca563b',
+    html: '69114977a0caea9ccb910a8cb6b22d6ab0a045c153c1cc5c5154b23538819980',
+    text: '43e324c0a4996a0667e0fb32e2c63f5722297014da0e864188fc00a9b7c25cc7',
   },
 };
 
