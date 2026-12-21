@@ -3501,8 +3501,10 @@ export const CEILINGS = new Map([
   // `access` / `permissions` bullet's "with its own message", the chat bullet's "skills still
   // extend those two" (SKILL.md's "Skills extend chat" says it), and the trigger bullet's
   // "With no trigger, only a person runs the agent" (SKILL.md: "by hand or by `trigger`").
-  // 5267 -> 5247 bytes.
-  //   ceil($(wc -c < skills/objectstack-ai/references/agents.md) / 4) == ceil(5247 / 4)
+  // Contract review 7921780497 kept "for an object they can see" and made the hosted note
+  // name the one text-like `field` a hosted run writes; paid by shortening the `description`
+  // and "Never overridden" bullets. 5267 -> 5248 bytes.
+  //   ceil($(wc -c < skills/objectstack-ai/references/agents.md) / 4) == ceil(5248 / 4)
   ['skills/objectstack-ai/references/agents.md', 1312],
 
   // ── 2026-10-26 the objectui bundle joins the catalog — decision C, #25832 ──

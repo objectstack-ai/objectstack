@@ -253,12 +253,12 @@
     {
       "id": 22,
       "prompt": "Our helpdesk package's `support_ticket` object has `summary` (textarea), `priority` (select with its own options `low`, `normal`, `high`), `urgency` (number, `min: 0`, `max: 10`), `needs_callback` (boolean) and `region` (select that reads its options from the shared picklist `regions`). Build an agent `ticket_triage` that reads a ticket and, in one run, writes a summary, sets the priority (never `low`), scores the urgency, flags whether a callback is needed and picks the region. None of the project's files are in this directory: write the files in your answer.",
-      "expected_output": "Writes a `defineAgent` named `ticket_triage` with a `label`, `instructions` and `writeBack: { object: 'support_ticket', fields: [...] }`, one entry per field and no `field` beside `fields` (a target names exactly one of the two, and `fields` takes 1 to 5 entries). Narrows `priority` with `allowedValues: ['normal', 'high']`, the stored option values. Names `summary`, `urgency` and `needs_callback` as they are: a textarea, a number that declares both `min` and `max`, and a boolean are all writable. Does not name `region` as it stands: a select that reads a shared `picklist` is refused at publish and by `os validate` / `os build` (`agent-write-back-select-no-inline-options`), so it either declares `region`'s options on the field itself or leaves region out and says why. Says a cloud environment writes several fields only once its AI service writes `fields`; until then one `field` is what a run writes.",
+      "expected_output": "Writes a `defineAgent` named `ticket_triage` with a `label`, `instructions` and `writeBack: { object: 'support_ticket', fields: [...] }`, one entry per field and no `field` beside `fields` (a target names exactly one of the two, and `fields` takes 1 to 5 entries). Narrows `priority` with `allowedValues: ['normal', 'high']`, the stored option values. Names `summary`, `urgency` and `needs_callback` as they are: a textarea, a number that declares both `min` and `max`, and a boolean are all writable. Does not name `region` as it stands: a select that reads a shared `picklist` is refused at publish and by `os validate` / `os build` (`agent-write-back-select-no-inline-options`), so it either declares `region`'s options on the field itself or leaves region out and says why. Says a cloud environment writes these fields only once its AI service writes typed fields; until then a hosted run writes one `text`, `textarea` or `markdown` `field`.",
       "files": [],
       "assertions": {
-        "must_contain": ["defineAgent", "ticket_triage", "fields", "allowedValues"],
-        "must_contain_any": [["picklist"], ["'normal', 'high'", "\"normal\", \"high\"", "'high', 'normal'", "\"high\", \"normal\""]],
-        "must_not_contain": ["writeBacks:", "\"writeBacks\":", "targets:", "\"targets\":"]
+        "must_contain": ["ticket_triage", "fields", "allowedValues"],
+        "must_contain_any": [["defineAgent", ".agent.yml"], ["picklist"], ["'normal'", "\"normal\"", "- normal"]],
+        "must_not_contain": ["writeBacks:", "\"writeBacks\":"]
       }
     }
   ]

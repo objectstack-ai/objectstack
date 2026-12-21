@@ -19,18 +19,18 @@ export default defineAgent({
 });
 ```
 
-- **`description`** is display text for the administrators who choose or
-  review the agent. It is never the prompt: `instructions` is.
+- **`description`** is display text for administrators, never the prompt:
+  `instructions` is.
 - **Required**: `name`, `label` and `instructions`.
-- **`writeBack`** names where a run's answer goes on its record: `object`
-  and its `field`, or `fields` (1 to 5 `{ field, allowedValues? }`, one value
-  each; never both). A field is `text`, `textarea`, `markdown`, `number` with
+- **`writeBack`** names where a run's answer goes: `object` and its
+  `field`, or `fields` (1 to 5 `{ field, allowedValues? }`, one value each;
+  never both). A field is `text`, `textarea`, `markdown`, `number` with
   `min` and `max`, `boolean`, or a one-value `select` with its own `options`;
-  `allowedValues` narrows a select to some option `value`s. Publish and
-  `os validate` / `build` refuse any other target, an unknown object or field
-  and a field named twice, with an `agent-write-back-*` reason (for `html`,
-  add a `textarea`). ☁️ Name one `field` until your AI service writes
-  `fields`.
+  `allowedValues` narrows a select to some option `value`s. Publish, and
+  `os validate` / `build` for an object they can see, refuse any other target,
+  an unknown object or field and a field named twice (`agent-write-back-*`;
+  for `html`, add a `textarea`). ☁️ Until your AI service writes typed
+  fields, a hosted run writes one `text`, `textarea` or `markdown` `field`.
 - **`trigger`** ☁️ starts a background run after a committed save of a
   `writeBack.object` record: `on` is `'create'`, `'update'` or `'write'`
   (either). No `object` key, no `delete`, no schedule.
@@ -81,7 +81,6 @@ export default defineAgent({
   `engines.protocol` floor is below 19.1.0 still installs, with both deleted
   from its top-level `agents`.
 - **Never overridden.** No package or environment replaces an agent at its
-  name: edit one in the package that wrote it, or build a new one under a new
-  name.
+  name: edit it in the package that wrote it, or add one under a new name.
 - **Not offered in chat**: `app.defaultAgent` takes `ask` or `build` only. No
   action, page button or flow step runs an agent.
