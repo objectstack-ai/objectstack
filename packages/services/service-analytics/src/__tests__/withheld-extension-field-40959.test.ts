@@ -143,6 +143,19 @@ const STORED_DURATIONS = DatasetSchema.parse(durationsBody('crm_expense_duration
 const INLINE_DURATION_TYPOS = DatasetSchema.parse(durationTyposBody('crm_expense_duration_typos'));
 const STORED_DURATION_TYPOS = DatasetSchema.parse(durationTyposBody('crm_expense_duration_typos_stored'));
 
+/** A `protocol` service answering one pending seed draft of the expense object, which routes `previewDrafts` onto the draft preview. */
+const pendingSeedProtocol = {
+  getMetaItems: async () => [{ name: 'crm_expense_seed', object: EXPENSE }],
+  getMetaItem: async () => ({
+    item: {
+      records: [{
+        id: 's1', name: 's1', opened_at: '2026-03-01T08:00:00.000Z', closed_at: '2026-03-01T12:00:00.000Z',
+        crm_started: '2026-03-01T09:00:00.000Z', crm_ended: '2026-03-01T11:00:00.000Z',
+      }],
+    },
+  }),
+};
+
 interface Refusal extends Error { code?: string; status?: number; field?: string; object?: string; param?: string }
 
 /** One query's answer: its rows, or its refusal's envelope. */
@@ -240,7 +253,7 @@ describe.each(STRATEGIES)('a query over a field a disabled package withholds —
     });
     const registered: Record<string, unknown> = {};
     await new AnalyticsServicePlugin({ ...(capabilities ? { queryCapabilities: capabilities } : {}) }).init({
-      getService: (name: string) => (name === 'data' ? engine : name === 'security' ? security : registered[name]),
+      getService: (name: string) => (name === 'data' ? engine : name === 'security' ? security : name === 'protocol' ? pendingSeedProtocol : registered[name]),
       registerService: (name: string, svc: unknown) => { registered[name] = svc; },
       replaceService: (name: string, svc: unknown) => { registered[name] = svc; },
       hook: () => {},
@@ -464,6 +477,9 @@ describe.each(STRATEGIES)('a query over a field a disabled package withholds —
     expect(answer.sql, read).toBeUndefined();
   };
 
+  /** The measures a refusal offers in its `Valid measures:` list. */
+  const offeredMeasures = (message: string) => /Valid measures: ([^.]*)\./.exec(message)?.[1]?.split(', ');
+
   it('THE DURATION PIN: with P off, a duration measure over a column P adds is refused with the measure envelope and no rows, and an admitted caller is told the package', async () => {
     const answers = await durationAnswersWithPOff(durationReads, 'admit', CONTEXT);
     for (const [read, , field] of durationReads) {
@@ -511,6 +527,21 @@ describe.each(STRATEGIES)('a query over a field a disabled package withholds —
         expectTypoSentence(answer.message, label);
       }
     }
+  });
+
+  it('THE DURATION LIST PIN: with P off, a duration refusal offers the dataset\'s other working duration measures, and none whose column is withheld', async () => {
+    const reads: DurationRead[] = [
+      ...durationReads,
+      ['draft preview, duration.from', (c) => service.queryDataset(INLINE_DURATIONS, { measures: ['active_hours'] }, c, { previewDrafts: true }), 'crm_started'],
+    ];
+    const answers = await durationAnswersWithPOff(reads, 'refuse', CONTEXT);
+    for (const [read, , field] of reads) {
+      expectDurationRefusal(answers[read], read, field);
+      // `active_hours` and `until_end_hours` both read a column P adds.
+      expect(offeredMeasures(answers[read].message), read).toEqual(['lifetime_hours']);
+    }
+    const typos = await durationAnswersWithPOff(durationTypoReads, 'refuse', CONTEXT);
+    for (const [read] of durationTypoReads) expect(offeredMeasures(typos[read].message), read).toEqual(['(none)']);
   });
 
   it('THE DURATION CONTROL: with P on the duration reads answer as before, and with P off a duration over the object\'s own fields still answers', async () => {
