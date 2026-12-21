@@ -139,7 +139,7 @@
         "steps 1-2 and 4-9 are not in scripts/qa/qa-fixture.mjs: a run replays them by hand and records the answers here",
         "the recipe keeps the demo personas as they seed (Ada holds showcase_auditor, Mei holds no position); items that move them (adding Ada to showcase_contributor) say so in their own steps and run on a DB they discard",
         "D holds qa_access_readonly beside the delegate set only so it can open Setup; a clause about what the delegate set alone grants reads D's API answers, never the page",
-        "qa_access_readonly carries objects {}: R has no read on sys_user_permission_set, so the Personal exceptions section answers a refused read to R (403 on GET /api/v1/data/sys_user_permission_set, run-1221). The section shows ex.readOnly only after a successful read (PersonalExceptionsSection.tsx), so access-security.setup-set-personal-exceptions acceptance[5] is blocked(fixture) on this recipe as written"
+        "qa_access_readonly carries objects {}: R has no read on sys_user_permission_set, so the Personal exceptions section answers a refused read to R (403 on GET /api/v1/data/sys_user_permission_set, run-1221). The section shows ex.readOnly only after a successful read (PersonalExceptionsSection.tsx), so the ex.readOnly line of access-security.setup-set-personal-exceptions acceptance[5] is blocked(fixture) on this recipe as written; R still reads the refused-read line (ex.notShown), which that clause checks"
       ]
     }
   },
@@ -6281,7 +6281,7 @@
       "title": "The identity positions (everyone, guest, platform_admin, org_owner, org_admin) open read-only with their own intro, the Sets tab says why it is empty, and What they can do says administrators always have access",
       "since": "v19.1",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P2",
       "surface": "browser",
       "personas": [
@@ -6311,9 +6311,9 @@
           "evidence": "DOM read per page"
         },
         {
-          "clause": "the Sets tab of platform_admin reads sets.emptyPlatformAdmin (这里没有权限集：平台管理员始终可以访问一切。) and org_admin's reads sets.emptyOrgAdmin (…凭在组织中的角色获得「组织管理员」权限集…)",
+          "clause": "the Sets tab of platform_admin reads sets.emptyPlatformAdmin (这里没有权限集：平台管理员始终可以访问一切。) and org_admin's reads sets.emptyOrgAdmin (…凭在组织中的角色获得「组织管理员」权限集…); guest's reads sets.emptyGuest (还没有权限集。访客不是成员，不享有全体成员的权限。), not the members' line (#42594 defect 4, closed by #42629)",
           "oracle": "dom",
-          "verify": "Sets tab empty-state text on the two pages",
+          "verify": "Sets tab empty-state text on the three pages",
           "evidence": "tab text"
         },
         {
@@ -6336,13 +6336,21 @@
         "ui/packages/app-shell/src/views/setup/positions/PositionSetsTab.tsx#PositionSetsTab",
         "ui/packages/app-shell/src/views/setup/positions/PositionWhatTab.tsx#PositionWhatTab",
         "ui/packages/app-shell/src/views/setup/positions/positionsModel.ts#isEditableSource",
-        "ui/packages/app-shell/src/views/setup/positions/positionsCopy.ts#ZH (page.intro.*, sets.empty*, what.platformAdmin)"
+        "ui/packages/app-shell/src/views/setup/positions/positionsCopy.ts#ZH (page.intro.*, sets.empty*, what.platformAdmin)",
+        "#42629",
+        "ui/packages/app-shell/src/views/setup/positions/positionsCopy.ts#ZH (sets.emptyGuest)"
       ],
       "history": [
         {
           "revision": 1,
           "date": "2026-12-21",
           "change": "initial — the identity positions' read-only pages had no item. Copy keys and the edit gate read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-22",
+          "change": "#42594 (defect 4) closed by #42629: acceptance[2] adds guest's own empty line; from source reading, not yet re-run. Read against source at origin/main 35f08b1ce7",
           "ref": "#41276"
         }
       ]
@@ -6457,7 +6465,7 @@
       "title": "Adding a single permission to an installed app's position creates the position's own supplemental set, marked Only for this position, its holders gain exactly those operations, and removing the last one leaves no grant",
       "since": "v19.1",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -6511,6 +6519,12 @@
           "oracle": "api",
           "verify": "M's POST after removal; the set read and _adjustment",
           "evidence": "responses and the toast text"
+        },
+        {
+          "clause": "the object picker offers the objects an app set may carry: no all-objects entry and no platform object (sys_, cloud_, ai_ names), sorted by label, and a label two offered objects share is told apart by its API name in brackets (#42595, closed by #42635)",
+          "oracle": "dom",
+          "verify": "the picker options against GET /api/v1/meta/object: no sys_* name offered; a shared label reads 〈label〉 (api_name)",
+          "evidence": "picker screenshot"
         }
       ],
       "negative": [
@@ -6527,13 +6541,21 @@
         "ui/packages/app-shell/src/views/setup/positions/positionWrites.ts#addSinglePermission",
         "ui/packages/app-shell/src/views/setup/positions/positionsModel.ts#supplementalSetName",
         "ui/packages/app-shell/src/views/setup/positions/positionsCopy.ts#ZH (single.* keys)",
-        "ui/packages/app-shell/src/views/setup/permission-sets/permissionSetsCopy.ts#ZH (list.positionOnly)"
+        "ui/packages/app-shell/src/views/setup/permission-sets/permissionSetsCopy.ts#ZH (list.positionOnly)",
+        "#42635",
+        "ui/packages/app-shell/src/views/setup/positions/singlePermissionObjects.ts#singlePermissionObjectOptions"
       ],
       "history": [
         {
           "revision": 1,
           "date": "2026-12-21",
           "change": "initial — card #41800's single-permission flow had no item. Correction of the brief: the flow exists on an installed app's position only (PositionSetsTab renders it when the position takes an adjustment), not on every position. Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-22",
+          "change": "#42595 closed by #42635: acceptance[5] added for the picker's object list; from source reading, not yet re-run. Read against source at origin/main 35f08b1ce7",
           "ref": "#41276"
         }
       ]
@@ -6543,7 +6565,7 @@
       "title": "Adjusting an installed app's position in Setup: add and remove sets with the real impact shown first, the Adjusted banner names the difference, compare and per-set restore work, restore to the app default empties it, and the delegate warning names who loses reach",
       "since": "v19.1",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -6596,10 +6618,16 @@
           "evidence": "reads after each step"
         },
         {
-          "clause": "EXPECTED-FAIL #42586 (open): for a person who loses edit on showcase_project, the impact must not list a field of that object as gained editable. Today Ada and Mei read 将不能…编辑、导出项目 and 将能编辑字段「预算」…; record the observed pair and score this clause fail against #42586 until it closes",
+          "clause": "for a person who loses edit on showcase_project, the impact lists no showcase_project field as gained editable: a field cell counts only under its object's verb (#42586, closed by #42602). Ada and Mei, who reach the project edit only through the removed set, read 将不能…编辑…项目 and no 将能编辑字段「…」 line",
           "oracle": "api",
-          "verify": "POST /api/v1/security/access-impact {positionExtension: {extend: showcase_contributor, removeSets: [showcase_contributor]}}; for Ada read lost.objects (showcase_project allowEdit) against gained.fields (showcase_project.budget editable)",
+          "verify": "POST /api/v1/security/access-impact {positionExtension: {extend: showcase_contributor, removeSets: [showcase_contributor]}}; for Ada and Mei lost.objects names showcase_project allowEdit and gained.fields names no showcase_project field; the dialog lines agree",
           "evidence": "the answer for Ada and Mei"
+        },
+        {
+          "clause": "set summaries in the add-set picker and on the position's set cards name export (ops.export 导出) for a set that allows it: showcase_manager reads …读、改、导出… on the objects it exports (#42594 defect 3, closed by #42629)",
+          "oracle": "dom",
+          "verify": "the summary line of showcase_manager in the picker and on its card, against the set's allowExport cells",
+          "evidence": "picker and card screenshots"
         }
       ],
       "negative": [
@@ -6616,14 +6644,18 @@
         "#41796",
         "#41800",
         "#41802",
-        "#42586",
+        "#42586 (closed by #42602)",
         "ui/packages/app-shell/src/views/setup/positions/ConfirmWriteDialog.tsx#DelegateReachWarning",
         "ui/packages/app-shell/src/views/setup/positions/positionsModel.ts#delegatesLosingReach",
         "ui/packages/app-shell/src/views/setup/positions/positionsUi.tsx#CompareWithAppDefaultDialog",
         "ui/packages/app-shell/src/views/setup/positions/positionWrites.ts#adjustPosition",
         "ui/packages/app-shell/src/views/setup/positions/positionWrites.ts#restoreAppDefault",
         "ui/packages/app-shell/src/views/setup/accessOverview/accessOverviewCopy.ts#ZH (impact.* keys)",
-        "packages/core/src/security/access-impact.ts#computeAccessImpact"
+        "packages/core/src/security/access-impact.ts#computeAccessImpact",
+        "#42602",
+        "#42629",
+        "packages/core/src/security/access-impact.ts#objectGatesField",
+        "ui/packages/app-shell/src/views/setup/positions/positionsCopy.ts#ZH (ops.export)"
       ],
       "history": [
         {
@@ -6636,6 +6668,12 @@
           "revision": 2,
           "date": "2026-12-21",
           "change": "acceptance[0]: data-delegate carries the set label, not its name (run-1221 UI CD4). Read against source at origin/main 5e53fe554e",
+          "ref": "#41276"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-22",
+          "change": "#42586 closed by #42602; acceptance[4] flipped from source reading, not yet re-run. #42594 (defect 3) closed by #42629: acceptance[5] added for export in set summaries. Read against source at origin/main 35f08b1ce7",
           "ref": "#41276"
         }
       ]
@@ -6900,7 +6938,7 @@
       "title": "A delegated administrator in Setup is offered only the people and units of its subtree and the positions it may assign, sees an out-of-scope position read-only, and a forged write outside its scope is refused 403 DELEGATION_SCOPE_VIOLATION",
       "since": "v19.1",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -6922,15 +6960,15 @@
       "steps": [
         "as D GET /api/v1/security/my-delegable-scope",
         "as D open Positions → showcase_contributor → 成员 → 添加成员; read the candidate list and the 所属部门 picker",
-        "add T (in subtree) with 所属部门 指定为 Field Operations (the default 跟随本人 writes no business_unit_id, and the server refuses a delegate's unanchored assignment 403 PERMISSION_DENIED); then on a row 调到其他岗位… and read the targets",
+        "open 添加成员, pick T, read the 所属部门 field (no 跟随本人 option; 添加 disabled until a department is picked); pick Field Operations; add; then on T's row 调到其他岗位… and read the targets",
         "open showcase_exec → 成员 as D",
         "as D POST /api/v1/data/sys_user_position {user_id: O, position: showcase_contributor} and {user_id: T, position: showcase_exec}"
       ],
       "acceptance": [
         {
-          "clause": "the add dialog offers only units in the Field Operations subtree (Field Operations, West Coast, East Coast) and the add of T anchored on Field Operations succeeds",
+          "clause": "the add dialog offers only units in the Field Operations subtree (Field Operations, West Coast, East Coast), offers no 跟随本人, says why (add.departmentHintDelegate 你只能管理自己负责的部门里的人，请从中选一个…), keeps 添加 disabled until a department is picked, and the add of T on Field Operations succeeds (#42593, closed by #42627)",
           "oracle": "dom",
-          "verify": "department picker options; T's row after the add (201 in the trace)",
+          "verify": "department options; 添加 disabled before the pick; T's row after the add (201 in the trace)",
           "evidence": "dialog screenshot and trace"
         },
         {
@@ -6950,6 +6988,12 @@
           "oracle": "api",
           "verify": "status and error.code of both POSTs; no row for either",
           "evidence": "both responses"
+        },
+        {
+          "clause": "on a position D may assign, the rows D may not manage (no department, or a department outside its scope) offer none of 修改 / 调到其他岗位… / 移除, and T's row offers them (#42593, closed by #42627)",
+          "oracle": "dom",
+          "verify": "the row actions of T and of an existing unanchored row (e.g. M's showcase_contributor row) as D",
+          "evidence": "screenshot"
         }
       ],
       "negative": [
@@ -6967,7 +7011,10 @@
         "ui/packages/app-shell/src/views/setup/positions/members/membersModel.ts#outsideDelegatedPositionScope",
         "ui/packages/app-shell/src/views/setup/positions/members/MembersTab.tsx#MembersTab",
         "packages/plugins/plugin-security/src/errors.ts#DelegationScopeViolationError",
-        "examples/app-showcase/src/security/permission-sets.ts#FieldOpsDelegatePermissionSet"
+        "examples/app-showcase/src/security/permission-sets.ts#FieldOpsDelegatePermissionSet",
+        "#42627",
+        "ui/packages/app-shell/src/views/setup/positions/members/membersModel.ts#rowInDelegateScope",
+        "ui/packages/app-shell/src/views/setup/positions/members/membersModel.ts#delegatePlaceableUnits"
       ],
       "history": [
         {
@@ -6980,6 +7027,12 @@
           "revision": 2,
           "date": "2026-12-21",
           "change": "steps[2], acceptance[0]: the add of T is anchored on Field Operations; the default 跟随本人 is refused to a delegate (run-1221 UI). Read against source at origin/main 5e53fe554e",
+          "ref": "#41276"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-22",
+          "change": "#42593 closed by #42627: steps[2] and acceptance[0] follow the required department; acceptance[4] added for in-scope row actions; from source reading, not yet re-run. Read against source at origin/main 35f08b1ce7",
           "ref": "#41276"
         }
       ]
@@ -7055,7 +7108,7 @@
       "title": "An organization-owned permission set is edited across objects, fields, system functions, record-scope rules and apps: the dirty bar says how many people it reaches, a change that makes it high-privilege is called out, everyone-bound sets refuse high bits, leaving asks first, and holders' access follows",
       "since": "v19.1",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -7077,7 +7130,7 @@
         "as admin 新建权限集 qa_desk_set; give it to N through an organization position",
         "open qa_desk_set; tick showcase_announcement 创建 on 对象权限 (the baseline only reads it); read the dirty bar; save; read N's access",
         "tick 删除 on an object; read the notice before saving",
-        "accept qa-access-personas step 10's suggestion so qa_suggest_default (an organization-held set) is bound to everyone; open it and tick 查看全部 on an object; then open showcase_member_default → 调整, tick the same, and 保存 (in 调整 mode on an app set the client guard is not computed, so only the server's dry-run refusal shows)",
+        "accept qa-access-personas step 10's suggestion so qa_suggest_default (an organization-held set) is bound to everyone; open it and tick 查看全部 on an object; then open showcase_member_default → 调整 and tick the same",
         "make an unsaved change and navigate away (the guard is a native window.confirm: stub window.confirm first to capture its text, see the native-dialog-hang trap)"
       ],
       "acceptance": [
@@ -7094,10 +7147,10 @@
           "evidence": "screenshot"
         },
         {
-          "clause": "a high bit on a set bound to everyone is refused: on qa_suggest_default the editor refuses before saving (guard.everyone / save.blocked 不能保存：…) and hides Save, and the server refuses the same body; on showcase_member_default in 调整 mode the dry run PUT …/adjustment?dryRun=true answers 400 (audience_floor) and nothing is saved",
-          "oracle": "api",
-          "verify": "the editor blocks Save on qa_suggest_default; the equivalent write answers 4xx; the adjust dry run on showcase_member_default answers 400",
-          "evidence": "screenshots and responses"
+          "clause": "a high bit on a set bound to everyone is refused before anything is sent, in both modes: on qa_suggest_default and on showcase_member_default in 调整 the save bar turns into the blocked bar (save.blocked 不能保存：这个权限集在「全体成员」中，不能含…) and offers no 保存, and no adjustment request is made; the server refuses the same body when sent directly (#42594 defect 1, closed by #42637)",
+          "oracle": "dom",
+          "verify": "data-testid permission-set-save-blocked present and permission-set-save absent on both sets; no PUT …/adjustment in the trace for showcase_member_default; the equivalent direct write answers 4xx",
+          "evidence": "screenshots, trace and the direct response"
         },
         {
           "clause": "leaving with unsaved changes asks save.leave 有未保存的修改。离开并放弃这些修改？",
@@ -7125,7 +7178,9 @@
         "#41280",
         "ui/packages/app-shell/src/views/setup/permission-sets/PermissionSetPage.tsx#PermissionSetPage",
         "ui/packages/app-shell/src/views/setup/permission-sets/PermissionSetEditorTabs.tsx#ObjectPermissionsTab",
-        "ui/packages/app-shell/src/views/setup/permission-sets/permissionSetsCopy.ts#ZH (save.*, guard.*, tab.*)"
+        "ui/packages/app-shell/src/views/setup/permission-sets/permissionSetsCopy.ts#ZH (save.*, guard.*, tab.*)",
+        "#42637",
+        "ui/packages/app-shell/src/views/setup/permission-sets/permissionSetsCopy.ts#ZH (save.blocked, guard.everyone)"
       ],
       "history": [
         {
@@ -7138,6 +7193,12 @@
           "revision": 2,
           "date": "2026-12-21",
           "change": "steps[3], [4], acceptance[2], traps: the client guard shows on an organization set bound to everyone (recipe step 10), an app set in adjust mode shows only the server dry-run refusal; the leave guard is a native confirm (native-dialog-hang) (run-1221 UI CD7, CD10). Read against source at origin/main 5e53fe554e",
+          "ref": "#41276"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-22",
+          "change": "#42594 closed by #42637 (defect 1): steps[3] and acceptance[2] rewritten — 调整 mode now guards the audience floor; from source reading, not yet re-run. Read against source at origin/main 35f08b1ce7",
           "ref": "#41276"
         }
       ]
@@ -7294,7 +7355,7 @@
       "title": "Personal exceptions on a permission set need a person, an end date and a reason, warn on a high-privilege set, can be given an end or ended early, keep a platform-granted row untouched, and the person's access follows",
       "since": "v19.1",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -7317,7 +7378,8 @@
         "as admin open showcase_auditor → 使用情况 → 个人例外 → ＋ 给某个人单独开: submit with no person, then no end, then no reason",
         "pick N, end in 7 days, reason \"QA\"; read the high-privilege warning; add; read N's access",
         "on the open-ended row 补填到期; on N's row 提前结束",
-        "read the platform-granted row (the dev admin's 长期（系统授予）); sign in as R and open the section"
+        "read the platform-granted row (the dev admin's 长期（系统授予）); sign in as R and open the section",
+        "as admin pick N again in 给某个人单独开 (N now has the ended row from step 3), end in 7 days, reason \"QA\"; add; read the trace and the rows"
       ],
       "acceptance": [
         {
@@ -7351,10 +7413,16 @@
           "evidence": "screenshot"
         },
         {
-          "clause": "R sees the section with ex.readOnly 你可以查看个人例外，但不能添加、结束或修改… and no add control. The line is drawn only after a successful read of sys_user_permission_set, which qa_access_readonly does not grant (qa-access-personas knownGaps[3]): on the recipe as written this clause is blocked(fixture). Under that refused read the section must not render a count of 0 (FOLLOW-UPS §24, issue to be filed)",
+          "clause": "R, whose read of sys_user_permission_set is refused, sees the section titled ex.titleNoCount 个人例外 with no count and the one line ex.notShown 这里没有显示个人例外：你无权查看授权记录。, and no add control (#42594 defect 2, closed by #42637). ex.readOnly 你可以查看个人例外，但不能添加、结束或修改… is drawn only after a successful read, which qa_access_readonly does not grant (qa-access-personas knownGaps[3]): that line is blocked(fixture) on the recipe as written",
           "oracle": "dom",
-          "verify": "as R, with R holding read on sys_user_permission_set; and as R without it, the count shown",
-          "evidence": "screenshots"
+          "verify": "as R: data-testid permission-set-exceptions-not-shown present, the title text, no add button",
+          "evidence": "screenshot"
+        },
+        {
+          "clause": "re-adding a person who has an ended row of the set is one atomic POST /api/v1/batch (delete of the ended row, then create of the new one); a refused op changes nothing and ex.reAddRefused says the ended row was kept (#42597, closed by #42626)",
+          "oracle": "network",
+          "verify": "one POST /api/v1/batch with the two operations in the trace, no separate DELETE; the new row's granted_by and created_at name this add",
+          "evidence": "trace and the rows"
         }
       ],
       "negative": [
@@ -7371,7 +7439,11 @@
         "ui/packages/app-shell/src/views/setup/permission-sets/exceptions/PersonalExceptionsSection.tsx#PersonalExceptionsSection",
         "ui/packages/app-shell/src/views/setup/permission-sets/exceptions/exceptionsModel.ts#missingForAdd",
         "ui/packages/app-shell/src/views/setup/permission-sets/exceptions/exceptionsModel.ts#newExceptionPayload",
-        "ui/packages/app-shell/src/views/setup/permission-sets/permissionSetsCopy.ts#ZH (ex.* keys)"
+        "ui/packages/app-shell/src/views/setup/permission-sets/permissionSetsCopy.ts#ZH (ex.* keys)",
+        "#42637",
+        "#42626",
+        "ui/packages/app-shell/src/views/setup/permission-sets/exceptions/exceptionsModel.ts#planReAdd",
+        "ui/packages/app-shell/src/views/setup/permission-sets/permissionSetsCopy.ts#ZH (ex.titleNoCount, ex.notShown, ex.reAddRefused)"
       ],
       "history": [
         {
@@ -7384,6 +7456,12 @@
           "revision": 2,
           "date": "2026-12-21",
           "change": "acceptance[5]: ex.readOnly needs a read of sys_user_permission_set that the recipe does not grant (blocked(fixture)); a refused read must not show 0 (run-1221 UI). Read against source at origin/main 5e53fe554e",
+          "ref": "#41276"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-22",
+          "change": "#42594 (defect 2) closed by #42637: acceptance[5] flipped to the no-count line; ex.readOnly still needs a read the recipe does not grant. #42597 closed by #42626: steps[4] and acceptance[6] added for the atomic re-add. From source reading, not yet re-run. Read against source at origin/main 35f08b1ce7",
           "ref": "#41276"
         }
       ]
@@ -7480,7 +7558,7 @@
       "title": "The default-visibility dialog on an access-overview row tightens, widens only with a confirmation, restores the app default, explains why an object cannot be changed, and members' reads follow",
       "since": "v19.1",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -7539,6 +7617,12 @@
           "oracle": "dom",
           "verify": "checkbox label in step 3; restore label after step 1",
           "evidence": "screenshots"
+        },
+        {
+          "clause": "the impact panel of the widening to 所有人都能看和改 does not tell members without edit on showcase_product that they will be able to change every record: a write gain is reported only where the object grants edit (#42604, closed by #42622)",
+          "oracle": "dom",
+          "verify": "the panel lines in step 3 against POST /api/v1/security/access-impact {sharingModel} in the trace: no member who holds read and no edit is listed as changed",
+          "evidence": "dialog screenshot and the trace"
         }
       ],
       "negative": [
@@ -7556,7 +7640,10 @@
         "#42406",
         "ui/packages/app-shell/src/views/setup/accessOverview/AccessOverviewPage.tsx#DefaultVisibilityDialog",
         "ui/packages/app-shell/src/views/setup/accessOverview/accessOverviewCopy.ts#ZH (owd.* keys)",
-        "packages/runtime/src/domains/object-default-visibility.ts#handleObjectDefaultVisibilityRequest"
+        "packages/runtime/src/domains/object-default-visibility.ts#handleObjectDefaultVisibilityRequest",
+        "#42604",
+        "#42622",
+        "packages/core/src/security/access-impact.ts#computeAccessImpact"
       ],
       "history": [
         {
@@ -7570,6 +7657,12 @@
           "date": "2026-12-21",
           "change": "steps[0], acceptance[0], knownGaps: tighten to 只有负责人能看 so N's read changes; the no_owner_field leg is blocked(fixture) on a stock boot (run-1221 UI CD8). Read against source at origin/main 5e53fe554e",
           "ref": "#41276"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-22",
+          "change": "acceptance[5] added: the impact panel of a widening names no write gain for members without edit (#42604, closed by #42622), from source reading, not yet re-run; #42406 still open. Read against source at origin/main 35f08b1ce7",
+          "ref": "#41276"
         }
       ]
     },
@@ -7578,7 +7671,7 @@
       "title": "Explain access in Setup answers yes or no per operation for a chosen person, names every source the answer comes from including adjustments, gives the reason for a no, agrees with that person's real request, and is refused to a caller who may not read others' access",
       "since": "v19.1",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -7606,9 +7699,9 @@
       ],
       "acceptance": [
         {
-          "clause": "each operation answers explain.yes 能〈op〉〈object〉 or explain.no, with explain.from listing every source: 岗位「…」 → 权限集「…」, 个人例外（至 …） → 权限集「…」, 所有成员的基础权限 → …",
+          "clause": "each operation answers explain.yes 能〈op〉〈object〉 or explain.no, with explain.from listing every source: 岗位「…」 → 权限集「…」, 个人例外（至 …） → 权限集「…」, 所有成员的基础权限 → …; and for M × task × 查看 the records line names the set whose row rule narrows the read (explain.reach.rowRule 只有权限集「示例贡献者」的行级规则放行的记录), not 按默认：所有人都能看和改 (#42596, closed by #42628)",
           "oracle": "dom",
-          "verify": "sentences vs POST /api/v1/security/explain contributors[].source",
+          "verify": "sentences vs POST /api/v1/security/explain contributors[].source; the rls layer's contributors name showcase_contributor for the read",
           "evidence": "dialog and trace"
         },
         {
@@ -7645,13 +7738,21 @@
         "#41802",
         "ui/packages/app-shell/src/views/setup/accessOverview/ExplainAccessDialog.tsx#ExplainAccessDialog",
         "ui/packages/app-shell/src/views/setup/accessOverview/accessOverviewCopy.ts#ZH (explain.* keys)",
-        "packages/plugins/plugin-security/src/security-plugin-explain-access.ts#mayDescribeAnotherUser"
+        "packages/plugins/plugin-security/src/security-plugin-explain-access.ts#mayDescribeAnotherUser",
+        "#42628",
+        "ui/packages/app-shell/src/views/setup/accessOverview/accessOverviewCopy.ts#ZH (explain.reach.rowRule)"
       ],
       "history": [
         {
           "revision": 1,
           "date": "2026-12-21",
           "change": "initial — the Setup explain dialog had no item. Correction of the brief: R (studio.access, no manage_users) cannot explain another person, so R's leg is the refusal, not a working answer. Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-22",
+          "change": "#42596 closed by #42628: acceptance[0] names the row rule in the reach line; from source reading, not yet re-run. Read against source at origin/main 35f08b1ce7",
           "ref": "#41276"
         }
       ]
@@ -7733,7 +7834,7 @@
       "title": "The object default-visibility door reads and sets an installed app's object's default visibility: tighten at once, widen only with a confirmation and a note, restore with null, refuse objects that cannot take one, and reconcile sharing rules after the write",
       "since": "v19.1",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -7804,9 +7905,9 @@
           "evidence": "answer and the read"
         },
         {
-          "clause": "a caller without manage_metadata is refused 403 on the read as on the write (ops)",
+          "clause": "a caller without manage_metadata is refused 403 on the read as on the write (ops). EXPECTED-FAIL #42598 (open) on the read's sentence: the refused read must name reading the default-visibility door, and today says \"Saving a metadata item requires the `manage_metadata` capability.\"; score that part fail until #42598 closes",
           "oracle": "api",
-          "verify": "ops GET",
+          "verify": "ops GET: status, and the error message",
           "evidence": "response"
         }
       ],
@@ -7826,7 +7927,8 @@
         "packages/runtime/src/domains/object-default-visibility.ts#handleObjectDefaultVisibilityRequest",
         "packages/runtime/src/domains/object-default-visibility.ts#objectDefaultVisibilityEntry",
         "packages/runtime/src/domains/object-default-visibility.ts#OBJECT_DEFAULT_VISIBILITY_BODY_KEYS",
-        "packages/spec/src/data/object.zod.ts#objectDefaultVisibilityUnavailability"
+        "packages/spec/src/data/object.zod.ts#objectDefaultVisibilityUnavailability",
+        "#42598 (open)"
       ],
       "history": [
         {
@@ -7840,6 +7942,12 @@
           "date": "2026-12-21",
           "change": "steps[3], [5], acceptance[2], knownGaps: the widen leg runs on showcase_announcement (width is judged against appDefault); the no_owner_field leg needs a scratch object (run-1221 API CD-1). Read against source at origin/main 5e53fe554e",
           "ref": "#41276"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-22",
+          "change": "acceptance[6]: the refusal sentence of a read names the read; expected-fail on #42598 (open). Read against source at origin/main 35f08b1ce7",
+          "ref": "#41276"
         }
       ]
     },
@@ -7848,7 +7956,7 @@
       "title": "The position adjustment door stores an installed app's position's added and removed sets as one row in the app's pair, holders follow on the next request, refusals write nothing, and a stale version is refused 409",
       "since": "v19.1",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -7892,7 +8000,7 @@
           "evidence": "responses"
         },
         {
-          "clause": "audience, identity, platform and environment-authored positions answer 400 VALIDATION_ERROR reason not_adjustable; an unknown position 404. EXPECTED-FAIL (FOLLOW-UPS §24, issue to be filed) on the environment-authored leg: a position in a writable authored package answers 409 RESOURCE_CONFLICT with no reason (\"Package … is writable: customize it directly…\"), nothing written; score that leg fail until it is fixed",
+          "clause": "audience, identity, platform and environment-authored positions answer 400 VALIDATION_ERROR reason not_adjustable; an unknown position 404. EXPECTED-FAIL #42598 (open) on the environment-authored leg: a position in a writable authored package answers 409 RESOURCE_CONFLICT with no reason (\"Package … is writable: customize it directly…\"), nothing written; score that leg fail until it is fixed",
           "oracle": "api",
           "verify": "reason per position",
           "evidence": "responses"
@@ -7924,7 +8032,8 @@
         "packages/runtime/src/domains/position-adjustment.ts#handlePositionAdjustmentWrite",
         "packages/runtime/src/domains/position-adjustment.ts#isPositionAdjustmentWrite",
         "packages/rest/src/meta-item-read-gate.ts#describeMetaPositionList",
-        "packages/spec/src/kernel/customization-package.ts#customizationPackageId"
+        "packages/spec/src/kernel/customization-package.ts#customizationPackageId",
+        "#42598 (open)"
       ],
       "history": [
         {
@@ -7937,6 +8046,12 @@
           "revision": 2,
           "date": "2026-12-21",
           "change": "steps[2], acceptance[3]: the environment-authored leg names its fixture and is expected-fail (409 without a reason, FOLLOW-UPS §24) (run-1221 API PD-1). Read against source at origin/main 5e53fe554e",
+          "ref": "#41276"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-22",
+          "change": "acceptance[3]: the expected-fail leg cites #42598 (open). Read against source at origin/main 35f08b1ce7",
           "ref": "#41276"
         }
       ]
@@ -8195,7 +8310,7 @@
       "title": "The access-impact door answers, for a proposed position, set or default-visibility change, who loses or gains what and what still allows it, pages the people, writes nothing, and refuses a malformed or non-adjustable proposal",
       "since": "v19.1",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -8223,7 +8338,8 @@
         "{permissionSet: {name: showcase_auditor, content: <whole set with one export off>}}; {sharingModel: {object: showcase_product, sharingModel: private}}",
         "the position proposal with body keys limit 1 and offset 0, 1, 2 (limit and offset are body keys: as query parameters the door answers 400, it takes no query parameters)",
         "a body with two arms; an empty body; a non-adjustable position (everyone)",
-        "GET the position and set afterwards; read sys_metadata_history"
+        "GET the position and set afterwards; read sys_metadata_history",
+        "{sharingModel: {object: showcase_product, sharingModel: public_read_write}} after the product's default is set to public_read (no member holds allowEdit on showcase_product)"
       ],
       "acceptance": [
         {
@@ -8251,9 +8367,15 @@
           "evidence": "responses"
         },
         {
-          "clause": "EXPECTED-FAIL #42586 (open): a person who loses allowEdit on showcase_project must not be listed with a showcase_project field gained editable. Today Ada and Mei are; score fail against #42586 until it closes",
+          "clause": "a person who loses allowEdit on showcase_project is listed with no showcase_project field gained: a field cell counts only under its object's verb, so it is gained only when the person reaches the object after the change and lost only when they reach it before and after (#42586, closed by #42602)",
           "oracle": "api",
-          "verify": "Ada's lost.objects vs gained.fields in the first answer",
+          "verify": "in the first answer, for Ada and Mei: lost.objects names showcase_project allowEdit; gained.fields names no showcase_project field",
+          "evidence": "body"
+        },
+        {
+          "clause": "a default-visibility proposal reports a write change only for a holder whose sets grant the object's edit: widening showcase_product from public_read to public_read_write leaves every member who holds read and no edit unchanged (#42604, closed by #42622)",
+          "oracle": "api",
+          "verify": "the sharingModel answer: no person whose sets lack showcase_product allowEdit is in the changed people; counts.unchanged covers them",
           "evidence": "body"
         }
       ],
@@ -8267,11 +8389,14 @@
         "#41276",
         "#41799",
         "#41802",
-        "#42586",
+        "#42586 (closed by #42602)",
         "packages/runtime/src/domains/access-impact.ts#handleAccessImpactRequest",
         "packages/spec/src/security/access-impact.zod.ts#AccessImpactAnswerSchema",
         "packages/spec/src/security/access-impact.zod.ts#ACCESS_IMPACT_NOTICE_CODES",
-        "packages/core/src/security/access-impact.ts#computeAccessImpact"
+        "packages/core/src/security/access-impact.ts#computeAccessImpact",
+        "#42602",
+        "#42622",
+        "packages/core/src/security/access-impact.ts#objectGatesField"
       ],
       "history": [
         {
@@ -8284,6 +8409,12 @@
           "revision": 2,
           "date": "2026-12-21",
           "change": "steps[2]: limit and offset are body keys (run-1221 API CD-4). Read against source at origin/main 5e53fe554e",
+          "ref": "#41276"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-22",
+          "change": "#42586 closed by #42602; acceptance[4] flipped from source reading, not yet re-run. acceptance[5] added for the sharingModel arm: #42604 closed by #42622. Read against source at origin/main 35f08b1ce7",
           "ref": "#41276"
         }
       ]
@@ -8359,7 +8490,7 @@
       "title": "Before and after an app upgrade, every customer access adjustment is listed by class — in the dry-run plan, in the boot log, in the findings read and in the administrator notification — and stays in force after the upgrade",
       "since": "v19.1",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -8413,9 +8544,9 @@
           "evidence": "bodies"
         },
         {
-          "clause": "EXPECTED-FAIL #42587 (open): on a plain restart with no upgrade, the notice must not be framed as an upgrade, and lines must name labels. Today the title reads 升级改变了你的访问设置所覆盖的范围 and lines name API names and raw cell paths (objects.<object>.allowCreate, true/false); score fail against #42587 until it closes",
+          "clause": "on a plain restart with no upgrade, the notice is framed as an adjustment, not an upgrade, and names sets, positions and objects by label: the title reads securityAccessAdjustmentNoticeTitle 你的访问调整与应用自带的设置不同 (not 升级改变了你的访问设置所覆盖的范围), the body says the app has not been upgraded since the adjustments were made, and a line names showcase_auditor by its label (#42587, closed by #42619). The framing holds when every finding is an adjustment finding and every adjustment row's basedOn equals the installed version",
           "oracle": "api",
-          "verify": "restart without installing; the new sys_notification title and lines",
+          "verify": "restart without installing; the new sys_notification title, body and lines (zh-CN)",
           "evidence": "row"
         }
       ],
@@ -8430,11 +8561,13 @@
       "source": [
         "#41276",
         "#41803",
-        "#42587",
+        "#42587 (closed by #42619)",
         "packages/core/src/security/access-adjustment-findings.ts#ACCESS_ADJUSTMENT_CLASSES",
         "packages/cli/src/utils/upgrade-plan.ts#renderAccessAdjustments",
         "packages/runtime/src/domains/access-adjustment-findings.ts#ACCESS_ADJUSTMENT_FINDINGS_SEGMENT",
-        "packages/plugins/plugin-security/src/access-upgrade-report.ts#ACCESS_UPGRADE_TOPIC"
+        "packages/plugins/plugin-security/src/access-upgrade-report.ts#ACCESS_UPGRADE_TOPIC",
+        "#42619",
+        "packages/plugins/plugin-security/src/translations/upgrade-report-topics.ts#securityAccessAdjustmentNoticeTitle"
       ],
       "history": [
         {
@@ -8448,6 +8581,12 @@
           "date": "2026-12-21",
           "change": "steps[1]: crm_lead is narrowed (no CRM object can be widened at 4.0.0), and the fixture adds a removeSets and a vendor-added set so every class of acceptance[0] occurs (run-1221 API CD-7). Read against source at origin/main 5e53fe554e",
           "ref": "#41276"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-22",
+          "change": "#42587 closed by #42619; acceptance[5] flipped from source reading, not yet re-run. Read against source at origin/main 35f08b1ce7",
+          "ref": "#41276"
         }
       ]
     },
@@ -8456,29 +8595,32 @@
       "title": "Disabling, enabling or deleting an app's paired .custom package takes its access adjustments out of force and back, and the sharing rules of every object whose default visibility moved are reconciled",
       "since": "v19.1",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P2",
-      "surface": "api",
+      "surface": "mixed",
       "personas": [
         "seeded dev admin (admin@objectos.ai, from `objectstack dev --seed-admin`): platform admin and Default Organization owner, holds manage_metadata",
         "member N (qa-access-personas step 4): no position, the everyone baseline only",
-        "member M (qa-access-personas step 3): holds the showcase_contributor position"
+        "member M (qa-access-personas step 3): holds the showcase_contributor position",
+        "read-only admin R (qa-access-personas step 5): holds qa_access_readonly — setup.access and studio.access, no manage_metadata, no manage_users"
       ],
       "fixtures": {
         "app": "showcase",
         "requires": [
           "a showcase boot on its own port and file DB (dogfood skill §0), with a bundled console at the current pin for the browser legs",
-          "a default-visibility adjustment on showcase_product and a position adjustment on showcase_contributor (the pair com.example.showcase.custom exists)"
+          "three adjustments in the pair com.example.showcase.custom: showcase_product default visibility private (narrower than the app's public_read_write), the showcase_contributor set with showcase_project allowExport false (a tightening), and the showcase_contributor position with addSets showcase_auditor (a widening)"
         ],
         "provisioning": {
           "use": "qa-access-personas",
-          "why": "N reads M's records; M holds the adjusted position"
+          "why": "N reads the records; M holds the adjusted position; R is the caller without manage_metadata"
         }
       },
       "steps": [
-        "PATCH /api/v1/packages/com.example.showcase.custom/disable; read showcase_product's entry, M's grants, N's read",
+        "GET /api/v1/security/package-access-census?package=com.example.showcase.custom as admin; then as R; then with no package, with ?x=1, and with ?package=no.such.package",
+        "as admin open Setup → Installed Apps → the pair → 停用; read the confirmation (do not confirm yet); tick the 我已了解 box",
+        "confirm: PATCH /api/v1/packages/com.example.showcase.custom/disable; read showcase_product's entry, M's grants, N's read; GET the census again",
         "PATCH …/enable; read again",
-        "DELETE /api/v1/packages/com.example.showcase.custom; read again"
+        "open the pair's 删除 confirmation and read it; confirm: DELETE /api/v1/packages/com.example.showcase.custom; read again"
       ],
       "acceptance": [
         {
@@ -8504,26 +8646,63 @@
           "oracle": "api",
           "verify": "reads after delete; no position_extension row",
           "evidence": "bodies"
+        },
+        {
+          "clause": "the census lists, for the pair, every adjusted cell in force by direction, tightenings first: the allowExport cell as tightening, the showcase_product default visibility as tightening, the added showcase_auditor as widening; counts {tightenings 2, widenings 1}; kind pair, app com.example.showcase",
+          "oracle": "api",
+          "verify": "the admin answer: adjustments[] with direction, type, name, cell, value and appValue; counts",
+          "evidence": "body"
+        },
+        {
+          "clause": "the census is a read: it writes nothing, answers R 403 (it requires manage_metadata), a missing package or an unknown query parameter 400 VALIDATION_ERROR, an uninstalled package 404",
+          "oracle": "api",
+          "verify": "status per request; the pair's rows unchanged",
+          "evidence": "responses"
+        },
+        {
+          "clause": "after the disable the census answers packageDisabled true and lists nothing (never an empty list read as no adjustment)",
+          "oracle": "api",
+          "verify": "the census after step 3",
+          "evidence": "body"
+        },
+        {
+          "clause": "the Disable confirmation lists what stops applying before anything is done: census.tightenings 「2 处收紧会失效，相关权限恢复为应用默认」 with the cell named by label, census.visibility with 产品 and 更窄, census.widenings 「1 处放宽会收回」, census.afterDisable 重新启用后全部恢复; the confirm button is armed only after the 我已了解 box (census.acknowledgeDisable). The Delete confirmation says census.headlineDelete and census.afterDelete",
+          "oracle": "dom",
+          "verify": "data-testid pkg-census-tightenings, pkg-census-visibility, pkg-census-widenings, pkg-census-acknowledge; the confirm button disabled until the box is ticked",
+          "evidence": "dialog screenshots"
         }
       ],
       "negative": [
-        "a disable that leaves the adjustment served is a FAIL"
+        "a disable that leaves the adjustment served is a FAIL",
+        "a confirmation that shows no census, or counts nothing, while the census door lists adjustments is a FAIL; so is a disable armed without the acknowledgement while a tightening is listed (censusNeedsAcknowledgement)"
       ],
       "traps": [
-        "eventual-consistency"
+        "eventual-consistency",
+        "wrong-persona",
+        "stale-console-bundle"
       ],
       "source": [
         "#41276",
         "#42040",
-        "#41806 (open: listing the adjustments before the act is not on main)",
         "packages/runtime/src/domains/package-sharing-reconcile.ts#servedDefaultVisibilities",
-        "packages/runtime/src/domains/package-sharing-reconcile.ts#reconcileChangedDefaultVisibilities"
+        "packages/runtime/src/domains/package-sharing-reconcile.ts#reconcileChangedDefaultVisibilities",
+        "#41806 (closed by #42585)",
+        "packages/runtime/src/domains/package-access-census.ts#collectPackageAccessCensus",
+        "packages/runtime/src/domains/package-access-census.ts#PACKAGE_ACCESS_CENSUS_QUERY_PARAMS",
+        "ui/packages/app-shell/src/views/metadata-admin/packageAccessCensus.tsx#PackageAccessCensusSummary",
+        "ui/packages/app-shell/src/views/metadata-admin/packageAccessCensus.tsx#censusNeedsAcknowledgement"
       ],
       "history": [
         {
           "revision": 1,
           "date": "2026-12-21",
           "change": "initial — #42040 (reconcile after a pair act) had no item. The listing of adjustments before a disable is #41806, still open, so it is not asserted. Read at origin/main 3bdcd8d7a9",
+          "ref": "#41276"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-22",
+          "change": "#41806 closed by #42585: steps, acceptance[4]-[7], persona R and the UI dialog clause added for the package access census, from source reading, not yet run; surface api → mixed. Read against source at origin/main 35f08b1ce7",
           "ref": "#41276"
         }
       ]
