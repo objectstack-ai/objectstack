@@ -762,8 +762,9 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
   // (its whole text is the row's title) and the time never breaks
   // (objectstack#34614), so a narrow drawer keeps one line per entry.
   // Who acted, capped at 40% of the line. An AI employee's run is drawn after
-  // it as its own piece that never truncates (objectstack#41776), so the run
-  // stays readable at any width, and is a link where the host offers one.
+  // it as its own piece (objectstack#41776) that does not give way to the
+  // actor: on a narrow line the actor shortens first, so the run stays
+  // readable, and it is a link where the host offers one.
   const actorCell = (item: FeedItem, className: string, marker: string): React.ReactNode => {
     const run = item.agentRun;
     if (!run) {
@@ -776,10 +777,10 @@ export const RecordActivityTimeline: React.FC<RecordActivityTimelineProps> = ({
     const linked = agentRunLink?.(run, run.runText) ?? null;
     return (
       <>
-        <span className={cn('max-w-[40%] shrink-0 truncate', className)} {...{ [marker]: '' }}>
+        <span className={cn('min-w-0 max-w-[40%] shrink truncate', className)} {...{ [marker]: '' }}>
           {run.actorLead}
         </span>
-        <span className={cn('shrink-0 whitespace-nowrap', className)} data-stream-agent-run="">
+        <span className={cn('max-w-[50%] shrink-0 truncate whitespace-nowrap', className)} data-stream-agent-run="">
           {'· '}
           {linked ?? run.runText}
         </span>

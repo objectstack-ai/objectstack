@@ -453,7 +453,7 @@ function ChainLink({ rootRunId, onOpenChain, locale }: { rootRunId: string; onOp
 /** The marker and tint of the run the page was opened at. */
 function focusProps(run: AiAgentRun, focusRunId: string | null | undefined) {
   return run.id === focusRunId
-    ? { 'data-agent-run-focused': '', 'aria-current': 'true' as const, className: 'bg-primary/5' }
+    ? { 'data-agent-run-focused': '', 'aria-current': 'true' as const, className: 'bg-primary/10 shadow-[inset_3px_0_0_hsl(var(--primary))]' }
     : { className: undefined };
 }
 
@@ -562,9 +562,10 @@ function RecentRuns({
       {runs.map((run) => {
         const reason = reasonOf(run, locale);
         const chainRoot = chainRootOf(run);
+        // The stacked list sits in a padded card: the focused row's tint reaches its edges.
         const { className: focusTint, ...focusMarks } = focusProps(run, focusRunId);
         return (
-          <li key={run.id} className={cn('flex items-start justify-between gap-2 py-2.5 text-[13px]', focusTint)} {...focusMarks}>
+          <li key={run.id} className={cn('flex items-start justify-between gap-2 py-2.5 text-[13px]', focusTint && cn(focusTint, '-mx-4 px-4'))} {...focusMarks}>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <StatusBadge run={run} locale={locale} />

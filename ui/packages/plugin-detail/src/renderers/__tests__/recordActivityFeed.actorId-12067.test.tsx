@@ -196,8 +196,9 @@ describe('activityRowToFeedItem — an AI employee\'s write names the agent and 
     const runs = Array.from(document.querySelectorAll('[data-stream-agent-run]')).map((el) => el.textContent);
     expect(runs.sort()).toEqual(['· run run_bg_8', '· run run_try_7']);
     for (const el of document.querySelectorAll('[data-stream-agent-run]')) {
+      // The run does not give way to the actor: the actor shrinks, the run keeps its width.
       expect(el.className).toContain('shrink-0');
-      expect(el.className).not.toContain('truncate');
+      expect(el.previousElementSibling?.className).toMatch(/(^|\s)shrink(\s|$)/);
       expect(el.closest('[data-stream-actor]')).toBeNull();
     }
     // No host link: the run is text.
