@@ -28,6 +28,8 @@ import {
     metaTypeWriteRefusal,
 } from '@objectstack/rest';
 import { HttpDispatcher } from '../http-dispatcher.js';
+// Pays this dist-resolved dep's first load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 /** Every spelling the protocol serves: each URL spelling, each manifest spelling, each canonical singular. */
 const SPELLINGS: readonly string[] = [...new Set([
