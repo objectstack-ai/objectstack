@@ -31,3 +31,21 @@ export function resumableTurnOf(messages: readonly ChatbotEnhancedMessage[]): Re
   if (!end || !end.resumable || end.resumesLeft < 1) return undefined;
   return { messageId: last.id, turnId: end.turnId, resumesLeft: end.resumesLeft };
 }
+
+/**
+ * The turn end reason the server writes when a turn's AI credits ran out
+ * (cloud#5048): the answer is the wrap-up it wrote with what was left, and it
+ * is never resumable.
+ */
+export const CREDIT_EXHAUSTED_TURN_END = 'credit_exhausted';
+
+/**
+ * Whether the conversation's last message is a finished answer whose turn the
+ * server ended because the AI credits ran out (objectstack#41633). A message
+ * sent after it makes it no longer the last one, so the notice goes with it.
+ */
+export function lastAnswerEndedOnCredits(messages: readonly ChatbotEnhancedMessage[]): boolean {
+  const last = messages[messages.length - 1];
+  if (!last || last.role !== 'assistant' || last.streaming) return false;
+  return last.turnEnd?.reason === CREDIT_EXHAUSTED_TURN_END;
+}

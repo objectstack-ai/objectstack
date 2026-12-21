@@ -7,7 +7,7 @@
  * `defineStack`'s word for word.
  */
 import { describe, expect, it } from 'vitest';
-import { defineStack } from '@objectstack/spec';
+import { composeStacks, defineStack } from '@objectstack/spec';
 
 import {
   RELATED_LIST_ATTACHMENTS_OFF,
@@ -457,8 +457,92 @@ describe("an object extension's placing groups are judged against the child, the
     ]);
   });
 
-  it('a group naming no inbound relationship of the extended object, or a child outside the stack, is unjudged here (control)', () => {
-    expect(run({ extend: 'rlo_other', fieldGroups: [placing({ tableColumns: ['nope'] })] })).toEqual([]);
-    expect(run({ fieldGroups: [placing({ relatedList: 'rlo_elsewhere', amountField: 'nope' })] })).toEqual([]);
+  it('refuses a group naming no inbound relationship of the extended object, in fieldGroups and place[].group', () => {
+    expect(run({ extend: 'rlo_other', fieldGroups: [placing({ tableColumns: ['nope'] })] })).toEqual([
+      [RELATED_LIST_REF_UNKNOWN, 'objectExtensions[0].fieldGroups[0].relatedList'],
+    ]);
+    expect(run({ place: [{ group: placing({ relatedList: 'rlo_task.nope' }) }] }, false)).toEqual([
+      [RELATED_LIST_REF_UNKNOWN, 'packages[0].manifest.objectExtensions[0].place[0].group.relatedList'],
+    ]);
+    const [f] = validateRelatedListRefs({
+      objects: [lead(), taskWithFields],
+      objectExtensions: [{ extend: 'rlo_other', fieldGroups: [placing({})] }],
+    });
+    expect(f.severity).toBe('error');
+    expect(f.where).toBe('object extension of "rlo_other" › fieldGroups');
+    expect(f.message).toContain("Object extension of 'rlo_other' fieldGroups[0].relatedList 'rlo_task' matches no inbound relationship of 'rlo_other'");
+  });
+
+  it('a child outside the stack is unjudged on the CLI, and refused on the whole collection (control)', () => {
+    const elsewhere = { fieldGroups: [placing({ relatedList: 'rlo_elsewhere', amountField: 'nope' })] };
+    expect(run(elsewhere)).toEqual([]);
+    expect(validateRelatedListRefs(
+      { objects: [lead(), taskWithFields], objectExtensions: [{ extend: 'rlo_lead', ...elsewhere }] },
+      { wholeCollection: true },
+    ).map((f) => [f.rule, f.path])).toEqual([[RELATED_LIST_REF_UNKNOWN, 'objectExtensions[0].fieldGroups[0].relatedList']]);
+  });
+});
+
+describe('an artifact reports each object extension group once', () => {
+  const taskWithFields = {
+    name: 'rlo_task',
+    label: 'Task',
+    fields: { lead_id: { type: 'lookup', label: 'Lead', reference: 'rlo_lead' }, qty: { type: 'number', label: 'Qty' } },
+  };
+  const ext = {
+    extend: 'rlo_lead',
+    fieldGroups: [{ key: 'tasks', label: 'Tasks', relatedList: 'rlo_task', tableColumns: ['nope'] }],
+    place: [{ group: { key: 'notes', label: 'Notes', relatedList: 'rlo_note' } }, { list: 'rlo_task', columns: ['gone'] }],
+  };
+  // One finding per site: a group column, a group naming a child with no FK, a placement column.
+  const expected = [
+    [RELATED_LIST_COLUMN_UNKNOWN, 'packages[0].manifest.objectExtensions[0].fieldGroups[0].tableColumns[0]'],
+    [RELATED_LIST_REF_UNKNOWN, 'packages[0].manifest.objectExtensions[0].place[0].group.relatedList'],
+    [RELATED_LIST_COLUMN_UNKNOWN, 'packages[0].manifest.objectExtensions[0].place[1].columns[0]'],
+  ];
+
+  it('the top level repeating the package body (an artifact) reports from the body only', () => {
+    const stack = {
+      objects: [lead(), taskWithFields, note],
+      objectExtensions: [ext],
+      packages: [{ manifest: { objects: [lead(), taskWithFields, note], objectExtensions: [ext] } }],
+    };
+    expect(validateRelatedListRefs(stack).map((f) => [f.rule, f.path])).toEqual(expected);
+  });
+
+  it('a built artifact (composeStacks, the union os build judges) reports one finding per group', () => {
+    const base = defineStack({
+      manifest: { id: 'com.example.rlo', namespace: 'rlo', name: 'rlo', version: '1.0.0', type: 'app' },
+      objects: [lead(), taskWithFields, note],
+    } as never);
+    const custom = defineStack({
+      manifest: {
+        id: 'com.example.rlo.custom', namespace: 'rlo', name: 'rlocustom', version: '1.0.0', type: 'module',
+        dependencies: { 'com.example.rlo': '^1.0.0' },
+      },
+      objectExtensions: [{
+        extend: 'rlo_lead',
+        fieldGroups: [ext.fieldGroups[0], { key: 'notes', label: 'Notes', relatedList: 'rlo_note' }],
+      }],
+    } as never);
+    const composed = composeStacks([base, custom] as never, { manifest: 'preserve' }) as unknown as Record<string, unknown> & {
+      packages: Array<{ manifest: Record<string, unknown> }>;
+    };
+    // The union `os build` judges folds the bodies' collections back to the top level, beside `packages[]`.
+    const union = {
+      ...composed,
+      objects: composed.packages.flatMap((p) => (p.manifest.objects as unknown[] | undefined) ?? []),
+      objectExtensions: composed.packages.flatMap((p) => (p.manifest.objectExtensions as unknown[] | undefined) ?? []),
+    };
+    expect(validateRelatedListRefs(union).map((f) => [f.rule, f.path])).toEqual([
+      [RELATED_LIST_COLUMN_UNKNOWN, 'packages[1].manifest.objectExtensions[0].fieldGroups[0].tableColumns[0]'],
+      [RELATED_LIST_REF_UNKNOWN, 'packages[1].manifest.objectExtensions[0].fieldGroups[1].relatedList'],
+    ]);
+  });
+
+  it('a stack with no packages[] reads its top level (control)', () => {
+    expect(validateRelatedListRefs({ objects: [lead(), taskWithFields, note], objectExtensions: [ext] })
+      .map((f) => [f.rule, f.path.replace('packages[0].manifest.', '')]))
+      .toEqual(expected.map(([rule, path]) => [rule, path.replace('packages[0].manifest.', '')]));
   });
 });

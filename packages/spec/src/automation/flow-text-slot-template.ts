@@ -155,7 +155,7 @@ export const TEXT_SLOT_TEMPLATE_REFUSAL =
  * `service-automation` binds them, because the spec cannot import a runtime:
  *
  *  - `$record`, `$runId`, `$flowName`, `$flowLabel` — seeded at the start of
- *    every run attempt (`AutomationEngine.seedRunVariables`; `$record` when
+ *    every run attempt (`FlowEvaluation.seedRunVariables`; `$record` when
  *    the run has a trigger record);
  *  - `$error` — published by the engine when a node fails, the value a
  *    `fault` edge's handler and a `try_catch` region read;

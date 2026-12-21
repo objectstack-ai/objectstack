@@ -153,7 +153,7 @@ export const CEL_CLAIMED_IDENTIFIERS: ReadonlySet<string> = new Set([
  * **Every identifier the flow CEL scope binds over a flow variable of the same
  * name** — the flow runtime's claims, beside CEL's own
  * ({@link CEL_CLAIMED_IDENTIFIERS}). `service-automation`'s
- * `AutomationEngine.celScope` spreads the flow's variables at the top level
+ * `FlowEvaluation.celScope` spreads the flow's variables at the top level
  * and then binds these two after the spread, so each wins over a variable
  * that shares its name:
  *

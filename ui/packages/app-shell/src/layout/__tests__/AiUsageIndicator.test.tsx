@@ -13,7 +13,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import type { AiUsageResponse, AiMeterUsage } from '../../hooks/useAiUsage';
 
-// The console language the mocked `useObjectTranslation` reports; the tier
+// The console language the mocked `useObjectTranslation` reports; the credit
 // notice cases switch it, `beforeEach` puts it back.
 const lang = vi.hoisted(() => ({ current: 'en' }));
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
@@ -159,23 +159,33 @@ describe('AiUsageIndicator', () => {
     });
   });
 
-  // cloud#5159 — a paid plan's answer carries `tiers`: the popover widens to
-  // one row per tier, plus the server's notice once turns draw on the pool.
-  describe('the paid plan tiers', () => {
-    const ONE_DAY_MS = 24 * 60 * 60 * 1000;
-    const NOTICE = {
-      en: 'Your personal AI allowance for this week is used up; you are now using the team pool.',
-      zh: '你本周的个人 AI 额度已用完，正在使用团队共享额度。',
-      ja: '今週の個人 AI 枠を使い切りました。チーム共有枠を使用しています。',
-      es: 'Has agotado tu cuota personal de IA de esta semana; ahora usas el fondo del equipo.',
+  // cloud#5832 / objectstack#41633 — on the credit balance the indicator speaks
+  // credits: the balance on the trigger, and the balance, this month's use, the
+  // purchased credits left and the next grant in the popover.
+  describe('the credit balance', () => {
+    const NEXT_GRANT = '2027-01-01T00:00:00.000Z';
+    const NOTICE_PAID = {
+      messages: {
+        en: "This month's AI credits are used up. Top up to keep going.",
+        zh: '本月 AI 积分已用完，充值后可继续使用。',
+        ja: '今月の AI クレジットを使い切りました。',
+        es: 'Se agotaron los créditos de IA de este mes.',
+      },
+      actionLabels: { en: 'Top up credits', zh: '充值积分', ja: 'クレジットを追加購入', es: 'Recargar créditos' },
     };
-    const overflowing = (): AiUsageResponse => ({
-      pool: pool({ planType: 'paid', fraction: 0.4, resetKind: 'weekly', upgrade: false, topUp: true }),
-      tiers: {
-        personal: { fraction: 1, resetsAt: new Date(Date.now() + 3 * ONE_DAY_MS).toISOString() },
-        teamPool: { fraction: 0.4, resetsAt: new Date(Date.now() + 5 * ONE_DAY_MS).toISOString() },
-        usingTeamPool: true,
-        notice: NOTICE,
+    const NOTICE_FREE = {
+      messages: { ...NOTICE_PAID.messages, en: "This month's AI credits are used up. Upgrade to keep going." },
+      actionLabels: { en: 'Upgrade plan', zh: '升级方案', ja: 'プランをアップグレード', es: 'Mejorar plan' },
+    };
+    const onCredits = (over: Partial<NonNullable<AiUsageResponse['credits']>> = {}, poolOver: Partial<AiMeterUsage> = {}): AiUsageResponse => ({
+      pool: pool({ planType: 'paid', fraction: 0.2, resetKind: 'monthly', resetsAt: NEXT_GRANT, upgrade: false, topUp: false, ...poolOver }),
+      credits: {
+        balance: 12340,
+        includedRemaining: 11840,
+        purchasedRemaining: 500,
+        usedThisMonth: 3210,
+        nextGrantAt: NEXT_GRANT,
+        ...over,
       },
     });
     const open = () => {
@@ -183,89 +193,101 @@ describe('AiUsageIndicator', () => {
       return screen.getByTestId('ai-usage-popover');
     };
 
-    it("shows both tiers — each its status, used share and reset — in place of the pool's one figure", () => {
-      setUsage(overflowing());
+    it('shows the balance on the trigger, and the balance and this month\'s use in the popover', () => {
+      setUsage(onCredits());
       render(<AiUsageIndicator apiBase="/api/v1/ai" />);
+      expect(screen.getByTestId('ai-usage-balance-compact')).toHaveTextContent('12.3K');
+      expect(screen.getByTestId('ai-usage-indicator')).toHaveAttribute('aria-label', 'AI credits: 12,340 left');
       const popover = open();
-      const personal = screen.getByTestId('ai-usage-tier-personal');
-      const team = screen.getByTestId('ai-usage-tier-team-pool');
-      expect(personal).toHaveTextContent('Personal allowance');
-      expect(personal).toHaveTextContent('Limit reached');
-      expect(screen.getByTestId('ai-usage-tier-personal-used')).toHaveTextContent('100% used');
-      expect(personal).toHaveTextContent('Resets in 3 days');
-      expect(team).toHaveTextContent('Team pool');
-      expect(team).toHaveTextContent('Plenty left');
-      expect(screen.getByTestId('ai-usage-tier-team-pool-used')).toHaveTextContent('40% used');
-      expect(team).toHaveTextContent('Resets in 5 days');
-      // Two figures: one per tier; the pool's own figure gives way to them.
+      expect(popover).toHaveTextContent('AI credits');
+      expect(screen.getByTestId('ai-usage-balance')).toHaveTextContent('12,340 credits left');
+      expect(screen.getByTestId('ai-usage-used-this-month')).toHaveTextContent('3,210');
+      expect(screen.getByTestId('ai-usage-purchased')).toHaveTextContent('500');
+      expect(screen.getByTestId('ai-usage-next-grant')).toHaveTextContent('Jan 1, 2027');
+      // Credits in place of the percentage, and no weekly reset line.
       expect(screen.queryByTestId('ai-usage-pool-used')).not.toBeInTheDocument();
-      expect(popover.textContent?.match(/\d+\s?%/g)).toEqual(['100%', '40%']);
-      // D5: fractions only, never a token count.
-      expect(popover.textContent ?? '').not.toMatch(/\d{4,}/);
+      expect(popover).not.toHaveTextContent(/%|Resets/);
+      expect(screen.queryByTestId('ai-usage-cta')).not.toBeInTheDocument();
     });
 
-    it('keeps the ring on the pool — the binding reading — not on either tier', () => {
-      setUsage(overflowing());
-      render(<AiUsageIndicator apiBase="/api/v1/ai" />);
-      const trigger = screen.getByTestId('ai-usage-indicator');
-      expect(ringsIn(trigger)).toBe(1);
-      const fill = trigger.querySelector('[data-gauge-part="fill"]');
-      const [dash, gap] = (fill?.getAttribute('stroke-dasharray') ?? '').split(' ').map(Number);
-      expect(dash / gap).toBeCloseTo(0.4);
-      // The personal tier is full, but the pool is not: no "Limit reached" on the trigger.
-      expect(trigger).not.toHaveTextContent('Limit reached');
-    });
-
-    it('shows the notice while turns draw on the team pool', () => {
-      setUsage(overflowing());
+    it('names the next grant by its UTC day, so a viewer west of UTC never reads the day before', () => {
+      setUsage(onCredits({ nextGrantAt: '2027-02-01T00:00:00.000Z' }));
       render(<AiUsageIndicator apiBase="/api/v1/ai" />);
       open();
-      expect(screen.getByTestId('ai-usage-tier-notice')).toHaveTextContent(NOTICE.en);
+      expect(screen.getByTestId('ai-usage-next-grant')).toHaveTextContent('Feb 1, 2027');
+    });
+
+    it('draws a balance under 10 with one decimal, never an empty 0 that can still be spent', () => {
+      setUsage(onCredits({ balance: 0.4 }, { fraction: 0.99 }));
+      render(<AiUsageIndicator apiBase="/api/v1/ai" />);
+      open();
+      expect(screen.getByTestId('ai-usage-balance')).toHaveTextContent('0.4 credits left');
+      expect(screen.getByTestId('ai-usage-balance')).not.toHaveTextContent('Limit reached');
+    });
+
+    it('a paid balance at 0: "Limit reached", the server sentence and the top-up button — never "upgrade"', () => {
+      setUsage(onCredits({ balance: 0, includedRemaining: 0, purchasedRemaining: 0, notice: NOTICE_PAID }, { fraction: 1, topUp: true }));
+      render(<AiUsageIndicator apiBase="/api/v1/ai" />);
+      open();
+      expect(screen.getByTestId('ai-usage-popover')).toHaveTextContent('Limit reached');
+      expect(screen.getByTestId('ai-usage-credit-notice')).toHaveTextContent(NOTICE_PAID.messages.en);
+      const cta = screen.getByTestId('ai-usage-cta');
+      expect(cta).toHaveTextContent('Top up credits');
+      expect(cta).not.toHaveTextContent(/upgrade/i);
+      fireEvent.click(cta);
+      expect(openMock).toHaveBeenCalledWith('https://cloud.example', '_blank', 'noopener,noreferrer');
+    });
+
+    it('a Free balance at 0: the upgrade button', () => {
+      setUsage(onCredits(
+        { balance: 0, includedRemaining: 0, purchasedRemaining: 0, notice: NOTICE_FREE },
+        { planType: 'free', fraction: 1, upgrade: true },
+      ));
+      render(<AiUsageIndicator apiBase="/api/v1/ai" />);
+      open();
+      expect(screen.getByTestId('ai-usage-cta')).toHaveTextContent('Upgrade plan');
+    });
+
+    it('`upgrade: false, topUp: true` with no server label: our top-up words, never "Upgrade"', () => {
+      setUsage(onCredits({ balance: 0, includedRemaining: 0, purchasedRemaining: 0 }, { fraction: 1, topUp: true }));
+      render(<AiUsageIndicator apiBase="/api/v1/ai" />);
+      open();
+      expect(screen.getByTestId('ai-usage-cta')).toHaveTextContent('Top up credits');
+      expect(screen.getByTestId('ai-usage-cta')).not.toHaveTextContent(/upgrade/i);
+    });
+
+    it('a Developer Edition balance at 0 (no flag, no label): the sentence and no button', () => {
+      setUsage(onCredits(
+        { balance: 0, includedRemaining: 0, purchasedRemaining: 0, notice: { messages: NOTICE_PAID.messages } },
+        { planType: 'free', fraction: 1 },
+      ));
+      render(<AiUsageIndicator apiBase="/api/v1/ai" />);
+      open();
+      expect(screen.getByTestId('ai-usage-credit-notice')).toBeInTheDocument();
+      expect(screen.queryByTestId('ai-usage-cta')).not.toBeInTheDocument();
     });
 
     it.each([
-      ['zh-Hans', NOTICE.zh],
-      ['zh-Hant', NOTICE.zh],
-      ['ja', NOTICE.ja],
-      ['es', NOTICE.es],
-      ['fr', NOTICE.en],
-      ['pt-BR', NOTICE.en],
-    ])('shows the notice in the console language %s (else English)', (language, expected) => {
+      ['zh-Hans', NOTICE_PAID.messages.zh, NOTICE_PAID.actionLabels.zh],
+      ['zh-Hant', NOTICE_PAID.messages.zh, NOTICE_PAID.actionLabels.zh],
+      ['ja', NOTICE_PAID.messages.ja, NOTICE_PAID.actionLabels.ja],
+      ['es', NOTICE_PAID.messages.es, NOTICE_PAID.actionLabels.es],
+      ['fr', NOTICE_PAID.messages.en, NOTICE_PAID.actionLabels.en],
+    ])('shows the server sentence and button in the console language %s (else English)', (language, text, label) => {
       lang.current = language;
-      setUsage(overflowing());
+      setUsage(onCredits({ balance: 0, includedRemaining: 0, purchasedRemaining: 0, notice: NOTICE_PAID }, { fraction: 1, topUp: true }));
       render(<AiUsageIndicator apiBase="/api/v1/ai" />);
       open();
-      expect(screen.getByTestId('ai-usage-tier-notice')).toHaveTextContent(expected);
+      expect(screen.getByTestId('ai-usage-credit-notice')).toHaveTextContent(text);
+      expect(screen.getByTestId('ai-usage-cta')).toHaveTextContent(label);
     });
 
-    it('shows no notice while the personal share lasts', () => {
-      const usage = overflowing();
-      usage.tiers = { ...usage.tiers!, personal: { fraction: 0.3, resetsAt: null }, usingTeamPool: false, notice: null };
-      setUsage(usage);
-      render(<AiUsageIndicator apiBase="/api/v1/ai" />);
-      open();
-      expect(screen.queryByTestId('ai-usage-tier-notice')).not.toBeInTheDocument();
-      // A tier with no reset instant shows no reset line — never guessed.
-      expect(screen.getByTestId('ai-usage-tier-personal')).not.toHaveTextContent(/Resets/);
-    });
-
-    it('a pool-only caller (`personal: null`) sees the team pool alone', () => {
-      const usage = overflowing();
-      usage.tiers = { ...usage.tiers!, personal: null, usingTeamPool: false, notice: null };
-      setUsage(usage);
-      render(<AiUsageIndicator apiBase="/api/v1/ai" />);
-      const popover = open();
-      expect(screen.queryByTestId('ai-usage-tier-personal')).not.toBeInTheDocument();
-      expect(screen.getByTestId('ai-usage-tier-team-pool')).toHaveTextContent('40% used');
-      expect(popover.textContent?.match(/\d+\s?%/g)).toEqual(['40%']);
-    });
-
-    it('with no `tiers`: no tier rows, no notice, the one pool figure as before', () => {
+    it('with no `credits`: the one pool figure as before, no credit rows', () => {
       setUsage({ pool: pool({ fraction: 0.4 }) });
       render(<AiUsageIndicator apiBase="/api/v1/ai" />);
       open();
-      expect(screen.queryByTestId('ai-usage-tiers')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('ai-usage-tier-notice')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('ai-usage-credits')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('ai-usage-balance-compact')).not.toBeInTheDocument();
       expect(screen.getByTestId('ai-usage-pool-used')).toHaveTextContent('40% used');
     });
   });
@@ -341,23 +363,23 @@ describe('AiUsageIndicator', () => {
       expect(container).toBeEmptyDOMElement();
     });
 
-    // cloud#5159 — `tiers` through the real parser: rendered when well-formed,
-    // dropped alone (the ring stays) when not.
-    it('renders the tier rows for an answer that carries `tiers`', async () => {
-      const tiers = { personal: { fraction: 0.5, resetsAt: null }, teamPool: { fraction: 0.1, resetsAt: null }, usingTeamPool: false, notice: null };
-      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(okResponse({ pool: pool({ fraction: 0.5 }), tiers })));
+    // cloud#5832 — `credits` through the real parser: rendered when well-formed,
+    // dropped alone (the ring and its percentage stay) when not.
+    it('renders the balance for an answer that carries `credits`', async () => {
+      const credits = { balance: 800, includedRemaining: 800, purchasedRemaining: 0, usedThisMonth: 200, nextGrantAt: '2027-01-01T00:00:00.000Z' };
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(okResponse({ pool: pool({ fraction: 0.2, resetKind: 'monthly' }), credits })));
       render(<AiUsageIndicator apiBase="/api/v1/ai" />);
       fireEvent.click(await screen.findByTestId('ai-usage-indicator'));
-      expect(screen.getByTestId('ai-usage-tier-personal-used')).toHaveTextContent('50% used');
-      expect(screen.getByTestId('ai-usage-tier-team-pool-used')).toHaveTextContent('10% used');
+      expect(screen.getByTestId('ai-usage-balance')).toHaveTextContent('800 credits left');
+      expect(screen.getByTestId('ai-usage-used-this-month')).toHaveTextContent('200');
     });
 
-    it('a malformed `tiers` still renders the ring and the one pool figure', async () => {
-      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(okResponse({ pool: pool({ fraction: 0.5 }), tiers: { teamPool: 'x' } })));
+    it('a malformed `credits` still renders the ring and the one pool figure', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(okResponse({ pool: pool({ fraction: 0.5 }), credits: { balance: 'x' } })));
       render(<AiUsageIndicator apiBase="/api/v1/ai" />);
       fireEvent.click(await screen.findByTestId('ai-usage-indicator'));
       expect(screen.getByTestId('ai-usage-pool-used')).toHaveTextContent('50% used');
-      expect(screen.queryByTestId('ai-usage-tiers')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('ai-usage-credits')).not.toBeInTheDocument();
       expect(last?.error).toBeUndefined();
     });
 
