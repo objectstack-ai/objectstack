@@ -877,6 +877,29 @@ describe('[ADR-0168 D2] install-local reads every member\'s pair of a multi-pack
         expect(refused.payload.error.details.heldElsewhere.map((h: Row) => [h.package, h.kind])).toEqual([[PART, 'unrecorded']]);
     });
 
+    it('[S4, ruling 7897899114 known limit] two installs already holding one package: the upgrade is refused naming the only way out', async () => {
+        // A runtime from before this change: the bundle VENDOR carries MEMBER, and MEMBER is also installed on its own id.
+        const v1 = bundle('1.0.0', memberBody('1.0.0', 'public_read'));
+        const { install, register } = await mountWithV1({ ledger: [], customerSets: [], memberPair }, { installed: v1 });
+        const ledger = new LocalManifestSource(dir);
+        writeFileSync(join(ledger.dir, ledger.fileNameOf(MEMBER)), JSON.stringify({
+            packageId: MEMBER, versionId: 'v1', manifestId: MEMBER, version: '1.0.0',
+            manifest: memberBody('1.0.0', 'public_read'), installedAt: '2026-01-01T00:00:00.000Z', installedBy: null,
+        }));
+        expect(ledger.read(MEMBER).entry?.manifestId).toBe(MEMBER);
+        const res = await install(makeC({ manifest: bundle('2.0.0', memberBody('2.0.0', 'public_read')) }));
+        expect(res.status, JSON.stringify(res.payload).slice(0, 800)).toBe(409);
+        expect(res.payload.error.details.heldElsewhere).toEqual([
+            { package: MEMBER, kind: 'install', install: MEMBER, alsoHeldBy: VENDOR, heldBy: `the install of '${MEMBER}'` },
+        ]);
+        expect(res.payload.error.message).not.toContain('Install it through the install that holds it');
+        expect(res.payload.error.message.endsWith(`'${MEMBER}' is already held by two installs here, '${MEMBER}' and '${VENDOR}' (an earlier `
+            + 'version allowed this), so neither can be upgraded. The only way out is to uninstall one of them. While '
+            + `'${MEMBER}' has a customization package ('${MEMBER}.custom'), that uninstall is refused, so delete the `
+            + `customization package first: the customizations made in it are lost. Then install again. ${tail}`)).toBe(true);
+        expect(register).not.toHaveBeenCalled();
+    });
+
     it('[N17] a package whose install record file cannot be read is refused naming that file', async () => {
         const { install, register } = await mountWithV1({ ledger: [], customerSets: [] });
         const ledger = new LocalManifestSource(dir);

@@ -1536,6 +1536,13 @@ export interface HeldElsewhere {
     kind: 'install' | 'local-code' | 'unrecorded' | 'unreadable';
     install?: string;
     file?: string;
+    /**
+     * [S4, ruling 7897899114 「列为已知限制」] Set when the artifact being
+     * installed already holds the package too: two installs hold it, a state
+     * an earlier version allowed. A known limit: neither install can be
+     * upgraded, and the message names the one way out.
+     */
+    alsoHeldBy?: string;
     heldBy: string;
 }
 
@@ -1543,7 +1550,16 @@ export interface HeldElsewhere {
 function heldElsewhereRemedies(held: readonly HeldElsewhere[]): string {
     const kinds = new Set(held.map((h) => h.kind));
     const out: string[] = [];
-    if (kinds.has('install')) out.push('Install it through the install that holds it, or uninstall that one first.');
+    if (held.some((h) => h.kind === 'install' && h.alsoHeldBy === undefined)) {
+        out.push('Install it through the install that holds it, or uninstall that one first.');
+    }
+    for (const h of held) {
+        if (h.kind !== 'install' || h.alsoHeldBy === undefined) continue;
+        out.push(`'${h.package}' is already held by two installs here, '${h.install}' and '${h.alsoHeldBy}' (an earlier `
+            + 'version allowed this), so neither can be upgraded. The only way out is to uninstall one of them. While '
+            + `'${h.package}' has a customization package ('${h.package}.custom'), that uninstall is refused, so delete the `
+            + 'customization package first: the customizations made in it are lost. Then install again.');
+    }
     if (kinds.has('local-code')) out.push("Remove it from this runtime's configuration first.");
     if (kinds.has('unrecorded')) out.push('Restart this runtime, which registers only what its install records hold, then install again.');
     if (kinds.has('unreadable')) out.push('Repair or remove the unreadable install record file first.');
@@ -7451,7 +7467,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         for (const id of delivered) {
             const carrier = others.find((e) => e.manifestId === id || memberIdsOfManifest(e.manifest).includes(id));
             if (carrier) {
-                held.push({ package: id, kind: 'install', install: carrier.manifestId, heldBy: `the install of '${carrier.manifestId}'` });
+                held.push({
+                    package: id, kind: 'install', install: carrier.manifestId, heldBy: `the install of '${carrier.manifestId}'`,
+                    // [S4, ruling 7897899114 「列为已知限制」] This artifact's own install holds it too.
+                    ...(own && ownUnit.has(id) ? { alsoHeldBy: manifestId } : {}),
+                });
                 continue;
             }
             if (ownUnit.has(id)) continue;
