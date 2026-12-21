@@ -1057,6 +1057,40 @@ describe('the object door judges related-list names against the live universe (#
     expect(result.errors[0].message).toContain("the inbound relationships are 'leave_task'");
   });
 
+  /**
+   * [#42467] The `related-list-ref-unknown` sentence spells the parent's
+   * inbound relationships, so an object save that adds a lookup to a parent
+   * respells the parent's stored dangling name. That condition is the stored
+   * parent's, and the gate keys this rule's finding without the spelled list.
+   */
+  describe("a stored parent's dangling related-list name is not charged to an object save that adds a lookup to it", () => {
+    const project = { name: 'pm_project', sharingModel: 'private', fields: { title: { type: 'text' } }, relatedLists: ['ghost_list'] };
+    const lookupToProject = childWith({ project_id: { type: 'lookup', reference: 'pm_project' } });
+
+    it('⭐ an update of the child adding the lookup saves clean, and so does a create', () => {
+      const update = runRuntimeAuthoringRules({ type: 'object', item: lookupToProject, context: { objects: [...STORED, project, withoutFk] } });
+      expect(update.errors, JSON.stringify(update.errors)).toEqual([]);
+      expect(update.rulesRun).toContain('validateReferenceIntegrity');
+      const create = runRuntimeAuthoringRules({ type: 'object', item: lookupToProject, context: { objects: [...STORED, project] } });
+      expect(create.errors, JSON.stringify(create.errors)).toEqual([]);
+    });
+
+    it("still REFUSES a child save that makes a parent's entry newly dangling (control)", () => {
+      // Under a package closure the baseline leaves the absent child unjudged,
+      // so the parent's entry resolves before the write and dangles after it.
+      const parent = cleanObject({ relatedLists: ['leave_task'] });
+      const scope = { packageId: 'com.acme.leave', dependencies: [] };
+      const gateChild = (child: unknown) =>
+        runRuntimeAuthoringRules({ type: 'object', item: child, context: { objects: [parent, withFk, project] }, packageScope: scope });
+      expect(gateChild(childWith({ request_id: { type: 'lookup', reference: 'leave_request' }, note: { type: 'text' } })).errors)
+        .toEqual([]);
+      const refused = gateChild(withoutFk);
+      expect(refused.errors.map((e) => [e.rule, e.path])).toEqual([
+        ['related-list-ref-unknown', 'objects.leave_request.relatedLists[0]'],
+      ]);
+    });
+  });
+
   it('leaves a child outside a package closure unjudged — a downstream package that points in is outside it', () => {
     const result = runRuntimeAuthoringRules({
       type: 'object',
