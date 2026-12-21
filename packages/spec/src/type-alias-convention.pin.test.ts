@@ -456,6 +456,7 @@ export type Iso_api_aiAgentRun__AiAgentRunResponseSchema = Assert<Eq< z.input< t
 export type Iso_api_aiAgentRun__AiAgentRunSchema = Assert<Eq< z.input< typeof M209.AiAgentRunSchema >, z.infer< typeof M209.AiAgentRunSchema > >>;
 export type Iso_api_aiAgentRun__AiAgentRunSkipReasonSchema = Assert<Eq< z.input< typeof M209.AiAgentRunSkipReasonSchema >, z.infer< typeof M209.AiAgentRunSkipReasonSchema > >>;
 export type Iso_api_aiAgentRun__AiAgentRunFailureReasonSchema = Assert<Eq< z.input< typeof M209.AiAgentRunFailureReasonSchema >, z.infer< typeof M209.AiAgentRunFailureReasonSchema > >>;
+export type Iso_api_aiAgentRun__AiAgentRunFieldValueSchema = Assert<Eq< z.input< typeof M209.AiAgentRunFieldValueSchema >, z.infer< typeof M209.AiAgentRunFieldValueSchema > >>;
 export type Iso_api_aiAgentRun__AiAgentRunStatusSchema = Assert<Eq< z.input< typeof M209.AiAgentRunStatusSchema >, z.infer< typeof M209.AiAgentRunStatusSchema > >>;
 export type Iso_api_aiAgentRun__AiAgentRunTriggerSchema = Assert<Eq< z.input< typeof M209.AiAgentRunTriggerSchema >, z.infer< typeof M209.AiAgentRunTriggerSchema > >>;
 export type Iso_api_aiAgentRun__AiAgentRunVersionSchema = Assert<Eq< z.input< typeof M209.AiAgentRunVersionSchema >, z.infer< typeof M209.AiAgentRunVersionSchema > >>;

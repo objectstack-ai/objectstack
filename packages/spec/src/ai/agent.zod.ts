@@ -633,10 +633,10 @@ export const AgentSchema = lazySchema(() => strictObject({
       field: z.string().min(1).describe(
         'A field of the write-back object: text, textarea, markdown, number (with min and max), boolean or '
         + 'single-value select (with inline options)',
-      ),
+      ).meta({ title: 'Field' }),
       allowedValues: z.array(z.string().min(1)).min(1).optional().describe(
         'On a select field only: the option values a run may write, a subset of the field\'s options. Absent: any option',
-      ),
+      ).meta({ title: 'Allowed values' }),
     })).min(1).max(AGENT_WRITE_BACK_MAX_FIELDS, { message: AGENT_WRITE_BACK_TOO_MANY_FIELDS_MESSAGE }).optional().describe(
       `The fields a run writes, 1 to ${AGENT_WRITE_BACK_MAX_FIELDS}, each named once. Set this or field, not both`,
     ),

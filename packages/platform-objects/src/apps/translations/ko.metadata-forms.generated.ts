@@ -3783,16 +3783,16 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "The object whose records a run writes its answer to."
       },
       "writeBack.fields": {
-        label: "Fields",
-        helpText: "The fields a run writes, 1 to 5, each once. Choose the object first; each row offers its fields."
+        label: "필드",
+        helpText: "실행이 쓰는 필드로, 1~5개이며 각각 한 번만 지정합니다. 먼저 개체를 선택하면 각 행에 그 필드가 표시됩니다."
       },
       "writeBack.fields.field": {
-        label: "Field",
-        helpText: "A text, textarea, markdown, number, boolean or single-value select field of that object."
+        label: "필드",
+        helpText: "해당 개체의 텍스트, 텍스트 영역, 마크다운, 숫자, 불리언 또는 단일 값 선택 필드입니다."
       },
       "writeBack.fields.allowedValues": {
-        label: "Allowed values",
-        helpText: "Select fields only: the option values a run may write, by their stored value. Leave empty to allow every option."
+        label: "허용 값",
+        helpText: "선택 필드 전용: 실행이 쓸 수 있는 옵션 값(저장 값 기준)입니다. 비워 두면 모든 옵션을 허용합니다."
       },
       "writeBack.field": {
         label: "Field",

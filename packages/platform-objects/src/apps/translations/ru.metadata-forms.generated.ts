@@ -3783,16 +3783,16 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "The object whose records a run writes its answer to."
       },
       "writeBack.fields": {
-        label: "Fields",
-        helpText: "The fields a run writes, 1 to 5, each once. Choose the object first; each row offers its fields."
+        label: "Поля",
+        helpText: "Поля, которые записывает запуск, от 1 до 5, каждое один раз. Сначала выберите объект; в каждой строке будут его поля."
       },
       "writeBack.fields.field": {
-        label: "Field",
-        helpText: "A text, textarea, markdown, number, boolean or single-value select field of that object."
+        label: "Поле",
+        helpText: "Поле этого объекта типа текст, многострочный текст, markdown, число, логическое значение или выбор одного значения."
       },
       "writeBack.fields.allowedValues": {
-        label: "Allowed values",
-        helpText: "Select fields only: the option values a run may write, by their stored value. Leave empty to allow every option."
+        label: "Допустимые значения",
+        helpText: "Только для полей выбора: значения вариантов, которые может записать запуск, по сохраняемому значению. Оставьте пустым, чтобы разрешить все варианты."
       },
       "writeBack.field": {
         label: "Field",

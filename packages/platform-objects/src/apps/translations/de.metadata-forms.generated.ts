@@ -3783,16 +3783,16 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         helpText: "The object whose records a run writes its answer to."
       },
       "writeBack.fields": {
-        label: "Fields",
-        helpText: "The fields a run writes, 1 to 5, each once. Choose the object first; each row offers its fields."
+        label: "Felder",
+        helpText: "Die Felder, die ein Lauf schreibt, 1 bis 5, jedes einmal. Wählen Sie zuerst das Objekt; jede Zeile bietet seine Felder an."
       },
       "writeBack.fields.field": {
-        label: "Field",
-        helpText: "A text, textarea, markdown, number, boolean or single-value select field of that object."
+        label: "Feld",
+        helpText: "Ein Text-, Textbereich-, Markdown-, Zahlen-, Boolean- oder Einzelauswahlfeld dieses Objekts."
       },
       "writeBack.fields.allowedValues": {
-        label: "Allowed values",
-        helpText: "Select fields only: the option values a run may write, by their stored value. Leave empty to allow every option."
+        label: "Zulässige Werte",
+        helpText: "Nur Auswahlfelder: die Optionswerte, die ein Lauf schreiben darf, nach ihrem gespeicherten Wert. Leer lassen, um alle Optionen zuzulassen."
       },
       "writeBack.field": {
         label: "Field",

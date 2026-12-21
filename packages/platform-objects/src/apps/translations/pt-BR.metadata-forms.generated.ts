@@ -3783,16 +3783,16 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         helpText: "The object whose records a run writes its answer to."
       },
       "writeBack.fields": {
-        label: "Fields",
-        helpText: "The fields a run writes, 1 to 5, each once. Choose the object first; each row offers its fields."
+        label: "Campos",
+        helpText: "Os campos que uma execução grava, de 1 a 5, cada um uma vez. Escolha primeiro o objeto; cada linha oferece os campos dele."
       },
       "writeBack.fields.field": {
-        label: "Field",
-        helpText: "A text, textarea, markdown, number, boolean or single-value select field of that object."
+        label: "Campo",
+        helpText: "Um campo de texto, área de texto, markdown, número, booleano ou seleção de valor único desse objeto."
       },
       "writeBack.fields.allowedValues": {
-        label: "Allowed values",
-        helpText: "Select fields only: the option values a run may write, by their stored value. Leave empty to allow every option."
+        label: "Valores permitidos",
+        helpText: "Somente campos de seleção: os valores de opção que uma execução pode gravar, pelo valor armazenado. Deixe vazio para permitir todas as opções."
       },
       "writeBack.field": {
         label: "Field",
