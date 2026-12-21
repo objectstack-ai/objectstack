@@ -166,6 +166,7 @@
     "EngineTransactionInfo (interface)",
     "EngineTransactionOptions (interface)",
     "ExplainAccessRequest (interface)",
+    "ExplainOperationsRequest (interface)",
     "FIELD_FILE_SERVICE (const)",
     "FILE_ATTACHMENT_SERVICE (const)",
     "FLOW_UNBOUND_CAUSES (const)",

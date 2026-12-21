@@ -166,6 +166,7 @@
     "EngineTransactionInfo": "src/contracts/objectql-engine.ts#EngineTransactionInfo (interface)",
     "EngineTransactionOptions": "src/contracts/objectql-engine.ts#EngineTransactionOptions (interface)",
     "ExplainAccessRequest": "src/contracts/security-service.ts#ExplainAccessRequest (interface)",
+    "ExplainOperationsRequest": "src/contracts/security-service.ts#ExplainOperationsRequest (interface)",
     "FIELD_FILE_SERVICE": "src/contracts/storage-service.ts#FIELD_FILE_SERVICE (const)",
     "FILE_ATTACHMENT_SERVICE": "src/contracts/storage-service.ts#FILE_ATTACHMENT_SERVICE (const)",
     "FLOW_UNBOUND_CAUSES": "src/contracts/automation-service.ts#FLOW_UNBOUND_CAUSES (const)",
