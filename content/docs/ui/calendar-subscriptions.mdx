@@ -1,0 +1,63 @@
+---
+title: Subscribe to a calendar view from Apple Calendar, Google Calendar or Outlook
+navTitle: Calendar subscriptions
+description: Give each member a private, read-only link that shows a calendar view's records in their own calendar app, and how the link is kept safe.
+---
+
+## Scenario
+
+> My team plans work in a calendar view (due dates, visits, events). They want to see those records next to their meetings in Apple Calendar, Google Calendar or Outlook, without opening the platform, and without the data leaking to people who should not see it.
+
+## What a member does
+
+1. Open a saved **calendar view** of an object, or one of **My views** that is a calendar.
+2. Click **Subscribe to calendar** in the view bar, then **Get my link**.
+3. Copy the link, or click the button for your calendar app:
+   - **Apple Calendar** (Mac, iPhone, iPad): the button opens a `webcal://` link, and Calendar asks to subscribe. You can also use *File → New Calendar Subscription* and paste the link.
+   - **Google Calendar**: the button opens *Other calendars → From URL* with the link filled in. You can also paste it there yourself.
+   - **Outlook** (on the web, and new Outlook for Windows and Mac): the button opens *Add calendar → Subscribe from web* with the link and the view's name filled in.
+
+The link is shown **only once**. If you lose it, reset it (see below); the platform stores only a hash of it and cannot show it again.
+
+<Callout type="warn">
+**The link is the key.** Anyone who has it can read the events in it, with no sign-in. Don't forward it, and don't paste it into a shared calendar.
+</Callout>
+
+## What the calendar shows
+
+- The view's records from **three months back to twelve months ahead**, at most 1000 events.
+- The view's own calendar settings decide each event: its start and end field, its title field (else the record's name) and its all-day field. A **date** field becomes an all-day event; a **date-time** field is shown in the time zone of your calendar app.
+- Each event links back to the record (*Open in the platform*), and keeps the record's id, so an edited record updates its event instead of adding a second one.
+- The view's **current filter** applies. Change the view's filter and the next refresh follows it.
+- **Your access applies on every refresh**: records and fields you can no longer read drop out of the feed.
+
+Calendar apps refresh on their own schedule (the feed asks for hourly; Google Calendar can take up to a day). Nothing you do in the calendar app writes back: the link is read-only.
+
+## Managing your links
+
+Your links are listed under **Account → Security → Calendar Subscriptions**, one per view you subscribed to:
+
+- **Reset Link** replaces the link. The old link stops working at once; subscribe again with the new one.
+- **Delete Link** removes it. The subscribed calendar stops updating.
+
+Making, resetting and deleting a link are recorded in the audit trail.
+
+## When a link stops working
+
+A link stops serving (the calendar app reports it can't be reached, or keeps the last copy it fetched) when:
+
+- it was reset or deleted;
+- its owner's password was reset (by the owner through a reset email or text, or by an administrator), which deletes every link the owner made; a password change keeps them;
+- its owner was deactivated, or left the organization;
+- the view was deleted or is no longer a calendar view;
+- an administrator switched calendar subscriptions off for the organization.
+
+## For administrators
+
+**Setup → Login & Security → Calendar subscriptions** holds one switch, **Allow calendar subscriptions**, on by default. Switched off, no link of the organization serves and members can't make new ones; switched on again, the links that were not deleted serve again.
+
+<Callout type="info">
+**Google Calendar fetches from the public internet.** Google's servers, not the member's browser, read the link, so it only works when your platform's address is reachable from the internet. Apple Calendar and Outlook desktop read it from the member's device, so they also work on a private network the device can reach.
+</Callout>
+
+The link's address uses the platform's configured public URL (`baseUrl` of the auth service). Set it to the address your members' calendar apps can reach.

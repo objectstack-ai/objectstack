@@ -36,6 +36,8 @@ import {
 import { resolveRootUrl } from '../resolveHomeUrl.js';
 import { passwordLengthRefusalMessages } from '../../auth/signInRefusalMessages.js';
 import { servedAuthBrandPrimaryProps } from '../../auth/authBrandPrimary.js';
+import { useOrganizationNamespace } from '@object-ui/i18n/namespaces/organization';
+import { I18nNamespaceGate } from '../../../components/I18nNamespaceGate.js';
 
 type InvitationWithOrg = AuthInvitation & {
   organizationName?: string;
@@ -98,7 +100,21 @@ const readCode = (err: unknown): string | undefined => {
   return typeof code === 'string' ? code : undefined;
 };
 
+/**
+ * Its strings are the lazy `organization` i18n namespace's, so the page body
+ * renders under `I18nNamespaceGate`, waiting on
+ * `useOrganizationNamespace()` (objectstack#42238).
+ */
 export function AcceptInvitationPage() {
+  const organizationNamespace = useOrganizationNamespace();
+  return (
+    <I18nNamespaceGate name="organization" namespace={organizationNamespace} className="mx-auto max-w-5xl">
+      <AcceptInvitationPageBody />
+    </I18nNamespaceGate>
+  );
+}
+
+function AcceptInvitationPageBody() {
   const { t } = useObjectTranslation();
   // Dates and numbers on this surface read the display locale; a bare
   // `toLocale*()` call used the MACHINE's locale (objectui#9909).

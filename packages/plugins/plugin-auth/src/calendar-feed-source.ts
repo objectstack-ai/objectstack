@@ -1,0 +1,301 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * What a calendar feed shows: its calendar view, resolved afresh on every
+ * read, and the records of that view the link's owner may read, as events.
+ *
+ * ## The view
+ *
+ * A link serves one calendar view, named when the link was made:
+ *  - a **package view** of the object (`view_source: 'package'`), read as the
+ *    `view` item `<object>.<name>` through the metadata service, or, where no
+ *    such item exists, the object's own `listViews.<name>`;
+ *  - one of the owner's **own views** (`view_source: 'personal'`), the
+ *    `sys_personal_view` row, read AS THE OWNER, so a view the owner deleted
+ *    or no longer reaches serves nothing.
+ *
+ * The view must still be a calendar view (`type: 'calendar'` with a
+ * `calendar.startDateField`), on the link's object, whose audience
+ * (`requiredPermissions`) the owner still holds. The view's filter is read
+ * every time, so a changed filter changes the feed. Field bindings come from
+ * `CalendarConfigSchema` alone (start, end, title, all-day): no mapping of the
+ * feed's own exists.
+ *
+ * ## The records
+ *
+ * Read through the data engine AS THE OWNER (`resolveUserSecurityContext`),
+ * so every row and field rule the owner is held to holds here; a field the
+ * owner cannot read is withheld by the engine and never reaches an event. The
+ * view's filter is ANDed with a window, the last 3 months to the next 12, on
+ * the start field, and at most {@link CALENDAR_FEED_MAX_EVENTS} records are
+ * served, earliest first. A record with no start is skipped.
+ */
+
+import { parseFilterAST } from '@objectstack/spec/data';
+import { resolveFilterTokens, filterTokenContextFrom } from '@objectstack/core';
+
+import type { CalendarFeedEvent, CalendarFeedTime } from './calendar-feed-ics.js';
+
+/** The most records one feed answers with. */
+export const CALENDAR_FEED_MAX_EVENTS = 1000;
+
+/** The window, in months before and after the read. */
+export const CALENDAR_FEED_WINDOW_MONTHS_BEFORE = 3;
+export const CALENDAR_FEED_WINDOW_MONTHS_AFTER = 12;
+
+/** Where a link's view comes from. */
+export type CalendarFeedViewSource = 'package' | 'personal';
+
+/** The slice of the data engine the feed reads through. */
+export interface CalendarFeedEngine {
+  find(object: string, query: Record<string, unknown>): Promise<unknown>;
+  findOne(object: string, query: Record<string, unknown>): Promise<unknown>;
+}
+
+/** The slice of the metadata service the feed reads views and objects through. */
+export interface CalendarFeedMetadata {
+  get(type: string, name: string): Promise<unknown>;
+  getObject?(name: string): Promise<unknown>;
+}
+
+/** A calendar view, as the feed reads it. */
+export interface ResolvedCalendarView {
+  readonly label: string;
+  readonly objectName: string;
+  readonly startDateField: string;
+  readonly endDateField?: string;
+  readonly titleField?: string;
+  readonly allDayField?: string;
+  readonly filter?: unknown;
+}
+
+function asRecord(value: unknown): Record<string, any> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, any>) : undefined;
+}
+
+function rowsOf(result: unknown): Record<string, any>[] {
+  if (Array.isArray(result)) return result as Record<string, any>[];
+  const value = asRecord(result)?.value;
+  return Array.isArray(value) ? (value as Record<string, any>[]) : [];
+}
+
+function labelText(value: unknown, fallback: string): string {
+  if (typeof value === 'string' && value.trim()) return value.trim();
+  const map = asRecord(value);
+  if (map) {
+    for (const v of Object.values(map)) if (typeof v === 'string' && v.trim()) return v.trim();
+  }
+  return fallback;
+}
+
+/** Does the owner hold every capability a view's audience names? */
+function holdsAudience(required: unknown, context: Record<string, any>): boolean {
+  if (!Array.isArray(required) || required.length === 0) return true;
+  const held = new Set<string>([
+    ...((context.systemPermissions as string[] | undefined) ?? []),
+    ...((context.permissions as string[] | undefined) ?? []),
+  ]);
+  return required.every((name) => typeof name === 'string' && held.has(name));
+}
+
+/**
+ * Read a list view body into the calendar view the feed serves, or
+ * `undefined` when it is not one: no calendar type, no start binding, another
+ * object, or an audience the owner does not hold.
+ */
+export function calendarViewOf(
+  config: unknown,
+  objectName: string,
+  fallbackLabel: string,
+  context: Record<string, any>,
+): ResolvedCalendarView | undefined {
+  const body = asRecord(config);
+  if (!body || body.type !== 'calendar') return undefined;
+  const calendar = asRecord(body.calendar);
+  const startDateField = calendar?.startDateField;
+  if (typeof startDateField !== 'string' || !startDateField) return undefined;
+  const dataObject = asRecord(body.data)?.object;
+  if (typeof dataObject === 'string' && dataObject && dataObject !== objectName) return undefined;
+  if (!holdsAudience(body.requiredPermissions, context)) return undefined;
+  const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
+  return {
+    label: labelText(body.label, fallbackLabel),
+    objectName,
+    startDateField,
+    endDateField: str(calendar?.endDateField),
+    titleField: str(calendar?.titleField),
+    allDayField: str(calendar?.allDayField),
+    filter: Array.isArray(body.filter) && body.filter.length > 0 ? body.filter : undefined,
+  };
+}
+
+/**
+ * Resolve the calendar view a link names, as its owner reaches it now, or
+ * `undefined` when it no longer serves a calendar.
+ */
+export async function resolveCalendarView(input: {
+  source: CalendarFeedViewSource;
+  viewName: string;
+  objectName: string;
+  engine: CalendarFeedEngine;
+  metadata: CalendarFeedMetadata | undefined;
+  ownerContext: Record<string, any>;
+}): Promise<ResolvedCalendarView | undefined> {
+  const { source, viewName, objectName, engine, metadata, ownerContext } = input;
+  if (source === 'personal') {
+    const row = asRecord(await engine.findOne('sys_personal_view', {
+      where: { id: viewName, user_id: ownerContext.userId },
+      context: ownerContext,
+    }));
+    if (!row || row.object_name !== objectName) return undefined;
+    let config: unknown = row.config;
+    if (typeof config === 'string') {
+      try { config = JSON.parse(config); } catch { return undefined; }
+    }
+    return calendarViewOf(config, objectName, labelText(row.label, viewName), ownerContext);
+  }
+  if (!metadata) return undefined;
+  // A view item is named `<object>.<key>`; the Console may hand either spelling.
+  const itemName = viewName.startsWith(`${objectName}.`) ? viewName : `${objectName}.${viewName}`;
+  const item = asRecord(await metadata.get('view', itemName).catch(() => undefined));
+  if (item) {
+    const config = asRecord(item.config) ?? item;
+    return calendarViewOf(config, objectName, labelText(item.label ?? config.label, viewName), ownerContext);
+  }
+  const object = asRecord(typeof metadata.getObject === 'function'
+    ? await metadata.getObject(objectName).catch(() => undefined)
+    : await metadata.get('object', objectName).catch(() => undefined));
+  const listView = asRecord(asRecord(object?.listViews)?.[viewName]);
+  return listView ? calendarViewOf(listView, objectName, viewName, ownerContext) : undefined;
+}
+
+/**
+ * A view filter (the rule array a `ListView.filter` holds: rules ANDed, an
+ * `{ or: [...] }` element matching when any of its rules does) as the AST the
+ * data engine reads. `undefined` for an element the feed cannot read, which
+ * makes the whole view unservable rather than wider than its author wrote.
+ */
+export function viewFilterToAst(filter: unknown): unknown[] | undefined {
+  if (!Array.isArray(filter)) return undefined;
+  const rule = (r: unknown): unknown[] | undefined => {
+    const rec = asRecord(r);
+    if (!rec || typeof rec.field !== 'string' || typeof rec.operator !== 'string') return undefined;
+    return [rec.field, rec.operator, rec.value ?? null];
+  };
+  const out: unknown[] = ['and'];
+  for (const element of filter) {
+    if (Array.isArray(element)) {
+      out.push(element);
+      continue;
+    }
+    const group = asRecord(element)?.or;
+    if (Array.isArray(group)) {
+      const members = group.map(rule);
+      if (members.some((m) => m === undefined) || members.length === 0) return undefined;
+      out.push(['or', ...members]);
+      continue;
+    }
+    const one = rule(element);
+    if (!one) return undefined;
+    out.push(one);
+  }
+  return out;
+}
+
+function addMonths(at: Date, months: number): Date {
+  const d = new Date(at.getTime());
+  d.setUTCMonth(d.getUTCMonth() + months);
+  return d;
+}
+
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A stored field value as a calendar time, by the field's type. */
+export function calendarTimeOf(value: unknown, fieldType: string | undefined): CalendarFeedTime | undefined {
+  if (value === null || value === undefined || value === '') return undefined;
+  if (fieldType === 'date' || (typeof value === 'string' && DATE_ONLY.test(value))) {
+    if (typeof value === 'string' && DATE_ONLY.test(value.slice(0, 10))) return { kind: 'date', date: value.slice(0, 10) };
+    const d = value instanceof Date ? value : new Date(value as string | number);
+    return Number.isNaN(d.getTime()) ? undefined : { kind: 'date', date: d.toISOString().slice(0, 10) };
+  }
+  const d = value instanceof Date ? value : new Date(value as string | number);
+  return Number.isNaN(d.getTime()) ? undefined : { kind: 'instant', at: d };
+}
+
+function asDate(time: CalendarFeedTime): CalendarFeedTime & { kind: 'date' } {
+  return time.kind === 'date' ? time : { kind: 'date', date: time.at.toISOString().slice(0, 10) };
+}
+
+/** Read the events of `view` as the owner reads them. */
+export async function readCalendarFeedEvents(input: {
+  view: ResolvedCalendarView;
+  engine: CalendarFeedEngine;
+  metadata: CalendarFeedMetadata | undefined;
+  ownerContext: Record<string, any>;
+  now: Date;
+  recordUrl?: (recordId: string) => string | undefined;
+}): Promise<CalendarFeedEvent[] | undefined> {
+  const { view, engine, metadata, ownerContext, now } = input;
+  let fields: Record<string, any> = {};
+  let nameField: string | undefined;
+  if (metadata) {
+    const object = asRecord(typeof metadata.getObject === 'function'
+      ? await metadata.getObject(view.objectName).catch(() => undefined)
+      : await metadata.get('object', view.objectName).catch(() => undefined));
+    fields = asRecord(object?.fields) ?? {};
+    const n = object?.nameField ?? object?.displayNameField;
+    nameField = typeof n === 'string' ? n : undefined;
+  }
+  const startType: string | undefined = asRecord(fields[view.startDateField])?.type;
+  const from = addMonths(now, -CALENDAR_FEED_WINDOW_MONTHS_BEFORE);
+  const to = addMonths(now, CALENDAR_FEED_WINDOW_MONTHS_AFTER);
+  const bound = (d: Date) => (startType === 'date' ? d.toISOString().slice(0, 10) : d.toISOString());
+  const windowAst = ['and', [view.startDateField, '>=', bound(from)], [view.startDateField, '<=', bound(to)]];
+
+  let ast: unknown[] = windowAst;
+  if (view.filter !== undefined) {
+    const filterAst = viewFilterToAst(view.filter);
+    if (!filterAst) return undefined;
+    ast = ['and', filterAst, windowAst];
+  }
+  const where = resolveFilterTokens(parseFilterAST(ast, `calendar feed (${view.objectName})`), filterTokenContextFrom(ownerContext as any, now));
+
+  const rows = rowsOf(await engine.find(view.objectName, {
+    where,
+    orderBy: [{ field: view.startDateField, order: 'asc' }],
+    limit: CALENDAR_FEED_MAX_EVENTS,
+    context: ownerContext,
+  }));
+
+  const endType: string | undefined = view.endDateField ? asRecord(fields[view.endDateField])?.type : undefined;
+  const events: CalendarFeedEvent[] = [];
+  for (const row of rows) {
+    const id = row.id ?? row._id;
+    if (id === undefined || id === null) continue;
+    const rawStart = calendarTimeOf(row[view.startDateField], startType);
+    if (!rawStart) continue;
+    let start: CalendarFeedTime = rawStart;
+    let end = view.endDateField ? calendarTimeOf(row[view.endDateField], endType) : undefined;
+    if (view.allDayField) {
+      const flag = row[view.allDayField];
+      if (flag === true || flag === 1 || flag === 'true') {
+        start = asDate(start);
+        end = end ? asDate(end) : undefined;
+      }
+    }
+    const titleValue = view.titleField ? row[view.titleField] : nameField ? row[nameField] : undefined;
+    const title = titleValue === null || titleValue === undefined || titleValue === ''
+      ? String(row[nameField ?? 'name'] ?? id)
+      : typeof titleValue === 'object' ? labelText(titleValue, String(id)) : String(titleValue);
+    const updated = row.updated_at ? new Date(row.updated_at) : undefined;
+    events.push({
+      recordId: String(id),
+      start,
+      ...(end ? { end } : {}),
+      title,
+      ...(input.recordUrl?.(String(id)) ? { url: input.recordUrl(String(id)) } : {}),
+      ...(updated && !Number.isNaN(updated.getTime()) ? { lastModified: updated } : {}),
+    });
+  }
+  return events;
+}

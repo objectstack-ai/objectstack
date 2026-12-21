@@ -68,6 +68,7 @@
  */
 
 import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks';
+import { isClosedTrioHandle } from './engine-execute-transactions.js';
 
 /** The unit handles the current run was detached from, accumulated across nested detached runs. */
 const detachedHandles = new AsyncLocalStorage<ReadonlySet<unknown>>();
@@ -269,6 +270,68 @@ export function runAfterOpenUnitsCommit(
   queue.pending!.push({
     commit: AsyncResource.bind(() => runOutsideOpenUnits(txStore, undefined, body)),
     drop: () => undefined,
+  });
+}
+
+/**
+ * How the unit of work a write ran in ended, as {@link runWhenOpenUnitSettles}
+ * reports it: `committed` (or no unit was open, so the write is final),
+ * `rolled-back`, or `unknown` — the write named a transaction handle this
+ * engine never opened, so it is never told when that unit ends. On a
+ * commit that threw, `rolled-back` means the commit was not confirmed: the
+ * unit is over, but its writes may still have landed, so a consumer reads
+ * the store again and never takes it as proof they are absent.
+ */
+export type UnitSettlement = 'committed' | 'rolled-back' | 'unknown';
+
+/**
+ * [#42430] Call `settled` once the unit of work a write just ran in has
+ * ended, whichever way it ended, outside every unit, in the async context of
+ * the call: at its commit, at its rollback (or failed commit), or at once
+ * when no unsettled unit is open. The unit is the one the write's own
+ * `threaded` handle names while it is open (an engine-opened unit or a
+ * `beginTransaction` trio unit) — the unit the write rode, even from another
+ * async context or beside another ambient unit — else the ambient one. A handle no
+ * record of this engine knows answers `unknown` at once. For a cache that
+ * must hold what an open unit wrote until the unit is over, either way —
+ * {@link runAfterOpenUnitsCommit} never reports a rollback. A trio unit
+ * whose `commitTransaction` throws is reported `rolled-back`. Only an object
+ * handle can name a unit; a primitive one follows the ambient unit. `settled`
+ * must not throw: at the settle, a throw is swallowed (`settleUnitCommitQueue`).
+ */
+export function runWhenOpenUnitSettles(
+  txStore: Pick<AsyncLocalStorage<QueuedUnitEntry | undefined>, 'getStore' | 'exit'> | undefined,
+  openedUnits: Pick<WeakMap<object, QueuedUnitEntry>, 'get'> | undefined,
+  threaded: unknown,
+  settled: (outcome: UnitSettlement) => void,
+): void {
+  // The write's own handle first: a write that names an open unit rides that
+  // unit (explicit wins in the driver options), even when another unit is
+  // ambient. Else the ambient unit, as `unsettledUnitQueue` finds it.
+  // A named engine unit whose callback has settled is closed: the driver
+  // options treat its handle as absent, so the write rides the ambient unit.
+  const namedEntry = threaded !== null && (typeof threaded === 'object' || typeof threaded === 'function') && !isDetachedUnitHandle(threaded)
+    ? openedUnits?.get(threaded)
+    : undefined;
+  const named = namedEntry !== undefined
+    ? (namedEntry.transaction !== undefined ? namedEntry.commitQueue : undefined)
+    : (threaded !== null && (typeof threaded === 'object' || typeof threaded === 'function') && !isDetachedUnitHandle(threaded) ? trioQueues.get(threaded) : undefined);
+  // A handle no record of this engine knows: the write rode a unit this
+  // engine is never told the end of, whatever unit is ambient.
+  const foreign = threaded !== null && (typeof threaded === 'object' || typeof threaded === 'function')
+    && !isDetachedUnitHandle(threaded)
+    && txStore?.getStore()?.transaction !== threaded
+    && openedUnits?.get(threaded) === undefined
+    && !trioQueues.has(threaded)
+    && !isClosedTrioHandle(threaded);
+  const queue = foreign ? undefined : named?.pending ? named : unsettledUnitQueue(txStore, openedUnits, threaded);
+  if (!queue) {
+    runOutsideOpenUnits(txStore, undefined, () => settled(foreign ? 'unknown' : 'committed'));
+    return;
+  }
+  queue.pending!.push({
+    commit: AsyncResource.bind(() => runOutsideOpenUnits(txStore, undefined, () => settled('committed'))),
+    drop: AsyncResource.bind(() => runOutsideOpenUnits(txStore, undefined, () => settled('rolled-back'))),
   });
 }
 

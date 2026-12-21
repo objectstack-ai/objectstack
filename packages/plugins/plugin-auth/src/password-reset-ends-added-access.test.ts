@@ -66,6 +66,7 @@ import { AuthManager } from './auth-manager.js';
 import { AuthPlugin } from './auth-plugin.js';
 import { authIdentityObjects } from './manifest.js';
 import { setOperatorPassword } from './operator-password-reset.js';
+import { revokeSessionsAndApiKeys, SSO_PROVIDER_DELETED_REVOKE_REASON } from './forced-reset-revocation.js';
 import { runAdminSetUserPassword, type AdminUserEndpointDeps } from './admin-user-endpoints.js';
 import { registerServiceAccountRowGuard } from './service-account-identity.js';
 import { registerServiceAccountOwnerLeavesTrigger } from './service-account-owner-leaves.js';
@@ -1398,4 +1399,109 @@ describe('every reset disables the OAuth applications the account registered and
       expect(await userRowExists(s)).toBe(false);
     }, 60_000);
   });
+});
+
+describe('every reset deletes the calendar links the account owns; a password change keeps them', () => {
+  /**
+   * Two calendar links the account made, in two organizations, and one the
+   * administrator made, each
+   * written as the create door writes one (`calendar-feed-routes.ts`): a hash
+   * and a prefix, never the token. A link reads the view with no sign-in for as
+   * long as its row exists, so a deleted row is a link that answers `404`.
+   */
+  async function links(s: Awaited<ReturnType<typeof stage>>) {
+    const link = (id: string, owner: string, view: string, organization: string) =>
+      s.engine.insert(
+        'sys_calendar_feed',
+        {
+          id,
+          organization_id: organization,
+          user_id: owner,
+          label: `Tasks: ${view}`,
+          object_name: 'task',
+          view_source: 'package',
+          view_name: view,
+          token_prefix: `osc_${id}`.slice(0, 12),
+          token_hash: createHash('sha256').update(`osc_${id}_raw`).digest('hex'),
+        },
+        SYS,
+      );
+    await link('cal_user_a', s.userId, 'task.calendar', 'org_acme');
+    await link('cal_user_b', s.userId, 'task.due', 'org_globex');
+    await link('cal_admin', s.adminUserId, 'task.calendar', 'org_acme');
+  }
+  const linkIds = async (s: Awaited<ReturnType<typeof stage>>) =>
+    ((await s.engine.find('sys_calendar_feed', { context: { isSystem: true } } as never)) as Array<{ id: string }>).map((row) => row.id).sort();
+  const ALL = ['cal_admin', 'cal_user_a', 'cal_user_b'];
+
+  it('the emailed reset deletes them, and its notice counts them', async () => {
+    const s = await stage();
+    await links(s);
+    expect(await linkIds(s)).toEqual(ALL);
+
+    expect(await s.reset(SECOND)).toEqual({ status: 200 });
+
+    expect(await linkIds(s), "the account's links are gone; the administrator's is not").toEqual(['cal_admin']);
+    const notices = s.mail.filter((m) => m.template === RESET_NOTICE);
+    expect(notices).toHaveLength(1);
+    expect(notices[0].data).toMatchObject({ calendarLinkCount: 2 });
+  }, 60_000);
+
+  it("an administrator's forced reset deletes them and counts them on the response and the ledger; with revocation off, none", async () => {
+    const s = await stage();
+    await links(s);
+
+    const routine = await s.fire(
+      '/admin/set-user-password',
+      { userId: s.userId, newPassword: SECOND, mustChangePassword: false, revokeSessionsAndKeys: false },
+      s.bearer(s.adminBearer),
+    );
+    expect(routine.status, await routine.clone().text()).toBe(200);
+    expect(await linkIds(s), 'a routine reset deletes no link').toEqual(ALL);
+
+    const forced = await s.fire('/admin/set-user-password', { userId: s.userId, newPassword: FIRST, mustChangePassword: false }, s.bearer(s.adminBearer));
+    expect(forced.status, await forced.clone().text()).toBe(200);
+    const body = (await forced.json()) as { data?: { revoked?: Record<string, unknown> } };
+    expect(body.data?.revoked).toMatchObject({ calendarLinks: 2, failed: 0, complete: true });
+    expect(await linkIds(s)).toEqual(['cal_admin']);
+    const ledger = ((await s.engine.find('sys_audit_log', { where: { record_id: s.userId }, context: { isSystem: true } } as never)) as Array<{ metadata: string }>)
+      .map((row) => JSON.parse(row.metadata) as Record<string, unknown>)
+      .filter((metadata) => metadata.revokeSessionsAndKeys === true);
+    expect(ledger).toHaveLength(1);
+    expect(ledger[0]).toMatchObject({ revokedCalendarLinks: 2, revocationComplete: true });
+  }, 60_000);
+
+  it("the operator's reset deletes them, counted on its outcome", async () => {
+    const s = await stage();
+    await links(s);
+
+    const outcome = await setOperatorPassword(s.engine as never, { email: EMAIL, password: SECOND });
+
+    expect(outcome).toMatchObject({ outcome: 'set', calendarLinksDeleted: 2, revocationComplete: true });
+    expect(await linkIds(s)).toEqual(['cal_admin']);
+  }, 60_000);
+
+  it("a deleted SSO provider's suspension keeps them: it ends access the owner can restore, and a deleted link cannot be", async () => {
+    const s = await stage();
+    await links(s);
+
+    const outcome = await revokeSessionsAndApiKeys(s.engine as never, s.userId, {
+      reason: SSO_PROVIDER_DELETED_REVOKE_REASON,
+      accessOnly: true,
+    });
+
+    expect(outcome).toMatchObject({ calendarLinks: 0, failed: 0, complete: true });
+    expect(await linkIds(s)).toEqual(ALL);
+  }, 60_000);
+
+  it('a password change keeps them', async () => {
+    const s = await stage();
+    await links(s);
+    const user = await s.signIn(EMAIL, FIRST);
+
+    const changed = await s.fire('/change-password', { currentPassword: FIRST, newPassword: SECOND }, s.bearer(user.bearer!));
+    expect(changed.status, await changed.clone().text()).toBe(200);
+
+    expect(await linkIds(s)).toEqual(ALL);
+  }, 60_000);
 });

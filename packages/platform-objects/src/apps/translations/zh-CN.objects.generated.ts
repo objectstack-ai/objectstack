@@ -1742,6 +1742,90 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_calendar_feed: {
+    label: "日历订阅",
+    pluralLabel: "日历订阅",
+    description: "私人日历订阅链接。每个链接把一个日历视图显示到日历应用里，按链接所有人的权限读取。",
+    fields: {
+      id: {
+        label: "日历订阅 ID"
+      },
+      created_at: {
+        label: "创建时间"
+      },
+      updated_at: {
+        label: "更新时间"
+      },
+      user_id: {
+        label: "所有人",
+        help: "这个链接属于谁。链接按此人的权限读取数据。"
+      },
+      label: {
+        label: "名称",
+        help: "创建链接时日历视图的名称；日历应用把它显示为日历名称。"
+      },
+      object_name: {
+        label: "对象",
+        help: "日历视图所列的对象（对象的机器名）。"
+      },
+      view_source: {
+        label: "视图来源",
+        help: "链接读取的是对象的日历视图，还是所有人自己的视图。",
+        options: {
+          package: "日历视图",
+          personal: "我的视图"
+        }
+      },
+      view_name: {
+        label: "视图",
+        help: "链接读取的日历视图：日历视图填视图名，我的视图填视图 ID。"
+      },
+      record_url_base: {
+        label: "记录地址",
+        help: "每个日程里“在平台中打开”链接的控制台地址前缀，在创建链接时记录。"
+      },
+      token_prefix: {
+        label: "链接前缀",
+        help: "链接密钥的开头几位，用来区分不同链接。密钥的其余部分从不保存。"
+      },
+      token_hash: {
+        label: "链接密钥哈希",
+        help: "链接密钥的哈希值，从不返回给客户端。"
+      },
+      last_used_at: {
+        label: "最近使用时间",
+        help: "日历应用最近一次读取此链接的时间，每小时最多记录一次。"
+      }
+    },
+    _views: {
+      mine: {
+        label: "我的日历订阅",
+        emptyState: {
+          title: "你还没有日历订阅",
+          message: "打开一个日历视图，点击「订阅到日历」，即可获得一个给日历应用用的私人链接。"
+        }
+      }
+    },
+    _actions: {
+      reset_calendar_feed: {
+        label: "重置链接",
+        confirmText: "重置这个日历链接？旧链接会立即失效，用它订阅的日历应用将停止更新，直到你用新链接重新订阅。",
+        resultDialog: {
+          title: "新的日历链接",
+          description: "请现在复制新链接，它只显示这一次。链接就是钥匙，拿到链接的人都能看到这些日程，别转发。",
+          acknowledge: "我已复制链接",
+          fields: {
+            url: "日历链接"
+          }
+        }
+      },
+      delete_calendar_feed: {
+        label: "删除链接",
+        confirmText: "删除这个日历链接？用它订阅的日历应用会立即停止更新。",
+        successMessage: "日历链接已删除"
+      }
+    }
+  },
   sys_oauth_application: {
     label: "OAuth 应用",
     pluralLabel: "OAuth 应用",

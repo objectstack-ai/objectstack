@@ -18,6 +18,14 @@
  *    {@link fetchPackages}), never a client guess, and never a kernel package.
  *    A read-only base appears only as its `.custom` pair, and only once that
  *    pair is a listed writable package.
+ *  - objectstack#40333 (ADR-0146 D3 merge question 18; ruling 7867403089,
+ *    Q2 A) — a package that serves `admittedTypes` (the organization
+ *    customization package, 「组织定制」) is offered only for a type it
+ *    admits, and then FIRST; for any other type it is left out, since the
+ *    server would refuse the save. An ask that names no `type` cannot judge
+ *    it and offers it where the list puts it, as before. The package is
+ *    offered only once it exists (merge question 19): the ask never creates
+ *    it, and the type alone never adds it (Setup's own creates ensure it).
  *  - The heuristic pick a caller has (the current app's package, the package
  *    owning the most rows of the type) is pre-selected, never taken as the
  *    answer: the person confirms it.
@@ -59,6 +67,12 @@ export interface PackageAskRequest {
   /** The type being created, as the reader reads it; names the question. */
   typeLabel?: string;
   /**
+   * objectstack#40333 — the metadata type being created or moved, singular
+   * (`position`, `view`): what a package's served `admittedTypes` is judged
+   * against. Absent, no package is judged by type.
+   */
+  type?: string;
+  /**
    * The question and its explanation, for an ask that is not a create
    * (objectstack#38150: where loose items move to). Absent, the create's own.
    */
@@ -66,11 +80,29 @@ export interface PackageAskRequest {
   description?: string;
 }
 
-/** The packages the ask offers: the server's writable verdict, kernel packages out, by name. */
-export function packageAskOptions(entries: readonly PkgEntry[]): PkgEntry[] {
-  return entries
-    .filter((p) => p.writable && !p.kernel)
+/**
+ * objectstack#40333 — whether `entry` takes items of `type`: every package
+ * that serves no `admittedTypes` does, and one that serves them takes those
+ * alone. The server's type gate refuses the rest; this only keeps an offer
+ * from naming a package that would refuse the save.
+ */
+export function packageAdmitsType(entry: Pick<PkgEntry, 'admittedTypes'>, type: string): boolean {
+  return entry.admittedTypes === undefined || entry.admittedTypes.includes(type);
+}
+
+/**
+ * The packages the ask offers: the server's writable verdict, kernel packages
+ * out, by name. With a `type`, a package that serves `admittedTypes` is
+ * offered only where it admits the type, and then ahead of the rest
+ * (objectstack#40333, ruling 7867403089 Q2 A).
+ */
+export function packageAskOptions(entries: readonly PkgEntry[], type?: string): PkgEntry[] {
+  const offered = entries
+    .filter((p) => p.writable && !p.kernel && (type === undefined || packageAdmitsType(p, type)))
     .sort((a, b) => a.name.localeCompare(b.name));
+  if (type === undefined) return offered;
+  const restricted = (p: PkgEntry) => p.admittedTypes !== undefined;
+  return [...offered.filter(restricted), ...offered.filter((p) => !restricted(p))];
 }
 
 type ListState = { status: 'loading' } | { status: 'read'; options: PkgEntry[] } | { status: 'failed'; error: string };
@@ -79,6 +111,7 @@ export function PackageCreateAskDialog({
   open,
   preselect,
   typeLabel,
+  type,
   title: askTitle,
   description: askDescription,
   onAnswer,
@@ -106,7 +139,7 @@ export function PackageCreateAskDialog({
     readPackages()
       .then((entries) => {
         if (cancelled) return;
-        const options = packageAskOptions(entries);
+        const options = packageAskOptions(entries, type);
         setList({ status: 'read', options });
         setChosen(preselect && options.some((p) => p.id === preselect) ? preselect : null);
       })
@@ -116,7 +149,7 @@ export function PackageCreateAskDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, preselect, readPackages]);
+  }, [open, preselect, type, readPackages]);
 
   const answer = (packageId: string | null) => {
     if (answeredRef.current) return;
@@ -254,6 +287,7 @@ export function usePackageCreateAsk(): {
       open={!!pending}
       preselect={pending?.preselect ?? null}
       typeLabel={pending?.typeLabel}
+      type={pending?.type}
       title={pending?.title}
       description={pending?.description}
       onAnswer={onAnswer}

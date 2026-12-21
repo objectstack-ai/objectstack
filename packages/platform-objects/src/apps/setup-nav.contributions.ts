@@ -329,6 +329,10 @@ export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
       // `setup.access` read is the app's base permission, and an organization
       // administrator writes it (`setup.write`).
       { id: 'nav_settings_access_policy', type: 'url', label: 'Access policy', url: '/apps/setup/system/settings/access_policy', icon: 'shield-check' },
+      // [#39920] Whether the organization's members may subscribe to calendar
+      // views by private link (the `calendar_feeds` namespace, scope
+      // `tenant`, default on). Gated as the access-policy entry above.
+      { id: 'nav_settings_calendar_feeds', type: 'url', label: 'Calendar subscriptions', url: '/apps/setup/system/settings/calendar_feeds', icon: 'calendar-sync' },
       // The group carries no gate of its own, so this entry carries the
       // `manage_platform_settings` gate the retired Diagnostics group gave it.
       { id: 'nav_sessions', type: 'object', label: 'Active Sessions', objectName: 'sys_session', viewName: 'all_sessions', icon: 'monitor', requiredPermissions: ['manage_platform_settings'], keywords: ['Sessions'] },

@@ -19,6 +19,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import '@objectstack/metadata';
 import { PermissionSetAdjustmentAnswerSchema, objectPermissionGrants, type EffectiveObjectPermission } from '@objectstack/spec/security';
 import { buildEffectiveFieldPermissions } from '@objectstack/core';
+import { validationFailure } from '@objectstack/types';
 import {
     bootAdjustmentRig, useRigHome, dropRigHome, destroyRigs, salesUserAsShipped,
     SALES_USER, CRM, CRM_PAIR, ADMIN,
@@ -352,5 +353,146 @@ describe('[ADR-0168 D3.3] the one active write is judged by every gate the save 
         expect(asked.length).toBeGreaterThan(0);
         expect(await rig.rows()).toEqual([]);
         expect(await rig.history()).toEqual([]);
+    }, 60_000);
+
+    it('the caller\'s locale reaches the gate: a refusal answers its userMessage in the request\'s language', async () => {
+        const rig = await bootAdjustmentRig();
+        // A stand-in for plugin-security's agent-ceiling gate (pinned against the
+        // real gate there): it refuses in the language the save hands it.
+        const handed: unknown[] = [];
+        rig.protocol.registerAuthoringGate('permission_extension', (ctx: { userTextLocales?: readonly string[] }) => {
+            handed.push(ctx.userTextLocales);
+            const err = validationFailure('refused', [{ field: 'objects.crm_account.allowExport', code: 'invalid_value', message: 'refused' }]) as Error & { userMessage?: string };
+            err.userMessage = ctx.userTextLocales?.[0] === 'zh-CN' ? '不能保存这个调整' : 'This adjustment cannot be saved';
+            throw err;
+        });
+        const zhAdmin = ADMIN();
+        (zhAdmin.executionContext as Record<string, unknown>).locale = 'zh-CN';
+        const res = await rig.put(SALES_USER, { permissionSet: s15(), note: 'judged' }, zhAdmin);
+        expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(400);
+        expect(JSON.stringify(res.response?.body)).toContain('VALIDATION_FAILED');
+        expect(JSON.stringify(res.response?.body)).toContain('不能保存这个调整');
+        expect(handed).toEqual([['zh-CN']]);
+        // CONTROL: no locale stated, the same refusal speaks English.
+        const en = await rig.put(SALES_USER, { permissionSet: s15(), note: 'judged' });
+        expect(en.response?.status).toBe(400);
+        expect(JSON.stringify(en.response?.body)).toContain('This adjustment cannot be saved');
+        expect(await rig.rows()).toEqual([]);
+    }, 60_000);
+});
+
+describe('[ADR-0151 D3, ADR-0168 D3.3] the type\'s authoring gate is asked before the confirmation and the pair, on a save and a dry run alike', () => {
+    /**
+     * A stand-in for plugin-security's agent-ceiling gate (the real gate is
+     * pinned through the same `judgeOnly` write in plugin-security): while
+     * `aiHolds` is set it refuses a row carrying View All with the gate's
+     * envelope, as the real gate refuses an AI-held set; otherwise it admits.
+     */
+    const ceilingStandIn = (rig: Awaited<ReturnType<typeof bootAdjustmentRig>>) => {
+        const state = { aiHolds: true, asked: 0 };
+        rig.protocol.registerAuthoringGate('permission_extension', (ctx: { body?: { objects?: Record<string, Record<string, unknown>> } }) => {
+            state.asked += 1;
+            if (state.aiHolds && ctx.body?.objects?.crm_account?.viewAllRecords === true) {
+                throw validationFailure('above the agent ceiling', [
+                    { field: 'objects.crm_account.viewAllRecords', code: 'invalid_value', message: 'an AI service account holds this set' },
+                ]);
+            }
+        });
+        return state;
+    };
+    const viewAll = () => {
+        const edited = salesUserAsShipped();
+        edited.objects.crm_account.viewAllRecords = true;
+        return edited;
+    };
+    const ceilingRefusal = (res: { response?: { status?: number; body?: any } }) => {
+        expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(400);
+        expect(res.response?.body?.error?.code).toBe('VALIDATION_FAILED');
+        expect((res.response?.body?.error?.details?.fields ?? []).map((f: { field: string }) => f.field)).toEqual(['objects.crm_account.viewAllRecords']);
+    };
+
+    it('an AI-held set: the dry run, the confirmed dry run and the unconfirmed save answer the gate\'s 400, not 200 saved or the confirmation', async () => {
+        const rig = await bootAdjustmentRig();
+        ceilingStandIn(rig);
+        ceilingRefusal(await rig.put(SALES_USER, { permissionSet: viewAll() }, ADMIN(), { dryRun: 'true' }));
+        ceilingRefusal(await rig.put(SALES_USER, { permissionSet: viewAll(), confirmWidening: true }, ADMIN(), { dryRun: 'true' }));
+        ceilingRefusal(await rig.put(SALES_USER, { permissionSet: viewAll() }));
+        ceilingRefusal(await rig.put(SALES_USER, { permissionSet: viewAll(), confirmWidening: true }));
+        expect(await rig.rows()).toEqual([]);
+        expect(await rig.history()).toEqual([]);
+    }, 60_000);
+
+    it('a refused first adjustment installs no pair; the people-only control dry-runs and saves as before, installing it', async () => {
+        const rig = await bootAdjustmentRig({ pairs: false });
+        const gate = ceilingStandIn(rig);
+        const pairInstalled = () => rig.engine.registry.getPackage?.(CRM_PAIR) !== undefined;
+        expect(pairInstalled(), 'the app starts with no pair').toBe(false);
+        ceilingRefusal(await rig.put(SALES_USER, { permissionSet: viewAll(), confirmWidening: true }));
+        expect(pairInstalled(), 'a refused first adjustment leaves no pair behind').toBe(false);
+        expect(await rig.rows()).toEqual([]);
+
+        // CONTROL: only people hold the set — the gate admits, so the door answers as it did.
+        gate.aiHolds = false;
+        const dry = await rig.put(SALES_USER, { permissionSet: viewAll() }, ADMIN(), { dryRun: 'true' });
+        expect(dry.response?.status, JSON.stringify(dry.response?.body)).toBe(200);
+        expect(dry.response?.body?.data).toMatchObject({ dryRun: true, outcome: 'saved', confirmationRequired: true });
+        expect(pairInstalled(), 'a dry run installs nothing').toBe(false);
+        const unconfirmed = await rig.put(SALES_USER, { permissionSet: viewAll() });
+        expect(unconfirmed.response?.status).toBe(400);
+        expect(unconfirmed.response?.body?.error?.details?.fields?.[0]?.field).toBe('confirmWidening');
+        const saved = await rig.put(SALES_USER, { permissionSet: viewAll(), confirmWidening: true });
+        expect(saved.response?.status, JSON.stringify(saved.response?.body)).toBe(200);
+        expect(saved.response?.body?.data).toMatchObject({ dryRun: false, outcome: 'saved' });
+        expect(pairInstalled()).toBe(true);
+        expect((await rig.rows()).map((r) => r.body.objects)).toEqual([{ crm_account: { viewAllRecords: true } }]);
+        // The gate was asked on every answer that would store a row: the refusal, the dry run, the
+        // unconfirmed save, and the confirmed save twice (the door's judge, then the save's own).
+        expect(gate.asked).toBe(5);
+    }, 60_000);
+
+    /** The door's asks of a stand-in protocol write; `shape` says how it answers a judge-only ask. */
+    const unsupportingWrite = (rig: Awaited<ReturnType<typeof bootAdjustmentRig>>, shape: 'writes' | 'silent') => {
+        const real = rig.protocol.writePermissionSetAdjustment.bind(rig.protocol);
+        const asked: Array<Record<string, unknown>> = [];
+        rig.protocol.writePermissionSetAdjustment = async (request: Record<string, unknown>) => {
+            asked.push(request);
+            if (shape === 'silent') return undefined;
+            const { judgeOnly: _ignored, ...rest } = request;
+            return real(rest);
+        };
+        return asked;
+    };
+
+    it('a protocol that does not support judge-only and writes instead: the door answers 503 and asks nothing further', async () => {
+        const rig = await bootAdjustmentRig();
+        const asked = unsupportingWrite(rig, 'writes');
+        const res = await rig.put(SALES_USER, { permissionSet: viewAll(), confirmWidening: true });
+        expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(503);
+        expect(res.response?.body?.error?.code).toBe('SERVICE_UNAVAILABLE');
+        // One ask, the judge-only one: the door's own write never follows it.
+        expect(asked.map((r) => r.judgeOnly)).toEqual([true]);
+        expect(await rig.history(), 'only the stand-in\'s own write is recorded').toHaveLength(1);
+    }, 60_000);
+
+    it('a protocol that answers a judge-only ask with nothing: 503 on a dry run and a save, no confirmation asked, no pair ensured', async () => {
+        const rig = await bootAdjustmentRig({ pairs: false });
+        const asked = unsupportingWrite(rig, 'silent');
+        const ensured: unknown[] = [];
+        const ensure = rig.protocol.ensureCustomizationPackage.bind(rig.protocol);
+        rig.protocol.ensureCustomizationPackage = async (request: unknown) => { ensured.push(request); return ensure(request); };
+        for (const [body, query] of [
+            [{ permissionSet: viewAll() }, { dryRun: 'true' }],
+            [{ permissionSet: viewAll() }, {}],
+            [{ permissionSet: viewAll(), confirmWidening: true }, {}],
+        ] as const) {
+            asked.length = 0;
+            const res = await rig.put(SALES_USER, body, ADMIN(), query);
+            expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(503);
+            expect(res.response?.body?.error?.code).toBe('SERVICE_UNAVAILABLE');
+            expect(asked.map((r) => r.judgeOnly)).toEqual([true]);
+        }
+        expect(ensured, 'the pair is never ensured').toEqual([]);
+        expect(rig.engine.registry.getPackage?.(CRM_PAIR)).toBeUndefined();
+        expect(await rig.rows()).toEqual([]);
     }, 60_000);
 });

@@ -81,7 +81,7 @@ export type OperatorPasswordResetOutcome =
        * Sessions ended (the account's own and those it opened acting as
        * another account), API keys revoked, linked sign-in accounts unlinked,
        * authorized apps ended, registered OAuth applications disabled and
-       * minted SCIM credentials revoked.
+       * minted SCIM credentials revoked, calendar links deleted.
        */
       sessionsEnded: number;
       apiKeysRevoked: number;
@@ -89,9 +89,10 @@ export type OperatorPasswordResetOutcome =
       authorizedAppsEnded: number;
       ownedAppsDisabled: number;
       scimCredentialsRevoked: number;
+      calendarLinksDeleted: number;
       /**
        * `false` when a session, key, sign-in account, grant, registered app or
-       * minted credential could not be read or ended; the password is set
+       * minted credential or calendar link could not be read or ended; the password is set
        * either way.
        */
       revocationComplete: boolean;
@@ -213,6 +214,7 @@ export async function setOperatorPassword(
     authorizedAppsEnded: revocation.authorizedApps,
     ownedAppsDisabled: revocation.ownedApps,
     scimCredentialsRevoked: revocation.scimCredentials,
+    calendarLinksDeleted: revocation.calendarLinks,
     revocationComplete: revocation.complete,
   };
 }

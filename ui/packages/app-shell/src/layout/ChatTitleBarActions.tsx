@@ -30,10 +30,11 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@object-ui/components';
-import { History, Maximize2, Minimize2, MoreHorizontal, Plus, Share2, Star, X } from 'lucide-react';
+import { BarChart3, History, Maximize2, Minimize2, MoreHorizontal, Plus, Share2, Star, X } from 'lucide-react';
 import { formatNumber, useObjectTranslation } from '@object-ui/i18n';
 import { useAgents } from '@object-ui/plugin-chatbot/core';
-import { NEAR_FULL } from './AiUsageIndicator.js';
+import { aiUsageCopyFor, creditTone, formatCredits, formatGrantDate, hasCreditSplit, toneFor } from './aiUsageReading.js';
+import { AiUsageBreakdownDialog } from './AiUsageBreakdownDialog.js';
 import { useAiUsage } from '../hooks/useAiUsage.js';
 import { cloudConsoleUrl } from '../console/marketplace/marketplaceApi.js';
 import { getUpgradeUrl } from '../runtime-config.js';
@@ -134,7 +135,11 @@ function ChatDockMenu({ apiBase, actions, onShare, fill }: ChatDockMenuProps) {
   const { usage } = useAiUsage({ apiBase, enabled: agents.length > 0 });
   const pool = usage?.pool;
   const fraction = pool && !pool.unmetered && pool.fraction !== null ? pool.fraction : null;
-  const tone = fraction === null ? undefined : fraction >= 1 ? 'full' : fraction >= NEAR_FULL ? 'low' : 'ok';
+  // objectstack#41633 — on the credit balance (cloud#5832) the reading speaks
+  // credits: the balance, this month's use, the purchased credits left and the
+  // next grant; spent is "full" whatever the fraction says.
+  const credits = usage?.credits;
+  const tone = fraction === null ? undefined : credits ? creditTone(credits, fraction) : toneFor(fraction);
   const status =
     tone === 'full'
       ? t('console.ai.usage.statusFull', { defaultValue: 'Limit reached' })
@@ -143,6 +148,19 @@ function ChatDockMenu({ apiBase, actions, onShare, fill }: ChatDockMenuProps) {
         : t('console.ai.usage.statusOk', { defaultValue: 'Plenty left' });
   const ctaUrl = getUpgradeUrl() ?? cloudConsoleUrl();
   const showCta = tone !== undefined && tone !== 'ok' && Boolean(pool && (pool.upgrade || pool.topUp)) && !!ctaUrl;
+  // The button's words: the server's own once it words them (a spent balance's
+  // `notice.actionLabels`), else ours; the verb follows the flags either way.
+  const ctaLabel = credits?.notice?.actionLabels
+    ? aiUsageCopyFor(credits.notice.actionLabels, language)
+    : pool?.upgrade
+      ? t('console.ai.usage.ctaUpgrade', { defaultValue: 'Upgrade to keep going' })
+      : t('console.ai.usage.ctaTopUp', { defaultValue: 'Top up credits' });
+  const creditNotice = credits?.notice ? aiUsageCopyFor(credits.notice.messages, language) : null;
+  const grantDate = credits ? formatGrantDate(credits.nextGrantAt, language) : null;
+  // objectstack#41633 step 3 — the month's split (cloud#6014) opens in a panel
+  // of its own; no split on the answer, no item.
+  const [detailsOpen, setDetailsOpen] = React.useState(false);
+  const splitCredits = hasCreditSplit(credits) ? credits : null;
   const conversationId = actions?.conversationId;
   if (tone === undefined && !actions && !fill) return null;
   const moreLabel = t('console.ai.dock.more', { defaultValue: 'More actions' });
@@ -150,84 +168,144 @@ function ChatDockMenu({ apiBase, actions, onShare, fill }: ChatDockMenuProps) {
     ? t('console.ai.dock.restore', { defaultValue: 'Restore side panel' })
     : t('console.ai.dock.expand', { defaultValue: 'Expand' });
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="relative h-7 w-7 text-muted-foreground hover:text-foreground"
-          aria-label={moreLabel}
-          title={moreLabel}
-          data-testid="chat-dock-more"
-        >
-          <MoreHorizontal className="h-4 w-4" />
-          {tone === 'low' || tone === 'full' ? (
-            <span className="absolute right-1 top-1 flex size-2" data-testid="chat-dock-more-usage-alert">
-              <span
-                aria-hidden="true"
-                className={cn('size-2 rounded-full ring-2 ring-background', tone === 'full' ? 'bg-destructive' : 'bg-amber-500')}
-              />
-              <span className="sr-only">
-                {t('console.ai.usage.ariaLabel', { defaultValue: 'AI usage: {{status}}', status })}
-              </span>
-            </span>
-          ) : null}
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-60" data-testid="chat-dock-menu">
-        {tone !== undefined && fraction !== null ? (
-          <>
-            <div className="px-2 py-1.5 text-xs" data-testid="chat-dock-usage">
-              <div className="font-medium text-foreground/80">
-                {t('console.ai.usage.title', { defaultValue: 'AI usage' })}
-              </div>
-              <div
-                className={cn(
-                  'tabular-nums',
-                  tone === 'full' ? 'text-destructive' : tone === 'low' ? 'text-amber-600 dark:text-amber-500' : 'text-muted-foreground',
-                )}
-              >
-                {status}
-                {' · '}
-                {t('console.ai.usage.poolUsed', {
-                  percent: formatNumber(fraction, { locale: language, style: 'percent', maximumFractionDigits: 0 }),
-                  defaultValue: '{{percent}} used',
-                })}
-              </div>
-            </div>
-            {showCta ? (
-              <DropdownMenuItem
-                className="text-xs"
-                data-testid="chat-dock-usage-cta"
-                onSelect={() => window.open(ctaUrl, '_blank', 'noopener,noreferrer')}
-              >
-                {pool?.upgrade
-                  ? t('console.ai.usage.ctaUpgrade', { defaultValue: 'Upgrade to keep going' })
-                  : t('console.ai.usage.ctaTopUp', { defaultValue: 'Add credits to continue' })}
-              </DropdownMenuItem>
-            ) : null}
-            {actions || fill ? <DropdownMenuSeparator /> : null}
-          </>
-        ) : null}
-        {actions ? (
-          <DropdownMenuItem
-            disabled={!conversationId}
-            onSelect={onShare}
-            title={conversationId ? t('console.ai.shareTitle') : t('console.ai.shareDisabledTitle')}
-            data-testid="chat-dock-share"
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="relative h-7 w-7 text-muted-foreground hover:text-foreground"
+            aria-label={moreLabel}
+            title={moreLabel}
+            data-testid="chat-dock-more"
           >
-            <Share2 className="mr-2 h-3.5 w-3.5" />
-            {t('console.ai.share', { defaultValue: 'Share' })}
-          </DropdownMenuItem>
-        ) : null}
-        {fill ? (
-          <DropdownMenuItem onSelect={fill.onToggle} data-testid="chat-dock-maximize">
-            {fill.full ? <Minimize2 className="mr-2 h-3.5 w-3.5" /> : <Maximize2 className="mr-2 h-3.5 w-3.5" />}
-            {fillLabel}
-          </DropdownMenuItem>
-        ) : null}
-      </DropdownMenuContent>
-    </DropdownMenu>
+            <MoreHorizontal className="h-4 w-4" />
+            {tone === 'low' || tone === 'full' ? (
+              <span className="absolute right-1 top-1 flex size-2" data-testid="chat-dock-more-usage-alert">
+                <span
+                  aria-hidden="true"
+                  className={cn('size-2 rounded-full ring-2 ring-background', tone === 'full' ? 'bg-destructive' : 'bg-amber-500')}
+                />
+                <span className="sr-only">
+                  {t('console.ai.usage.ariaLabel', { defaultValue: 'AI usage: {{status}}', status })}
+                </span>
+              </span>
+            ) : null}
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-60" data-testid="chat-dock-menu">
+          {tone !== undefined && fraction !== null ? (
+            <>
+              <div className="px-2 py-1.5 text-xs" data-testid="chat-dock-usage">
+                <div className="font-medium text-foreground/80">
+                  {credits
+                    ? t('console.ai.usage.creditsTitle', { defaultValue: 'AI credits' })
+                    : t('console.ai.usage.title', { defaultValue: 'AI usage' })}
+                </div>
+                <div
+                  className={cn(
+                    'tabular-nums',
+                    tone === 'full' ? 'text-destructive' : tone === 'low' ? 'text-amber-600 dark:text-amber-500' : 'text-muted-foreground',
+                  )}
+                  data-testid="chat-dock-usage-status"
+                >
+                  {status}
+                  {' · '}
+                  {credits
+                    ? t('console.ai.usage.creditsLeft', {
+                        balance: formatCredits(credits.balance, language),
+                        defaultValue: '{{balance}} credits left',
+                      })
+                    : t('console.ai.usage.poolUsed', {
+                        percent: formatNumber(fraction, { locale: language, style: 'percent', maximumFractionDigits: 0 }),
+                        defaultValue: '{{percent}} used',
+                      })}
+                </div>
+                {credits ? (
+                  <dl className="mt-1.5 space-y-0.5" data-testid="chat-dock-usage-credits">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <dt className="text-muted-foreground">
+                        {t('console.ai.usage.creditsUsedThisMonth', { defaultValue: 'Used this month' })}
+                      </dt>
+                      <dd className="tabular-nums text-foreground" data-testid="chat-dock-usage-used-this-month">
+                        {formatCredits(credits.usedThisMonth, language)}
+                      </dd>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <dt className="text-muted-foreground">
+                        {t('console.ai.usage.creditsPurchased', { defaultValue: 'Purchased credits left' })}
+                      </dt>
+                      <dd className="tabular-nums text-foreground" data-testid="chat-dock-usage-purchased">
+                        {formatCredits(credits.purchasedRemaining, language)}
+                      </dd>
+                    </div>
+                    {grantDate ? (
+                      <div className="flex items-baseline justify-between gap-2">
+                        <dt className="text-muted-foreground">
+                          {t('console.ai.usage.creditsNextGrant', { defaultValue: 'Next monthly grant' })}
+                        </dt>
+                        <dd className="text-foreground" data-testid="chat-dock-usage-next-grant">
+                          {grantDate}
+                        </dd>
+                      </div>
+                    ) : null}
+                  </dl>
+                ) : null}
+                {creditNotice ? (
+                  <div
+                    className="mt-2 rounded-md bg-muted px-2 py-1.5 text-foreground"
+                    role="status"
+                    data-testid="chat-dock-usage-notice"
+                  >
+                    {creditNotice}
+                  </div>
+                ) : null}
+              </div>
+              {showCta ? (
+                <DropdownMenuItem
+                  className="text-xs"
+                  data-testid="chat-dock-usage-cta"
+                  onSelect={() => window.open(ctaUrl, '_blank', 'noopener,noreferrer')}
+                >
+                  {ctaLabel}
+                </DropdownMenuItem>
+              ) : null}
+              {splitCredits ? (
+                <DropdownMenuItem
+                  className="text-xs"
+                  data-testid="chat-dock-usage-details"
+                  onSelect={() => setDetailsOpen(true)}
+                >
+                  <BarChart3 className="mr-2 h-3.5 w-3.5" />
+                  {t('console.ai.usage.detailsOpen', { defaultValue: 'Usage this month' })}
+                </DropdownMenuItem>
+              ) : null}
+              {actions || fill ? <DropdownMenuSeparator /> : null}
+            </>
+          ) : null}
+          {actions ? (
+            <DropdownMenuItem
+              disabled={!conversationId}
+              onSelect={onShare}
+              title={conversationId ? t('console.ai.shareTitle') : t('console.ai.shareDisabledTitle')}
+              data-testid="chat-dock-share"
+            >
+              <Share2 className="mr-2 h-3.5 w-3.5" />
+              {t('console.ai.share', { defaultValue: 'Share' })}
+            </DropdownMenuItem>
+          ) : null}
+          {fill ? (
+            <DropdownMenuItem onSelect={fill.onToggle} data-testid="chat-dock-maximize">
+              {fill.full ? <Minimize2 className="mr-2 h-3.5 w-3.5" /> : <Maximize2 className="mr-2 h-3.5 w-3.5" />}
+              {fillLabel}
+            </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {splitCredits ? (
+        <AiUsageBreakdownDialog open={detailsOpen} onOpenChange={setDetailsOpen} credits={splitCredits} />
+      ) : null}
+    </>
   );
 }
 

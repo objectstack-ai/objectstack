@@ -429,6 +429,146 @@ describe('[#42127] no entry outlives its bound (the compiled-answer cache\'s age
     });
 });
 
+/**
+ * The protocol's confirmation, as `readServedAnswerStamp` hands it over: past
+ * `confirmedUntil` the stamp carries `confirm()`, which (unless it moves the
+ * readings or rejects) carries `confirmedUntil` one bound on.
+ */
+function withConfirmation(m: ReturnType<typeof mount>, clock: () => number, opts: { maxAgeMs?: number } = {}) {
+    const plain = m.protocol.readServedAnswerStamp;
+    const state = {
+        confirmedUntil: clock() + m.counters.boundMs,
+        /** What the next confirmation does: keep the readings, move them, or reject. */
+        outcome: 'keep' as 'keep' | 'move' | 'reject',
+        confirm: vi.fn(async () => {
+            if (state.outcome === 'reject') throw new Error('store unreachable');
+            if (state.outcome === 'move') m.counters.overlay += 1;
+            state.confirmedUntil = clock() + m.counters.boundMs;
+        }),
+    };
+    m.protocol.readServedAnswerStamp = vi.fn(() => {
+        const stamp = plain();
+        if (stamp === undefined) return undefined;
+        return {
+            ...stamp,
+            confirmedUntil: state.confirmedUntil,
+            maxAgeMs: opts.maxAgeMs ?? 5 * m.counters.boundMs,
+            ...(clock() >= state.confirmedUntil ? { confirm: state.confirm } : {}),
+        };
+    });
+    return state;
+}
+
+describe('[#42127, ADR-0156 D5] an entry outlives its bound only through the cache\'s confirmation', () => {
+    const at = () => {
+        let now = 1_000_000;
+        vi.spyOn(Date, 'now').mockImplementation(() => now);
+        return { now: () => now, pass: (ms: number) => { now += ms; } };
+    };
+
+    it('past the bound a confirmation that keeps the readings renews the entry: 304, builder spy not called', async () => {
+        const clock = at();
+        const m = mount();
+        const confirmation = withConfirmation(m, clock.now);
+        const etag = await m.prime();
+        clock.pass(30_000);
+        const built = m.builds();
+        const hit = await m.get({ 'if-none-match': etag });
+        expect(hit.statusCode).toBe(304);
+        expect(m.builds()).toBe(built);
+        expect(confirmation.confirm).toHaveBeenCalledTimes(1);
+        // Renewed for one more bound: inside it, no second confirmation.
+        clock.pass(29_999);
+        expect((await m.get({ 'if-none-match': etag })).statusCode).toBe(304);
+        expect(confirmation.confirm).toHaveBeenCalledTimes(1);
+        expect(m.builds()).toBe(built);
+    });
+
+    it('inside the bound no confirmation runs', async () => {
+        const clock = at();
+        const m = mount();
+        const confirmation = withConfirmation(m, clock.now);
+        const etag = await m.prime();
+        clock.pass(29_999);
+        expect((await m.get({ 'if-none-match': etag })).statusCode).toBe(304);
+        expect(confirmation.confirm).not.toHaveBeenCalled();
+    });
+
+    it('a confirmation that finds the store moved moves the readings: a build, and the new body', async () => {
+        const clock = at();
+        const m = mount();
+        const confirmation = withConfirmation(m, clock.now);
+        const etag = await m.prime();
+        silentlyRelabel(m, 'Moved');
+        confirmation.outcome = 'move';
+        clock.pass(30_000);
+        const built = m.builds();
+        const res = await m.get({ 'if-none-match': etag });
+        expect(res.statusCode).toBe(200);
+        expect(m.builds()).toBeGreaterThan(built);
+        expect(res.headers.ETag).not.toBe(etag);
+    });
+
+    it('a confirmation that cannot read the store renews nothing: a build', async () => {
+        const clock = at();
+        const m = mount();
+        const confirmation = withConfirmation(m, clock.now);
+        const etag = await m.prime();
+        silentlyRelabel(m, 'Unconfirmed');
+        confirmation.outcome = 'reject';
+        clock.pass(30_000);
+        const built = m.builds();
+        const res = await m.get({ 'if-none-match': etag });
+        expect(res.statusCode).toBe(200);
+        expect(m.builds()).toBeGreaterThan(built);
+    });
+
+    it('an entry built before the confirmation\'s bound began is not renewed by a confirmation that predates it', async () => {
+        const clock = at();
+        const m = mount();
+        const confirmation = withConfirmation(m, clock.now);
+        const etag = await m.prime();
+        // A confirmation another reader ran a moment before the bound: it stands, but past this entry's bound only.
+        clock.pass(30_000);
+        confirmation.confirmedUntil = clock.now() - 1;
+        confirmation.outcome = 'reject';
+        silentlyRelabel(m, 'Stale');
+        expect((await m.get({ 'if-none-match': etag })).statusCode).toBe(200);
+    });
+
+    it('no entry is answered past the age cap, confirmed or not', async () => {
+        const clock = at();
+        const m = mount();
+        const confirmation = withConfirmation(m, clock.now, { maxAgeMs: 90_000 });
+        const etag = await m.prime();
+        clock.pass(60_000);
+        expect((await m.get({ 'if-none-match': etag })).statusCode).toBe(304);
+        clock.pass(29_999);
+        expect((await m.get({ 'if-none-match': etag })).statusCode).toBe(304);
+        silentlyRelabel(m, 'Capped');
+        clock.pass(1);
+        const built = m.builds();
+        expect((await m.get({ 'if-none-match': etag })).statusCode).toBe(200);
+        expect(m.builds()).toBeGreaterThan(built);
+        // The confirmation kept the readings and stands: only the cap ended the entry.
+        expect(confirmation.confirm).toHaveBeenCalledTimes(2);
+        expect(confirmation.confirmedUntil).toBeGreaterThan(clock.now());
+    });
+
+    it('the memo itself: past the bound an entry stands only inside a confirmation and the cap', () => {
+        const memo = new MetaValidatorMemo();
+        const put = () => memo.set('k', { etag: '"e"', readings: [], witnesses: new Map(), builtAt: 0 });
+        put();
+        expect(memo.get('k', { boundMs: 100, confirmedUntil: 150, maxAgeMs: 500 }, 120)).toBeDefined();
+        expect(memo.get('k', { boundMs: 100, confirmedUntil: 150, maxAgeMs: 500 }, 150)).toBeUndefined();
+        put();
+        expect(memo.get('k', { boundMs: 100, confirmedUntil: 900, maxAgeMs: 500 }, 499)).toBeDefined();
+        expect(memo.get('k', { boundMs: 100, confirmedUntil: 900, maxAgeMs: 500 }, 500)).toBeUndefined();
+        put();
+        expect(memo.get('k', { boundMs: 100 }, 100)).toBeUndefined();
+    });
+});
+
 // ── The port table ────────────────────────────────────────────────────────────
 
 describe('[#42127] the port table is a closed record', () => {

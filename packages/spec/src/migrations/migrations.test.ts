@@ -328,8 +328,9 @@ describe('migration chain (ADR-0087 D3)', () => {
   // been overtaken by an enforcement is a published instruction to hand-audit a
   // mistake the engine now refuses on its own. #6746 (#6667) added
   // `AutomationEngine.refuseUndeclaredSuspension`
-  // (`packages/services/service-automation/src/engine.ts`), called from
-  // `executeNode` on every `result.suspend === true`, which made this entry's
+  // (`packages/services/service-automation/src/engine.ts`; now
+  // `SuspensionModule.refuseUndeclaredSuspension` in `engine-suspension.ts`),
+  // called from `executeNode` on every `result.suspend === true`, which made this entry's
   // "warned about by NEITHER channel — check those by hand" false in the
   // direction that costs a reader work. #6749 fixed the TSDoc half; this is the
   // registry channel it explicitly excluded (#6844).
@@ -370,8 +371,8 @@ describe('migration chain (ADR-0087 D3)', () => {
 
     it('does not over-correct into "nothing left to check"', () => {
       // The gate deliberately does NOT judge a descriptor-less executor
-      // (engine.ts `refuseUndeclaredSuspension`, "What it does NOT judge →
-      // Silence"; pinned by `supports-pause-runtime-enforcement.test.ts`'s
+      // (engine-suspension.ts `refuseUndeclaredSuspension`, "What it does NOT
+      // judge → Silence"; pinned by `supports-pause-runtime-enforcement.test.ts`'s
       // descriptor-less case). Claiming total coverage would be the same defect
       // as the old over-claim, pointing the other way.
       const a = entry()!.acceptanceCriteria;

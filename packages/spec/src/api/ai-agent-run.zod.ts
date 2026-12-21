@@ -13,7 +13,7 @@ import { DispatcherErrorCode } from './dispatcher.zod';
  *
  * | Method | Path | Request | `data` on success |
  * |:--|:--|:--|:--|
- * | POST | `/api/v1/ai/agents/:agentName/run`  | {@link AiAgentRunRequestSchema} | {@link AiAgentRunResponseSchema} |
+ * | POST | `/api/v1/ai/agents/:agentName/run`  | {@link AiAgentRunQuerySchema} (query), {@link AiAgentRunRequestSchema} (body) | {@link AiAgentRunResponseSchema} |
  * | GET  | `/api/v1/ai/agents/:agentName/runs` | {@link AiAgentRunsQuerySchema} (query) | {@link AiAgentRunsResponseSchema} |
  * | GET  | `/api/v1/ai/agents/:agentName/web-search` | none | {@link AiAgentWebSearchAvailabilitySchema} |
  *
@@ -44,7 +44,27 @@ import { DispatcherErrorCode } from './dispatcher.zod';
  * or failed; a refused write is a failed run (ADR-0164 D6). A request refused
  * before the model was called is answered with an error, and with a named
  * reason where {@link AiAgentRunRefusalReasonSchema} names one; it costs nothing.
+ *
+ * **Which agent a name means.** An agent's name is unique inside its package,
+ * not across packages (ADR-0150 D3/D4), so the run and runs routes take an
+ * optional `package` query parameter, the package id, as the other ADR-0150
+ * doors do (`agent/:name?package=PKG` on the activation door). Given, the
+ * name resolves inside that package only: an unknown package, or a package
+ * that holds no agent of the name, is 404. Absent, the bare name resolves as
+ * before, and a name two packages hold is refused 409, so the caller retries
+ * with `package` (objectstack#42502; the producer side is cloud#5793).
  */
+
+/**
+ * The `package` query parameter of the run and runs routes (ADR-0150 D3/D4).
+ * Shared by {@link AiAgentRunQuerySchema} and {@link AiAgentRunsQuerySchema}
+ * so the two routes resolve a name the same way.
+ */
+const agentPackageParam = () => z.string().min(1).optional().describe(
+  'Id of the package that holds the agent. Given, the name resolves inside that package only: an unknown '
+  + 'package, or one that holds no agent of the name, is 404. Absent, the bare name resolves, and a name two '
+  + 'packages hold is refused 409 RESOURCE_CONFLICT; retry with package',
+);
 
 // ── Which definition a run executes ───────────────────────────────────────
 
@@ -108,6 +128,17 @@ export const AiAgentRunRequestSchema = lazySchema(() => z.union([
     version: z.literal('draft').describe('Run the saved draft, preview only'),
   }),
 ]));
+
+/**
+ * `POST /api/v1/ai/agents/:agentName/run` query. The parameter set is closed:
+ * the schema is strict, so a name outside it fails the parse and the producer
+ * answers 400 VALIDATION_ERROR rather than dropping it. `package` picks the
+ * agent when two packages hold its name (see the module's notes on which
+ * agent a name means); the body ({@link AiAgentRunRequestSchema}) is unchanged.
+ */
+export const AiAgentRunQuerySchema = lazySchema(() => z.strictObject({
+  package: agentPackageParam(),
+}));
 
 // ── The run record ────────────────────────────────────────────────────────
 
@@ -220,6 +251,101 @@ export const AiAgentRunSkipReasonSchema = lazySchema(() => z.enum([
 ]));
 
 /**
+ * Why a run failed, as one closed word (objectstack#42135). The panel shows a
+ * failed run's reason in the reader's language from this word, the way it
+ * shows a skip word ({@link AiAgentRunSkipReasonSchema}); `error.message`
+ * stays the English sentence, and is what a reader shows when the word is
+ * absent (a producer that predates it) or unknown to it (a newer host).
+ *
+ * `error.code` cannot be that key: a producer writes one code for several
+ * sentences (`PERMISSION_DENIED`, `SERVICE_UNAVAILABLE`), and a write-back
+ * refusal passes the engine's own code through. One word per sentence the
+ * hosted producer writes today (read on cloud main `d83fbaf`, objectstack#41619
+ * comment 7879941165).
+ *
+ * The run stopped before the agent answered:
+ *
+ * - `limit_exceeded`: the run reached its time or token limit.
+ * - `rounds_exhausted`: the run used all its rounds.
+ * - `tool_repeat`: the run kept repeating the same tool call.
+ * - `no_progress`: the run stopped making progress.
+ * - `output_truncated`: the model's output was cut off.
+ * - `guardrail_refused`: one of the agent's guardrails stopped the run.
+ * - `credit_exhausted`: the AI allowance ran out during the run.
+ * - `stopped`: the run was stopped before it finished.
+ * - `empty_reply`: the model answered with no text.
+ * - `not_answered`: the run ended without the agent's answer, for a reason the
+ *   host does not name.
+ * - `skill_unresolved`: a skill the agent uses could not be used, so the run did
+ *   not start. Which skill, and why, is only in `error.message`.
+ *
+ * The model call:
+ *
+ * - `allowance_uncounted`: the AI allowance could not be counted, so the model
+ *   was not called.
+ * - `model_failed`: the model call failed.
+ *
+ * The write of the reply (`writeBack` is `refused`):
+ *
+ * - `record_changed`: the record changed while the agent ran; the reply was not
+ *   written over the newer edit.
+ * - `record_gone`: the record could no longer be found.
+ * - `field_read_only`: the field is read-only on the record (a lock, a closed
+ *   record).
+ * - `no_edit_permission`: the person who ran it may not edit the field on the
+ *   record (a test-panel run).
+ * - `account_no_edit_permission`: the agent's AI service account may not edit
+ *   the field on the record (a background run).
+ * - `validation_refused`: a validation rule of the record refused the reply.
+ * - `write_refused`: the record refused the write for another reason.
+ *
+ * A background run, checked again before its write or closed by the host:
+ *
+ * - `account_lost`: the AI service account was suspended or retired while the
+ *   run ran.
+ * - `account_unreadable`: the AI service account could not be checked again.
+ * - `turned_off`: the agent or its background runs were turned off while the
+ *   run ran.
+ * - `gate_unreadable`: whether the agent may still run in the background could
+ *   not be read.
+ * - `run_unrecorded`: the run could not record how it ended, so it was closed as
+ *   failed.
+ * - `interrupted_twice`: a restart of its environment interrupted the run a
+ *   second time, so it was not run again.
+ * - `not_resumed`: the run was interrupted and could not be queued again in
+ *   time.
+ */
+export const AiAgentRunFailureReasonSchema = lazySchema(() => z.enum([
+  'limit_exceeded',
+  'rounds_exhausted',
+  'tool_repeat',
+  'no_progress',
+  'output_truncated',
+  'guardrail_refused',
+  'credit_exhausted',
+  'stopped',
+  'empty_reply',
+  'not_answered',
+  'skill_unresolved',
+  'allowance_uncounted',
+  'model_failed',
+  'record_changed',
+  'record_gone',
+  'field_read_only',
+  'no_edit_permission',
+  'account_no_edit_permission',
+  'validation_refused',
+  'write_refused',
+  'account_lost',
+  'account_unreadable',
+  'turned_off',
+  'gate_unreadable',
+  'run_unrecorded',
+  'interrupted_twice',
+  'not_resumed',
+]));
+
+/**
  * What a run did to the record (ADR-0164 D6: a run writes one field of one
  * record, or nothing).
  *
@@ -289,6 +415,11 @@ export const AiAgentRunSchema = lazySchema(() => z.object({
       + '(ADR-0164 point 7): a failing step\'s own message can quote record content, so it is never copied here '
       + 'verbatim. At most 500 characters',
     ),
+    reason: AiAgentRunFailureReasonSchema.optional().describe(
+      'Why the run failed, as one closed word a reader shows in its own language. Absent on a run recorded '
+      + 'before the word, and on a producer that does not stamp one; a reader shows message then, and also for '
+      + 'a word it does not know',
+    ),
   }).optional().describe('Present when status is failed'),
   skipReason: AiAgentRunSkipReasonSchema.optional().describe('Why the run was skipped; present when status is skipped'),
   chainRootRunId: z.string().optional().describe(
@@ -299,6 +430,26 @@ export const AiAgentRunSchema = lazySchema(() => z.object({
     'How many web searches the model provider ran for this run (the agent\'s webSearch). A count only: the '
     + 'queries and the results are never recorded (ADR-0164 point 7). Absent on a run recorded before the count, '
     + 'and on a producer that does not stamp one',
+  ),
+  promptTokens: z.number().int().nonnegative().optional().describe(
+    'Prompt tokens the run consumed, summed over every model call of the run; stamped by the producer (the AI '
+    + 'service) when the run ends. Absent means not recorded (a run recorded before the count, a producer that '
+    + 'does not stamp one, or a provider that reported no usage), never zero: a reader shows it as not measured',
+  ),
+  completionTokens: z.number().int().nonnegative().optional().describe(
+    'Completion tokens the run generated, summed over every model call of the run; stamped by the producer (the '
+    + 'AI service) when the run ends. Absent means not recorded, never zero: a reader shows it as not measured',
+  ),
+  totalTokens: z.number().int().nonnegative().optional().describe(
+    'Total tokens of the run (prompt plus completion), summed over every model call of the run; stamped by the '
+    + 'producer (the AI service) when the run ends. Absent means not recorded, never zero: a reader shows it as '
+    + 'not measured',
+  ),
+  creditsUsed: z.number().nonnegative().optional().describe(
+    'AI credits the run cost, in the credit unit the usage reading serves (credits.usedThisMonth: 1 credit = '
+    + '$0.001, to three decimals; a unit of account, not a token count); stamped by the producer (the AI service) '
+    + 'when the run ends. Absent means not recorded (a run recorded before the cost, or a producer that does not '
+    + 'stamp one), never zero: a reader shows it as not measured',
   ),
 }));
 
@@ -331,8 +482,12 @@ export const AiAgentRunsTriggerFilterSchema = lazySchema(() => z.enum(['backgrou
  * newest runs that match and `nextCursor` pages through matches only: a filter
  * never narrows only the rows a client has already loaded. Filters combine
  * with AND.
+ *
+ * `package` is not a filter: it picks which agent the path's name means when
+ * two packages hold it, and the list is that agent's runs only.
  */
 export const AiAgentRunsQuerySchema = lazySchema(() => z.strictObject({
+  package: agentPackageParam(),
   limit: z.coerce.number().int().min(1).max(100).optional().describe('Page size, 1 to 100 (the producer\'s default when absent)'),
   cursor: z.string().optional().describe('The nextCursor of the previous page'),
   trigger: AiAgentRunsTriggerFilterSchema.optional().describe(
@@ -606,10 +761,12 @@ export function makeAiAgentRunErrorSchema<const TCodes extends readonly [string,
 // ── Types ─────────────────────────────────────────────────────────────────
 
 export type AiAgentRunVersion = z.input<typeof AiAgentRunVersionSchema>;
+export type AiAgentRunQuery = z.input<typeof AiAgentRunQuerySchema>;
 export type AiAgentRunRequest = z.input<typeof AiAgentRunRequestSchema>;
 export type AiAgentRunStatus = z.input<typeof AiAgentRunStatusSchema>;
 export type AiAgentRunTrigger = z.input<typeof AiAgentRunTriggerSchema>;
 export type AiAgentRunSkipReason = z.input<typeof AiAgentRunSkipReasonSchema>;
+export type AiAgentRunFailureReason = z.input<typeof AiAgentRunFailureReasonSchema>;
 export type AiAgentRunsTriggerFilter = z.input<typeof AiAgentRunsTriggerFilterSchema>;
 export type AiAgentRunWriteOutcome = z.input<typeof AiAgentRunWriteOutcomeSchema>;
 export type AiAgentRun = z.input<typeof AiAgentRunSchema>;

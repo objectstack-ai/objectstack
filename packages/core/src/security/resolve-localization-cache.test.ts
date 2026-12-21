@@ -572,3 +572,114 @@ describe('resolveLocalizationContext — a write DURING the read must not be swa
     expect(counts.sys_setting).toBe(2);
   });
 });
+
+describe('[#42463] concurrent misses share the resolution in flight', () => {
+  const saved = process.env[TTL_ENV];
+  afterEach(() => {
+    if (saved === undefined) delete process.env[TTL_ENV];
+    else process.env[TTL_ENV] = saved;
+  });
+
+  /** {@link makeSettings} whose `getMany` is held at its read until `release()`. */
+  function heldSettings(values: Record<string, string | undefined>) {
+    const settings = makeSettings(values);
+    let release!: () => void;
+    let gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const getMany = settings.getMany.bind(settings);
+    settings.getMany = async (ns: string, keys: string[]) => {
+      const held = gate;
+      const out = await getMany(ns, keys);
+      await held;
+      return out;
+    };
+    return {
+      settings,
+      release: () => {
+        release();
+        gate = new Promise<void>((r) => {
+          release = r;
+        });
+      },
+    };
+  }
+
+  /** Let every pending resolve run up to the step it is waiting on. */
+  const settle = async () => {
+    for (let i = 0; i < 10; i += 1) await new Promise((r) => setTimeout(r, 0));
+  };
+
+  it('⭐ three resolves that miss together pay one settings read, and each gets the answer', async () => {
+    const ql = makeQl([]);
+    const { settings, release } = heldSettings({ timezone: 'Asia/Tokyo' });
+    const pending = [1, 2, 3].map(() => resolveLocalizationContext({ ql, settings, organizationId: 'o1' }));
+    await settle();
+    release();
+    const answers = await Promise.all(pending);
+    expect(settings.counts.reads).toBe(1);
+    expect(answers.map((a) => a.timezone)).toEqual(['Asia/Tokyo', 'Asia/Tokyo', 'Asia/Tokyo']);
+    // …and the shared answer was cached like any other.
+    await resolveLocalizationContext({ ql, settings, organizationId: 'o1' });
+    expect(settings.counts.reads).toBe(1);
+  });
+
+  it('⭐ a `localization` change that lands while the read is in flight: a resolve after it reads the new value', async () => {
+    const ql = makeQl([]);
+    const { settings, release } = heldSettings({ timezone: 'UTC' });
+    const first = resolveLocalizationContext({ ql, settings, organizationId: 'o1' });
+    await settle();
+    settings.write('timezone', 'America/Los_Angeles');
+    const second = resolveLocalizationContext({ ql, settings, organizationId: 'o1' });
+    await settle();
+    expect(settings.counts.reads).toBe(2);
+    release();
+    // The first read was issued before the change, and answers what it read.
+    expect((await first).timezone).toBe('UTC');
+    expect((await second).timezone).toBe('America/Los_Angeles');
+  });
+
+  it('⭐ a direct `sys_setting` write that settles while the read is in flight: a resolve after it does not join', async () => {
+    const ql = makeQl([]);
+    const { settings, release } = heldSettings({ timezone: 'UTC' });
+    const first = resolveLocalizationContext({ ql, settings, organizationId: 'o1' });
+    await settle();
+    await ql.write('sys_setting');
+    const second = resolveLocalizationContext({ ql, settings, organizationId: 'o1' });
+    await settle();
+    expect(settings.counts.reads).toBe(2);
+    release();
+    await Promise.all([first, second]);
+  });
+
+  it('a different organization never joins another organization\'s read', async () => {
+    const ql = makeQl([]);
+    const { settings, release } = heldSettings({ timezone: 'UTC' });
+    const pending = ['o1', 'o2'].map((organizationId) => resolveLocalizationContext({ ql, settings, organizationId }));
+    await settle();
+    release();
+    await Promise.all(pending);
+    expect(settings.counts.reads).toBe(2);
+  });
+
+  it('CONTROL — the TTL at `0` shares nothing: each concurrent resolve reads, as uncached', async () => {
+    process.env[TTL_ENV] = '0';
+    const ql = makeQl([]);
+    const { settings, release } = heldSettings({ timezone: 'UTC' });
+    const pending = [1, 2].map(() => resolveLocalizationContext({ ql, settings, organizationId: 'o1' }));
+    await settle();
+    release();
+    await Promise.all(pending);
+    expect(settings.counts.reads).toBe(2);
+  });
+
+  it('CONTROL — a `ql` without the write seams shares nothing: each concurrent resolve reads', async () => {
+    const ql = makeQl([], { epoch: false, middleware: false });
+    const { settings, release } = heldSettings({ timezone: 'UTC' });
+    const pending = [1, 2].map(() => resolveLocalizationContext({ ql, settings, organizationId: 'o1' }));
+    await settle();
+    release();
+    await Promise.all(pending);
+    expect(settings.counts.reads).toBe(2);
+  });
+});

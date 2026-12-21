@@ -44,6 +44,7 @@ import { BUILTIN_OPERATION_MESSAGES } from '@objectstack/spec/system';
 import { PERSONAL_VIEWS_BRIDGE } from './personal-views.js';
 import { ATTACHMENTS_BRIDGE } from './attachments.js';
 import { TASK_NOTES_BRIDGE } from './task-notes.js';
+import { CALENDAR_FEEDS_BRIDGE } from './calendar-feeds.js';
 import { PRINT_BRIDGE } from './print.js';
 import type { OwnDoorBridge } from './own-door-bridge.js';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -149,6 +150,30 @@ const FAMILIES: Family[] = [
             ['DELETE', '/work/other/x_1'],
         ],
         lexicalSibling: '/workx/tasks/t_1',
+    },
+    {
+        // [#39920] The calendar subscription doors: three management doors and
+        // the feed a calendar app polls.
+        name: 'calendar-feeds',
+        slot: 'calendar-feeds',
+        member: 'handleCalendarFeedDoor',
+        producer: '@objectstack/plugin-auth',
+        prefix: '/calendar-feeds',
+        doors: [
+            ['POST', '/calendar-feeds', { object: 'task', view: 'calendar' }],
+            ['POST', '/calendar-feeds/f_1/reset'],
+            ['DELETE', '/calendar-feeds/f_1'],
+            ['GET', '/calendar-feeds/osc_1/calendar.ics'],
+        ],
+        misses: [
+            ['GET', '/calendar-feeds/f_1'],
+            ['GET', '/calendar-feeds'],
+            ['PATCH', '/calendar-feeds/f_1'],
+            ['DELETE', '/calendar-feeds'],
+            ['POST', '/calendar-feeds/f_1/other'],
+            ['GET', '/calendar-feeds/osc_1/calendar.ics/x'],
+        ],
+        lexicalSibling: '/calendar-feedsx/f_1',
     },
     {
         name: 'attachments',
@@ -533,6 +558,7 @@ describe('[#37352] the personal-view and attachment doors\' 501s follow the requ
         expect(BUILTIN_OPERATION_MESSAGES.en[ATTACHMENTS_BRIDGE.nounKey]).toBe(ATTACHMENTS_BRIDGE.noun);
         expect(BUILTIN_OPERATION_MESSAGES.en[PRINT_BRIDGE.nounKey]).toBe(PRINT_BRIDGE.noun);
         expect(BUILTIN_OPERATION_MESSAGES.en[TASK_NOTES_BRIDGE.nounKey]).toBe(TASK_NOTES_BRIDGE.noun);
+        expect(BUILTIN_OPERATION_MESSAGES.en[CALENDAR_FEEDS_BRIDGE.nounKey]).toBe(CALENDAR_FEEDS_BRIDGE.noun);
     });
 });
 
@@ -567,7 +593,7 @@ describe('[#37662] every own-door bridge is tied to the catalog', () => {
             found.push(...bridges);
         }
         expect(found.map(([exported]) => exported).sort())
-            .toEqual(expect.arrayContaining(['ATTACHMENTS_BRIDGE', 'PERSONAL_VIEWS_BRIDGE', 'PRINT_BRIDGE', 'TASK_NOTES_BRIDGE']));
+            .toEqual(expect.arrayContaining(['ATTACHMENTS_BRIDGE', 'CALENDAR_FEEDS_BRIDGE', 'PERSONAL_VIEWS_BRIDGE', 'PRINT_BRIDGE', 'TASK_NOTES_BRIDGE']));
 
         const locales = Object.keys(BUILTIN_OPERATION_MESSAGES);
         for (const [exported, bridge] of found) {
@@ -630,6 +656,7 @@ describe('a dispatcher door is served only by the request\'s own kernel', () => 
         ownDoor(ATTACHMENTS_BRIDGE),
         ownDoor(PRINT_BRIDGE),
         ownDoor(TASK_NOTES_BRIDGE),
+        ownDoor(CALENDAR_FEEDS_BRIDGE),
     ];
 
     const served = () => vi.fn(async () => new Response(JSON.stringify({ success: true }), { status: 200, headers: JSON_HEADERS }));

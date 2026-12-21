@@ -105,8 +105,13 @@ const MetadataResourceHistoryPage = React.lazy(() =>
  * verdict rule is the one `parsePackages` applies. One request either way: the
  * readers of that endpoint share it (`packages-io.ts`).
  */
-function useListedPackageWritable(packageId: string | null): { writable: boolean | null | undefined; kernel: boolean } {
-  const [answer, setAnswer] = React.useState<{ id: string; writable: boolean | null; kernel: boolean } | null>(null);
+function useListedPackageWritable(packageId: string | null): {
+  writable: boolean | null | undefined;
+  kernel: boolean;
+  /** objectstack#40333 — the row's served `admittedTypes`, where it restricts the types it takes. */
+  admittedTypes?: readonly string[];
+} {
+  const [answer, setAnswer] = React.useState<{ id: string; writable: boolean | null; kernel: boolean; admittedTypes?: readonly string[] } | null>(null);
   React.useEffect(() => {
     if (packageId === null) return;
     let cancelled = false;
@@ -117,7 +122,12 @@ function useListedPackageWritable(packageId: string | null): { writable: boolean
         // objectstack#36897 — a kernel package (manifest scope `system` or
         // `cloud`) has no pair: the ensure door refuses it (ADR-0146 D3).
         const scope = listed?.manifest?.scope;
-        setAnswer({ id: packageId, writable: listed?.writable ?? null, kernel: scope === 'system' || scope === 'cloud' });
+        setAnswer({
+          id: packageId,
+          writable: listed?.writable ?? null,
+          kernel: scope === 'system' || scope === 'cloud',
+          ...(listed?.admittedTypes ? { admittedTypes: listed.admittedTypes } : {}),
+        });
       },
       () => {
         // The surface reports the failure once (its package-list toast).
@@ -129,7 +139,9 @@ function useListedPackageWritable(packageId: string | null): { writable: boolean
     };
   }, [packageId]);
   if (packageId === null) return { writable: null, kernel: false };
-  return answer?.id === packageId ? { writable: answer.writable, kernel: answer.kernel } : { writable: undefined, kernel: false };
+  return answer?.id === packageId
+    ? { writable: answer.writable, kernel: answer.kernel, ...(answer.admittedTypes ? { admittedTypes: answer.admittedTypes } : {}) }
+    : { writable: undefined, kernel: false };
 }
 
 function AreaLoading({ locale }: { locale: string }): React.ReactElement {
@@ -476,7 +488,7 @@ export function StudioMetadataArea({
   // manifests (see the hook). Unknown stays ungated, as on the pillars: the
   // server's write gate is the authority, and a failed probe must not lock an
   // author out of a writable package.
-  const { writable, kernel } = useListedPackageWritable(packageId);
+  const { writable, kernel, admittedTypes } = useListedPackageWritable(packageId);
   // objectstack#42003 — the type the address names (`<root>/:type/…`). A
   // Setup-written type (`STUDIO_SETUP_WRITTEN_TYPES`) is listed and opened
   // read-only on any package, its own pair included, and never created in the
@@ -493,8 +505,11 @@ export function StudioMetadataArea({
       readOnly,
       basePath,
       ...(pairCreate ? { pairCreate } : {}),
+      // objectstack#40333 — the organization customization package's list
+      // offers no create of a type it does not take.
+      ...(admittedTypes ? { admittedTypes } : {}),
     }),
-    [packageId, readOnly, basePath, pairCreate],
+    [packageId, readOnly, basePath, pairCreate, admittedTypes],
   );
   // objectstack#27518 — Studio's New dataset beside a dataset picker (the
   // dashboard widget inspector the generic item page draws): offered on a

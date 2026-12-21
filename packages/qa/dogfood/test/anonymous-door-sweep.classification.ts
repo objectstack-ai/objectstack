@@ -159,7 +159,8 @@ export const DOOR_CLASSES: readonly DoorClass[] = [
       'registerShareLinkRoutes (plugin-sharing), the capability token; the signed-out invitation preview ' +
       '(plugin-auth runInvitationPreview), the invitation id as the capability token; the OAuth client-name read ' +
       '(plugin-auth answerOAuthClientName), the server-signed authorization request; and the one-step invitation ' +
-      'acceptance (plugin-auth buildInvitationProofDoorPlugin), the mailbox proof the invitation mail carries',
+      'acceptance (plugin-auth buildInvitationProofDoorPlugin), the mailbox proof the invitation mail carries; ' +
+      'and the calendar feed (plugin-auth registerCalendarFeedRoutes), the link token as the capability',
     // The two token-addressed reads. The create / list / revoke routes beside
     // them manage links and need a signed-in caller: they are everything-else.
     //
@@ -178,6 +179,14 @@ export const DOOR_CLASSES: readonly DoorClass[] = [
       'GET /api/v1/share-links/:token/messages',
       'GET /api/v1/auth/organization/invitation-preview',
       'GET /api/v1/auth/oauth2/client-name',
+      // [#39920] The calendar feed a calendar app polls (plugin-auth
+      // registerCalendarFeedRoutes): the token in the path is the capability,
+      // one read of one calendar view as the link's owner, by the maintainer's
+      // 2026-12-06 scope on the card (a personal private link only). Its
+      // create / reset / delete routes need a signed-in caller: everything-else.
+      // The ADR-0138 D2 dated note admitting it as a class-2-shaped door is
+      // still owed: #42448.
+      'GET /api/v1/calendar-feeds/:token/calendar.ics',
     ),
     // The one-step invitation acceptance, by the same amendment: a better-auth
     // endpoint, so it rides the auth catch-all and is probed by its own path.

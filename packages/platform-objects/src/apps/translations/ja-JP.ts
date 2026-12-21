@@ -43,6 +43,7 @@ export const jaJP: TranslationData = {
         nav_account_memberships: { label: '所属組織' },
         nav_account_linked: { label: '連携アカウント' },
         nav_account_sessions: { label: 'アクティブセッション' },
+        nav_account_calendar_feeds: { label: 'カレンダー購読' },
         nav_account_api_keys: { label: 'API キー' },
         nav_account_oauth_apps: { label: 'OAuth アプリケーション' },
         // Contributed at runtime by `@objectstack/mcp` into
@@ -117,6 +118,7 @@ export const jaJP: TranslationData = {
         nav_settings_branding: { label: 'ブランディング' },
         nav_settings_auth: { label: 'サインイン方法', keywords: ['認証'] },
         nav_settings_access_policy: { label: 'アクセスポリシー' },
+        nav_settings_calendar_feeds: { label: 'カレンダー購読' },
         nav_settings_storage: { label: 'ファイルストレージ' },
         nav_settings_ai: { label: 'AI モデルサービス', keywords: ['AI と Embedder'] },
         nav_settings_knowledge: { label: 'ナレッジ' },
@@ -187,6 +189,9 @@ export const jaJP: TranslationData = {
   packages: {
     'com.objectstack.workbench': { name: 'ワークベンチ' },
     'com.objectstack.platform-objects.work': { name: 'タスクとメモ' },
+    // objectstack#40333 — the deployment's organization customization package
+    // (ADR-0146 D3), where Setup's positions and permission sets are saved.
+    'com.objectstack.organization-customization': { name: '組織のカスタマイズ' },
   },
 
   dashboards: {

@@ -33,6 +33,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SidebarProvider } from '@object-ui/components';
 import { I18nProvider } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
+import { toast } from 'sonner';
 import type { SetupPermissionSetsData } from './useSetupPermissionSets.js';
 import type { ServedPermissionSetUsage } from './permissionSetsModel.js';
 import type { PackageFacts, ServedPosition } from '../positions/positionsModel.js';
@@ -285,6 +286,61 @@ describe('[#41280] an app\'s set is read-only, with New similar', () => {
     expect(target.name).toMatch(/^permset_[a-z0-9_]+$/);
     expect(sourcePackage).toBe(CRM);
     expect(landing).toBe(ORG);
+  });
+
+  it('[objectstack#40333] with 组织定制 not there yet, 新建相似 asks its ensure door first, then copies into it', async () => {
+    data = served({ packages: new Map([...PACKAGES].filter(([id]) => id !== ORG)) });
+    const fetches: Array<{ url: string; method: string }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown, init?: RequestInit) => {
+        fetches.push({ url: String(input), method: (init?.method ?? 'GET').toUpperCase() });
+        return new Response(
+          JSON.stringify({ success: true, data: { packageId: ORG, namespace: 'org_customization', created: true, writable: true } }),
+          { status: 201, headers: { 'Content-Type': 'application/json' } },
+        );
+      }),
+    );
+    door.clonePermissionSet.mockResolvedValueOnce({ name: 'permset_x', package: ORG, notice: '' } as never);
+    vi.mocked(toast.success).mockClear();
+    try {
+      mount('/crm_sales_user/objects');
+      fireEvent.click(screen.getByTestId('permission-set-new-similar'));
+      expect(screen.getByTestId('permission-set-new-where')).toHaveTextContent(ZH['new.where']);
+      fireEvent.click(screen.getByTestId('permission-set-new-submit'));
+      await waitFor(() => expect(door.clonePermissionSet).toHaveBeenCalledTimes(1));
+      expect(fetches).toEqual([{ url: expect.stringMatching(/\/api\/v1\/packages\/ensure-organization-customization$/), method: 'POST' }]);
+      expect((door.clonePermissionSet.mock.calls[0] as unknown[])[4]).toBe(ORG);
+      // The clone door answers a copy of an app's set into 组织定制 with a 200 (objectstack#42363:
+      // no closure question there), so the copy is made and said, with no error in the form.
+      await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+      expect(screen.queryByTestId('permission-set-new-error')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('[objectstack#40333] a refused ensure is said in the form, and nothing is copied', async () => {
+    data = served({ packages: new Map([...PACKAGES].filter(([id]) => id !== ORG)) });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(JSON.stringify({ success: false, error: { code: 'PERMISSION_DENIED', message: 'Only the platform operator may create it.' } }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    );
+    try {
+      mount('/crm_sales_user/objects');
+      fireEvent.click(screen.getByTestId('permission-set-new-similar'));
+      fireEvent.click(screen.getByTestId('permission-set-new-submit'));
+      expect(await screen.findByTestId('permission-set-new-error')).toHaveTextContent('Only the platform operator may create it.');
+      expect(screen.getByTestId('permission-set-new-error')).toHaveTextContent(ZH['new.whereRefused'].split('{reason}')[0]);
+      expect(door.clonePermissionSet).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('the usage tab lists the positions with their source and people', () => {

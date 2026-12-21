@@ -43,6 +43,7 @@ export const de: TranslationData = {
         nav_account_memberships: { label: 'Meine Organisationen' },
         nav_account_linked: { label: 'Verknüpfte Konten' },
         nav_account_sessions: { label: 'Aktive Sitzungen' },
+        nav_account_calendar_feeds: { label: 'Kalenderabonnements' },
         nav_account_api_keys: { label: 'API-Schlüssel' },
         nav_account_oauth_apps: { label: 'OAuth-Anwendungen' },
         // Contributed at runtime by `@objectstack/mcp` into
@@ -125,6 +126,7 @@ export const de: TranslationData = {
         nav_settings_branding: { label: 'Branding' },
         nav_settings_auth: { label: 'Anmeldemethoden', keywords: ['Authentifizierung'] },
         nav_settings_access_policy: { label: 'Zugriffsrichtlinie' },
+        nav_settings_calendar_feeds: { label: 'Kalenderabonnements' },
         nav_settings_storage: { label: 'Dateispeicher' },
         nav_settings_ai: { label: 'KI-Modelldienst', keywords: ['KI und Embedder'] },
         nav_settings_knowledge: { label: 'Wissen' },
@@ -198,6 +200,9 @@ export const de: TranslationData = {
   packages: {
     'com.objectstack.workbench': { name: 'Arbeitsbereich' },
     'com.objectstack.platform-objects.work': { name: 'Aufgaben und Notizen' },
+    // objectstack#40333 — the deployment's organization customization package
+    // (ADR-0146 D3), where Setup's positions and permission sets are saved.
+    'com.objectstack.organization-customization': { name: 'Organisationsanpassungen' },
   },
 
   dashboards: {

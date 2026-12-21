@@ -19,6 +19,11 @@
 // AiChatPage reads a dropped spreadsheet through `import('@object-ui/plugin-grid')`; load it
 // here so collection pays that transform, not a clocked case (check-test-source-alias).
 import '@object-ui/plugin-grid';
+// The same for the dock's other dynamic imports (expression permissions, metadata, CEL authoring).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
@@ -47,7 +52,7 @@ vi.mock('../../hooks', () => ({
   useChatConversation: () => ({ conversationId: undefined, initialMessages: [] }),
 }));
 // The usage reading the 「···」 menu shows: the hook stands in for the endpoint.
-const usageState = { usage: null as null | { pool: Record<string, unknown> } };
+const usageState = { usage: null as null | { pool: Record<string, unknown>; credits?: Record<string, unknown> } };
 vi.mock('../../hooks/useAiUsage', () => ({
   useAiUsage: () => ({ usage: usageState.usage, isLoading: false, error: undefined, refetch: () => {} }),
 }));
@@ -333,6 +338,79 @@ describe('the drawer title bar is one row: History, 「···」, Close (objects
     await screen.findByTestId('default-dock-body');
     expect(screen.getByTestId('chat-dock-more-usage-alert')).toBeInTheDocument();
     expect(within(openMenu()).getByTestId('chat-dock-usage')).toHaveTextContent('Running low');
+  });
+
+  // objectstack#41633 — on the credit balance the menu speaks credits.
+  it('on the credit balance the menu shows the balance, this month\'s use, the purchased credits and the next grant', async () => {
+    usageState.usage = {
+      pool: { fraction: 0.2, unmetered: false, upgrade: false, topUp: false },
+      credits: { balance: 12340, includedRemaining: 11840, purchasedRemaining: 500, usedThisMonth: 3210, nextGrantAt: '2027-01-01T00:00:00.000Z' },
+    };
+    render(<ChatDockPanel dock={dockState()} />);
+    await screen.findByTestId('default-dock-body');
+    const menu = openMenu();
+    expect(within(menu).getByTestId('chat-dock-usage')).toHaveTextContent('AI credits');
+    expect(within(menu).getByTestId('chat-dock-usage-status')).toHaveTextContent(/^Plenty left · .*credits left$/);
+    expect(within(menu).getByTestId('chat-dock-usage-used-this-month')).toHaveTextContent('3,210');
+    expect(within(menu).getByTestId('chat-dock-usage-purchased')).toHaveTextContent('500');
+    expect(within(menu).getByTestId('chat-dock-usage-next-grant')).toHaveTextContent('Jan 1, 2027');
+    expect(within(menu).getByTestId('chat-dock-usage')).not.toHaveTextContent('%');
+    expect(screen.queryByTestId('chat-dock-more-usage-alert')).toBeNull();
+  });
+
+  // objectstack#41633 step 3 — the month's split (cloud#6014) opens in its own panel.
+  it("with the month's split on the answer the menu opens the usage panel", async () => {
+    usageState.usage = {
+      pool: { fraction: 0.2, unmetered: false, upgrade: false, topUp: false },
+      credits: {
+        balance: 12340,
+        includedRemaining: 11840,
+        purchasedRemaining: 500,
+        usedThisMonth: 3210,
+        nextGrantAt: '2027-01-01T00:00:00.000Z',
+        split: { total: 3210, bySource: { chat: 3000, web_search: 210 }, webSearches: { count: 21, credits: 210 } },
+      },
+    };
+    render(<ChatDockPanel dock={dockState()} />);
+    await screen.findByTestId('default-dock-body');
+    const item = within(openMenu()).getByTestId('chat-dock-usage-details');
+    fireEvent.click(item);
+    const panel = await screen.findByTestId('ai-usage-breakdown');
+    expect(within(panel).getByTestId('ai-usage-source-chat')).toBeInTheDocument();
+    expect(within(panel).getByTestId('ai-usage-source-web_search')).toBeInTheDocument();
+  });
+
+  it('CONTROL: no split on the answer, no usage-panel item', async () => {
+    usageState.usage = {
+      pool: { fraction: 0.2, unmetered: false, upgrade: false, topUp: false },
+      credits: { balance: 12340, includedRemaining: 11840, purchasedRemaining: 500, usedThisMonth: 3210, nextGrantAt: '2027-01-01T00:00:00.000Z' },
+    };
+    render(<ChatDockPanel dock={dockState()} />);
+    await screen.findByTestId('default-dock-body');
+    expect(within(openMenu()).queryByTestId('chat-dock-usage-details')).toBeNull();
+  });
+
+  it('a spent balance marks the trigger and shows the server sentence, whatever the fraction', async () => {
+    usageState.usage = {
+      pool: { fraction: 0.5, unmetered: false, upgrade: false, topUp: true },
+      credits: {
+        balance: 0,
+        includedRemaining: 0,
+        purchasedRemaining: 0,
+        usedThisMonth: 26000,
+        nextGrantAt: '2027-01-01T00:00:00.000Z',
+        notice: {
+          messages: { en: "This month's AI credits are used up.", zh: '本月 AI 积分已用完。', ja: 'ja', es: 'es' },
+          actionLabels: { en: 'Top up credits', zh: '充值积分', ja: 'ja', es: 'es' },
+        },
+      },
+    };
+    render(<ChatDockPanel dock={dockState()} />);
+    await screen.findByTestId('default-dock-body');
+    expect(screen.getByTestId('chat-dock-more-usage-alert')).toBeInTheDocument();
+    const menu = openMenu();
+    expect(within(menu).getByTestId('chat-dock-usage-status')).toHaveTextContent(/^Limit reached · .*credits left$/);
+    expect(within(menu).getByTestId('chat-dock-usage-notice')).toHaveTextContent("This month's AI credits are used up.");
   });
 
   it('CONTROL: a pool with room left puts no marker on the trigger', async () => {

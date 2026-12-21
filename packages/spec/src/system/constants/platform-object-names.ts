@@ -55,6 +55,7 @@ export const PLATFORM_OBJECTS_BY_PACKAGE: Readonly<Record<string, readonly strin
     'sys_attachment',
     'sys_business_unit',
     'sys_business_unit_member',
+    'sys_calendar_feed',
     'sys_device_code',
     'sys_email',
     'sys_email_template',

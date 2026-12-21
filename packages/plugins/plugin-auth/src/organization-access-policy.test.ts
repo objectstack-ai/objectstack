@@ -9,8 +9,11 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+// The SSO discovery egress the manager reaches is loaded at collection, not
+// inside the first case's clocked window (`check:test-source-alias`).
+import '@objectstack/core/egress';
 import { assertEngineDeleteDispatch, assertEngineFindOnePredicate, assertEngineUpdateDispatch } from '@objectstack/objectql';
-import { AuthManager } from './auth-manager';
+import { AuthManager, ORG_ACCESS_POLICY_TTL_MS } from './auth-manager';
 import {
   accessPolicyFloorRefusal,
   accessPolicyWritePredicate,
@@ -440,5 +443,115 @@ describe('the retired mfaRequired option is refused, never dropped', () => {
     const manager = new AuthManager({ secret: SECRET, baseUrl: 'http://localhost:3000', mfaRequirement: 'administrators' } as any);
     expect(() => manager.applyConfigPatch({ mfaRequired: false } as any)).toThrow(/mfaRequired option was retired/);
     expect(manager.getDeploymentAccessFloor().mfaRequirement).toBe('administrators');
+  });
+});
+
+describe('[#42463] an organization\'s policy read in flight is shared', () => {
+  /** A source whose reads are counted per organization and held until `release()`. */
+  function heldSource(values: Record<string, Record<string, unknown>>) {
+    const reads: string[] = [];
+    let release!: () => void;
+    let gate = new Promise<void>((r) => {
+      release = r;
+    });
+    return {
+      reads,
+      release: () => {
+        release();
+        gate = new Promise<void>((r) => {
+          release = r;
+        });
+      },
+      source: {
+        read: async (organizationId: string) => {
+          reads.push(organizationId);
+          const snapshot = { ...values[organizationId] };
+          await gate;
+          return snapshot;
+        },
+        anyOrganizationRequiresMfa: async () => false,
+      },
+    };
+  }
+  const settle = async () => {
+    for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0));
+  };
+  const managerWith = (source: { read: (id: string) => Promise<Record<string, unknown>>; anyOrganizationRequiresMfa: () => Promise<boolean> }) => {
+    const manager = new AuthManager({ secret: SECRET, baseUrl: 'http://localhost:3000' } as any);
+    manager.setOrganizationAccessPolicySource(source);
+    return manager;
+  };
+
+  it('⭐ three requests that miss together pay one read, and each gets the policy', async () => {
+    const held = heldSource({ org_a: { session_idle_timeout_minutes: 15 } });
+    const manager = managerWith(held.source);
+    const pending = [1, 2, 3].map(() => manager.getOrganizationAccessPolicy('org_a'));
+    await settle();
+    held.release();
+    const policies = await Promise.all(pending);
+    expect(held.reads).toEqual(['org_a']);
+    expect(policies.map((p) => p.sessionIdleTimeoutMinutes)).toEqual([15, 15, 15]);
+    // Kept like any other read.
+    await manager.getOrganizationAccessPolicy('org_a');
+    expect(held.reads).toEqual(['org_a']);
+  });
+
+  it('⭐ after the cache lapsed: a burst pays one read again', async () => {
+    const held = heldSource({ org_a: { session_idle_timeout_minutes: 15 } });
+    const manager = managerWith(held.source);
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    const first = manager.getOrganizationAccessPolicy('org_a');
+    held.release();
+    await first;
+    clock.mockReturnValue(now + ORG_ACCESS_POLICY_TTL_MS + 1);
+    const pending = [1, 2].map(() => manager.getOrganizationAccessPolicy('org_a'));
+    await settle();
+    held.release();
+    await Promise.all(pending);
+    expect(held.reads).toEqual(['org_a', 'org_a']);
+    clock.mockRestore();
+  });
+
+  it('⭐ a namespace change while the read is in flight: the next request reads anew, and the older answer is not kept', async () => {
+    let value = 15;
+    const reads: Array<() => void> = [];
+    const source = {
+      // Each read holds its own snapshot until it is released, in any order.
+      read: (_id: string) => {
+        const snapshot = { session_idle_timeout_minutes: value };
+        return new Promise<Record<string, unknown>>((resolve) => {
+          reads.push(() => resolve(snapshot));
+        });
+      },
+      anyOrganizationRequiresMfa: async () => false,
+    };
+    const manager = managerWith(source);
+    const first = manager.getOrganizationAccessPolicy('org_a');
+    await settle();
+    // The organization tightens its policy; the settings change drops the cache.
+    value = 5;
+    manager.clearOrganizationAccessPolicyCache();
+    const second = manager.getOrganizationAccessPolicy('org_a');
+    await settle();
+    expect(reads).toHaveLength(2);
+    // The read after the change settles FIRST, the pre-change one after it.
+    reads[1]();
+    expect((await second).sessionIdleTimeoutMinutes).toBe(5);
+    reads[0]();
+    expect((await first).sessionIdleTimeoutMinutes).toBe(15);
+    // The pre-change answer was not written over the change.
+    expect((await manager.getOrganizationAccessPolicy('org_a')).sessionIdleTimeoutMinutes).toBe(5);
+    expect(reads).toHaveLength(2);
+  });
+
+  it('another organization never joins one organization\'s read', async () => {
+    const held = heldSource({ org_a: {}, org_b: {} });
+    const manager = managerWith(held.source);
+    const pending = ['org_a', 'org_b'].map((id) => manager.getOrganizationAccessPolicy(id));
+    await settle();
+    held.release();
+    await Promise.all(pending);
+    expect(held.reads.sort()).toEqual(['org_a', 'org_b']);
   });
 });

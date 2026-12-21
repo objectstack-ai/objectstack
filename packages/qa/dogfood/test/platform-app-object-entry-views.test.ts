@@ -425,9 +425,12 @@ describe('the merged Setup and Account apps are booted whole', () => {
     // Each can meet (a) only with a new unscoped view, which is triage's call,
     // so the set is pinned exactly and (b) holds every entry naming one of them.
     // objectstack#39886 took Account's Notifications entry out (the bell and
-    // the workbench own that page), so no merged entry names the inbox object
-    // any more and the set is one object, not two.
-    expect(ONLY_CALLER_SCOPED).toEqual(['sys_member']);
+    // the workbench own that page), so no merged entry names the inbox object.
+    // objectstack#39920: sys_calendar_feed declares `mine` alone, on purpose,
+    // as the package twin (platform-objects caller-scoped-first-list-view.test.ts)
+    // records: a calendar link is its owner's credential, the object has no
+    // administering page, and only the Account app names it.
+    expect(ONLY_CALLER_SCOPED).toEqual(['sys_calendar_feed', 'sys_member']);
   });
 });
 

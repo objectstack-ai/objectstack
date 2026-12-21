@@ -20,6 +20,11 @@
  * clone again with that package as the body's `package`. ⛔ Nothing is chosen
  * for the administrator, and with no writable package the server's sentence
  * (which says to create one) stands alone.
+ *
+ * objectstack#40333 (ruling 7867403089, Q2 A) — in that pick a package whose
+ * served row restricts the types it takes (`admittedTypes`: the organization
+ * customization package 「组织定制」) is offered only where it takes a
+ * permission set, and first; the rest follow by id.
  */
 
 import * as React from 'react';
@@ -48,6 +53,46 @@ import {
 } from './permission-set-holder.js';
 import { PermissionSetHolderPick } from './PermissionSetHolderPick.js';
 import { useWritablePackageIds } from './studioListSource.js';
+import { fetchListedPackageManifests } from '../studio-design/packages-io.js';
+
+/**
+ * objectstack#40333 — the served `admittedTypes` of every listed package that
+ * restricts its types, read once the landing pick is shown. `null` until read,
+ * and when the read fails: the pick then orders by id alone.
+ */
+function useRestrictedPackageTypes(enabled: boolean): ReadonlyMap<string, readonly string[]> | null {
+  const [answer, setAnswer] = React.useState<ReadonlyMap<string, readonly string[]> | null>(null);
+  React.useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    fetchListedPackageManifests().then(
+      (manifests) => {
+        if (cancelled) return;
+        const restricted = new Map<string, readonly string[]>();
+        for (const listed of manifests.values()) if (listed.admittedTypes) restricted.set(listed.id, listed.admittedTypes);
+        setAnswer(restricted);
+      },
+      () => {
+        if (!cancelled) setAnswer(null);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled]);
+  return enabled ? answer : null;
+}
+
+/** The landing pick's ids: a package that restricts its types, only where it takes `permission`, first; the rest by id. */
+export function permissionSetLandingOrder(
+  writableIds: Iterable<string>,
+  restricted: ReadonlyMap<string, readonly string[]> | null,
+): string[] {
+  const ids = [...writableIds].sort();
+  if (!restricted) return ids;
+  const admitting = ids.filter((id) => restricted.get(id)?.includes('permission'));
+  return [...admitting, ...ids.filter((id) => !restricted.has(id))];
+}
 
 export interface PermissionSetCloneDialogProps {
   /** Machine name of the set being copied. */
@@ -91,6 +136,7 @@ export function PermissionSetCloneDialog({ source, sourcePackage, locale, onClos
   /** The source package the last request named, so a landing pick re-sends the same source. */
   const lastSource = React.useRef<string | undefined>(sourcePackage);
   const writable = useWritablePackageIds(landing !== null);
+  const restricted = useRestrictedPackageTypes(landing !== null);
   const ready = name.trim() !== '' && label.trim() !== '';
 
   /**
@@ -123,7 +169,7 @@ export function PermissionSetCloneDialog({ source, sourcePackage, locale, onClos
 
   const pick = (candidate: PermissionSetHolderCandidate) => void submit(candidatePackage(candidate));
   const land = (packageId: string) => void submit(lastSource.current, packageId);
-  const landingIds = writable.status === 'read' ? [...writable.ids].sort() : [];
+  const landingIds = writable.status === 'read' ? permissionSetLandingOrder(writable.ids, restricted) : [];
 
   return (
     <Dialog open onOpenChange={(open: boolean) => !open && !busy && onClose()}>

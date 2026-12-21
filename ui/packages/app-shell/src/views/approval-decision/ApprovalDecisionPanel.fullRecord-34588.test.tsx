@@ -24,14 +24,17 @@
 
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+// Pay the lazily loaded chains' first load during collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@object-ui/plugin-detail';
 
 vi.mock('../DeclaredActionsBar.js', () => ({
   DeclaredActionsBar: () => <div data-testid="declared-actions-probe" />,
 }));
 
 /** The approver may read every field but the margin. */
-const DENIED = new Set(['purchase_request.internal_margin']);
+const DENIED = new Set(['purchase_request.internal_margin', 'purchase_line.unit_cost']);
 vi.mock('@object-ui/permissions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@object-ui/permissions')>();
   const perms = {
@@ -87,6 +90,8 @@ const PURCHASE_LINE = {
     request: { type: 'master_detail', reference: 'purchase_request', label: 'Request' },
     item: { type: 'text', label: 'Item' },
     qty: { type: 'number', label: 'Qty' },
+    unit_cost: { type: 'number', label: 'Unit Cost' },
+    spec_note: { type: 'textarea', label: 'Spec Note' },
   },
 };
 
@@ -118,6 +123,12 @@ const LINES = [
   { id: 'l2', request: 'pr_1', item: 'Docking station', qty: 4 },
 ];
 
+/** A line as its own read answers it: every field, the ones the table does not list included. */
+const LINE_READ: Record<string, Record<string, unknown>> = {
+  l1: { ...LINES[0], unit_cost: 1299, spec_note: '32 GB memory, 1 TB disk' },
+  l2: { ...LINES[1], unit_cost: 199, spec_note: 'USB-C, dual monitor' },
+};
+
 const THREAD = [
   { id: 'a1', request_id: 'areq_1', action: 'submit', actor_id: 'u9', actor_name: 'JIANGUO Zhuang', comment: 'Please approve', created_at: '2026-11-10T09:00:00Z' },
 ];
@@ -140,6 +151,7 @@ function makeAdapter(current: Record<string, unknown> | null) {
     getObjectSchema: vi.fn(async (name: string) => [PURCHASE_REQUEST, PURCHASE_LINE].find((o) => o.name === name) ?? null),
     findOne: vi.fn(async (object: string, id: string) => {
       if (object === 'purchase_request' && id === 'pr_1' && current) return current;
+      if (object === 'purchase_line' && LINE_READ[id]) return LINE_READ[id];
       throw Object.assign(new Error('not found'), { status: 404 });
     }),
     find: vi.fn(async (object: string) => {
@@ -389,5 +401,74 @@ describe('the submitted record heads its sections and links to them (objectstack
     ]);
     expect(record.querySelectorAll('[data-changed="true"]')).toHaveLength(1);
     expect(within(record).getByTestId('submitted-field-changed').textContent).toBe('Changed');
+  });
+});
+
+/**
+ * A child row opens to read (objectstack#42481): a click on a row of a child
+ * table opens that row's fields in a read-only sheet over the request, read in
+ * full, with the reader's field permissions applied and no way to change it;
+ * closing it leaves the request where it was.
+ */
+describe('a child row of the submitted record opens to read (objectstack#42481)', () => {
+  const openLine = async (panel: HTMLElement, text: string) => {
+    const children = await within(panel).findByTestId('submitted-child-tables');
+    const table = children.querySelector('[data-submitted-child="purchase_line"]') as HTMLElement;
+    fireEvent.click(await within(table).findByText(text));
+    return screen.findByTestId('submitted-child-row');
+  };
+
+  it('a click on a row opens that row, read in full, in its object\'s fields; the request stays on the page', async () => {
+    const { adapter, panel } = mount();
+    const sheet = await openLine(panel, 'Laptop 14-inch');
+    expect(sheet.getAttribute('data-object')).toBe('purchase_line');
+    expect(sheet.getAttribute('data-record-id')).toBe('l1');
+    await waitFor(() => expect(sheet.querySelector('[data-submitted-field="spec_note"]')?.textContent).toContain('32 GB memory'));
+    expect(sheet.querySelector('[data-submitted-field="item"]')?.textContent).toContain('Laptop 14-inch');
+    expect(sheet.querySelector('[data-submitted-field="qty"]')?.textContent).toContain('4');
+    expect(adapter.findOne.mock.calls).toContainEqual(['purchase_line', 'l1']);
+    expect(within(sheet).getByRole('heading', { name: 'Laptop 14-inch' })).toBeTruthy();
+    expect(sheet.textContent).toContain('Current rows');
+    expect(screen.getByTestId('approval-decision-panel')).toBe(panel);
+  });
+
+  it('a field the approver may not read on the child appears nowhere in the sheet', async () => {
+    const { panel } = mount();
+    const sheet = await openLine(panel, 'Laptop 14-inch');
+    await waitFor(() => expect(sheet.querySelector('[data-submitted-field="spec_note"]')).not.toBeNull());
+    expect(sheet.querySelector('[data-submitted-field="unit_cost"]')).toBeNull();
+    expect(sheet.textContent).not.toContain('1299');
+    expect(sheet.textContent).not.toContain('Unit Cost');
+  });
+
+  it('the sheet offers no way to change the row: no input, no edit, delete or action button, only Close', async () => {
+    const { panel } = mount();
+    const sheet = await openLine(panel, 'Docking station');
+    await waitFor(() => expect(sheet.querySelector('[data-submitted-field="spec_note"]')?.textContent).toContain('USB-C'));
+    expect(sheet.querySelectorAll('input, textarea, select')).toHaveLength(0);
+    const buttons = within(sheet).queryAllByRole('button');
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].textContent).toMatch(/close/i);
+  });
+
+  it('closing the sheet leaves the request as it was, and another row opens in its place', async () => {
+    const { panel } = mount();
+    const sheet = await openLine(panel, 'Laptop 14-inch');
+    fireEvent.click(within(sheet).getByRole('button'));
+    await waitFor(() => expect(screen.queryByTestId('submitted-child-row')).toBeNull());
+    expect(within(panel).getByTestId('submitted-record')).toBeTruthy();
+    const next = await openLine(panel, 'Docking station');
+    expect(next.getAttribute('data-record-id')).toBe('l2');
+  });
+
+  it('CONTROL: a line whose own read fails still opens, drawn from the row as the table listed it', async () => {
+    const { adapter, panel } = mount();
+    adapter.findOne.mockImplementation(async (object: string, id: string) => {
+      if (object === 'purchase_request' && id === 'pr_1') return CURRENT;
+      throw Object.assign(new Error('not found'), { status: 404 });
+    });
+    const sheet = await openLine(panel, 'Docking station');
+    await waitFor(() => expect(sheet.querySelector('[data-submitted-field="item"]')?.textContent).toContain('Docking station'));
+    expect(sheet.querySelector('[data-submitted-field="spec_note"]')).toBeNull();
   });
 });

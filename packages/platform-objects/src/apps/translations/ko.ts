@@ -43,6 +43,7 @@ export const ko: TranslationData = {
         nav_account_memberships: { label: '내 조직' },
         nav_account_linked: { label: '연결된 계정' },
         nav_account_sessions: { label: '활성 세션' },
+        nav_account_calendar_feeds: { label: '캘린더 구독' },
         nav_account_api_keys: { label: 'API 키' },
         nav_account_oauth_apps: { label: 'OAuth 애플리케이션' },
         // Contributed at runtime by `@objectstack/mcp` into
@@ -125,6 +126,7 @@ export const ko: TranslationData = {
         nav_settings_branding: { label: '브랜딩' },
         nav_settings_auth: { label: '로그인 방법', keywords: ['인증'] },
         nav_settings_access_policy: { label: '액세스 정책' },
+        nav_settings_calendar_feeds: { label: '캘린더 구독' },
         nav_settings_storage: { label: '파일 저장소' },
         nav_settings_ai: { label: 'AI 모델 서비스', keywords: ['AI 및 Embedder'] },
         nav_settings_knowledge: { label: '지식' },
@@ -198,6 +200,9 @@ export const ko: TranslationData = {
   packages: {
     'com.objectstack.workbench': { name: '워크벤치' },
     'com.objectstack.platform-objects.work': { name: '작업 및 메모' },
+    // objectstack#40333 — the deployment's organization customization package
+    // (ADR-0146 D3), where Setup's positions and permission sets are saved.
+    'com.objectstack.organization-customization': { name: '조직 맞춤 설정' },
   },
 
   dashboards: {

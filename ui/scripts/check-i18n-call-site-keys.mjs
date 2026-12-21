@@ -1030,6 +1030,11 @@ export const DYNAMIC_KEY_FAMILIES = [
       'rather than folded into the gate card.',
   },
   {
+    // objectstack#41633 step 3 — the AI usage panel's source rows (cloud#6014).
+    head: 'console.ai.usage.source.',
+    vocabulary: { module: 'packages/app-shell/src/hooks/aiCreditSources.ts', name: 'AI_CREDIT_SOURCES', kind: 'array' },
+  },
+  {
     head: 'console.ai.group.',
     vocabulary: { module: 'packages/app-shell/src/console/ai/ConversationsSidebar.tsx', name: 'ConversationGroupKey', kind: 'union' },
   },
@@ -1420,6 +1425,13 @@ export const PACK_NAMESPACE_FRAMES = Object.freeze({
   ]),
   // `timesheet.*`, read under `ObjectTimesheet`'s own namespace frame.
   'packages/i18n/src/namespaces/timesheet/': Object.freeze(['packages/plugin-timesheet/src/']),
+  // objectstack#42238: the organization management pages' part of
+  // `organization.*`, read under app-shell's `I18nNamespaceGate` by
+  // every page in `console/organizations/manage/`.
+  'packages/i18n/src/namespaces/organization/': Object.freeze(['packages/app-shell/src/console/organizations/manage/']),
+  // objectstack#39920: `calendarSubscription.*`, read only by
+  // `views/CalendarSubscribeDialog.tsx`, under the dialog's own namespace frame.
+  'packages/i18n/src/namespaces/calendar-subscription/': Object.freeze(['packages/app-shell/src/views/']),
 });
 
 /** The pack-shaped namespace directories: the keys of {@link PACK_NAMESPACE_FRAMES}. */

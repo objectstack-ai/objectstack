@@ -62,6 +62,7 @@ import { createCommentsDomain } from './domains/comments.js';
 import { createPersonalViewsDomain } from './domains/personal-views.js';
 import { createAttachmentsDomain } from './domains/attachments.js';
 import { createTaskNotesDomain } from './domains/task-notes.js';
+import { createCalendarFeedsDomain, isCalendarFeedReadPath } from './domains/calendar-feeds.js';
 import { createPrintDomain } from './domains/print.js';
 import { createAiDomain, handleAIRequest } from './domains/ai.js';
 import { createActionsDomain, handleActionsRequest } from './domains/actions.js';
@@ -1100,6 +1101,8 @@ export class HttpDispatcher {
         // (#40893): forwarded to the REQUEST kernel's `task-notes` member.
         // See `./domains/task-notes.ts`.
         this.domainRegistry.register(createTaskNotesDomain(this.domainDeps));
+        // [#39920] The calendar subscription doors (plugin-auth's calendar-feed-routes.ts).
+        this.domainRegistry.register(createCalendarFeedsDomain(this.domainDeps));
         // The print door for a kernel with no `http.server` (#36840): exactly
         // `POST /print/records`, forwarded to the REQUEST kernel's `print`
         // service's `handlePrintDoor`. See `./domains/print.ts`.
@@ -1826,6 +1829,12 @@ export class HttpDispatcher {
         // so never gate them on project membership (a signed-in non-member
         // opening a public link must not be 403'd before the token handler runs).
         if (/(^|\/)share-links\/[^/]+\/(resolve|messages)$/.test(path)) return null;
+
+        // [#39920] The calendar feed a calendar app polls — the token IS the
+        // authorisation, judged by plugin-auth's feed door, exactly as the
+        // self-hosted mount judges it. ⛔ `GET` on the `.ics` path only: the
+        // link management doors under `/calendar-feeds` stay checked.
+        if ((method ?? '').toUpperCase() === 'GET' && isCalendarFeedReadPath(path)) return null;
 
         // The ADR-0043 approval action page — the token IS the authorisation
         // as well (#22576; ruling A on #22438, "token-only, aligned with

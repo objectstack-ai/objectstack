@@ -57,7 +57,13 @@ export interface MetaMemoPort {
 
 /** The protocol face {@link readMetaMemoState} feature-detects (`@objectstack/metadata-protocol`). */
 interface ServedAnswerStampReader {
-    readServedAnswerStamp?(): { readonly readings: readonly unknown[]; readonly boundMs: number } | undefined;
+    readServedAnswerStamp?(): {
+        readonly readings: readonly unknown[];
+        readonly boundMs: number;
+        readonly confirmedUntil?: number;
+        readonly maxAgeMs?: number;
+        readonly confirm?: () => Promise<void>;
+    } | undefined;
 }
 
 /** The key and readings one request's memo entry is held under. */
@@ -65,6 +71,10 @@ export interface MetaMemoState {
     readonly key: string;
     readonly readings: readonly unknown[];
     readonly boundMs: number;
+    /** [ADR-0156 D5] Until when the compiled-answer cache's last confirmation stands at these readings, if one does. */
+    readonly confirmedUntil: number | undefined;
+    /** The age cap no entry outlives, confirmed or not. */
+    readonly maxAgeMs: number | undefined;
     readonly caller: MetaReadGateCaller;
     readonly security: unknown;
     readonly engine: unknown;
@@ -95,7 +105,16 @@ export async function readMetaMemoState(
     },
 ): Promise<MetaMemoState | undefined> {
     try {
-        const stamp = (p as ServedAnswerStampReader | null)?.readServedAnswerStamp?.();
+        const reader = p as ServedAnswerStampReader | null;
+        let stamp = reader?.readServedAnswerStamp?.();
+        // [ADR-0156 D5] Past the cache's bound, its confirmation runs first
+        // (one store reading per bound, shared with every reader crossing it),
+        // and the readings are taken after it: an entry is renewed only by
+        // what that confirmation looked at.
+        if (stamp?.confirm !== undefined) {
+            await stamp.confirm();
+            stamp = reader?.readServedAnswerStamp?.();
+        }
         if (stamp === undefined || !(stamp.boundMs > 0)) return undefined;
         if (typeof sources.resolveAudienceSystemPermissions === 'function') return undefined;
         const caller = await sources.resolveCaller();
@@ -129,6 +148,8 @@ export async function readMetaMemoState(
             key,
             readings: [p, ...stamp.readings, engine, security, writeEpoch, i18n, i18nRevision, ...doorReadings],
             boundMs: stamp.boundMs,
+            confirmedUntil: stamp.confirmedUntil,
+            maxAgeMs: stamp.maxAgeMs,
             caller,
             security,
             engine,
@@ -230,7 +251,7 @@ export async function memoHit(
     req: any,
     sources: Pick<MetaItemReadGateSources, 'serviceProbe'>,
 ): Promise<MetaValidatorMemoEntry | undefined> {
-    const entry = memo.get(state.key, state.boundMs, Date.now());
+    const entry = memo.get(state.key, { boundMs: state.boundMs, confirmedUntil: state.confirmedUntil, maxAgeMs: state.maxAgeMs }, Date.now());
     if (entry === undefined
         || !sameReadings(entry.readings, state.readings)
         || !ifNoneMatchHits(req.headers?.['if-none-match'], entry.etag)

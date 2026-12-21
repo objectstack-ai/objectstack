@@ -1317,6 +1317,43 @@ export default defineConfig({
             { name: 'i18n-ns-timesheet-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]timesheet[\\/]ja\.ts$/, priority: 84 },
             { name: 'i18n-ns-timesheet-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]timesheet[\\/]ko\.ts$/, priority: 84 },
             //
+            // The `organization` namespace (objectstack#42238): the organization
+            // management pages' part of `organization.*` (one organization's
+            // Members / Invitations / Settings and the invitation page), moved out
+            // of the packs for the same reason. Every catalogue is `import()`ed by
+            // `packages/i18n/src/namespaces/organization/index.ts` when one of those
+            // pages mounts, so one group per catalogue for the rule above. The
+            // loader module takes no group of its own, as `developer`'s does not:
+            // its importers are app-shell's organization management pages, which the
+            // console's routes import statically, so the loader is eager and sits
+            // in `i18n-runtime` below; only the catalogues are lazy.
+            { name: 'i18n-ns-organization-en', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]organization[\\/]en\.ts$/, priority: 84 },
+            { name: 'i18n-ns-organization-zh-Hans', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]organization[\\/]zh-Hans\.ts$/, priority: 84 },
+            { name: 'i18n-ns-organization-zh-Hant', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]organization[\\/]zh-Hant\.ts$/, priority: 84 },
+            { name: 'i18n-ns-organization-es', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]organization[\\/]es\.ts$/, priority: 84 },
+            { name: 'i18n-ns-organization-ar', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]organization[\\/]ar\.ts$/, priority: 84 },
+            { name: 'i18n-ns-organization-fr', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]organization[\\/]fr\.ts$/, priority: 84 },
+            { name: 'i18n-ns-organization-pt-BR', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]organization[\\/]pt-BR\.ts$/, priority: 84 },
+            { name: 'i18n-ns-organization-ru', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]organization[\\/]ru\.ts$/, priority: 84 },
+            { name: 'i18n-ns-organization-de', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]organization[\\/]de\.ts$/, priority: 84 },
+            { name: 'i18n-ns-organization-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]organization[\\/]ja\.ts$/, priority: 84 },
+            { name: 'i18n-ns-organization-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]organization[\\/]ko\.ts$/, priority: 84 },
+            // The `calendarSubscription` namespace: the calendar subscription dialog's
+            // strings (#39920), never in the packs. Every catalogue is `import()`ed by
+            // `packages/i18n/src/namespaces/calendar-subscription/index.ts` when the
+            // dialog opens, one group per catalogue.
+            { name: 'i18n-ns-calendar-subscription-en', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]en\.ts$/, priority: 84 },
+            { name: 'i18n-ns-calendar-subscription-zh-Hans', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]zh-Hans\.ts$/, priority: 84 },
+            { name: 'i18n-ns-calendar-subscription-zh-Hant', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]zh-Hant\.ts$/, priority: 84 },
+            { name: 'i18n-ns-calendar-subscription-es', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]es\.ts$/, priority: 84 },
+            { name: 'i18n-ns-calendar-subscription-ar', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]ar\.ts$/, priority: 84 },
+            { name: 'i18n-ns-calendar-subscription-fr', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]fr\.ts$/, priority: 84 },
+            { name: 'i18n-ns-calendar-subscription-pt-BR', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]pt-BR\.ts$/, priority: 84 },
+            { name: 'i18n-ns-calendar-subscription-ru', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]ru\.ts$/, priority: 84 },
+            { name: 'i18n-ns-calendar-subscription-de', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]de\.ts$/, priority: 84 },
+            { name: 'i18n-ns-calendar-subscription-ja', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]ja\.ts$/, priority: 84 },
+            { name: 'i18n-ns-calendar-subscription-ko', test: /[\\/]packages[\\/]i18n[\\/]src[\\/]namespaces[\\/]calendar-subscription[\\/]ko\.ts$/, priority: 84 },
+            //
             // ⛔ `i18n-runtime` takes `includeDependenciesRecursively: false`
             // for the reason `data-adapter` below does (objectui#9345, read out
             // there in full): it outranks `framework` (83 over 80), and since

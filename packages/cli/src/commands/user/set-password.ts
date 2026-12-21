@@ -112,14 +112,15 @@ export default class UserSetPassword extends Command {
               `${outcome.sessionsEnded} session(s) ended, ${outcome.apiKeysRevoked} API key(s) revoked, `
                 + `${outcome.signInAccountsUnlinked} linked sign-in account(s) unlinked, `
                 + `${outcome.authorizedAppsEnded} authorized app(s) ended, `
-                + `${outcome.ownedAppsDisabled} registered OAuth application(s) disabled and `
-                + `${outcome.scimCredentialsRevoked} minted SCIM credential(s) revoked; `
+                + `${outcome.ownedAppsDisabled} registered OAuth application(s) disabled, `
+                + `${outcome.scimCredentialsRevoked} minted SCIM credential(s) revoked and `
+                + `${outcome.calendarLinksDeleted} calendar link(s) deleted; `
                 + 'the account signs in with the new password.',
             );
             if (!outcome.revocationComplete) {
               printWarning(
-                'Not every session, API key, linked sign-in account, authorized app, registered OAuth application '
-                  + 'or minted SCIM credential could be ended: end the rest by hand.',
+                'Not every session, API key, linked sign-in account, authorized app, registered OAuth application, '
+                  + 'minted SCIM credential or calendar link could be ended: end the rest by hand.',
               );
             }
           }

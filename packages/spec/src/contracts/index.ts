@@ -75,6 +75,8 @@ export * from './comment-doors-service.js';
 export * from './personal-view-doors-service.js';
 // [#40893] The task and note doors' slot (`task-notes`), for the dispatcher's hosted doors.
 export * from './task-note-doors-service.js';
+// [#39920] The calendar subscription doors' slot (`calendar-feeds`), for the dispatcher's hosted doors.
+export * from './calendar-feed-doors-service.js';
 export * from './attachment-doors-service.js';
 export * from './print-door-service.js';
 export * from './package-service.js';

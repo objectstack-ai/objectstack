@@ -26,7 +26,7 @@ import * as React from 'react';
 import { Link2, Loader2, RefreshCw, X } from 'lucide-react';
 import { Button, EmptyDescription, cn } from '@object-ui/components';
 import { useDisplayLocale } from '@object-ui/i18n';
-import type { AiAgentRun, AiAgentRunSkipReason } from '@objectstack/spec/api';
+import type { AiAgentRun, AiAgentRunFailureReason, AiAgentRunSkipReason } from '@objectstack/spec/api';
 import { AGENT_CHAIN_MAX_RUNS } from '@objectstack/spec/contracts';
 import { t as tr, tFormat } from '../i18n.js';
 import {
@@ -160,9 +160,53 @@ export function skipReasonText(reason: AiAgentRunSkipReason, locale?: string): s
   return tFormat(SKIP_KEY[reason], locale, { count: String(AGENT_CHAIN_MAX_RUNS) });
 }
 
-/** The reason line under a failed or skipped run, or null. */
+const FAILURE_KEY: Record<AiAgentRunFailureReason, string> = {
+  limit_exceeded: 'engine.agentRun.failure.limitExceeded',
+  rounds_exhausted: 'engine.agentRun.failure.roundsExhausted',
+  tool_repeat: 'engine.agentRun.failure.toolRepeat',
+  no_progress: 'engine.agentRun.failure.noProgress',
+  output_truncated: 'engine.agentRun.failure.outputTruncated',
+  guardrail_refused: 'engine.agentRun.failure.guardrailRefused',
+  credit_exhausted: 'engine.agentRun.failure.creditExhausted',
+  stopped: 'engine.agentRun.failure.stopped',
+  empty_reply: 'engine.agentRun.failure.emptyReply',
+  not_answered: 'engine.agentRun.failure.notAnswered',
+  skill_unresolved: 'engine.agentRun.failure.skillUnresolved',
+  allowance_uncounted: 'engine.agentRun.failure.allowanceUncounted',
+  model_failed: 'engine.agentRun.failure.modelFailed',
+  record_changed: 'engine.agentRun.failure.recordChanged',
+  record_gone: 'engine.agentRun.failure.recordGone',
+  field_read_only: 'engine.agentRun.failure.fieldReadOnly',
+  no_edit_permission: 'engine.agentRun.failure.noEditPermission',
+  account_no_edit_permission: 'engine.agentRun.failure.accountNoEditPermission',
+  validation_refused: 'engine.agentRun.failure.validationRefused',
+  write_refused: 'engine.agentRun.failure.writeRefused',
+  account_lost: 'engine.agentRun.failure.accountLost',
+  account_unreadable: 'engine.agentRun.failure.accountUnreadable',
+  turned_off: 'engine.agentRun.failure.turnedOff',
+  gate_unreadable: 'engine.agentRun.failure.gateUnreadable',
+  run_unrecorded: 'engine.agentRun.failure.runUnrecorded',
+  interrupted_twice: 'engine.agentRun.failure.interruptedTwice',
+  not_resumed: 'engine.agentRun.failure.notResumed',
+};
+
+/**
+ * Why a run failed, in words, from its closed failure word (`error.reason`,
+ * objectstack#42135), the way {@link skipReasonText} says a skip word.
+ */
+export function failureReasonText(reason: AiAgentRunFailureReason, locale?: string): string {
+  return tr(FAILURE_KEY[reason], locale);
+}
+
+/**
+ * The reason line under a failed or skipped run, or null. A failed run reads
+ * its failure word in the display language; with no word (a producer that
+ * predates it, or a word newer than this bundle, dropped on read) it shows the
+ * producer's own sentence, `error.message`.
+ */
 function reasonOf(run: AiAgentRun, locale?: string): string | null {
   if (run.status === 'skipped' && run.skipReason) return skipReasonText(run.skipReason, locale);
+  if (run.status === 'failed' && run.error?.reason) return failureReasonText(run.error.reason, locale);
   if (run.status === 'failed' && run.error?.message) return run.error.message;
   return null;
 }

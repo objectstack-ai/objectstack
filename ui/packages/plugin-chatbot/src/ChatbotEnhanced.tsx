@@ -79,7 +79,7 @@ import { CitedAnswer } from './CitedAnswer';
 import { DraftReviewCard } from './chat/DraftReviewCard';
 import { ContinueTurnButton } from './chat/ContinueTurnButton';
 import { TurnStoppedNote } from './chat/TurnStoppedNote';
-import { resumableTurnOf } from './chat/resumableTurn';
+import { lastAnswerEndedOnCredits, resumableTurnOf } from './chat/resumableTurn';
 import type {
   ChatbotEnhancedMessage,
   ChatbotEnhancedProps,
@@ -102,6 +102,7 @@ import {
 } from './chat/answerLayout';
 import { renderToolDetail, type ToolDetailContext } from './chat/toolDetail';
 import {
+  CreditExhaustedTurnNotice,
   ErrorBanner,
   SendErrorNotice,
 } from './chat/composerNotices';
@@ -242,6 +243,8 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       onReload,
       onResumeTurn,
       onUpgrade,
+      creditAction,
+      creditActionLabel,
       disabled = false,
       readOnly = false,
       rateAnswers = false,
@@ -783,6 +786,10 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
     // sits under it while nothing streams and the view is interactive.
     const resumableTurn =
       onResumeTurn && !readOnly && !isLoading ? resumableTurnOf(messages) : undefined;
+
+    // objectstack#41633 — the last answer's turn ended because the AI credits
+    // ran out: a fixed notice with the host's next step sits above the composer.
+    const creditEndedTurn = !readOnly && !isLoading && lastAnswerEndedOnCredits(messages);
 
     // A draft action the server refused to this caller
     // (`report_authoring_requires_manage_metadata`) is not offered again on
@@ -1330,7 +1337,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
             composer's centred column, so they line up with the input instead
             of spanning the whole panel from its left edge. Rendered only while
             a notice shows, so an idle pane has no extra centred column. */}
-        {error || (attachmentNotice && !readOnly) ? (
+        {error || creditEndedTurn || (attachmentNotice && !readOnly) ? (
           <div
             data-testid="composer-notices"
             className={cn(
@@ -1353,6 +1360,10 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
               ) : (
                 <ErrorBanner error={error} onReload={onReload} onUpgrade={onUpgrade} />
               )
+            ) : null}
+
+            {creditEndedTurn && !error ? (
+              <CreditExhaustedTurnNotice action={creditAction} actionLabel={creditActionLabel} onUpgrade={onUpgrade} />
             ) : null}
 
             {attachmentNotice && !readOnly ? (

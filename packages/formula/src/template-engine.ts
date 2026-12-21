@@ -74,6 +74,11 @@ function asDate(v: unknown): Date | undefined {
   return undefined;
 }
 
+/** A calendar day with no time part (`YYYY-MM-DD`), which `new Date` reads as that day's UTC midnight. */
+function isDateOnlyString(v: unknown): boolean {
+  return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+}
+
 const FORMATTERS: Record<string, Formatter> = {
   upper: (v) => baseString(v).toUpperCase(),
   lower: (v) => baseString(v).toLowerCase(),
@@ -120,13 +125,20 @@ const FORMATTERS: Record<string, Formatter> = {
   },
   // date | date:long | date:iso  → date-only. Intentionally tz-naive
   // (ADR-0053): a `Field.date` is a calendar day with no zone, so rendering
-  // never applies a reference timezone — that would shift the day.
+  // never applies a reference timezone — that would shift the day. A
+  // date-only string (`2026-12-31`) parses as that day's UTC midnight, so it
+  // is formatted in UTC: formatting it in the host's zone would print the day
+  // before on any server west of UTC. Other inputs (an instant handed to
+  // `date`) keep rendering their host-local day.
   date: (v, arg, locale) => {
     const d = asDate(v);
     if (!d) return baseString(v);
     if (arg === 'iso') return d.toISOString().slice(0, 10);
     const style = arg === 'long' ? 'long' : arg === 'medium' ? 'medium' : 'short';
-    return new Intl.DateTimeFormat(locale, { dateStyle: style as 'short' | 'medium' | 'long' }).format(d);
+    return new Intl.DateTimeFormat(locale, {
+      dateStyle: style as 'short' | 'medium' | 'long',
+      ...(isDateOnlyString(v) ? { timeZone: 'UTC' } : {}),
+    }).format(d);
   },
   // datetime | datetime:long | datetime:iso. A `datetime` is a UTC instant;
   // when a reference `timeZone` is supplied (ADR-0053 Phase 2) the wall-clock

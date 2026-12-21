@@ -225,7 +225,7 @@ export class ApprovalRuns {
    * Read as a SIBLING of {@link resumeCodeOf}, never as a substitute: the two
    * answer different questions and the stranded exit proves they are not
    * interchangeable. It reports `status: 'stranded'` and **no `code` at all**
-   * (`service-automation` `engine.ts`, the resume catch arm), so a door that
+   * (`service-automation` `run-resume.ts`, the resume catch arm), so a door that
    * reads only the code sees an unnamed failure and cannot tell a repairable
    * strand from a dead run — which is how the platform's own repairability
    * signal had a producer and zero consumers until this call site.
@@ -705,7 +705,7 @@ export class ApprovalRuns {
    * #13807 above is about THIS run failing to resume. A DIFFERENT run can
    * strand as a side effect of this one succeeding: `runId` parks inside a
    * subflow, so resuming it can bubble into a PARENT that consumed ITS OWN
-   * suspension and then failed downstream (`AutomationEngine.bubbleToParent`,
+   * suspension and then failed downstream (`SuspensionModule.bubbleToParent`,
    * `service-automation`). Before the #16472 family ruling that fact reached
    * nobody — `resumed: true`, no `resumeError`, and the `runId` this method
    * returns names the run that is genuinely fine, never the stranded parent.

@@ -196,8 +196,10 @@ export interface RuntimeCreateApp {
    * objectstack#38149 — ask the person to pick a package or create one
    * (`PackageCreateAsk.tsx`), when no package of the app can be had. Resolves
    * the package id, or `null` when they cancel: nothing is written then.
+   * objectstack#40333 — `type` is the type being created, so the ask offers
+   * a package that restricts its types only where it admits this one.
    */
-  askPackage: (request: { preselect?: string | null }) => Promise<string | null>;
+  askPackage: (request: { preselect?: string | null; type?: string }) => Promise<string | null>;
 }
 
 /** The two package doors {@link resolveRuntimeCreatePackage} asks. */
@@ -313,7 +315,7 @@ export async function pickRuntimeCreatePackage(
   if (target.kind === 'refused') {
     throw new RuntimeCreateNotSavedError(target.reason, target.reason === 'caller-refused' ? target.message : undefined);
   }
-  const chosen = await app.askPackage({ preselect: target.preselect });
+  const chosen = await app.askPackage({ preselect: target.preselect, type });
   if (!chosen) throw new RuntimeCreateNotSavedError('cancelled');
   return chosen;
 }

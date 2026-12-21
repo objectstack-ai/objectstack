@@ -43,6 +43,7 @@ export const zhCN: TranslationData = {
         nav_account_memberships: { label: '我的组织' },
         nav_account_linked: { label: '已关联账户' },
         nav_account_sessions: { label: '活动会话' },
+        nav_account_calendar_feeds: { label: '日历订阅' },
         nav_account_api_keys: { label: 'API 密钥' },
         nav_account_oauth_apps: { label: 'OAuth 应用' },
         // Contributed at runtime by `@objectstack/mcp` into
@@ -119,6 +120,7 @@ export const zhCN: TranslationData = {
         nav_settings_branding: { label: '品牌外观', keywords: ['品牌'] },
         nav_settings_auth: { label: '登录方式', keywords: ['认证'] },
         nav_settings_access_policy: { label: '访问策略' },
+        nav_settings_calendar_feeds: { label: '日历订阅' },
         nav_settings_storage: { label: '文件存储' },
         nav_settings_ai: { label: 'AI 模型服务', keywords: ['AI 与向量化'] },
         nav_settings_knowledge: { label: '知识库' },
@@ -192,6 +194,9 @@ export const zhCN: TranslationData = {
   packages: {
     'com.objectstack.workbench': { name: '工作台' },
     'com.objectstack.platform-objects.work': { name: '任务和备忘' },
+    // objectstack#40333 — the deployment's organization customization package
+    // (ADR-0146 D3), where Setup's positions and permission sets are saved.
+    'com.objectstack.organization-customization': { name: '组织定制' },
   },
 
   dashboards: {

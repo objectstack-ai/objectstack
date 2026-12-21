@@ -404,6 +404,17 @@ export interface ChatbotEnhancedProps extends React.HTMLAttributes<HTMLDivElemen
    * billing/pricing page. When omitted, no CTA button is shown.
    */
   onUpgrade?: () => void;
+  /**
+   * objectstack#41633 — the next step for a turn the server ended because the
+   * AI credit balance ran out (turn end reason `credit_exhausted`): `topUp` on a
+   * paid plan, `upgrade` on Free, as the host reads the balance (the console
+   * reads `GET /api/v1/ai/usage`). The notice under that answer offers this
+   * button through `onUpgrade`; absent or `null`, it offers none — the turn end
+   * itself carries no plan, so the verb is never guessed.
+   */
+  creditAction?: 'upgrade' | 'topUp' | null;
+  /** The server's own words for that button, when the balance reading words it. */
+  creditActionLabel?: string;
   disabled?: boolean;
   /**
    * Render a static, non-interactive transcript: hides the prompt-input

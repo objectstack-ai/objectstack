@@ -16,15 +16,18 @@ import {
   AGENT_DRAFT_RUN_WRITES_MESSAGE,
   AiAgentRunErrorSchema,
   AiAgentRunAllowanceDetailsSchema,
+  AiAgentRunFailureReasonSchema,
   makeAiAgentRunErrorSchema,
   AiAgentRunRequestSchema,
   AiAgentRunResponseSchema,
+  AiAgentRunQuerySchema,
   AiAgentRunSchema,
   AiAgentRunsQuerySchema,
   AiAgentRunsResponseSchema,
   AiAgentWebSearchAvailabilitySchema,
   AiAgentWebSearchUnavailableCauseSchema,
 } from './index';
+import { TokenUsageSchema } from '../ai/index';
 
 const run = {
   id: 'run_8f2a',
@@ -106,6 +109,27 @@ describe('AiAgentRunSchema', () => {
   });
 });
 
+describe('AiAgentRunSchema.error.reason (objectstack#42135)', () => {
+  const failed = { ...run, status: 'failed', writeBack: 'none', error: { code: 'PERMISSION_DENIED', message: 'm' } } as const;
+
+  it('takes one closed word per failure sentence the hosted producer writes', () => {
+    expect(AiAgentRunFailureReasonSchema.options).toHaveLength(27);
+    for (const reason of AiAgentRunFailureReasonSchema.options) {
+      expect(AiAgentRunSchema.safeParse({ ...failed, error: { ...failed.error, reason } }).success, reason).toBe(true);
+    }
+  });
+
+  it('is optional: a run with no word still parses, message is its fallback', () => {
+    expect(AiAgentRunSchema.parse(failed).error).toEqual({ code: 'PERMISSION_DENIED', message: 'm' });
+  });
+
+  it('refuses a word outside the closed set, and a word that is not a string', () => {
+    for (const reason of ['busy', 'PERMISSION_DENIED', '', 7]) {
+      expect(AiAgentRunSchema.safeParse({ ...failed, error: { ...failed.error, reason } }).success, String(reason)).toBe(false);
+    }
+  });
+});
+
 describe('AiAgentRunResponseSchema / AiAgentRunsResponseSchema', () => {
   it('the run answer hands the reply to the caller; the list does not', () => {
     expect(AiAgentRunResponseSchema.safeParse({ run, reply: 'Three sentences.' }).success).toBe(true);
@@ -130,6 +154,25 @@ describe('AiAgentRunResponseSchema / AiAgentRunsResponseSchema', () => {
     expect(AiAgentRunsQuerySchema.safeParse({ status: 'cancelled' }).success).toBe(false);
     expect(AiAgentRunsQuerySchema.safeParse({ writeBack: 'partial' }).success).toBe(false);
     expect(AiAgentRunsQuerySchema.safeParse({ chainRootRunId: '' }).success).toBe(false);
+  });
+});
+
+describe('the run and runs routes take a package (ADR-0150 D3/D4, objectstack#42502)', () => {
+  it('the runs query takes package beside its filters, and stays closed', () => {
+    expect(AiAgentRunsQuerySchema.parse({ package: 'com.acme.support', limit: '20' }))
+      .toEqual({ package: 'com.acme.support', limit: 20 });
+    expect(AiAgentRunsQuerySchema.parse({ limit: '20' })).not.toHaveProperty('package');
+    expect(AiAgentRunsQuerySchema.safeParse({ package: '' }).success).toBe(false);
+    expect(AiAgentRunsQuerySchema.safeParse({ package: 'com.acme.support', packageId: 'x' }).success).toBe(false);
+  });
+
+  it('the run route publishes a query shape: package only, closed', () => {
+    expect(AiAgentRunQuerySchema.parse({ package: 'com.acme.support' })).toEqual({ package: 'com.acme.support' });
+    expect(AiAgentRunQuerySchema.parse({})).toEqual({});
+    expect(AiAgentRunQuerySchema.safeParse({ package: '' }).success).toBe(false);
+    // The parameter set is closed: an unknown name fails the parse (400), it is not dropped.
+    expect(AiAgentRunQuerySchema.safeParse({ package: 'com.acme.support', dryRun: 'true' }).success).toBe(false);
+    expect(AiAgentRunQuerySchema.safeParse({ version: 'draft' }).success).toBe(false);
   });
 });
 
@@ -304,6 +347,47 @@ describe('AiAgentRunSchema.webSearches (cloud#5791)', () => {
     expect(parsed).not.toHaveProperty('webSearchQueries');
     expect(parsed).not.toHaveProperty('webSearchResults');
     expect(Object.keys(AiAgentRunSchema.shape).filter((k) => k.startsWith('webSearch'))).toEqual(['webSearches']);
+  });
+});
+
+describe('AiAgentRunSchema token usage', () => {
+  const usage = { promptTokens: 1200, completionTokens: 300, totalTokens: 1500 };
+
+  it('parses a run with its token usage, zero included', () => {
+    expect(AiAgentRunSchema.parse({ ...run, ...usage })).toMatchObject(usage);
+    expect(AiAgentRunSchema.parse({ ...run, promptTokens: 10, completionTokens: 0, totalTokens: 10 }).completionTokens).toBe(0);
+  });
+
+  it('parses a run that recorded no usage: the counts stay absent, never zero', () => {
+    const parsed = AiAgentRunSchema.parse(run);
+    expect(parsed.promptTokens).toBeUndefined();
+    expect(parsed.completionTokens).toBeUndefined();
+    expect(parsed.totalTokens).toBeUndefined();
+  });
+
+  it('reuses the names of the token usage record', () => {
+    expect(Object.keys(AiAgentRunSchema.shape).filter((k) => k.endsWith('Tokens')).sort())
+      .toEqual(Object.keys(TokenUsageSchema.shape).sort());
+  });
+
+  it.each(['promptTokens', 'completionTokens', 'totalTokens'])('refuses a negative or fractional %s', (key) => {
+    expect(AiAgentRunSchema.safeParse({ ...run, [key]: -1 }).success).toBe(false);
+    expect(AiAgentRunSchema.safeParse({ ...run, [key]: 1.5 }).success).toBe(false);
+  });
+});
+
+describe('AiAgentRunSchema.creditsUsed', () => {
+  it('parses a run with its credit cost, fractional and zero included', () => {
+    expect(AiAgentRunSchema.parse({ ...run, creditsUsed: 4.125 }).creditsUsed).toBe(4.125);
+    expect(AiAgentRunSchema.parse({ ...run, creditsUsed: 0 }).creditsUsed).toBe(0);
+  });
+
+  it('parses a run that recorded no cost: the field stays absent, never zero', () => {
+    expect(AiAgentRunSchema.parse(run).creditsUsed).toBeUndefined();
+  });
+
+  it('refuses a negative cost', () => {
+    expect(AiAgentRunSchema.safeParse({ ...run, creditsUsed: -0.001 }).success).toBe(false);
   });
 });
 

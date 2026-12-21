@@ -85,16 +85,24 @@ const env = vi.hoisted(() => ({
   client: null as unknown,
   ask: null as unknown as () => Promise<string | null>,
   packages: [] as Array<{ id: string; name: string; writable: boolean }>,
+  /** objectstack#40333 — the organization customization package's ensure door. */
+  ensureOrg: null as unknown as () => Promise<{ packageId: string; created: boolean; writable: boolean }>,
 }));
 vi.mock('../../metadata-admin/useMetadata.js', () => ({ useMetadataClient: () => env.client }));
 vi.mock('../../metadata-admin/PackageCreateAsk.js', () => ({ usePackageCreateAsk: () => ({ ask: env.ask, dialog: null }) }));
-vi.mock('../../studio-design/packages-io.js', () => ({
-  fetchPackages: async () => env.packages,
-  // objectstack#41800 — the ensure door answers the pair, where the row is read.
-  ensureCustomizationPackage: async (base: string) => ({ packageId: `${base}.custom` }),
-  fetchListedPackageManifests: async () => new Map(),
-  listedPackageVersion: () => '4.0.0',
-}));
+vi.mock('../../studio-design/packages-io.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../studio-design/packages-io.js')>();
+  return {
+    fetchPackages: async () => env.packages,
+    // objectstack#41800 — the ensure door answers the pair, where the row is read.
+    ensureCustomizationPackage: async (base: string) => ({ packageId: `${base}.custom` }),
+    fetchListedPackageManifests: async () => new Map(),
+    listedPackageVersion: () => '4.0.0',
+    // objectstack#40333 — the landing rule as it is, over this file's ensure door.
+    organizationCustomizationLanding: (listed: { writable: boolean } | undefined) =>
+      actual.organizationCustomizationLanding(listed, () => env.ensureOrg()),
+  };
+});
 
 // The server's position adjustment door (`PUT /security/positions/:name/adjustment`),
 // the row's one write: over the double's state, it stores the difference with
@@ -121,6 +129,8 @@ vi.mock('../../../services/suggestedBindingsApi.js', () => api);
 
 const CRM = 'com.example.crm';
 const CUSTOM = 'com.example.crm.custom';
+/** objectstack#40333 — the deployment's organization customization package (「组织定制」). */
+const ORG = 'com.objectstack.organization-customization';
 const PACKAGES = [
   { id: CRM, name: 'CRM', writable: false },
   { id: CUSTOM, name: 'CRM (custom)', writable: true },
@@ -269,6 +279,7 @@ beforeEach(() => {
   api.listSuggestedBindings.mockResolvedValue([suggestion({})]);
   api.confirmSuggestedBinding.mockResolvedValue({ bindingCreated: true });
   env.ask = vi.fn(async () => CUSTOM);
+  env.ensureOrg = vi.fn(async () => ({ packageId: ORG, created: true, writable: true }));
   stubClient();
 });
 afterEach(() => cleanup());
@@ -335,17 +346,20 @@ describe('the positions list', () => {
     expect(screen.getByTestId('setup-positions-list')).toBeInTheDocument();
   });
 
-  it('a create is written as a create into the chosen package, published, and opened', async () => {
+  it('[objectstack#40333] a create asks the ensure door of 组织定制, then is written into it as a create, published, and opened, never asking for a package', async () => {
     await mount('/new');
+    // The form says where it saves before the save, the package not there yet.
+    expect(await screen.findByTestId('position-form-where')).toHaveTextContent(ZH['form.where']);
     fireEvent.change(await screen.findByTestId('position-form-label'), { target: { value: 'Regional lead' } });
     fireEvent.click(screen.getByTestId('position-form-submit'));
     await waitFor(() => expect(where()).toBe(`${BASE}/position_regional_lead`));
-    expect(env.ask).toHaveBeenCalledTimes(1);
+    expect(env.ensureOrg).toHaveBeenCalledTimes(1);
+    expect(env.ask).not.toHaveBeenCalled();
     expect(door.calls.map(([d, , name, o]) => [d, name, o])).toEqual([
-      ['save', 'position_regional_lead', { mode: 'draft', packageId: CUSTOM, ifNoneMatch: '*', createOnly: true }],
-      ['publish', 'position_regional_lead', { packageId: CUSTOM, draftVersion: expect.any(String), ifNoneMatch: '*' }],
+      ['save', 'position_regional_lead', { mode: 'draft', packageId: ORG, ifNoneMatch: '*', createOnly: true }],
+      ['publish', 'position_regional_lead', { packageId: ORG, draftVersion: expect.any(String), ifNoneMatch: '*' }],
     ]);
-    expect(door.liveOf('position', 'position_regional_lead', CUSTOM)).toEqual({
+    expect(door.liveOf('position', 'position_regional_lead', ORG)).toEqual({
       name: 'position_regional_lead',
       label: 'Regional lead',
     });

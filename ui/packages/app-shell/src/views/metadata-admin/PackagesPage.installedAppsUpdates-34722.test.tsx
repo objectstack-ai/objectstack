@@ -91,6 +91,9 @@ vi.mock('./PackageFormDialog', () => ({
 
 import { resolveHref } from '@object-ui/layout';
 import { PackageDetailSheet, type InstalledPackageRow } from './PackagesPage';
+// Pay the source's dynamic loads during collection, never inside a clocked case (check:test-source-alias).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 import { PackagesRoute } from './PackagesRoute';
 import { t } from './i18n';
 import { SETUP_NEW_PACKAGE_PATH, setupPackagePath } from './packageSource';
@@ -579,6 +582,8 @@ const AUTHORED: InstalledPackageRow = {
   source: 'authored',
   writable: true,
   disableable: true,
+  // The uninstall door's verdict (objectstack#40333), `true` for a writable base.
+  uninstallable: true,
 };
 
 /** The query string the page holds, as a parsed map. */

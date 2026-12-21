@@ -42,7 +42,7 @@ export function ConsoleCreateAppPage() {
   const saveApp = React.useCallback(
     async (name: string, app: Record<string, unknown>): Promise<boolean> => {
       const typeLabel = translateMetadataType('app', locale, 'App');
-      const packageId = await ask({ typeLabel });
+      const packageId = await ask({ typeLabel, type: 'app' });
       if (!packageId) return false;
       let receipt: unknown;
       try {

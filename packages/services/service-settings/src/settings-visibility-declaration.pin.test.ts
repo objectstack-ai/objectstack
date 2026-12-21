@@ -74,7 +74,7 @@ describe('settings `visible` — declaration ⇄ evaluator', () => {
     expect(refusals).toEqual([]);
   });
 
-  it('the corpus is still the size the ruling measured — 10 manifests, 110 predicates', () => {
+  it('the corpus is still the size the ruling measured — 11 manifests, 106 predicates', () => {
     // If a bundled manifest gains or loses a `visible`, this number moves and
     // the reader is sent back to the measurement rather than trusting a stale
     // one. It is a tripwire on the premise, not a rule about how many
@@ -91,8 +91,10 @@ describe('settings `visible` — declaration ⇄ evaluator', () => {
     // predicate, now over the three-level `mfa_required`.
     // #33933: the aggregate is 9 now, and the corpus is still 10 with the
     // `knowledge` manifest the knowledge service registers.
-    expect(builtinSettingsManifests).toHaveLength(9);
-    expect(corpus).toHaveLength(10);
+    // 9 -> 10 (corpus 10 -> 11) with the `calendar_feeds` manifest (#39920);
+    // it declares no `visible`, so the predicate count does not move.
+    expect(builtinSettingsManifests).toHaveLength(10);
+    expect(corpus).toHaveLength(11);
     // 94 -> 96 at #11768: the `audience` group added two gated fields
     // (`audience_allowed_email_domains`, `audience_self_registration_permission_set`),
     // each with one `visible` predicate over `data.audience_posture`.

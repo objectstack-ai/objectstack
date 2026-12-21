@@ -59,6 +59,8 @@ describe('every zh-Hant catalogue is generated, and current', () => {
       'src/namespaces/marketplace/zh-Hant.ts',
       'src/namespaces/developer/zh-Hant.ts',
       'src/namespaces/timesheet/zh-Hant.ts',
+      'src/namespaces/organization/zh-Hant.ts',
+      'src/namespaces/calendar-subscription/zh-Hant.ts',
     ]);
   });
 

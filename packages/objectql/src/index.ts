@@ -274,6 +274,8 @@ export type { HookHandler, HookEntry, OperationContext, EngineMiddleware, HeldFi
 // [#34700] The middleware options, and the search-field withholder a guard middleware declares in them.
 export type { EngineMiddlewareOptions, SearchFieldWithholder, SearchFieldWithholdingRequest } from './engine-top-level.js';
 export type { AdmittedValueShapeViolationTally } from './engine.js';
+// [#42430] The outcome `ObjectQL#runWhenOpenUnitSettles` reports, so its callback can be typed by name.
+export type { UnitSettlement } from './unit-detach.js';
 // The declarative datasource definition the engine indexes, and the element
 // type of `ObjectQL.listDatasourceDefs()`. Exported so a consumer sweeping for
 // `sys_secret` references can name the shape it reads instead of re-declaring it.
