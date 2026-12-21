@@ -218,6 +218,10 @@ import {
     organizationCustomizationActRefusal,
     refuseOrganizationCustomizationAct,
 } from './package-organization-customization.js';
+// [ADR-0168 D3.1, R7] A pair's enable, disable or delete moves the default
+// visibility served; the objects it moved have their sharing rules reconciled,
+// queued behind the answer.
+import { reconcileChangedDefaultVisibilities, servedDefaultVisibilities } from './package-sharing-reconcile.js';
 import { isOrganizationCustomizationManifest, organizationCustomizationManifestRefusal } from '@objectstack/metadata-core';
 
 /**
@@ -3302,9 +3306,11 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // idempotent.
             const isPackageDisabled = (registry as { isPackageDisabled?: (packageId: string) => boolean }).isPackageDisabled;
             const wasDisabled = typeof isPackageDisabled !== 'function' || isPackageDisabled.call(registry, id) === true;
+            const visibilityBefore = servedDefaultVisibilities(registry);
             const pkg = registry.enablePackage(id);
             if (!pkg) return { handled: true, response: deps.error(`Package '${id}' not found`, 404) };
             await summaryRefreshSettled(qlService);
+            await reconcileChangedDefaultVisibilities(deps, _context, registry, visibilityBefore, id);
             // [#33302] A disabled package's positions, flows and other items
             // serve again from here on: announce it, as the install door does.
             // An enable of a package already enabled changes nothing served,
@@ -3388,8 +3394,10 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // announced to, since every subscriber is idempotent.
             const isPackageDisabled = (registry as { isPackageDisabled?: (packageId: string) => boolean }).isPackageDisabled;
             const wasEnabled = typeof isPackageDisabled !== 'function' || isPackageDisabled.call(registry, id) !== true;
+            const visibilityBefore = servedDefaultVisibilities(registry);
             const pkg = registry.disablePackage(id);
             if (!pkg) return { handled: true, response: deps.error(`Package '${id}' not found`, 404) };
+            await reconcileChangedDefaultVisibilities(deps, _context, registry, visibilityBefore, id);
             // [#33527] The registry no longer serves the package's flows and
             // other items, but a subscriber that bound them keeps them until it
             // re-reads: announce the withdrawal, as the install-local door
@@ -4764,6 +4772,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // removes anything else, so the door asks it first and touches the
             // running registry and the disable record only once it has answered.
             const existed = registry.getPackage(id) !== undefined;
+            const visibilityBefore = servedDefaultVisibilities(registry);
 
             // Persisted removal (AI/runtime packages live in sys_metadata, not
             // just the in-memory registry — the registry uninstall alone would
@@ -4902,6 +4911,8 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // registry kept it (refused, or never held it): a re-sync would
             // only read back what it serves.
             if (registryRemoved) await announcePackageReload(deps, _context, id, 'uninstalled');
+            // [ADR-0168 R7] On a partial delete too: the registry no longer serves the package.
+            await reconcileChangedDefaultVisibilities(deps, _context, registry, visibilityBefore, id);
 
             const deletedCount = persisted?.deletedCount ?? 0;
             const failedCount = persisted?.failedCount ?? 0;
