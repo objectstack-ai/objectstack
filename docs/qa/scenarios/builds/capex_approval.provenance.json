@@ -1,0 +1,28 @@
+{
+  "card": "capex_approval",
+  "cardSha256": "58b0caffe2d3c54a899fb171af07c5599c37a02da5cc6de27efefffcb39f1e51",
+  "build": "capex_approval.json",
+  "sha256": "e6560b4044cd2cb0920e19ee6af59d33d3c865d5202b27b505d8fce8a528d787",
+  "runner": "15a0e9ed",
+  "packages": "workspace @ 15a0e9ed (unreleased)",
+  "built": "2026-12-19",
+  "author": {
+    "driver": "claude-code-cli 2.1.353",
+    "login": "oauth_token",
+    "model": "opus",
+    "servedModel": "claude-opus-5-5",
+    "effort": "high",
+    "prompt": "detailed",
+    "lang": "en"
+  },
+  "verified": {
+    "build": "88/88",
+    "seed": "266/266",
+    "how": "the scratch run's dist/objectstack.json after its Build half (before the iterate turn), byte for byte: a poller copied the file each time its content changed. This is the last copy before the iterate turn rewrote it. Re-scored against the namespaced card (`scoreCardArtifact` + `rollupSourceCharges`), it reads Build 88/88 with no roll-up charge, the run record's Build half. The two copies the iterate turn wrote read 93/93 against the same card. Seed is the run record's, on this build."
+  },
+  "scored": {
+    "runner": "15a0e9ed",
+    "on": "2026-12-19",
+    "build": "88/88"
+  }
+}

@@ -17,6 +17,7 @@ import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { useHistoryActorNames } from '../../item-tools/historyActors.js';
 import { ConfirmWriteDialog, type PersonImpact } from '../positions/ConfirmWriteDialog.js';
+import type { AccessImpactChange, AccessImpactNoticeCode, ImpactLabels } from '../accessOverview/AccessImpactPanel.js';
 import { usePermissionSetsCopy, type PermissionSetsC, type PermissionSetsCopyKey } from './permissionSetsCopy.js';
 import {
   adjustedCellsOf,
@@ -76,6 +77,14 @@ export function cellValueWords(c: PermissionSetsC, kind: AdjustmentCellKind, cel
   return value === true ? c('adj.value.on') : c('adj.value.off');
 }
 
+/** A field's label from the object registry's items, else its name. */
+function fieldLabelOf(objectItems: unknown, object: string, field: string): string {
+  const item = (Array.isArray(objectItems) ? objectItems : []).find((o: any) => o && o.name === object);
+  const raw = item?.fields;
+  const def = Array.isArray(raw) ? raw.find((f: any) => f?.name === field) : raw && typeof raw === 'object' ? raw[field] : undefined;
+  return typeof def?.label === 'string' && def.label ? def.label : field;
+}
+
 /** The words a cell is named by: 「客户 × 导出」, 「项目 · 预算 × 可读」, a system function, 「应用 × 可见」. */
 export function useCellWords(): {
   what: (kind: AdjustmentCellKind, target: string, cell?: string) => string;
@@ -89,12 +98,7 @@ export function useCellWords(): {
   const { items: appItems } = useMetadataType('app');
   const capabilityLabel = useCapabilityLabel();
   return React.useMemo(() => {
-    const fieldLabel = (object: string, field: string): string => {
-      const item = (Array.isArray(objectItems) ? objectItems : []).find((o) => o && o.name === object);
-      const raw = item?.fields;
-      const def = Array.isArray(raw) ? raw.find((f: any) => f?.name === field) : raw && typeof raw === 'object' ? raw[field] : undefined;
-      return typeof def?.label === 'string' && def.label ? def.label : field;
-    };
+    const fieldLabel = (object: string, field: string): string => fieldLabelOf(objectItems, object, field);
     const appLabel = (name: string): string => {
       const app = (Array.isArray(appItems) ? appItems : []).find((a) => a && a.name === name);
       return typeof app?.label === 'string' && app.label ? app.label : name;
@@ -286,23 +290,49 @@ export function CompareWithAppDialog({
   );
 }
 
+// ─── The impact list's words (objectstack#41802) ──────────────────────────
+
+/** The words the impact list names objects, fields, sets and positions by on these pages: served labels, else the name. */
+function useImpactLabels(): Partial<ImpactLabels> {
+  const { data } = usePermissionSetsContext();
+  const { label: objectLabel } = useObjectLabels();
+  const { items: objectItems } = useMetadataType('object');
+  return React.useMemo(
+    () => ({
+      object: objectLabel,
+      // `object.field` → the field's label (「预算」).
+      field: (key: string) => fieldLabelOf(objectItems, key.slice(0, key.indexOf('.')), key.slice(key.indexOf('.') + 1)),
+      set: (name: string) => {
+        const set = data.sets.find((s) => s.name === name);
+        return typeof set?.label === 'string' && set.label ? set.label : name;
+      },
+      position: (name: string) => positionLabel(data.positionsByName, name),
+    }),
+    [data.sets, data.positionsByName, objectLabel, objectItems],
+  );
+}
+
 // ─── 全部恢复 ──────────────────────────────────────────────────────────────
 
 export function RestoreAllDialog({
   label,
   adjustment,
   people,
+  impactChange,
   onConfirm,
   onClose,
 }: {
   label: string;
   adjustment: SetAdjustment | null;
   people: number | null;
+  /** [objectstack#41802] The app's own set as the save would send it: the dialog lists who it really reaches. */
+  impactChange?: AccessImpactChange;
   onConfirm: () => Promise<string | null>;
   onClose: () => void;
 }): React.ReactElement {
   const { c } = usePermissionSetsCopy();
   const words = useCellWords();
+  const impactLabels = useImpactLabels();
   const cells = adjustedCellsOf(adjustment);
   const listed = cells.map((cell) => `「${words.what(cell.kind, cell.target, cell.cell)}」`).join(c('adj.listSep'));
   return (
@@ -314,6 +344,8 @@ export function RestoreAllDialog({
         (people === null ? c('adj.restoreAll.peopleNoCount') : c('adj.restoreAll.people', { people }))
       }
       confirm={c('adj.restoreAll.confirm')}
+      impactChange={impactChange}
+      impactLabels={impactLabels}
       onConfirm={onConfirm}
       onClose={onClose}
     />
@@ -347,6 +379,7 @@ export function SaveAdjustmentDialog({
   usedBy,
   people,
   impact,
+  impactChange,
   onSave,
   onClose,
 }: {
@@ -358,6 +391,8 @@ export function SaveAdjustmentDialog({
   people: number | null;
   /** [objectstack#41802] Who gains or loses what; absent until a read serves it. */
   impact?: readonly PersonImpact[];
+  /** [objectstack#41802] The set as edited, as the access-impact door takes it: the dialog lists who it really reaches. */
+  impactChange?: AccessImpactChange;
   /** Runs the save; answers the refusal to show, or `null` when it landed. */
   onSave: (note: string, confirmWidening: boolean) => Promise<string | null>;
   onClose: () => void;
@@ -375,6 +410,13 @@ export function SaveAdjustmentDialog({
         ? c('adj.save.usedNoCount', { positions: usedBy.length, names })
         : c('adj.save.used', { positions: usedBy.length, names, people });
   const external = check.holders?.externalMembers?.held ? check.holders.externalMembers.positions : null;
+  const delegated = check.holders?.delegatedAdmins.assignable === true;
+  const impactLabels = useImpactLabels();
+  // A linkage this dialog already says from the dry run is not said twice; one it does not say, the panel says (R11).
+  const omitNotices: AccessImpactNoticeCode[] = [
+    ...(external ? (['external_member_holders'] as const) : []),
+    ...(delegated ? (['delegated_admin_assignable'] as const) : []),
+  ];
   return (
     <ConfirmWriteDialog
       testId="permission-set-adjust-save"
@@ -383,6 +425,9 @@ export function SaveAdjustmentDialog({
       body={reach}
       confirm={widens ? c('adj.save.confirmWiden') : c('save.save')}
       impact={impact}
+      impactChange={impactChange}
+      impactLabels={impactLabels}
+      impactOmitNotices={omitNotices}
       onConfirm={() => onSave(note, widens)}
       onClose={onClose}
     >
@@ -426,7 +471,7 @@ export function SaveAdjustmentDialog({
       {check.holders?.anchors.includes('everyone') && (
         <p className="text-sm" data-testid="permission-set-adjust-everyone">{c('adj.save.everyone')}</p>
       )}
-      {check.holders?.delegatedAdmins.assignable && (
+      {delegated && (
         <p className="text-sm" data-testid="permission-set-adjust-delegated">{c('adj.save.delegated')}</p>
       )}
       <p className="text-xs text-muted-foreground" data-testid="permission-set-adjust-split">{c('adj.save.split')}</p>
@@ -454,6 +499,8 @@ interface LogEvent {
   actor?: string | null;
   message?: string;
   ts?: string;
+  /** The stored body's version token (`null` for a deletion). */
+  hash?: string | null;
 }
 
 interface AdjustmentLogEntry {
@@ -473,21 +520,41 @@ export function logTime(ts: string | undefined): string {
 }
 
 /**
- * The events a save or a restore leaves: the door saves a draft (`create` /
- * `update`) and publishes it, so the published version is the save; a deletion
- * is a 「全部恢复」. The drafts are not listed.
+ * The events a save or a restore leaves. The door saves the row active in one
+ * write, so a save is its `create` / `update`; a version restored from the log
+ * is a `revert` / `rollback`; a deletion is a 「全部恢复」. Rows the door wrote
+ * before it saved in one write are a draft (`create` / `update`) followed by
+ * the `publish` that promoted it: the publish is the save, and its draft is
+ * not listed ({@link isPromotedDraft}).
  */
-const LOGGED_OPS = new Set(['publish', 'revert', 'rollback', 'delete']);
+const LOGGED_OPS = new Set(['create', 'update', 'publish', 'revert', 'rollback', 'delete']);
 
-/** The note the door writes when the caller gave none; the log shows only a person's own note. */
+/**
+ * A draft's save that the next event of the log published: a `create` /
+ * `update` followed at once by a `publish` of the same body (the same version
+ * token, when both carry one).
+ */
+function isPromotedDraft(event: LogEvent, next: LogEvent | undefined): boolean {
+  if (event.op !== 'create' && event.op !== 'update') return false;
+  if (next?.op !== 'publish') return false;
+  return typeof event.hash !== 'string' || typeof next.hash !== 'string' || event.hash === next.hash;
+}
+
+/**
+ * The log shows only a person's own note: the sentences the door writes when
+ * the caller gave none (a save's 「adjusted: …」, a deletion's 「restored to
+ * the app's own.」) are left out.
+ */
 function personsNote(message: string | undefined, setName: string): string | null {
   const text = typeof message === 'string' ? message.trim() : '';
-  if (!text || text.startsWith(`Permission set '${setName}' adjusted:`)) return null;
+  if (!text) return null;
+  if (text.startsWith(`Permission set '${setName}' adjusted:`)) return null;
+  if (text === `Permission set '${setName}' restored to the app's own.`) return null;
   return text;
 }
 
 /**
- * The set's change log: each published version of its `permission_extension`
+ * The set's change log: each saved version of its `permission_extension`
  * row, newest first, with who saved it, when, the note, and
  * cell by cell what changed (the server's comparison of the version with the
  * one before); a deletion is a 「全部恢复」. A change that gives more is in
@@ -528,10 +595,12 @@ export function AdjustmentLogTab({
       try {
         // `?package=` only for a type stored per package: the doors refuse it on any other, whose log is the name's alone.
         const result = await client.history<any>(PERMISSION_EXTENSION_TYPE, setName, { limit: 100 });
-        const list: LogEvent[] = (Array.isArray(result) ? result : Array.isArray(result?.events) ? result.events : []).filter(
-          (e: unknown): e is LogEvent => !!e && typeof e === 'object' && LOGGED_OPS.has((e as LogEvent).op),
+        const all: LogEvent[] = (Array.isArray(result) ? result : Array.isArray(result?.events) ? result.events : []).filter(
+          (e: unknown): e is LogEvent => !!e && typeof e === 'object' && typeof (e as LogEvent).op === 'string',
         );
-        const sorted = [...list].sort((a, b) => (b.seq ?? 0) - (a.seq ?? 0));
+        const chronological = [...all].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+        const list = chronological.filter((e, i) => LOGGED_OPS.has(e.op) && !isPromotedDraft(e, chronological[i + 1]));
+        const sorted = [...list].reverse();
         const out: AdjustmentLogEntry[] = [];
         for (const event of sorted) {
           if (event.op === 'delete') {

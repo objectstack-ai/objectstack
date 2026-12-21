@@ -36,6 +36,10 @@
  *     a change saved through the save dialog — what it adds and which
  *     delegates lose reach — sent to the server's adjustment door, the
  *     pair's `position_extension` row's one write.
+ *  7. objectstack#41802 — the position save dialog (S23) and 「恢复为应用默认」
+ *     (S14) mount the shared impact panel, fed with the row the write would
+ *     leave, unsaved (the access-impact door a fetch double, down unless a case
+ *     serves it); with the door unavailable each dialog still saves.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -50,24 +54,32 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SidebarProvider } from '@object-ui/components';
 import { toast } from 'sonner';
+import type { AccessImpactAnswer, AccessImpactPerson } from '@objectstack/spec/security';
 import type { ServedPermissionSet, ServedPosition } from './positionsModel.js';
 import type { SuggestedBinding } from '../../../services/suggestedBindingsApi.js';
-import { positionsCopy } from './positionsCopy.js';
+import { fill, positionsCopy } from './positionsCopy.js';
 import { draftPublishDoor, type DraftPublishDoor } from '../../__tests__/draftPublishDoor-37440';
 
-const held = vi.hoisted(() => ({ canWrite: true, locale: 'zh-CN' }));
+const held = vi.hoisted(() => ({ canWrite: true, locale: 'zh-CN', fetch: vi.fn(), objects: [] as unknown[] }));
 
 vi.mock('../../../hooks/useCanAuthorMetadata.js', () => ({ useCanAuthorMetadata: () => held.canWrite }));
 vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useMetadataLocale: () => held.locale,
 }));
-vi.mock('../../../providers/MetadataProvider.js', () => ({ useMetadataType: () => ({ items: [] }) }));
+vi.mock('../../../providers/MetadataProvider.js', () => ({
+  useMetadataType: (type: string) => ({ items: type === 'object' ? held.objects : [] }),
+}));
 vi.mock('./members/MembersTab.js', () => ({
   MembersTab: ({ position }: { position: { name: string } }) => <div data-testid="members-tab" data-name={position.name} />,
 }));
 vi.mock('../../metadata-admin/previews/PermissionPreview.js', () => ({ PermissionPreview: () => <div /> }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
+// objectstack#41802 — the save dialogs ask the access-impact door; serve it from a double, never a socket.
+vi.mock('@object-ui/auth', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  createAuthenticatedFetch: () => held.fetch,
+}));
 
 const env = vi.hoisted(() => ({
   client: null as unknown,
@@ -251,6 +263,9 @@ beforeEach(() => {
   catalog.sets = SETS;
   env.packages = PACKAGES;
   vi.clearAllMocks();
+  held.objects = [];
+  held.fetch.mockReset();
+  held.fetch.mockImplementation(async () => new Response(JSON.stringify({ success: false }), { status: 503 }));
   api.listSuggestedBindings.mockResolvedValue([suggestion({})]);
   api.confirmSuggestedBinding.mockResolvedValue({ bindingCreated: true });
   env.ask = vi.fn(async () => CUSTOM);
@@ -725,12 +740,15 @@ describe('the read-only admin', () => {
 });
 
 describe('the writer\'s intro (the control for the read-only cases above)', () => {
-  it.each([
-    ['/sales_rep/sets', '谁担任由你决定'],
-    ['/org_admin/sets', '谁担任由你决定'],
-  ])('%s says they decide who holds it', async (path, clause) => {
+  it.each([['/sales_rep/sets', '谁担任由你决定']])('%s says they decide who holds it', async (path, clause) => {
     await mount(path);
     expect(screen.getByTestId('position-page-intro')).toHaveTextContent(clause);
+  });
+
+  it('/org_admin/sets names where a member\'s role changes instead (objectstack#42263)', async () => {
+    await mount('/org_admin/sets');
+    expect(screen.getByTestId('position-page-intro')).toHaveTextContent(ZH['page.intro.orgIdentity']);
+    expect(screen.getByTestId('position-page-intro')).not.toHaveTextContent('谁担任由你决定');
   });
 });
 
@@ -870,7 +888,7 @@ describe('[#42203] the tab set and the intro by position kind', () => {
       ['guest', ['sets', 'what'], (text) => expect(text).toBe(copy['page.intro.guest'])],
       ['everyone', ['sets', 'what'], (text) => expect(text).toBe(copy['page.intro.everyone'])],
       ['region_mgr', ['sets', 'members', 'what'], (text) => expect(text).toContain(copy['page.intro.own'])],
-      ['org_admin', ['sets', 'what'], (text) => expect(text).toBe(copy['page.intro.platform'])],
+      ['org_admin', ['sets', 'what'], (text) => expect(text).toBe(copy['page.intro.orgIdentity'])],
     ];
     it.each(cases)(`%s: its tabs and its intro (${locale})`, async (name, tabs, introIs) => {
       held.locale = locale;
@@ -956,7 +974,8 @@ describe('[#42249] the organization identities have no Members tab', () => {
  * objectstack#42248 — the Permission sets tab's empty line, by the position's
  * kind. The platform administrator can always access everything, so with no
  * set named its line says that, never that its holders only have what
- * everyone has; an ordinary position with no sets keeps that line.
+ * everyone has; an ordinary position with no sets keeps that line. (The
+ * organization administrator's own line is objectstack#42263's, below.)
  */
 describe('[#42248] the empty Permission sets line by position kind', () => {
   const PLATFORM_ADMIN: ServedPosition = {
@@ -980,11 +999,84 @@ describe('[#42248] the empty Permission sets line by position kind', () => {
       expect(screen.queryByText(copy['sets.empty'])).toBeNull();
       view.unmount();
 
-      for (const name of ['org_admin', 'support_lead']) {
-        const ordinary = await mount(`/${name}/sets`);
-        expect(empty(), name).toBe(copy['sets.empty']);
-        ordinary.unmount();
+      const ordinary = await mount('/support_lead/sets');
+      expect(empty()).toBe(copy['sets.empty']);
+      ordinary.unmount();
+    });
+  }
+});
+
+/**
+ * objectstack#42263 — the organization identities' Permission sets tab and
+ * intro, by identity, read off the server's resolver (ADR-0095 D2/D3):
+ *  - `org_owner` / `org_admin`: a member whose role is `owner` or `admin` is
+ *    granted an organization administrator set by that role
+ *    (`auto-org-admin-grant.ts`), and the resolver derives the `TENANT_ADMIN`
+ *    rung from that grant (`resolve-authz-context.ts`, `derivePosture`). The
+ *    position names no set, so its empty line says where the access comes
+ *    from, never that its holders only have what everyone has.
+ *  - `org_member`: `MEMBER`, holds the `everyone` anchor; the position names no
+ *    set, so the generic line is true and stays.
+ *  - `org_external`: `EXTERNAL`, the `everyone` anchor withheld; its identity
+ *    names `external_default` (`builtin-positions.ts`), so its tab lists that
+ *    set and draws no empty line.
+ * Every one of the four is held through the member's role, so a writer's
+ * intro names where that role changes, never that they decide who holds it.
+ * The controls: an admin-created position with no sets keeps the generic line
+ * and its intro; the platform administrator keeps its own line.
+ */
+describe('[#42263] the organization identities say nothing false about access', () => {
+  const PLATFORM_ADMIN: ServedPosition = {
+    name: 'platform_admin',
+    label: '平台管理员',
+    _packageId: 'com.objectstack.identity',
+    _holderCount: null,
+  };
+  const ORG_IDENTITIES: ServedPosition[] = [
+    { name: 'org_owner', label: '组织所有者', _packageId: 'com.objectstack.identity', _holderCount: 1 },
+    { name: 'org_member', label: '组织成员', _packageId: 'com.objectstack.identity', _holderCount: 4 },
+    {
+      name: 'org_external',
+      label: '外部成员',
+      _packageId: 'com.objectstack.identity',
+      _holderCount: 0,
+      permissionSets: ['external_default'],
+    },
+  ];
+  const OWN_EMPTY: ServedPosition = { name: 'support_lead', label: '客服主管', _packageId: CUSTOM, _holderCount: 0 };
+  const empty = () => screen.queryByTestId('position-sets-empty')?.textContent ?? null;
+  const intro = () => screen.getByTestId('position-page-intro').textContent;
+
+  for (const locale of ['zh-CN', 'en-US']) {
+    const copy = positionsCopy(locale);
+    const decides = locale === 'zh-CN' ? '谁担任由你决定' : 'you decide who holds it';
+    const everyonesOnly = locale === 'zh-CN' ? '只有全体成员的权限' : 'only have what everyone has';
+
+    const cases: Array<[string, string | null, string]> = [
+      ['org_owner', copy['sets.emptyOrgAdmin'], copy['page.intro.orgIdentity']],
+      ['org_admin', copy['sets.emptyOrgAdmin'], copy['page.intro.orgIdentity']],
+      ['org_member', copy['sets.empty'], copy['page.intro.orgIdentity']],
+      ['org_external', null, copy['page.intro.orgIdentity']],
+      ['platform_admin', copy['sets.emptyPlatformAdmin'], copy['page.intro.platformAdmin']],
+      ['support_lead', copy['sets.empty'], copy['page.intro.own']],
+    ];
+    it.each(cases)(`%s: its empty line and its intro (${locale})`, async (name, line, introText) => {
+      held.locale = locale;
+      catalog.positions = [...POSITIONS, ...ORG_IDENTITIES, PLATFORM_ADMIN, OWN_EMPTY];
+      await mount(`/${name}/sets`);
+      expect(empty()).toBe(line);
+      expect(intro()).toContain(introText);
+      if (name.startsWith('org_')) expect(intro()).not.toContain(decides);
+      if (name === 'org_owner' || name === 'org_admin') expect(empty()).not.toContain(everyonesOnly);
+      if (name === 'org_external') {
+        expect(screen.getAllByTestId('position-set-card').map((el) => el.getAttribute('data-set'))).toEqual(['external_default']);
       }
+    });
+
+    it(`the organization administrator's line is its own, not the platform administrator's nor the generic one (${locale})`, () => {
+      const lines = new Set([copy['sets.empty'], copy['sets.emptyPlatformAdmin'], copy['sets.emptyOrgAdmin']]);
+      expect(lines.size).toBe(3);
+      expect(copy['page.intro.orgIdentity']).not.toContain(decides);
     });
   }
 });
@@ -1151,4 +1243,175 @@ describe('[#41800] an app position adjusted in place', () => {
     await mount('/sales_rep/what');
     expect(screen.queryByTestId('position-single-add')).toBeNull();
   });
+});
+
+describe('[#41802] the impact panel in the position save and 「恢复为应用默认」 dialogs', () => {
+  const none = { status: 'none', adjusted: false, addedSets: [], removedSets: [], appPermissionSets: ['crm_sales_user'] };
+  const withAdjustment = (adjustment: unknown) =>
+    POSITIONS.map((p) => (p.name === 'sales_rep' ? { ...p, _adjustment: adjustment } : p));
+  const empty = { objects: [], fields: [], apps: [], systemPermissions: [], records: [] };
+  const SALES = ['crm_account', 'crm_lead', 'crm_opportunity'];
+  const person = (over: Partial<AccessImpactPerson> & { userId: string; name: string }): AccessImpactPerson => ({
+    changed: true, lost: empty, gained: empty, remaining: [], ...over,
+  });
+  /** S23: three holders of 销售代表, three outcomes, as the door answers them. */
+  const S23: AccessImpactAnswer = {
+    change: { kind: 'position_extension', target: 'sales_rep', package: CRM, permissionSetsRemoved: ['crm_sales_user'] },
+    total: 2,
+    counts: { holders: 3, unchanged: 1, unchangedStillAllowed: 1, changedStillAllowed: 1 },
+    people: [
+      person({ userId: 'u_li', name: '李娜', lost: { ...empty, objects: SALES.map((object) => ({ object, cells: ['allowCreate', 'allowEdit', 'allowRead'] })) } }),
+      person({
+        userId: 'u_zhang', name: '张伟', changed: false,
+        remaining: [{ permissionSet: 'crm_sales_user', source: { kind: 'position', position: 'region_mgr' },
+          objects: SALES.map((object) => ({ object, cells: ['allowCreate', 'allowEdit', 'allowRead'] })), fields: [], apps: [], systemPermissions: [] }],
+      }),
+      person({
+        userId: 'u_chen', name: '陈静',
+        lost: { ...empty, objects: SALES.map((object) => ({ object, cells: ['allowCreate', 'allowEdit'] })) },
+        remaining: [{ permissionSet: 'member_default', source: { kind: 'baseline' },
+          objects: SALES.map((object) => ({ object, cells: ['allowRead'] })), fields: [], apps: [], systemPermissions: [] }],
+      }),
+    ],
+    limit: 50, offset: 0, truncated: false, holdersComplete: true, notices: [], rowLevelRules: { permissionSets: [] },
+  };
+  const answering = (answer: AccessImpactAnswer) =>
+    held.fetch.mockImplementation(async () => new Response(JSON.stringify({ success: true, data: answer }), { status: 200 }));
+  /** The bodies sent to the access-impact door. */
+  const impactBodies = () =>
+    held.fetch.mock.calls
+      .filter(([url]) => String(url).endsWith('/security/access-impact'))
+      .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+  const lines = (dialog: HTMLElement) => within(dialog).getAllByTestId('access-impact-person').map((li) => li.textContent);
+  const failed = async (dialog: HTMLElement) => {
+    await waitFor(() => expect(within(dialog).getByTestId('access-impact')).toHaveAttribute('data-state', 'failed'));
+    expect(within(dialog).getByTestId('access-impact')).toHaveTextContent('没能算出会影响到谁。仍可以保存');
+  };
+
+  describe('[#41802] S23: the position save dialog lists who really loses what', () => {
+    it('removing the app\'s set asks the door about the row the save would leave, and draws three outcomes', async () => {
+      catalog.positions = withAdjustment(none);
+      held.objects = [{ name: 'crm_account', label: '客户' }, { name: 'crm_lead', label: '线索' }, { name: 'crm_opportunity', label: '商机' }];
+      answering(S23);
+      await mount('/sales_rep/sets');
+      fireEvent.click(screen.getByTestId('position-set-remove'));
+      const dialog = await screen.findByTestId('position-save-confirm');
+      await within(dialog).findByTestId('access-impact-total');
+      expect(impactBodies()).toEqual([
+        { positionExtension: { extend: 'sales_rep', removeSets: ['crm_sales_user'] }, limit: 50, offset: 0 },
+      ]);
+      // Three holders, three outcomes: a loss, no change (another position), a partial loss (the baseline keeps 查看).
+      expect(lines(dialog)).toEqual([
+        '李娜 —— 将不能查看、新建、编辑客户、线索、商机。',
+        '张伟 —— 没有变化。还担任「华东区域经理」，那个岗位也带这份权限集。',
+        '陈静 —— 将不能新建、编辑客户、线索、商机；仍能查看客户、线索、商机，来自全体成员的「成员 — 标准访问」。',
+      ]);
+      // Nothing is written before the save.
+      expect(adjustDoor.sent).toEqual([]);
+    });
+
+    it('an edit of an already-adjusted position asks about the whole row, the saved entries kept', async () => {
+      catalog.positions = withAdjustment({ ...none, status: 'adjusted', adjusted: true, addedSets: [{ name: 'crm_export', package: CRM }] });
+      answering({ ...S23, people: [] });
+      await mount('/sales_rep/sets');
+      fireEvent.click(screen.getAllByTestId('position-set-remove').find((b) => b.closest('[data-set="crm_sales_user"]'))!);
+      await within(await screen.findByTestId('position-save-confirm')).findByTestId('access-impact');
+      await waitFor(() => expect(impactBodies()).toHaveLength(1));
+      expect(impactBodies()[0].positionExtension).toEqual({
+        extend: 'sales_rep',
+        addSets: [{ name: 'crm_export', package: CRM }],
+        removeSets: ['crm_sales_user'],
+      });
+    });
+
+    it('the door unavailable: the dialog says so, and the save still writes', async () => {
+      catalog.positions = withAdjustment(none);
+      await mount('/sales_rep/sets');
+      fireEvent.click(screen.getByTestId('position-set-remove'));
+      const dialog = await screen.findByTestId('position-save-confirm');
+      await failed(dialog);
+      fireEvent.click(within(dialog).getByTestId('position-confirm-ok'));
+      await waitFor(() => expect(screen.queryByTestId('position-save-confirm')).toBeNull());
+      expect(adjustDoor.sent).toEqual([['sales_rep', { removeSets: ['crm_sales_user'], parentVersion: null }]]);
+    });
+  });
+
+  describe('[#41802] S14: 「恢复为应用默认」 lists who the restore reaches', () => {
+    const adjusted = { ...none, status: 'adjusted', adjusted: true, removedSets: ['crm_sales_user'] };
+
+    async function openRestore(): Promise<HTMLElement> {
+      await mount('/sales_rep/sets');
+      fireEvent.keyDown(screen.getByTestId('position-more'), { key: 'Enter' });
+      fireEvent.click(await screen.findByTestId('position-restore'));
+      return screen.findByTestId('position-restore-confirm');
+    }
+
+    it('asks the door about the position with no adjustment', async () => {
+      catalog.positions = withAdjustment(adjusted);
+      answering({ ...S23, people: [] });
+      const dialog = await openRestore();
+      await within(dialog).findByTestId('access-impact-total');
+      expect(impactBodies()).toEqual([{ positionExtension: { extend: 'sales_rep' }, limit: 50, offset: 0 }]);
+    });
+
+    it('the door unavailable: the restore still sends the empty adjustment', async () => {
+      catalog.positions = withAdjustment(adjusted);
+      door.seedLive('position_extension', 'sales_rep', CUSTOM, { extend: 'sales_rep', removeSets: ['crm_sales_user'], basedOn: '4.0.0' });
+      const dialog = await openRestore();
+      await failed(dialog);
+      fireEvent.click(within(dialog).getByTestId('position-confirm-ok'));
+      await waitFor(() => expect(screen.queryByTestId('position-restore-confirm')).toBeNull());
+      expect(adjustDoor.sent).toHaveLength(1);
+      expect(adjustDoor.sent[0][0]).toBe('sales_rep');
+      expect(doorCall('reset').some(([, type]) => type === 'position_extension')).toBe(true);
+    });
+  });
+});
+
+describe('[#42319] the adjustment banner separates the set names it lists', () => {
+  const REPORTS: ServedPermissionSet = { name: 'crm_reports', label: '报表查看', _packageId: CRM };
+  const MANAGER: ServedPermissionSet = { name: 'crm_manager', label: 'CRM 经理', _packageId: CRM };
+  const adjusted = (addedSets: string[], removedSets: string[]) =>
+    POSITIONS.map((p) =>
+      p.name === 'sales_rep'
+        ? {
+            ...p,
+            _adjustment: {
+              status: 'adjusted',
+              adjusted: true,
+              addedSets: addedSets.map((name) => ({ name, package: CRM })),
+              removedSets,
+              appPermissionSets: ['crm_sales_user', 'crm_manager'],
+            },
+          }
+        : p,
+    );
+
+  for (const locale of ['zh-CN', 'en-US']) {
+    const copy = positionsCopy(locale);
+    const q = (set: string) => fill(copy['adjust.quoted'], { set });
+    const list = (...sets: string[]) => sets.map(q).join(copy['ops.sep']);
+
+    it(`two added and two removed sets are each listed with the list separator between them (${locale})`, async () => {
+      held.locale = locale;
+      catalog.sets = [...SETS, REPORTS, MANAGER];
+      catalog.positions = adjusted(['crm_export', 'crm_reports'], ['crm_sales_user', 'crm_manager']);
+      await mount('/sales_rep/sets');
+      const banner = screen.getByTestId('position-adjust-banner');
+      expect(banner).toHaveTextContent(fill(copy['adjust.bannerAdded'], { sets: list('数据导出', '报表查看') }));
+      expect(banner).toHaveTextContent(fill(copy['adjust.bannerRemoved'], { sets: list('CRM 销售用户', 'CRM 经理') }));
+      expect(banner.textContent).not.toContain(q('数据导出') + q('报表查看'));
+      expect(banner.textContent).not.toContain(q('CRM 销售用户') + q('CRM 经理'));
+    });
+
+    it(`one added set reads as before, with no separator (${locale})`, async () => {
+      held.locale = locale;
+      catalog.sets = [...SETS, REPORTS, MANAGER];
+      catalog.positions = adjusted(['crm_export'], []);
+      await mount('/sales_rep/sets');
+      const banner = screen.getByTestId('position-adjust-banner');
+      expect(banner).toHaveTextContent(fill(copy['adjust.bannerAdded'], { sets: q('数据导出') }));
+      expect(banner.textContent).not.toContain(q('数据导出') + copy['ops.sep']);
+    });
+  }
 });

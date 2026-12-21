@@ -190,7 +190,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_user: {
         label: "停權使用者",
-        description: "要停權該使用者嗎？停權後會立即登出，在解除停權前無法再次登入，其 API 金鑰也會被拒絕，OAuth 存取權杖與權杖續期同樣被拒絕。解除停權後這些金鑰恢復可用。停權還會暫停該使用者負責的 AI 服務帳號、停用其註冊的 OAuth 應用程式並撤銷其建立的 SCIM 憑證；解除停權不會恢復這些。",
+        description: "要停權該使用者嗎？停權後會立即登出且無法登入，停權期間其 API 金鑰、OAuth 存取權杖與權杖續期都會被拒絕。停權還會暫停該使用者負責的 AI 服務帳號、停用其註冊的 OAuth 應用程式並撤銷其建立的 SCIM 憑證；停權結束後這些也不會恢復。",
         successMessage: "使用者已停權",
         outcomeMessages: {
           host_deferred: "已在本系統停用；與雲端的同步稍後完成"
@@ -4811,7 +4811,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "全部",
         emptyState: {
           title: "還沒有節假日與補班",
-          message: "每個假日或補班日登錄一列，或從檔案匯入一整年的資料。"
+          message: "每一列都屬於一個工作日曆：如果還沒有日曆，請先在「工作日曆」中新增一個，或在登錄時從「日曆」選擇框中直接新增。然後為每個假日或補班日登錄一列，或從檔案匯入一整年的資料。"
         }
       }
     }

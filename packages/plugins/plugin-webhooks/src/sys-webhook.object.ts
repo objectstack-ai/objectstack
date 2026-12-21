@@ -65,6 +65,16 @@ export const SysWebhook = ObjectSchema.create({
   nameField: 'name', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['name', 'object_name', 'url', 'active', 'updated_at'],
 
+  // [#40712] The webhook's own deliveries, newest first (the child's default
+  // list sort), through `sys_http_delivery.webhook_id`, the lookup the outbox
+  // writes on each delivery of a stored webhook. Its columns are the FK's
+  // `relatedListColumns`; the title is the parent's to say. `'*'` keeps every
+  // other list (the record's built-in tabs) after it, in default order.
+  relatedLists: [
+    { list: 'sys_http_delivery.webhook_id', label: 'Recent deliveries' },
+    '*',
+  ],
+
   // [#40711] "Send test" on a webhook's record: one test delivery to its URL
   // through the delivery queue, so an administrator can check the receiving
   // system before a real record change fires (item 1 of the ruling on #39526).
@@ -163,6 +173,8 @@ export const SysWebhook = ObjectSchema.create({
         'A unique name for this webhook within your organization, in lowercase letters, numbers and '
         + 'underscores. It identifies the webhook in logs and the audit trail.',
       group: 'Definition',
+      // Suggested from the display label on a create form until the admin edits it (ruling A on #39156).
+      suggestFrom: { field: 'label', transform: 'slugify' },
     }),
 
     label: Field.text({
@@ -482,3 +494,48 @@ export const SysWebhook = ObjectSchema.create({
     apiMethods: ['get', 'list', 'create', 'update', 'delete', 'bulk'],
   },
 });
+
+/**
+ * [#40712] The link from a delivery to the webhook that sent it, as a real
+ * reference, so the webhook's record lists its own deliveries (the
+ * `relatedLists` entry above). `ref_id` cannot key that list: it is
+ * polymorphic text (a flow id, a declared webhook's `declared:…` slot).
+ *
+ * It is an extension this plugin contributes to messaging's
+ * `sys_http_delivery`, not a field messaging declares, because `sys_webhook`
+ * exists only where this plugin is loaded, and messaging is mounted for every
+ * app. A lookup into an object a deployment does not register serves no record
+ * title to anyone, and the audit plugin's activity-text guard reads that as a
+ * withheld field: declared on messaging's object, it refused even the platform
+ * admin every activity, ledger and approval query that named no parent, in any
+ * app without webhooks (dogfood battery, `activity-text-predicate`).
+ *
+ * Written once, at insert, by the outbox from the producer's
+ * `EnqueueHttpInput.webhookId`: the auto-enqueuer and the test-send door pass
+ * the stored `sys_webhook` row's id; a declared webhook has no row and a flow
+ * call is no webhook, so both leave it null. `readonly`: the outbox's
+ * system-context insert is the only writer. `set_null` (the default, spelled
+ * out): deleting a webhook keeps its delivery history in HTTP Deliveries,
+ * unlinked, until the 30-day retention ages it out.
+ *
+ * No backfill: earlier rows still name their webhook in `ref_id`, show in HTTP
+ * Deliveries, and age out within the same 30 days, so the list fills from the
+ * upgrade onward (the `event` column's precedent, #39526).
+ */
+export const SysHttpDeliveryWebhookLink = {
+  extend: 'sys_http_delivery',
+  fields: {
+    webhook_id: Field.lookup('sys_webhook', {
+      label: 'Webhook',
+      required: false,
+      readonly: true,
+      deleteBehavior: 'set_null',
+      relatedListColumns: ['event', 'status', 'response_code', 'attempts', 'updated_at'],
+      description:
+        'The webhook that sent this delivery. Empty for a flow call and for a webhook declared in code, '
+        + 'which has no record of its own.',
+    }),
+  },
+  // A webhook's related list, and the `set_null` walk when one is deleted.
+  indexes: [{ fields: ['webhook_id'] }],
+};

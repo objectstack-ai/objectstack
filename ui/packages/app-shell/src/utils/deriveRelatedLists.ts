@@ -26,9 +26,11 @@
  *     its tab too unless a declared `relatedLists` leaves it out — whatever
  *     the FK's type; every other list is a tab. The FK's former
  *     `relatedList: 'primary'` / `true` are retired from the spec.
- *   - `relatedListTitle` / `relatedListColumns` on the FK field override the
- *     derived title / columns (columns default to the child object's own list
- *     columns when omitted — resolved by the renderer).
+ *   - `relatedListColumns` on the FK field overrides the derived columns
+ *     (the child object's own list columns when omitted — resolved by the
+ *     renderer). A list's TITLE is the parent's: its `relatedLists` entry
+ *     `label` (below), else the child object's plural label. The FK's
+ *     `relatedListTitle` retired in 19.1 (objectstack#41414) and is not read.
  *   - `relatedListFilter` on the FK field is the list's own declared SCOPE
  *     (objectui#4664; the spec key landed upstream as objectstack#8704 / PR
  *     objectstack-ai/objectstack#8955 and ships from `@objectstack/spec` 17.1.0). It is carried through
@@ -52,7 +54,7 @@
  *   - ONE related list per eligible FK. A child may point at the parent through
  *     MORE THAN ONE relationship (e.g. `opportunity.primary_account` +
  *     `opportunity.partner_account`); each surfaces as its own list. When a
- *     child appears more than once and gave no explicit `relatedListTitle`, the
+ *     child appears more than once and its entry gives no `label`, the
  *     FK's label is suffixed to the list's name (`options.listLabel`, the
  *     plural on the detail page) to disambiguate ("Opportunities · Partner
  *     Account").
@@ -127,8 +129,8 @@
  *     it beside the link. A child named like a built-in tab or an activity
  *     stream part (`isPointerRelatedListChild`) gives none.
  *   - An entry's own TITLE and COLUMNS (objectstack#35899): the object form
- *     `{ list, label, columns }` wins over the FK's `relatedListTitle` /
- *     `relatedListColumns`, for every list that entry names first, wherever
+ *     `{ list, label, columns }` titles the list, and its columns win over the
+ *     FK's `relatedListColumns`, for every list that entry names first, wherever
  *     the list is drawn (its tab, or the body table a field group places).
  *   - A BODY TABLE's own COLUMNS (objectstack#41414): the placing field
  *     group's `tableColumns` ride the list as `tableColumns`, which the
@@ -171,7 +173,7 @@ export interface DerivedRelatedList {
   childLabel: string;
   /** FK field on the child pointing back at this parent. */
   referenceField: string;
-  /** Title override from `relatedListTitle` (else derive from the object label). */
+  /** Title override from the parent's `relatedLists` entry `label` (else derive from the object label). */
   title?: string;
   /** Explicit columns override from `relatedListColumns` (else auto-derived by the renderer). */
   columns?: any[];
@@ -741,9 +743,6 @@ export function deriveRelatedLists(
         _listLabel: childListLabel,
         _otherPackage: otherPackage,
         ...(otherPackage && options?.includeHidden ? { fromPackage: packageOf(child) } : {}),
-        ...(typeof fieldDef.relatedListTitle === 'string' && fieldDef.relatedListTitle
-          ? { title: fieldDef.relatedListTitle }
-          : {}),
         ...(Array.isArray(fieldDef.relatedListColumns) && fieldDef.relatedListColumns.length > 0
           ? { columns: fieldDef.relatedListColumns }
           : {}),
@@ -768,8 +767,8 @@ export function deriveRelatedLists(
   // names come first, in its order, and a side list it does not name is not
   // derived (the authoring surface keeps it, flagged). A body table is the
   // field groups' to place, so it stays, after the listed ones.
-  // objectstack#35899 — the naming entry's own `label` / `columns` win over
-  // the FK's `relatedListTitle` / `relatedListColumns`.
+  // objectstack#35899 — the naming entry's own `label` titles the list, and
+  // its `columns` win over the FK's `relatedListColumns`.
   // ADR-0146 D10 — what the paired `.custom` package's tab list says beside
   // the served `relatedLists`: the lists it hides, and whether a list no
   // entry names still shows. `undefined` (no such arrangement) changes nothing.

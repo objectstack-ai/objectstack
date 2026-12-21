@@ -28,6 +28,10 @@ computed.
    the app's set does not carry, and, on a set bound to the `everyone` or
    `guest` audience or requested by name by a guest door, a composed set
    carrying a bit that audience may not hold.
+ - Refused `400 VALIDATION_FAILED`, nothing written, before any widening
+   is confirmed: an adjustment that leaves the set above the agent ceiling
+   while an AI service account holds it (ADR-0151 D3), each breaching item
+   named in `fields`. A confirmation does not lift it.
  - `?dryRun=true` answers the same without writing, a widening included.
 
 Every save leaves a version in the row's history, with the caller and the

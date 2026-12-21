@@ -66,6 +66,9 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 // Paid at collection, not inside a case's clocked window (check:test-source-alias).
 import '@objectstack/formula';
 import '@objectstack/lint';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import { SelectOptionSchema, FieldSchema } from '@objectstack/spec/data';
 
@@ -203,10 +206,10 @@ describe('ObjectFieldInspector · the invisibility half — the row says what is
 
   it('names the RIGHT reason per shape — a class report, not one message for everything', () => {
     const cases: Array<[unknown, string]> = [
-      [{ label: 'Draft' }, 'Its `value` is missing or is not text.'],
-      [{ value: '', label: 'Draft' }, 'Its `value` is empty.'],
-      [{ value: 'draft', label: 5 }, 'Its `label` is not text.'],
-      [{ value: 'draft', label: 'Draft', color: 16711680 }, 'Its `color` is not text.'],
+      [{ label: 'Draft' }, 'Its “value” is missing or is not text.'],
+      [{ value: '', label: 'Draft' }, 'Its “value” is empty.'],
+      [{ value: 'draft', label: 5 }, 'Its “label” is not text.'],
+      [{ value: 'draft', label: 'Draft', color: 16711680 }, 'Its “color” is not text.'],
     ];
     for (const [authored, expected] of cases) {
       cleanup();

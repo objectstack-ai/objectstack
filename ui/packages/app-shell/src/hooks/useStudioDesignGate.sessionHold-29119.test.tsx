@@ -1,8 +1,10 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * objectstack#29119 — the app → Studio entries read `GET /api/v1/packages`
- * once per session, not once per app page.
+ * objectstack#29119 — the app → Studio entries read the package list
+ * once per session, not once per app page. Since objectstack#42129 that read is
+ * the slim `GET /api/v1/packages/summary`; Studio's own `fetchPackages` reads
+ * the full `GET /api/v1/packages`.
  *
  * The app bar's pencil, the sidebar's Design entry and a page's pencil ask
  * `useStudioEntryGate` / `useStudioDesignGate` about the package of every app
@@ -63,7 +65,7 @@ const HOTCRM = '/studio/app.objectstack.hotcrm';
 const SETUP = '/studio/com.objectstack.setup';
 const NEW_BASE = '/studio/com.example.new_base';
 
-/** One list as `GET /api/v1/packages` serves it. */
+/** One list as `GET /api/v1/packages/summary` serves it (the full list's rows, cut). */
 function listBody(extra: Array<Record<string, unknown>> = []) {
   return {
     success: true,
@@ -93,7 +95,10 @@ function respond(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
-const listReads = () => requests.filter((r) => r.method === 'GET' && r.url === '/api/v1/packages').length;
+/** The entries' reads: the slim summary (objectstack#42129). */
+const listReads = () => requests.filter((r) => r.method === 'GET' && r.url === '/api/v1/packages/summary').length;
+/** Studio's own full-list reads. */
+const fullReads = () => requests.filter((r) => r.method === 'GET' && r.url === '/api/v1/packages').length;
 
 beforeEach(() => {
   viewer.isAdmin = true;
@@ -111,7 +116,7 @@ beforeEach(() => {
       const method = (init?.method ?? 'GET').toUpperCase();
       const url = String(input);
       requests.push({ method, url });
-      if (method === 'GET' && url === '/api/v1/packages') {
+      if (method === 'GET' && (url === '/api/v1/packages/summary' || url === '/api/v1/packages')) {
         const body = served();
         if (holdListReads) {
           return new Promise<Response>((resolve) => held.push(() => resolve(respond(body))));
@@ -368,8 +373,10 @@ describe('Studio\'s own read still holds nothing (objectstack#29119)', () => {
     render(<AppPage path={CRM} />);
     await settle();
     expect(listReads()).toBe(1);
+    expect(fullReads()).toBe(0);
     await fetchPackages();
     await fetchPackages();
-    expect(listReads()).toBe(3);
+    expect(fullReads()).toBe(2);
+    expect(listReads()).toBe(1);
   });
 });

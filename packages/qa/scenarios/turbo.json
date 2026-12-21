@@ -1,11 +1,14 @@
 {
   "$schema": "https://turbo.build/schema.json",
-  "extends": ["//"],
+  "extends": [
+    "//"
+  ],
   "tasks": {
     "build": {
       "inputs": [
         "$TURBO_EXTENDS$",
         "$TURBO_ROOT$/docs/qa/scenarios/*.json",
+        "$TURBO_ROOT$/docs/qa/scenarios/background/*.json",
         "$TURBO_ROOT$/docs/qa/platform-checklist/areas/*.json"
       ]
     }

@@ -2,11 +2,13 @@
 
 /**
  * #41034 (ADR-0164 point 4, ADR-0126 §4) — the agent's on/off switch on its
- * Studio page. One switch for every customer agent, a packaged one sealed
+ * Studio page, at the top of its Details tab (#41899). One switch for every customer agent, a packaged one sealed
  * where it is installed and one the customer authored alike: it shows the
  * activation ledger's state (never the definition's `active` key), writes the
  * activation door, and shows the door's answer. Admin-only; a platform agent
- * has none.
+ * has none. A name two packages hold (ADR-0150 D4) is read and switched by
+ * the agent's own package: another package's agent of the name switched off
+ * neither shows it off nor gets its switch refused.
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, cleanup, screen, waitFor, fireEvent } from '@testing-library/react';
@@ -14,7 +16,10 @@ import '@testing-library/jest-dom';
 import { AiAgentBackgroundErrorSchema } from '@objectstack/spec/api';
 // `catalog-activation.ts` dynamic-imports this specifier (`audienceAnchorsOf`); paid in the import phase.
 import '@objectstack/spec/identity';
-import { AgentPreview } from './AgentPreview';
+import { useAgentItemTabs } from './AgentItemTabs';
+// The switch loads lazily behind the Details tab (`AgentItemTabs.tsx`): its first load is paid at collection.
+import { AgentActivationSwitch } from './AgentActivationSwitch';
+import { useAgentActivation } from './useAgentActivation';
 import { isAgentActive } from '../catalog-activation';
 
 const canAuthor = vi.hoisted(() => ({ value: true }));
@@ -112,6 +117,15 @@ const AUTHORED = {
   skills: ['summarize'],
 };
 
+/**
+ * The top of the agent's Details tab (objectstack#41899): the switch moved
+ * there from the retired canvas summary, for the same callers and agents.
+ */
+function DetailsTop({ name, draft, baseline }: { name: string; draft: Record<string, unknown>; baseline?: Record<string, unknown> }) {
+  const tabs = useAgentItemTabs({ enabled: true, name, draft, baseline, activeTab: 'details', selectTab: () => undefined });
+  return <div data-testid="details-top">{tabs.detailsTop}</div>;
+}
+
 async function shownSwitch(checked: 'true' | 'false') {
   const sw = await screen.findByTestId('agent-activation-switch');
   await waitFor(() => expect(sw).toHaveAttribute('aria-checked', checked));
@@ -124,7 +138,7 @@ describe('#41034 the agent switch on the agent page (administrator)', () => {
       { metadata_type: 'agent', name: 'invoice_checker', active: false },
       { metadata_type: 'permission', name: 'invoice_checker', active: true },
     ];
-    render(<AgentPreview type="agent" name="invoice_checker" draft={PACKAGED} />);
+    render(<DetailsTop name="invoice_checker" draft={PACKAGED} />);
     const sw = await shownSwitch('false');
     expect(screen.getByTestId('agent-activation-hint').textContent).toMatch(/every run of this agent is refused/i);
     expect(screen.getByTestId('agent-activation-state').textContent).toBe('Off');
@@ -142,7 +156,7 @@ describe('#41034 the agent switch on the agent page (administrator)', () => {
   it('switches an authored agent off only after the confirm, and shows the state the door reports', async () => {
     // The door answers the state it recorded; the page shows that, not the click.
     doorAnswer = () => ({ status: 200, body: { success: true, data: { enabled: false } } });
-    render(<AgentPreview type="agent" name="ticket_summarizer" draft={AUTHORED} />);
+    render(<DetailsTop name="ticket_summarizer" draft={AUTHORED} />);
     fireEvent.click(await shownSwitch('true'));
     expect(await screen.findByTestId('agent-activation-confirm')).toBeTruthy();
     expect(posts).toHaveLength(0);
@@ -155,7 +169,7 @@ describe('#41034 the agent switch on the agent page (administrator)', () => {
   });
 
   it('writes nothing when the confirm is cancelled', async () => {
-    render(<AgentPreview type="agent" name="ticket_summarizer" draft={AUTHORED} />);
+    render(<DetailsTop name="ticket_summarizer" draft={AUTHORED} />);
     fireEvent.click(await shownSwitch('true'));
     fireEvent.click(await screen.findByTestId('agent-activation-cancel'));
     await waitFor(() => expect(screen.queryByTestId('agent-activation-confirm')).toBeNull());
@@ -168,7 +182,7 @@ describe('#41034 the agent switch on the agent page (administrator)', () => {
       status: 409,
       body: { success: false, error: { code: 'CONFLICT', message: 'Two packages hold agent ticket_summarizer.' } },
     });
-    render(<AgentPreview type="agent" name="ticket_summarizer" draft={AUTHORED} />);
+    render(<DetailsTop name="ticket_summarizer" draft={AUTHORED} />);
     fireEvent.click(await shownSwitch('true'));
     fireEvent.click(await screen.findByTestId('agent-activation-confirm-off'));
     expect((await screen.findByTestId('agent-activation-error')).textContent).toContain(
@@ -179,7 +193,7 @@ describe('#41034 the agent switch on the agent page (administrator)', () => {
 
   it('says the state is unknown, and offers no switch, when the ledger cannot be read', async () => {
     ledgerRefusal = { status: 403, body: { success: false, error: { code: 'PERMISSION_DENIED', message: 'Not allowed.' } } };
-    render(<AgentPreview type="agent" name="ticket_summarizer" draft={AUTHORED} />);
+    render(<DetailsTop name="ticket_summarizer" draft={AUTHORED} />);
     await waitFor(() => expect(screen.getByTestId('agent-activation-hint').textContent).toContain('Not allowed.'));
     expect(screen.queryByTestId('agent-activation-switch')).toBeNull();
   });
@@ -188,64 +202,20 @@ describe('#41034 the agent switch on the agent page (administrator)', () => {
 describe('#41034 who gets no switch', () => {
   it('a session without manage_metadata sees no switch, and the ledger is not read', async () => {
     canAuthor.value = false;
-    render(<AgentPreview type="agent" name="invoice_checker" draft={PACKAGED} />);
-    expect(screen.getByText('Invoice Checker')).toBeTruthy();
+    render(<DetailsTop name="invoice_checker" draft={PACKAGED} />);
     expect(screen.queryByTestId('agent-activation')).toBeNull();
     expect(ledgerReads).toHaveLength(0);
   });
 
   it.each(['ask', 'build', 'data_chat', 'metadata_assistant'])('the platform agent %s has no switch', (name) => {
-    render(<AgentPreview type="agent" name={name} draft={{ ...AUTHORED, name }} />);
+    render(<DetailsTop name={name} draft={{ ...AUTHORED, name }} />);
     expect(screen.queryByTestId('agent-activation')).toBeNull();
     expect(ledgerReads).toHaveLength(0);
   });
 
   it('an agent not saved yet has no switch', () => {
-    render(<AgentPreview type="agent" name="" draft={AUTHORED} />);
+    render(<DetailsTop name="" draft={AUTHORED} />);
     expect(screen.queryByTestId('agent-activation')).toBeNull();
-  });
-});
-
-describe('#41034 the persona pill shows the same state as the switch', () => {
-  const pill = () => screen.getByTestId('agent-persona-active');
-
-  it('flips from Active to Disabled when the agent is switched off, from the one ledger read', async () => {
-    render(<AgentPreview type="agent" name="invoice_checker" draft={PACKAGED} />);
-    await shownSwitch('true');
-    expect(pill().textContent).toBe('Active');
-    expect(pill().querySelector('.text-emerald-700')).not.toBeNull();
-
-    fireEvent.click(screen.getByTestId('agent-activation-switch'));
-    fireEvent.click(await screen.findByTestId('agent-activation-confirm-off'));
-    await shownSwitch('false');
-    expect(pill().textContent).toBe('Disabled');
-    expect(pill().querySelector('.text-emerald-700')).toBeNull();
-    // The pill and the switch share the switch's read: the ledger was read once.
-    expect(ledgerReads).toHaveLength(1);
-
-    fireEvent.click(screen.getByTestId('agent-activation-switch'));
-    await shownSwitch('true');
-    expect(pill().textContent).toBe('Active');
-  });
-
-  it('reads Disabled for an agent the ledger has off, though its definition says active', async () => {
-    ledgerRows = [{ metadata_type: 'agent', name: 'invoice_checker', active: false }];
-    render(<AgentPreview type="agent" name="invoice_checker" draft={PACKAGED} />);
-    await shownSwitch('false');
-    expect(pill().textContent).toBe('Disabled');
-  });
-
-  it("reads Disabled for a definition saying active: false, whatever the ledger says", async () => {
-    render(<AgentPreview type="agent" name="ticket_summarizer" draft={{ ...AUTHORED, active: false }} />);
-    await shownSwitch('true');
-    expect(pill().textContent).toBe('Disabled');
-  });
-
-  it("shows the definition's key when the ledger cannot be read", async () => {
-    ledgerRefusal = { status: 403, body: { success: false, error: { code: 'PERMISSION_DENIED', message: 'Not allowed.' } } };
-    render(<AgentPreview type="agent" name="ticket_summarizer" draft={AUTHORED} />);
-    await waitFor(() => expect(screen.getByTestId('agent-activation-hint').textContent).toContain('Not allowed.'));
-    expect(pill().textContent).toBe('Active');
   });
 });
 
@@ -271,7 +241,7 @@ describe("#41034 the ledger's reading of an agent (core's agentSwitchedOff)", ()
 describe('#41034 the agent page reads its own ledger rows, not the whole ledger', () => {
   it('pushes the type and the name down into the read, and answers from a ledger larger than one page', async () => {
     ledgerRows = ledgerPastOnePage({ metadata_type: 'agent', name: 'invoice_checker', active: false });
-    render(<AgentPreview type="agent" name="invoice_checker" draft={PACKAGED} />);
+    render(<DetailsTop name="invoice_checker" draft={PACKAGED} />);
     await shownSwitch('false');
     expect(ledgerReads).toHaveLength(1);
     const params = new URL(ledgerReads[0], 'http://x').searchParams;
@@ -281,17 +251,168 @@ describe('#41034 the agent page reads its own ledger rows, not the whole ledger'
 
   it('reads an agent with no row of its own as on, in a ledger larger than one page', async () => {
     ledgerRows = ledgerPastOnePage({ metadata_type: 'flow', name: 'ticket_summarizer', active: false });
-    render(<AgentPreview type="agent" name="ticket_summarizer" draft={AUTHORED} />);
+    render(<DetailsTop name="ticket_summarizer" draft={AUTHORED} />);
     await shownSwitch('true');
   });
 
   it('CONTROL: a page the door reports truncated still reads as unknown, never as on', async () => {
     // More than one page of rows for the one (type, name): the guard is kept.
     ledgerRows = Array.from({ length: 1001 }, () => ({ metadata_type: 'agent', name: 'ticket_summarizer', active: true }));
-    render(<AgentPreview type="agent" name="ticket_summarizer" draft={AUTHORED} />);
+    render(<DetailsTop name="ticket_summarizer" draft={AUTHORED} />);
     await waitFor(() =>
       expect(screen.getByTestId('agent-activation-hint').textContent).toContain('more than 1000 rows'),
     );
     expect(screen.queryByTestId('agent-activation-switch')).toBeNull();
+  });
+});
+
+describe("ADR-0150 D4: a name two packages hold — the switch reads and writes the agent's own package", () => {
+  const PKG_A = 'com.acme.alpha';
+  const PKG_B = 'com.acme.beta';
+  const NAME = 'invoice_checker';
+
+  /** The switch, fed by the hook for one package's agent of the name (`packageId` left out: by the name alone). */
+  function HeldSwitch({ packageId }: { packageId?: string }) {
+    const activation = useAgentActivation(NAME, true, packageId);
+    return <AgentActivationSwitch activation={activation} agentName={NAME} />;
+  }
+
+  /** The door as the server answers it: the bare name of a name two packages hold is refused 409. */
+  const twoHolderDoor = () => {
+    doorAnswer = (enabled) => {
+      const url = posts[posts.length - 1].url;
+      const pkg = new URL(url, 'http://x').searchParams.get('package');
+      if (pkg === PKG_A || pkg === PKG_B) return { status: 200, body: { success: true, data: { enabled, packageId: pkg } } };
+      return {
+        status: 409,
+        body: { success: false, error: { code: 'RESOURCE_CONFLICT', message: `Agent '${NAME}' is held by two packages.` } },
+      };
+    };
+  };
+
+  it("package A's agent off, package B's of the same name on: B's switch shows on and switches off without a 409", async () => {
+    ledgerRows = [{ metadata_type: 'agent', name: NAME, package_id: PKG_A, active: false }];
+    twoHolderDoor();
+    render(<HeldSwitch packageId={PKG_B} />);
+    const sw = await shownSwitch('true');
+    expect(screen.getByTestId('agent-activation-state').textContent).toBe('On');
+
+    fireEvent.click(sw);
+    fireEvent.click(await screen.findByTestId('agent-activation-confirm-off'));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    const posted = new URL(posts[0].url, 'http://x');
+    expect(posted.pathname).toBe(`/api/v1/security/_activation/agent/${NAME}`);
+    expect(posted.searchParams.get('package')).toBe(PKG_B);
+    expect(posts[0].body).toEqual({ enabled: false });
+    await shownSwitch('false');
+    expect(screen.queryByTestId('agent-activation-error')).toBeNull();
+  });
+
+  it("CONTROL: the same ledger read and written by the name alone shows B off and is refused 409", async () => {
+    ledgerRows = [{ metadata_type: 'agent', name: NAME, package_id: PKG_A, active: false }];
+    twoHolderDoor();
+    render(<HeldSwitch />);
+    fireEvent.click(await shownSwitch('false'));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(new URL(posts[0].url, 'http://x').searchParams.has('package')).toBe(false);
+    expect((await screen.findByTestId('agent-activation-error')).textContent).toContain('held by two packages');
+  });
+
+  it("the agent page passes its served definition's package: another package's agent off leaves it on, and its write names its package", async () => {
+    ledgerRows = [{ metadata_type: 'agent', name: NAME, package_id: PKG_A, active: false }];
+    twoHolderDoor();
+    render(<DetailsTop name={NAME} draft={PACKAGED} baseline={{ ...PACKAGED, _packageId: PKG_B }} />);
+    fireEvent.click(await shownSwitch('true'));
+    fireEvent.click(await screen.findByTestId('agent-activation-confirm-off'));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(new URL(posts[0].url, 'http://x').searchParams.get('package')).toBe(PKG_B);
+    await shownSwitch('false');
+    expect(screen.queryByTestId('agent-activation-error')).toBeNull();
+  });
+
+  /** The packaged agent's definition as a draft that names no package: the `_packageId` key is absent, not empty. */
+  const { _packageId: _dropped, ...UNPACKAGED_DRAFT } = PACKAGED;
+
+  it.each([
+    ['names no package (an MCP-door draft)', UNPACKAGED_DRAFT],
+    ["names package A (its row's address or an echo)", { ...PACKAGED, _packageId: PKG_A }],
+  ])("a pending draft that %s, the served definition held by B: the switch reads and writes B's row", async (_label, draftBase) => {
+    expect('_packageId' in UNPACKAGED_DRAFT).toBe(false);
+    ledgerRows = [{ metadata_type: 'agent', name: NAME, package_id: PKG_A, active: false }];
+    twoHolderDoor();
+    render(<DetailsTop name={NAME} draft={{ ...draftBase, label: 'Draft label' }} baseline={{ ...PACKAGED, _packageId: PKG_B }} />);
+    fireEvent.click(await shownSwitch('true'));
+    fireEvent.click(await screen.findByTestId('agent-activation-confirm-off'));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(new URL(posts[0].url, 'http://x').searchParams.get('package')).toBe(PKG_B);
+    await shownSwitch('false');
+    expect(screen.queryByTestId('agent-activation-error')).toBeNull();
+  });
+
+  it('an agent never published (no served definition) writes by the name alone, though its draft names a package', async () => {
+    render(<DetailsTop name={NAME} draft={PACKAGED} />);
+    fireEvent.click(await shownSwitch('true'));
+    fireEvent.click(await screen.findByTestId('agent-activation-confirm-off'));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(new URL(posts[0].url, 'http://x').searchParams.has('package')).toBe(false);
+  });
+
+  it("the holder's own row decides; with none, a row naming no package that is off keeps it off; another package's row never does", () => {
+    const own = (packageId: string | undefined, active: boolean | number) => ({
+      metadata_type: 'agent',
+      name: NAME,
+      ...(packageId !== undefined ? { package_id: packageId } : {}),
+      active,
+    });
+    expect(isAgentActive([own(PKG_A, false)], NAME, PKG_B)).toBe(true);
+    expect(isAgentActive([own(PKG_A, false)], NAME, PKG_A)).toBe(false);
+    expect(isAgentActive([own(PKG_A, false), own(PKG_B, true)], NAME, PKG_B)).toBe(true);
+    expect(isAgentActive([own(PKG_B, 0)], NAME, PKG_B)).toBe(false);
+    expect(isAgentActive([own(undefined, false)], NAME, PKG_B)).toBe(false);
+    expect(isAgentActive([own(undefined, false), own(PKG_B, true)], NAME, PKG_B)).toBe(true);
+    // An empty package_id is no package, as core's ledger store reads it.
+    expect(isAgentActive([own('', false)], NAME, PKG_B)).toBe(false);
+    // By the name alone, as before: any row of the name that is off.
+    expect(isAgentActive([own(PKG_A, false), own(PKG_B, true)], NAME)).toBe(false);
+  });
+});
+
+describe('both switches count: the switch says when the definition is inactive', () => {
+  it("a definition that says active: false shows the switch saying the agent is off whatever it shows, the ledger's chip still On", async () => {
+    render(<DetailsTop name="ticket_summarizer" draft={{ ...AUTHORED, active: false }} />);
+    await shownSwitch('true');
+    expect(screen.getByTestId('agent-activation-state').textContent).toBe('On');
+    expect(screen.getByTestId('agent-activation-definition-off').textContent?.trim()).toBeTruthy();
+  });
+
+  it('with the ledger on, the hint does not say the agent can run: the definition line stands in its place', async () => {
+    render(<DetailsTop name="ticket_summarizer" draft={{ ...AUTHORED, active: false }} />);
+    await shownSwitch('true');
+    const hint = screen.getByTestId('agent-activation-hint');
+    expect(hint.textContent).not.toContain('This agent can run.');
+    expect(hint).toContainElement(screen.getByTestId('agent-activation-definition-off'));
+    expect(screen.queryByText('This agent can run.')).toBeNull();
+  });
+
+  it('with the ledger off, the off-hint stays and the definition line follows it', async () => {
+    ledgerRows = [{ metadata_type: 'agent', name: 'ticket_summarizer', active: false }];
+    render(<DetailsTop name="ticket_summarizer" draft={{ ...AUTHORED, active: false }} />);
+    await shownSwitch('false');
+    expect(screen.getByTestId('agent-activation-hint').textContent).toMatch(/every run of this agent is refused/i);
+    expect(screen.getByTestId('agent-activation-definition-off')).toBeTruthy();
+  });
+
+  it('CONTROL: both on (definition active: true, no ledger row) shows no such line', async () => {
+    render(<DetailsTop name="invoice_checker" draft={PACKAGED} />);
+    await shownSwitch('true');
+    expect(screen.queryByTestId('agent-activation-definition-off')).toBeNull();
+    expect(screen.getByTestId('agent-activation-hint').textContent).toBe('This agent can run.');
+  });
+
+  it('CONTROL: a definition with no active key is active (the schema default) and shows no such line', async () => {
+    expect('active' in AUTHORED).toBe(false);
+    render(<DetailsTop name="ticket_summarizer" draft={AUTHORED} />);
+    await shownSwitch('true');
+    expect(screen.queryByTestId('agent-activation-definition-off')).toBeNull();
   });
 });

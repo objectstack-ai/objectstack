@@ -130,6 +130,8 @@ export const SysAssignmentRule = ObjectSchema.create({
       maxLength: 100,
       description: 'Identifies the rule. Lowercase letters, digits and underscores only, and not the name of a rule an installed app provides.',
       group: 'Identity',
+      // Suggested from the display label on a create form until the admin edits it (ruling A on #39156).
+      suggestFrom: { field: 'label', transform: 'slugify' },
     }),
 
     label: Field.text({

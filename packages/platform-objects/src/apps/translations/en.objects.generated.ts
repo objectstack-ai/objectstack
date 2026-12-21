@@ -190,7 +190,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       ban_user: {
         label: "Ban User",
-        description: "Ban this user? They will be signed out, unable to sign in, and their API keys refused until unbanned, as are their OAuth access tokens and token refreshes. The keys work again after the unban. The ban also suspends the AI service accounts they are accountable for, disables the OAuth applications they registered and revokes the SCIM credentials they minted; the unban restores none of these.",
+        description: "Ban this user? They will be signed out and unable to sign in, and their API keys, OAuth access tokens and token refreshes are refused while the ban lasts. The ban also suspends the AI service accounts they are accountable for, disables the OAuth applications they registered and revokes the SCIM credentials they minted; none of these comes back when the ban ends.",
         successMessage: "User banned",
         outcomeMessages: {
           host_deferred: "Deactivated in this system. The cloud organization will be updated when it can be reached."
@@ -4811,7 +4811,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "All",
         emptyState: {
           title: "No holidays or workday swaps yet",
-          message: "Add one row per holiday or make-up workday, or import a year of them from a file."
+          message: "Each row belongs to a working calendar: if there is none yet, create one first under Working Calendars, or from the Calendar picker as you add a row. Then add one row per holiday or make-up workday, or import a year of them from a file."
         }
       }
     }

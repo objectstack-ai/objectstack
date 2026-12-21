@@ -43,6 +43,9 @@
 import '@testing-library/jest-dom/vitest';
 // Paid at collection, not inside a case's clock (check:test-source-alias).
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -141,6 +144,9 @@ vi.mock('./useMetadata', async (importOriginal) => {
   };
 });
 
+// `agent` stands in here for any hatch-elevated designer type; its own run tabs
+// (objectstack#41899) read live routes this file does not serve, so they stay out.
+vi.mock('./builtin-item-type-tabs', () => ({ registerBuiltinItemTypeTabs: () => undefined }));
 import { MetadataResourceEditPage } from './ResourceEditPage';
 import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
 import { registerMetadataPreview, type MetadataPreviewProps } from './preview-registry';

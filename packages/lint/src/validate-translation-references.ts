@@ -2271,7 +2271,7 @@ export function validateTranslationReferences(
         // A record-page related-list title the parent declares on an
         // object-form `relatedLists` entry. A key over a list the object names
         // without a `label` translates nothing: that tab's title is the child
-        // FK's `relatedListTitle`, keyed on the child.
+        // object's plural label.
         const titles = facts.relatedListTitles;
         for (const listName of Object.keys(asRecord(rawNode._relatedLists))) {
           if (titles.labels.has(listName)) continue;
@@ -2315,8 +2315,7 @@ export function validateTranslationReferences(
                 `of object "${objectName}" names, so nothing reads this key.` +
                 suggest(listName, titles.labels.keys()),
             named
-              ? `Give the entry a \`label\` ({ list, label }) to title it here, or translate the ` +
-                `child lookup field's \`relatedListTitle\` instead, and drop this key.`
+              ? `Give the entry a \`label\` ({ list, label }) to title it here, or drop this key.`
               : `Match the key to the entry's \`list\` (a dotted object.field is one key), or drop ` +
                 `it if the entry was renamed or removed.`,
           );

@@ -28,6 +28,7 @@ import { Empty, EmptyTitle, EmptyDescription } from '@object-ui/components';
 import { MetadataResourceListPage } from './ResourceListPage.js';
 import { MetadataResourceEditPage } from './ResourceEditPage.js';
 import { MetadataResourceHistoryPage } from '../item-tools/ResourceHistoryPage.js';
+import { AiServiceTypeGate } from './AiServiceTypeGate.js';
 
 /**
  * Props forwarded by `ComponentNavView` — it merges URL query-string
@@ -40,9 +41,18 @@ export interface MetadataResourceRouterProps {
 }
 
 export function MetadataResourceRouter({ type }: MetadataResourceRouterProps) {
-  const location = useLocation();
   const [search] = useSearchParams();
   const resolvedType = type ?? search.get('type') ?? '';
+  // objectstack#42404 — an AI-service type's address on a deployment with no AI service.
+  return (
+    <AiServiceTypeGate type={resolvedType}>
+      <MetadataResourceRoute resolvedType={resolvedType} />
+    </AiServiceTypeGate>
+  );
+}
+
+function MetadataResourceRoute({ resolvedType }: { resolvedType: string }) {
+  const location = useLocation();
 
   if (!resolvedType) {
     return (

@@ -18,6 +18,10 @@ import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/spec/kernel';
 
 const SET = { name: 'env_set', label: 'Environment Set', objects: {}, fields: {} };
 
@@ -101,7 +105,7 @@ describe('the caller gate (#22621 → A)', () => {
     canAuthor = false;
     await mount('?scope=environment');
     expect(save()).toBeNull();
-    expect(screen.getByTestId('perm-capability-readonly')).toHaveTextContent(/manage_metadata/);
+    expect(screen.getByTestId('perm-capability-readonly')).toHaveTextContent(/Manage Metadata/);
   });
 });
 

@@ -249,6 +249,7 @@ import {
   type RestoreAt,
 } from './approval-service/prior-values-restore.js';
 import { noticeRefusedRestore } from './approval-service/restore-refused-notice.js';
+import { isSupersededBy, newestRequestIdByRun, supersededReturnedIds } from './approval-service/superseded.js';
 import { attachCanSendBack, sendBackNodeOf } from './approval-service/send-back-offer.js';
 import {
   type ApprovalJudgement,
@@ -4802,9 +4803,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [Ruling record 7447207335, letter A] A recall ends the step as surely as
     // a rejection does, so the service that owns its flow judges it as it
     // judges a decision: after the refusals above, before the first write,
-    // for the submitter, a system context and the override alike, on
-    // `pending` and on `returned`. `viaOverride` is the arm taken: the
-    // override admitted someone who is not the submitter.
+    // for every caller the gate above admits: on `pending` the submitter, a
+    // system context and the override alike; on `returned` the submitter
+    // alone, since neither the override nor the system arm reaches it
+    // (#12775; a system call only by naming the submitter as its actor,
+    // and then as the submitter). `viaOverride` is the arm taken: the
+    // override admitted someone who is not the submitter, so it is never
+    // `true` on `returned`.
     await this.decisionAdmissions.admit(raw, {
       decision: 'recall', actorId: recordedActor(context),
       viaOverride: overrideAdmits && !actsAsSubmitter(raw, actorId), comment: input.comment,
@@ -5523,14 +5528,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   private async assertLatestForRun(raw: any): Promise<void> {
     const runId = raw.flow_run_id;
     if (!runId) return;
-    // SortNode's key is `order` (spec/data/query.zod.ts) — `direction` would
-    // silently default to ascending and return the OLDEST row.
-    const rows = await this.engine.find('sys_approval_request', {
-      where: { flow_run_id: runId },
-      orderBy: [{ field: 'created_at', order: 'desc' }], limit: 1, context: SYSTEM_CTX,
-    });
-    const latest: any = Array.isArray(rows) ? rows[0] : null;
-    if (latest && String(latest.id) !== String(raw.id)) {
+    // [#41042] The same read `viewer.superseded` is served from.
+    if (isSupersededBy(raw, await newestRequestIdByRun(this.engine, [String(runId)]))) {
       throw new Error('INVALID_STATE: a newer approval request supersedes this one');
     }
   }
@@ -8703,8 +8702,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     await this.display.enrichRows(list, served, context);
     const labels = this.display.readerLabels(context);
     if (labels) for (const row of list) localizeRequestLabels(row, labels);
-    this.attachViewers(list, context, caller, Array.isArray(rows) ? rows : []);
-    await attachCanSendBack(list, Array.isArray(rows) ? rows : [], (r, node) => this.runs.assertReviseEdge(r, node));
+    const raws = Array.isArray(rows) ? rows : [];
+    this.attachViewers(list, context, caller, raws, await supersededReturnedIds(this.engine, raws));
+    await attachCanSendBack(list, raws, (r, node) => this.runs.assertReviseEdge(r, node));
     return list;
   }
 
@@ -9006,7 +9006,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (labels) localizeRequestLabels(row, labels);
     await this.attachFlowSteps(row, labels, raw);
     await this.attachDecisionProgress(row, raw);
-    this.attachViewers([row], context, caller, [raw]);
+    this.attachViewers([row], context, caller, [raw], await supersededReturnedIds(this.engine, [raw]));
     await attachCanSendBack([row], [raw], (r, node) => this.runs.assertReviseEdge(r, node));
     return row;
   }
@@ -9106,6 +9106,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * config snapshot) and the two flags computed here — no further read. The
    * Reassign picker filters on it.
    *
+   * [#41042] `superseded` is true on a `returned` request when the newest
+   * request on its run by `created_at` is another one — the requests the
+   * recall and resubmit doors refuse through {@link assertLatestForRun} — and
+   * false on every other row, of any status. The caller reads it beforehand
+   * with `supersededReturnedIds` (the door's limit-1 read, once per distinct
+   * run among the `returned` rows, none when there is no such row), the same
+   * module that guard reads through; Recall's submitter arm and Resubmit read
+   * it, so neither button is offered where the door refuses.
+   *
    * [#42272] `can_send_back` is served beside this block by both of its
    * callers, right after it (`attachCanSendBack`, `approval-service/send-back-offer.ts`):
    * `can_act` on a step whose flow the send-back door accepts
@@ -9116,6 +9125,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     context: ExecutionContext,
     caller: ActingCaller | null,
     raws: readonly any[],
+    superseded: ReadonlySet<string>,
   ): void {
     const uid = context?.userId != null ? String(context.userId) : null;
     const person = recordedActor(context);
@@ -9130,6 +9140,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         can_override: canOverride,
         can_override_approve: canOverride && !overrideApprovesOwnRequest(row, person),
         reassign_refused_user_id: reassignRefusedUserIdOf(raws[i], { canAct, canOverride }),
+        superseded: superseded.has(String(row.id)),
       };
     });
   }

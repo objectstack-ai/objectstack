@@ -29,7 +29,7 @@ import {
 } from './implicit-account-linking.js';
 import { providerDisplayName, SOCIAL_PROVIDER_NAMES } from './provider-display-name.js';
 import { IdpLocaleSync, type IdpLocaleClaim } from './idp-locale-claim.js';
-import type { IDataEngine } from '@objectstack/core';
+import type { IDataEngine, PublicOriginService } from '@objectstack/core';
 import {
   API_KEY_DEFAULT_EXPIRY_DAYS,
   API_KEY_INACTIVITY_DAYS,
@@ -108,6 +108,16 @@ import { MCP_OAUTH_SCOPES } from '@objectstack/spec/ai';
 import type { RegisteredErrorCode, StandardErrorCode } from '@objectstack/spec/api';
 import { AuthFeaturesConfigSchema, type OrganizationEditionChoice } from '@objectstack/spec/api';
 import { createObjectQLAdapterFactory, withSystemReadContext } from './objectql-adapter.js';
+import {
+  SESSION_READ_CACHE_TTL_ENV,
+  createSessionReadCache,
+  resolveSessionReadCacheTtlMs,
+  inCacheableSessionRead,
+  type CachedSessionControlsRow,
+  type SessionReadCache,
+  type SessionReadEviction,
+} from './session-read-cache.js';
+import { cacheableSessionReadApi } from './session-read-api.js';
 import { isPresentedInvitationPending } from './presented-invitation.js';
 import { type ExternalDirectoryDoorDeps } from './external-directory-door.js';
 import { roleChangeGrantDepsFor, type RoleChangeGrantDeps } from './role-change-granted-set.js';
@@ -341,6 +351,7 @@ import {
 import { buildPluginList, type PluginListHost } from './auth-manager-plugin-list.js';
 import { resolveTurnstileKeys } from './turnstile-sign-up.js';
 import { publicBaseUrlOf } from './public-base-url.js';
+import { authCanonicalOrigin } from './auth-public-origin.js';
 import { publicPasswordLength } from './public-password-length.js';
 import { assertTrustedAppSchemes, registeredAppSchemesOf } from './one-time-token-handoff.js';
 import { assertOidcProviderEntries, type OidcProviderEntry } from './oidc-provider-entries.js';
@@ -861,6 +872,17 @@ export interface AuthManagerOptions extends Partial<AuthConfig> {
    * Required for database operations using ObjectQL instead of third-party ORMs
    */
   dataEngine?: IDataEngine;
+
+  /**
+   * The kernel's public-origin resolver (`publicOriginService`,
+   * `@objectstack/core`), as an accessor `AuthPlugin` hands over
+   * (`setPublicOrigin`) and the manager calls only when it builds a link or
+   * the better-auth instance. When it answers an origin, every Console page
+   * link and better-auth's `baseURL` are built under it; absent (a manager
+   * built outside a kernel), the `baseUrl` option alone, as before. See
+   * `auth-public-origin.ts`.
+   */
+  publicOrigin?: () => PublicOriginService;
 
   /**
    * Optional callback invoked AFTER an organization is created via better-auth's
@@ -2447,9 +2469,10 @@ export class AuthManager {
   private createDatabaseConfig(): Promise<any> {
     // [#25224 cut 7] The body moved to `auth-manager-database-secret.ts` (see `DatabaseSecretHost`).
     const readConfig = () => this.config;
-    const host: Pick<DatabaseSecretHost, 'config' | 'stageUserCreatedInRequest'> = {
+    const host: Pick<DatabaseSecretHost, 'config' | 'stageUserCreatedInRequest' | 'getSessionReadCache'> = {
       get config() { return readConfig(); },
       stageUserCreatedInRequest: (...a) => this.stageUserCreatedInRequest(...a),
+      getSessionReadCache: () => this.getSessionReadCache(),
     };
     return createDatabaseConfig.call(host);
   }
@@ -2500,6 +2523,18 @@ export class AuthManager {
       return;
     }
     this.config = { ...this.config, baseUrl: url };
+  }
+
+  /**
+   * [#40836] Hand the manager the kernel's public-origin resolver: from now on
+   * every Console page link and better-auth's `baseURL` are built under its
+   * answer, the `baseUrl` option serving only when it answers none
+   * (`auth-public-origin.ts`). `AuthPlugin` calls it in `init()`, before it
+   * binds the private route table, so both route tables read one origin; the
+   * accessor is called at request time, never in `init()`.
+   */
+  setPublicOrigin(origins: () => PublicOriginService): void {
+    this.config = { ...this.config, publicOrigin: origins };
   }
 
   /**
@@ -5096,7 +5131,65 @@ export class AuthManager {
    */
   async getApi(): Promise<Auth<any>['api']> {
     const auth = await this.getOrCreateAuth();
-    return auth.api;
+    // [#42430] With the session read cache on, the in-process `getSession` —
+    // every door's "who is calling" read — runs as a cacheable read; every
+    // other endpoint, and a `getSession` asking `disableCookieCache: true`,
+    // reads the table. With it off, the vendor's api object, unchanged.
+    if (!this.getSessionReadCache()) return auth.api;
+    return cacheableSessionReadApi(auth.api);
+  }
+
+  /** [#42430] The memo behind {@link getSessionReadCache}: one cache per data engine. */
+  private sessionReadCacheSlot: { engine: unknown; cache: SessionReadCache | undefined } | undefined;
+
+  /**
+   * [#42430] This manager's session read cache (`session-read-cache.ts`), or
+   * `undefined` for the uncached path: `OS_AUTH_SESSION_READ_CACHE_TTL_MS=0`,
+   * no data engine, or an engine with no observable write seam. Built once
+   * per data engine, before the first read, and its TTL logged once.
+   */
+  private getSessionReadCache(): SessionReadCache | undefined {
+    const engine = this.config.dataEngine;
+    if (this.sessionReadCacheSlot && this.sessionReadCacheSlot.engine === engine) return this.sessionReadCacheSlot.cache;
+    const ttlMs = resolveSessionReadCacheTtlMs();
+    const cache = engine ? createSessionReadCache({ engine, ttlMs }) : undefined;
+    this.sessionReadCacheSlot = { engine, cache };
+    // The startup line states the bound in force. An engine with no write
+    // seam (a test double) caches nothing and says nothing.
+    const line = cache
+      ? `[auth] session read cache ON: a session and its user are held in process for up to ${cache.ttlMs} ms `
+        + `(${SESSION_READ_CACHE_TTL_ENV}); writes through this engine evict at once, a write made outside this `
+        + 'process is seen up to that long late unless the host calls evictSessionReads().'
+      : engine && ttlMs === 0
+        ? `[auth] session read cache OFF (${SESSION_READ_CACHE_TTL_ENV}=0): every request reads sys_session and sys_user.`
+        : undefined;
+    if (line) {
+      if (this.config.logger?.info) this.config.logger.info(line);
+      else console.info(line);
+    }
+    return cache;
+  }
+
+  /**
+   * [#42430] The `sys_session` row this request's own session read already
+   * holds, for `enforceSessionControls` to judge instead of reading it a third
+   * time — inside a cacheable read only, and only while the entry is served;
+   * `undefined` (read the table) everywhere else and with the cache off.
+   */
+  private cachedSessionControlsRow(sessionId: string | undefined): CachedSessionControlsRow | undefined {
+    if (!inCacheableSessionRead()) return undefined;
+    return this.sessionReadCacheSlot?.cache?.sessionControlsRow(sessionId);
+  }
+
+  /**
+   * [#42430] Evict held session reads after a write to `sys_session` or
+   * `sys_user` that this process's engine did not carry — another instance,
+   * a control plane, a script writing the store directly. By session token,
+   * token hash (SHA-256 hex), session id, user id, or everything (the
+   * default). A no-op when the cache is off.
+   */
+  public evictSessionReads(what?: SessionReadEviction): void {
+    this.sessionReadCacheSlot?.cache?.evict(what);
   }
 
   /**
@@ -5564,14 +5657,15 @@ export class AuthManager {
    */
   private unknownKeyReread?: { readonly startedAtMs: number; pending?: Promise<JSONWebKeySet | undefined> };
 
-  /** Canonical origin of this deployment (config `baseUrl`, auto-detected in dev). */
+  /**
+   * Canonical origin of this deployment: the kernel's public origin when the
+   * resolver answers one, else the config `baseUrl` (auto-detected in dev),
+   * with a bare host (`cloud.objectos.ai`) given `https://` so invitation and
+   * OAuth URLs open from a mail client. Read at every call, never held: the
+   * rule and the fallback live in `auth-public-origin.ts`.
+   */
   private getCanonicalOrigin(): string {
-    const raw = (this.config.baseUrl || 'http://localhost:3000').trim().replace(/\/$/, '');
-    // Guarantee an absolute origin with a scheme. A bare host (e.g. baseUrl
-    // configured as `cloud.objectos.ai`) yields relative-looking links that
-    // email clients won't linkify and that break when clicked — prepend
-    // https:// so invitation / OAuth URLs open correctly.
-    return /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+    return authCanonicalOrigin(this.config.publicOrigin, this.config.baseUrl);
   }
 
   /**
@@ -7905,12 +7999,13 @@ export class AuthManager {
   ): Promise<void> {
     // [#25224 cut 3] The body moved to `auth-manager-password-session-policy.ts` (see `PasswordSessionPolicyHost`).
     const readConfig = () => this.config;
-    const host: Pick<PasswordSessionPolicyHost, 'config' | 'getDataEngine' | 'getOrganizationAccessPolicy' | 'judgeSessionScoping' | 'logDurabilityDegradation'> = {
+    const host: Pick<PasswordSessionPolicyHost, 'config' | 'getDataEngine' | 'getOrganizationAccessPolicy' | 'judgeSessionScoping' | 'logDurabilityDegradation' | 'cachedSessionControlsRow'> = {
       get config() { return readConfig(); },
       getDataEngine: (...a) => this.getDataEngine(...a),
       getOrganizationAccessPolicy: (...a) => this.getOrganizationAccessPolicy(...a),
       judgeSessionScoping: (...a) => this.judgeSessionScoping(...a),
       logDurabilityDegradation: (...a) => this.logDurabilityDegradation(...a),
+      cachedSessionControlsRow: (...a) => this.cachedSessionControlsRow(...a),
     };
     return enforceSessionControls.call(host, sessionId, createdAtHint, organizationId, door);
   }

@@ -39,6 +39,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 const PKG = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const REPO = resolve(PKG, '../../..');
 const CARDS = 'docs/qa/scenarios';
+const BACKGROUND = 'docs/qa/scenarios/background';
 const AREAS = 'docs/qa/platform-checklist/areas';
 const LIBRARY = 'dist/library';
 const BIN = 'objectstack-scenarios';
@@ -109,10 +110,12 @@ describe('the packed @objectstack/scenarios tarball', () => {
   it('carries every open card and every capability area, byte for byte', () => {
     for (const [dir, names] of [
       [CARDS, jsonFiles(CARDS)],
+      [BACKGROUND, jsonFiles(BACKGROUND)],
       [AREAS, jsonFiles(AREAS)],
     ] as const) {
       expect(names.length, dir).toBeGreaterThan(0);
-      expect(packed.filter((p) => p.startsWith(`${LIBRARY}/${dir}/`)).map((p) => p.slice(`${LIBRARY}/${dir}/`.length))).toEqual(names);
+      // Direct children only: the background cards sit one directory below the build cards.
+      expect(packed.filter((p) => p.startsWith(`${LIBRARY}/${dir}/`)).map((p) => p.slice(`${LIBRARY}/${dir}/`.length)).filter((n) => !n.includes('/'))).toEqual(names);
       for (const name of names) {
         expect(readFileSync(join(installed, LIBRARY, dir, name)).equals(readFileSync(join(REPO, dir, name))), `${dir}/${name}`).toBe(true);
       }
@@ -120,7 +123,7 @@ describe('the packed @objectstack/scenarios tarball', () => {
   });
 
   it('carries no other JSON: a card from anywhere but docs/qa/scenarios is refused', () => {
-    const allowed = new Set(['package.json', ...jsonFiles(CARDS).map((n) => `${LIBRARY}/${CARDS}/${n}`), ...jsonFiles(AREAS).map((n) => `${LIBRARY}/${AREAS}/${n}`)]);
+    const allowed = new Set(['package.json', ...jsonFiles(CARDS).map((n) => `${LIBRARY}/${CARDS}/${n}`), ...jsonFiles(BACKGROUND).map((n) => `${LIBRARY}/${BACKGROUND}/${n}`), ...jsonFiles(AREAS).map((n) => `${LIBRARY}/${AREAS}/${n}`)]);
     expect(packed.filter((p) => p.endsWith('.json') && !allowed.has(p))).toEqual([]);
   });
 
@@ -188,6 +191,15 @@ describe('the packed bin, run under plain Node', () => {
     const r = runBin(['run', '--only', 'no_such_card']);
     expect(r.stderr.trim()).toBe(`no card to run under ${join(realpathSync(installed), LIBRARY, CARDS)} matching no_such_card`);
     expect(r.status).toBe(2);
+  }, RUN_SPAWN_BUDGET_MS);
+
+  it('ships the background cards and loads them: no target configured is refused before anything is reached', () => {
+    const r = runBin(['background', '--only', 'ticket_summary'], { OS_SCENARIOS_TARGET_URL: '' });
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain('no target: set OS_SCENARIOS_TARGET_URL');
+    const unknown = runBin(['background', '--only', 'no_such_card']);
+    expect(unknown.status).toBe(2);
+    expect(unknown.stderr).toContain(join(realpathSync(installed), LIBRARY, BACKGROUND));
   }, RUN_SPAWN_BUDGET_MS);
 
   it('refuses --packages workspace: an install has no checkout to build', () => {

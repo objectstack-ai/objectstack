@@ -43,9 +43,9 @@ import { defineMetadataForm, type FormFieldInput } from './view.zod';
  * the schema's: so every child carries curated help (the schema's
  * `.describe()` is developer prose, and Studio shows none under a repeater
  * row), and `required` is declared only where every member that has the key
- * requires it. `id` is the one approximation (a separator's is optional);
- * `children` is left unmarked (required on a group, optional on an object
- * entry).
+ * requires it. A key the members disagree on declares none, and Studio marks
+ * it on each row by that row's own member: `id` (optional on a separator only)
+ * and `children` (required on a group, optional on an object entry).
  */
 const NAVIGATION_ROW_FIELDS: FormFieldInput[] = [
   {
@@ -66,7 +66,7 @@ const NAVIGATION_ROW_FIELDS: FormFieldInput[] = [
       { value: 'separator', label: 'Separator' },
     ],
   },
-  { field: 'id', label: 'ID', required: true, helpText: 'Unique within the app, in lowercase snake_case.' },
+  { field: 'id', label: 'ID', helpText: 'Unique within the app, in lowercase snake_case.' },
   { field: 'label', label: 'Label', helpText: 'The text people see. Leave it empty to show the name of what the item opens.' },
   { field: 'icon', label: 'Icon', helpText: 'Lucide icon name (e.g. "users", "briefcase")' },
   // Each member's own target, drawn on its rows only.

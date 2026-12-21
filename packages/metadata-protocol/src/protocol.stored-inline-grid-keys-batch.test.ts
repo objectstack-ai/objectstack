@@ -60,17 +60,22 @@ function matches(r: Record<string, any>, where: Record<string, unknown>): boolea
     for (const [k, v] of Object.entries(where)) {
         if (v === undefined) continue;
         if (k.startsWith('$')) throw new Error(`fake driver: unsupported operator ${k}`);
+        // `{ $in: [...] }`: the type spellings a single-item read asks for.
+        if (v !== null && typeof v === 'object' && Array.isArray((v as { $in?: unknown }).$in)) {
+            if (!(v as { $in: unknown[] }).$in.includes(r[k] ?? null)) return false;
+            continue;
+        }
         if ((r[k] ?? null) !== v) return false;
     }
     return true;
 }
 
-function makeEngine(seed: Array<{ name: string; body: Record<string, unknown>; packageId: string | null }>) {
+function makeEngine(seed: Array<{ name: string; body: Record<string, unknown>; packageId: string | null; type?: string }>) {
     let nextId = 0;
     const tables = new Map<string, Record<string, any>[]>();
-    tables.set('sys_metadata', seed.map(({ name, body, packageId }) => ({
+    tables.set('sys_metadata', seed.map(({ name, body, packageId, type }) => ({
         id: `r_${++nextId}`,
-        type: 'object',
+        type: type ?? 'object',
         name,
         package_id: packageId,
         state: 'active',
@@ -209,5 +214,255 @@ describe('migrateStoredMetadata — the parent row is rewritten with the moved v
         await protocol.migrateStoredMetadata({ apply: true });
         expect(stored().get('bp_order')).toEqual(plain);
         expect(stored().get('bp_order_line').fields.order).toEqual(BARE_FK);
+    });
+});
+
+describe('migrateStoredMetadata — a stored translation row\'s FK title string moves onto the parent\'s key (#41414 PR 2b)', () => {
+    beforeEach(() => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    const TITLED_CHILD = {
+        name: 'bp_order_line',
+        label: 'Order Line',
+        fields: { order: { type: 'master_detail', label: 'Order', reference: 'bp_order', inlineTitle: 'Line Items' } },
+    };
+    const ZH = { name: 'zh', locale: 'zh-CN', objects: { bp_order_line: { fields: { order: { label: '订单', inlineTitle: '明细' } } } } };
+
+    it('reads the object rows beside it: preview names the move, --apply re-saves the row with the string on the section key', async () => {
+        const { engine, stored } = makeEngine([
+            { name: 'bp_order_line', body: TITLED_CHILD, packageId: 'com.acme.sales' },
+            { name: 'bp_order', body: parentBody([LINES]), packageId: 'com.acme.core' },
+            { name: 'zh', body: ZH, packageId: 'com.acme.sales', type: 'translation' },
+        ]);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        const preview = await protocol.migrateStoredMetadata();
+        const row = preview.rows.find((r) => r.name === 'zh');
+        expect(row?.outcome).toBe('pending');
+        expect(row?.notices.map((n) => n.path)).toContain('translations[0].objects.bp_order._sections.lines.label');
+
+        const applied = await protocol.migrateStoredMetadata({ apply: true });
+        expect(applied.rows.filter((r) => r.outcome === 'failed'), JSON.stringify(applied.rows.filter((r) => r.outcome === 'failed'))).toEqual([]);
+        const bundle = stored().get('zh');
+        expect(bundle.objects.bp_order._sections.lines.label).toBe('明细');
+        expect(bundle.objects.bp_order_line.fields.order).toEqual({ label: '订单' });
+        expect(stored().get('bp_order').fieldGroups[0].label).toBe('Line Items');
+    });
+});
+
+describe('a stored page row\'s detail entry converts beside the stored object rows (#41948)', () => {
+    beforeEach(() => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    const LINE_CHILD = {
+        name: 'bp_order_line',
+        label: 'Order Line',
+        fields: {
+            line_total: { type: 'currency', label: 'Line Total' },
+            order: { type: 'master_detail', label: 'Order', reference: 'bp_order', inlineAmountField: 'line_total' },
+        },
+    };
+    const PROVEN = { childObject: 'bp_order_line', totalField: 'total_amount' };
+    const UNPROVEN = { childObject: 'bp_order_note', totalField: 'note_total' };
+    const desk = (details: unknown[]) => ({
+        name: 'bp_order_desk',
+        label: 'Order Desk',
+        type: 'app',
+        regions: [{ name: 'main', components: [{ type: 'object-master-detail-form', properties: { objectName: 'bp_order', details } }] }],
+    });
+    const detailsOf = (page: any) => page.regions[0].components[0].properties.details;
+    const TODO_PATH = (i: number) => `pages[0].regions[0].components[0].properties.details[${i}].totalField`;
+
+    it('the stored pass: preview writes the proven entry\'s column and keeps the TODO of the rest; --apply re-saves it', async () => {
+        const { engine, stored } = makeEngine([
+            { name: 'bp_order_line', body: LINE_CHILD, packageId: 'com.acme.sales' },
+            { name: 'bp_order_desk', body: desk([PROVEN, UNPROVEN]), packageId: 'com.acme.sales', type: 'page' },
+        ]);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        const preview = await protocol.migrateStoredMetadata();
+        const row = preview.rows.find((r) => r.name === 'bp_order_desk');
+        expect(row?.outcome).toBe('pending');
+        expect(row?.notices.map((n) => n.path)).toContain('pages[0].regions[0].components[0].properties.details[0].amountField');
+        expect(row?.todos?.map((t) => t.path)).toEqual([TODO_PATH(1)]);
+
+        const applied = await protocol.migrateStoredMetadata({ apply: true });
+        expect(applied.rows.filter((r) => r.outcome === 'failed'), JSON.stringify(applied.rows.filter((r) => r.outcome === 'failed'))).toEqual([]);
+        expect(detailsOf(stored().get('bp_order_desk'))).toEqual([{ ...PROVEN, amountField: 'line_total' }, UNPROVEN]);
+    });
+
+    it('the stored pass, no stored child row: the page row converts alone and both entries keep their TODO', async () => {
+        const { engine, stored } = makeEngine([
+            { name: 'bp_other', body: { name: 'bp_other', label: 'Other', fields: {} }, packageId: null },
+            { name: 'bp_order_desk', body: desk([PROVEN, UNPROVEN]), packageId: 'com.acme.sales', type: 'page' },
+        ]);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        const preview = await protocol.migrateStoredMetadata();
+        const row = preview.rows.find((r) => r.name === 'bp_order_desk');
+        expect(row?.todos?.map((t) => t.path)).toEqual([TODO_PATH(0), TODO_PATH(1)]);
+        await protocol.migrateStoredMetadata({ apply: true });
+        expect(detailsOf(stored().get('bp_order_desk'))).toEqual([PROVEN, UNPROVEN]);
+    });
+
+    /** A protocol whose reads decline the stored object row `name` (a code package ships it, sealed). */
+    const declining = (engine: any, name: string) => {
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        (protocol as any).isUnservedSealedOverlay = (type: string, n: string) => type === 'object' && n === name;
+        return protocol;
+    };
+
+    const DECLINED_SEED = [
+        { name: 'bp_order_line', body: LINE_CHILD, packageId: 'com.acme.sales' },
+        { name: 'bp_order_desk', body: desk([PROVEN]), packageId: 'com.acme.sales', type: 'page' },
+    ];
+
+    it('the stored pass reads no object row the reads decline beside a page: the entry keeps its TODO', async () => {
+        const pass = await declining(makeEngine(DECLINED_SEED).engine, 'bp_order_line').migrateStoredMetadata();
+        expect(pass.rows.find((r) => r.name === 'bp_order_desk')?.todos?.map((t) => t.path)).toEqual([TODO_PATH(0)]);
+
+        // The other way: a declined name that is not the child's leaves the column proven.
+        const other = await declining(makeEngine(DECLINED_SEED).engine, 'bp_other').migrateStoredMetadata();
+        expect(other.rows.find((r) => r.name === 'bp_order_desk')?.todos ?? []).toEqual([]);
+    });
+
+    it('the boot hydration reads no object row it skips beside a page: the page is registered as stored', async () => {
+        const { engine } = makeEngine(DECLINED_SEED);
+        const pages = new Map<string, any>();
+        engine.registry.registerItem = (type: string, item: any) => {
+            if (type === 'page') pages.set(item.name, item);
+        };
+        await declining(engine, 'bp_order_line').loadMetaFromDb();
+        expect(detailsOf(pages.get('bp_order_desk'))).toEqual([PROVEN]);
+    });
+
+    it('the boot hydration registers the page with the proven entry\'s column; nothing is written', async () => {
+        const { engine, stored } = makeEngine([
+            { name: 'bp_order_line', body: LINE_CHILD, packageId: 'com.acme.sales' },
+            { name: 'bp_order_desk', body: desk([PROVEN, UNPROVEN]), packageId: 'com.acme.sales', type: 'page' },
+        ]);
+        const pages = new Map<string, any>();
+        engine.registry.registerItem = (type: string, item: any) => {
+            if (type === 'page') pages.set(item.name, item);
+        };
+        const before = stored();
+        const result = await new ObjectStackProtocolImplementation(engine).loadMetaFromDb();
+        expect(result.errors).toBe(0);
+        expect(detailsOf(pages.get('bp_order_desk'))).toEqual([{ ...PROVEN, amountField: 'line_total' }, UNPROVEN]);
+        expect(stored()).toEqual(before);
+    });
+});
+
+describe('a stored child read alone and saved before the stored pass (#42392)', () => {
+    beforeEach(() => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    /** What Studio's object editor sends: the `/meta` item read, edited, PUT back whole. */
+    const studioEdit = async (protocol: ObjectStackProtocolImplementation, name: string, mode?: 'draft') => {
+        const read: any = await protocol.getMetaItem({ type: 'object', name });
+        const item = { ...read.item, label: `${read.item.label} (edited)`, sharingModel: 'private' };
+        return protocol.saveMetaItem({ type: 'object', name, item, ...(mode ? { mode } : {}) });
+    };
+    const refusalOf = async (attempt: Promise<unknown>) => attempt.then(() => undefined, (e: any) => e);
+
+    it('the save is refused 409 with the row unchanged, and the pass then places the value on the parent\'s group', async () => {
+        const { engine, stored } = makeEngine([
+            { name: 'bp_order_line', body: CHILD_BODY, packageId: null },
+            { name: 'bp_order', body: parentBody([LINES]), packageId: null },
+        ]);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        const before = stored();
+
+        // The read alone drops the keys; the save built from it is refused.
+        const read: any = await protocol.getMetaItem({ type: 'object', name: 'bp_order_line' });
+        expect(read.item.fields.order).not.toHaveProperty('inlineAmountField');
+        const err = await refusalOf(studioEdit(protocol, 'bp_order_line'));
+        expect(err?.code).toBe('RESOURCE_CONFLICT');
+        expect(err?.status).toBe(409);
+        expect(err?.details?.paths).toEqual([
+            'fields.order.inlineEdit',
+            'fields.order.inlineColumns',
+            'fields.order.inlineAmountField',
+        ]);
+        expect(stored()).toEqual(before);
+
+        const applied = await protocol.migrateStoredMetadata({ apply: true });
+        expect(applied.failed).toBe(0);
+        expect(stored().get('bp_order').fieldGroups[0]).toEqual({ ...LINES, ...MOVED });
+
+        // The other way: once the pass has run, the same edit saves, and the parent keeps the value.
+        await studioEdit(protocol, 'bp_order_line');
+        expect(stored().get('bp_order_line').label).toBe('Order Line (edited)');
+        expect(stored().get('bp_order').fieldGroups[0]).toEqual({ ...LINES, ...MOVED });
+    });
+
+    it('a draft save is judged with the active row it replaces on publish', async () => {
+        const { engine, stored } = makeEngine([
+            { name: 'bp_order_line', body: CHILD_BODY, packageId: null },
+            { name: 'bp_order', body: parentBody([LINES]), packageId: null },
+        ]);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        const err = await refusalOf(studioEdit(protocol, 'bp_order_line', 'draft'));
+        expect(err?.code).toBe('RESOURCE_CONFLICT');
+        expect(err?.details?.state).toBe('active');
+        expect([...stored().keys()]).toEqual(['bp_order_line', 'bp_order']);
+    });
+
+    it('a page beside the child keeps the column the child declared: the pass writes it after the refused save', async () => {
+        const LINE_CHILD = {
+            name: 'bp_order_line',
+            label: 'Order Line',
+            fields: {
+                line_total: { type: 'currency', label: 'Line Total' },
+                amount: { type: 'currency', label: 'Amount' },
+                order: { type: 'master_detail', label: 'Order', reference: 'bp_order', inlineAmountField: 'line_total' },
+            },
+        };
+        const ENTRY = { childObject: 'bp_order_line', totalField: 'total_amount' };
+        const DESK = {
+            name: 'bp_order_desk',
+            label: 'Order Desk',
+            type: 'app',
+            regions: [{ name: 'main', components: [{ type: 'object-master-detail-form', properties: { objectName: 'bp_order', details: [ENTRY] } }] }],
+        };
+        const { engine, stored } = makeEngine([
+            { name: 'bp_order_line', body: LINE_CHILD, packageId: null },
+            { name: 'bp_order_desk', body: DESK, packageId: null, type: 'page' },
+        ]);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        expect((await refusalOf(studioEdit(protocol, 'bp_order_line')))?.code).toBe('RESOURCE_CONFLICT');
+        await protocol.migrateStoredMetadata({ apply: true });
+        expect(stored().get('bp_order_desk').regions[0].components[0].properties.details).toEqual([{ ...ENTRY, amountField: 'line_total' }]);
+    });
+});
+
+describe('a stored object_extension\'s relationship keys: the pass places nothing the one-row read drops (#42392)', () => {
+    beforeEach(() => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it('the pass rewrites the extension to what its one-row read serves, and the parent\'s group gains nothing', async () => {
+        // The child is a code-defined base object; its extension adds the FK with the grid keys.
+        const EXT = {
+            extend: 'bp_order_line',
+            fields: { order: { ...BARE_FK, inlineEdit: 'form', inlineColumns: [{ name: 'product' }], inlineAmountField: 'amount' } },
+        };
+        const { engine, stored } = makeEngine([
+            { name: 'bp_order', body: parentBody([LINES]), packageId: null },
+            { name: 'bp_order_line', body: EXT, packageId: 'com.acme.sales', type: 'object_extension' },
+        ]);
+        const protocol = new ObjectStackProtocolImplementation(engine);
+        const read: any = await protocol.getMetaItem({ type: 'object_extension', name: 'bp_order_line', packageId: 'com.acme.sales' } as any);
+        expect(read.item.fields).toEqual({ order: BARE_FK });
+
+        const applied = await protocol.migrateStoredMetadata({ apply: true });
+        expect(applied.failed).toBe(0);
+        // The batch reads object rows only: the extension converts alone, as the read did.
+        expect(stored().get('bp_order_line').fields).toEqual(read.item.fields);
+        expect(stored().get('bp_order').fieldGroups).toEqual([LINES]);
     });
 });

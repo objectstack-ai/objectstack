@@ -247,6 +247,75 @@ immutable after creation. And keep the additive model in mind: author
 coherent capability bundles, never "subtraction sets".
 Full model: [Permission Sets](/docs/permissions/permission-sets).
 
+## Change who sees an app's records by default
+
+Every object an installed app ships declares who sees its records by default:
+only the owner (`private`), everyone reads and the owner edits
+(`public_read`), or everyone reads and edits (`public_read_write`). You can set
+that default tighter or wider than the app's for your deployment, without
+copying the object and without editing the app.
+
+**Setup → Access & Sharing → Access Overview.** The **Who sees records by
+default** column shows each object's value, and **Change** on a row opens the
+three choices with the current one and the app's marked. Saving takes the
+`manage_metadata` capability; without it the page shows the values and offers
+no change, and a [delegated admin](/docs/permissions/delegated-administration)
+does not operate it. Record access follows the saved value at once, and your
+value stays in force whatever a later version of the app declares.
+
+- **A widening is confirmed.** The dialog says what the change does to who
+  sees and edits the records, and a widening saves only after you tick the
+  confirmation.
+- **Restore app default** takes your value off, and the object follows the
+  app again, its later versions included. A value equal to the app's is the
+  same act: nothing is stored for it. A restore asks for no confirmation, so
+  when it widens, the link itself says that members will see more records.
+- **Some objects take no change, and the row says why.** A detail object (one
+  the app declares `controlled_by_parent`) follows its master: change the
+  master instead. An object with no owner field has no owner to restrict its
+  records to: control it with permission sets. A platform object (`sys_…`)
+  keeps the platform's value.
+- **Sharing rules are re-evaluated after the save**, so when an object turns
+  private its rules share what they say on the records that already exist.
+- **Under the `group` or `isolated` tenancy posture** every organization
+  shares the apps' settings, so only the platform operator changes them. An
+  organization's administrator is refused, and the page says so in one
+  sentence.
+
+Programs and agents use the door the page uses. `GET
+/api/v1/security/object-default-visibility` lists every object an installed
+package ships, and `GET …/OBJECT` answers one: the value served (`effective`),
+the app's (`appDefault`), whether yours is in force (`adjusted`), and whether
+the object takes one (`adjustable`, with a `reason` when it does not). The
+write sets one object:
+
+```http
+PUT /api/v1/security/object-default-visibility/crm_opportunity
+Content-Type: application/json
+
+{ "sharingModel": "private" }
+```
+
+- `sharingModel` is `private`, `public_read`, `public_read_write`, or `null`
+  to restore the app's value. A value equal to the app's is not stored.
+- A value wider than the app's needs `"confirmWidening": true` beside it.
+  Without it the door answers `400 VALIDATION_FAILED` naming
+  `confirmWidening`, and nothing is saved.
+- An object that takes no change is refused `400 VALIDATION_ERROR` with the
+  `reason` (`controlled_by_parent`, `no_owner_field` or `platform_object`),
+  and an object no installed package ships answers `404`: an object of your
+  own package declares its own `sharingModel`.
+- A caller without `manage_metadata` is refused `403`, the read included. So
+  is an organization's administrator under `group` or `isolated`.
+
+The value is stored as `sharingModel` on the object's extension in the app's
+paired `.custom` package, which the first save creates when the app has none.
+This door is the only one that changes it: a save, publish or restore of that
+extension that would change the value is refused, so is the delete of an
+extension that holds one, and so is installing a pair whose extension carries
+a different one. The key itself is described under
+[Object extensions](/docs/data-modeling/object-extensions#default-visibility).
+
 ## Send a message to your organization
 
 To tell people something in the app (a maintenance window, a policy change),
@@ -324,6 +393,7 @@ the notification settings page lists no Slack channel.
 | Someone changed departments | Update their Business Unit Member row; re-anchor their User Position rows |
 | Let a subsidiary manage its own staff | Grant a set carrying a [delegated admin scope](/docs/permissions/delegated-administration) |
 | Give one user one extra capability | Permission set record → **Assigned Users** → add (direct grant) |
+| Make an installed app's object private, or more open, by default | Setup → Access & Sharing → Access Overview → **Change** on the object's row ([above](#change-who-sees-an-apps-records-by-default)) |
 | Tell everyone in the organization something | Setup → Notifications → Notification Events → **Send In-App Message** ([above](#send-a-message-to-your-organization)) |
 
 ## FAQ
@@ -354,6 +424,7 @@ place (Step 5).
 | Teams | Setup → Users & Organization → Teams |
 | Positions and permission sets: what they grant, and a position's or set's on/off switch | Setup → Access & Sharing → Positions / Permission Sets |
 | Who holds a position, who holds a permission set | Setup → Access & Sharing → Positions (a position's **Members** tab) / Permission Sets (a set's **Usage** tab) |
+| Who sees each object's records by default | Setup → Access & Sharing → Access Overview |
 | Sharing rules, record shares | Setup → Access & Sharing → Sharing Rules / Sharing Details |
 | Password policy, MFA, lockout, SSO | Setup → Login & Security → Sign-in Methods / SSO Providers |
 | Company info, localization, branding | Setup → Users & Organization → Company Information; Setup → Company Settings → Language & Region / Branding |

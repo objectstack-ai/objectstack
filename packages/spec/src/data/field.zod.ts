@@ -1745,6 +1745,22 @@ const FIELD_INLINE_AMOUNT_FIELD_RETIRED =
   + 'value; the column name is unchanged. '
   + MIGRATE_18_SENTENCE;
 
+const FIELD_INLINE_TITLE_RETIRED =
+  '`field.inlineTitle` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — the heading of '
+  + 'the table the parent\'s form draws for a child is the parent\'s layout, not the relationship\'s. Use the '
+  + '`label` of the field group of the parent that places the child (`fieldGroups[].relatedList` names it); a '
+  + 'group that holds other fields keeps its own label. Translations move to '
+  + '`objects.<parent>._sections.<group>.label`. '
+  + MIGRATE_18_SENTENCE;
+
+const FIELD_RELATED_LIST_TITLE_RETIRED =
+  '`field.relatedListTitle` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — the title '
+  + 'of the parent\'s related list is the parent\'s layout, not the relationship\'s. Use `label` on the '
+  + 'parent\'s `relatedLists` entry `{ list, label }` (`list` is the child object, or `<child>.<field>` when the '
+  + 'child has several relationships to the parent); add `\'*\'` after it to keep the other lists. Translations '
+  + 'move to `objects.<parent>._relatedLists.<list>.label`. '
+  + MIGRATE_18_SENTENCE;
+
 /**
  * The prescription a layout value of a relationship's `relatedList` meets
  * (protocol 19, ADR-0049 enforce-or-remove; the layout ruling of #41407,
@@ -1971,13 +1987,16 @@ export const FieldSchema = lazySchema(() => {
    * Create-time suggestion: the value a record create form suggests for THIS
    * field, computed from another field of the same object through a closed
    * transform, until the person edits it (ruling A on objectstack#39156).
-   * Shape, refusals and the ruled terms live in `./field-suggest-from.ts`.
+   * Shape, refusals and the ruled terms live in `./field-suggest-from.ts`;
+   * the form renderer honours it (renderer fork ruled B, record 7878869573),
+   * and the describe names only the create surfaces a test pins (ruled term 4).
    */
   suggestFrom: SuggestFromSchema.optional().describe(
     "Suggests this field's value on a record create form from another field of the same object, through a closed transform — e.g. `suggestFrom: { field: 'label', transform: 'slugify' }` on a `name` field, so typing the label fills the machine name. "
     + 'A suggestion, not a rule: the form stops suggesting once the person edits this field, it never runs when a record is edited, and no server door reads it — an import, an API write or a flow that omits the field gets nothing, and the object\'s own validations still judge the value saved. '
     + 'Valid only on a `text` field a person writes: not `readonly`, not `uiReadonly`, not computed (`formula`, `summary`, `autonumber`, or an `expression`). `field` must name another declared field of the same object. '
-    + 'Not yet honoured by any create surface: declaring it today changes nothing a person sees until the record create form reads it.',
+    + 'Honoured by the record create form in a page, a dialog or a drawer, in its simple, tabbed or wizard layout (in a wizard the source may be answered on an earlier step than the target). '
+    + 'Not honoured by a board (kanban) quick-add, a calendar quick create or a line-item row, which create a record without that form: there the person types the value.',
   ),
   /** Text/String Constraints */
   // #11566 — a character length is a positive integer, so `0`, `-5` and `12.5`
@@ -2507,8 +2526,12 @@ export const FieldSchema = lazySchema(() => {
    * #41414). Refused with {@link FIELD_INLINE_EDIT_RETIRED}.
    */
   inlineEdit: retiredKey(FIELD_INLINE_EDIT_RETIRED),
-  /** Optional section title for the inline grid (defaults to the child object label). */
-  inlineTitle: z.string().optional().describe('Title for the inline master-detail grid'),
+  /**
+   * Retired (protocol 19.1, as {@link inlineEdit}): the heading of the placed
+   * child's table is the placing group's `label`. Refused with
+   * {@link FIELD_INLINE_TITLE_RETIRED}.
+   */
+  inlineTitle: retiredKey(FIELD_INLINE_TITLE_RETIRED),
   /**
    * Retired (protocol 19.1, as {@link inlineEdit}): the parent's form grid
    * columns are the placing group's `formColumns`. Refused with
@@ -2559,8 +2582,12 @@ export const FieldSchema = lazySchema(() => {
   relatedList: z.literal(false, {
     error: (issue) => (issue.input === true || issue.input === 'primary' ? RELATED_LIST_PLACEMENT_RETIRED : undefined),
   }).optional().describe('false = this relationship derives no related list on the parent\'s record page (not a permission switch: the read gate is the child\'s canRead). Absent = a related list: an auxiliary panel of the parent\'s record page, or a body table (a full-width table in the record\'s detail body) where a field group of the parent names this child (fieldGroups[].relatedList); where the list sits is the parent\'s layout, never this key\'s. \'primary\' and true are refused: name the child in a field group of the parent for a body table. The page layout is defined by ADR-0085. A derived related list inherits its row order from the child object\'s DEFAULT list view sort — the isDefault view, or the first declared list item when none is marked default; wire spelling is sort=<field> / sort=-<field>, never $orderby. A child object with no list-view sort emits no ordering parameter, and rows fall back to record-id order.'),
-  /** Optional section title for the detail-page related list (defaults to the child object label). */
-  relatedListTitle: z.string().optional().describe('Title for the detail-page related list'),
+  /**
+   * Retired (protocol 19.1, as {@link inlineEdit}): a related list's title is
+   * the `label` of the parent's `relatedLists` entry `{ list, label }`.
+   * Refused with {@link FIELD_RELATED_LIST_TITLE_RETIRED}.
+   */
+  relatedListTitle: retiredKey(FIELD_RELATED_LIST_TITLE_RETIRED),
   /**
    * Optional explicit columns for the detail-page related list (derived from
    * the child object when omitted). Child FIELD-NAME STRINGS only (#9227) —

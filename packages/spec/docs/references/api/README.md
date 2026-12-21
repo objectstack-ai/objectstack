@@ -49,6 +49,7 @@ stay there).
 - [Activation Api](activation-api.md) — `packages/spec/src/api/activation-api.zod.ts`
 - [Ai Agent Background](ai-agent-background.md) — `packages/spec/src/api/ai-agent-background.zod.ts`
 - [Ai Agent Run](ai-agent-run.md) — `packages/spec/src/api/ai-agent-run.zod.ts`
+- [Ai Agent Save Refusal](ai-agent-save-refusal.md) — `packages/spec/src/api/ai-agent-save-refusal.zod.ts`
 - [Ai Answer](ai-answer.md) — `packages/spec/src/api/ai-answer.zod.ts`
 - [Ai Turn Stop](ai-turn-stop.md) — `packages/spec/src/api/ai-turn-stop.zod.ts`
 - [App Bundle](app-bundle.md) — `packages/spec/src/api/app-bundle.zod.ts`
@@ -57,6 +58,7 @@ stay there).
 - [Misc](misc.md)
 - [Package Api Assembled](package-api-assembled.md) — `packages/spec/src/api/package-api-assembled.zod.ts`
 - [Package Lifecycle](package-lifecycle.md) — `packages/spec/src/api/package-lifecycle.zod.ts`
+- [Package Summary](package-summary.md) — `packages/spec/src/api/package-summary.zod.ts`
 - [Push Delivery](push-delivery.md) — `packages/spec/src/api/push-delivery.zod.ts`
 - [Push Relay](push-relay.md) — `packages/spec/src/api/push-relay.zod.ts`
 - [Record Lock](record-lock.md) — `packages/spec/src/api/record-lock.zod.ts`

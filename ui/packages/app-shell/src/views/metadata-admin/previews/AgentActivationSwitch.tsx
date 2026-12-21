@@ -13,13 +13,23 @@
  * The switch is one row of the activation ledger, `sys_metadata_activation`,
  * written only by the activation door `POST /security/_activation/agent/:name`
  * (`catalog-activation.ts` reads and writes it). Off ⇒ the run routes refuse
- * every run of the agent, background runs included.
+ * every run of the agent, background runs included. A package's agent has a
+ * row of its own (ADR-0150 D4): the page's `useAgentActivation`, given the
+ * agent's package, reads that row and writes `?package=PKG`, so a name two
+ * packages hold shows and switches this package's agent alone.
  *
  * ⛔ So the state shown is the LEDGER's, never the definition's own `active`
  * key: an agent can read `active: true` in its definition and still be
  * switched off here. The page reads the ledger once (`useAgentActivation`)
  * and the persona pill above the switch shows the same state, so the page
  * never says "Active" for an agent switched off here.
+ *
+ * Both switches count (`packages/core/src/ai/agent-activation.ts`): an agent
+ * whose definition says `active: false` is off whatever the ledger says. So
+ * when the page's definition is inactive the switch says so in words, and the
+ * chip still shows the ledger's half alone. With the ledger on, that line
+ * stands IN PLACE OF the on-hint ("This agent can run."), which would be false
+ * beside it; with the ledger off, it follows the off-hint, which stays true.
  *
  * ## Who sees it
  *
@@ -68,6 +78,7 @@ export function AgentActivationSwitch({
   activation,
   agentName,
   label,
+  definitionOff = false,
   locale,
 }: {
   /** The page's `useAgentActivation` for this agent: the one ledger state. */
@@ -76,6 +87,8 @@ export function AgentActivationSwitch({
   agentName: string;
   /** The agent's label, for the confirm; the name when it has none. */
   label?: string;
+  /** The definition on the page says `active: false`: the agent is off whatever this switch says. */
+  definitionOff?: boolean;
   locale?: string;
 }): React.ReactElement {
   const { state, busy, switchError, write } = activation;
@@ -86,6 +99,13 @@ export function AgentActivationSwitch({
   if (state.status === 'loading') hint = tr('engine.agentActivation.reading', locale);
   else if (state.status === 'error') hint = tFormat('engine.agentActivation.unknown', locale, { message: state.message });
   else hint = tr(state.on ? 'engine.agentActivation.onHint' : 'engine.agentActivation.offHint', locale);
+  // The on-hint says the agent can run; an inactive definition makes that false, so its line replaces it.
+  const definitionLine = definitionOff ? (
+    <span className="text-warning-subtle-foreground" data-testid="agent-activation-definition-off">
+      {tr('engine.agentActivation.definitionOff', locale)}
+    </span>
+  ) : null;
+  const lineReplacesHint = definitionOff && state.status === 'ready' && state.on;
 
   return (
     <div
@@ -105,8 +125,9 @@ export function AgentActivationSwitch({
           )}
         </div>
         <div className="text-xs text-muted-foreground" data-testid="agent-activation-hint">
-          {hint}
+          {lineReplacesHint ? definitionLine : hint}
         </div>
+        {definitionLine && !lineReplacesHint && <div className="text-xs">{definitionLine}</div>}
       </div>
       {state.status === 'ready' && (
         <Switch

@@ -43,6 +43,7 @@ import { toast } from 'sonner';
 // first load is paid here, at collection, never inside a case's clock
 // (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@object-ui/i18n/namespaces/studio';
 import { usePublishAllDrafts } from '../usePublishAllDrafts';
 
 const PKG_ID = 'com.acme.crm';
@@ -57,6 +58,8 @@ function batch(data: Record<string, unknown>) {
 }
 
 let batchBody: unknown;
+/** The batch door's HTTP status: a host's plan refusal answers 403. */
+let batchStatus = 200;
 /** Every publish request the hook sent: the batch door and the by-reference one. */
 const posts: string[] = [];
 
@@ -70,13 +73,14 @@ function json(body: unknown) {
 beforeEach(() => {
   vi.clearAllMocks();
   posts.length = 0;
+  batchStatus = 200;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: unknown) => {
       const url = String(input);
       if (url.endsWith('/publish-drafts')) {
         posts.push(url);
-        return json(batchBody);
+        return new Response(JSON.stringify(batchBody), { status: batchStatus, headers: { 'content-type': 'application/json' } });
       }
       if (/\/meta\/flow\/[^/]+\/publish$/.test(url)) {
         posts.push(url);
@@ -222,5 +226,27 @@ describe('Publish all reports a failed seed the producer sent no text for (objec
     expect(warnings).toHaveLength(1);
     expect(warnings[0][0]).toBe('home.pendingDrafts.seedWarn');
     expect(warnings[0][1]).toEqual({ description: 'chatbot.build.health.seedFailed' });
+  });
+});
+
+describe("Publish all words a host's plan refusal from its named reason", () => {
+  const HOST = 'Customer agents are not available on the Free plan.';
+
+  it('a 403 naming free_plan toasts the localized sentence, not the host\'s', async () => {
+    batchStatus = 403;
+    batchBody = { success: false, error: { code: 'PERMISSION_DENIED', httpStatus: 403, message: HOST, details: { reason: 'free_plan' } } };
+    const outcome = await publishAll();
+    expect(outcome?.ok).toBe(false);
+    const [text] = calls(toast.error) as string[];
+    expect(text).toContain('The Free plan does not include AI agents');
+    expect(text).not.toContain(HOST);
+  });
+
+  it('CONTROL: a 403 naming no reason toasts the host\'s message', async () => {
+    batchStatus = 403;
+    batchBody = { success: false, error: { code: 'PERMISSION_DENIED', httpStatus: 403, message: HOST } };
+    await publishAll();
+    const [text] = calls(toast.error) as string[];
+    expect(text).toContain(HOST);
   });
 });

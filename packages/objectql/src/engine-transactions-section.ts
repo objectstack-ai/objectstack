@@ -115,7 +115,6 @@ export class TransactionsSectionFacet {
       if (drv.commit) await drv.commit(trx);
       else if (drv.commitTransaction) await drv.commitTransaction(trx);
     } catch (err) {
-      settleUnitCommitQueue(commitQueue, false);
       let rollbackFailed = false;
       try {
         if (drv.rollback) await drv.rollback(trx);
@@ -124,6 +123,9 @@ export class TransactionsSectionFacet {
         // swallow rollback failures so the original error surfaces
         rollbackFailed = true;
       }
+      // [#42430] Reported once the driver's rollback has returned or thrown,
+      // so work told of the end finds the unit over at the store.
+      settleUnitCommitQueue(commitQueue, false);
       // [#21274] A boundary outside the middleware seam: a commit failure, or
       // a callback that reached the driver through the transaction handle.
       // An error that already crossed an engine boundary inside the callback

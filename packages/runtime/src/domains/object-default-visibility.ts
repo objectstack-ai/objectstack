@@ -7,7 +7,7 @@
  *
  *   GET /security/object-default-visibility           → every installed app's object, one entry each
  *   GET /security/object-default-visibility/:object   → that object's entry
- *   PUT /security/object-default-visibility/:object   → body `{ sharingModel, confirmWidening? }`
+ *   PUT /security/object-default-visibility/:object   → body `{ sharingModel, confirmWidening?, changeNote? }`
  *
  * An entry is `{ object, label, effective, appDefault, adjusted, adjustable,
  * reason?, unreadable?, package? }`: the value served, the app's value, whether
@@ -36,9 +36,12 @@
  *
  * A value equal to the app's current value is not stored: the key is taken
  * off, and the object follows the app again (ADR-0168 D2). A value wider than
- * the app's needs `confirmWidening: true` in the request; without it the
- * door answers `400 VALIDATION_FAILED` naming `confirmWidening`, and nothing
- * is written. `sharingModel: null` restores the app's value.
+ * the app's needs `confirmWidening: true` and a `changeNote` (why the wider
+ * value, a sentence) in the request; without either the door answers `400
+ * VALIDATION_FAILED` naming each field it lacks, and nothing is written.
+ * `sharingModel: null` restores the app's value. The note, sent with any
+ * value, is the change note of the history row the write leaves
+ * (`sys_metadata_history.change_note`), so an audit reader sees why.
  *
  * Refused, with nothing written (ADR-0168 D5 rows 2–4): a platform object, an
  * object the app declares `controlled_by_parent` (the sentence names its
@@ -85,7 +88,7 @@ export const OBJECT_DEFAULT_VISIBILITY_SEGMENT = 'object-default-visibility';
 const OBJECT_EXTENSION_TYPE = 'object_extension';
 
 /** The body keys the write reads — the closed set. */
-export const OBJECT_DEFAULT_VISIBILITY_BODY_KEYS: readonly string[] = Object.freeze(['sharingModel', 'confirmWidening']);
+export const OBJECT_DEFAULT_VISIBILITY_BODY_KEYS: readonly string[] = Object.freeze(['sharingModel', 'confirmWidening', 'changeNote']);
 
 /** The query parameters the door reads: none. */
 const QUERY_PARAMS: readonly string[] = Object.freeze([]);
@@ -185,17 +188,24 @@ export function objectDefaultVisibilityEntry(registry: VisibilityRegistry, objec
     };
 }
 
-/** The request's write body: the value to store (`null` restores the app's) and the widening confirmation. */
-function readWriteBody(body: unknown): { sharingModel: CustomSharingModel | null; confirmWidening: boolean } {
+/** The body's shape, as the refusals of a malformed one say it. */
+const BODY_SHAPE = '{ sharingModel, confirmWidening?, changeNote? }';
+
+/**
+ * The request's write body: the value to store (`null` restores the app's),
+ * the widening confirmation and the change note (trimmed; `undefined` when
+ * absent or blank).
+ */
+function readWriteBody(body: unknown): { sharingModel: CustomSharingModel | null; confirmWidening: boolean; changeNote: string | undefined } {
     if (!isRecord(body)) {
-        throw validationFailure('The body is { sharingModel, confirmWidening? }.', [
+        throw validationFailure(`The body is ${BODY_SHAPE}.`, [
             { field: '(body)', code: 'invalid_type', message: 'expected an object' },
         ]);
     }
     const unknownKeys = Object.keys(body).filter((k) => !OBJECT_DEFAULT_VISIBILITY_BODY_KEYS.includes(k));
     if (unknownKeys.length > 0) {
         throw validationFailure(
-            `Unknown key${unknownKeys.length > 1 ? 's' : ''} ${unknownKeys.map((k) => `\`${k}\``).join(', ')}: the body is { sharingModel, confirmWidening? }.`,
+            `Unknown key${unknownKeys.length > 1 ? 's' : ''} ${unknownKeys.map((k) => `\`${k}\``).join(', ')}: the body is ${BODY_SHAPE}.`,
             unknownKeys.map((k) => ({ field: k, code: 'unknown_field', message: 'not a field of this door' })),
         );
     }
@@ -215,14 +225,21 @@ function readWriteBody(body: unknown): { sharingModel: CustomSharingModel | null
             { field: 'confirmWidening', code: 'invalid_type', message: 'expected a boolean' },
         ]);
     }
-    return { sharingModel: value, confirmWidening: confirm === true };
+    const note = body.changeNote;
+    if (note !== undefined && typeof note !== 'string') {
+        throw validationFailure('`changeNote` is a sentence saying why the default visibility changes.', [
+            { field: 'changeNote', code: 'invalid_type', message: 'expected a string' },
+        ]);
+    }
+    const changeNote = typeof note === 'string' && note.trim() !== '' ? note.trim() : undefined;
+    return { sharingModel: value, confirmWidening: confirm === true, changeNote };
 }
 
 /** The protocol members the write uses. */
 interface VisibilityProtocol {
     /** The one write of the key (`@objectstack/metadata-protocol`, `protocol-object-default-visibility-write.ts`). */
     writeObjectDefaultVisibility?(request: {
-        object: string; packageId: string; sharingModel: CustomSharingModel | null; actor?: string;
+        object: string; packageId: string; sharingModel: CustomSharingModel | null; actor?: string; message?: string;
     }): Promise<unknown>;
     ensureCustomizationPackage?(request: { basePackageId: string }): Promise<{ packageId: string; created: boolean }>;
 }
@@ -319,11 +336,17 @@ export async function handleObjectDefaultVisibilityRequest(
         }
         // A value equal to the app's is not stored (ADR-0168 D2): the key comes off.
         const value: CustomSharingModel | null = write.sharingModel === entry.appDefault ? null : write.sharingModel;
-        if (value !== null && widthOf(value) > widthOf(entry.appDefault) && !write.confirmWidening) {
+        // A wider value is confirmed and says why: both, or nothing is written.
+        if (value !== null && widthOf(value) > widthOf(entry.appDefault) && (!write.confirmWidening || write.changeNote === undefined)) {
+            const lacking = [
+                ...(!write.confirmWidening ? [{ field: 'confirmWidening', code: 'required', message: 'a wider default visibility needs confirmation' }] : []),
+                ...(write.changeNote === undefined ? [{ field: 'changeNote', code: 'required', message: 'a wider default visibility needs a note saying why' }] : []),
+            ];
             throw validationFailure(
                 `Setting object '${object}' to '${value}' is wider than the app's default visibility '${entry.appDefault}': more `
-                + 'members will see its records. Send the request again with `confirmWidening: true` to confirm. Nothing was saved.',
-                [{ field: 'confirmWidening', code: 'required', message: 'a wider default visibility needs confirmation' }],
+                + `members will see its records. Send the request again with ${lacking.map((f) => f.field === 'confirmWidening' ? '`confirmWidening: true` to confirm' : 'a `changeNote` saying why').join(' and ')}. `
+                + 'Nothing was saved.',
+                lacking,
             );
         }
 
@@ -349,6 +372,7 @@ export async function handleObjectDefaultVisibilityRequest(
         await protocol.writeObjectDefaultVisibility({
             object, packageId: pair, sharingModel: value,
             ...(typeof ec?.userId === 'string' ? { actor: ec.userId } : {}),
+            ...(write.changeNote !== undefined ? { message: write.changeNote } : {}),
         });
 
         // ── after the write: the object's sharing rules (ADR-0168 M1) ──────

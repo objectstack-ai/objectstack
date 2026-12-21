@@ -5477,6 +5477,11 @@ export class SqlDriver implements IDataDriver {
     return ManagedDriftFacet.dialectName.call(managedDriftHost.of(this));
   }
 
+  /** [#41874] The exact text collation a table created now names (MySQL family), else `null`; read structurally by `service-package`. */
+  public textCollationForNewTables(): Promise<string | null> {
+    return RotationFacet.textCollationForNewTables.call(rotationHost.of(this));
+  }
+
   /** True only when running under `NODE_ENV=production` — auto-DDL is force-disabled there. */
   protected isProductionEnv(): boolean {
     // [#29520 codemod] The body moved to `sql-driver-managed-drift.ts`.

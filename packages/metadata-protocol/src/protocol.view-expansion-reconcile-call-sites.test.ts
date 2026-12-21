@@ -331,12 +331,18 @@ describe('[#23198] the write-through and the heal both end in the one reconcile'
             calls.filter(({ scanned, offset }) => !/\bawait\s+$/.test(scanned.text.slice(offset - 12, offset)))
                 .map(({ member, text }) => `${member}: ${text}`),
         ).toEqual([
-            // [#37500] The one call no write answers after: the registry's
-            // uninstall and install notices are synchronous listeners, so the
-            // heal cannot await. It is no write's reconcile. The hydrator
-            // registers the row's bare slot before its first await, so the
-            // door that uninstalled or installed answers after that; a view
-            // container's expansions reconcile after the door has answered.
+            // [#40496] The holder-set heal's hand-back of a package-less doc
+            // row (or one of a sealed sibling type), on the registry's
+            // synchronous install, enable, disable and uninstall notices, for
+            // the reason below. None of those types is a view container, so
+            // there is no expansion to reconcile.
+            'healLeftoverDocRows: host.hydrateOverlayIntoRegistry(',
+            // [#37500] The registry's uninstall and install notices are
+            // synchronous listeners, so the heal cannot await. It is no
+            // write's reconcile. The hydrator registers the row's bare slot
+            // before its first await, so the door that uninstalled or
+            // installed answers after that; a view container's expansions
+            // reconcile after the door has answered.
             'healLentEnvelopes: host.hydrateOverlayIntoRegistry(',
         ]);
     });

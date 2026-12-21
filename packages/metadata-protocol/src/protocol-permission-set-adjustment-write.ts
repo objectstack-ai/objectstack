@@ -11,28 +11,35 @@
  * widening confirmed, the stored row read back as the one the difference was
  * worked out against. This method writes what the door decided:
  *
- *  - a row to store: saved as a draft of the pair (`parentVersion: null`, so
- *    a draft stored meanwhile answers `409`), then published with the note
- *    and the actor, pinned to the draft it wrote and to the active row it
- *    replaces (`parentVersion`), so the history version carries both. A
- *    publish that fails discards the draft it wrote, and its failure is the
- *    answer;
+ *  - a row to store: saved `active` in one write carrying the note and the
+ *    actor (`SaveMetaItemRequestSchema.message`), pinned to the active row it
+ *    replaces (`parentVersion`; `null`: none may exist), so one change leaves
+ *    one history version and it carries both. Refused, nothing is written;
  *  - no row (`item: null`): the published row is deleted, pinned to the row
- *    the door read.
+ *    the door read, and the deletion's history row carries the note too.
  *
- * Each write goes through the save, publish or delete door, so every gate
- * they ask judges it (`permissionExtensionItemRefusal` among them), the
+ * Each write goes through the save or delete door, so every gate they ask
+ * judges it (`permissionExtensionItemRefusal` among them), the
  * history row and the audit row are written, and the write-through serves it
  * at once. They carry the module-private pass the generic doors' judge reads
  * (`protocol-permission-set-adjustment-judge.ts`), which no request shape and
  * no published type declares: any other write of a changed row is refused
  * there.
+ *
+ * `judgeOnly: true` writes nothing: a row to store is asked of the type's
+ * registered authoring gate exactly as the save asks it (same row, same
+ * pair, `active`, the caller's locales, skipped on the package author's
+ * channel as the save skips it), and its refusal is thrown as the save would
+ * throw it. The Setup door asks this before it asks for a confirmation or
+ * ensures the app's pair, on a save and a dry run alike, so a refusal the
+ * save would answer is answered first and leaves nothing behind (plugin-security's
+ * agent-ceiling gate is the type's gate). Deleting the row is never judged:
+ * the delete door runs no authoring gate.
  */
 
 import type { ProtocolHost } from './protocol-host.js';
 import { asPermissionSetAdjustmentWrite } from './protocol-permission-set-adjustment-judge.js';
 import { ProtocolDiffDeleteLoadFacet } from './protocol-diff-delete-load.js';
-import { ProtocolHistoryAndPublishFacet } from './protocol-history-and-publish.js';
 
 const PERMISSION_EXTENSION_TYPE = 'permission_extension';
 
@@ -46,57 +53,74 @@ export interface PermissionSetAdjustmentWriteRequest {
     item: Record<string, unknown> | null;
     /** The version token of the active row the door read (`null`: none). */
     parentVersion: string | null;
-    /** The change note the published version records. */
+    /** The change note the history row of the write records, a deletion's included. */
     note?: string;
     /** The user the history and audit rows record. */
     actor?: string;
+    /**
+     * The caller's language ladder (request locale, then workspace locale),
+     * handed to the save so a gate's refusal carries its `userMessage` in it
+     * (`SaveMetaItemRequestSchema.userTextLocales`). Absent: `en`.
+     */
+    userTextLocales?: readonly string[];
+    /**
+     * Judge the row as the save would (the type's authoring gate) and write
+     * nothing (module note). Absent: write.
+     */
+    judgeOnly?: boolean;
 }
 
-/** What the write did. */
+/** What the write did (`judged`: `judgeOnly`, nothing refused, nothing written). */
 export interface PermissionSetAdjustmentWriteOutcome {
-    published: 'written' | 'deleted';
+    published: 'written' | 'deleted' | 'judged';
 }
 
 /**
- * The members of the protocol host this body reads. The publish and the
- * delete go through their audited doors' own bodies
- * (`ProtocolHistoryAndPublishFacet.publishMetaItem`,
- * `ProtocolDiffDeleteLoadFacet.deleteMetaItem`, the bodies the facade's
- * methods forward to), so each records its refusal audit as that door does.
+ * The members of the protocol host this body reads. The save is the audited
+ * door, and the delete goes through its audited door's own body
+ * (`ProtocolDiffDeleteLoadFacet.deleteMetaItem`, the body the facade's
+ * method forwards to), so each records its refusal audit as that door does.
  */
 export type PermissionSetAdjustmentWriteHost = Pick<ProtocolHost,
-    'saveMetaItem' | 'publishMetaItemUnaudited' | 'deleteMetaItemUnaudited' | 'recordMetadataAudit'>;
+    'saveMetaItem' | 'deleteMetaItemUnaudited' | 'recordMetadataAudit' | 'runAuthoringGate' | 'authoringChannel'>;
 
 /** The body of `ObjectStackProtocolImplementation#writePermissionSetAdjustment`; the method's docblock there points here. */
 export async function writePermissionSetAdjustment(
     this: PermissionSetAdjustmentWriteHost,
     request: PermissionSetAdjustmentWriteRequest,
 ): Promise<PermissionSetAdjustmentWriteOutcome> {
-    const { name, packageId, item, parentVersion, note, actor } = request;
+    const { name, packageId, item, parentVersion, note, actor, userTextLocales } = request;
+    if (request.judgeOnly === true) {
+        // The gate the save asks (`protocol-save.ts`), on the row the save
+        // would store, with nothing written; a deletion is never judged.
+        if (item !== null && this.authoringChannel !== 'package-author') {
+            await this.runAuthoringGate({
+                type: PERMISSION_EXTENSION_TYPE, name, state: 'active', body: item, packageId,
+                ...(userTextLocales !== undefined ? { userTextLocales } : {}),
+            });
+        }
+        return { published: 'judged' };
+    }
     const address = { type: PERMISSION_EXTENSION_TYPE, name, packageId, ...(actor !== undefined ? { actor } : {}) };
+    // The note goes on the one history row the write leaves, the deletion's
+    // included (restoring every cell removes the row).
+    const noted = note !== undefined ? { message: note } : {};
     if (item === null) {
         const removal = asPermissionSetAdjustmentWrite({
-            ...address, state: 'active' as const, ...(parentVersion !== null ? { parentVersion } : {}),
+            ...address, state: 'active' as const, ...(parentVersion !== null ? { parentVersion } : {}), ...noted,
         });
         await ProtocolDiffDeleteLoadFacet.deleteMetaItem(this, removal);
         return { published: 'deleted' };
     }
-    const draftWrite = asPermissionSetAdjustmentWrite({ ...address, item, mode: 'draft' as const, parentVersion: null });
-    const draft = await this.saveMetaItem(draftWrite) as { version?: unknown } | null | undefined;
-    const draftVersion = typeof draft?.version === 'string' ? draft.version : undefined;
-    const publication = asPermissionSetAdjustmentWrite({
-        ...address, parentVersion, ...(note !== undefined ? { message: note } : {}),
-        ...(draftVersion !== undefined ? { draftVersion } : {}),
+    // One active save: the row and its history version, with the actor and
+    // the note, in one write, judged by every gate the save asks. Pinned to
+    // the active row the door read (`null`: none may exist).
+    // A named request: the registry-question census (`REGISTRY_QUESTION_PRODUCERS`)
+    // counts a save whose argument is a request literal or variable.
+    const write = asPermissionSetAdjustmentWrite({
+        ...address, item, mode: 'publish' as const, parentVersion, ...noted,
+        ...(userTextLocales !== undefined ? { userTextLocales: [...userTextLocales] } : {}),
     });
-    try {
-        await ProtocolHistoryAndPublishFacet.publishMetaItem(this, publication);
-    } catch (err) {
-        // The door's own draft does not outlive its failed publish. Discarding
-        // a draft is not judged, so this needs no pass.
-        try {
-            await ProtocolDiffDeleteLoadFacet.deleteMetaItem(this, { ...address, state: 'draft' });
-        } catch { /* the publish's failure is the answer */ }
-        throw err;
-    }
+    await this.saveMetaItem(write);
     return { published: 'written' };
 }

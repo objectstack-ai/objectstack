@@ -36,45 +36,76 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { z } from 'zod';
+import { ObjectSchema } from '@objectstack/spec/data';
+// The served rule form mounts the CEL condition widget, whose authoring helpers
+// load these lazily: paid here, at collection, never inside a clocked case
+// (`pnpm check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 /**
- * Deliberately WITHOUT a `condition` property. `SchemaForm` routes that name
- * (`CONDITION_FIELD_NAMES`) to the CEL `ConditionWidget`, whose formula loader
- * is a dynamic import — an unbounded module load inside a bounded test window,
- * the trap AGENTS.md §测试纪律 describes (measured here: the file never
- * settles). The rule's `condition` is still asserted below, where it belongs:
- * on the PREVIEW, which reads it straight off the draft.
+ * What the server actually serves for this path (objectstack#42365): there is
+ * NO `validation` type on `/meta/types` (ADR-0088 retired the kind, and its
+ * hand-crafted schema with it), only the parent `object`, whose schema is the
+ * derivation of `ObjectSchema` and therefore carries `ValidationRuleSchema` at
+ * `properties.validations.items`. The served entry here is the spec's own
+ * conversion, `z.toJSONSchema(ObjectSchema, { unrepresentable: 'any' })`, as
+ * `SchemaForm.topLevelUnion-11251.test.tsx` does for `view`; the server's two
+ * post-passes (erased-arm annotation, `stripUnauthorableProperties`) do not
+ * touch the `validations` row.
+ *
+ * This file used to serve a hand-made `validation` entry, which is exactly the
+ * door the platform does not have: every assertion below went green while the
+ * real drawer drew the raw-JSON fallback and never mounted the preview.
  */
-const VALIDATION_SCHEMA = {
-  type: 'object',
-  properties: {
-    name: { type: 'string', title: 'Name' },
-    label: { type: 'string', title: 'Label' },
-    message: { type: 'string', title: 'Error message' },
-  },
-} satisfies Record<string, unknown>;
+const OBJECT_SCHEMA = z.toJSONSchema(ObjectSchema, { unrepresentable: 'any' }) as Record<
+  string,
+  unknown
+>;
+
+/**
+ * The parent's layered read, per test, which the save takes as its base, and
+ * the bodies the save sent (objectstack#42402). Reset after each test.
+ */
+const served = vi.hoisted(() => ({
+  parentLayered: {} as Record<string, unknown>,
+  saves: [] as Array<Record<string, unknown>>,
+}));
 
 vi.mock('./useMetadata', () => ({
   useMetadataClient: () => ({
-    layered: async () => ({ effective: {}, code: null, overlay: null, overlayScope: null }),
-    save: async (_t: string, _n: string, payload: Record<string, unknown>) => payload,
+    getDraft: async () => null,
+    layered: async () => ({
+      effective: {},
+      code: null,
+      overlay: null,
+      overlayScope: null,
+      ...served.parentLayered,
+    }),
+    save: async (_t: string, _n: string, payload: Record<string, unknown>) => {
+      served.saves.push(payload);
+      return payload;
+    },
   }),
   useMetadataTypes: () => ({
     loading: false,
     error: null,
     entries: [
       {
-        type: 'validation',
-        label: 'Validation Rule',
+        type: 'object',
+        label: 'Object',
         allowEnvironmentOverlay: true,
-        schema: VALIDATION_SCHEMA,
+        allowRuntimeCreate: true,
+        schema: OBJECT_SCHEMA,
       },
     ],
   }),
 }));
 
-import { EmbeddedItemEditor } from './EmbeddedItemEditor';
+import { EmbeddedItemEditor, FALLBACK_SCHEMAS, embeddedItemSchemaFromParent } from './EmbeddedItemEditor';
 import { getMetadataPreview, registerMetadataPreview } from './preview-registry';
 import { ValidationPreview } from './previews/ValidationPreview';
 
@@ -85,7 +116,11 @@ import { ValidationPreview } from './previews/ValidationPreview';
 // `anchors.validation-retired.test.ts`.
 registerMetadataPreview('validation', ValidationPreview);
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  served.parentLayered = {};
+  served.saves = [];
+});
 
 /** A spec-shaped script rule as it lives inside `object.validations`. */
 const RULE: Record<string, unknown> = {
@@ -115,6 +150,85 @@ function openValidation() {
   );
 }
 
+/**
+ * The preview mounts ABOVE the form, as the editor's first child. Its region is
+ * asserted to hold no form control, so a text found inside it is the PREVIEW's
+ * — the real form draws the same tags and a "Condition" label of its own.
+ */
+function previewRegion(container: HTMLElement): HTMLElement {
+  const first = container.firstElementChild?.firstElementChild as HTMLElement | null;
+  expect(first).not.toBeNull();
+  expect(first!.querySelector('input, textarea, label')).toBeNull();
+  return first!;
+}
+
+/** The drawer's form control for one top-level key of the rule. */
+function control(key: string): HTMLElement | null {
+  return document.getElementById(`mdf-drawer-embedded-item.${key}`);
+}
+
+describe('the drawer reads the rule form off the served object schema (objectstack#42365)', () => {
+  it('serves no `validation` type, so the form can only come from the parent', () => {
+    // The premise of the fix, held here so the assertions below cannot go
+    // green against a served `validation` entry that the platform lacks.
+    expect(
+      (OBJECT_SCHEMA.properties as Record<string, any>).validations?.items,
+    ).toBeTruthy();
+  });
+
+  it('draws the rule form, not the raw-JSON fallback', () => {
+    openValidation();
+    expect(screen.queryByText(/No form schema is registered/)).toBeNull();
+    // The script member's own controls, bound to the draft.
+    expect((control('message') as HTMLInputElement | null)?.value).toBe(
+      'Order amount must be greater than zero.',
+    );
+    expect(control('condition')).not.toBeNull();
+  });
+
+  it('control: a parent that serves no schema for the path keeps the raw-JSON box', () => {
+    render(
+      <EmbeddedItemEditor
+        parentType="object"
+        parentName="sales_order"
+        embeddedPath="no_such_collection"
+        itemName="amount_positive"
+        editAs="validation"
+        initialRaw={RULE}
+      />,
+    );
+    expect(screen.getByText(/No form schema is registered for validation/)).toBeInTheDocument();
+  });
+});
+
+describe('embeddedItemSchemaFromParent', () => {
+  it('reads an array collection member and carries the parent definitions', () => {
+    const item = embeddedItemSchemaFromParent(OBJECT_SCHEMA, 'validations');
+    expect(item).toBeTruthy();
+    expect(item!.$defs).toBe(OBJECT_SCHEMA.$defs);
+  });
+
+  it('follows a `$ref` on the path and reads a map member', () => {
+    const parent = {
+      $defs: { Box: { type: 'object', properties: { rows: { type: 'object', additionalProperties: { $ref: '#/$defs/Row' } } } }, Row: { type: 'object', properties: { a: { type: 'string' } } } },
+      type: 'object',
+      properties: { box: { $ref: '#/$defs/Box' } },
+    };
+    expect(embeddedItemSchemaFromParent(parent, 'box.rows')).toEqual({
+      $ref: '#/$defs/Row',
+      $defs: parent.$defs,
+    });
+  });
+
+  it('answers undefined for no schema, no path, a missing key or a cyclic pointer', () => {
+    expect(embeddedItemSchemaFromParent(undefined, 'validations')).toBeUndefined();
+    expect(embeddedItemSchemaFromParent(OBJECT_SCHEMA, undefined)).toBeUndefined();
+    expect(embeddedItemSchemaFromParent(OBJECT_SCHEMA, 'no_such_collection')).toBeUndefined();
+    const cyclic = { $defs: { A: { $ref: '#/$defs/A' } }, properties: { x: { $ref: '#/$defs/A' } } };
+    expect(embeddedItemSchemaFromParent(cyclic, 'x')).toBeUndefined();
+  });
+});
+
 describe('a preview is registered for the embedded sub-type', () => {
   it('`validation` still has a registered preview after the standalone retirement', () => {
     // Shape B: the door goes, the renderer moves. If this were ever
@@ -130,41 +244,43 @@ describe('a preview is registered for the embedded sub-type', () => {
 
 describe('the embedded editor renders the preview alongside the form', () => {
   it('renders the rule label — objectstack#7427 `validation.label`', () => {
-    openValidation();
-    expect(screen.getByText('Amount Must Be Positive')).toBeInTheDocument();
+    const { container } = openValidation();
+    expect(within(previewRegion(container)).getByText('Amount Must Be Positive')).toBeInTheDocument();
   });
 
   it('renders the rule description — `validation.description`', () => {
-    openValidation();
-    expect(screen.getByText('Blocks orders whose amount is zero or negative.')).toBeInTheDocument();
+    const { container } = openValidation();
+    expect(
+      within(previewRegion(container)).getByText('Blocks orders whose amount is zero or negative.'),
+    ).toBeInTheDocument();
   });
 
   it('renders the rule tags — `validation.tags`', () => {
-    openValidation();
-    expect(screen.getByText('finance')).toBeInTheDocument();
-    expect(screen.getByText('guardrail')).toBeInTheDocument();
+    const { container } = openValidation();
+    const preview = within(previewRegion(container));
+    expect(preview.getByText('finance')).toBeInTheDocument();
+    expect(preview.getByText('guardrail')).toBeInTheDocument();
   });
 
   it('renders the type-specific body, not just the envelope', () => {
-    openValidation();
+    const { container } = openValidation();
+    const preview = within(previewRegion(container));
     // `script` → the CEL condition block. This is the half that proves the
     // whole preview mounted, rather than a stray label somewhere in the form.
-    expect(screen.getByText('Condition')).toBeInTheDocument();
-    expect(screen.getByText('record.amount <= 0')).toBeInTheDocument();
+    expect(preview.getByText('Condition')).toBeInTheDocument();
+    expect(preview.getByText('record.amount <= 0')).toBeInTheDocument();
     // The severity callout carries the message as TEXT (the form carries it as
     // an input VALUE, which `getByText` does not see).
-    expect(screen.getByText('Order amount must be greater than zero.')).toBeInTheDocument();
+    expect(preview.getByText('Order amount must be greater than zero.')).toBeInTheDocument();
   });
 
   it('ALONGSIDE, not instead of: the SchemaForm is still mounted and editable', () => {
-    const { container } = openValidation();
-    // The form's own labels…
-    expect(screen.getByText('Error message')).toBeInTheDocument();
-    // …bound to the draft, and the save affordance below it.
+    openValidation();
+    // The form's own control, bound to the draft, and the save affordance below it.
     expect(screen.getByDisplayValue('Order amount must be greater than zero.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /save into object/i })).toBeInTheDocument();
-    // Not the raw-JSON fallback branch (which renders a textarea instead).
-    expect(container.querySelector('textarea')).toBeNull();
+    // Not the raw-JSON fallback branch.
+    expect(screen.queryByText(/No form schema is registered/)).toBeNull();
   });
 });
 
@@ -186,5 +302,143 @@ describe('sub-types without a registered preview are unchanged (control)', () =>
     // …and nothing preview-shaped is drawn for a type that has no preview.
     expect(screen.queryByText('Amount Must Be Positive')).toBeNull();
     expect(screen.queryByText(/no preview available/i)).toBeNull();
+  });
+});
+
+/* ----- objectstack#42402 — the drawer's three author-facing rows ---------- */
+
+/** The served rule members, as the drawer's form reads them off the parent. */
+function servedRuleMembers(): Array<Record<string, any>> {
+  const defs = OBJECT_SCHEMA.$defs as Record<string, any>;
+  let node: Record<string, any> | undefined = embeddedItemSchemaFromParent(OBJECT_SCHEMA, 'validations');
+  const seen = new Set<string>();
+  while (node && typeof node.$ref === 'string' && !seen.has(node.$ref)) {
+    seen.add(node.$ref);
+    node = defs[node.$ref.split('/').pop() as string];
+  }
+  return ((node?.oneOf ?? node?.anyOf) as Array<Record<string, any>>).map((m) =>
+    typeof m.$ref === 'string' ? defs[m.$ref.split('/').pop() as string] : m,
+  );
+}
+
+function saveButton(): HTMLButtonElement {
+  return screen.getByRole('button', { name: /save into object/i }) as HTMLButtonElement;
+}
+
+describe('row 1: the rule form shows no spec prose as help (objectstack#42402)', () => {
+  it('draws none of the served member\'s `.describe()` texts under its rows', () => {
+    const script = servedRuleMembers().find((m) => m.properties?.type?.const === 'script')!;
+    const prose = Object.values(script.properties as Record<string, any>)
+      .map((p) => p?.description)
+      .filter((d): d is string => typeof d === 'string' && d.length > 0);
+    // The premise: the served member does carry developer prose to leak.
+    expect(prose.length).toBeGreaterThan(0);
+    openValidation();
+    const text = document.body.textContent ?? '';
+    for (const d of prose) expect(text, d).not.toContain(d);
+  });
+
+  it('control: the inline `index` copy keeps its own authored help', () => {
+    render(
+      <EmbeddedItemEditor
+        parentType="object"
+        parentName="sales_order"
+        embeddedPath="indexes"
+        itemName="idx_email"
+        editAs="index"
+        initialRaw={{ name: 'idx_email', fields: ['email'] }}
+      />,
+    );
+    const help = (FALLBACK_SCHEMAS.index.schema.properties as Record<string, any>).fields.description;
+    expect(screen.getByText(help)).toBeInTheDocument();
+  });
+});
+
+describe('row 2: the rule kind is a select of the served kinds (objectstack#42402)', () => {
+  function kindControl(): HTMLElement {
+    return screen.getByRole('combobox', { name: /^Type\b/ });
+  }
+
+  it('offers every served rule kind, never a free-text box', () => {
+    openValidation();
+    const box = control('type');
+    expect(box?.tagName).not.toBe('INPUT');
+    const trigger = kindControl();
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    const options = within(screen.getByRole('listbox')).getAllByRole('option');
+    expect(options).toHaveLength(servedRuleMembers().length);
+  });
+
+  it('moving the rule to another kind draws that kind\'s rows and saves only its keys', async () => {
+    served.parentLayered = { effective: { name: 'sales_order', validations: [RULE] } };
+    openValidation();
+    const stateMachine = servedRuleMembers().find((m) => m.properties?.type?.const === 'state_machine')!;
+    fireEvent.keyDown(kindControl(), { key: 'ArrowDown' });
+    const listbox = screen.getByRole('listbox');
+    const options = within(listbox).getAllByRole('option');
+    const idx = servedRuleMembers().indexOf(stateMachine);
+    fireEvent.click(options[idx]);
+    // The new member's own row is drawn, the old member's is gone.
+    expect(control('transitions')).not.toBeNull();
+    expect(control('condition')).toBeNull();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(served.saves).toHaveLength(1));
+    const saved = (served.saves[0].validations as Array<Record<string, unknown>>)[0];
+    expect(saved.type).toBe('state_machine');
+    // Every key the rule keeps is one the closed member declares.
+    const declared = Object.keys(stateMachine.properties);
+    expect(Object.keys(saved).filter((k) => !declared.includes(k))).toEqual([]);
+    expect(saved.message).toBe(RULE.message);
+  });
+});
+
+describe('row 3: a parent the hosting page cannot write is drawn read-only (objectstack#42402)', () => {
+  /** The hosting page's sentence for a package-locked object, as it passes it on. */
+  const REASON = 'This item is locked and cannot be edited or deleted. Shipped by com.example.base.';
+
+  function openLocked() {
+    served.parentLayered = { effective: { name: 'sales_order', validations: [RULE] } };
+    return render(
+      <EmbeddedItemEditor
+        parentType="object"
+        parentName="sales_order"
+        embeddedPath="validations"
+        itemName="amount_positive"
+        editAs="validation"
+        initialRaw={RULE}
+        readOnly
+        readOnlyReason={REASON}
+      />,
+    );
+  }
+
+  it('shows the hosting page\'s reason as a read-only notice', () => {
+    openLocked();
+    const notice = screen.getByTestId('embedded-item-readonly-notice');
+    expect(notice).toHaveTextContent(REASON);
+  });
+
+  it('offers no save into the parent, and a click sends nothing', async () => {
+    openLocked();
+    const save = saveButton();
+    expect(save).toBeDisabled();
+    fireEvent.click(save);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(served.saves).toHaveLength(0);
+  });
+
+  it('draws the rule\'s own controls read-only', () => {
+    openLocked();
+    const message = control('message') as HTMLInputElement | null;
+    expect(message).not.toBeNull();
+    expect(message!.readOnly || message!.disabled).toBe(true);
+  });
+
+  it('control: with no verdict from the host, the notice is absent and the save is offered', () => {
+    openValidation();
+    expect(screen.queryByTestId('embedded-item-readonly-notice')).toBeNull();
+    expect(saveButton()).not.toBeDisabled();
+    const message = control('message') as HTMLInputElement | null;
+    expect(message!.readOnly || message!.disabled).toBe(false);
   });
 });

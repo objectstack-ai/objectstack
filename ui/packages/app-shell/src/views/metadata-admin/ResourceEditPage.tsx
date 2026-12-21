@@ -79,7 +79,7 @@ import type {
 // read-decoration contract objectui#7603 established here; it was hoisted so
 // the three sibling copies could stop re-deriving it.
 import { extractDraftBody, formatMetadataError, readDraftChanges, type DraftChange } from '@object-ui/data-objectstack';
-import { PageShell, WritabilityBadge } from './PageShell.js';
+import { PageShell, WritabilityBadge, defaultReadOnlyHint } from './PageShell.js';
 import { ResourceDetailHeader } from './ResourceDetailHeader.js';
 import { AppDesignModeBanner, useAppDesignModeTarget } from './AppDesignModeLink.js';
 import {
@@ -87,8 +87,10 @@ import {
   ItemToolTabStrip,
   offeredItemToolTabs,
   useItemToolTab,
-  type ItemToolTab,
+  type ItemTabId,
 } from '../item-tools/ItemToolTabs.js';
+import { hasItemTypeTabs, useItemTypeTabs } from '../item-tools/itemTypeTabs.js';
+import { registerBuiltinItemTypeTabs } from './builtin-item-type-tabs.js';
 import { MetadataTypeActions } from './MetadataTypeActions.js';
 import { computeDraftChangeCount } from './DraftReviewPanel.js';
 import { DraftReviewSheet } from './DraftReviewSheet.js';
@@ -134,6 +136,7 @@ import { settleDraftRead } from './draftVersionGuard.js';
 import { usePackageCreateAsk } from './PackageCreateAsk.js';
 // objectstack#36902 — Save takes effect at once; the AI draft's notice is the designers'.
 import { isAiDraft, publishDetailSave } from './detailSaveAtOnce.js';
+import { agentSaveRefusalSentence } from './agentSaveRefusal.js';
 import { StudioAiDraftNotice, aiDraftDiscardConfirmUnsaved } from '../studio-design/StudioAiDraftNotice.js';
 import { publishFailureOf, publishRefusal, type StudioRefusal } from '../studio-design/metadataError.js';
 import { publishCreated } from '../studio-design/studioSaveBar.js';
@@ -529,6 +532,9 @@ export function MetadataResourceEditPage({
   // branches and trigger "Rendered more hooks than during the previous
   // render". We therefore keep this outer dispatcher hook-free apart
   // from `useParams`, which is unconditional.
+  // The built-in types' tabs, registered before the page below first renders
+  // (`item-tools/itemTypeTabs.ts`); idempotent, and no load-time side effect.
+  registerBuiltinItemTypeTabs();
   const params = useParams<{ type?: string; name?: string }>();
   const type = typeProp ?? params.type ?? '';
   const name = nameProp ?? params.name ?? '';
@@ -757,6 +763,11 @@ function MetadataResourceEditPageImpl({
   // reads inside `doSave` / `doReset` stay plain `getMetadataPreview` calls:
   // they run in an event handler and read the registry as it is at that moment.
   const registeredPreview = useRegisteredMetadataPreview(type);
+  // objectstack#41899 — a type whose page is a designer stays in edit mode:
+  // one with a canvas, or one that contributes tabs of its own instead (the
+  // agent, whose canvas retired). Its header offers Save, never Edit / Cancel,
+  // and a Save keeps it editing, as it did while the agent had a canvas.
+  const designerType = !!registeredPreview || hasItemTypeTabs(type);
   const registeredInspector = useRegisteredMetadataInspector(type);
   const registeredDefaultInspector = useRegisteredMetadataDefaultInspector(type);
   // Which DOOR this page is (objectstack#5316): a create draft is authored here
@@ -1782,14 +1793,41 @@ function MetadataResourceEditPageImpl({
   // `audit` → History). A create draft and an item embedded in another surface
   // have the details alone: the parent page owns the address.
   const hasCanvas = !createMode && !embedded && !!registeredPreview;
+  // objectstack#41899 (ADR-0146 D1's note of 2026-12-19) — tabs the type
+  // contributes (`item-tools/itemTypeTabs.ts`): an agent's Test run, Runs and
+  // Background. The hook is told the open tab one render late (it only
+  // refreshes reads on a tab change) and opens tabs through the page's own
+  // address writer.
+  const [typeTabOpen, setTypeTabOpen] = React.useState<ItemTabId>('details');
+  const selectTabRef = React.useRef<(tab: ItemTabId) => void>(() => undefined);
+  const typeTabs = useItemTypeTabs(type, {
+    enabled: !embedded && !createMode,
+    name: createMode ? '' : name,
+    draft,
+    baseline: !createMode ? ((layered?.effective as Record<string, unknown> | undefined) ?? undefined) : undefined,
+    hasDraft: !createMode && hasDraft,
+    activeTab: typeTabOpen,
+    selectTab: (tab) => selectTabRef.current(tab),
+    locale,
+  });
+  const contributedTabIds = typeTabs.tabs.map((tab) => tab.id).join('\u0000');
   const offeredTabs = React.useMemo(
     () =>
       createMode || embedded
-        ? (['details'] as ItemToolTab[])
-        : offeredItemToolTabs({ preview: hasCanvas, related: hasAnchors, trail: canReadTrail }),
-    [createMode, embedded, hasCanvas, hasAnchors, canReadTrail],
+        ? (['details'] as ItemTabId[])
+        : offeredItemToolTabs({
+            preview: hasCanvas,
+            related: hasAnchors,
+            trail: canReadTrail,
+            contributed: contributedTabIds ? contributedTabIds.split('\u0000') : [],
+          }),
+    [createMode, embedded, hasCanvas, hasAnchors, canReadTrail, contributedTabIds],
   );
-  const itemTab = useItemToolTab(offeredTabs, { enabled: !embedded && !createMode });
+  const itemTab = useItemToolTab(offeredTabs, { enabled: !embedded && !createMode, aliases: typeTabs.aliases });
+  selectTabRef.current = itemTab.select;
+  React.useEffect(() => {
+    setTypeTabOpen(itemTab.location.tab);
+  }, [itemTab.location.tab]);
   // The draft review is the header's status chip (decision 8), opened here.
   const [reviewOpen, setReviewOpen] = React.useState(false);
 
@@ -1825,7 +1863,9 @@ function MetadataResourceEditPageImpl({
   // Remember the user's preferred inspector size so collapsing then
   // re-expanding restores it instead of leaving a sliver. react-resizable-
   // panels' built-in expand() returns to the size right before collapse
-  // which is often near 0, hence the explicit memory.
+  // which is often near 0, hence the explicit memory. The value is a
+  // PERCENT (the panel's `asPercentage`, stored as a bare number) and is
+  // handed to the panel as a `%` string, never as a number (pixels in v4).
   const lastInspectorSizeRef = React.useRef<number>(38);
   // Hydrate from localStorage on mount.
   React.useEffect(() => {
@@ -2058,7 +2098,9 @@ function MetadataResourceEditPageImpl({
   // page offers Add option, the package's reason names that add, never "switch
   // packages": the preview's own predicate decides, so the two cannot disagree.
   const picklistAddOption = usePicklistAddOptionOffered(type === 'picklist' ? draft : null);
-  const hostReadOnlyHintKey = picklistAddOption ? 'engine.studio.pkg.picklistAddOptionHint' : 'engine.studio.pkg.readonlyHint';
+  // objectstack#42387 — and on a Setup-written type, Setup is named: no
+  // package Studio can switch to writes it (`defaultReadOnlyHint`).
+  const hostReadOnlyHint = picklistAddOption ? t('engine.studio.pkg.picklistAddOptionHint', locale) : defaultReadOnlyHint(type, locale);
   // objectstack#39472 — a read-only package's app is customized in the
   // console's design mode: under the area the page says so and links there.
   const appDesignMode = useAppDesignModeTarget(name, type === 'app' && hostReadOnly && !createMode);
@@ -2078,7 +2120,7 @@ function MetadataResourceEditPageImpl({
     if (createMode || embedded || loading) return;
     const key = `${type}/${name ?? ''}`;
     if (designerAutoOnRef.current === key) return;
-    if (!registeredPreview) return;
+    if (!designerType) return;
     // The gate the Save button below reads (`canWrite`), not a copy of it. An
     // in-place copy of the artifact heuristic answered differently from the
     // Save gate for one item (objectui#4308), a copy of the type half alone
@@ -2087,7 +2129,7 @@ function MetadataResourceEditPageImpl({
     if (!canWrite) return;
     designerAutoOnRef.current = key;
     setEditing(true);
-  }, [type, name, createMode, embedded, loading, canWrite, registeredPreview]);
+  }, [type, name, createMode, embedded, loading, canWrite, designerType]);
 
   // Keyboard shortcut: Cmd/Ctrl+\ toggles the inspector. This is the
   // designer convention shared by Figma, VS Code (Cmd+B), Sketch — `\`
@@ -2398,6 +2440,14 @@ function MetadataResourceEditPageImpl({
             setError(createTakenSentence(type, translateMetadataType(type, locale, entry?.label ?? type), held ?? { name: savedName, label: '' }, locale));
             return;
           }
+          // A host that refused the agent's publish for its plan names the
+          // reason; it is said in the user's language, the host's own
+          // sentence behind Details.
+          const planRefusal = type === 'agent' ? agentSaveRefusalSentence(live.error, locale) : undefined;
+          if (planRefusal !== undefined) {
+            setPublishRefused({ message: planRefusal, detail: formatMetadataError(live.error) });
+            return;
+          }
           setPublishRefused(
             isPublishConflictKeptEditing(live.error)
               ? { message: live.error instanceof Error ? live.error.message : String(live.error) }
@@ -2498,7 +2548,7 @@ function MetadataResourceEditPageImpl({
       // Stay in design mode after save for designer-capable types so the
       // user keeps their inspector context. Non-designer types fall back
       // to the previous "exit edit on save" UX.
-      const stayInEditing = !createMode && !!getMetadataPreview(type);
+      const stayInEditing = !createMode && (!!getMetadataPreview(type) || hasItemTypeTabs(type));
       if (!createMode && !stayInEditing) setEditing(false);
       if (createMode) {
         // Preserve the active query string (notably `?package=…`) so the
@@ -2619,7 +2669,10 @@ function MetadataResourceEditPageImpl({
           setError(tFormat('engine.validation.failed', locale, { count: mapped.length }));
         }
       } else {
-        setError(err?.message ?? String(err));
+        // A host that refused the agent's save for its plan names the reason
+        // (`details.reason`); it is said in the user's language, and any
+        // other refusal shows the host's own sentence.
+        setError((type === 'agent' ? agentSaveRefusalSentence(err, locale) : undefined) ?? err?.message ?? String(err));
       }
     } finally {
       setSaving(false);
@@ -2715,7 +2768,7 @@ function MetadataResourceEditPageImpl({
         draftSnapshotRef.current = fresh;
         // Designer-capable types stay in design mode; allow the auto-on
         // effect to re-trigger after this reset.
-        if (getMetadataPreview(type)) {
+        if (getMetadataPreview(type) || hasItemTypeTabs(type)) {
           designerAutoOnRef.current = null;
         } else {
           setEditing(false);
@@ -3183,7 +3236,7 @@ function MetadataResourceEditPageImpl({
           apiName={createMode ? undefined : name}
           typeLabel={translateMetadataType(type, locale, entry?.label ?? type)}
           packageLabel={packageLabel}
-          meta={<WritabilityBadge entry={entry} readOnly={hostReadOnly} locale={locale} compact readOnlyHint={t(hostReadOnlyHintKey, locale)} />}
+          meta={<WritabilityBadge entry={entry} readOnly={hostReadOnly} locale={locale} compact readOnlyHint={hostReadOnlyHint} />}
           primaryAction={extras.actions ? <div className="flex items-center gap-1">{extras.actions}</div> : undefined}
           tabs={extras.tabs}
           // objectstack#36892 — the header's Esc is document-wide and yields
@@ -3302,20 +3355,27 @@ function MetadataResourceEditPageImpl({
   // designer type enters editing whenever it can be written (the auto-on
   // effect above) and offers no Edit button to point at. A form without a
   // canvas does offer one, so its view mode stays unexplained here too.
-  const inspectorReadOnlyReason = ((): string | undefined => {
-    if (!formReadOnly) return undefined;
-    if (walledDeciding) {
-      return tFormat('engine.catalog.readOnly.walled', locale, {
-        type: translateMetadataType(type, locale, entry?.label ?? type),
-      });
-    }
+  const walledSentence = () =>
+    tFormat('engine.catalog.readOnly.walled', locale, {
+      type: translateMetadataType(type, locale, entry?.label ?? type),
+    });
+  // objectstack#42402 — the same sentence for the page's write verdict alone,
+  // edit mode aside: the related-item drawer takes it, since an embedded item
+  // is saved into this page's document.
+  const writeReadOnlyReason = ((): string | undefined => {
     if (!readOnly) return undefined;
-    if (hostReadOnly) return t(appDesignMode ? 'engine.edit.appDesignModeHint' : hostReadOnlyHintKey, locale);
+    if (walledDeciding) return walledSentence();
+    if (hostReadOnly) return appDesignMode ? t('engine.edit.appDesignModeHint', locale) : hostReadOnlyHint;
     if (isLocked) return [lockBannerTitle(layered?.lock, locale), lockReason].filter(Boolean).join(' ');
     if (declarationOnly) return t(`engine.catalog.declaredOnly.hint.${type}`, locale);
     if (!canAuthor) return t('engine.edit.capabilityReadOnly', locale);
     if (showArtifactLockedBanner) return tFormat('engine.edit.artifactLockedBanner', locale, { type });
     return tFormat('engine.edit.readOnlyTypeBanner', locale, { flag: 'OS_METADATA_WRITABLE', type });
+  })();
+  const inspectorReadOnlyReason = ((): string | undefined => {
+    if (!formReadOnly) return undefined;
+    if (walledDeciding) return walledSentence();
+    return writeReadOnlyReason;
   })();
 
   // objectstack#29897 — the panels the page draws itself (the default
@@ -3405,7 +3465,7 @@ function MetadataResourceEditPageImpl({
             convention (View → click Edit → mutate → Save or Cancel).
           - createMode: always editing, Save only.
           - Truly read-only types (no allowEnvironmentOverlay): no buttons. */}
-      {canWrite && !createMode && !editing && !PreviewComponent && (
+      {canWrite && !createMode && !editing && !PreviewComponent && !designerType && (
         <Button size="sm" onClick={() => setEditing(true)} className="h-7">
           <Pencil className="h-3.5 w-3.5 mr-1" />
           {t('engine.edit.edit', locale)}
@@ -3424,7 +3484,7 @@ function MetadataResourceEditPageImpl({
           locale={locale}
         />
       )}
-      {canWrite && !createMode && editing && !PreviewComponent && (
+      {canWrite && !createMode && editing && !PreviewComponent && !designerType && (
         <Button
           variant="ghost"
           size="sm"
@@ -3523,7 +3583,10 @@ function MetadataResourceEditPageImpl({
   const activeTab = itemTab.location.tab;
   const canvasOpen = !!PreviewComponent && (createMode || activeTab === 'preview');
   const toolTab =
-    activeTab === 'references' || activeTab === 'history' || activeTab === 'source' ? activeTab : null;
+    activeTab === 'references' || activeTab === 'history' || activeTab === 'source'
+      ? (activeTab as 'references' | 'history' | 'source')
+      : null;
+  const contributedTab = typeTabs.tabs.find((tab) => tab.id === activeTab);
   const tabStrip =
     offeredTabs.length > 1 ? (
       <ItemToolTabStrip
@@ -3531,11 +3594,13 @@ function MetadataResourceEditPageImpl({
         active={activeTab}
         onSelect={(tab) => itemTab.select(tab)}
         counts={refsState.status === 'loaded' ? { references: refsState.items.length } : undefined}
+        labels={Object.fromEntries(typeTabs.tabs.map((tab) => [tab.id, tab]))}
         locale={locale}
       />
     ) : undefined;
-  const toolTabBody =
-    activeTab === 'related' && hasAnchors ? (
+  const toolTabBody = contributedTab ? (
+    <div data-testid={`item-tab-panel-type-${contributedTab.id}`}>{contributedTab.render()}</div>
+  ) : activeTab === 'related' && hasAnchors ? (
       <div data-testid="item-tab-panel-related">
         <RelatedPanel type={type} name={name} parentItem={draft} onOpen={(target) => setRelatedTarget(target)} />
       </div>
@@ -3725,7 +3790,7 @@ function MetadataResourceEditPageImpl({
                 className="text-xs text-amber-800 border border-amber-300/70 bg-amber-50/70 rounded-md px-3 py-2.5 dark:text-amber-200 dark:border-amber-700/40 dark:bg-amber-950/20 flex items-start gap-2"
               >
                 <Lock className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-                <span>{t(hostReadOnlyHintKey, locale)}</span>
+                <span>{hostReadOnlyHint}</span>
               </div>
             )}
             {hostReadOnly && !createMode && type === 'action' && areaHost?.packageId && (
@@ -3974,7 +4039,12 @@ function MetadataResourceEditPageImpl({
                   className="flex-1 min-h-0 rounded-md border bg-background overflow-hidden"
                   id={`metadata-edit-${type}`}
                 >
-                  <ResizablePanel defaultSize={62} minSize={30}>
+                  {/* Sizes are `%` strings: v4 reads a bare number as PIXELS
+                      (see the resize() note above), so the floors were 30 px /
+                      22 px. The canvas takes what the inspector leaves, so a
+                      stored inspector size opens at that percent (62 / 38 by
+                      default) instead of being scaled against a fixed 62. */}
+                  <ResizablePanel defaultSize={`${100 - lastInspectorSizeRef.current}%`} minSize="30%">
                     <div className="relative h-full flex flex-col">
                       {/* Canvas toolbar — owns the design/preview toggle
                           and fullscreen affordance so designers can drive
@@ -4116,10 +4186,10 @@ function MetadataResourceEditPageImpl({
                   />
                   <ResizablePanel
                     panelRef={inspectorPanelRef}
-                    defaultSize={lastInspectorSizeRef.current}
-                    minSize={22}
+                    defaultSize={`${lastInspectorSizeRef.current}%`}
+                    minSize="22%"
                     collapsible
-                    collapsedSize={0}
+                    collapsedSize="0%"
                     onResize={(size) => {
                       const pct = size.asPercentage;
                       const collapsed = pct <= 0.5;
@@ -4274,7 +4344,7 @@ function MetadataResourceEditPageImpl({
                               revealIssues={revealIssues}
                               onInlineIssueFieldsChange={setInlineIssueFields}
                               onRequiredRowFieldsChange={setRequiredRowFields}
-                              fieldNotes={createFieldNotes}
+                              fieldNotes={typeTabs.fieldNotes ? { ...createFieldNotes, ...typeTabs.fieldNotes } : createFieldNotes}
                             />
                           )
                         )}
@@ -4290,7 +4360,14 @@ function MetadataResourceEditPageImpl({
             ) : toolTabBody ? (
               toolTabBody
             ) : (
-              withReadOnlyReason(
+              <>
+                {/* objectstack#41899 — what a type puts above its form (an agent's on/off switch). */}
+                {typeTabs.detailsTop && activeTab === 'details' && (
+                  <div data-testid="item-details-top" className="mb-4">
+                    {typeTabs.detailsTop}
+                  </div>
+                )}
+              {withReadOnlyReason(
                 <ResourceDetailsForm
                   body={config.detailsBody}
                   schema={schema}
@@ -4307,9 +4384,10 @@ function MetadataResourceEditPageImpl({
                   revealIssues={revealIssues}
                   onInlineIssueFieldsChange={setInlineIssueFields}
                   onRequiredRowFieldsChange={setRequiredRowFields}
-                  fieldNotes={createFieldNotes}
-                />
-              )
+                  fieldNotes={typeTabs.fieldNotes ? { ...createFieldNotes, ...typeTabs.fieldNotes } : createFieldNotes}
+                />,
+              )}
+              </>
             )}
             {/* objectui#7611 — under the designer, too: `position` renders
                 through its preview, so the section takes a bounded strip
@@ -4342,6 +4420,8 @@ function MetadataResourceEditPageImpl({
         target={relatedTarget}
         onClose={() => setRelatedTarget(null)}
         parentContext={{ type, name }}
+        parentReadOnly={readOnly}
+        parentReadOnlyReason={writeReadOnlyReason}
       />
 
       {/* Destructive-change confirmation dialog */}
@@ -4439,6 +4519,7 @@ function MetadataResourceEditPageImpl({
         embedded || !isFullscreen ? (
           <>
             {reviewChip}
+            {typeTabs.headerAction}
             {actionsNode}
           </>
         ) : undefined,

@@ -1140,6 +1140,17 @@ function isDeclaredRefusal(e: unknown): boolean {
 }
 
 /**
+ * [#5532, ADR-0110 D3] Whether a thrown value is a metadata store OUTAGE —
+ * `503 SERVICE_UNAVAILABLE`, what `metadataStoreUnavailableError` throws when
+ * the store could not be read. "We could not look" is not "it is not there":
+ * the read's answer, never a miss for a fallback to answer.
+ */
+function isMetadataStoreOutage(e: unknown): boolean {
+    const thrown = e as { code?: unknown; status?: unknown } | null | undefined;
+    return thrown?.code === 'SERVICE_UNAVAILABLE' && thrown.status === 503;
+}
+
+/**
  * [#32201, ADR-0150 D5] The package-scoped refusal on the wire: `409
  * RESOURCE_CONFLICT`, the refusal's own sentence (the message
  * `errorFromThrown` answered, unchanged), and every holder as
@@ -2405,30 +2416,28 @@ export async function handleMetadataRequest(deps: DomainHandlerDeps, path: strin
                 if (maskPosture.kind === 'hidden') {
                     return { handled: true, response: deps.error('Not found', 404) };
                 }
-                // Check whether the kernel is project-scoped. When it is,
-                // the process-wide SchemaRegistry is unsafe to query
-                // directly — it would return objects that other projects
-                // wrote in this same process. Route through the Protocol
-                // service (which filters sys_metadata by environment_id) in that
-                // case, and fall back to the registry only for the
-                // unscoped (single-kernel / control-plane) path.
-                const protocol = await resolveProtocol(deps, _context);
-                const scopedEnv = typeof protocol?.getProjectId === 'function'
-                    ? protocol.getProjectId()
-                    : protocol?.environmentId;
-                const scoped = scopedEnv !== undefined;
-
+                // [#42291, ruling 7882932162 (route D)] The protocol's served
+                // by-name read answers FIRST on every kernel, scoped or not:
+                // it is the read `RestServer`'s plain read makes, so the
+                // object it serves carries the same served face — the
+                // `_diagnostics` verdict (`decorateMetadataItem`), the
+                // governance of the served object, the lock envelope and a
+                // host read advisor's advisories, asked once inside
+                // `getMetaItem` (`IMetadataReadAdvisor`: "the served by-name
+                // read (`getMetaItem`, the served face)"). An unscoped kernel
+                // read the registry first, so its answer carried none of
+                // them, and an advisor listing `object` was silent on this
+                // transport alone. The registry below answers only a protocol
+                // miss, or a host whose protocol has no `getMetaItem`; ⛔ it
+                // is never handed to the advisor: its bare schema carries no
+                // verdict, and an advisory folded onto it would serve
+                // `valid: true` on a body nothing validated.
                 // [#20408] An ADMITTED `?preview=draft` reads a PENDING draft,
-                // which only the protocol knows — the registry holds published
-                // schemas — so the protocol answers first, as it always does on a
-                // scoped kernel. This branch never read the switch, so a builder
-                // previewing an object was answered the ACTIVE schema where
-                // `RestServer` answers the draft.
-                // [#23072] …and so does a NAMED member: the registry holds one
-                // schema per name and reads no member, so only the protocol
-                // can answer one (for `object`, a type with no members, its
-                // located 400).
-                const protocolFirst = scoped || previewDrafts || memberNamed;
+                // which only the protocol knows. [#23072] So does a NAMED
+                // member: the registry holds one schema per name and reads no
+                // member, so only the protocol can answer one (for `object`,
+                // a type with no members, its located 400).
+                const protocol = await resolveProtocol(deps, _context);
 
                 // The protocol read `RestServer`'s plain read makes: the same
                 // `?package=` scope (ADR-0048), the same admitted switch, the
@@ -2467,17 +2476,28 @@ export async function handleMetadataRequest(deps: DomainHandlerDeps, path: strin
                         // serving that object (it is a resolution reader), so
                         // falling through would serve what the protocol refused.
                         if ((e as { code?: unknown } | null)?.code === 'OBJECT_PACKAGE_DISABLED') throw e;
+                        // [#42369, #5532] …and so is a store OUTAGE: the
+                        // protocol could not read the store, so whether the
+                        // object exists is unknown. Its `503` is the answer,
+                        // rendered by the outer `catch` as `RestServer`'s plain
+                        // read renders it. Falling through would serve the
+                        // registry's bare schema with a `200` while the other
+                        // transport says it could not read — one request, two
+                        // claims. The registry fallback below stays for what
+                        // [#5563] kept it for: a protocol MISS (an item-less
+                        // answer), and a host whose protocol has no `getMetaItem`.
+                        if (isMetadataStoreOutage(e)) throw e;
                         return undefined; // fall through to registry / 404
                     }
                 };
 
-                let found: any = protocolFirst ? await readFromProtocol() : undefined;
+                let found: any = await readFromProtocol();
                 if (found === undefined && !memberNamed) {
                     const qlService = await deps.getObjectQL(_context);
                     const registry = qlService?.registry;
                     // [#7557, #24097] The registry answers a disabled package's
                     // object too, so it does not answer for one here: the
-                    // protocol read below refuses it `404 OBJECT_PACKAGE_DISABLED`,
+                    // protocol read above refuses it `404 OBJECT_PACKAGE_DISABLED`,
                     // the answer the listing and the data plane give. The
                     // predicate is `SchemaRegistry`'s and is not on the engine's
                     // registry view, so it is asked when present, as the
@@ -2494,10 +2514,6 @@ export async function handleMetadataRequest(deps: DomainHandlerDeps, path: strin
                     // would have echoed back.
                     if (data) found = { type: 'object', name, item: data };
                 }
-                // Last-ditch protocol attempt for unscoped kernels whose
-                // registry missed (e.g. object persisted to DB but not
-                // yet hydrated). Skip when we already tried above.
-                if (found === undefined && !protocolFirst) found = await readFromProtocol();
                 if (found === undefined) return { handled: true, response: deps.error('Not found', 404) };
                 return serveItem(protocol, found);
             }

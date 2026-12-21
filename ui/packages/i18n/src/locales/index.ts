@@ -23,8 +23,9 @@
  * is a lazy namespace (`../namespaces/marketplace/`), fetched when a
  * marketplace page mounts, and `console.developer.*` / `connectAgent.*` are
  * another (`../namespaces/developer/`), and `timesheet.*` a third
- * (`../namespaces/timesheet/`), so the console's eager `en` pack does not carry
- * them.
+ * (`../namespaces/timesheet/`), and the organization management pages' part of
+ * `organization.*` a fourth (`../namespaces/organization/`), so the console's
+ * eager `en` pack does not carry them.
  * This door's two purposes both want every string, so each language it hands
  * out is its pack deep-merged with its catalogue from every such namespace:
  * the parity / drift suites keep walking the moved keys, and an app that makes
@@ -79,6 +80,17 @@ import esTimesheet from '../namespaces/timesheet/es.js';
 import ptBrTimesheet from '../namespaces/timesheet/pt-BR.js';
 import ruTimesheet from '../namespaces/timesheet/ru.js';
 import arTimesheet from '../namespaces/timesheet/ar.js';
+import enOrganization from '../namespaces/organization/en.js';
+import zhHansOrganization from '../namespaces/organization/zh-Hans.js';
+import zhHantOrganization from '../namespaces/organization/zh-Hant.js';
+import jaOrganization from '../namespaces/organization/ja.js';
+import koOrganization from '../namespaces/organization/ko.js';
+import deOrganization from '../namespaces/organization/de.js';
+import frOrganization from '../namespaces/organization/fr.js';
+import esOrganization from '../namespaces/organization/es.js';
+import ptBrOrganization from '../namespaces/organization/pt-BR.js';
+import ruOrganization from '../namespaces/organization/ru.js';
+import arOrganization from '../namespaces/organization/ar.js';
 import type { PlatformLocaleTag } from '@objectstack/spec/system';
 
 export type { TranslationKeys } from './en.js';
@@ -92,13 +104,14 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
  * sides hold is a key defined twice, which no reader could resolve the same
  * way twice, and throws.
  */
-function complete<P extends object, M extends object, D extends object, T extends object>(
+function complete<P extends object, M extends object, D extends object, T extends object, O extends object>(
   pack: P,
   marketplace: M,
   developer: D,
   timesheet: T,
+  organization: O,
   label: string,
-): P & M & D & T {
+): P & M & D & T & O {
   const merge = (into: Record<string, unknown>, from: Record<string, unknown>, at: string) => {
     const out: Record<string, unknown> = { ...into };
     for (const key of Object.keys(from)) {
@@ -115,8 +128,10 @@ function complete<P extends object, M extends object, D extends object, T extend
     return out;
   };
   let out = pack as Record<string, unknown>;
-  for (const partial of [marketplace, developer, timesheet]) out = merge(out, partial as Record<string, unknown>, '');
-  return out as P & M & D & T;
+  for (const partial of [marketplace, developer, timesheet, organization]) {
+    out = merge(out, partial as Record<string, unknown>, '');
+  }
+  return out as P & M & D & T & O;
 }
 
 // Export names are JavaScript identifiers, not pack keys: `zh` is the zh-Hans
@@ -126,81 +141,92 @@ function complete<P extends object, M extends object, D extends object, T extend
 // Annotated rather than inferred: the inferred type spells the packs' literal
 // types out inline in the emitted declaration, which outgrew what tsc will
 // serialize (TS7056). Each `typeof` is emitted as a reference.
-export const en: typeof enPack & typeof enMarketplace & typeof enDeveloper & typeof enTimesheet = complete(
+export const en: typeof enPack & typeof enMarketplace & typeof enDeveloper & typeof enTimesheet & typeof enOrganization = complete(
   enPack,
   enMarketplace,
   enDeveloper,
   enTimesheet,
+  enOrganization,
   'en',
 );
-export const zh: typeof zhHansPack & typeof zhHansMarketplace & typeof zhHansDeveloper & typeof zhHansTimesheet = complete(
+export const zh: typeof zhHansPack & typeof zhHansMarketplace & typeof zhHansDeveloper & typeof zhHansTimesheet & typeof zhHansOrganization = complete(
   zhHansPack,
   zhHansMarketplace,
   zhHansDeveloper,
   zhHansTimesheet,
+  zhHansOrganization,
   'zh-Hans',
 );
-export const zhHant: typeof zhHantPack & typeof zhHantMarketplace & typeof zhHantDeveloper & typeof zhHantTimesheet = complete(
+export const zhHant: typeof zhHantPack & typeof zhHantMarketplace & typeof zhHantDeveloper & typeof zhHantTimesheet & typeof zhHantOrganization = complete(
   zhHantPack,
   zhHantMarketplace,
   zhHantDeveloper,
   zhHantTimesheet,
+  zhHantOrganization,
   'zh-Hant',
 );
-export const ja: typeof jaPack & typeof jaMarketplace & typeof jaDeveloper & typeof jaTimesheet = complete(
+export const ja: typeof jaPack & typeof jaMarketplace & typeof jaDeveloper & typeof jaTimesheet & typeof jaOrganization = complete(
   jaPack,
   jaMarketplace,
   jaDeveloper,
   jaTimesheet,
+  jaOrganization,
   'ja',
 );
-export const ko: typeof koPack & typeof koMarketplace & typeof koDeveloper & typeof koTimesheet = complete(
+export const ko: typeof koPack & typeof koMarketplace & typeof koDeveloper & typeof koTimesheet & typeof koOrganization = complete(
   koPack,
   koMarketplace,
   koDeveloper,
   koTimesheet,
+  koOrganization,
   'ko',
 );
-export const de: typeof dePack & typeof deMarketplace & typeof deDeveloper & typeof deTimesheet = complete(
+export const de: typeof dePack & typeof deMarketplace & typeof deDeveloper & typeof deTimesheet & typeof deOrganization = complete(
   dePack,
   deMarketplace,
   deDeveloper,
   deTimesheet,
+  deOrganization,
   'de',
 );
-export const fr: typeof frPack & typeof frMarketplace & typeof frDeveloper & typeof frTimesheet = complete(
+export const fr: typeof frPack & typeof frMarketplace & typeof frDeveloper & typeof frTimesheet & typeof frOrganization = complete(
   frPack,
   frMarketplace,
   frDeveloper,
   frTimesheet,
+  frOrganization,
   'fr',
 );
-export const es: typeof esPack & typeof esMarketplace & typeof esDeveloper & typeof esTimesheet = complete(
+export const es: typeof esPack & typeof esMarketplace & typeof esDeveloper & typeof esTimesheet & typeof esOrganization = complete(
   esPack,
   esMarketplace,
   esDeveloper,
   esTimesheet,
+  esOrganization,
   'es',
 );
-export const pt: typeof ptBrPack & typeof ptBrMarketplace & typeof ptBrDeveloper & typeof ptBrTimesheet = complete(
+export const pt: typeof ptBrPack & typeof ptBrMarketplace & typeof ptBrDeveloper & typeof ptBrTimesheet & typeof ptBrOrganization = complete(
   ptBrPack,
   ptBrMarketplace,
   ptBrDeveloper,
   ptBrTimesheet,
+  ptBrOrganization,
   'pt-BR',
 );
-export const ru: typeof ruPack & typeof ruMarketplace & typeof ruDeveloper & typeof ruTimesheet = complete(
+export const ru: typeof ruPack & typeof ruMarketplace & typeof ruDeveloper & typeof ruTimesheet & typeof ruOrganization = complete(
   ruPack,
   ruMarketplace,
   ruDeveloper,
   ruTimesheet,
+  ruOrganization,
   'ru',
 );
-export const ar: typeof arPack & typeof arMarketplace & typeof arDeveloper & typeof arTimesheet = complete(
+export const ar: typeof arPack & typeof arMarketplace & typeof arDeveloper & typeof arTimesheet & typeof arOrganization = complete(
   arPack,
   arMarketplace,
   arDeveloper,
   arTimesheet,
+  arOrganization,
   'ar',
 );
 

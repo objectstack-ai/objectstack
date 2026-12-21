@@ -1081,6 +1081,9 @@ export function readTransactionalBatchCapability(
  */
 const PREFETCHED_RECORD_PAGES = 4;
 
+/** A held read's settling, its answer and its failure both dropped (`prefetchRecordPage`). */
+const settledQuietly = (): void => undefined;
+
 /** The identity of one record page read: resource, record id and request. */
 function recordPageKey(resource: string, id: string, request: RecordPageRequest): string {
   return `${resource}::${JSON.stringify(String(id))}::${stableStringify(request)}`;
@@ -3754,6 +3757,8 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   // its one exception, live in `./recordPageStaleness`. `recordPageNames`
   // holds the objects each held key's request names, for that rule.
   private inflightRecordPages = new Map<string, Promise<RecordPagePayload | null>>();
+  /** objectstack#42437 — every record page read on the wire, asked or prefetched ({@link recordPagesAnswered}). */
+  private recordPageReadsOnTheWire = new Set<Promise<unknown>>();
   private prefetchedRecordPages = new Map<string, Promise<RecordPagePayload | null>>();
   private recordPageNames = new Map<string, readonly string[]>();
   // objectstack#27626 — `getRecordFieldAccess` asks, keyed by resource + id.
@@ -3878,6 +3883,9 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     this.appBundles = new AppBundleStore(
       (appId, etag) => this.requestAppBundle(appId, etag),
       config.cache?.ttl || 5 * 60 * 1000,
+      // objectstack#42437 — a revalidation past the lifetime leaves after the
+      // record pages on the wire have answered.
+      () => this.recordPagesAnswered(),
     );
     this.installBundledItemReads();
     this.autoReconnect = config.autoReconnect ?? true;
@@ -8522,22 +8530,28 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
 
   /**
    * Ask {@link getRecordPage} ahead of the open it serves — the previous and
-   * next record of a stepper. Holds at most {@link PREFETCHED_RECORD_PAGES}
+   * next record of a stepper, the row a list reader is pressing or resting on
+   * (objectstack#42428). Holds at most {@link PREFETCHED_RECORD_PAGES}
    * answers, the newest; a write drops the ones it stales
    * (`./recordPageStaleness`).
+   *
+   * Answers when the read it started — or the one already out for the same
+   * arguments — has settled, either way, so a caller can keep its own asks to
+   * one at a time; it never rejects. A failure is the open's to see.
    */
-  prefetchRecordPage(resource: string, id: string, request: RecordPageRequest): void {
+  prefetchRecordPage(resource: string, id: string, request: RecordPageRequest): Promise<void> {
     const key = recordPageKey(resource, id, request);
-    if (this.prefetchedRecordPages.has(key) || this.inflightRecordPages.has(key)) return;
+    const held = this.prefetchedRecordPages.get(key) ?? this.inflightRecordPages.get(key);
+    if (held) return held.then(settledQuietly, settledQuietly);
     this.recordPageNames.set(key, recordPageNamedObjects(resource, request));
     const read = this.readRecordPage(resource, id, request);
-    // Nobody may be waiting on it; a failure is the open's to see, when it asks.
-    read.catch(() => undefined);
     this.prefetchedRecordPages.set(key, read);
     while (this.prefetchedRecordPages.size > PREFETCHED_RECORD_PAGES) {
       const oldest = this.prefetchedRecordPages.keys().next().value as string;
       this.prefetchedRecordPages.delete(oldest);
     }
+    // Nobody may be waiting on it; a failure is the open's to see, when it asks.
+    return read.then(settledQuietly, settledQuietly);
   }
 
   /**
@@ -8562,8 +8576,34 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
     return this.client.comments.queryThreads(lowered === undefined ? rest : { ...rest, filter: lowered });
   }
 
+  /**
+   * Settles once every record page read on the wire now has answered, either
+   * way; at once when none is (objectstack#42437). Never rejects.
+   *
+   * A read that can wait for the record a person opened waits for this: a
+   * metadata bundle revalidated past its lifetime, the AI agent catalog
+   * refreshed past its own. Opening a record after a pause otherwise sends
+   * those beside the record's page read, and on a server whose store answers
+   * one statement at a time the page read queues behind them.
+   */
+  recordPagesAnswered(): Promise<void> {
+    const reads = Array.from(this.recordPageReadsOnTheWire);
+    if (reads.length === 0) return Promise.resolve();
+    return Promise.allSettled(reads).then(() => undefined);
+  }
+
   /** The one round trip behind {@link getRecordPage}, unshared. */
-  private async readRecordPage(resource: string, id: string, request: RecordPageRequest): Promise<RecordPagePayload | null> {
+  private readRecordPage(resource: string, id: string, request: RecordPageRequest): Promise<RecordPagePayload | null> {
+    const read = this.readRecordPageOnce(resource, id, request);
+    this.recordPageReadsOnTheWire.add(read);
+    const done = () => {
+      this.recordPageReadsOnTheWire.delete(read);
+    };
+    read.then(done, done);
+    return read;
+  }
+
+  private async readRecordPageOnce(resource: string, id: string, request: RecordPageRequest): Promise<RecordPagePayload | null> {
     await this.connect();
     try {
       return (await this.client.data.recordPage(resource, String(id), request as any)) as unknown as RecordPagePayload;

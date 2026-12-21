@@ -497,3 +497,58 @@ describe('Approvals amount sort — orders on the declared figure only', () => {
     expectQueueIntact();
   });
 });
+
+describe('Approvals queue figure — the values this request was submitted with (objectstack#40819)', () => {
+  /**
+   * After a send-back and a resubmission the round-two request's `payload` is
+   * still the run's start copy; its `opening_reading` holds what was
+   * resubmitted. The figure and the amount sort read the opening reading.
+   *
+   *   start copy (payload)      PO-4417 320 · INV-8801 81 · INV-8802 0
+   *   opening reading           PO-4417 50  · INV-8801 9,000 · INV-8802 (none)
+   *
+   * Ordered on the start copy the queue would lead with PO-4417; on the
+   * opening readings it leads with INV-8801.
+   */
+  const RESUBMITTED_ROWS = [
+    { ...ROWS[0], opening_reading: { subject: 'Ventilator service contract', freight_cost: 50 } },
+    { ...ROWS[1], opening_reading: { subject: 'Quarterly retainer', total_score: 9000 } },
+    ROWS[2],
+  ];
+
+  async function sortByAmountTo(order: string[]): Promise<void> {
+    const trigger = Array.from(document.body.querySelectorAll('[role="combobox"]'))
+      .find((el) => el.textContent?.includes('Newest first'));
+    expect(trigger, 'the sort select is rendered').toBeTruthy();
+    fireEvent.pointerDown(trigger!, { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    fireEvent.click(await screen.findByRole('option', { name: 'Amount (high→low)' }));
+    await waitFor(() => expect(desktopRowTitles()).toEqual(order));
+  }
+
+  it('shows the opening reading\'s figure, without the snapshot\'s display text, and sorts on it', async () => {
+    approvalsApiStub.listRequests.mockResolvedValue({ data: RESUBMITTED_ROWS, total: RESUBMITTED_ROWS.length });
+    declareTheFigures();
+    await loadedQueue();
+
+    await waitFor(() => expect(amountNodes('50')).toHaveLength(2));
+    // `payload_display` named the start copy's 320: it is not drawn for the 50.
+    expect(amountNodes(PURCHASE_FIGURE)).toHaveLength(0);
+    expect(amountNodes('9,000')).toHaveLength(2);
+    expect(amountNodes(INVOICE_FIGURE)).toHaveLength(0);
+    // No opening reading served: the snapshot's figure, as before.
+    expect(amountNodes(ZERO_INVOICE_FIGURE)).toHaveLength(2);
+
+    await sortByAmountTo(['INV-8801', 'PO-4417', 'INV-8802']);
+    expectQueueIntact();
+  });
+
+  it('keeps the service\'s display text while the opening reading holds the snapshot\'s value', async () => {
+    const same = [{ ...ROWS[0], opening_reading: { freight_cost: 320 } }, ROWS[1], ROWS[2]];
+    approvalsApiStub.listRequests.mockResolvedValue({ data: same, total: same.length });
+    declareTheFigures();
+    await loadedQueue();
+
+    await waitFor(() => expect(amountNodes(PURCHASE_FIGURE)).toHaveLength(2));
+    expect(amountNodes('320')).toHaveLength(0);
+  });
+});

@@ -116,9 +116,15 @@ export const SysWorkCalendarException = ObjectSchema.create({
       columns: ['calendar', 'date', 'kind', 'periods', 'note'],
       sort: [{ field: 'date', order: 'desc' }],
       pagination: { pageSize: 50 },
+      // A first-time admin meets this list before any calendar exists, and
+      // every row needs one. The empty state cannot ask whether a calendar
+      // exists, so the sentence reads true either way (objectstack#40331).
       emptyState: {
         title: 'No holidays or workday swaps yet',
-        message: 'Add one row per holiday or make-up workday, or import a year of them from a file.',
+        message:
+          'Each row belongs to a working calendar: if there is none yet, create one first under ' +
+          'Working Calendars, or from the Calendar picker as you add a row. Then add one row per ' +
+          'holiday or make-up workday, or import a year of them from a file.',
       },
     },
   },

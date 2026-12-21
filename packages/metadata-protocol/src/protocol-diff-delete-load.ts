@@ -1091,6 +1091,9 @@ export class ProtocolDiffDeleteLoadFacet {
                     parentVersion,
                     // #4556 — NULL, not 'system', for an actor-less delete.
                     actor: request.actor ?? null,
+                    // The change note the tombstone records
+                    // (`DeleteMetaItemRequestSchema.message`); absent, none.
+                    ...(request.message !== undefined ? { message: request.message } : {}),
                     source: 'protocol.deleteMetaItem',
                     // #5927 — was an inline `this.isArtifactBacked(...)` call
                     // with these exact arguments; now reads the method-scoped
@@ -1486,7 +1489,11 @@ export class ProtocolDiffDeleteLoadFacet {
                 state: 'active',
             };
             const records = await host.findEnvironmentRows('sys_metadata', { where });
-            const objectBatch = storedObjectRowsBatch(records); // [#41414] child FK grid keys land on the parent row's group
+            // [#41414] child FK grid keys land on the parent row's group; [#41948]
+            // a page reads no object row this loop skips (`isUnservedSealedOverlay`).
+            const objectBatch = storedObjectRowsBatch(records, undefined, {
+                declinesObjectRow: (name) => host.isUnservedSealedOverlay('object', name),
+            });
             // Asked even when no row came back: the verdict on a migrated or
             // fresh store ("no column") is remembered for the process, so the
             // reads and writes after boot — some inside a transaction — never

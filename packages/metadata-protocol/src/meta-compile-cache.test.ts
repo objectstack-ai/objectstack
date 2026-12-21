@@ -403,6 +403,19 @@ describe('[#34206, ADR-0156 D6] `OS_METADATA_COMPILE_CACHE_TTL_MS=0` is the unca
     });
 });
 
+/** Stands in for the store-digest read the confirmation makes (`sys_metadata` checksums, no filter). */
+const onStoreMark = (h: ReturnType<typeof harness>, impl: (real: () => Promise<unknown>) => Promise<unknown>) => {
+    const find = h.engine.find as (table: string, q?: { where?: Row; fields?: string[] }) => Promise<unknown>;
+    let calls = 0;
+    h.engine.find = (table: string, q: { where?: Row; fields?: string[] } = {}) => {
+        const isMark = table === 'sys_metadata' && Object.keys(q.where ?? {}).length === 0 && (q.fields ?? []).includes('checksum');
+        if (!isMark) return find(table, q);
+        calls += 1;
+        return impl(() => find(table, q));
+    };
+    return { restore: () => { h.engine.find = find; }, get calls() { return calls; } };
+};
+
 describe('[#34206, ADR-0156 D5] at the bound the cache confirms before it recompiles', () => {
     const atBound = () => {
         let now = 1_000_000;
@@ -450,18 +463,6 @@ describe('[#34206, ADR-0156 D5] at the bound the cache confirms before it recomp
     });
 
     /** Replace the confirmation's store reading (the whole-store `find` over the bookkeeping columns) until the returned restore runs. */
-    const onStoreMark = (h: ReturnType<typeof harness>, impl: (real: () => Promise<unknown>) => Promise<unknown>) => {
-        const find = h.engine.find as (table: string, q?: { where?: Row; fields?: string[] }) => Promise<unknown>;
-        let calls = 0;
-        h.engine.find = (table: string, q: { where?: Row; fields?: string[] } = {}) => {
-            const isMark = table === 'sys_metadata' && Object.keys(q.where ?? {}).length === 0 && (q.fields ?? []).includes('checksum');
-            if (!isMark) return find(table, q);
-            calls += 1;
-            return impl(() => find(table, q));
-        };
-        return { restore: () => { h.engine.find = find; }, get calls() { return calls; } };
-    };
-
     it('an in-process write that lands while the confirmation awaits the store is not hidden by the entry it retires', async () => {
         const clock = atBound();
         const h = harness([storedObject('Widget')]);
@@ -769,4 +770,139 @@ describe('[#34554] a list read that hydrates moves a counter, and the reads afte
             expect(on.slice(1)).toEqual([items, items, items]);
         });
     }
+});
+
+describe('[#42127, ADR-0156 D3 as amended] the readings a door\'s validator memo stamps', () => {
+    const stampOf = (h: ReturnType<typeof harness>) => h.protocol.readServedAnswerStamp() as { readings: unknown[]; boundMs: number } | undefined;
+    const same = (a: readonly unknown[], b: readonly unknown[]) => a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
+
+    it('stands still while nothing moves, and carries this cache\'s bound', async () => {
+        const h = harness([storedObject('Widget')]);
+        await read(h);
+        const first = stampOf(h)!;
+        await read(h);
+        expect(same(first.readings, stampOf(h)!.readings)).toBe(true);
+        expect(first.boundMs).toBe(metaCompileCacheTtlMs());
+    });
+
+    const moves: Array<[string, (h: ReturnType<typeof harness>) => Promise<void> | void]> = [
+        ['an overlay write (overlay generation)', async (h) => { await h.write(() => {}); }],
+        ['registry objectRevision', (h) => { (h.registry.objectRevision as number) += 1; }],
+        ['registry revision', (h) => { (h.registry.revision as number) += 1; }],
+        ['metadata service revision', (h) => { (h.metadataService!.revision as number) += 1; }],
+        ['metadata service identity', (h) => { h.services.set('metadata', { ...h.metadataService }); }],
+        ['the action-activation ledger', (h) => { h.setDisabledActions(['widget.approve']); }],
+    ];
+    it.each(moves)('one counter per pin: %s moves a reading', async (_name, move) => {
+        const h = harness([storedObject('Widget')]);
+        await read(h);
+        const before = stampOf(h)!;
+        await move(h);
+        expect(same(before.readings, stampOf(h)!.readings)).toBe(false);
+    });
+
+    for (const [label, opts] of [
+        ['a registry without `revision`', { registryRevision: false }],
+        ['a metadata service without `revision`', { metadataService: 'no-revision' }],
+    ] as const) {
+        it(`declines (no readings) for ${label}`, () => {
+            expect(stampOf(harness([], opts as HarnessOptions))).toBeUndefined();
+        });
+    }
+
+    it('declines for an engine without the overlay seam, and at a bound of 0', () => {
+        const h = harness([]);
+        expect(stampOf(h)).toBeDefined();
+        vi.stubEnv(META_COMPILE_CACHE_TTL_ENV, '0');
+        expect(stampOf(h)).toBeUndefined();
+        vi.unstubAllEnvs();
+        const seamless = harness([]);
+        delete seamless.engine.writeEpoch;
+        expect(stampOf(seamless)).toBeUndefined();
+    });
+});
+
+describe('[#42127, ADR-0156 D5] a memo entry outlives its bound only through this cache\'s confirmation', () => {
+    type Stamp = { readings: unknown[]; boundMs: number; confirmedUntil?: number; maxAgeMs: number; confirm?: () => Promise<void> };
+    const stampOf = (h: ReturnType<typeof harness>) => h.protocol.readServedAnswerStamp() as Stamp | undefined;
+    const same = (a: readonly unknown[], b: readonly unknown[]) => a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
+    const clock = () => {
+        let now = 1_000_000;
+        vi.spyOn(Date, 'now').mockImplementation(() => now);
+        return { pass: (ms = 30_001) => { now += ms; }, now: () => now };
+    };
+    /** Open a bucket and take its first reading (the first confirmation drops, by design). */
+    const settled = async (h: ReturnType<typeof harness>, c: ReturnType<typeof clock>) => {
+        await read(h);
+        c.pass();
+        await read(h);
+    };
+
+    it('a nothing-moved confirmation keeps the readings and carries confirmedUntil one bound on', async () => {
+        const c = clock();
+        const h = harness([storedObject('Widget')]);
+        await settled(h, c);
+        const before = stampOf(h)!;
+        expect(before.confirmedUntil).toBeGreaterThan(c.now());
+        expect(before.confirm).toBeUndefined();
+        c.pass();
+        const due = stampOf(h)!;
+        expect(due.confirm).toBeTypeOf('function');
+        await due.confirm!();
+        const after = stampOf(h)!;
+        // The confirmation retired the overlay row cache (its generation moved);
+        // the readings did not, because nothing behind them did.
+        expect(same(before.readings, after.readings)).toBe(true);
+        expect(after.confirmedUntil).toBe(c.now() + after.boundMs);
+        expect(after.confirm).toBeUndefined();
+    });
+
+    it('a confirmation that finds the store moved moves the readings', async () => {
+        const c = clock();
+        const rows = [storedObject('Widget')];
+        const h = harness(rows);
+        await settled(h, c);
+        const before = stampOf(h)!;
+        rows[0] = storedObject('Gadget', '2026-11-16T01:00:00.000Z');
+        c.pass();
+        await stampOf(h)!.confirm!();
+        expect(same(before.readings, stampOf(h)!.readings)).toBe(false);
+    });
+
+    it('a store outage at the confirmation rejects, and nothing is renewed', async () => {
+        const c = clock();
+        const h = harness([storedObject('Widget')]);
+        await settled(h, c);
+        const before = stampOf(h)!;
+        const outage = new Error('connect ECONNREFUSED 127.0.0.1:5432');
+        const mark = onStoreMark(h, async () => { throw outage; });
+        c.pass();
+        await expect(stampOf(h)!.confirm!()).rejects.toBeDefined();
+        const after = stampOf(h)!;
+        expect(after.confirmedUntil).toBe(before.confirmedUntil);
+        expect(after.confirmedUntil!).toBeLessThanOrEqual(c.now());
+        mark.restore();
+    });
+
+    it('an in-process write moves the readings at once, with no confirmation', async () => {
+        const c = clock();
+        const h = harness([storedObject('Widget')]);
+        await settled(h, c);
+        const before = stampOf(h)!;
+        await h.write(() => {});
+        const after = stampOf(h)!;
+        expect(same(before.readings, after.readings)).toBe(false);
+        expect(after.confirmedUntil).toBeUndefined();
+    });
+
+    it('no bucket at the readings: no confirmedUntil and nothing to confirm', () => {
+        const stamp = stampOf(harness([]))!;
+        expect(stamp.confirmedUntil).toBeUndefined();
+        expect(stamp.confirm).toBeUndefined();
+    });
+
+    it(`the age cap is ${META_COMPILE_CACHE_MAX_AGE_BOUNDS} bounds`, () => {
+        const stamp = stampOf(harness([]))!;
+        expect(stamp.maxAgeMs).toBe(META_COMPILE_CACHE_MAX_AGE_BOUNDS * stamp.boundMs);
+    });
 });

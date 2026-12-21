@@ -419,6 +419,13 @@ export interface VisibleObjectExtension {
    */
   placedGroups: AnyRec[];
   /**
+   * [#42283] The field placements of its `place` entries (`[]` when none):
+   * each `{ field, group }` pair as written, applied or not. Whether the
+   * registry applies one (`applyExtensionPlacements`, step 2) is the reader's
+   * question: a field the extension owns, into a served group with no list.
+   */
+  placedFields: Array<{ field: string; group: string }>;
+  /**
    * The record entries of its `relatedLists` (the `.custom` arrangement,
    * ADR-0146 D10; a bare name carries no title and is left out) and of its
    * `place` (`[]` when none). The ones naming a `list` are the child-list
@@ -531,6 +538,7 @@ export function objectExtensionsByTarget(
         fieldGroups: Array.isArray(ext.fieldGroups) ? ext.fieldGroups.filter(isRec) : [],
         ...(Array.isArray(ext.fieldGroups) ? { fieldGroupArrangement: ext.fieldGroups.filter(isRec) } : {}),
         placedGroups: groupsPlacedBy(ext.place),
+        placedFields: fieldsPlacedBy(ext.place),
         relatedListEntries: [
           ...(Array.isArray(ext.relatedLists) ? ext.relatedLists : []),
           ...(Array.isArray(ext.place) ? ext.place : []),
@@ -967,6 +975,13 @@ function groupsPlacedBy(place: unknown): AnyRec[] {
   return place.filter(isRec).map((entry) => entry.group).filter(isRec);
 }
 
+/** [#42283] The `{ field, group }` pairs an extension's `place` entries file ({@link VisibleObjectExtension.placedFields}). */
+function fieldsPlacedBy(place: unknown): Array<{ field: string; group: string }> {
+  if (!Array.isArray(place)) return [];
+  return place.filter(isRec).flatMap((entry) =>
+    typeof entry.field === 'string' && typeof entry.group === 'string' ? [{ field: entry.field, group: entry.group }] : []);
+}
+
 /** [#41714] The child object a group's `relatedList` names (`child` or `child.field`), or `undefined`. */
 function placedListChild(relatedList: unknown): string | undefined {
   const list = relatedListEntryName(relatedList);
@@ -1001,8 +1016,14 @@ function placedListChild(relatedList: unknown): string | undefined {
  * Positions are not computed: an answer lists the served groups, the placed
  * ones after the owner's. Each declared object appears once, its first
  * declaration read; an object with no groups at any layer maps to `[]`.
+ *
+ * [#42283] `{ arrangement: false }` answers layers 1–2 only: the groups the
+ * registry places fields against before a `.custom` arrangement replaces them.
  */
-export function servedFieldGroupsByObject(stack: unknown): Map<string, AnyRec[]> {
+export function servedFieldGroupsByObject(
+  stack: unknown,
+  options: { arrangement?: boolean } = {},
+): Map<string, AnyRec[]> {
   const out = new Map<string, AnyRec[]>();
   if (!isRec(stack)) return out;
   const extensions = objectExtensionsByTarget(stack);
@@ -1040,7 +1061,7 @@ export function servedFieldGroupsByObject(stack: unknown): Map<string, AnyRec[]>
     }
     let arrangement: AnyRec[] | undefined;
     for (const ext of exts) if (ext.fieldGroupArrangement !== undefined) arrangement = ext.fieldGroupArrangement;
-    out.set(name, arrangement ?? served);
+    out.set(name, options.arrangement === false ? served : arrangement ?? served);
   }
   return out;
 }

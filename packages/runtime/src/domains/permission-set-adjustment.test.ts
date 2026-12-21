@@ -19,6 +19,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import '@objectstack/metadata';
 import { PermissionSetAdjustmentAnswerSchema, objectPermissionGrants, type EffectiveObjectPermission } from '@objectstack/spec/security';
 import { buildEffectiveFieldPermissions } from '@objectstack/core';
+import { validationFailure } from '@objectstack/types';
 import {
     bootAdjustmentRig, useRigHome, dropRigHome, destroyRigs, salesUserAsShipped,
     SALES_USER, CRM, CRM_PAIR, ADMIN,
@@ -183,13 +184,16 @@ describe('[ADR-0168 D3.3] acceptance 5 and the zone rule: the row lifecycle, eac
         // 1. save (S15).
         const one = await rig.put(SALES_USER, { permissionSet: s15(), note: 'step 1: no account export' }, ADMIN('usr_li'));
         expect(one.response?.status, JSON.stringify(one.response?.body)).toBe(200);
-        expect(await noted('step 1: no account export')).toEqual([expect.objectContaining({ recorded_by: 'usr_li', package_id: CRM_PAIR })]);
+        // One save, one history row: the row active in one write, with its actor and its note.
+        expect(await rig.history()).toEqual([expect.objectContaining({ change_note: 'step 1: no account export', recorded_by: 'usr_li', package_id: CRM_PAIR })]);
+        expect((await rig.rows()).map((r) => r.state)).toEqual(['active']);
 
         // 2. save again, a different edit on the same set: lead export off too.
         const two = s15();
         two.objects.crm_lead.allowExport = false;
         const second = await rig.put(SALES_USER, { permissionSet: two, note: 'step 2: no lead export either' }, ADMIN('usr_wang'));
         expect(second.response?.status, JSON.stringify(second.response?.body)).toBe(200);
+        expect(await rig.history()).toHaveLength(2);
         expect((await rig.rows())[0]!.body.objects).toEqual({ crm_account: { allowExport: false }, crm_lead: { allowExport: false } });
         const step2 = await noted('step 2: no lead export either');
         expect(step2).toEqual([expect.objectContaining({ recorded_by: 'usr_wang' })]);
@@ -207,6 +211,8 @@ describe('[ADR-0168 D3.3] acceptance 5 and the zone rule: the row lifecycle, eac
         expect(restoreOne.response?.body?.data?.widened).toEqual([expect.objectContaining({ target: 'crm_account', cell: 'allowExport' })]);
         expect((await rig.rows())[0]!.body.objects).toEqual({ crm_lead: { allowExport: false } });
         expect(await noted('step 3: account export restored')).toEqual([expect.objectContaining({ recorded_by: 'usr_li' })]);
+        // The unconfirmed request wrote nothing; the confirmed one wrote one row.
+        expect(await rig.history()).toHaveLength(3);
 
         // 4. restore all: the row is deleted, and the deletion is a history row of its actor.
         const before = (await rig.history()).length;
@@ -216,8 +222,20 @@ describe('[ADR-0168 D3.3] acceptance 5 and the zone rule: the row lifecycle, eac
         expect(await rig.rows()).toEqual([]);
         const after = await rig.history();
         expect(after.length).toBe(before + 1);
-        expect(after[after.length - 1]).toMatchObject({ operation_type: 'delete', recorded_by: 'usr_wang' });
+        expect(after[after.length - 1]).toMatchObject({ operation_type: 'delete', recorded_by: 'usr_wang', change_note: 'step 4: as the app ships it' });
         expect((await rig.served(SALES_USER))?.objects).toEqual(salesUserAsShipped().objects);
+        // Every row of the lifecycle carries its actor and its note.
+        expect(after.every((h) => typeof h.recorded_by === 'string' && typeof h.change_note === 'string' && h.change_note !== '')).toBe(true);
+
+        // 5. save again after the restore, then restore all with no note: the deletion's row says so in a sentence.
+        const again = await rig.put(SALES_USER, { permissionSet: s15(), note: 'step 5: no account export again' }, ADMIN('usr_li'));
+        expect(again.response?.status, JSON.stringify(again.response?.body)).toBe(200);
+        expect(await noted('step 5: no account export again')).toEqual([expect.objectContaining({ recorded_by: 'usr_li', operation_type: expect.not.stringMatching(/^delete$/) })]);
+        const silent = await rig.put(SALES_USER, { permissionSet: salesUserAsShipped(), confirmWidening: true }, ADMIN('usr_wang'));
+        expect(silent.response?.body?.data?.outcome).toBe('deleted');
+        const last = (await rig.history()).at(-1);
+        expect(last).toMatchObject({ operation_type: 'delete', recorded_by: 'usr_wang', change_note: `Permission set '${SALES_USER}' restored to the app's own.` });
+        expect(await rig.history()).toHaveLength(before + 3);
     }, 120_000);
 });
 
@@ -285,6 +303,196 @@ describe('[ADR-0168 D3.3] a field the app\'s set does not name follows its objec
         const res = await rig.put(SALES_USER, { permissionSet: { ...salesUserAsShipped(), fields: { [NOTES]: { readable: true, editable: true } } } });
         expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(200);
         expect(res.response?.body?.data).toMatchObject({ outcome: 'unchanged', extension: null, widened: [], confirmationRequired: false });
+        expect(await rig.rows()).toEqual([]);
+    }, 60_000);
+});
+
+describe('[ADR-0168 D3.3] the one active write is judged by every gate the save asks', () => {
+    /** What a write answered: its envelope, or `ok`. */
+    const outcomeOf = async (write: () => Promise<unknown>) => {
+        try { await write(); return { ok: true }; } catch (err: any) { return { ok: false, code: err?.code, status: err?.status }; }
+    };
+    const row = (extra: Record<string, unknown> = {}) => ({ extend: SALES_USER, package: CRM, basedOn: '4.0.0', objects: { crm_account: { allowExport: false } }, ...extra });
+
+    it('the item judge: a row of another set, a row outside the pair, are refused 400 with nothing written', async () => {
+        const rig = await bootAdjustmentRig();
+        const write = (request: Record<string, unknown>) => outcomeOf(() => rig.protocol.writePermissionSetAdjustment({
+            name: SALES_USER, packageId: CRM_PAIR, item: row(), parentVersion: null, note: 'judged', actor: 'usr_li', ...request,
+        }));
+        expect(await write({ item: row({ extend: 'crm_member' }) })).toEqual({ ok: false, code: 'VALIDATION_ERROR', status: 400 });
+        expect(await write({ packageId: CRM })).toMatchObject({ ok: false, status: expect.any(Number) });
+        expect(await rig.rows()).toEqual([]);
+        expect(await rig.history()).toEqual([]);
+        // CONTROL: the same write, well formed, saves one row.
+        expect(await write({})).toEqual({ ok: true });
+        expect(await rig.history()).toHaveLength(1);
+    }, 60_000);
+
+    it('the conflict pins: a stale version and a first-write pin over a stored row are refused 409, nothing written', async () => {
+        const rig = await bootAdjustmentRig();
+        const write = (parentVersion: string | null, objects: Record<string, unknown>) => outcomeOf(() => rig.protocol.writePermissionSetAdjustment({
+            name: SALES_USER, packageId: CRM_PAIR, item: row({ objects }), parentVersion, note: 'pinned', actor: 'usr_li',
+        }));
+        expect(await write(null, { crm_account: { allowExport: false } })).toEqual({ ok: true });
+        const stored = (await rig.rows())[0]!.body;
+        expect(await write(null, { crm_lead: { allowExport: false } })).toMatchObject({ ok: false, status: 409 });
+        expect(await write('not-the-current-version', { crm_lead: { allowExport: false } })).toMatchObject({ ok: false, status: 409 });
+        expect((await rig.rows()).map((r) => r.body)).toEqual([stored]);
+        expect(await rig.history()).toHaveLength(1);
+    }, 60_000);
+
+    it.each([
+        ['the ADR-0010 per-item lock', 'assertLockAllowsWrite', async () => Object.assign(new Error('locked'), { code: 'ITEM_LOCKED', status: 403 }), 403],
+        ['the runtime authoring gate', 'runAuthoringGate', async () => { throw Object.assign(new Error('invalid'), { code: 'INVALID_METADATA', status: 422 }); }, 422],
+    ] as const)('%s is asked of the door\'s write: refused there, the door answers its status and writes nothing', async (_label, member, refuse, status) => {
+        const rig = await bootAdjustmentRig();
+        const asked: unknown[] = [];
+        rig.protocol[member] = async (...args: unknown[]) => { asked.push(args[0]); return refuse(); };
+        const res = await rig.put(SALES_USER, { permissionSet: s15(), note: 'judged' });
+        expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(status);
+        expect(asked.length).toBeGreaterThan(0);
+        expect(await rig.rows()).toEqual([]);
+        expect(await rig.history()).toEqual([]);
+    }, 60_000);
+
+    it('the caller\'s locale reaches the gate: a refusal answers its userMessage in the request\'s language', async () => {
+        const rig = await bootAdjustmentRig();
+        // A stand-in for plugin-security's agent-ceiling gate (pinned against the
+        // real gate there): it refuses in the language the save hands it.
+        const handed: unknown[] = [];
+        rig.protocol.registerAuthoringGate('permission_extension', (ctx: { userTextLocales?: readonly string[] }) => {
+            handed.push(ctx.userTextLocales);
+            const err = validationFailure('refused', [{ field: 'objects.crm_account.allowExport', code: 'invalid_value', message: 'refused' }]) as Error & { userMessage?: string };
+            err.userMessage = ctx.userTextLocales?.[0] === 'zh-CN' ? '不能保存这个调整' : 'This adjustment cannot be saved';
+            throw err;
+        });
+        const zhAdmin = ADMIN();
+        (zhAdmin.executionContext as Record<string, unknown>).locale = 'zh-CN';
+        const res = await rig.put(SALES_USER, { permissionSet: s15(), note: 'judged' }, zhAdmin);
+        expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(400);
+        expect(JSON.stringify(res.response?.body)).toContain('VALIDATION_FAILED');
+        expect(JSON.stringify(res.response?.body)).toContain('不能保存这个调整');
+        expect(handed).toEqual([['zh-CN']]);
+        // CONTROL: no locale stated, the same refusal speaks English.
+        const en = await rig.put(SALES_USER, { permissionSet: s15(), note: 'judged' });
+        expect(en.response?.status).toBe(400);
+        expect(JSON.stringify(en.response?.body)).toContain('This adjustment cannot be saved');
+        expect(await rig.rows()).toEqual([]);
+    }, 60_000);
+});
+
+describe('[ADR-0151 D3, ADR-0168 D3.3] the type\'s authoring gate is asked before the confirmation and the pair, on a save and a dry run alike', () => {
+    /**
+     * A stand-in for plugin-security's agent-ceiling gate (the real gate is
+     * pinned through the same `judgeOnly` write in plugin-security): while
+     * `aiHolds` is set it refuses a row carrying View All with the gate's
+     * envelope, as the real gate refuses an AI-held set; otherwise it admits.
+     */
+    const ceilingStandIn = (rig: Awaited<ReturnType<typeof bootAdjustmentRig>>) => {
+        const state = { aiHolds: true, asked: 0 };
+        rig.protocol.registerAuthoringGate('permission_extension', (ctx: { body?: { objects?: Record<string, Record<string, unknown>> } }) => {
+            state.asked += 1;
+            if (state.aiHolds && ctx.body?.objects?.crm_account?.viewAllRecords === true) {
+                throw validationFailure('above the agent ceiling', [
+                    { field: 'objects.crm_account.viewAllRecords', code: 'invalid_value', message: 'an AI service account holds this set' },
+                ]);
+            }
+        });
+        return state;
+    };
+    const viewAll = () => {
+        const edited = salesUserAsShipped();
+        edited.objects.crm_account.viewAllRecords = true;
+        return edited;
+    };
+    const ceilingRefusal = (res: { response?: { status?: number; body?: any } }) => {
+        expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(400);
+        expect(res.response?.body?.error?.code).toBe('VALIDATION_FAILED');
+        expect((res.response?.body?.error?.details?.fields ?? []).map((f: { field: string }) => f.field)).toEqual(['objects.crm_account.viewAllRecords']);
+    };
+
+    it('an AI-held set: the dry run, the confirmed dry run and the unconfirmed save answer the gate\'s 400, not 200 saved or the confirmation', async () => {
+        const rig = await bootAdjustmentRig();
+        ceilingStandIn(rig);
+        ceilingRefusal(await rig.put(SALES_USER, { permissionSet: viewAll() }, ADMIN(), { dryRun: 'true' }));
+        ceilingRefusal(await rig.put(SALES_USER, { permissionSet: viewAll(), confirmWidening: true }, ADMIN(), { dryRun: 'true' }));
+        ceilingRefusal(await rig.put(SALES_USER, { permissionSet: viewAll() }));
+        ceilingRefusal(await rig.put(SALES_USER, { permissionSet: viewAll(), confirmWidening: true }));
+        expect(await rig.rows()).toEqual([]);
+        expect(await rig.history()).toEqual([]);
+    }, 60_000);
+
+    it('a refused first adjustment installs no pair; the people-only control dry-runs and saves as before, installing it', async () => {
+        const rig = await bootAdjustmentRig({ pairs: false });
+        const gate = ceilingStandIn(rig);
+        const pairInstalled = () => rig.engine.registry.getPackage?.(CRM_PAIR) !== undefined;
+        expect(pairInstalled(), 'the app starts with no pair').toBe(false);
+        ceilingRefusal(await rig.put(SALES_USER, { permissionSet: viewAll(), confirmWidening: true }));
+        expect(pairInstalled(), 'a refused first adjustment leaves no pair behind').toBe(false);
+        expect(await rig.rows()).toEqual([]);
+
+        // CONTROL: only people hold the set — the gate admits, so the door answers as it did.
+        gate.aiHolds = false;
+        const dry = await rig.put(SALES_USER, { permissionSet: viewAll() }, ADMIN(), { dryRun: 'true' });
+        expect(dry.response?.status, JSON.stringify(dry.response?.body)).toBe(200);
+        expect(dry.response?.body?.data).toMatchObject({ dryRun: true, outcome: 'saved', confirmationRequired: true });
+        expect(pairInstalled(), 'a dry run installs nothing').toBe(false);
+        const unconfirmed = await rig.put(SALES_USER, { permissionSet: viewAll() });
+        expect(unconfirmed.response?.status).toBe(400);
+        expect(unconfirmed.response?.body?.error?.details?.fields?.[0]?.field).toBe('confirmWidening');
+        const saved = await rig.put(SALES_USER, { permissionSet: viewAll(), confirmWidening: true });
+        expect(saved.response?.status, JSON.stringify(saved.response?.body)).toBe(200);
+        expect(saved.response?.body?.data).toMatchObject({ dryRun: false, outcome: 'saved' });
+        expect(pairInstalled()).toBe(true);
+        expect((await rig.rows()).map((r) => r.body.objects)).toEqual([{ crm_account: { viewAllRecords: true } }]);
+        // The gate was asked on every answer that would store a row: the refusal, the dry run, the
+        // unconfirmed save, and the confirmed save twice (the door's judge, then the save's own).
+        expect(gate.asked).toBe(5);
+    }, 60_000);
+
+    /** The door's asks of a stand-in protocol write; `shape` says how it answers a judge-only ask. */
+    const unsupportingWrite = (rig: Awaited<ReturnType<typeof bootAdjustmentRig>>, shape: 'writes' | 'silent') => {
+        const real = rig.protocol.writePermissionSetAdjustment.bind(rig.protocol);
+        const asked: Array<Record<string, unknown>> = [];
+        rig.protocol.writePermissionSetAdjustment = async (request: Record<string, unknown>) => {
+            asked.push(request);
+            if (shape === 'silent') return undefined;
+            const { judgeOnly: _ignored, ...rest } = request;
+            return real(rest);
+        };
+        return asked;
+    };
+
+    it('a protocol that does not support judge-only and writes instead: the door answers 503 and asks nothing further', async () => {
+        const rig = await bootAdjustmentRig();
+        const asked = unsupportingWrite(rig, 'writes');
+        const res = await rig.put(SALES_USER, { permissionSet: viewAll(), confirmWidening: true });
+        expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(503);
+        expect(res.response?.body?.error?.code).toBe('SERVICE_UNAVAILABLE');
+        // One ask, the judge-only one: the door's own write never follows it.
+        expect(asked.map((r) => r.judgeOnly)).toEqual([true]);
+        expect(await rig.history(), 'only the stand-in\'s own write is recorded').toHaveLength(1);
+    }, 60_000);
+
+    it('a protocol that answers a judge-only ask with nothing: 503 on a dry run and a save, no confirmation asked, no pair ensured', async () => {
+        const rig = await bootAdjustmentRig({ pairs: false });
+        const asked = unsupportingWrite(rig, 'silent');
+        const ensured: unknown[] = [];
+        const ensure = rig.protocol.ensureCustomizationPackage.bind(rig.protocol);
+        rig.protocol.ensureCustomizationPackage = async (request: unknown) => { ensured.push(request); return ensure(request); };
+        for (const [body, query] of [
+            [{ permissionSet: viewAll() }, { dryRun: 'true' }],
+            [{ permissionSet: viewAll() }, {}],
+            [{ permissionSet: viewAll(), confirmWidening: true }, {}],
+        ] as const) {
+            asked.length = 0;
+            const res = await rig.put(SALES_USER, body, ADMIN(), query);
+            expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(503);
+            expect(res.response?.body?.error?.code).toBe('SERVICE_UNAVAILABLE');
+            expect(asked.map((r) => r.judgeOnly)).toEqual([true]);
+        }
+        expect(ensured, 'the pair is never ensured').toEqual([]);
+        expect(rig.engine.registry.getPackage?.(CRM_PAIR)).toBeUndefined();
         expect(await rig.rows()).toEqual([]);
     }, 60_000);
 });

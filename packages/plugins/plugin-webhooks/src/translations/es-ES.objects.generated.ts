@@ -122,6 +122,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           sending: "Prueba enviada, pero el sistema receptor aún no ha respondido. Consulte Entregas HTTP para ver el resultado."
         }
       }
+    },
+    _relatedLists: {
+      "sys_http_delivery.webhook_id": {
+        label: "Entregas recientes"
+      }
     }
   }
 };

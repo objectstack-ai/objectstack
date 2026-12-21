@@ -96,14 +96,12 @@ export const CrmTranslationBundle = defineTranslationBundle({
       'com.example.crm': { name: 'CRM（最小示例）', description: '框架用来端到端验证元数据加载流程的最小 CRM 工作区。' },
     },
     objects: {
-      // The inline product grid's heading on the opportunity form. The field
-      // lives on the line item, so the key is the line item's.
       crm_opportunity_line_item: {
         label: '产品明细',
         pluralLabel: '产品明细',
         description: '商机报价中的一行产品。',
         fields: {
-          opportunity: { label: '商机', inlineTitle: '产品明细' },
+          opportunity: { label: '商机' },
           product: { label: '产品' },
           quantity: { label: '数量' },
           unit_price: { label: '单价' },
@@ -203,6 +201,9 @@ export const CrmTranslationBundle = defineTranslationBundle({
         // `label` above.
         _sections: {
           opportunity: { label: '商机' },
+          // The product grid's heading: the `lines` group places it, so its
+          // title is the group's label (#41414).
+          lines: { label: '产品明细' },
         },
         // The words a rejected save shows.
         _validations: {

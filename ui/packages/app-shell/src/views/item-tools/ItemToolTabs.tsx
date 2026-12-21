@@ -29,6 +29,14 @@
  * opens History on the audit log and `layers` opens Source on the layered
  * comparison, so an old link still lands where it pointed.
  *
+ * A type may contribute tabs of its own (objectstack#41899, ADR-0146 D1's note
+ * of 2026-12-19): they sit after Details (and Preview / Related where offered)
+ * and before References, in the order the type gives, each with its own
+ * address, its own gate and an optional mark on its label. The strip draws
+ * them as it draws the others; the type draws their bodies
+ * (`itemTypeTabs.ts`). An address a type retired can be aliased to one of its
+ * tabs, so an old link still lands.
+ *
  * A tab switch keeps the page and its edit buffer: nothing is left, so the
  * strip asks the leave guard (`confirmUnsavedLeave`) only for a host whose
  * tabs DO drop an unsaved buffer (`confirmSwitch`).
@@ -53,6 +61,12 @@ import { JsonSourceEditor, type JsonIssue } from './JsonSourceEditor.js';
 /** A tab of an item page, in display order. */
 export type ItemToolTab = 'details' | 'preview' | 'related' | 'references' | 'history' | 'source';
 
+/**
+ * A tab id: one of the six, or one a type contributes (`itemTypeTabs.ts`).
+ * The `string & {}` keeps the six's literal completions.
+ */
+export type ItemTabId = ItemToolTab | (string & {});
+
 /** The tabs in display order. */
 export const ITEM_TOOL_TABS: readonly ItemToolTab[] = ['details', 'preview', 'related', 'references', 'history', 'source'];
 
@@ -64,7 +78,7 @@ export const ITEM_TOOL_TAB_PARAM = RECORD_DETAIL_TAB_PARAM;
 
 /** Where an item page is open: a tab, and for History or Source its view. */
 export interface ItemToolLocation {
-  tab: ItemToolTab;
+  tab: ItemTabId;
   view?: ItemToolView;
 }
 
@@ -78,12 +92,14 @@ export interface ItemToolTabOffer {
   trail?: boolean;
   /** References and Source: an item that exists (not a create draft). Default on. */
   tools?: boolean;
+  /** Tabs the type contributes, in its order: drawn after Related, before References. */
+  contributed?: readonly string[];
 }
 
 /** The tabs a page offers, in display order. Details is always one. */
-export function offeredItemToolTabs(offer: ItemToolTabOffer): ItemToolTab[] {
+export function offeredItemToolTabs(offer: ItemToolTabOffer): ItemTabId[] {
   const tools = offer.tools !== false;
-  return ITEM_TOOL_TABS.filter((tab) => {
+  const core = ITEM_TOOL_TABS.filter((tab) => {
     switch (tab) {
       case 'details':
         return true;
@@ -97,26 +113,41 @@ export function offeredItemToolTabs(offer: ItemToolTabOffer): ItemToolTab[] {
         return tools;
     }
   });
+  const contributed = (offer.contributed ?? []).filter((tab) => !(ITEM_TOOL_TABS as readonly string[]).includes(tab));
+  if (contributed.length === 0) return core;
+  const at = core.findIndex((tab) => tab === 'references' || tab === 'history' || tab === 'source');
+  const cut = at === -1 ? core.length : at;
+  return [...core.slice(0, cut), ...contributed, ...core.slice(cut)];
 }
 
 /**
  * The tab a page opens on (decision 4): the canvas on a type that has one,
  * where the type is edited, and the details form everywhere else.
  */
-export function defaultItemToolTab(offered: readonly ItemToolTab[]): ItemToolTab {
+export function defaultItemToolTab(offered: readonly ItemTabId[]): ItemTabId {
   return offered.includes('preview') ? 'preview' : 'details';
 }
 
 /**
  * The location an address value names, among the offered tabs, or `null` for
  * a value that opens nothing here (absent, unknown, or a tab not offered to
- * this caller). `audit` and `layers` are the retired sheets' values.
+ * this caller). `audit` and `layers` are the retired sheets' values; `aliases`
+ * maps a value a type retired to the tab it now opens, in order of preference
+ * (the first one offered wins).
  */
-export function readItemToolLocation(raw: string | null | undefined, offered: readonly ItemToolTab[]): ItemToolLocation | null {
+export function readItemToolLocation(
+  raw: string | null | undefined,
+  offered: readonly ItemTabId[],
+  aliases?: Readonly<Record<string, readonly ItemTabId[]>>,
+): ItemToolLocation | null {
   if (!raw) return null;
+  if (!offered.includes(raw) && aliases?.[raw]) {
+    const target = aliases[raw].find((tab) => offered.includes(tab));
+    return target ? { tab: target } : null;
+  }
   if (raw === 'audit') return offered.includes('history') ? { tab: 'history', view: 'audit' } : null;
   if (raw === 'layers') return offered.includes('source') ? { tab: 'source', view: 'layers' } : null;
-  return (offered as readonly string[]).includes(raw) ? { tab: raw as ItemToolTab } : null;
+  return offered.includes(raw) ? { tab: raw } : null;
 }
 
 /** The address value of a location: the tab, or `audit` / `layers` for a second view. */
@@ -132,7 +163,7 @@ export interface ItemToolTabState {
   /** The `?tab=` value in force, `null` on the default tab. */
   address: string | null;
   /** Open a tab (and a view of it). */
-  select: (tab: ItemToolTab, view?: ItemToolView) => void;
+  select: (tab: ItemTabId, view?: ItemToolView) => void;
 }
 
 /**
@@ -148,13 +179,16 @@ export interface ItemToolTabState {
  * `enabled: false` (an item embedded in another surface) neither reads nor
  * writes the address: the parent page owns it.
  */
-export function useItemToolTab(offered: readonly ItemToolTab[], { enabled = true }: { enabled?: boolean } = {}): ItemToolTabState {
+export function useItemToolTab(
+  offered: readonly ItemTabId[],
+  { enabled = true, aliases }: { enabled?: boolean; aliases?: Readonly<Record<string, readonly ItemTabId[]>> } = {},
+): ItemToolTabState {
   const [choice, setChoice] = React.useState<string | null>(() => {
     if (!enabled || typeof window === 'undefined') return null;
     return new URLSearchParams(window.location.search).get(ITEM_TOOL_TAB_PARAM);
   });
   const fallback = defaultItemToolTab(offered);
-  const asked = readItemToolLocation(choice, offered);
+  const asked = readItemToolLocation(choice, offered, aliases);
   const location: ItemToolLocation = asked ?? { tab: fallback };
   const value = itemToolAddress(location);
   const address = value === fallback ? null : value;
@@ -170,7 +204,7 @@ export function useItemToolTab(offered: readonly ItemToolTab[], { enabled = true
     window.history.replaceState(window.history.state, '', url.toString());
   }, [enabled, address, routerSearch]);
 
-  const select = React.useCallback((tab: ItemToolTab, view?: ItemToolView) => {
+  const select = React.useCallback((tab: ItemTabId, view?: ItemToolView) => {
     setChoice(itemToolAddress({ tab, view }));
   }, []);
   return { location, address, select };
@@ -185,12 +219,22 @@ const TAB_LABEL_KEY: Readonly<Record<ItemToolTab, string>> = {
   source: 'engine.studio.itemTabs.source',
 };
 
+/** A contributed tab's label, and the mark beside it (an idle state, say). */
+export interface ItemTabLabel {
+  label: string;
+  mark?: string;
+  /** The mark's test id. */
+  markTestId?: string;
+}
+
 export interface ItemToolTabStripProps {
   /** The offered tabs ({@link offeredItemToolTabs}). */
-  tabs: readonly ItemToolTab[];
+  tabs: readonly ItemTabId[];
   /** The open one. */
-  active: ItemToolTab;
-  onSelect: (tab: ItemToolTab) => void;
+  active: ItemTabId;
+  onSelect: (tab: ItemTabId) => void;
+  /** The labels of the tabs a type contributes. */
+  labels?: Readonly<Record<string, ItemTabLabel>>;
   /**
    * A count beside a tab's label (References: the scan's answer). Pass one
    * only once it is a real answer: a `0` over a check that never completed is
@@ -207,11 +251,13 @@ export interface ItemToolTabStripProps {
 }
 
 /** The tab row, for `StudioDetailHeader`'s (or `StudioItemHeader`'s) `tabs` slot. */
-export function ItemToolTabStrip({ tabs, active, onSelect, counts, confirmSwitch = false, locale }: ItemToolTabStripProps): React.ReactElement {
+export function ItemToolTabStrip({ tabs, active, onSelect, counts, labels, confirmSwitch = false, locale }: ItemToolTabStripProps): React.ReactElement {
   return (
     <>
       {tabs.map((tab) => {
-        const count = counts?.[tab];
+        const count = counts?.[tab as ItemToolTab];
+        const own = labels?.[tab];
+        const key = TAB_LABEL_KEY[tab as ItemToolTab];
         return (
           <StudioTab
             key={tab}
@@ -223,7 +269,15 @@ export function ItemToolTabStrip({ tabs, active, onSelect, counts, confirmSwitch
               else onSelect(tab);
             }}
           >
-            {t(TAB_LABEL_KEY[tab], locale)}
+            {key ? t(key, locale) : (own?.label ?? tab)}
+            {own?.mark && (
+              <span
+                data-testid={own.markTestId ?? `item-tab-mark-${tab}`}
+                className="ml-1.5 rounded-full border border-warning/40 bg-warning-subtle px-1.5 text-2xs font-normal leading-4 text-warning-subtle-foreground"
+              >
+                {own.mark}
+              </span>
+            )}
             {count !== undefined && (
               <span
                 data-testid={`item-tab-count-${tab}`}

@@ -46,6 +46,7 @@ import {
 } from './meta-overlay-cache.js';
 import type { ObjectStackProtocolImplementation, StoredOverlayEntry } from './protocol.js';
 import { addressPackages, withRowBinding } from './protocol.js';
+import { isPairAdjustmentType, markUnreadablePairRowItem, readStoredPairRowBody, unreadablePairRowItem } from './protocol-unreadable-pair-row.js';
 
 /**
  * The `ObjectStackProtocolImplementation` members the functions below read —
@@ -155,6 +156,21 @@ export function storedOverlayEntries(
     // provenance classification see overlay rows the way they see
     // registry items.
     return records.flatMap((record) => {
+        // [ADR-0168 D4.7] A pair adjustment row whose body cannot be read is
+        // listed as unreadable ({@link unreadablePairRowItem}), never a failed
+        // read: the boot log tells the administrator to repair or delete it.
+        const rowType = String(record.type ?? request.type);
+        if (isPairAdjustmentType(rowType)) {
+            const reading = readStoredPairRowBody(rowType, record.metadata);
+            if (!reading.readable) {
+                const recPkg = (record as { package_id?: string | null }).package_id ?? undefined;
+                const name = String(record.name);
+                return [{
+                    name, data: markUnreadablePairRowItem(withRowBinding(unreadablePairRowItem(rowType, name, recPkg, reading.reason), recPkg), reading.reason),
+                    packageId: recPkg, organizationId: null, type: rowType,
+                }];
+            }
+        }
         const parsed = this.convertStoredItem(
             String(record.type ?? request.type),
             typeof record.metadata === 'string'

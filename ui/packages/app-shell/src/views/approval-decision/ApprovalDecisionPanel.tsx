@@ -207,6 +207,7 @@ import {
   SubmittedValuesWithheldCard,
   useSubmittedRecord,
 } from './SubmittedRecord.js';
+import { ChangedFieldsCard } from './ChangedFields.js';
 import { RECORD_APPROVAL_ACTION_LOCATION, SYS_APPROVAL_REQUEST_OBJECT } from '../recordApprovalActions.js';
 import type { ApprovalActionLite, ApprovalRequestLite } from '../../hooks/useRecordApprovals.js';
 import type { ApprovalRequestRow } from '@objectstack/spec/contracts';
@@ -226,7 +227,7 @@ export interface ApprovalDecisionPanelProps {
    * the declared actions run against (`{id}` resolves to it) and the `viewer`
    * block their `visible` predicates read.
    */
-  request: ApprovalRequestLite & { viewer?: unknown } & Pick<ApprovalRequestRow, 'payload' | 'payload_display' | 'payload_withheld'>;
+  request: ApprovalRequestLite & { viewer?: unknown } & Pick<ApprovalRequestRow, 'payload' | 'payload_display' | 'payload_withheld' | 'prior_values' | 'opening_reading'>;
   className?: string;
 }
 
@@ -501,7 +502,12 @@ export function ApprovalDecisionPanel({ request, className }: ApprovalDecisionPa
         <div className="min-w-0 space-y-4" data-testid="approval-decision-record">
           {request.payload_withheld === true
             ? <SubmittedValuesWithheldCard />
-            : submitted && <SubmittedRecordCard model={submitted} />}
+            : submitted && (
+              <>
+                <ChangedFieldsCard model={submitted} request={request} />
+                <SubmittedRecordCard model={submitted} />
+              </>
+            )}
           {submitted && <SubmittedChildTables model={submitted} />}
         </div>
         <aside className="min-w-0 space-y-4" data-testid="approval-decision-rail">

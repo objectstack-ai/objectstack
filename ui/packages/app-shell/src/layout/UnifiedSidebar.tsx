@@ -119,6 +119,7 @@ import { SidebarDocsNavTarget } from './sidebarDocsNavSlot.js';
 import { useSidebarSections } from '../context/SidebarSectionsProvider.js';
 import { isWorkbenchApp } from '../console/workbenchApp.js';
 import { WorkbenchRecentSection } from './workbenchRecentRow.js';
+import { isAiServiceNavItem, useAiServiceState } from '../hooks/useAiService.js';
 
 /**
  * The app's menu as the design mode edits it (objectstack#36363). Loaded on
@@ -571,11 +572,14 @@ export function UnifiedSidebar({
   // list `/apps/SEGMENT` resolves on: its package id when that reaches this
   // app, else its name (a package's second app shares the first app's id).
   const basePath = context === 'app' && activeApp ? `/apps/${appAddressSegment(apps, activeApp)}` : '';
+  // objectstack#42404 — Studio's AI-service types are withheld where the deployment serves no AI.
+  const aiServiceAbsent = useAiServiceState({ enabled: context === 'app' && activeApp?.name === 'studio' }).absent;
   const studioNavigationItems = React.useMemo(() => {
     if (context !== 'app' || activeApp?.name !== 'studio') return navigationItems;
     const walk = (items: NavigationItem[]): NavigationItem[] =>
       items.flatMap((item): NavigationItem[] => {
         if (isMetadataDirectoryItem(item)) return [];
+        if (aiServiceAbsent && isAiServiceNavItem(item)) return [];
         // A separator has no children to walk (objectui#10867).
         if (item.type === 'separator') return [item];
         const children = item.children?.length ? walk(item.children) : item.children;
@@ -589,7 +593,7 @@ export function UnifiedSidebar({
       if (!isOverviewGroup(item)) return [item];
       return item.children ?? [];
     });
-  }, [activeApp?.name, context, navigationItems]);
+  }, [activeApp?.name, aiServiceAbsent, context, navigationItems]);
 
   // Apply pin state
   const processedNavigation = React.useMemo(

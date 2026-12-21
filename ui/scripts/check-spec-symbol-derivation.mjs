@@ -813,18 +813,6 @@ const ALLOW = {
       "for the inspector to bind against, so there is nothing to derive from either.",
     issue: 4115,
   },
-  "@object-ui/app-shell:ModelConfig": {
-    reason:
-      "A model SELECTION is not a model REGISTRY RECORD. `@objectstack/spec/ai`'s " +
-      "`ModelConfigSchema` describes a model the platform offers — `{id, name, version, " +
-      "provider, capabilities, limits, pricing, endpoint, apiKey, secretRef, region, …}`, with " +
-      "`id`/`name`/`version`/`capabilities`/`limits` all REQUIRED. `AgentPreview`'s local " +
-      "shape is an agent's CHOICE among them, `{provider?, model?, temperature?, maxTokens?}`, " +
-      "read off a draft for a preview panel. Probed on this commit: the local instance fails " +
-      "the spec schema on all five required keys, and `model`/`temperature`/`maxTokens` are " +
-      "not registry keys at all.",
-    issue: 4115,
-  },
   "@object-ui/app-shell:DashboardWidget": {
     reason:
       "ALREADY derived, one hop outside where rule 1 looks, and deliberately wider. " +

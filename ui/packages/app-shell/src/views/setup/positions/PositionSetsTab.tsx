@@ -38,9 +38,14 @@
  *  - Platform administrator: held through derived standing, it can always
  *    access everything, so with no set named its empty line says that,
  *    never the generic "only what everyone has" (objectstack#42248).
+ *  - Organization owner and administrator: their organization administrator
+ *    set comes from the member's role, so their empty line says that
+ *    (objectstack#42263). The organization member keeps the generic line;
+ *    the external member's tab lists the baseline set its identity names.
  */
 
 import * as React from 'react';
+import { BUILTIN_IDENTITY_ORG_ADMIN, BUILTIN_IDENTITY_ORG_OWNER } from '@objectstack/spec/identity';
 import { Button, Card } from '@object-ui/components';
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import { toast } from 'sonner';
@@ -66,6 +71,7 @@ import {
   changeSummary,
   delegatesLosingReach,
   distributedSetsOf,
+  nextExtension,
   rowsAfter,
   supplementalSetName,
   type ExtensionChange,
@@ -91,8 +97,19 @@ import {
   writePositionLive,
 } from './positionWrites.js';
 import { AddPermissionSetDialog, SinglePermissionFlow } from './AddPermissionSetDialog.js';
-import { ConfirmWriteDialog } from './ConfirmWriteDialog.js';
+import { ConfirmWriteDialog, usePositionImpactLabels } from './ConfirmWriteDialog.js';
 import type { PositionTabProps } from './positionTabs.js';
+
+/**
+ * The organization owner and administrator identities: each holder's member
+ * role (`owner` / `admin`) is what grants them an organization administrator
+ * set (`auto-org-admin-grant.ts` in plugin-security; the resolver derives the
+ * `TENANT_ADMIN` rung from that grant, ADR-0095 D2/D3), never a set this
+ * position names. So with no set named, their empty line says where their
+ * access comes from, never that they only have what everyone has
+ * (objectstack#42263). The spec's names, matched exactly.
+ */
+const ORG_ADMIN_IDENTITIES: ReadonlySet<string> = new Set<string>([BUILTIN_IDENTITY_ORG_OWNER, BUILTIN_IDENTITY_ORG_ADMIN]);
 
 interface SetCardProps {
   name: string;
@@ -167,6 +184,7 @@ function SetCard({ name, set, source, state, actions, tone, notInForce = false, 
 export function PositionSetsTab({ position, source, editable }: PositionTabProps): React.ReactElement {
   const { data, canWrite } = usePositionsContext();
   const { c, locale } = usePositionsCopy();
+  const impactLabels = usePositionImpactLabels(data);
   const client = useMetadataClient();
   const sourceOf = usePositionSourceOf();
   const [removing, setRemoving] = React.useState<string | null>(null);
@@ -185,6 +203,7 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
   const everyone = isEveryone(position.name);
   const guest = isGuest(position.name);
   const platformAdmin = isPlatformAdmin(position.name);
+  const orgAdminIdentity = ORG_ADMIN_IDENTITIES.has(position.name);
   const declared = declaredSetsOf(position);
   const granted = grantedSetsOf(position);
   const names = adjustedRows ? adjustedRows.map((r) => r.name) : declared.length > 0 ? declared : granted ?? [];
@@ -334,6 +353,13 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
       offList: loss.offList.map((n) => setLabelOf(data.setsByName, n)),
     }));
     const adding = added.length > 0 && removed.length === 0;
+    // [objectstack#41802] The row this save would leave, unsaved, for the impact panel (S23); no row left: the app's own.
+    const current = {
+      extend: position.name,
+      ...(adjustment.addedSets.length > 0 ? { addSets: adjustment.addedSets } : {}),
+      ...(adjustment.removedSets.length > 0 ? { removeSets: adjustment.removedSets } : {}),
+    };
+    const proposed = nextExtension(current, position.name, change, null);
     return (
       <ConfirmWriteDialog
         testId="position-save-confirm"
@@ -346,6 +372,8 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
           removed: removed.map((n) => setLabelOf(data.setsByName, n)),
         }}
         delegateLosses={losses}
+        impactChange={{ positionExtension: proposed ?? { extend: position.name } }}
+        impactLabels={impactLabels}
         onClose={() => setPendingChange(null)}
         onConfirm={async () => {
           const outcome = await adjustPosition(client, ADJUST_IO, {
@@ -372,7 +400,7 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
 
   const diffParts: string[] = [];
   if (adjustment?.adjusted) {
-    const quoted = (list: string[]) => list.map((n) => c('adjust.quoted', { set: setLabelOf(data.setsByName, n) })).join('');
+    const quoted = (list: string[]) => list.map((n) => c('adjust.quoted', { set: setLabelOf(data.setsByName, n) })).join(c('ops.sep'));
     const addedNames = adjustment.addedSets.map((a) => a.name);
     if (addedNames.length > 0) diffParts.push(c('adjust.bannerAdded', { sets: quoted(addedNames) }));
     if (adjustment.removedSets.length > 0) diffParts.push(c('adjust.bannerRemoved', { sets: quoted(adjustment.removedSets) }));
@@ -402,7 +430,7 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
       </h2>
       {names.length === 0 ? (
         <p className="text-sm text-muted-foreground" data-testid="position-sets-empty">
-          {c(platformAdmin ? 'sets.emptyPlatformAdmin' : 'sets.empty')}
+          {c(platformAdmin ? 'sets.emptyPlatformAdmin' : orgAdminIdentity ? 'sets.emptyOrgAdmin' : 'sets.empty')}
         </p>
       ) : (
         <div className="space-y-2">

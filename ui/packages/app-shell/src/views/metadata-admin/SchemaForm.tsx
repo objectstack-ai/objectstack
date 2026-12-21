@@ -241,6 +241,16 @@ const KNOWN_PASSTHROUGH_WIDGETS = new Set<string>([
 ]);
 
 /**
+ * The name {@link inferWidget} gives every `type: 'object'` schema by shape
+ * alone. No widget registers it: it names the engine's own nested form, so an
+ * object that has no properties to draw (a map of free values, such as a
+ * navigation entry's `params`) falls to a plain JSON box, never to the
+ * announced "no custom renderer" fallback, which is for a widget name an author
+ * wrote (objectstack#41740).
+ */
+const INFERRED_OBJECT_WIDGET = 'object-fields';
+
+/**
  * A union member that is ITSELF nothing but a union — no `type`, no
  * `properties`, just `oneOf` / `anyOf`. Such a member accepts exactly what its
  * own members accept, so {@link unionMembers} lists those in its place.
@@ -607,7 +617,7 @@ function inferWidget(
     if (type === 'array' && schema.items?.type === 'object') return 'master-detail';
     
     // Object → object-fields
-    if (type === 'object') return 'object-fields';
+    if (type === 'object') return INFERRED_OBJECT_WIDGET;
     
     // Boolean → switch
     if (type === 'boolean') return 'switch';
@@ -1002,7 +1012,9 @@ export function resolveFieldFace({
     if (isObjectForm(effective)) return { kind: 'nested-form', effective };
     const rows = objectRowSchema(effective);
     if (rows) return { kind: 'object-rows', effective, itemSchema: rows };
-    if (!KNOWN_PASSTHROUGH_WIDGETS.has(widget)) return { kind: 'raw-json', hint: widget };
+    if (!KNOWN_PASSTHROUGH_WIDGETS.has(widget) && widget !== INFERRED_OBJECT_WIDGET) {
+      return { kind: 'raw-json', hint: widget };
+    }
   }
 
   // 3. The builtin scalar chain. Each of these branches spreads the host id onto
@@ -1357,6 +1369,13 @@ export interface SchemaFormProps {
    * (objectstack#28232). Shown at once, never deferred like an issue.
    */
   fieldNotes?: Readonly<Record<string, string>>;
+  /**
+   * `false`: no row of this form, nested rows included, shows its schema
+   * `description` as help; only curated help (a declared `helpText`) is drawn.
+   * For a host whose schema is the spec's own derivation, whose `.describe()`
+   * prose is written for developers (objectstack#42402). Default `true`.
+   */
+  schemaHelp?: boolean;
 }
 
 function SchemaFormBody({
@@ -1435,11 +1454,21 @@ function SchemaFormBody({
   // goes through (`repeaterItemSchema`, `resolveFieldFace`), so the form
   // describes the shape this body actually is. A schema that declares its own
   // `properties` beside a union is left as it is.
-  if (
+  //
+  // objectstack#42402 — a top-level union whose members each pin one key to
+  // their own value (a validation rule's `type`) is resolved the way a union
+  // repeater row is ({@link repeaterRowSchema}): the member that key names, and
+  // that key drawn as a select of every member's value, never as free text.
+  const topUnion =
     effectiveSchema.properties === undefined &&
     Array.isArray(effectiveSchema.anyOf ?? effectiveSchema.oneOf)
-  ) {
-    effectiveSchema = resolveUnionBranch(effectiveSchema, value) ?? effectiveSchema;
+      ? effectiveSchema
+      : undefined;
+  const topDisc = topUnion ? unionDiscriminator(topUnion) : undefined;
+  if (topUnion) {
+    effectiveSchema = topDisc
+      ? repeaterRowSchema(topUnion, value)
+      : resolveUnionBranch(topUnion, value) ?? topUnion;
   }
 
   // Resolve top-level object properties.
@@ -1458,6 +1487,22 @@ function SchemaFormBody({
     const next = { ...v, [key]: fieldValue };
     if (fieldValue === undefined || fieldValue === '') {
       delete (next as Record<string, unknown>)[key];
+    }
+    // Moving the body to another member of a top-level discriminated union
+    // keeps only the keys the NEW member declares, as a union repeater row
+    // does (`update` in the repeater): the old member's own keys are no longer
+    // drawn, and a closed member refuses them at save.
+    if (
+      topUnion &&
+      topDisc &&
+      key === topDisc.key &&
+      fieldValue !== (v as Record<string, unknown>)[key] &&
+      topDisc.values.includes(fieldValue)
+    ) {
+      const member = repeaterRowSchema(topUnion, { [key]: fieldValue });
+      const declared = (member.properties ?? {}) as Record<string, unknown>;
+      onChange(Object.fromEntries(Object.entries(next).filter(([k]) => k in declared)));
+      return;
     }
     onChange(next);
   }
@@ -1708,11 +1753,16 @@ export function SchemaForm(props: SchemaFormProps) {
   // ends the deferral (objectstack#27865).
   const deferIssues = !props.revealIssues && (props.createMode === true || inheritedDefer);
   const inlineRegister = useInlineIssueFieldRegister(props.idPath, props.onInlineIssueFieldsChange);
+  const body = <SchemaFormBody {...props} />;
   return (
     <SchemaFormNestingContext.Provider value={true}>
       <DeferIssueDisplayContext.Provider value={deferIssues}>
         <InlineIssueFieldsContext.Provider value={nested ? null : inlineRegister}>
-          <SchemaFormBody {...props} />
+          {props.schemaHelp === false ? (
+            <NoSchemaHelpContext.Provider value>{body}</NoSchemaHelpContext.Provider>
+          ) : (
+            body
+          )}
         </InlineIssueFieldsContext.Provider>
       </DeferIssueDisplayContext.Provider>
     </SchemaFormNestingContext.Provider>
@@ -3213,7 +3263,8 @@ function RepeaterField({
    * member declares, and each sub-field's `visibleWhen` evaluated against THIS
    * row's values. A derived sub-field takes its requirement from the row's
    * schema (a required key with no `default`). A sub-field the form enumerated
-   * keeps its own `required` / `helpText`. Neither draws a schema description
+   * keeps its own `required` / `helpText`; on a union row, one that declares no
+   * `required` takes its member's. Neither draws a schema description
    * as help ({@link NoSchemaHelpContext}): that is the spec's developer prose,
    * not author-facing help.
    */
@@ -3222,13 +3273,19 @@ function RepeaterField({
     const rowParent = { ...schema, items: rowItems } as JsonSchema;
     const rowProps = (rowItems.properties ?? {}) as Record<string, JsonSchema>;
     const rowRequired = Array.isArray(rowItems.required) ? (rowItems.required as string[]) : [];
+    const rowRequires = (f: string) => {
+      const node = rowProps[f];
+      return rowRequired.includes(f) && !(node && typeof node === 'object' && 'default' in node);
+    };
+    // A declared child of a UNION row that states no `required` of its own
+    // takes this row's member's (objectstack#41737): members may disagree on a
+    // key (a navigation separator's `id` is optional, every other member's is
+    // required), so no single declared value is true of every row.
     const listed: FormFieldSpec[] = fieldsDeclared
-      ? specs.filter((s) => !unionRows || s.field in rowProps)
-      : derivePropertyNames(rowItems).map((f) => {
-          const node = rowProps[f];
-          const required = rowRequired.includes(f) && !(node && typeof node === 'object' && 'default' in node);
-          return required ? { field: f, required: true } : { field: f };
-        });
+      ? specs
+          .filter((s) => !unionRows || s.field in rowProps)
+          .map((s) => (unionRows && s.required === undefined && rowRequires(s.field) ? { ...s, required: true } : s))
+      : derivePropertyNames(rowItems).map((f) => (rowRequires(f) ? { field: f, required: true } : { field: f }));
     // The discriminator decides every other input the row shows, so it is
     // drawn first rather than after the members' shared inputs.
     const own = disc

@@ -122,6 +122,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           sending: "Test sent, but the receiving system has not answered yet. See HTTP Deliveries for the result."
         }
       }
+    },
+    _relatedLists: {
+      "sys_http_delivery.webhook_id": {
+        label: "Recent deliveries"
+      }
     }
   }
 };

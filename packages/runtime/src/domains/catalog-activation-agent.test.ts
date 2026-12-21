@@ -115,8 +115,8 @@ const statusOf = (r: any): unknown => r?.response?.status;
 const codeOf = (r: any): unknown => r?.response?.body?.error?.code ?? r?.response?.body?.error?.details?.code;
 const messageOf = (r: any): string => String(r?.response?.body?.error?.message ?? '');
 
-const flip = (h: Harness, ctx: HttpProtocolContext, name: string, enabled: boolean) =>
-    h.dispatcher.handleSecurity(`/_activation/agent/${name}`, 'POST', { enabled }, {}, ctx);
+const flip = (h: Harness, ctx: HttpProtocolContext, name: string, enabled: boolean, query: Record<string, unknown> = {}) =>
+    h.dispatcher.handleSecurity(`/_activation/agent/${name}`, 'POST', { enabled }, query, ctx);
 
 describe('the activation door — a customer agent', () => {
     it('switches a SEALED packaged agent off, and the reader the run route reads says off', async () => {
@@ -226,5 +226,113 @@ describe('the activation door — a customer agent', () => {
         expect(messageOf(res)).toContain('vendor_helpdesk');
         expect(messageOf(res)).toContain('other_vendor');
         expect(h.writes).toEqual([]);
+    });
+});
+
+// [ADR-0150 D3/D4/D5] A name two packages hold: `agent/:name?package=PKG`
+// addresses one holder, whose row is its own `(package, name)` row, and core's
+// `agentSwitchedOff(engine, name, packageId)` reads each holder's own.
+describe('the activation door — one agent name, two packages', () => {
+    const A = 'vendor_helpdesk';
+    const B = 'other_vendor';
+    const twoHolders = (): Row[] => [
+        { name: SEALED, _packageId: A },
+        { name: SEALED, _packageId: B },
+    ];
+
+    it('`?package=` switches each holder independently, each on its own row', async () => {
+        const h = boot({ agents: twoHolders() });
+
+        const offA = await flip(h, ADMIN(), SEALED, false, { package: A });
+        expect(statusOf(offA)).toBe(200);
+        expect(offA.response?.body?.data).toEqual({ type: 'agent', name: SEALED, packageId: A, enabled: false });
+        expect(await agentSwitchedOff(h.engine, SEALED, A)).toBe(true);
+        expect(await agentSwitchedOff(h.engine, SEALED, B)).toBe(false);
+
+        expect(statusOf(await flip(h, ADMIN(), SEALED, false, { package: B }))).toBe(200);
+        expect(statusOf(await flip(h, ADMIN(), SEALED, true, { package: A }))).toBe(200);
+
+        expect(await agentSwitchedOff(h.engine, SEALED, A)).toBe(false);
+        expect(await agentSwitchedOff(h.engine, SEALED, B)).toBe(true);
+        expect(h.tables[LEDGER]).toEqual([
+            expect.objectContaining({ metadata_type: 'agent', name: SEALED, package_id: A, active: true }),
+            expect.objectContaining({ metadata_type: 'agent', name: SEALED, package_id: B, active: false }),
+        ]);
+    });
+
+    it('the bare name still names neither (409, nothing written), and the refusal names the address that now answers', async () => {
+        const h = boot({ agents: twoHolders() });
+
+        const res = await flip(h, ADMIN(), SEALED, false);
+
+        expect(statusOf(res)).toBe(409);
+        expect(codeOf(res)).toBe('RESOURCE_CONFLICT');
+        expect(messageOf(res)).toContain('address it by its package');
+        expect(h.writes).toEqual([]);
+    });
+
+    it('a `?package=` that does not hold the name is refused 409 naming the holders; nothing is written', async () => {
+        const h = boot({ agents: twoHolders() });
+
+        const res = await flip(h, ADMIN(), SEALED, false, { package: 'nobody' });
+
+        expect(statusOf(res)).toBe(409);
+        expect(codeOf(res)).toBe('RESOURCE_CONFLICT');
+        expect(messageOf(res)).toContain(A);
+        expect(messageOf(res)).toContain(B);
+        expect(h.writes).toEqual([]);
+    });
+
+    it('the query set stays closed: another parameter, an empty or a repeated `package` is 400, nothing written', async () => {
+        const h = boot({ agents: twoHolders() });
+
+        for (const query of [{ pkg: A }, { package: '' }, { package: [A, B] }]) {
+            const res = await flip(h, ADMIN(), SEALED, false, query);
+            expect(statusOf(res)).toBe(400);
+            expect(codeOf(res)).toBe('VALIDATION_ERROR');
+        }
+        expect(h.writes).toEqual([]);
+    });
+
+    it('the stuck sequence no longer leaves both off: disable B, switch off while A serves, enable B', async () => {
+        // B's package is disabled: the registry serves A's agent alone.
+        const agents: Row[] = [{ name: SEALED, _packageId: A }];
+        const h = boot({ agents });
+
+        expect(statusOf(await flip(h, ADMIN(), SEALED, false))).toBe(200);
+        // B's package is enabled again: two holders of the name.
+        agents.push({ name: SEALED, _packageId: B });
+
+        expect(await agentSwitchedOff(h.engine, SEALED, A)).toBe(true);
+        expect(await agentSwitchedOff(h.engine, SEALED, B)).toBe(false);
+        // And A switches back on by its package, where the bare name answers 409.
+        expect(statusOf(await flip(h, ADMIN(), SEALED, true, { package: A }))).toBe(200);
+        expect(await agentSwitchedOff(h.engine, SEALED, A)).toBe(false);
+        expect(await agentSwitchedOff(h.engine, SEALED, B)).toBe(false);
+    });
+
+    it("the name's one holder takes the row naming no package over (D8) instead of adding a second", async () => {
+        const h = boot({ agents: [{ name: SEALED, _packageId: A }] });
+        h.tables[LEDGER].push({ id: 'legacy_1', metadata_type: 'agent', name: SEALED, package_id: null, active: false });
+
+        expect(statusOf(await flip(h, ADMIN(), SEALED, true))).toBe(200);
+
+        expect(h.tables[LEDGER]).toEqual([
+            expect.objectContaining({ id: 'legacy_1', name: SEALED, package_id: A, active: true }),
+        ]);
+        expect(await agentSwitchedOff(h.engine, SEALED, A)).toBe(false);
+    });
+
+    it('under two holders the row naming no package is neither\'s: a holder\'s write adds its own row beside it', async () => {
+        const h = boot({ agents: twoHolders() });
+        h.tables[LEDGER].push({ id: 'legacy_1', metadata_type: 'agent', name: SEALED, package_id: null, active: false });
+
+        expect(statusOf(await flip(h, ADMIN(), SEALED, true, { package: A }))).toBe(200);
+
+        expect(h.tables[LEDGER]).toHaveLength(2);
+        expect(h.tables[LEDGER][0]).toEqual(expect.objectContaining({ id: 'legacy_1', package_id: null, active: false }));
+        expect(await agentSwitchedOff(h.engine, SEALED, A)).toBe(false);
+        // B has no row of its own, so the switch-off naming no package still keeps it off.
+        expect(await agentSwitchedOff(h.engine, SEALED, B)).toBe(true);
     });
 });

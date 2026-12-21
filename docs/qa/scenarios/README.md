@@ -444,7 +444,7 @@ reading of the build's latest re-score (`verified` stays the authoring run's rea
 verified build re-scores it in the same PR: when the platform moved under the build (the check follows a runtime
 ruling the build predates), a hand edit restores what the card asks for and records an `amended` entry; otherwise
 the build is rebuilt. Either way `scored` moves. `packages/qa/scenarios/test/verified-builds.test.ts` pins both sha256s, a
-build for every dataset card, a protocol range that admits the tree's own, and a build that passes every Build
+build for every dataset card (a build may also verify a card without dataset questions, as `capex_approval`'s does), a protocol range that admits the tree's own, and a build that passes every Build
 check of the tree's scorer with no roll-up charge. Records, recordings and logs stay
 out of the tree. The loader and the packed library read this directory one level deep, so `builds/` is
 neither a card nor shipped.
@@ -504,3 +504,67 @@ for not guessing a name.
 Claude Code session, and writes one run record per card. Grading uses `@objectstack/scenarios/score/full`; no
 API-billed model is used. The runner reads a card's names relative to the card's namespace
 (`account` → `democrm_account`), and a build that names any item without the prefix fails its Build half. Flags and modes: [the package README](../../../packages/qa/scenarios/README.md#running-the-cards--objectstackscenariosrunner).
+
+## Background cards
+
+A **background card** grades a customer agent that runs by itself after a record is saved
+(ADR-0165): the record each case creates, and the gold answer the field the agent writes back
+is graded against. It is not a build card: nothing is built and no persona asks anything. Its
+schema and grader are `packages/qa/scenarios/src/runner/background-card.ts`; the cards live in
+`background/<id>.json`, which the build-card loader above never reads.
+
+| Key | What it states |
+|:---|:---|
+| `id`, `title`, `origin`, `provenance` | As a build card's; `origin` is `generic`. |
+| `agent` | `{ name, object, field, on }`: the agent the target holds, its `writeBack.object` and `writeBack.field`, and its `trigger.on` (`create` or `write`: a case creates a record). The runner reads the published agent and stops before creating anything when any of these differ. |
+| `grader` | `label` (the agent classifies) or `summary` (it summarises). |
+| `labels` | `label` cards: the closed set of answers. |
+| `cases` | `{ id, record, … }`: the fields of the record to create (never the graded field), and the gold answer: `label` for a `label` card; `mustMention` (groups of terms, one of each group must appear), `mustNotMention?` and `maxChars` for a `summary` card. |
+
+Both graders are deterministic: no model grades a model here. A `label` answer is trimmed,
+lower-cased and stripped of surrounding quotes and a final full stop before it is compared.
+
+### The open background cards
+
+| Card | Agent | Writes | Grader |
+|:---|:---|:---|:---|
+| `ticket_classify` | `ticket_classifier`, on create | `support_ticket.ai_category` | `label`: `billing`, `technical`, `account`, `feature_request` |
+| `ticket_summary` | `ticket_summarizer`, on create | `support_ticket.ai_summary` | `summary` |
+
+Both cards ask about the same tickets (English and Chinese), so one environment serves both
+and a reader compares the two answers case by case. That environment holds an object
+`support_ticket` with `subject` (text), `description` (textarea), `ai_category` (text) and
+`ai_summary` (textarea), and the two agents, each with `writeBack` on its field and
+`trigger: { on: 'create' }`; how they are instructed and which model they use is the
+configuration under test, and the record states it (the model and the definition's sha256).
+
+### Running them against a target
+
+The open edition runs no agent in the background, so these cards are run against an existing
+environment that does (a licensed enterprise edition, or a paid cloud environment), never a
+booted `os dev`:
+
+```bash
+export OS_SCENARIOS_TARGET_URL=https://<environment>
+export OS_SCENARIOS_TARGET_EMAIL=<administrator> OS_SCENARIOS_TARGET_PASSWORD=<password>
+# or: export OS_SCENARIOS_TARGET_API_KEY=<key>
+pnpm --filter @objectstack/scenarios run-scenarios background --repeats 3
+```
+
+Use a dedicated environment, never a customer's: every case creates a record there (deleted
+once graded unless `--keep-records`), and every run spends that environment's AI allowance.
+The environment must hold each card's object and agent, published and active, with the agent
+bound to an AI service account that can read the record and write the field, and its background
+switch on.
+
+Per case, the run on the created record is read from the agent's runs list: a run that
+succeeded and wrote is graded; one that failed, or succeeded writing nothing, scores 0; one
+skipped, still running at `--timeout`, or never listed is not measured. Duration is the run
+row's `durationMs`. The run row carries no token count yet, so the token column reads "not
+measured": never an estimate. A round in which no run ended exits 3, nothing measured.
+
+`--record-wire FILE` saves every exchange of a live round, credentials, cookies and the base
+URL left out, and `--wire recorded:FILE` replays one with no target. The round ends with one
+table: per card, the model and definition, runs ended of those planned, passes, mean score,
+duration (median and max), web searches and tokens (not measured). The full flag list is
+the header of `packages/qa/scenarios/src/runner/background.ts`.

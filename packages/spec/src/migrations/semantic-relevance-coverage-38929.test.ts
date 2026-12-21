@@ -186,6 +186,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'deployment',
     why: 'a request body sent to a deployment\'s package edit door, never stored in a stack',
   },
+  '19:packageless-row-holder-set-change-answers-as-hydration': {
+    class: 'deployment',
+    why: 'a read right after an install, enable, disable or uninstall, beside the environment\'s own stored row of the name',
+  },
   '19:packages-adopt-orphans-door-retired': { class: 'code', why: 'a REST door and the client method that calls it' },
   '19:pair-validation-rule-suffix': {
     class: 'deployment',
@@ -346,6 +350,7 @@ const FORM_VIEW = [
 const FIELD = [
   'field-inline-edit-boolean-retired',
   'field-inline-grid-keys-to-placing-group-retired',
+  'field-title-keys-to-parent-retired',
   'field-related-list-placement-retired',
   'field-rule-option-label-refused',
   'display-rule-option-label-refused',
@@ -365,6 +370,7 @@ const ARRANGEMENT = [
   'field-group-shadowed-six-highlights',
   'related-lists-declared-is-tab-list',
   'object-extension-place-and-cross-package-lists',
+  'placing-group-entry-and-total-columns-plain-child-field',
 ];
 const VALIDATION = [
   'validation-condition-option-label-refused',

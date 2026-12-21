@@ -3,13 +3,16 @@
 /**
  * [ADR-0168, epic phase 2] The pure halves of `access-impact.ts`: a proposed
  * `position_extension` read through the one position function, and the
- * explain provenance read off a set's per-cell sources. The per-person
- * computation is pinned over HTTP on a real engine
+ * explain provenance read off a set's per-cell sources; and what a change
+ * takes (`remaining`, `counts.unchangedStillAllowed` / `counts.changedStillAllowed`)
+ * over a fake engine.
+ * The rest of the per-person computation is pinned over HTTP on a real engine
  * (`packages/runtime/src/access-impact-door.http.pin.test.ts`).
  */
 
 import { describe, it, expect } from 'vitest';
 import {
+  computeAccessImpact,
   deniedByAdjustment,
   fieldAdjustment,
   objectCellAdjustment,
@@ -18,6 +21,8 @@ import {
 } from './access-impact.js';
 import { positionGrantedSets } from './position-granted-sets.js';
 import type { SecurityCatalogEntry, SecurityCatalogReader } from './security-catalog.js';
+import { makeRecordingQl } from './__tests__/resolve-authz-context.batch-equivalence.testkit.js';
+import { bindStaticSecurityCatalog, createStaticSecurityCatalog } from './__tests__/security-catalog.testkit.js';
 
 const POSITION: SecurityCatalogEntry = {
   type: 'position', name: 'finance_approver', source: 'registry', packageId: 'com.acme.crm',
@@ -82,5 +87,275 @@ describe('explain provenance off the per-cell sources', () => {
     expect(fieldAdjustment(provenance, ['sales_user'], 'project', 'budget'))
       .toEqual({ kind: 'cell_adjusted', permissionSet: 'sales_user', cell: 'readable', appValue: true });
     expect(fieldAdjustment(provenance, ['sales_user'], 'project', 'name')).toBeUndefined();
+  });
+});
+
+// ───────────────────────────────────────────────────────────────────────────
+// What the change TAKES: remaining[] and the two keeper counts
+// ───────────────────────────────────────────────────────────────────────────
+
+/**
+ * The keeper counts are declared as the unchanged and the changed holders who
+ * keep something the change takes from the changed source, through another
+ * source. A permission-set edit takes only the cells whose value it changes
+ * from granting to not granting — not every cell the edited set names — and a
+ * position that only gains a set takes nothing. A holder whose other set
+ * overlaps the edited set in a cell the edit leaves alone keeps nothing the
+ * change takes, so `remaining` names nothing for them and they are not counted.
+ */
+describe('computeAccessImpact: remaining and the count name only what the change takes', () => {
+  const ORG = 'org_impact';
+  const MEMBER = {
+    name: 'pin_member',
+    objects: { pin_project: { allowRead: true, allowEdit: true } },
+    fields: { 'pin_project.budget': { readable: true, editable: false } },
+  };
+  const definitions = {
+    permissions: [
+      MEMBER,
+      // Overlaps the edited set only in the cells the edit leaves alone.
+      { name: 'pin_reader', objects: { pin_project: { allowRead: true, allowEdit: true } } },
+      // Overlaps the edited set in the cell the edit takes.
+      { name: 'pin_finance', fields: { 'pin_project.budget': { readable: true, editable: false } } },
+      { name: 'pin_auditor', objects: { pin_project: { allowRead: true } } },
+    ],
+    positions: [
+      { name: 'pin_member_role', permissionSets: ['pin_member'] },
+      { name: 'pin_audit_role', permissionSets: [] },
+    ],
+  };
+  const people: Array<{ id: string; positions: string[]; direct: string[] }> = [
+    // Lose the budget read; nothing else gives it.
+    { id: 'u_plain_1', positions: ['pin_member_role'], direct: [] },
+    { id: 'u_plain_2', positions: ['pin_member_role'], direct: [] },
+    // Lose the budget read; their other set gives only cells the edit does not change.
+    { id: 'u_reader_1', positions: ['pin_member_role'], direct: ['pin_reader'] },
+    { id: 'u_reader_2', positions: ['pin_member_role'], direct: ['pin_reader'] },
+    // Keep the budget read through their own set: unchanged.
+    { id: 'u_finance', positions: ['pin_member_role'], direct: ['pin_finance'] },
+    // Gains the auditor set through a position; already reads projects through their own set.
+    { id: 'u_audit', positions: ['pin_audit_role'], direct: ['pin_reader'] },
+  ];
+
+  function engine() {
+    const byName = new Map(definitions.permissions.map((d) => [d.name, d] as const));
+    const ql = bindStaticSecurityCatalog(makeRecordingQl({
+      sys_user: people.map((p) => ({ id: p.id, name: p.id, email: `${p.id}@example.com` })),
+      sys_member: people.map((p) => ({ id: `m_${p.id}`, user_id: p.id, organization_id: ORG, role: 'member' })),
+      sys_user_position: people.flatMap((p) => p.positions.map((position) => ({ id: `up_${p.id}_${position}`, user_id: p.id, position, organization_id: ORG }))),
+      sys_position: [],
+      sys_position_permission_set: [],
+      sys_user_permission_set: people.flatMap((p) => p.direct.map((set) => ({ id: `ups_${p.id}_${set}`, user_id: p.id, permission_set: set, organization_id: ORG }))),
+      sys_permission_set: [],
+      sys_metadata_activation: [],
+    }), definitions);
+    const resolveSets = async (ctx: Record<string, any>) =>
+      (ctx.permissions as string[]).map((n) => byName.get(n)).filter((d) => d !== undefined);
+    return { ql, resolveSets };
+  }
+
+  it('a set edit: holders whose other set overlaps only the cells the edit leaves alone keep nothing it takes', async () => {
+    const { ql, resolveSets } = engine();
+    const after = { ...MEMBER, fields: { 'pin_project.budget': { readable: false, editable: false } } };
+    const answer = await computeAccessImpact({
+      ql, tenantId: ORG, resolveSets, limit: 50, offset: 0,
+      plan: { kind: 'permission_set', name: 'pin_member', packageId: null, before: MEMBER, after },
+    });
+    expect(answer.total).toBe(4);
+    expect(answer.counts).toEqual({ holders: 5, unchanged: 1, unchangedStillAllowed: 1, changedStillAllowed: 0 });
+    const person = (id: string) => answer.people.find((p) => p.userId === id)!;
+    for (const id of ['u_reader_1', 'u_reader_2', 'u_plain_1']) {
+      expect(person(id).changed).toBe(true);
+      expect(person(id).lost.fields).toEqual([{ field: 'pin_project.budget', cells: ['readable'] }]);
+      expect(person(id).remaining).toEqual([]);
+    }
+    expect(person('u_finance').changed).toBe(false);
+    expect(person('u_finance').remaining).toEqual([{
+      permissionSet: 'pin_finance', source: { kind: 'direct' },
+      objects: [], fields: [{ field: 'pin_project.budget', cells: ['readable'] }], apps: [], systemPermissions: [],
+    }]);
+  });
+
+  it('a position that only gains a set takes nothing: no remaining, no count', async () => {
+    const { ql, resolveSets } = engine();
+    const reader = createStaticSecurityCatalog(definitions);
+    const position = (await reader.resolve('position', 'pin_audit_role'))!;
+    const answer = await computeAccessImpact({
+      ql, tenantId: ORG, resolveSets, limit: 50, offset: 0,
+      plan: {
+        kind: 'position_extension', position,
+        before: await positionGrantedSets(reader, position),
+        after: await proposedPositionGrantedSets(reader, position, { packageId: 'com.acme.custom', addSets: [{ name: 'pin_auditor' }] }),
+      },
+    });
+    expect(answer.counts).toEqual({ holders: 1, unchanged: 1, unchangedStillAllowed: 0, changedStillAllowed: 0 });
+    expect(answer.people[0]).toMatchObject({ userId: 'u_audit', changed: false, remaining: [] });
+  });
+});
+
+/**
+ * A field edit takes cells, not the field: an edit that closes only `editable`
+ * takes nothing from a holder whose other set gives only `readable` of that
+ * field. That holder loses the edit and keeps the read, but the read was never
+ * taken, so `remaining` names nothing for them and no keeper count holds them.
+ * A holder whose other set gives `editable` keeps the taken cell, and only it.
+ */
+describe('computeAccessImpact: a field edit takes cells, not the field', () => {
+  const ORG = 'org_cells';
+  const EDITOR = { name: 'cell_editor', fields: { 'cell_project.budget': { readable: true, editable: true } } };
+  const definitions = {
+    permissions: [
+      EDITOR,
+      { name: 'cell_reader', fields: { 'cell_project.budget': { readable: true, editable: false } } },
+      { name: 'cell_writer', fields: { 'cell_project.budget': { readable: true, editable: true } } },
+    ],
+    positions: [{ name: 'cell_role', permissionSets: ['cell_editor'] }],
+  };
+  const people = [
+    { id: 'u_reads_elsewhere', direct: ['cell_reader'] },
+    { id: 'u_writes_elsewhere', direct: ['cell_writer'] },
+  ];
+
+  it('closing only editable: a holder whose other set gives only readable keeps nothing the edit takes', async () => {
+    const byName = new Map(definitions.permissions.map((d) => [d.name, d] as const));
+    const ql = bindStaticSecurityCatalog(makeRecordingQl({
+      sys_user: people.map((p) => ({ id: p.id, name: p.id, email: `${p.id}@example.com` })),
+      sys_member: people.map((p) => ({ id: `m_${p.id}`, user_id: p.id, organization_id: ORG, role: 'member' })),
+      sys_user_position: people.map((p) => ({ id: `up_${p.id}`, user_id: p.id, position: 'cell_role', organization_id: ORG })),
+      sys_position: [],
+      sys_position_permission_set: [],
+      sys_user_permission_set: people.flatMap((p) => p.direct.map((set) => ({ id: `ups_${p.id}_${set}`, user_id: p.id, permission_set: set, organization_id: ORG }))),
+      sys_permission_set: [],
+      sys_metadata_activation: [],
+    }), definitions);
+    const resolveSets = async (ctx: Record<string, any>) =>
+      (ctx.permissions as string[]).map((n) => byName.get(n)).filter((d) => d !== undefined);
+    const after = { ...EDITOR, fields: { 'cell_project.budget': { readable: true, editable: false } } };
+    const answer = await computeAccessImpact({
+      ql, tenantId: ORG, resolveSets, limit: 50, offset: 0,
+      plan: { kind: 'permission_set', name: 'cell_editor', packageId: null, before: EDITOR, after },
+    });
+    const person = (id: string) => answer.people.find((p) => p.userId === id)!;
+    expect(person('u_reads_elsewhere')).toMatchObject({
+      changed: true, lost: { fields: [{ field: 'cell_project.budget', cells: ['editable'] }] }, remaining: [],
+    });
+    expect(person('u_writes_elsewhere')).toMatchObject({
+      changed: false,
+      remaining: [{
+        permissionSet: 'cell_writer', source: { kind: 'direct' },
+        objects: [], fields: [{ field: 'cell_project.budget', cells: ['editable'] }], apps: [], systemPermissions: [],
+      }],
+    });
+    expect(answer.counts).toEqual({ holders: 2, unchanged: 1, unchangedStillAllowed: 1, changedStillAllowed: 0 });
+  });
+});
+
+/**
+ * A default-visibility change takes something only when the new baseline is
+ * narrower than the old one. A View All holder keeps reading every row either
+ * way, so a narrowing to private lists them under `remaining` (the bypass still
+ * gives what the change takes). A narrowing to public_read takes only write,
+ * which View All never gives, so it lists only Modify All holders and reports the
+ * View All-only holder as losing that write. A widening or an unchanged value
+ * takes nothing and lists no one.
+ */
+describe('computeAccessImpact: a sharing-model change takes something only when it narrows', () => {
+  const ORG = 'org_sharing';
+  const definitions = {
+    permissions: [
+      { name: 'sm_reader', objects: { sm_project: { allowRead: true } } },
+      { name: 'sm_view_all', objects: { sm_project: { allowRead: true, viewAllRecords: true } } },
+      { name: 'sm_modify_all', objects: { sm_project: { allowRead: true, allowEdit: true, modifyAllRecords: true } } },
+    ],
+    positions: [],
+  };
+  const baseline = [
+    { id: 'u_reader', direct: ['sm_reader'] },
+    { id: 'u_view_all', direct: ['sm_view_all'] },
+  ];
+
+  async function judge(from: string, to: string, people = baseline) {
+    const byName = new Map(definitions.permissions.map((d) => [d.name, d] as const));
+    const ql = bindStaticSecurityCatalog(makeRecordingQl({
+      sys_user: people.map((p) => ({ id: p.id, name: p.id, email: `${p.id}@example.com` })),
+      sys_member: people.map((p) => ({ id: `m_${p.id}`, user_id: p.id, organization_id: ORG, role: 'member' })),
+      sys_user_position: [],
+      sys_position: [],
+      sys_position_permission_set: [],
+      sys_user_permission_set: people.flatMap((p) => p.direct.map((set) => ({ id: `ups_${p.id}_${set}`, user_id: p.id, permission_set: set, organization_id: ORG }))),
+      sys_permission_set: [],
+      sys_metadata_activation: [],
+    }), definitions);
+    const resolveSets = async (ctx: Record<string, any>) =>
+      (ctx.permissions as string[]).map((n) => byName.get(n)).filter((d) => d !== undefined);
+    return computeAccessImpact({
+      ql, tenantId: ORG, resolveSets, limit: 50, offset: 0,
+      plan: { kind: 'sharing_model', object: 'sm_project', from, to },
+    });
+  }
+
+  it('a narrowing lists the View All holder as keeping what it takes', async () => {
+    const answer = await judge('public_read', 'private');
+    const person = (id: string) => answer.people.find((p) => p.userId === id)!;
+    expect(person('u_reader')).toMatchObject({ changed: true, remaining: [] });
+    expect(person('u_view_all')).toMatchObject({
+      changed: false,
+      remaining: [{ permissionSet: 'sm_view_all', source: { kind: 'direct' }, objects: [{ object: 'sm_project', cells: ['viewAllRecords'] }] }],
+    });
+    expect(answer.counts).toEqual({ holders: 2, unchanged: 1, unchangedStillAllowed: 1, changedStillAllowed: 0 });
+  });
+
+  // public_read_write (or controlled_by_parent) to public_read takes write on rows the person does
+  // not own and leaves read: View All gives no write, so the View All-only holder loses that write
+  // and only Modify All keeps what is taken.
+  for (const from of ['public_read_write', 'controlled_by_parent']) {
+    it(`a write-only narrowing (${from} to public_read) takes write from the View All holder and lists only the Modify All holder`, async () => {
+      const answer = await judge(from, 'public_read', [...baseline, { id: 'u_modify_all', direct: ['sm_modify_all'] }]);
+      const person = (id: string) => answer.people.find((p) => p.userId === id)!;
+      expect(person('u_view_all')).toMatchObject({
+        changed: true,
+        lost: { records: [{ object: 'sm_project', from: 'public', to: 'read' }] },
+        gained: { records: [] },
+        remaining: [],
+      });
+      expect(person('u_modify_all')).toMatchObject({
+        changed: false,
+        lost: { records: [] },
+        remaining: [{ permissionSet: 'sm_modify_all', source: { kind: 'direct' }, objects: [{ object: 'sm_project', cells: ['modifyAllRecords'] }] }],
+      });
+      expect(answer.total).toBe(2);
+      expect(answer.counts).toEqual({ holders: 3, unchanged: 1, unchangedStillAllowed: 1, changedStillAllowed: 0 });
+    });
+  }
+
+  // The person meets the baseline their bypass raises: View All never falls below read and Modify
+  // All is always public, so a change crossing public moves a View All holder's write either way.
+  it('a narrowing from public_read_write to private takes only write from the View All holder', async () => {
+    const answer = await judge('public_read_write', 'private', [...baseline, { id: 'u_modify_all', direct: ['sm_modify_all'] }]);
+    const person = (id: string) => answer.people.find((p) => p.userId === id)!;
+    expect(person('u_reader')).toMatchObject({ changed: true, lost: { records: [{ object: 'sm_project', from: 'public', to: 'private' }] } });
+    expect(person('u_view_all')).toMatchObject({ changed: true, lost: { records: [{ object: 'sm_project', from: 'public', to: 'read' }] }, remaining: [] });
+    expect(person('u_modify_all')).toMatchObject({ changed: false, lost: { records: [] } });
+    expect(answer.total).toBe(2);
+  });
+
+  it('a widening from public_read to public_read_write gives write to the View All holder, not to Modify All', async () => {
+    const answer = await judge('public_read', 'public_read_write', [...baseline, { id: 'u_modify_all', direct: ['sm_modify_all'] }]);
+    const person = (id: string) => answer.people.find((p) => p.userId === id)!;
+    expect(person('u_view_all')).toMatchObject({ changed: true, gained: { records: [{ object: 'sm_project', from: 'read', to: 'public' }] }, lost: { records: [] } });
+    expect(person('u_modify_all')).toMatchObject({ changed: false, gained: { records: [] } });
+    expect(answer.total).toBe(2);
+  });
+
+  it('a widening takes nothing: no remaining, no keeper count', async () => {
+    const answer = await judge('private', 'public_read');
+    for (const person of answer.people) expect(person.remaining).toEqual([]);
+    expect(answer.counts).toEqual({ holders: 2, unchanged: 1, unchangedStillAllowed: 0, changedStillAllowed: 0 });
+  });
+
+  it('an unchanged value takes nothing: no remaining, no keeper count', async () => {
+    const answer = await judge('public_read', 'public_read');
+    for (const person of answer.people) expect(person.remaining).toEqual([]);
+    expect(answer.counts).toEqual({ holders: 2, unchanged: 2, unchangedStillAllowed: 0, changedStillAllowed: 0 });
   });
 });

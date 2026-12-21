@@ -35,6 +35,8 @@ import { endResetTokensOnCredentialWrite, type ResetTokenCache } from './credent
 import { insertOrVetoResetLink } from './reset-request-duplicate-refusal.js';
 import { createSessionUserPrefetch } from './session-user-prefetch.js';
 import { sessionUserJoinOf, type SessionUserJoin } from './session-user-join.js';
+import { inCacheableSessionRead, type SessionReadCache } from './session-read-cache.js';
+import { readProjectionWithoutFormulas } from './adapter-read-projection.js';
 import { endOpenedAsOnUserSessionSweep } from './user-session-sweep-ends-opened-as.js';
 
 /**
@@ -817,6 +819,12 @@ export interface ObjectQLAdapterFactoryOptions {
    * request created without reading the row back (ADR-0093 D7).
    */
   onRecordCreated?: (objectName: string, row: Record<string, unknown>) => void | Promise<void>;
+  /**
+   * [#42430] The manager's session read cache (`session-read-cache.ts`), or
+   * `undefined` for the uncached path. Consulted only by the session-by-token
+   * read with its user, and only inside a "who is calling" read.
+   */
+  sessionReadCache?: SessionReadCache;
 }
 
 export function createObjectQLAdapterFactory(
@@ -1013,6 +1021,15 @@ export function createObjectQLAdapterFactory(
     join: SessionUserJoin,
   ): Promise<Record<string, unknown> | null> => {
     const token = where[0]!.value as string;
+    // [#42430] A "who is calling" read is answered from the manager's cache
+    // when every serving condition holds (`session-read-cache.ts`); a miss
+    // reads below exactly as before and keeps the answer.
+    const cache = factoryOptions.sessionReadCache && inCacheableSessionRead() ? factoryOptions.sessionReadCache : undefined;
+    if (cache) {
+      const served = cache.serve(token);
+      if (served) return served;
+    }
+    const opening = cache?.open(token);
     const userWhere = (id: string): CleanedWhere[] => [{ field: 'id', value: id, operator: 'eq', connector: 'AND' } as CleanedWhere];
     const hint = sessionUserPrefetch.hintFor(token);
     // Settled into a value on both arms, so a session read that throws or
@@ -1026,6 +1043,7 @@ export function createObjectQLAdapterFactory(
     const session = await findOneRow<Record<string, unknown>>(model, where);
     if (!session) {
       sessionUserPrefetch.forget(token);
+      cache?.forget(token);
       return null;
     }
     const named = session[join.from] ?? session.userId ?? session.user_id;
@@ -1041,7 +1059,9 @@ export function createObjectQLAdapterFactory(
     }
     if (user === undefined) user = await findOneRow<Record<string, unknown>>(join.userModel, userWhere(userId));
     sessionUserPrefetch.remember(token, userId);
-    return { ...session, [join.userModel]: user ?? null };
+    const answer = { ...session, [join.userModel]: user ?? null };
+    if (cache && opening && user && session.id != null && session.id !== '') cache.store(opening, answer, String(session.id), userId);
+    return answer;
   };
   const factory = createAdapterFactory({
     config: {
@@ -1147,11 +1167,16 @@ export function createObjectQLAdapterFactory(
           ? [{ field: bridged ? camelToSnake(sortBy.field) : sortBy.field, order: sortBy.direction as 'asc' | 'desc' }]
           : undefined;
 
+        // [#42399] Every declared column but the formula fields, which
+        // better-auth never reads and which cost a store round when one reads
+        // through a reference (`adapter-read-projection.ts`).
+        const fields = readProjectionWithoutFormulas(rawDataEngine, objectName);
         const found = await dataEngine.find(objectName, {
           where: filter,
           limit: limit || 100,
           offset,
           orderBy,
+          ...(fields ? { fields } : {}),
         });
         // [#7732] A revoked session is not a session — see `session-tombstone.ts`.
         const results = await filterRevokedSessionRows(objectName, found);

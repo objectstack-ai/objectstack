@@ -57,6 +57,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
+import '@objectstack/formula/formula-return';
+import '@objectstack/spec/kernel';
 
 // ── Fake metadata client (same shape as the scope suite's fixture) ──────────
 const server = {
@@ -334,10 +336,10 @@ describe('PermissionMatrixEditPage — the caller gate names the capability, not
     expect(screen.getByLabelText('a_account Read')).toBeDisabled();
     expect(screen.queryByText(/no runtime write channel/)).toBeNull();
     const badge = screen.getByText(CAPABILITY_BADGE);
-    expect(badge).toHaveTextContent(/manage_metadata/);
+    expect(badge).toHaveTextContent(/Manage Metadata/);
     // Badge and banner give one reason: the hint is the banner's sentence.
     expect(badge).toHaveAttribute('title', t('engine.edit.capabilityReadOnly', 'en-US'));
-    expect(screen.getByTestId('perm-capability-readonly')).toHaveTextContent(/manage_metadata/);
+    expect(screen.getByTestId('perm-capability-readonly')).toHaveTextContent(/Manage Metadata/);
   });
 
   it('CONTROL: a closed type keeps the type-tier sentence for the same caller', async () => {

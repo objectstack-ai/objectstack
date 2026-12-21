@@ -1083,35 +1083,77 @@ export class DatabaseLoader implements MetadataLoader {
    * read must (`applyConversionsToStoredItems`). Rows are batched by `state`:
    * a draft parent does not receive an active child's values. Nothing is
    * written; `os migrate meta --stored --apply` persists the move.
+   *
+   * Translation rows (#41414 PR 2b) batch the same way, with the stored
+   * object rows of their `state` BESIDE them (`besideObjectRows`, read as
+   * context and never served here): a bundle's FK title string
+   * (`objects.<child>.fields.<fk>.relatedListTitle` / `.inlineTitle`) moves to
+   * the parent's `_relatedLists.<list>.label` / `_sections.<group>.label`,
+   * which only the object rows can tell.
+   *
+   * Page rows (#41948) batch the same way, with the stored object and
+   * `object_extension` rows of their `state` beside them: an
+   * `object-master-detail-form` `details[]` entry whose child object is a
+   * stored row that proves the column it summed is served with that column as
+   * its `amountField`, where the one-row read leaves a TODO and no parent total.
+   * Two object rows of the child's or the parent's name in the state prove
+   * nothing (the entry stays a TODO). This loader holds no package registry, so
+   * unlike the protocol's doors (`isUnservedSealedOverlay`) it cannot tell a
+   * stored row the runtime declines, a code package shipping the name, from a
+   * served one: every object row it reads is one its own object reads serve.
    */
-  private rowsToData(rows: readonly Record<string, unknown>[]): Array<Record<string, unknown> | null> {
+  private rowsToData(
+    rows: readonly Record<string, unknown>[],
+    besideRows: readonly Record<string, unknown>[] = [],
+  ): Array<Record<string, unknown> | null> {
     const out: Array<Record<string, unknown> | null> = rows.map(() => null);
     const batches = new Map<string, number[]>();
+    let batchType: 'object' | 'translation' | 'page' | undefined;
     rows.forEach((row, index) => {
       const singular = row && row.metadata ? pluralToSingular(row.type as string) : '';
-      if (singular !== 'object') {
+      if (singular !== 'object' && singular !== 'translation' && singular !== 'page') {
         out[index] = this.rowToData(row);
         return;
       }
+      batchType = singular;
       const state = String(row.state ?? 'active');
       const batch = batches.get(state);
       if (batch) batch.push(index);
       else batches.set(state, [index]);
     });
-    for (const indexes of batches.values()) {
-      const payloads = indexes.map((i) => {
-        const metadata = rows[i].metadata;
-        return (typeof metadata === 'string' ? JSON.parse(metadata) : metadata) as Record<string, unknown>;
+    const bodyOf = (row: Record<string, unknown>): Record<string, unknown> => {
+      const metadata = row.metadata;
+      return (typeof metadata === 'string' ? JSON.parse(metadata) : metadata) as Record<string, unknown>;
+    };
+    /** The beside rows of `singular` type and `state`, each body parsed. */
+    const besideOf = (singular: string, state: string): Record<string, unknown>[] => besideRows
+      .filter((r) => r && r.metadata && pluralToSingular(String(r.type ?? '')) === singular
+        && String(r.state ?? 'active') === state)
+      .flatMap((r) => {
+        try {
+          return [bodyOf(r)];
+        } catch {
+          return []; // An unreadable beside row is reported by its own read.
+        }
       });
-      const converted = applyConversionsToStoredItems('object', payloads, {
+    for (const [state, indexes] of batches) {
+      const type = batchType ?? 'object';
+      const payloads = indexes.map((i) => bodyOf(rows[i]));
+      const beside = type === 'translation'
+        ? { objects: besideOf('object', state) }
+        : type === 'page'
+          ? { objects: besideOf('object', state), objectExtensions: besideOf('object_extension', state) }
+          : undefined;
+      const converted = applyConversionsToStoredItems(type, payloads, {
+        ...(beside ? { beside } : {}),
         onNotice: (n, itemIndexes) => {
           for (const at of itemIndexes) {
             const name = String(rows[indexes[at]]?.name ?? '');
-            const key = `${n.conversionId}|object|${name}|${n.path}`;
+            const key = `${n.conversionId}|${type}|${name}|${n.path}`;
             if (this.storedConversionWarned.has(key)) continue;
             this.storedConversionWarned.add(key);
             console.warn(
-              `[DatabaseLoader] stored object/${name || '<unnamed>'} carries a pre-protocol shape; ${n.message}`,
+              `[DatabaseLoader] stored ${type}/${name || '<unnamed>'} carries a pre-protocol shape; ${n.message}`,
             );
           }
         },
@@ -1318,7 +1360,16 @@ export class DatabaseLoader implements MetadataLoader {
       });
 
       const result: StoredTypeRow[] = [];
-      const datas = this.rowsToData(rows);
+      // [#41414] A translation row converts with the stored object rows beside
+      // it; [#41948] a page row with the object and `object_extension` rows.
+      const singularType = pluralToSingular(type);
+      const besideTypes = singularType === 'translation' ? ['object']
+        : singularType === 'page' ? ['object', 'object_extension'] : [];
+      const besideRows: Record<string, unknown>[] = [];
+      for (const besideType of besideTypes) {
+        besideRows.push(...await this._find(this.tableName, { where: this.baseFilter(besideType) }));
+      }
+      const datas = this.rowsToData(rows, besideRows);
       for (const [rowIndex, row] of rows.entries()) {
         const data = datas[rowIndex];
         if (data === null) continue;

@@ -1,12 +1,12 @@
 ---
 title: AI agents — declare tools, model and prompt
 navTitle: AI Agents
-description: The two platform chat agents (ask and build), how skills extend them, the agent a package may declare for itself, and the shape of an AgentSchema record
+description: What each edition runs, the platform chat agent (ask), how skills extend it, the agent a package may declare for itself, and the shape of an AgentSchema record
 ---
 
 Part of the [AI module](/docs/ai). In the **open edition**, agents, tools, and
 skills are **typed metadata**. You author **skills** (`defineSkill`) to extend
-the two chat agents, which stay the platform's, and tool records are optional
+the platform's chat agent `ask`, and tool records are optional
 (see below). A package may also declare [an agent of its own](#you-extend-the-platform-with-skills-and-with-agents-of-your-own)
 with `defineAgent`: a job on one record, not a chat agent. All of it comes from
 the open `@objectstack/spec/ai` package, and an
@@ -19,29 +19,52 @@ Claude Code authors it from the `objectstack-ai` [skill](/docs/ai/skills); you
 ([the loop](/docs/getting-started/build-with-claude-code)).
 
 <Callout type="info">
-**ObjectOS — the in-product chat runtime.** The authoring format on
-this page is open. The *in-product chat runtime* that runs agents for end users —
-the two platform agents `ask` and `build`, all in-product chat, and the
-`/api/v1/ai/*` chat endpoints — ships in **ObjectOS**, not in the open-source
-framework, which uses `@objectstack/mcp` (BYO-AI) instead. The next two sections
-describe that ObjectOS runtime.
+**ObjectOS — the in-product AI runtime.** The authoring format on this page is
+open. The runtime that runs agents — the in-product chat agent `ask`, an agent's
+test run, its background run when a record changes, and the `/api/v1/ai/*`
+endpoints — ships in **ObjectOS** (Enterprise and Cloud), not in the open-source
+Community edition, which uses `@objectstack/mcp` (BYO-AI) instead.
+[What each edition runs](#what-each-edition-runs) lays it out row by row.
 </Callout>
 
-Per [ADR-0063](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0063-two-kernel-agents-skills-are-the-extension-primitive.md)
-the ObjectOS runtime ships **exactly two** platform agents, bound by the
-*surface* the user is in — the user never picks from a roster:
+## What each edition runs
+
+The Community edition is "your AI connects to us": you point your own AI at the
+app over MCP. Enterprise and paid Cloud plans are "the AI works for you inside
+the product". An agent can be defined, validated and packaged on every edition,
+and runs only where the in-product runtime is.
+
+| Capability | Community (open source) | Enterprise (self-hosted) | Cloud Free | Cloud paid |
+|---|---|---|---|---|
+| Define, validate and package an agent | Yes — as source (`*.agent.ts`) or in a package; definitions in source or packages are validated and packaged | Yes | See the [ObjectOS pricing page](https://www.objectos.ai) | Yes |
+| In-product AI chat (`ask`) | No | Yes | See the [ObjectOS pricing page](https://www.objectos.ai) | Yes |
+| Agent test run (the test panel on the agent's page in Studio) | No — the run route answers `501` | Yes | See the [ObjectOS pricing page](https://www.objectos.ai) | Yes |
+| Background run when a record changes (an agent's `trigger`) | No — the trigger is never fired ([below](#running-an-agent-when-a-record-changes)) | Yes | See the [ObjectOS pricing page](https://www.objectos.ai) | Yes |
+| MCP data tools (`/api/v1/mcp`) | Yes | Yes | Yes — see the [ObjectOS pricing page](https://www.objectos.ai) | Yes |
+| A skill served to an external AI as an MCP prompt | Yes | Yes | Yes — see the [ObjectOS pricing page](https://www.objectos.ai) | Yes |
+
+Plan details are the pricing page's; where this table and the pricing page
+differ, the pricing page is right. A skill is served as an MCP prompt when it
+is active, has non-blank `instructions`, does not set `mcpPrompt: false`, and
+every tool it binds is one the connection serves
+([Prompts: your skills, served to the client](/docs/ai/connect-mcp#prompts-your-skills-served-to-the-client)).
+To start on the Community edition, see
+[Use AI on the Community edition](/docs/ai/community-edition).
+
+Per [ADR-0063](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0063-two-kernel-agents-skills-are-the-extension-primitive.md),
+as amended, the ObjectOS runtime binds its chat agent to the *surface* the user
+is in — the user never picks from a roster:
 
 | Agent | Surface | Does | Edition |
 |---|---|---|---|
 | **`ask`** | data console | Read / query / explore records + run the business **actions** the app exposes. RLS-bounded. | ObjectOS |
-| **`build`** | Studio | Author *metadata* (objects, fields, views, flows) via plan → draft → verify → publish. | ObjectOS |
 
-Within the ObjectOS runtime there is no per-turn intent classifier and
-no agent dropdown: the surface binds the agent (data console → `ask`, Studio →
-`build`). A `build`-shaped request that reaches `ask` is declined and redirected to
-the Builder, never silently re-routed. (For data query and source-mode authoring,
-the **open edition** ships neither agent and uses `@objectstack/mcp` (BYO-AI)
-instead — see the callout in the [AI Overview](/docs/ai).)
+There is no per-turn intent classifier and no agent dropdown. The Studio
+authoring agent `build` that ADR-0063 also named is retired; its name stays
+reserved, so no package's agent may take it (below). (For data query and
+source-mode authoring, the **Community edition** ships no chat agent and uses
+`@objectstack/mcp` (BYO-AI) instead — see the callout in the
+[AI Overview](/docs/ai).)
 
 ## Connect your AI (BYO-AI over MCP)
 
@@ -207,8 +230,8 @@ endpoint is API-key-only, fail-closed.
 
 <Callout type="warn">
 **"Agent skill" ≠ "authoring skill."** The `*.skill.ts` / `defineSkill` files
-here are **agent skills** — runtime capability bundles the `ask` / `build`
-agents consume. They are a different thing from the `SKILL.md` **authoring
+here are **agent skills** — runtime capability bundles the `ask` agent
+consumes. They are a different thing from the `SKILL.md` **authoring
 skills** on the [AI Skills System](/docs/ai/skills) page, which teach a coding
 assistant to *write* your metadata and never run. Same word, two layers.
 </Callout>
@@ -400,7 +423,7 @@ need.
 
 An agent is typed metadata validated by `AgentSchema` — exported, together with the
 `defineAgent` factory, from the open `@objectstack/spec/ai` package (the platform's
-own `ask` / `build` records use exactly these fields):
+own `ask` record uses exactly these fields):
 
 | Field | Meaning |
 |------|---------|
@@ -408,7 +431,7 @@ own `ask` / `build` records use exactly these fields):
 | `role` | Free-text **persona** string (e.g. `"Senior Support Engineer"`) — not an enum. Optional: an agent that leaves it out reads as `"A helpful assistant."`. Shown in the agent picker, never sent to the model |
 | `description` | Optional display text: what the agent does, for the administrators who choose, review or switch it off. Never part of the prompt |
 | `writeBack` | Optional `{ object, field }`: where a run writes its final answer on the record it ran against. The field must be a `text`, `textarea` or `markdown` field the object declares; `os validate` and publish refuse any other target with the reason (`agent-write-back-object-unknown`, `agent-write-back-field-unknown`, `agent-write-back-field-not-text`) |
-| `trigger` | Optional `{ on, condition? }`: run the agent by itself, in the background, after a record of its `writeBack` object is created (`'create'`), updated (`'update'`) or either (`'write'`), when the optional CEL `condition` over `record` and `previous` holds. Needs `writeBack`: build, publish and install refuse a trigger without one. See [Running an agent when a record changes](#running-an-agent-when-a-record-changes) |
+| `trigger` | Optional `{ on, condition? }`: run the agent by itself, in the background, after a record of its `writeBack` object is created (`'create'`), updated (`'update'`) or either (`'write'`), when the optional CEL `condition` over `record` and `previous` holds. Needs `writeBack`: build, publish and install refuse a trigger without one. The Community edition never fires it ([what each edition runs](#what-each-edition-runs)). See [Running an agent when a record changes](#running-an-agent-when-a-record-changes) |
 | `instructions` | System prompt / prime directives |
 | `model` | Model config: `model` (the model name, optional — absent means the deployment's default model), `temperature`, `maxTokens`, `topP`. There is no `provider`: it was **removed in protocol 19 (#37712)** because no runtime read it — the deployment's AI settings choose the provider, and resolve the model name among the providers they turn on |
 | `skills` | Skill names to attach (the primary Agent → Skill → Tool capability model) |
@@ -418,8 +441,8 @@ own `ask` / `build` records use exactly these fields):
 
 There is no `type` field and no fixed agent "type" taxonomy — behaviour comes from
 persona, instructions, skills, and tools. There is no `schedule` field on an
-agent; its one background entry is `trigger`, below. The platform's chat agents (`ask`, `build`) are reached
-through their chat surface — on the **ObjectOS** runtime, the in-product chat
+agent; its one background entry is `trigger`, below. The platform's chat agent (`ask`) is reached
+through its chat surface — on the **ObjectOS** runtime, the in-product chat
 endpoint (`/api/v1/ai/*`). A package's own agent is not a chat agent and is not
 offered in chat: its one entry is the test panel on its page in Studio, where an
 administrator runs it synchronously on one record
@@ -452,7 +475,7 @@ record is shaped (that schema and the `defineAgent` factory are part of the open
 package may declare its own agent within the bounds
 [above](#you-extend-the-platform-with-skills-and-with-agents-of-your-own), and no agent is overridden.
 Such an agent is a job on one record, not a chat agent. The **cloud / Enterprise**
-in-product chat runtime still offers only the two platform agents `ask` and `build`,
+in-product chat runtime still offers only the platform agent `ask`,
 so you extend chat by authoring a **skill** (open metadata) that attaches to `ask`.
 A run needs the AI service, and the open edition answers `501` without it: there,
 express the same capability as Actions / Flows plus the skills/tools its references
@@ -463,7 +486,10 @@ point at, and reach it through `@objectstack/mcp` (BYO-AI).
 
 An agent with a `writeBack` target may also carry a `trigger`: a save of a record of
 that object then starts the agent in the background, and the agent writes its answer
-into the write-back field of the same record.
+into the write-back field of the same record. **The Community edition never fires a
+trigger** — only Enterprise and paid Cloud plans run an agent in the background (see
+[what each edition runs](#what-each-edition-runs) and the callout at the end of this
+section).
 
 ```typescript
 defineAgent({
@@ -522,7 +548,9 @@ defineAgent({
 <Callout type="warn">
 **The open-source framework runs no agent in the background.** The trigger is valid
 metadata there and stays idle: with no background runner registered, no trigger is
-bound, and the server says so once in its log. The runner, its plan gate and its
+bound, and the server says so once in its log
+([ADR-0165](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0165-an-agents-record-trigger-a-background-run-as-its-ai-service-account-and-the-agent-chain-that-bounds-hand-overs.md)
+D3). The runner, its plan gate and its
 budget are the deployment's. The trigger is read by the record-change trigger
 plugin, so a stack must also declare the `triggers` capability (`requires`); without
 it no agent trigger is bound either.
@@ -535,7 +563,10 @@ arrived sealed inside an installed package: `POST /api/v1/security/_activation/a
 with body `{ "enabled": false }` records it as switched off for the deployment, and
 `{ "enabled": true }` records it as on again. The switch is a row in the deployment's
 activation ledger (`sys_metadata_activation`, `metadata_type: 'agent'`), never an
-edit of the agent: a packaged agent stays sealed. No row means on.
+edit of the agent: a packaged agent stays sealed. No row means on. Both switches
+count: an agent whose definition says `active: false` is marked off whatever the switch
+says, and a switched-off agent is marked off though its definition says `active: true`.
+The run route honours the switch once the host reads it (below).
 
 <Callout type="warn">
 **Recording the switch does not yet stop the agent.** The agent run route reads the
@@ -552,15 +583,21 @@ reads the switch already: a switched-off agent's trigger hands nothing over.
   spellings `data_chat` and `metadata_assistant`) are refused with
   `400 PLATFORM_AGENT_NOT_SWITCHABLE`, in either direction.
 - **What else answers.** `404` for a name no published agent carries, `409` naming
-  every holder when two packages hold the name, `503` when the published agents cannot
-  be read, `501` when the deployment has no activation ledger.
-- **A name two packages hold has no switch yet.** The door refuses it with the `409`
-  above and takes no package address for an agent, so such an agent cannot be switched
-  until the switch is addressed by package as well as by name.
-- **The reader for the run route.** `agentSwitchedOff(engine, name)` from
-  `@objectstack/core` answers the ledger's half (`readDisabledAgentNames` lists every
-  agent switched off). The definition's own `active` key is the other half: a consult
-  point that reads both refuses an agent that either one switches off.
+  every holder when two packages hold the name and the request names neither, `503`
+  when the published agents cannot be read, `501` when the deployment has no activation
+  ledger.
+- **A name two packages hold has one switch per package.** Add `?package=` with the
+  package id: `POST /api/v1/security/_activation/agent/:name?package=acme_helpdesk`
+  switches only that package's agent, and the other package's agent keeps its own
+  switch. A package that does not hold the name is refused `409`, naming the packages
+  that do.
+- **The reader for the run route.** `agentSwitchedOff(engine, name, packageId)` from
+  `@objectstack/core` answers the ledger's half for the agent of that package (`null`
+  for an agent no package holds); `readDisabledAgentNames(engine, packageId)` lists the
+  agents switched off. Called without the package, both answer by name: an agent counts
+  as off when any package's agent of that name is off. The definition's own `active` key
+  is the other half: a consult point that reads both refuses an agent that either one
+  switches off.
 
 ## Sales Assistant Agent
 

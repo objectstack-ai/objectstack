@@ -70,6 +70,32 @@ import { apiAccessDenialFromEnable, type RestServer } from './rest-server.js';
 /** The closed query-parameter set of `POST {basePath}/data/:object/:id/page`: EMPTY. */
 export const RECORD_PAGE_PARAMS: readonly string[] = [];
 
+/** [#42434] A part of the record page payload that is read on its own. */
+export type RecordPagePart =
+    | 'record' | 'related' | 'fieldAccess' | 'explain' | 'approvals' | 'dataLock'
+    | 'discussion' | 'activity' | 'attachments' | 'timeline';
+
+/**
+ * [#42434] The `Server-Timing` member each part's read records, when the
+ * request's timing is collected (`OS_SERVER_TIMING`, or an admin's
+ * `X-OS-Debug-Timing`): one per part asked, so a slow page's reading names the
+ * part that held it rather than one total. The disclosure gate is the
+ * collector's own; this route adds no member a caller could not already see
+ * as the total.
+ */
+export const RECORD_PAGE_TIMING: Readonly<Record<RecordPagePart, { name: string; desc: string }>> = {
+    record: { name: 'page-record', desc: 'Record page: record read' },
+    related: { name: 'page-related', desc: 'Record page: related lists' },
+    fieldAccess: { name: 'page-field-access', desc: 'Record page: field access' },
+    explain: { name: 'page-explain', desc: 'Record page: access verdicts' },
+    approvals: { name: 'page-approvals', desc: 'Record page: approvals' },
+    dataLock: { name: 'page-data-lock', desc: 'Record page: data lock' },
+    discussion: { name: 'page-discussion', desc: 'Record page: discussion' },
+    activity: { name: 'page-activity', desc: 'Record page: activity' },
+    attachments: { name: 'page-attachments', desc: 'Record page: attachments' },
+    timeline: { name: 'page-timeline', desc: 'Record page: timeline count' },
+};
+
 /** [#38995] The `dataLock` part's refusal on a protocol without the lock read: the lock door's own `501`. */
 const DATA_LOCK_NOT_IMPLEMENTED = {
     code: 'NOT_IMPLEMENTED',
@@ -349,12 +375,12 @@ export function registerRecordPageEndpoints(this: RecordPageRouteHost, basePath:
 
                 // The record, as `GET /data/:object/:id` reads it. Its refusal
                 // is the whole request's answer (the catch below).
-                const got: any = await p.getData({
+                const got: any = await measureServerTiming(RECORD_PAGE_TIMING.record.name, () => p.getData({
                     object,
                     id,
                     ...(body.expand && body.expand.length > 0 ? { expand: body.expand } : {}),
                     ...scope,
-                } satisfies ServerScopedDataRequest<GetDataRequest>);
+                } satisfies ServerScopedDataRequest<GetDataRequest>), RECORD_PAGE_TIMING.record.desc);
                 const record = got?.record ?? got;
                 if (!record || typeof record !== 'object') throw recordNotFoundError(object, id, context);
 
@@ -657,11 +683,41 @@ export function registerRecordPageEndpoints(this: RecordPageRouteHost, basePath:
                             return { error: refusalOf(error, object) };
                         }
                     };
+                    const operations = [...new Set(body.explain ?? [])];
+                    // [#42434] A service that answers several operations in one
+                    // call settles the caller and the explained context once
+                    // for all of them, instead of once per operation. Each
+                    // operation keeps its own answer (and its own refusal); a
+                    // refusal of the call itself is each operation's refusal.
+                    const answerTogether = async (): Promise<unknown[] | undefined> => {
+                        if (operations.length < 2 || !context?.userId) return undefined;
+                        let security: any;
+                        try {
+                            security = await (resolvingSecurity ??= this.resolveSecurityService(environmentId, req));
+                        } catch {
+                            return undefined;
+                        }
+                        if (typeof security?.explainOperations !== 'function') return undefined;
+                        try {
+                            const settled: ReadonlyArray<PromiseSettledResult<unknown>> =
+                                await security.explainOperations({ object, operations, recordId: id }, context);
+                            return await Promise.all(operations.map(async (operation, index) => {
+                                const answer = settled?.[index];
+                                // A service that left an operation unanswered
+                                // is asked that one on its own.
+                                if (!answer) return answerOperation(operation);
+                                if (answer.status === 'rejected') return { error: refusalOf(answer.reason, object) };
+                                return verdictOnly ? explainVerdictOf(answer.value, operation) : answer.value;
+                            }));
+                        } catch (error) {
+                            const refusal = { error: refusalOf(error, object) };
+                            return operations.map(() => refusal);
+                        }
+                    };
                     // [#41787] The operations are independent questions, asked
                     // together: the part takes as long as the slowest of them,
                     // not their sum. Each answer keeps its own key.
-                    const operations = [...new Set(body.explain ?? [])];
-                    const answers = await Promise.all(operations.map(answerOperation));
+                    const answers = (await answerTogether()) ?? await Promise.all(operations.map(answerOperation));
                     return Object.fromEntries(operations.map((operation, index) => [operation, answers[index]]));
                 };
 
@@ -718,16 +774,22 @@ export function registerRecordPageEndpoints(this: RecordPageRouteHost, basePath:
                     }
                 };
 
+                // [#42434] Each part asked is timed as its own `Server-Timing`
+                // member (`RECORD_PAGE_TIMING`), so a reading of a slow page
+                // names the part that held it. The parts run together, so the
+                // request waits for the slowest of them, not their sum.
+                const timed = <T>(part: RecordPagePart, answer: () => Promise<T>): Promise<T> =>
+                    measureServerTiming(RECORD_PAGE_TIMING[part].name, answer, RECORD_PAGE_TIMING[part].desc);
                 const [relatedAnswers, fieldAccess, explain, approvals, dataLock, discussion, activity, attachments, timeline] = await Promise.all([
-                    Promise.all(related.map(answerRelated)),
-                    body.fieldAccess ? answerFieldAccess() : Promise.resolve(undefined),
-                    body.explain && body.explain.length > 0 ? answerExplain() : Promise.resolve(undefined),
-                    body.approvals ? answerApprovals() : Promise.resolve(undefined),
-                    body.dataLock ? answerDataLock() : Promise.resolve(undefined),
-                    body.discussion ? answerDiscussion() : Promise.resolve(undefined),
-                    body.activity ? answerActivity(body.activity.top) : Promise.resolve(undefined),
-                    body.attachments ? answerAttachments(body.attachments.top) : Promise.resolve(undefined),
-                    body.timeline ? answerTimeline(body.timeline) : Promise.resolve(undefined),
+                    related.length > 0 ? timed('related', () => Promise.all(related.map(answerRelated))) : Promise.resolve([]),
+                    body.fieldAccess ? timed('fieldAccess', answerFieldAccess) : Promise.resolve(undefined),
+                    body.explain && body.explain.length > 0 ? timed('explain', answerExplain) : Promise.resolve(undefined),
+                    body.approvals ? timed('approvals', answerApprovals) : Promise.resolve(undefined),
+                    body.dataLock ? timed('dataLock', answerDataLock) : Promise.resolve(undefined),
+                    body.discussion ? timed('discussion', answerDiscussion) : Promise.resolve(undefined),
+                    body.activity ? timed('activity', () => answerActivity(body.activity!.top)) : Promise.resolve(undefined),
+                    body.attachments ? timed('attachments', () => answerAttachments(body.attachments!.top)) : Promise.resolve(undefined),
+                    body.timeline ? timed('timeline', () => answerTimeline(body.timeline!)) : Promise.resolve(undefined),
                 ]);
 
                 sendOk(res, {

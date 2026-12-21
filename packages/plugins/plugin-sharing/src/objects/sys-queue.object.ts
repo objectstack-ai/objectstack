@@ -98,6 +98,8 @@ export const SysQueue = ObjectSchema.create({
         'Identifies the queue everywhere it is used — on records, in assignment rules, approvals and sharing ' +
         'rules. Lowercase letters, digits and underscores only.',
       group: 'Identity',
+      // Suggested from the display name on a create form until the admin edits it (ruling A on #39156).
+      suggestFrom: { field: 'label', transform: 'slugify' },
     }),
 
     description: Field.textarea({

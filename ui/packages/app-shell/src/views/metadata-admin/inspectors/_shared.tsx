@@ -129,19 +129,29 @@ export function InspectorShell({ kindLabel, title, onClose, closeLabel: closeLab
   }
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-start justify-between gap-2 border-b px-4 py-2.5">
-        <div className="min-w-0">
-          <Badge variant="secondary" className="text-[10px] uppercase tracking-wider">{kindLabel}</Badge>
-          <div className="mt-1 truncate text-sm font-medium" title={title}>{title}</div>
+      {/* The badge and the header's buttons share one wrapping row, and the
+          title runs under them: in a narrow panel (a phone's default split)
+          the buttons drop below the badge instead of being drawn over it,
+          and wrap among themselves when even their own line is too narrow.
+          Below `sm` each button is a 44px touch target. */}
+      <div className="border-b px-4 py-2.5" data-testid="inspector-shell-header">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Badge variant="secondary" className="shrink-0 text-[10px] uppercase tracking-wider" data-testid="inspector-shell-kind">
+            {kindLabel}
+          </Badge>
+          <div
+            className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1 max-sm:[&_button]:size-11"
+            data-testid="inspector-shell-header-actions"
+          >
+            {headerActions}
+            {!hideClose && (
+              <Button variant="ghost" size="sm" onClick={onClose} aria-label={closeLabel} className="h-7 w-7 p-0">
+                <X className="h-4 w-4" />
+              </Button>
+            )}
+          </div>
         </div>
-        <div className="flex items-center gap-1 shrink-0">
-          {headerActions}
-          {!hideClose && (
-            <Button variant="ghost" size="sm" onClick={onClose} aria-label={closeLabel} className="h-7 w-7 p-0">
-              <X className="h-4 w-4" />
-            </Button>
-          )}
-        </div>
+        <div className="mt-1 truncate text-sm font-medium" title={title}>{title}</div>
       </div>
       <div className="flex-1 overflow-auto px-4 py-3 space-y-3">{children}</div>
       {footer && <div className="border-t px-4 py-2.5">{footer}</div>}

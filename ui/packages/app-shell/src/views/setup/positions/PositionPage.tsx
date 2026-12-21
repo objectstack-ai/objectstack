@@ -29,9 +29,11 @@ import {
 import { ChevronDown } from 'lucide-react';
 import { toast } from 'sonner';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
-import { usePositionsCopy } from './positionsCopy.js';
+import { isZhLocale } from '../../metadata-admin/schema-field-label.js';
+import { fill, positionsCopy, usePositionsCopy } from './positionsCopy.js';
 import {
   holderCountOf,
+  isBuiltinIdentityPosition,
   isEditableSource,
   isEveryone,
   isGuest,
@@ -53,7 +55,7 @@ import {
 } from './positionsUi.js';
 import { tabsFor } from './positionTabs.js';
 import { PositionFormDialog } from './PositionFormDialog.js';
-import { ConfirmWriteDialog } from './ConfirmWriteDialog.js';
+import { ConfirmWriteDialog, usePositionImpactLabels } from './ConfirmWriteDialog.js';
 import { deletePosition, draftUnreadableSentence, refusalSentence, restoreAppDefault } from './positionWrites.js';
 import { overviewReturnOf } from './overviewReturn.js';
 import { useShellSidebarExpandSlot } from '../../../layout/shellPageActionsSlot.js';
@@ -75,7 +77,18 @@ function introOf(
     source.kind === 'app'
       ? c(adjustable ? 'page.intro.appAdjust' : canWrite ? 'page.intro.app' : 'page.intro.appReadOnly', { app: source.app })
       : source.kind === 'platform'
-        ? c(canWrite ? 'page.intro.platform' : 'page.intro.platformReadOnly')
+        ? c(
+            !canWrite
+              ? 'page.intro.platformReadOnly'
+              : // An organization identity (owner, administrator, member,
+                // external member) is held through each member's role and has
+                // no Members tab (objectstack#42249), so the page does not say
+                // the caller decides who holds it here: it names where a
+                // member's role changes instead.
+                isBuiltinIdentityPosition(position.name)
+                ? 'page.intro.orgIdentity'
+                : 'page.intro.platform',
+          )
         : c(canWrite ? 'page.intro.own' : 'page.intro.ownReadOnly');
   // A description's closing full stop is dropped: the intro follows it after a dot.
   const description = typeof position.description === 'string' ? position.description.trim().replace(/[。.]+$/u, '') : '';
@@ -87,6 +100,32 @@ function introOf(
  * (`…/position/NAME`) and the list's (`…/position`). Relative links resolve
  * against a splat route's whole match, so they are not used here.
  */
+/**
+ * Join whole sentences into one paragraph the way the locale writes them:
+ * English puts a space after each full stop, Chinese (whose 「。」 already
+ * closes the sentence) puts none. Empty parts are dropped.
+ */
+export function joinSentences(locale: string, sentences: readonly string[]): string {
+  return sentences.filter(Boolean).join(isZhLocale(locale) ? '' : ' ');
+}
+
+/**
+ * The body of the restore-to-app-default confirm: what goes away, what comes
+ * back, and who it reaches (`people` null when the count is unknown).
+ */
+export function restoreConfirmBody(
+  locale: string,
+  { added, removed, people }: { added: number; removed: number; people: number | null },
+): string {
+  const t = positionsCopy(locale);
+  const who = people === null ? t['remove.whoUnknown'] : fill(t['remove.whoCount'], { n: people });
+  return joinSentences(locale, [
+    added > 0 ? fill(t['restore.dropAdded'], { n: added }) : '',
+    removed > 0 ? fill(t['restore.bringBack'], { n: removed }) : '',
+    fill(t['restore.effect'], { who }),
+  ]);
+}
+
 export function positionPaths(pathname: string, rest: string): { position: string; list: string } {
   const trimmed = pathname.replace(/\/+$/, '');
   const position = rest ? trimmed.slice(0, trimmed.length - rest.replace(/\/+$/, '').length).replace(/\/+$/, '') : trimmed;
@@ -100,7 +139,8 @@ export function PositionPage(): React.ReactElement {
   // objectstack#41282 — opened from the access overview: a crumb back to it.
   const overviewReturn = overviewReturnOf(routerState);
   const { data, canWrite } = usePositionsContext();
-  const { c } = usePositionsCopy();
+  const { c, locale } = usePositionsCopy();
+  const impactLabels = usePositionImpactLabels(data);
   const navigate = useNavigate();
   const client = useMetadataClient();
   const sourceOf = usePositionSourceOf();
@@ -277,18 +317,18 @@ export function PositionPage(): React.ReactElement {
         <ConfirmWriteDialog
           testId="position-restore-confirm"
           title={c('restore.title', { position: label, app: adjust.app })}
-          body={[
-            adjustment.addedSets.length > 0 ? c('restore.dropAdded', { n: adjustment.addedSets.length }) : '',
-            adjustment.removedSets.length > 0 ? c('restore.bringBack', { n: adjustment.removedSets.length }) : '',
-            c('restore.effect', { who: count === null ? c('remove.whoUnknown') : c('remove.whoCount', { n: count }) }),
-          ]
-            .filter(Boolean)
-            .join('')}
+          body={restoreConfirmBody(locale, {
+            added: adjustment.addedSets.length,
+            removed: adjustment.removedSets.length,
+            people: count,
+          })}
           confirm={c('restore.confirm')}
           changes={{
             added: adjustment.removedSets.map((s) => setLabelOf(data.setsByName, s)),
             removed: adjustment.addedSets.map((s) => setLabelOf(data.setsByName, s.name)),
           }}
+          impactChange={{ positionExtension: { extend: position.name } }}
+          impactLabels={impactLabels}
           onClose={() => setRestoring(false)}
           onConfirm={async () => {
             const outcome = await restoreAppDefault(client, ADJUST_IO, {

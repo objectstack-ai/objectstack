@@ -38,12 +38,23 @@ export interface MetadataDetailDrawerProps {
   onClose: () => void;
   /** Optional context: parent's type / name, shown in the title. */
   parentContext?: { type: string; name: string };
+  /**
+   * The hosting page will not write its document (objectstack#42402). An
+   * embedded item is saved INTO that document, so the embedded editor takes
+   * this verdict; a related metadata item is its own document and its page
+   * reads its own.
+   */
+  parentReadOnly?: boolean;
+  /** The hosting page's sentence for `parentReadOnly`. */
+  parentReadOnlyReason?: string;
 }
 
 export function MetadataDetailDrawer({
   target,
   onClose,
   parentContext,
+  parentReadOnly = false,
+  parentReadOnlyReason,
 }: MetadataDetailDrawerProps) {
   const navigate = useNavigate();
 
@@ -128,6 +139,8 @@ export function MetadataDetailDrawer({
               itemName={target.itemName}
               editAs={target.editAs}
               initialRaw={target.raw}
+              readOnly={parentReadOnly}
+              readOnlyReason={parentReadOnlyReason}
             />
           )}
         </div>

@@ -452,7 +452,9 @@ describe('delivery: once per distinct finding set, and loud when it reaches nobo
     const call = r.messaging.emit.mock.calls[0][0];
     expect(call.dedupKey).toBe(accessUpgradeDedupKey(r.report));
     expect((call.payload.findings as any).reEnablements[0].name).toBe('acme_sales_rep');
-    expect(call.payload.counts).toEqual({ reEnablements: 1, orphans: 1, collisions: 0, brokenReferences: 0, uncoveredDenies: 0 });
+    expect(call.payload.counts).toEqual({
+      reEnablements: 1, orphans: 1, collisions: 0, brokenReferences: 0, uncoveredDenies: 0, agentCeilingClamps: 0,
+    });
   });
 
   it('single, no messaging service: the log says the findings reached nobody, with the fix for that cause', async () => {
@@ -519,7 +521,7 @@ describe('criteria fields', () => {
 // server log).
 describe('[#40643] the access upgrade notice', () => {
   const report = (over: Partial<AccessUpgradeReport>): AccessUpgradeReport => ({
-    orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], adjustments: [], absent: [], ...over,
+    orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], adjustments: [], agentCeilingClamps: [], absent: [], ...over,
   });
   const SETUP_EN = "The full findings are in this notification's event under Setup › Notifications › Notification Events.";
 
@@ -905,5 +907,64 @@ describe('item 6: the access adjustments after the upgrade are the plan\'s findi
     expect(r.report.planOnlyVendorAddedSets).toBeUndefined();
     expect(record.vendorAddedSets).not.toHaveBeenCalled();
     expect(r.log.info.mock.calls.some(([m]) => String(m).includes('is loaded from code'))).toBe(false);
+  });
+});
+
+// [#42306] Item 7: a package-shipped set above the AI ceiling that an AI
+// service account holds is reported, never refused; the end-to-end upgrade is
+// pinned in `access-upgrade-report.wiring.test.ts`.
+describe('[#42306] item 7: a package-shipped set above the AI ceiling an AI account holds', () => {
+  const BOT = { id: 'usr_bot', name: 'Field Assistant', principal_kind: 'agent' };
+  const PERSON = { id: 'usr_ann', name: 'Ann', principal_kind: 'human' };
+  const ABOVE = { objects: { account: { allowRead: true, viewAllRecords: true, modifyAllRecords: true } } };
+  const held = (opts: { set?: Entry; grants?: Row[]; failOn?: string } = {}) => {
+    const d = deployment({
+      catalog: [opts.set ?? vendor('permission', 'acme_ai_reader', ABOVE)],
+      objects: { sys_user: ['id', 'name', 'principal_kind'] },
+    });
+    d.fake.tables.sys_user = [BOT, PERSON];
+    d.fake.tables.sys_user_permission_set.push(...(opts.grants ?? [
+      { id: 'g_bot', user_id: BOT.id, permission_set: 'acme_ai_reader', organization_id: DEFAULT_ORG },
+    ]));
+    if (opts.failOn) d.fake.failOn = opts.failOn;
+    return d;
+  };
+
+  it('names the set, its package, the clamped items, the AI account and the remedy', async () => {
+    const d = held();
+    const report = await collectAccessUpgradeFindings(d.engine, d);
+    expect(report.agentCeilingClamps).toEqual([{
+      set: 'acme_ai_reader',
+      packageId: VENDOR,
+      items: ['objects.account.viewAllRecords', 'objects.account.modifyAllRecords'],
+      accounts: [{ id: BOT.id, displayName: BOT.name, direct: true, positions: [] }],
+      remedy: { readScope: 'org' },
+    }]);
+    const notice = accessUpgradeNotice(report);
+    expect(notice.keyedText.bodyKey).toBe('messages.securityAccessUpgradeNoticeBody');
+    expect(notice.keyedText.params.findings.list.map((i) => i.key)).toEqual(['messages.securityAccessUpgradeItemAgentCeilingClamp']);
+  });
+
+  it('CONTROL: a person holding the same set is not an AI account — nothing is reported', async () => {
+    const d = held({ grants: [{ id: 'g_ann', user_id: PERSON.id, permission_set: 'acme_ai_reader', organization_id: DEFAULT_ORG }] });
+    expect((await collectAccessUpgradeFindings(d.engine, d)).agentCeilingClamps).toEqual([]);
+  });
+
+  it('CONTROL: a set the environment authored is not a shipped set — the edit gate answers it, not this report', async () => {
+    const d = held({ set: customer('permission', 'acme_ai_reader', ABOVE) });
+    expect((await collectAccessUpgradeFindings(d.engine, d)).agentCeilingClamps).toEqual([]);
+  });
+
+  it('a holder read that fails stops the report, naming the set: an unread holder is never "no AI account"', async () => {
+    const d = held({ failOn: 'sys_user' });
+    const report = await collectAccessUpgradeFindings(d.engine, d);
+    expect(report.stopped).toBe('scan-unreadable');
+    expect(report.stoppedReading).toBe("the AI service accounts holding permission set 'acme_ai_reader'");
+    expect(report.agentCeilingClamps).toEqual([]);
+  });
+
+  it('agentCeiling: false leaves it unread (the marketplace door\'s pre-write check)', async () => {
+    const d = held();
+    expect((await collectAccessUpgradeFindings(d.engine, { ...d, agentCeiling: false })).agentCeilingClamps).toEqual([]);
   });
 });

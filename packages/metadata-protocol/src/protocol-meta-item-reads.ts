@@ -19,6 +19,7 @@
  * not move.
  */
 
+import { isPairAdjustmentType, readStoredPairRowBody, unreadablePairRowItem } from './protocol-unreadable-pair-row.js';
 import {
     PackageScopedNameRefusedError,
     packageScopedActionOwnersSentence,
@@ -354,11 +355,11 @@ export async function judgeBareActionRead(
  * Beside ONE enabled holder, a stamp-less registration (no stored row) is
  * still the environment's entry and answers first. A package-less STORED row
  * is not: it is that holder's unserved leftover, and the registry does not
- * hold it there. The hydration declines it, and a late install, enable or
- * uninstall that leaves one enabled holder takes a hydrated copy down inside
- * the registry verb (`protocol-leftover-doc-heal.ts`; a refused artifact run
- * puts it back still recorded), so after those transitions this judge never
- * meets it and the holder's doc answers. A disable is none of them.
+ * hold it there. The hydration declines it, and a late install, enable,
+ * [#40496] disable or uninstall that leaves one enabled holder takes a
+ * hydrated copy down inside the registry verb (`protocol-leftover-doc-heal.ts`;
+ * a refused artifact run puts it back still recorded), so after those
+ * transitions this judge never meets it and the holder's doc answers.
  *
  * @returns the environment's entry beside one or more enabled holders, else
  *   `undefined` (no such entry, or a name no enabled package holds).
@@ -1269,10 +1270,16 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
         // row {@link findServedOverlayRow} serves first, is the packaged
         // flow, served as the list's slot serves it ({@link declinesStoredRow}).
         if (record && !(storedRowDeclined && host.declinesStoredRow(request.type, request.name, record as ServedOverrideRow))) {
-            item = host.convertStoredItem(
-                String(record.type ?? request.type),
-                storedRowDocument(record),
-            );
+            // [ADR-0168 D4.7] A pair adjustment row whose body cannot be read
+            // is served as unreadable ({@link unreadablePairRowItem}), never a
+            // failed read and never as the body it cannot read.
+            const rowType = String(record.type ?? request.type);
+            const pairReading = isPairAdjustmentType(rowType) ? readStoredPairRowBody(rowType, record.metadata) : undefined;
+            const unreadableReason = pairReading !== undefined && !pairReading.readable ? pairReading.reason : undefined;
+            const rowPkg = (record as { package_id?: string | null }).package_id ?? undefined;
+            item = unreadableReason !== undefined
+                ? unreadablePairRowItem(rowType, request.name, rowPkg, unreadableReason)
+                : host.convertStoredItem(rowType, storedRowDocument(record));
             // Surface the persisted software-package binding (parity with
             // the list path in getMetaItems) so provenance/UI can read it.
             const recPkg = (record as { package_id?: string | null }).package_id ?? undefined;

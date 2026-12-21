@@ -37,7 +37,14 @@ import { resolveKeyedI18nLabel } from '../../utils/index.js';
 import { t, tFormat, translateMetadataType, useMetadataLocale } from '../metadata-admin/i18n.js';
 import { resolveResourceConfig } from '../metadata-admin/registry.js';
 import { useMetadataClient, type RichMetadataTypeEntry } from '../metadata-admin/useMetadata.js';
-import { STUDIO_MENU_ENTRY_LABEL_KEYS, STUDIO_MENU_GROUP_ICONS, useStudioMenuData } from './studioMenuData.js';
+import {
+  STUDIO_MENU_ENTRY_LABEL_KEYS,
+  STUDIO_MENU_GROUP_ICONS,
+  studioMenuEntryWithSetupPointer,
+  useStudioMenuData,
+} from './studioMenuData.js';
+import { useStudioEntryPermissions } from './studioEntryPermissions.js';
+import { holdsSetupAccess } from '../setup/accessDirectory.js';
 import { studioMenuGroupLabel } from './studioMenuGroupLabel.js';
 import { buildStudioMenu, studioMenuScope, type StudioMenuEntry } from './studioMenuModel.js';
 import {
@@ -137,6 +144,8 @@ export function StudioPaletteGroups({
   // The left menu's own data, read once for the page (`StudioMenuDataProvider`).
   const shared = useStudioMenuData();
   const data = shared && shared.segment === segment ? shared : null;
+  // objectstack#42003 — a Setup-written type's entry opens Setup's page, as the menu's row does.
+  const setupDirectory = holdsSetupAccess(useStudioEntryPermissions());
   const types = data?.types ?? [];
   const settled = data?.settled ?? false;
   const { items, loading: itemsLoading } = useStudioPaletteItems(packageId, settled ? types : null);
@@ -192,7 +201,7 @@ export function StudioPaletteGroups({
                   key={entry.key}
                   value={`studio-entry ${entry.key}`}
                   data-testid={`studio-palette-entry-${entry.key}`}
-                  onSelect={() => open(entry.to)}
+                  onSelect={() => open(studioMenuEntryWithSetupPointer(entry, setupDirectory).to)}
                 >
                   <Icon className="mr-2 h-4 w-4" />
                   <span className="truncate">{entryLabel(entry)}</span>

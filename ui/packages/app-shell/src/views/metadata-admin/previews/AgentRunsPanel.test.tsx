@@ -9,12 +9,19 @@
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
-import { AiAgentRunErrorSchema, AiAgentRunSkipReasonSchema, AiAgentRunsResponseSchema, type AiAgentRun } from '@objectstack/spec/api';
+import {
+  AiAgentRunErrorSchema,
+  AiAgentRunFailureReasonSchema,
+  AiAgentRunSkipReasonSchema,
+  AiAgentRunsResponseSchema,
+  type AiAgentRun,
+} from '@objectstack/spec/api';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
-import { AgentRunsPanel, RECENT_RUNS_COUNT, skipReasonText } from './AgentRunsPanel';
+import { AgentRunsPanel, RECENT_RUNS_COUNT, failureReasonText, skipReasonText } from './AgentRunsPanel';
 import {
   AGENT_RUNS_FILTERS,
   fetchAgentRuns,
+  runAgent,
   runsQueryFor,
   type AgentRunsSelection,
   type AgentRunsState,
@@ -412,5 +419,108 @@ describe('a skip word newer than the bundle reads as a skipped run with no reaso
     // An unknown status, whatever its skip word.
     answerPage([run('3002'), skippedWith('3001', NEW_WORD, { status: 'a_new_status' })]);
     expect((await fetchAgentRuns('a')).kind).toBe('unknown');
+  });
+});
+
+describe('[#42135] a failed run says why in the display language, from its failure word', () => {
+  const ENGLISH = 'The agent or its background runs were turned off while the run ran, so the reply was not written.';
+  const failed = (id: string, error: Record<string, unknown>) =>
+    AiAgentRunsResponseSchema.parse({
+      runs: [run(id, { trigger: 'record_update', status: 'failed', writeBack: 'none', error: error as AiAgentRun['error'] })],
+    }).runs[0] as AiAgentRun;
+  const reasonLines = () => screen.getAllByTestId('agent-runs-reason').map((r) => r.textContent);
+
+  for (const locale of ['en', 'zh']) {
+    it(`has a sentence for every failure word the run contract names, in ${locale}`, async () => {
+      await loadStudioCatalogue(locale);
+      for (const reason of AiAgentRunFailureReasonSchema.options) {
+        const text = failureReasonText(reason, locale);
+        expect(text, reason).not.toMatch(/^engine\.agentRun\.failure\./);
+        expect(text.length, reason).toBeGreaterThan(0);
+        if (locale === 'zh') expect(text, reason).toMatch(/[\u4e00-\u9fff]/);
+      }
+    });
+  }
+
+  it('shows the word in Chinese, never the English sentence, in a Chinese console', async () => {
+    await loadStudioCatalogue('zh');
+    render(
+      <AgentRunsPanel
+        state={ready([failed('4001', { code: 'PERMISSION_DENIED', message: ENGLISH, reason: 'turned_off' })])}
+        variant="full"
+        locale="zh-CN"
+      />,
+    );
+    expect(reasonLines()).toEqual(['原因：运行期间 AI 员工或它的后台运行被关闭，回答没有写入']);
+    expect(screen.queryByText(new RegExp(ENGLISH))).toBeNull();
+  });
+
+  it('shows the word in English in an English console, the same on the phone rows', () => {
+    render(
+      <AgentRunsPanel
+        state={ready([failed('4001', { code: 'RUN_CREDIT_EXHAUSTED', message: 'm', reason: 'credit_exhausted' })])}
+        variant="full"
+      />,
+    );
+    const sentence = 'Why: the AI allowance ran out before the run finished, so nothing was written';
+    expect(reasonLines()).toEqual([sentence]);
+    const items = within(screen.getByTestId('agent-runs-stacked-list')).getAllByRole('listitem');
+    expect(items[0].textContent).toContain(sentence);
+    expect(items[0].textContent).not.toContain('Why: m');
+  });
+
+  it('shows the producer\'s sentence when the run carries no word', async () => {
+    await loadStudioCatalogue('zh');
+    render(<AgentRunsPanel state={ready([failed('4001', { code: 'PERMISSION_DENIED', message: ENGLISH })])} variant="full" locale="zh-CN" />);
+    expect(reasonLines()).toEqual([`原因：${ENGLISH}`]);
+  });
+
+  describe('a failure word newer than the bundle reads as a failed run with no word', () => {
+    const NEW_WORD = 'a_failure_word_from_a_newer_host';
+    const answer = (data: unknown) =>
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ success: true, data }), { status: 200 })));
+    const failedWith = (id: string, reason: unknown, over: Record<string, unknown> = {}) => ({
+      ...run(id, { status: 'failed', writeBack: 'none' }),
+      error: { code: 'INTERNAL_ERROR', message: 'The model call failed, so the run produced no reply.', reason },
+      ...over,
+    });
+
+    it('lists every run of the page, the unknown word dropped and its message shown', async () => {
+      expect(AiAgentRunFailureReasonSchema.safeParse(NEW_WORD).success).toBe(false);
+      answer({ runs: [run('5002'), failedWith('5001', NEW_WORD), failedWith('5000', 'model_failed')] });
+      const result = await fetchAgentRuns('ticket_summarizer');
+      expect(result.kind).toBe('ok');
+      if (result.kind !== 'ok') return;
+      expect(result.data.runs.map((r) => r.id)).toEqual(['5002', '5001', '5000']);
+      expect(result.data.runs[1].error).toEqual({ code: 'INTERNAL_ERROR', message: 'The model call failed, so the run produced no reply.' });
+      expect(result.data.runs[2].error?.reason).toBe('model_failed');
+
+      render(<AgentRunsPanel state={ready(result.data.runs as AiAgentRun[])} variant="full" />);
+      expect(reasonLines()).toEqual([
+        'Why: The model call failed, so the run produced no reply.',
+        'Why: the model call failed, so the run produced no reply',
+      ]);
+      expect(screen.queryByText(new RegExp(NEW_WORD))).toBeNull();
+    });
+
+    it('reads the run route\'s answer the same way', async () => {
+      answer({ run: failedWith('5003', NEW_WORD) });
+      const result = await runAgent('ticket_summarizer', { recordId: 'T-1', dryRun: true });
+      expect(result.kind).toBe('ok');
+      if (result.kind !== 'ok') return;
+      expect(result.data.run.error).not.toHaveProperty('reason');
+    });
+
+    it('still reads any other shape off the contract as unknown', async () => {
+      // An unknown word on a run that is not failed.
+      answer({ runs: [run('5002'), { ...run('5001'), error: { code: 'X', message: 'm', reason: NEW_WORD } }] });
+      expect((await fetchAgentRuns('a')).kind).toBe('unknown');
+      // A failure word that is not a string.
+      answer({ runs: [failedWith('5001', 7)] });
+      expect((await fetchAgentRuns('a')).kind).toBe('unknown');
+      // An unknown word beside another field off the contract.
+      answer({ runs: [failedWith('5001', NEW_WORD, { writeBack: 'a_new_outcome' })] });
+      expect((await fetchAgentRuns('a')).kind).toBe('unknown');
+    });
   });
 });
