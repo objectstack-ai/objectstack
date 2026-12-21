@@ -13,7 +13,8 @@ import { findPlacingGroup, groupAt, groupPath, withGroupAt, type GroupSite } fro
  *
  *  - `relatedListTitle` → the `label` of the parent's `relatedLists` entry
  *    `{ list, label }`. `list` is the child object, or `child.field` when the
- *    child holds more than one relationship to the parent. An entry naming the
+ *    child holds more than one relationship to the parent across the stack
+ *    (its object's and its extensions' FKs that draw a list). An entry naming the
  *    list (`list` or the bare child) takes the label: a bare-string entry
  *    becomes `{ list, label }` in place, an object entry with no `label` gains
  *    it, and one with its own `label` keeps it (the readers already preferred
@@ -303,7 +304,13 @@ const fieldTitleKeysToParent: MetadataConversion = {
             const value = def[key];
             if (key === 'relatedListTitle') {
               const parentObj = (next.objects as unknown[])[pIndex] as Dict;
-              const list: string = relationshipsTo(owner, parent).length > 1 ? `${child}.${name}` : child;
+              // [#42373 item 1, L1-b] Bare versus `child.field` is decided by
+              // the lists the bare entry draws across the stack (the child
+              // object and its extensions), the same count the split below
+              // makes, so the trigger and the split agree: a child whose
+              // object holds one FK to the parent while an extension adds a
+              // second still gets one entry per relationship.
+              const list: string = childListsTo(next, child, parent, name).length > 1 ? `${child}.${name}` : child;
               const lists = parentObj.relatedLists;
               if (lists !== undefined && !Array.isArray(lists)) {
                 deleted(key, `'${parent}'.relatedLists is not a list this pass can edit; write { list: '${list}', label } there`);

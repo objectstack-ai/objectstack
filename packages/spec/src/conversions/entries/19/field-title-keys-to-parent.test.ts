@@ -126,6 +126,47 @@ describe('field-title-keys-to-parent — #42373 item 1: a bare child entry over 
   });
 });
 
+/**
+ * A child whose OBJECT holds one relationship to `account` while an extension
+ * of it in the same stack adds a second: each owner counts one, but the bare
+ * `invoice` entry draws both lists, so the title still goes on its own
+ * `invoice.billing` entry (the trigger counts across the stack, as the split does).
+ */
+const crossOwner = (relatedLists?: unknown[]) => ({
+  objects: [
+    parent(relatedLists ? { relatedLists } : {}),
+    { name: 'invoice', fields: { billing: { type: 'lookup', reference: 'account', relatedListTitle: 'Billed Invoices' } } },
+  ],
+  objectExtensions: [
+    { extend: 'invoice', fields: { shipping: { type: 'lookup', reference: 'account', relatedListTitle: 'Shipped Invoices' } } },
+  ],
+});
+
+describe('field-title-keys-to-parent — #42373 item 1: the object FK and an extension FK of one child', () => {
+  it('splits a bare entry per relationship across the object and its extension', () => {
+    const { out, notices, todos } = run(crossOwner(['invoice', '*']));
+    expect(out.objects[0]!.relatedLists).toEqual([
+      { list: 'invoice.billing', label: 'Billed Invoices' },
+      { list: 'invoice.shipping', label: 'Shipped Invoices' },
+      '*',
+    ]);
+    expect(todos).toEqual([]);
+    expect(notices.map((n) => n.to)).toEqual([
+      "label of the relatedLists entry 'invoice.billing' of 'account'",
+      "label of the relatedLists entry 'invoice.shipping' of 'account'",
+    ]);
+  });
+
+  it("writes one child.field entry per title where the parent declared no relatedLists, never the bare child", () => {
+    const { out } = run(crossOwner());
+    expect(out.objects[0]!.relatedLists).toEqual([
+      { list: 'invoice.billing', label: 'Billed Invoices' },
+      { list: 'invoice.shipping', label: 'Shipped Invoices' },
+      '*',
+    ]);
+  });
+});
+
 describe("field-title-keys-to-parent — #42373 item 2: '*' written after the entry moves its tab first", () => {
   it("writes [{ list, label }, '*'] where the parent declared no relatedLists, and the notice says the tab moves first", () => {
     const { out, notices } = run({
