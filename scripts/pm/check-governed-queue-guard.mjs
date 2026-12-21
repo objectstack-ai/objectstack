@@ -881,7 +881,10 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // own workflow are H; `.claude/**` is S only on the declared body line AND the record's verified line.
   '⚖️ #35321 at the queue: guard instruments are Tier H, `.claude/**` splits by declaration': 26,
   // The narrowed leg (same ruling): a declared narrowing needs BOTH halves; `added`, `semantic`, `none` are untouched.
-  '⚖️ #35321: a declared narrowing lands like Tier H — an authorized approval AND a PASS record': 24,
+  // 24 → 33 (#41909): the release bot's Version Packages PR owes the human half alone, by the predicate
+  // check-owed-reviews reads — the bot-only clear, the one-hand-commit refusal, the human half still owed, the unread
+  // and capped lists, the candidate's two conditions, the not-declared cost, the one-predicate identity, the readers.
+  '⚖️ #35321: a declared narrowing lands like Tier H — an authorized approval AND a PASS record': 33,
   // The queue leg's instruments come from the base (maintainer ruling 2026-11-21, option A): the readers, the YAML,
   // and the regression fixture with its control.
   '⚖️ the queue leg judges a change with the base\'s instruments': 43,
@@ -8655,6 +8658,81 @@ export async function selfTest() {
         groupExitCode({ governed: exitOf(EXIT_REFUSED_UNAPPROVED), size: exitOf(0), narrowed: exitOf(EXIT_REFUSED_NARROWED) }) === EXIT_REFUSED_UNAPPROVED &&
         groupExitCode({ governed: exitOf(0), size: exitOf(0), narrowed: exitOf(0) }) === EXIT_CLEAR && groupExitCode({ governed: exitOf(0), size: exitOf(0) }) === EXIT_CLEAR);
     const ownSource = readFileSync(fileURLToPath(import.meta.url), 'utf8');
+    // ── the release bot's Version Packages PR (#41909, folding #39863): ONE predicate with check-owed-reviews ──
+    // changesets/action renders each changeset into the body as an indented changelog entry, declaration line included.
+    const RELEASE_BODY = '## Releases\n\n## @objectstack/spec@20.0.0\n\n### Major Changes\n\n- 1234abc: retire the `x` key\n\n  Clause-②: no (narrowing)\n  Metadata-protocol: narrowed\n';
+    const RELEASE_REF = `${RELEASE_HEAD_PREFIX}main`;
+    const BOT = { login: RELEASE_BOT_LOGIN };
+    const botCommit = (sha = 'b'.repeat(40)) => ({ sha, author: BOT, committer: BOT });
+    const handCommit = { sha: 'c'.repeat(40), author: { login: 'os-tesla' }, committer: { login: 'os-tesla' } };
+    const releaseRun = (extra = {}) => narrowRun({ body: RELEASE_BODY, files: ['packages/spec/package.json'], headRef: RELEASE_REF, author: RELEASE_BOT_LOGIN, commits: [botCommit()], ...extra });
+    const botOnly = await releaseRun({ timeline: enqueued });
+    const botOnlyReads = reads.join();
+    assert('⭐ a-bot-only-release-body-carrying-the-rendered-narrowing-line-CLEARS-on-the-maintainers-enqueue-with-no-record-and-reads-no-thread',
+      botOnly.exitCode === EXIT_CLEAR && botOnly.entries[0].state === 'cleared' && botOnly.entries[0].by === 'enqueue' && botOnly.entries[0].release?.skip === true && botOnly.entries[0].record === null &&
+        botOnly.entries[0].declarations.some((d) => d.where === 'the PR body' && d.key === 'Clause-②') && botOnlyReads === 'pull 70,reviews 70,timeline 70,commits 70' &&
+        /owes the human half alone, and that is on record: the maintainer's own enqueue/.test(renderNarrowedVerdict(botOnly)) && renderNarrowedVerdict(botOnly).includes(RELEASE_SKIP_NOTE) && /1 of them the release bot's own Version Packages PR/.test(renderNarrowedVerdict(botOnly)),
+      renderNarrowedVerdict(botOnly) + botOnlyReads);
+    const mixedRelease = await releaseRun({ timeline: enqueued, commits: [botCommit(), handCommit] });
+    assert('⛔ the-same-body-with-ONE-non-bot-commit-is-still-REFUSED-on-the-narrowed-code-owing-the-record-as-today',
+      mixedRelease.exitCode === EXIT_REFUSED_NARROWED && mixedRelease.entries[0].state === 'refused' && mixedRelease.entries[0].by === 'enqueue' && mixedRelease.entries[0].release?.skip === false &&
+        mixedRelease.entries[0].reasons.length === 2 && mixedRelease.entries[0].reasons[0].includes('1 of 2 commit(s) not by the release bot') && /no `## Contract review` record names its current head/.test(mixedRelease.entries[0].reasons[1]) && reads.includes('comments 70'),
+      JSON.stringify(mixedRelease.entries[0].reasons));
+    assert('⛔ the-bot-only-release-PR-still-owes-the-HUMAN-half-nobody-enqueued-it-is-REFUSED-and-a-seat-enqueue-is-not-it',
+      await (async () => {
+        const nobody = await releaseRun();
+        const nobodyReads = reads.join();
+        const seat = await releaseRun({ timeline: [{ ...enqueued[0], actor: { login: 'os-sales' } }] });
+        const approved = await releaseRun({ reviews: approval });
+        return nobody.exitCode === EXIT_REFUSED_NARROWED && nobody.entries[0].reasons.length === 1 && /no authorized APPROVED review is on record/.test(nobody.entries[0].reasons[0]) && !nobodyReads.includes('comments') &&
+          seat.exitCode === EXIT_REFUSED_NARROWED && approved.exitCode === EXIT_CLEAR && approved.entries[0].by === 'review';
+      })());
+    assert('⛔ an-unread-commit-list-is-never-a-skip — a-throw-or-no-reader-is-UNREADABLE-11-an-empty-or-capped-list-REFUSED-10',
+      await (async () => {
+        const thrown = await releaseRun({ timeline: enqueued, commitsThrow: true });
+        const noReader = await releaseRun({ timeline: enqueued, fetchCommits: null });
+        const empty = await releaseRun({ timeline: enqueued, commits: [] });
+        const capped = await releaseRun({ timeline: enqueued, commits: Array.from({ length: PULL_COMMITS_CAP }, () => botCommit()) });
+        return thrown.exitCode === EXIT_REFUSED_NARROWED_UNREADABLE && thrown.entries[0].state === 'unreadable' && /its commits were not read .*HTTP 502/.test(thrown.entries[0].reasons[0]) &&
+          noReader.exitCode === EXIT_REFUSED_NARROWED_UNREADABLE && /no commit reader was supplied/.test(noReader.entries[0].reasons[0]) &&
+          empty.exitCode === EXIT_REFUSED_NARROWED && /no commit was read on it/.test(empty.entries[0].reasons[0]) &&
+          capped.exitCode === EXIT_REFUSED_NARROWED && /reach the list's cap/.test(capped.entries[0].reasons[0]);
+      })());
+    assert('a-candidate-is-the-bot-AND-a-release-head — either-alone-reads-no-commit-list-and-is-judged-as-today',
+      await (async () => {
+        const handOnRelease = await releaseRun({ timeline: enqueued, author: 'os-tesla' });
+        const r1 = reads.join();
+        const botOnBranch = await releaseRun({ timeline: enqueued, headRef: `claude/issue-${REF_CARD}-x` });
+        const r2 = reads.join();
+        return [handOnRelease, botOnBranch].every((v) => v.exitCode === EXIT_REFUSED_NARROWED && v.entries[0].release === null && v.entries[0].reasons.length === 1) && !r1.includes('commits') && !r2.includes('commits');
+      })());
+    assert('a-release-body-that-declares-no-narrowing-costs-one-pull-read-and-reads-no-commit-list',
+      await (async () => { const v = await releaseRun({ body: '## Releases\n\n- 1234abc: add the `y` key\n\n  Clause-②: yes\n  Metadata-protocol: added\n' }); return v.exitCode === EXIT_CLEAR && v.entries[0].state === 'not-declared' && reads.join() === 'pull 70'; })());
+    assert('⭐ ONE predicate: check-owed-reviews reads the guard\'s very functions through its sibling, which redefines none',
+      await (async () => {
+        const sibling = await import('./check-owed-reviews.release-bot.mjs');
+        const names = ['PULL_COMMITS_CAP', 'RELEASE_BOT_LOGIN', 'RELEASE_HEAD_PREFIX', 'RELEASE_SKIP_NOTE', 'commitByReleaseBot', 'releaseBotCandidate', 'releaseBotSkip'];
+        const own = { PULL_COMMITS_CAP, RELEASE_BOT_LOGIN, RELEASE_HEAD_PREFIX, RELEASE_SKIP_NOTE, commitByReleaseBot, releaseBotCandidate, releaseBotSkip };
+        const siblingSource = readFileSync(join(repoRoot, 'scripts', 'pm', 'check-owed-reviews.release-bot.mjs'), 'utf8');
+        const owedSource = readFileSync(join(repoRoot, 'scripts', 'pm', 'check-owed-reviews.mjs'), 'utf8');
+        return names.every((n) => sibling[n] === own[n]) && Object.keys(sibling).sort().join() === [...names].sort().join() &&
+          !/^\s*(export\s+)?(const|function|let)\s/m.test(siblingSource) && /from '\.\/check-governed-queue-guard\.mjs';/.test(siblingSource) &&
+          /\breleaseBotSkip\b[^\n]*from '\.\/check-owed-reviews\.release-bot\.mjs';/.test(owedSource);
+      })());
+    assert('the-pull-read-answers-the-author-off-the-same-request-and-the-commit-reader-pages-and-throws',
+      await (async () => {
+        const args = { apiUrl: 'https://api.example', slug: 'o/r', token: null };
+        let pullCalls = 0;
+        const row = await makePullReader({ ...args, fetchImpl: async () => { pullCalls += 1; return { ok: true, status: 200, json: async () => ({ head: { sha: HEAD, ref: RELEASE_REF }, user: { login: RELEASE_BOT_LOGIN } }) }; } })(7);
+        const urls = [];
+        const paged = await makePullCommitsReader({ ...args, perPage: 2, fetchImpl: async (url) => { urls.push(url); const page = Number(new URL(url).searchParams.get('page')); return { ok: true, status: 200, json: async () => (page === 1 ? [botCommit(), botCommit()] : [botCommit()]) }; } })(7);
+        const failed = await makePullCommitsReader({ ...args, fetchImpl: async () => ({ ok: false, status: 502, json: async () => ({}) }) })(7).then(() => null, (e) => e.message);
+        const notArray = await makePullCommitsReader({ ...args, fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({}) }) })(7).then(() => null, (e) => e.message);
+        return pullCalls === 1 && row.author === RELEASE_BOT_LOGIN && row.headRef === RELEASE_REF && paged.length === 3 && urls.length === 2 && urls[0].includes('/repos/o/r/pulls/7/commits?per_page=2&page=1') &&
+          /HTTP 502/.test(String(failed)) && /non-array/.test(String(notArray));
+      })());
+    assert('main-builds-the-commit-reader-once-and-hands-it-to-the-narrowed-leg',
+      /const fetchCommits = makePullCommitsReader\(reader\);/.test(ownSource) && /const \{ fetchReviews, fetchPull, fetchComments, fetchTimeline, fetchLabels, fetchCommits \} = readers;/.test(ownSource) && /fetchLabels,\n    fetchCommits,\n    approvals:/.test(ownSource));
     assert('main-runs-the-narrowed-leg-prints-its-block-and-hands-it-to-the-exit-code',
       /const narrowed = await runNarrowedGuard\(\{/.test(ownSource) && /return \{ report, code: groupExitCode\(\{ governed: verdict, size, narrowed \}\) \};/.test(ownSource) && /narrowedBlock === '' \? \[\] : \['', narrowedBlock\]/.test(ownSource) && /const fetchPull = oncePerPull\(makePullReader\(reader\)\);/.test(ownSource));
     assert('oncePerPull-keeps-a-successful-read-and-never-a-failed-one',
