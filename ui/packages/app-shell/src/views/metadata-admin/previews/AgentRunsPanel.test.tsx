@@ -520,13 +520,13 @@ describe('[#42135] a failed run says why in the display language, from its failu
     const invalid = () => ready([failed('4001', { code: 'WRITE_BACK_ANSWER_INVALID', message: ENGLISH, reason: 'write_back_answer_invalid' })]);
     const { unmount } = render(<AgentRunsPanel state={invalid()} variant="full" />);
     expect(reasonLines()).toEqual([
-      'Why: the model\'s answer did not fit the fields the agent writes (a missing or unknown field, the wrong type, a number out of range or a value that is not allowed), so nothing was written',
+      'Why: the model\'s answer was not one JSON object or did not fit the fields the agent writes (a missing or unknown field, the wrong type, a number out of range or a value that is not allowed), so nothing was written',
     ]);
     unmount();
     await loadStudioCatalogue('zh');
     render(<AgentRunsPanel state={invalid()} variant="full" locale="zh-CN" />);
     expect(reasonLines()).toEqual([
-      '原因：模型的回答与智能体要写入的字段不符（缺少或多出字段、类型不对、数值超出范围或取值不在允许范围内），没有写入',
+      '原因：模型的回答不是一个 JSON 对象，或与 AI 员工要写入的字段不符（缺少或多出字段、类型不对、数值超出范围或取值不在允许范围内），没有写入',
     ]);
   });
 

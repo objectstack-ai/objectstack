@@ -274,10 +274,10 @@ export const AiAgentRunSkipReasonSchema = lazySchema(() => z.enum([
  * - `credit_exhausted`: the AI allowance ran out during the run.
  * - `stopped`: the run was stopped before it finished.
  * - `empty_reply`: the model answered with no text.
- * - `write_back_answer_invalid`: the model's final answer did not fit the
- *   agent's `writeBack` target (its keys, a value's type, a number's bounds, a
- *   select's options or the `allowedValues` it lists), so nothing was written
- *   (`writeBack` is `none`). Which value, and why, is only in `error.message`.
+ * - `write_back_answer_invalid`: the model's final answer was not one JSON
+ *   object or did not fit the agent's `writeBack` target (its keys, a value's
+ *   type, a number's bounds, a select's options or the `allowedValues` it
+ *   lists), so nothing was written (`writeBack` is `none`). Which value, and why, is only in `error.message`.
  * - `not_answered`: the run ended without the agent's answer, for a reason the
  *   host does not name.
  * - `skill_unresolved`: a skill the agent uses could not be used, so the run did
