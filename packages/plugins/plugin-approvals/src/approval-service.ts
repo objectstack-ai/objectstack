@@ -249,7 +249,7 @@ import {
   type RestoreAt,
 } from './approval-service/prior-values-restore.js';
 import { noticeRefusedRestore } from './approval-service/restore-refused-notice.js';
-import { isSupersededBy, newestRequestIdByRun, supersededReturnedIds } from './approval-service/superseded.js';
+import { supersededIds, supersededReturnedIds } from './approval-service/superseded.js';
 import { attachCanSendBack, sendBackNodeOf } from './approval-service/send-back-offer.js';
 import {
   type ApprovalJudgement,
@@ -5522,14 +5522,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
   /**
    * ADR-0044 guard: a `returned` request is only actionable (resubmit /
-   * recall) while it is still the newest request on its run — a later round
-   * or a later node's request supersedes it.
+   * recall) until the approval goes on past it — a later round or a later
+   * node's request supersedes it, a parallel sibling on the run does not
+   * (`approval-service/superseded.ts` is the rule).
    */
   private async assertLatestForRun(raw: any): Promise<void> {
-    const runId = raw.flow_run_id;
-    if (!runId) return;
-    // [#41042] The same read `viewer.superseded` is served from.
-    if (isSupersededBy(raw, await newestRequestIdByRun(this.engine, [String(runId)]))) {
+    // [#41042] The same rule `viewer.superseded` is served from.
+    if ((await supersededIds(this.engine, [raw])).has(String(raw.id))) {
       throw new Error('INVALID_STATE: a newer approval request supersedes this one');
     }
   }
@@ -9106,14 +9105,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * config snapshot) and the two flags computed here — no further read. The
    * Reassign picker filters on it.
    *
-   * [#41042] `superseded` is true on a `returned` request when the newest
-   * request on its run by `created_at` is another one — the requests the
-   * recall and resubmit doors refuse through {@link assertLatestForRun} — and
-   * false on every other row, of any status. The caller reads it beforehand
-   * with `supersededReturnedIds` (the door's limit-1 read, once per distinct
-   * run among the `returned` rows, none when there is no such row), the same
-   * module that guard reads through; Recall's submitter arm and Resubmit read
-   * it, so neither button is offered where the door refuses.
+   * [#41042] `superseded` is true on a `returned` request the approval went
+   * on past, to a later round or a later node — the requests the recall and
+   * resubmit doors refuse through {@link assertLatestForRun} — and false on
+   * every other row, of any status. The caller reads it beforehand with
+   * `supersededReturnedIds` (bounded limit-1 reads, none when there is no
+   * `returned` row), the same module that guard reads through; Recall's
+   * submitter arm and Resubmit read it, so neither button is offered where the
+   * door refuses.
    *
    * [#42272] `can_send_back` is served beside this block by both of its
    * callers, right after it (`attachCanSendBack`, `approval-service/send-back-offer.ts`):
