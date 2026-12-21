@@ -1188,6 +1188,7 @@ const DISPATCHER_DOMAINS = {
   // `deps.error` / `deps.errorFromThrown`.
   'object-default-visibility.ts': { handBuilt: 0 },
   'package-organization-customization.ts': { handBuilt: 0 },
+  'package-sharing-reconcile.ts': { handBuilt: 0 },
   // [#42129] Not a domain: `GET /packages/summary`'s answer for `packages.ts`.
   // Kind 1, the `/i18n` translations shape: the slim list's `200` must carry
   // `ETag` and `Cache-Control` and `deps.success` takes no headers, so it is
