@@ -1,0 +1,15 @@
+---
+'@objectstack/service-analytics': patch
+---
+
+fix(service-analytics)!: the analytics doors judge a credential-typed field by the data door's rule
+
+Clause-②: no (narrowing)
+Metadata-protocol: none
+
+<!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or public export changes, and no stored row is rewritten; what narrows is the answer of a query door, whose refused request has no rewritten form -->
+
+**BREAKING** for a query or dataset that names a `secret` or `password` field as a dimension, a time dimension, a measure's input, an order key or a filter comparison, directly or through a lookup. It is refused `400 INVALID_FIELD`, naming the object and the field: the answer `POST /api/v1/data/:object/query` gives for the same field (ADR-0100). The rule holds for every caller, on `/analytics/query`, `/analytics/sql`, `/analytics/dataset/query`, its batch form, a draft preview and the MCP dataset tools.
+
+- Still served: a count over the object, every other field, and a has-a-value check on the credential field in a filter (`{ pin: null }`, `$null`, `$exists`, `$empty`).
+- A saved dataset that names such a field keeps loading and answers its other members. Selecting the member, or any query of a dataset whose own `filter` compares the field, is refused naming the field, and `list_datasets` leaves the member out. Point the member at another field, or make the filter a has-a-value check.

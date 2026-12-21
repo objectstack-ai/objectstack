@@ -3,7 +3,8 @@
 /**
  * The analytics door honours the two declarations every other generic exit
  * honours: an object's `enable` block (`apiEnabled: false`, and a whitelist
- * that does not grant the aggregate verb) and a field's `internal: true`.
+ * that does not grant the aggregate verb), and a field whose value is withheld
+ * on read — `internal: true`, or a credential type (`secret` / `password`).
  *
  * ## The two facets
  *
@@ -48,6 +49,9 @@ const NO_LIST = 'exposure_nolist';
 const VAULT = 'exposure_vault';
 const LEDGER = 'exposure_ledger';
 const OPEN = 'exposure_open';
+const SAFE = 'exposure_safe';
+const IDENTITY = 'exposure_identity';
+const SAFE_LINK = 'exposure_safe_link';
 
 const text = (name: string, extra: Record<string, unknown> = {}) => ({ name, type: 'text' as const, ...extra });
 
@@ -88,6 +92,31 @@ const OPEN_OBJECT = {
   fields: { title: text('title'), region: text('region') },
 };
 
+/** Exposed, with one column of each credential type (ADR-0100). */
+const SAFE_OBJECT = {
+  name: SAFE,
+  label: 'Safe',
+  fields: {
+    title: text('title'),
+    region: text('region'),
+    code: { name: 'code', type: 'password' as const },
+    token: { name: 'token', type: 'secret' as const },
+  },
+};
+/** The bucket whose `password` the READ mask spares: evaluating it is refused all the same. */
+const IDENTITY_OBJECT = {
+  name: IDENTITY,
+  label: 'Identity',
+  managedBy: 'better-auth',
+  fields: { title: text('title'), code: { name: 'code', type: 'password' as const } },
+};
+/** A lookup into the safe (the relationship-hop cases). */
+const SAFE_LINK_OBJECT = {
+  name: SAFE_LINK,
+  label: 'Safe link',
+  fields: { title: text('title'), safe_ref: { name: 'safe_ref', type: 'lookup' as const, reference: SAFE } },
+};
+
 const ROWS: Record<string, Array<Record<string, unknown>>> = {
   [HIDDEN]: [
     { id: 'h1', title: 'a', region: 'west' },
@@ -108,6 +137,12 @@ const ROWS: Record<string, Array<Record<string, unknown>>> = {
     { id: 'o2', title: 'b', region: 'west' },
     { id: 'o3', title: 'c', region: 'east' },
   ],
+  [SAFE]: [
+    { id: 's1', title: 'a', region: 'west', code: 'code-one' },
+    { id: 's2', title: 'b', region: 'west', code: 'code-two' },
+    { id: 's3', title: 'c', region: 'east' },
+  ],
+  [SAFE_LINK]: [{ id: 'k1', title: 'a', safe_ref: 's1' }],
 };
 
 /**
@@ -141,6 +176,17 @@ const CUBES = [
       region: { label: 'Region', type: 'string' as const, sql: 'region' },
       sealed: { label: 'Sealed', type: 'string' as const, sql: 'digest' },
     },
+  },
+  {
+    name: 'safe_cube',
+    title: 'Safe cube',
+    sql: SAFE,
+    public: true,
+    measures: {
+      rows: { label: 'Rows', type: 'count' as const, sql: '*' },
+      codes: { label: 'Codes', type: 'count_distinct' as const, sql: 'code' },
+    },
+    dimensions: { sealed: { label: 'Sealed', type: 'string' as const, sql: 'code' } },
   },
 ];
 
@@ -243,7 +289,7 @@ describe.each(STRATEGIES)('the analytics door honours the generic-exit declarati
     } as never);
     service = registered.analytics as AnalyticsService;
 
-    for (const obj of [HIDDEN_OBJECT, NO_LIST_OBJECT, VAULT_OBJECT, LEDGER_OBJECT, OPEN_OBJECT]) {
+    for (const obj of [HIDDEN_OBJECT, NO_LIST_OBJECT, VAULT_OBJECT, LEDGER_OBJECT, OPEN_OBJECT, SAFE_OBJECT, IDENTITY_OBJECT, SAFE_LINK_OBJECT]) {
       engine.registry.registerObject(obj as any);
     }
     await engine.syncSchemas();
@@ -359,6 +405,76 @@ describe.each(STRATEGIES)('the analytics door honours the generic-exit declarati
       }
       expect(readSince(before, LEDGER)).toBe(0);
       expect(readSince(before, VAULT)).toBe(0);
+    });
+
+    it('a credential-typed field is refused 400 INVALID_FIELD in every member position, and nothing reads the object', async () => {
+      const before = snapshot();
+      const sealed = { dimensions: [{ name: 'sealed', label: 'Sealed', field: 'code', type: 'string' }] };
+      const calls: Array<[string, string, string, () => unknown]> = [
+        ['dimension', SAFE, 'code', () => service.query({ cube: SAFE, measures: ['count'], dimensions: ['code'] }, context)],
+        ['secret dimension', SAFE, 'token', () => service.query({ cube: SAFE, measures: ['count'], dimensions: ['token'] }, context)],
+        ['measure input', SAFE, 'code', () => service.query({ cube: SAFE, measures: ['code_count_distinct'] }, context)],
+        ['filter operand', SAFE, 'code', () => service.query({ cube: SAFE, measures: ['count'], where: { code: 'code-one' } }, context)],
+        [
+          'filter operand beside a has-a-value check',
+          SAFE,
+          'code',
+          () => service.query({ cube: SAFE, measures: ['count'], where: { $or: [{ code: null }, { $not: { code: { $startsWith: 'c' } } }] } }, context),
+        ],
+        ['order key', SAFE, 'code', () => service.query({ cube: SAFE, measures: ['count'], dimensions: ['region'], order: { code: 'asc' } }, context)],
+        [
+          'time window',
+          SAFE,
+          'code',
+          () => service.query({ cube: SAFE, measures: ['count'], timeDimensions: [{ dimension: 'code', dateRange: ['2000-01-01', '2100-01-01'] }] }, context),
+        ],
+        ['SQL face', SAFE, 'code', () => service.generateSql({ cube: SAFE, measures: ['count'], dimensions: ['code'] }, context)],
+        ['configured cube dimension', SAFE, 'code', () => service.query({ cube: 'safe_cube', measures: ['rows'], dimensions: ['sealed'] }, context)],
+        ['configured cube measure', SAFE, 'code', () => service.query({ cube: 'safe_cube', measures: ['codes'] }, context)],
+        ['relationship hop', SAFE, 'code', () => service.query({ cube: SAFE_LINK, measures: ['count'], dimensions: ['safe_ref.code'] }, context)],
+        ['relationship hop filter', SAFE, 'code', () => service.query({ cube: SAFE_LINK, measures: ['count'], where: { 'safe_ref.code': 'code-one' } }, context)],
+        [
+          'dataset dimension',
+          SAFE,
+          'code',
+          () => service.queryDataset(dataset('safe_sealed', SAFE, sealed), { measures: ['row_count'], dimensions: ['sealed'] }, context),
+        ],
+        ['dataset filter', SAFE, 'code', () => service.queryDataset(dataset('safe_filtered', SAFE, { filter: { code: 'code-one' } }), { measures: ['row_count'] }, context)],
+        ['an object the read mask exempts', IDENTITY, 'code', () => service.query({ cube: IDENTITY, measures: ['count'], dimensions: ['code'] }, context)],
+      ];
+      for (const [position, object, field, call] of calls) {
+        expect(pick(await rejection(call)), position).toEqual({ code: 'INVALID_FIELD', status: 400, object, field });
+      }
+      // The draft-preview branch evaluates seed rows in memory, past every strategy.
+      const host = service as unknown as { draftRowsResolver?: unknown };
+      const resolver = host.draftRowsResolver;
+      host.draftRowsResolver = async () => ROWS[SAFE];
+      try {
+        const err = await rejection(() => service.queryDataset(
+          dataset('safe_preview', SAFE, sealed), { measures: ['row_count'], dimensions: ['sealed'] }, context, { previewDrafts: true },
+        ));
+        expect(pick(err), 'draft preview').toEqual({ code: 'INVALID_FIELD', status: 400, object: SAFE, field: 'code' });
+      } finally {
+        host.draftRowsResolver = resolver;
+      }
+      for (const object of [SAFE, SAFE_LINK, IDENTITY]) expect(readSince(before, object), `no read of ${object}`).toBe(0);
+    });
+
+    it('CONTROL: a has-a-value check on a credential-typed field, and every other member of its object, are served', async () => {
+      const count = async (where?: Record<string, unknown>) => {
+        const result = await service.query({ cube: SAFE, measures: ['count'], ...(where ? { where } : {}) } as never, context);
+        return Number((result.rows as Array<Record<string, unknown>>)[0].count);
+      };
+      expect(await count()).toBe(3);
+      expect(await count({ region: 'west' })).toBe(2);
+      for (const set of [{ code: { $null: false } }, { code: { $exists: true } }, { code: { $ne: null } }, { code: { $empty: false } }, { $not: { code: null } }]) {
+        expect(await count(set), JSON.stringify(set)).toBe(2);
+      }
+      for (const unset of [{ code: null }, { code: { $eq: null } }, { code: { $null: true } }, { code: { $exists: false } }]) {
+        expect(await count(unset), JSON.stringify(unset)).toBe(1);
+      }
+      const grouped = await service.query({ cube: SAFE, measures: ['count'], dimensions: ['region'] }, context);
+      expect(grouped.rows).toHaveLength(2);
     });
 
     // ── Controls ────────────────────────────────────────────────────────

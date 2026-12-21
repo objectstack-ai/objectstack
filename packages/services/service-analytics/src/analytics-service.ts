@@ -74,7 +74,7 @@ import { storedMetadataBodyAnalyticsRefusal } from './stored-metadata-body-refus
 // flag — asked at this door as every other door asks them.
 import {
   assertDefinitionExposed,
-  assertNoInternalFieldNamed,
+  assertNoWithheldFieldNamed,
   assertObjectsExposed,
   assertObjectsOfServedPackages,
   servesLabelTarget,
@@ -570,13 +570,26 @@ const RELATIONSHIP_MEMBER_NOUN: Readonly<Record<RelationshipMember['param'], str
  * list.
  */
 function whereLeafMembers(where: unknown): string[] {
+  return whereLeaves(where).map((leaf) => leaf.member);
+}
+
+/** {@link whereLeafMembers}, each with the operator the lowering gave its leaf. */
+function whereLeaves(where: unknown): ReadonlyArray<{ member: string; operator: string }> {
   if (!where || typeof where !== 'object') return [];
   try {
-    return collectFilterLeaves(normalizeAnalyticsFilterTree({ where }, NO_DATETIME_COLUMNS)).map((leaf) => leaf.member);
+    return collectFilterLeaves(normalizeAnalyticsFilterTree({ where }, NO_DATETIME_COLUMNS));
   } catch {
     return [];
   }
 }
+
+/**
+ * The valueless leaf operators: a leaf carrying one asks whether its member has
+ * a value and compares it with nothing. The lowering writes every presence
+ * spelling as one of these, and writes a comparison's NULL guard as one BESIDE
+ * the comparison's own leaf, so a member is compared iff it has another leaf.
+ */
+const PRESENCE_LEAF_OPERATORS: ReadonlySet<string> = new Set(['set', 'notSet', 'empty', 'notEmpty']);
 
 /**
  * [#28555] Every entry of `query` that reads a column through a relationship
@@ -753,7 +766,7 @@ function namedQueryFields(
   const baseObject = typeof cube.sql === 'string' ? cube.sql.trim() : '';
   if (!baseObject || !BARE_IDENTIFIER.test(baseObject)) return [];
   const out: NamedRead[] = [];
-  const name = (member: string, kind: 'dimension' | 'measure' | 'any', role: FieldReadRole) => {
+  const name = (member: string, kind: 'dimension' | 'measure' | 'any', role: FieldReadRole, presence = false) => {
     if (typeof member !== 'string' || member === '') return;
     const entry = declaredMemberEntry(cube, member, kind);
     // An undeclared measure reads nothing: both strategies refuse a measure the
@@ -761,7 +774,7 @@ function namedQueryFields(
     if (!entry && kind === 'measure') return;
     const sql = entry ? entry.sql : member;
     const fields = typeof sql === 'string' ? fieldsOfColumnSql(cube, baseObject, sql, role, referenceOf) : null;
-    if (fields) out.push(...fields);
+    if (fields) out.push(...(presence ? fields.map((f) => ({ ...f, presence: true as const })) : fields));
     // [#21156] `declared` records WHICH text is the expression: the author's
     // declared `sql` (`entry` present) or the member the caller named itself
     // (`entry` absent). The caller-supplied kind is refused in every tier.
@@ -786,11 +799,14 @@ function namedQueryFields(
   for (const member of query.dimensions ?? []) name(member, 'dimension', 'aggregate');
   for (const td of query.timeDimensions ?? []) name(td.dimension, 'any', td.granularity ? 'aggregate' : 'predicate');
   for (const member of query.measures ?? []) if (!durationColumns(member, 'aggregate')) name(member, 'measure', 'aggregate');
-  for (const member of whereLeafMembers((query as { where?: unknown }).where)) name(member, 'any', 'predicate');
-  for (const measure of query.measures ?? []) {
-    for (const member of whereLeafMembers(scopedMeasureFilter(datasetScope, measure, cube.name))) name(member, 'any', 'predicate');
-  }
-  for (const member of whereLeafMembers(datasetScope?.filter)) name(member, 'any', 'predicate');
+  const nameFilter = (where: unknown) => {
+    for (const { member, operator } of whereLeaves(where)) {
+      name(member, 'any', 'predicate', PRESENCE_LEAF_OPERATORS.has(operator));
+    }
+  };
+  nameFilter((query as { where?: unknown }).where);
+  for (const measure of query.measures ?? []) nameFilter(scopedMeasureFilter(datasetScope, measure, cube.name));
+  nameFilter(datasetScope?.filter);
   const order = (query as { order?: unknown }).order;
   if (order && typeof order === 'object' && !Array.isArray(order)) {
     // An order key naming both a duration measure and a declared member is
@@ -2256,9 +2272,10 @@ export class AnalyticsService implements IAnalyticsService {
       query.cube ? reads.getDatasetScope(query.cube) : undefined,
     );
     // …and the generic-exit gate's field half, beside it for the same reason:
-    // a field declared `internal: true` is refused in every member position,
-    // for every caller, whether or not a security provider is wired.
-    this.assertNoInternalFieldsQueried(
+    // a field declared `internal: true`, or of a credential type, is refused in
+    // every member position, for every caller, whether or not a security
+    // provider is wired.
+    this.assertNoWithheldFieldsQueried(
       query,
       query.cube ? scope.getCube(query.cube) : undefined,
       query.cube ? reads.getDatasetScope(query.cube) : undefined,
@@ -2522,7 +2539,7 @@ export class AnalyticsService implements IAnalyticsService {
         this.warnedNoObjectDeclaration = true;
         this.logger.warn(
           '[Analytics] no getObjectDeclaration hook configured — the generic-exit gates (an object\'s ' +
-            '`enable.apiEnabled` / `apiMethods`, a field\'s `internal: true`) are INACTIVE for this service. ' +
+            '`enable.apiEnabled` / `apiMethods`, a field\'s `internal: true` or credential type) are INACTIVE for this service. ' +
             'AnalyticsServicePlugin wires the hook from the data engine; a host constructing AnalyticsService ' +
             'by hand supplies getObjectDeclaration. Reported once.',
         );
@@ -2557,22 +2574,24 @@ export class AnalyticsService implements IAnalyticsService {
   }
 
   /**
-   * The FIELD half of the generic-exit gate: a member that reads a field its
-   * object declares `internal: true` — a dimension, a measure's input, a
-   * filter or sort key, a dataset filter, a relationship hop's column — is
-   * refused `400 INVALID_FIELD`. The members are resolved by
+   * The FIELD half of the generic-exit gate: a member that evaluates a field
+   * its object withholds on every exit — declared `internal: true`, or of a
+   * credential type (`secret` / `password`) — as a dimension, a measure's
+   * input, a filter or sort key, a dataset filter or a relationship hop's
+   * column is refused `400 INVALID_FIELD`. A credential field's one accepted
+   * position is a has-a-value check in a filter. The members are resolved by
    * {@link namedQueryFields}, the resolver the field gate and the strategies
    * share, so the gate and the statement can never disagree about which field
    * a member reads.
    */
-  private assertNoInternalFieldsQueried(
+  private assertNoWithheldFieldsQueried(
     query: AnalyticsQuery,
     cube: Cube | undefined,
     datasetScope: DatasetScope | undefined,
   ): void {
     const provider = this.objectDeclarationProvider;
     if (!provider || !cube) return;
-    assertNoInternalFieldNamed(namedQueryFields(query, cube, datasetScope, this.hopReference), provider, this.logger);
+    assertNoWithheldFieldNamed(namedQueryFields(query, cube, datasetScope, this.hopReference), provider, this.logger);
   }
 
   /**
@@ -3289,8 +3308,8 @@ export class AnalyticsService implements IAnalyticsService {
    *    it (a derived measure as the base measures it reaches), with the
    *    dataset's own filter and the measure's scoped filter riding the
    *    dataset-scope channel exactly as on the query path: the stored-body and
-   *    `internal`-field refusals ({@link assertStoredMetadataBodyNotQueried},
-   *    {@link assertNoInternalFieldsQueried}) refuse it for EVERY caller, so it
+   *    withheld-field refusals ({@link assertStoredMetadataBodyNotQueried},
+   *    {@link assertNoWithheldFieldsQueried}) refuse it for EVERY caller, so it
    *    is omitted without a word to the caller and reported once to the server
    *    log as an author defect; the field-level admission
    *    ({@link assertFieldsReadable}, `field-read-admission.ts`) refuses it for
@@ -3336,7 +3355,7 @@ export class AnalyticsService implements IAnalyticsService {
     const judge = async (member: string, query: AnalyticsQuery): Promise<boolean> => {
       try {
         this.assertStoredMetadataBodyNotQueried(query, cube, datasetScope);
-        this.assertNoInternalFieldsQueried(query, cube, datasetScope);
+        this.assertNoWithheldFieldsQueried(query, cube, datasetScope);
       } catch (e) {
         this.reportDatasetCatalogDefect(`${dataset.name}.${member}`, e);
         return false;
@@ -3376,7 +3395,7 @@ export class AnalyticsService implements IAnalyticsService {
    * catalogue leaves out for EVERY caller: logged once per name, at `warn`
    * (a functional degradation — the member is missing from the AI's
    * catalogue, visibly), never shown to the caller, because naming it would
-   * disclose that an `internal` field exists (ADR-0100). Public so the
+   * disclose that a withheld field exists (ADR-0100). Public so the
    * dataset tools report a saved dataset that fails its parse through the
    * same line (`dataset-tools.ts`).
    */
@@ -3602,8 +3621,8 @@ export class AnalyticsService implements IAnalyticsService {
             // ones do.
             this.assertStoredMetadataBodyNotQueried(q, cube, previewScope);
             // …and the generic-exit gate's field half: a drafted seed row
-            // carries the same `internal` fields the published ones do.
-            this.assertNoInternalFieldsQueried(q, cube, previewScope);
+            // carries the same withheld fields the published ones do.
+            this.assertNoWithheldFieldsQueried(q, cube, previewScope);
             await this.assertFieldsReadable(q, cube, previewScope, context);
             // [#28258] …and, after the admission verdicts as `callCtx` asks it,
             // a dotted dimension through a relationship path the dataset does
