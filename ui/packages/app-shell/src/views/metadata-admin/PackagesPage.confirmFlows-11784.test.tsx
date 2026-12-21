@@ -36,6 +36,9 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import '@objectstack/formula';
 import '@objectstack/lint';
 import { PackageDetailSheet, PackagesPage, type InstalledPackageRow } from './PackagesPage';
+// Pay the source's dynamic loads during collection, never inside a clocked case (check:test-source-alias).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 /**
  * objectstack#31025 — the data source the Delete dialog counts each object's
@@ -62,6 +65,8 @@ const PKG: InstalledPackageRow = {
   writable: true,
   // The disable door's verdict (objectstack#28318), `true` for a writable base.
   disableable: true,
+  // The uninstall door's verdict (objectstack#40333), `true` for a writable base.
+  uninstallable: true,
 };
 const DRAFTS = [
   { type: 'object', name: 'acme_lead' },

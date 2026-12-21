@@ -198,6 +198,9 @@ export const ko: TranslationData = {
   packages: {
     'com.objectstack.workbench': { name: '워크벤치' },
     'com.objectstack.platform-objects.work': { name: '작업 및 메모' },
+    // objectstack#40333 — the deployment's organization customization package
+    // (ADR-0146 D3), where Setup's positions and permission sets are saved.
+    'com.objectstack.organization-customization': { name: '조직 맞춤 설정' },
   },
 
   dashboards: {

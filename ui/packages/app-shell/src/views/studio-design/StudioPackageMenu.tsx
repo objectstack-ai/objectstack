@@ -13,13 +13,18 @@
  *   2. Duplicate as a new package — the Duplicate form, in a dialog. The
  *      server refuses to duplicate a read-only package
  *      (`DUPLICATE_SOURCE_NOT_A_BASE`), so it is greyed there too.
+ *      objectstack#40333 — both are greyed too on a package the platform keeps
+ *      fixed (`isPlatformFixedPackage`, the organization customization
+ *      package 「组织定制」): its manifest-edit and duplicate doors answer the
+ *      uninstall door's verdict, `uninstallable`, and refuse it. The menu then
+ *      opens on the 平台固定 mark, which says why.
  *   3. Disable, or Enable — one row. Disable is drawn on an enabled package
  *      the disable door accepts (the served `disableable`), behind the
  *      confirmation Setup → Packages shows; Enable on a disabled package,
  *      and it runs at once.
- *   4. Delete package — drawn only on a package the server calls `writable`,
- *      one authored in this environment, behind the confirmation Setup →
- *      Packages shows.
+ *   4. Delete package — drawn only on a package the server calls
+ *      `uninstallable` (objectstack#40333), one authored in this environment,
+ *      behind the confirmation Setup → Packages shows.
  *   5. Manage in Setup… — Setup → Packages on this package's row: the list of
  *      all packages, and where one is installed, imported, upgraded or
  *      uninstalled.
@@ -78,6 +83,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@object-ui/components';
@@ -91,6 +97,7 @@ import {
   DuplicatePackageForm,
   EditPackageDialog,
   deletePackage,
+  isPlatformFixedPackage,
   packageLifecycleOffers,
   readPackageLifecycle,
   setPackageEnabled,
@@ -188,10 +195,18 @@ export function StudioPackageMenu({
     };
   }, [packageId, lifecycleRead]);
   // Another package's verdicts are never drawn as this one's.
-  const offers = packageLifecycleOffers(lifecycle?.packageId === packageId ? lifecycle.facts : null, canManage);
+  const facts = lifecycle?.packageId === packageId ? lifecycle.facts : null;
+  const offers = packageLifecycleOffers(facts, canManage);
 
   const readOnly = writable === false;
-  const readOnlyReason = t('engine.studio.pkg.readonlyHint', locale);
+  // objectstack#40333 — writable, but kept by the platform: Edit and
+  // Duplicate are refused by their doors, and the mark says why.
+  const platformFixed = isPlatformFixedPackage(facts);
+  const readOnlyReason = readOnly
+    ? t('engine.studio.pkg.readonlyHint', locale)
+    : platformFixed
+      ? t('engine.packages.platformFixedHint', locale)
+      : null;
   const idBase = React.useId();
 
   // The Edit dialog reads the package's manifest as `/api/v1/packages` lists
@@ -337,12 +352,17 @@ export function StudioPackageMenu({
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" data-testid="studio-package-menu-content">
+          {platformFixed && (
+            <DropdownMenuLabel className="text-xs font-medium" data-testid="studio-package-menu-platform-fixed">
+              {t('engine.packages.platformFixed', locale)}
+            </DropdownMenuLabel>
+          )}
           {item(
             'edit',
             <Pencil className={iconClass} aria-hidden="true" />,
             t('engine.studio.packageMenu.editInfo', locale),
             openEdit,
-            readOnly ? readOnlyReason : null,
+            readOnlyReason,
           )}
           {item(
             'duplicate',
@@ -352,7 +372,7 @@ export function StudioPackageMenu({
               setDupRefusal(null);
               setDupOpen(true);
             },
-            readOnly ? readOnlyReason : null,
+            readOnlyReason,
           )}
           {(offers.disable || offers.enable || offers.delete) && <DropdownMenuSeparator />}
           {offers.disable &&

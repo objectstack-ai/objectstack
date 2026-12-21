@@ -21,6 +21,10 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { MemoryRouter } from 'react-router-dom';
 
 import { PackageDetailSheet, type InstalledPackageRow } from './PackagesPage';
+// Pay the source's dynamic loads during collection, never inside a clocked case (check:test-source-alias).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 import { t } from './i18n';
 
 const label = (key: string) => t(`engine.packages.detail.${key}`, 'en');
@@ -43,6 +47,8 @@ function row(
     // The disable door's verdict as the server serves it for a non-module
     // package (objectstack#28318): disableable exactly when writable.
     disableable: writable,
+    // The uninstall door's verdict (objectstack#40333): a writable base's.
+    uninstallable: writable,
   };
 }
 

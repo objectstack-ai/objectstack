@@ -7,12 +7,11 @@
  * New: name, description, the permission sets to start with, whether holders
  * may delegate it, and the system name, generated from the name and folded
  * away (it cannot change after creation). Where it lands (ADR-0146 D3 as
- * amended 2026-12-09): in the organization customization package, without the
- * ask, when the server lists that package writable for this caller. Until the
- * deployment has it, the create asks for a package as every Setup create does
- * today (`usePackageCreateAsk`, ADR-0084's amendment of 2026-11-26), and the
- * "saved in Organization customization" line is not shown, because it would
- * not be true.
+ * amended 2026-12-09, objectstack#40333): in the organization customization
+ * package 「组织定制」, without the package ask, and the form says so before
+ * the save. Until the deployment has it, the save asks its ensure door first
+ * (`organizationCustomizationLanding`), which creates it; a refused ensure or
+ * a read-only package is said in the form, and nothing is written.
  *
  * Edit: name, description and delegation, read when the dialog opens from the
  * position as authored (`readPositionForWrite`: the published item as
@@ -38,7 +37,7 @@ import {
 } from '@object-ui/components';
 import { toast } from 'sonner';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
-import { usePackageCreateAsk } from '../../metadata-admin/PackageCreateAsk.js';
+import { organizationCustomizationLanding } from '../../studio-design/packages-io.js';
 import { fill, positionsCopy, usePositionsCopy, type PositionsCopyKey } from './positionsCopy.js';
 import {
   NEW_POSITION_SEGMENT,
@@ -66,7 +65,6 @@ export function PositionFormDialog(props: PositionFormDialogProps): React.ReactE
   const { c, locale } = usePositionsCopy();
   const client = useMetadataClient();
   const sourceOf = usePositionSourceOf();
-  const { ask, dialog: askDialog } = usePackageCreateAsk();
   const editing = props.mode === 'edit' ? props.position : null;
 
   const [label, setLabel] = React.useState('');
@@ -85,8 +83,6 @@ export function PositionFormDialog(props: PositionFormDialogProps): React.ReactE
 
   const generatedKey = generatedPositionName(label, () => randomStem);
   const effectiveKey = keyTouched ? key : generatedKey;
-  const orgPackage = data.packages?.get(ORGANIZATION_CUSTOMIZATION_PACKAGE_ID);
-  const landsInOrgPackage = !!orgPackage?.writable;
   // The sets a new position may start with: every set but the platform's.
   const candidates = data.sets.filter((s) => sourceOf.set(s).kind !== 'platform');
 
@@ -151,10 +147,12 @@ export function PositionFormDialog(props: PositionFormDialogProps): React.ReactE
           setError(c(effectiveKey === NEW_POSITION_SEGMENT ? 'form.keyReserved' : 'form.keyInvalid', { key: effectiveKey }));
           return;
         }
-        const packageId = landsInOrgPackage
-          ? ORGANIZATION_CUSTOMIZATION_PACKAGE_ID
-          : await ask({ typeLabel: c('list.colPosition') });
-        if (!packageId) return;
+        const landing = await organizationCustomizationLanding(data.packages?.get(ORGANIZATION_CUSTOMIZATION_PACKAGE_ID));
+        if (landing.kind !== 'package') {
+          setError(landing.kind === 'read-only' ? c('form.whereReadOnly') : c('form.whereRefused', { reason: landing.message }));
+          return;
+        }
+        const packageId = landing.packageId;
         const body: Record<string, unknown> = {
           name: effectiveKey,
           label: label.trim(),
@@ -209,99 +207,96 @@ export function PositionFormDialog(props: PositionFormDialogProps): React.ReactE
   }
 
   return (
-    <>
-      <Dialog open onOpenChange={(open) => !open && close()}>
-        <DialogContent className="sm:max-w-lg" data-testid="position-form-dialog">
-          <form onSubmit={submit} className="space-y-3">
-            <DialogHeader>
-              <DialogTitle>{c(props.mode === 'create' ? 'form.newTitle' : 'form.editTitle')}</DialogTitle>
-            </DialogHeader>
+    <Dialog open onOpenChange={(open) => !open && close()}>
+      <DialogContent className="sm:max-w-lg" data-testid="position-form-dialog">
+        <form onSubmit={submit} className="space-y-3">
+          <DialogHeader>
+            <DialogTitle>{c(props.mode === 'create' ? 'form.newTitle' : 'form.editTitle')}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            <Label htmlFor="position-form-label">{c('form.name')}</Label>
+            <Input
+              id="position-form-label"
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              placeholder={c('form.namePlaceholder')}
+              autoFocus
+              data-testid="position-form-label"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="position-form-description">{c('form.description')}</Label>
+            <Input
+              id="position-form-description"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder={c('form.descriptionPlaceholder')}
+              data-testid="position-form-description"
+            />
+          </div>
+          {props.mode === 'create' && candidates.length > 0 && (
             <div className="space-y-1.5">
-              <Label htmlFor="position-form-label">{c('form.name')}</Label>
-              <Input
-                id="position-form-label"
-                value={label}
-                onChange={(e) => setLabel(e.target.value)}
-                placeholder={c('form.namePlaceholder')}
-                autoFocus
-                data-testid="position-form-label"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="position-form-description">{c('form.description')}</Label>
-              <Input
-                id="position-form-description"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder={c('form.descriptionPlaceholder')}
-                data-testid="position-form-description"
-              />
-            </div>
-            {props.mode === 'create' && candidates.length > 0 && (
-              <div className="space-y-1.5">
-                <Label>{c('form.sets')}</Label>
-                <div className="max-h-40 space-y-1 overflow-auto rounded-md border p-2" data-testid="position-form-sets">
-                  {candidates.map((s) => (
-                    <label key={s.name} className="flex items-center gap-2 text-sm">
-                      <Checkbox
-                        checked={sets.includes(s.name)}
-                        onCheckedChange={(checked) =>
-                          setSets((prev) => (checked ? [...prev, s.name] : prev.filter((n) => n !== s.name)))
-                        }
-                      />
-                      <span>{s.label || s.name}</span>
-                      <SourceBadge source={sourceOf.set(s)} />
-                    </label>
-                  ))}
-                </div>
+              <Label>{c('form.sets')}</Label>
+              <div className="max-h-40 space-y-1 overflow-auto rounded-md border p-2" data-testid="position-form-sets">
+                {candidates.map((s) => (
+                  <label key={s.name} className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={sets.includes(s.name)}
+                      onCheckedChange={(checked) =>
+                        setSets((prev) => (checked ? [...prev, s.name] : prev.filter((n) => n !== s.name)))
+                      }
+                    />
+                    <span>{s.label || s.name}</span>
+                    <SourceBadge source={sourceOf.set(s)} />
+                  </label>
+                ))}
               </div>
-            )}
-            <label className="flex items-start gap-2 text-sm">
-              <Checkbox
-                checked={delegatable}
-                onCheckedChange={(checked) => setDelegatable(checked === true)}
-                data-testid="position-form-delegatable"
-                className="mt-0.5"
+            </div>
+          )}
+          <label className="flex items-start gap-2 text-sm">
+            <Checkbox
+              checked={delegatable}
+              onCheckedChange={(checked) => setDelegatable(checked === true)}
+              data-testid="position-form-delegatable"
+              className="mt-0.5"
+            />
+            <span>{c('form.delegatable')}</span>
+          </label>
+          {props.mode === 'create' && (
+            <details className="text-xs" data-testid="position-form-key">
+              <summary className="cursor-pointer text-muted-foreground">{c('form.key', { key: effectiveKey })}</summary>
+              <Input
+                className="mt-1.5 font-mono"
+                value={effectiveKey}
+                onChange={(e) => {
+                  setKeyTouched(true);
+                  setKey(e.target.value);
+                }}
+                aria-label={c('form.key', { key: '' })}
               />
-              <span>{c('form.delegatable')}</span>
-            </label>
-            {props.mode === 'create' && (
-              <details className="text-xs" data-testid="position-form-key">
-                <summary className="cursor-pointer text-muted-foreground">{c('form.key', { key: effectiveKey })}</summary>
-                <Input
-                  className="mt-1.5 font-mono"
-                  value={effectiveKey}
-                  onChange={(e) => {
-                    setKeyTouched(true);
-                    setKey(e.target.value);
-                  }}
-                  aria-label={c('form.key', { key: '' })}
-                />
-                <p className="mt-1 text-muted-foreground">{c('form.keyHint')}</p>
-              </details>
-            )}
-            {props.mode === 'create' && landsInOrgPackage && (
-              <p className="text-xs text-muted-foreground" data-testid="position-form-where">
-                {c('form.where')}
-              </p>
-            )}
-            {error && (
-              <p className="text-sm text-destructive" role="alert" data-testid="position-form-error">
-                {error}
-              </p>
-            )}
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={close} disabled={busy}>
-                {c('form.cancel')}
-              </Button>
-              <Button type="submit" disabled={busy || (props.mode === 'edit' && !read)} data-testid="position-form-submit">
-                {busy ? c('write.working') : c(props.mode === 'create' ? 'form.create' : 'form.save')}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-      {askDialog}
-    </>
+              <p className="mt-1 text-muted-foreground">{c('form.keyHint')}</p>
+            </details>
+          )}
+          {props.mode === 'create' && (
+            <p className="text-xs text-muted-foreground" data-testid="position-form-where">
+              {c('form.where')}
+            </p>
+          )}
+          {error && (
+            <p className="text-sm text-destructive" role="alert" data-testid="position-form-error">
+              {error}
+            </p>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={close} disabled={busy}>
+              {c('form.cancel')}
+            </Button>
+            <Button type="submit" disabled={busy || (props.mode === 'edit' && !read)} data-testid="position-form-submit">
+              {busy ? c('write.working') : c(props.mode === 'create' ? 'form.create' : 'form.save')}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

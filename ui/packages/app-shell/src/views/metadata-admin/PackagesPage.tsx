@@ -77,6 +77,8 @@ import {
   PACKAGES_API,
   deletePackage,
   isPackageEnabled,
+  PlatformFixedBadge,
+  isPlatformFixedPackage,
   packageLifecycleOffers,
   packagesApiJson,
   setPackageEnabled,
@@ -187,9 +189,15 @@ export interface PackageManifestRow {
  * from `writable`, `manifest.type` or `scope` — a module of an installed app
  * is `disableable` and not `writable`. Read like `writable` in the sheet:
  * anything but `true` offers no Disable, the answer the door would give.
+ *
+ * `uninstallable` is the uninstall door's verdict (objectstack#40333): Delete
+ * is offered from it, never from `writable` — the organization customization
+ * package is writable and not uninstallable. With `disableable` and
+ * `writable` it draws the 平台固定 mark (`isPlatformFixedPackage`).
  */
 export interface InstalledPackageRow extends Pick<InstalledPackageAtEitherStage, 'source' | 'writable'> {
   disableable?: InstalledPackageAtEitherStage['disableable'];
+  uninstallable?: InstalledPackageAtEitherStage['uninstallable'];
   manifest: PackageManifestRow;
   status?: string;
   enabled?: boolean;
@@ -724,6 +732,7 @@ export function PackageDetailSheet({
           <SheetTitle className="flex items-center gap-2">
             <PackageIcon className="h-4 w-4" />
             {displayName}
+            <PlatformFixedBadge pkg={pkg} />
           </SheetTitle>
           <SheetDescription className="font-mono text-xs">{id}</SheetDescription>
         </SheetHeader>
@@ -785,6 +794,10 @@ export function PackageDetailSheet({
           {isKernel ? (
             <p className="text-sm text-muted-foreground" data-testid="pkg-detail-readonly-reason">
               {t('engine.packages.detail.kernelReadOnly', locale)}
+            </p>
+          ) : isPlatformFixedPackage(pkg) ? (
+            <p className="text-sm text-muted-foreground" data-testid="pkg-detail-platform-fixed-reason">
+              {t('engine.packages.platformFixedHint', locale)}
             </p>
           ) : pkg.writable === false ? (
             <p className="text-sm text-muted-foreground" data-testid="pkg-detail-readonly-reason">
@@ -1515,7 +1528,10 @@ export function PackagesPage() {
                             </Button>
                           ) : null}
                           <div className="flex min-w-0 flex-col">
-                            <span>{p ? packageName({ id: rowId, name: p.manifest.name }) : rowId}</span>
+                            <span className="flex items-center gap-2">
+                              {p ? packageName({ id: rowId, name: p.manifest.name }) : rowId}
+                              {p && <PlatformFixedBadge pkg={p} />}
+                            </span>
                             {!module && modules.length > 0 && (
                               <span className="text-xs font-normal text-muted-foreground">
                                 {modules.length === 1

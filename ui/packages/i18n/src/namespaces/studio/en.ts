@@ -2185,6 +2185,11 @@ const STUDIO_EN: Record<string, string> = {
   // reached a zh console verbatim. Deployments that withhold the capability do
   // so deliberately, so this states the posture rather than inviting a retry.
   'engine.packages.noCapability': 'You do not have permission to manage packages in this system — it requires the “Manage Metadata” permission.',
+  // objectstack#40333 — the mark of a package the platform keeps (the
+  // organization customization package): writable, never disabled,
+  // uninstalled, duplicated or re-described. Read from the served verdicts.
+  'engine.packages.platformFixed': 'Platform-fixed',
+  'engine.packages.platformFixedHint': 'The platform keeps this package: what is saved in it can be edited, but the package cannot be disabled, deleted, duplicated or have its info edited.',
   'engine.packages.form.basics': 'Basics',
   'engine.packages.form.advanced': 'Advanced',
   'engine.packages.form.namespace': 'Namespace',

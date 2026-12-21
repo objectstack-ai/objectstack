@@ -573,6 +573,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     const chosen = await askPackage({
       preselect: allLeg ? null : pickedPackage,
       typeLabel: translateMetadataType(type, locale, entry?.label ?? type),
+      type,
     });
     if (!chosen) return;
     navigate(`./new?package=${encodeURIComponent(chosen)}`);
@@ -921,8 +922,12 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   const authorAsked = envScope || studioList;
   // A declaration-only catalog is never authored here: its items are created
   // on the authored object's page.
+  // objectstack#40333 — a package that serves `admittedTypes` (the
+  // organization customization package) offers no create of another type:
+  // its type gate would refuse the save.
+  const typeAdmitted = !host?.admittedTypes || host.admittedTypes.includes(type);
   const canCreateHere =
-    typeWritable && !walled && (!authorAsked || canAuthor) && !authoredObject && (!host?.readOnly || createInPair);
+    typeWritable && !walled && (!authorAsked || canAuthor) && !authoredObject && (!host?.readOnly || createInPair) && typeAdmitted;
   // objectstack#36907 — in the Studio area a dashboard's New opens an app's
   // design mode (its 「Add menu item」 picker, so the dashboard hangs in a
   // menu): offered only where an app opens, never on a phone, and with no app
@@ -986,10 +991,13 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   const startLooseMove = async () => {
     const items = [...looseSelected.values()];
     if (items.length === 0) return;
+    // objectstack#40333 — the move-in door refuses an item of a type the
+    // target does not take, so the ask judges the list's type too.
     const target = await askPackage({
       preselect: null,
       title: tFormat('engine.looseMove.pick.title', locale, { count: items.length }),
       description: t('engine.looseMove.pick.description', locale),
+      type,
     });
     if (!target) return;
     // The confirm names the package as the ask listed it (the list read is the

@@ -111,3 +111,23 @@ describe('prefixObjectName', () => {
     expect(prefixObjectName('ticket', '')).toBe('ticket');
   });
 });
+
+describe('parsePackages — the served admittedTypes (objectstack#40333)', () => {
+  it('carries the admitted types a row serves', () => {
+    const [pkg] = parsePackages(
+      wrap([
+        {
+          manifest: { id: 'com.objectstack.organization-customization', name: 'Organization customization' },
+          writable: true,
+          admittedTypes: ['position', 'permission'],
+        },
+      ]),
+    );
+    expect(pkg.admittedTypes).toEqual(['position', 'permission']);
+  });
+
+  it('CONTROL: a row serving none carries none, so it admits every type', () => {
+    const [pkg] = parsePackages(wrap([{ manifest: { id: 'com.acme.crm', name: 'CRM' }, writable: true }]));
+    expect(pkg).not.toHaveProperty('admittedTypes');
+  });
+});

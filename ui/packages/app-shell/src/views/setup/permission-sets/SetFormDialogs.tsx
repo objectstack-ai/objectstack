@@ -13,11 +13,13 @@
  *  - A copy goes through the server's clone door with the administrator's own
  *    description (objectstack#41215), never a copy made here: which facets a
  *    copy carries is the server's one declaration.
- *  - Where it lands (ADR-0146 D3 as amended 2026-12-09): the organization
- *    customization package 「组织定制」 when the server lists it writable for
- *    this caller, said in one line. Without it, a blank set asks for a package
- *    as every Setup create does, and a copy lets the door choose (the source
- *    app's paired customization package), naming where it went.
+ *  - Where it lands (ADR-0146 D3 as amended 2026-12-09, objectstack#40333):
+ *    the organization customization package 「组织定制」, a blank set and a
+ *    copy alike (ruling 7794435020: a copy made in Setup always lands there),
+ *    without the package ask, said in one line before the save. Until the
+ *    deployment has the package, the save asks its ensure door first
+ *    (`organizationCustomizationLanding`), which creates it; a refused ensure
+ *    or a read-only package is said in the form, and nothing is written.
  *
  * Edit: name and description, written over the definition as stored, pinned
  * to the published version read when the dialog saves.
@@ -36,8 +38,8 @@ import {
 } from '@object-ui/components';
 import { toast } from 'sonner';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
-import { usePackageCreateAsk } from '../../metadata-admin/PackageCreateAsk.js';
 import { clonePermissionSet } from '../../metadata-admin/permission-set-clone.js';
+import { organizationCustomizationLanding } from '../../studio-design/packages-io.js';
 import { refusalSentence, isWriteConflict } from '../positions/positionWrites.js';
 import { ORGANIZATION_CUSTOMIZATION_PACKAGE_ID } from '../positions/positionsModel.js';
 import { usePermissionSetsCopy } from './permissionSetsCopy.js';
@@ -67,7 +69,6 @@ export function NewSetDialog({
   const { data } = usePermissionSetsContext();
   const { c } = usePermissionSetsCopy();
   const client = useMetadataClient();
-  const { ask, dialog: askDialog } = usePackageCreateAsk();
   const source = from ? data.sets.find((s) => s.name === from) : undefined;
 
   const [label, setLabel] = React.useState(source ? c('new.nameSuffix', { label: permissionSetLabelOf(source) }) : '');
@@ -81,7 +82,6 @@ export function NewSetDialog({
 
   const generatedKey = generatedSetName(label, () => randomStem);
   const effectiveKey = keyTouched ? key : generatedKey;
-  const landsInOrgPackage = !!data.packages?.get(ORGANIZATION_CUSTOMIZATION_PACKAGE_ID)?.writable;
 
   const close = () => {
     if (!busy) onClose();
@@ -100,6 +100,12 @@ export function NewSetDialog({
     }
     setBusy(true);
     try {
+      const landing = await organizationCustomizationLanding(data.packages?.get(ORGANIZATION_CUSTOMIZATION_PACKAGE_ID));
+      if (landing.kind !== 'package') {
+        setError(landing.kind === 'read-only' ? c('new.whereReadOnly') : c('new.whereRefused', { reason: landing.message }));
+        return;
+      }
+      const packageId = landing.packageId;
       const startSet = start ? data.sets.find((s) => s.name === start) : undefined;
       if (startSet) {
         await clonePermissionSet(
@@ -107,13 +113,9 @@ export function NewSetDialog({
           { name: effectiveKey, label: label.trim(), description: description.trim() },
           (status) => c('write.failed', { reason: String(status) }),
           packageOf(startSet),
-          landsInOrgPackage ? ORGANIZATION_CUSTOMIZATION_PACKAGE_ID : undefined,
+          packageId,
         );
       } else {
-        const packageId = landsInOrgPackage
-          ? ORGANIZATION_CUSTOMIZATION_PACKAGE_ID
-          : await ask({ typeLabel: c('list.colSet') });
-        if (!packageId) return;
         const outcome = await writeSetLive(client, {
           name: effectiveKey,
           packageId,
@@ -141,87 +143,82 @@ export function NewSetDialog({
   }
 
   return (
-    <>
-      <Dialog open onOpenChange={(open) => !open && close()}>
-        <DialogContent className="sm:max-w-lg" data-testid="permission-set-new-dialog">
-          <form onSubmit={submit} className="space-y-3">
-            <DialogHeader>
-              <DialogTitle>{c('new.title')}</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-1.5">
-              <Label htmlFor="permission-set-new-label">{c('new.name')}</Label>
-              <Input
-                id="permission-set-new-label"
-                value={label}
-                onChange={(e) => setLabel(e.target.value)}
-                placeholder={c('new.namePlaceholder')}
-                autoFocus
-                data-testid="permission-set-new-label"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="permission-set-new-description">{c('new.description')}</Label>
-              <Input
-                id="permission-set-new-description"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                data-testid="permission-set-new-description"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="permission-set-new-start">{c('new.start')}</Label>
-              <select
-                id="permission-set-new-start"
-                className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
-                value={start}
-                onChange={(e) => setStart(e.target.value)}
-                data-testid="permission-set-new-start"
-              >
-                <option value="">{c('new.blank')}</option>
-                {data.sets.map((s) => (
-                  <option key={`${packageOf(s) ?? ''}:${s.name}`} value={s.name}>
-                    {c('new.copyOf', { label: permissionSetLabelOf(s) })}
-                  </option>
-                ))}
-              </select>
-              <p className="text-xs text-muted-foreground">{c('new.copyHint')}</p>
-            </div>
-            <details className="text-xs" data-testid="permission-set-new-key">
-              <summary className="cursor-pointer text-muted-foreground">{c('new.systemName', { key: effectiveKey })}</summary>
-              <Input
-                className="mt-1.5 font-mono"
-                value={effectiveKey}
-                onChange={(e) => {
-                  setKeyTouched(true);
-                  setKey(e.target.value);
-                }}
-                aria-label={c('new.systemName', { key: '' })}
-              />
-              <p className="mt-1 text-muted-foreground">{c('new.systemNameHint')}</p>
-            </details>
-            {landsInOrgPackage && (
-              <p className="text-xs text-muted-foreground" data-testid="permission-set-new-where">
-                {c('new.where')}
-              </p>
-            )}
-            {error && (
-              <p className="text-sm text-destructive" role="alert" data-testid="permission-set-new-error">
-                {error}
-              </p>
-            )}
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={close} disabled={busy}>
-                {c('new.cancel')}
-              </Button>
-              <Button type="submit" disabled={busy} data-testid="permission-set-new-submit">
-                {busy ? c('write.working') : c('new.create')}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-      {askDialog}
-    </>
+    <Dialog open onOpenChange={(open) => !open && close()}>
+      <DialogContent className="sm:max-w-lg" data-testid="permission-set-new-dialog">
+        <form onSubmit={submit} className="space-y-3">
+          <DialogHeader>
+            <DialogTitle>{c('new.title')}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            <Label htmlFor="permission-set-new-label">{c('new.name')}</Label>
+            <Input
+              id="permission-set-new-label"
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              placeholder={c('new.namePlaceholder')}
+              autoFocus
+              data-testid="permission-set-new-label"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="permission-set-new-description">{c('new.description')}</Label>
+            <Input
+              id="permission-set-new-description"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              data-testid="permission-set-new-description"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="permission-set-new-start">{c('new.start')}</Label>
+            <select
+              id="permission-set-new-start"
+              className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+              value={start}
+              onChange={(e) => setStart(e.target.value)}
+              data-testid="permission-set-new-start"
+            >
+              <option value="">{c('new.blank')}</option>
+              {data.sets.map((s) => (
+                <option key={`${packageOf(s) ?? ''}:${s.name}`} value={s.name}>
+                  {c('new.copyOf', { label: permissionSetLabelOf(s) })}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-muted-foreground">{c('new.copyHint')}</p>
+          </div>
+          <details className="text-xs" data-testid="permission-set-new-key">
+            <summary className="cursor-pointer text-muted-foreground">{c('new.systemName', { key: effectiveKey })}</summary>
+            <Input
+              className="mt-1.5 font-mono"
+              value={effectiveKey}
+              onChange={(e) => {
+                setKeyTouched(true);
+                setKey(e.target.value);
+              }}
+              aria-label={c('new.systemName', { key: '' })}
+            />
+            <p className="mt-1 text-muted-foreground">{c('new.systemNameHint')}</p>
+          </details>
+          <p className="text-xs text-muted-foreground" data-testid="permission-set-new-where">
+            {c('new.where')}
+          </p>
+          {error && (
+            <p className="text-sm text-destructive" role="alert" data-testid="permission-set-new-error">
+              {error}
+            </p>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={close} disabled={busy}>
+              {c('new.cancel')}
+            </Button>
+            <Button type="submit" disabled={busy} data-testid="permission-set-new-submit">
+              {busy ? c('write.working') : c('new.create')}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
