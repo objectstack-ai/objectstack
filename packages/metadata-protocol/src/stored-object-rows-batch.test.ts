@@ -407,3 +407,53 @@ describe('storedObjectRowsBatch — two stored object rows of the parent\'s name
     expect(batch.has(twinA) || batch.has(twinB)).toBe(false);
   });
 });
+
+describe('storedObjectRowsBatch — every object row answered off one run of the chain (#42314 item 2)', () => {
+  /** An untouched row in a pre-protocol shape: the `Z`-suffixed `time` default `time-default-utc-suffix-dropped` converts. */
+  const LEGACY = { name: 'sb_shift', label: 'Shift', fields: { opens: { type: 'time', label: 'Opens', defaultValue: '12:00Z' } } };
+  /** A child whose parent is no stored row: the batch entries delete its keys, as the one-row read does. */
+  const ORPHAN = { ...CHILD, name: 'sb_orphan_line', fields: { order: { ...CHILD.fields.order, reference: 'sb_code_parent' } } };
+
+  /** The one-row conversion of a body: what `convertStoredItemDetailed` answers. */
+  const alone = (body: unknown) => {
+    const notices: unknown[] = [];
+    const item = applyConversionsToStoredItem('object', body, { onNotice: (n) => notices.push(n) });
+    return { item, notices };
+  };
+
+  it('a row no move touches is answered its one-row conversion, item and notices in order, and is not served by the batch', () => {
+    const p = row(parent([LINES]));
+    const c = row(CHILD);
+    const legacy = row(LEGACY);
+    const orphan = row(ORPHAN);
+    const batch = storedObjectRowsBatch([c, p, legacy, orphan], undefined, { answerEveryObjectRow: true });
+    expect(batch.size).toBe(4);
+    for (const [r, body] of [[legacy, LEGACY], [orphan, ORPHAN]] as const) {
+      const entry = batch.get(r);
+      expect(entry?.alone).toBe(true);
+      expect({ item: entry?.item, notices: entry?.notices }).toEqual(alone(body));
+      expect(entry?.notices.length).toBeGreaterThan(0);
+      expect(servedFromStoredBatch(batch, r)).toBeUndefined();
+    }
+    // The moved rows are answered as without the option.
+    expect(batch.get(p)?.alone).toBeUndefined();
+    expect(batch.get(c)?.alone).toBeUndefined();
+    expect((servedFromStoredBatch(batch, p) as any).fieldGroups[0].inlineEdit).toBe('form');
+  });
+
+  it('a batch of two rows of one name answers its untouched rows the same way', () => {
+    const a = row(LEGACY, { package_id: 'com.acme.a' });
+    const b = row(LEGACY, { package_id: 'com.acme.b' });
+    const batch = storedObjectRowsBatch([a, b], undefined, { answerEveryObjectRow: true });
+    for (const r of [a, b]) expect({ item: batch.get(r)?.item, notices: batch.get(r)?.notices, alone: batch.get(r)?.alone }).toEqual({ ...alone(LEGACY), alone: true });
+  });
+
+  it('the other way: without the option no untouched row is answered, and with it no row the batch cannot read', () => {
+    const legacy = row(LEGACY);
+    expect(storedObjectRowsBatch([legacy]).size).toBe(0);
+    const unreadable = { type: 'object', state: 'active', name: 'sb_bad', metadata: '{not json' };
+    const view = { type: 'view', state: 'active', name: 'v', metadata: '{}' };
+    const batch = storedObjectRowsBatch([legacy, unreadable, view], undefined, { answerEveryObjectRow: true });
+    expect([...batch.keys()]).toEqual([legacy]);
+  });
+});
