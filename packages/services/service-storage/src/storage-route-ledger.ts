@@ -116,7 +116,7 @@ export const STORAGE_ROUTE_LEDGER: readonly StorageRouteLedgerEntry[] = [
 
   // ── Office preview (the PDF copy of an Office file) ───────────────────────
   { route: 'GET /api/v1/storage/files/:fileId/preview/url', family: 'preview', disposition: 'sdk', client: 'storage.getPreviewUrl',
-    note: 'JSON { success: true, data: { url } } — the signed URL of the derived PDF of an Office file, gated exactly as the download (/files/:fileId/url) and then by the preview door: 404 PREVIEW_NOT_CONFIGURED with no converter, else PREVIEW_* refusals carrying a userMessage' },
+    note: 'JSON { success: true, data: { url } } — the signed URL of the derived PDF of an Office file, gated as the download (/files/:fileId/url) except that no anonymous caller is admitted (ADR-0138 D2: 401 AUTH_REQUIRED before anything is read, public_read files included), then by the preview door: 404 PREVIEW_NOT_CONFIGURED with no converter, else PREVIEW_* refusals carrying a userMessage' },
   { route: 'GET /api/v1/storage/files/:fileId/preview', family: 'preview', disposition: 'server-only',
     note: 'stable 302 to the same derived-PDF signed URL — a browser URL a phone opens in a new tab, not an SDK call; the SDK-shaped sibling is /preview/url above' },
 
