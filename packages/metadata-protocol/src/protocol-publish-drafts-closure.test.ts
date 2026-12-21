@@ -1071,7 +1071,8 @@ describe('a batch object edit that newly leaves a stored dataset\'s record-mode 
         expect(await protocol.publishPackageDrafts({ packageId: PKG })).toMatchObject({ outcome: 'published' });
         delete process.env.OS_ALLOW_UNLINTED_METADATA_WRITES;
 
-        await stageDraft(protocol, 'object', { ...recordModeInvoice(), label: 'Invoice (renamed)' });
+        const renamed = { ...recordModeInvoice(), label: 'Invoice (renamed)' };
+        await stageDraft(protocol, 'object', renamed);
 
         expect((await protocol.draftPublishJudgement({ type: 'object', name: 'shyx_invoice', packageId: PKG })).refusals)
             .toEqual([]);
