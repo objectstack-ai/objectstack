@@ -853,14 +853,14 @@ describe('DelegatedAdminGate — describeDelegableScope', () => {
     for (const business_unit_id of report.placeableBusinessUnitIds) {
       for (const position of report.assignablePositions) {
         await expect(
-          insertAssignment(h.ctxOf('delegate'), { user_id: 'u_new', position, business_unit_id }),
+          insertAssignment(h.ctxOf('delegate'), { user_id: 'u_east_1', position, business_unit_id }),
         ).resolves.toBeUndefined();
       }
     }
     // …and a withheld position really is refused, so the narrowing is not cosmetic.
     await expect(
       insertAssignment(h.ctxOf('delegate'), {
-        user_id: 'u_new', position: 'mixed_pos', business_unit_id: 'bu_east',
+        user_id: 'u_east_1', position: 'mixed_pos', business_unit_id: 'bu_east',
       }),
     ).rejects.toThrow(/not in the scope's allowlist/);
   });
@@ -933,7 +933,7 @@ describe('DelegatedAdminGate — the anchor is picked by organization, not by ar
         { id: 'bind_a', position_id: 'pos_a', permission_set_id: 'ps_a', organization_id: ORG_A },
       ],
       sys_user_position: [],
-      sys_business_unit_member: [],
+      sys_business_unit_member: [{ id: 'm_x', business_unit_id: 'bu_a_sales_east', user_id: 'usr_x' }],
       sys_user: [],
     };
     const matches = (row: any, where: any): boolean =>
@@ -2460,4 +2460,113 @@ describe("[ADR-0150 D8 R1, #32538] an organization administrator's grant naming 
       });
     });
   }
+});
+
+// ── [ADR-0090 D12; ruling on #26059, Q3] An assignment is held to the same
+//    target-user rule as a direct grant: its anchor names a unit of the subtree
+//    AND its user sits inside the subtree, through one of the user's own
+//    business units. Every write that gives or keeps an assignment is judged on
+//    its user; taking one away is judged on the row's anchor alone.
+
+/** Every write shape that gives `TARGET` an assignment or keeps one, anchored inside the subtree. */
+const ASSIGNMENT_WRITES: ReadonlyArray<readonly [string, string, (harness: TargetHarness, context?: any) => Promise<void>]> = [
+  ['insert', 'insert', (harness, context = harness.ctxOf('delegate')) => harness.gate.assert({
+    object: 'sys_user_position', operation: 'insert',
+    data: { user_id: TARGET, position: 'sales_rep', business_unit_id: 'bu_es' }, context,
+  })],
+  ['batch insert whose last row names the target', 'insert', (harness, context = harness.ctxOf('delegate')) => harness.gate.assert({
+    object: 'sys_user_position', operation: 'insert',
+    data: ['u_east_1', TARGET].map((user_id) => ({ user_id, position: 'sales_rep', business_unit_id: 'bu_es' })), context,
+  })],
+  ['update pointing a stored assignment at the target', 'update', (harness, context = harness.ctxOf('delegate')) => harness.gate.assert({
+    object: 'sys_user_position', operation: 'update', data: { id: 'a_prev', user_id: TARGET }, context,
+  })],
+  ["update of the target's stored assignment, its user_id left as stored", 'update', (harness, context = harness.ctxOf('delegate')) => {
+    harness.tables.sys_user_position.push({ id: 'a_target', user_id: TARGET, position: 'sales_rep', business_unit_id: 'bu_es' });
+    return harness.gate.assert({
+      object: 'sys_user_position', operation: 'update', data: { id: 'a_target', reason: 'renewed' }, context,
+    });
+  }],
+  ["restore of the target's stored assignment", 'restore', (harness, context = harness.ctxOf('delegate')) => {
+    harness.tables.sys_user_position.push({ id: 'a_target', user_id: TARGET, position: 'sales_rep', business_unit_id: 'bu_es' });
+    return harness.gate.assert({
+      object: 'sys_user_position', operation: 'restore', options: { where: { id: 'a_target' } }, context,
+    });
+  }],
+];
+
+describe('[ADR-0090 D12] a delegated assignment is held to its user as well as its anchor: the target user must sit inside the subtree', () => {
+  for (const [shape, operation, write] of ASSIGNMENT_WRITES) {
+    it(`${shape}: the ${TARGET_STATES.length} target states answer one scope-violation refusal`, async () => {
+      const answers: Array<ReturnType<typeof answerOf>> = [];
+      for (const state of TARGET_STATES) answers.push(answerOf(await refusalOf(() => write(harnessWith(state)))));
+      for (const [i, answer] of answers.entries()) expect(answer, TARGET_STATES[i]).toEqual(answers[0]);
+      const err = await refusalOf(() => write(harnessWith('an id naming no user')));
+      expectScopeViolation(err, 'sys_user_position',
+        /^\[Security\] Outside your delegated scope: delegated '\w+' on sys_user_position rejected — target user 'u_target' is outside the delegated subtree \(scope from 'sub_admin'\)\.$/);
+      expect(err.details).toEqual({ operation, object: 'sys_user_position', position: 'sales_rep' });
+    });
+  }
+
+  it('CONTROL: the same target inside the subtree, read by the caller, is admitted on every write shape', async () => {
+    for (const [shape, , write] of ASSIGNMENT_WRITES) {
+      await expect(write(harnessWith(READABLE_INSIDE)), shape).resolves.toBeUndefined();
+    }
+  });
+
+  it("the caller's read of the target runs under the write's own context, never the system's", async () => {
+    for (const [shape, , write] of ASSIGNMENT_WRITES) {
+      const harness = harnessWith(READABLE_INSIDE);
+      const context = harness.ctxOf('delegate');
+      await write(harness, context);
+      expect(harness.callerUserReads.length, shape).toBeGreaterThan(0);
+      for (const read of harness.callerUserReads) expect(read, shape).toBe(context);
+    }
+  });
+
+  it('CONTROL: a tenant-level administrator assigns whatever units the target holds, and asks the read nothing', async () => {
+    for (const state of TARGET_STATES) {
+      for (const [shape, , write] of ASSIGNMENT_WRITES) {
+        const harness = harnessWith(state);
+        await expect(write(harness, harness.ctxOf('tenant_admin')), `${shape} · ${state}`).resolves.toBeUndefined();
+        expect(harness.callerUserReads, `${shape} · ${state}`).toEqual([]);
+      }
+    }
+  });
+
+  it('a delegate is held to the same rule for its own assignment', async () => {
+    const own = { user_id: 'u_delegate', position: 'sales_rep', business_unit_id: 'bu_es' };
+    const err = await refusalOf(() => insertAssignment(h.ctxOf('delegate'), own));
+    expectScopeViolation(err, 'sys_user_position', /target user 'u_delegate' is outside the delegated subtree/);
+    h.tables.sys_business_unit_member.push({ id: 'm_delegate', business_unit_id: 'bu_east', user_id: 'u_delegate' });
+    await expect(insertAssignment(h.ctxOf('delegate'), own)).resolves.toBeUndefined();
+  });
+
+  it('removing an assignment anchored inside the subtree is judged on its anchor, whatever units its user holds', async () => {
+    for (const state of TARGET_STATES) {
+      for (const operation of ['delete', 'purge']) {
+        const harness = harnessWith(state);
+        harness.tables.sys_user_position.push({ id: 'a_target', user_id: TARGET, position: 'sales_rep', business_unit_id: 'bu_es' });
+        await expect(harness.gate.assert({
+          object: 'sys_user_position', operation, options: { where: { id: 'a_target' } }, context: harness.ctxOf('delegate'),
+        }), `${operation} · ${state}`).resolves.toBeUndefined();
+      }
+    }
+  });
+
+  it('an assignment naming no user is refused, and only the invitation dry run, whose invitee has no id yet, is judged without one', async () => {
+    const opCtx = (row: any) => ({ object: 'sys_user_position', operation: 'insert', data: row, context: h.ctxOf('delegate') });
+    const unnamed = { position: 'sales_rep', business_unit_id: 'bu_es' };
+    for (const row of [unnamed, { ...unnamed, user_id: null }, { ...unnamed, user_id: '' }]) {
+      const err = await refusalOf(() => h.gate.assert(opCtx({ ...row })));
+      expectOpaqueDenial(err, 'sys_user_position');
+      expect(err.message).toMatch(/the assignment names no target user/);
+    }
+    await expect(h.gate.assert(opCtx({ ...unnamed }), { inviteePending: true })).resolves.toBeUndefined();
+    // The option waives a user that is absent, never one that is named.
+    expectScopeViolation(
+      await refusalOf(() => h.gate.assert(opCtx({ ...unnamed, user_id: 'u_west_1' }), { inviteePending: true })),
+      'sys_user_position', /target user 'u_west_1' is outside the delegated subtree/,
+    );
+  });
 });
