@@ -5,6 +5,7 @@ import {
   ACCESS_ADJUSTMENT_CLASSES,
   appAccessSideOf,
   classifyAccessAdjustments,
+  classifyAccessUpgradeAdjustments,
   readAccessAdjustmentRows,
   type AccessAdjustmentRegistry,
   type AccessAdjustmentRow,
@@ -301,5 +302,42 @@ describe('readAccessAdjustmentRows', () => {
   it('a disabled pair adjusts nothing; a base filter reads only those apps', () => {
     expect(readAccessAdjustmentRows(registry([PAIR]))).toEqual([]);
     expect(readAccessAdjustmentRows(registry(), ['com.example.other'])).toEqual([]);
+  });
+});
+
+describe('classifyAccessUpgradeAdjustments: what one upgrade changes (ruling 7882563871)', () => {
+  const APP = 'com.example.crm';
+  const side = (sharingModel: string, sets: string[]) => appAccessSideOf({
+    objects: [{ name: 'crm_account', sharingModel, fields: {} }],
+    positions: [{ name: 'crm_sales_rep', permissionSets: sets }],
+    permissions: [{ name: 'crm_sales_user', objects: {} }, { name: 'crm_quote_user', objects: {} }],
+  });
+  const row = (type: string, name: string, body: Record<string, unknown>) => ({ type, name, base: APP, pair: `${APP}.custom`, body }) as never;
+  const rows = [
+    row('object_extension', 'crm_account', { extend: 'crm_account', sharingModel: 'public_read_write' }),
+    row('position_extension', 'crm_sales_rep', { extend: 'crm_sales_rep', addSets: [{ name: 'showcase_contributor' }], removeSets: ['crm_sales_user'] }),
+    row('permission_extension', 'crm_sales_user', { extend: 'crm_sales_user', package: APP, objects: { crm_account: { allowRead: true } }, systemPermissions: { add: ['export_reports'] } }),
+  ];
+  const brief = (findings: ReturnType<typeof classifyAccessUpgradeAdjustments>) => findings.map((f) => [f.class, f.cell ?? f.set, f.unchanged ?? null]);
+
+  it('marks every finding the installed version already gave, of any class; the changed one and the new one stay unmarked', () => {
+    const findings = classifyAccessUpgradeAdjustments(rows, {
+      previous: () => side('public_read', ['crm_sales_user']),
+      current: () => side('private', ['crm_sales_user', 'crm_quote_user']),
+    });
+    expect(brief(findings)).toEqual([
+      ['in_force_wider_than_app', 'sharingModel', null],
+      ['in_force_wider_than_app', 'objects.crm_account.allowRead', true],
+      ['in_force_wider_than_app', 'systemPermissions.export_reports', true],
+      ['in_force_wider_than_app', 'addSets.showcase_contributor', true],
+      ['in_force_narrower_than_app', 'removeSets.crm_sales_user', true],
+      ['vendor_added_set', 'crm_quote_user', null],
+    ]);
+  });
+
+  it('with no installed version to compare, marks nothing', () => {
+    const findings = classifyAccessUpgradeAdjustments(rows, { previous: () => undefined, current: () => side('private', ['crm_sales_user']) });
+    expect(findings).toHaveLength(5);
+    expect(findings.some((f) => f.unchanged)).toBe(false);
   });
 });

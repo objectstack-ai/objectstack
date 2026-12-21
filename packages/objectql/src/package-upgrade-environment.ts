@@ -69,7 +69,7 @@
 import {
   appAccessSideOf,
   blankAsNullColumns,
-  classifyAccessAdjustments,
+  classifyAccessUpgradeAdjustments,
   readAccessAdjustmentRows,
   blankStorageForm,
   resolveStackCollection,
@@ -181,8 +181,9 @@ export interface PackageUpgradeEnvironment {
   overrides: UpgradeOverrideAdvisories | null;
   /**
    * The customer's access adjustments on the upgraded apps, each cell
-   * classified against the incoming version (`classifyAccessAdjustments`,
-   * `@objectstack/core`), the fail-open classes first. `null` when they were
+   * classified against the incoming version (`classifyAccessUpgradeAdjustments`,
+   * `@objectstack/core`), the fail-open classes first; one this upgrade leaves
+   * as it is carries `unchanged` and needs no acknowledgement. `null` when they were
    * not read — the engine carries no registry, or the reading failed — never
    * an empty answer for a reading that did not happen.
    */
@@ -759,7 +760,7 @@ function readAccessAdjustments(
   };
   try {
     const rows = readAccessAdjustmentRows(registry, new Set([...before.keys(), ...after.keys()]));
-    return classifyAccessAdjustments(rows, {
+    return classifyAccessUpgradeAdjustments(rows, {
       current: (base) => sideOfBody(`after\u0000${base}`, after.get(base)),
       previous: (base) => sideOfBody(`before\u0000${base}`, before.get(base) ?? registry.getPackage?.(base)?.manifest),
     });
