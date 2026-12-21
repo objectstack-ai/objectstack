@@ -312,3 +312,114 @@ describe('[#24523] ⛔ an outage is not an answer', () => {
     expect(await e.resolve()).toEqual({ reads: [BY_SLUG], standing: true });
   });
 });
+
+/**
+ * Hold every `sys_organization` read at its driver step until `release()`.
+ * The read is recorded as issued before it is held, so `issued()` counts the
+ * reads on the wire.
+ */
+function holdOrganizationReads(e: ReturnType<typeof makeEngineQl>) {
+  const find = e.ql.find.bind(e.ql);
+  let release!: () => void;
+  const gate = new Promise<void>((r) => {
+    release = r;
+  });
+  e.ql.find = async (object: string, opts: any) => {
+    const rows = await find(object, opts);
+    if (object === 'sys_organization') await gate;
+    return rows;
+  };
+  /** Let every pending resolution run up to the step it is waiting on. */
+  const settle = async () => {
+    for (let i = 0; i < 20; i += 1) await new Promise((r) => setTimeout(r, 0));
+  };
+  return { release: () => release(), settle };
+}
+
+describe('[#42463] concurrent misses share the read in flight', () => {
+  const concurrently = async (e: ReturnType<typeof makeEngineQl>, n: number, hold: ReturnType<typeof holdOrganizationReads>) => {
+    const before = e.ql.calls.filter((c) => c.object === 'sys_organization').length;
+    const pending = Array.from({ length: n }, () =>
+      resolveUserAuthzGrants(e.ql, 'usr_1', { nowMs: NOW, seedEmail: 'admin@example.com' }));
+    await hold.settle();
+    hold.release();
+    const grants = await Promise.all(pending);
+    return {
+      reads: e.ql.calls.filter((c) => c.object === 'sys_organization').slice(before),
+      standing: grants.map((g) => g.positions.includes('platform_admin')),
+    };
+  };
+
+  it('⭐ three resolutions that miss together pay one read between them, and each gets the answer', async () => {
+    const e = makeEngineQl(tablesOf('org_a', [{ id: 'org_a', slug: 'default' }]));
+    const hold = holdOrganizationReads(e);
+    expect(await concurrently(e, 3, hold)).toEqual({ reads: [BY_SLUG], standing: [true, true, true] });
+    // The shared read was memoised like any other.
+    expect(await e.resolve()).toEqual({ reads: [], standing: true });
+  });
+
+  it('⭐ after the TTL lapsed: a burst pays one read again', async () => {
+    const e = makeEngineQl(tablesOf('org_a', [{ id: 'org_a', slug: 'default' }]));
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW);
+    await e.resolve();
+    clock.mockReturnValue(NOW + 30_001);
+    const hold = holdOrganizationReads(e);
+    expect(await concurrently(e, 2, hold)).toEqual({ reads: [BY_SLUG], standing: [true, true] });
+  });
+
+  it('⭐ a sys_organization write that settles while the read is in flight: a resolution after it reads anew', async () => {
+    const tables = tablesOf('org_a', [{ id: 'org_a', slug: 'default' }]);
+    const e = makeEngineQl(tables);
+    await e.resolve();
+    e.writeEpoch.bump('manual');
+    const hold = holdOrganizationReads(e);
+    const reads = () => e.ql.calls.filter((c) => c.object === 'sys_organization').length;
+    const before = reads();
+    const first = resolveUserAuthzGrants(e.ql, 'usr_1', { nowMs: NOW, seedEmail: 'admin@example.com' });
+    await hold.settle();
+    expect(reads() - before).toBe(1);
+    // The Default Organization moves while that read is still on the wire.
+    await e.write('sys_organization', 'update', () => {
+      tables.sys_organization[0].slug = 'alpha';
+    });
+    const second = resolveUserAuthzGrants(e.ql, 'usr_1', { nowMs: NOW, seedEmail: 'admin@example.com' });
+    await hold.settle();
+    // Not joined: the second resolution issued its own read after the write.
+    expect(reads() - before).toBe(2);
+    hold.release();
+    expect((await first).positions.includes('platform_admin')).toBe(true);
+    // Read after the write: `org_a` is no longer slugged `default` (but is the only one).
+    expect(e.ql.calls.filter((c) => c.object === 'sys_organization').slice(before)).toEqual([BY_SLUG, BY_SLUG, SOLE]);
+    expect((await second).positions.includes('platform_admin')).toBe(true);
+  });
+
+  it('⛔ a shared read that fails rejects every joiner and memoises nothing', async () => {
+    const e = makeEngineQl(tablesOf('org_a', [{ id: 'org_a', slug: 'default' }]));
+    const find = e.ql.find.bind(e.ql);
+    let down = true;
+    e.ql.find = async (object: string, opts: any) => {
+      const rows = await find(object, opts);
+      if (object === 'sys_organization' && down) {
+        await new Promise((r) => setTimeout(r, 5));
+        throw new Error('connect ECONNREFUSED 127.0.0.1:5432');
+      }
+      return rows;
+    };
+    const refused = await Promise.all([1, 2].map(() =>
+      resolveUserAuthzGrants(e.ql, 'usr_1', { nowMs: NOW, seedEmail: 'admin@example.com' })
+        .then(() => undefined, (err: unknown) => err as { code?: unknown; status?: unknown })));
+    expect(refused).toEqual([
+      expect.objectContaining({ code: 'SERVICE_UNAVAILABLE', status: 503 }),
+      expect.objectContaining({ code: 'SERVICE_UNAVAILABLE', status: 503 }),
+    ]);
+    expect(e.ql.calls.filter((c) => c.object === 'sys_organization')).toEqual([BY_SLUG]);
+    down = false;
+    expect(await e.resolve()).toEqual({ reads: [BY_SLUG], standing: true });
+  });
+
+  it('CONTROL — an engine without the write seams shares nothing: each concurrent resolution reads', async () => {
+    const e = makeEngineQl(tablesOf('org_a', [{ id: 'org_a', slug: 'default' }]), false);
+    const hold = holdOrganizationReads(e);
+    expect(await concurrently(e, 2, hold)).toEqual({ reads: [BY_SLUG, BY_SLUG], standing: [true, true] });
+  });
+});
