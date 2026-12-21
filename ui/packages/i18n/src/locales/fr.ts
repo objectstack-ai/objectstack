@@ -4522,7 +4522,7 @@ const fr = {
       parentPurged: "Restauration impossible : l’enregistrement parent ({{parent}}) a été supprimé définitivement.",
       packageUninstalled: "Restauration impossible : le package qui fournissait {{object}} a été désinstallé.",
       parentInRecycleBin: "Restauration pas encore possible : l’enregistrement parent ({{parent}}) est lui aussi dans la corbeille. Restaurez-le d’abord.",
-      approvalCancelled: 'Restauration impossible : l’enregistrement {{object}} qu’elle rétablirait a été supprimé pendant que son approbation était en cours, et cette approbation a été annulée. Recréez cet enregistrement {{object}} et soumettez-le à approbation.',
+      approvalCancelled: 'Restauration impossible : l’enregistrement {{object}} qu’elle rétablirait a été supprimé pendant que son approbation était en cours, et la suppression a mis fin à cette approbation. Recréez cet enregistrement {{object}} et soumettez-le à approbation.',
       notFound: "Cet enregistrement n’est plus dans la corbeille. Il a peut-être été supprimé définitivement.",
       permissionDenied: "Vous n’êtes pas autorisé à restaurer cet enregistrement.",
       notAvailable: "La corbeille n’est pas disponible sur ce déploiement.",

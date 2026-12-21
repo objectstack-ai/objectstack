@@ -5472,7 +5472,7 @@ const en = {
       parentPurged: "Can't restore: the {{parent}} record it belonged to has been permanently deleted.",
       packageUninstalled: "Can't restore: the package that provided {{object}} has been uninstalled.",
       parentInRecycleBin: "Can't restore yet: the {{parent}} record it belongs to is also in the recycle bin. Restore that record first.",
-      approvalCancelled: "Can't restore: the {{object}} record it would bring back was deleted while its approval was in progress, and that approval was cancelled. Create that {{object}} record again and submit it for approval.",
+      approvalCancelled: "Can't restore: the {{object}} record it would bring back was deleted while its approval was in progress, and the delete ended that approval. Create that {{object}} record again and submit it for approval.",
       notFound: 'This record is no longer in the recycle bin. It may have been purged.',
       permissionDenied: "You don't have permission to restore this record.",
       notAvailable: 'The recycle bin is not available on this deployment.',
