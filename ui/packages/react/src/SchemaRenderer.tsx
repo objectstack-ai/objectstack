@@ -11,6 +11,8 @@ import type { BaseSchema, DeclaredNode } from '@object-ui/types';
 import {
   ComponentRegistry,
   ExpressionEvaluator,
+  getDisplayTimeZone,
+  subscribeDisplayTimeZone,
   isObjectUIError,
   type ObjectUIError,
   ERROR_CODES,
@@ -1316,6 +1318,9 @@ export const SchemaRenderer: ForwardRefExoticComponent<
   // Stable fallback id for scoping a styled node that didn't declare an `id`.
   const autoStyleId = React.useId();
 
+  // `DATEFORMAT` prints an instant in the display zone, which arrives after the first render.
+  const displayZone = React.useSyncExternalStore(subscribeDisplayTimeZone, getDisplayTimeZone, getDisplayTimeZone);
+
   // Evaluate schema expressions against the data source
   const evaluatedSchema = useMemo(() => {
     // Nothing to evaluate unless the node is an OBJECT. `!schema` covers the
@@ -2201,7 +2206,7 @@ export const SchemaRenderer: ForwardRefExoticComponent<
     }
 
     return newSchema;
-  }, [schema, dataSource, ambientScope, pageVariables, boundRecord, apiStatus, apiData]);
+  }, [schema, dataSource, ambientScope, pageVariables, boundRecord, apiStatus, apiData, displayZone]);
 
   /**
    * SDUI scoped styling (ADR-0065): a node's `responsiveStyles` compiles to

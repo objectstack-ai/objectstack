@@ -6,8 +6,8 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { createContext, createElement, useContext, useMemo, type ReactNode } from 'react';
-import { ExpressionEvaluator, evalRowPredicate } from '@object-ui/core';
+import { createContext, createElement, useContext, useMemo, useSyncExternalStore, type ReactNode } from 'react';
+import { ExpressionEvaluator, evalRowPredicate, getDisplayTimeZone, subscribeDisplayTimeZone } from '@object-ui/core';
 
 /**
  * Global predicate scope — populated by host shells (e.g. app-shell's
@@ -174,6 +174,7 @@ export function useExpression(
   context: Record<string, any> = {}
 ): any {
   const scope = usePredicateScope();
+  const displayZone = useSyncExternalStore(subscribeDisplayTimeZone, getDisplayTimeZone, getDisplayTimeZone);
   // We evaluate directly without caching the evaluator to avoid issues with context changes
   return useMemo(
     () => {
@@ -182,7 +183,7 @@ export function useExpression(
       const evaluator = new ExpressionEvaluator({ ...scope, ...context });
       return evaluator.evaluate(expression);
     },
-    [expression, context, scope]
+    [expression, context, scope, displayZone]
   );
 }
 

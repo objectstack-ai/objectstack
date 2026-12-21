@@ -220,7 +220,7 @@ export function StudioRoute() {
   useStudioTabTitle();
   return (
     <StudioChunkRecovery>
-      <ProtectedRoute>
+      <ProtectedRoute readsLocalization>
         <RequireStudioAccess>
           <Outlet />
         </RequireStudioAccess>
