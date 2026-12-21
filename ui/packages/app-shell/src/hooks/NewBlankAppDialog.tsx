@@ -88,7 +88,7 @@ export interface BlankAppCreated {
 }
 
 /** The identifiers a name derives, or `null` when it derives none. */
-export function deriveBlankAppIdentifiers(
+function deriveBlankAppIdentifiers(
   name: string,
   orgSlug: string | null | undefined,
 ): { packageId: string; namespace: string } | null {
@@ -118,14 +118,16 @@ export function NewBlankAppDialog({
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
-  // A fresh dialog each time it opens.
-  React.useEffect(() => {
+  // A fresh dialog each time it opens (state adjusted while rendering, the
+  // transition read off the previous `open`).
+  const [wasOpen, setWasOpen] = React.useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
     if (open) {
       setName('');
       setError(null);
-      setBusy(false);
     }
-  }, [open]);
+  }
 
   // The pinyin dictionary a Chinese name derives through loads on first use;
   // its version re-renders this dialog once it lands.
