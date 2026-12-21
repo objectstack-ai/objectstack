@@ -67,6 +67,8 @@ import {
   recordPageRelatedLists,
   recordPageRelatedWithOpenTab,
   rememberRecordPageShownTab,
+  askRecordPageFollowUp,
+  openRecordPageTab,
   recordPageStreamsRequestOf,
   recordPageTimeline,
   seedRecordPageReaders,
@@ -1124,10 +1126,15 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const [shownRecordTab, setShownRecordTab] = useState<string | null>(null);
   // objectstack#42435 — and the next open of this object asks the list it
   // showed at the tab's window (`recordPageOpenTabOf`).
+  // objectstack#42591 — and this open's follow-up, when it has not gone out
+  // yet, asks the list it shows at the tab's window too (`openRecordPageTab`):
+  // the first open of the object has nothing remembered.
   const reportShownRecordTab = useCallback((id: string) => {
     setShownRecordTab(id);
-    if (objectName) rememberRecordPageShownTab(objectName, !!embedded, id);
-  }, [objectName, embedded]);
+    if (!objectName) return;
+    rememberRecordPageShownTab(objectName, !!embedded, id);
+    if (recordId) openRecordPageTab(objectName, recordId, id);
+  }, [objectName, embedded, recordId]);
   const [pageRecord, setPageRecord] = useState<any>(null);
   // objectstack#34586 — a request opened from the approvals queue: the top
   // bar's 「处理后打开下一条」, and the next request once a decision takes this
@@ -2749,10 +2756,15 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     // as long). A record the first answers no row for (`null`, the record
     // read's 404) is asked nothing more; a refused first refuses the parts too.
     const payload: Promise<RecordPagePayload | null> = dataSource.getRecordPage(objectName, pureRecordId, recordPageFirstPaintRequestOf(plan));
-    const followUpRequest = recordPageFollowUpRequestOf(plan);
-    const parts: Promise<RecordPagePayload | null> = followUpRequest
-      ? payload.then((page) => (page ? dataSource.getRecordPage!(objectName, pureRecordId, followUpRequest) : null))
-      : payload;
+    // objectstack#42591 — the follow-up is built when it goes out, so the tab
+    // the page lays out on before then joins it (`openRecordPageTab`).
+    const parts = askRecordPageFollowUp({
+      objectName,
+      recordId: pureRecordId,
+      plan,
+      first: payload,
+      ask: (request) => dataSource.getRecordPage!(objectName, pureRecordId, request),
+    });
     recordPageRead.current = {
       recordKey: JSON.stringify([objectName, pureRecordId, JSON.stringify(plan.expand)]),
       generation: recordPageGenerationRef.current,
