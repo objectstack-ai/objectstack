@@ -443,7 +443,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         successMessage: "Responsable du compte mis à jour",
         params: {
           ownerId: {
-            label: "Nouveau responsable",
+            label: "Responsable",
             helpText: "Une personne qui est membre actif de l'organisation du compte. Toute autre personne est refusée."
           }
         }

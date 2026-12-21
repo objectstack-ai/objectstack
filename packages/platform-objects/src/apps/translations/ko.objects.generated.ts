@@ -443,7 +443,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         successMessage: "책임자가 업데이트되었습니다",
         params: {
           ownerId: {
-            label: "새 책임자",
+            label: "책임자",
             helpText: "계정이 속한 조직의 활성 구성원이어야 합니다. 그 외의 사람은 거부됩니다."
           }
         }

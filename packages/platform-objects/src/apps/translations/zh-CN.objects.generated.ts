@@ -443,7 +443,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         successMessage: "责任人已更新",
         params: {
           ownerId: {
-            label: "新的责任人",
+            label: "责任人",
             helpText: "须是该账号所属组织中的有效成员，指定其他人会被拒绝。"
           }
         }

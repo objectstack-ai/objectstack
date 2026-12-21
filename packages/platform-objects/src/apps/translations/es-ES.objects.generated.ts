@@ -443,7 +443,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         successMessage: "Responsable actualizado",
         params: {
           ownerId: {
-            label: "Nuevo responsable",
+            label: "Responsable",
             helpText: "Una persona que sea miembro activo de la organización de la cuenta. Se rechaza a cualquier otra."
           }
         }

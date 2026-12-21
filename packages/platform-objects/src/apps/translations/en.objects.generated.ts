@@ -443,7 +443,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         successMessage: "Accountable owner updated",
         params: {
           ownerId: {
-            label: "New Accountable Owner",
+            label: "Accountable Owner",
             helpText: "A person who is an active member of the account's organization. Anyone else is refused."
           }
         }

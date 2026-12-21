@@ -443,7 +443,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         successMessage: "Verantwortliche Person aktualisiert",
         params: {
           ownerId: {
-            label: "Neue verantwortliche Person",
+            label: "Verantwortliche Person",
             helpText: "Eine Person, die aktives Mitglied der Organisation des Kontos ist. Jede andere Person wird abgelehnt."
           }
         }

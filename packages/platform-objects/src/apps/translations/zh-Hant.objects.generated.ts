@@ -443,7 +443,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         successMessage: "負責人已更新",
         params: {
           ownerId: {
-            label: "新的負責人",
+            label: "負責人",
             helpText: "須為該帳號所屬組織中的有效成員，指定其他人會被拒絕。"
           }
         }

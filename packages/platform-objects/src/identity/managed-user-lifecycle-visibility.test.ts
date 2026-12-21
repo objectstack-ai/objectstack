@@ -281,8 +281,9 @@ describe('[ADR-0151] an AI service account is offered Set Accountable Owner, sus
       locations: ['record'],
       refreshAfter: true,
     });
+    // Field-backed and seeded: the dialog opens on the owner the account has now.
     expect(setOwner.params).toMatchObject([
-      { name: 'ownerId', type: 'lookup', reference: 'sys_user', required: true },
+      { name: 'ownerId', field: 'accountable_user_id', defaultFromRow: true, required: true },
     ]);
     expect(setOwner.params as unknown[]).toHaveLength(1);
     // The question rides `description`: a `confirmText` beside params shows two dialogs.
@@ -290,12 +291,11 @@ describe('[ADR-0151] an AI service account is offered Set Accountable Owner, sus
     expect(setOwner.ai).toBeUndefined();
   });
 
-  it('the picker leaves out AI service accounts, banned people and the owner the account already has', () => {
+  it('the picker leaves out AI service accounts and banned people', () => {
     const [ownerId] = action('set_service_account_owner').params as Array<{ lookupFilters?: unknown }>;
     expect(ownerId!.lookupFilters).toEqual([
       { field: 'principal_kind', operator: 'ne', value: 'agent', orEmpty: true },
       { field: 'banned', operator: 'ne', value: true, orEmpty: true },
-      { field: 'id', operator: 'ne', value: { $record: 'accountable_user_id' } },
     ]);
   });
 

@@ -443,7 +443,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         successMessage: "責任者を更新しました",
         params: {
           ownerId: {
-            label: "新しい責任者",
+            label: "責任者",
             helpText: "アカウントが所属する組織の有効なメンバーを指定してください。それ以外の人は拒否されます。"
           }
         }

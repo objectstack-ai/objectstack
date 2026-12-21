@@ -443,7 +443,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         successMessage: "تم تحديث المسؤول عن الحساب",
         params: {
           ownerId: {
-            label: "المسؤول الجديد عن الحساب",
+            label: "المسؤول عن الحساب",
             helpText: "شخص يكون عضوًا نشطًا في مؤسسة الحساب. ويُرفض أي شخص آخر."
           }
         }

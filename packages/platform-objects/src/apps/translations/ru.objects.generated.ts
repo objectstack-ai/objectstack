@@ -443,7 +443,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         successMessage: "Ответственное лицо обновлено",
         params: {
           ownerId: {
-            label: "Новое ответственное лицо",
+            label: "Ответственное лицо",
             helpText: "Человек, который является активным участником организации этой учётной записи. Любой другой будет отклонён."
           }
         }

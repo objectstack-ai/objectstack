@@ -443,7 +443,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         successMessage: "Responsável atualizado",
         params: {
           ownerId: {
-            label: "Novo responsável",
+            label: "Responsável",
             helpText: "Uma pessoa que seja membro ativo da organização da conta. Qualquer outra é recusada."
           }
         }

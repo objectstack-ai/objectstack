@@ -21,11 +21,14 @@ import type { Action } from '@objectstack/spec/ui';
  * membership and marks nothing on its `sys_user` row, so no predicate on the
  * row can tell it apart, and the door refuses it.
  *
+ * The dialog opens on the current owner (`defaultFromRow`), as Set Manager
+ * opens on the current manager, so the administrator sees whom a new name
+ * replaces: the record page itself does not show the field.
+ *
  * The picker narrows to whom the door can admit as far as a `sys_user` column
- * says it: a person (an absent `principal_kind` reads as one), not banned, and
- * not the owner the account already has. Membership of the account's
- * organization is no column of `sys_user`, so the help text states it and the
- * door judges it.
+ * says it: a person (an absent `principal_kind` reads as one) who is not
+ * banned. Membership of the account's organization is no column of
+ * `sys_user`, so the help text states it and the door judges it.
  *
  * The dialog's question rides `description` and ⛔ never `confirmText`: beside
  * `params` that shows two dialogs for one decision.
@@ -54,16 +57,18 @@ export function setServiceAccountOwnerAction(agentRow: string, adminVisible: str
     refreshAfter: true,
     params: [
       {
+        // Field-backed for the current value; the field's `readonly` is not
+        // inherited (see `managerId` on `set_user_manager`). `name` is the
+        // body key the door reads.
         name: 'ownerId',
-        label: 'New Accountable Owner',
-        type: 'lookup',
-        reference: 'sys_user',
+        field: 'accountable_user_id',
+        defaultFromRow: true,
+        label: 'Accountable Owner',
         required: true,
         helpText: 'A person who is an active member of the account\'s organization. Anyone else is refused.',
         lookupFilters: [
           { field: 'principal_kind', operator: 'ne', value: 'agent', orEmpty: true },
           { field: 'banned', operator: 'ne', value: true, orEmpty: true },
-          { field: 'id', operator: 'ne', value: { $record: 'accountable_user_id' } },
         ],
       },
     ],
