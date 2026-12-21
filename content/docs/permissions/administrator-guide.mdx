@@ -307,6 +307,12 @@ Content-Type: application/json
   app made the object unadjustable: it removes that value, and **Setup →
   Upgrade Notices** offers it as clean-up. An object no installed package ships answers `404`: an object of your
   own package declares its own `sharingModel`.
+- `{ "acknowledge": true }` alone keeps the stored value after an app
+  upgrade (**Setup → Upgrade Notices**, 「保持我的设置」): the value does not
+  change, and the extension records the app's current version as its
+  `basedOn`, so the notices about it leave that page. The boot report still
+  lists the value. With nothing stored, it is refused `400 VALIDATION_FAILED`
+  naming `acknowledge`.
 - A caller without `manage_metadata` is refused `403`, the read included. So
   is an organization's administrator under `group` or `isolated`.
 
