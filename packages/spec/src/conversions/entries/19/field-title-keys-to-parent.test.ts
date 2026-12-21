@@ -292,3 +292,50 @@ describe('field-title-keys-to-parent — L2 S2: an audit FK draws no list and is
     expect(notices.map((n) => n.to)).toEqual(["label of the relatedLists entry 'invoice' of 'account'"]);
   });
 });
+
+/** A child whose audit FK `audit` carries a title, beside a live `manager` FK (titled when `managed` is given). */
+const auditTitled = (audit: string, managed?: string, auditFirst = true) => {
+  const auditFk = { [audit]: { type: 'lookup', reference: 'account', relatedListTitle: 'Owned Invoices' } };
+  const manager = { manager: { type: 'lookup', reference: 'account', ...(managed ? { relatedListTitle: managed } : {}) } };
+  return { name: 'invoice', fields: auditFirst ? { ...auditFk, ...manager } : { ...manager, ...auditFk } };
+};
+
+describe('field-title-keys-to-parent — L2 S4: a title on an audit FK has no list to carry it', () => {
+  it.each(['created_by', 'updated_by', 'owner_id'])(
+    "deletes %s's title with a notice on a parent with no relatedLists, writing no entry",
+    (audit) => {
+      const { out, notices, todos } = run({ objects: [parent(), auditTitled(audit)] });
+      expect(out.objects[0]!.relatedLists).toBeUndefined();
+      expect(out.objects[1]!.fields[audit]).toEqual({ type: 'lookup', reference: 'account' });
+      expect(notices).toHaveLength(1);
+      expect(notices[0]!.path).toBe(`objects[1].fields.${audit}.relatedListTitle`);
+      expect(notices[0]!.to).toContain(`'${audit}' is an audit relationship`);
+      expect(todos).toEqual([]);
+    },
+  );
+
+  it('leaves a bare child entry untitled, so the sibling FK list keeps its plural label', () => {
+    const { out, notices } = run({ objects: [parent({ relatedLists: ['invoice', '*'] }), auditTitled('owner_id')] });
+    expect(out.objects[0]!.relatedLists).toEqual(['invoice', '*']);
+    expect(notices.map((n) => n.path)).toEqual(['objects[1].fields.owner_id.relatedListTitle']);
+  });
+
+  it('keeps the sibling title where the audit FK comes first in field order', () => {
+    const { out, notices } = run({
+      objects: [parent({ relatedLists: ['invoice'] }), auditTitled('owner_id', 'Managed Invoices')],
+    });
+    expect(out.objects[0]!.relatedLists).toEqual([{ list: 'invoice', label: 'Managed Invoices' }]);
+    expect(notices.map((n) => n.to)).toEqual([
+      expect.stringContaining("'owner_id' is an audit relationship"),
+      "label of the relatedLists entry 'invoice' of 'account'",
+    ]);
+  });
+
+  it('deletes the audit title bundle string rather than moving it', () => {
+    const { out } = run({
+      objects: [parent(), auditTitled('owner_id')],
+      translations: [{ objects: { invoice: { fields: { owner_id: { relatedListTitle: 'Propriétaire' } } } } }],
+    });
+    expect(out.translations![0]).toEqual({ objects: {} });
+  });
+});

@@ -32,7 +32,8 @@ import { findPlacingGroup, groupAt, groupPath, withGroupAt, type GroupSite } fro
  *    which draws it ahead of the remaining lists; the notice says so too.
  *    A declared list without `'*'` and no entry for it is left to the author
  *    in sources (a TODO: an entry would add a tab the page does not draw) and
- *    deleted at rest.
+ *    deleted at rest. A title on an audit FK (`created_by`, `updated_by`,
+ *    `owner_id`) is deleted with a notice: no list is drawn for it.
  *  - `inlineTitle` → the `label` of the parent's field group that places the
  *    child (the group 2a's `field-inline-grid-keys-to-placing-group` finds).
  *    Where that group holds only the table (no `fields`, and no field of the
@@ -322,6 +323,14 @@ const fieldTitleKeysToParent: MetadataConversion = {
           for (const key of present) {
             const value = def[key];
             if (key === 'relatedListTitle') {
+              // [#42373 L2 S4] An audit FK draws no list, so its title has no
+              // entry to carry it: written anywhere, it would title a sibling's
+              // list (a bare entry) or name a list the stack refuses.
+              if (AUDIT_FK_FIELDS.has(name)) {
+                deleted(key, `'${name}' is an audit relationship, for which no related list is drawn on '${parent}', `
+                  + `so the title had no list to head`);
+                continue;
+              }
               const parentObj = (next.objects as unknown[])[pIndex] as Dict;
               // [#42373 item 1, L1-b] Bare versus `child.field` is decided by
               // the lists the bare entry draws across the stack (the child
