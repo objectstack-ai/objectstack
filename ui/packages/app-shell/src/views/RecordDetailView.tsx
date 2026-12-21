@@ -8,7 +8,7 @@
  * (`buildDefaultPageSchema`).
  */
 
-import { startTransition, useState, useEffect, useLayoutEffect, useCallback, useContext, useMemo, useRef, type ReactElement } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useContext, useMemo, useRef, type ReactElement } from 'react';
 import { useParams, useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom';
 import { activityRowToFeedItem, buildCommentThreads, CommentsButton, CommentsPage, RecordCommentsInPanelContext, composeImpersonatedActor, IMPERSONATED_ACTOR_FALLBACK, auditEntriesToFeedItems, bodyTableIdsOf, claimQueuedRecord, RECORD_PAGE_TIMELINE_PANEL, RECORD_TIMELINE_PANEL_MAX_ENTRIES, RecordFieldChangesContext, RecordFieldHistoryContext, RecordTimelineTotalContext, RecordViewApprovalsContext, DefaultRecordPageContext, EMPTY_RELATED_ARRANGEMENT, InlineEditSaveBar, RECORD_PAGE_DETAILS_WIDTH, RecordBodyTablesContext, RecordFormOpenerContext, RecordMetaFooter, RecordPageColumns, buildDefaultPageColumns, buildDefaultPageSchema, fieldTabIdOfField, recordSitsInQueue, resolveTitleField, useQueueClaimOffered, useRecordEditable, useRecordPageTier } from '@object-ui/plugin-detail';
 // objectstack#36075 — the comment panel's unresolved count and the moderator's verdict.
@@ -1128,11 +1128,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // showed at the tab's window (`recordPageOpenTabOf`).
   // objectstack#42591 — and this open's follow-up, when it has not gone out
   // yet, asks the list it shows at the tab's window too (`openRecordPageTab`):
-  // the first open of the object has nothing remembered. The columns report
-  // before paint, so the state this view keeps is set as a transition, never
-  // a render ahead of the paint.
+  // the first open of the object has nothing remembered.
   const reportShownRecordTab = useCallback((id: string) => {
-    startTransition(() => setShownRecordTab(id));
+    setShownRecordTab(id);
     if (!objectName) return;
     rememberRecordPageShownTab(objectName, !!embedded, id);
     if (recordId) openRecordPageTab(objectName, recordId, id);

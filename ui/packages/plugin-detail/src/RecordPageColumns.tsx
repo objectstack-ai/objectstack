@@ -882,10 +882,8 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
   }, [pinned, impliedTab, recordKey, enlargedRelated, otherTabIds, onEnlargeRelated]);
 
   // The host reads which tab is on screen (the 动态 tab reads its window when
-  // it is, addressed or implied). objectstack#42591 — before paint, ahead of
-  // every passive effect of the commit the tab mounts in: the host widens its
-  // open's follow-up to the tab's window before the tab's own read looks for it.
-  React.useLayoutEffect(() => {
+  // it is, addressed or implied).
+  React.useEffect(() => {
     onShownTabChange?.(activeTab);
   }, [activeTab, onShownTabChange]);
 
