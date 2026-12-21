@@ -34,6 +34,10 @@
 import { pluralToSingular } from '@objectstack/spec/shared';
 import { isInstalledOrganizationCustomizationPackage, organizationCustomizationRefusalError } from '@objectstack/metadata-core';
 import { declaredUserMessage } from '@objectstack/types';
+import { isCustomizationPackage } from '@objectstack/spec/kernel';
+import { asObjectDefaultVisibilityWrite } from './protocol-object-default-visibility-judge.js';
+import { asPermissionSetAdjustmentWrite } from './protocol-permission-set-adjustment-judge.js';
+import { asPositionAdjustmentWrite } from './protocol-position-adjustment-judge.js';
 import type { DeletePackageRequest, DeletePackageResponse, ObjectStackProtocolImplementation, PackageUninstallRecord } from './protocol.js';
 import { canonicalMetaType, captureUninstallDeclared, metadataReadFailureError, packagePersistFailureError, remainingRowsPhrase } from './protocol.js';
 
@@ -290,7 +294,7 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
     for (const row of ordered) {
         const state: 'active' | 'draft' = row.state === 'draft' ? 'draft' : 'active';
         try {
-            await this.deleteMetaItem({
+            await this.deleteMetaItem(withPairUninstallPass(request.packageId, {
                 type: row.type,
                 name: row.name,
                 state,
@@ -302,7 +306,7 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
                 packageId: request.packageId,
                 ...(request.actor ? { actor: request.actor } : {}),
                 ...(dropStorage ? { dropStorage: true } : {}),
-            });
+            }));
             deleted.push({ type: row.type, name: row.name, state });
         } catch (e: any) {
             // [#8136] NO filter here, deliberately, and this comment is why
@@ -412,6 +416,52 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
         cleanups,
     };
 }
+
+/** The Setup door's pass of each Setup-only row type of a pair, by canonical singular type. */
+const PAIR_ADJUSTMENT_PASSES: ReadonlyMap<string, <R extends object>(request: R) => R> = new Map([
+    ['object_extension', asObjectDefaultVisibilityWrite],
+    ['position_extension', asPositionAdjustmentWrite],
+    ['permission_extension', asPermissionSetAdjustmentWrite],
+]);
+
+/**
+ * [ADR-0168 R8, ADR-0146 D3, ADR-0070 D4] THE PAIR'S UNINSTALL REMOVES ITS
+ * OWN ACCESS ADJUSTMENTS. Ruling A on the uninstall-of-a-pair decision card:
+ * deleting an app's paired `.custom` package removes the access adjustments
+ * Setup stored in it, in the one delete, and the app's values apply again.
+ *
+ * Three row types of the pair are Setup-only: the object extension, whose
+ * `sharingModel` is the object's default visibility (ADR-0168 D3.1); the
+ * position extension (D3.2); the permission extension (D3.3). Every generic
+ * door refuses to remove such a row unless the request carries the Setup
+ * door's pass (`protocol-*-judge.ts`). Without one, the uninstall, which runs
+ * its item deletes after the package's stored row is gone, left those rows
+ * stored and answered `PACKAGE_DELETE_PARTIAL`, and the next ensure of the
+ * pair served them again.
+ *
+ * So the uninstall's item delete carries that type's pass, bound three ways:
+ *
+ *  - only when the package uninstalled is a pair (`<base>.custom`,
+ *    `isCustomizationPackage`): no other package's uninstall carries one;
+ *  - only on the item deletes of this verb, each naming that package
+ *    (`packageId`) over a row read by that package id: the pass removes the
+ *    pair's own rows and no other package's;
+ *  - only for the type the pass belongs to: each judge reads its own pass,
+ *    and no row of another type is passed.
+ *
+ * The generic item delete (`DELETE /meta/:type/:name`) still refuses each of
+ * the three, to every caller: the pass is a module-private mark on this
+ * request object, which no transport can send. Each removal leaves the delete
+ * door's own trail, as a Setup restore's does: the history tombstone, here
+ * with a note naming the uninstall, and the `sys_metadata_audit` row.
+ */
+export function withPairUninstallPass<T extends { type: string; name: string; packageId?: string | null }>(packageId: string, request: T): T & { message?: string } {
+    if (!isCustomizationPackage(packageId) || request.packageId !== packageId) return request;
+    const mark = PAIR_ADJUSTMENT_PASSES.get(pluralToSingular(canonicalMetaType(String(request.type))));
+    if (mark === undefined) return request;
+    return mark({ ...request, message: `Removed with the uninstall of package '${packageId}'.` });
+}
+
 
 /** The body of `ObjectStackProtocolImplementation#runUninstallGuards`; the method's docblock there is its contract. */
 export async function runUninstallGuards(
