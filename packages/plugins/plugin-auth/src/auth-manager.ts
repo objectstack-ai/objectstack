@@ -1990,6 +1990,11 @@ export class AuthManager {
   // Per-organization policy, read through `orgAccessPolicySource`, kept for
   // ORG_ACCESS_POLICY_TTL_MS and dropped whenever the namespace changes.
   private readonly _orgAccessPolicyCache = new Map<string, { policy: OrganizationAccessPolicy; at: number }>();
+  // [#42463] The policy read on the wire per organization: a request that
+  // misses the cache while one is in flight shares it, so a burst of requests
+  // after the entry lapsed pays one read. Dropped with the cache on a
+  // namespace change, so a request after the change reads anew.
+  private readonly _orgAccessPolicyReads = new Map<string, Promise<OrganizationAccessPolicy>>();
   private _orgAccessPolicyReadFailureNoted = false;
   // #2766 V1 — cached "does any user have must_change_password set" flag, so
   // the admin-issued temp-password gate activates without making
@@ -8104,6 +8109,7 @@ export class AuthManager {
    */
   public clearOrganizationAccessPolicyCache(): void {
     this._orgAccessPolicyCache.clear();
+    this._orgAccessPolicyReads.clear();
     this._orgMfaCache = { value: this._orgMfaCache.value, at: 0 };
   }
 
@@ -8131,8 +8137,9 @@ export class AuthManager {
    *
    * [ADR-0069 TL;DR 6] One organization's own access policy
    * ({@link OrganizationAccessPolicy}), read through the source `AuthPlugin`
-   * set and kept for {@link ORG_ACCESS_POLICY_TTL_MS}. No organization, or no
-   * source, reads as an organization that sets nothing. A read that fails
+   * set and kept for {@link ORG_ACCESS_POLICY_TTL_MS}; a miss while that
+   * organization's read is already in flight shares it (#42463). No
+   * organization, or no source, reads as an organization that sets nothing. A read that fails
    * keeps the last policy read for that organization, or nothing beyond the
    * deployment's when there is none, and says so once: the deployment's
    * policy, the floor, is still enforced either way.
@@ -8142,9 +8149,38 @@ export class AuthManager {
     if (!organizationId || !source) return readOrganizationAccessPolicy(undefined);
     const cached = this._orgAccessPolicyCache.get(organizationId);
     if (cached && Date.now() - cached.at < ORG_ACCESS_POLICY_TTL_MS) return cached.policy;
+    const inFlight = this._orgAccessPolicyReads.get(organizationId);
+    if (inFlight) return inFlight;
+    // `stillCurrent` is asked only after the read settles, by when `read` is set.
+    const read: Promise<OrganizationAccessPolicy> = this.fetchOrganizationAccessPolicy(
+      source,
+      organizationId,
+      cached,
+      () => this._orgAccessPolicyReads.get(organizationId) === read,
+    );
+    this._orgAccessPolicyReads.set(organizationId, read);
+    try {
+      return await read;
+    } finally {
+      if (this._orgAccessPolicyReads.get(organizationId) === read) this._orgAccessPolicyReads.delete(organizationId);
+    }
+  }
+
+  /**
+   * The miss path of {@link getOrganizationAccessPolicy}: one read through the
+   * source. The answer is kept only while this read is still the one on the
+   * wire for the organization: a namespace change that lands mid-read drops
+   * it, and a pre-change answer is not written back over the change.
+   */
+  private async fetchOrganizationAccessPolicy(
+    source: OrganizationAccessPolicySource,
+    organizationId: string,
+    cached: { policy: OrganizationAccessPolicy; at: number } | undefined,
+    stillCurrent: () => boolean,
+  ): Promise<OrganizationAccessPolicy> {
     try {
       const policy = readOrganizationAccessPolicy(await source.read(organizationId));
-      this._orgAccessPolicyCache.set(organizationId, { policy, at: Date.now() });
+      if (stillCurrent()) this._orgAccessPolicyCache.set(organizationId, { policy, at: Date.now() });
       return policy;
     } catch (err) {
       if (!this._orgAccessPolicyReadFailureNoted) {

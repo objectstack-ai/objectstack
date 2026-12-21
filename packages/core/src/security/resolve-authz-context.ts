@@ -1361,6 +1361,23 @@ interface DefaultOrganizationMemoEntry {
 const defaultOrganizationMemo = new WeakMap<object, DefaultOrganizationMemoEntry>();
 
 /**
+ * [#42463] The Default Organization read in flight on an engine, with the
+ * invalidation stamps it was issued under. A caller that misses the memo while
+ * a read stamped with the state it would itself stamp is still on the wire
+ * shares that read instead of issuing its own: the stamps are the memo hit's
+ * own predicate, so a joiner receives exactly what a hit one moment later
+ * would have served. A `sys_organization` write that settles after the read
+ * was issued moves the generation, so a caller arriving after it reads anew.
+ */
+interface DefaultOrganizationFlight {
+  promise: Promise<string | undefined>;
+  writes: WatchedWriteState;
+  gen: number;
+}
+
+const defaultOrganizationFlights = new WeakMap<object, DefaultOrganizationFlight>();
+
+/**
  * [#24523] {@link readDefaultOrganizationId}, memoised per engine across
  * requests. Before, every authenticated request of a principal holding an
  * organization-owned `admin_full_access` grant under `single` paid one
@@ -1397,7 +1414,11 @@ const defaultOrganizationMemo = new WeakMap<object, DefaultOrganizationMemoEntry
  * A table never provisioned reads as zero organizations, the true answer
  * there; the write that later creates an organization retires it.
  *
- * Declines to memoise — every call reads, exactly as before — when:
+ * A miss shares the read already in flight under the same stamps (#42463,
+ * {@link DefaultOrganizationFlight}), so concurrent requests after the bound
+ * lapses pay one read between them.
+ *
+ * Declines to memoise and to share — every call reads, exactly as before — when:
  *  - the engine lacks the write epoch or `registerMiddleware` (a `ql` whose
  *    writes this memo cannot see; every recording double), or its wiring threw;
  *  - the registry does not hold `sys_organization`: "not registered" is a
@@ -1416,9 +1437,25 @@ async function memoisedDefaultOrganizationId(ql: any): Promise<string | undefine
   const gen = writes.gen;
   const hit = defaultOrganizationMemo.get(ql);
   if (hit && hit.writes === writes && hit.gen === gen && hit.expiresAt > Date.now()) return hit.value;
-  const value = await readDefaultOrganizationId(ql);
-  defaultOrganizationMemo.set(ql, { value, writes, gen, expiresAt: Date.now() + DEFAULT_ORGANIZATION_MEMO_TTL_MS });
-  return value;
+  // [#42463] A miss while the same read is on the wire under the same stamps
+  // joins it: a burst of requests after the memo lapsed pays one read, not one
+  // per request. An outage rejects every joiner and memoises nothing.
+  const inFlight = defaultOrganizationFlights.get(ql);
+  if (inFlight && inFlight.writes === writes && inFlight.gen === gen) return inFlight.promise;
+  const flight: DefaultOrganizationFlight = {
+    promise: readDefaultOrganizationId(ql).then((value) => {
+      defaultOrganizationMemo.set(ql, { value, writes, gen, expiresAt: Date.now() + DEFAULT_ORGANIZATION_MEMO_TTL_MS });
+      return value;
+    }),
+    writes,
+    gen,
+  };
+  defaultOrganizationFlights.set(ql, flight);
+  try {
+    return await flight.promise;
+  } finally {
+    if (defaultOrganizationFlights.get(ql) === flight) defaultOrganizationFlights.delete(ql);
+  }
 }
 
 /** The activation ledger's catalog types the resolver honours (ADR-0126 §3 regime C, as ADR-0131 D6 amends it). */
@@ -3849,6 +3886,72 @@ export async function resolveLocalizationContext(input: ResolveLocalizationInput
     }
   }
 
+  // [#42463] A miss while the same resolution is on the wire under the same
+  // stamps joins it, so a burst of requests after the success entry lapsed
+  // pays one settings read between them. Only where a success could be
+  // cached: with the TTL at `0`, or on a `ql` without the write seams, every
+  // call still resolves on its own (the byte-identical uncached path).
+  if (!cacheable || writes === undefined || ttlMs <= 0) {
+    return resolveAndStoreLocalization(input, ql, cacheKey, ttlMs, writes, writesGen, settingsState);
+  }
+  const flights = localizationFlights.get(ql) ?? new Map<string, LocalizationFlight>();
+  localizationFlights.set(ql, flights);
+  const settingsGen = settingsState.gen;
+  const inFlight = flights.get(cacheKey);
+  if (
+    inFlight
+    && inFlight.writes === writes
+    && inFlight.writesGen === writesGen
+    && inFlight.settings === settingsState
+    && inFlight.settingsGen === settingsGen
+  ) {
+    return inFlight.promise;
+  }
+  const flight: LocalizationFlight = {
+    promise: resolveAndStoreLocalization(input, ql, cacheKey, ttlMs, writes, writesGen, settingsState),
+    writes,
+    writesGen,
+    settings: settingsState,
+    settingsGen,
+  };
+  flights.set(cacheKey, flight);
+  try {
+    return await flight.promise;
+  } finally {
+    if (flights.get(cacheKey) === flight) flights.delete(cacheKey);
+  }
+}
+
+/**
+ * [#42463] The localization resolution in flight per `ql` → `organizationId|userId`,
+ * with the invalidation stamps it was started under — the stamps a success
+ * entry it stores would carry, read BEFORE the resolve. A caller joins it only
+ * when it would stamp the same values itself, so it receives what a cache hit
+ * one moment later would serve; a `localization` settings change, a watched
+ * write or a non-`write` epoch bump between the two moves a stamp, and that
+ * caller resolves anew.
+ */
+interface LocalizationFlight {
+  promise: Promise<LocalizationResult>;
+  writes: WatchedWriteState;
+  writesGen: number | undefined;
+  settings: LocalizationSettingsState;
+  settingsGen: number;
+}
+
+const localizationFlights = new WeakMap<object, Map<string, LocalizationFlight>>();
+
+/** The miss path of {@link resolveLocalizationContext}: resolve, then record the answer in the cache. */
+async function resolveAndStoreLocalization(
+  input: ResolveLocalizationInput,
+  ql: any,
+  cacheKey: string,
+  ttlMs: number,
+  writes: WatchedWriteState | undefined,
+  writesGen: number | undefined,
+  settingsState: LocalizationSettingsState,
+): Promise<LocalizationResult> {
+  const cacheable = Boolean(ql) && typeof ql === 'object';
   const { value: read, backendFailed, probeFailed } = await resolveLocalizationContextUncached(input);
   // [#27257] The kind travels ON the answer, and the memo stores that same
   // answer, so a hit inside the failure TTL still says the read failed.
