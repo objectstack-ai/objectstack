@@ -46,6 +46,16 @@ describe('[ADR-0168 D4.7] which stored pair rows are unreadable', () => {
     });
 });
 
+describe('[ADR-0168 D4.7] the field names of an unreadable permission_extension body', () => {
+    it('are read only when `fields` is present and is a record, and of that type only', () => {
+        expect(readStoredPairRowBody('permission_extension', '{"fields":{"a.b":{}}}')).toMatchObject({ readable: false, fields: ['a.b'] });
+        for (const body of ['{"fields":["a.b"]}', '{"fields":null}', '{"objects":{}}', '[1]', '{not json']) {
+            expect(readStoredPairRowBody('permission_extension', body), body).not.toHaveProperty('fields');
+        }
+        expect(readStoredPairRowBody('position_extension', '{"fields":{"a.b":{}}}')).not.toHaveProperty('fields');
+    });
+});
+
 describe('[ADR-0168 D4.7] what the reads serve for an unreadable pair row', () => {
     it('the target and a verdict naming it unreadable and its repair door; nothing of the body', () => {
         const item = unreadablePairRowItem('position_extension', 'crm_rep', 'com.example.crm.custom', 'its body does not parse (x)');

@@ -294,7 +294,7 @@ describe('[ADR-0168 D4.7] an unreadable permission_extension row when the boot h
   /** Bodies that cannot be read, as the boot reads them. */
   const BODIES = [
     { label: 'a body that does not parse', bytes: CORRUPT },
-    { label: 'a body that names no set', bytes: '{"note":"no extend"}' },
+    { label: 'a body that names no set', bytes: `{"note":"no extend","fields":{"${OBJECT}.amount":{"readable":false}}}`, fields: [`${OBJECT}.amount`] },
     { label: 'a body that is not an object', bytes: '[1,2]' },
   ] as const;
 
@@ -305,6 +305,12 @@ describe('[ADR-0168 D4.7] an unreadable permission_extension row when the boot h
     const ql: any = await kernel.getServiceAsync('objectql');
     const catalog = createSecurityCatalogReader({ registry: ql.registry, metadata: { get: () => undefined, list: () => [] } } as never);
     return ((await catalog.resolve('permission', SET)) as any)?.definition?.objects ?? null;
+  }
+  /** The fields the served set closes, from the same read. */
+  async function closedFields(): Promise<string[]> {
+    const ql: any = await kernel.getServiceAsync('objectql');
+    const catalog = createSecurityCatalogReader({ registry: ql.registry, metadata: { get: () => undefined, list: () => [] } } as never);
+    return Object.keys(((await catalog.resolve('permission', SET)) as any)?.definition?.fields ?? {});
   }
   const registeredRows = async () => {
     const ql: any = await kernel.getServiceAsync('objectql');
@@ -343,6 +349,8 @@ describe('[ADR-0168 D4.7] an unreadable permission_extension row when the boot h
 
       expect((await registeredRows()).map((i: any) => i._unreadableBody === true)).toEqual([true]);
       expect(await servedCells()).toEqual({});
+      const keptClosed = 'fields' in body ? [...body.fields] : [];
+      expect(await closedFields()).toEqual(keptClosed);
       const named = errors.filter((l) => l.includes('[metadata_extension_unreadable]') && l.includes(`permission_extension/${SET}`));
       expect(named).toHaveLength(1);
       expect(named[0]).toContain('Setup → Permission sets');
@@ -351,6 +359,7 @@ describe('[ADR-0168 D4.7] an unreadable permission_extension row when the boot h
       // The reads name it, and listing does not reopen what the boot closed.
       await expectNamedUnreadable('permission_extension', SET);
       expect(await servedCells()).toEqual({});
+      expect(await closedFields()).toEqual(keptClosed);
 
       const restored = await as('PUT', SET_DOOR, appsOwn);
       expect(restored.status, JSON.stringify(restored.body)).toBe(200);

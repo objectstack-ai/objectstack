@@ -660,6 +660,7 @@ export {
   readExplainAdjustmentProvenance,
   objectCellAdjustment,
   deniedByAdjustment,
+  fieldsClosedByUnreadableAdjustment,
   fieldAdjustment,
   objectDefaultVisibilityProvenance,
   ACCESS_IMPACT_HOLDER_CEILING,

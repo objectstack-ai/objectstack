@@ -166,7 +166,7 @@ export function storedOverlayEntries(
                 const recPkg = (record as { package_id?: string | null }).package_id ?? undefined;
                 const name = String(record.name);
                 return [{
-                    name, data: markUnreadablePairRowItem(withRowBinding(unreadablePairRowItem(rowType, name, recPkg, reading.reason), recPkg), reading.reason),
+                    name, data: markUnreadablePairRowItem(withRowBinding(unreadablePairRowItem(rowType, name, recPkg, reading.reason), recPkg), reading.reason, reading.fields),
                     packageId: recPkg, organizationId: null, type: rowType,
                 }];
             }

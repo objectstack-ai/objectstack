@@ -8,14 +8,14 @@ import {
   type SecurityCatalogRegistry,
 } from './security-catalog.js';
 import { isAuthzStoreUnavailableError } from './authz-store-unavailable.js';
-import { describePermissionSetAdjustment, isGuestDoorRequestedPermissionSet } from './permission-set-adjustment.js';
+import { closedPermissionSet, describePermissionSetAdjustment, isGuestDoorRequestedPermissionSet } from './permission-set-adjustment.js';
 
 /**
  * [ADR-0168 D3.3, D4.7] The composition of an app's permission set with the
  * customer's `permission_extension`, at the catalog read: every cell kind,
  * `systemPermissions` add / remove, a cell the app later removes, an upgrade
  * that adds an object (S33), who writes, the unreadable row (the set grants
- * nothing), the composition cache (R5), and "list and resolve by name never
+ * nothing and keeps what it denies), the composition cache (R5), and "list and resolve by name never
  * disagree". Over a stand-in registry carrying the package-scoped reads; the
  * same composition over a real engine is pinned in
  * `packages/plugins/plugin-security/src/permission-extension-authz.test.ts`.
@@ -219,9 +219,13 @@ describe('[ADR-0168 D4.7] an unreadable row — the set grants NOTHING, never th
     const app = salesUser();
     const { catalog, entry } = await read({ sets: [app], extensions: [ext] });
     const d = entry!.definition as any;
-    expect(d).toEqual({ name: 'crm_sales_user', label: 'Sales User', _packageId: CRM, objects: {}, rowLevelSecurity: app.rowLevelSecurity });
+    // No row here carries `fields`, so every field the app's set names is closed; its hidden tab stays hidden.
+    expect(d).toEqual({
+      name: 'crm_sales_user', label: 'Sales User', _packageId: CRM, objects: {}, rowLevelSecurity: app.rowLevelSecurity,
+      fields: { 'crm_account.revenue': { readable: false, editable: false } },
+      tabPermissions: { crm_admin: 'hidden' },
+    });
     expect(d.systemPermissions).toBeUndefined();
-    expect(d.tabPermissions).toBeUndefined();
     // The closed set keeps the app's row policies.
     expect(d.rowLevelSecurity).toBe(app.rowLevelSecurity);
     expect(entry!.adjustment).toMatchObject({ status: 'unreadable', packageId: PAIR, original: app });
@@ -231,6 +235,45 @@ describe('[ADR-0168 D4.7] an unreadable row — the set grants NOTHING, never th
     expect(catalog.permissionExtensionFindings!()).toEqual([
       expect.objectContaining({ permissionSet: 'crm_sales_user', packageId: PAIR, status: 'unreadable' }),
     ]);
+  });
+
+  describe('the fields it keeps closed', () => {
+    const CLOSED = { readable: false, editable: false };
+    const app: Def = {
+      name: 's',
+      fields: {
+        'o.open': { readable: true, editable: true },
+        'o.hidden': { readable: false },
+        'o.locked': { readable: true, editable: false },
+        'o.locked_by_default': {},
+        'o.conditioned': { readable: true, editable: true, when: "record.stage == 'open'" },
+        'o.malformed': 'yes',
+      },
+    };
+    const denied = ['o.conditioned', 'o.hidden', 'o.locked', 'o.locked_by_default', 'o.malformed'];
+    const closedOf = (ext?: Def) => {
+      const fields = closedPermissionSet(app, ext).fields as Def;
+      for (const [key, value] of Object.entries(fields)) expect(value, key).toEqual(CLOSED);
+      return Object.keys(fields).sort();
+    };
+
+    it('names read (`fields` is a record): what the app hides or locks, and every name the row carries', () => {
+      expect(closedOf({ fields: {} })).toEqual(denied);
+      expect(closedOf({ fields: { 'o.customer': 'not cells', 'o.other': null } })).toEqual([...denied, 'o.customer', 'o.other'].sort());
+      expect(closedOf({ _unreadableBody: true, _unreadableFields: ['o.customer', 7] })).toEqual([...denied, 'o.customer'].sort());
+    });
+
+    it('names not read: every field the app\'s set names', () => {
+      const every = [...denied, 'o.open'].sort();
+      for (const ext of [undefined, {}, { fields: null }, { fields: ['o.customer'] }, { fields: 'o.customer' }, { _unreadableBody: true }]) {
+        expect(closedOf(ext), JSON.stringify(ext)).toEqual(every);
+      }
+    });
+
+    it('a set that denies nothing gets no `fields` and no `tabPermissions`', () => {
+      expect(closedPermissionSet({ name: 's', objects: { o: { allowRead: true } }, tabPermissions: { a: 'visible', b: 'default_off' } }))
+        .toEqual({ name: 's', objects: {} });
+    });
   });
 
   it('a registry that cannot be read is an outage, never "no difference"', async () => {
