@@ -14,8 +14,9 @@ import { findPlacingGroup, groupAt, groupPath, withGroupAt, type GroupSite } fro
  *  - `relatedListTitle` → the `label` of the parent's `relatedLists` entry
  *    `{ list, label }`. `list` is the child object, or `child.field` when the
  *    child holds more than one relationship to the parent across the stack
- *    (its object's and its extensions' FKs that draw a list). An entry naming the
- *    list (`list` or the bare child) takes the label: a bare-string entry
+ *    (its object's and its extensions' FKs that draw a list; audit FKs draw none). An entry naming the
+ *    list (`list` or the bare child; for a bare `list`, also the FK's own
+ *    `child.field`) takes the label: a bare-string entry
  *    becomes `{ list, label }` in place, an object entry with no `label` gains
  *    it, and one with its own `label` keeps it (the readers already preferred
  *    it), so the FK's title is deleted. Where the bare child names a child that
@@ -27,7 +28,8 @@ import { findPlacingGroup, groupAt, groupPath, withGroupAt, type GroupSite } fro
  *    titled list's tab FIRST: a label is carried only by an entry that names
  *    the list, and a named list draws before `'*'`, so its automatic position
  *    is not expressible; the notice says so (#42373). A declared list
- *    with `'*'` and no entry for the list gains the entry just before `'*'`.
+ *    with `'*'` and no entry for the list gains the entry just before `'*'`,
+ *    which draws it ahead of the remaining lists; the notice says so too.
  *    A declared list without `'*'` and no entry for it is left to the author
  *    in sources (a TODO: an entry would add a tab the page does not draw) and
  *    deleted at rest.
@@ -63,6 +65,13 @@ import { findPlacingGroup, groupAt, groupPath, withGroupAt, type GroupSite } fro
 
 const RELATIONSHIP_TYPES: ReadonlySet<unknown> = new Set(['lookup', 'master_detail']);
 const REMAINDER = '*';
+/**
+ * The audit FKs no related list is derived for (objectui `deriveRelatedLists`
+ * `AUDIT_FK_FIELDS`; `stack.zod.ts` `RELATED_LIST_AUDIT_FKS`; the sibling
+ * `field-related-list-columns-to-parent` entry), so no entry may name one.
+ * None of those copies is exported, so the set is restated here.
+ */
+const AUDIT_FK_FIELDS: ReadonlySet<string> = new Set(['created_by', 'updated_by', 'owner_id']);
 
 type Key = 'relatedListTitle' | 'inlineTitle';
 
@@ -88,7 +97,9 @@ function relationshipsTo(owner: Dict, parent: string): string[] {
  * The relationships `child` holds to `parent` across the stack, in field order:
  * its object's fields, then each extension's. A FK declaring
  * `relatedList: false` derives no list and is left out, unless it is `keep`
- * (the FK whose title is being moved).
+ * (the FK whose title is being moved). An audit FK (`AUDIT_FK_FIELDS`) derives
+ * no list either and no entry may name it, so it is always left out: the count
+ * is the lists the bare entry draws (#42373 L2 S2).
  */
 function childListsTo(stack: Dict, child: string, parent: string, keep: string): string[] {
   const names: string[] = [];
@@ -99,6 +110,7 @@ function childListsTo(stack: Dict, child: string, parent: string, keep: string):
       if (!isDict(owner) || (collection === 'objects' ? owner.name : owner.extend) !== child) continue;
       for (const name of relationshipsTo(owner, parent)) {
         const def = (owner.fields as Dict)[name] as Dict;
+        if (AUDIT_FK_FIELDS.has(name)) continue;
         if ((def.relatedList !== false || name === keep) && !names.includes(name)) names.push(name);
       }
     }
@@ -106,11 +118,18 @@ function childListsTo(stack: Dict, child: string, parent: string, keep: string):
   return names;
 }
 
-/** The entry of `lists` that names `list` (`child` or `child.field`): its index, or -1. */
-function entryIndexOf(lists: unknown[], list: string, child: string): number {
-  const exact = lists.findIndex((e) => e === list || (isDict(e) && e.list === list));
+/**
+ * The entry of `lists` that names `list` (`child` or `child.field`): its index,
+ * or -1. Where `list` is the bare child, the FK's own `child.field` entry names
+ * that one list too, so the first entry naming either takes the title, as the
+ * reader gives a list to the first entry naming it (#42373 L2 S1).
+ */
+function entryIndexOf(lists: unknown[], list: string, child: string, field: string): number {
+  const names = (e: unknown, n: string) => e === n || (isDict(e) && e.list === n);
+  if (list === child) return lists.findIndex((e) => names(e, child) || names(e, `${child}.${field}`));
+  const exact = lists.findIndex((e) => names(e, list));
   if (exact !== -1) return exact;
-  return lists.findIndex((e) => e === child || (isDict(e) && e.list === child));
+  return lists.findIndex((e) => names(e, child));
 }
 
 /** Does the group at `site` hold fields of its own (beside the table)? */
@@ -226,8 +245,8 @@ const fieldTitleKeysToParent: MetadataConversion = {
   summary:
     "relationship field 'relatedListTitle' and 'inlineTitle' moved to the parent: the related list's title is "
     + "the label of the parent's relatedLists entry { list, label } (written with '*' after it where the parent "
-    + "declares no relatedLists, which moves that list's tab first; a bare child entry over several relationships "
-    + "is split per relationship), and the placed table's heading is the label of the field group that places "
+    + "declares no relatedLists, which moves that list's tab first, or just before '*' of a declared list, which "
+    + "moves it ahead of the remaining lists; a bare child entry over several relationships is split per relationship), and the placed table's heading is the label of the field group that places "
     + 'the child where that group holds only the table (a group that holds other fields keeps its label); '
     + "the bundle strings move to objects.<parent>._relatedLists.<list>.label and ._sections.<group>.label; "
     + 'a title no parent entry or group can carry is deleted, and a parent outside the stack is a TODO in sources',
@@ -317,9 +336,11 @@ const fieldTitleKeysToParent: MetadataConversion = {
                 continue;
               }
               const declared = Array.isArray(lists) ? [...lists] : undefined;
-              const at = declared ? entryIndexOf(declared, list, child) : -1;
+              const at = declared ? entryIndexOf(declared, list, child, name) : -1;
               let written: unknown[];
               let writtenList = list;
+              // Set where the entry is placed just before a declared '*'.
+              let precedes = false;
               if (!declared) {
                 written = [{ list, label: value }, REMAINDER];
               } else if (at !== -1) {
@@ -353,6 +374,7 @@ const fieldTitleKeysToParent: MetadataConversion = {
               } else if (declared.includes(REMAINDER)) {
                 declared.splice(declared.indexOf(REMAINDER), 0, { list, label: value });
                 written = declared;
+                precedes = true;
               } else if (!atRest) {
                 outcomes.set(outcomeKey(child, name, key), { kind: 'todo' });
                 context?.reportTodo?.({
@@ -376,12 +398,20 @@ const fieldTitleKeysToParent: MetadataConversion = {
               }
               next = withParent(next, pIndex, { ...parentObj, relatedLists: written });
               outcomes.set(outcomeKey(child, name, key), { kind: 'list', parent, list: writtenList });
+              // [#42373 L2 S3] An entry before '*' draws ahead of every list
+              // '*' keeps (named-before, then unnamed): each insert says so.
+              const moved = !declared
+                ? ` (with '${REMAINDER}' after it: '${parent}' declared no relatedLists, so this list's tab now stands `
+                  + `first and precedes the remaining lists, which '${REMAINDER}' keeps in their automatic order after it; `
+                  + `to keep another order, name the lists that should precede it before '${writtenList}')`
+                : precedes
+                  ? ` (inserted just before '${REMAINDER}': this list's tab now precedes the remaining lists, which `
+                    + `'${REMAINDER}' keeps in their automatic order after it, rather than drawing in its automatic place `
+                    + `among them; to keep another order, name the lists that should precede it before '${writtenList}')`
+                  : '';
               emit({
                 from: `${path(key)}: ${JSON.stringify(value)}`,
-                to: `label of the relatedLists entry '${writtenList}' of '${parent}'${declared ? '' : ` (with '${REMAINDER}' after it: `
-                  + `'${parent}' declared no relatedLists, so this list's tab now stands first and every other list keeps `
-                  + `its automatic order after it; to keep another order, name the lists that should precede it before `
-                  + `'${writtenList}')`}`,
+                to: `label of the relatedLists entry '${writtenList}' of '${parent}'${moved}`,
                 path: `objects[${pIndex}].relatedLists`,
               });
               continue;

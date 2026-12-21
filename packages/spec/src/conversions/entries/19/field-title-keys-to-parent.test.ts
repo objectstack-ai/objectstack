@@ -8,8 +8,11 @@
  *     relationships to it: the entry is split per relationship, so each list
  *     keeps its own title (a label on the bare child titles every list);
  *  2. a parent with no `relatedLists`: `[{ list, label }, '*']` moves the
- *     titled list's tab first, and the notice says so; a declared list with
- *     `'*'` keeps its order, and its notice does not.
+ *     titled list's tab first, and the notice says so; an entry placed before
+ *     a declared `'*'` now precedes the remaining lists, and its notice says so.
+ *
+ * Plus the L2 round-3 edges: a `child.field` entry beside a hidden sibling FK
+ * (S1), audit FKs left out of the count (S2), every insert before `'*'` (S3).
  */
 
 import { describe, expect, it } from 'vitest';
@@ -181,16 +184,111 @@ describe("field-title-keys-to-parent — #42373 item 2: '*' written after the en
     expect(notices[0]!.to).toContain("'account' declared no relatedLists, so this list's tab now stands first");
   });
 
-  it("keeps a declared list's order (the entry goes just before '*'), and that notice claims no move", () => {
+  it("places the entry just before a declared '*', and that notice says it now precedes the remaining lists", () => {
+    // [L2 S3] Two remaining lists ('contact', 'lead') that '*' keeps: the titled
+    // entry draws ahead of both, wherever it drew among them before.
     const { out, notices } = run({
       objects: [
-        parent({ relatedLists: ['contact', '*'] }),
+        parent({ relatedLists: ['*'] }),
+        { name: 'contact', fields: { account: { type: 'lookup', reference: 'account' } } },
+        { name: 'invoice', fields: { account: { type: 'lookup', reference: 'account', relatedListTitle: 'Invoices' } } },
+        { name: 'lead', fields: { account: { type: 'lookup', reference: 'account' } } },
+      ],
+    });
+    expect(out.objects[0]!.relatedLists).toEqual([{ list: 'invoice', label: 'Invoices' }, '*']);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]!.to).toContain("label of the relatedLists entry 'invoice' of 'account' (inserted just before '*'");
+    expect(notices[0]!.to).toContain('now precedes the remaining lists');
+  });
+
+  it("says the second title written before '*' precedes the remaining lists too, and the first stays first", () => {
+    // [L2 S3] No declared relatedLists, two titled lists from two children:
+    // the first writes [{…}, '*'], the second is placed before that '*'.
+    const { out, notices } = run({
+      objects: [
+        parent(),
+        { name: 'contact', fields: { account: { type: 'lookup', reference: 'account' } } },
+        { name: 'invoice', fields: { account: { type: 'lookup', reference: 'account', relatedListTitle: 'Invoices' } } },
+        { name: 'quote', fields: { account: { type: 'lookup', reference: 'account', relatedListTitle: 'Quotes' } } },
+        { name: 'lead', fields: { account: { type: 'lookup', reference: 'account' } } },
+      ],
+    });
+    expect(out.objects[0]!.relatedLists).toEqual([
+      { list: 'invoice', label: 'Invoices' },
+      { list: 'quote', label: 'Quotes' },
+      '*',
+    ]);
+    expect(notices).toHaveLength(2);
+    expect(notices[0]!.to).toContain("so this list's tab now stands first and precedes the remaining lists");
+    expect(notices[0]!.to).not.toContain('every other list');
+    expect(notices[1]!.to).toContain("label of the relatedLists entry 'quote' of 'account' (inserted just before '*'");
+    expect(notices[1]!.to).toContain('now precedes the remaining lists');
+  });
+
+  it("claims no move where the entry already named the list (nothing is inserted before '*')", () => {
+    const { notices } = run({
+      objects: [
+        parent({ relatedLists: ['contact', 'invoice', '*'] }),
         { name: 'contact', fields: { account: { type: 'lookup', reference: 'account' } } },
         { name: 'invoice', fields: { account: { type: 'lookup', reference: 'account', relatedListTitle: 'Invoices' } } },
       ],
     });
-    expect(out.objects[0]!.relatedLists).toEqual(['contact', { list: 'invoice', label: 'Invoices' }, '*']);
-    expect(notices).toHaveLength(1);
-    expect(notices[0]!.to).toBe("label of the relatedLists entry 'invoice' of 'account'");
+    expect(notices.map((n) => n.to)).toEqual(["label of the relatedLists entry 'invoice' of 'account'"]);
+  });
+});
+
+/**
+ * [L2 S1] A child with a titled FK `a` and a sibling FK to the same parent
+ * declaring `relatedList: false`: the bare child draws one list, but the
+ * parent may already name it by `child.a` (lint's hint steers authors there).
+ * That entry takes the title.
+ */
+const hiddenSibling = {
+  name: 'invoice',
+  fields: {
+    a: { type: 'lookup', reference: 'account', relatedListTitle: 'A Invoices' },
+    b: { type: 'lookup', reference: 'account', relatedList: false },
+  },
+};
+
+describe('field-title-keys-to-parent — L2 S1: a parent naming the list by child.field beside a hidden sibling', () => {
+  it.each([
+    ['with', ['invoice.a', '*'], [{ list: 'invoice.a', label: 'A Invoices' }, '*']],
+    ['without', ['invoice.a'], [{ list: 'invoice.a', label: 'A Invoices' }]],
+  ])("titles the declared 'invoice.a' entry %s '*'", (_, relatedLists, expected) => {
+    const { out, notices, todos } = run({
+      objects: [parent({ relatedLists }), hiddenSibling],
+      translations: [{ 'zh-CN': { objects: { invoice: { fields: { a: { relatedListTitle: 'A 发票' } } } } } }],
+    });
+    expect(out.objects[0]!.relatedLists).toEqual(expected);
+    expect(todos).toEqual([]);
+    expect(notices[0]!.to).toBe("label of the relatedLists entry 'invoice.a' of 'account'");
+    expect(out.translations![0]['zh-CN'].objects).toEqual({
+      account: { _relatedLists: { 'invoice.a': { label: 'A 发票' } } },
+    });
+  });
+
+  it("titles the declared 'invoice.a' entry at rest too, rather than deleting the title", () => {
+    const { out } = run({ objects: [parent({ relatedLists: ['invoice.a'] }), hiddenSibling] }, { atRest: true });
+    expect(out.objects[0]!.relatedLists).toEqual([{ list: 'invoice.a', label: 'A Invoices' }]);
+  });
+});
+
+describe('field-title-keys-to-parent — L2 S2: an audit FK draws no list and is never split out', () => {
+  it("leaves owner_id out: the bare entry draws one list and takes the title, with no 'invoice.owner_id' entry", () => {
+    const { out, notices } = run({
+      objects: [
+        parent({ relatedLists: ['invoice'] }),
+        {
+          name: 'invoice',
+          fields: {
+            manager: { type: 'lookup', reference: 'account', relatedListTitle: 'Managed Invoices' },
+            owner_id: { type: 'lookup', reference: 'account' },
+          },
+        },
+      ],
+    });
+    expect(out.objects[0]!.relatedLists).toEqual([{ list: 'invoice', label: 'Managed Invoices' }]);
+    expect(notices.map((n) => n.to)).toEqual(["label of the relatedLists entry 'invoice' of 'account'"]);
   });
 });
