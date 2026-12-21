@@ -746,7 +746,10 @@ describe('#7010 corpus — shipped METADATA_FORM_REGISTRY', () => {
     // (`data.type in ['lookup','master_detail']`) and its `inlineTitle` row
     // (`data.type == 'master_detail'`); the titles are the parent's
     // `relatedLists` entry `label` and the placing group's `label`.
-    expect(predicates, 'the shipped metadata forms carry no predicates at all').toBe(95);
+    // It is 96 today, an ADDITION of ONE: #41535 shows the agent form's older
+    // single `writeBack.field` row only while it holds a value
+    // (`data.field != null`), beside the new `writeBack.fields` rows.
+    expect(predicates, 'the shipped metadata forms carry no predicates at all').toBe(96);
 
     const findings = validatePredicatePathRefs(corrupted);
     expect(findings).toHaveLength(predicates);

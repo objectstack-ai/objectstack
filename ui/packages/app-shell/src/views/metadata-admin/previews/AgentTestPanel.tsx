@@ -594,7 +594,7 @@ function RunValues({
   const shown = (v: string | number | boolean) =>
     typeof v === 'boolean' ? tr(v ? 'engine.agentRun.result.valueTrue' : 'engine.agentRun.result.valueFalse', locale) : String(v);
   return (
-    <div className="rounded-md border bg-background p-3 text-[13px]" data-testid="agent-run-values">
+    <div className="rounded-md border bg-background p-3 text-sm" data-testid="agent-run-values">
       <p className="mb-2 text-xs font-medium text-muted-foreground">
         {tr(written ? 'engine.agentRun.result.valuesWritten' : 'engine.agentRun.result.valuesPreview', locale)}
       </p>
