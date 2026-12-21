@@ -33,7 +33,7 @@ import {
 import { History, Maximize2, Minimize2, MoreHorizontal, Plus, Share2, Star, X } from 'lucide-react';
 import { formatNumber, useObjectTranslation } from '@object-ui/i18n';
 import { useAgents } from '@object-ui/plugin-chatbot/core';
-import { creditTone, formatCredits, formatGrantDate, toneFor } from './AiUsageIndicator.js';
+import { creditTone, formatCredits, formatGrantDate, toneFor } from './aiUsageReading.js';
 import { aiUsageCopyFor, useAiUsage } from '../hooks/useAiUsage.js';
 import { cloudConsoleUrl } from '../console/marketplace/marketplaceApi.js';
 import { getUpgradeUrl } from '../runtime-config.js';

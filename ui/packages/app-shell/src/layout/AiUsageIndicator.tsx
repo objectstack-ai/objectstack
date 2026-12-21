@@ -19,7 +19,7 @@
  * attribute a composer turn honestly. `useAiUsage` still reads `breakdown`
  * strictly off the wire; nothing renders it.
  *
- * Near-full (≥ {@link NEAR_FULL}) the ring turns amber and, on click, the popover
+ * Near-full (≥ `NEAR_FULL`, `aiUsageReading.ts`) the ring turns amber and, on click, the popover
  * shows "running low — resets tonight/next cycle" plus the SAME upgrade / top-up CTA
  * the 429 error banner uses ({@link cloudConsoleUrl}). When usage is unknown
  * (endpoint absent on an older backend, OSS, no seat) or the pool is unmetered, the
@@ -50,23 +50,13 @@ import * as React from 'react';
 import { cn, Button, Popover, PopoverTrigger, PopoverContent } from '@object-ui/components';
 import { formatNumber, useObjectTranslation } from '@object-ui/i18n';
 import { useAgents } from '@object-ui/plugin-chatbot/core';
-import { aiUsageCopyFor, useAiUsage, type AiMeterUsage, type AiUsageCredits } from '../hooks/useAiUsage.js';
+import { aiUsageCopyFor, useAiUsage, type AiMeterUsage } from '../hooks/useAiUsage.js';
+import { creditTone, formatCredits, formatGrantDate, toneFor, type Tone } from './aiUsageReading.js';
 import { cloudConsoleUrl } from '../console/marketplace/marketplaceApi.js';
 import { getUpgradeUrl } from '../runtime-config.js';
 
-/** Fraction at/above which the pool is "running low" (amber + CTA). */
-export const NEAR_FULL = 0.8;
-
 const ONE_HOUR_MS = 60 * 60 * 1000;
 const ONE_DAY_MS = 24 * ONE_HOUR_MS;
-
-export type Tone = 'ok' | 'low' | 'full';
-
-export function toneFor(fraction: number): Tone {
-  if (fraction >= 1) return 'full';
-  if (fraction >= NEAR_FULL) return 'low';
-  return 'ok';
-}
 
 function ringColorClass(tone: Tone): string {
   if (tone === 'full') return 'text-destructive';
@@ -136,42 +126,6 @@ function MeterGauge({ fraction, tone, size = 16 }: { fraction: number; tone: Ton
       />
     </svg>
   );
-}
-
-/**
- * An amount of credits as the console's locale spells a number. Whole credits
- * from 10 up; below that one decimal, so a balance of 0.4 is never drawn as an
- * empty "0" while it can still be spent.
- */
-export function formatCredits(value: number, language: string | undefined, compact = false): string {
-  const small = value > 0 && value < 10;
-  return formatNumber(value, {
-    locale: language,
-    maximumFractionDigits: small || compact ? 1 : 0,
-    ...(compact ? { notation: 'compact' as const } : {}),
-  });
-}
-
-/**
- * The next grant's date, as the server names it: the UTC calendar day (the
- * composer's 429 sentence names the same UTC date), so a viewer west of UTC
- * never reads the day before.
- */
-export function formatGrantDate(iso: string, language: string | undefined): string | null {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return null;
-  return new Intl.DateTimeFormat(language || 'en', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  }).format(d);
-}
-
-/** The tone of a credit balance: spent at 0, else the pool's fraction decides. */
-export function creditTone(credits: AiUsageCredits, fraction: number): Tone {
-  if (credits.balance <= 0) return 'full';
-  return toneFor(Math.min(fraction, 0.999));
 }
 
 export interface AiUsageIndicatorProps {
