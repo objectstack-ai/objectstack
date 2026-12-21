@@ -170,6 +170,66 @@ describe('#40905 AgentTestPanel — success (frame 1)', () => {
   });
 });
 
+describe('#41535 AgentTestPanel — several write-back fields', () => {
+  const SEVERAL = { object: 'support_ticket', field: 'ai_summary', fields: ['ai_summary', 'priority', 'score', 'urgent'] };
+  const FIELDS = ['ai_summary', 'priority', 'score', 'urgent'];
+  const VALUES = { ai_summary: 'Printer offline.', priority: 'high', score: 7, urgent: true };
+
+  it('names every field in the write warning', () => {
+    renderPanel({ writeBack: SEVERAL });
+    fireEvent.click(screen.getByRole('switch'));
+    const warning = screen.getByTestId('agent-test-write-warning').textContent ?? '';
+    for (const f of FIELDS) expect(warning).toContain(`“${f}”`);
+    expect(warning).toMatch(/fields of this record/);
+  });
+
+  it('a run that wrote: every field it wrote, and each value in place of the reply', async () => {
+    fakeRunEndpoint(200, ok({ run: baseRun({ fields: FIELDS }), reply: 'Prose the model also said.', values: VALUES }));
+    renderPanel({ writeBack: SEVERAL });
+    typeRecord('T-1024');
+    fireEvent.click(screen.getByRole('switch'));
+    fireEvent.click(runButton());
+    const box = await screen.findByTestId('agent-run-written');
+    expect(box.textContent).toContain('Written to record T-1024 › “ai_summary”, “priority”, “score”, “urgent”');
+    expect(screen.getByTestId('agent-run-values').textContent).toMatch(/^Values written/);
+    expect(screen.getByTestId('agent-run-value-ai_summary').textContent).toBe('Printer offline.');
+    expect(screen.getByTestId('agent-run-value-priority').textContent).toBe('high');
+    expect(screen.getByTestId('agent-run-value-score').textContent).toBe('7');
+    expect(screen.getByTestId('agent-run-value-urgent').textContent).toBe('Yes');
+    expect(screen.queryByTestId('agent-run-reply')).toBeNull();
+  });
+
+  it('a preview: the values it would write, in the definition\'s order', async () => {
+    fakeRunEndpoint(200, ok({ run: baseRun({ fields: FIELDS, dryRun: true, writeBack: 'preview' }), values: { urgent: false, ai_summary: 'x' } }));
+    renderPanel({ writeBack: SEVERAL });
+    typeRecord('T-1024');
+    fireEvent.click(runButton());
+    const values = await screen.findByTestId('agent-run-values');
+    expect(values.textContent).toMatch(/^Values it would write/);
+    expect([...values.querySelectorAll('dt')].map((d) => d.textContent)).toEqual(['ai_summary', 'urgent']);
+    expect(screen.getByTestId('agent-run-value-urgent').textContent).toBe('No');
+  });
+
+  it('a write refused: none of the fields was written', async () => {
+    fakeRunEndpoint(200, ok({ run: baseRun({ fields: FIELDS, status: 'failed', writeBack: 'refused', error: { code: 'VALIDATION_ERROR', message: 'A value was refused.' } }), values: VALUES }));
+    renderPanel({ writeBack: SEVERAL });
+    typeRecord('T-1024');
+    fireEvent.click(screen.getByRole('switch'));
+    fireEvent.click(runButton());
+    const box = await screen.findByTestId('agent-run-failed');
+    expect(box.textContent).toContain('the “ai_summary”, “priority”, “score”, “urgent” fields of this record were not written');
+  });
+
+  it('a run record from a producer that does not stamp fields reads the panel\'s own', async () => {
+    fakeRunEndpoint(200, ok({ run: baseRun(), values: VALUES }));
+    renderPanel({ writeBack: SEVERAL });
+    typeRecord('T-1024');
+    fireEvent.click(screen.getByRole('switch'));
+    fireEvent.click(runButton());
+    expect((await screen.findByTestId('agent-run-written')).textContent).toContain('“urgent”');
+  });
+});
+
 describe('#40905 AgentTestPanel — a draft is preview only (frame 2)', () => {
   it('locks the switch on, says the saved draft runs, and sends the draft arm', async () => {
     const calls = fakeRunEndpoint(
