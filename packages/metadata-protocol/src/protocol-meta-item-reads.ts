@@ -34,6 +34,7 @@ import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import { pluralToSingular } from '@objectstack/spec/shared';
 // [#24395] The draft row's per-key provenance, read back for the strict draft read.
 import { storedDraftChanges } from './draft-changes.js';
+import { countedRowHolders, soleEnabledRowHolder } from './protocol-enabled-holders.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { type StoredOverlayRow, resolveItemLock, storedRowDocument } from './item-lock.js';
 import {
@@ -1222,6 +1223,10 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     let draftChanges: ReturnType<typeof storedDraftChanges>;
     // [#26707] The draft row this read serves, for its publish verdict.
     let servedDraftRow: { metadata?: unknown; package_id?: string | null } | undefined;
+    // [#42621] The one enabled package whose draft the strict draft read
+    // naming no package serves beside disabled packages' drafts: the
+    // address its `version` is read at.
+    let draftServedAt: string | undefined;
     // [#31196] When the stored row whose content the active read adopts last
     // changed: the item's own `Last-Modified` ({@link withServedRowChangedAt}).
     // Unset for an item no stored row serves.
@@ -1250,11 +1255,45 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
         if (!record && readState === 'active' && wantedMember !== undefined && typeof contentPackageId === 'string') {
             record = await host.findPairAddedMemberRow(request.type, request.name, contentPackageId, member, wantedMember, activeRows);
         }
-        // [#23715] Two or more packages and no package-unbound draft: the
-        // best-effort first match ADR-0048 §3.3 states, as before, served
-        // with `version: null` (no row at the address the save naming none
-        // resolves, and that save is refused there).
+        // [#23715] Two or more packages and no package-unbound draft: no
+        // row stands at the address the save naming none resolves, and
+        // that save is refused there.
+        // [#42621] Drafts of the name held by two or more ENABLED packages:
+        // refused `409 RESOURCE_CONFLICT`, `ambiguous-in-environment`,
+        // naming only those, as the draft save, the per-item publish and the
+        // draft discard naming no package refuse them, and as the published
+        // read refuses a name two packages hold (ruling 6893582352 on
+        // #33264: a disabled package is no holder). One enabled holder beside
+        // disabled ones is the address, as the bare draft discard acts there
+        // ({@link soleEnabledRowHolder}, #38753): its draft is served, under
+        // its `version`. A type the registry does not read by package counts
+        // the raw draft bindings. Before, the read served the first draft row
+        // the store returned, so a caller reading an agent draft by bare name
+        // could act on another package's draft. Fewer than two holders (the
+        // address is ambiguous on its active rows alone, or only disabled
+        // packages hold drafts): the best-effort first match, as before,
+        // with `version: null`.
         if (!record && readState === 'draft' && draftContentAddress?.bestEffort) {
+            const singularType = pluralToSingular(request.type);
+            const draftHolders = (await host.packagelessAddress(singularType, request.name, member, 'draft')).candidates;
+            const sole = soleEnabledRowHolder(host, singularType, request.name, member, draftHolders);
+            if (sole !== undefined) {
+                draftServedAt = sole;
+                record = (await host.findServedOverlayRow({
+                    type: request.type,
+                    name: request.name,
+                    state: readState,
+                    packageId: sole,
+                    ...memberOption(member),
+                }))?.row;
+            }
+            const registry = host.engine?.registry as { readsByPackage?(type: string): boolean } | undefined;
+            const holders = registry?.readsByPackage?.(singularType) === true
+                ? countedRowHolders(host, singularType, request.name, draftHolders)
+                : [...draftHolders];
+            if (sole === undefined && holders.length > 1) throw twoDraftHoldersRefusal(singularType, request.name, holders);
+        }
+        if (!record && readState === 'draft' && draftContentAddress?.bestEffort && draftServedAt === undefined) {
             record = (await host.findServedOverlayRow({
                 type: request.type,
                 name: request.name,
@@ -1345,7 +1384,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             // (`?mode=draft`) at this address accepts as `If-Match`.
             // [#22877] The member's own row's, as a save of that member's
             // body addresses it.
-            version: await host.readVersionToken({ ...request, member }, 'draft'),
+            version: await host.readVersionToken({ ...request, ...(draftServedAt !== undefined ? { packageId: draftServedAt } : {}), member }, 'draft'),
             // [#24395] `GetMetaItemResponseSchema.draftChanges`: present
             // only when the draft row's saves recorded at least one entry
             // — ⛔ never `[]` for a row that recorded none.
@@ -1801,4 +1840,27 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             }),
         ...trailers,
     }, servedRowChangedAt);
+}
+
+/**
+ * [#42621] The strict draft read's refusal of a name whose drafts two or
+ * more enabled packages hold, when the read names no package: the envelope
+ * the published read gives a name two packages hold
+ * (`ambiguous-in-environment`, the holders as sorted package candidates),
+ * with a sentence that says what is held is a draft.
+ */
+function twoDraftHoldersRefusal(type: string, name: string, holders: readonly string[]): PackageScopedNameRefusedError {
+    const sorted = [...holders].sort();
+    const named = sorted.map((id) => `'${id}'`).join(', ');
+    return new PackageScopedNameRefusedError({
+        status: 'refused',
+        reason: 'ambiguous-in-environment',
+        type: type as PackageScopedRefusal['type'],
+        name,
+        callerPackageId: null,
+        candidates: sorted.map((packageId) => ({ kind: 'package' as const, packageId })),
+        message: `Drafts of ${type} '${name}' are held by ${sorted.length} packages in this environment and the draft read `
+            + `names no package: ${named}. Nothing picks one of them: name the package, with ?package= on the REST door `
+            + `or packageId in process. Nothing was served.`,
+    });
 }
