@@ -4110,6 +4110,17 @@ const ja = {
     build: {
       noCapability: "このシステムではアプリの作成はできません — 「メタデータ管理」権限が必要ですが、お使いのアカウントにはありません。",
       inStudio: "空のアプリを新規作成",
+      blankApp: {
+        description: "アプリに名前を付けてください。作成するとすぐに開きます。",
+        nameLabel: "アプリ名",
+        namePlaceholder: "例: フィールドサービス",
+        creating: "作成中…",
+        nameTaken: "この名前はすでに使われています。別の名前を試してください。",
+        noIdentifier: "名前にはラテン文字か漢字（中国語）を含めてください。",
+        failed: "アプリを作成できませんでした: {{reason}}",
+        appFailed: "「{{name}}」は作成されましたが、そのアプリを開けませんでした: {{reason}}",
+        created: "「{{name}}」を作成しました。",
+      },
     },
     template: {
       title: "テンプレートから始める",

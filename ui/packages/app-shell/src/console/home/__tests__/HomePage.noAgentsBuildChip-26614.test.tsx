@@ -185,9 +185,15 @@ vi.mock('../../deployment-notice/DeploymentNotice', () => ({ DeploymentNotice: (
 // The console's preview code loads `@objectstack/lint` lazily; paid at import,
 // not inside a test's clock.
 import '@objectstack/lint';
+// Pay the source's dynamic imports at collection, never inside a case's clocked window
+// (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 import { HomePage } from '../HomePage';
 import { SETUP_NEW_PACKAGE_PATH } from '../../../views/metadata-admin/packageSource';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
+import { NewPackageDialogContext } from '../../../hooks/newPackageDialogContext';
 
 beforeEach(() => {
   navigateMock.mockReset();
@@ -304,6 +310,31 @@ describe('with no agent in the catalog (objectstack#26614)', () => {
     expect(template).toHaveAttribute('aria-describedby', screen.getByTestId('home-authoring-gate-reason').id);
     expect(screen.queryByTestId('home-build-in-studio')).toBeNull();
     expect(screen.queryByTestId('home-build-app')).toBeNull();
+  });
+});
+
+/**
+ * Ruling record 7902262538 (option A) — under the console's in-place host the
+ * chip opens the name-only 「新建空白应用」 dialog for every viewer it is
+ * offered to, with no split on the Setup → Packages pair; the links above are
+ * the chip's answer only where no host is mounted.
+ */
+describe('under the in-place host, the chip opens the name-only dialog for everyone', () => {
+  it.each([
+    ['a holder of the Setup → Packages pair', true],
+    ['a viewer without the pair', false],
+  ])('%s', async (_case, pair) => {
+    state.setupPair = pair;
+    const open = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <NewPackageDialogContext.Provider value={open}>
+        <HomePage />
+      </NewPackageDialogContext.Provider>,
+    );
+    await user.click(await screen.findByTestId('home-build-in-studio'));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(navigateMock).not.toHaveBeenCalled();
   });
 });
 

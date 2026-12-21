@@ -4289,6 +4289,17 @@ const zhHant = {
     build: {
       noCapability: '本系統不提供構建應用功能 — 它需要「管理中繼資料」權限,而你的賬號沒有該權限。',
       inStudio: '新建空白應用',
+      blankApp: {
+        description: '給應用起個名字，建立後會立即開啟。',
+        nameLabel: '應用名稱',
+        namePlaceholder: '例如：現場服務',
+        creating: '正在建立…',
+        nameTaken: '這個名稱已被使用，請換一個。',
+        noIdentifier: '名稱中需要包含漢字或拉丁字母。',
+        failed: '無法建立應用：{{reason}}',
+        appFailed: '「{{name}}」已建立，但其應用未能開啟：{{reason}}',
+        created: '已建立「{{name}}」。',
+      },
     },
     template: {
       title: '從模板開始',

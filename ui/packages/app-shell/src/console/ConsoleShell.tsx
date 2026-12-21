@@ -241,10 +241,9 @@ function ConsoleShellProviders({ children }: { children: ReactNode }) {
                             (80% and up) or `blocked` (uploads and imports refused). */}
                         <StorageUsageBanner />
                       </ChromeBannerSlot>
-                      {/* The console's in-place New Package dialog, for the
-                          new-package doors outside Setup → Packages (Home,
-                          「Add app」, `/ai`): they open it over the page the
-                          author is on instead of navigating to 「已安装应用」. */}
+                      {/* The console's in-place 「新建空白应用」 dialog, for the
+                          doors with that label (Home, 「Add app」, `/ai`): a
+                          name, Create, and the new app opens. */}
                       <NewPackageDialogHost>
                         <Suspense fallback={<LoadingFallback />}>{children}</Suspense>
                       </NewPackageDialogHost>

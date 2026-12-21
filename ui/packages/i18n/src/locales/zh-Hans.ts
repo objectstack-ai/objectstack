@@ -4289,6 +4289,17 @@ const zh = {
     build: {
       noCapability: '本系统不提供构建应用功能 — 它需要「管理元数据」权限,而你的账号没有该权限。',
       inStudio: '新建空白应用',
+      blankApp: {
+        description: '给应用起个名字，创建后会立即打开。',
+        nameLabel: '应用名称',
+        namePlaceholder: '例如：现场服务',
+        creating: '正在创建…',
+        nameTaken: '这个名称已被使用，请换一个。',
+        noIdentifier: '名称中需要包含汉字或拉丁字母。',
+        failed: '无法创建应用：{{reason}}',
+        appFailed: '「{{name}}」已创建，但其应用未能打开：{{reason}}',
+        created: '已创建「{{name}}」。',
+      },
     },
     template: {
       title: '从模板开始',

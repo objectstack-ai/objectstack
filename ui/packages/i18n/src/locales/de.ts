@@ -4108,6 +4108,17 @@ const de = {
     build: {
       noCapability: "Das Erstellen von Apps ist in diesem System nicht verfügbar — es erfordert die Berechtigung „Metadaten verwalten“, die Ihr Konto nicht besitzt.",
       inStudio: "Neue leere App",
+      blankApp: {
+        description: "Geben Sie Ihrer App einen Namen. Sie öffnet sich, sobald sie erstellt ist.",
+        nameLabel: "App-Name",
+        namePlaceholder: "z. B. Außendienst",
+        creating: "Wird erstellt…",
+        nameTaken: "Dieser Name ist bereits vergeben. Versuchen Sie einen anderen.",
+        noIdentifier: "Der Name braucht lateinische Buchstaben oder chinesische Schriftzeichen.",
+        failed: "Die App konnte nicht erstellt werden: {{reason}}",
+        appFailed: "„{{name}}“ wurde erstellt, aber die App konnte nicht geöffnet werden: {{reason}}",
+        created: "„{{name}}“ erstellt.",
+      },
     },
     template: {
       title: "Mit einer Vorlage starten",

@@ -4108,6 +4108,17 @@ const ko = {
     build: {
       noCapability: "이 시스템에서는 앱 만들기를 사용할 수 없습니다 — ‘메타데이터 관리’ 권한이 필요하지만 계정에 해당 권한이 없습니다.",
       inStudio: "새 빈 앱 만들기",
+      blankApp: {
+        description: "앱 이름을 입력하세요. 만들면 바로 열립니다.",
+        nameLabel: "앱 이름",
+        namePlaceholder: "예: 현장 서비스",
+        creating: "만드는 중…",
+        nameTaken: "이미 사용 중인 이름입니다. 다른 이름을 입력하세요.",
+        noIdentifier: "이름에 라틴 문자나 한자(중국어)가 있어야 합니다.",
+        failed: "앱을 만들 수 없습니다: {{reason}}",
+        appFailed: "‘{{name}}’이(가) 만들어졌지만 앱을 열 수 없습니다: {{reason}}",
+        created: "‘{{name}}’을(를) 만들었습니다.",
+      },
     },
     template: {
       title: "템플릿으로 시작",
