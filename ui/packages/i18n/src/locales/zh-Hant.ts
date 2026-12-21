@@ -4287,7 +4287,7 @@ const zhHant = {
     addApp: '新增應用',
     appOpened: '{{time}}開啟',
     build: {
-      noCapability: '本系統不提供構建應用功能 — 它需要「管理中繼資料」權限,而你的賬號沒有該權限。',
+      noCapability: '你的賬號還沒有構建應用的權限（需要「管理中繼資料」），請聯絡管理員開通。',
       inStudio: '新建空白應用',
       blankApp: {
         description: '給應用起個名字，建立後會立即開啟。',

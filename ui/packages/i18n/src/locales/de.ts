@@ -4106,7 +4106,7 @@ const de = {
   },
   home: {
     build: {
-      noCapability: "Das Erstellen von Apps ist in diesem System nicht verfügbar — es erfordert die Berechtigung „Metadaten verwalten“, die Ihr Konto nicht besitzt.",
+      noCapability: "Ihr Konto darf noch keine Apps erstellen — dafür ist die Berechtigung „Metadaten verwalten“ nötig. Bitten Sie einen Administrator, sie Ihnen zu erteilen.",
       inStudio: "Neue leere App",
       blankApp: {
         description: "Geben Sie Ihrer App einen Namen. Sie öffnet sich, sobald sie erstellt ist.",

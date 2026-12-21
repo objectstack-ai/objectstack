@@ -4189,7 +4189,7 @@ const es = {
   },
   home: {
     build: {
-      noCapability: "La creación de aplicaciones no está disponible en este sistema: requiere el permiso «Gestionar metadatos», que su cuenta no tiene.",
+      noCapability: "Su cuenta todavía no tiene permiso para crear aplicaciones: requiere el permiso «Gestionar metadatos». Pida a un administrador que se lo conceda.",
       inStudio: "Nueva aplicación en blanco",
       blankApp: {
         description: "Ponle un nombre a tu aplicación. Se abre en cuanto se crea.",
