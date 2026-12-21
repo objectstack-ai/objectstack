@@ -21,7 +21,9 @@
  * converter refuses or answers with non-PDF bytes, a conversion that runs past
  * the timeout) is recorded and answered from the record on the next request,
  * so a file that always fails does not occupy the converter every time it is
- * opened. A changed converter version allows one new attempt, and a `ready`
+ * opened. Only failures that are the document's own are recorded: a 400 or a
+ * 500 from the converter, a non-PDF answer, and this side's own timeout. A
+ * changed converter version allows one new attempt, and a `ready`
  * record made by another converter version is converted again and overwritten.
  * A converter that is busy (its 503) or unreachable is NOT recorded: that is
  * the converter's state at this moment, not the file's, and recording it would
@@ -111,7 +113,9 @@ const REFUSALS: Record<PreviewRefusalCode, { status: number; message: string }> 
   },
   PREVIEW_SOURCE_TOO_LARGE: {
     status: 413,
-    message: 'This file is larger than the preview source cap (OS_STORAGE_PREVIEW_MAX_SOURCE_MB), so it is not converted.',
+    message:
+      'This file is larger than the preview source cap (OS_STORAGE_PREVIEW_MAX_SOURCE_MB), or its size is not recorded ' +
+      'and cannot be judged before reading, so it is not converted.',
   },
   PREVIEW_PASSWORD_PROTECTED: {
     status: 422,
@@ -123,7 +127,7 @@ const REFUSALS: Record<PreviewRefusalCode, { status: number; message: string }> 
   },
   PREVIEW_CONVERTER_BUSY: {
     status: 503,
-    message: 'The preview converter is busy (it answered 503). Try again shortly.',
+    message: 'The preview converter is busy (it answered 503 or 429). Try again shortly.',
   },
   PREVIEW_CONVERTER_TIMEOUT: {
     status: 504,
@@ -131,7 +135,7 @@ const REFUSALS: Record<PreviewRefusalCode, { status: number; message: string }> 
   },
   PREVIEW_CONVERTER_UNREACHABLE: {
     status: 502,
-    message: 'The preview converter could not be reached. Try again later.',
+    message: 'The preview converter could not be reached, or answered a status that is not about the document. Try again later.',
   },
 };
 

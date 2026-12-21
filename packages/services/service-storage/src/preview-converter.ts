@@ -54,11 +54,15 @@ export const PREVIEW_MAX_PAGES_ENV = 'OS_STORAGE_PREVIEW_MAX_PAGES';
 /** The source cap when none is configured, in MB (MiB). */
 export const DEFAULT_PREVIEW_MAX_SOURCE_MB = 30;
 /**
- * The conversion timeout when none is configured, in seconds: slightly above
- * Gotenberg's own default request limit (30 s), so the converter's own answer
- * normally arrives first.
+ * The conversion timeout when none is configured, in seconds: BELOW
+ * Gotenberg's own default request limit (30 s), so this deadline fires first.
+ * The converter answers its own timeout with a 503, the same status as a full
+ * queue, and the two cannot be told apart; a document that is always too slow
+ * must be recorded as `timeout`, never mistaken for a busy converter and sent
+ * again on every open. A host that raises this keeps the converter's
+ * `API_TIMEOUT` above it.
  */
-export const DEFAULT_PREVIEW_TIMEOUT_SECONDS = 35;
+export const DEFAULT_PREVIEW_TIMEOUT_SECONDS = 25;
 /**
  * The pages converted when no cap is configured. Conversion time follows the
  * page count, not the file size: a 30 MB cells-only workbook lays out as tens
@@ -282,10 +286,15 @@ export function previewableTypeOf(file: { mime_type?: string | null; name?: stri
  * (`preview-door.ts`):
  *
  *  - `password_protected` — the converter's 400 saying a password is needed;
- *  - `conversion_failed`  — any other refusal, or an answer that is not a PDF;
- *  - `busy`               — the converter's 503 (its queue is full);
+ *  - `conversion_failed`  — any other 400 or a 500 (the document's own
+ *                           failure), or a 200 whose bytes are not a PDF;
+ *  - `busy`               — a 503 or 429 (a full queue, or the converter's own
+ *                           timeout, which it answers 503 too);
  *  - `timeout`            — no answer within the configured timeout;
- *  - `unreachable`        — the request never reached the converter.
+ *  - `unreachable`        — no answer about the document at all: the request
+ *                           never arrived, or the converter or a proxy in front
+ *                           of it answered a status that is not the document's
+ *                           (401, 403, 404, 502, 504, …).
  */
 export type ConversionFailure = 'password_protected' | 'conversion_failed' | 'busy' | 'timeout' | 'unreachable';
 
@@ -341,15 +350,22 @@ export async function convertToPdf(
     return { ok: false, failure: 'unreachable', detail: 'the converter could not be reached' };
   }
   try {
-    if (response.status === 503) return { ok: false, failure: 'busy', detail: 'the converter answered 503' };
+    if (response.status === 503 || response.status === 429) {
+      return { ok: false, failure: 'busy', detail: `the converter answered ${response.status}` };
+    }
     if (response.status === 400) {
       const text = await response.text().catch(() => '');
       return /password/i.test(text)
         ? { ok: false, failure: 'password_protected', detail: 'the converter answered 400: a password is required' }
         : { ok: false, failure: 'conversion_failed', detail: 'the converter answered 400' };
     }
+    if (response.status === 500) {
+      return { ok: false, failure: 'conversion_failed', detail: 'the converter answered 500' };
+    }
     if (response.status !== 200) {
-      return { ok: false, failure: 'conversion_failed', detail: `the converter answered ${response.status}` };
+      // Not an answer about the document (credentials, a wrong address, a
+      // proxy's 502 / 504): the converter's state, never recorded on the file.
+      return { ok: false, failure: 'unreachable', detail: `the converter answered ${response.status}` };
     }
     const pdf = Buffer.from(await response.arrayBuffer());
     if (pdf.length < PDF_SIGNATURE.length || !pdf.subarray(0, PDF_SIGNATURE.length).equals(PDF_SIGNATURE)) {

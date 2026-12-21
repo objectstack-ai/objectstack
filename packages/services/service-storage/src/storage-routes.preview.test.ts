@@ -115,7 +115,8 @@ const RECORDED_FAILURES: Array<{ name: string; answer: FakeConverter['answer']; 
     code: 'PREVIEW_PASSWORD_PROTECTED',
   },
   { name: 'a converter that answers non-PDF bytes', answer: { kind: 'pdf', body: '<html>not a pdf</html>' }, status: 422, code: 'PREVIEW_CONVERSION_FAILED' },
-  { name: 'any other converter refusal', answer: { kind: 'status', status: 500 }, status: 422, code: 'PREVIEW_CONVERSION_FAILED' },
+  { name: 'a converter 500 (the document crashed the conversion)', answer: { kind: 'status', status: 500 }, status: 422, code: 'PREVIEW_CONVERSION_FAILED' },
+  { name: 'a 400 that is not about a password', answer: { kind: 'status', status: 400, body: 'Invalid form data' }, status: 422, code: 'PREVIEW_CONVERSION_FAILED' },
 ];
 
 describe('the preview doors with no converter configured', () => {
@@ -380,6 +381,32 @@ describe('the preview doors with a converter', () => {
     expect(fake.conversions()).toHaveLength(2);
   });
 
+  for (const status of [401, 404, 502, 504]) {
+    it(`a converter (or proxy) answering ${status} — not about the document — answers PREVIEW_CONVERTER_UNREACHABLE, not recorded`, async () => {
+      const adapter = await tmpAdapter();
+      const store = new StorageMetadataStore(null);
+      const file = await seedFile(adapter, store);
+      fake.answer = { kind: 'status', status };
+      const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+      const answer = await drive(routes, URL_ROUTE, { params: { fileId: file.id } });
+      expect(answer.status).toBe(502);
+      expect(answer.body.error.code).toBe('PREVIEW_CONVERTER_UNREACHABLE');
+      expect((await store.getFile(file.id))?.preview_state ?? null).toBeNull();
+      fake.answer = { kind: 'pdf' };
+      expect((await drive(routes, URL_ROUTE, { params: { fileId: file.id } })).status).toBe(200);
+    });
+  }
+
+  it('a 429 is busy like a 503, not recorded', async () => {
+    const adapter = await tmpAdapter();
+    const store = new StorageMetadataStore(null);
+    const file = await seedFile(adapter, store);
+    fake.answer = { kind: 'status', status: 429 };
+    const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+    expect((await drive(routes, URL_ROUTE, { params: { fileId: file.id } })).body.error.code).toBe('PREVIEW_CONVERTER_BUSY');
+    expect((await store.getFile(file.id))?.preview_state ?? null).toBeNull();
+  });
+
   it('an unreachable converter answers 502 PREVIEW_CONVERTER_UNREACHABLE, not recorded', async () => {
     const adapter = await tmpAdapter();
     const store = new StorageMetadataStore(null);
@@ -434,7 +461,7 @@ describe('the preview converter configuration', () => {
     );
     expect(r).toEqual({
       state: 'configured',
-      resolved: { url: 'http://gotenberg:3000', credentials: null, maxSourceBytes: 30 * 1024 * 1024, timeoutMs: 35_000, maxPages: 50 },
+      resolved: { url: 'http://gotenberg:3000', credentials: null, maxSourceBytes: 30 * 1024 * 1024, timeoutMs: 25_000, maxPages: 50 },
     });
   });
 
