@@ -47,6 +47,11 @@
  * `index.ts` exports none of these functions. A door reads it as the request
  * enters, before any step copies the request; a door that hands its body a
  * copy carries the pass onto that copy ({@link withPermissionSetAdjustmentPass}).
+ *
+ * The uninstall of the pair itself carries the same pass on its item delete
+ * of the pair's own row (`withPairUninstallPass`,
+ * `protocol-package-uninstall.ts`; ADR-0168 R8): deleting the pair removes
+ * the adjustment with it. No other package's uninstall carries it.
  */
 
 import type { ProtocolHost } from './protocol-host.js';
