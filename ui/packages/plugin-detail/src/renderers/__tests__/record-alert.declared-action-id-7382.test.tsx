@@ -63,7 +63,8 @@ vi.mock('@object-ui/react', async (importOriginal) => {
         getActionsForLocation: () => [],
         getBulkActions: () => [],
         handleShortcut: async () => null,
-        engine: {},
+        // The CTA runs through the shared runner (objectstack#42493).
+        engine: { getRunner: () => ({ execute: mockExecuteAction }) },
       };
     },
   };
@@ -132,7 +133,11 @@ describe('record:alert CTA — resolved through resolveDeclaredActionIds (object
 
     fireEvent.click(cta);
     expect(mockExecuteAction).toHaveBeenCalledTimes(1);
-    expect(mockExecuteAction).toHaveBeenCalledWith('resend_verification_email');
+    // The registered definition dispatched, as a copy carrying the record
+    // (objectstack#42493): the registered object itself is never mutated.
+    const dispatched = (mockExecuteAction.mock.calls[0] as unknown[])[0] as { name?: string };
+    expect(dispatched.name).toBe('resend_verification_email');
+    expect(dispatched).not.toBe(RESEND);
   });
 
   it('(b) an unknown actionName renders no CTA and hands the engine nothing', () => {

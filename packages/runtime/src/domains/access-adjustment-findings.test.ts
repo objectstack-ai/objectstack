@@ -19,8 +19,10 @@ import '@objectstack/metadata';
 import {
     bootAdjustmentRig, useRigHome, dropRigHome, destroyRigs, ADMIN, DELEGATE, CRM, CRM_PAIR, SALES_USER, salesUserAsShipped,
 } from './__fixtures__/permission-set-adjustment-rig.js';
-import type { HttpProtocolContext } from '../http-dispatcher.js';
-import { collectAccessAdjustmentFindings } from './access-adjustment-findings.js';
+import { HttpDispatcher, type HttpProtocolContext } from '../http-dispatcher.js';
+import {
+    ACCESS_UPGRADE_RECORD_SERVICE, collectAccessAdjustmentFindings, type AccessUpgradeRecordReader,
+} from './access-adjustment-findings.js';
 
 beforeAll(useRigHome);
 afterAll(dropRigHome);
@@ -29,9 +31,18 @@ afterEach(destroyRigs);
 const POSITION = 'crm_sales_rep';
 const MEMBER_SET = { name: 'crm_member', package: CRM };
 
-/** The rig, with the two adjustments stored through their doors. */
-async function boot() {
+/**
+ * The rig, with the two adjustments stored through their doors. `record`: the
+ * marketplace install door's record service, registered on the dispatcher's
+ * kernel as the door registers it (absent: a composition without the door).
+ */
+async function boot(record?: unknown) {
     const rig = await bootAdjustmentRig();
+    if (record !== undefined) {
+        const named: Record<string, unknown> = { protocol: rig.protocol, objectql: rig.engine, [ACCESS_UPGRADE_RECORD_SERVICE]: record };
+        const get = (name: string) => named[name] ?? null;
+        rig.dispatcher = new HttpDispatcher({ context: { getService: get }, getService: get, getServiceAsync: async (name: string) => get(name) } as any);
+    }
     const position = await rig.dispatcher.handleSecurity(
         `/positions/${POSITION}/adjustment`, 'PUT', { addSets: [MEMBER_SET], removeSets: [SALES_USER] }, {}, ADMIN(),
     );
@@ -63,7 +74,54 @@ describe('[ADR-0168 D2] the access adjustment findings door', () => {
         expect(data.findings[0].requiresAcknowledgement).toBe(true);
         expect(data.findings[1].requiresAcknowledgement).toBe(false);
         expect(data.apps).toEqual([{ package: CRM, customizationPackage: CRM_PAIR, version: '4.0.0' }]);
+        // No install door in this composition: the CRM is loaded from code, so S32 is its plan's alone.
+        expect(data.planOnlyVendorAddedSets).toEqual([CRM]);
         expect(await rig.rows()).toEqual(before);
+    }, 120_000);
+
+    it('S32: replays from the install record the set the last upgrade added to the adjusted position, as information, last', async () => {
+        const asked: string[] = [];
+        const record: AccessUpgradeRecordReader = {
+            vendorAddedSets: (packageId) => {
+                asked.push(packageId);
+                // The 4.1.0 upgrade added the quote set to the sales rep position, and a set to a position the customer never adjusted.
+                return packageId === CRM
+                    ? [{ position: POSITION, set: 'crm_quote_user' }, { position: 'crm_service_rep', set: 'crm_case_user' }]
+                    : undefined;
+            },
+        };
+        const rig = await boot(record);
+        const before = await rig.rows();
+        const res = await rig.read();
+        expect(res.response?.status, JSON.stringify(res.response?.body)).toBe(200);
+        const data = res.response?.body?.data;
+        expect(brief(data.findings)).toEqual([
+            `in_force_wider_than_app position_extension ${POSITION} addSets.crm_member `,
+            `in_force_narrower_than_app permission_extension ${SALES_USER} objects.crm_account.allowExport `,
+            `in_force_narrower_than_app position_extension ${POSITION} removeSets.${SALES_USER} `,
+            `vendor_added_set position_extension ${POSITION}  crm_quote_user`,
+        ]);
+        expect(data.findings[3]).toEqual({
+            class: 'vendor_added_set', type: 'position_extension', name: POSITION, package: CRM, set: 'crm_quote_user',
+            requiresAcknowledgement: false,
+        });
+        expect(data.planOnlyVendorAddedSets).toBeUndefined();
+        expect(asked).toEqual([CRM]);
+        expect(await rig.rows()).toEqual(before);
+    }, 120_000);
+
+    it('S32: an app the door installed with nothing added lists no set and is not plan-only', async () => {
+        const rig = await boot({ vendorAddedSets: () => [] });
+        const data = (await rig.read()).response?.body?.data;
+        expect(data.findings.some((f: any) => f.class === 'vendor_added_set')).toBe(false);
+        expect(data.planOnlyVendorAddedSets).toBeUndefined();
+    }, 120_000);
+
+    it('S32: an install record that cannot be read refuses 503, never "the app added nothing"', async () => {
+        const rig = await boot({ vendorAddedSets: () => { throw new Error('ledger unreadable'); } });
+        const res = await rig.read();
+        expect(res.response?.status).toBe(503);
+        expect(JSON.stringify(res.response?.body)).toContain('ledger unreadable');
     }, 120_000);
 
     it('after an upgrade, judges the same rows against the new version: a renamed position loses its tightening, a deleted set is harmless', async () => {
@@ -103,6 +161,17 @@ describe('[ADR-0168 D2] collectAccessAdjustmentFindings', () => {
     it('a registry read that throws is thrown, never read as no adjustment', () => {
         const registry = { listItems: () => { throw new Error('store offline'); } };
         expect(() => collectAccessAdjustmentFindings(registry as any)).toThrow('store offline');
+    });
+
+    it('a recorded set for a position the customer does not adjust, or for an app without a position row, is not listed', () => {
+        const permissionRow = { type: 'permission_extension', name: 'crm_sales_user', _packageId: `${CRM}.custom`, objects: {} };
+        const registry = {
+            listItems: (type: string) => (type === 'permission_extension' ? [permissionRow] : []),
+            getPackage: () => ({ manifest: { id: CRM, version: '4.1.0' } }),
+        };
+        const answer = collectAccessAdjustmentFindings(registry as any, { vendorAddedSets: () => [{ position: POSITION, set: 'crm_quote_user' }] });
+        expect(answer.findings.some((f) => f.class === 'vendor_added_set')).toBe(false);
+        expect(answer.planOnlyVendorAddedSets).toBeUndefined();
     });
 
     it('no adjustment row: no finding, no app, nothing plan-only', () => {

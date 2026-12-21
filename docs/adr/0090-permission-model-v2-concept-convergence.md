@@ -592,6 +592,38 @@ alias tax on every API.
 > agent's write carries no run id. Rule 4 is left as written; read it, the 2026-09-20 status and
 > the 2026-11-20 note with this note.
 
+> **Note (2026-12-21, card [#41425](https://github.com/objectstack-ai/objectstack/issues/41425); built by
+> PR [#41080](https://github.com/objectstack-ai/objectstack/pull/41080) for
+> [#40916](https://github.com/objectstack-ai/objectstack/issues/40916), merge `752363f9f`) — code in this
+> repository stamps `agentId`, for a background agent run.** The 2026-11-20 note above ends "No code
+> in this repository stamps `agentId` today; the OAuth agent path is still the one producer here."
+> That sentence does not describe `main` since PR #41080. No decision changes, and the sentence is
+> left as written.
+>
+> - **The producer.**
+>   `packages/core/src/security/agent-account-run-context.ts#resolveAgentAccountRunContext` is the
+>   in-process entrance of a background agent run
+>   ([ADR-0165](./0165-an-agents-record-trigger-a-background-run-as-its-ai-service-account-and-the-agent-chain-that-bounds-hand-overs.md),
+>   D4 and D5). It answers the execution context of the AI service account the run runs as, and it
+>   sets `performedBy` to `{ agentId, runId }`: the agent definition's name and the id of the run.
+>   The account is the subject (`userId`, with `principalKind: 'agent'` and no `onBehalfOf`), and
+>   neither id is the account: a run whose `agentId` equals the account's id is refused.
+> - **Where the two ids come from.** The host that runs the background run hands them in, in
+>   process (`packages/core/src/security/agent-account-run-context.ts#AgentAccountRunInput`). The
+>   entrance is not an HTTP route and not an MCP tool, and no transport in this repository imports
+>   it, so no request names either id and the refusal of caller-controlled ids above (`traceId`,
+>   `requestId`) stays whole.
+> - **How it differs from the producer the 2026-11-20 note describes.** That producer writes AS the
+>   signed-in person and sets `agentId` with `conversationId`. A background run writes as its AI
+>   service account, outside a conversation, and sets `agentId` with `runId` and no
+>   `conversationId`.
+> - **What is still as the notes say.** The entrance is the one place in this repository that sets
+>   `agentId`; the producer that writes as the signed-in person still has no code here. The `/mcp`
+>   OAuth door still names its client in `clientId` and nothing else
+>   (`packages/core/src/security/assemble-execution-context.ts#entryFields`).
+>
+> Rule 4 is left as written; read it, the 2026-11-20 note and the 2026-12-15 note with this note.
+
 #### Amendment (2026-10-31, #28367) — the agent forward credential (rule 5) [ruled]
 
 **What this decides.** How an agent principal crosses an `api` action's in-process forward. A

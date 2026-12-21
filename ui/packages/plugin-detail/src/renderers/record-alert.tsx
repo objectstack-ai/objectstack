@@ -92,6 +92,7 @@ import { Alert, AlertTitle, AlertDescription, ALERT_SEVERITY_CLASSES, Button, cn
 // exporting components only; the reader's contract and its pin live there
 // (objectui#6790).
 import { readProps } from './record-alert.readProps';
+import { recordActionDispatch } from './recordActionDispatch';
 import { useObjectTranslation, pickLocalized } from '@object-ui/i18n';
 import type { ActionDef } from '@object-ui/core';
 import { resolveDeclaredActionIds } from '@object-ui/types';
@@ -287,7 +288,7 @@ export const RecordAlertRenderer: React.FC<RecordAlertRendererProps> = ({ schema
   // ActionProvider all fire — same pipeline that record:quick_actions
   // uses for its Salesforce-Lightning-style toolbar.
   const engineActions = React.useMemo(() => (ctaAction ? [ctaAction] : []), [ctaAction]);
-  const { executeAction } = useActionEngine({
+  const { engine } = useActionEngine({
     actions: engineActions,
     context: {
       record,
@@ -317,7 +318,9 @@ export const RecordAlertRenderer: React.FC<RecordAlertRendererProps> = ({ schema
 
   const handleCta = () => {
     if (!ctaAction?.name) return;
-    void executeAction(ctaAction.name);
+    // The record rides the dispatch, as on `record:quick_actions`
+    // (objectstack#42493, `./recordActionDispatch`).
+    void engine.getRunner().execute(recordActionDispatch(ctaAction, record));
   };
 
   return (

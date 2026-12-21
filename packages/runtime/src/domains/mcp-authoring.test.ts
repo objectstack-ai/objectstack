@@ -1455,6 +1455,54 @@ describe('done when: an OAuth author saves an app-crm flow draft with no routabl
     }
   });
 
+  it('the lean contract shows a defaulted key\'s default: a validation rule\'s events, priority and severity stay required and carry it; message carries none', async () => {
+    const { authoring, served } = await servedTypes();
+    // The rule schema sits behind `$ref`s off `validations.items`; follow them in the served schema.
+    const object = served('object');
+    let pointer = '';
+    let node = object.properties.validations.items;
+    while (typeof node.$ref === 'string') {
+      pointer = node.$ref.slice(1);
+      node = pointer.split('/').slice(1).reduce((at: any, k: string) => at[k], object);
+    }
+    const arms = node.oneOf as any[];
+    expect(arms.length).toBeGreaterThan(1);
+    const rule = (await call(authoring, 'list_metadata_items', { type: 'object', contract: true, contractPath: pointer })).body.contract;
+    expect(rule.form).toBe('lean');
+    expect(contractReplyBytes(rule)).toBeLessThanOrEqual(CONTRACT_REPLY_BYTE_CAP);
+    const leanArms = rule.schema.oneOf as any[];
+    expect(leanArms).toHaveLength(arms.length);
+    leanArms.forEach((arm, i) => {
+      // Still listed under `required` (the served list passes through unchanged), now with the default beside it.
+      expect(arm.required, `arm ${i}`).toEqual(arms[i].required);
+      expect(arm.required, `arm ${i}`).toEqual(expect.arrayContaining(['events', 'priority', 'severity', 'message']));
+      expect(arm.properties.events.default, `arm ${i}`).toEqual(['insert', 'update']);
+      expect(arm.properties.priority.default, `arm ${i}`).toBe(100);
+      expect(arm.properties.severity.default, `arm ${i}`).toBe('error');
+      // Control: a required key with no default reads as before, one the author must write.
+      expect(arm.properties.message, `arm ${i}`).not.toHaveProperty('default');
+      expect(arm.properties.message.type, `arm ${i}`).toBe('string');
+    });
+  });
+
+  it('every served type\'s lean contract carries each top-level default as served and still fits under the reply cap with its descriptions', async () => {
+    const { authoring, served } = await servedTypes();
+    let defaulted = 0;
+    for (const { type } of DEFAULT_METADATA_TYPE_REGISTRY) {
+      const { contract } = (await call(authoring, 'list_metadata_items', { type, contract: true })).body;
+      if (!contract?.schema) continue;
+      expect(contractReplyBytes(contract), type).toBeLessThanOrEqual(CONTRACT_REPLY_BYTE_CAP);
+      // The richest lean level still fits: no type was pushed down to a cut form by the defaults.
+      expect(contract.truncated, type).toBeUndefined();
+      for (const [key, property] of Object.entries<any>(served(type).properties ?? {})) {
+        if (property?.default === undefined) continue;
+        defaulted += 1;
+        expect(contract.schema.properties[key].default, `${type}.${key}`).toEqual(property.default);
+      }
+    }
+    expect(defaulted).toBeGreaterThan(0);
+  });
+
   it('[#35879] the lean contract lists no key the platform stamps: not on object, not in its field entry, not in a view arm', async () => {
     // "Write only keys these show" reads this key set as the offer, and the
     // ADR-0010 envelope is the platform's to write. The control: the type's

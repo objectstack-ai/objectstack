@@ -1725,6 +1725,8 @@ function leanSchemaOf(node: Record<string, unknown>, pointer: string, level: Lea
             if (withDescriptions && typeof value === 'string') out.description = oneLine(value);
         } else if (key === 'enum' && Array.isArray(value)) {
             Object.assign(out, cappedEnum(value));
+        } else if (key === 'default') {
+            out.default = value;
         } else if (isPlainValue(value)) {
             out[key] = value;
         }
@@ -1734,9 +1736,15 @@ function leanSchemaOf(node: Record<string, unknown>, pointer: string, level: Lea
 
 /**
  * One sub-schema as the lean form names it: its `type` (a union summarised
- * as `a | b`, an array of scalars as `string[]`), `const`, a capped `enum`, a
- * one-line `description`, its `$ref`, and `drill`, the JSON Pointer to send as
- * `contractPath` to read it whole, wherever it has structure of its own.
+ * as `a | b`, an array of scalars as `string[]`), `const`, a capped `enum`,
+ * its `default` as served, a one-line `description`, its `$ref`, and `drill`,
+ * the JSON Pointer to send as `contractPath` to read it whole, wherever it
+ * has structure of its own.
+ *
+ * The `default` is what tells a client that a key listed under the parent's
+ * `required` need not be written: the served schema is the OUTPUT derivation,
+ * which lists every defaulted key as required because the parse always fills
+ * it. Without it the lean form reads such a key as one the author must supply.
  */
 function descriptorOf(node: unknown, pointer: string, withDescriptions: boolean): Record<string, unknown> {
     if (!isSchemaRecord(node)) return { type: node === false ? 'never' : 'any' };
@@ -1747,6 +1755,7 @@ function descriptorOf(node: unknown, pointer: string, withDescriptions: boolean)
     const values = Array.isArray(node.enum) ? node.enum
         : isSchemaRecord(node.items) && Array.isArray(node.items.enum) ? node.items.enum : undefined;
     if (values) Object.assign(out, cappedEnum(values));
+    if (node.default !== undefined) out.default = node.default;
     if (withDescriptions && typeof node.description === 'string') out.description = oneLine(node.description);
     const ref = typeof node.$ref === 'string' ? node.$ref : undefined;
     if (ref !== undefined) out.$ref = ref;

@@ -185,6 +185,7 @@ const ja = {
     failed: '操作に失敗しました',
     parallelFailed: '1 つ以上の並列操作が失敗しました',
     serviceUnavailable: 'この操作に必要なサービスは、この環境では有効になっていません。管理者にお問い合わせください。',
+    printInBrowser: 'ここではファイルへの印刷が設定されていないため、このページを開きました。ブラウザーから印刷してください。',
     selectExactlyOneRow: 'この操作は 1 件のレコードに対して実行されます。行を 1 つだけ選択してください。',
     selectRowFirst: 'この操作は 1 件のレコードに対して実行されます。先に行を選択してください。',
     undo: '元に戻す',
@@ -4110,6 +4111,17 @@ const ja = {
     build: {
       noCapability: "このシステムではアプリの作成はできません — 「メタデータ管理」権限が必要ですが、お使いのアカウントにはありません。",
       inStudio: "空のアプリを新規作成",
+      blankApp: {
+        description: "アプリに名前を付けてください。作成するとすぐに開きます。",
+        nameLabel: "アプリ名",
+        namePlaceholder: "例: フィールドサービス",
+        creating: "作成中…",
+        nameTaken: "この名前はすでに使われています。別の名前を試してください。",
+        noIdentifier: "名前にはラテン文字か漢字（中国語）を含めてください。",
+        failed: "アプリを作成できませんでした: {{reason}}",
+        appFailed: "「{{name}}」は作成されましたが、そのアプリを開けませんでした: {{reason}}",
+        created: "「{{name}}」を作成しました。",
+      },
     },
     template: {
       title: "テンプレートから始める",

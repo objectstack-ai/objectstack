@@ -223,11 +223,38 @@ export function withObjectFlag(def: SetDefinition, object: string, flag: ObjectF
   }
   if (!on && flag === 'viewAllRecords') row.modifyAllRecords = false;
   if (!on && flag === 'allowDelete') row.modifyAllRecords = false;
-  // A depth beside View All / Modify All is never consulted (the schema refuses it): drop it.
-  if (row.viewAllRecords) delete row.readScope;
-  if (row.modifyAllRecords) delete row.writeScope;
+  // A depth beside View All / Modify All is never consulted (the schema refuses it): drop it,
+  // and bring it back when the box is unticked in the same edit.
+  stashOrRestoreDepth(row, 'readScope', row.viewAllRecords === true);
+  stashOrRestoreDepth(row, 'writeScope', row.modifyAllRecords === true);
   objects[object] = row;
   return { ...def, objects };
+}
+
+/**
+ * The depths View All / Modify All dropped from a row, kept on the row under a
+ * symbol key: object spread carries it from edit to edit, while the saved body
+ * (JSON) and the dirty mark ({@link definitionsDiffer}, `Object.entries`) never
+ * see it. A row that lost it (a reload, a clone) only loses the restore.
+ */
+const DROPPED_DEPTHS: unique symbol = Symbol('permissionSets.droppedDepths');
+type DroppedDepths = { readScope?: string; writeScope?: string };
+
+function stashOrRestoreDepth(row: ObjectGrant, key: 'readScope' | 'writeScope', all: boolean): void {
+  const dropped = (row as Record<symbol, DroppedDepths | undefined>)[DROPPED_DEPTHS];
+  let next: DroppedDepths | undefined;
+  if (all) {
+    if (row[key] === undefined) return;
+    next = { ...dropped, [key]: row[key] };
+    delete row[key];
+  } else {
+    if (!dropped || dropped[key] === undefined) return;
+    if (row[key] === undefined) row[key] = dropped[key];
+    next = { ...dropped };
+    delete next[key];
+  }
+  if (next && Object.keys(next).length > 0) (row as Record<symbol, DroppedDepths>)[DROPPED_DEPTHS] = next;
+  else delete (row as Record<symbol, DroppedDepths | undefined>)[DROPPED_DEPTHS];
 }
 
 /** One record depth set (`undefined`: the object's default, the key left out). */

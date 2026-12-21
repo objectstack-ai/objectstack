@@ -36,6 +36,7 @@ import { actionFoldedIntoMenu, resolveDeclaredActionIds } from '@object-ui/types
 import type { DeclaredActionsRefusal } from '@object-ui/types';
 import { useRecordAriaProps, type AuthoredRecordAria } from './recordComponentAria';
 import { recordBindingBlock } from './recordBinding';
+import { recordActionDispatch } from './recordActionDispatch';
 
 const splitDesigner = (props: Record<string, any>) => {
   const { 'data-obj-id': id, 'data-obj-type': type, style, ...rest } = props || {};
@@ -249,7 +250,8 @@ const RecordQuickActionsBody: React.FC<RecordQuickActionsRendererProps> = ({
   /**
    * Localize once, before the defs reach `useActionEngine` (objectui#4265).
    *
-   * `executeAction(name)` runs the def out of THIS array, and the button below
+   * The button's dispatch (`recordActionDispatch`) is a copy of the def out of
+   * THIS array, and the button below
    * renders `action.label` out of the same array — so localizing here is what
    * keeps the button and the confirm dialog on one bundle entry. Resolving only
    * the display label (what this renderer used to do) left `executeAction`
@@ -266,10 +268,10 @@ const RecordQuickActionsBody: React.FC<RecordQuickActionsRendererProps> = ({
   const location: ActionLocation = (schema.location as ActionLocation) || 'record_page';
 
   // useActionEngine now shares the surrounding ActionProvider's runner
-  // (see packages/react/src/hooks/useActionEngine.ts) so executeAction
-  // automatically picks up confirm/param/modal/result-dialog/toast handlers
+  // (see packages/react/src/hooks/useActionEngine.ts) so a dispatch through
+  // `engine.getRunner()` automatically picks up confirm/param/modal/result-dialog/toast handlers
   // — no need to thread a separate globalExecute.
-  const { getActionsForLocation, executeAction } = useActionEngine({
+  const { getActionsForLocation, engine } = useActionEngine({
     actions,
     context: {
       record: ctx?.data,
@@ -415,7 +417,7 @@ const RecordQuickActionsBody: React.FC<RecordQuickActionsRendererProps> = ({
           label={(action.label as string) || `Action ${idx + 1}`}
           onRun={async () => {
             if (typeof action.onClick === 'function') await action.onClick();
-            else if (action.name) await executeAction(action.name);
+            else if (action.name) await engine.getRunner().execute(recordActionDispatch(action, ctx?.data));
           }}
         />
       ))}

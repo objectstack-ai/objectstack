@@ -105,12 +105,19 @@ describe('the development boot provisions the stack`s demo accounts (#25777)', (
     vi.restoreAllMocks();
   });
 
-  async function boot(options: { baseUrl?: string; staff?: readonly DemoStaffParsed[] } = {}) {
+  async function boot(
+    options: { baseUrl?: string; staff?: readonly DemoStaffParsed[]; devAdminSeed?: boolean } = {},
+  ) {
     const step = vi.spyOn(
       AuthPlugin.prototype as unknown as { maybeProvisionDemoStaff(ctx: PluginContext): Promise<StaffingAnswer> },
       'maybeProvisionDemoStaff',
     );
-    const auth = new AuthPlugin({ secret: SECRET, baseUrl: options.baseUrl ?? BASE, demoStaff: options.staff ?? STAFF });
+    const auth = new AuthPlugin({
+      secret: SECRET,
+      baseUrl: options.baseUrl ?? BASE,
+      demoStaff: options.staff ?? STAFF,
+      ...(options.devAdminSeed === undefined ? {} : { devAdminSeed: options.devAdminSeed }),
+    });
     kernel = new ObjectKernel({ logger: { level: 'silent' } });
     await kernel.use(sqliteDriverPlugin());
     await kernel.use(new ObjectQLPlugin());
@@ -292,6 +299,25 @@ describe('the development boot provisions the stack`s demo accounts (#25777)', (
     // On a development boot the developer loses the accounts: warned.
     expect((await rerun()).logs.map((l) => l.level)).toEqual(['warn']);
   }, 30_000);
+  it('7b. [#42490] the host turned the seed off (devAdminSeed: false): no admin, no demo account, at info', async () => {
+    // Control for the empty result: case 1 boots this same composition
+    // without the option and finds the admin and every entry signed up.
+    const { staffing, answer, rows, rerun } = await boot({ devAdminSeed: false });
+    expect(staffing.armed, 'init() must tell the app seed no demo account is coming').toBe(false);
+    expect(answer).toMatchObject({ code: 'PERMISSION_DENIED', status: 403, reason: 'host-seed-off' });
+    expect(await rows('sys_user')).toEqual([]);
+    expect(await rows('sys_account')).toEqual([]);
+    // The host chose it, so creating nothing is the intended outcome: said, not warned.
+    expect((await rerun()).logs.map((l) => l.level)).toEqual(['info']);
+  }, 30_000);
+
+  it('7c. [#42490] devAdminSeed: true is today`s behaviour: the admin and every entry are signed up', async () => {
+    const { staffing, answer, rows } = await boot({ devAdminSeed: true });
+    expect(staffing.armed).toBe(true);
+    expect((answer as DemoStaffOutcome).created).toHaveLength(STAFF.length);
+    expect(await rows('sys_user', { email: SEED_EMAIL })).toHaveLength(1);
+  }, 30_000);
+
   /**
    * The managers: Paralegal 1 reports to Legal Counsel 1 (declared before it,
    * named in another case), and Legal Counsel 1 to Legal Lead (declared after
