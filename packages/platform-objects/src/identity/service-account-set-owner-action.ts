@@ -23,7 +23,9 @@ import type { Action } from '@objectstack/spec/ui';
  *
  * The dialog opens on the current owner (`defaultFromRow`), as Set Manager
  * opens on the current manager, so the administrator sees whom a new name
- * replaces: the record page itself does not show the field.
+ * replaces: the record page itself does not show the field. An owner who left
+ * the organization is a person an organization administrator cannot read, and
+ * the picker then opens empty.
  *
  * The picker narrows to whom the door can admit as far as a `sys_user` column
  * says it: a person (an absent `principal_kind` reads as one) who is not
