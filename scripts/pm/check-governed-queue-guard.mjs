@@ -654,7 +654,9 @@
  * exactly as before, so the maintainer's own enqueue still lands it and nothing else does. One commit by anyone else,
  * or a commit list that was not read, keeps the pull judged as any other: both halves, exit 10, or 11 when the unread
  * list is what left the record half open. The commit list is read for a candidate alone, under the same
- * `pull-requests: read` scope.
+ * `pull-requests: read` scope. The third condition reads commit attribution as GitHub derives it from the commit email
+ * on unsigned commits, and an account with push access to the release branch can set that email. So it is a
+ * heuristic, not proof of who pushed; the maintainer's enqueue or an authorized approval stays required regardless.
  *
  * ## Exit codes — the refusal is impossible to read as clean
  *
@@ -3550,7 +3552,9 @@ export async function ruledNarrowingArm({ body, paths, repo, stage, recordBody =
 //   - the pull's author is `RELEASE_BOT_LOGIN`;
 //   - its head ref starts with `RELEASE_HEAD_PREFIX`;
 //   - EVERY commit on the head, as `GET /pulls/N/commits` lists it, is authored AND committed by `RELEASE_BOT_LOGIN`
-//     (the linked GitHub account, never the free-text git name). One commit by anyone else — a hand push onto the
+//     (the linked GitHub account, never the free-text git name). That account is GitHub's reading of the commit
+//     email on unsigned commits, which anyone able to push to the release branch can set: a heuristic, not proof of
+//     who pushed. The maintainer's enqueue or an authorized approval stays required regardless. One commit by anyone else — a hand push onto the
 //     release branch, a commit the bot only committed — keeps the pull judged exactly as today. An unread or empty
 //     commit list, or one at the endpoint's 250-commit cap, proves nothing and keeps it judged as today too.
 
@@ -3883,6 +3887,8 @@ export function renderNarrowedVerdict(verdict) {
     '           tier its face maps to (`Served-tier:`), one `**VERDICT: PASS**`, no FAIL and no open must-fix or should-fix.',
     `      The release bot's own Version Packages PR owes the human half alone: author ${RELEASE_BOT_LOGIN}, a \`${RELEASE_HEAD_PREFIX}*\` head, and every`,
     '      commit on it authored and committed by that account; one commit by anyone else and it owes both, as above.',
+    '      That attribution is GitHub\'s reading of the commit email on unsigned commits, which a pusher can set; the',
+    '      maintainer\'s enqueue or an authorized approval is required regardless.',
     '      Until both hold the pull request waits OUT of the queue, in draft (the pull-back of AGENTS.md Prime Directive #14).',
     '      ⛔ "Edit this check" and rewording the declaration are not ways through: the declaration is what the release',
     '         level and the release notes are read from.',
