@@ -296,8 +296,8 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
    * order, in place of the object's `highlightFields`: its amount is the first
    * that draws as money and its subtitle the next three, as for
    * `highlightFields`. A related list passes the list its relationship
-   * declares (ADR-0035 §3/§4: the relationship's `relatedListColumns`, else the
-   * child's `highlightFields`), never the lookup back to the page's own
+   * declares (ADR-0035 §3/§4: the parent's `relatedLists` entry `columns`,
+   * else the child's `highlightFields`), never the lookup back to the page's own
    * record, which is the same value on every card. Absent: the object's
    * `highlightFields`, else the shown columns. Only the card reads it; the
    * table keeps its columns. A HOST prop, never authored metadata.

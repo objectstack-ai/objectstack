@@ -79,10 +79,11 @@ describe('SecurityPlugin — no Setup assignment entries (objectstack#41584)', (
     expect(items).toEqual([]);
   });
 
-  it('the rendered Access & Sharing group reads Access Overview, Positions, Permission Sets', async () => {
+  it('the rendered Access & Sharing group reads Access Overview, Upgrade Notices, Positions, Permission Sets', async () => {
     const nav = await renderedSetup();
     expect(groupChildren(nav, 'group_access_sharing').map((i) => i.id)).toEqual([
       'nav_access_overview',
+      'nav_upgrade_notices',
       'nav_access_positions',
       'nav_access_permission_sets',
     ]);

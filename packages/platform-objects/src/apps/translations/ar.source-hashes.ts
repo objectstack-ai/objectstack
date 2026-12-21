@@ -100,6 +100,7 @@ export const arSourceHashes: Readonly<Record<string, string>> = {
   'apps.setup.navigation.nav_scim_credentials.label': '2d94a32c33ca2957',
   'apps.setup.navigation.nav_api_keys.label': '8cda9851248b0490',
   'apps.setup.navigation.nav_access_overview.label': '8d05315e33a52bd7',
+  'apps.setup.navigation.nav_upgrade_notices.label': '582f0aa5b6963337',
   'apps.setup.navigation.nav_access_positions.label': '517a2743f949b5f0',
   'apps.setup.navigation.nav_access_permission_sets.label': '4addfe2b8b28b78a',
   'apps.setup.navigation.nav_approval_requests.label': 'aafd0f7c6a376f55',

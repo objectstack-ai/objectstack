@@ -98,6 +98,7 @@ export const fr: TranslationData = {
         nav_scim_credentials: { label: 'Identifiants SCIM' },
         nav_api_keys: { label: 'Clés API' },
         nav_access_overview: { label: "Vue d'ensemble des accès" },
+        nav_upgrade_notices: { label: 'Avis de mise à niveau' },
         nav_access_positions: { label: 'Postes', keywords: ['Membres des postes'] },
         nav_access_permission_sets: { label: 'Ensembles d’autorisations', keywords: ['Octroi des ensembles d’autorisations'] },
 

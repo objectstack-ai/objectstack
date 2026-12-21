@@ -143,7 +143,7 @@ describe('deriveRelatedLists', () => {
     expect(deriveRelatedLists(project, [project, log])).toEqual([]);
   });
 
-  it('carries relatedListColumns; a stored FK relatedListTitle (retired in 19.1, objectstack#41414) is not read', () => {
+  it('a stored FK relatedListTitle / relatedListColumns (retired in 19.1, objectstack#41414 / #41415) is not read; the parent entry sets both', () => {
     const task = {
       name: 'task',
       label: 'Task',
@@ -157,8 +157,13 @@ describe('deriveRelatedLists', () => {
       },
     };
     const out = deriveRelatedLists(project, [project, task]);
-    expect(out[0]).toMatchObject({ columns: ['name', 'status'] });
     expect(out[0].title).not.toBe('Project Tasks');
+    expect(out[0]).not.toHaveProperty('columns');
+    const declared = deriveRelatedLists(
+      { ...project, relatedLists: [{ list: 'task', label: 'Project Tasks', columns: ['name', 'status'] }] },
+      [project, task],
+    );
+    expect(declared[0]).toMatchObject({ title: 'Project Tasks', columns: ['name', 'status'] });
   });
 
   it("a stored retired relatedList: 'primary' places nothing by itself: the list is a tab until a group places it (objectstack#41413)", () => {

@@ -51,6 +51,7 @@ import {
 } from './packageDisableAccess.js';
 import { readPackageRemovalContents, type PackageRemovalState } from './packageRemovalContents.js';
 import { PackageRemovalSummary } from './PackageRemovalSummary.js';
+import { censusNeedsAcknowledgement, PackageAccessCensusSummary, usePackageAccessCensus } from './packageAccessCensus.js';
 import { PackageFormDialog } from './PackageFormDialog.js';
 import { readEnvelopeFailureText } from '../../utils/apiErrorEnvelope.js';
 import { forgetPackageListReads, isSpecPackageId } from '../studio-design/packages-io.js';
@@ -586,6 +587,11 @@ function DisablePackageDialogBody({
     };
   }, [packageId]);
   const draftCount = usePackageDraftCount(statesDrafts ? packageId : undefined);
+  // objectstack#41806 — the access adjustments that stop applying; a listed
+  // tightening arms the confirm only once acknowledged (ADR-0168 R8).
+  const census = usePackageAccessCensus(packageId);
+  const [acknowledged, setAcknowledged] = React.useState(false);
+  const armed = !censusNeedsAcknowledgement(census) || acknowledged;
 
   return (
     <>
@@ -608,9 +614,26 @@ function DisablePackageDialogBody({
         )}
       </AlertDialogHeader>
       <PackageDisableAccessSummary state={access} locale={locale} />
+      <PackageAccessCensusSummary
+        state={census}
+        mode="disable"
+        locale={locale}
+        acknowledged={acknowledged}
+        onAcknowledgedChange={setAcknowledged}
+      />
       <AlertDialogFooter>
         <AlertDialogCancel data-testid="pkg-detail-disable-cancel">{t('engine.cancel', locale)}</AlertDialogCancel>
-        <AlertDialogAction data-testid="pkg-detail-disable-confirm" onClick={onConfirm}>
+        <AlertDialogAction
+          data-testid="pkg-detail-disable-confirm"
+          disabled={!armed}
+          onClick={(e) => {
+            if (!armed) {
+              e.preventDefault();
+              return;
+            }
+            onConfirm();
+          }}
+        >
           {t('engine.packages.detail.disable', locale)}
         </AlertDialogAction>
       </AlertDialogFooter>
@@ -697,6 +720,10 @@ function DeletePackageDialogBody({
   });
   const fieldId = React.useId();
   const draftCount = usePackageDraftCount(packageId);
+  // objectstack#41806 — the access adjustments the delete removes, and the
+  // places outside the app that name its permission sets (S30).
+  const census = usePackageAccessCensus(packageId);
+  const [acknowledged, setAcknowledged] = React.useState(false);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -731,8 +758,10 @@ function DeletePackageDialogBody({
     };
   }, [packageId]);
 
-  // Armed only once a mode is chosen AND the typed name is the one the title shows.
-  const armed = mode !== '' && typed.trim() === displayName.trim();
+  // Armed only once a mode is chosen, the typed name is the one the title shows,
+  // and any listed tightening is acknowledged (objectstack#41806).
+  const armed =
+    mode !== '' && typed.trim() === displayName.trim() && (!censusNeedsAcknowledgement(census) || acknowledged);
 
   return (
     <>
@@ -780,6 +809,13 @@ function DeletePackageDialogBody({
         draftCount={draftCount ?? 0}
         dropsTables={mode === 'all'}
         locale={locale}
+      />
+      <PackageAccessCensusSummary
+        state={census}
+        mode="delete"
+        locale={locale}
+        acknowledged={acknowledged}
+        onAcknowledgedChange={setAcknowledged}
       />
       <div className="grid gap-1.5">
         <Label htmlFor={`${fieldId}-delete-name`} className="text-sm font-medium">

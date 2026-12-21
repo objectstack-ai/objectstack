@@ -50,6 +50,10 @@ const NOT_A_CONTENT_READING: Record<string, string> = {
     'the permission-set adjustment door reading the set as its app ships it, the base the stored difference is '
     + 'worked out against (#41798 scope 2: never the served read); the row it derives is written through the '
     + 'permission_extension item doors, and nothing is served or enforced from this read',
+  'packages/runtime/src/domains/package-access-census.ts':
+    'the package access census door (#41806) reading which package holds a set name and the set\'s label, to name '
+    + 'the app\'s sets an outside position references before a disable or uninstall; the adjustments themselves are '
+    + 'classified from the pair\'s rows, and nothing is served as the set\'s content or enforced from this read',
   'packages/plugins/plugin-security/src/stored-permission-set-package-backfill.ts':
     'which package HOLDS a name, to stamp a stored grant\'s package column (ADR-0150 D8); no content is read',
   'packages/plugins/plugin-security/src/packaged-permission-set-lock.ts':

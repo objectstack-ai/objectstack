@@ -304,7 +304,7 @@ describe('the phone card follows the object\'s highlightFields (objectstack#3789
     { id: 'l1', line_number: 1, product_title: 'Admin Training Workshop', crm_product: 'Training', quantity: 2, unit_price: 6000, discount: 0.1, total_price: 10800, access_pin: 's3cr3t-pin' },
     { id: 'l2', line_number: 2, product_title: 'AI Agent Seat (Annual)', crm_product: 'Seat', quantity: 10, unit_price: 1000, discount: null, total_price: 10000, access_pin: 's3cr3t-pin' },
   ];
-  /** HotCRM's `relatedListColumns` for the order's lines. */
+  /** HotCRM's declared columns for the order's lines. */
   const RELATED = ['line_number', 'product_title', 'quantity', 'unit_price', 'discount', 'total_price'];
 
   async function lineCards(columns: string[], highlightFields?: string[]) {

@@ -97,6 +97,9 @@ vi.mock('./MetadataInspector', () => ({
 // registration it renders through is loaded here, by name.
 import '@object-ui/plugin-grid';
 import { RecordDetailView } from './RecordDetailView';
+// Paid at collection, not inside a clocked case: the page reaches this module lazily
+// (check:test-source-alias, the source reach).
+import '@objectstack/formula/eval-permissions';
 
 /**
  * Desktop, pinned (objectui#8399): below the 768 breakpoint a related list
@@ -123,6 +126,9 @@ const parentObject = {
   },
   // The header's highlight strip carries the rollup, as HotCRM's quote does.
   highlightFields: ['total_price'],
+  // The line list's columns (objectstack#41415: the parent's entry, the FK's
+  // `relatedListColumns` retired in 19.1).
+  relatedLists: [{ list: CHILD, columns: ['name', 'quantity'] }, '*'],
 };
 
 const childObject = {
@@ -137,7 +143,6 @@ const childObject = {
       type: 'master_detail',
       reference: PARENT,
       label: 'Quote',
-      relatedListColumns: ['name', 'quantity'],
       // No group of the parent names it, so it is a side list (objectstack#41413).
     },
   },

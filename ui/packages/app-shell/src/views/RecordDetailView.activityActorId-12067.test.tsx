@@ -210,7 +210,10 @@ describe('the record page feed names the AI employee and the run behind a write 
       </MemoryRouter>,
     );
 
-    expect(await screen.findByText('AI employee Ticket summarizer (as Dev Admin) · run run_try_7')).toBeTruthy();
-    expect(screen.getByText('AI employee Ticket summarizer (as Summary service account) · run run_bg_8')).toBeTruthy();
+    // The actor, then the run as its own piece (objectstack#41776).
+    expect(await screen.findByText('AI employee Ticket summarizer (as Dev Admin)')).toBeTruthy();
+    expect(screen.getByText('AI employee Ticket summarizer (as Summary service account)')).toBeTruthy();
+    const runs = Array.from(document.querySelectorAll('[data-stream-agent-run]')).map((el) => el.textContent);
+    expect(runs.sort()).toEqual(['· run run_bg_8', '· run run_try_7']);
   });
 });

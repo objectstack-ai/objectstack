@@ -75,6 +75,7 @@ check that spelling first.
 | `fieldGroups`, `relatedLists` | **Only in a base's paired `.custom` package. Each replaces, whole.** The complete field arrangement and the complete tab list of the target, applied last — [below](#arranging-the-whole-record-page). In any other package they are refused, and `place` is the key to use. |
 | `actionLayout` | **Only in a base's paired `.custom` package. Applied arm by arm, last.** Each `list` or `record` arm it writes (`{ pinned, more }`) replaces the arm the target serves for that scope whole; an arm it leaves out stays. In any other package it is refused, and an action the package brings is placed by its own `locations` and `order`. See [choosing the header's buttons](/docs/ui/actions#choose-the-headers-buttons). |
 | `sharingModel` | **Only in a base's paired `.custom` package, and changed only in Setup.** The customer's default record visibility of the target: `private`, `public_read` or `public_read_write`. The pair's value is served whatever the target declares, and `priority` does not order it — [below](#default-visibility). |
+| `basedOn` | **Written by Setup beside `sharingModel`.** The app's version when the default visibility was last set or kept: advice for the upgrade notice, never applied to the target — [below](#default-visibility). Authored anywhere else, or without `sharingModel`, it does nothing. |
 | `priority` | Not merged — it *orders* the merge. `0`–`999`, default `200`. |
 
 Added fields are ordinary fields, so everything on the
@@ -416,7 +417,8 @@ An object declares who sees its records by default with `sharingModel`
 On an object an installed package ships, the customer sets a value of their own, tighter
 or wider than the app's, and that value is served
 ([ADR-0168](https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md)
-D3.1). It is stored as one key on the pair's extension. This is the row as the pair holds
+D3.1). It is stored as one key on the pair's extension, with the app's version beside it
+(`basedOn`). This is the row as the pair holds
 it, and as an export of the pair carries it:
 
 {/* os:check */}
@@ -427,11 +429,12 @@ import { defineObjectExtension } from '@objectstack/spec/data';
 export const OpportunityVisibilityExtension = defineObjectExtension({
   extend: 'crm_opportunity',
   sharingModel: 'private',
+  basedOn: '4.0.0', // HotCRM's version when Setup wrote the value
 });
 ```
 
 - **It is changed in Setup, and by no other door.** Setup → Access Overview writes this
-  key alone, asks for a confirmation before a value wider than the app's, and re-evaluates
+  key alone (and its `basedOn`), asks for a confirmation before a value wider than the app's, and re-evaluates
   the object's sharing rules afterwards — the
   [administrator guide](/docs/permissions/administrator-guide#change-who-sees-an-apps-records-by-default)
   has the page and its API. Every other door compares the `sharingModel` of the body it
@@ -457,6 +460,10 @@ export const OpportunityVisibilityExtension = defineObjectExtension({
   install; a `.custom` package that is not the object's pair is refused at save, publish
   and install. What reaches a running environment past those doors is not applied, and
   the boot log names the package and the object.
+- **Setup records the app's version beside it.** Each write of the key stamps `basedOn`
+  with the version of the app the object belongs to, and taking the key off takes
+  `basedOn` with it. It gates nothing: the upgrade notice reads it to tell a value set
+  under the installed version from one set before an upgrade (ADR-0168 D3, ADR-0146 D2).
 - **A value equal to the app's is not stored.** Setup takes the key off instead, and a
   row left with nothing but its target is deleted. The object then follows the app again,
   its later versions included. Restoring the app's value is the same act: there is no

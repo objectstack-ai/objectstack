@@ -746,7 +746,12 @@ describe('#7010 corpus — shipped METADATA_FORM_REGISTRY', () => {
     // (`data.type in ['lookup','master_detail']`) and its `inlineTitle` row
     // (`data.type == 'master_detail'`); the titles are the parent's
     // `relatedLists` entry `label` and the placing group's `label`.
-    expect(predicates, 'the shipped metadata forms carry no predicates at all').toBe(95);
+    // It is 94 today, a REMOVAL of ONE: #41415 (19.1) retired the field's
+    // `relatedListColumns`, so the field form drops its row
+    // (`data.type in ['lookup','master_detail']`); the columns are the
+    // parent's `relatedLists` entry `columns` and the placing group's
+    // `tableColumns`, whose rows carry no predicate.
+    expect(predicates, 'the shipped metadata forms carry no predicates at all').toBe(94);
 
     const findings = validatePredicatePathRefs(corrupted);
     expect(findings).toHaveLength(predicates);
