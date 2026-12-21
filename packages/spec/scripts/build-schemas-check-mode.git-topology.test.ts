@@ -52,6 +52,22 @@ const ROOT_SCRIPTS = fileURLToPath(new URL('../../../scripts', import.meta.url))
 
 useSharedSandbox(ROOT_SCRIPTS);
 
+// The budget of every hook below that spawns git (#42356). These hooks build
+// fixture history — the #5370 `beforeEach` alone is 21 `git` spawns — so they
+// are spawn-bound work, and vitest's default `hookTimeout` (10000ms) is a
+// budget for in-process setup. Measured locally (4 vCPU, shared box, the whole
+// file run alone): the #5370 `beforeEach` 342-354ms, the #5847 `beforeEach`
+// 118-128ms, every `beforeAll` 127-158ms, every `afterEach` at most 91ms. The
+// merge queue's `Hook timed out in 10000ms` (Test Core 6/14, run 50600586900)
+// hit that #5370 `beforeEach` in a run where the whole file took 357s against
+// 255s here — a stall of at least 28x on one hook, not a slow setup. A cheaper
+// setup does not close that: hoisting the ladder into `beforeAll` makes that
+// hook the longest one, and a budget the cost moves into can be exhausted by a
+// heavier shard just the same. So the hooks take the budget the cases already
+// take for the same reason — a timeout here should mean "the fixture hung",
+// not "the runner was busy" (`SPAWN_TIMEOUT_MS`).
+const HOOK_TIMEOUT_MS = SPAWN_TIMEOUT_MS;
+
 // ─────────────────────────────────────────────────────────────────────────────
 // #5370 — the anchor moves FORWARD, or it does not move.
 //
@@ -105,7 +121,7 @@ describe('build-schemas.ts — --update-base moves the anchor forward or not at 
     // history with a hand-written `.git/shallow`. In a shared repo that surgery
     // is the neighbouring blocks' problem too (#9068).
     ownSandbox = createSandbox('build-schemas-5370-');
-  });
+  }, HOOK_TIMEOUT_MS);
 
   afterAll(() => releaseSandbox(ownSandbox));
 
@@ -137,13 +153,13 @@ describe('build-schemas.ts — --update-base moves the anchor forward or not at 
     git('commit', '-q', '-m', 'fixture: branch work, forked before the anchor advanced');
     expect(git('status', '--porcelain', '-uno')).toBe('');
     expect(git('merge-base', 'HEAD', mainTip)).toBe(older);
-  });
+  }, HOOK_TIMEOUT_MS);
 
   afterEach(() => {
     if (fs.existsSync(mergeHeadFile())) git('merge', '--abort');
     git('checkout', '-q', '-f', 'main');
     git('update-ref', 'refs/remotes/origin/main', mainTip);
-  });
+  }, HOOK_TIMEOUT_MS);
 
   it(
     'refuses while a merge is uncommitted — before generating anything — and the commit-first remedy works',
@@ -329,7 +345,7 @@ describe('build-schemas.ts — the drift notice names the direction it measured 
     // to clear — a window in which a stray gc prunes everything behind the graft
     // point. Containing that to this block is what #9068 bought.
     ownSandbox = createSandbox('build-schemas-5847-');
-  });
+  }, HOOK_TIMEOUT_MS);
 
   afterAll(() => releaseSandbox(ownSandbox));
 
@@ -341,7 +357,7 @@ describe('build-schemas.ts — the drift notice names the direction it measured 
     tip = seedBase((s) => s.filter((k) => k !== LANDED_KEY));
     mainTip = seedBase((s) => s);
     seedSurface((s) => s);
-  });
+  }, HOOK_TIMEOUT_MS);
 
   afterEach(() => {
     fs.rmSync(shallowFile(), { force: true });
@@ -355,7 +371,7 @@ describe('build-schemas.ts — the drift notice names the direction it measured 
     git('add', AUTHORABLE_SURFACE_DIR_NAME, 'authorable-surface.base.json');
     git('commit', '-q', '--allow-empty', '-m', 'fixture: restore a current anchor on main');
     git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-  });
+  }, HOOK_TIMEOUT_MS);
 
   /** Commit the anchor — and the surface the fork restored alongside it, since a
    *  `checkout` to an older commit takes the shards back with it — so that
@@ -634,7 +650,7 @@ describe('build-schemas.ts — a shallow checkout re-anchors the deletion gate, 
     // Own repo: EVERY case here marks the repo shallow (`forkBranch` writes
     // `.git/shallow`), which is the widest such window in the file (#9068).
     ownSandbox = createSandbox('build-schemas-6452-');
-  });
+  }, HOOK_TIMEOUT_MS);
 
   afterAll(() => releaseSandbox(ownSandbox));
 
@@ -690,7 +706,7 @@ describe('build-schemas.ts — a shallow checkout re-anchors the deletion gate, 
     git('add', 'authorable-surface.base.json');
     git('commit', '-q', '-m', 'fixture: restore a current anchor on main');
     git('update-ref', 'refs/remotes/origin/main', 'HEAD');
-  });
+  }, HOOK_TIMEOUT_MS);
 
   it(
     'no false red: a key main added after the fork is not reported as this branch deleting it',
