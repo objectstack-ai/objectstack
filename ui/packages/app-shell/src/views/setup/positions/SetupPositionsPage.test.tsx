@@ -1497,8 +1497,10 @@ describe('[#42649] 「添加权限」 offers only the record scopes this deploym
     catalog.positions = POSITIONS.map((p) => (p.name === 'sales_rep' ? { ...p, _adjustment: none } : p));
     held.objects = [{ name: 'crm_lead', label: 'Lead', _packageId: CRM }];
     const getDiscovery = discovery && vi.fn(discovery);
+    // The What tab's own table reads through the same adapter; it is not under test, so it never answers.
+    const getClient = () => ({ security: { describePositionObjectAccess: () => new Promise(() => {}) } });
     render(
-      <AdapterCtx.Provider value={(getDiscovery && { getDiscovery }) as never}>
+      <AdapterCtx.Provider value={(getDiscovery && { getDiscovery, getClient }) as never}>
         <MemoryRouter initialEntries={[`${BASE}/sales_rep/what`]}>
           <Routes>
             <Route path={`${BASE}/*`} element={<SetupPositionsPage />} />
