@@ -16,6 +16,19 @@ import {
 } from '../../custom/resizable';
 import { renderChildren } from '../../lib/utils';
 
+/**
+ * A `resizable` panel's `defaultSize` / `minSize` / `maxSize` are authored as
+ * percentages of the group (0-100, `ResizablePanel` in `@object-ui/types`).
+ * react-resizable-panels v4 reads a bare NUMBER as pixels, so the number is
+ * handed over as a `%` string: `defaultSize: 40` is 40 % of the group, not a
+ * 40 px sliver. A string that already carries its unit ('240px', '30%') passes
+ * through unchanged. The stored metadata keeps the number.
+ */
+const panelPercent = (size: unknown): string | undefined => {
+  if (typeof size === 'number') return Number.isFinite(size) ? `${size}%` : undefined;
+  return typeof size === 'string' && size.trim() !== '' ? size : undefined;
+};
+
 ComponentRegistry.register('resizable', 
   ({ schema, className, ...props }: { schema: ResizableSchema; className?: string; [key: string]: unknown }) => {
     const panels = Array.isArray(schema.panels) ? schema.panels : [];
@@ -34,7 +47,11 @@ ComponentRegistry.register('resizable',
       >
         {panels.map((panel: any, index: number) => (
           <React.Fragment key={index}>
-               <ResizablePanel defaultSize={panel.defaultSize} minSize={panel.minSize} maxSize={panel.maxSize}>
+               <ResizablePanel
+                 defaultSize={panelPercent(panel.defaultSize)}
+                 minSize={panelPercent(panel.minSize)}
+                 maxSize={panelPercent(panel.maxSize)}
+               >
                   {renderChildren(panel.content)}
                </ResizablePanel>
                {index < panels.length - 1 && <ResizableHandle withHandle={schema.withHandle} />}
