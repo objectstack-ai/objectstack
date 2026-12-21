@@ -126,6 +126,18 @@ describe('field-inline-grid-keys-to-placing-group — the group the served paren
     expect(out.objects[1]!.fields.order).not.toHaveProperty('inlineAmountField');
   });
 
+  it("draws no placed group placing another package's child in a stack that names its package", () => {
+    const placed = { group: { key: 'placed_lines', label: 'Lines', relatedList: 'order_line.order' } };
+    const extensions = [
+      { extend: 'order', place: [placed] },
+      // `order_line` is another package's: this package's extension adds the FK to it.
+      { extend: 'order_line', fields: { order: { type: 'lookup', reference: 'order', inlineAmountField: 'amount' } } },
+    ];
+    const { out } = run({ ...MANIFEST, objects: [parent([{ key: 'basic', label: 'Basic' }])], objectExtensions: extensions });
+    expect(out.objectExtensions![0]!.place[0].group).not.toHaveProperty('amountField');
+    expect(out.objectExtensions![1]!.fields.order).not.toHaveProperty('inlineAmountField');
+  });
+
   it("draws no placed group whose key is a group of the parent's", () => {
     const placed = { group: { key: 'basic', label: 'Lines', relatedList: 'order_line' }, before: 'basic' };
     const stack = { ...MANIFEST, objects: [parent([{ key: 'basic', label: 'Basic' }]), child], objectExtensions: [{ extend: 'order', place: [placed] }] };
