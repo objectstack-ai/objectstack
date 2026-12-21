@@ -165,9 +165,9 @@ export const Invoice = ObjectSchema.create({
       descriptionField: 'industry',
       // Read side: an "Invoices" list on the Account detail page, derived from
       // this lookup with NO hand-built page; the Account's field group
-      // `invoices` places it as a table in the details and titles it. Columns
-      // declared here on the relationship.
-      relatedListColumns: ['name', 'status', 'total', 'issued_on'],
+      // `invoices` places it as a table in the details and titles it, and the
+      // Account's `relatedLists` entry names its columns (the parent's layout,
+      // objectstack#41415).
       lookupColumns: [
         'name',
         { field: 'industry', label: 'Industry', type: 'select' },

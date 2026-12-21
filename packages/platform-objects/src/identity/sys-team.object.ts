@@ -157,8 +157,11 @@ export const SysTeam = ObjectSchema.create({
   // what an admin opens a team for, then the invitations that would add the
   // invitee to it. Declared, the list is closed: every relationship into
   // sys_team that derives a tab is named here (`sys_session.active_team_id`
-  // derives none, `relatedList: false`).
-  relatedLists: ['sys_team_member', 'sys_invitation'],
+  // derives none, `relatedList: false`). The Members list names its columns:
+  // who, and since when. With none, it would lead with the membership's
+  // record title, two raw ids (ADR-0079); the list drops the key back to the
+  // team, so the columns name the OTHER lookup.
+  relatedLists: [{ list: 'sys_team_member', columns: ['user_id', 'created_at'] }, 'sys_invitation'],
 
   listViews: {
     // The name leads every grid: the first column is the link that opens the

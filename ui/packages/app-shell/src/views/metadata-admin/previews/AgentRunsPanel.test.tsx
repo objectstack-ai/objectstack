@@ -80,11 +80,11 @@ const ready = (runs: AiAgentRun[], nextCursor?: string): AgentRunsState => ({
 const rows = () => screen.getAllByTestId('agent-runs-row');
 
 describe('#40905 AgentRunsPanel — full list (frame 5)', () => {
-  it('shows one row per run: status, start, what started it, whose identity, record, version, write, web searches, duration', () => {
+  it('shows one row per run: status, start, what started it, whose identity, record, version, write, web searches, credits, duration', () => {
     render(<AgentRunsPanel state={ready(RUNS)} variant="full" />);
     expect(rows()).toHaveLength(RUNS.length);
     const first = within(rows()[0]).getAllByRole('cell').map((c) => c.textContent);
-    expect(first).toHaveLength(9);
+    expect(first).toHaveLength(10);
     expect(first[0]).toContain('Done');
     expect(first[2]).toBe('Test run');
     expect(first[3]).toBe('Elon');
@@ -92,9 +92,10 @@ describe('#40905 AgentRunsPanel — full list (frame 5)', () => {
     expect(first[5]).toBe('Published v3');
     expect(first[6]).toBe('Written');
     expect(first[7]).toBe('');
-    expect(first[8]).toBe('4.2 s');
+    expect(first[8]).toBe('—');
+    expect(first[9]).toBe('4.2 s');
     expect(within(rows()[1]).getAllByRole('cell')[5].textContent).toBe('Draft');
-    expect(within(rows()[4]).getAllByRole('cell')[8].textContent).toBe('—');
+    expect(within(rows()[4]).getAllByRole('cell')[9].textContent).toBe('—');
   });
 
   it('asks the host for the chip’s selection instead of narrowing the loaded rows', () => {
@@ -269,6 +270,52 @@ describe('#41499 AgentRunsPanel — how many web searches each run ran', () => {
     expect(screen.getByRole('columnheader', { name: '搜索次数' })).toBeTruthy();
     const items = within(screen.getByTestId('agent-runs-stacked-list')).getAllByRole('listitem');
     expect(items[0].textContent).toContain('联网搜索 3 次');
+  });
+});
+
+describe('#41633 AgentRunsPanel — what each run cost in AI credits', () => {
+  // `creditsUsed` (cloud#6012) is absent on a run recorded before the cost and
+  // on a skipped run: that row reads "not measured", never a made-up 0. The
+  // token counts beside it are never shown (ADR-0057 D5).
+  const CREDIT_RUNS = AiAgentRunsResponseSchema.parse({
+    runs: [
+      run('3001', { creditsUsed: 12.4, promptTokens: 4000, completionTokens: 900, totalTokens: 4900 }),
+      run('3002', { creditsUsed: 0 }),
+      run('3003'),
+      run('3004', { creditsUsed: 1530 }),
+    ],
+  }).runs as AiAgentRun[];
+
+  it('has a credits column with the cost, and a dash that says not measured when none was recorded', () => {
+    render(<AgentRunsPanel state={ready(CREDIT_RUNS)} variant="full" />);
+    expect(screen.getByRole('columnheader', { name: 'Credits' })).toBeTruthy();
+    const cells = screen.getAllByTestId('agent-runs-credits');
+    expect(cells.map((c) => c.textContent)).toEqual(['12', '0', '—', '1,530']);
+    const dash = cells[2].querySelector('[data-not-measured]');
+    expect(dash?.getAttribute('title')).toBe('Not measured');
+    expect(cells[1].querySelector('[data-not-measured]')).toBeNull();
+  });
+
+  it('shows no token count anywhere', () => {
+    render(<AgentRunsPanel state={ready(CREDIT_RUNS)} variant="full" />);
+    const table = screen.getByTestId('agent-runs-table');
+    expect(table.textContent).not.toMatch(/4,?900|4,?000|token/i);
+  });
+
+  it('carries the cost on the phone rows, and says nothing for a run with none recorded', () => {
+    render(<AgentRunsPanel state={ready(CREDIT_RUNS)} variant="full" />);
+    const items = within(screen.getByTestId('agent-runs-stacked-list')).getAllByRole('listitem');
+    expect(items[0].textContent).toContain('12 credits');
+    expect(items[1].textContent).toContain('0 credits');
+    expect(items[2].textContent).not.toContain('credits');
+  });
+
+  it('has the column and the phone line in Chinese', async () => {
+    await loadStudioCatalogue('zh');
+    render(<AgentRunsPanel state={ready(CREDIT_RUNS)} variant="full" locale="zh-CN" />);
+    expect(screen.getByRole('columnheader', { name: '积分' })).toBeTruthy();
+    const items = within(screen.getByTestId('agent-runs-stacked-list')).getAllByRole('listitem');
+    expect(items[3].textContent).toContain('1,530 积分');
   });
 });
 
@@ -462,7 +509,7 @@ describe('[#42135] a failed run says why in the display language, from its failu
         variant="full"
       />,
     );
-    const sentence = 'Why: the AI allowance ran out before the run finished, so nothing was written';
+    const sentence = 'Why: the AI credits ran out before the run finished, so nothing was written';
     expect(reasonLines()).toEqual([sentence]);
     const items = within(screen.getByTestId('agent-runs-stacked-list')).getAllByRole('listitem');
     expect(items[0].textContent).toContain(sentence);

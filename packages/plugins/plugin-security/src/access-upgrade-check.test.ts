@@ -26,13 +26,15 @@ import { SysMetadataActivation } from '@objectstack/platform-objects/system';
 
 import { SecurityPlugin } from './security-plugin.js';
 import { SysUserPermissionSet } from './objects/sys-user-permission-set.object.js';
+import type { AccessAdjustmentFinding } from '@objectstack/core';
 import {
   ACCESS_UPGRADE_CHECK_SERVICE,
+  accessAdjustmentsToAcknowledge,
   accessUpgradeDelta,
   type AccessUpgradeCheck,
   type AccessUpgradeCheckResult,
 } from './access-upgrade-check.js';
-import type { AccessUpgradeReport } from './access-upgrade-report.js';
+import { accessUpgradeDedupKey, type AccessUpgradeReport } from './access-upgrade-report.js';
 
 const SYS = { isSystem: true } as const;
 const VENDOR = 'com.acme.u2';
@@ -72,6 +74,10 @@ interface Seed {
   ledger?: Array<{ type: string; name: string; packageId?: string; active: boolean }>;
   customerSets?: Array<Record<string, unknown>>;
   failLedger?: boolean;
+  /** [ADR-0168 D3] The vendor's paired `.custom` package, registered beside version 1. */
+  pair?: Record<string, unknown>;
+  /** Version 1 as registered, when not the default body. */
+  installed?: ReturnType<typeof vendorBody>;
   /** [#42306] An AI service account holding the vendor's set directly, assigned before this boot. */
   aiHolder?: boolean;
 }
@@ -92,8 +98,9 @@ async function boot(seed: Seed = {}, start = true) {
     ],
   } as any);
   // Version 1 of the vendor package, as the boot registered it.
-  const installed = vendorBody('1.0.0', V1, { setFields: { 'u2_deal.amount': { readable: true, editable: true } } });
+  const installed = seed.installed ?? vendorBody('1.0.0', V1, { setFields: { 'u2_deal.amount': { readable: true, editable: true } } });
   engine.registerApp(installed as any);
+  if (seed.pair) engine.registerApp(seed.pair as any);
   await engine.syncSchemas();
   engines.push(engine);
   const registry = (engine as any).registry;
@@ -198,7 +205,7 @@ describe('[ADR-0126 §6 wall 3] security.accessUpgradeCheck, as SecurityPlugin r
     it(`${type} CONTROL: the upgrade that keeps the switched-off name is clean`, async () => {
       const name = type === 'permission' ? V1.set : type === 'position' ? V1.position : V1.rule;
       const check = await boot({ ledger: [{ type, name, active: false }] });
-      expect(await ask(check, V1)).toEqual({ outcome: 'clean' });
+      expect(await ask(check, V1)).toEqual({ outcome: 'clean', adjustments: [] });
     });
   }
 
@@ -208,14 +215,14 @@ describe('[ADR-0126 §6 wall 3] security.accessUpgradeCheck, as SecurityPlugin r
   it('[#42306] an upgrade that brings a set an AI account holds over the AI ceiling is clean here: the boot report carries it', async () => {
     const check = await boot({ aiHolder: true });
     const result = await ask(check, V1, { viewAll: true });
-    expect(result).toEqual({ outcome: 'clean' });
+    expect(result).toEqual({ outcome: 'clean', adjustments: [] });
   });
 
   it('capability CONTROL: the upgrade that keeps the capability is clean', async () => {
     const check = await boot({
       customerSets: [{ name: 'cust_exporter', label: 'Exporter', _provenance: 'org', objects: {}, systemPermissions: [V1.capability] }],
     });
-    expect(await ask(check, V1)).toEqual({ outcome: 'clean' });
+    expect(await ask(check, V1)).toEqual({ outcome: 'clean', adjustments: [] });
   });
 
   it('a customer set naming a field the upgrade removes is a broken reference — version 1 read from the registry', async () => {
@@ -260,7 +267,7 @@ describe('[ADR-0126 §6 wall 3] security.accessUpgradeCheck, as SecurityPlugin r
 
   it('a finding that predates the upgrade is not the upgrade\'s: the answer is clean', async () => {
     const check = await boot({ ledger: [{ type: 'permission', name: 'gone_set', packageId: 'com.other.pkg', active: false }] });
-    expect(await ask(check, V1)).toEqual({ outcome: 'clean' });
+    expect(await ask(check, V1)).toEqual({ outcome: 'clean', adjustments: [] });
   });
 
   it('a ledger that cannot be read stops the check — never "no finding"', async () => {
@@ -271,6 +278,239 @@ describe('[ADR-0126 §6 wall 3] security.accessUpgradeCheck, as SecurityPlugin r
   it('before the plugin starts the check is unbound, and says so', async () => {
     const check = await boot({}, false);
     expect(await ask(check, V1)).toMatchObject({ outcome: 'stopped', stop: 'unbound' });
+  });
+});
+
+/**
+ * [ADR-0168 D2, D4] The check lists the customer's access adjustments the
+ * upgrade meets — every standing one, judged against the incoming version with
+ * the installed one as the previous. [ruling 7882563871] Only the fail-open
+ * ones the upgrade changes against the installed version join the delta and
+ * its token; every other one is listed only.
+ */
+describe('[ADR-0168 D2] the check lists the access adjustments the upgrade meets', () => {
+  const PAIR_ID = `${VENDOR}.custom`;
+  const shared = (body: ReturnType<typeof vendorBody>, sharingModel: string) => ({
+    ...body, objects: body.objects.map((o) => ({ ...o, sharingModel })),
+  });
+  const v1 = shared(vendorBody('1.0.0', V1), 'public_read_write');
+  const v2 = {
+    ...shared(vendorBody('2.0.0', V1), 'private'),
+    permissions: [...vendorBody('2.0.0', V1).permissions, { name: 'u2_quote_user', label: 'Quote user', objects: { u2_deal: { allowRead: true } } }],
+    positions: [{ name: V1.position, label: 'Lead', permissionSets: [V1.set, 'u2_quote_user'] }],
+  };
+  const pair = {
+    id: PAIR_ID, name: PAIR_ID, version: '0.1.0', type: 'app', namespace: 'u2_custom', dependencies: { [VENDOR]: '^1' },
+    objectExtensions: [{ extend: 'u2_deal', sharingModel: 'public_read' }],
+    positionExtensions: [{ extend: V1.position, removeSets: [V1.set] }],
+    permissionExtensions: [{ extend: V1.set, package: VENDOR, objects: { u2_deal: { allowEdit: false } } }],
+  };
+  const shape = (f: { class: string; type: string; name: string; cell?: string; set?: string }) => [f.class, f.type, f.name, f.cell ?? f.set];
+
+  it('every standing adjustment is listed, the fail-open ones first, each with its sentence; the changed wider one alone is asked', async () => {
+    const check = await boot({ installed: v1, pair });
+    const result = await check.check({ packageId: VENDOR, manifest: v2 });
+    // Version 1's public_read_write made the customer's public_read narrower; version 2's private makes it wider.
+    expect(result.outcome).toBe('findings');
+    if (result.outcome !== 'findings') return;
+    expect(result.adjustments?.map(shape)).toEqual([
+      ['in_force_wider_than_app', 'object_extension', 'u2_deal', 'sharingModel'],
+      ['in_force_narrower_than_app', 'permission_extension', V1.set, 'objects.u2_deal.allowEdit'],
+      ['in_force_narrower_than_app', 'position_extension', V1.position, `removeSets.${V1.set}`],
+      ['vendor_added_set', 'position_extension', V1.position, 'u2_quote_user'],
+    ]);
+    const [wider, , , added] = result.adjustments!;
+    expect(wider).toMatchObject({ value: 'public_read', appValue: 'private', appValueBefore: 'public_read_write', requiresAcknowledgement: true });
+    expect(wider.describe).toBe(
+      "Object 'u2_deal', sharingModel: the app's value is private; your setting public_read is still in force and is wider "
+        + "than the app's. Review it in Setup: adopt the app's value, or keep yours.",
+    );
+    expect(added.describe).toContain('adds the permission set u2_quote_user');
+    expect(added.requiresAcknowledgement).toBe(false);
+    expect(result.adjustments!.map((f) => f.acknowledgement?.required)).toEqual([true, undefined, undefined, undefined]);
+    expect(wider.acknowledgement).toEqual({
+      required: true,
+      key: 'messages.securityAccessUpgradeAdjustmentAcknowledgeRequired',
+      describe: 'This upgrade changes it compared with the installed version, so the upgrade needs your acknowledgement of it.',
+    });
+    const { adjustments, ...rest } = result.findings;
+    expect(adjustments).toEqual([wider]);
+    expect(rest).toEqual({ orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], agentCeilingClamps: [], absent: expect.any(Array) });
+    expect(result.findingSet).toBe(accessUpgradeDedupKey(result.findings));
+  });
+
+  it('an unchanged fail-open adjustment is listed and never asked: the answer is clean', async () => {
+    // Version 1 already shared the deal private: the customer's public_read was wider then too.
+    const check = await boot({ installed: shared(vendorBody('1.0.0', V1), 'private'), pair });
+    const result = await check.check({ packageId: VENDOR, manifest: v2 });
+    expect(result.outcome).toBe('clean');
+    if (result.outcome !== 'clean') return;
+    expect(result.adjustments?.[0]).toMatchObject({ class: 'in_force_wider_than_app', acknowledgement: { required: false } });
+    expect(result.adjustments?.[0]).not.toHaveProperty('appValueBefore');
+  });
+
+  it('beside a finding the upgrade creates, unchanged adjustments leave its token as it is; a changed one joins it', async () => {
+    const ledger = [{ type: 'permission', name: V1.set, active: false }];
+    const v1Private = shared(vendorBody('1.0.0', V1), 'private');
+    // The sharing-model row alone: the rename below takes the set the other two rows adjust away, a change of its own.
+    const sharingOnly = { ...pair, positionExtensions: [], permissionExtensions: [] };
+    const unchanged = await boot({ installed: v1Private, pair: sharingOnly, ledger });
+    const changed = await boot({ installed: v1, pair: sharingOnly, ledger });
+    const without = await boot({ installed: v1Private, ledger });
+    const renamed = { ...v2, permissions: v2.permissions.map((p) => (p.name === V1.set ? { ...p, name: 'u2_sales_representative' } : p)) };
+    const a = await unchanged.check({ packageId: VENDOR, manifest: renamed });
+    const b = await without.check({ packageId: VENDOR, manifest: renamed });
+    const c = await changed.check({ packageId: VENDOR, manifest: renamed });
+    if (a.outcome !== 'findings' || b.outcome !== 'findings' || c.outcome !== 'findings') throw new Error('expected findings');
+    expect(a.findingSet).toBe(b.findingSet);
+    expect(a.findings.adjustments).toEqual([]);
+    expect(a.adjustments?.length).toBeGreaterThan(0);
+    expect(b.adjustments).toEqual([]);
+    expect(c.findings.reEnablements).toEqual(a.findings.reEnablements);
+    expect(c.findings.adjustments.map(shape)).toEqual([['in_force_wider_than_app', 'object_extension', 'u2_deal', 'sharingModel']]);
+    expect(c.findingSet).not.toBe(a.findingSet);
+  });
+
+  it('a registry read that throws stops the check — an unread adjustment is never "nothing to acknowledge"', async () => {
+    const check = await boot({ installed: v1, pair });
+    const registry = (engines[engines.length - 1] as any).registry;
+    vi.spyOn(registry, 'getObjectExtensionsOf').mockImplementation(() => { throw new Error('registry offline'); });
+    expect(await check.check({ packageId: VENDOR, manifest: v2 })).toMatchObject({
+      outcome: 'stopped', stop: 'adjustments-unreadable', reading: 'the access adjustments in the registry', error: 'registry offline',
+    });
+  });
+});
+
+/**
+ * [M1, contract review 7888817074] A multi-package artifact: every member's
+ * pair is read, each base judged against its own body on both sides, as the
+ * upgrade plan reads them. Before, only the artifact id's pair was read, so a
+ * changed fail-open adjustment in another member's pair installed unasked.
+ */
+describe('[ADR-0168 D2] a multi-package artifact: the check reads every member\'s pair', () => {
+  const MEMBER = 'com.acme.u2helper';
+  const memberBody = (version: string, sharingModel: string) => ({
+    id: MEMBER, name: 'U2 helper', version, type: 'app', namespace: 'u2h',
+    objects: [{ name: 'u2h_note', label: 'Note', sharingModel, fields: { title: { type: 'text' } } }],
+  });
+  const bundle = (version: string, memberModel: string) => ({
+    ...vendorBody(version, V1),
+    packages: [{ manifest: { ...vendorBody(version, V1), sharingRules: [] } }, { manifest: memberBody(version, memberModel) }],
+  });
+  const memberPair = {
+    id: `${MEMBER}.custom`, name: `${MEMBER}.custom`, version: '0.1.0', type: 'app', namespace: 'u2h_custom',
+    dependencies: { [MEMBER]: '^1' },
+    objectExtensions: [{ extend: 'u2h_note', sharingModel: 'public_read_write' }],
+  };
+  async function bootBundle() {
+    const check = await boot({ pair: memberPair });
+    (engines[engines.length - 1] as any).registerApp(memberBody('1.0.0', 'public_read'));
+    return check;
+  }
+  const shape = (f: { class: string; type: string; name: string; package: string; cell?: string }) => [f.class, f.type, f.package, f.name, f.cell];
+
+  it('a member\'s changed wider adjustment is listed and asked: the answer is findings, its token covers it', async () => {
+    const check = await bootBundle();
+    const result = await check.check({ packageId: VENDOR, manifest: bundle('2.0.0', 'private'), previousManifest: bundle('1.0.0', 'public_read') });
+    expect(result.outcome).toBe('findings');
+    if (result.outcome !== 'findings') return;
+    expect(result.findings.adjustments.map(shape)).toEqual([['in_force_wider_than_app', 'object_extension', MEMBER, 'u2h_note', 'sharingModel']]);
+    expect(result.findings.adjustments[0]).toMatchObject({ value: 'public_read_write', appValue: 'private', appValueBefore: 'public_read' });
+    expect(result.findingSet).toBe(accessUpgradeDedupKey(result.findings));
+  });
+
+  it('CONTROL: the member\'s app value unchanged — listed, never asked; the answer is clean', async () => {
+    const check = await bootBundle();
+    const result = await check.check({ packageId: VENDOR, manifest: bundle('2.0.0', 'public_read'), previousManifest: bundle('1.0.0', 'public_read') });
+    expect(result.outcome).toBe('clean');
+    if (result.outcome !== 'clean') return;
+    expect(result.adjustments?.map(shape)).toEqual([['in_force_wider_than_app', 'object_extension', MEMBER, 'u2h_note', 'sharingModel']]);
+    expect(result.adjustments?.[0].acknowledgement?.required).toBe(false);
+  });
+
+  it('a member with no stored artifact body (the artifact id has no installed record): baselined on the registry, only the changed adjustment asked', async () => {
+    const check = await bootBundle();
+    const suite = { ...bundle('2.0.0', 'private'), id: 'com.acme.suite', name: 'Suite' };
+    const result = await check.check({ packageId: 'com.acme.suite', manifest: suite });
+    expect(result.outcome, JSON.stringify(result).slice(0, 1500)).toBe('findings');
+    if (result.outcome !== 'findings') return;
+    const { adjustments, ...rest } = result.findings;
+    expect(adjustments.map(shape)).toEqual([['in_force_wider_than_app', 'object_extension', MEMBER, 'u2h_note', 'sharingModel']]);
+    expect(adjustments[0]).toMatchObject({ appValueBefore: 'public_read' });
+    expect(rest).toEqual({ orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], agentCeilingClamps: [], absent: expect.any(Array) });
+  });
+
+  it('CONTROL: the same reading with the member\'s app value unchanged is clean', async () => {
+    const check = await bootBundle();
+    const suite = { ...bundle('2.0.0', 'public_read'), id: 'com.acme.suite', name: 'Suite' };
+    const result = await check.check({ packageId: 'com.acme.suite', manifest: suite });
+    expect(result.outcome, JSON.stringify(result).slice(0, 1500)).toBe('clean');
+  });
+
+  it('[N7] a member the stored artifact lacks is baselined on the registry\'s record: unchanged there, clean', async () => {
+    const check = await bootBundle();
+    const previous = { ...vendorBody('1.0.0', V1), packages: [{ manifest: { ...vendorBody('1.0.0', V1), sharingRules: [] } }] };
+    const result = await check.check({ packageId: VENDOR, manifest: bundle('2.0.0', 'public_read'), previousManifest: previous });
+    expect(result.outcome).toBe('clean');
+    if (result.outcome !== 'clean') return;
+    expect(result.adjustments?.[0]).toMatchObject({ package: MEMBER, acknowledgement: { required: false } });
+  });
+
+  it('[N7] a member the upgrade removes is read, judged against an empty app: its adjustment is listed, never dropped', async () => {
+    const check = await bootBundle();
+    const incoming = { ...vendorBody('2.0.0', V1), packages: [{ manifest: { ...vendorBody('2.0.0', V1), sharingRules: [] } }] };
+    const result = await check.check({ packageId: VENDOR, manifest: incoming, previousManifest: bundle('1.0.0', 'public_read') });
+    expect(result.outcome).toBe('clean');
+    if (result.outcome !== 'clean') return;
+    expect(result.adjustments?.map((f) => [f.class, f.package, f.name])).toEqual([['orphan_harmless', MEMBER, 'u2h_note']]);
+  });
+
+  it('a member new in this upgrade, with no installed body anywhere: every fail-open finding of it is asked', async () => {
+    const check = await bootBundle();
+    const previous = { ...vendorBody('1.0.0', V1), packages: [{ manifest: { ...vendorBody('1.0.0', V1), sharingRules: [] } }] };
+    const registry = (engines[engines.length - 1] as any).registry;
+    const getPackage = registry.getPackage.bind(registry);
+    vi.spyOn(registry, 'getPackage').mockImplementation((id: unknown) => (id === MEMBER ? undefined : getPackage(id)));
+    const result = await check.check({ packageId: VENDOR, manifest: bundle('2.0.0', 'public_read'), previousManifest: previous });
+    expect(result.outcome).toBe('findings');
+    if (result.outcome !== 'findings') return;
+    expect(result.findings.adjustments.map(shape)).toEqual([['in_force_wider_than_app', 'object_extension', MEMBER, 'u2h_note', 'sharingModel']]);
+  });
+});
+
+/**
+ * [ruling 7882563871] "New or changed against the installed version", exactly:
+ * a fail-open finding is asked unless the same rows judged against the
+ * installed version hold a finding with its identity (package, row type, row
+ * name, cell, set) AND its judgement (class, value, app value, missing,
+ * renamedTo, reason). No other class is ever asked.
+ */
+describe('accessAdjustmentsToAcknowledge', () => {
+  const f = (over: Partial<AccessAdjustmentFinding>): AccessAdjustmentFinding => ({
+    class: 'in_force_wider_than_app', type: 'object_extension', name: 'u2_deal', package: VENDOR, cell: 'sharingModel',
+    value: 'public_read_write', appValue: 'private', requiresAcknowledgement: true, ...over,
+  });
+  const orphan = f({ class: 'orphan_tightening_lost', type: 'position_extension', name: 'u2_lead', cell: undefined, value: undefined, appValue: undefined, missing: 'u2_lead', renamedTo: 'u2_team_lead' });
+
+  it('identical before and after: not asked, whatever appValueBefore the plan carries', () => {
+    expect(accessAdjustmentsToAcknowledge([f({}), orphan], [f({}), orphan])).toEqual([]);
+  });
+  it('absent before at its cell: asked (new)', () => {
+    expect(accessAdjustmentsToAcknowledge([orphan], [f({ type: 'position_extension', name: 'u2_lead', cell: 'removeSets.u2_sales_rep', class: 'in_force_narrower_than_app' })])).toEqual([orphan]);
+  });
+  it('the same cell with another class, or the app value moved: asked (changed)', () => {
+    const wider = f({ appValue: 'private', appValueBefore: 'public_read' });
+    expect(accessAdjustmentsToAcknowledge([wider], [f({ appValue: 'public_read' })])).toEqual([wider]);
+    expect(accessAdjustmentsToAcknowledge([f({})], [f({ class: 'in_force_narrower_than_app' })])).toEqual([f({})]);
+    expect(accessAdjustmentsToAcknowledge([orphan], [{ ...orphan, renamedTo: 'u2_other' }])).toEqual([orphan]);
+  });
+  it('no other class is ever asked, new or not', () => {
+    const vendorAdded = f({ class: 'vendor_added_set', cell: undefined, set: 'u2_quote_user', requiresAcknowledgement: false });
+    const unreadable = f({ class: 'unreadable', reason: 'x', requiresAcknowledgement: false });
+    expect(accessAdjustmentsToAcknowledge([vendorAdded, unreadable], [])).toEqual([]);
+  });
+  it('no installed version to compare: every fail-open finding is asked', () => {
+    expect(accessAdjustmentsToAcknowledge([f({}), orphan], undefined)).toEqual([f({}), orphan]);
   });
 });
 

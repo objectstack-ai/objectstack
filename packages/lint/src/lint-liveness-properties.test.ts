@@ -1948,9 +1948,11 @@ describe('the object/field walk, against a synthetic ledger directory (#19268)',
     // with `conditionalRequired`, the parse refuses each first, so none is a
     // subject the block above could take; they leave when the tombstones age
     // out of the shape. `inlineTitle` and `relatedListTitle` joined the same
-    // way (#41414, PR 2b), in ledger order.
+    // way (#41414, PR 2b), in ledger order, and `relatedListColumns` after
+    // them (#41415).
     expect([...authorWarnedProperties('field')]).toEqual([
       'inlineEdit', 'externalId', 'inlineTitle', 'inlineColumns', 'inlineAmountField', 'relatedListTitle',
+      'relatedListColumns',
     ]);
     expect(
       lintLivenessProperties({

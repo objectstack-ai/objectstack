@@ -194,6 +194,7 @@ const zh = {
     failed: '操作失败',
     parallelFailed: '一个或多个并行操作失败',
     serviceUnavailable: '此操作所需的服务在当前环境未启用，请联系管理员。',
+    printInBrowser: '此处未配置打印为文件，已为你打开打印页，请用浏览器打印此页面。',
     selectExactlyOneRow: '此操作针对单条记录，请只选择一行。',
     selectRowFirst: '此操作针对单条记录，请先选择一行。',
     undo: '撤销',
@@ -4289,6 +4290,17 @@ const zh = {
     build: {
       noCapability: '本系统不提供构建应用功能 — 它需要「管理元数据」权限,而你的账号没有该权限。',
       inStudio: '新建空白应用',
+      blankApp: {
+        description: '给应用起个名字，创建后会立即打开。',
+        nameLabel: '应用名称',
+        namePlaceholder: '例如：现场服务',
+        creating: '正在创建…',
+        nameTaken: '这个名称已被使用，请换一个。',
+        noIdentifier: '名称中需要包含汉字或拉丁字母。',
+        failed: '无法创建应用：{{reason}}',
+        appFailed: '「{{name}}」已创建，但其应用未能打开：{{reason}}',
+        created: '已创建「{{name}}」。',
+      },
     },
     template: {
       title: '从模板开始',

@@ -48,8 +48,12 @@
  * 6. **Access adjustments** (ADR-0168 D2, D4) — each app pair's adjustment
  *    rows, each cell judged against the app as this boot installed it by the
  *    rule the upgrade plan read before the upgrade (`classifyAccessAdjustments`,
- *    `@objectstack/core`). The plan's information class (a set the app added
- *    to an adjusted position) needs the previous version, which a boot lacks.
+ *    `@objectstack/core`). The plan's information class (`vendor_added_set`,
+ *    a set the app added to an adjusted position, S32) needs the previous
+ *    version, which a boot lacks: it is replayed from what the marketplace
+ *    door recorded at the app's last install ({@link AccessUpgradeRecordReader},
+ *    ruling 7877990623), and an app loaded from code, which the door never
+ *    installed, gets one log line saying the plan alone lists it.
  * 7. **Package-shipped sets above the AI ceiling an AI account holds**
  *    (ADR-0151 D3; the maintainer's ruling 7880044818, option B) — a set a
  *    package ships, as the catalog serves it, that carries what the agent
@@ -57,7 +61,8 @@
  *    directly or through a position (`agentHoldersOfPermissionSet`). The
  *    upgrade is never refused for it and the clamp at evaluation stays the
  *    guarantee; the finding names the accounts, the clamped items and the
- *    remedy (`readScope: 'org'` on the object).
+ *    remedy (`readScope: 'org'` on the object). The reading lives in
+ *    `access-upgrade-agent-ceiling.ts`, which the upgrade plan reads too.
  *
  * ## Two limits, both forced (ADR-0126 §9)
  *
@@ -136,7 +141,12 @@ import {
 import { isTenantAuthored } from '@objectstack/metadata-core';
 import { objectPermissionGrants, type EffectiveObjectPermission } from '@objectstack/spec/security';
 import { agentCeilingBreaches } from './agent-ceiling-clamp.js';
-import { agentHoldersOfPermissionSet, type AgentHolderOfSet } from './agent-held-permission-set-edit-gate.js';
+import {
+  AGENT_HOLDER_OBJECT,
+  AgentCeilingHolderReadError,
+  readAgentCeilingClamps,
+  type AgentCeilingClamp,
+} from './access-upgrade-agent-ceiling.js';
 import {
   deliverUpgradeReport,
   type UpgradeReportDelivery,
@@ -160,6 +170,9 @@ export type AccessLedgerType = (typeof ACCESS_LEDGER_TYPES)[number];
 
 /** The service name plugin-sharing registers its rule service under. */
 export const SHARING_RULES_SERVICE = 'sharingRules';
+
+/** The service name the marketplace door registers its install record under (`marketplace-install-local-plugin.ts`). */
+export const ACCESS_UPGRADE_RECORD_SERVICE = 'marketplace.accessUpgradeRecord';
 
 const SCAN_PAGE_SIZE = 500;
 const LOGGED_LIMIT = 50;
@@ -186,26 +199,26 @@ export interface DeclaredSharingRuleReader {
   listDeclaredRules(): Promise<readonly DeclaredRuleLike[] | null>;
 }
 
+/** The marketplace door's install record, read-only: what each app's last install recorded (S32). */
+export interface AccessUpgradeRecordReader {
+  /** The sets the app's last install added to a position the customer adjusted; `undefined`: the door never installed it. */
+  vendorAddedSets(packageId: string): ReadonlyArray<{ position: string; set: string }> | undefined;
+}
+
 export interface AccessUpgradeReportDeps {
   catalog: SecurityCatalogReader;
   /** plugin-sharing's rule service; absent when the composition has none. */
   sharingRules?: DeclaredSharingRuleReader;
+  /** The marketplace door's install record; absent when the composition has no door (every app is loaded from code). */
+  upgradeRecord?: AccessUpgradeRecordReader;
   /** `false`: leave the access adjustments (item 6) unread. The marketplace door's pre-write check does, until its door describes them. */
   accessAdjustments?: boolean;
   /** `false`: leave item 7 unread. The marketplace door's pre-write check does: the ruling refuses no upgrade for it. */
   agentCeiling?: boolean;
 }
 
-/** Item 7: a package-shipped set above the agent ceiling that AI service accounts hold. */
-export interface AgentCeilingClamp {
-  set: string;
-  packageId: string;
-  /** What the ceiling clears for the accounts, as `agentCeilingBreaches` phrases it. */
-  items: string[];
-  accounts: AgentHolderOfSet[];
-  /** What keeps the read intent: the object's `readScope` at `'org'`, which the clamp never clears. */
-  remedy: { readScope: 'org' };
-}
+/** Item 7: a package-shipped set above the agent ceiling that AI service accounts hold (`access-upgrade-agent-ceiling.ts`). */
+export type { AgentCeilingClamp };
 
 /** A ledger row whose name the registry does not resolve. */
 export interface LedgerOrphan {
@@ -291,6 +304,8 @@ export interface AccessUpgradeReport {
   uncoveredDenies: UncoveredFieldDeny[];
   /** The access adjustments, classified, the fail-open classes first (item 6). */
   adjustments: AccessAdjustmentFinding[];
+  /** Item 6: the apps loaded from code with an adjusted position, for which only the plan lists S32. */
+  planOnlyVendorAddedSets?: string[];
   /** Package-shipped sets above the agent ceiling that AI service accounts hold (item 7). */
   agentCeilingClamps: AgentCeilingClamp[];
   /** What this composition does not provide; the parts that need it were not judged. */
@@ -602,13 +617,18 @@ export async function collectAccessUpgradeFindings(
     }
 
     // ── 6. Access adjustments, against the app as this boot installed it.
-    if (deps.accessAdjustments !== false) report.adjustments = readBootAdjustments(engine, report);
+    if (deps.accessAdjustments !== false) report.adjustments = readBootAdjustments(engine, report, deps.upgradeRecord);
 
     // ── 7. Package-shipped sets above the agent ceiling an AI service account holds.
     // Only a set above the ceiling needs its holders read, so only then is an absent `sys_user` named.
     const aboveCeiling = managedSets.filter((set) => agentCeilingBreaches(set.definition).length > 0);
     if (deps.agentCeiling !== false && aboveCeiling.length > 0 && has(AGENT_HOLDER_OBJECT)) {
-      report.agentCeilingClamps = await readAgentCeilingClamps(engine, deps.catalog, aboveCeiling);
+      try {
+        report.agentCeilingClamps = await readAgentCeilingClamps(engine, deps.catalog, aboveCeiling);
+      } catch (e) {
+        if (e instanceof AgentCeilingHolderReadError) throw new ReportStop('scan-unreadable', e.reading, e.reason);
+        throw e;
+      }
     }
   } catch (e) {
     if (!(e instanceof ReportStop)) throw e;
@@ -632,9 +652,15 @@ export async function collectAccessUpgradeFindings(
  * Item 6: the pairs' adjustment rows, each judged against the body the
  * registry installed for its app (the side the plan judged as incoming). A
  * registry that cannot be read stops the report: an unread row is never "no
- * adjustment".
+ * adjustment". Then S32, from the door's record, for each position the
+ * customer still adjusts; an app the door never installed is named in
+ * `planOnlyVendorAddedSets` instead.
  */
-function readBootAdjustments(engine: AccessUpgradeReportEngine, report: AccessUpgradeReport): AccessAdjustmentFinding[] {
+function readBootAdjustments(
+  engine: AccessUpgradeReportEngine,
+  report: AccessUpgradeReport,
+  record: AccessUpgradeRecordReader | undefined,
+): AccessAdjustmentFinding[] {
   const registry = engine.registry as (AccessAdjustmentRegistry & { getPackage?: (id: string) => { manifest?: unknown } | undefined }) | undefined;
   if (typeof registry?.listItems !== 'function') {
     report.absent.push('registry');
@@ -644,50 +670,25 @@ function readBootAdjustments(engine: AccessUpgradeReportEngine, report: AccessUp
     // A pair whose app is not registered at all has no upgrade to report: nothing ships its targets.
     const manifestOf = (base: string) => registry.getPackage?.(base)?.manifest;
     const rows = readAccessAdjustmentRows(registry).filter((row) => manifestOf(row.base) !== undefined);
-    return classifyAccessAdjustments(rows, { current: (base) => appAccessSideOf(manifestOf(base)) });
+    const findings = classifyAccessAdjustments(rows, { current: (base) => appAccessSideOf(manifestOf(base)) });
+    const adjusted = rows.filter((row) => row.type === 'position_extension');
+    const planOnly: string[] = [];
+    for (const base of [...new Set(adjusted.map((row) => row.base))].sort()) {
+      const recorded = record?.vendorAddedSets(base);
+      if (recorded === undefined) {
+        planOnly.push(base);
+        continue;
+      }
+      for (const { position, set } of recorded) {
+        if (!adjusted.some((row) => row.base === base && row.name === position)) continue;
+        findings.push({ class: 'vendor_added_set', type: 'position_extension', name: position, package: base, set, requiresAcknowledgement: false });
+      }
+    }
+    if (planOnly.length > 0) report.planOnlyVendorAddedSets = planOnly;
+    return findings;
   } catch (e) {
     throw new ReportStop('adjustments-unreadable', 'the access adjustments in the registry', e);
   }
-}
-
-/** The table the AI service accounts are read from (`isAgentAccountRow`); absent ⇒ item 7 is not judged. */
-const AGENT_HOLDER_OBJECT = 'sys_user';
-
-/**
- * Item 7: each package-shipped set the ceiling would clamp, with the AI
- * service accounts holding it as `agentHoldersOfPermissionSet` reads them.
- * A holder read that did not complete stops the report: an unread holder is
- * never "no AI account holds it".
- */
-async function readAgentCeilingClamps(
-  engine: AccessUpgradeReportEngine,
-  catalog: SecurityCatalogReader,
-  managedSets: readonly SecurityCatalogEntry[],
-): Promise<AgentCeilingClamp[]> {
-  const holderEngine = {
-    find: async (object: string, query: Record<string, unknown>) => {
-      const rows = await engine.find(object, query);
-      return Array.isArray(rows) ? rows : [];
-    },
-    getSchema: (object: string) => engine.getObject(object),
-    registry: engine.registry,
-  };
-  const out: AgentCeilingClamp[] = [];
-  for (const set of managedSets) {
-    const items = agentCeilingBreaches(set.definition);
-    if (items.length === 0 || set.packageId === undefined) continue;
-    const reading = `the AI service accounts holding permission set '${set.name}'`;
-    let read;
-    try {
-      read = await agentHoldersOfPermissionSet(holderEngine, catalog, set.name, set.packageId);
-    } catch (e) {
-      throw new ReportStop('scan-unreadable', reading, e);
-    }
-    if (read.degraded !== undefined) throw new ReportStop('scan-unreadable', reading, new Error(read.degraded));
-    if (read.holders.length === 0) continue;
-    out.push({ set: set.name, packageId: set.packageId, items, accounts: read.holders, remedy: { readScope: 'org' } });
-  }
-  return out.sort((a, b) => (a.set < b.set ? -1 : a.set > b.set ? 1 : a.packageId < b.packageId ? -1 : 1));
 }
 
 /** Does the report carry anything an administrator must hear? */
@@ -835,6 +836,14 @@ function logReport(report: AccessUpgradeReport, logger?: AccessUpgradeReportLogg
     logger?.info?.(`[security] ${informational.length} access adjustment cell(s) need no action; Setup lists them for cleanup.`,
       { count: informational.length, adjustments: listed(informational) });
   }
+  if (report.planOnlyVendorAddedSets) {
+    logger?.info?.(
+      `[security] access upgrade report: ${report.planOnlyVendorAddedSets.join(', ')} is loaded from code, not installed ` +
+        'through the marketplace door, so a permission set its upgrade adds to a position adjusted here is listed only by ' +
+        'the upgrade plan (os package install --dry-run), never at boot.',
+      { packages: report.planOnlyVendorAddedSets },
+    );
+  }
   if (!hasAccessUpgradeFindings(report)) {
     logger?.info?.(
       '[security] access upgrade report: every activation ledger row, sharing rule row and permission set authored ' +
@@ -977,10 +986,12 @@ function adjustmentNoticeItem(f: AccessAdjustmentFinding): AccessNoticeItem {
     missing: f.missing ?? '',
     renamedTo: f.renamedTo ?? '',
     reason: f.reason ?? '',
+    set: f.set ?? '',
   };
   const notApplied = f.type === 'object_extension' && f.missing === undefined;
   const needsAction = f.requiresAcknowledgement || f.class === 'unreadable';
-  const id: UpgradeReportTopicMessageId = f.class === 'unreadable'
+  const id: UpgradeReportTopicMessageId = f.class === 'vendor_added_set' ? 'securityAccessUpgradeItemAdjustmentVendorAddedSet'
+    : f.class === 'unreadable'
     ? (f.type === 'object_extension' ? 'securityAccessUpgradeItemAdjustmentUnreadableObject' : 'securityAccessUpgradeItemAdjustmentUnreadable')
     : f.class === 'in_force_wider_than_app' ? 'securityAccessUpgradeItemAdjustmentWider'
       : f.class === 'in_force_narrower_than_app' ? 'securityAccessUpgradeItemAdjustmentNarrower'
@@ -991,10 +1002,16 @@ function adjustmentNoticeItem(f: AccessAdjustmentFinding): AccessNoticeItem {
   return { id, params, needsAction };
 }
 
+/** One adjustment finding as the sentence the notice lists it with, in English (the marketplace door's listing, `access-upgrade-check.ts`). */
+export function accessAdjustmentSentence(f: AccessAdjustmentFinding): string {
+  const item = adjustmentNoticeItem(f);
+  return fillNotice(EN[item.id], item.params);
+}
+
 /** Each finding as one listed item, in the order the log reports them; the fail-open adjustments first. */
 function accessNoticeItems(report: AccessUpgradeReport): AccessNoticeItem[] {
   const items: AccessNoticeItem[] = [];
-  const adjustments = report.adjustments.filter((f) => f.class !== 'vendor_added_set').map(adjustmentNoticeItem);
+  const adjustments = report.adjustments.map(adjustmentNoticeItem);
   items.push(...adjustments.filter((item) => item.needsAction));
   const add = (id: UpgradeReportTopicMessageId, params: Record<string, AccessNoticeParam>, needsAction = true): void => {
     items.push({ id, params, needsAction });

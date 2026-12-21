@@ -1891,7 +1891,7 @@
       "title": "Related lists derive from the relationship and page on the server — never fetch every child row — and are read-gated on both ends",
       "since": "v16",
       "status": "active",
-      "revision": 16,
+      "revision": 17,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -1903,7 +1903,7 @@
         "app": "showcase",
         "requires": [
           "Northwind account with 26 seeded contacts (2 named + 24 'Prospect NN' rows authored precisely so the related list exceeds a page — examples/app-showcase/src/data/seed/index.ts, objectui#2711)",
-          "showcase_account's field group 'invoices' names showcase_invoice.account (fieldGroups[].relatedList, examples/app-showcase/src/data/objects/account.object.ts), which titles the table 'Invoices' (the group's label), and that lookup declares relatedListColumns [name, status, total, issued_on] (examples/app-showcase/src/data/objects/invoice.object.ts; the FK's relatedList: 'primary' was retired by #41413, its relatedListTitle by #41414)",
+          "showcase_account's field group 'invoices' names showcase_invoice.account (fieldGroups[].relatedList, examples/app-showcase/src/data/objects/account.object.ts), which titles the table 'Invoices' (the group's label), and showcase_account's relatedLists entry for showcase_invoice declares its columns [name, status, total, issued_on] (examples/app-showcase/src/data/objects/account.object.ts; the FK's relatedList: 'primary' was retired by #41413, its relatedListTitle by #41414, its relatedListColumns by #41415)",
           "the permission-zoo sets examples/app-showcase/src/security/permission-sets.ts: showcase_manager grants showcase_contact read (line 124), showcase_contributor omits it (lines 36-45) — the both-sides read-gate probe binds a user to each"
         ],
         "knownGaps": [
@@ -1944,7 +1944,7 @@
         {
           "clause": "the declared relatedList config is honored: the Invoices body table carries the authored title and exactly the authored columns",
           "oracle": "dom",
-          "verify": "after screenshot, read the table's title and column headers; compare the title to the placing group's label and the headers to relatedListColumns on the lookup field",
+          "verify": "after screenshot, read the table's title and column headers; compare the title to the placing group's label and the headers to the columns of showcase_account's relatedLists entry for showcase_invoice",
           "evidence": "tab screenshot + declaration excerpt"
         },
         {
@@ -2070,6 +2070,12 @@
           "date": "2026-12-20",
           "change": "the fixture and acceptance verify read the Invoices table's title off the placing field group's label: @objectstack/spec 19.1.0 retires the lookup's relatedListTitle (#41414; refused at parse, retiredKey tombstone in packages/spec/src/data/field.zod.ts, field-title-keys-to-parent in packages/spec/src/conversions/registry.ts), and the showcase invoice lookup no longer declares it. The title reads 'Invoices' as before. No other clause changed",
           "ref": "#41414"
+        },
+        {
+          "revision": 17,
+          "date": "2026-12-20",
+          "change": "fixtures.requires[1] and acceptance[3].verify read the Invoices table's columns off showcase_account's relatedLists entry for showcase_invoice: @objectstack/spec 19.1.0 retires the lookup's relatedListColumns (#41415; refused at parse, retiredKey tombstone in packages/spec/src/data/field.zod.ts, field-related-list-columns-to-parent in packages/spec/src/conversions/registry.ts), and the showcase invoice lookup no longer declares it. The columns read name, status, total, issued_on as before. No other clause changed",
+          "ref": "#41415"
         }
       ]
     },
@@ -3450,7 +3456,7 @@
       "title": "A record page's related tab opens the list page's column-header menu (Sort ascending, Sort descending, Hide column): a pick keeps every level of the tab's sort, 「Discard」 puts the tab back, and the tab has no Save",
       "since": "v19",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P2",
       "surface": "browser",
       "personas": [
@@ -3460,7 +3466,7 @@
         "app": "showcase",
         "requires": [
           "the Northwind account with its 26 seeded contacts (examples/app-showcase/src/data/seed/index.ts), so the Contacts tab has rows enough for every sort below",
-          "the Contacts tab draws the contact list's own columns, Full name, Email, Company and Stage (examples/app-showcase/src/ui/views/contact.view.ts#ContactViews: a related list with no relatedListColumns takes the child object's list columns, ui/packages/app-shell/src/utils/deriveRelatedLists.ts); none is relational, so every header sorts",
+          "the Contacts tab draws the contact list's own columns, Full name, Email, Company and Stage (examples/app-showcase/src/ui/views/contact.view.ts#ContactViews: a related list whose parent's relatedLists entry declares no columns takes the child object's list columns, ui/packages/app-shell/src/utils/deriveRelatedLists.ts); none is relational, so every header sorts",
           "at least one other showcase_account record with contacts, for the leg that leaves the record",
           "the English console, so the menu reads Sort ascending / Sort descending / Hide column"
         ],
@@ -3569,6 +3575,12 @@
           "date": "2026-12-08",
           "change": "initial — the column-header menu on the record page's related tab, which #35892 made the child object's full list (PR #36129): sort, Hide column and 「Discard」, mirroring records-forms.list-header-menu-and-sort-levels, with the tab's missing Save and its table-local hide recorded as knownGaps; read from source at base 79667921; no live run made",
           "ref": "#36429"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-20",
+          "change": "fixtures.requires[1] reads a list with no declared columns off the parent's relatedLists entry: @objectstack/spec 19.1.0 retires the lookup's relatedListColumns (#41415; refused at parse, retiredKey tombstone in packages/spec/src/data/field.zod.ts, field-related-list-columns-to-parent in packages/spec/src/conversions/registry.ts). The Contacts tab draws the same columns as before. No other clause changed",
+          "ref": "#41415"
         }
       ]
     },

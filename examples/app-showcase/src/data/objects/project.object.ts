@@ -32,6 +32,18 @@ export const Project = ObjectSchema.create({
   // team_members and the two task roll-ups) follow in a trailing untitled
   // section. No group names a related list, so the Tasks table is not inlined
   // in the form: tasks are added over time, not entered with the project.
+  // The record page's tabs: the Tasks list names its columns (the project's
+  // layout, objectstack#41415). The lists drawn before it in registration
+  // order are named ahead of it, and `'*'` keeps every other list after it,
+  // so no tab moved when the columns left `showcase_task.project`.
+  relatedLists: [
+    'showcase_client_brief',
+    'showcase_field_zoo',
+    'showcase_project_membership',
+    { list: 'showcase_task', columns: ['title', 'status', 'priority', 'assignee', 'due_date'] },
+    '*',
+  ],
+
   fieldGroups: [
     { key: 'project', label: 'Project', fields: ['name', 'account', 'status', 'health', 'owner'] },
     { key: 'budget_schedule', label: 'Budget & Schedule', fields: ['budget', 'spent', 'start_date', 'end_date'] },
@@ -39,16 +51,15 @@ export const Project = ObjectSchema.create({
 
   fields: {
     name: Field.text({ label: 'Project Name', required: true, searchable: true, maxLength: 200 }),
-    // `relatedList*` is the read-side mirror of inline editing: the Account's
-    // record DETAIL page auto-renders a "Projects" list — derived from this
-    // lookup relationship, with NO page config. Where it sits is the Account's
-    // layout: its field group `projects` places it as a table in the details.
-    // Its columns are declared here on the relationship (where AI authors the
-    // model), not in a hand-built page; its title is the group's label.
+    // The read-side mirror of inline editing: the Account's record DETAIL page
+    // auto-renders a "Projects" list — derived from this lookup relationship,
+    // with NO page config. Where it sits and what it shows is the Account's
+    // layout: its field group `projects` places it as a table in the details,
+    // its title is the group's label, and its columns are the Account's
+    // `relatedLists` entry (objectstack#41415).
     account: Field.lookup('showcase_account', {
       label: 'Account',
       required: true,
-      relatedListColumns: ['name', 'status', 'health', 'budget', 'end_date'],
     }),
     status: Field.select({
       label: 'Status',

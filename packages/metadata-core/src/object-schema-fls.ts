@@ -111,7 +111,7 @@
  */
 
 import type { MetadataReadDecoration } from '@objectstack/spec/kernel';
-import { maskDeniedFieldReferences, objectOverrideReads } from './object-schema-fls-references.js';
+import { maskDeniedFieldReferences, objectOverrideReads, UNATTRIBUTED_READ } from './object-schema-fls-references.js';
 
 /**
  * [#6603 / ADR-0066 D1] The capabilities that let a caller **write** an object
@@ -938,6 +938,8 @@ export async function relateObjectSchemaMaskPosture(
     const targets = new Set<string>();
     for (const document of documents) {
         for (const read of objectOverrideReads(document)) {
+            // [#41415] Never asked: no caller is related on it, so it stays unreadable (fail closed).
+            if (read.object === UNATTRIBUTED_READ.object) continue;
             if (!posture.related?.has(read.object)) targets.add(read.object);
         }
     }

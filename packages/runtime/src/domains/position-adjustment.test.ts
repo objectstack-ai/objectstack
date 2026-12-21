@@ -92,3 +92,30 @@ describe('[ADR-0168 D3.2] each position adjustment leaves one history row with i
         expect(await rig.history()).toHaveLength(1);
     }, 60_000);
 });
+
+describe('[#41804] the clearing request removes the row of a position the app no longer ships', () => {
+    it('an orphan row is deleted with its note and actor; with no row the 404 stands', async () => {
+        const rig = await boot();
+        const saved = await rig.put({ addSets: [MEMBER_SET], note: 'reps read cases' });
+        expect(saved.response?.status, JSON.stringify(saved.response?.body)).toBe(200);
+        // The app's next version no longer ships the position.
+        const registry: any = rig.engine.registry;
+        const upgraded = { ...registry.getPackage(CRM).manifest, version: '4.1.0', positions: [] };
+        rig.engine.registerApp(upgraded);
+
+        // Anything but the clearing request still finds no position.
+        expect((await rig.put({ addSets: [MEMBER_SET] })).response?.status).toBe(404);
+        expect(await rig.rows()).toEqual([{ state: 'active', package_id: CRM_PAIR }]);
+
+        const cleared = await rig.put({ note: 'the app dropped the position' }, ADMIN('usr_li'));
+        expect(cleared.response?.status, JSON.stringify(cleared.response?.body)).toBe(200);
+        expect(cleared.response?.body?.data).toMatchObject({ outcome: 'deleted', customizationPackage: CRM_PAIR, extension: null });
+        expect(await rig.rows()).toEqual([]);
+        expect((await rig.history()).at(-1)).toMatchObject({
+            operation_type: 'delete', change_note: 'the app dropped the position', recorded_by: 'usr_li',
+        });
+
+        // Nothing stored under the name any more: the 404 stands.
+        expect((await rig.put({})).response?.status).toBe(404);
+    }, 120_000);
+});

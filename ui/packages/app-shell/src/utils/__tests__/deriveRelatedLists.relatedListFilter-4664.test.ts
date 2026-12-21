@@ -85,11 +85,14 @@ describe('deriveRelatedLists — relatedListFilter (objectui#4664)', () => {
     expect('filter' in derive({ relatedListFilter: value as unknown })[0]).toBe(false);
   });
 
-  it('the declared filter rides ALONGSIDE its sibling keys, not instead of them', () => {
-    const [list] = derive({
-      relatedListFilter: { status: { $ne: 'archived' } },
-      relatedListColumns: ['name', 'status'],
-    });
+  it('the declared filter rides ALONGSIDE the list\'s other keys, not instead of them', () => {
+    // [#41415] The columns are the parent's `relatedLists` entry's (the FK's
+    // `relatedListColumns` retired in 19.1).
+    const declaring = { ...parent, relatedLists: [{ list: 'check_item', columns: ['name', 'status'] }] };
+    const [list] = deriveRelatedLists(declaring, [
+      declaring,
+      child({ relatedListFilter: { status: { $ne: 'archived' } } }),
+    ]);
     expect(list.filter).toEqual({ status: { $ne: 'archived' } });
     expect(list.columns).toEqual(['name', 'status']);
     expect(list.isPrimary).toBe(false);

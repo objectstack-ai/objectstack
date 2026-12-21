@@ -46,6 +46,11 @@
  * shape, so no transport can send it and no published type declares it;
  * `index.ts` does not export either function. The doors read it as the request
  * enters them, before any step makes a copy of the request.
+ *
+ * The uninstall of the pair itself carries the same pass on its item delete
+ * of the pair's own row (`withPairUninstallPass`,
+ * `protocol-package-uninstall.ts`; ADR-0168 R8): deleting the pair removes
+ * the adjustment with it. No other package's uninstall carries it.
  */
 
 import { isCustomSharingModel, objectDefaultVisibilityUnavailability } from '@objectstack/spec/data';

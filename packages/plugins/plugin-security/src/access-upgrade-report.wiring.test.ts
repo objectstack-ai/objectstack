@@ -32,7 +32,9 @@
  * carries what the AI ceiling clears, while an AI service account holds the
  * set (directly or through a position), completes and is reported, naming the
  * account, the clamped items and the remedy; a set no AI account holds, or
- * one within the ceiling, reports nothing.
+ * one within the ceiling, reports nothing. And before the upgrade: the plan
+ * service the plugin registers answers the incoming set over the ceiling,
+ * held now by the AI account, from the real holder rows.
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -51,7 +53,7 @@ import { SysMetadataActivation } from '@objectstack/platform-objects/system';
 import { SecurityPlugin } from './security-plugin.js';
 import { SysUserPermissionSet } from './objects/sys-user-permission-set.object.js';
 import { SysUserPosition } from './objects/sys-user-position.object.js';
-import { ACCESS_UPGRADE_TOPIC } from './access-upgrade-report.js';
+import { ACCESS_UPGRADE_RECORD_SERVICE, ACCESS_UPGRADE_TOPIC } from './access-upgrade-report.js';
 import { SecurityTranslations } from './translations/index.js';
 import { UPGRADE_IMPACT_TOPIC } from './upgrade-impact-report.js';
 import { UPGRADE_REPORT_NOTIFICATION_TOPICS } from './upgrade-report-notification-topics.js';
@@ -94,8 +96,9 @@ async function boot(
   renamed: boolean,
   ownerOrganization?: string,
   messagingMembers: Record<string, unknown> = {},
-  ai?: AiHolding,
+  extra: { services?: Record<string, unknown>; apps?: unknown[] } & Partial<AiHolding> = {},
 ) {
+  const ai: AiHolding | undefined = extra.breach === undefined ? undefined : { breach: extra.breach, holds: extra.holds ?? 'none' };
   const walled = posture !== 'single';
   if (walled) process.env[POSTURE_ENV] = posture;
   process.env[OWNER_ENV] = OPERATOR;
@@ -118,6 +121,7 @@ async function boot(
   } as any);
   await engine.syncSchemas();
   engines.push(engine);
+  for (const app of extra.apps ?? []) engine.registerApp(app as any);
 
   // The vendor package after (or, in the CONTROL, before) its upgrade renamed the set.
   const setName = renamed ? 'u1_sales_representative' : 'u1_sales_rep';
@@ -150,6 +154,7 @@ async function boot(
     messaging: { emit, ...messagingMembers },
     sharingRules: { listDeclaredRules: async () => [] },
     ...(walled ? { 'org-scoping': { name: 'com.objectstack.org-scoping' }, tenancy: { posture } } : {}),
+    ...(extra.services ?? {}),
   };
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
   const hooks = new Map<string, Array<() => Promise<unknown>>>();
@@ -208,7 +213,7 @@ async function boot(
   }
 
   for (const handler of hooks.get('kernel:bootstrapped') ?? []) await handler();
-  return { emit, logger, hooks };
+  return { emit, logger, hooks, ctx };
 }
 
 describe('[ADR-0126 §6 wall 3] the access upgrade report, wired at kernel:bootstrapped', () => {
@@ -329,6 +334,48 @@ describe('[ADR-0126 §6 wall 3] the access upgrade report, wired at kernel:boots
   }
 });
 
+/**
+ * [ADR-0168 D2, ruling 7877990623 (S32)] The plugin hands the boot report the
+ * marketplace door's install record, looked up by the name the door registers
+ * it under, so a set an upgrade added to an adjusted position is replayed in
+ * the delivery; without the door, the boot log says the plan alone lists it.
+ */
+describe('[ADR-0168 D2] S32: the access upgrade report reads the door\'s install record, wired at kernel:bootstrapped', () => {
+  const APP = 'com.acme.u1s32';
+  const apps = [
+    {
+      id: APP, name: APP, version: '2.0.0', type: 'app', namespace: 'u1s32',
+      objects: [{ name: 'u1s32_deal', fields: { name: { type: 'text' } } }],
+      permissions: [{ name: 'u1s32_base', objects: { u1s32_deal: { allowRead: true } } }, { name: 'u1s32_quote', objects: { u1s32_deal: { allowRead: true } } }],
+      positions: [{ name: 'u1s32_lead', label: 'Lead', permissionSets: ['u1s32_base', 'u1s32_quote'] }],
+    },
+    {
+      id: `${APP}.custom`, name: `${APP}.custom`, version: '1.0.0', type: 'app', namespace: 'u1s32_custom', dependencies: { [APP]: '^2.0.0' },
+      positionExtensions: [{ extend: 'u1s32_lead', removeSets: ['u1s32_base'] }],
+    },
+  ];
+
+  it('a recorded set is replayed into the one notification, as an information line', async () => {
+    const vendorAddedSets = vi.fn((id: string) => (id === APP ? [{ position: 'u1s32_lead', set: 'u1s32_quote' }] : undefined));
+    const { emit } = await boot('single', false, undefined, {}, { services: { [ACCESS_UPGRADE_RECORD_SERVICE]: { vendorAddedSets } }, apps });
+    expect(vendorAddedSets).toHaveBeenCalledWith(APP);
+    expect(emit).toHaveBeenCalledTimes(1);
+    const input = (emit.mock.calls[0] as any[])[0];
+    expect(input.payload.findings.adjustments.map((f: any) => [f.class, f.name, f.cell ?? f.set])).toEqual([
+      ['in_force_narrower_than_app', 'u1s32_lead', 'removeSets.u1s32_base'],
+      ['vendor_added_set', 'u1s32_lead', 'u1s32_quote'],
+    ]);
+    expect(input.keyedText.params.findings.list.at(-1).key).toBe('messages.securityAccessUpgradeItemAdjustmentVendorAddedSet');
+  });
+
+  it('CONTROL: without the door, no line is replayed and the boot log says the plan alone lists it', async () => {
+    const { emit, logger } = await boot('single', false, undefined, {}, { apps });
+    const input = (emit.mock.calls[0] as any[])[0];
+    expect(input.payload.findings.adjustments.map((f: any) => f.class)).toEqual(['in_force_narrower_than_app']);
+    expect(logger.info.mock.calls.filter(([m]: any[]) => String(m).includes(`${APP} is loaded from code`))).toHaveLength(1);
+  });
+});
+
 describe('[#42306] an upgrade that brings a set an AI account holds over the AI ceiling', () => {
   for (const holds of ['direct', 'position'] as const) {
     it(`completes, and the boot report, the notice and its Setup event name the account, the items and the remedy (${holds})`, async () => {
@@ -389,6 +436,46 @@ describe('[#42306] an upgrade that brings a set an AI account holds over the AI 
     const { emit, logger } = await boot('single', false, undefined, {}, { breach: false, holds: 'direct' });
     expect(emit).not.toHaveBeenCalled();
     expect(logger.error.mock.calls.some(([m]: any[]) => String(m).includes('package-shipped permission set(s) carry'))).toBe(false);
+  });
+});
+
+// [#42306] The fourth channel: the upgrade plan BEFORE the upgrade asks the
+// service the plugin registers, over the real engine and the real holder rows.
+describe('[#42306] the upgrade plan service the plugin registers', () => {
+  const planService = (ctx: any) => {
+    const call = ctx.registerService.mock.calls.find(([name]: any[]) => name === 'security.agentCeilingPlan');
+    return call?.[1] as { planAgentCeiling(incoming: unknown): Promise<unknown[]> } | undefined;
+  };
+  const incoming = (viewAllRecords: boolean) => ({
+    id: VENDOR, version: '2.0.0',
+    permissions: [{ name: AI_SET, label: 'AI reader', objects: { u1_case: { allowRead: true, viewAllRecords } } }],
+  });
+
+  for (const holds of ['direct', 'position'] as const) {
+    it(`answers an incoming set above the ceiling that the AI account holds now (${holds}), and refuses nothing`, async () => {
+      // The installed set stays within the ceiling: the environment as it stands before the upgrade.
+      const { ctx, emit } = await boot('single', false, undefined, {}, { breach: false, holds });
+      expect(emit).not.toHaveBeenCalled();
+      const service = planService(ctx);
+      expect(typeof service?.planAgentCeiling).toBe('function');
+      expect(await service!.planAgentCeiling(incoming(true))).toEqual([{
+        set: AI_SET,
+        packageId: VENDOR,
+        items: ['objects.u1_case.viewAllRecords'],
+        accounts: [{
+          id: AI_ACCOUNT.id, displayName: AI_ACCOUNT.name,
+          direct: holds === 'direct', positions: holds === 'position' ? [AI_POSITION] : [],
+        }],
+        remedy: { readScope: 'org' },
+      }]);
+    });
+  }
+
+  it('CONTROL: an incoming set within the ceiling, or one no AI account holds, answers nothing', async () => {
+    const held = await boot('single', false, undefined, {}, { breach: false, holds: 'direct' });
+    expect(await planService(held.ctx)!.planAgentCeiling(incoming(false))).toEqual([]);
+    const unheld = await boot('single', false, undefined, {}, { breach: false, holds: 'none' });
+    expect(await planService(unheld.ctx)!.planAgentCeiling(incoming(true))).toEqual([]);
   });
 });
 

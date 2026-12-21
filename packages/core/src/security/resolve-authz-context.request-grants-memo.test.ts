@@ -42,6 +42,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 
 import { hashApiKey } from './api-key.js';
+import { engineWriteMark, engineWritesQuietSince } from './request-grants-memo.js';
 import { resetPlatformAdminEmailMemo } from './platform-admin.js';
 import {
   resolveAuthzContext,
@@ -143,10 +144,17 @@ function makeTables(): Record<string, any[]> {
 
 /** A write-epoch seam shaped like `@objectstack/objectql`'s (`readWriteEpoch` checks all three members). */
 function makeEpoch() {
+  const listeners = new Set<(epoch: number, reason: string) => void>();
   return {
     current: 0,
-    bump(_reason: string) { this.current += 1; },
-    subscribe(_listener: (epoch: number, reason: string) => void) { return () => {}; },
+    bump(reason: string) {
+      this.current += 1;
+      for (const listener of [...listeners]) listener(this.current, reason);
+    },
+    subscribe(listener: (epoch: number, reason: string) => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
   };
 }
 
@@ -795,5 +803,166 @@ describe('request-scoped grants memo — served values are clones', () => {
     ctx.permissions.push('mutated_downstream');
     expect(sink.payload.user.positions).not.toContain('mutated_downstream');
     expect(sink.grants!.permissions).not.toContain('mutated_downstream');
+  });
+});
+
+describe('[#42464] a sys_session write is not a grants write (ADR-0127 D8)', () => {
+  const member = sessionOf('u_member', 'member@x.com', 'org_a');
+  /** `enforceSessionControls`' heartbeat: one session's `last_activity_at`, through the engine. */
+  const heartbeat = (ql: Ql) => ql.write('sys_session', 'update', async () => {});
+  const baseline = () => resolveAuthzContext({ userAuthGates: undefined, apiKeyLifecycle: undefined, ql: makeQl(makeTables()), headers: {}, getSession: sessionReadOnly(member), nowMs: T0, tenancyPosture: 'isolated' });
+
+  it('the heartbeat the session read writes after its resolution leaves step 2 served', async () => {
+    const ql = await armedQl(makeTables());
+    const read = sessionReadThatResolves(ql, member);
+    const ctx = await resolveAuthzContext({
+      userAuthGates: undefined,
+      apiKeyLifecycle: undefined,
+      ql,
+      headers: {},
+      getSession: async () => {
+        const payload = await read();
+        await heartbeat(ql);
+        return payload;
+      },
+      nowMs: T0,
+      tenancyPosture: 'isolated',
+    });
+    expect(ql.calls.length).toBe(6);
+    expect(ctx).toEqual(await baseline());
+  });
+
+  it('two requests resolving together: one request\'s heartbeat leaves both served', async () => {
+    const ql = await armedQl(makeTables());
+    const bothResolved = deferred();
+    const heartbeatLanded = deferred();
+    let resolved = 0;
+    const request = (writesHeartbeat: boolean) => {
+      const read = sessionReadThatResolves(ql, member);
+      return resolveAuthzContext({
+        userAuthGates: undefined,
+        apiKeyLifecycle: undefined,
+        ql,
+        headers: {},
+        getSession: async () => {
+          const payload = await read();
+          if (++resolved === 2) bothResolved.resolve();
+          await bothResolved.promise;
+          if (writesHeartbeat) {
+            await heartbeat(ql);
+            heartbeatLanded.resolve();
+          }
+          await heartbeatLanded.promise;
+          return payload;
+        },
+        nowMs: T0,
+        tenancyPosture: 'isolated',
+      });
+    };
+    const [a, b] = await Promise.all([request(true), request(false)]);
+    // One resolution per request: 6 + 6, where every other write made it 12 + 12.
+    expect(ql.calls.length).toBe(12);
+    const expected = await baseline();
+    expect(a).toEqual(expected);
+    expect(b).toEqual(expected);
+  });
+
+  it('a write to any other object beside the heartbeat still sends step 2 to read afresh', async () => {
+    for (const object of ['sys_user', 'sys_member', 'sys_audit_log']) {
+      const ql = await armedQl(makeTables());
+      const read = sessionReadThatResolves(ql, member);
+      await resolveAuthzContext({
+        userAuthGates: undefined,
+        apiKeyLifecycle: undefined,
+        ql,
+        headers: {},
+        getSession: async () => {
+          const payload = await read();
+          await heartbeat(ql);
+          await ql.write(object, 'update', async () => {});
+          return payload;
+        },
+        nowMs: T0,
+        tenancyPosture: 'isolated',
+      });
+      expect({ object, calls: ql.calls.length }).toEqual({ object, calls: 12 });
+    }
+  });
+
+  it('a non-write epoch bump is never read as a heartbeat, even when a heartbeat bumped before the open and entered after it', async () => {
+    const tables = makeTables();
+    const ql = makeQl(tables);
+    // A middleware ahead of the observer (plugin-security's sits there) holds
+    // a write between its epoch bump and the observer.
+    const gate = deferred();
+    let holdNext = false;
+    ql.registerMiddleware!(async (ctx, next) => {
+      if (holdNext && ctx.operation !== 'find') { holdNext = false; await gate.promise; }
+      return next();
+    });
+    await resolveAuthzContext({ userAuthGates: undefined, apiKeyLifecycle: undefined, ql, headers: {}, getSession: sessionReadThatResolves(ql, member), nowMs: T0, tenancyPosture: 'isolated' });
+    const before = ql.calls.length;
+    holdNext = true;
+    // The heartbeat bumps the epoch now; it enters the observer only once `gate` opens.
+    const w = heartbeat(ql);
+    const read = sessionReadThatResolves(ql, member);
+    await resolveAuthzContext({
+      userAuthGates: undefined,
+      apiKeyLifecycle: undefined,
+      ql,
+      headers: {},
+      getSession: async () => {
+        const payload = await read();
+        gate.resolve();
+        await w;
+        ql.writeEpoch!.bump('metadata');
+        return payload;
+      },
+      nowMs: T0,
+      tenancyPosture: 'isolated',
+    });
+    expect(ql.calls.length - before).toBe(12);
+  });
+
+  it('a heartbeat that bumped before the open and entered the observer after it sends step 2 to read afresh', async () => {
+    // A heartbeat that bumped BEFORE the open and entered after it is a bump the
+    // open already counted: the epoch did not move and the observer did, so
+    // step 2 reads afresh — the safe direction.
+    const ql = makeQl(makeTables());
+    const gate = deferred();
+    let holdNext = false;
+    ql.registerMiddleware!(async (ctx, next) => {
+      if (holdNext && ctx.operation !== 'find') { holdNext = false; await gate.promise; }
+      return next();
+    });
+    await resolveAuthzContext({ userAuthGates: undefined, apiKeyLifecycle: undefined, ql, headers: {}, getSession: sessionReadThatResolves(ql, member), nowMs: T0, tenancyPosture: 'isolated' });
+    const before = ql.calls.length;
+    holdNext = true;
+    const w = heartbeat(ql);
+    const read = sessionReadThatResolves(ql, member);
+    await resolveAuthzContext({
+      userAuthGates: undefined,
+      apiKeyLifecycle: undefined,
+      ql,
+      headers: {},
+      getSession: async () => {
+        const payload = await read();
+        gate.resolve();
+        await w;
+        return payload;
+      },
+      nowMs: T0,
+      tenancyPosture: 'isolated',
+    });
+    expect(ql.calls.length - before).toBe(12);
+  });
+
+  it('the write mark the session-read memo reads still counts a sys_session write', async () => {
+    const ql = await armedQl(makeTables());
+    const mark = engineWriteMark(ql, ql.writeEpoch!.current);
+    expect(mark).toBeDefined();
+    expect(engineWritesQuietSince(ql, mark!, ql.writeEpoch!.current)).toBe(true);
+    await heartbeat(ql);
+    expect(engineWritesQuietSince(ql, mark!, ql.writeEpoch!.current)).toBe(false);
   });
 });

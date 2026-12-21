@@ -1188,6 +1188,7 @@ const DISPATCHER_DOMAINS = {
   // `deps.error` / `deps.errorFromThrown`.
   'object-default-visibility.ts': { handBuilt: 0 },
   'package-organization-customization.ts': { handBuilt: 0 },
+  'package-sharing-reconcile.ts': { handBuilt: 0 },
   // [#42129] Not a domain: `GET /packages/summary`'s answer for `packages.ts`.
   // Kind 1, the `/i18n` translations shape: the slim list's `200` must carry
   // `ETag` and `Cache-Control` and `deps.success` takes no headers, so it is
@@ -1218,6 +1219,10 @@ const DISPATCHER_DOMAINS = {
   // beside the access-impact door. Every answer goes through `deps.success` /
   // `deps.error` / `deps.errorFromThrown`.
   'access-adjustment-findings.ts': { handBuilt: 0 },
+  // The `/security` domain's package access census door (ADR-0168 R8),
+  // beside the findings door. Every answer goes through `deps.success` /
+  // `deps.error` / `deps.errorFromThrown`.
+  'package-access-census.ts': { handBuilt: 0 },
   // [#36506] The `/personal-views` bridge, as `attachments.ts`.
   'personal-views.ts': { handBuilt: 0 },
   // [#40893] The `/work` bridge (task and note delete doors), as `attachments.ts`.

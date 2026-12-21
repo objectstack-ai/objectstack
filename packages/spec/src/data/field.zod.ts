@@ -1761,6 +1761,17 @@ const FIELD_RELATED_LIST_TITLE_RETIRED =
   + 'move to `objects.<parent>._relatedLists.<list>.label`. '
   + MIGRATE_18_SENTENCE;
 
+const FIELD_RELATED_LIST_COLUMNS_RETIRED =
+  '`field.relatedListColumns` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — the '
+  + 'columns of the parent\'s related list are the parent\'s layout, not the relationship\'s. Use `columns` on '
+  + 'the parent\'s `relatedLists` entry `{ list, columns }` (`list` is the child object, or `<child>.<field>` when '
+  + 'the child has several relationships to the parent; add `\'*\'` after it to keep the other lists), or '
+  + '`tableColumns` on the field group of the parent that places the child as a table with no tab. A child '
+  + 'another package brings declares them on that package\'s object extension of the parent: '
+  + '`place: [{ list, columns }]`. Columns equal to the child\'s `highlightFields`, led by its name field, need no '
+  + 'key: the list derives them. Move the value; the field names are unchanged. '
+  + MIGRATE_18_SENTENCE;
+
 /**
  * The prescription a layout value of a relationship's `relatedList` meets
  * (protocol 19, ADR-0049 enforce-or-remove; the layout ruling of #41407,
@@ -2589,35 +2600,14 @@ export const FieldSchema = lazySchema(() => {
    */
   relatedListTitle: retiredKey(FIELD_RELATED_LIST_TITLE_RETIRED),
   /**
-   * Optional explicit columns for the detail-page related list (derived from
-   * the child object when omitted). Child FIELD-NAME STRINGS only (#9227) —
-   * the read-side list derives labels, cell types and formatting from the
-   * child object's field definitions, so the columns cannot drift from them.
-   * Deliberately narrower than `inlineColumns`: the related list is not an
-   * editable grid, and per-column display overrides are not part of its
-   * measured renderer contract (objectui RelatedList hydrates string entries
-   * fully). Column OBJECTS are refused with a prescription.
-   *
-   * ⚠️ AND deliberately narrower than the PAGE-BLOCK sibling, which is no
-   * longer the same shape (#18639). `record:related_list.columns`
-   * (`ui/component.zod.ts`) now declares the SAME union as the saved-view key
-   * `listViews[].columns` — field-name strings OR `ListColumnSchema` entries —
-   * because objectui composes a saved view's `columns` onto that block
-   * VERBATIM, so a decorated list arrives there already in the `ListColumn`
-   * spelling. THIS key stays strings-only BY RULING: objectui#9593 ruling A
-   * widened that one and fenced this one in the same breath, and the
-   * `field-column-lists-canonicalized` conversion still folds an object entry
-   * here down to its identity string. The two keys diverge ON PURPOSE —
-   * ⛔ do not "align" them.
+   * Retired (protocol 19.1, as {@link inlineEdit}): a related list's columns
+   * are the parent's layout — `columns` on the parent's `relatedLists` entry
+   * `{ list, columns }`, `tableColumns` on the field group that places a
+   * tab-less table, or a list placement's `columns` on the bringing package's
+   * object extension (the layout ruling of #41407, #41415). Refused with
+   * {@link FIELD_RELATED_LIST_COLUMNS_RETIRED}.
    */
-  relatedListColumns: z.array(z.string({
-    error: (issue) => issue.code === 'invalid_type'
-      ? "Related-list columns are child FIELD-NAME strings (e.g. ['name', 'status', 'total']). "
-        + 'Column objects are not authorable here: the related list derives labels, cell types and '
-        + "formatting from the child object's field definitions, so declare display changes on the "
-        + 'child fields themselves.'
-      : undefined,
-  }).min(1)).optional().describe("Explicit columns for the detail-page related list, as child field names (e.g. ['name', 'status']); derived from the child object (highlightFields → field walk) when omitted. Strings only — labels, cell types and formatting always derive from the child object's field definitions; column objects are refused at parse."),
+  relatedListColumns: retiredKey(FIELD_RELATED_LIST_COLUMNS_RETIRED),
   /**
    * Declarative default FILTER for the detail-page related list (#8704). The
    * auto-derived related list for this relationship queries the child object

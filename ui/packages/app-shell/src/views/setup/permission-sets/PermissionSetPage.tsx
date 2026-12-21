@@ -91,6 +91,7 @@ import {
   type CapabilityRow,
 } from './PermissionSetEditorTabs.js';
 import { EditSetDialog, NewSetDialog } from './SetFormDialogs.js';
+import { UpgradeNoticeBanner } from '../upgradeNotices/UpgradeNoticeBanner.js';
 import { deleteSet, readSetForWrite, writeSetLive } from './permissionSetWrites.js';
 import {
   adjustBaseOf,
@@ -599,6 +600,8 @@ export function PermissionSetPage(): React.ReactElement {
         </nav>
       </div>
       <div className="flex-1 space-y-3 p-4 sm:p-6">
+        {/* objectstack#41804 — the app's upgrade touched this set's adjustment. */}
+        <UpgradeNoticeBanner type="permission_extension" name={set.name} enabled={canWrite && source.kind === 'app'} />
         {adjustment?.status === 'unreadable' && (
           <div className="rounded-md bg-danger-subtle px-3 py-2 text-sm text-danger-subtle-foreground" role="alert" data-testid="permission-set-adjustment-unreadable">
             {c('adj.unreadable', { reason: adjustment.reason ?? '' })}

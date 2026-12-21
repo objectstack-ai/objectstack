@@ -20,6 +20,7 @@ import {
   makeAiAgentRunErrorSchema,
   AiAgentRunRequestSchema,
   AiAgentRunResponseSchema,
+  AiAgentRunQuerySchema,
   AiAgentRunSchema,
   AiAgentRunsQuerySchema,
   AiAgentRunsResponseSchema,
@@ -153,6 +154,25 @@ describe('AiAgentRunResponseSchema / AiAgentRunsResponseSchema', () => {
     expect(AiAgentRunsQuerySchema.safeParse({ status: 'cancelled' }).success).toBe(false);
     expect(AiAgentRunsQuerySchema.safeParse({ writeBack: 'partial' }).success).toBe(false);
     expect(AiAgentRunsQuerySchema.safeParse({ chainRootRunId: '' }).success).toBe(false);
+  });
+});
+
+describe('the run and runs routes take a package (ADR-0150 D3/D4, objectstack#42502)', () => {
+  it('the runs query takes package beside its filters, and stays closed', () => {
+    expect(AiAgentRunsQuerySchema.parse({ package: 'com.acme.support', limit: '20' }))
+      .toEqual({ package: 'com.acme.support', limit: 20 });
+    expect(AiAgentRunsQuerySchema.parse({ limit: '20' })).not.toHaveProperty('package');
+    expect(AiAgentRunsQuerySchema.safeParse({ package: '' }).success).toBe(false);
+    expect(AiAgentRunsQuerySchema.safeParse({ package: 'com.acme.support', packageId: 'x' }).success).toBe(false);
+  });
+
+  it('the run route publishes a query shape: package only, closed', () => {
+    expect(AiAgentRunQuerySchema.parse({ package: 'com.acme.support' })).toEqual({ package: 'com.acme.support' });
+    expect(AiAgentRunQuerySchema.parse({})).toEqual({});
+    expect(AiAgentRunQuerySchema.safeParse({ package: '' }).success).toBe(false);
+    // The parameter set is closed: an unknown name fails the parse (400), it is not dropped.
+    expect(AiAgentRunQuerySchema.safeParse({ package: 'com.acme.support', dryRun: 'true' }).success).toBe(false);
+    expect(AiAgentRunQuerySchema.safeParse({ version: 'draft' }).success).toBe(false);
   });
 });
 

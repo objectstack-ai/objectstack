@@ -653,6 +653,21 @@ export interface FeedItem {
    */
   actorId?: string | number | null;
   /**
+   * The AI employee run that made this write (objectstack#41776), when the
+   * row names one: `agentName` is the agent's machine name
+   * (`sys_activity.metadata.performed_by`), `runId` the run
+   * (`metadata.agent_run_id`). Set by the same mapper. `actor` above already
+   * reads the whole line; `actorLead` is that line without the run part and
+   * `runText` the run part alone, so a surface can draw the run as its own
+   * element, a link to the run where the reader may open it.
+   */
+  agentRun?: {
+    agentName: string;
+    runId: string;
+    actorLead: string;
+    runText: string;
+  };
+  /**
    * The machine names of the fields the recorded change touched:
    * `sys_activity.changed_fields` as the server serves it, already narrowed to
    * the fields this reader may see. Set by the same mapper when the row

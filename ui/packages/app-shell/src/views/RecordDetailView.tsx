@@ -96,6 +96,7 @@ import type { TranslateFn } from '@object-ui/i18n';
 import { apiActionRefusalResult } from '../utils/flowResponse.js';
 import { invitationVerifyEmailPromptPath, isAcceptNeedsVerifiedEmail } from '../console/organizations/orgErrorMessage.js';
 import { findDeclaredApiAction, isAttachmentAnswer, isSameOriginApiTarget, readApiActionDoorSuccess, saveAttachmentAnswer, sendApiActionThroughDoor } from '../utils/apiActionDoor.js';
+import { browserPrintFallback, printDoorBody, PRINT_FALLBACK_TOAST_MS } from '../utils/printBrowserFallback.js';
 import { useNavigationContext, useRecordBreadcrumbTitle } from '../context/NavigationContext.js';
 // Audit provenance renders as the one-line <RecordMetaFooter>; the other
 // framework-injected bookkeeping columns are hidden from the body outright.
@@ -1737,7 +1738,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // API action handler — absolute HTTP targets go to the backend verbatim
   // (the canonical `type:'api'` semantics); logical targets map to
   // dataSource operations.
-  const apiHandler = useCallback(async (action: ActionDef) => {
+  const apiHandler = useCallback(async (action: ActionDef, context?: ActionContext) => {
     try {
       const target = action.target || action.name;
       const rowRecord = action.params && !Array.isArray(action.params)
@@ -1773,7 +1774,18 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         // an invitation accept refused for an unverified address hands over to
         // the verification-mail screen, as `useConsoleActionRuntime`'s api
         // handler does; the screen owns the messaging, so no toast.
-        const refused = (res: { status: number }, json: unknown): ActionResult => {
+        const refused = (res: { status: number }, json: unknown, sentBody: Record<string, unknown>): ActionResult => {
+          // objectstack#42539 — the print door on a deployment that cannot
+          // print to a file opens the record's print page for the browser's
+          // own print, as the shared runtime does (utils/printBrowserFallback).
+          const printFallback = browserPrintFallback({
+            target: targetStr, res, json, body: sentBody,
+            reportsRefusal: context?.reportsRefusal === true,
+            message: t('actions.printInBrowser'),
+            navigate: (path) => navigate(path),
+            notify: (message) => toast.info(message, { duration: PRINT_FALLBACK_TOAST_MS }),
+          });
+          if (printFallback) return printFallback;
           if (isAcceptNeedsVerifiedEmail(json)) {
             navigate(invitationVerifyEmailPromptPath(user?.email, subjectId));
             return { success: false };
@@ -1791,7 +1803,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
             params,
           });
           if (!door.answered) return door.result;
-          if (!door.res.ok) return refused(door.res, door.json);
+          if (!door.res.ok) return refused(door.res, door.json, printDoorBody(action, params, subjectId));
           const answer = readApiActionDoorSuccess(door, `Action "${action.name}"`);
           if (!answer.ok) return { success: false, error: answer.error };
           if (action.refreshAfter === true) notifyViewChanged();
@@ -1898,7 +1910,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         if (!res.ok) {
           let errBody: any = null;
           try { errBody = await res.json(); } catch { /* response body not JSON */ }
-          return refused(res, errBody);
+          return refused(res, errBody, body);
         }
         // A file (a print PDF, an export) is saved as a download, never read
         // as an empty JSON success (objectstack#39179 item 8): the same guard
@@ -2015,7 +2027,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     } catch (error) {
       return { success: false, error: (error as Error).message };
     }
-  }, [dataSource, objectName, objectDef, objects, pureRecordId, pageRecord, authFetch, activeOrganization, language, navigate, user?.email]);
+  }, [dataSource, objectName, objectDef, objects, pureRecordId, pageRecord, authFetch, activeOrganization, language, t, navigate, user?.email]);
 
   // Client-side modal transport: `type:'modal'` actions open here (Dialog /
   // Sheet / Drawer by `placement`) and render arbitrary SchemaNode content.
@@ -2410,8 +2422,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // object whose lookup/master_detail FK references this object becomes a
   // related list (owned `master_detail` children first), unless its FK opts
   // out via `relatedList: false`. The parent's `relatedLists` entry `label`
-  // titles a list, and `relatedListColumns` on the FK overrides the derived
-  // columns. Audit FKs are skipped and
+  // titles a list, and its `columns` override the derived columns. Audit FKs are skipped and
   // children deduped — see `deriveRelatedLists`.
   // Object-level READ gate (objectui#2359): the relationship graph alone
   // decides WHICH lists exist, but the current user's permissions decide
@@ -3838,7 +3849,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         title: localizedTitle,
         objectName: childObject,
         relationshipField: referenceField,
-        // Explicit columns from `relatedListColumns` on the relationship; when
+        // Explicit columns from the parent's `relatedLists` entry; when
         // absent the related-list renderer auto-derives them from the child
         // object's fields.
         ...(Array.isArray(columnsOverride) && columnsOverride.length > 0

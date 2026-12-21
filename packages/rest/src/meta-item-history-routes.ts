@@ -170,7 +170,13 @@ import type { AuditMetaItemRequest, DiffMetaItemRequest, HistoryMetaItemRequest,
 import { canonicalMetaUrlType } from '@objectstack/spec/shared';
 import { handleRouteError, sendFieldVisibilityFault, thrownAnswerIsBareNotFound } from './error-response.js';
 import type { MetaRouteScope, TransportScopedMetaRequest } from './meta-collection-routes.js';
-import { META_ITEM_MEMBER_PARAM, META_ITEM_PUBLISHED_PARAMS, metaMemberSelector, projectMetaActionItem } from './meta-item-read-gate.js';
+import {
+    META_ITEM_MEMBER_PARAM,
+    META_ITEM_PUBLISHED_PARAMS,
+    metaMemberSelector,
+    projectMetaActionItem,
+    projectMetaObjectExtensionItem,
+} from './meta-item-read-gate.js';
 import { refuseUnknownQueryParams } from './query-allowlist.js';
 import { refuseRepeatedQueryParams } from './query-multiplicity.js';
 import { metaSaveRequestOptions } from './meta-save-request.js';
@@ -1359,6 +1365,27 @@ export function registerMetaItemPublishedRoute(this: MetaItemPublishedRouteHost,
                                 return;
                             }
                             if (projected.cacheControl) res.header('Cache-Control', projected.cacheControl);
+                        }
+                        // [ADR-0106 D1 · #42472] An `object_extension` is
+                        // served without the names this caller cannot read,
+                        // judged on the object each belongs to, as the plain
+                        // read serves it; one extending an object this caller
+                        // is not served is this door's answer for a name with
+                        // nothing published behind it.
+                        if (canonicalMetaUrlType(publishedMetaType) === 'object_extension') {
+                            const projected = await projectMetaObjectExtensionItem({
+                                ...this.metaListSource(gateProtocol, environmentId),
+                                resolveObjectMasker: () => this.resolveObjectMasker(environmentId, req, 'object'),
+                            }, served);
+                            if (projected.kind === 'withhold') {
+                                res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Not found' } });
+                                return;
+                            }
+                            if (projected.kind === 'fault') {
+                                sendFieldVisibilityFault(res, projected.object);
+                                return;
+                            }
+                            served = projected.document;
                         }
                         res.json(served);
                     };

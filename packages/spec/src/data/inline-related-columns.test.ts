@@ -1,7 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * #9227 — `inlineColumns` / `relatedListColumns` strictness.
+ * #9227 — `inlineColumns` / `relatedListColumns` strictness (both keys are
+ * the parent's since 19.1: a placing group's `formColumns`, #41414, and a
+ * `relatedLists` entry's `columns`, #41415).
  *
  * Both keys were `z.array(z.any())`: every column object validated — right
  * keys, wrong keys, misspelled keys, empty objects — so a mis-keyed column
@@ -17,7 +19,8 @@
  *      parent proves nothing about a nested element. The grid columns are a
  *      placing field group's `formColumns` since 19.1.0 (#41414; a
  *      relationship field's `inlineColumns` before), the list columns a
- *      relationship field's `relatedListColumns`.
+ *      parent `relatedLists` entry's `columns` (#41415; a relationship
+ *      field's `relatedListColumns` before).
  *   2. `formColumns`: the strict `name`-keyed element mirrors the objectui
  *      grid renderer's measured reads (GridField.tsx `GridColumn` +
  *      deriveMasterDetail.ts hydration). The retired `field` spelling is
@@ -27,7 +30,7 @@
  *      (`evalArith`) tokenizes a string; a CEL envelope authored there would
  *      parse clean and render every computed cell '—'. The refusal is the
  *      producer-side guard for that renderer fact.
- *   4. `relatedListColumns`: child field-name STRINGS only, matching every
+ *   4. The list columns: child field-name STRINGS only, matching every
  *      in-repo usage. A column OBJECT is refused with the derivation
  *      prescription. ⚠️ Since #18639 this is NO LONGER the same shape as the
  *      page-block sibling: `record:related_list.columns`
@@ -44,7 +47,7 @@
 import { describe, it, expect } from 'vitest';
 
 import { FieldSchema, InlineGridColumnSchema } from './field.zod';
-import { ObjectFieldGroupSchema } from './object.zod';
+import { ObjectFieldGroupSchema, RelatedListEntryObjectSchema } from './object.zod';
 
 /** Reject `value` through `schema` and return its issues as a searchable string. */
 function reject(
@@ -264,34 +267,41 @@ describe('formColumns — strict name-keyed element', () => {
 });
 
 // ===========================================================================
-// 2. relatedListColumns — child field-name strings only
+// 2. A related list's columns — child field-name strings only, on the parent
 // ===========================================================================
-describe('relatedListColumns — strings only', () => {
+// The relationship field's `relatedListColumns` retired in 19.1 (#41415): the
+// list's columns are the parent's `relatedLists` entry `columns` (its
+// tombstone is pinned in `field-related-list-columns-retirement.test.ts`).
+// The strings-only rule moved with the key.
+describe('relatedLists entry columns — strings only', () => {
+  const rejectEntry = (columns: unknown): string => reject(RelatedListEntryObjectSchema, { list: 'showcase_invoice_line', columns });
+
   it('accepts the in-repo showcase spellings', () => {
-    const parsed = acceptField({
-      relatedListColumns: ['name', 'status', 'total', 'issued_on'],
-    }) as { relatedListColumns: string[] };
-    expect(parsed.relatedListColumns).toEqual(['name', 'status', 'total', 'issued_on']);
-    acceptField({ relatedListColumns: ['title', 'status', 'priority', 'assignee', 'due_date'] });
-    acceptField({ relatedListColumns: ['name', 'status', 'health', 'budget', 'end_date'] });
+    const parsed = accept(RelatedListEntryObjectSchema, {
+      list: 'showcase_invoice', columns: ['name', 'status', 'total', 'issued_on'],
+    }) as { columns: string[] };
+    expect(parsed.columns).toEqual(['name', 'status', 'total', 'issued_on']);
+    accept(RelatedListEntryObjectSchema, { list: 'showcase_task', columns: ['title', 'status', 'priority', 'assignee', 'due_date'] });
   });
 
   it('refuses a column OBJECT with the derivation prescription', () => {
-    const issues = rejectField({
-      relatedListColumns: [{ name: 'amount', label: 'Amount' }],
-    });
+    const issues = rejectEntry([{ name: 'amount', label: 'Amount' }]);
     expect(issues).toContain('FIELD-NAME strings');
     expect(issues).toContain("child object's field definitions");
   });
 
   it('refuses the object form in the retired grid spelling too — same named refusal', () => {
-    const issues = rejectField({
-      relatedListColumns: [{ field: 'amount' }],
-    });
-    expect(issues).toContain('FIELD-NAME strings');
+    expect(rejectEntry([{ field: 'amount' }])).toContain('FIELD-NAME strings');
   });
 
   it('refuses an empty-string column', () => {
-    rejectField({ relatedListColumns: [''] });
+    rejectEntry(['']);
+  });
+
+  it('the relationship field refuses the retired key, whatever its value', () => {
+    // Control: the same field without the key parses, so the refusal is the key's.
+    acceptField({});
+    expect(rejectField({ relatedListColumns: ['name'] })).toContain('`field.relatedListColumns` was removed');
+    expect(rejectField({ relatedListColumns: [] })).toContain('`field.relatedListColumns` was removed');
   });
 });

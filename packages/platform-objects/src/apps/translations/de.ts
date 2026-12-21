@@ -98,6 +98,7 @@ export const de: TranslationData = {
         nav_scim_credentials: { label: 'SCIM-Anmeldedaten' },
         nav_api_keys: { label: 'API-Schlüssel' },
         nav_access_overview: { label: 'Zugriffsübersicht' },
+        nav_upgrade_notices: { label: 'Upgrade-Hinweise' },
         nav_access_positions: { label: 'Positionen', keywords: ['Positionsmitglieder'] },
         nav_access_permission_sets: { label: 'Berechtigungssätze', keywords: ['Vergabe von Berechtigungssätzen'] },
 

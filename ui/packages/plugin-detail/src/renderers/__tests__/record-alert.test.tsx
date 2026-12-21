@@ -63,7 +63,9 @@ vi.mock('@object-ui/react', async (importOriginal) => {
       getActionsForLocation: () => [],
       getBulkActions: () => [],
       handleShortcut: async () => null,
-      engine: {} as any,
+      // The CTA dispatches through the shared runner with the record attached
+      // (objectstack#42493), so the runner's `execute` is the observed seam.
+      engine: { getRunner: () => ({ execute: mockExecuteAction }) } as any,
     }),
   };
 });
@@ -287,7 +289,7 @@ describe('RecordAlertRenderer', () => {
     expect(screen.queryByTestId('alert-cta')).toBeNull();
   });
 
-  it('clicking the CTA dispatches through useActionEngine by action name', () => {
+  it('clicking the CTA dispatches the declared action through the shared runner, record attached (objectstack#42493)', () => {
     render(
       <RecordAlertRenderer
         schema={{
@@ -297,7 +299,9 @@ describe('RecordAlertRenderer', () => {
     );
     fireEvent.click(screen.getByTestId('alert-cta'));
     expect(mockExecuteAction).toHaveBeenCalledTimes(1);
-    expect(mockExecuteAction).toHaveBeenCalledWith('resend_verification_email');
+    const dispatched = (mockExecuteAction.mock.calls[0] as unknown[])[0] as { name?: string; params: Record<string, unknown> };
+    expect(dispatched.name).toBe('resend_verification_email');
+    expect(dispatched.params._rowRecord).toBe(stub.recordCtx.data);
   });
 
   it('hides while the record is still loading (empty record)', () => {

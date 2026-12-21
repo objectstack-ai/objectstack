@@ -22,6 +22,7 @@ import {
   criteriaFields,
   reportAccessUpgrade,
   type AccessUpgradeNotifier,
+  type AccessUpgradeRecordReader,
   type AccessUpgradeReport,
   type DeclaredRuleLike,
   ACCESS_UPGRADE_NOTICE_LISTED_LIMIT,
@@ -139,13 +140,13 @@ const notifier = () => {
 const logger = () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() });
 
 /** Run the boot entry under a posture; the operator address is always configured. */
-async function boot(d: ReturnType<typeof deployment>, posture: 'single' | 'walled') {
+async function boot(d: ReturnType<typeof deployment>, posture: 'single' | 'walled', upgradeRecord?: AccessUpgradeRecordReader) {
   process.env[OWNER_ENV] = OPERATOR;
   resetPlatformAdminEmailMemo();
   const messaging = notifier();
   const log = logger();
   const out = await reportAccessUpgrade(d.engine, {
-    catalog: d.catalog, sharingRules: d.sharingRules, messaging, walled: posture === 'walled', logger: log,
+    catalog: d.catalog, sharingRules: d.sharingRules, messaging, walled: posture === 'walled', logger: log, upgradeRecord,
   });
   return { ...out, messaging, log };
 }
@@ -797,6 +798,115 @@ describe('item 6: the access adjustments after the upgrade are the plan\'s findi
     expect(notice.body).toContain("Position 'sales_manager': the app renamed sales_manager to crm_sales_manager, and your adjustment stays on the old name, so this tightening no longer takes effect in the new version.");
     const second = await run();
     expect(second.messaging.emit.mock.calls[0][0].dedupKey).toBe(call.dedupKey);
+  });
+
+  /**
+   * [ruling 7877990623, S32 = B] The plan's information line needs the
+   * previous version, which only the marketplace door holds: the door records
+   * it in the app's ledger entry at the install, and the boot replays it from
+   * that record (`AccessUpgradeRecordReader`, the door's read-only service).
+   * The record here is what the door writes for the plan's findings, as
+   * `marketplace-install-local-access-upgrade.test.ts` pins on the door.
+   */
+  const fullShape = (f: AccessAdjustmentFinding) => [f.class, f.type, f.name, f.cell ?? f.set ?? null];
+  async function plannedUpgrade(): Promise<AccessAdjustmentFinding[]> {
+    const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false } as any);
+    await kernel.use(new ObjectQLPlugin({ registerProtocol: false } as any));
+    await kernel.bootstrap();
+    try {
+      const installed = kernel.getService<ObjectQL>('objectql');
+      (installed.registry as { logLevel?: string }).logLevel = 'silent';
+      installed.registerApp(V400 as any);
+      installed.registerApp(PAIR_BODY as any);
+      const manifest = kernel.getService<{ planUpgrade(a: unknown, b: unknown): Promise<{ environment: { accessAdjustments: AccessAdjustmentFinding[] } }> }>('manifest');
+      return (await manifest.planUpgrade(V400, V410)).environment.accessAdjustments;
+    } finally {
+      await kernel.shutdown();
+    }
+  }
+  /** The door's record of the plan: each `vendor_added_set` as a position and a set. */
+  const recordOf = (plan: AccessAdjustmentFinding[], extra: Array<{ position: string; set: string }> = []): AccessUpgradeRecordReader => ({
+    vendorAddedSets: (id) => (id === CRM
+      ? [...plan.filter((f) => f.class === 'vendor_added_set').map((f) => ({ position: f.name, set: f.set as string })), ...extra]
+      : undefined),
+  });
+
+  it('S32: a marketplace-installed app\'s boot report lists the plan\'s findings, the information line included, in the same one delivery', async () => {
+    const plan = await plannedUpgrade();
+    const upgraded = await engineAt(V410);
+    const before = rowsOf(upgraded);
+    const run = async (record?: AccessUpgradeRecordReader) => {
+      const d = deployment({});
+      (d.engine as any).registry = upgraded.registry;
+      return boot(d, 'single', record);
+    };
+    // A recorded set on a position the customer no longer adjusts is not replayed.
+    const replayed = await run(recordOf(plan, [{ position: 'crm_support_rep', set: 'crm_quote_user' }]));
+    expect(replayed.report.adjustments.map(fullShape)).toEqual(plan.map(fullShape));
+    expect(replayed.report.adjustments.at(-1)).toEqual({
+      class: 'vendor_added_set', type: 'position_extension', name: 'crm_sales_rep', package: CRM, set: 'crm_quote_user', requiresAcknowledgement: false,
+    });
+    expect(replayed.report.planOnlyVendorAddedSets).toBeUndefined();
+    expect(replayed.messaging.emit).toHaveBeenCalledTimes(1);
+    const call = replayed.messaging.emit.mock.calls[0][0] as any;
+    expect(call.payload.findings.adjustments).toHaveLength(7);
+    const list = call.keyedText.params.findings.list as Array<{ key: string; params: Record<string, unknown>; fallback: string }>;
+    expect(list.at(-1)).toMatchObject({
+      key: 'messages.securityAccessUpgradeItemAdjustmentVendorAddedSet',
+      params: expect.objectContaining({ name: 'crm_sales_rep', set: 'crm_quote_user' }),
+      fallback: "Position 'crm_sales_rep': the new version of the app adds the permission set crm_quote_user to it, and it is in force beside your adjustment. No action is needed.",
+    });
+    // The line is part of the finding set: the digest moves with it, and holds across boots.
+    const without = await run(recordOf([]));
+    expect(without.messaging.emit.mock.calls[0][0].dedupKey).not.toBe(call.dedupKey);
+    expect((await run(recordOf(plan))).messaging.emit.mock.calls[0][0].dedupKey).toBe(call.dedupKey);
+    expect(rowsOf(upgraded)).toBe(before);
+  });
+
+  it('S32 alone: an information line, so the notice says nothing needs the administrator\'s action', async () => {
+    const pair = { ...structuredClone(PAIR_BODY), objectExtensions: [], permissionExtensions: [], positionExtensions: [{ extend: 'crm_sales_rep', removeSets: ['crm_sales_user'] }] };
+    const ql = new ObjectQL();
+    (ql.registry as { logLevel?: string }).logLevel = 'silent';
+    ql.registerApp(V410 as any);
+    ql.registerApp(pair as any);
+    const d = deployment({});
+    (d.engine as any).registry = ql.registry;
+    const r = await boot(d, 'single', { vendorAddedSets: () => [{ position: 'crm_sales_rep', set: 'crm_quote_user' }] });
+    expect(r.report.adjustments.map(fullShape)).toEqual([
+      ['in_force_narrower_than_app', 'position_extension', 'crm_sales_rep', 'removeSets.crm_sales_user'],
+      ['vendor_added_set', 'position_extension', 'crm_sales_rep', 'crm_quote_user'],
+    ]);
+    expect(accessUpgradeNotice(r.report).keyedText.bodyKey).toBe('messages.securityAccessUpgradeNoticeBodyNoAction');
+  });
+
+  it('S32 for an app loaded from code: one boot-log sentence says the plan alone lists it, and the report carries no such line', async () => {
+    const upgraded = await engineAt(V410);
+    for (const record of [undefined, { vendorAddedSets: () => undefined }]) {
+      const d = deployment({});
+      (d.engine as any).registry = upgraded.registry;
+      const r = await boot(d, 'single', record);
+      expect(r.report.adjustments.some((f) => f.class === 'vendor_added_set')).toBe(false);
+      expect(r.report.planOnlyVendorAddedSets).toEqual([CRM]);
+      const lines = r.log.info.mock.calls.filter(([m]) => String(m).includes('is loaded from code'));
+      expect(lines).toHaveLength(1);
+      expect(String(lines[0][0])).toContain(`${CRM} is loaded from code, not installed through the marketplace door`);
+      expect(String(lines[0][0])).toContain('listed only by the upgrade plan');
+    }
+  });
+
+  it('CONTROL: an app whose pair adjusts no position gets no such sentence, and a record is not read for it', async () => {
+    const pair = { ...structuredClone(PAIR_BODY), positionExtensions: [] };
+    const ql = new ObjectQL();
+    (ql.registry as { logLevel?: string }).logLevel = 'silent';
+    ql.registerApp(V410 as any);
+    ql.registerApp(pair as any);
+    const d = deployment({});
+    (d.engine as any).registry = ql.registry;
+    const record = { vendorAddedSets: vi.fn(() => undefined) };
+    const r = await boot(d, 'single', record);
+    expect(r.report.planOnlyVendorAddedSets).toBeUndefined();
+    expect(record.vendorAddedSets).not.toHaveBeenCalled();
+    expect(r.log.info.mock.calls.some(([m]) => String(m).includes('is loaded from code'))).toBe(false);
   });
 });
 

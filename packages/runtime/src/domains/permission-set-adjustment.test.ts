@@ -496,3 +496,34 @@ describe('[ADR-0151 D3, ADR-0168 D3.3] the type\'s authoring gate is asked befor
         expect(await rig.rows()).toEqual([]);
     }, 60_000);
 });
+
+describe('[#41804] the clearing request removes the row of a set the app no longer ships', () => {
+    it('an orphan row is deleted with its note and actor; a dry run writes nothing; with no row the 404 stands', async () => {
+        const rig = await bootAdjustmentRig();
+        const saved = await rig.put(SALES_USER, { permissionSet: s15(), note: 'no exports' });
+        expect(saved.response?.status, JSON.stringify(saved.response?.body)).toBe(200);
+        // The app's next version no longer ships the set (deleted, or renamed: a set declares no earlier name).
+        const registry: any = rig.engine.registry;
+        const manifest = registry.getPackage(CRM).manifest;
+        rig.engine.registerApp({ ...manifest, version: '4.1.0', permissions: manifest.permissions.filter((p: any) => p.name !== SALES_USER) });
+
+        // Content that grants something still finds no set.
+        expect((await rig.put(SALES_USER, { permissionSet: s15() })).response?.status).toBe(404);
+
+        const dry = await rig.put(SALES_USER, { permissionSet: {} }, ADMIN(), { dryRun: 'true' });
+        expect(dry.response?.status, JSON.stringify(dry.response?.body)).toBe(200);
+        expect(dry.response?.body?.data).toMatchObject({ outcome: 'deleted', dryRun: true });
+        expect(PermissionSetAdjustmentAnswerSchema.safeParse(dry.response?.body?.data).success).toBe(true);
+        expect((await rig.rows()).filter((r) => r.state === 'active')).toHaveLength(1);
+
+        const cleared = await rig.put(SALES_USER, { permissionSet: {}, note: 'the app dropped the set' }, ADMIN('usr_li'), { package: CRM });
+        expect(cleared.response?.status, JSON.stringify(cleared.response?.body)).toBe(200);
+        expect(cleared.response?.body?.data).toMatchObject({ outcome: 'deleted', customizationPackage: CRM_PAIR, extension: null, dryRun: false });
+        expect(await rig.rows()).toEqual([]);
+        expect((await rig.history()).at(-1)).toMatchObject({
+            operation_type: 'delete', change_note: 'the app dropped the set', recorded_by: 'usr_li',
+        });
+
+        expect((await rig.put(SALES_USER, { permissionSet: {} })).response?.status).toBe(404);
+    }, 120_000);
+});

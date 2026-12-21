@@ -126,6 +126,7 @@ import {
     sendFieldVisibilityFault,
     thrownAnswerIsBareNotFound,
 } from './error-response.js';
+import { canonicalMetaUrlType } from '@objectstack/spec/shared';
 import type { MetaRouteScope, TransportScopedMetaRequest } from './meta-collection-routes.js';
 import * as metaReadGate from './meta-item-read-gate.js';
 import { metaMemberSelector, type MetaReadGatePolicy } from './meta-item-read-gate.js';
@@ -1025,6 +1026,34 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                             }
                             actionUndetermined = projected.cacheControl !== undefined;
                         }
+                        // [ADR-0106 D1 · #42472] The item chain's
+                        // `object_extension` step on this arm
+                        // (`projectMetaObjectExtensionItem`, the one decision):
+                        // served without the names this caller cannot read,
+                        // judged on the object it extends. What was withheld
+                        // is folded into the validator below, so callers
+                        // served different bodies are handed different
+                        // validators; nothing withheld folds nothing. An
+                        // extension of an object this caller is not served
+                        // is answered {@link sendMetaItemAbsent}, before any
+                        // validator is judged, as that object's read answers.
+                        let extensionFingerprint = '';
+                        if (canonicalMetaUrlType(metaType) === 'object_extension') {
+                            const projected = await metaReadGate.projectMetaObjectExtensionItem(
+                                recordedAnswerSources({ arms: 'all', app: 'gate' }),
+                                cachedDocument,
+                            );
+                            if (projected.kind === 'withhold') {
+                                sendMetaItemAbsent(res);
+                                return;
+                            }
+                            if (projected.kind === 'fault') {
+                                sendFieldVisibilityFault(res, projected.object);
+                                return;
+                            }
+                            cachedDocument = projected.document;
+                            extensionFingerprint = projected.fingerprint;
+                        }
                         // [#21476] The administrator's read names why an open
                         // public form is not offered on this posture.
                         let intakeFingerprint = '';
@@ -1131,6 +1160,7 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                             // Folded in this order, each empty one a no-op.
                             const value = [
                                 visibilityFingerprint,
+                                extensionFingerprint,
                                 runtimeView.fingerprint,
                                 intakeFingerprint,
                                 audienceFingerprint,

@@ -258,7 +258,7 @@ function toIdSegment(raw: string): string {
  * the segment `weixiu-zhongxin`, so `com.<org>.weixiu-zhongxin`, and the
  * namespace follows that id as it follows any other.
  */
-function deriveCreatePackageId(name: string, orgSlug: string | null | undefined): string | null {
+export function deriveCreatePackageId(name: string, orgSlug: string | null | undefined): string | null {
   const nameSegment = toIdSegment(romanizeHan(name));
   if (!nameSegment) return null;
   let orgSegment = orgSlug ? toIdSegment(orgSlug) : '';
@@ -371,9 +371,9 @@ function readEnvelopeUserMessage(payload: unknown): string {
  * property at a time so the carrier is legible from both ends: the catch cannot
  * recover either field from the message, and objectui#8051 turns on that.
  */
-type ApiJsonError = Error & { status: number; userMessage: string };
+export type ApiJsonError = Error & { status: number; userMessage: string };
 
-async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
+export async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await authFetch(path, {
     credentials: 'include',
     headers: { Accept: 'application/json', ...(init?.headers || {}) },
@@ -415,7 +415,7 @@ async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
   return (payload?.data ?? payload) as T;
 }
 
-function notifyPackagesChanged() {
+export function notifyPackagesChanged() {
   try {
     window.dispatchEvent(new CustomEvent('objectui:packages-changed'));
   } catch {

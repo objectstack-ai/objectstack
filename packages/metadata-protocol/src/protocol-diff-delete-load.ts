@@ -56,6 +56,8 @@ import { canonicalMetaType, canonicalizeMetaRequestType } from './protocol-meta-
 import { boundPackageOf, servesSealedOverrideRow } from './protocol-package-bindings.js';
 import { OBJECT_EXTENSION_TYPE, serveUnreadableStoredObjectExtension, storedKernelObjectExtensionLine, storedObjectExtensionInvalidLine, storedObjectExtensionNotRegisteredLine, storedObjectExtensionRefusals, unreadableStoredObjectExtensionReason, type ObjectExtensionRegistry, type StoredObjectExtensionRefusal } from './protocol-object-extension-item.js';
 import { POSITION_EXTENSION_TYPE, serveUnreadableStoredPositionExtension, unreadableStoredPositionExtensionReason, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
+import { PERMISSION_EXTENSION_TYPE, serveUnreadableStoredPermissionExtension, unreadableStoredPermissionExtensionReason, type PermissionExtensionRegistry } from './protocol-permission-extension-item.js';
+import { isPairAdjustmentType } from './unreadable-pair-row-body.js';
 import { remainingRowsPhrase } from './protocol-authoring-refusals.js';
 import { memberOption, mutationEventMember, resolveBundleMemberSelector } from './protocol-bundle-members.js';
 import { mutationEventPackage, projectorEventPackage } from './protocol-mutation-package.js';
@@ -875,17 +877,27 @@ export class ProtocolDiffDeleteLoadFacet {
                     // take its stored rows never registers that row, so it
                     // counted the shipper alone and the delete removed the
                     // package's own item while the read refused it. Active rows
-                    // only, as the read reads them; a draft discard answers as
-                    // before.
-                    if (targetState === 'active') {
-                        const ownItems = await ownItemHoldersRefusal(host, singularTypeForRepo, request.name, member);
-                        if (ownItems) {
-                            addressRefusal = packagelessAddressAmbiguityRefusal(
-                                'delete', request.type, request.name,
-                                ownItems.refusal.candidates.flatMap((candidate) => (candidate.kind === 'package' ? [candidate.packageId] : [])),
-                            );
-                            throw addressRefusal;
-                        }
+                    // only, as the read reads them.
+                    //
+                    // [#42027] …and a draft discard asks it too: the draft read
+                    // naming no package is refused by the same judgment over the
+                    // same active rows ({@link readMetaItemFace}), so the discard
+                    // that removed the package's own draft there is refused
+                    // naming each holder, as the read is. Not where the draft
+                    // the discard would remove is the package-unbound one
+                    // (`key: null`): it is no holder's draft, a discard naming
+                    // either holder never reaches it, so the discard naming
+                    // no package removes it, as before.
+                    const removesUnboundDraft = targetState === 'draft' && draftAddress !== undefined && draftAddress.kind === 'draft' && draftAddress.key === null;
+                    const ownItems = removesUnboundDraft
+                        ? undefined
+                        : await ownItemHoldersRefusal(host, singularTypeForRepo, request.name, member);
+                    if (ownItems) {
+                        addressRefusal = packagelessAddressAmbiguityRefusal(
+                            'delete', request.type, request.name,
+                            ownItems.refusal.candidates.flatMap((candidate) => (candidate.kind === 'package' ? [candidate.packageId] : [])),
+                        );
+                        throw addressRefusal;
                     }
                 }
                 // [#33904, ADR-0150 D4, ruling 6942962369] A delete naming no
@@ -1589,7 +1601,7 @@ export class ProtocolDiffDeleteLoadFacet {
                     // [ADR-0168 D4.7] A pair adjustment row whose body cannot be
                     // read is served closed, never refused and never dropped:
                     // its parse failure is read here, not thrown to the catch.
-                    const pairAdjustment = normalizedType === OBJECT_EXTENSION_TYPE || normalizedType === POSITION_EXTENSION_TYPE;
+                    const pairAdjustment = isPairAdjustmentType(normalizedType);
                     let parseError: unknown;
                     let data: ReturnType<typeof host.convertStoredItem> | undefined;
                     try {
@@ -1607,12 +1619,15 @@ export class ProtocolDiffDeleteLoadFacet {
                         ? `its body does not parse (${parseError instanceof Error ? parseError.message : String(parseError)})`
                         : normalizedType === OBJECT_EXTENSION_TYPE ? unreadableStoredObjectExtensionReason(data)
                             : normalizedType === POSITION_EXTENSION_TYPE ? unreadableStoredPositionExtensionReason(data)
-                                : undefined;
-                    const registry = (host.engine as { registry?: ObjectExtensionRegistry & PositionExtensionRegistry } | undefined)?.registry;
+                                : normalizedType === PERMISSION_EXTENSION_TYPE ? unreadableStoredPermissionExtensionReason(data)
+                                    : undefined;
+                    const registry = (host.engine as { registry?: ObjectExtensionRegistry & PositionExtensionRegistry & PermissionExtensionRegistry } | undefined)?.registry;
                     const servedClosed = unreadable === undefined ? undefined
                         : normalizedType === OBJECT_EXTENSION_TYPE
                             ? serveUnreadableStoredObjectExtension(registry, record.name, boundPackageOf(record.package_id), unreadable)
-                            : serveUnreadableStoredPositionExtension(registry, data, record.name, boundPackageOf(record.package_id), unreadable);
+                            : normalizedType === POSITION_EXTENSION_TYPE
+                                ? serveUnreadableStoredPositionExtension(registry, data, record.name, boundPackageOf(record.package_id), unreadable)
+                                : serveUnreadableStoredPermissionExtension(registry, record.name, boundPackageOf(record.package_id), unreadable);
                     if (servedClosed !== undefined) {
                         console.error(servedClosed.line);
                         if (servedClosed.closed) {

@@ -2774,6 +2774,8 @@ function templateFace({ face: faceId, paths }) {
  */
 const BRIEF_GRADE_LINES = Object.freeze([
   '     Grade each finding must-fix, should-fix or nit — a nit has no effect on correctness or the contract.',
+  '     A nit: wording in a changeset, the PR body, a comment or a test title. Never a nit: `skills/**` or',
+  '     `content/docs/**` prose that teaches the author a false fact — grade it should-fix at least.',
   '     A must-fix is a FAIL; a must-fix or should-fix earns a delta review of its fix; nits alone end the round.',
   '     Spell a must-fix or should-fix with its id and grade, `S1 (should-fix) — …`, and a clean round as',
   '     `No must-fix, no should-fix.`: the queue guard reads a graded finding as OPEN on this head and',
@@ -2781,6 +2783,21 @@ const BRIEF_GRADE_LINES = Object.freeze([
   '     A nit is fixed only on the prose faces, or left as an accepted deviation or a follow-up card: a fix',
   '     anywhere else moves the head, and this record no longer covers it.',
   "     ⛔ Judge the tree, never the PR body's account of it.",
+]);
+
+/**
+ * What a DELTA round reads (`references/contract-review.md`: a delta round's brief carries only the
+ * old-head..new-head diff and the still-open must-fix/should-fix findings). Without it the brief's one
+ * input set is the net diff against `main`, read sentence by sentence, and a seat that starts a delta
+ * brief from this template hands its reviewer the whole PR again on every round.
+ */
+const BRIEF_DELTA_ROUND_LINES = Object.freeze([
+  'A DELTA round (an earlier record on this PR left a must-fix or should-fix open): the PR input is the diff',
+  '  from the reviewed head to this one, plus those open findings, and nothing else. The full enumeration and',
+  "  the sentence-by-sentence reading belong to the first round's brief alone.",
+  "  The record's whole-PR lines (its scope line and every arm line it carries) keep the reviewed head's",
+  '  record values unless the delta itself changes the answer: the brief hands over that record with the',
+  '  open findings, and the reviewer copies them.',
 ]);
 
 /** Where the brief's copyable region starts and ends. */
@@ -2936,6 +2953,7 @@ export function contractReviewBriefLines(values = {}) {
     `  · PR #${pr}: its body, its file list, and the net diff against \`main\` at \`${headSha}\``,
     `  · the check-runs on \`${headSha}\`: their conclusions ARE the gate verdicts`,
     "⛔ Not the dispatch order, ⛔ not the dispatching seat's own conclusions — this brief is adversarial by design.",
+    ...BRIEF_DELTA_ROUND_LINES,
     '',
     ...scopeLines,
     ...lowRiskLines,
@@ -4317,6 +4335,7 @@ export async function selfTest() {
   t('⭐ the brief carries the READ-ONLY rule in the ⛔ form: no worktree, no build, no test run, no gate re-run, no ablation', says(BRIEF_BODY, '⛔ READ-ONLY') && ['No worktree', 'no checkout', 'no build', 'no test run', 'no gate re-run', 'no ablation'].every((s) => says(BRIEF_BODY, s)));
   t('…and says the check-runs on the head ARE the gate verdicts', says(BRIEF_BODY, 'check-runs') && says(BRIEF_BODY, 'ARE the gate verdicts'));
   t('…and is adversarial: not the dispatch order, not the dispatching seat\'s conclusions', says(BRIEF_BODY, 'Not the dispatch order') && says(BRIEF_BODY, "dispatching seat's own conclusions"));
+  t('…and a DELTA round reads the reviewed-head-to-this-head diff and the open findings alone, the full enumeration left to the first round, while the whole-PR lines keep the reviewed head\'s values unless the delta changes the answer', BRIEF_DELTA_ROUND_LINES.every((l) => says(BRIEF_BODY, l)) && says(BRIEF_BODY, 'from the reviewed head to this one, plus those open findings, and nothing else') && says(BRIEF_BODY, "belong to the first round's brief alone") && says(BRIEF_BODY, "whole-PR lines (its scope line and every arm line it carries) keep the reviewed head's\n  record values unless the delta itself changes the answer") && says(BRIEF_BODY, 'the reviewer copies them'));
   t('…and names the record\'s `Local-runs:` line with both values, so a deviation is written where `readLocalRuns` reads it', says(BRIEF_BODY, 'Local-runs:') && says(BRIEF_BODY, 'probe — REASON') && says(BRIEF_BODY, '`none`'));
   t('…and points at `--template` for the record rather than restating it, and at the ONE thread set for where it lands', says(BRIEF_BODY, 'record-recognisers.mjs --template') && says(BRIEF_BODY, REVIEW_OF_RECORD_LOCATION));
   t('…and scopes scratch to the PR-named directory, reading nothing not written this round', says(BRIEF_BODY, '/pr-') && says(BRIEF_BODY, 'did not write this round'));
@@ -4330,6 +4349,7 @@ export async function selfTest() {
   // -- item ④ in the brief: the adversarial design-judgment instruction and the surface-file scope rule --
   t('⭐ the brief carries the ④ instruction, adversarial: hold against the code it cites and the accepted scenario, an ADR against its first consumer and execution plan, try to break it, a must-fix is a FAIL', ['④ Design judgment', 'against the code it cites', 'scenario it is accepted against', 'first consumer and its execution plan', 'try to', 'break the design', 'must-fix, should-fix or nit', 'A must-fix is a FAIL', 'Judge the tree'].every((frag) => says(BRIEF_BODY, frag)));
   t('⭐ nit is the third grade: no effect on correctness or the contract; a must-fix or should-fix earns a delta review, nits alone end the round', ['a nit has no effect on correctness', 'or the contract', 'a must-fix or should-fix earns a delta review of its fix', 'alone end the round'].every((frag) => says(BRIEF_BODY, frag)));
+  t('…a nit is changeset, PR-body, comment or test-title wording; skills or docs prose teaching a false fact is never a nit', ['A nit: wording in a changeset, the PR body, a comment or a test title.', 'Never a nit: `skills/**` or', '`content/docs/**` prose that teaches the author a false fact'].every((frag) => says(BRIEF_BODY, frag)));
   t('⭐ ④ holds every implementing file in the diff against the contract it implements', says(BRIEF_BODY, 'For EVERY implementing file in the diff: does the') && says(BRIEF_BODY, 'code agree with the contract, sentence by sentence?'));
   t('…and names the accepted scenario per surface, not for an ADR alone: a skill file against the card\'s eval prompt and the spec it teaches, a schema file against its ruling or ADR and its first consumer', ["A skill file against the card's eval prompt and the spec it teaches", 'a schema file against the ruling or ADR it implements and its first consumer', 'an ADR', 'against its first consumer and its execution plan'].every((frag) => says(BRIEF_BODY, frag)));
   t('…and the surface-file scope rule: ④ judges the `hits` files and the implementing files ONLY; lockfiles, generated output, changesets and prose elsewhere are not reviewed; code outside the diff is READ, never reviewed', ['④ judges the `hits` files and those implementing files ONLY', 'lockfiles, generated output, changesets and prose', 'not reviewed', 'READ to judge them, never reviewed'].every((frag) => says(BRIEF_BODY, frag)));

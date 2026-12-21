@@ -33,8 +33,8 @@ export const Task = ObjectSchema.create({
     // A task is added to a project over time, not entered together with it —
     // so no field group of the project places it, and "New Project" does not
     // force a Tasks subtable (that felt heavy/odd). Tasks are added later from
-    // the Project DETAIL page's Tasks related list (`relatedList*` below — the
-    // read side). Inline master-detail entry is reserved for true header+line
+    // the Project DETAIL page's Tasks related list (the read side, whose
+    // columns are the project's `relatedLists` entry, objectstack#41415). Inline master-detail entry is reserved for true header+line
     // shapes like Invoice + Invoice Line (see invoice.object.ts).
     //
     // The "New Project + Tasks" workspace page (`project-workspace.page.ts`)
@@ -44,7 +44,6 @@ export const Task = ObjectSchema.create({
     project: Field.masterDetail('showcase_project', {
       label: 'Project',
       required: true,
-      relatedListColumns: ['title', 'status', 'priority', 'assignee', 'due_date'],
     }),
     assignee: Field.text({ label: 'Assignee', maxLength: 200 }),
     status: Field.select({

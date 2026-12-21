@@ -187,6 +187,7 @@ const fr = {
     failed: "Échec de l'action",
     parallelFailed: 'Une ou plusieurs actions parallèles ont échoué',
     serviceUnavailable: 'Cette action nécessite un service qui n’est pas disponible dans cet environnement. Contactez votre administrateur.',
+    printInBrowser: 'L’impression dans un fichier n’est pas configurée ici, cette page s’est donc ouverte : imprimez-la depuis votre navigateur.',
     selectExactlyOneRow: 'Cette action porte sur un seul enregistrement — sélectionnez exactement une ligne.',
     selectRowFirst: 'Cette action porte sur un seul enregistrement — sélectionnez d’abord une ligne.',
     undo: 'Annuler',
@@ -4187,6 +4188,17 @@ const fr = {
     build: {
       noCapability: "La création d'applications n'est pas disponible dans ce système : elle requiert l'autorisation « Gérer les métadonnées », que votre compte ne possède pas.",
       inStudio: "Nouvelle application vierge",
+      blankApp: {
+        description: "Donnez un nom à votre application. Elle s’ouvre dès sa création.",
+        nameLabel: "Nom de l’application",
+        namePlaceholder: "p. ex. Service terrain",
+        creating: "Création…",
+        nameTaken: "Ce nom est déjà utilisé. Essayez-en un autre.",
+        noIdentifier: "Le nom doit contenir des lettres latines ou des caractères chinois.",
+        failed: "Impossible de créer l’application : {{reason}}",
+        appFailed: "« {{name}} » a été créé, mais son application n’a pas pu s’ouvrir : {{reason}}",
+        created: "« {{name}} » créé.",
+      },
     },
     template: {
       title: "Partir d'un modèle",

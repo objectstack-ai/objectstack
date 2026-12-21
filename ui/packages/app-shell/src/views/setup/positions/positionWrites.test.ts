@@ -468,6 +468,23 @@ describe('an adjustment is sent to the server\'s door, never written through the
   });
 });
 
+describe('refusalSentence — the marked userMessage first, the diagnostic message else', () => {
+  const refusal = (fields: Record<string, unknown>) =>
+    Object.assign(new Error("Permission set 'field_ops' cannot be saved with View All on Case."), { status: 400, code: 'VALIDATION_FAILED' }, fields);
+
+  it('a refusal that carries a userMessage is worded by it, not by its English message', () => {
+    expect(refusalSentence(refusal({ userMessage: '此权限集无法保存「工单的查看全部」。' }))).toBe('此权限集无法保存「工单的查看全部」。');
+  });
+
+  it('CONTROL — no userMessage, or an empty one, reads the message as before', () => {
+    const english = "Permission set 'field_ops' cannot be saved with View All on Case.";
+    expect(refusalSentence(refusal({}))).toBe(english);
+    expect(refusalSentence(refusal({ userMessage: '  ' }))).toBe(english);
+    expect(refusalSentence('plain')).toBe('plain');
+    expect(refusalSentence(null)).toBe('');
+  });
+});
+
 describe('submitPositionAdjustment — the request the door is sent, and its refusals', () => {
   const answer = (status: number, json: unknown) =>
     (async () => new Response(JSON.stringify(json), { status, headers: { 'Content-Type': 'application/json' } })) as never;
@@ -524,6 +541,20 @@ describe('submitPositionAdjustment — the request the door is sent, and its ref
     expect(isWriteConflict(error)).toBe(false);
     expect(error.status).toBe(400);
     expect(refusalSentence(error)).toBe('No package holds set a.');
+  });
+
+  it("a refusal's marked userMessage is the sentence the editor shows; the diagnostic stays its message", async () => {
+    const outcome = await submitPositionAdjustment(
+      'p',
+      { addSets: [{ name: 'a' }] },
+      answer(400, {
+        success: false,
+        error: { code: 'VALIDATION_FAILED', message: 'Permission set a cannot be saved.', userMessage: '此权限集无法保存。' },
+      }),
+    );
+    const error = (outcome as { error: Error }).error;
+    expect(error.message).toBe('Permission set a cannot be saved.');
+    expect(refusalSentence(error)).toBe('此权限集无法保存。');
   });
 
   it('a failed request answers the failure', async () => {

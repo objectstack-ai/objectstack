@@ -222,6 +222,15 @@ export function applyConversionsToStoredItem<T>(
  * reason beside it, and its place AFTER the rest of the chain is pinned
  * (`stored-batch.test.ts`: no entry ordered after it touches its keys).
  *
+ * - `field-related-list-columns-to-parent` (protocol 19.1, #41415, ruling
+ *   7732150933 Q4 and its correction 7732180845): moves a child FK's
+ *   `relatedListColumns` onto the PARENT row's `relatedLists` entry for the
+ *   list (written with the lists drawn before it and `'*'` after where the
+ *   parent names none), or onto the placing group's `tableColumns` where the
+ *   parent's `relatedLists` gives the list no tab; the same two-row reason.
+ *   Alone, the child row's columns are deleted with a notice naming what to
+ *   write. It is ordered first of the batch (6.8), so the title move finds
+ *   the entry it wrote and labels it, as in sources.
  * - `field-inline-grid-keys-to-placing-group` (protocol 19.1, #41414, ruling
  *   7732150933 Q4/Q5): moves a child FK's `inlineEdit` / `inlineColumns` /
  *   `inlineAmountField` onto the PARENT object's placing field group. The
@@ -243,6 +252,7 @@ export function applyConversionsToStoredItem<T>(
  *   above, so it reads the child FK's `inlineAmountField` before they take it.
  */
 const STORED_BATCH_CONVERSIONS: readonly string[] = [
+  'field-related-list-columns-to-parent',
   'field-inline-grid-keys-to-placing-group',
   'field-title-keys-to-parent',
   'master-detail-amount-field-defaulted',
