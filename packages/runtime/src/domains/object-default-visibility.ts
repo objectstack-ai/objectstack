@@ -47,6 +47,10 @@
  * object the app declares `controlled_by_parent` (the sentence names its
  * master), an object with no owner field. An object no installed package
  * ships is not this door's: its default visibility is its own declaration.
+ * One exception (#41804): `sharingModel: null` on such an object, when a
+ * pair still stores a value for it (inert since an upgrade made the object a
+ * detail or took its owner field, the orphan the upgrade notices' 清理
+ * removes), takes the value off as any restore does.
  *
  * ## After the write (ADR-0168 M1)
  *
@@ -326,6 +330,26 @@ export async function handleObjectDefaultVisibilityRequest(
         if (write === undefined) return { handled: true, response: deps.success(entry) };
 
         // ── the write ───────────────────────────────────────────────────────
+        // [#41804] An object that takes no default visibility any more (the app
+        // made it a detail, or took its owner field away) while a pair still
+        // stores one for it: the value is inert (an orphan the upgrade notices
+        // list), and the clearing request takes it off, nothing else.
+        const inert = !entry.adjustable && write.sharingModel === null
+            ? pairValueOf(registry, object, pairsOf(registry.getObjectOwner?.(object)?.packageId ?? '', installedManifestsOf(registry)))
+            : undefined;
+        if (inert !== undefined) {
+            const protocol: VisibilityProtocol | undefined = await deps.resolveServiceOrLoud(context, 'protocol');
+            if (typeof protocol?.writeObjectDefaultVisibility !== 'function') {
+                return { handled: true, response: deps.error('The metadata protocol is not available, so nothing can be removed.', 503, { code: 'SERVICE_UNAVAILABLE' }) };
+            }
+            await protocol.writeObjectDefaultVisibility({
+                object, packageId: inert.packageId, sharingModel: null,
+                ...(typeof ec?.userId === 'string' ? { actor: ec.userId } : {}),
+                message: write.changeNote ?? `Default visibility of '${object}' removed: the object takes none any more.`,
+            });
+            const after = objectDefaultVisibilityEntry(registry, object) ?? entry;
+            return { handled: true, response: deps.success({ ...after, reconciledRules: null }) };
+        }
         if (!entry.adjustable) {
             const owner = registry.getObjectOwner?.(object);
             const message = objectDefaultVisibilityUnavailableMessage(object, entry.reason!, owner?.definition ?? registry.getObject(object), (master) => {

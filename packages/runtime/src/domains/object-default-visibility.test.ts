@@ -596,3 +596,34 @@ describe('the save and delete requests\' change note (`message`) on the generic 
         expect(noted.every((e) => e.actor === 'usr_wang')).toBe(true);
     }, 60_000);
 });
+
+describe('[#41804] the clearing request takes off a value the object no longer takes', () => {
+    it('an object the app turned into a detail: null removes the stored value; any other value is still refused', async () => {
+        const rig = await boot();
+        const saved = await rig.call('PUT', '/crm_case', { sharingModel: 'public_read', confirmWidening: true, changeNote: 'support reads all cases' });
+        expect(saved.response?.status, JSON.stringify(saved.response?.body)).toBe(200);
+        expect(await rig.rows()).toHaveLength(1);
+        // The app's next version makes the case a detail of the opportunity: the stored value is inert.
+        const manifest = baseManifest();
+        rig.engine.registerApp({
+            ...manifest, version: '4.1.0',
+            objects: manifest.objects.map((o) => o.name !== 'crm_case' ? o : {
+                ...o, sharingModel: 'controlled_by_parent',
+                fields: { ...o.fields, opportunity: { name: 'opportunity', label: 'Opportunity', type: 'master_detail', reference: OPPORTUNITY, required: true } },
+            }),
+        } as any);
+        const read = await rig.call('GET', '/crm_case');
+        expect(read.response?.body?.data).toMatchObject({ adjustable: false, reason: 'controlled_by_parent' });
+
+        const refused = await rig.call('PUT', '/crm_case', { sharingModel: 'private' });
+        expect(refused.response?.status).toBe(400);
+        expect(await rig.rows()).toHaveLength(1);
+
+        const cleared = await rig.call('PUT', '/crm_case', { sharingModel: null, changeNote: 'the case follows its opportunity now' });
+        expect(cleared.response?.status, JSON.stringify(cleared.response?.body)).toBe(200);
+        expect(await rig.rows()).toEqual([]);
+
+        // Nothing stored any more: the clearing request is refused like any other.
+        expect((await rig.call('PUT', '/crm_case', { sharingModel: null })).response?.status).toBe(400);
+    }, 60_000);
+});

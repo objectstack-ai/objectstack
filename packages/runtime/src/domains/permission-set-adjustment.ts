@@ -30,6 +30,10 @@
  *    `everyone` or `guest` audience, or requested by name by a guest door
  *    (`isGuestDoorRequestedPermissionSet`), whose composed content carries a
  *    bit that audience may not hold (`describeAnchorForbiddenBits`);
+ *  - `404`: no set of the name — except the clearing request (content that
+ *    grants nothing) on a name a pair still stores a row under: the orphan an
+ *    app's upgrade left behind (the upgrade notices' 清理, #41804) is deleted
+ *    as 全部恢复 deletes a row, and the answer says `deleted`;
  *  - `400 VALIDATION_ERROR`: a set no adjustment targets — a platform set, a
  *    set the environment or the customer authored (edited directly);
  *  - `400 VALIDATION_ERROR` (`reason: 'hierarchy_scope_unenforced'`): a cell
@@ -118,7 +122,7 @@ import {
     type PermissionSetAdjustmentAnswerParsed,
     type PermissionSetAdjustmentHoldersParsed,
 } from '@objectstack/spec/security';
-import { customizationPackageId } from '@objectstack/spec/kernel';
+import { customizationBasePackageId, customizationPackageId } from '@objectstack/spec/kernel';
 import { metaWriteCapabilityVerdict, walledCatalogWriteVerdict } from '@objectstack/metadata-core';
 import {
     HIERARCHY_SCOPE_CAPABILITY_REQUIRED, hierarchyScopeUnenforcedSentence, permissionExtensionItemRefusal,
@@ -315,6 +319,74 @@ async function pendingDraftExists(protocol: AdjustmentProtocol, name: string, pa
     }
 }
 
+/** Content that grants nothing: the app's content of a set the app no longer ships. */
+function grantsNothing(content: { objects?: unknown; fields?: unknown; systemPermissions?: unknown; tabPermissions?: unknown }): boolean {
+    const none = (v: unknown) => v === undefined || (Array.isArray(v) ? v.length === 0 : isRecord(v) && Object.keys(v).length === 0);
+    return none(content.objects) && none(content.fields) && none(content.systemPermissions) && none(content.tabPermissions);
+}
+
+/**
+ * [#41804] The clearing request on a set no installed app ships any more:
+ * the `permission_extension` row a pair still stores under the name (an
+ * orphan the upgrade notices list) is deleted through the protocol's one
+ * write of the row, with the note and the actor. `?package=` names the app
+ * whose pair holds it when more than one does. `undefined` when no pair
+ * stores one (the caller answers its `404`).
+ */
+async function clearOrphanRow(
+    deps: DomainHandlerDeps,
+    context: HttpProtocolContext,
+    registry: AdjustmentRegistry,
+    name: string,
+    packageId: string | undefined,
+    dryRun: boolean,
+    requestNote: string,
+): Promise<HttpDispatcherResult | undefined> {
+    const pairs = [...new Set(
+        (registry.listItems?.(PERMISSION_EXTENSION_TYPE) ?? [])
+            .filter((item): item is AnyRecord => isRecord(item) && item.name === name && typeof item._packageId === 'string')
+            .map((item) => item._packageId as string)
+            .filter((pkg) => {
+                const base = customizationBasePackageId(pkg);
+                return base !== null && (packageId === undefined || base === packageId);
+            }),
+    )];
+    if (pairs.length === 0) return undefined;
+    if (pairs.length > 1) {
+        return {
+            handled: true,
+            response: deps.error(
+                `Permission set '${name}' is no longer shipped, and its adjustment is stored in more than one package (${pairs.join(', ')}). `
+                + 'Name the app with `?package=`. Nothing was removed.',
+                409, { code: 'RESOURCE_CONFLICT', reason: 'ambiguous_orphan' },
+            ),
+        };
+    }
+    const pair = pairs[0]!;
+    const owner = customizationBasePackageId(pair) as string;
+    const protocol: AdjustmentProtocol | undefined = await deps.resolveServiceOrLoud(context, 'protocol');
+    if (typeof protocol?.writePermissionSetAdjustment !== 'function') {
+        return { handled: true, response: deps.error('The metadata protocol is not available, so nothing can be removed.', 503, { code: 'SERVICE_UNAVAILABLE' }) };
+    }
+    const live = await readActiveRow(protocol, name, pair);
+    const answer: PermissionSetAdjustmentAnswerParsed = {
+        permissionSet: name, package: owner, customizationPackage: pair, dryRun,
+        outcome: live.item === null ? 'unchanged' : 'deleted',
+        extension: null, composed: { objects: {} }, cells: [], widened: [], confirmationRequired: false,
+        holders: { anchors: [], guestDoorRequested: false, externalMembers: null, delegatedAdmins: { assignable: false, scopes: [] } },
+    } as PermissionSetAdjustmentAnswerParsed;
+    if (dryRun || live.item === null) return { handled: true, response: deps.success(answer) };
+    const ec: any = context.executionContext;
+    const actorId = typeof ec?.userId === 'string' && ec.userId !== '' ? ec.userId as string : undefined;
+    await protocol.writePermissionSetAdjustment({
+        name, packageId: pair, item: null, parentVersion: live.version,
+        note: requestNote || `Adjustment of permission set '${name}' removed: the app no longer ships the set.`,
+        ...(actorId !== undefined ? { actor: actorId } : {}),
+        userTextLocales: userTextLocalesOf(ec),
+    });
+    return { handled: true, response: deps.success(answer) };
+}
+
 /** `PUT /security/permission-sets/:name/adjustment`. */
 export async function handlePermissionSetAdjustmentWrite(
     deps: DomainHandlerDeps,
@@ -383,6 +455,12 @@ export async function handlePermissionSetAdjustmentWrite(
             const address = await resolvePermissionSetAddress(reader, name, queryReading.packageId);
             if (address.status === 'refused') return refusedNameAnswer(deps, address.refusal);
             if (address.status === 'not-found') {
+                // [#41804] An adjustment left behind by an app that no longer ships
+                // the set (an orphan): the clearing request removes it, nothing else.
+                const orphan = grantsNothing(request.permissionSet)
+                    ? await clearOrphanRow(deps, context, registry, name, queryReading.packageId, dryRun, request.note?.trim() ?? '')
+                    : undefined;
+                if (orphan) return orphan;
                 return { handled: true, response: deps.error(`Permission set '${name}' has no definition, so there is nothing to adjust.`, 404) };
             }
             entry = address.entry;
