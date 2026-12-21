@@ -11,8 +11,10 @@
  * PERCENT strings.
  *
  * `ResizablePanel.defaultSize` / `minSize` / `maxSize` are authored as
- * percentages of the group (0-100). v4 reads a bare NUMBER as pixels, so an
- * author's `defaultSize: 40` used to open a 40 px sliver beside one wide pane.
+ * percentages of the group (0-100). v4 reads a bare NUMBER as pixels: a split
+ * adding up to 100 only looked right because the library scales the panels
+ * against each other, while a `defaultSize: 30` panel beside an unsized one
+ * opened about 30 px wide and a `minSize: 20` floor was 20 px.
  *
  * Pinned on the props the renderer hands each panel (happy-dom measures the
  * group at 0 px, so v4 lays every panel out as an even split and the resolved
