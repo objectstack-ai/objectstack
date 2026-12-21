@@ -61,7 +61,7 @@ function runFenceCases(connectTo: (db: number) => Redis): void {
         const before = await serverMicros(client);
         for (let i = 0; i < 64; i += 1) {
             const h = await lock.acquire(`k${i}`, { ttlMs: 5_000 });
-            // Seeded from the clock: at or after the first reading, never after the last.
+            // Started from the clock: after the first reading, and never ahead of it.
             expect(h!.fencingToken).toBeGreaterThan(before);
             expect(h!.fencingToken).toBeLessThanOrEqual((await serverMicros(client)) + 1n);
             await h!.release();
@@ -71,6 +71,19 @@ function runFenceCases(connectTo: (db: number) => Redis): void {
         }
         await lapseCounters(client, prefix);
         expect(await client.keys(`${prefix}*`)).toEqual([]);
+        await close();
+    });
+
+    it('starts from the clock in the first tenth of a second too, where the microseconds have leading zeros', async () => {
+        const { client, lock, close } = await open();
+        let before = await serverMicros(client);
+        while (before % 1_000_000n > 50_000n) {
+            await new Promise((r) => setTimeout(r, 5));
+            before = await serverMicros(client);
+        }
+        const h = await lock.acquire('k');
+        expect(h!.fencingToken).toBeGreaterThan(before);
+        await h!.release();
         await close();
     });
 
@@ -102,6 +115,7 @@ function runFenceCases(connectTo: (db: number) => Redis): void {
 
     it('a counter that lapses under a held and renewed lock does not let the next holder fall below it', async () => {
         const { client, prefix, lock, close } = await open();
+        for (let i = 0; i < 5; i += 1) await (await lock.acquire('k'))!.release();
         const held = await lock.acquire('k', { ttlMs: 2_000 });
         await lapseCounters(client, prefix);
         await held!.renew();
