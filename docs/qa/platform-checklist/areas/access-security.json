@@ -8339,7 +8339,7 @@
         "the position proposal with body keys limit 1 and offset 0, 1, 2 (limit and offset are body keys: as query parameters the door answers 400, it takes no query parameters)",
         "a body with two arms; an empty body; a non-adjustable position (everyone)",
         "GET the position and set afterwards; read sys_metadata_history",
-        "{sharingModel: {object: showcase_product, sharingModel: public_read_write}} after the product's default is set to public_read (no member holds allowEdit on showcase_product)"
+        "{sharingModel: {object: showcase_product, sharingModel: public_read_write}} after PUT /api/v1/security/object-default-visibility/showcase_product {sharingModel: public_read, changeNote: QA} has set the product's default to public_read (a narrowing, so no confirmWidening; no member holds allowEdit on showcase_product)"
       ],
       "acceptance": [
         {
@@ -8414,7 +8414,7 @@
         {
           "revision": 3,
           "date": "2026-12-22",
-          "change": "#42586 closed by #42602; acceptance[4] flipped from source reading, not yet re-run. acceptance[5] added for the sharingModel arm: #42604 closed by #42622. Read against source at origin/main 35f08b1ce7",
+          "change": "#42586 closed by #42602; acceptance[4] flipped from source reading, not yet re-run. acceptance[5] added for the sharingModel arm: #42604 closed by #42622. steps[5] names the narrowing write that precedes it (L1 delta). Read against source at origin/main 35f08b1ce7",
           "ref": "#41276"
         }
       ]
@@ -8648,7 +8648,7 @@
           "evidence": "bodies"
         },
         {
-          "clause": "the census lists, for the pair, every adjusted cell in force by direction, tightenings first: the allowExport cell as tightening, the showcase_product default visibility as tightening, the added showcase_auditor as widening; counts {tightenings 2, widenings 1}; kind pair, app com.example.showcase",
+          "clause": "the census lists, for the pair, every adjusted cell in force by direction (the order within a direction is not asserted): the allowExport cell and the showcase_product default visibility as tightenings, the added showcase_auditor as widening; counts {tightenings 2, widenings 1}; kind pair, app com.example.showcase",
           "oracle": "api",
           "verify": "the admin answer: adjustments[] with direction, type, name, cell, value and appValue; counts",
           "evidence": "body"
@@ -8666,7 +8666,7 @@
           "evidence": "body"
         },
         {
-          "clause": "the Disable confirmation lists what stops applying before anything is done: census.tightenings 「2 处收紧会失效，相关权限恢复为应用默认」 with the cell named by label, census.visibility with 产品 and 更窄, census.widenings 「1 处放宽会收回」, census.afterDisable 重新启用后全部恢复; the confirm button is armed only after the 我已了解 box (census.acknowledgeDisable). The Delete confirmation says census.headlineDelete and census.afterDelete",
+          "clause": "the Disable confirmation lists what stops applying before anything is done: census.tightenings 「1 处收紧会失效，相关权限恢复为应用默认」 with the allowExport cell named by label (the dialog counts default-visibility rows apart from tightenings, PackageAccessCensusSummary), census.visibility 「1 个对象的默认可见范围恢复为应用默认」 with 产品 and 更窄, census.widenings 「1 处放宽会收回」, census.afterDisable 重新启用后全部恢复; the confirm button is armed only after the 我已了解 box (census.acknowledgeDisable). The Delete confirmation says census.headlineDelete and census.afterDelete",
           "oracle": "dom",
           "verify": "data-testid pkg-census-tightenings, pkg-census-visibility, pkg-census-widenings, pkg-census-acknowledge; the confirm button disabled until the box is ticked",
           "evidence": "dialog screenshots"
@@ -8702,7 +8702,7 @@
         {
           "revision": 2,
           "date": "2026-12-22",
-          "change": "#41806 closed by #42585: steps, acceptance[4]-[7], persona R and the UI dialog clause added for the package access census, from source reading, not yet run; surface api → mixed. Read against source at origin/main 35f08b1ce7",
+          "change": "#41806 closed by #42585: steps, acceptance[4]-[7], persona R and the UI dialog clause added for the package access census, from source reading, not yet run; the dialog counts default-visibility rows apart from tightenings (1, not 2) and the API order within a direction is not asserted (L1 delta); surface api → mixed. Read against source at origin/main 35f08b1ce7",
           "ref": "#41276"
         }
       ]
