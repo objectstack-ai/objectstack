@@ -14,7 +14,13 @@ import {
     type PackageScopedHolder,
 } from '@objectstack/core';
 // [commit 67ceb9aef] `canonicalMetaUrlType` is the FOLD this transport was missing.
-import { canonicalMetaUrlType, pluralToSingular } from '@objectstack/spec/shared';
+// [#42509] …and the ONLY one it folds a `/meta/:type` segment by: the protocol
+// resolves a URL type by it (`canonicalMetaType`) and `RestServer` folds by it
+// (`metaTypeSingular`), so every fixed-name gate below reads the type the
+// protocol serves for every spelling it accepts. ⛔ Never `pluralToSingular`
+// here: the manifest-collection map leaves a served plural (`object_extensions`,
+// `knowledge_sources`, `translations`, …) as written.
+import { canonicalMetaUrlType } from '@objectstack/spec/shared';
 import { CoreServiceName } from '@objectstack/spec/system';
 // [ADR-0106 / #3682] Metadata-plane FLS — the SAME projection the REST `/meta`
 // exits run. Two dispatchers, one normalizer (`@objectstack/metadata-core`),
@@ -896,7 +902,7 @@ async function readPendingDraft(
     saveVerdict: MetaSaveVerdict,
     item: { maskPosture: ObjectSchemaMaskPosture; query: any; memberSelector: { member?: string } },
 ): Promise<HttpDispatcherResult> {
-    const singularType = pluralToSingular(type);
+    const singularType = canonicalMetaUrlType(type);
     const protocol = await resolveProtocol(deps, context);
     if (!protocol || typeof protocol.getMetaItem !== 'function') {
         return { handled: true, response: deps.error('Not found', 404) };
@@ -1061,7 +1067,7 @@ async function answerMetaLayered(
                 resolveObjectMasker: () => resolveObjectMasker(deps, context, 'object'),
             },
             // [#28337] The member the layers were read at, for step 1c.
-            { metaType: pluralToSingular(type), name, ...(packageId ? { packageId } : {}), ...memberSelector, maskPosture },
+            { metaType: canonicalMetaUrlType(type), name, ...(packageId ? { packageId } : {}), ...memberSelector, maskPosture },
         )(layered);
     } catch (e: any) {
         // [ruling 6917064203 on #34398] The read gate answers before the
@@ -1071,7 +1077,7 @@ async function answerMetaLayered(
         try {
             gated = await gateHolderNamingRefusal(
                 metaItemReadGateSources(deps, context, protocol, mayWriteItem),
-                pluralToSingular(type), name, STORED_VERSION_DOOR_POLICY, e,
+                canonicalMetaUrlType(type), name, STORED_VERSION_DOOR_POLICY, e,
                 holderItemReader(protocol, type, name, memberSelector),
             );
         } catch (fault: any) {
@@ -1612,7 +1618,7 @@ export async function handleMetadataRequest(deps: DomainHandlerDeps, path: strin
         // resolves it — and before the capability probe, in the same order.
         let maskPosture: ObjectSchemaMaskPosture;
         try {
-            maskPosture = await (await resolveObjectMasker(deps, _context, pluralToSingular(type)))(name);
+            maskPosture = await (await resolveObjectMasker(deps, _context, canonicalMetaUrlType(type)))(name);
         } catch (maskError) {
             if (maskError instanceof ObjectSchemaMaskEvaluationError) return fieldVisibilityFault(deps, name);
             throw maskError;
@@ -1696,7 +1702,7 @@ export async function handleMetadataRequest(deps: DomainHandlerDeps, path: strin
         // those classify a failed store READ, and a gate fault raised while
         // serving must be answered as itself — never fall through to the
         // snapshot as though no overlay existed.
-        const publishedType = pluralToSingular(type);
+        const publishedType = canonicalMetaUrlType(type);
         // Asked once per name for the whole request: the early verdict below and
         // the projection in `servePublished` read the same posture.
         const publishedMasker = publishedType === 'object'
@@ -1734,7 +1740,7 @@ export async function handleMetadataRequest(deps: DomainHandlerDeps, path: strin
             // names this caller cannot read, as the `/meta` item read serves it;
             // one extending an object this caller is not served is this door's
             // answer for a name with nothing published behind it.
-            if (canonicalMetaUrlType(publishedType) === 'object_extension') {
+            if (publishedType === 'object_extension') {
                 const projected = await projectMetaObjectExtensionItem({
                     ...metaItemReadGateSources(deps, _context, protocol),
                     resolveObjectMasker: () => resolveObjectMasker(deps, _context, 'object'),
@@ -1886,7 +1892,7 @@ export async function handleMetadataRequest(deps: DomainHandlerDeps, path: strin
             // read's address is served in its place (the protocol's
             // `isAnotherHoldersCopy`, which its layered read asks).
             const data = notAnotherHoldersCopy(await (metadataService as any).getPublished(
-                canonicalMetaUrlType(type), name, ...(mixedOwner !== undefined ? [mixedOwner] : []),
+                publishedType, name, ...(mixedOwner !== undefined ? [mixedOwner] : []),
             ));
             if (data === undefined) return { handled: true, response: deps.error('Not found', 404) };
             return servePublished(data);
@@ -1898,7 +1904,7 @@ export async function handleMetadataRequest(deps: DomainHandlerDeps, path: strin
             try {
                 // [commit 67ceb9aef] Same fold — this slot reads the same canonical store.
                 fallbackData = notAnotherHoldersCopy(await (metaSvc as any).getPublished(
-                    canonicalMetaUrlType(type), name, ...(mixedOwner !== undefined ? [mixedOwner] : []),
+                    publishedType, name, ...(mixedOwner !== undefined ? [mixedOwner] : []),
                 ));
             } catch { /* fall through */ }
             if (fallbackData !== undefined) return servePublished(fallbackData);
@@ -2333,7 +2339,7 @@ export async function handleMetadataRequest(deps: DomainHandlerDeps, path: strin
 
         // [ADR-0131 D6] The item read names no organization: environment →
         // code, the partition `RestServer`'s plain read reads.
-        const singularType = pluralToSingular(type);
+        const singularType = canonicalMetaUrlType(type);
 
         // [ADR-0106 D2/D3 · #20408] ONE posture for this caller × this item,
         // resolved BEFORE any lookup and applied by the item chain to whichever
@@ -2819,7 +2825,7 @@ export async function handleMetadataRequest(deps: DomainHandlerDeps, path: strin
         // (`META_LIST_QUERY_PARAMS`): a name the list does not read is a
         // located 400, never the whole list with a 200. One decision for both
         // transports (`metaListQueryRefusal`).
-        const listType = pluralToSingular(typeOrName);
+        const listType = canonicalMetaUrlType(typeOrName);
         const arity = metaListQueryRefusal(listType, query);
         if (arity) return queryRefusalAnswer(deps, arity);
         // Extract optional package filter from query string.

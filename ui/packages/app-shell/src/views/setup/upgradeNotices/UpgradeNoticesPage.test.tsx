@@ -4,7 +4,8 @@
  * objectstack#41804 — the upgrade notices page: the fail-open notices at the
  * top, then each app's; every notice class says its sentence with its own
  * buttons; adopting a wider app value asks first, a narrower one does not;
- * 迁到新名字 asks once; only a metadata manager sees the notices. The banner
+ * 迁到新名字 asks once; 「保持我的设置」 stands on a keepable row's block
+ * and asks first; only a metadata manager sees the notices. The banner
  * and the access-overview line link to the page.
  */
 
@@ -18,6 +19,7 @@ const CRM = 'com.example.crm';
 
 const state = vi.hoisted(() => ({ canWrite: true }));
 const run = vi.hoisted(() => vi.fn());
+const keep = vi.hoisted(() => vi.fn());
 
 vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -68,6 +70,7 @@ vi.mock('./useUpgradeFindings.js', () => ({
 vi.mock('./upgradeNoticesWrites.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   runNoticeAction: run,
+  keepRow: keep,
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
@@ -80,6 +83,7 @@ const draw = () => render(<MemoryRouter><UpgradeNoticesPage /></MemoryRouter>);
 beforeEach(() => {
   state.canWrite = true;
   run.mockResolvedValue({ kind: 'done' });
+  keep.mockResolvedValue({ kind: 'done' });
 });
 afterEach(() => {
   cleanup();
@@ -111,8 +115,33 @@ describe('[#41804] the notices page', () => {
     // S32 is information: no button.
     expect(rest[4]).toHaveTextContent('应用给「销售代表」新增了权限集「报价用户」，已生效。');
     expect(within(rest[4]!).queryByRole('button')).toBeNull();
-    // 「保持我的设置」 waits for its ruling: not offered.
-    expect(screen.queryByText(/保持我的设置/)).toBeNull();
+  });
+
+  it('「保持我的设置」 stands on a row whose every notice is about a value in force; it asks first, naming the version', async () => {
+    draw();
+    const rows = screen.getAllByTestId('upgrade-notice-row');
+    expect(rows.map((r) => `${r.dataset.type}:${r.dataset.name}`)).toEqual([
+      'position_extension:crm_sales_rep',
+      'object_extension:crm_account',
+      'permission_extension:crm_sales_user',
+      'permission_extension:crm_old_set',
+      'position_extension:crm_sales_rep',
+    ]);
+    // Only the object: the set has an unreadable notice, the position a lost tightening, the old set is gone.
+    const keeps = screen.getAllByTestId('upgrade-notices-keep');
+    expect(keeps).toHaveLength(1);
+    expect(rows[1]).toContainElement(keeps[0]!);
+    expect(keeps[0]).toHaveTextContent('保持我的设置');
+    fireEvent.click(keeps[0]!);
+    const dialog = await screen.findByTestId('upgrade-notices-confirm');
+    expect(dialog).toHaveTextContent('保持「客户」的默认可见范围的设置？');
+    expect(dialog).toHaveTextContent('1 处调整都按现在的样子保留，记为已对照应用 4.1.0 确认过');
+    expect(dialog).toHaveTextContent('启动报告和下次升级计划照常列出');
+    expect(keep).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('upgrade-notices-confirm-ok'));
+    await waitFor(() => expect(keep).toHaveBeenCalledTimes(1));
+    expect(keep.mock.calls[0]![0]).toEqual({ type: 'object_extension', name: 'crm_account', package: CRM });
+    expect(run).not.toHaveBeenCalled();
   });
 
   it('adopting a narrower app value writes at once; a wider one asks to confirm first', async () => {
@@ -167,5 +196,31 @@ describe('[#41804] where the administrator already is', () => {
     cleanup();
     render(<MemoryRouter><UpgradeNoticeLink answer={answer} type="object_extension" name="crm_lead" /></MemoryRouter>);
     expect(screen.queryByTestId('upgrade-notice-link')).toBeNull();
+  });
+});
+
+describe('[#41804] the position page banner', () => {
+  it('a position with an open notice shows the position sentence, counted, and links to the page', () => {
+    render(<MemoryRouter><UpgradeNoticeBanner type="position_extension" name="crm_sales_rep" enabled /></MemoryRouter>);
+    const banner = screen.getByTestId('upgrade-notice-banner');
+    expect(banner).toHaveAttribute('data-name', 'crm_sales_rep');
+    expect(banner).toHaveTextContent('应用升级碰到了这个岗位的调整：2 条提示。');
+    expect(banner).not.toHaveTextContent('权限集');
+    expect(screen.getByTestId('upgrade-notice-banner-link')).toHaveAttribute('href', '/apps/setup/component/security/upgrade-notices');
+  });
+
+  it('a position with no notice draws nothing', () => {
+    render(<MemoryRouter><UpgradeNoticeBanner type="position_extension" name="crm_account_rep" enabled /></MemoryRouter>);
+    expect(screen.queryByTestId('upgrade-notice-banner')).toBeNull();
+  });
+
+  it('control: a permission set\'s banner still says the set sentence', () => {
+    render(<MemoryRouter><UpgradeNoticeBanner type="permission_extension" name="crm_sales_user" enabled /></MemoryRouter>);
+    expect(screen.getByTestId('upgrade-notice-banner')).toHaveTextContent('应用升级碰到了这个权限集的调整：3 条提示。');
+  });
+
+  it('a caller who cannot write draws nothing, even with notices on the position', () => {
+    render(<MemoryRouter><UpgradeNoticeBanner type="position_extension" name="crm_sales_rep" enabled={false} /></MemoryRouter>);
+    expect(screen.queryByTestId('upgrade-notice-banner')).toBeNull();
   });
 });

@@ -336,6 +336,11 @@ const ja = {
       truncatedRows: "最初の {{limit}} 行を表示しています。",
       truncatedLines: "最初の {{limit}} 行を表示しています。",
       empty: "このファイルは空です。",
+      generating: "プレビューを生成しています…",
+      passwordProtected: "このファイルはパスワードで保護されているため、プレビューできません。ダウンロードしてください。",
+      previewFailed: "このファイルのプレビューを生成できませんでした。ダウンロードしてください。",
+      converterBusy: "プレビューサービスが混み合っています。しばらくしてから再試行するか、ファイルをダウンロードしてください。",
+      retry: "再試行",
     },
     image: {
       upload: "画像をアップロード",
@@ -1966,6 +1971,9 @@ const ja = {
     loading: "チャート読み込み中…",
     refreshing: "更新中…",
     nullCategory: "（未設定）",
+    loadFailed: "グラフのデータを読み込めませんでした",
+    loadFailedConfig: "グラフの設定がデータと一致しません。管理者に確認を依頼してください。",
+    loadFailedUnavailable: "データを一時的に取得できません。しばらくしてから再試行してください。",
     scatterOneMeasure: "散布図は1つの指標だけを描画します。系列は1つだけ残してください：",
     sankeyOmittedRows: "{{total}} 行中 {{shown}} 行を表示 — {{count}} 行は {{field}} が 0 より大きくないため、フローとして描画できません。",
     sankeyOmittedRows_one: "{{total}} 行中 {{shown}} 行を表示 — {{count}} 行は {{field}} が 0 より大きくないため、フローとして描画できません。",
@@ -4109,7 +4117,7 @@ const ja = {
   },
   home: {
     build: {
-      noCapability: "このシステムではアプリの作成はできません — 「メタデータ管理」権限が必要ですが、お使いのアカウントにはありません。",
+      noCapability: "お使いのアカウントにはまだアプリを作成する権限がありません（「メタデータ管理」権限が必要です）。管理者に付与を依頼してください。",
       inStudio: "空のアプリを新規作成",
       blankApp: {
         description: "アプリに名前を付けてください。作成するとすぐに開きます。",

@@ -27,7 +27,10 @@
  * the parent's `_relatedLists.<list>.label` / `_sections.<group>.label`. Where
  * the string goes is read off the object rows, so a translation row converts
  * with the object rows of its `state` BESIDE it (as context, never changed
- * here), and the batch answers each translation row a string moved off.
+ * here), and the batch answers each translation row a string moved off. A
+ * draft translation row also reads the active row of each object with no
+ * draft row (#42373 item 3), so a draft bundle beside active objects moves
+ * its strings rather than losing them.
  *
  * Stored page rows (#41948, ruling of record 7884700813): the 19 entry
  * `master-detail-amount-field-defaulted` writes the child column an
@@ -149,9 +152,14 @@ export function storedObjectRowsBatch<R extends StoredRowLike>(
     for (const i of moved) out.set(batch[i].row, { item: items[i], notices: notices[i] });
   }
   for (const [state, batch] of translationBatches) {
-    // No object row of the state: no string can move, and the one-row
-    // conversion deletes the retired keys as the batch would.
-    const objects = batches.get(state)?.map((b) => b.body) ?? [];
+    // #42373 item 3: a draft translation row reads the object rows it would
+    // be published beside — its own state's rows, and the active row of every
+    // object with no row of its state — so a draft bundle beside active object
+    // rows moves its strings instead of losing them. An active row reads only
+    // the active rows: a draft object is not what it translates.
+    const objects = translationContextObjects(batches, state);
+    // No object row to read: no string can move, and the one-row conversion
+    // deletes the retired keys as the batch would.
     if (objects.length === 0) continue;
     const notices: ConversionNotice[][] = batch.map(() => []);
     const moved = new Set<number>();
@@ -195,6 +203,23 @@ export function storedObjectRowsBatch<R extends StoredRowLike>(
     for (const i of converted) out.set(batch[i].row, { item: items[i], notices: notices[i], todos: todos[i] });
   }
   return out;
+}
+
+/**
+ * The object bodies a translation row of `state` converts beside (#42373 item
+ * 3): the rows of its state, then, for a state other than `active`, the
+ * active row of each object name no row of the state carries.
+ */
+function translationContextObjects(
+  batches: ReadonlyMap<string, ReadonlyArray<{ row: StoredRowLike; body: Record<string, unknown> }>>,
+  state: string,
+): Record<string, unknown>[] {
+  const own = batches.get(state) ?? [];
+  if (state === 'active') return own.map((b) => b.body);
+  const nameOf = (b: { row: StoredRowLike; body: Record<string, unknown> }) => String(b.row.name ?? b.body.name ?? '');
+  const shadowed = new Set(own.map(nameOf));
+  const active = (batches.get('active') ?? []).filter((b) => !shadowed.has(nameOf(b)));
+  return [...own, ...active].map((b) => b.body);
 }
 
 /**

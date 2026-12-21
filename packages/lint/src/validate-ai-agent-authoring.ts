@@ -287,7 +287,7 @@ export function customerAgentBoundViolations(
     out.push({
       key: 'trigger',
       message: '`trigger` needs a `writeBack` target: a trigger watches the object the agent writes its answer back to, and this agent has none',
-      hint: 'Add `writeBack: { object, field }` naming the object to watch and the text field the answer goes into, or remove `trigger`.',
+      hint: 'Add `writeBack: { object, fields }` naming the object to watch and the fields the answer goes into, or remove `trigger`.',
     });
   }
   // [ADR-0032 1a, ADR-0165 D1] The condition is parsed where it is written,

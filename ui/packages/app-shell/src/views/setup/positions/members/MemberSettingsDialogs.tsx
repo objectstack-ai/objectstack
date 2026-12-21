@@ -108,6 +108,7 @@ function SettingsFields({
   unitNames,
   unitsFailed,
   showUnits,
+  unitRequired,
 }: {
   state: SettingsState;
   set: (next: Partial<SettingsState>) => void;
@@ -118,6 +119,8 @@ function SettingsFields({
   unitNames: Map<string, string>;
   unitsFailed: string | null;
   showUnits: boolean;
+  /** A delegated administrator: the row must name a department inside their own; 跟随本人 is not offered. */
+  unitRequired: boolean;
 }): React.ReactElement {
   const { c } = useMembersCopy();
   const own = view.person?.unitId ? unitNames.get(view.person.unitId) ?? null : null;
@@ -133,10 +136,12 @@ function SettingsFields({
         <div className="space-y-1.5">
           <Label>{c('add.department')}</Label>
           <RadioGroup value={state.anchor} onValueChange={(v) => set({ anchor: v as 'follow' | 'pick' })} className="space-y-1">
-            <label className="flex items-center gap-1.5 text-sm">
-              <RadioGroupItem value="follow" data-testid="position-members-settings-follow" />
-              {own ? c('department.follow', { unit: own }) : c('department.followUnknown')}
-            </label>
+            {!unitRequired && (
+              <label className="flex items-center gap-1.5 text-sm">
+                <RadioGroupItem value="follow" data-testid="position-members-settings-follow" />
+                {own ? c('department.follow', { unit: own }) : c('department.followUnknown')}
+              </label>
+            )}
             {options.length > 0 && (
               <label className="flex flex-wrap items-center gap-1.5 text-sm">
                 <RadioGroupItem value="pick" data-testid="position-members-settings-pick-unit" />
@@ -158,7 +163,7 @@ function SettingsFields({
               </label>
             )}
           </RadioGroup>
-          <p className="text-xs text-muted-foreground">{c('add.departmentHint')}</p>
+          <p className="text-xs text-muted-foreground">{c(unitRequired ? 'add.departmentHintDelegate' : 'add.departmentHint')}</p>
           {unitsFailed !== null && (
             <p className="text-xs text-destructive" role="alert">
               {c('add.departmentsFailed', { reason: unitsFailed })}
@@ -242,6 +247,8 @@ interface SettingsDialogBase {
   /** Department names the tab already read, for the person's own and the row's anchor. */
   units: Map<string, string>;
   loadUnits?: () => Promise<MemberUnit[]>;
+  /** A delegated administrator: the row must name a department inside their own (no 跟随本人). */
+  unitRequired?: boolean;
   said: (err: unknown) => string;
   onClose: () => void;
 }
@@ -254,6 +261,7 @@ export function MemberSettingsDialog({
   nowMs,
   units,
   loadUnits,
+  unitRequired,
   said,
   onSave,
   onClose,
@@ -283,6 +291,7 @@ export function MemberSettingsDialog({
             unitNames={units}
             unitsFailed={anchor.failed}
             showUnits={!!loadUnits}
+            unitRequired={unitRequired === true}
           />
           {reAdd && <p className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">{c('edit.reAddWhere')}</p>}
           {error && (
@@ -323,6 +332,7 @@ export function MoveMemberDialog({
   nowMs,
   units,
   loadUnits,
+  unitRequired,
   loadPersonRows,
   said,
   onMove,
@@ -426,6 +436,7 @@ export function MoveMemberDialog({
             unitNames={units}
             unitsFailed={anchor.failed}
             showUnits={!!loadUnits}
+            unitRequired={unitRequired === true}
           />
           <p className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
             {c('move.where', { name: view.personLabel, position: positionLabel })}

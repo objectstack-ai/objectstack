@@ -1429,3 +1429,51 @@ describe('[#42319] the adjustment banner separates the set names it lists', () =
     });
   }
 });
+
+/**
+ * objectstack#42594 — two lines of the Permission sets tab. A set's one-line
+ * summary names 导出 / export beside the other operations, so a set that grants
+ * export says so; and the guest position's empty line is its own: guests are
+ * not members and do not hold what everyone has.
+ */
+describe('[#42594] the set summary names export; the guest empty line is its own', () => {
+  const MANAGER: ServedPermissionSet = {
+    name: 'crm_manager',
+    label: 'CRM 经理',
+    _packageId: CRM,
+    objects: {
+      crm_inquiry: { allowRead: true, allowEdit: true, allowExport: true },
+      crm_contact: { allowRead: true, allowExport: true },
+      crm_note: { allowRead: true },
+    },
+  };
+  const LEAD: ServedPosition = { name: 'sales_lead', label: '销售主管', _packageId: CRM, _holderCount: 2, permissionSets: ['crm_manager'] };
+
+  for (const locale of ['zh-CN', 'en-US']) {
+    const copy = positionsCopy(locale);
+    const everyonesOnly = locale === 'zh-CN' ? '只有全体成员的权限' : 'only have what everyone has';
+
+    it(`a set card's summary names export where the set grants it (${locale})`, async () => {
+      held.locale = locale;
+      catalog.sets = [...SETS, MANAGER];
+      catalog.positions = [...POSITIONS, LEAD];
+      await mount('/sales_lead/sets');
+      const ops = (...keys: Array<'ops.read' | 'ops.edit' | 'ops.export'>) => keys.map((k) => copy[k]).join(copy['ops.sep']);
+      expect(screen.getByTestId('position-set-summary').textContent).toBe(
+        [
+          'crm_inquiry' + copy['ops.colon'] + ops('ops.read', 'ops.edit', 'ops.export'),
+          'crm_contact' + copy['ops.colon'] + ops('ops.read', 'ops.export'),
+          'crm_note' + copy['ops.colon'] + ops('ops.read'),
+        ].join(copy['ops.groupSep']),
+      );
+    });
+
+    it(`the guest position's empty line does not say its visitors have what everyone has (${locale})`, async () => {
+      held.locale = locale;
+      expect(copy['sets.emptyGuest']).not.toBe(copy['sets.empty']);
+      expect(copy['sets.emptyGuest']).not.toContain(everyonesOnly);
+      await mount('/guest/sets');
+      expect(screen.getByTestId('position-sets-empty').textContent).toBe(copy['sets.emptyGuest']);
+    });
+  }
+});

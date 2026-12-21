@@ -10,12 +10,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   asksConfirmation,
+  findingsFor,
   groupNotices,
+  keepsRow,
   movedLists,
   noticeActionsOf,
   positionCellOf,
   positionListsWithout,
+  noticeRowsOf,
   readFindingsAnswer,
+  rowNotices,
   setCellOf,
   type UpgradeFinding,
 } from './upgradeNoticesModel.js';
@@ -171,5 +175,39 @@ describe('[#41804] each notice class says its sentence (zh, the design\'s words)
 
   it('an unreadable adjustment says why', () => {
     expect(say(f({ class: 'unreadable', type: 'permission_extension', name: 'crm_sales_user', reason: 'bad json' }))).toContain('（bad json）');
+  });
+});
+
+describe('[#41804] 「保持」 (ruling 7910347415): a row kept under the installed version leaves the page', () => {
+  const apps = [{ package: CRM, customizationPackage: `${CRM}.custom`, version: '4.1.0' }];
+  const kept = f({ class: 'in_force_wider_than_app', type: 'object_extension', name: 'crm_account', cell: 'sharingModel', basedOn: '4.1.0' });
+  const earlier = f({ class: 'in_force_narrower_than_app', type: 'permission_extension', name: 'crm_sales_user', cell: 'objects.crm_lead.allowRead', basedOn: '4.0.0' });
+  const unstamped = f({ class: 'equal_to_app', type: 'permission_extension', name: 'crm_sales_user', cell: 'objects.crm_account.allowExport' });
+
+  it('reads `basedOn`; lists a finding whose row records none or another version; the banners count the same', () => {
+    const read = readFindingsAnswer({ findings: [{ ...kept, requiresAcknowledgement: true }], apps });
+    expect(read?.findings[0]?.basedOn).toBe('4.1.0');
+    const answer = { apps, planOnlyVendorAddedSets: [], findings: [kept, earlier, unstamped] };
+    expect(groupNotices(answer).flatMap((g) => g.findings)).toEqual([earlier, unstamped]);
+    expect(findingsFor(answer, 'object_extension', 'crm_account')).toEqual([]);
+    expect(findingsFor(answer, 'permission_extension', 'crm_sales_user')).toHaveLength(2);
+    // The app's version unknown: nothing can be judged kept, everything is listed.
+    const noVersion = { apps: [{ package: CRM, customizationPackage: `${CRM}.custom` }], planOnlyVendorAddedSets: [], findings: [kept] };
+    expect(groupNotices(noVersion).flatMap((g) => g.findings)).toEqual([kept]);
+  });
+
+  it('one block per row in a group; 保持 offered only when every open notice of the row is about a value in force', () => {
+    const lost = f({ class: 'orphan_tightening_lost', type: 'permission_extension', name: 'crm_old_set' });
+    const wider = f({ class: 'in_force_wider_than_app', type: 'permission_extension', name: 'crm_sales_user', cell: 'objects.crm_lead.allowDelete' });
+    const answer = { apps, planOnlyVendorAddedSets: [], findings: [wider, earlier, unstamped, lost] };
+    const blocks = noticeRowsOf(groupNotices(answer)[1]!.findings);
+    expect(blocks.map((b) => [b.row.name, b.findings.length])).toEqual([['crm_sales_user', 2]]);
+    // The row stands in two groups: keeping counts all of its notices.
+    expect(rowNotices(answer, blocks[0]!.row)).toHaveLength(3);
+    expect(keepsRow(answer, blocks[0]!.row)).toBe(true);
+    expect(keepsRow(answer, { type: 'permission_extension', name: 'crm_old_set', package: CRM })).toBe(false);
+    const broken = { ...answer, findings: [...answer.findings, f({ class: 'unreadable', type: 'permission_extension', name: 'crm_sales_user' })] };
+    expect(keepsRow(broken, blocks[0]!.row)).toBe(false);
+    expect(keepsRow({ ...answer, apps: [{ package: CRM, customizationPackage: `${CRM}.custom` }] }, blocks[0]!.row)).toBe(false);
   });
 });

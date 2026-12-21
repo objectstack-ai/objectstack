@@ -77,8 +77,8 @@
               }
             }
           },
-          "expect": "200, state active. The write-back target items use summary (textarea) and notes (markdown) as text targets, status (select), score (number) and the injected owner_id / created_by / id as refused ones.",
-          "source": "packages/spec/src/ai/agent.zod.ts#AGENT_WRITE_BACK_FIELD_TYPES (the three text types a write-back may name)"
+          "expect": "200, state active. The write-back target items use summary (textarea) and notes (markdown) as text targets, score (a number with no min and max) and the injected owner_id / created_by / id as refused ones.",
+          "source": "packages/spec/src/ai/agent.zod.ts#AGENT_WRITE_BACK_FIELD_TYPES (the field types a write-back may name)"
         },
         {
           "step": 3,
@@ -2474,10 +2474,10 @@
     },
     {
       "id": "ai.customer-agent-write-back-one-field",
-      "title": "A customer agent's write-back target must be an existing text field: a target that is not is refused at publish with the reason, and a textarea or markdown target publishes",
+      "title": "A customer agent's write-back target must name one to five existing fields a run can write: a target that does not is refused at publish with the reason, and a valid one-field or several-field target publishes",
       "since": "v19.1",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -2490,20 +2490,23 @@
         ],
         "provisioning": {
           "use": "qa-customer-agent-package",
-          "why": "step 2 gives the object with text, select, number and injected columns that both clauses judge"
+          "why": "step 2 gives the object with text, select, number and injected columns that the single-field clauses judge; this item's own first step adds the object the several-field clauses judge"
         },
         "knownGaps": [
-          "the run half is not asserted here (what a writing run changes, how the write is attributed, and what a preview, draft or refused write does): the customer agent run route is served by the AI service of objectstack-ai/cloud, not by the open framework (ai.open-edition-honest-degradation), and its clauses are authored in cloud's docs/qa/platform-checklist/areas/ai-service.json by objectstack-ai/cloud#5783"
+          "the run half is not asserted here (what a writing run changes, how the write is attributed, and what a preview, draft or refused write does): the customer agent run route is served by the AI service of objectstack-ai/cloud, not by the open framework (ai.open-edition-honest-degradation), and its clauses are authored in cloud's docs/qa/platform-checklist/areas/ai-service.json by objectstack-ai/cloud#5783",
+          "a select that takes its options from a shared picklist (agent-write-back-select-no-inline-options, picklist arm) is not reachable on a stock boot: the picklist kind is code-only, so no runtime door mints one. The arm is pinned by packages/lint/src/validate-agent-write-back.test.ts; this item asserts the no-options arm of the same rule"
         ]
       },
       "steps": [
-        "as admin, PUT /api/v1/meta/agent/qaag_wb_probe?package=com.acme.qaagents with writeBack { object: 'qaag_nosuch', field: 'summary' }, then fields nosuch, status, score, owner_id, created_by and id of qaag_ticket; GET the agent after the refusals; then writeBack field notes"
+        "as admin, PUT /api/v1/meta/object/qaag_wb_target?package=com.acme.qaagents with sharingModel public_read_write and fields name (text, required), summary (textarea), priority (select, options high and low), labels (select, multiple: true, options a and b), bare_pick (select, no options), rating (number, min 0, max 10), open_score (number, min 0, no max) and urgent (boolean)",
+        "as admin, PUT /api/v1/meta/agent/qaag_wb_probe?package=com.acme.qaagents with writeBack { object: 'qaag_nosuch', field: 'summary' }, then the single field nosuch, score, owner_id, created_by and id of qaag_ticket; GET the agent after the refusals; then writeBack field notes of qaag_ticket",
+        "as admin, PUT the agent qaag_wb_probe2 with writeBack { object: 'qaag_wb_target', fields } for each refused list in turn: six entries; summary twice; labels; bare_pick; open_score; priority with allowedValues ['high', 'urgent']; summary with allowedValues ['x']; and both field and fields at once. GET the agent after the refusals; then fields summary, priority with allowedValues ['high'], rating and urgent"
       ],
       "acceptance": [
         {
-          "clause": "a target object the package closure does not have, a field the object does not declare, a non-text field and a platform-injected column are each refused 422 INVALID_METADATA with the reason, and nothing is stored",
+          "clause": "a target object the package closure does not have, a field the object does not declare, a field of a type a run cannot write and a platform-injected column are each refused 422 INVALID_METADATA with the reason, and nothing is stored",
           "oracle": "api",
-          "verify": "rules agent-write-back-object-unknown, agent-write-back-field-unknown and agent-write-back-field-not-text (select, number, and the injected owner_id / created_by / id named as a system column), each at agents[0].writeBack; GET answers 404 (packages/lint/src/validate-agent-write-back.ts#validateAgentWriteBack)",
+          "verify": "rules agent-write-back-object-unknown, agent-write-back-field-unknown, agent-write-back-number-unbounded (score: a number with no min and max) and agent-write-back-field-not-text (the injected owner_id / created_by / id named as a system column), each at agents[0].writeBack; GET answers 404 (packages/lint/src/validate-agent-write-back.ts#validateAgentWriteBack)",
           "evidence": "each refusal and the 404"
         },
         {
@@ -2511,6 +2514,18 @@
           "oracle": "api",
           "verify": "writeBack field notes (markdown) answers 200, state active (packages/spec/src/ai/agent.zod.ts#AGENT_WRITE_BACK_FIELD_TYPES)",
           "evidence": "the save answer"
+        },
+        {
+          "clause": "a several-field target is refused 422 with the reason when it lists more than five fields, names a field twice, names a multi-value select, a select without its own options or a number without both min and max, narrows a select to a value that is not its option or narrows a field that is not a select, or names both field and fields; nothing is stored",
+          "oracle": "api",
+          "verify": "six entries and both spellings refused by the agent schema's parse (packages/spec/src/ai/agent.zod.ts#AGENT_WRITE_BACK_TOO_MANY_FIELDS_MESSAGE, #AGENT_WRITE_BACK_ONE_SPELLING_MESSAGE); the rest by rules agent-write-back-field-duplicate, agent-write-back-select-multiple, agent-write-back-select-no-inline-options, agent-write-back-number-unbounded and agent-write-back-allowed-values, each at its writeBack.fields entry; GET answers 404",
+          "evidence": "each refusal and the 404"
+        },
+        {
+          "clause": "a several-field target of text, single-value select narrowed to its own options, bounded number and boolean publishes",
+          "oracle": "api",
+          "verify": "fields summary, priority (allowedValues ['high']), rating and urgent answer 200, state active, and a GET returns the four entries in order (packages/spec/src/ai/agent.zod.ts#agentWriteBackTargets)",
+          "evidence": "the save answer and the GET"
         }
       ],
       "negative": [
@@ -2520,10 +2535,12 @@
         "silent-coercion"
       ],
       "source": [
-        "docs/adr/0164-customer-agents.md D6 (one target, declared on the agent; the platform writes, as the person, attributed)",
+        "docs/adr/0164-customer-agents.md D6 and its Note of 2026-12-16 (a declared set of up to five fields; the platform writes, as the person, attributed)",
         "packages/lint/src/validate-agent-write-back.ts#validateAgentWriteBack",
         "packages/spec/src/ai/agent.zod.ts#AGENT_WRITE_BACK_FIELD_TYPES",
-        "card #40907 scope item 2 (只写指定字段)"
+        "packages/spec/src/ai/agent.zod.ts#agentWriteBackTargets",
+        "card #40907 scope item 2 (只写指定字段)",
+        "card #41535 (several fields: spec, publish gate, trigger, panel)"
       ],
       "history": [
         {
@@ -2537,6 +2554,12 @@
           "date": "2026-12-15",
           "change": "revision 2 — split by the maintainer's ruling on card #40907 (comment 7733372560, option B: split): the run-door clauses (what a writing, preview, draft or refused run does to the record) are trimmed, and that half is authored in cloud's docs/qa/platform-checklist/areas/ai-service.json by objectstack-ai/cloud#5783. Title, steps, fixtures, negative and source narrowed to the open-edition half; the text of both remaining clauses is unchanged, so the first run's verdicts stand (framework 938acf04, 2026-12-14) and no re-run is owed. Item verdict pass",
           "ref": "#41307"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-21",
+          "change": "revision 3 — card #41535 (ADR-0164 D6, Note of 2026-12-16): a target names up to five fields, and number, boolean and single-value select join the three text types. Title, steps, clause 0's verify (status, a select with options, is no longer refused; score, a number with no bounds, is now refused by agent-write-back-number-unbounded instead of agent-write-back-field-not-text) and source changed; clauses 2 and 3 added for the several-field refusals and a several-field target that publishes. Clause 0 re-run owed; clause 1 unchanged",
+          "ref": "#41535"
         }
       ]
     },

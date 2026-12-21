@@ -1334,6 +1334,24 @@ function runRules(
  */
 export const SUBJECT_PASS_ENTRIES: ReadonlySet<string> = new Set(['validateReferenceIntegrity']);
 
+/**
+ * [ADR-0144 "At build"] The registry entries that judge an `object` write
+ * against the written object's LIVE self, on their own differential whose
+ * objects are `subjectObjects` (the publish batch's fold without the written
+ * object's own draft), and are withheld from the ordinary differential there.
+ *
+ * `validateDatasetRecordModeMeasures` puts an object write's finding on a
+ * stored dataset — another entry — so the #22118 stored pass decides whether
+ * it is new. With the written draft folded into the objects, the stored self
+ * IS the edit, the dataset already reads as ungrouped there, and an edit that
+ * makes a totalled field `record`-mode would cancel against itself: "Publish
+ * all" and the package-bound draft verdict published what the item doors
+ * refuse. Against the live self it is new, and a dataset already ungrouped
+ * before the edit still cancels. Every other entry keeps the full fold, so a
+ * draft that breaks a live sibling under another rule cancels as before.
+ */
+export const LIVE_SELF_PASS_ENTRIES: ReadonlySet<string> = new Set(['validateDatasetRecordModeMeasures']);
+
 /** [#32666] `context` with every judged-subject collection withheld. */
 function withoutSubjectCollections(context: RuntimeStackContext | undefined): RuntimeStackContext | undefined {
   if (context === undefined) return undefined;
@@ -1491,6 +1509,12 @@ export function runRuntimeAuthoringRules(args: {
    * host hands the fold without the written draft here; the ordinary
    * differential keeps `context.objects`, so no other rule's verdict moves.
    * Omitted, the subject differential uses `context.objects`.
+   *
+   * [ADR-0144 "At build"] On an `object` write it is also the objects the
+   * {@link LIVE_SELF_PASS_ENTRIES} are judged against, on their own
+   * differential: the host states it whenever the batch carries the written
+   * object's own draft, flows or not. Omitted, those entries judge on the
+   * ordinary differential, whose stored self is then the live body anyway.
    */
   subjectObjects?: readonly unknown[];
   /**
@@ -1670,7 +1694,35 @@ export function runRuntimeAuthoringRules(args: {
       ? { agentSkills: args.agentSkills }
       : {}),
   };
-  const added = addedFindings(rules, snapshots, ctx, args.type, args.item);
+  // [ADR-0144 "At build"] On an object write the host states `subjectObjects`
+  // for, the LIVE_SELF_PASS_ENTRIES judge on their own differential below and
+  // are withheld from this one, so each finding is charged once.
+  const liveSelfObjects = args.type === 'object' ? args.subjectObjects : undefined;
+  const liveSelfRules = liveSelfObjects !== undefined
+    ? rules.filter((r) => LIVE_SELF_PASS_ENTRIES.has(r.name))
+    : [];
+  const ordinaryRules = liveSelfRules.length > 0 ? rules.filter((r) => !LIVE_SELF_PASS_ENTRIES.has(r.name)) : rules;
+  const added = addedFindings(ordinaryRules, snapshots, ctx, args.type, args.item);
+
+  // [ADR-0144 "At build"] The LIVE-SELF differential: the same three passes
+  // over the fold without the written object's own draft. Baseline and
+  // candidate equal the ordinary ones (the baseline drops the written name,
+  // the candidate puts the item in its place); only the stored self differs,
+  // the live body instead of the draft.
+  if (liveSelfObjects !== undefined && liveSelfRules.length > 0) {
+    const liveSelfSnapshots = buildRuntimeWriteSnapshotSet({
+      type: args.type,
+      item: args.item,
+      context: { ...(ordinaryContext ?? {}), objects: liveSelfObjects },
+      ...(args.packageScope !== undefined ? { packageScope: args.packageScope } : {}),
+    });
+    if (liveSelfSnapshots) {
+      // No live-self entry reads `restoredCredentialPaths`, spelled against
+      // the ordinary candidate, so it is not carried across.
+      const { restoredCredentialPaths: _spelledForOrdinary, ...liveSelfCtx } = ctx;
+      added.push(...addedFindings(liveSelfRules, liveSelfSnapshots, liveSelfCtx, args.type, args.item));
+    }
+  }
 
   // [#32666] The SUBJECT differential: the carried subjects, judged by only
   // the members declaring them (`ReferenceIntegrityRule.subjects`), against

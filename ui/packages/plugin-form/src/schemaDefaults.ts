@@ -207,7 +207,7 @@ export interface SeedContext {
   homeCurrency?: string | null;
   /**
    * The organization's time zone (`localization.timezone`, via
-   * `useLocalization().timezone`), or null/undefined when none is known. A
+   * `useLocalization().organizationTimezone`), or null/undefined when none is known. A
    * REQUIRED `iana_time_zone` text field with no declared default opens
    * pre-filled with it ({@link isOrganizationZoneSeedField}), so a create form
    * shows the zone a create that leaves the field out would be given

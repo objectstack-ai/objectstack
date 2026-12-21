@@ -113,9 +113,23 @@ describe('AiAgentRunSchema.error.reason (objectstack#42135)', () => {
   const failed = { ...run, status: 'failed', writeBack: 'none', error: { code: 'PERMISSION_DENIED', message: 'm' } } as const;
 
   it('takes one closed word per failure sentence the hosted producer writes', () => {
-    expect(AiAgentRunFailureReasonSchema.options).toHaveLength(27);
+    expect(AiAgentRunFailureReasonSchema.options).toHaveLength(31);
     for (const reason of AiAgentRunFailureReasonSchema.options) {
       expect(AiAgentRunSchema.safeParse({ ...failed, error: { ...failed.error, reason } }).success, reason).toBe(true);
+    }
+  });
+
+  it('names how the model provider answered, and keeps model_failed as the fallback (objectstack#42608)', () => {
+    const modelWords = AiAgentRunFailureReasonSchema.options.filter((reason) => reason.startsWith('model_'));
+    expect(modelWords).toEqual([
+      'model_key_invalid',
+      'model_rate_limited',
+      'model_payment_required',
+      'model_unavailable',
+      'model_failed',
+    ]);
+    for (const reason of modelWords) {
+      expect(AiAgentRunSchema.parse({ ...failed, error: { code: 'SERVICE_UNAVAILABLE', message: 'm', reason } }).error?.reason).toBe(reason);
     }
   });
 
@@ -154,6 +168,28 @@ describe('AiAgentRunResponseSchema / AiAgentRunsResponseSchema', () => {
     expect(AiAgentRunsQuerySchema.safeParse({ status: 'cancelled' }).success).toBe(false);
     expect(AiAgentRunsQuerySchema.safeParse({ writeBack: 'partial' }).success).toBe(false);
     expect(AiAgentRunsQuerySchema.safeParse({ chainRootRunId: '' }).success).toBe(false);
+  });
+});
+
+describe('several write-back fields (#41535, ADR-0164 D6 Note of 2026-12-16)', () => {
+  it('a run record names every field, field staying the first; a record without fields still parses', () => {
+    const several = { ...run, fields: ['ai_summary', 'priority', 'score'] };
+    expect(AiAgentRunSchema.parse(several).fields).toEqual(['ai_summary', 'priority', 'score']);
+    expect(AiAgentRunSchema.safeParse(run).success).toBe(true);
+    expect(AiAgentRunSchema.safeParse({ ...run, fields: [] }).success).toBe(false);
+  });
+
+  it('the run answer hands each field\'s value to the caller, beside reply; the list never carries values', () => {
+    const answered = AiAgentRunResponseSchema.parse({
+      run: { ...run, fields: ['ai_summary', 'priority', 'score', 'urgent'] },
+      reply: 'Summary.',
+      values: { ai_summary: 'Summary.', priority: 'high', score: 7, urgent: true },
+    });
+    expect(answered.values).toEqual({ ai_summary: 'Summary.', priority: 'high', score: 7, urgent: true });
+    expect(AiAgentRunResponseSchema.safeParse({ run, reply: 'x' }).success).toBe(true);
+    expect(AiAgentRunResponseSchema.safeParse({ run, values: { priority: ['high'] } }).success).toBe(false);
+    const listed = AiAgentRunsResponseSchema.parse({ runs: [{ ...run, values: { ai_summary: 'x' } }] });
+    expect('values' in (listed.runs[0] as object)).toBe(false);
   });
 });
 

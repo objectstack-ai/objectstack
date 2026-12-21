@@ -72,21 +72,24 @@ describe('filePreviewKind — which view a file gets (objectstack#36442)', () =>
     [{ name: 'notes.txt', mimeType: 'text/plain; charset=utf-8' }, 'text'],
     [{ name: 'data.csv', mimeType: 'text/csv' }, 'csv'],
     [{ name: 'data.csv', mimeType: 'application/vnd.ms-excel' }, 'csv'],
-    [{ name: 'report.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }, 'unsupported'],
-    [{ name: 'sheet.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }, 'unsupported'],
-    [{ name: 'deck.pptx', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }, 'unsupported'],
-    [{ name: 'old.doc', mimeType: 'application/msword' }, 'unsupported'],
+    // Office files are asked of the storage preview door (objectstack#42549),
+    // which keeps the list of types it converts; see the door's own pins below.
+    [{ name: 'report.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }, 'office'],
+    [{ name: 'sheet.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }, 'office'],
+    [{ name: 'deck.pptx', mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' }, 'office'],
+    [{ name: 'old.doc', mimeType: 'application/msword' }, 'office'],
     [{ name: 'page.html', mimeType: 'text/html' }, 'unsupported'],
     // A declared HTML type wins over a harmless-looking name, and the name wins
     // over a declared plain-text type: neither is ever drawn or framed.
     [{ name: 'page.pdf', mimeType: 'text/html' }, 'unsupported'],
     [{ name: 'page.html', mimeType: 'text/plain' }, 'unsupported'],
-    // A PDF name with a non-PDF declared type is not framed.
-    [{ name: 'a.pdf', mimeType: 'application/octet-stream' }, 'unsupported'],
+    // A PDF name with a non-PDF declared type is not framed as a PDF: it is
+    // the door's to judge, and the door converts only its own list.
+    [{ name: 'a.pdf', mimeType: 'application/octet-stream' }, 'office'],
     // The name decides only when no type is declared.
     [{ name: 'a.pdf' }, 'pdf'],
     [{ name: 'a.PNG' }, 'image'],
-    [{ name: 'File' }, 'unsupported'],
+    [{ name: 'File' }, 'office'],
   ] as Array<[FilePreviewItem, string]>)('%o → %s', (file, kind) => {
     expect(filePreviewKind(file)).toBe(kind);
   });
@@ -180,6 +183,8 @@ describe('FilePreviewDialog — the four views (objectstack#36442)', () => {
 });
 
 describe('FilePreviewDialog — download only, and too large (objectstack#36442)', () => {
+  // An Office file with neither a stable storage URL nor an id has no preview
+  // door to ask: it is download only, as before the door existed.
   it.each([
     ['report.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
     ['sheet.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
@@ -370,9 +375,250 @@ describe('FileValueAffordance — a file field opens the preview (objectstack#36
     expect(screen.getByRole('alert')).toHaveTextContent('You do not have access to this file.');
   });
 
-  it('a Word file from a field offers the download only', async () => {
+  it('a Word file from a field, on a server with no converter, offers the download only', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ success: false, error: { code: 'PREVIEW_NOT_CONFIGURED' } }), { status: 404 })),
+    );
     renderAffordance({ id: 'f9', name: 'memo.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', url: '/api/v1/storage/files/f9' });
     fireEvent.click(screen.getByRole('link', { name: 'memo.docx' }));
     expect(await viewOf()).toBe('unsupported');
+    expect(screen.getByText('This file type cannot be previewed. Please download it.')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+
+/**
+ * objectstack#42549 — Word, Excel and PowerPoint preview as the PDF copy the
+ * storage preview door converts, in the existing PDF view. The door keeps the
+ * list of types it converts and answers why a file has no copy; each answer
+ * is its own state with the download, and the download is always the
+ * original file.
+ */
+describe('FilePreviewDialog — Office through the storage preview door (objectstack#42549)', () => {
+  const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  const PPTX = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+
+  function doorRefusal(code: string) {
+    return Object.assign(new Error(code), { code });
+  }
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (err: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  it.each([
+    ['report.docx', DOCX],
+    ['sheet.xlsx', XLSX],
+    ['deck.pptx', PPTX],
+  ])('%s frames the PDF copy on the desktop, never the original', async (name, mimeType) => {
+    const resolveUrl = vi.fn(async () => 'https://s/original');
+    const resolvePreviewUrl = vi.fn(async () => 'https://s/copy.pdf');
+    renderDialog({ files: [{ id: 'f1', name, mimeType }], resolveUrl, resolvePreviewUrl });
+    expect(await viewOf()).toBe('office');
+    expect(frameOf()?.getAttribute('src')).toBe('https://s/copy.pdf');
+    expect(frameOf()?.getAttribute('title')).toBe(name);
+    expect(resolveUrl).not.toHaveBeenCalled();
+  });
+
+  it('while the door converts, the dialog says it is generating the preview', async () => {
+    const pending = deferred<string>();
+    renderDialog({ files: [{ id: 'f1', name: 'report.docx', mimeType: DOCX }], resolvePreviewUrl: () => pending.promise });
+    const dialog = await screen.findByTestId('file-preview-dialog');
+    await waitFor(() => expect(dialog.querySelector('[data-preview-state="generating"]')).not.toBeNull());
+    expect(screen.getByText('Generating the preview…')).toBeInTheDocument();
+    pending.resolve('https://s/copy.pdf');
+    await waitFor(() => expect(frameOf()?.getAttribute('src')).toBe('https://s/copy.pdf'));
+  });
+
+  it.each([
+    ['PREVIEW_SOURCE_TOO_LARGE', 'too-large', 'This file is too large to preview. Please download it.'],
+    ['PREVIEW_PASSWORD_PROTECTED', 'password-protected', 'This file is password-protected and cannot be previewed. Please download it.'],
+    ['PREVIEW_CONVERSION_FAILED', 'preview-failed', 'A preview of this file could not be generated. Please download it.'],
+    ['PREVIEW_CONVERTER_TIMEOUT', 'preview-failed', 'A preview of this file could not be generated. Please download it.'],
+    ['PREVIEW_CONVERTER_BUSY', 'converter-busy', 'The preview service is busy. Try again in a moment, or download the file.'],
+    ['PREVIEW_CONVERTER_UNREACHABLE', 'converter-busy', 'The preview service is busy. Try again in a moment, or download the file.'],
+    ['PREVIEW_TYPE_UNSUPPORTED', 'unsupported', 'This file type cannot be previewed. Please download it.'],
+    ['PREVIEW_NOT_CONFIGURED', 'unsupported', 'This file type cannot be previewed. Please download it.'],
+  ])('the door\'s %s draws %s, with the download of the original', async (code, slot, copy) => {
+    const onDownload = vi.fn();
+    const file = { id: 'f1', name: 'report.docx', mimeType: DOCX };
+    renderDialog({
+      files: [file],
+      onDownload,
+      resolvePreviewUrl: async () => {
+        throw doorRefusal(code);
+      },
+    });
+    expect(await viewOf()).toBe(slot);
+    expect(screen.getByText(copy)).toBeInTheDocument();
+    expect(frameOf()).toBeNull();
+    const view = screen.getByTestId('file-preview-dialog').querySelector(`[data-preview-state="${slot}"]`) as HTMLElement;
+    fireEvent.click(within(view).getByRole('button', { name: 'Download' }));
+    expect(onDownload).toHaveBeenCalledWith(file, 0);
+  });
+
+  it('a busy converter offers a retry, which asks the door again', async () => {
+    const resolvePreviewUrl = vi
+      .fn<(file: FilePreviewItem, index: number) => Promise<string>>()
+      .mockRejectedValueOnce(doorRefusal('PREVIEW_CONVERTER_BUSY'))
+      .mockResolvedValueOnce('https://s/copy.pdf');
+    renderDialog({ files: [{ id: 'f1', name: 'report.docx', mimeType: DOCX }], resolvePreviewUrl });
+    expect(await viewOf()).toBe('converter-busy');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(frameOf()?.getAttribute('src')).toBe('https://s/copy.pdf'));
+    expect(resolvePreviewUrl).toHaveBeenCalledTimes(2);
+  });
+
+  it('a refusal by the download gate is the download\'s refusal, shown as it is', async () => {
+    renderDialog({
+      files: [{ id: 'f1', name: 'report.docx', mimeType: DOCX }],
+      resolvePreviewUrl: async () => {
+        throw Object.assign(new Error("You don't have access to download this attachment."), {
+          cause: { code: 'ATTACHMENT_DOWNLOAD_DENIED' },
+        });
+      },
+    });
+    expect(await viewOf()).toBe('error');
+    expect(screen.getByRole('alert')).toHaveTextContent("You don't have access to download this attachment.");
+    expect(frameOf()).toBeNull();
+  });
+
+  it('the download is the original file even once the PDF copy is framed', async () => {
+    const clicked: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push(this.getAttribute('href') ?? '');
+    });
+    renderDialog({
+      files: [{ id: 'f1', name: 'report.docx', mimeType: DOCX }],
+      resolveUrl: async () => 'https://s/original.docx',
+      resolvePreviewUrl: async () => 'https://s/copy.pdf',
+    });
+    expect(await viewOf()).toBe('office');
+    fireEvent.click(within(screen.getByTestId('file-preview-dialog')).getAllByRole('button', { name: 'Download' })[0]!);
+    await waitFor(() => expect(clicked).toEqual(['https://s/original.docx']));
+  });
+
+  it('once the door says no converter is configured, the next Office file is download only without asking', async () => {
+    const files: FilePreviewItem[] = [
+      { id: 'f1', name: 'a.docx', mimeType: DOCX },
+      { id: 'f2', name: 'b.xlsx', mimeType: XLSX },
+    ];
+    const resolvePreviewUrl = vi.fn(async () => {
+      throw doorRefusal('PREVIEW_NOT_CONFIGURED');
+    });
+    const { rerender } = renderDialog({ files, resolvePreviewUrl });
+    expect(await viewOf()).toBe('unsupported');
+    rerender(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
+        <FilePreviewDialog files={files} index={1} open onOpenChange={() => {}} resolvePreviewUrl={resolvePreviewUrl} />
+      </I18nProvider>,
+    );
+    expect(await viewOf()).toBe('unsupported');
+    expect(screen.getByText('This file type cannot be previewed. Please download it.')).toBeInTheDocument();
+    expect(resolvePreviewUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it('on a phone, the PDF copy opens in a new tab from the click itself', async () => {
+    vi.stubGlobal('innerWidth', 375);
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+    renderDialog({ files: [{ id: 'f1', name: 'deck.pptx', mimeType: PPTX }], resolvePreviewUrl: async () => 'https://s/copy.pdf' });
+    expect(await viewOf()).toBe('pdf-outside');
+    expect(frameOf()).toBeNull();
+    const view = screen.getByTestId('file-preview-dialog').querySelector('[data-preview-state="pdf-outside"]') as HTMLElement;
+    fireEvent.click(within(view).getByRole('button', { name: 'Open in new tab' }));
+    // Synchronous: a phone's browser opens a tab only inside the gesture.
+    expect(openSpy).toHaveBeenCalledWith('https://s/copy.pdf', '_blank', 'noopener,noreferrer');
+  });
+
+  it('previous and next across an image, a PDF and a docx never draw one file\'s answer for another', async () => {
+    const files: FilePreviewItem[] = [
+      { id: 'f1', name: 'a.png', mimeType: 'image/png' },
+      { id: 'f2', name: 'b.pdf', mimeType: 'application/pdf' },
+      { id: 'f3', name: 'c.docx', mimeType: DOCX },
+    ];
+    const copy = deferred<string>();
+    const resolveUrl = vi.fn(async (f: FilePreviewItem) => `https://s/${f.id}`);
+    const resolvePreviewUrl = vi.fn(() => copy.promise);
+    const at = (index: number) => (
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
+        <FilePreviewDialog files={files} index={index} open onOpenChange={() => {}} resolveUrl={resolveUrl} resolvePreviewUrl={resolvePreviewUrl} />
+      </I18nProvider>
+    );
+    const { rerender } = renderDialog({ files, index: 2, resolveUrl, resolvePreviewUrl });
+    const dialog = await screen.findByTestId('file-preview-dialog');
+    await waitFor(() => expect(dialog.querySelector('[data-preview-state="generating"]')).not.toBeNull());
+    // Moved on to the PDF while the docx converts; the docx's answer arrives late.
+    rerender(at(1));
+    await waitFor(() => expect(frameOf()?.getAttribute('src')).toBe('https://s/f2'));
+    copy.resolve('https://s/c-copy.pdf');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(frameOf()?.getAttribute('src')).toBe('https://s/f2');
+    expect(dialog.querySelector('[data-preview-state="pdf"]')).not.toBeNull();
+    // Back to the image, then the docx: each draws its own.
+    rerender(at(0));
+    await waitFor(() => expect((screen.getByRole('img', { name: 'a.png' }) as HTMLImageElement).getAttribute('src')).toBe('https://s/f1'));
+    expect(frameOf()).toBeNull();
+    rerender(at(2));
+    await waitFor(() => expect(frameOf()?.getAttribute('src')).toBe('https://s/c-copy.pdf'));
+    expect(dialog.querySelector('[data-preview-state="office"]')).not.toBeNull();
+  });
+
+  describe('by default, the door\'s redirecting route beside the stable storage endpoint', () => {
+    const file = { id: 'f9', name: 'memo.docx', mimeType: DOCX, url: '/api/v1/storage/files/f9' };
+    const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+
+    it('is asked without following its redirect, and a grant frames that route', async () => {
+      const fetchImpl = vi.fn(async () => REDIRECT);
+      renderDialog({ files: [file], fetchImpl });
+      expect(await viewOf()).toBe('office');
+      expect(fetchImpl).toHaveBeenCalledWith('/api/v1/storage/files/f9/preview', expect.objectContaining({ redirect: 'manual' }));
+      expect(frameOf()?.getAttribute('src')).toBe('/api/v1/storage/files/f9/preview');
+    });
+
+    it('on a phone, the new tab points at that redirecting route', async () => {
+      vi.stubGlobal('innerWidth', 375);
+      const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+      renderDialog({ files: [file], fetchImpl: vi.fn(async () => REDIRECT) });
+      expect(await viewOf()).toBe('pdf-outside');
+      const view = screen.getByTestId('file-preview-dialog').querySelector('[data-preview-state="pdf-outside"]') as HTMLElement;
+      fireEvent.click(within(view).getByRole('button', { name: 'Open in new tab' }));
+      expect(openSpy).toHaveBeenCalledWith('/api/v1/storage/files/f9/preview', '_blank', 'noopener,noreferrer');
+    });
+
+    it('a reader the download refuses gets the download\'s refusal', async () => {
+      renderDialog({ files: [file], fetchImpl: vi.fn(async () => json(403, { success: false, error: { code: 'FILE_DOWNLOAD_DENIED' } })) });
+      expect(await viewOf()).toBe('error');
+      expect(screen.getByRole('alert')).toHaveTextContent('You do not have access to this file.');
+    });
+
+    it.each([
+      ['PREVIEW_PASSWORD_PROTECTED', 422, 'password-protected'],
+      ['PREVIEW_CONVERTER_BUSY', 503, 'converter-busy'],
+      ['PREVIEW_NOT_CONFIGURED', 404, 'unsupported'],
+    ])('the door\'s %s (%d) draws %s', async (code, status, slot) => {
+      renderDialog({ files: [file], fetchImpl: vi.fn(async () => json(status, { success: false, error: { code } })) });
+      expect(await viewOf()).toBe(slot);
+    });
+
+    it('a server older than the door (no such route) leaves the file download only, as before', async () => {
+      renderDialog({ files: [file], fetchImpl: vi.fn(async () => new Response('Not Found', { status: 404 })) });
+      expect(await viewOf()).toBe('unsupported');
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('CONTROL: a file the server does not have is a failed load, not "unsupported"', async () => {
+      renderDialog({ files: [file], fetchImpl: vi.fn(async () => json(404, { success: false, error: { code: 'FILE_NOT_FOUND' } })) });
+      expect(await viewOf()).toBe('error');
+      expect(screen.getByRole('alert')).toHaveTextContent('The preview could not be loaded.');
+    });
   });
 });

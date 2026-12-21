@@ -373,6 +373,11 @@ const zh = {
       truncatedRows: '仅显示前 {{limit}} 行。',
       truncatedLines: '仅显示前 {{limit}} 行文本。',
       empty: '此文件为空。',
+      generating: '正在生成预览…',
+      passwordProtected: '此文件受密码保护，无法预览，请下载。',
+      previewFailed: '无法生成此文件的预览，请下载。',
+      converterBusy: '预览服务繁忙，请稍后重试，或下载文件。',
+      retry: '重试',
     },
     image: {
       upload: '上传图片',
@@ -2009,6 +2014,9 @@ const zh = {
     loading: '图表加载中…',
     refreshing: '刷新中…',
     nullCategory: '(未指定)',
+    loadFailed: '无法加载图表数据',
+    loadFailedConfig: '图表的设置与其数据不匹配，请联系管理员检查。',
+    loadFailedUnavailable: '数据暂时无法获取，请稍后重试。',
     scatterOneMeasure: '散点图只绘制一个度量。请只保留一个系列：',
     sankeyOmittedRows: '已显示 {{total}} 行中的 {{shown}} 行 —— 有 {{count}} 行的 {{field}} 不大于零，流向图无法绘制这些行。',
     sankeyOmittedRows_one: '已显示 {{total}} 行中的 {{shown}} 行 —— 有 {{count}} 行的 {{field}} 不大于零，流向图无法绘制这些行。',
@@ -4288,7 +4296,7 @@ const zh = {
     addApp: '添加应用',
     appOpened: '{{time}}打开',
     build: {
-      noCapability: '本系统不提供构建应用功能 — 它需要「管理元数据」权限,而你的账号没有该权限。',
+      noCapability: '你的账号还没有构建应用的权限（需要「管理元数据」），请联系管理员开通。',
       inStudio: '新建空白应用',
       blankApp: {
         description: '给应用起个名字，创建后会立即打开。',

@@ -16,6 +16,7 @@ export type {
 export {
     AgentRecordTrigger,
     agentTriggerBindingOf,
+    agentTriggerBindingFields,
     agentTriggerConditionSource,
     agentTriggerHookEvents,
     changedBeyondWriteBack,

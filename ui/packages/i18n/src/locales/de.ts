@@ -336,6 +336,11 @@ const de = {
       truncatedRows: "Die ersten {{limit}} Zeilen werden angezeigt.",
       truncatedLines: "Die ersten {{limit}} Textzeilen werden angezeigt.",
       empty: "Diese Datei ist leer.",
+      generating: "Vorschau wird erstellt…",
+      passwordProtected: "Diese Datei ist passwortgeschützt und kann nicht in der Vorschau angezeigt werden. Bitte laden Sie sie herunter.",
+      previewFailed: "Für diese Datei konnte keine Vorschau erstellt werden. Bitte laden Sie sie herunter.",
+      converterBusy: "Der Vorschaudienst ist ausgelastet. Versuchen Sie es gleich noch einmal oder laden Sie die Datei herunter.",
+      retry: "Erneut versuchen",
     },
     image: {
       upload: "Bild hochladen",
@@ -1966,6 +1971,9 @@ const de = {
     loading: "Diagramm wird geladen…",
     refreshing: "Wird aktualisiert…",
     nullCategory: "(Ohne Angabe)",
+    loadFailed: "Diagrammdaten konnten nicht geladen werden",
+    loadFailedConfig: "Die Einstellungen dieses Diagramms passen nicht zu seinen Daten. Bitten Sie einen Administrator, sie zu prüfen.",
+    loadFailedUnavailable: "Die Daten sind vorübergehend nicht verfügbar. Versuchen Sie es später erneut.",
     scatterOneMeasure: "Ein Streudiagramm zeichnet genau eine Kennzahl. Behalten Sie nur eine Datenreihe:",
     sankeyOmittedRows: "{{shown}} von {{total}} Zeilen angezeigt — bei {{count}} Zeilen ist {{field}} nicht größer als null, und ein Fluss kann sie nicht darstellen.",
     sankeyOmittedRows_one: "{{shown}} von {{total}} Zeilen angezeigt — bei {{count}} Zeile ist {{field}} nicht größer als null, und ein Fluss kann sie nicht darstellen.",
@@ -4107,7 +4115,7 @@ const de = {
   },
   home: {
     build: {
-      noCapability: "Das Erstellen von Apps ist in diesem System nicht verfügbar — es erfordert die Berechtigung „Metadaten verwalten“, die Ihr Konto nicht besitzt.",
+      noCapability: "Ihr Konto darf noch keine Apps erstellen — dafür ist die Berechtigung „Metadaten verwalten“ nötig. Bitten Sie einen Administrator, sie Ihnen zu erteilen.",
       inStudio: "Neue leere App",
       blankApp: {
         description: "Geben Sie Ihrer App einen Namen. Sie öffnet sich, sobald sie erstellt ist.",

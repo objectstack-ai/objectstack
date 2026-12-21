@@ -335,19 +335,20 @@ export function definitionOf<T extends Record<string, unknown>>(item: T): Record
 }
 
 /** The capabilities a set's object rows carry, as the summary names them. */
-export type SummaryOp = 'read' | 'create' | 'edit' | 'delete';
+export type SummaryOp = 'read' | 'create' | 'edit' | 'delete' | 'export';
 
 const OP_FLAGS: Array<[SummaryOp, string]> = [
   ['read', 'allowRead'],
   ['create', 'allowCreate'],
   ['edit', 'allowEdit'],
   ['delete', 'allowDelete'],
+  ['export', 'allowExport'],
 ];
 
 /**
  * A set's object grants grouped by the capabilities granted, in the set's own
  * object order: `[{ objects: ['crm_account', 'crm_contact'], ops: ['read', …] }]`.
- * An object granting none of the four is left out. ONE set's grants, never a
+ * An object granting none of these is left out. ONE set's grants, never a
  * merge of several.
  */
 export function objectGrantGroups(set: ServedPermissionSet): Array<{ objects: string[]; ops: SummaryOp[] }> {

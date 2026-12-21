@@ -53,10 +53,12 @@
  */
 
 import { AUDIENCE_ANCHOR_POSITIONS, BUILTIN_IDENTITY_NAMES } from '@objectstack/spec/identity';
+import { objectPermissionGrants } from '@objectstack/spec/security';
 import type {
   AccessImpactAnswerParsed,
   AccessImpactDeltaParsed,
   AccessImpactPersonParsed,
+  EffectiveObjectPermission,
   ExplainAdjustment,
 } from '@objectstack/spec/security';
 import type { PermissionSetCellSummary } from '@objectstack/spec/contracts';
@@ -314,6 +316,22 @@ function fold(sets: readonly Definition[], source: EffectiveObjectPermissionsSch
 const fieldCell = (folded: Folded, key: string, cell: 'readable' | 'editable'): boolean =>
   folded.fields[key] === undefined ? true : folded.fields[key][cell] === true;
 
+/**
+ * Whether the object a field key names grants the verb that reaches the field
+ * cell: `allowRead` for `readable`, `allowEdit` for `editable`, asked through
+ * the same fold the enforcement door uses ({@link objectPermissionGrants}), so a
+ * Modify All or View All holder reads as the door answers them. A field cell
+ * gives nothing on an object whose verb is closed, so {@link compare} reports a
+ * field change only where this holds. A key that names no object is not gated.
+ */
+function objectGatesField(folded: Folded, key: string, cell: 'readable' | 'editable'): boolean {
+  const dot = key.indexOf('.');
+  if (dot <= 0) return true;
+  const object = key.slice(0, dot);
+  const entry = (folded.objects[object] ?? folded.objects['*']) as EffectiveObjectPermission | undefined;
+  return objectPermissionGrants(entry, cell === 'editable' ? 'allowEdit' : 'allowRead');
+}
+
 const emptyDelta = (): AccessImpactDeltaParsed => ({ objects: [], fields: [], apps: [], systemPermissions: [], records: [] });
 const deltaIsEmpty = (d: AccessImpactDeltaParsed): boolean =>
   d.objects.length + d.fields.length + d.apps.length + d.systemPermissions.length + d.records.length === 0;
@@ -408,8 +426,14 @@ function compare(before: Folded, after: Folded, touched: Touched): { lost: Acces
     for (const cell of ['readable', 'editable'] as const) {
       const b = fieldCell(before, key, cell);
       const a = fieldCell(after, key, cell);
-      if (b && !a) l.push(cell);
-      if (a && !b) g.push(cell);
+      // A field cell is reached only through its object's verb. Closed under an
+      // object the person could not reach before, it took nothing; closed with
+      // the object, it is the object line's loss, not a second one. Opened
+      // under an object the person cannot reach after the change, it opens
+      // nothing.
+      const gateAfter = objectGatesField(after, key, cell);
+      if (b && !a && gateAfter && objectGatesField(before, key, cell)) l.push(cell);
+      if (a && !b && gateAfter) g.push(cell);
     }
     if (l.length) lost.fields.push({ field: key, cells: l });
     if (g.length) gained.fields.push({ field: key, cells: g });
@@ -601,10 +625,19 @@ async function judgeResolution(input: AccessImpactInput, shared: Shared, userId:
     // the baseline raised by their bypass: Modify All reads and writes every row (public), View All
     // reads every row but never writes one (at least read). A View All holder therefore still loses
     // or gains write when the baseline crosses public, and a Modify All holder never changes.
+    // A record baseline reaches only as far as the object's own verbs: without `allowEdit` (asked
+    // through the door's fold) a public baseline writes nothing, so the person meets it as read.
+    // The sets do not change here, so the object's edit is the same before and after.
     if (!external) {
       const modifyAll = held.some((s) => holdsSuperuserBypass(s, plan.object, 'modify'));
-      const meets = (e: 'private' | 'read' | 'public') =>
+      const entry = (folded.objects[plan.object] ?? folded.objects['*']) as EffectiveObjectPermission | undefined;
+      const edits = objectPermissionGrants(entry, 'allowEdit');
+      const raised = (e: 'private' | 'read' | 'public') =>
         modifyAll ? 'public' as const : bypass.length > 0 && e === 'private' ? 'read' as const : e;
+      const meets = (e: 'private' | 'read' | 'public') => {
+        const r = raised(e);
+        return !edits && r === 'public' ? 'read' as const : r;
+      };
       const met = { from: meets(from), to: meets(to) };
       if (met.from !== met.to) {
         (EFFECT_RANK[met.to] < EFFECT_RANK[met.from] ? lost : gained).records.push({ object: plan.object, ...met });

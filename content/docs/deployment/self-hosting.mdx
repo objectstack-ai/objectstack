@@ -293,6 +293,150 @@ official image refuses to start on its default database file, which lives in
 the container layer ([When the three are not set](#when-the-three-are-not-set)). See
 [Drivers](/docs/data-modeling/drivers) for when to reach for which database.
 
+## File preview (Word, Excel, PowerPoint)
+
+Images, PDF, text and CSV attachments preview in the page with nothing to set up.
+Office files (docx, xlsx, pptx, doc, xls, ppt) preview only when you run a
+converter next to the app: the server sends the file to
+[Gotenberg](https://gotenberg.dev) (LibreOffice inside), keeps the PDF it gets
+back, and the console shows that PDF. The PDF is made on the first preview and
+reused after that.
+
+**Without a converter the app works exactly as before: an Office file is
+download only.** Nothing ships the converter for you, and the scaffold's
+`docker-compose.yml` does not include it. Add it when you want Office preview.
+
+### Variables
+
+| Variable | Default | Meaning |
+|:---|:---|:---|
+| `OS_STORAGE_PREVIEW_CONVERTER_URL` | — | The converter's base URL, e.g. `http://converter:3000`. Unset: Office preview is off. |
+| `OS_STORAGE_PREVIEW_CONVERTER_USERNAME` | — | Basic Auth user the converter expects. |
+| `OS_STORAGE_PREVIEW_CONVERTER_PASSWORD` | — | Basic Auth password the converter expects. |
+| `OS_STORAGE_PREVIEW_MAX_SOURCE_MB` | `30` | Largest file sent for conversion, in MiB. A larger file stays download only. |
+| `OS_STORAGE_PREVIEW_MAX_PAGES` | `50` | Pages converted per file. Conversion time follows the page count, not the file size. |
+| `OS_STORAGE_PREVIEW_TIMEOUT_SECONDS` | `25` | How long the app waits for one conversion. Keep it **below** the converter's `--api-timeout`: the converter answers its own timeout and a full queue with the same `503`, so the app's deadline must fire first for a slow file to be recorded as too slow rather than retried as busy. This is the real backstop: even with the page cap, LibreOffice may lay out the whole document before it exports the first pages, so a very long spreadsheet ends here and stays download only. |
+
+Set all three of URL, username and password, or none. A URL with credentials in
+it (`http://user:pass@…`), a URL that is not `http(s)`, or only one of username
+and password is reported once at startup, and every Office preview then answers
+"not configured", so the console offers the download.
+
+### Compose example
+
+The converter must be **Gotenberg 9.x**; the example pins `9.16.0-libreoffice`.
+Gotenberg 8 ignores the page cap the app sends, so every page of a long file
+would be laid out.
+
+Add the converter to the stack from [Docker Compose with
+Postgres](#docker-compose-with-postgres). It sits on a network of its own that
+has no route out: the app reaches it, it reaches nothing.
+
+```yaml title="docker-compose.yml (additions)"
+services:
+  app:
+    # …everything from the stack above, plus:
+    environment:
+      OS_STORAGE_PREVIEW_CONVERTER_URL: http://converter:3000
+      OS_STORAGE_PREVIEW_CONVERTER_USERNAME: objectstack
+      OS_STORAGE_PREVIEW_CONVERTER_PASSWORD: ${OS_STORAGE_PREVIEW_CONVERTER_PASSWORD}
+    networks: [default, preview]
+
+  converter:
+    # Pin the exact version and digest; move both together when you upgrade.
+    image: gotenberg/gotenberg:9.16.0-libreoffice@sha256:688e1574bc4506aef9d4b9dafbbbbdee33f5e6e8b8684e212559675f67a38467
+    command:
+      - gotenberg
+      - --api-enable-basic-auth           # credentials from the two variables below
+      - --api-disable-download-from       # never fetch a URL a request names
+      - --webhook-disable                 # never call back out
+      - --api-body-limit=31MiB            # OS_STORAGE_PREVIEW_MAX_SOURCE_MB plus 1
+      - --api-timeout=30s                 # above OS_STORAGE_PREVIEW_TIMEOUT_SECONDS
+      - --libreoffice-max-queue-size=8    # app replicas × 2, then answer busy
+      - --libreoffice-restart-after=1     # a fresh LibreOffice for every file
+      - --libreoffice-auto-start
+      - --libreoffice-deny-public-ips
+      - --libreoffice-deny-private-ips
+    environment:
+      GOTENBERG_API_BASIC_AUTH_USERNAME: objectstack
+      GOTENBERG_API_BASIC_AUTH_PASSWORD: ${OS_STORAGE_PREVIEW_CONVERTER_PASSWORD}
+    volumes:
+      - ./preview/zh-cn-fonts.conf:/etc/fonts/conf.d/64-objectstack-zh-cn-fonts.conf:ro
+    user: "1001:1001"
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
+    pids_limit: 256
+    cpus: 1
+    networks: [preview]
+    restart: unless-stopped
+
+networks:
+  preview:
+    internal: true    # no egress: the converter cannot reach the internet
+```
+
+```bash
+# .env, next to the other secrets
+OS_STORAGE_PREVIEW_CONVERTER_PASSWORD=$(openssl rand -hex 24)
+```
+
+Why each setting is there:
+
+- **The converter opens untrusted files.** Every attachment a user uploads goes
+  through LibreOffice. So it runs as a non-root user with a read-only root
+  filesystem (it writes only to `/tmp`), no Linux capabilities, a memory and a
+  process cap, and on an `internal` network with no route to the internet or to
+  your other services. Converting needs no network: a document that links a
+  remote image still converts, and the image is not fetched.
+- **Basic Auth on.** Without it anything on the network could use the converter.
+  A request without the credentials answers `401`.
+- **No download-from, no webhooks.** Both features make the converter send
+  requests on a caller's behalf; the app uses neither.
+- **`--libreoffice-restart-after=1`** starts LibreOffice afresh for each file, so
+  nothing one document leaves behind meets the next. It costs about one second
+  per conversion. A deployment where every uploader is trusted may raise it.
+- **Body limit, queue and timeout** match the app's own limits, so the converter
+  refuses what the app would never send and answers "busy" instead of piling up
+  work. When you raise `OS_STORAGE_PREVIEW_MAX_SOURCE_MB`, raise
+  `--api-body-limit` with it; when you raise `OS_STORAGE_PREVIEW_TIMEOUT_SECONDS`,
+  keep `--api-timeout` above it.
+- **One CPU is enough.** LibreOffice converts on one thread; more CPUs do not make
+  a file faster. A 30 MB document peaked under 500 MiB in our measurements.
+
+For a quick local try, without compose:
+
+```bash
+docker run --rm -p 127.0.0.1:3000:3000 -e GOTENBERG_API_BASIC_AUTH_USERNAME=objectstack -e GOTENBERG_API_BASIC_AUTH_PASSWORD=dev-only -v "$PWD/preview/zh-cn-fonts.conf:/etc/fonts/conf.d/64-objectstack-zh-cn-fonts.conf:ro" gotenberg/gotenberg:9.16.0-libreoffice gotenberg --api-enable-basic-auth --api-disable-download-from --webhook-disable
+```
+
+and start the app with `OS_STORAGE_PREVIEW_CONVERTER_URL=http://localhost:3000`,
+`OS_STORAGE_PREVIEW_CONVERTER_USERNAME=objectstack` and
+`OS_STORAGE_PREVIEW_CONVERTER_PASSWORD=dev-only`.
+
+### Chinese fonts
+
+The converter image carries the free Noto CJK fonts and none of the commercial
+fonts Chinese documents name (宋体, 黑体, 楷体, 仿宋, 微软雅黑, 等线, 方正 faces).
+Without help, LibreOffice draws all of them in the Hong Kong Traditional face,
+so characters such as 骨, 直 and 角 come out in the wrong form, and serif and
+sans look the same.
+
+Mount the font mapping file from the ObjectStack repository,
+[`docker/preview/zh-cn-fonts.conf`](https://github.com/objectstack-ai/objectstack/blob/main/docker/preview/zh-cn-fonts.conf),
+as in the example above: the Song, FangSong and Kai names draw in Noto Serif CJK
+SC, the Hei, YaHei and DengXian names in Noto Sans CJK SC, and any other Chinese
+font in the Simplified Chinese face too. Keep the `64-` in the mounted file name:
+it decides when the rules load, and the fallback for fonts the file does not name
+depends on it.
+
+No font file ships with ObjectStack. If you hold licences for the real fonts,
+mount a directory of them read-only at `/usr/local/share/fonts/licensed`; an
+installed font is used as itself, ahead of its Noto replacement.
+
 ## Health checks & orchestration
 
 Every runtime exposes two probe endpoints — wire them into Docker

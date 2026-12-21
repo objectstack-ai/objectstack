@@ -327,5 +327,35 @@ describe('the doors', () => {
       const relabelled = { ...before, label: 'Order line' };
       expect(ruleIds(objectWrite(relabelled, [alreadyBroken]))).not.toContain(MEASURE_RECORD_MODE_UNGROUPED_REFUSED);
     });
+
+    describe('in a publish batch, whose objects already hold the written draft', () => {
+      // The batch door folds the written object's own draft into
+      // `context.objects` and states the fold without it as `subjectObjects`.
+      const batchWrite = (item: unknown, datasets: unknown[], subjectObjects?: unknown[]) =>
+        runRuntimeAuthoringRules({
+          type: 'object',
+          item,
+          context: { objects: [OBJECTS[1]!, OBJECTS[2]!, item], datasets },
+          ...(subjectObjects !== undefined ? { subjectObjects } : {}),
+        });
+      const live = [before, OBJECTS[1]!, OBJECTS[2]!];
+
+      it('is refused against the live self the host states, once', () => {
+        const result = batchWrite(after, [sumsPlain], live);
+        expect(ruleIds(result).filter((r) => r === MEASURE_RECORD_MODE_UNGROUPED_REFUSED)).toHaveLength(1);
+        expect(result.errors.find((e) => e.rule === MEASURE_RECORD_MODE_UNGROUPED_REFUSED)!.path)
+          .toBe('datasets.acme_lines.measures[0].field');
+      });
+
+      it('CONTROL: stated nothing, the stored self is the draft and the finding cancels', () => {
+        expect(ruleIds(batchWrite(after, [sumsPlain]))).not.toContain(MEASURE_RECORD_MODE_UNGROUPED_REFUSED);
+      });
+
+      it('CONTROL: a dataset already ungrouped before the edit still cancels against the live self', () => {
+        const alreadyBroken = datasetOf([{ name: 'total', aggregate: 'sum', field: 'amount' }], [dim('region')]);
+        const relabelled = { ...before, label: 'Order line' };
+        expect(ruleIds(batchWrite(relabelled, [alreadyBroken], live))).not.toContain(MEASURE_RECORD_MODE_UNGROUPED_REFUSED);
+      });
+    });
   });
 });

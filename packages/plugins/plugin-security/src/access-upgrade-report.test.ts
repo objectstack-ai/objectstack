@@ -27,6 +27,7 @@ import {
   type DeclaredRuleLike,
   ACCESS_UPGRADE_NOTICE_LISTED_LIMIT,
   accessUpgradeNotice,
+  accessAdjustmentSentence,
 } from './access-upgrade-report.js';
 import { ObjectKernel } from '@objectstack/core';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
@@ -612,6 +613,19 @@ describe('[#40643] the access upgrade notice', () => {
     expect(notice.body.split('\n').slice(-2)).toEqual(['• 5 more item(s) are not listed here.', SETUP_EN]);
   });
 
+  it('[#42587] zh-CN: the adjustment title and opening say the adjustments differ from the app, not an upgrade', () => {
+    const zh = (SecurityTranslations['zh-CN'] as { messages: Record<string, string> }).messages;
+    expect(zh.securityAccessAdjustmentNoticeTitle).toBe('你的访问调整与应用自带的设置不同');
+    expect(zh.securityAccessAdjustmentNoticeBody.startsWith('你在系统设置中所做的访问调整与应用自带的设置不同，做出这些调整之后应用没有升级过。系统未做任何更改。')).toBe(true);
+    for (const locale of Object.keys(SecurityTranslations)) {
+      const messages = (SecurityTranslations[locale] as { messages: Record<string, string> }).messages;
+      for (const id of ['securityAccessAdjustmentNoticeTitle', 'securityAccessAdjustmentNoticeBody', 'securityAccessAdjustmentNoticeBodyNoAction']) {
+        expect(messages[id], `${locale} ${id}`).not.toBe(messages[id.replace('Adjustment', 'Upgrade')]);
+      }
+      expect(messages.securityAccessAdjustmentNoticeBody, locale).toContain('{{findings}}');
+    }
+  });
+
   it('zh-CN: the body names 系统设置 › 消息通知 › 通知事件 and no server log', () => {
     const zh = (SecurityTranslations['zh-CN'] as { messages: Record<string, string> }).messages;
     expect(zh.securityAccessUpgradeNoticeTitle).toBe('升级改变了你的访问设置所覆盖的范围');
@@ -631,7 +645,10 @@ describe('[#40643] the access upgrade notice', () => {
       const path = [pack?.label, pack?.navigation?.group_notifications?.label, pack?.navigation?.nav_notification_events?.label];
       expect(path.every((segment) => typeof segment === 'string' && segment !== ''), locale).toBe(true);
       const messages = (SecurityTranslations[locale] as { messages: Record<string, string> }).messages;
-      for (const id of ['securityAccessUpgradeNoticeBody', 'securityAccessUpgradeNoticeBodyNoAction']) {
+      for (const id of [
+        'securityAccessUpgradeNoticeBody', 'securityAccessUpgradeNoticeBodyNoAction',
+        'securityAccessAdjustmentNoticeBody', 'securityAccessAdjustmentNoticeBodyNoAction',
+      ]) {
         expect(messages[id], `${locale} ${id}`).toContain(path.join(' › '));
         expect(messages[id], `${locale} ${id}`).not.toMatch(/server log|\[security\]|日志|日誌|ログ|registro del servidor/);
       }
@@ -853,8 +870,9 @@ describe('item 6: the access adjustments after the upgrade are the plan\'s findi
     const list = call.keyedText.params.findings.list as Array<{ key: string; params: Record<string, unknown>; fallback: string }>;
     expect(list.at(-1)).toMatchObject({
       key: 'messages.securityAccessUpgradeItemAdjustmentVendorAddedSet',
-      params: expect.objectContaining({ name: 'crm_sales_rep', set: 'crm_quote_user' }),
-      fallback: "Position 'crm_sales_rep': the new version of the app adds the permission set crm_quote_user to it, and it is in force beside your adjustment. No action is needed.",
+      // [#42587] The position by its label, resolved per recipient by its translation key.
+      params: expect.objectContaining({ name: { key: 'positions.crm_sales_rep.label', fallback: 'Sales rep' }, set: 'crm_quote_user' }),
+      fallback: "Position 'Sales rep': the new version of the app adds the permission set crm_quote_user to it, and it is in force beside your adjustment. No action is needed.",
     });
     // The line is part of the finding set: the digest moves with it, and holds across boots.
     const without = await run(recordOf([]));
@@ -907,6 +925,136 @@ describe('item 6: the access adjustments after the upgrade are the plan\'s findi
     expect(r.report.planOnlyVendorAddedSets).toBeUndefined();
     expect(record.vendorAddedSets).not.toHaveBeenCalled();
     expect(r.log.info.mock.calls.some(([m]) => String(m).includes('is loaded from code'))).toBe(false);
+  });
+
+  // [#42587] Adjustments made on the installed version, and nothing else: the
+  // notice names adjustments that differ from the app, never an upgrade. Read
+  // from each row's recorded `basedOn` against the installed manifest version.
+  describe('[#42587] the notice for adjustments with no upgrade since', () => {
+    const pairAt = (basedOn: Array<string | undefined>) => {
+      const stamp = <T extends Record<string, unknown>>(row: T, i: number): T => (basedOn[i] === undefined ? row : { ...row, basedOn: basedOn[i] });
+      return {
+        ...structuredClone(PAIR_BODY),
+        // In force on V410: a set added to the position, and export on where the app has it off — both wider —
+        // and the object's default visibility set private, narrower than the app's.
+        objectExtensions: [stamp({ extend: 'crm_opportunity', sharingModel: 'private' }, 2)],
+        positionExtensions: [stamp({ extend: 'crm_sales_rep', addSets: [{ name: 'crm_manager', package: CRM }] }, 0)],
+        permissionExtensions: [stamp({ extend: 'crm_sales_user', package: CRM, objects: { crm_account: { allowExport: true } } }, 1)],
+      };
+    };
+    const bootAt = async (pair: Record<string, unknown>, version: Record<string, unknown> = V410, labels: Record<string, string> = {}) => {
+      const ql = new ObjectQL();
+      (ql.registry as { logLevel?: string }).logLevel = 'silent';
+      ql.registerApp(version as any);
+      ql.registerApp(pair as any);
+      const d = deployment({});
+      (d.engine as any).registry = ql.registry;
+      const served = d.engine.getObject;
+      (d.engine as any).getObject = (name: string) => {
+        const object = served(name);
+        return labels[name] !== undefined ? { ...(object ?? { name }), label: labels[name] } : object;
+      };
+      return boot(d, 'single');
+    };
+    const OPENING = 'Your access adjustments differ from what the app ships, and the app has not been upgraded since you made them. ';
+
+    it('every row written on the installed version, the object row included: the adjustment title and opening, the same findings and digest', async () => {
+      const r = await bootAt(pairAt(['4.1.0', '4.1.0', '4.1.0']));
+      expect(r.report.adjustedOnInstalledVersions).toBe(true);
+      expect(r.report.adjustments.map(shape)).toEqual([
+        ['in_force_wider_than_app', 'permission_extension', 'crm_sales_user', 'objects.crm_account.allowExport'],
+        ['in_force_wider_than_app', 'position_extension', 'crm_sales_rep', 'addSets.crm_manager'],
+        ['in_force_narrower_than_app', 'object_extension', 'crm_opportunity', 'sharingModel'],
+      ]);
+      const notice = accessUpgradeNotice(r.report);
+      expect(notice.keyedText.titleKey).toBe('messages.securityAccessAdjustmentNoticeTitle');
+      expect(notice.keyedText.bodyKey).toBe('messages.securityAccessAdjustmentNoticeBody');
+      expect(notice.title).toBe('Your access adjustments differ from the app');
+      expect(notice.body.startsWith(`${OPENING}Nothing was changed. Review each item below`)).toBe(true);
+      expect(notice.body).not.toMatch(/upgrade (renamed|removed)|An upgrade changed/);
+      const call = r.messaging.emit.mock.calls[0][0] as any;
+      expect(call.payload.title).toBe(notice.title);
+      expect(call.keyedText.titleKey).toBe('messages.securityAccessAdjustmentNoticeTitle');
+
+      // Security posture: the wording alone moves. The same rows with no
+      // `basedOn` give the same findings, acknowledgements and digest.
+      const unstamped = await bootAt(pairAt([undefined, undefined, undefined]));
+      expect(unstamped.report.adjustments).toEqual(r.report.adjustments);
+      expect(r.report.adjustments.map((f) => f.requiresAcknowledgement)).toEqual([true, true, false]);
+      expect(accessUpgradeDedupKey(unstamped.report)).toBe(accessUpgradeDedupKey(r.report));
+    });
+
+    it('only a narrower adjustment: the adjustment opening that says nothing needs action', async () => {
+      const pair = { ...pairAt([undefined, undefined, '4.1.0']), positionExtensions: [], permissionExtensions: [
+        { extend: 'crm_manager', package: CRM, basedOn: '4.1.0', objects: { crm_account: { allowRead: false } } },
+      ] };
+      const r = await bootAt(pair);
+      expect(r.report.adjustments.map((f) => f.class)).toEqual(['in_force_narrower_than_app', 'in_force_narrower_than_app']);
+      expect(r.report.adjustedOnInstalledVersions).toBe(true);
+      const notice = accessUpgradeNotice(r.report);
+      expect(notice.keyedText.bodyKey).toBe('messages.securityAccessAdjustmentNoticeBodyNoAction');
+      expect(notice.body.startsWith(`${OPENING}Nothing was changed, and nothing here needs your action:`)).toBe(true);
+    });
+
+    it('CONTROL: a row written on another version, or recording none, keeps the upgrade title — the object row too', async () => {
+      for (const basedOn of [['4.1.0', '4.0.0', '4.1.0'], ['4.1.0', undefined, '4.1.0'], ['4.1.0', '4.1.0', '4.0.0'], ['4.1.0', '4.1.0', undefined]]) {
+        const r = await bootAt(pairAt(basedOn));
+        expect(r.report.adjustedOnInstalledVersions, String(basedOn)).toBeUndefined();
+        const notice = accessUpgradeNotice(r.report);
+        expect(notice.keyedText.titleKey).toBe('messages.securityAccessUpgradeNoticeTitle');
+        expect(notice.keyedText.bodyKey).toBe('messages.securityAccessUpgradeNoticeBody');
+      }
+    });
+
+    // Fork 2's common part: the set, position and object are named by label,
+    // resolved per recipient — the set and position by their translation key
+    // with the authored label as fallback, the object by its label param. The
+    // cell and the values are not reworded here.
+    it('names the set, position and object by label; the plan sentence keeps API names', async () => {
+      const labelled = structuredClone(V410) as any;
+      labelled.permissions.find((p: any) => p.name === 'crm_sales_user').label = 'Sales user';
+      const pair = { ...pairAt([]), objectExtensions: [{ extend: 'crm_opportunity', sharingModel: 'public_read_write' }] };
+      const r = await bootAt(pair, labelled, { crm_opportunity: 'Opportunity' });
+      const unlabelled = await bootAt(pair);
+      expect(r.report.adjustments).toEqual(unlabelled.report.adjustments);
+      expect(accessUpgradeDedupKey(r.report)).toBe(accessUpgradeDedupKey(unlabelled.report));
+      expect(r.report.adjustmentLabels).toEqual({
+        permission_extension: { crm_sales_user: 'Sales user' },
+        position_extension: { crm_sales_rep: 'Sales rep' },
+        object_extension: { crm_opportunity: 'Opportunity' },
+      });
+      const notice = accessUpgradeNotice(r.report);
+      const names = notice.keyedText.params.findings.list.map((item) => item.params.name);
+      expect(names).toEqual(expect.arrayContaining([
+        { key: 'permissions.crm_sales_user.label', fallback: 'Sales user' },
+        { key: 'positions.crm_sales_rep.label', fallback: 'Sales rep' },
+        { object: 'crm_opportunity', fallback: 'Opportunity' },
+      ]));
+      expect(notice.body).toContain("Permission set 'Sales user', objects.crm_account.allowExport");
+      expect(notice.body).toContain("Position 'Sales rep', addSets.crm_manager");
+      expect(notice.body).toContain("Object 'Opportunity', sharingModel");
+      expect(notice.body).not.toMatch(/'crm_sales_user'|'crm_sales_rep'|'crm_opportunity'/);
+      // The plan's sentence (`os package install --dry-run`, a developer surface) keeps the API name.
+      const set = r.report.adjustments.find((f) => f.type === 'permission_extension')!;
+      expect(accessAdjustmentSentence(set)).toContain("Permission set 'crm_sales_user'");
+
+      // No label read: the key falls back to the API name, and the object param still resolves per recipient.
+      const bare = accessUpgradeNotice(unlabelled.report).keyedText.params.findings.list.map((item) => item.params.name);
+      expect(bare).toEqual(expect.arrayContaining([
+        { key: 'permissions.crm_sales_user.label', fallback: 'crm_sales_user' },
+        { object: 'crm_opportunity', fallback: 'crm_opportunity' },
+      ]));
+    });
+
+    it('CONTROL: a finding beside the adjustments keeps the upgrade title', async () => {
+      const r = await bootAt(pairAt(['4.1.0', '4.1.0', '4.1.0']));
+      const notice = accessUpgradeNotice({
+        ...r.report,
+        orphans: [{ type: 'permission', name: 'old_rep', packageId: CRM, switchedOff: true }],
+      });
+      expect(notice.keyedText.titleKey).toBe('messages.securityAccessUpgradeNoticeTitle');
+      expect(notice.keyedText.bodyKey).toBe('messages.securityAccessUpgradeNoticeBody');
+    });
   });
 });
 

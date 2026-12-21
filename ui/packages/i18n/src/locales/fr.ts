@@ -339,6 +339,11 @@ const fr = {
       truncatedRows: "Affichage des {{limit}} premières lignes du tableau.",
       truncatedLines: "Affichage des {{limit}} premières lignes.",
       empty: "Ce fichier est vide.",
+      generating: "Génération de l'aperçu…",
+      passwordProtected: "Ce fichier est protégé par un mot de passe et ne peut pas être prévisualisé. Veuillez le télécharger.",
+      previewFailed: "Impossible de générer un aperçu de ce fichier. Veuillez le télécharger.",
+      converterBusy: "Le service d'aperçu est occupé. Réessayez dans un instant ou téléchargez le fichier.",
+      retry: "Réessayer",
     },
     image: {
       upload: "Téléverser une image",
@@ -2023,6 +2028,9 @@ const fr = {
     loading: "Chargement du graphique…",
     refreshing: "Actualisation…",
     nullCategory: "(Non défini)",
+    loadFailed: "Impossible de charger les données du graphique",
+    loadFailedConfig: "Les paramètres de ce graphique ne correspondent pas à ses données. Demandez à un administrateur de les vérifier.",
+    loadFailedUnavailable: "Les données sont temporairement indisponibles. Réessayez plus tard.",
     scatterOneMeasure: "Un nuage de points trace une seule mesure. Ne conservez qu’une série :",
     sankeyOmittedRows: "Lignes affichées : {{shown}} sur {{total}} — {{count}} lignes n’ont pas de {{field}} supérieur à zéro, ce qu’un flux ne peut pas représenter.",
     sankeyOmittedRows_one: "Lignes affichées : {{shown}} sur {{total}} — {{count}} ligne n’a pas de {{field}} supérieur à zéro, ce qu’un flux ne peut pas représenter.",
@@ -4186,7 +4194,7 @@ const fr = {
   },
   home: {
     build: {
-      noCapability: "La création d'applications n'est pas disponible dans ce système : elle requiert l'autorisation « Gérer les métadonnées », que votre compte ne possède pas.",
+      noCapability: "Votre compte n'a pas encore le droit de créer des applications : il faut l'autorisation « Gérer les métadonnées ». Demandez à un administrateur de vous l'accorder.",
       inStudio: "Nouvelle application vierge",
       blankApp: {
         description: "Donnez un nom à votre application. Elle s’ouvre dès sa création.",

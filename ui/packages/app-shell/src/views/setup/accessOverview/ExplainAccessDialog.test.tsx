@@ -188,6 +188,48 @@ describe('[#41583] the answer is the engine\'s, in plain words', () => {
   });
 });
 
+describe('[#42596] a held set\'s row rule is named, never the default', () => {
+  /** The issue's scenario: an open baseline, no depth, and a read the rls layer narrows. */
+  function readUnder(rls: ExplainDecision['layers'][number]): ExplainDecision {
+    const d = structuredClone(SEED.position);
+    d.operation = 'read';
+    d.layers = d.layers.map((l) => {
+      if (l.layer === 'owd_baseline') return { ...l, verdict: 'neutral', owd: { model: 'public_read_write', effect: 'public' } };
+      if (l.layer === 'depth') return { layer: 'depth', verdict: 'not_applicable', detail: 'x', contributors: [] };
+      if (l.layer === 'sharing') return { ...l, verdict: 'not_applicable' };
+      if (l.layer === 'rls') return rls;
+      return l;
+    });
+    return ExplainDecisionSchema.parse(d);
+  }
+  const read = (locale: string) => ({ ...wording(locale), objectLabel: '任务', operation: 'read' as const });
+  const ruledBy = (...names: string[]): ExplainDecision['layers'][number] => ({
+    layer: 'rls',
+    verdict: 'narrows',
+    detail: 'Row-level security narrows the row set (see readFilter for the composed predicate).',
+    contributors: names.map((name) => ({ kind: 'permission_set' as const, name, via: 'position:sales_rep' })),
+  });
+
+  it('a set whose row rule narrows the read is named in place of 「按默认：所有人都能看和改」', () => {
+    const said = explainAnswerOf(readUnder(ruledBy('crm_sales_user')), read('zh-CN'));
+    expect(said.lines[1]).toBe('能查看哪些记录：只有权限集「CRM 销售用户」的行级规则放行的记录。');
+    expect(said.lines.join('')).not.toContain('按默认');
+    expect(explainAnswerOf(readUnder(ruledBy('crm_sales_user')), read('en')).lines[1]).toBe(
+      'Which records they can view: only the ones the row rules of permission set "CRM 销售用户" let them see.',
+    );
+  });
+
+  it('two sets with row rules are both named', () => {
+    expect(explainAnswerOf(readUnder(ruledBy('crm_sales_user', 'deal_desk')), read('zh-CN')).lines[1]).toBe(
+      '能查看哪些记录：只有权限集「CRM 销售用户」、「交易审批台」的行级规则放行的记录。',
+    );
+  });
+
+  it('a narrowing that names no set (the tenant wall alone) keeps the default sentence', () => {
+    expect(explainAnswerOf(readUnder(ruledBy()), read('zh-CN')).lines[1]).toBe('能查看哪些记录：按默认：所有人都能看和改。');
+  });
+});
+
 const OBJECTS: ExplainObjectOption[] = [
   { name: 'crm_opportunity', label: '商机', app: 'HotCRM' },
   { name: 'crm_account', label: '客户', app: 'HotCRM' },

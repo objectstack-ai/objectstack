@@ -279,11 +279,25 @@ export const AiAgentRunSkipReasonSchema = lazySchema(() => z.enum([
  * - `skill_unresolved`: a skill the agent uses could not be used, so the run did
  *   not start. Which skill, and why, is only in `error.message`.
  *
- * The model call:
+ * The model call. The four words that say how the model provider answered
+ * (objectstack#42608) name what a customer who brings their own model key can
+ * act on; they are declared ahead of the hosted producer that writes them
+ * (cloud#6039), and a producer that cannot tell a failure apart writes
+ * `model_failed`:
  *
  * - `allowance_uncounted`: the AI allowance could not be counted, so the model
  *   was not called.
- * - `model_failed`: the model call failed.
+ * - `model_key_invalid`: the model provider refused the key (401, 403): the
+ *   key is invalid, expired or revoked, or it has no permission for the model.
+ * - `model_rate_limited`: the model provider refused the call for its rate
+ *   limit or its quota (429). Providers answer both with the one status, so the
+ *   word covers a call made too fast and a quota that is used up.
+ * - `model_payment_required`: the model provider refused the call until the
+ *   account behind the key is paid for (402).
+ * - `model_unavailable`: the model service could not be reached or did not
+ *   answer (5xx, a dropped connection, a timeout).
+ * - `model_failed`: the model call failed for a reason none of the words above
+ *   names; the fallback for a model failure.
  *
  * The write of the reply (`writeBack` is `refused`):
  *
@@ -328,6 +342,10 @@ export const AiAgentRunFailureReasonSchema = lazySchema(() => z.enum([
   'not_answered',
   'skill_unresolved',
   'allowance_uncounted',
+  'model_key_invalid',
+  'model_rate_limited',
+  'model_payment_required',
+  'model_unavailable',
   'model_failed',
   'record_changed',
   'record_gone',
@@ -346,10 +364,10 @@ export const AiAgentRunFailureReasonSchema = lazySchema(() => z.enum([
 ]));
 
 /**
- * What a run did to the record (ADR-0164 D6: a run writes one field of one
- * record, or nothing).
+ * What a run did to the record (ADR-0164 D6 and its Note of 2026-12-16: a run
+ * writes the declared fields of one record in one write, or nothing).
  *
- * - `written`: the reply was written into the `writeBack` field.
+ * - `written`: the answer was written into the `writeBack` fields.
  * - `preview`: preview only (`dryRun: true`); nothing was meant to be written.
  * - `refused`: the write was refused (field permission, validation, a hook);
  *   the record is unchanged and the run is `failed`.
@@ -384,8 +402,14 @@ export const AiAgentRunSchema = lazySchema(() => z.object({
   object: z.string().describe('Object of the record the run was given (the writeBack object at run time)'),
   recordId: z.string().describe('The record the run was given'),
   field: z.string().describe(
-    'The writeBack field at run time: where a write goes, or went. Every run has one: an agent that declares '
-    + 'no writeBack is refused before it runs (agent_has_no_write_back)',
+    'The writeBack field at run time: where a write goes, or went; the first of fields when the target names '
+    + 'several. Every run has one: an agent that declares no writeBack is refused before it runs '
+    + '(agent_has_no_write_back)',
+  ),
+  fields: z.array(z.string()).min(1).optional().describe(
+    'Every writeBack field at run time, in the order the definition names them (agentWriteBackTargets); field is '
+    + 'the first. Absent on a run recorded before several fields, and on a producer that does not stamp it: read '
+    + 'it as [field] then',
   ),
   trigger: AiAgentRunTriggerSchema.optional().describe(
     'What started the run: test_panel (a person, from the test panel), record_create or record_update (the '
@@ -454,13 +478,27 @@ export const AiAgentRunSchema = lazySchema(() => z.object({
 }));
 
 /**
+ * One value a run answered for one write-back field: text for a `text`,
+ * `textarea` or `markdown` field and for a select (the option's stored
+ * value), a number for a `number` field, `true` or `false` for a `boolean`.
+ */
+export const AiAgentRunFieldValueSchema = lazySchema(() => z.union([z.string(), z.number(), z.boolean()]));
+
+/**
  * `POST /api/v1/ai/agents/:agentName/run` — the `data` payload of a run that
- * started. `reply` is the model's answer, returned to the person who ran it
- * and to nobody else (the runs list never carries it).
+ * started. `reply` is the model's answer and `values` the value it gave each
+ * write-back field (ADR-0164 D6, the Note of 2026-12-16), both returned to the
+ * person who ran it and to nobody else: the runs list never carries them, and
+ * the run store keeps neither (ADR-0164 point 7).
  */
 export const AiAgentRunResponseSchema = lazySchema(() => z.object({
   run: AiAgentRunSchema.describe('The run, as recorded'),
   reply: z.string().optional().describe('The model\'s reply; absent when the model call failed'),
+  values: z.record(z.string(), AiAgentRunFieldValueSchema).optional().describe(
+    'The value the model gave each write-back field, by field name: what a run that writes writes, and what a '
+    + 'preview would have written. Returned to the person who ran it only, and never stored. Absent when the model '
+    + 'call failed, and on a producer that answers reply only',
+  ),
 }));
 
 // ── GET /api/v1/ai/agents/:agentName/runs ─────────────────────────────────
@@ -770,6 +808,7 @@ export type AiAgentRunFailureReason = z.input<typeof AiAgentRunFailureReasonSche
 export type AiAgentRunsTriggerFilter = z.input<typeof AiAgentRunsTriggerFilterSchema>;
 export type AiAgentRunWriteOutcome = z.input<typeof AiAgentRunWriteOutcomeSchema>;
 export type AiAgentRun = z.input<typeof AiAgentRunSchema>;
+export type AiAgentRunFieldValue = z.input<typeof AiAgentRunFieldValueSchema>;
 export type AiAgentRunResponse = z.input<typeof AiAgentRunResponseSchema>;
 export type AiAgentRunsQuery = z.input<typeof AiAgentRunsQuerySchema>;
 export type AiAgentRunsQueryParsed = z.infer<typeof AiAgentRunsQuerySchema>;
