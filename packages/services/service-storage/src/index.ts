@@ -90,6 +90,13 @@ export type {
   VerifyReferencesEngine,
   VerifyReferencesOptions,
 } from './verify-file-references.js';
+export { reconcilePreviewCopies, formatPreviewCopyReconciliation } from './preview-copy-reconciliation.js';
+export type {
+  PreviewCopyOrphan,
+  PreviewCopyReconciliation,
+  PreviewCopyReconciliationEngine,
+  PreviewCopyReconciliationOptions,
+} from './preview-copy-reconciliation.js';
 export { backfillFileReferences, formatBackfillReport } from './backfill-file-references.js';
 export type {
   BackfillAction,
