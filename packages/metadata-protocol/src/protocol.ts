@@ -7914,11 +7914,13 @@ export class ObjectStackProtocolImplementation implements
      *
      * An `ambiguous` address (two or more packages, refused by those doors)
      * serves the package-unbound draft, the row `headAt` answers there. With
-     * none (`bestEffort`), drafts of the name held by two or more packages
-     * are refused by the strict read too ([#42621]: `409 RESOURCE_CONFLICT`,
-     * `ambiguous-in-environment`, naming the draft holders, in
-     * `readMetaItem`); fewer than two draft holders (an address ambiguous on
-     * its active rows alone), and the draft-overlay preview, keep the
+     * none (`bestEffort`), drafts of the name held by two or more ENABLED
+     * packages are refused by the strict read too ([#42621]: `409
+     * RESOURCE_CONFLICT`, `ambiguous-in-environment`, naming only those, in
+     * `readMetaItem`), and one enabled holder beside disabled packages'
+     * drafts is served at its address, under its `version`; fewer than two
+     * draft holders (an address ambiguous on its active rows alone), and the
+     * draft-overlay preview, keep the
      * best-effort first draft row of any package, the first match ADR-0048
      * §3.3 states, served with `version: null`.
      *

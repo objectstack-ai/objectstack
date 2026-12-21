@@ -195,7 +195,7 @@ function makeProtocol(artifacts: Array<{ type: string; item: Record<string, unkn
         nextId += 1;
         table('sys_metadata').push({ id: `seed_${nextId}`, organization_id: null, state: 'active', version: 1, ...row });
     };
-    return { protocol, metadataWrites, rows, seedRow };
+    return { protocol, metadataWrites, rows, seedRow, engine };
 }
 
 const app = (name: string, extra: Record<string, unknown> = {}) => ({ name, label: `App ${name}`, ...extra });
@@ -2094,6 +2094,55 @@ describe('[#23715] the strict draft read naming no package serves its content fr
             // Refused, nothing moved: both drafts stand as they were.
             expect(drafts(f).sort(), f.name).toEqual([`${Q}@${Q}`, `${R}@${R}`].sort());
         }
+    });
+
+    /** Drafts of one new name saved into each package, in order; no active row. */
+    async function draftsIn(name: string, packages: readonly string[]): Promise<Fixture> {
+        const f = { ...makeProtocol(), name };
+        for (const pkg of packages) {
+            await f.protocol.saveMetaItem({ type: 'app', name, item: app(name, { label: pkg }), packageId: pkg, mode: 'draft' });
+        }
+        expect(f.rows('app', name, 'active'), name).toEqual([]);
+        return f;
+    }
+    /** The registry reads `app` by package, and `disabled` are disabled packages. */
+    const disable = (f: Fixture, disabled: readonly string[]) => Object.assign(f.engine.registry, {
+        readsByPackage: (type: string) => type === 'app',
+        isPackageDisabled: (id: string) => disabled.includes(id),
+    });
+    const refusedNaming = async (f: Fixture, read: () => Promise<unknown>, holders: readonly string[]) => {
+        const refused = await refusalOf(read);
+        const envelope = resolveThrownHttpError(refused);
+        expect(envelope.status, f.name).toBe(409);
+        expect(envelope.code, f.name).toBe('RESOURCE_CONFLICT');
+        expect(refused.refusal, f.name).toMatchObject({
+            reason: 'ambiguous-in-environment',
+            candidates: [...holders].sort().map((packageId) => ({ kind: 'package', packageId })),
+        });
+        expect(refused.message, f.name).toMatch(/^Drafts of app '/);
+    };
+
+    it('[#42621] three draft holders: refused naming all three; the execution read refuses the same', async () => {
+        const f = await draftsIn('u42621_three', [P, Q, R]);
+        await refusedNaming(f, () => readDraft(f), [P, Q, R]);
+        await refusedNaming(f, () => f.protocol.getMetaItemForExecution({ type: 'app', name: f.name, state: 'draft' }), [P, Q, R]);
+    });
+
+    it('[#42621] a disabled package is no draft holder: one enabled holder beside it is served at its address, with its version', async () => {
+        for (const order of [[Q, R], [R, Q]] as const) {
+            const f = await draftsIn(`u42621_one_enabled_${order[0] === Q ? 'q_first' : 'r_first'}`, order);
+            disable(f, [R]);
+            const read = await readDraft(f);
+            expect(read.item, f.name).toMatchObject({ label: Q, _packageId: Q });
+            expect(read.version, f.name).toEqual(expect.any(String));
+            expect(read.version, f.name).toBe((await readDraftAt(f, Q)).version);
+        }
+    });
+
+    it('[#42621] two enabled draft holders beside a disabled one: refused naming only the enabled two', async () => {
+        const f = await draftsIn('u42621_two_enabled_one_disabled', [R, P, Q]);
+        disable(f, [R]);
+        await refusedNaming(f, () => readDraft(f), [P, Q]);
     });
 });
 
