@@ -824,8 +824,10 @@ Rows later than the last sealed window have no verdict yet. Those whose hour end
 than 70 minutes before the check should have been sealed by then, so the report counts
 them per chain with their oldest hour: a warning in the text output, `uncovered` in
 `--json`. They mean sealing is behind or stopped, not that a row was changed, and they do
-not change the verdict or the exit code. The count is `null` for `--bundle`, because a
-bundle does not carry these rows.
+not change the verdict or the exit code. If the count cannot finish, for example at a row
+whose `created_at` does not parse, the report says where it stopped and why
+(`uncovered_incomplete` in `--json`), and the verdict and the exit code stand. The count is
+`null` for `--bundle`, because a bundle does not carry these rows.
 
 A checkpoint removed from a chain shows as a gap in the chain's links, unless it was the
 chain's newest: the links cannot see that one. Its rows then read `late` and unsealed

@@ -228,12 +228,13 @@ it is sealed on every deployment whose `AuditPlugin` has a crypto provider.
 
 - Each hour of `created_at` is sealed ten minutes after it ends, per
   organization (and once for rows about no organization): into one
-  checkpoint, or, when the hour holds more than 10,000 such rows, into
-  consecutive checkpoints of at most 10,000 rows each. Each checkpoint holds a
-  Merkle root over its rows and is signed with the deployment's Ed25519
-  key. A row that arrives later in a sealed hour is sealed as a `late`
-  checkpoint; rows that already exist when sealing starts are sealed oldest
-  first, archived rows included.
+  checkpoint, or, when the hour holds more rows than one checkpoint takes,
+  into consecutive checkpoints. One takes at most 10,000 rows, and at most
+  what a text column of its store holds: on MySQL that is up to 978 rows,
+  fewer where row ids are long. Each checkpoint holds a Merkle root over its
+  rows and is signed with the deployment's Ed25519 key. A row that arrives
+  later in a sealed hour is sealed as a `late` checkpoint; rows that already
+  exist when sealing starts are sealed oldest first, archived rows included.
 - `valueFields` names the columns that enter a checkpoint as salted
   commitments instead of in clear, so a checkpoint never carries their values.
   Each must be a declared field other than `id` and `created_at` (refused at

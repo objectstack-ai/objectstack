@@ -254,6 +254,9 @@ beforeAll(async () => {
   try {
     hot.prepare(`UPDATE ${LEDGER} SET payload = ? WHERE id = 'v1'`).run('{"from":2}');
     hot.prepare(`DELETE FROM ${LEDGER} WHERE id = 'v2'`).run();
+    // And one row past the sealed windows, first in the store's order, whose time does not parse.
+    const { created_at: due } = hot.prepare(`SELECT created_at FROM ${LEDGER} WHERE id = 'due'`).get() as { created_at: string };
+    hot.prepare(`INSERT INTO ${LEDGER} (id, created_at, tenant_id, action, payload) VALUES ('unread', ?, 'org_a', 'update', 'x')`).run(`${due.slice(0, 14)}00:0x`);
   } finally {
     hot.close();
   }
@@ -361,6 +364,12 @@ describe('os audit verify over a sealed ledger and its archive (ADR-0154 D9)', (
     const orgA = doc(run).report.chains.find((c: { chain: string }) => c.chain === 'org:org_a');
     expect(orgA.counts).toMatchObject({ unmodified: 2, modified: 1, missing: 1 });
     expect(doc(run).report.ok).toBe(false);
+  });
+
+  it('2b. a row past the sealed windows whose time does not parse stops the count, not the verdict: the report says where and why', () => {
+    const { report } = doc(runs.tampered);
+    expect(report.uncovered_incomplete).toEqual([{ object: LEDGER, from: expect.any(String), message: expect.stringContaining('unread.created_at') }]);
+    expect(doc(runs.clean).report.uncovered_incomplete).toEqual([]);
   });
 
   it('3. a usage error exits 2 before anything boots', () => {

@@ -296,6 +296,7 @@ export type {
   AuditProofBundle,
   AuditRowVerdict,
   AuditUncoveredRows,
+  AuditUncoveredStop,
   AuditSealLockEngine,
   AuditSealLockFinish,
   AuditSealLockHold,

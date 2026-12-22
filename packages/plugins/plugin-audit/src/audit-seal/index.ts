@@ -86,6 +86,7 @@ export type {
   AuditRowFinding,
   AuditRowVerdict,
   AuditUncoveredRows,
+  AuditUncoveredStop,
   AuditVerdictCounts,
   AuditVerifierEngine,
   AuditVerifyOptions,

@@ -161,6 +161,18 @@ export interface AuditUncoveredRows {
   readonly oldest_window: string;
 }
 
+/**
+ * A count of one object's {@link AuditUncoveredRows} that could not finish: the
+ * rows from `from` on are not counted, `message` says why. The verdict on the
+ * sealed rows stands without it.
+ */
+export interface AuditUncoveredStop {
+  readonly object: string;
+  /** The start of the first window not counted; `null` where the count stopped at the object's first row. */
+  readonly from: string | null;
+  readonly message: string;
+}
+
 export interface AuditVerifyReport {
   /** No chain fault, and no row `modified`, `missing` or `late` unsealed: exit 0 (D9). */
   readonly ok: boolean;
@@ -184,6 +196,8 @@ export interface AuditVerifyReport {
    * check: a proof bundle does not carry them.
    */
   readonly uncovered: readonly AuditUncoveredRows[] | null;
+  /** The objects whose {@link uncovered} count could not finish, so it is a lower bound there. */
+  readonly uncovered_incomplete: readonly AuditUncoveredStop[];
 }
 
 /** The format of the proof bundle `os audit verify --out` writes (D9). */
@@ -325,6 +339,7 @@ export abstract class VerdictLedger {
   private readonly dangling: AuditDanglingRedaction[] = [];
   /** The rows no checkpoint covers yet; `null` where the check cannot see them. */
   protected readonly uncovered: Map<string, { object: string; chain: string; rows: number; oldest: number }> | null = null;
+  protected readonly uncoveredStops: AuditUncoveredStop[] = [];
   private readonly chains = new Map<string, { object: string; chain: string; checkpoints: number; counts: AuditVerdictCounts }>();
 
   constructor(private readonly scope: { readonly orgs?: readonly string[]; readonly from?: Date; readonly to?: Date }, now: number) {
@@ -368,6 +383,7 @@ export abstract class VerdictLedger {
       uncovered: this.uncovered && [...this.uncovered.values()]
         .sort((a, b) => cmp(a.object, b.object) || cmp(a.chain, b.chain))
         .map(({ object, chain, rows, oldest }) => ({ object, chain, rows, oldest_window: iso(oldest) })),
+      uncovered_incomplete: this.uncoveredStops,
     };
   }
 
@@ -527,6 +543,11 @@ class LedgerCheck extends VerdictLedger {
     const entry = this.uncovered.get(key);
     if (entry) entry.rows += 1;
     else this.uncovered.set(key, { object, chain, rows: 1, oldest: start });
+  }
+
+  /** The count of `object`'s uncovered rows stopped before window `from`. */
+  stopUncovered(object: string, from: number, err: unknown): void {
+    this.uncoveredStops.push({ object, from: Number.isFinite(from) ? iso(from) : null, message: messageOf(err) });
   }
 
   get engine(): AuditVerifierEngine {
@@ -1119,19 +1140,27 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
    * The rows after the last window sealed whose own window is overdue: sealing
    * is behind, or stopped. A row of a window still settling, or of a pass that
    * is simply due, is not counted.
+   *
+   * It runs after every verdict is in, and never costs the run one: whatever
+   * stops it (a row whose `created_at` does not parse, a read that fails) is
+   * reported beside the rows counted so far.
    */
   private async countUncovered(sealedEnd: number): Promise<void> {
     const to = Math.min(windowOf(this.check.checkTime - AUDIT_SEAL_OVERDUE_MS), this.check.rowRangeHi);
     let cursor = Math.max(sealedEnd, this.check.rowRangeLo);
-    while (cursor < to) {
-      const next = await this.firstRowAt(cursor, to);
-      if (next === null) return;
-      const start = windowOf(next);
-      for (const [id, row] of await this.windowRows(start)) {
-        const chain = chainKeyOf(chainValueOf(row, this.chainField));
-        if (this.check.inScope(chain) && !this.held.has(id) && !this.unheld.has(id)) this.check.leaveUncovered(this.name, chain, start);
+    try {
+      while (cursor < to) {
+        const next = await this.firstRowAt(cursor, to);
+        if (next === null) return;
+        const start = windowOf(next);
+        for (const [id, row] of await this.windowRows(start)) {
+          const chain = chainKeyOf(chainValueOf(row, this.chainField));
+          if (this.check.inScope(chain) && !this.held.has(id) && !this.unheld.has(id)) this.check.leaveUncovered(this.name, chain, start);
+        }
+        cursor = start + AUDIT_SEAL_WINDOW_MS;
       }
-      cursor = start + AUDIT_SEAL_WINDOW_MS;
+    } catch (err) {
+      this.check.stopUncovered(this.name, cursor, err);
     }
   }
 

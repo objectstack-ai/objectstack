@@ -472,7 +472,8 @@ export default class AuditVerify extends Command {
       console.log('');
       printWarning(
         `Sealing is behind: ${rows} row(s) past their sealing time are in no checkpoint yet, so this check says nothing about them. ` +
-          'If `os serve` is running, its AuditSealer error lines name the cause.',
+          'Each pass of `os serve` works through a backlog, so a later check should count fewer. If it does not, sealing is ' +
+          'stopped: its AuditSealer error lines name the cause.',
       );
       for (const u of report.uncovered.slice(0, ROWS_SHOWN)) {
         console.log(`    ${u.object} ${u.chain}: ${u.rows} row(s), the oldest in the hour of ${u.oldest_window}`);
@@ -480,6 +481,13 @@ export default class AuditVerify extends Command {
       if (report.uncovered.length > ROWS_SHOWN) {
         console.log(chalk.dim(`    … and ${report.uncovered.length - ROWS_SHOWN} more chain(s); --json lists every one.`));
       }
+    }
+    for (const stop of report.uncovered_incomplete) {
+      console.log('');
+      printWarning(
+        `The count of ${stop.object} rows waiting to be sealed could not finish: rows ${stop.from === null ? '' : `from ${stop.from} on `}` +
+          `are not counted (${stop.message}). The verdict on the sealed rows is complete without it.`,
+      );
     }
     console.log('');
     const t = report.totals;

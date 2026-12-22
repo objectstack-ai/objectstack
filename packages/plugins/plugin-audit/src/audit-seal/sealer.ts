@@ -430,7 +430,7 @@ export class AuditSealer {
     for (const [key, { fault, from, remedy }] of skipped) {
       this.report(`chain:${object}:${key}:${fault}`, () =>
         `AuditSealer: '${object}' chain '${key}' is skipped (${fault}) — its rows from the window of ${iso(from)} on are ` +
-        'NOT being sealed, and no checkpoint\'s sealed_through passes that window; every other chain is sealed. ' +
+        'NOT being sealed, and no checkpoint\'s sealed_through passes that window. It does not hold back the other chains. ' +
         `Each pass retries the chain from that window. ${remedy ?? 'Fix the fault named here.'}`);
     }
   }

@@ -109,6 +109,7 @@ const comparable = (report: AuditVerifyReport) => ({
   ...report,
   checked_at: undefined,
   uncovered: undefined,
+  uncovered_incomplete: undefined,
   faults: report.faults.map(({ message: _message, ...fault }) => fault),
 });
 
@@ -258,10 +259,27 @@ describe('rows sealing is behind on: counted per chain, with no verdict', () => 
     expect(report.uncovered!.map((u) => [u.chain, u.rows])).toEqual([['deployment', 1], ['org:org_a', 3]]);
   });
 
+  it('keeps the verdict when the count cannot finish, and says where it stopped and why', async () => {
+    const s = await sealedLedger();
+    s.ledger.push(row('w1', at(12, 20)), row('w2', at(14, 10)), row('w3', at(15, 10)));
+    // The store orders w2 among its rows, and its time does not parse.
+    const find = s.hot.find.bind(s.hot);
+    s.hot.find = async (object, query) => (await find(object, query)).map((r) => (r.id === 'w2' ? { ...r, created_at: '2026-11-10T14:1x' } : r));
+    s.clock.now = DAY0 + 20 * H;
+    const report = await s.verifyNow();
+    expect(report).toMatchObject({ ok: true, faults: [], rows: [], totals: { unmodified: 5 } });
+    expect(report.uncovered).toEqual([{ object: 'ledger_probe', chain: 'org:org_a', rows: 1, oldest_window: at(12, 0) }]);
+    expect(report.uncovered_incomplete).toEqual([{ object: 'ledger_probe', from: at(13, 0), message: expect.stringContaining('w2.created_at') }]);
+
+    s.ledger.find((r) => r.id === 'r1')!.payload = '{"v":"changed"}';
+    expect(verdicts(await s.verifyNow())).toEqual({ r1: 'modified' });
+  });
+
   it('answers null offline: a proof bundle does not carry them', async () => {
     const s = await sealedLedger();
     const offline = await verifyAuditProofBundle(await s.bundleNow(), { trustedKeys: [s.keyId], now: () => s.clock.now });
     expect(offline.uncovered).toBeNull();
+    expect(offline.uncovered_incomplete).toEqual([]);
   });
 });
 
