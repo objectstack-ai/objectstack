@@ -598,6 +598,7 @@ function printRangeOutcome(range: RangeOutcome): void {
   )));
   console.log(`    ${chalk.yellow('•')} ${edit}`);
   console.log(chalk.dim(`        not written [${range.refusal.kind}]: ${range.refusal.reason}`));
+  if (range.at) console.log(chalk.dim(`        at ${range.at.file}:${range.at.line}`));
   console.log('');
 }
 
@@ -681,10 +682,33 @@ function rangeEntry(range: RangeOutcome): { path: string; conversionId: string }
   return { path: range.rewrite.path, conversionId: RANGE_ENTRY_ID };
 }
 
+/** Where a plan writes each site, by `path (conversionId)`, the declared range among them. */
+function writtenPlaces(plan: AuthoredSourceWritePlan): Map<string, { file: string; line: number }> {
+  const written = [
+    ...plan.written.map((w) => ({ ...w.application, file: w.file, line: w.line })),
+    ...(plan.range?.status === 'written' ? [{ ...rangeEntry(plan.range), file: plan.range.file, line: plan.range.line }] : []),
+  ];
+  return new Map(written.map((w) => [`${w.path} (${w.conversionId})`, { file: w.file, line: w.line }]));
+}
+
+/** `plan` with the place an earlier plan of the run wrote on each site this one leaves by hand. */
+function withPlaces(plan: AuthoredSourceWritePlan, places: ReadonlyMap<string, { file: string; line: number }>): AuthoredSourceWritePlan {
+  if (places.size === 0) return plan;
+  const placeOf = (a: { path: string; conversionId: string }) => {
+    const at = places.get(`${a.path} (${a.conversionId})`);
+    return at ? { at } : {};
+  };
+  return {
+    ...plan,
+    manual: plan.manual.map((m) => ({ ...m, ...placeOf(m.application) })),
+    ...(plan.range?.status === 'manual' ? { range: { ...plan.range, ...placeOf(rangeEntry(plan.range)) } } : {}),
+  };
+}
+
 /**
  * The plan as it stands after the run. A write that was undone or refused wrote
  * nothing, whatever the plan meant to write: each of its sites is left for the
- * author, with the reason, and so is the declared range.
+ * author, with the reason and its place, and so is the declared range.
  */
 function standingPlan(outcome: WriteOutcome): AuthoredSourceWritePlan {
   const { plan, status } = outcome;
@@ -697,8 +721,13 @@ function standingPlan(outcome: WriteOutcome): AuthoredSourceWritePlan {
     ...plan,
     rewrites: [],
     written: [],
-    manual: [...plan.manual, ...plan.written.map((w) => ({ application: w.application, refusal }))],
-    ...(plan.range?.status === 'written' ? { range: { rewrite: plan.range.rewrite, status: 'manual', refusal } } : {}),
+    manual: [
+      ...plan.manual,
+      ...plan.written.map((w) => ({ application: w.application, refusal, at: { file: w.file, line: w.line } })),
+    ],
+    ...(plan.range?.status === 'written'
+      ? { range: { rewrite: plan.range.rewrite, status: 'manual', refusal, at: { file: plan.range.file, line: plan.range.line } } }
+      : {}),
   };
 }
 
@@ -724,6 +753,8 @@ export function writeOutcomeJson(outcome: WriteOutcome) {
     manual: plan.manual.map((m) => ({
       conversionId: m.application.conversionId,
       path: m.application.path,
+      // Only on a site a write did not keep: where the plan wrote it.
+      ...(m.at ? { file: m.at.file, line: m.at.line } : {}),
       kind: m.refusal.kind,
       reason: m.refusal.reason,
     })),
@@ -841,7 +872,11 @@ function rangeOutcomeJson(range: RangeOutcome) {
   const { path, from, to } = range.rewrite;
   return range.status === 'written'
     ? { status: range.status, path, from, to, file: range.file, line: range.line }
-    : { status: range.status, path, from, to, kind: range.refusal.kind, reason: range.refusal.reason };
+    : {
+        status: range.status, path, from, to,
+        ...(range.at ? { file: range.at.file, line: range.at.line } : {}),
+        kind: range.refusal.kind, reason: range.refusal.reason,
+      };
 }
 
 /**
@@ -856,6 +891,15 @@ function noneWrittenLine(plan: AuthoredSourceWritePlan, appliedCount: number): s
     ? `your stack is built by ${builders.map((b) => `\`${b}\``).join(', ')}, which --write cannot follow to the sources`
     : 'none of them could be traced to one literal in a project file';
   return `0 of ${appliedCount} mechanical change(s) written — ${cause}; apply these by hand (each one's file and line, where found, is listed below):`;
+}
+
+/** The places a write that did not stand was to edit, one line each: the sites `--json` lists with `file` and `line`. */
+function printPlannedPlaces(plan: AuthoredSourceWritePlan): void {
+  const places = [...writtenPlaces(plan)];
+  if (places.length === 0) return;
+  console.log(chalk.bold(chalk.yellow(`  ${places.length} place(s) it planned to edit, left for you to edit by hand:`)));
+  for (const [site, at] of places) console.log(`    ${chalk.yellow('•')} ${site} → ${chalk.dim(`${at.file}:${at.line}`)}`);
+  console.log('');
 }
 
 /**
@@ -873,6 +917,7 @@ function printWriteOutcome(outcome: WriteOutcome, appliedCount: number): void {
   if (outcome.status === 'unwritten') {
     printError(`--write wrote nothing: ${outcome.error}`);
     console.log('');
+    printPlannedPlaces(plan);
     return;
   }
   const files = plan.rewrites.length;
@@ -882,6 +927,7 @@ function printWriteOutcome(outcome: WriteOutcome, appliedCount: number): void {
       + `every one was restored to its previous bytes: ${outcome.error}`,
     );
     console.log('');
+    printPlannedPlaces(plan);
     return;
   }
   if (appliedCount === 0) {
@@ -928,7 +974,9 @@ function printWriteOutcome(outcome: WriteOutcome, appliedCount: number): void {
       // The path names its items by position; the line names them as the author does.
       if (m.items) console.log(chalk.dim(`        where ${m.items.map((i) => `${i.at} is \`${i.name}\``).join(', ')}`));
       console.log(chalk.dim(`        not written [${m.refusal.kind}]: ${m.refusal.reason}`));
-      if (m.found) {
+      // The place the plan wrote is the site's own; the content match is a guess at it.
+      if (m.at) console.log(chalk.dim(`        at ${m.at.file}:${m.at.line}`));
+      else if (m.found) {
         console.log(chalk.dim(
           `        found at ${m.found.file}:${m.found.line} — the one project literal whose content matches this site; `
           + 'edit it there (matched by content, not traced, so --write leaves it)',
@@ -1861,8 +1909,10 @@ export default class MigrateMeta extends Command {
     }
     // Units the re-check over written sources disagreed with, left on the next plan (#38922).
     const hold = new Map<string, CodemodRefusal>();
+    // Where the plans so far wrote each site: one a later plan leaves keeps its place.
+    const places = new Map<string, { file: string; line: number }>();
     for (;;) {
-      const plan = await planAuthoredSourceWrite({
+      const plan = withPlaces(await planAuthoredSourceWrite({
         configPath: input.configPath,
         config: input.config,
         namedExports: input.namedExports,
@@ -1874,7 +1924,7 @@ export default class MigrateMeta extends Command {
         // a pair whose written half would not match the report is held whole.
         rerun: (stack) => applyMetaMigrationsToPackages(stack, result.fromVersion ?? result.fromMajor, result.toMajor).applied,
         ...(hold.size > 0 ? { hold } : {}),
-      });
+      }), places);
       if (plan.rewrites.length === 0) return { plan, status: 'written' };
       try {
         writeAuthoredSources(plan);
@@ -1920,6 +1970,7 @@ export default class MigrateMeta extends Command {
         return { plan, status: 'restored', verification, error: parts.join('; ') };
       }
       for (const [key, refusal] of fresh) hold.set(key, refusal);
+      for (const [key, at] of writtenPlaces(plan)) places.set(key, at);
     }
   }
 
