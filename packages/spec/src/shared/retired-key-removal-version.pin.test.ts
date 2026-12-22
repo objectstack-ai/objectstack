@@ -875,26 +875,6 @@ const byId = new Map(RETIRED.map((c) => [c.id, c]));
 const startsNamed = (text: string): string[] =>
   [...text.matchAll(/os migrate meta --from (\d+(?:\.\d+)*)/g)].map((m) => m[1]!);
 
-/** A start as the release it names: `18` → `18.0.0`, `19.0` → `19.0.0`. */
-const asRelease = (start: string): string => [...start.split('.'), '0', '0'].slice(0, 3).join('.');
-
-/**
- * Prescription → the start it names. One text can answer for two entries (the
- * tombstone of `field.inlineEdit` refuses the boolean 19.0.0 retired and the
- * two words 19.1.0 did); it names the later start, the one that is safe for
- * every app that can meet it.
- */
-const STARTS_BY_TEXT = new Map<string, string>();
-for (const [id, renderers] of Object.entries(JOIN)) {
-  const entry = byId.get(id);
-  if (!entry) continue; // reported by the first case below
-  const start = migrateStart(entry.toMajor, entry.retiredAfter!);
-  for (const { text } of renderers.flatMap((render) => render())) {
-    const known = STARTS_BY_TEXT.get(text);
-    if (known === undefined || cmp(asRelease(start), asRelease(known)) > 0) STARTS_BY_TEXT.set(text, start);
-  }
-}
-
 // ---------------------------------------------------------------------------
 
 describe('a retirement prescription names the release the registry entry derives', () => {
@@ -935,7 +915,7 @@ describe('a retirement prescription names the release the registry entry derives
       ).toBe(true);
       for (const from of startsNamed(text)) {
         expect(from, `${where}: retiredAfter ${entry.retiredAfter}, toMajor ${entry.toMajor} — ${text}`).toBe(
-          STARTS_BY_TEXT.get(text),
+          migrateStart(entry.toMajor, entry.retiredAfter!),
         );
       }
     }
@@ -952,7 +932,13 @@ describe('the start a prescription names replays nothing the app has already pas
   });
 
   it.each(later.map((c) => [c.id, c] as const))('%s', (id, entry) => {
-    const starts = new Set((JOIN[id] ?? []).flatMap((render) => render()).flatMap(({ text }) => startsNamed(text)));
+    const prescriptions = (JOIN[id] ?? []).flatMap((render) => render());
+    for (const { where, text } of prescriptions) {
+      expect(text, `${where}: an app on the line below still owes the whole step`).toContain(
+        `from ${entry.toMajor - 1}.x, start from ${entry.toMajor - 1} `,
+      );
+    }
+    const starts = new Set(prescriptions.flatMap(({ text }) => startsNamed(text)));
     expect(starts.size, `${id}: its prescriptions name one start`).toBe(1);
     const [line, minor, patch] = [...starts][0]!.split('.').map(Number);
     expect(minor, `${id}: a bare major either skips the entry or replays the whole step`).toBeDefined();

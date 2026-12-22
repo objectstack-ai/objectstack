@@ -232,14 +232,14 @@ const FIELD_TRANSLATION_INLINE_TITLE_RETIRED =
   '`translation.objects.CHILD.fields.FIELD.inlineTitle` was removed in @objectstack/spec 19.1.0 (ADR-0049 '
   + 'enforce-or-remove) — the heading of the table a parent\'s form draws for a child is the label of the '
   + 'parent\'s field group that places it. Move the string to `objects.PARENT._sections.GROUP.label`. '
-  + 'Run `os migrate meta --from 19.0` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+  + 'Coming from 18.x, start from 18 instead of 19.0. Run `os migrate meta --from 19.0` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 const FIELD_TRANSLATION_RELATED_LIST_TITLE_RETIRED =
   '`translation.objects.CHILD.fields.FIELD.relatedListTitle` was removed in @objectstack/spec 19.1.0 (ADR-0049 '
   + 'enforce-or-remove) — a related list\'s title is the label of the parent\'s `relatedLists` entry. Move the '
   + 'string to `objects.PARENT._relatedLists.LIST.label` (LIST is the child, or `CHILD.FIELD` when the child '
   + 'has several relationships to the parent). '
-  + 'Run `os migrate meta --from 19.0` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+  + 'Coming from 18.x, start from 18 instead of 19.0. Run `os migrate meta --from 19.0` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 /**
  * Field Translation Schema
