@@ -91,8 +91,9 @@ function tooLong(limit?: string): Reason {
 }
 
 function outOfRange(values: readonly unknown[]): Reason {
-  const below = values.length > 0 && values.every((v) => Number(v) < 0);
-  return { code: below ? 'min_value' : 'max_value', says: 'is outside the range its database column can store.' };
+  const says = 'is outside the range its database column can store.';
+  if (values.length > 0 && values.every((v) => Number(v) < 0)) return { code: 'min_value', says };
+  return { code: 'max_value', says };
 }
 
 /** The reason a value of the dialect type named `type` was not read (`date`, `timestamp with time zone`, `integer`…). */
