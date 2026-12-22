@@ -24,7 +24,8 @@
  *      the project's own installed CLI, run by path: `npm install
  *      --include=dev`, then `node node_modules/@objectstack/cli/bin/run.js
  *      build` (⛔ never `npx`, which fetches and runs a package it cannot find
- *      locally). Last, the CLI the gallery did not install, checked against
+ *      locally). The work copy's listing file is then given the Beta marker
+ *      ({@link markListingBeta}). Last, the CLI the gallery did not install, checked against
  *      its fingerprint, runs `package publish --submit` with the listing
  *      metadata ({@link publishArgv}).
  *   4. The publish answer decides ({@link classifyPublish}): exit 0 is
@@ -43,7 +44,7 @@
  * (`packages/cli/src/commands/package/publish.ts`, the `!verRes.ok` branch)
  * prints that as `Publish version failed (409): <message>` and exits 1, after
  * its step 1 package upsert, which rewrites the package's listing fields
- * (README, description, icon, licence, homepage, visibility) from this run's
+ * (README, description, icon, licence, homepage, visibility, maturity) from this run's
  * values even though the version is skipped. Only that sentence, for this
  * version of this package, is a skip; any other 409 (the hosted schema
  * upgrade stop is a 409 too, only with `--install`, which this command never
@@ -78,6 +79,17 @@
  * tampering with the next run's CLI install.
  * The key is replaced in every line of child output this command keeps.
  *
+ * ## The Beta marker
+ *
+ * Every listing is published with `maturity: 'beta'`: gallery templates are
+ * listed publicly, but they are not mature yet, and a customer who finds one
+ * is told so. `os package publish` has no flag for it: it reads the key from
+ * `objectstack.manifest.json` in its working directory only, so the key is
+ * written there, in the work copy, after the build and whatever the source
+ * declared. The CLI treats a file that is missing or that it cannot parse as
+ * no file at all and publishes without the marker, so such a file fails the
+ * app here, before anything runs with the key.
+ *
  * ## The trial note
  *
  * A scheduled flow does not run on a Free-plan trial (a managed install on a
@@ -97,7 +109,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, re
 import { isAbsolute, join, relative, resolve } from 'node:path';
 
 import { resolveFlowTriggerKind } from '@objectstack/spec/automation';
-import { PackageSchema } from '@objectstack/spec/marketplace';
+import { PackageSchema, type PackageMaturity } from '@objectstack/spec/marketplace';
 
 import { APP_LAYOUT, STABLE_VERSION } from './contract.js';
 import { parseIndex, type GalleryApp } from './manifest.js';
@@ -117,6 +129,12 @@ export const DEFAULT_LICENSE = 'Apache-2.0';
 /** The one sentence the listing carries when the build declares a scheduled flow. */
 export const FREE_PLAN_NOTE = 'Scheduled flows do not run on a Free-plan trial.';
 const FREE_PLAN_NOTE_ZH = '免费版试用环境不运行定时流程。';
+
+/** The maturity every gallery listing is published with. */
+export const LISTING_MATURITY: PackageMaturity = 'beta';
+
+/** The listing file `os package publish` reads from its working directory. */
+const LISTING_FILE = 'objectstack.manifest.json';
 
 /** The whole run is refused: nothing was built or sent. */
 export class PublishRefusal extends Error {
@@ -430,6 +448,20 @@ function copySource(src: string, dst: string): void {
   });
 }
 
+/**
+ * Set {@link LISTING_MATURITY} in the work copy's {@link LISTING_FILE},
+ * replacing any `maturity` there and keeping every other key. Written as a new
+ * file, so a link the build left in its place is not written through. Throws
+ * when the file is missing or is not a JSON object.
+ */
+function markListingBeta(work: string): void {
+  const file = join(work, LISTING_FILE);
+  const manifest: unknown = JSON.parse(readFileSync(file, 'utf8'));
+  if (manifest === null || typeof manifest !== 'object' || Array.isArray(manifest)) throw new Error('it is not a JSON object');
+  rmSync(file);
+  writeFileSync(file, `${JSON.stringify({ ...manifest, maturity: LISTING_MATURITY }, null, 2)}\n`, { flag: 'wx' });
+}
+
 /** Read the catalog: does it serve `version` of `manifestId`? `undefined` with the reason when it could not be read. */
 async function catalogHolds(deps: PublishDeps, server: string, manifestId: string, version: string): Promise<{ holds: boolean } | { unread: string }> {
   try {
@@ -548,6 +580,7 @@ export async function galleryPublish(opts: GalleryPublishOptions, deps: PublishD
           `cd ${shellLine(work, [])}`,
           shellLine(INSTALL_ARGV[0], INSTALL_ARGV[1]),
           shellLine(process.execPath, [join(work, CLI_SCRIPT), 'build']),
+          `# "maturity": "${LISTING_MATURITY}" is set in ${join(work, LISTING_FILE)} after the build, whatever the source declares: the listing carries the Beta marker`,
           `# the listing README is written to ${planOf(app, manifestId, version, 0).readmeFile} after the build; when the build declares a scheduled flow, --description and the README add: ${FREE_PLAN_NOTE}`,
           `# the CLI tree must still match its fingerprint, else the app fails and nothing runs with the key`,
           publishLine(app, planOf(app, manifestId, version, 0)),
@@ -608,6 +641,12 @@ export async function galleryPublish(opts: GalleryPublishOptions, deps: PublishD
       scheduledFlows = scheduledFlowCount(JSON.parse(readFileSync(artifactFile, 'utf8')));
     } catch (e) {
       failed(`dist/objectstack.json is not JSON: ${e instanceof Error ? e.message : String(e)}`);
+      continue;
+    }
+    try {
+      markListingBeta(work);
+    } catch (e) {
+      failed(`${LISTING_FILE} cannot be given the Beta marker, so nothing was run with the key: ${e instanceof Error ? e.message : String(e)}`);
       continue;
     }
     const p = planOf(app, manifestId, version, scheduledFlows);
