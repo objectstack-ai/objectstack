@@ -3676,7 +3676,7 @@ export function summarizeAction(
     const description =
         (typeof action?.ai?.description === 'string' ? action.ai.description : undefined) ??
         (typeof action?.label === 'string' ? action.label : undefined);
-    const params = summarizeActionParams(deps, action, obj, flow, objectOf);
+    const params = summarizeActionParams(action, obj, flow, objectOf);
     return {
         name: action.name,
         objectName,
@@ -3699,7 +3699,7 @@ export function summarizeAction(
     };
 }
 
-export function jsonTypeOf(_deps: ActionExecutionDeps, t: string | undefined): 'string' | 'number' | 'boolean' | 'array' {
+export function jsonTypeOf(t: string | undefined): 'string' | 'number' | 'boolean' | 'array' {
     switch (t) {
         case 'number': case 'currency': case 'percent': case 'rating': case 'slider': case 'autonumber':
             return 'number';
@@ -3753,7 +3753,7 @@ function paramHelpText(value: unknown): string | undefined {
 }
 
 export function summarizeActionParams(
-    deps: ActionExecutionDeps, action: any, obj: any, flow?: any, objectOf?: ActionParamObjectLookup,
+    action: any, obj: any, flow?: any, objectOf?: ActionParamObjectLookup,
 ): any[] {
     const out: any[] = [];
     for (const p of (Array.isArray(action?.params) ? action.params : [])) {
@@ -3761,7 +3761,7 @@ export function summarizeActionParams(
         const field = boundParamField(p, obj, objectOf);
         const name: string | undefined = p?.name ?? fieldRef;
         if (!name) continue;
-        const type = jsonTypeOf(deps, p?.type ?? field?.type);
+        const type = jsonTypeOf(p?.type ?? field?.type);
         const label = typeof p?.label === 'string' ? p.label : field?.label;
         // A param's `helpText` is a `template` slot (#27948, ruling A): the
         // parsed value is `{ dialect: 'template', source }`, so the tool
@@ -3794,9 +3794,27 @@ export function summarizeActionParams(
     // outright, so this can only fill a silence. `flow` is optional and the
     // caller resolves it (`domains/mcp.ts` asks the automation service's
     // `getFlow`), which keeps this function pure and leaves every existing
-    // 3-argument call site — and every non-flow action — byte-identical.
-    if (out.length === 0) out.push(...summarizeFlowInputParams(deps, flow));
+    // call site that passes none — and every non-flow action — byte-identical.
+    if (out.length === 0) out.push(...summarizeFlowInputParams(flow));
     return out;
+}
+
+/**
+ * One input of a flow, as {@link summarizeFlowInputParams} lists it: already
+ * projected for a tool schema, so `type` is the JSON type and `enum` holds the
+ * option values. It is not an action param declaration, whose `type` is a field
+ * type.
+ */
+export interface FlowInputParamSummary {
+    /** The flow variable's name: the key an invoker sends. */
+    name: string;
+    type: 'string' | 'number' | 'boolean' | 'array';
+    /** Whether the screen field that collects the variable requires it. */
+    required: boolean;
+    /** The collecting screen field's label; absent when it has none. */
+    description?: string;
+    /** The collecting screen field's option values; absent when it has none. */
+    enum?: string[];
 }
 
 /**
@@ -3815,17 +3833,20 @@ export function summarizeActionParams(
  * invent a contract the author never wrote. A variable no screen collects is
  * still listed — it is a real input, and omitting it would hide the very names
  * this exists to publish — just without the screen-only enrichments.
+ *
+ * Exported from the package entry (#41704), so a host that lists a flow
+ * action's inputs elsewhere reads them as MCP `list_actions` does.
  */
-export function summarizeFlowInputParams(deps: ActionExecutionDeps, flow: any): any[] {
+export function summarizeFlowInputParams(flow: any): FlowInputParamSummary[] {
     const variables: any[] = Array.isArray(flow?.variables) ? flow.variables : [];
     if (variables.length === 0) return [];
     const screenFields = collectScreenFieldSpecs(flow);
-    const out: any[] = [];
+    const out: FlowInputParamSummary[] = [];
     for (const v of variables) {
         const name: unknown = v?.name;
         if (v?.isInput !== true || typeof name !== 'string' || !name) continue;
         const field = screenFields.get(name);
-        const type = jsonTypeOf(deps, field?.type ?? v?.type);
+        const type = jsonTypeOf(field?.type ?? v?.type);
         const description = typeof field?.label === 'string' && field.label ? field.label : undefined;
         const enumVals = Array.isArray(field?.options)
             ? field.options

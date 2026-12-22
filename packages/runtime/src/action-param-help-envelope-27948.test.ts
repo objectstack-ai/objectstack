@@ -14,7 +14,6 @@ import { describe, it, expect } from 'vitest';
 
 import { summarizeActionParams } from './action-execution.js';
 
-const NO_DEPS: any = {};
 const SOURCE = 'Why pause {{ record.name }}?';
 
 const actionWith = (helpText: unknown): any => ({
@@ -25,8 +24,8 @@ const actionWith = (helpText: unknown): any => ({
 
 describe('summarizeActionParams reads a template-envelope helpText (#27948)', () => {
     it('the envelope gives the same param description as the bare string', () => {
-        const fromString = summarizeActionParams(NO_DEPS, actionWith(SOURCE), undefined);
-        const fromEnvelope = summarizeActionParams(NO_DEPS, actionWith({ dialect: 'template', source: SOURCE }), undefined);
+        const fromString = summarizeActionParams(actionWith(SOURCE), undefined);
+        const fromEnvelope = summarizeActionParams(actionWith({ dialect: 'template', source: SOURCE }), undefined);
         expect(fromString[0].description).toBe(`Reason — ${SOURCE}`);
         expect(fromEnvelope).toEqual(fromString);
     });
@@ -37,9 +36,9 @@ describe('summarizeActionParams reads a template-envelope helpText (#27948)', ()
             name: 'pause_account',
             params: [{ field: 'reason', ...(helpText === undefined ? {} : { helpText }) }],
         });
-        const absent = summarizeActionParams(NO_DEPS, action(undefined), obj);
+        const absent = summarizeActionParams(action(undefined), obj);
         expect(absent[0].description).toBe('Reason — The field help');
-        expect(summarizeActionParams(NO_DEPS, action({ dialect: 'template' }), obj)).toEqual(absent);
+        expect(summarizeActionParams(action({ dialect: 'template' }), obj)).toEqual(absent);
     });
 });
 
@@ -49,15 +48,15 @@ describe('summarizeActionParams reads a template-envelope helpText (#27948)', ()
 describe('summarizeActionParams reads a locale-map helpText (#28266)', () => {
     it('the map gives its `en` entry, the same param description as that bare string', () => {
         const map = { 'zh-CN': '为什么暂停 {{ record.name }}？', en: SOURCE };
-        const fromMap = summarizeActionParams(NO_DEPS, actionWith(map), undefined);
-        expect(fromMap).toEqual(summarizeActionParams(NO_DEPS, actionWith(SOURCE), undefined));
+        const fromMap = summarizeActionParams(actionWith(map), undefined);
+        expect(fromMap).toEqual(summarizeActionParams(actionWith(SOURCE), undefined));
     });
 
     it('a map with no `en` entry gives its `default`, and the field description stays the fallback for none', () => {
         const obj = { fields: { reason: { label: 'Reason', type: 'text', description: 'The field help' } } };
         const action = (helpText: unknown): any => ({ name: 'pause_account', params: [{ field: 'reason', helpText }] });
-        expect(summarizeActionParams(NO_DEPS, action({ default: 'Why', 'zh-CN': '原因' }), obj)[0].description)
+        expect(summarizeActionParams(action({ default: 'Why', 'zh-CN': '原因' }), obj)[0].description)
             .toBe('Reason — Why');
-        expect(summarizeActionParams(NO_DEPS, action({}), obj)[0].description).toBe('Reason — The field help');
+        expect(summarizeActionParams(action({}), obj)[0].description).toBe('Reason — The field help');
     });
 });
