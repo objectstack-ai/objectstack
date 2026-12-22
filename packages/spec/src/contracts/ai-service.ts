@@ -1581,6 +1581,13 @@ export interface AIConversation {
     agentId?: string;
     /** User who owns the conversation */
     userId?: string;
+    /**
+     * Package id of the app the conversation was started in, absent (never
+     * null) when none was recorded. The wire row states the same key
+     * (`AiConversationSchema.packageId`): it labels the owner's own
+     * conversations for the per-app list and grants no access.
+     */
+    packageId?: string;
     /** Messages in the conversation, each with the turn it was written under */
     messages: AIConversationMessage[];
     /** Creation timestamp (ISO 8601) */
@@ -1643,7 +1650,9 @@ export interface MessageObservability {
 export interface IAIConversationService {
     /**
      * Create a new conversation
-     * @param options - Initial conversation properties
+     * @param options - Initial conversation properties. `packageId` is recorded
+     *                as given: the caller has already checked that it names an
+     *                app the user can see, and omits it for no app.
      * @returns The created conversation
      */
     create(options?: {
@@ -1651,6 +1660,7 @@ export interface IAIConversationService {
         agentId?: string;
         userId?: string;
         metadata?: Record<string, unknown>;
+        packageId?: string;
     }): Promise<AIConversation>;
 
     /**
@@ -1671,6 +1681,9 @@ export interface IAIConversationService {
      * @param options - Filter and pagination options. `userId` filters on
      *                the conversation's owner; it is not the caller's
      *                identity and does not stand in for `context`.
+     *                `packageId` keeps only the conversations started in that
+     *                app; without it, every conversation is listed, those with
+     *                no app included.
      * @param context - The caller's execution context, passed to every
      *                engine read this method makes (see the interface doc)
      * @returns Array of matching conversations
@@ -1681,6 +1694,7 @@ export interface IAIConversationService {
             agentId?: string;
             limit?: number;
             cursor?: string;
+            packageId?: string;
         },
         context?: ExecutionContext,
     ): Promise<AIConversation[]>;
