@@ -81,10 +81,13 @@ export const SysScimGroupMember = ObjectSchema.create({
     // no null guard). Both hops are read under the READER's own authority: a
     // row the reader may not read, or one that no longer exists, leaves the
     // title null, never an id.
+    // The two names are joined by ' · ', a mark with no words in it: a formula
+    // literal is no translatable leaf, so the English ' in ' it replaced reached
+    // every locale's record page, lookups and recent items.
     display_title: Field.formula({
       label: 'Title',
       returnType: 'text',
-      expression: F`record.scim_user_id.user_name + ' in ' + record.group_id.display_name`,
+      expression: F`record.scim_user_id.user_name + ' · ' + record.group_id.display_name`,
       description: 'Record title: the provisioned user and the group (computed on read)',
       group: 'Membership',
     }),

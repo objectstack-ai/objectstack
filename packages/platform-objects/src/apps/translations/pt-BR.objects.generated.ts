@@ -730,7 +730,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Título",
-        help: "Título do registro: um rótulo fixo (as colunas de identificador e token são internas e nunca viram título)"
+        help: "Título do registro: quando a verificação expira (as colunas de identificador e token são internas e nunca viram título)"
       },
       created_at: {
         label: "Criado em"

@@ -125,39 +125,39 @@ describe('sys_business_unit_member is titled by the person and the unit, not the
     const alice = await user('Alice Liddell', 'alice@example.com');
     const emea = await unit('EMEA Sales');
     const created = await member(alice, emea);
-    expect(created.display_title).toBe('Alice Liddell in EMEA Sales');
+    expect(created.display_title).toBe('Alice Liddell · EMEA Sales');
 
     const registered = engine.registry.getObject(OBJECT) as any;
     const row = await engine.findOne(OBJECT, { where: { id: created.id } }, SYS);
-    expect(row!.display_title).toBe('Alice Liddell in EMEA Sales');
+    expect(row!.display_title).toBe('Alice Liddell · EMEA Sales');
     expect(row!.display_title).not.toContain(alice);
     expect(row!.display_title).not.toContain(emea);
     // The row still holds the foreign KEYS; only the title reads through them.
     expect(row!.user_id).toBe(alice);
     expect(row!.business_unit_id).toBe(emea);
-    expect(resolveRecordDisplayName(registered, row)).toBe('Alice Liddell in EMEA Sales');
-    expect(servedRecordTitle(registered, row)).toBe('Alice Liddell in EMEA Sales');
+    expect(resolveRecordDisplayName(registered, row)).toBe('Alice Liddell · EMEA Sales');
+    expect(servedRecordTitle(registered, row)).toBe('Alice Liddell · EMEA Sales');
 
     // The list's Title column: a projection naming only the title.
     const listed = await engine.find(OBJECT, { where: { id: created.id }, fields: ['display_title'] }, SYS);
-    expect(listed).toEqual([{ display_title: 'Alice Liddell in EMEA Sales' }]);
+    expect(listed).toEqual([{ display_title: 'Alice Liddell · EMEA Sales' }]);
   });
 
   it('the title follows a rename of the user or the unit, and a move to another user or unit', async () => {
     const bob = await user('Bob Kinney', 'bob@example.com');
     const ops = await unit('Operations');
     const m = await member(bob, ops);
-    expect(await titleOf(m.id)).toBe('Bob Kinney in Operations');
+    expect(await titleOf(m.id)).toBe('Bob Kinney · Operations');
 
     // Nothing is stored on the membership, so a rename is read on the next read.
     await engine.update('sys_user', { id: bob, name: 'Robert Kinney' }, SYS);
     await engine.update('sys_business_unit', { id: ops, name: 'Global Operations' }, SYS);
-    expect(await titleOf(m.id)).toBe('Robert Kinney in Global Operations');
+    expect(await titleOf(m.id)).toBe('Robert Kinney · Global Operations');
 
     const dana = await user('Dana Ortiz', 'dana@example.com');
     const apac = await unit('APAC');
     await engine.update(OBJECT, { id: m.id, user_id: dana, business_unit_id: apac }, SYS);
-    expect(await titleOf(m.id)).toBe('Dana Ortiz in APAC');
+    expect(await titleOf(m.id)).toBe('Dana Ortiz · APAC');
   });
 
   it('a user whose stored name is blank is titled by their email', async () => {
@@ -166,7 +166,7 @@ describe('sys_business_unit_member is titled by the person and the unit, not the
     const nameless = await user('Placeholder', 'no-name@example.com');
     await driver.getKnex()('sys_user').where({ id: nameless }).update({ name: '  ' });
     const m = await member(nameless, await unit('Finance'));
-    expect(await titleOf(m.id)).toBe('no-name@example.com in Finance');
+    expect(await titleOf(m.id)).toBe('no-name@example.com · Finance');
   });
 
   describe('both hops are read as the reader', () => {
@@ -176,7 +176,7 @@ describe('sys_business_unit_member is titled by the person and the unit, not the
       const m = await member(erin, legal);
       readable.sys_user.add(erin);
       readable.sys_business_unit.add(legal);
-      expect(await titleOf(m.id, { context: READER })).toBe('Erin Shaw in Legal');
+      expect(await titleOf(m.id, { context: READER })).toBe('Erin Shaw · Legal');
     });
 
     it('a user or a unit the reader may not read leaves the title null, and none of its name reaches the row', async () => {
@@ -199,7 +199,7 @@ describe('sys_business_unit_member is titled by the person and the unit, not the
       expect(JSON.stringify(row)).not.toContain('Secret Projects');
 
       // SYSTEM reads both directly, so it reads both names through the hops.
-      expect(await titleOf(m.id)).toBe('Carol Hidden in Secret Projects');
+      expect(await titleOf(m.id)).toBe('Carol Hidden · Secret Projects');
     });
 
     it('a membership whose user or unit no longer exists has no title, never one computed in its place', async () => {

@@ -730,7 +730,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "タイトル",
-        help: "レコードタイトル：検証対象の識別子（読み取り時に計算）"
+        help: "レコードタイトル：検証の有効期限（識別子とトークンの列は内部用で、タイトルには使われません）"
       },
       created_at: {
         label: "作成日時"

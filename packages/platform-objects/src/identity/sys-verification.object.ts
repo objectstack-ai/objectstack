@@ -42,13 +42,15 @@ export const SysVerification = ObjectSchema.create({
   // `identity-display-title.test.ts` holds the formula to the text that
   // template drew.
   //
-  // [#21197] The title is a FIXED label, and neither it nor the highlights may
-  // name `identifier` or `value`. Both columns are `internal` (below), and the
-  // read path evaluates formulas BEFORE it omits internal fields — so a title
-  // built from either column would re-serve the credential through
-  // `display_title` on the very path the flag closes. No other column here
-  // describes a row without being a timestamp, so the label is the object's
-  // own name rather than a value.
+  // [#21197] Neither the title nor the highlights may name `identifier` or
+  // `value`. Both columns are `internal` (below), and the read path evaluates
+  // formulas BEFORE it omits internal fields — so a title built from either
+  // column would re-serve the credential through `display_title` on the very
+  // path the flag closes. No other column here describes a row without being
+  // a timestamp, so the title is the row's expiry instant. It was the fixed
+  // word 'Verification', but a formula literal is no translatable leaf, so that
+  // English word reached every locale; an ISO-8601 instant carries no words,
+  // and the object's own label already says the record is a verification.
   displayNameField: 'display_title',
   nameField: 'display_title', // [ADR-0079] canonical primary-title pointer (mirrors deprecated displayNameField)
   highlightFields: ['expires_at', 'created_at'],
@@ -75,13 +77,16 @@ export const SysVerification = ObjectSchema.create({
     }),
 
     // [ADR-0079] The record title (`nameField` above). A formula is computed on
-    // read and has no stored column. [#21197] A fixed label: see the note on
-    // `nameField` for why it reads no column.
+    // read and has no stored column. [#21197] The expiry instant, never the
+    // identifier or the token: see the note on `nameField`. `expires_at` is
+    // required, so the expression needs no null guard; `datetime()` takes the
+    // column as the driver returns it (a Date or ISO text) and `isoDatetime()`
+    // writes it as UTC ISO-8601 text, the same bytes in every locale.
     display_title: Field.formula({
       label: 'Title',
       returnType: 'text',
-      expression: F`'Verification'`,
-      description: 'Record title: a fixed label (the identifier and token columns are internal and never titled)',
+      expression: F`isoDatetime(datetime(record.expires_at))`,
+      description: 'Record title: when the verification expires (the identifier and token columns are internal and never titled)',
     }),
     
     created_at: Field.datetime({
