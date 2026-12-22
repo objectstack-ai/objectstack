@@ -18,6 +18,8 @@ import '@testing-library/jest-dom/vitest';
 // The source under test reaches a dynamic import of these modules: their first load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/formula';
 import '@objectstack/lint';
+import '@objectstack/formula/formula-return';
+import '@objectstack/spec/kernel';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
