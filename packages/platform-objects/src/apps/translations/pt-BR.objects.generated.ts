@@ -2617,7 +2617,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       delete_sso_provider: {
         label: "Excluir provedor de SSO",
-        description: "Excluir este provedor de SSO? Todo usuário vinculado a ele é desvinculado, inclusive usuários sem outro método de entrada vinculado (sem senha, sem outro provedor). Toda sessão iniciada por ele termina, inclusive a sua se você entrou por ele. Usuários que ficam sem outro método de login são desconectados em todos os lugares, suas chaves de API são suspensas (o proprietário as restaura depois de entrar novamente, ou um administrador da plataforma o faz) e os apps que autorizaram perdem o acesso; suas credenciais SCIM e os aplicativos OAuth que registraram são mantidos. Os mapeamentos de grupos do IdP e os conjuntos de permissões concedidos por eles são removidos junto. Esta ação não pode ser desfeita.",
+        description: "Excluir este provedor de SSO? Todo usuário vinculado a ele é desvinculado, inclusive usuários sem outro método de entrada vinculado (sem senha, sem outro provedor). Toda sessão iniciada por ele termina, inclusive a sua se você entrou por ele. Usuários que ficam sem outro método de login são desconectados em todos os lugares, suas chaves de API são suspensas (o proprietário as restaura depois de entrar novamente, ou um administrador da plataforma o faz), seus links de calendário são excluídos e não podem ser restaurados (são mantidos os de quem ainda pode entrar com um código por SMS ou um link por e-mail), e os apps que autorizaram perdem o acesso; suas credenciais SCIM e os aplicativos OAuth que registraram são mantidos. Os mapeamentos de grupos do IdP e os conjuntos de permissões concedidos por eles são removidos junto. Esta ação não pode ser desfeita.",
         resultDialog: {
           title: "Provedor de SSO excluído",
           acknowledge: "Concluído",
@@ -2631,6 +2631,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
             linkedUsers: "Usuários desvinculados",
             usersWithoutOtherSignIn: "Usuários sem outro método de entrada vinculado",
             apiKeysSuspended: "Chaves de API suspensas",
+            calendarLinksDeleted: "Links de calendário excluídos (não podem ser restaurados)",
             authorizedAppsSuspended: "Apps autorizados cujo acesso termina"
           }
         }

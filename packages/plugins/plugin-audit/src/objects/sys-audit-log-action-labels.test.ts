@@ -50,6 +50,8 @@ describe('sys_audit_log.action option labels', () => {
       // ADR-0166 D5: the two binding events, added writer-first; no existing value moved.
       'identity_linked',
       'identity_unlinked',
+      // A new value, added writer-first (recycle-bin purge and empty); no existing value moved.
+      'purge',
     ]);
   });
 

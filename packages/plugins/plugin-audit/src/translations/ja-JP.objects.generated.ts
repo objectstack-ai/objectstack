@@ -49,7 +49,8 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           scim_manager_unresolved: "SCIM マネージャーの未解決",
           restore: "復元",
           identity_linked: "ID 連携",
-          identity_unlinked: "ID 連携解除"
+          identity_unlinked: "ID 連携解除",
+          purge: "完全削除"
         }
       },
       user_id: {
