@@ -3,12 +3,13 @@
 /**
  * The Ask data tools' `source` block.
  *
- * What is pinned: the two shapes the producer answers (a `get_record` read and
- * an aggregate) round-trip; an optional key sent as `null` is refused; `scope`
- * is required and closed to its two values, `all_records` included; the
- * aggregation function is closed; a key a newer producer adds is
- * stripped, not refused; a `line` past the producer's 280-character budget
- * still parses; the tool roster is the five tools.
+ * What is pinned: an aggregate block round-trips, and so does the
+ * single-record block an older producer sent from `get_record`; an optional
+ * key sent as `null` is refused; `scope` is required and closed to its two
+ * values, `all_records` included; the aggregation function is closed; a key a
+ * newer producer adds is stripped, not refused; a `line` past the producer's
+ * 280-character budget still parses; the tool roster is the four tools,
+ * without `get_record`.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -49,7 +50,7 @@ const paths = (r: { success: boolean; error?: { issues: Array<{ path: PropertyKe
   (r.error?.issues ?? []).map((i) => i.path.join('.'));
 
 describe('ObjectQuerySourceSchema', () => {
-  it('round-trips the get_record block', () => {
+  it('round-trips the get_record block an older producer sent', () => {
     const r = ObjectQuerySourceSchema.safeParse(getRecordBlock);
     expect(r.success).toBe(true);
     expect(r.data).toEqual(getRecordBlock);
@@ -123,11 +124,10 @@ describe('ObjectQuerySourceSchema', () => {
 });
 
 describe('OBJECT_QUERY_SOURCE_TOOL_NAMES', () => {
-  it('names the five tools that answer the block', () => {
+  it('names the four tools that answer the block, without get_record', () => {
     expect(OBJECT_QUERY_SOURCE_TOOL_NAMES).toEqual([
       'query_records',
       'query_data',
-      'get_record',
       'aggregate_data',
       'visualize_data',
     ]);

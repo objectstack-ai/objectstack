@@ -763,14 +763,22 @@ the whole section renders nothing — no header, no empty grid, no "New"
 button that would be rejected server-side. With no `PermissionProvider`
 mounted (Studio designer, standalone embeds) the gate stays open.
 
-A page author withdraws **New** from one related list by authoring
+**Import** stands beside New wherever the list draws it (objectstack#42538): the
+header, the table's own empty row, the opened tab, the line a stack of empty
+lists folds to, and a panel's ⋯ menu. The host offers it by giving the list an
+`onImport` handler in `RelatedRecordActionsContext`, and greys it with
+`importDisabled`; the list decides nothing itself. The record page gives one
+where the child object's own list page offers Import and an imported row would
+be linked to this parent.
+
+A page author withdraws **New** and **Import** from one related list by authoring
 `actions: []` on its `record:related_list` node — the author's choice of no
 actions on that list, the generic create form included. Use it where the
 children must be created through a process (a renewal through its flow, a
 version through upload). It holds per list, whatever the child object's
-`userActions.create` says; every list that does not author `[]` keeps the
-host's verdict. A non-empty `actions` list leaves New as it was, and the row
-affordances (View, Edit, Delete) are not governed by this key.
+`userActions.create` or `userActions.import` says; every list that does not
+author `[]` keeps the host's verdict. A non-empty `actions` list leaves New and
+Import as they were, and the row affordances (View, Edit, Delete) are not governed by this key.
 
 ```json
 {

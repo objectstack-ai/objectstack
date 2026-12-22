@@ -11,7 +11,8 @@
  * an empty one used to keep a full row of its own wherever it was declared
  * (「客户 0 · 暂无相关记录 · + 新建」 between two lists with records). Here the
  * lists of one stack fold their empty members into ONE line, drawn after the
- * last list of the stack, naming each folded list and keeping its New action.
+ * last list of the stack, naming each folded list and keeping its New and
+ * Import actions.
  *
  * ## Who the stack is
  *
@@ -33,9 +34,10 @@
  *    not fold in steps while reads land one at a time.
  *  - Nothing folds unless at least one list has records: a stack whose lists
  *    are all empty draws every list as it always has.
- *  - A list folds when it is empty and offers nothing beyond New. A list with
- *    an `add` picker, child toolbar actions or an authoring notice keeps its
- *    own row, because the line carries New alone.
+ *  - A list folds when it is empty and offers nothing beyond New and Import
+ *    (objectstack#42538). A list with an `add` picker, child toolbar actions or
+ *    an authoring notice keeps its own row, because the line carries those two
+ *    alone.
  *  - The LAST list of the stack, in document order, draws the line, after its
  *    own card (or in place of it, when it is folded too).
  *
@@ -51,7 +53,7 @@
  * of another form: 「还有 N 个空关联 · 名字 · … · 展开」. There the rule differs
  * in two places: a panel folds whenever it is empty — whether or not another
  * panel has records — because 展开 brings every folded panel back with its
- * own ＋ and ⋯, so the line need not carry New; and 展开 is the reader's,
+ * own ＋ and ⋯, so the line need not carry them; and 展开 is the reader's,
  * for this record: the stack then folds nothing while it shows the record 展开
  * was pressed on. A view that steps to another record in place (the pane's
  * ↓ ↑) keeps its column element, so the record, not the element, scopes it:
@@ -64,6 +66,7 @@ import { Plus } from 'lucide-react';
 import { Button, cn } from '@object-ui/components';
 import { useRecordContext } from '@object-ui/react';
 import { RelatedListCompactContext } from './relatedListCompact';
+import { RelatedImportButton } from './RelatedImportButton';
 import { useDetailTranslation } from './useDetailTranslation';
 
 /** What one list of a stack tells the others. */
@@ -72,12 +75,16 @@ export interface EmptyFoldMemberState {
   title: string;
   /** `true` empty, `false` has records, `null` not answered yet. */
   empty: boolean | null;
-  /** The list offers nothing the fold line cannot carry (New alone, or nothing). */
+  /** The list offers nothing the fold line cannot carry (New, Import, or nothing). */
   foldable: boolean;
   /** The list offers New. */
   hasNew: boolean;
   /** Its New is drawn disabled (the host's `createDisabled`). */
   newDisabled: boolean;
+  /** The list offers Import. */
+  hasImport: boolean;
+  /** Its Import is drawn disabled (the host's `importDisabled`). */
+  importDisabled: boolean;
 }
 
 interface FoldStackEntry extends EmptyFoldMemberState {
@@ -85,6 +92,8 @@ interface FoldStackEntry extends EmptyFoldMemberState {
   el: Element;
   /** The list's current New handler, read at click time. */
   onNew: { current: (() => void) | undefined };
+  /** The list's current Import handler, read at click time. */
+  onImport: { current: (() => void) | undefined };
 }
 
 /** The verdict for one stack: which lists fold, and which list draws the line. */
@@ -154,6 +163,8 @@ const noVersion = (): number => 0;
 export interface RelatedListStackSlotProps extends EmptyFoldMemberState {
   /** The list's New handler; absent when the list offers no New. */
   onNew?: () => void;
+  /** The list's Import handler; absent when the list offers no Import. */
+  onImport?: () => void;
   /** The block's root attributes (class, designer keys, `aria`). */
   className?: string;
   rootProps?: Record<string, unknown>;
@@ -173,6 +184,9 @@ export const RelatedListStackSlot: React.FC<RelatedListStackSlotProps> = ({
   hasNew,
   newDisabled,
   onNew,
+  hasImport,
+  importDisabled,
+  onImport,
   className,
   rootProps,
   children,
@@ -184,8 +198,10 @@ export const RelatedListStackSlot: React.FC<RelatedListStackSlotProps> = ({
   const recordKey = `${record?.objectName ?? ''}:${record?.recordId ?? ''}`;
 
   const onNewRef = React.useRef(onNew);
+  const onImportRef = React.useRef(onImport);
   React.useLayoutEffect(() => {
     onNewRef.current = onNew;
+    onImportRef.current = onImport;
   });
 
   const container = root?.parentElement ?? null;
@@ -197,11 +213,14 @@ export const RelatedListStackSlot: React.FC<RelatedListStackSlotProps> = ({
       id,
       el: root,
       onNew: onNewRef,
+      onImport: onImportRef,
       title: '',
       empty: null,
       foldable: false,
       hasNew: false,
       newDisabled: false,
+      hasImport: false,
+      importDisabled: false,
     });
     stack.emit();
     return () => {
@@ -218,13 +237,15 @@ export const RelatedListStackSlot: React.FC<RelatedListStackSlotProps> = ({
       member.empty === empty &&
       member.foldable === foldable &&
       member.hasNew === hasNew &&
-      member.newDisabled === newDisabled
+      member.newDisabled === newDisabled &&
+      member.hasImport === hasImport &&
+      member.importDisabled === importDisabled
     ) {
       return;
     }
-    Object.assign(member, { title, empty, foldable, hasNew, newDisabled });
+    Object.assign(member, { title, empty, foldable, hasNew, newDisabled, hasImport, importDisabled });
     stack.emit();
-  }, [stack, id, title, empty, foldable, hasNew, newDisabled]);
+  }, [stack, id, title, empty, foldable, hasNew, newDisabled, hasImport, importDisabled]);
 
   // Re-render whenever any list of the stack changes.
   React.useSyncExternalStore(stack ? stack.subscribe : noSubscribe, stack ? stack.getVersion : noVersion, noVersion);
@@ -293,7 +314,7 @@ const EmptyPanelsLine: React.FC<{ entries: FoldStackEntry[]; standalone: boolean
   );
 };
 
-/** The one line naming a stack's folded lists, each with its New action. */
+/** The one line naming a stack's folded lists, each with its New and Import actions. */
 const EmptyFoldLine: React.FC<{ entries: FoldStackEntry[]; standalone: boolean }> = ({ entries, standalone }) => {
   const { t } = useDetailTranslation();
   return (
@@ -321,6 +342,13 @@ const EmptyFoldLine: React.FC<{ entries: FoldStackEntry[]; standalone: boolean }
               <Plus className="h-3.5 w-3.5" aria-hidden />
               {t('detail.new')}
             </Button>
+          )}
+          {entry.hasImport && (
+            <RelatedImportButton
+              iconOnly
+              disabled={entry.importDisabled}
+              onImport={() => entry.onImport.current?.()}
+            />
           )}
         </div>
       ))}
