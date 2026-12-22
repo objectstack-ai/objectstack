@@ -289,6 +289,8 @@ describe('withoutBorrowedCredentialThrown — an error carries no spelling of th
         ['an instance whose state no property shows', () => Object.assign(new Error('refused'), {
             request: new Request('https://api.example.com/', { headers: { 'X-Key': 'tok-secret-1' } }),
         })],
+        ['a property given to a map', () => Object.assign(new Error('refused'), { data: Object.assign(new Map(), { note: 'tok-secret-1' }) })],
+        ['a property given to bytes', () => Object.assign(new Error('refused'), { data: Object.assign(Buffer.from('ab'), { note: 'tok-secret-1' }) })],
         ['a getter that throws', () => Object.defineProperty(new Error('refused'), 'data', { get() { throw new Error('tok-secret-1'); } })],
     ])('withholds it from %s', (_what, thrown) => {
         const out = withoutBorrowedCredentialThrown(thrown(), auth);
@@ -303,7 +305,7 @@ describe('withoutBorrowedCredentialThrown — an error carries no spelling of th
     });
 
     it('answers what was thrown, whatever it is, when all of it was read and nothing carries one', () => {
-        const values = [undefined, null, 7, 'refused', { status: 502, body: { a: [1, 'b'] } }, Object.assign(new Error('refused'), { data: { at: new Date(0), under: Object.create({ a: 1 }) as unknown } })];
+        const values = [undefined, null, 7, 'refused', { status: 502, body: { a: [1, 'b'] } }, Object.assign(new Error('refused'), { data: { at: new Date(0), seen: new Map([['a', new URL('https://api.example.com/')]]), bytes: Buffer.from('ab'), under: Object.create({ a: 1 }) as unknown } })];
         for (const value of values) expect(rewrittenThrown(value, (text) => text)).toBe(value);
     });
 

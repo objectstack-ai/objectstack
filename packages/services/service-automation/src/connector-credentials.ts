@@ -483,7 +483,8 @@ export function withoutCredential(message: string, secret: WithheldCredential): 
 /**
  * What a call threw, whatever it is, with every spelling of `secret` withheld,
  * keeping the structural marks a caller branches on (`rewrittenThrown`,
- * `@objectstack/types`). Returned unchanged when no spelling appears in it.
+ * `@objectstack/types`). Returned unchanged when no spelling appears in what
+ * was read of it; a value that could not be read whole is rebuilt too.
  */
 export function withoutCredentialThrown(err: unknown, secret: WithheldCredential): unknown {
     const forms = withheldForms(secret);

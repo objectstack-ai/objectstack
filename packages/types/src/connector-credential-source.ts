@@ -207,7 +207,9 @@ function recordPrototype(value: object): object | null | undefined {
  * and values, and those nested under it. `complete` is `false` when a limit
  * ({@link THROWN_READ_LIMITS}) was hit or a value could not be read: an
  * instance of a class other than those named here may hold what no property
- * shows (a `Request`, a socket).
+ * shows (a `Request`, a socket), and one of those named here that was given
+ * properties of its own counts as not read too. What it passes over without
+ * saying so is listed at {@link rewrittenThrown}.
  */
 function readThrown(thrown: unknown): { readonly texts: string[]; readonly complete: boolean } {
     const texts: string[] = [];
@@ -231,14 +233,19 @@ function readThrown(thrown: unknown): { readonly texts: string[]; readonly compl
             if (++values > THROWN_READ_LIMITS.values || depth > THROWN_READ_LIMITS.depth) return { texts, complete: false };
             seen.add(value);
             const under = (child: unknown) => { pending.push({ value: child, depth: depth + 1 }); };
+            const isBytes = value instanceof ArrayBuffer || ArrayBuffer.isView(value);
+            if (isBytes && value.byteLength > THROWN_READ_LIMITS.characters) return { texts, complete: false };
+            if (value instanceof Date || value instanceof URL || value instanceof Map || value instanceof Set || isBytes) {
+                const indices = isBytes && 'length' in value ? Number(value.length) : 0;
+                if (Reflect.ownKeys(value).length > indices) return { texts, complete: false };
+            }
             if (value instanceof Date) continue;
             if (value instanceof URL) {
                 under(value.href);
             } else if (value instanceof Map || value instanceof Set) {
                 if (value.size > THROWN_READ_LIMITS.values) return { texts, complete: false };
                 for (const [key, child] of value.entries()) { under(key); under(child); }
-            } else if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
-                if (value.byteLength > THROWN_READ_LIMITS.characters) return { texts, complete: false };
+            } else if (isBytes) {
                 under(new TextDecoder().decode(ArrayBuffer.isView(value) ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength) : new Uint8Array(value)));
             } else {
                 const isError = isErrorValue(value);
@@ -266,13 +273,22 @@ function readThrown(thrown: unknown): { readonly texts: string[]; readonly compl
  * A thrown value with every text it carries passed through `rewrite`, for a
  * caller that has to keep something out of it.
  *
- * It is returned as it is only when all of it was read and `rewrite` changes
- * nothing, whatever was thrown: an error, a string or an object. Otherwise a
+ * It is returned as it is when `rewrite` changes none of the texts read from
+ * it, whatever was thrown: an error, a string or an object. Otherwise a
  * string is answered rewritten, and anything else as a new `Error` with the
  * rewritten message and marks a caller branches on (`name`, `code`, `status`,
  * `statusCode`) and nothing more: the stack, the cause and every other
- * property carry the same text. A value too large or too deep to read whole
- * is answered that way too.
+ * property carry the same text. A value too large or too deep to read whole,
+ * or holding an instance of a class that may keep what no property shows, is
+ * answered that way too.
+ *
+ * Read are an object's own properties, their names and what they hold, and of
+ * an error also `name`, `message`, `stack`, `cause`, `errors`, `code`,
+ * `status` and `statusCode` where its class declares them. Not read, and not
+ * reported: functions and symbols; and of an error, an array, a `Map`, `Set`,
+ * `Date`, `URL` or byte value, its private state and any other accessor its
+ * class declares. A class of your own that keeps something secret in one of
+ * those has to leave it out itself.
  */
 export function rewrittenThrown(thrown: unknown, rewrite: (text: string) => string): unknown {
     if (typeof thrown === 'string') return rewrite(thrown);
