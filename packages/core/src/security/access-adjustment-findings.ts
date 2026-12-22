@@ -295,17 +295,19 @@ function renamedPosition(side: AppAccessSide, name: string): string | undefined 
 /**
  * The app's value of one permission-set cell (unset bits grant nothing; an
  * unlisted field is readable, and editable where the object is). An object
- * the set does not name is answered by its `'*'` entry, so a `value` that
- * closes (a `false` bit, the `own` scope) is compared with what that entry
- * gives. A `value` that grants is not: the evaluator withholds a plain `'*'`
+ * the set does not name is answered by the set's `'*'` entry, so a `value`
+ * that closes (a `false` bit, the `own` scope) is compared with what that
+ * entry gives as the customer set it: in `inForce`, the set composed with the
+ * row (the app's own where it does not compose). A `value` that grants is not: the evaluator withholds a plain `'*'`
  * entry from a private object, where the customer's entry is the only grant.
  */
-function appPermissionCell(set: Bag | undefined, section: 'objects' | 'fields' | 'tabPermissions', target: string, cell: string, value: unknown): unknown {
+function appPermissionCell(set: Bag | undefined, section: 'objects' | 'fields' | 'tabPermissions', target: string, cell: string, value: unknown, inForce: Bag | undefined): unknown {
   if (!set) return undefined;
   if (section === 'tabPermissions') return (isBag(set.tabPermissions) ? set.tabPermissions[target] : undefined) ?? 'visible';
   if (section === 'objects') {
     const objects = isBag(set.objects) ? set.objects : {};
-    const answers = isBag(objects[target]) || !(value === false || value === 'own') ? objects[target] : objects['*'];
+    const wildcard = (isBag(inForce?.objects) ? inForce.objects : objects)['*'];
+    const answers = isBag(objects[target]) || !(value === false || value === 'own') ? objects[target] : wildcard;
     const entry = isBag(answers) ? answers : undefined;
     if (SCOPE_CELLS.has(cell)) return entry?.[cell] ?? 'own';
     return entry?.[cell] === true;
@@ -448,7 +450,7 @@ function classifyPermissionRow(row: AccessAdjustmentRow, side: AppAccessSide, pr
   const before = previous?.permissionSets.get(row.name);
   const composedBefore = before ? composePermissionSetDefinition(before, ext) : undefined;
   const setCell = (app: Bag | undefined, inForce: Bag | undefined, section: 'objects' | 'fields' | 'tabPermissions', target: string, cell: string, value: unknown): unknown => {
-    const own = appPermissionCell(app, section, target, cell, value);
+    const own = appPermissionCell(app, section, target, cell, value, inForce);
     if (section !== 'fields' || own !== value || !inForce || (isBag(app?.fields) && isBag(app.fields[target]))) return own;
     // Equal to the app's reading of a field its set does not name: the field
     // follows its object, so the cell changes nothing only where the object as
