@@ -19,16 +19,16 @@ import { pickLocalized } from '@object-ui/i18n';
 const warnedNonStringLabel = new Set<string>();
 
 /**
- * The label a renderer may print: `action:button` / `action:icon`'s contract
- * `label` is `z.string()`, and a string is returned as it came. (`action:menu` /
- * `action:group` take an `I18nLabel` and collapse it to the reader's language
- * BEFORE this guard — `withLocalizedTriggerLabel`, `useActionTextLocalizer` —
- * so a locale map never reaches it from them.) Anything else — typically an inline locale
- * map from metadata that never passed `validateComponentProps` — is returned as
- * `undefined`, so the renderer renders no text instead of throwing "Objects are
- * not valid as a React child" or printing `[object Object]`. The value is never
- * translated here: localization is the translation bundle's entry for the
- * component id, and a value the contract refuses is not given a meaning.
+ * The label a renderer may print. `action:button` and `action:icon` declare
+ * `label` as `z.string()`, and a string is returned as it came. `action:menu`
+ * and `action:group` take an `I18nLabel` and collapse it to the reader's
+ * language BEFORE this guard (`withLocalizedTriggerLabel`,
+ * `useActionTextLocalizer`), so an authored locale map does not reach it from
+ * them. Anything else is returned as `undefined`: an inline locale map on a
+ * button, say, from metadata that never passed `validateComponentProps`. The
+ * renderer then renders no text instead of throwing "Objects are not valid as a
+ * React child" or printing `[object Object]`. The value is never translated
+ * here: a value the contract refuses is not given a meaning.
  * A development build warns once per component.
  *
  * `componentType` names the renderer in the warning; it defaults to

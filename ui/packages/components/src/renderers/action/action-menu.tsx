@@ -439,21 +439,25 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
       [runnerExecute, runner, recordInScope],
     );
 
-    if (schema.visible && !isVisible) return null;
-
     // `UIActionSchema` by declaration now (objectui#4418) — the exported
     // `ActionMenuSchema.actions` key used to say the legacy `ActionSchema`
     // while every item below was written against the modern one. The local
     // restates the declared type; both `.map()` callbacks still infer from it.
     // A page carries no host object, so only a member's own `name` (and its
     // declared `objectName`) keys the bundle, as on `element:button`.
-    const actions: UIActionSchema[] = (schema.actions || []).map((action, index) =>
-      withRenderableLabel(
-        membersLocalized ? action : localizeActionTexts(undefined, action),
-        action.name ?? `${menuKey}#${index}`,
-        'action:menu',
-      ),
+    // Memoized: the localizer copies a member, and the leaves key effects on it.
+    const actions: UIActionSchema[] = useMemo(
+      () => (schema.actions || []).map((action, index) =>
+        withRenderableLabel(
+          membersLocalized ? action : localizeActionTexts(undefined, action),
+          action.name ?? `${menuKey}#${index}`,
+          'action:menu',
+        )),
+      [schema.actions, membersLocalized, localizeActionTexts, menuKey],
     );
+
+    if (schema.visible && !isVisible) return null;
+
     if (actions.length === 0 && !hasHostEntries) return null;
 
     return (
