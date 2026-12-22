@@ -213,23 +213,33 @@ Complete, production-grade integration with external systems. Includes authentic
 >
 > **How a pull runs.** `@objectstack/service-automation`'s connector sync executor
 > (`pullConnectorSource`) reads the mapping, resolves `connectorSource.connector` to a
-> declared (`connectors[]`) `rest` / `openapi` instance, makes **one** call to the read
-> action, takes the array at `recordsPath`, projects it through `fieldMapping` and writes
-> it with the import door's runner — same coercion, same `mode` / `upsertKey` matching,
-> same per-row verdicts. Every binding failure (a plugin-registered connector, an
-> `ok: false` answer, a non-array at `recordsPath`, an `update` / `upsert` with no
-> `upsertKey`, an unmapped `watermark.field`) is refused before anything is written.
+> declared (`connectors[]`) `rest` / `openapi` instance, and calls the read action once
+> per page, as `connectorSource.paging` declares (once in all without it). For each page
+> it takes the array at `recordsPath`, projects it through `fieldMapping` and writes it
+> with the import door's runner — same coercion, same `mode` / `upsertKey` matching, same
+> per-row verdicts. A failure of the binding itself (a plugin-registered connector, an
+> `update` / `upsert` with no `upsertKey`, an unmapped `watermark.field`, a `paging` or a
+> `watermark` on an `insert` mapping, which would write every re-read record twice) is
+> refused before anything is read. A page that fails (an `ok: false` answer, a non-array
+> at `recordsPath`) stops the pull there: the pages before it stay written, and no read
+> position is committed.
 > The input the call would send, the watermark parameter included, is judged against
 > the read action's declared `inputSchema` first, as a `connector_action` flow node's
 > is: a missing required parameter, a wrong type, or a key the action does not declare
 > is refused with `VALIDATION_ERROR` naming it, and the action is not called.
 >
-> - **Watermark — read from the target.** Nothing stores it: the starting point sent as
->   `query[watermark.param]` is the highest value already stored in the target field a
->   `fieldMapping` entry copies `watermark.field` onto (transform `none`). Map that
->   field, or the pull is refused. The read action must declare `watermark.param` as a
+> - **Watermark — the committed position.** The starting point sent as
+>   `query[watermark.param]` is the position the latest committed pull of the mapping
+>   stored on its `sys_sync_run` row: the highest value that run wrote to the target
+>   field a `fieldMapping` entry copies `watermark.field` onto (transform `none`). Map
+>   that field, or the pull is refused. The position is committed once, after the last
+>   page, so a refused or stopped pull commits nothing and the next one reads the same
+>   records again, which the upsert writes again harmlessly. With no committed position
+>   the pull reads from the source's start. A pulled record with no value in
+>   `watermark.field` is refused (`source_watermark_missing`): no later pull could be
+>   sure to read it. The read action must declare `watermark.param` as a
 >   query parameter (for an `openapi` connector, an `in: query` parameter of the
->   operation): once the target holds a value, a pull whose action does not declare it
+>   operation): once a position is committed, a pull whose action does not declare it
 >   is refused, and the first pull, which sends no starting point, logs a warning
 >   naming it. Only an action with an `inputSchema` is judged. An `openapi` operation
 >   has one once it declares a request body, or a `path`, `query` or `header` parameter
@@ -238,11 +248,22 @@ Complete, production-grade integration with external systems. Includes authentic
 >   `apiKey` security scheme fills do not count. An unresolved `$ref` parameter leaves
 >   every parameter location open, so the watermark passes undeclared there. An
 >   operation with none of these is not judged until it gains one.
-> - ⚠️ **One response per pull.** The connector's paging is not followed — no paging
->   convention is declared. A paged endpoint yields its first page only, and an
->   incremental pull over a newest-first paged endpoint moves its starting point past
->   the pages it never read. Point `connectorSource` at an endpoint that answers the
->   whole (incremental) set in one response.
+> - **Paging — every page, then one commit.** `paging.style` says what each call sends as
+>   `query[paging.param]`: `page` 1, 2, …; `offset` the count of records read so far;
+>   `cursor` the value at `paging.nextPath` in the response before, and nothing on the
+>   first call; `none` nothing, because one response is the whole set. A read ends where
+>   `nextPath` holds nothing (absent, null, false or empty text) or, for a `page` /
+>   `offset` source that declares no `nextPath`, at the first page with no records. A
+>   source that never ends is refused, not read for ever: a cursor sent before
+>   (`paging_cursor_repeated`), or an earlier page answered again
+>   (`paging_not_advancing`, which is what an endpoint that ignores the parameter or
+>   repeats its last page does; declare `nextPath` for the latter). Have a `page` /
+>   `offset` source sort newest first by the watermark field: in any other order a
+>   record changed while the pages are read can push an unread one onto a page already
+>   read.
+> - ⚠️ **Without `paging`, one response per pull.** A paged endpoint then yields its first
+>   page only, and an incremental pull over a newest-first one commits a position past
+>   the pages it never read. Declare `paging` for every endpoint that pages.
 > - **A `job` drives the pull.** The binding alone moves no rows: a `job` whose
 >   `pull: { mapping }` names the mapping pulls it on the job's `schedule` — no code, a
 >   run form of its own, refused beside `body` or `handler`. `defineStack` (and so

@@ -1970,7 +1970,7 @@ export class AutomationServicePlugin implements Plugin {
             this.syncRunLedgerAbsenceSaid = true;
             ctx.logger.warn(
                 `[Automation] pulls run with no run record: ${SYNC_RUN_OBJECT} ${this.syncRunObjectRegistered ? 'is registered, but no data engine serves it' : 'was never registered (no manifest service)'}. `
-                + 'A datasource pull keeps no read position, so every run reads from watermark.start and rewrites every row it reads, '
+                + 'A pull keeps no read position, so every run reads from the start and rewrites every row it reads, '
                 + 'and no run history is kept. Compose ObjectQLPlugin before AutomationServicePlugin.',
             );
         }
