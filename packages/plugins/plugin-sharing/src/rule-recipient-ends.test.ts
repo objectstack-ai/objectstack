@@ -275,18 +275,23 @@ describe('a position switch that cannot read what it needs', () => {
   }, 60_000);
 
   it.each([
-    ['the queue members', (object: string) => object === 'sys_queue_member', /sys_queue_member/],
-    ['the activation ledger', (object: string, query: string) => object === 'sys_metadata_activation' && query.includes('metadata_type'), /sys_metadata_activation/],
-  ] as const)('fails while %s stay unreadable, and a repeated switch converges', async (_what, unreadable, message) => {
+    ['the queue members', (object: string) => object === 'sys_queue_member', /sys_queue_member/, [QUEUED]],
+    ['the activation ledger', (object: string, query: string) => object === 'sys_metadata_activation' && query.includes('metadata_type'), /sys_metadata_activation/, ALL_RULES],
+  ] as const)('fails while %s stay unreadable, and a repeated switch converges', async (_what, unreadable, message, refusing) => {
     const t = await switchable();
+    const spy = vi.spyOn(SharingRuleService.prototype, 'revokeRuleGrantsForRetiredRecipients');
     try {
       t.faults.read = unreadable;
       await expect(t.update({ active: false })).rejects.toThrow(message);
+      const settled = await Promise.allSettled(spy.mock.results.map((result) => result.value));
+      expect(spy.mock.calls.map(([rule]) => rule.id).sort()).toEqual(ALL_RULES);
+      expect(spy.mock.calls.filter((_, i) => settled[i].status === 'rejected').map(([rule]) => rule.id).sort()).toEqual(refusing);
       t.faults.read = undefined;
       await t.update({ active: false });
       expect(await t.heldBy('u_role')).toEqual([]);
       expect(await t.heldBy('u_assigned')).toEqual([]);
     } finally {
+      spy.mockRestore();
       t.faults.read = undefined;
       await t.shutdown();
     }
