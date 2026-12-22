@@ -17,7 +17,6 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DIALECT_CELLS, LIVE_CELL_TIMEOUT_MS, declareUnprovisionedCell, type DialectCell } from './live-dialect-matrix.testkit.js';
 import { SqlDriver } from './sql-driver.js';
@@ -121,7 +120,7 @@ for (const cell of DIALECT_CELLS) {
 describe('a SQLite COMMIT refused with SQLITE_BUSY', () => {
   let dir: string;
   let driver: SqlDriver;
-  let reader: InstanceType<typeof Database>;
+  let reader: SqlDriver;
 
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'os-commit-outcome-'));
@@ -134,11 +133,11 @@ describe('a SQLite COMMIT refused with SQLITE_BUSY', () => {
     await driver.getKnex().raw('pragma busy_timeout = 20');
     await driver.getKnex().raw(`create table ${TABLE} (id text primary key)`);
     await driver.getKnex()(TABLE).insert([{ id: 'one' }, { id: 'two' }]);
-    reader = new Database(filename);
+    reader = new SqlDriver({ client: 'better-sqlite3', connection: { filename }, useNullAsDefault: true });
   });
 
   afterEach(async () => {
-    reader.close();
+    await reader.disconnect();
     await driver.disconnect();
     rmSync(dir, { recursive: true, force: true });
   });
@@ -147,10 +146,10 @@ describe('a SQLite COMMIT refused with SQLITE_BUSY', () => {
     const trx = await driver.beginTransaction();
     await trx(TABLE).insert({ id: 'refused' });
     // Another process mid-read holds the SHARED lock COMMIT must wait out.
-    const cursor = reader.prepare(`select id from ${TABLE}`).iterate();
-    cursor.next();
+    const reading = await reader.getKnex().transaction();
+    await reading(TABLE).select('id');
     const error = await driver.commit(trx).then(() => null, (e: unknown) => e);
-    cursor.return?.();
+    await reading.rollback();
     expect(error).toMatchObject({ code: 'SQLITE_BUSY' });
 
     const next = await driver.beginTransaction();
