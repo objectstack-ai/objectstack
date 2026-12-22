@@ -35,6 +35,10 @@
  * starts the next run is a schedule and is never refused. The limit therefore
  * bounds the rate of a chain, not its total: a loop with a wait that long in it
  * goes on.
+ *
+ * Something long-lived that is first created inside a run (a timer, a listener,
+ * a connection) keeps that run's async scope, so what it does later counts
+ * towards that run's chain until the hour is over.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -80,13 +84,16 @@ function currentRecordChangeChain(): RecordChangeChain | undefined {
 
 /** Start a run of `flowName` that a record-change trigger fired, as the next link of the current chain. */
 export function startRecordChangeRun<T>(flowName: string, run: () => T): T {
-    const parent = currentRecordChangeChain();
-    const chain: RecordChangeChain = {
-        depth: (parent?.depth ?? 0) + 1,
-        flows: [...(parent?.flows ?? []), flowName].slice(-NAMED_FLOWS),
+    return scopes.run({ chain: nextLink(currentRecordChangeChain(), flowName) }, run);
+}
+
+/** `chain` with a run of `flowName` that starts now as its newest link. */
+function nextLink(chain: RecordChangeChain | undefined, flowName: string): RecordChangeChain {
+    return {
+        depth: (chain?.depth ?? 0) + 1,
+        flows: [...(chain?.flows ?? []), flowName].slice(-NAMED_FLOWS),
         at: Date.now(),
     };
-    return scopes.run({ chain }, run);
 }
 
 /** A run refused for its place in the chain: the reason, and whether its history row is written. */
@@ -107,15 +114,40 @@ export interface RecordChangeChainRefusal {
 export function recordChangeChainRefusal(limit: number): RecordChangeChainRefusal | undefined {
     const chain = currentRecordChangeChain();
     if (!chain || chain.depth <= limit) return undefined;
-    const path = `${chain.depth > chain.flows.length ? '… → ' : ''}${chain.flows.join(' → ')}`;
     return {
         recorded: chain.depth === limit + 1,
-        error:
-            `Record-change chain limit reached: this run would be number ${chain.depth} in a chain of runs that each ` +
-            `started because the run before it wrote a record, and the limit is ${limit}. The newest flows of the ` +
-            `chain are ${path}. The run was refused before its start condition was evaluated. If the chain does not ` +
-            `end by itself, give one of these flows a start condition that is false for the records the chain writes.`,
+        error: limitReached('this run', chain, limit, 'The run was refused before its start condition was evaluated.'),
     };
+}
+
+/**
+ * Why a write that would start `flowName`, armed on `object`, is refused: the
+ * current chain is at `limit`, so the run would be past it. `undefined` when
+ * the write may go on.
+ *
+ * Asked by the trigger ahead of the write ({@link FlowTriggerBinding.refuseWrite}),
+ * so nothing is stored that the flow should have run for. The start condition
+ * is not evaluated: before the write there is no stored record to judge.
+ */
+export function recordChangeWriteRefusal(
+    flowName: string, object: string | undefined, limit: number,
+): string | undefined {
+    const chain = currentRecordChangeChain();
+    if (!chain || chain.depth < limit) return undefined;
+    return limitReached(
+        `the run of flow '${flowName}'${object ? ` on object '${object}'` : ''} that this write starts`,
+        nextLink(chain, flowName), limit,
+        'The write was refused before anything was stored.',
+    );
+}
+
+/** The one text of the limit: which run is past it, the newest flows of the chain, and the fix. */
+function limitReached(run: string, chain: RecordChangeChain, limit: number, outcome: string): string {
+    const path = `${chain.depth > chain.flows.length ? '… → ' : ''}${chain.flows.join(' → ')}`;
+    return `Record-change chain limit reached: ${run} would be number ${chain.depth} in a chain of runs that each ` +
+        `started because the run before it wrote a record, and the limit is ${limit}. The newest flows of the ` +
+        `chain are ${path}. ${outcome} If the chain does not end by itself, give one of these flows a start ` +
+        `condition that is false once its work is done, so that it does not write again.`;
 }
 
 /** Run `resume` in a scope of its own, which starts at the current chain. */

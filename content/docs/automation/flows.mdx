@@ -3617,19 +3617,37 @@ after-trigger flow runs inside it.
 
 When a record-change flow writes a record that starts another record-change
 flow, the two runs belong to one **chain**. A chain can hold 16 runs. The next
-one is refused before its start condition is evaluated and before any of its
-nodes run. The records already written stay, and the write that would have
-started it succeeds.
+one may not start, so the write that would start it is refused before anything
+is stored: a record is never saved without the flow that should have run for it.
+The records written before that stay.
 
-**What you see.** The refused run is in the flow's run history with status
-`failed` and no steps. Its error names the newest flows of the chain:
+This holds for a create, an update and a delete, for a before-save and an
+after-save flow alike, and for a write a script or a hook makes inside the run.
+It also holds for a write whose [roll-up](/docs/data-modeling/field-types#summary) updates a
+parent record that a flow starts on. That is decided by object: every write of
+such a child counts, also one that changes no summed field, and so does a
+restore from the recycle bin, which may bring such records back.
+
+The start condition is not considered. A flow whose condition would have been
+false counts too, because the record can still change before it is stored.
+
+**What you see.** The step that made the write fails, so the run that made it is
+in its flow's run history with status `failed`. The error names the flow that
+did not start, its object and the newest flows of the chain. The flow that did
+not start has no run:
 
 ```text
-Record-change chain limit reached: this run would be number 17 in a chain of
-runs that each started because the run before it wrote a record, and the limit
-is 16. The newest flows of the chain are … → on_order → on_invoice → on_order →
-on_invoice → on_order. …
+Record-change chain limit reached: the run of flow 'on_order' on object
+'crm_order' that this write starts would be number 17 in a chain of runs that
+each started because the run before it wrote a record, and the limit is 16. The
+newest flows of the chain are … → on_order → on_invoice → on_order → on_invoice
+→ on_order. The write was refused before anything was stored. …
 ```
+
+**The exception.** A row the platform writes itself (a run's history, an audit
+row, a delivery's status) is always stored. Only the run it would start is
+refused, and that run is in its own flow's history with status `failed` and no
+steps.
 
 **How to fix it.** A name that repeats shows the loop. Give one of the repeated
 flows a start condition that is false once its work is done, so the chain ends
