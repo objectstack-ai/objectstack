@@ -635,13 +635,9 @@ const maskSensitiveData = defineHook({
     const isElevated = ctx.session?.isSystem === true;
 
     if (!isElevated) {
-      const maskField = (record: Record<string, string>) => {
-        if (record.ssn) {
-          record.ssn = '***-**-' + record.ssn.slice(-4);
-        }
-        if (record.credit_card) {
-          record.credit_card = '**** **** **** ' + record.credit_card.slice(-4);
-        }
+      const maskField = (record: Record<string, unknown>) => {
+        if (typeof record.ssn === 'string') record.ssn = '***-**-' + record.ssn.slice(-4);
+        if (typeof record.credit_card === 'string') record.credit_card = '**** **** **** ' + record.credit_card.slice(-4);
       };
 
       if (Array.isArray(ctx.result?.records)) {
