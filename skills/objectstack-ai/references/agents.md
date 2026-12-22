@@ -53,7 +53,7 @@ export default defineAgent({
   serves `GET` / `PUT /api/v1/ai/agents/:agentName/background`, an
   organization administrator binds an AI service account (kind `agent`, never
   a person) on the agent's **Background** tab in Studio and turns background
-  runs on; the switch starts off, and a save made while it is off never runs.
+  runs on; the switch starts off, and a save made while off never runs.
   Binding grants nothing. `notRunningReason` names the first blocker, in
   fixing order: `not_configured` (also where the route is not served),
   `free_plan`, `agent_disabled`, `agent_inactive`, `no_trigger` (none
@@ -64,11 +64,11 @@ export default defineAgent({
   called no model and carries a `skipReason`; for a bound that is
   `same_agent`, `chain_cap` or `rate`, and `chainRootRunId` names the chain's
   first run.
-- **`skills`** take skills of `surface` `'ask'` or `'both'`. Publish refuses a
-  name no skill carries (install too), one switched off in the agent's package
-  or customization pair (switch it on or drop it) and, held by neither, one only
-  a package outside its `dependencies` holds (declare it) or two among them and
-  the platform do (keep one).
+- **`skills`** take `surface` `'ask'` or `'both'`. Publish refuses a name no
+  skill carries (install too); one switched off in the agent's package or its
+  pair, or, for an agent in no package, in the environment (switch it on or
+  drop it); else one held only outside `dependencies` (declare it), or by two
+  of them or one and the platform (keep one).
 - **Refused on a package's agent**, at build, publish and install
   (`agent-authoring-withdrawn`): a platform name (`ask`, `build`, their retired
   aliases), `surface: 'build'`, a `trigger` with no `writeBack` and a
