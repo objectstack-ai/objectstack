@@ -239,6 +239,18 @@ describe('validatePageFieldBindings — dangling `section.group` (#13855)', () =
     expect(findings).toEqual([]);
   });
 
+  it("takes the remainder section { group: '*' } as no reference (#43131)", () => {
+    const findings = validatePageFieldBindings({
+      ...groupedStack(),
+      pages: [pageWith(detailsWith([{ group: 'overview' }, { group: '*' }]))],
+    });
+    expect(findings).toEqual([]);
+    // Also on an object that declares no group: `'*'` then draws every field.
+    expect(validatePageFieldBindings({ ...baseStack(), pages: [pageWith(detailsWith([{ group: '*' }]))] })).toEqual([]);
+    // Control: a key one character away is still reported.
+    expect(validatePageFieldBindings({ ...groupedStack(), pages: [pageWith(detailsWith([{ group: '**' }]))] })).toHaveLength(1);
+  });
+
   it('reads the group refs through the ONE descriptor table the field refs use', () => {
     // `componentSectionGroupRefs` walks `COMPONENT_FIELD_SPECS[…].nestedSections`
     // — the same list `componentFieldRefs` walks. A component that grows

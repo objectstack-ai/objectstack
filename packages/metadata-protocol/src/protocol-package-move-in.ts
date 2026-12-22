@@ -32,10 +32,13 @@
  *  0. Judge, write nothing: every item is loose; the target is installed and
  *     writable; an object's name carries the target's prefix and does not clash
  *     with a namespace, no other package owns it, and its fields keep the `__c`
- *     reservation; and the selection as a set — a moved item that names a loose
- *     item the selection leaves behind would be read from a package caller that
- *     never resolves a bare name to an environment item (ADR-0150 D3 (a)), so it
- *     is refused naming what it leaves behind. A dry run answers here: it calls
+ *     reservation; a permission set's body names no other package as its owner;
+ *     and the selection as a set — a moved item whose published body or pending
+ *     draft names a loose item the selection leaves behind would be read from a
+ *     package caller that never resolves a bare name to an environment item
+ *     (ADR-0150 D3 (a)), so it is refused naming what it leaves behind. Each
+ *     judge reads every row that moves, because the save door judges the draft
+ *     as it judges the published body. A dry run answers here: it calls
  *     no door, because the doors' side effects in the running process (the
  *     mutation projectors, the mutation signal, the registry) are not covered by
  *     a store rollback. So a dry run is phase 0's judgement, not the save
@@ -54,7 +57,13 @@
  *
  * Each delete names the version phase 0 read, so a write that lands on a
  * selected item after phase 0 answers `METADATA_CONFLICT` instead of being
- * lost under the phase-0 body.
+ * lost under the phase-0 body. A row stored with no checksum is named by the
+ * version it is served as, the hash of its stored body.
+ *
+ * A bundled item (an email template) is addressed by one member: the one the
+ * request names, else the canonical one. Its other members are not moved with
+ * it and do not refuse it: each stays loose, and is served as before, until it
+ * is selected.
  *
  * After a rollback or an undo, the running process is put back too: the save
  * and delete doors ran the registry write-through, the awaited mutation
@@ -67,6 +76,7 @@
  */
 
 import { isPlatformRecordRow } from '@objectstack/metadata';
+import { hashSpec } from '@objectstack/metadata-core';
 import { engineCanRollBack, isPackageScopedType } from '@objectstack/core';
 import { ENVIRONMENT_ADDRESS_SEGMENT } from '@objectstack/spec/kernel';
 import { deriveAiFaceName } from '@objectstack/spec/ai';
@@ -75,7 +85,10 @@ import type {
     MoveIntoPackageRefusedItemParsed,
     MoveIntoPackageResponseParsed,
 } from '@objectstack/spec/api';
+import { otherCollectionSpelling } from './collection-spelling-own-key.js';
+import { OVERLAY_MEMBER_COLUMN, overlayMemberValue } from './migrations/overlay-index.js';
 import { canonicalMetaType } from './protocol-meta-type-schema.js';
+import { permissionSetOwnerBindingRefusal } from './protocol-authoring-refusals.js';
 import { organizationCustomizationTypeRefusal } from './protocol-organization-customization-package.js';
 import { collectReferenceHits } from './protocol-reference-hits.js';
 import { REFERENCE_SITES } from './reference-sites.js';
@@ -125,7 +138,8 @@ interface StoredRow extends Record<string, unknown> {
     readonly name: string;
     readonly state?: string;
     readonly package_id?: string | null;
-    readonly member?: string | null;
+    /** The bundle member the row is ({@link OVERLAY_MEMBER_COLUMN}): `null` for the canonical one. */
+    readonly bundle_member?: string | null;
     readonly metadata?: unknown;
     /** The stored body's content hash: the version a write against this row names. */
     readonly checksum?: string | null;
@@ -135,7 +149,10 @@ interface StoredRow extends Record<string, unknown> {
 interface LooseItem {
     readonly type: string;
     readonly name: string;
+    /** The bundle member as the request names it, echoed in the answer. */
     readonly member?: string;
+    /** The bundle member the doors address: absent for the canonical one, however the request spells it. */
+    readonly bundleMember?: string;
     readonly active?: StoredRow;
     readonly draft?: StoredRow;
 }
@@ -148,6 +165,25 @@ function isPackageLessRow(row: { package_id?: unknown }): boolean {
     return row.package_id == null || row.package_id === '' || row.package_id === 'sys_metadata';
 }
 
+/** The same question asked of the store: {@link isPackageLessRow} as a filter. */
+const PACKAGE_LESS_WHERE: Readonly<Record<string, unknown>> = Object.freeze({
+    $or: [{ package_id: null }, { package_id: '' }, { package_id: 'sys_metadata' }],
+});
+
+/** What the set rule reads of a loose item left behind: its address, never its body. */
+const LEFT_BEHIND_FIELDS: readonly string[] = ['id', 'type', 'name', 'package_id', 'state'];
+
+/** Every spelling a stored row may carry for these types (plural ⇄ singular), each once. */
+function typeSpellings(types: Iterable<string>): string[] {
+    const out = new Set<string>();
+    for (const type of types) {
+        out.add(type);
+        const other = otherCollectionSpelling(type);
+        if (other !== undefined) out.add(other);
+    }
+    return [...out];
+}
+
 function bodyOf(row: StoredRow | undefined): Record<string, unknown> | undefined {
     if (!row) return undefined;
     const raw = row.metadata;
@@ -155,6 +191,16 @@ function bodyOf(row: StoredRow | undefined): Record<string, unknown> | undefined
         try { return JSON.parse(raw) as Record<string, unknown>; } catch { return undefined; }
     }
     return raw && typeof raw === 'object' ? raw as Record<string, unknown> : undefined;
+}
+
+/** Each stored body of an item that moves, by the row it is, the published one first. */
+function bodiesOf(item: LooseItem): Array<{ state: 'active' | 'draft'; body: Record<string, unknown> }> {
+    const out: Array<{ state: 'active' | 'draft'; body: Record<string, unknown> }> = [];
+    for (const state of ['active', 'draft'] as const) {
+        const body = bodyOf(state === 'active' ? item.active : item.draft);
+        if (body) out.push({ state, body });
+    }
+    return out;
 }
 
 function keyOf(item: { type: string; name: string; member?: string | null }): string {
@@ -258,19 +304,31 @@ export class ProtocolPackageMoveInFacet {
         });
 
         // ── Phase 0: judge, write nothing ─────────────────────────────────
-        const rows = (await host.findEnvironmentRows('sys_metadata', { where: {}, context: { isSystem: true } })) as StoredRow[];
-        const looseRows = rows.filter((r) => isPackageLessRow(r) && !isPlatformRecordRow(r));
+        const askedTypes = new Set(request.items.map((i) => canonicalMetaType(i.type)));
+        // The package-less rows of the names asked, with their bodies: the
+        // bodies are judged, and moved.
+        const looseRowsNamed = async (types: Iterable<string>, names: Iterable<string>, more: Record<string, unknown> = {}) =>
+            ((await host.findEnvironmentRows('sys_metadata', {
+                where: { type: { $in: typeSpellings(types) }, name: { $in: [...new Set(names)] }, ...more, ...PACKAGE_LESS_WHERE },
+                context: { isSystem: true },
+            })) as StoredRow[]).filter((r) => isPackageLessRow(r) && !isPlatformRecordRow(r));
+        const looseRows = await looseRowsNamed(askedTypes, request.items.map((i) => i.name));
         const items: LooseItem[] = [];
         const seen = new Set<string>();
         for (const asked of request.items) {
             const type = canonicalMetaType(asked.type);
             const name = asked.name;
             const member = asked.member;
-            const key = keyOf({ type, name, member });
+            // The member as its column holds it: `null` for the canonical one,
+            // `undefined` for a type with no members, which a named one never matches.
+            const stored = overlayMemberValue(type, member);
+            const bundleMember = stored === undefined ? member : stored ?? undefined;
+            const key = keyOf({ type, name, member: bundleMember });
             if (seen.has(key)) continue;
             seen.add(key);
-            const mine = looseRows.filter((r) => canonicalMetaType(String(r.type)) === type && r.name === name
-                && (member === undefined ? r.member == null : r.member === member));
+            const mine = stored === undefined && member !== undefined ? [] : looseRows.filter((r) =>
+                canonicalMetaType(String(r.type)) === type && r.name === name
+                && (stored === undefined || (r[OVERLAY_MEMBER_COLUMN] || null) === stored));
             const active = mine.find((r) => r.state === 'active');
             const draft = mine.find((r) => r.state === 'draft');
             if (!active && !draft) {
@@ -290,7 +348,10 @@ export class ProtocolPackageMoveInFacet {
                 });
                 continue;
             }
-            items.push({ type, name, ...(member ? { member } : {}), ...(active ? { active } : {}), ...(draft ? { draft } : {}) });
+            items.push({
+                type, name, ...(member ? { member } : {}), ...(bundleMember ? { bundleMember } : {}),
+                ...(active ? { active } : {}), ...(draft ? { draft } : {}),
+            });
         }
 
         // The target, by the save door's own predicates: installed (A1) and writable.
@@ -343,10 +404,23 @@ export class ProtocolPackageMoveInFacet {
                 refuse(judgedRefusalOf(item, host.overlayPackageMismatchError(item.name, target, layer.ownerPackageId)));
                 continue;
             }
-            const body = bodyOf(item.active ?? item.draft);
-            if (body) {
+            for (const { body } of bodiesOf(item)) {
                 const suffix = judgeExtensionFieldSuffix({ packageId: target, objects: { [item.name]: { ...body, name: item.name } } });
-                if (suffix.length > 0) refuse(judgedRefusalOf(item, extensionFieldSuffixRefusalError(suffix)));
+                if (suffix.length === 0) continue;
+                refuse(judgedRefusalOf(item, extensionFieldSuffixRefusalError(suffix)));
+                break;
+            }
+        }
+
+        // A permission set, by the save door's owner judge (ADR-0086 D3), a
+        // pure function of the body and the package it is written into: asked
+        // here too, so a dry run answers the refusal the real move would meet.
+        for (const item of items) {
+            for (const { body } of bodiesOf(item)) {
+                const owner = permissionSetOwnerBindingRefusal(item.type, body, item.name, target, 'save');
+                if (!owner) continue;
+                refuse(judgedRefusalOf(item, owner));
+                break;
             }
         }
 
@@ -354,47 +428,72 @@ export class ProtocolPackageMoveInFacet {
         // a type addressed by package must resolve from the target once the
         // selection has moved. A loose item it names that stays behind is read
         // from a package caller, which never resolves a bare name to an
-        // environment item.
+        // environment item. The pending draft is judged beside the published
+        // body: it moves too, and names what its publish will read.
+        const referenceTargets = new Set<string>();
+        for (const [targetType, sites] of REFERENCE_SITES.byTarget) {
+            if (isPackageScopedType(targetType) && sites.some((site) => askedTypes.has(site.fromType))) referenceTargets.add(targetType);
+        }
         const selected = new Set(items.map((i) => `${i.type}/${i.name}`));
-        const looseBehind = looseRows.filter((r) => r.state === 'active'
-            && isPackageScopedType(canonicalMetaType(String(r.type)))
-            && !selected.has(`${canonicalMetaType(String(r.type))}/${r.name}`)
-            && !host.isArtifactBacked(canonicalMetaType(String(r.type)), String(r.name)));
+        // The addresses alone: every loose item is a candidate, and its body is
+        // no part of the question.
+        const behindRows = referenceTargets.size === 0 ? [] : ((await host.findEnvironmentRows('sys_metadata', {
+            where: { state: 'active', type: { $in: typeSpellings(referenceTargets) }, ...PACKAGE_LESS_WHERE },
+            fields: [...LEFT_BEHIND_FIELDS],
+            context: { isSystem: true },
+        })) as StoredRow[]).filter((r) => isPackageLessRow(r));
+        const looseBehind = new Map<string, { type: string; name: string }>();
+        for (const row of behindRows) {
+            const ref = { type: canonicalMetaType(String(row.type)), name: String(row.name) };
+            if (!selected.has(keyOf(ref))) looseBehind.set(keyOf(ref), ref);
+        }
+        const named: Array<{ item: LooseItem; draftOnly: boolean; behind: Array<{ type: string; name: string }> }> = [];
         for (const item of items) {
-            const body = bodyOf(item.active ?? item.draft);
-            if (!body) continue;
+            const bodies = bodiesOf(item);
             const behind: Array<{ type: string; name: string }> = [];
-            for (const row of looseBehind) {
-                const targetType = canonicalMetaType(String(row.type));
+            let draftOnly = bodies.length > 1;
+            for (const ref of looseBehind.values()) {
                 const properties = new Map<string, string>();
-                for (const site of REFERENCE_SITES.byTarget.get(targetType) ?? []) {
+                for (const site of REFERENCE_SITES.byTarget.get(ref.type) ?? []) {
                     if (site.fromType === item.type) properties.set(site.property, site.target);
                 }
                 if (properties.size === 0) continue;
-                if (collectReferenceHits(body, properties, String(row.name)).length === 0) continue;
+                const naming = bodies.filter(({ body }) => collectReferenceHits(body, properties, ref.name).length > 0);
+                if (naming.length === 0 || host.isArtifactBacked(ref.type, ref.name)) continue;
                 // Resolved from the target, a package holder in its closure answers
                 // the name; only a name no such holder has is left behind.
                 let reachable = false;
                 try {
-                    const address = resolveCallerPackageAddress(host, { type: targetType, name: String(row.name), callerPackageId: target });
+                    const address = resolveCallerPackageAddress(host, { type: ref.type, name: ref.name, callerPackageId: target });
                     reachable = address.kind === 'package'
-                        && packageScopedItemAt(host, targetType, String(row.name), address.packageId) !== undefined;
+                        && packageScopedItemAt(host, ref.type, ref.name, address.packageId) !== undefined;
                 } catch {
                     reachable = false;
                 }
-                if (!reachable) behind.push({ type: targetType, name: String(row.name) });
+                if (reachable) continue;
+                behind.push(ref);
+                if (naming.some(({ state }) => state === 'active')) draftOnly = false;
             }
-            if (behind.length > 0) {
-                refuse({
-                    type: item.type, name: item.name, ...(item.member ? { member: item.member } : {}),
-                    code: 'REFERENCE_LEFT_BEHIND',
-                    error: `The ${item.type} '${item.name}' names ${behind.map((b) => `${b.type} '${b.name}'`).join(', ')}, `
-                        + `which ${behind.length === 1 ? 'is a loose item' : 'are loose items'} this move leaves behind. `
-                        + `Read from package '${target}', a bare name never resolves to a loose item (ADR-0150 D3 (a)), `
-                        + 'so the reference would stop resolving. Add them to the selection to move them together.',
-                    references: behind,
-                });
-            }
+            if (behind.length > 0) named.push({ item, draftOnly, behind });
+        }
+        // The platform's own record is not loose, and only its body says it is
+        // one: read for the names an item was found to write, and no other.
+        const behindNamed = named.flatMap((n) => n.behind);
+        const stillLoose = new Set(behindNamed.length === 0 ? [] : (await looseRowsNamed(
+            behindNamed.map((b) => b.type), behindNamed.map((b) => b.name), { state: 'active' },
+        )).map((r) => keyOf({ type: canonicalMetaType(String(r.type)), name: String(r.name) })));
+        for (const { item, draftOnly, behind: found } of named) {
+            const behind = found.filter((b) => stillLoose.has(keyOf(b)));
+            if (behind.length === 0) continue;
+            refuse({
+                type: item.type, name: item.name, ...(item.member ? { member: item.member } : {}),
+                code: 'REFERENCE_LEFT_BEHIND',
+                error: `The ${draftOnly ? 'pending draft of ' : ''}${item.type} '${item.name}' names ${behind.map((b) => `${b.type} '${b.name}'`).join(', ')}, `
+                    + `which ${behind.length === 1 ? 'is a loose item' : 'are loose items'} this move leaves behind. `
+                    + `Read from package '${target}', a bare name never resolves to a loose item (ADR-0150 D3 (a)), `
+                    + 'so the reference would stop resolving. Add them to the selection to move them together.',
+                references: behind,
+            });
         }
         if (refused.length > 0) return answerRefused();
 
@@ -420,9 +519,9 @@ export class ProtocolPackageMoveInFacet {
                 if (!row || !body) continue;
                 // The version phase 0 read: a write that landed since answers
                 // `METADATA_CONFLICT` rather than being lost under this body.
-                const parentVersion = typeof row.checksum === 'string' && row.checksum !== ''
-                    ? await host.receiptVersion(row.checksum)
-                    : undefined;
+                // A row stored with no checksum is served, and pinned, as the
+                // hash of its body (`SysMetadataRepository.servedVersion`).
+                const parentVersion = await host.receiptVersion(row.checksum ?? hashSpec(body, item.type));
                 await host.facade.deleteMetaItem({
                     type: item.type,
                     name: item.name,
@@ -431,8 +530,8 @@ export class ProtocolPackageMoveInFacet {
                     dropStorage: false,
                     // The save below puts the same definition back.
                     heldNameExemption: 'move-in',
-                    ...(parentVersion ? { parentVersion } : {}),
-                    ...(item.member ? { member: item.member } : {}),
+                    parentVersion,
+                    ...(item.bundleMember ? { member: item.bundleMember } : {}),
                     ...(request.actor ? { actor: request.actor } : {}),
                 });
                 landed.push({ item, state });
@@ -445,7 +544,6 @@ export class ProtocolPackageMoveInFacet {
                     // The delete above took the item out: this save puts the
                     // same definition back, its holders with it.
                     carriesDefinitionOver: true,
-                    ...(item.member ? { member: item.member } : {}),
                     ...(request.actor ? { actor: request.actor } : {}),
                 } as Parameters<MoveHost['saveMetaItem']>[0]);
             }
@@ -461,7 +559,7 @@ export class ProtocolPackageMoveInFacet {
                 ...(request.actor ? { actor: request.actor } : {}),
                 items: [...objects, ...others].filter((i) => i.active).map((i) => ({
                     type: i.type, name: i.name, existedBefore: false, prevVersion: null,
-                    ...(i.member ? { member: i.member } : {}),
+                    ...(i.bundleMember ? { member: i.bundleMember } : {}),
                 })),
             });
             commitId = commit?.commitId;
@@ -577,7 +675,7 @@ export class ProtocolPackageMoveInFacet {
         target: string,
         targetRemovedByRollback: boolean,
     ): Promise<void> {
-        const member = item.member ? { member: item.member } : {};
+        const member = item.bundleMember ? { member: item.bundleMember } : {};
         if (targetRemovedByRollback) {
             await host.runMutationProjector({
                 type: item.type, name: item.name, state: 'deleted', organizationId: null,
@@ -624,7 +722,7 @@ export class ProtocolPackageMoveInFacet {
                     type: item.type, name: item.name, state, packageId: target, dropStorage: false,
                     // The put below stores the same definition again.
                     heldNameExemption: 'move-in',
-                    ...(item.member ? { member: item.member } : {}),
+                    ...(item.bundleMember ? { member: item.bundleMember } : {}),
                     ...(actor ? { actor } : {}),
                 });
                 // `runtime-only`: the loose row is an item no package ships, put
@@ -640,7 +738,7 @@ export class ProtocolPackageMoveInFacet {
                     message: `undo the move of ${item.type}/${item.name}: the move into '${target}' was refused`,
                     intent: 'runtime-only',
                     packageId: null,
-                    ...(item.member ? { member: item.member } : {}),
+                    ...(item.bundleMember ? { member: item.bundleMember } : {}),
                 } as never);
                 // The registry is put back here, after the put, so the census
                 // (protocol.view-expansion-reconcile-call-sites.test.ts) reads

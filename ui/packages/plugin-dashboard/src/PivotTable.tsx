@@ -32,9 +32,10 @@ export interface PivotTableProps {
   /** Optional display label for the row field name (e.g. "Stage" for "stage"). */
   rowFieldLabel?: string;
   /**
-   * What this pivot is bound to, named in the default empty state
-   * (objectui#7063). `ObjectPivotTable` passes its `schema.objectName`; a pivot
-   * over inline `schema.data` has no source to name and omits it. NOT read off
+   * The display label of what this pivot is bound to, named in the default
+   * empty state (objectui#7063). `ObjectPivotTable` passes its object's label,
+   * never the object's name, which is internal; a pivot over inline
+   * `schema.data` has no source to name and omits it. NOT read off
    * `schema`: `PivotTableSchema` declares no `objectName`, so reading one would
    * be reading a key the type says cannot be there — it survives
    * `ObjectPivotTable`'s spread only by accident.

@@ -155,6 +155,22 @@ export const SysUserPermissionSet = ObjectSchema.create({
       description: 'User who granted this permission set.',
     }),
 
+    // Provenance, like `granted_by`: the grant is one the account was created
+    // with (Create User, Add SSO users), so it has no end date by design and is
+    // not an exception that is missing one. Written by the terms hook alone
+    // (`grant-exception-terms.ts`), from the mark those two routes put on the
+    // write; no caller's value is stored. Empty on every other grant, and on a
+    // grant written before the column existed, whose origin nothing recorded.
+    granted_at_account_creation: Field.boolean({
+      label: 'Given at Account Creation',
+      required: false,
+      readonly: true,
+      description:
+        'Yes when the user was given this permission set as their account was created, with Create User or Add SSO users. ' +
+        'Such an assignment needs no end date or reason. The platform fills this in; it is empty on any other ' +
+        'assignment, and on one made before this was recorded.',
+    }),
+
     // [ADR-0091 D1; enforced by the D2 predicate]
     valid_from: Field.datetime({
       label: 'Valid From',

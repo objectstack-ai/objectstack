@@ -144,6 +144,7 @@ import { indexObjectGraph, objectsAsServed, recordsOf, resolveFieldPath, suggest
 // [#23013] The one answer to "does this field hold several values?" — the
 // predicate storage, the aggregate answer and the generator already ask.
 import { isMultiValueField } from '@objectstack/spec/data';
+import { SECTION_GROUPS_REMAINDER } from '@objectstack/spec/ui';
 
 function strName(v: unknown): string | undefined {
   return typeof v === 'string' && v.length > 0 ? v : undefined;
@@ -328,6 +329,10 @@ export function componentFieldRefs(
  * grows sections is covered by both checks in one edit, instead of gaining the
  * field check and silently missing the group one.
  *
+ * [#43131] The remainder section `{ group: '*' }` (`SECTION_GROUPS_REMAINDER`)
+ * names no group, so it is no reference. Skipped here rather than in the shared
+ * `sectionGroupRefs`: a form section does not take `'*'`.
+ *
  * `null` for a type with no descriptor, matching {@link componentFieldRefs}.
  */
 export function componentSectionGroupRefs(
@@ -340,7 +345,10 @@ export function componentSectionGroupRefs(
   if (!spec) return null;
   const refs: SectionGroupRef[] = [];
   for (const key of spec.nestedSections ?? []) {
-    refs.push(...sectionGroupRefs(props[key], `${basePath}${sep}${key}`, sep));
+    refs.push(
+      ...sectionGroupRefs(props[key], `${basePath}${sep}${key}`, sep)
+        .filter((ref) => ref.key !== SECTION_GROUPS_REMAINDER),
+    );
   }
   return refs;
 }
