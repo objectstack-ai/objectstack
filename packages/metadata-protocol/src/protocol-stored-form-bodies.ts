@@ -196,13 +196,17 @@ function actionFor(plan: StoredFormAddressPlan & { outcome: 'move' | 'keep' }, p
         // another package that does not own the object, gives it a name the rule accepts. A
         // container also serves list views (`listViews`, `list`), which the remedy must keep: it is
         // deleted only when it holds none.
+        // The forms are written first, so a refused save loses nothing. A form's public link is held by
+        // the container while it holds the form (`FORM_ADDRESS_TAKEN` on protocol 19), so it follows last.
         const query = row.packageId !== undefined ? `?package=${row.packageId}` : '';
-        const first = lists.length > 0
+        const release = lists.length > 0
             ? `save the container again without its \`form\` and \`formViews\` (PUT /api/v1/meta/view/${row.name}${query} carrying its `
                 + `body less those two keys), so its list view(s) ${lists.map((l) => `'${l}'`).join(', ')} stay where they are`
             : `delete the container, which serves no list view (DELETE /api/v1/meta/view/${row.name}${query})`;
         return `The upgrade writes nothing while this form stands, and it renames no form. On the release you are running, `
-            + `${first}; re-create each of its forms as its own form named '${object}.KEY' (in Studio, a new form on '${object}'); `
+            + `keep a copy of the container's body, then save each of its forms as its own form named '${object}.KEY' (in Studio, a new `
+            + `form on '${object}'), without its \`sharing\` where that names a public link: the container holds that address for now. `
+            + `Once every form is saved, ${release}; save each form that had a public link again with its \`sharing\`; `
             + `point anything that opened '${plan.form}' at the new name; then run this command again.`;
     }
     return 'The upgrade writes nothing while this body stands. On the release you are running, correct the form where it '

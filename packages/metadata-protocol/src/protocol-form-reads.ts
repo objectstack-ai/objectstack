@@ -612,18 +612,35 @@ export async function readEffectiveFormList(
  * which a PUT of that shape writes. `undefined` for any other body.
  *
  * The projection ({@link projectViewForms}, the only reader of the old shapes)
- * reads no form out of such a row, so the ceremony has nothing to move, and
- * the row's own spelling cannot be repaired in place: saving it again keeps
- * the shape, and the major's view door refuses `viewKind: 'form'`. Nor does
- * the upgrade convert it: an overlay may be a partial patch (`sections`
+ * reads no form out of such a row, so the ceremony has nothing to move. Nor
+ * does the upgrade convert it: an overlay may be a partial patch (`sections`
  * supplied by the entry it shadowed), and its name is rarely a form name the
  * D3 rule accepts while the upgrade renames no form (ruled question 2). The
- * remedy that clears it is the one measured: delete the row through its own
- * door (`?package=` where it is bound), re-create the form as a form item
- * named `OBJECT.KEY` whose `config` carries the body, and run again: that
- * item is an ordinary 18.x form item, and the ceremony moves it.
+ * way out is to write the form again under an `OBJECT.KEY` name and then to
+ * delete the row, in that order: a door that refuses the write leaves the
+ * stored form where it was. The write is accepted while the row stands: an
+ * unreadable body holds no public address.
+ *
+ * Which door takes the write depends on the release that serves the database:
+ *
+ *  - protocol 19 has the `form` door, which saves into a writable package only
+ *    and refuses `viewKind`; its view door refuses `viewKind: 'form'`.
+ *  - 18.x has no `form` type. Its view door takes the form item, body under
+ *    `config`. Where the row already has an `OBJECT.KEY` name, that save
+ *    replaces the row itself, so a delete after it would remove the new form.
+ *
+ * `serving` says what the caller knows. `'this-server'`: the running server
+ * prints the text, so it serves protocol 19 and only those steps are named.
+ * `'unknown'`: the census is read by the protocol-19 CLI over a database an
+ * 18.x server may still serve, since a protocol-19 server does not start on it
+ * before the switch, which this row holds (D7-c). It names each release's
+ * door, each as its own complete sequence.
  */
-export function flattenedFormItemRemedy(row: { readonly name: string; readonly packageId?: string }, body: unknown): string | undefined {
+export function flattenedFormItemRemedy(
+    row: { readonly name: string; readonly packageId?: string },
+    body: unknown,
+    serving: 'this-server' | 'unknown' = 'unknown',
+): string | undefined {
     if (!body || typeof body !== 'object' || Array.isArray(body) || isAggregatedViewContainer(body)) return undefined;
     const v = body as Record<string, unknown>;
     if (v.viewKind !== 'form' || (v.config !== null && typeof v.config === 'object' && !Array.isArray(v.config))) return undefined;
@@ -632,11 +649,22 @@ export function flattenedFormItemRemedy(row: { readonly name: string; readonly p
     const query = row.packageId !== undefined ? `?package=${row.packageId}` : '';
     const own = row.name.startsWith(`${object}.`) && row.name.length > object.length + 1;
     const target = own ? row.name : `${object}.KEY`;
-    return `On the 18.x release you are running, delete the row (DELETE /api/v1/meta/view/${row.name}${query}); `
-        + `re-create its form as a form item named '${target}' whose \`config\` carries the form body (its \`type\`, \`sections\` and \`sharing\`), `
-        + `in Studio a new form on ${named !== undefined ? `'${named}'` : 'its object'}, or PUT /api/v1/meta/view/${target} with \`viewKind: 'form'\` and that \`config\`; `
-        + (own ? '' : `point anything that opened '${row.name}' at the new name; `)
-        + 'then run the upgrade command again: the new item moves. Saving this row again keeps the shape that cannot be read.';
+    const remove = `delete this row (DELETE /api/v1/meta/view/${row.name}${query})`;
+    const form = `save the form as a form item named '${target}', in Studio as a new form on ${named !== undefined ? `'${named}'` : 'its object'}, `
+        + `or with PUT /api/v1/meta/form/${target}?package=PACKAGE, where PACKAGE is a package that accepts saves and the body is this row's `
+        + `own without \`viewKind\`, its \`name\` '${target}'${named !== undefined ? '' : ' and its `object` the object it edits'}. `
+        + `Once that save is accepted, ${remove}`;
+    const again = (own ? '' : `Point anything that opened '${row.name}' at the new name. `)
+        + 'Saving this row again as it is keeps the shape that cannot be read.';
+    if (serving === 'this-server') return `Write the form before you delete anything: ${form}. ${again}`;
+    const view = `PUT /api/v1/meta/view/${target}${query} with \`viewKind: 'form'\` and the form body (its \`type\`, \`sections\` and \`sharing\`) under \`config\``;
+    const before = own
+        ? `${view} replaces this row, so delete nothing`
+            + (row.packageId !== undefined ? ` (where '${row.packageId}' refuses the save, name a package that accepts it, then ${remove})` : '')
+        : `save the form with ${view}${row.packageId !== undefined ? `, or in a package that accepts saves where '${row.packageId}' does not` : ''}, `
+            + `and once that save is accepted, ${remove}`;
+    return `Write the form before you delete anything. If the server runs protocol 19, ${form}. `
+        + `If it still runs 18.x, which has no form door, ${before}. ${again} Then run this command again.`;
 }
 
 /** The rows {@link readUnreadableFormBodies} has reported, so each is said once per process. */
@@ -672,7 +700,7 @@ export async function readUnreadableFormBodies(
         REPORTED_UNREADABLE.add(key);
         const where = body.packageId !== undefined ? `package '${body.packageId}'` : 'no package';
         const closed = body.links.length > 0 ? body.links.map((l) => `/forms/${l}`).join(', ') : 'no public link';
-        const item = flattenedFormItemRemedy(body, entry.data);
+        const item = flattenedFormItemRemedy(body, entry.data, 'this-server');
         report(
             `[Protocol] The stored view '${body.name}' (${where}) carries form content that cannot be read: `
             + `${body.reason}. The public forms it names are closed: ${closed}. `
