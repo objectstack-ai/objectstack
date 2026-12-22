@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@objectstack/rest': patch
 '@objectstack/metadata-protocol': patch
 '@object-ui/types': patch
@@ -10,7 +10,7 @@
 fix(spec, rest, ui): a form with child rows no longer overwrites a newer save without a version check
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
 
 An operation of the cross-object batch (`POST /api/v1/batch`) may now carry `expectedVersion`, the token the single-record door takes as `If-Match` or a body `expectedVersion` (typically the `updated_at` the client read). Update and delete only. Every token of the batch is judged by that door's own check before the first operation runs, against the record as it stood when the batch began, so a line write that recomputes its header's roll-up is never a conflict for the header written after it. A stale token refuses the whole batch with `409 CONCURRENT_UPDATE`, carrying `currentVersion`, `currentRecord` and `failedOperation`, and nothing in the batch is written. An empty or blank token, or one on an operation that addresses a record the same batch creates, is refused `400 VALIDATION_FAILED`, and a token on a create is refused by the schema. Operations without a token run as before. The check is `ObjectStackProtocolImplementation.assertRecordVersion`, the version check of `updateData` / `deleteData` on its own; a protocol without it refuses a versioned batch `501` rather than write it unguarded.
 
