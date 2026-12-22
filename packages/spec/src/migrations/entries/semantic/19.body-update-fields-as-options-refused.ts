@@ -23,9 +23,10 @@ export const entry: SemanticMigration = {
   reason:
     'update takes the record to write first and its options second, and the engine refuses an option it does not '
     + 'know, so the call failed each time the body reached it and wrote nothing. Every authoring door accepted the '
-    + 'body, and the draft verdict called it publishable. Only a call that can never write is refused: the '
-    + 'misplaced key holds a value that is never null, or the first argument is a record id and the literal carries '
-    + 'no where. Stored metadata still loads; the next publish of the action, object or hook is refused until the '
+    + 'body, and the draft verdict called it publishable. A call is refused when it can never write: the '
+    + 'misplaced key holds a value that is never null, or the first argument reads as a record id (an id literal, a '
+    + 'path ending in id such as ctx.recordId, or a plain name the body binds to nothing else) and the literal '
+    + 'carries neither where nor multi. Stored metadata still loads; the next publish of the action, object or hook is refused until the '
     + 'call is corrected.',
   acceptanceCriteria:
     'Load every action and hook (`os validate` or `os build`): no `body-update-fields-as-options` finding at '

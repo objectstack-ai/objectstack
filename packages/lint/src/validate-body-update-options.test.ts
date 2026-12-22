@@ -95,6 +95,7 @@ describe('which calls are reported', () => {
     ['an id literal', "'rec_1', { decision: d }", ['decision']],
     ['an id template', '`rec_${n}`, { decision: d }', ['decision']],
     ['the id among the options', '{ decision }, { id: `${ctx.recordId}` }', ['id']],
+    ['a value that is never null, beside `multi`', "id, { multi: true, decision: 'x' }", ['decision']],
     ['a comment and a comma inside a value', "id, { /* a, b */ decision: pick(a, b), decided_on: { x: 1, y: 2 } }", ['decision', 'decided_on']],
   ])('%s', (_label, args, keys) => {
     expect(call(args)).toEqual([keys]);
@@ -114,11 +115,83 @@ describe('which calls are reported', () => {
     ['a computed key', "id, { decision: 'x', [key]: 1 }"],
     ['a spread first argument', "...args, { decision: 'x' }"],
     ['a method member', '{ id }, { decision() {} }'],
+    ['a method that replaces a key of the same name', "{ id }, { note: 'x', note() {} }"],
+    ['a bare id beside `multi`, which the engine does not refuse', 'id, { multi: true, note }'],
     ['an expression over a literal', "id, { decision: 'x' }.patch"],
     ['an empty bag', 'id, {}'],
     ['a name that only ends like an id', 'paid, { decision: d }'],
   ])('is silent on %s', (_label, args) => {
     expect(call(args)).toEqual([]);
+  });
+
+  // A bare name spelled like an id is one only while the body binds it to nothing else.
+  const given = (before: string, args = 'recordId, { note: ctx.input.note }', after = '') =>
+    bodyUpdatesWithFieldsAsOptions(`${before}\nawait ctx.api.object('pr_task').update(${args});\n${after}`);
+
+  it.each([
+    ['unbound', ''],
+    ['an id path', 'const recordId = ctx.recordId;'],
+    ['no semicolon', 'const recordId = ctx.record.id'],
+    ['a fallback', "let recordId = ctx.recordId || ctx.input?.leave_id || '';"],
+    ['an id literal', "var recordId = 'rec_1';"],
+    ['another such name', 'const taskId = ctx.recordId; const recordId = taskId;'],
+    ['read elsewhere', "const recordId = ctx.recordId; if (!recordId) { throw new Error('none'); } log(recordId, { recordId }, [recordId]); if (recordId === ctx.user.id) {}"],
+    ['a member of the same name', 'const row = {}; row.recordId = {};'],
+  ])('reports a bare name: %s', (_label, before) => {
+    expect(given(before)).toEqual([['note']]);
+  });
+
+  it('is silent on the data object held in a name spelled like an id', () => {
+    const source =
+      "const withId = { id: ctx.recordId, decision: 'approved' }; await ctx.api.object('bufo_leave').update(withId, { note: ctx.input.note });";
+    expect(bodyUpdatesWithFieldsAsOptions(source)).toEqual([]);
+    // The first proof does not read the name, so a value that is never null still reports.
+    expect(bodyUpdatesWithFieldsAsOptions(source.replace('ctx.input.note', "'x'"))).toEqual([['note']]);
+  });
+
+  it.each([
+    ['an object literal', "const recordId = { id: ctx.recordId, decision: 'x' };"],
+    ['an array literal', 'const recordId = [ctx.recordId];'],
+    ['an object after a fallback', 'const recordId = ctx.input.leave_id || { id: 1 };'],
+    ['an object on the line after an operator', 'const recordId = ctx.recordId\n  && { id: 1 };'],
+    ['a call', 'const recordId = await pick();'],
+    ['a path that is no id', 'const recordId = ctx.input.leave;'],
+    ['another name bound to an object', 'const rowId = { id: 1 }; const recordId = rowId;'],
+    ['names bound to each other', 'const recordId = rowId; const rowId = recordId;'],
+    ['a later assignment', 'let recordId = ctx.recordId; recordId = { id: recordId };'],
+    ['a logical assignment', 'let recordId = ctx.recordId; recordId ??= { id: 1 };'],
+    ['a declaration with no value', 'let recordId; recordId = ctx.recordId;'],
+    ['a step', 'let recordId = 1; recordId++;'],
+    ['an object pattern', 'const { recordId } = ctx.input;'],
+    ['a nested, renamed pattern', 'const { row: { x: recordId = 1 } } = ctx.input;'],
+    ['an array pattern', 'const [recordId] = ctx.input.rows;'],
+    ['a destructuring assignment', 'const recordId = ctx.recordId; ({ recordId } = ctx.input);'],
+    ['a loop head', 'for (const recordId of ctx.input.rows) {}'],
+    ['a loop head with a pattern', 'for (const { recordId } of ctx.input.rows) {}'],
+    ['a loop head over an outer name', 'const recordId = ctx.recordId; for (recordId of ctx.input.rows) {}'],
+    ['a second declaration in a block', 'const recordId = ctx.recordId; { const recordId = { id: 1 }; }'],
+    ['a catch binding', 'const recordId = ctx.recordId; try {} catch (recordId) {}'],
+    ['a function of the name', 'function recordId() {}'],
+  ])('is silent on a bare name: %s', (_label, before) => {
+    expect(given(before)).toEqual([]);
+  });
+
+  it.each([
+    ['an arrow parameter', 'const recordId = ctx.recordId; const f = async (recordId) => {', '};'],
+    ['an arrow parameter with no brackets', 'rows.forEach(async recordId => {', '});'],
+    ['a function parameter', 'async function f(a, recordId) {', '}'],
+    ['a destructured parameter', 'const f = async ({ recordId }) => {', '};'],
+    ['a default parameter', 'const f = async (recordId = { id: 1 }) => {', '};'],
+    ['a method parameter', 'const o = { async f(recordId) {', '} };'],
+  ])('is silent on a bare name: %s', (_label, before, after) => {
+    expect(given(before, undefined, after)).toEqual([]);
+  });
+
+  it('checks each bare name of a fallback, and takes a path at its last name', () => {
+    const bound = 'const rowId = { id: 1 };';
+    expect(given(bound, 'ctx.recordId || rowId, { note }')).toEqual([]);
+    expect(given(bound, 'ctx.recordId || taskId, { note }')).toEqual([['note']]);
+    expect(given(bound, 'row.id, { note }')).toEqual([['note']]);
   });
 
   // The receiver is the capability rule's reading; one case per shape it knows.

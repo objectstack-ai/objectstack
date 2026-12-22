@@ -57,7 +57,7 @@ describe('update(id, { fields }) in a sandboxed body', () => {
     return { engine, id: row.id };
   }
 
-  const sourceOf = (args: string) => `const id = ctx.recordId; const none = null; await ctx.api.object('bufo_leave').update(${args});`;
+  const sourceOf = (args: string) => `const id = ctx.recordId; const none = null; const withId = { id: ctx.recordId, decision: 'approved' }; await ctx.api.object('bufo_leave').update(${args});`;
   const actionItem = (source: string) => ({
     name: 'bufo_decide', label: 'Decide', objectName: 'bufo_leave', type: 'script', body: { language: 'js', source, capabilities: ['api.write'] },
   });
@@ -97,11 +97,24 @@ describe('update(id, { fields }) in a sandboxed body', () => {
     ['the id in `where`', `{ decision: 'approved' }, { where: { id } }`],
     ['the `filter` alias of `where`', `{ decision: 'approved' }, { filter: { id } }`],
     ['a data object, and a stray key that is null at run time', `{ id, decision: 'approved' }, { note: none }`],
+    ['the same data object, held in a name spelled like an id', `withId, { note: ctx.input.note }`],
   ])('left alone, and it writes: %s', async (_shape, args) => {
     const { engine, id } = await boot();
     expect(reported('action', actionItem(sourceOf(args)))).toBe(false);
     expect(await runAction(engine, id, sourceOf(args))).toBeNull();
     expect(await decision(engine)).toBe('approved');
+  }, 30_000);
+
+  // Under `multi: true` the engine takes a bare id as the data: a number runs to
+  // the end, a string reaches the driver. So `multi` is no proof of a refusal.
+  it.each([
+    ['a number, which does not throw', `5, { multi: true, note: null }`, false],
+    ['a string, which only the SQL driver refuses', `id, { multi: true, note: null }`, true],
+  ])('left alone, because the engine itself does not refuse a bare id under `multi`: %s', async (_shape, args, driverRefuses) => {
+    const { engine, id } = await boot();
+    expect(reported('action', actionItem(sourceOf(args)))).toBe(false);
+    expect((await runAction(engine, id, sourceOf(args))) !== null).toBe(driverRefuses);
+    expect(await decision(engine)).toBe('open');
   }, 30_000);
 
   it('a hook body: the call aborts the write that ran it, and is reported at the hook door', async () => {

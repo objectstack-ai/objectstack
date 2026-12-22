@@ -13,9 +13,9 @@
  * throws on every run and writes nothing. Until this rule every authoring door
  * accepted such a body, the draft door's `publishable: true` included.
  *
- * ## Severity: only a call that can never write is reported
+ * ## Severity: a call is reported when it can never write
  *
- * `error`, because every reported call fails on every run. The engine lets one
+ * `error`, because a reported call fails on every run. The engine lets one
  * kind of unknown key through: a key whose value is `null` or `undefined`
  * (`value == null`). So a key alone proves nothing, and a call is reported on
  * one of two proofs:
@@ -23,14 +23,24 @@
  *   1. a non-option key holds a value that is never nullish (a literal, an
  *      object or array, `new Date()…`, a negation): the engine names the key,
  *      whatever the first argument is; or
- *   2. the first argument is a record id (a string or number literal, or a
- *      path whose last name is `id`, `…Id` or `…_id`) and the bag carries no
- *      `where`: the engine refuses the key, or, when every key is nullish,
+ *   2. the first argument is a record id and the bag carries neither `where`
+ *      nor `multi`: the engine refuses the key, or, when every key is nullish,
  *      refuses a bare id as the data (`Update requires an ID or
- *      options.multi=true`).
+ *      options.multi=true`). Under `multi: true` it does not refuse one, so a
+ *      bag with `multi` is reported on the first proof alone.
  *
  * `update({ id, status: 'won' }, { note })` is therefore not reported: with a
- * nullish `note` it writes. Every reported shape and every shape left alone is
+ * nullish `note` it writes.
+ *
+ * A record id is a string or number literal, or something named `id`, `…Id` or
+ * `…_id`. A bare name is checked against the body ({@link holdsRecordId}):
+ * bound to an object, to a value that does not read as an id, or in a way this
+ * reading cannot follow, it is not an id. A path (`ctx.recordId`, `row.id`) is
+ * taken at its last name and nothing is checked: that is the one premise the
+ * second proof rests on, and a path whose last name says id while it holds a
+ * whole record is outside it.
+ *
+ * Every reported shape and every shape left alone is
  * run through the real sandbox and engine in `packages/runtime/src/sandbox/
  * body-update-fields-as-options.integration.test.ts`, and judged by this rule
  * in the same case.
@@ -38,9 +48,9 @@
  * ## What is not judged
  *
  * A second argument that is not an object literal; a literal holding a spread
- * or a computed key (either may set a named key back to `null`); a first
- * argument that is spread; and a method or accessor member (a function does
- * not cross into the engine). `upsert`, retired from the options, counts as an
+ * or a computed key (either may set a named key back to `null`), a method or an
+ * accessor (it may replace a named key, and a function does not cross into the
+ * engine); and a first argument that is spread. `upsert`, retired from the options, counts as an
  * option name here: the engine answers it with its own removal notice, and it
  * is not a misplaced field.
  *
@@ -114,6 +124,9 @@ const FILTER_KEYS: ReadonlySet<string> = new Set(
   RPC_QUERY_ALIAS_SLOTS.filter((slot) => slot.canonical === 'where').flatMap((slot) => [slot.canonical, ...slot.aliases]),
 );
 
+/** The options under which a bare id as the data is not refused by the engine itself. */
+const TAKES_ANY_DATA: readonly string[] = [...FILTER_KEYS, 'multi'];
+
 /** The names the second argument of `update` may carry. */
 export const UPDATE_OPTION_KEYS: ReadonlySet<string> = new Set([...Object.keys(DECLARED_UPDATE_OPTIONS), ...FILTER_KEYS]);
 
@@ -169,19 +182,112 @@ function isNeverNullish(masked: string, span: Span): boolean {
 /** `id`, `recordId`, `leave_id`, `ctx.record?.id`: a path whose last name says it holds a record id. */
 const ID_PATH = /^(?:[A-Za-z_$][\w$]*\s*\??\.\s*)*(?:id|_id|[A-Za-z_$][\w$]*(?:Id|ID|_id))$/;
 
-/** Whether the first argument is a record id: an id literal, an {@link ID_PATH}, or a fallback between those. */
-function isRecordId(masked: string, [start, end]: Span): boolean {
-  return masked
-    .slice(start, end)
+/** A masked body with what the second proof reads off it, each part read once however many calls ask. */
+interface BodyReading {
+  masked: string;
+  /** For each offset, the innermost bracket open there (for a bracket, the one around it), or -1. */
+  around: Int32Array;
+  /** For each opening bracket, the offset of its closer; 0 when it never closes. */
+  closers: Int32Array;
+  /** The answer of {@link holdsRecordId} for each name asked about, `false` while it is being read. */
+  names: Map<string, boolean>;
+}
+
+function readBody(masked: string): BodyReading {
+  const around = new Int32Array(masked.length);
+  const closers = new Int32Array(masked.length);
+  const open: number[] = [];
+  for (let k = 0; k < masked.length; k++) {
+    const closed = /[)\]}]/.test(masked[k]) ? open.pop() : undefined;
+    if (closed !== undefined) closers[closed] = k;
+    around[k] = open.at(-1) ?? -1;
+    if (/[([{]/.test(masked[k])) open.push(k);
+  }
+  return { masked, around, closers, names: new Map() };
+}
+
+/** Whether an expression is a record id: an id literal, an {@link ID_PATH}, or a fallback between those. */
+function isRecordId(body: BodyReading, expression: string): boolean {
+  return expression
     .split(/\|\||\?\?/)
     .map((part) => part.trim())
-    .every((part) => STRING_LITERAL.test(part) || NUMBER_LITERAL.test(part) || ID_PATH.test(part));
+    .every(
+      (part) =>
+        STRING_LITERAL.test(part) ||
+        NUMBER_LITERAL.test(part) ||
+        (ID_PATH.test(part) && (part.includes('.') || holdsRecordId(body, part))),
+    );
+}
+
+/** The end of the code before `at`, long enough to hold the keyword that may stand there. */
+const lastWord = (masked: string, at: number): string => masked.slice(0, at).trimEnd().slice(-16);
+
+/**
+ * Whether the name at `at` may stand in a pattern or a parameter list: some
+ * bracket around it is followed by `=`, `of` or `in`, or is a `(…)` followed by
+ * `=>` or by a block no `if`, loop or `switch` owns. An indexed assignment
+ * (`seen[id] = 1`) reads as one too: a missed finding, never a false one.
+ */
+function mayBeBoundByBracket({ masked, around, closers }: BodyReading, at: number): boolean {
+  for (let open = around[at]; open >= 0; open = around[open]) {
+    if (closers[open] === 0) return true;
+    const next = masked.slice(closers[open] + 1).trimStart();
+    if (masked[open] !== '(') {
+      if (/^(?:=(?![=>])|(?:of|in)(?![\w$]))/.test(next)) return true;
+    } else if (next.startsWith('=>')) return true;
+    else if (next.startsWith('{') && !/(?:^|[^\w$.])(?:if|while|for|switch|with)$/.test(lastWord(masked, open))) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether a bare name holds a record id wherever the body reads it. A name the
+ * body never binds does (reading it throws, so the call cannot write either),
+ * and so does one bound exactly once, by `const NAME = …` (`let`, `var`), to an
+ * expression {@link isRecordId} accepts. Any other binding answers no, whatever
+ * the name is spelled like: an object, an array or a call as the value, a
+ * second declaration, a reassignment or a step, destructuring, a loop head, a
+ * parameter. The count is blind to scope, so a shadowed name answers no.
+ */
+function holdsRecordId(body: BodyReading, name: string): boolean {
+  const known = body.names.get(name);
+  if (known !== undefined) return known;
+  body.names.set(name, false); // two names bound to each other end here
+  const answer = readsAsRecordId(body, name);
+  body.names.set(name, answer);
+  return answer;
+}
+
+/** {@link holdsRecordId}, read off the body. */
+function readsAsRecordId(body: BodyReading, name: string): boolean {
+  const { masked } = body;
+  let value: number | undefined;
+  for (const { index } of masked.matchAll(new RegExp(String.raw`(?<![\w$])${name.replace(/\$/g, '\\$')}(?![\w$])`, 'g'))) {
+    const before = lastWord(masked, index);
+    const after = masked.slice(index + name.length).trimStart();
+    if (before.endsWith('.') && !before.endsWith('...')) continue; // a member of something else
+    const declared = /(?:^|[^\w$.])(?:const|let|var|using|class|function\s*\*?)$/.test(before);
+    if (declared && value === undefined && /^=(?![=>])/.test(after)) {
+      value = masked.indexOf('=', index + name.length) + 1;
+      continue;
+    }
+    if (declared || /(?:\+\+|--)$/.test(before)) return false;
+    if (/^(?:\+\+|--|=>|(?:of|in)(?![\w$])|(?:[-+*/%&|^]|\*\*|<<|>>>?|&&|\|\||\?\?)?=(?![=>]))/.test(after)) return false;
+    if (mayBeBoundByBracket(body, index)) return false;
+  }
+  if (value === undefined) return true;
+  // The initializer ends at `,`, `;`, an outer closer, or a line break before a token that cannot continue it.
+  const text = `(${masked.slice(value)})`;
+  const first = partsInside(text, 0)?.parts[0];
+  if (!first) return false;
+  const [initializer] = text.slice(...first).split(/;|\n\s*(?!(?:in|instanceof)(?![\w$]))(?=[A-Za-z_$])/);
+  return isRecordId(body, initializer);
 }
 
 /**
  * The keys an object literal sets, each with whether its value is never
- * nullish (the last one wins, as in the object). `undefined` when a spread or a
- * computed key makes the set unknown.
+ * nullish (the last one wins, as in the object). `undefined` when a spread, a
+ * computed key, a method or an accessor makes the set unknown.
  */
 function literalKeys(source: string, masked: string, open: number): Map<string, boolean> | undefined {
   const keys = new Map<string, boolean>();
@@ -190,7 +296,7 @@ function literalKeys(source: string, masked: string, open: number): Map<string, 
     if (masked[start] === '[' || masked.startsWith('...', start)) return undefined;
     const text = masked.slice(start, end);
     const named = /^([^\s:(){}[\]'"`,*]+)\s*(?::|$)/.exec(text) ?? /^(['"])[^'"]*\1\s*:/.exec(text);
-    if (!named) continue; // a method or an accessor
+    if (!named) return undefined; // a method or an accessor: it may replace a named key, and does not cross
     const quoted = named[1] === "'" || named[1] === '"';
     const key = quoted ? source.slice(start + 1, start + named[0].lastIndexOf(named[1])) : named[1];
     if (key === '__proto__') continue; // sets the prototype, not a key
@@ -226,6 +332,7 @@ export function bodyUpdatesWithFieldsAsOptions(source: string): string[][] {
   if (!/\bupdate\b/.test(source) || !/\bapi\b/.test(source)) return [];
   const masked = maskBodySource(source);
   const calls: string[][] = [];
+  let body: BodyReading | undefined;
   for (const m of masked.matchAll(/\.\s*update\s*\(/g)) {
     const open = m.index + m[0].length - 1;
     const args = partsInside(masked, open)?.parts ?? [];
@@ -237,8 +344,8 @@ export function bodyUpdatesWithFieldsAsOptions(source: string): string[][] {
     const fields = [...keys.keys()].filter((key) => !UPDATE_OPTION_KEYS.has(key));
     if (fields.length === 0) continue;
     const namedByEngine = fields.some((key) => keys.get(key));
-    const bareId = isRecordId(masked, data) && ![...FILTER_KEYS].some((key) => keys.has(key));
-    if (!namedByEngine && !bareId) continue;
+    const bareId = (): boolean => !TAKES_ANY_DATA.some((key) => keys.has(key)) && isRecordId((body ??= readBody(masked)), masked.slice(...data));
+    if (!namedByEngine && !bareId()) continue;
     if (isApiUpdate(masked, masked.indexOf('update', m.index))) calls.push(fields);
   }
   return calls;

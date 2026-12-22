@@ -3674,8 +3674,8 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   },
   // An L2 action or hook body whose `ctx.api` `update` carries the fields as its
   // second argument, `update(id, { … })` (`body-update-fields-as-options`): the
-  // engine reads that argument as options and refuses the call. Gating: only a
-  // call no run can make write is reported. Read, never parsed, through the
+  // engine reads that argument as options and refuses the call. Gating: a call is
+  // reported when no run can make it write (the rule's header). Read, never parsed, through the
   // capability rule's own reading of a `ctx.api` write, so it crosses the
   // runtime publish gate for the same three types that rule does.
   {
