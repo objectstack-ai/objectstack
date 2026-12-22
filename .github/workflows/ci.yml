@@ -4866,19 +4866,54 @@ jobs:
       # The reporter is spelled from the workspace root, never `./scripts/…`
       # relative to ui/: the root's workflow readers (check-self-test-wired)
       # key a `./scripts/` path to the ROOT `scripts/`, where it is not.
+      #
+      # ONE MORE RUN, IN THE MERGE QUEUE ONLY (#43323). `$status` keeps vitest's
+      # exit code and `judge` answers with the step's: on `merge_group`, one or
+      # two failed test files are run once more, alone, before this shard reads
+      # red and fail-fast cancels its siblings; on every other event, and for a
+      # red that is not a failed test, it hands `$status` back unchanged. The
+      # rules are scripts/ci/queue-flake-retry.mjs's, ⛔ never this step's, and
+      # its self-test runs in `Test UI` below. The `--reporter` added here
+      # writes the report it reads: vitest's `json` report does not carry an
+      # error that belongs to no test, and a re-run would drop one unseen. The
+      # `json` report stays the FIRST run's, so the ran-set check still reads
+      # the whole slot. Measured: 32 of the 53 groups a retry would have kept
+      # in the week to 2026-12-22 were red here.
       - name: Run the ui tests (shard ${{ matrix.shard }}/16)
+        id: run
         env:
           MODE: ${{ steps.slot.outputs.mode }}
+          EVENT: ${{ github.event_name }}
+          OS_TEST_RETRY_REPORT: ${{ runner.temp }}/queue-retry-first.json
           OBJECTUI_TEST_TIMINGS_OUT: ${{ runner.temp }}/test-file-timings/shard-${{ matrix.shard }}.json
         run: |
           ran=(--reporter=json --outputFile.json="$RUNNER_TEMP/test-ui-ran.json")
+          retry="${GITHUB_WORKSPACE}/scripts/ci/queue-flake-retry.mjs"
+          if [ "$EVENT" = 'merge_group' ]; then ran+=(--reporter="$retry"); fi
+          status=0
           if [ "$MODE" = 'affected' ]; then
             mapfile -t files < "$RUNNER_TEMP/slot-tests.txt"
             echo "Affected speed: ${#files[@]} test file(s) planned into slot ${{ matrix.shard }} of 16."
-            pnpm --dir ui exec vitest run --reporter=default --reporter=github-actions "${ran[@]}" "${files[@]}"
+            pnpm --dir ui exec vitest run --reporter=default --reporter=github-actions "${ran[@]}" "${files[@]}" || status=$?
           else
-            pnpm --dir ui run test --shard=${{ matrix.shard }}/16 --reporter=default --reporter=github-actions --reporter="${GITHUB_WORKSPACE}/ui/scripts/test-file-timings.mjs" "${ran[@]}"
+            pnpm --dir ui run test --shard=${{ matrix.shard }}/16 --reporter=default --reporter=github-actions --reporter="${GITHUB_WORKSPACE}/ui/scripts/test-file-timings.mjs" "${ran[@]}" || status=$?
           fi
+          node "$retry" judge --runner vitest --event "$EVENT" --job "Test UI (${{ matrix.shard }}/16)" --first-exit "$status" \
+            --report "$OS_TEST_RETRY_REPORT" --record "$RUNNER_TEMP/queue-retry-record/record.json" -- \
+            pnpm --dir ui exec vitest run --reporter=default --reporter=github-actions --reporter="$retry"
+
+      # The record of a pass on retry (#43323): merge-queue-triage.yml's
+      # `retried-pass` job reads it and files the card. ⛔ No
+      # `continue-on-error`: a retried pass nobody can read must not go green.
+      - name: Publish the record of a pass on retry
+        if: ${{ steps.run.outputs.retried == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: queue-retry-record-test-ui-${{ matrix.shard }}
+          path: ${{ runner.temp }}/queue-retry-record/
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
 
       # Diagnostics only, so it can never red a shard: `continue-on-error`, and
       # a missing report is a warning, not an error (the refresh's selector
@@ -5024,6 +5059,12 @@ jobs:
 
       - name: Checkout repository
         uses: actions/checkout@v7
+
+      # The shards above, and Live E2E UI, let this script turn a red run green
+      # on `merge_group` (#43323), so the required context proves it first: its
+      # self-test drives the four cases end to end, offline.
+      - name: Queue flake retry self-test
+        run: node scripts/ci/queue-flake-retry.mjs --self-test
 
       # test-gate's step, for this gate's own credentials (its comment says
       # why `continue-on-error`).
@@ -5637,8 +5678,14 @@ jobs:
   # from this tree's own built CLI (`ui/e2e/live/ci/start-backend.sh`) and the
   # Console's production build served by `vite preview`, whose `/api` proxy
   # (the Console's `server.proxy`, which preview inherits) points at that
-  # backend through DEV_PROXY_TARGET. ⛔ No retry wrapper and no
-  # `continue-on-error` anywhere in this job: a red run is a red check.
+  # backend through DEV_PROXY_TARGET. ⛔ No `continue-on-error` anywhere in
+  # this job, and no retry by Playwright: a red run is a red check. ONE
+  # exception, by the maintainer's order on #43323 and on `merge_group` only:
+  # one or two failed spec files are run once more, alone, by
+  # scripts/ci/queue-flake-retry.mjs (8 of the week's 53 groups a retry would
+  # have kept were red here). A pass on that run stays visible: a warning
+  # annotation, the job summary, the first run's trace and video, and a
+  # sighting on the file's queue-flake anchor. Every other event reads red.
   #
   # Gated as Build & E2E UI is, OR'd with `core` (#27550). Build & E2E UI
   # builds the Console against the seven packages it compiles from, so a diff
@@ -5841,8 +5888,33 @@ jobs:
           done
           echo "vite preview answers on :5190, proxying /api to :4010."
 
+      # The retry is the job header's exception; Test UI's run step says how the
+      # two halves meet. Its results go to a directory of their own, because
+      # Playwright empties `ui/test-results` when it starts.
       - name: Run the live e2e specs
-        run: pnpm --dir ui run test:e2e:live:ci --retries 0
+        id: run
+        env:
+          EVENT: ${{ github.event_name }}
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/queue-retry-first.json
+        run: |
+          report=()
+          if [ "$EVENT" = 'merge_group' ]; then report=(--reporter=list,json); fi
+          status=0
+          pnpm --dir ui run test:e2e:live:ci --retries 0 "${report[@]}" || status=$?
+          node scripts/ci/queue-flake-retry.mjs judge --runner playwright --event "$EVENT" --job 'Live E2E UI' --first-exit "$status" \
+            --report "$PLAYWRIGHT_JSON_OUTPUT_FILE" --record "$RUNNER_TEMP/queue-retry-record/record.json" -- \
+            pnpm --dir ui exec playwright test --config=playwright.live.config.ts --retries 0 --reporter=list,json --output "$RUNNER_TEMP/live-retry-results"
+
+      # As in Test UI: ⛔ no `continue-on-error`, a lost record reds the job.
+      - name: Publish the record of a pass on retry
+        if: ${{ steps.run.outputs.retried == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: queue-retry-record-live-e2e-ui
+          path: ${{ runner.temp }}/queue-retry-record/
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
 
       - name: Stop the workspace backend
         if: ${{ always() }}
@@ -5851,12 +5923,13 @@ jobs:
         run: bash ui/e2e/live/ci/stop-backend.sh
 
       - name: Upload failure artefacts
-        if: ${{ !cancelled() && failure() }}
+        if: ${{ !cancelled() && (failure() || steps.run.outputs.retried == 'true') }}
         uses: actions/upload-artifact@v7
         with:
           name: ui-live-e2e-failure-artifacts
           path: |
             ui/test-results/
+            ${{ runner.temp }}/live-retry-results/
             ${{ runner.temp }}/live-backend/backend.log
             ${{ runner.temp }}/vite-preview.log
           retention-days: 14

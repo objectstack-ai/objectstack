@@ -201,15 +201,39 @@ name: Merge Queue Triage
 # `unrelated`. The comment says so in words. Nothing here re-queues, labels or
 # decides anything; the marker is for readers (`scripts/pm/bounce-reading.mjs`).
 #
-# Fires on conclusion == failure ONLY. 'cancelled' is the queue evicting an
-# entry because something AHEAD of it failed (or a manual cancel) — it says
-# nothing about this PR, so it gets no comment (the same run-lifecycle
+# ## A file that failed and then passed is a sighting too (limb ⑤, #43323)
+#
+# On `merge_group` two jobs of ci.yml (`Test UI (k/16)` and `Live E2E UI`) run
+# one or two failed test files once more, and a pass on that run leaves the
+# group GREEN. The triage job below listens to red runs, so without this limb
+# the flake would leave no trace. The `retried-pass` job reads the records such
+# a job uploads (artifacts `queue-retry-record-…`), whatever the run concluded,
+# and at the FIRST sighting files the key's anchor issue (limb ②'s own title,
+# marker and labels), then adds one comment per sighting with the case and the
+# reason line. That comment carries limb ②'s sighting marker with `|retried` at
+# its end, so a later ejection by the same file counts it, and says it was not
+# an ejection.
+#
+# ⚠️ A pass on retry is not a verdict on the test, and it does not lower the
+# card's grade: a timing failure reads as a flake, but an assertion about
+# product behaviour that passes the second time may be a real defect that shows
+# only sometimes (the reason line's rule above, unchanged). The rules of the
+# retry itself are in scripts/ci/queue-flake-retry.mjs.
+#
+# The job that runs the pull request's code holds `contents: read` and only
+# uploads the record; the job that holds `issues: write` checks out the default
+# branch and reads the record as data (the run and the pull request come from
+# the event, never from the record).
+#
+# The triage job fires on conclusion == failure ONLY. 'cancelled' is the queue
+# evicting an entry because something AHEAD of it failed (or a manual cancel) —
+# it says nothing about this PR, so it gets no comment (the same run-lifecycle
 # reasoning as dogfood-gate's cancelled handling in ci.yml, from the other
 # side).
 #
 # workflow_run executes in the DEFAULT branch's context: this file must be on
-# main before it fires, it never checks out or runs PR code, and it holds the
-# minimum permissions (actions: read for logs, pull-requests: write for the
+# main before it fires, it never checks out or runs PR code, and the triage job
+# holds the minimum permissions (actions: read for logs, pull-requests: write for the
 # comment, the PR head limb ③ keys its budget on and limb ④'s marker names,
 # and the file list limb ④ compares, issues: write for the anchor issue limb
 # ② files and refreshes, checks: read for the "not acquired by Runner"
@@ -846,7 +870,10 @@ jobs:
             // evidence where the header always said it lived, needs no state
             // outside the repo, and cannot disagree with what a human reading
             // the comments would conclude.
-            const SIGHTING = /<!-- queue-signature:([^|]+)\|pr=(\d+)\|run=(\d+) -->/g;
+            // `|retried` is limb ⑤'s: that run's failure passed on the queue's one
+            // retry, so it counts as a sighting and did not eject its pull request.
+            const SIGHTING = /<!-- queue-signature:([^|]+)\|pr=(\d+)\|run=(\d+)(\|retried)? -->/g;
+            const retriedSightings = new Set();
             const runKeys = [...new Set(details.flatMap((d) => d.keys))];
 
             /** key -> Map(prNumber -> Set(runId)) */
@@ -876,6 +903,7 @@ jobs:
                 for (const c of res.data) {
                   for (const s of String(c.body ?? '').matchAll(SIGHTING)) {
                     note(s[1], Number(s[2]), s[3]);
+                    if (s[4]) retriedSightings.add(`${s[1]}|${s[3]}`);
                   }
                 }
                 if (res.data.length < 100) break;
@@ -901,6 +929,12 @@ jobs:
               .filter((a) => a.prs.size >= 2)
               .sort((a, b) => b.prs.size - a.prs.size);
 
+            // The PRs this key only ever hit in builds where the retry passed: seen,
+            // and not ejected (limb ⑤). Empty unless such a sighting was read.
+            const notEjected = (a) => [...a.prs]
+              .filter(([, runs]) => [...runs].every((r) => retriedSightings.has(`${a.key}|${r}`)))
+              .map(([pr]) => pr).sort((x, y) => x - y);
+
             /**
              * The one sentence four call sites need: how many PRs, and how many of
              * them are actually independent.
@@ -913,12 +947,17 @@ jobs:
               const n = a.prs.size;
               const c = a.groups.length;
               const list = [...a.prs.keys()].sort((x, y) => x - y).map((p) => `#${p}`).join('、');
-              const tail = a.unresolved > 0
-                ? `（其中 ${a.unresolved} 个的队列构建不在 24h 窗口索引内，无法判定栈关系，已按独立计）`
-                : '';
-              if (c === n) return `24h 内已弹出 **${n} 个互相独立的 PR**（${list}）${tail}`;
-              if (c === 1) return `24h 内已弹出 **${n} 个 PR**（${list}），但它们同属 **1 条投机栈** ⇒ **1 次独立命中**${tail}`;
-              return `24h 内已弹出 **${n} 个 PR**（${list}），分属 **${c} 条投机栈** ⇒ **${c} 次独立命中**${tail}`;
+              const spared = notEjected(a);
+              const hit = spared.length > 0 ? '已撞到' : '已弹出';
+              const tail = (spared.length > 0
+                ? `（其中 ${spared.map((p) => `#${p}`).join('、')} 重跑一次后通过，没有被弹出）`
+                : '')
+                + (a.unresolved > 0
+                  ? `（其中 ${a.unresolved} 个的队列构建不在 24h 窗口索引内，无法判定栈关系，已按独立计）`
+                  : '');
+              if (c === n) return `24h 内${hit} **${n} 个互相独立的 PR**（${list}）${tail}`;
+              if (c === 1) return `24h 内${hit} **${n} 个 PR**（${list}），但它们同属 **1 条投机栈** ⇒ **1 次独立命中**${tail}`;
+              return `24h 内${hit} **${n} 个 PR**（${list}），分属 **${c} 条投机栈** ⇒ **${c} 次独立命中**${tail}`;
             };
 
             const ANCHOR_LABEL = 'finding';
@@ -1039,16 +1078,25 @@ jobs:
                 const cell = !s || s.size < 2
                   ? 'independent'
                   : `S${s.index} · ${a.inherited.has(pr) ? 'inherited' : 'root'}`;
-                return `| #${pr} | ${cell} | ${[...runs].map((r) => `[${r}](https://github.com/${owner}/${repo}/actions/runs/${r})`).join(' · ')} |`;
+                return `| #${pr} | ${cell} | ${[...runs].map((r) => `[${r}](https://github.com/${owner}/${repo}/actions/runs/${r})${retriedSightings.has(`${a.key}|${r}`) ? ' (passed on retry)' : ''}`).join(' · ')} |`;
               });
               const independent = a.groups.length;
+              const spared = notEjected(a);
+              const ejected = a.prs.size - spared.length;
               const body = [
-                `\`${a.key}\` has ejected **${a.prs.size} pull request${a.prs.size === 1 ? '' : 's'}** from the merge`,
+                `\`${a.key}\` has ejected **${ejected} pull request${ejected === 1 ? '' : 's'}** from the merge`,
                 `queue within a rolling 24 hours — **${independent} independent hit${independent === 1 ? '' : 's'}** once`,
                 "GitHub's speculative stacking is accounted for. This issue is the single place for",
                 'that conversation; it is refreshed by the merge-queue-triage workflow on every',
                 'further ejection.',
                 '',
+                ...(spared.length > 0
+                  ? [
+                    `${spared.map((p) => `#${p}`).join(', ')} hit it too and was not ejected: the file passed on the queue's one`,
+                    'retry. Those rows count as hits, and a pass on retry does not lower the grade.',
+                    '',
+                  ]
+                  : []),
                 ...(priorAnchor
                   ? [
                     `⚠️ 同签名的上一个汇总 issue #${priorAnchor.number} 已经关闭（不是作为重复关闭的），`,
@@ -1360,3 +1408,45 @@ jobs:
                 + `Queue run ${run.id}: ${run.html_url}`,
               );
             }
+
+  # Limb ⑤ (#43323): a test file that passed on the queue's one retry gets its
+  # anchor and its sighting. No conclusion filter: the group of a retried pass is
+  # green when nothing else failed, and red or cancelled when something did. A run
+  # that retried nothing uploads no record, and this job then writes nothing.
+  # Red here means a retried pass is NOT on the tracker; its record is still on
+  # the CI run, as a warning annotation and an artifact.
+  retried-pass:
+    name: File the test files that passed on retry
+    if: github.event.workflow_run.event == 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read # the triggering run's record artifacts
+      contents: read # the checkout
+      issues: write # the anchor, and one comment per sighting
+    steps:
+      # No `ref:`: on `workflow_run` the default is the default branch.
+      - name: Checkout the scripts
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      # One directory per artifact. A pattern that matches nothing is not an error.
+      - name: Download the records of this run
+        uses: actions/download-artifact@v8
+        with:
+          pattern: queue-retry-record-*
+          path: ${{ runner.temp }}/queue-retry-records
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: File each sighting on its anchor
+        uses: actions/github-script@v9
+        with:
+          # The triage step's transient-retry policy, for its reasons.
+          retries: 3
+          retry-exempt-status-codes: 400,401,404,422
+          script: |
+            const { fileRetriedPasses } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/ci/queue-flake-retry.mjs`);
+            await fileRetriedPasses({ github, context, core, dir: `${process.env.RUNNER_TEMP}/queue-retry-records` });
