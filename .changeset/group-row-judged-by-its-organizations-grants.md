@@ -1,6 +1,6 @@
 ---
 '@objectstack/core': patch
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@objectstack/objectql': patch
 '@objectstack/plugin-security': patch
 '@objectstack/plugin-sharing': patch
@@ -13,9 +13,10 @@
 fix(plugin-security)!: under the `group` tenancy posture a row is judged by the grants held in the row's own organization
 
 Clause-②: yes (narrowing)
-Metadata-protocol: none
+Metadata-protocol: added
+Skills-docs: none — the added key is on the execution context the platform builds, and no skill teaches which organization's grants judge a row
 
-<!-- adr-0087: not-required (no-migration-prescription) no authorable key or accepted metadata value changes, and no stored row is rewritten; what narrows is which grants judge a row under the `group` posture -->
+<!-- adr-0087: not-required (no-migration-prescription) the one added key, `ExecutionContext.organization_grants`, is optional and written by the platform, no accepted metadata value changes, and no stored row is rewritten; what narrows is which grants judge a row under the `group` posture -->
 
 **BREAKING** under `OS_TENANCY_POSTURE=group` (ADR-0105 D4). No switch restores the old behaviour.
 
