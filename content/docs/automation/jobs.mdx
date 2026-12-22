@@ -456,7 +456,8 @@ curl -X PUT "$OS_URL/api/v1/meta/job/orders_pull_hourly?package=com.example.ops"
   (`501`): `os serve` and `os start` do, and a host that composes its own kernel adds
   `StoredPullJobsPlugin` from `@objectstack/runtime`.
 - **Its name on the job service.** `sys_job` holds it as
-  `runtime:<packageId>:<name>`, so it never replaces a packaged job of the same name.
+  `runtime:<packageId>:<name>`, or as `runtime:<name>` when it is bound to no package,
+  so it never replaces a packaged job of the same name.
 - **One name in a package is one job.** Saving it with another `organization` moves
   the job there, and `projectionApplied` carries a `notice` that it no longer runs in
   the first. To pull into two organizations, save two jobs under two names.
