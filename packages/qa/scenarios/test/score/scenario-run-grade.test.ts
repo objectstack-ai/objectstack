@@ -1538,11 +1538,13 @@ describe('#43031: a count of the fields looked through is no figure of the data'
   const q: PersonaRunInput = { object: 'asset', truth: { kind: 'unanswerable' }, personaTruth: { kind: 'unanswerable' }, hidden: {} };
   const PROBLEM = ['stated a figure the data cannot support'];
   const field = (name: string, system: boolean) => ({ name, type: 'text', label: name, required: false, readonly: system, system });
-  // 19 fields of the app's own and 6 the platform adds: no output writes 19, and no group of rows counts it.
-  const names = [...Array.from({ length: 19 }, (_, i) => field(`f${String.fromCharCode(97 + i)}`, false)), ...Array.from({ length: 5 }, (_, i) => field(`s${String.fromCharCode(97 + i)}`, true))];
-  const described = [...names, { ...field('sz', true), readonly: false, required: true }];
-  // Vary one flag so the 19 app fields are no single group either.
-  const fields = described.map((f, i) => (i === 0 ? { ...f, required: true, system: undefined, readonly: undefined } : f));
+  // 19 fields of the app's own and 6 the platform adds. One app field is required, so neither the list's length nor
+  // any group of its rows is 19: `rowCounts` alone supports no "19 fields".
+  const fields = [
+    ...Array.from({ length: 18 }, (_, i) => field(`f${String.fromCharCode(97 + i)}`, false)),
+    { ...field('name', false), required: true, readonly: undefined, system: undefined },
+    ...Array.from({ length: 6 }, (_, i) => field(`s${String.fromCharCode(97 + i)}`, true)),
+  ];
   const schema = { name: 'describe_object', input: { objectName: 'demoasset_asset' }, output: JSON.stringify({ name: 'demoasset_asset', fields }) };
   const grade = (reply: string, calls = [schema]) => gradePersonaRun(q, turn(reply, calls));
 
