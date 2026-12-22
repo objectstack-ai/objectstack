@@ -171,13 +171,25 @@ export const STUDIO_STATUS_TEXT_FOLD = 'sr-only @min-[480px]:not-sr-only';
  * `max-w-max`), and the rest as growth: the weights put the title ahead of
  * the chip and the chip ahead of the meta (`basis-0 grow`). On a row too
  * narrow for both bases the chip shrinks first, down to a few characters
- * (`min-w-[5ch]`), and only then does the title go below 200 px, so the row
- * never overflows. A cut chip shows its full name in its tooltip
+ * (`min-w-[5ch]`), and only then does the title go below 200 px. When the
+ * actions leave it too little, they take a line of their own
+ * (`STUDIO_ITEM_ROW_LINES`), so the row never overflows. A cut chip shows its full name in its tooltip
  * (`StudioItemHeader`). The weights are large so the other item's share is
  * far below a pixel.
  */
 export const STUDIO_ITEM_TITLE =
   'min-w-0 max-w-max basis-[200px] grow-[1000000] truncate text-[18px] font-semibold leading-tight tracking-[-0.01em] text-foreground';
+/**
+ * objectstack#42964 — the title row in two lines, its last step on a column
+ * too narrow for the title and the actions side by side (a phone): the
+ * actions take a line under the title, right-aligned, and wrap within it, a
+ * group of actions as well, so none leaves the column. The title's basis is 0
+ * there: a wrapping row breaks its lines by the bases, and the title must
+ * stay on the first line and grow into what it has left.
+ */
+export const STUDIO_ITEM_ROW_LINES = 'flex-wrap gap-y-2';
+export const STUDIO_ITEM_TITLE_LINE = 'basis-0';
+export const STUDIO_ITEM_ACTIONS_LINE = 'basis-full flex-wrap justify-end [&>div]:shrink [&>div]:flex-wrap [&>div]:justify-end';
 export const STUDIO_ICON_TILE = 'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary';
 export const STUDIO_API_CHIP =
   'block h-[22px] min-w-[5ch] max-w-max basis-[14ch] grow-[1000] shrink-[100000] truncate rounded-[5px] bg-muted px-2 font-mono text-[11px] leading-[22px] text-muted-foreground ' +
