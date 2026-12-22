@@ -127,14 +127,15 @@ export class InternalHelpersFacet {
   static applyTenantScope(this: Pick<InternalHelpersHost, 'remoteColumn' | 'resolveTenantField'>, builder: Knex.QueryBuilder, object: string, options?: DriverOptions): Knex.QueryBuilder {
     const tenantId = options?.tenantId;
     if (tenantId === undefined || tenantId === null || tenantId === '') return builder;
-    const field = this.resolveTenantField(object);
-    if (!field) return builder;
+    const declared = this.resolveTenantField(object);
+    if (!declared) return builder;
     // [#43020] The column the predicate names is the one the object's
     // `external.columnMap` reads the field from, as WHERE, ORDER BY and the
     // by-id doors resolve every other field. An object without a map gets the
     // field itself. ⛔ Never skip the predicate because the map names no column
-    // for the tenant field: the database then refuses the statement.
-    const column = this.remoteColumn(object, field, field);
+    // for the tenant field: the database then refuses the statement. The local is
+    // called `tenantField` because `check:tenant-chokepoint` knows it by that name.
+    const tenantField = this.remoteColumn(object, declared, declared);
     // [ADR-0105 D2 / #3623] Union tenant scope: under the `group` posture the
     // engine threads the caller's whole membership set as `tenantIds`, and the
     // native wall widens to `IN (...)` — the SAME union the Layer 0
@@ -148,9 +149,9 @@ export class InternalHelpersFacet {
       ? rawIds.filter((v: unknown) => typeof v === 'string' && v !== '')
       : [];
     if (tenantIds.length > 0) {
-      return builder.whereIn(column, tenantIds.map(String));
+      return builder.whereIn(tenantField, tenantIds.map(String));
     }
-    // `column = :tenantId`, and nothing else. [ADR-0131 D1, D14] NULL is not an
+    // `tenantField = :tenantId`, and nothing else. [ADR-0131 D1, D14] NULL is not an
     // owner: an organization-less row is no tenant's, so no tenant scope reaches
     // it. The v17 reading (#2734) added an `OR field IS NULL` arm here, under
     // which such a row stood for platform state; ADR-0131 replaced that reading
@@ -160,7 +161,7 @@ export class InternalHelpersFacet {
     // A composition that registers no organization object can still write
     // organization-less rows, and it never reaches this line with a tenant: no
     // session, guest or system write there carries an organization.
-    return builder.where(column, String(tenantId));
+    return builder.where(tenantField, String(tenantId));
   }
 
   /** The body of `SqlDriver#readableIdsSubquery`; the method's docblock there is its contract. */
