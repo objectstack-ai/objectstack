@@ -11,10 +11,10 @@ import { organizationClient, twoFactorClient } from 'better-auth/client/plugins'
 import type {
   AuthClient, AuthClientConfig, AuthUser, AuthClientSession, SignInCredentials, SignUpData,
   AuthOrganization, AuthOrganizationMember, AuthInvitation, AuthInvitationPreview, AuthInvitationOneStepInput, AuthInvitationOneStepOutcome, AuthPublicConfig,
-  SignInWithProviderOptions, SignInTwoFactorCodeKind, TwoFactorChallenge, TwoFactorMethod,
+  SignInWithProviderOptions, SignOutOptions, SignInTwoFactorCodeKind, TwoFactorChallenge, TwoFactorMethod,
 } from './types.js';
 import { AUTH_INVITATION_STATUSES, isAuthInvitationStatus } from './invitation-status.js';
-import { markSignOutRoundTrip } from './signOutRoundTrip.js';
+import { clearSignOutRoundTrip, markSignOutReturnTo, markSignOutRoundTrip } from './signOutRoundTrip.js';
 import { linkedAccountsMethods } from './linkedAccounts.js';
 import { takeEarlyBootRead } from './earlyBootReads.js';
 
@@ -398,13 +398,14 @@ function getWindowOrigin(): string | undefined {
 /**
  * Resolve one of the SPA's own routes as a path the server can send the
  * browser back to — including the SPA basename when mounted under a subpath
- * (e.g. `/_console/reset-password`, `/_console/login`). Two callers:
+ * (e.g. `/_console/reset-password`, `/_console/login`). Its callers:
  *
  *   - password-reset emails carry it as `?callbackURL=<value>`; better-auth
  *     sends users to `<value>?token=…` after verifying the token.
  *   - sign-out sends it as `callbackURL`; better-auth turns it into the
  *     provider's `post_logout_redirect_uri`, where the identity provider
- *     sends the browser once it has ended its own session.
+ *     sends the browser once it has ended its own session. The root (`/`) is
+ *     where the direct sign-in door lands a person it signed in.
  *
  * Resolution order:
  *   1. `<base href="…">` in the document head (matches how Console &
@@ -412,7 +413,7 @@ function getWindowOrigin(): string | undefined {
  *      tracks whatever path the host SPA is served from.
  *   2. `route` as given — sensible default for a SPA at the origin root.
  */
-function resolveSpaRoute(route: '/reset-password' | '/login'): string {
+function resolveSpaRoute(route: '/' | '/reset-password' | '/login'): string {
   try {
     if (typeof document !== 'undefined') {
       const baseEl = document.querySelector('base');
@@ -860,7 +861,7 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
       if (error) throw toAuthError(error);
     },
 
-    async signOut() {
+    async signOut(options?: SignOutOptions) {
       // `callbackURL` is where the identity provider sends the browser after
       // ending its own session: this SPA's sign-in page, or, under the
       // deployment's `afterSignOut: 'identity-provider'`, the direct sign-in
@@ -873,6 +874,10 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
       // has now; forgotten before the request, so a failed sign-out (which
       // still leaves this tab without its token) forgets it too. The return
       // is read first, from the config this tab already holds.
+      //
+      // An earlier sign-out's note goes first: this one writes its own, or
+      // none (a page restored by the Back button can sign out twice).
+      clearSignOutRoundTrip();
       const loginPath = resolveSpaRoute('/login');
       const callbackURL = await signOutReturn(loginPath);
       forgetConfig();
@@ -896,9 +901,15 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
       // page holds instead of starting a direct sign-in (objectstack#33183).
       // Returning through the door instead, the browser never lands on the
       // sign-in page on the way back, so there is no hold to carry.
+      //
+      // A `returnTo` never becomes the `callbackURL`: a provider redirects
+      // only to an address registered with it, and answers any other with its
+      // own signed-out page. The tab's note carries it instead
+      // (objectstack#42893).
       const url = providerLogoutURL(data);
       if (url && typeof window !== 'undefined') {
-        if (callbackURL === loginPath) markSignOutRoundTrip(loginPath);
+        if (callbackURL === loginPath) markSignOutRoundTrip(loginPath, Date.now(), options?.returnTo);
+        else markSignOutReturnTo(options?.returnTo, [resolveSpaRoute('/'), loginPath]);
         window.location.assign(url);
       }
     },
