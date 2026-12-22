@@ -131,10 +131,10 @@ export function resolveScreenshotCaptions(
   if (!translations) return undefined;
   const fallback = opts.fallbackLocale ?? 'en';
   // Walk from least-specific → most-specific so later writes override.
-  const order = localeChain(Object.keys(translations), opts.locale, fallback).reverse();
+  const chain = localeChain(Object.keys(translations), opts.locale, fallback);
   const merged: Record<string, string> = {};
   let touched = false;
-  for (const code of order) {
+  for (const code of chain.reverse()) {
     const entry = translations[code];
     if (!entry?.screenshotCaptions) continue;
     touched = true;
