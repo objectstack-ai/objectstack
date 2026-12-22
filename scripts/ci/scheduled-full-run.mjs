@@ -446,6 +446,9 @@ const CARD_CALLBACKS = Object.freeze([
 // scan it could not complete. An exception here therefore files nothing, which
 // is the correct direction: a missed refresh costs one stale body, and a
 // spurious create costs a duplicate card every hour until somebody notices.
+//
+// `body` is the text, or a function of the open card (`null` when there is none)
+// for a card that keeps something of its last body (`./main-push-red.mjs`).
 export async function fileOrRefreshCard({
   identity,
   body,
@@ -497,10 +500,11 @@ export async function fileOrRefreshCard({
       }
     }
     const note = renderBlockNote(block);
-    await updateIssue({ number: existing.number, body: note ? withBlockNote(body, note, identity.footer) : body });
+    const text = typeof body === 'function' ? body(existing) : body;
+    await updateIssue({ number: existing.number, body: note ? withBlockNote(text, note, identity.footer) : text });
     return { action: 'refreshed', number: existing.number, block: block.verdict, blockSummary: summariseBlock(block) };
   }
-  const created = await createIssue({ title: identity.title, body, labels: identity.labels });
+  const created = await createIssue({ title: identity.title, body: typeof body === 'function' ? body(null) : body, labels: identity.labels });
   return { action: 'filed', number: created.number };
 }
 
