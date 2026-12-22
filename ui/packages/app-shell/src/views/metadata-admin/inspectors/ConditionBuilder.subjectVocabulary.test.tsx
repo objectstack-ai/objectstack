@@ -272,6 +272,7 @@ describe('#6296 DEFAULT-PATH INVARIANCE — the record-scoped consumers are unto
       'user.id',
       'user.email',
       'user.isPlatformAdmin',
+      'user.organizationId',
       // ⛔ no `user.role` (the legacy better-auth scalar) and no `user.isAdmin`
       // (a member the bag never carried); the bag half is pinned in
       // `ConditionBuilder.contextSubjectsBag.test.ts`.

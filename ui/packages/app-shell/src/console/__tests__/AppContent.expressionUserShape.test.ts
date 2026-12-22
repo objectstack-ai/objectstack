@@ -91,6 +91,7 @@ describe('objectui#5424 — `buildExpressionUser` stops advertising the retired 
       role: 'user',
       isPlatformAdmin: true,
       positions: ['user', 'platform_admin'],
+      organizationId: null,
     });
   });
 
@@ -133,6 +134,7 @@ describe('objectui#5424 — `buildExpressionUser` stops advertising the retired 
       role: 'guest',
       isPlatformAdmin: false,
       positions: [],
+      organizationId: null,
     });
   });
 });

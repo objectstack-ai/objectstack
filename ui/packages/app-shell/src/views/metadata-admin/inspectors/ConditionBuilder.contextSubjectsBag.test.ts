@@ -31,6 +31,7 @@ const BRANCHES = [
   ['platform admin', buildExpressionUser(ADMIN)],
   ['member', buildExpressionUser(MEMBER)],
   ['anonymous', buildExpressionUser(null)],
+  ['member of an active organization', buildExpressionUser(MEMBER, 'org_a')],
 ] as const;
 
 const USER_SUBJECTS = CONTEXT_SUBJECTS.map((s) => s.value).filter((v) => v.startsWith('user.'));
@@ -83,6 +84,17 @@ describe('every `user.*` subject the dropdown offers is a member of the bag (obj
     expect(evaluate('user.isPlatformAdmin', buildExpressionUser(ADMIN))).toBe(true);
     expect(evaluate('user.isPlatformAdmin', buildExpressionUser(MEMBER))).toBe(false);
     expect(evaluate('user.isPlatformAdmin', buildExpressionUser(null))).toBe(false);
+  });
+});
+
+describe('`user.organizationId` is offered because the bag now carries it (objectstack#42330)', () => {
+  it('a row "user.organizationId is org_a" opens for a session active in that organization only', () => {
+    expect(USER_SUBJECTS).toContain('user.organizationId');
+    const row = "user.organizationId == 'org_a'";
+    expect(evaluate(row, buildExpressionUser(MEMBER, 'org_a'))).toBe(true);
+    expect(evaluate(row, buildExpressionUser(MEMBER, 'org_b'))).toBe(false);
+    expect(evaluate(row, buildExpressionUser(MEMBER, null))).toBe(false);
+    expect(evaluate(row, buildExpressionUser(null))).toBe(false);
   });
 });
 
