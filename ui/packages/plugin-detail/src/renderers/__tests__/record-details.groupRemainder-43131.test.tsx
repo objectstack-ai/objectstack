@@ -144,7 +144,7 @@ describe("what { group: '*' } draws", () => {
       'Other', 'v-nick',
     ]);
     // `'*'` is no unknown group.
-    expect(consoleError.mock.calls.filter((call) => String(call[0]).includes('section group'))).toEqual([]);
+    expect(consoleError.mock.calls.filter((call: unknown[]) => String(call[0]).includes('section group'))).toEqual([]);
   });
 
   it('CONTROL: the same page without it draws the authored section alone', () => {
@@ -292,7 +292,7 @@ describe('the approval band of a block with no field', () => {
   });
 
   it('is not drawn on a print page, so nothing keeps the block there', () => {
-    const wrap = (node: React.ReactElement) => wrapIn({ locked: true })(<PrintPageProvider print={{} as any}>{node}</PrintPageProvider>);
+    const wrap = (node: React.ReactElement) => wrapIn({ locked: true })(<PrintPageProvider value={{}}>{node}</PrintPageProvider>);
     expect(draw(hideAll, { object: OWNER, wrap }).matches(':empty')).toBe(true);
   });
 });
