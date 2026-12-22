@@ -49,9 +49,10 @@ export { isLooseMetadataItem, isPackageLessMetadataItem } from './loose-metadata
 export const LooseItemCountSchema = lazySchema(() => z.object({
   type: z.string().min(1).describe('The metadata type, in its singular spelling (e.g. `dashboard`).'),
   count: z.number().int().nonnegative().describe(
-    'How many items of the type the caller\'s own `GET /meta/:type` list holds that belong to no package.',
+    'How many loose items of the type the caller\'s own `GET /meta/:type` list holds. An item is loose when it '
+    + 'is bound to no package and is not a record the platform registered.',
   ),
-}).strict().describe('How many items of one metadata type belong to no package.'));
+}).strict().describe('How many items of one metadata type are loose, as `count` defines it.'));
 
 /** `GET /api/v1/meta/_loose-counts` — the answer (`data` of the envelope). */
 export const GetLooseItemCountsResponseSchema = lazySchema(() => z.object({
@@ -66,7 +67,7 @@ export const GetLooseItemCountsResponseSchema = lazySchema(() => z.object({
   ),
 }).strict().describe(
   'Answer of `GET /api/v1/meta/_loose-counts`: per metadata type, how many of the items the caller may list '
-  + 'belong to no package.',
+  + 'are loose, as `count` defines it.',
 ));
 
 export type LooseItemCount = z.input<typeof LooseItemCountSchema>;

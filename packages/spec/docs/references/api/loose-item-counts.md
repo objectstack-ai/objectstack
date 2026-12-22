@@ -54,7 +54,7 @@ const result = GetLooseItemCountsResponseSchema.parse(data);
 
 ## GetLooseItemCountsResponse
 
-Answer of `GET /api/v1/meta/_loose-counts`: per metadata type, how many of the items the caller may list belong to no package.
+Answer of `GET /api/v1/meta/_loose-counts`: per metadata type, how many of the items the caller may list are loose, as `count` defines it.
 
 ### Properties
 
@@ -65,26 +65,26 @@ Answer of `GET /api/v1/meta/_loose-counts`: per metadata type, how many of the i
 
 ### Nested Shape: `GetLooseItemCountsResponse.counts[number]`
 
-How many items of one metadata type belong to no package.
+How many items of one metadata type are loose, as `count` defines it.
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **type** | `string` | ✅ | The metadata type, in its singular spelling (e.g. `dashboard`). |
-| **count** | `integer` | ✅ | How many items of the type the caller's own `GET /meta/:type` list holds that belong to no package. |
+| **count** | `integer` | ✅ | How many loose items of the type the caller's own `GET /meta/:type` list holds. An item is loose when it is bound to no package and is not a record the platform registered. |
 
 
 ---
 
 ## LooseItemCount
 
-How many items of one metadata type belong to no package.
+How many items of one metadata type are loose, as `count` defines it.
 
 ### Properties
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **type** | `string` | ✅ | The metadata type, in its singular spelling (e.g. `dashboard`). |
-| **count** | `integer` | ✅ | How many items of the type the caller's own `GET /meta/:type` list holds that belong to no package. |
+| **count** | `integer` | ✅ | How many loose items of the type the caller's own `GET /meta/:type` list holds. An item is loose when it is bound to no package and is not a record the platform registered. |
 
 
 ---
