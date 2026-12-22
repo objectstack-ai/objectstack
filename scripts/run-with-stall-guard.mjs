@@ -83,10 +83,9 @@
 // process wrote 193,112 more, and all of it was in calls of 8 bytes. Counted as
 // progress, that defers EVERY hang of a booted stack to the cap. So each write
 // call has 8 bytes taken off, which leaves nothing of a wakeup and nearly all of
-// a line, a page or a message between test processes: the same stack while it
-// booted wrote 40 MB in 5 seconds, and a silent vitest file of small tests about
-// 5 KB. There is no rate below which real data is ignored; a hang that keeps
-// writing some is what the cap is for.
+// a line, a page or a message between test processes: a silent vitest file of
+// small tests still shows about 1 KB a second. There is no rate below which real
+// data is ignored; a hang that keeps writing some is what the cap is for.
 //
 // ### What a genuinely frozen suite looks like to this probe
 //
@@ -117,8 +116,9 @@
 //     exactly as before. Idle and spinning hangs take this path with no added
 //     latency, because they write nothing.
 //   * no output BUT source-side bytes still moving -> the kill is DEFERRED, and
-//     the deferral is announced loudly: it means a buffering layer is hiding a
-//     live suite from this guard, and that layer should be FIXED, not tolerated.
+//     the deferral is announced loudly: either one test file runs that long
+//     without printing, or a buffering layer is hiding a live suite from this
+//     guard, and that layer should be FIXED, not tolerated.
 //   * ...until --stall-cap-minutes, when the command is killed anyway under a
 //     DISTINCT verdict (STALL-CAP). That cap is what stops the probe from
 //     converting "kills healthy suites" into "never fires on spin hangs", which
@@ -262,11 +262,12 @@
 // work, and this one only fires on an event that is rare and not reproducible on
 // demand. So its firing is exercised on every CI run against SYNTHETIC stalls:
 // an idle hang, a sync-spinning hang, a hang that never emits a first line, and
-// descendants that trap SIGTERM in process groups of their own. The self-test asserts the verdict (exit 75),
-// the classification (idle vs ON-CPU), the SIGUSR2 harvest including the "no
-// report = blocked event loop" inference, full teardown, and -- in the
-// other direction -- that a healthy run still propagates its own exit status and
-// that steady output is never mistaken for a stall.
+// descendants that trap SIGTERM in process groups of their own. The self-test
+// asserts the verdict (exit 75), the classification (idle vs ON-CPU), the SIGUSR2
+// harvest including the "no report = blocked event loop" inference, full teardown,
+// and -- in the other direction -- that a healthy run still propagates its own exit
+// status, that steady output is never mistaken for a stall, and that no signal
+// reaches a process it could only harm.
 //
 // Exit status: the child's own code when it finishes; 75 on a declared stall;
 // 1 when the child dies on a signal this guard did not send.
@@ -318,7 +319,7 @@ const DEFER_NOTE_EVERY = 12;
 const WAKEUP_BYTES = 8;
 // Node processes that only start other processes, by `processLabel`. Their stacks
 // say nothing about a hung test, so they are not asked for a report.
-const PACKAGE_RUNNER = /^(?:pnpm|npm|npx|yarn|corepack|turbo)\b/;
+const PACKAGE_RUNNER = /^(?:pnpm|npm|npx|yarn|corepack|turbo)(?:-cli)?(?:\.[cm]?js)?(?:@|$)/;
 // The machine readings -- see the header section of that name.
 const READING_TAG = '[machine]';
 const READING_TOP_PROCESSES = 3;
@@ -741,7 +742,7 @@ const finish = (status) => {
 
 /** What each process had written at the previous poll, by pid and start time. */
 let probeSeen = new Map();
-/** True once the /proc/<pid>/io was read successfully. While
+/** True once /proc/<pid>/io of ANY wrapped process was read. While
  *  this is false the probe is UNAVAILABLE and can never postpone a kill: an
  *  unreadable counter must not be mistaken for liveness. */
 let probeEverRead = false;
@@ -766,7 +767,7 @@ function pollWriteProgress() {
   const next = new Map();
   for (const { pid, start } of wrappedProcesses()) {
     const io = attempt(() => readFileSync(`/proc/${pid}/io`, 'utf8'));
-    const written = io && dataWritten(io);
+    const written = dataWritten(io ?? '');
     if (written === undefined) continue; // vanished mid-read, or not readable for this uid
     probeEverRead = true;
     const key = `${pid}:${start}`;
@@ -827,7 +828,7 @@ async function collectForensics() {
         : 'idle -- waiting on something that never settles';
       const rssMb = Math.round((a ?? b).rssKb / 1024);
       const cmd = b.cmdline.length > 120 ? `${b.cmdline.slice(0, 117)}...` : b.cmdline;
-      lines.push(`  pid ${b.pid} ${b.label} [${b.state}${a ? `->${a.state}` : ''}] cpuΔ=${cpuDelta} ticks rss=${rssMb}MB  ${cmd}`);
+      lines.push(`  pid ${b.pid} ${b.label} [${b.state}${a ? `->${a.state}` : ''}] ppid=${b.ppid} cpuΔ=${cpuDelta} ticks rss=${rssMb}MB  ${cmd}`);
       lines.push(`       -> ${verdict}`);
     }
 
@@ -947,9 +948,9 @@ const watchdog = setInterval(() => {
   if (silentMs < stallMs) return;
 
   // The second signal, in the ONE direction it is safe in. It may postpone a
-  // kill while the wrapped command is demonstrably still producing bytes -- never past the
-  // cap, and never at all when the counters could not be read. An idle or a
-  // sync-spinning hang writes nothing, so neither is ever postponed by this.
+  // kill while the wrapped command is demonstrably still producing bytes -- never
+  // past the cap, and never at all when the counters could not be read. An idle or
+  // a sync-spinning hang writes nothing, so neither is ever postponed by this.
   const sourceAlive =
     livenessProbe && probeEverRead && Date.now() - lastProgressAt < stallMs;
   const capped = silentMs >= capMs;
@@ -958,10 +959,10 @@ const watchdog = setInterval(() => {
     if (probeDeferrals % DEFER_NOTE_EVERY === 0) {
       const note =
         `\n⚠ stall guard: no output reached this guard for ${(silentMs / 60_000).toFixed(1)}m, but the wrapped\n` +
-        `  command has written ${probeBytes} bytes at the source since then -- deferring the kill\n` +
-        `  until the cap (${stallCapMinutes}m). A live suite is being hidden from this guard by a\n` +
-        '  buffering layer: FIX THE LAYER (every turbo under this guard must pin\n' +
-        '  --log-order=stream), do not rely on this deferral.\n';
+        `  command is still writing (${probeBytes} bytes so far) -- deferring the kill\n` +
+        `  until the cap (${stallCapMinutes}m). Either one test file runs this long without printing, or a\n` +
+        '  buffering layer hides a live suite from this guard: then FIX THE LAYER (every turbo\n' +
+        '  under this guard must pin --log-order=stream). Do not rely on this deferral.\n';
       announce(note);
       log.write(note);
     }
@@ -1616,9 +1617,10 @@ async function selfTest() {
       check('a reading stays one line in characters no log reader takes for a result',
         /^\[machine\] \S+Z run \+61s( [a-z_]+=[\w.\/:,@-]+)+$/.test(line), line);
 
-      const bare = machineReading({ phase: 'run', sinceMs: 0, rootPid: 100, procRoot: join(dir, 'no-such-proc') });
       check('the bytes of a wakeup are not data, those of a line are',
         dataWritten('wchar: 193112\nsyscw: 24139\n') === 0 && dataWritten('wchar: 900\nsyscw: 20\n') === 740);
+
+      const bare = machineReading({ phase: 'run', sinceMs: 0, rootPid: 100, procRoot: join(dir, 'no-such-proc') });
       check('without /proc a reading still has its time and disk, and nothing invented',
         bare.startsWith(`${READING_TAG} `) && bare.includes('disk_free=') &&
           !/mem_avail|swap_used|psi_|procs|tree|top/.test(bare), bare);
