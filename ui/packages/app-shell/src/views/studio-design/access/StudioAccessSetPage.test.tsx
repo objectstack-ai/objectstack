@@ -287,9 +287,13 @@ describe('[objectstack#42691] 「添加对象」 groups the closure, and its hin
 
   it('CONTROL — no closure (the package list unread): every object, one flat list, no hint about it', async () => {
     closureOf.on = false;
-    const pick = await openPicker();
+    renderPage({}, `/studio/${PKG}/access-sets?set=crm_rep&tab=objects`);
+    const add = await screen.findByTestId('permission-set-object-add');
+    // The hint sits beside the closed picker's button.
+    expect(screen.queryByText(ZH['obj.addHint'])).toBeNull();
+    fireEvent.click(add);
+    const pick = screen.getByTestId('permission-set-object-pick') as HTMLSelectElement;
     expect(pick.querySelectorAll('optgroup')).toHaveLength(0);
     expect([...pick.options].map((o) => o.value)).toContain('fin_invoice');
-    expect(screen.queryByText(ZH['obj.addHint'])).toBeNull();
   });
 });
