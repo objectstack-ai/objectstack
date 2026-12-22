@@ -9,6 +9,7 @@
 
 // Paid at collection, not inside a clocked case (check:test-source-alias).
 import '@objectstack/lint';
+import * as React from 'react';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import {
@@ -137,5 +138,78 @@ describe('assignment value cell — text or CEL expression (objectui#7588)', () 
     expect(screen.getByRole('note').textContent).toBe(ASSIGNMENT_ARRAY_FORM_PRESCRIPTION);
     fireEvent.click(screen.getAllByRole('button', { name: TOGGLE })[1]);
     expect(onCommit).toHaveBeenLastCalledWith({ label: '{name}', total: { dialect: 'cel', source: 'amount' } });
+  });
+});
+
+/**
+ * objectstack#42689 — a row the map cannot store (no key, or a key an earlier
+ * row already has) was left out of the saved flow with nothing said. It now
+ * stays in the editor and says so. The stored value is fed back through JSON,
+ * as a save hands the inspector a fresh copy of it.
+ */
+describe('a row the map cannot store is flagged, not dropped silently (objectstack#42689)', () => {
+  const MISSING = t('engine.inspector.flowNode.kv.missingKey');
+  const DUPLICATE = t('engine.inspector.flowNode.kv.duplicateKey');
+
+  function renderStored(nodeType: string, stored: Record<string, unknown> | undefined) {
+    const onCommit = vi.fn();
+    function Host() {
+      const [value, setValue] = React.useState<unknown>(stored);
+      return (
+        <FlowNodeConfigField
+          field={FIELD_VALUES}
+          value={value}
+          onCommit={(v) => {
+            onCommit(v);
+            setValue(v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
+          }}
+          context={{ draft: {}, node: { id: 'n1', type: nodeType } }}
+        />
+      );
+    }
+    render(<Host />);
+    return onCommit;
+  }
+
+  const keyCells = () => screen.getAllByPlaceholderText(t('engine.inspector.flowNode.kv.key'));
+  const valueCells = () => screen.getAllByPlaceholderText(t('engine.inspector.flowNode.kv.value'));
+  const add = () => fireEvent.click(screen.getByRole('button', { name: t('engine.inspector.flowNode.kv.add') }));
+  const type = (el: HTMLElement, text: string) => {
+    fireEvent.change(el, { target: { value: text } });
+    fireEvent.blur(el);
+  };
+
+  it('a value with no key keeps its row, its text and a sentence, and loses the sentence once a key is given', () => {
+    const onCommit = renderStored('create_record', undefined);
+    add();
+    // The row just added says nothing.
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(keyCells()[0]!.getAttribute('aria-invalid')).toBeNull();
+
+    type(valueCells()[0]!, 'Acme');
+    expect(onCommit).toHaveBeenLastCalledWith(undefined);
+    expect((valueCells()[0] as HTMLInputElement).value).toBe('Acme');
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toBe(MISSING);
+    expect(keyCells()[0]!.getAttribute('aria-invalid')).toBe('true');
+    expect(keyCells()[0]!.getAttribute('aria-describedby')).toBe(alert.id);
+
+    type(keyCells()[0]!, 'name');
+    expect(onCommit).toHaveBeenLastCalledWith({ name: 'Acme' });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(keyCells()[0]!.getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('a repeated key flags the later row; the first one is the stored one', () => {
+    const onCommit = renderStored('create_record', { name: 'Acme' });
+    add();
+    type(keyCells()[1]!, 'name');
+    type(valueCells()[1]!, 'Other');
+    expect(onCommit).toHaveBeenLastCalledWith({ name: 'Acme' });
+    expect(screen.getByRole('alert').textContent).toBe(DUPLICATE);
+    expect(keyCells().map((c) => c.getAttribute('aria-invalid'))).toEqual([null, 'true']);
+
+    fireEvent.click(screen.getAllByRole('button', { name: t('engine.inspector.flowNode.kv.remove') })[1]!);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

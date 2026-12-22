@@ -752,6 +752,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.flowNode.kv.value': 'Value',
   'engine.inspector.flowNode.kv.remove': 'Remove entry',
   'engine.inspector.flowNode.kv.empty': 'No entries yet.',
+  // objectstack#42689 — a row the map cannot store: it has no key, or an earlier row has the same one.
+  'engine.inspector.flowNode.kv.missingKey': 'This value has no key, so it is not saved. Enter a key, or remove this entry.',
+  'engine.inspector.flowNode.kv.duplicateKey': 'An entry above already uses this key, so this one is not saved. Use another key, or remove this entry.',
   // objectui#7588 — the per-value text / expression toggle on a `value`-role
   // map (the assignment node's `assignments`); see `flow-value-envelope.ts`.
   'engine.inspector.flowNode.kv.asExpression': 'Write as a formula',

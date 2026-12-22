@@ -636,6 +636,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.inspector.flowNode.kv.value': '值',
   'engine.inspector.flowNode.kv.remove': '删除条目',
   'engine.inspector.flowNode.kv.empty': '暂无条目。',
+  'engine.inspector.flowNode.kv.missingKey': '这个值没有填写键，不会保存。请填写键，或删除这个条目。',
+  'engine.inspector.flowNode.kv.duplicateKey': '上面的条目已经用了这个键，这个条目不会保存。请换一个键，或删除这个条目。',
   'engine.inspector.flowNode.kv.asExpression': '写成公式',
   'engine.inspector.flowNode.kv.expressionPlaceholder': '公式，例如 joinNonEmpty(…)',
   'engine.inspector.flowNode.kv.expressionNeeded': '这个值需要一个公式。请填写公式，或把这个值切回文本。',

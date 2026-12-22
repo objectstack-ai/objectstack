@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
-import { toEntries, rowsToValue, toRows, switchRowMode, type Row } from './FlowKeyValueField';
+import { toEntries, rowsToValue, splitRows, toRows, switchRowMode, type Row } from './FlowKeyValueField';
 import { valueEnvelopeRefusal } from './flow-value-envelope';
 
 const row = (key: string, raw: string): Row => ({ id: key, key, raw });
@@ -123,5 +123,28 @@ describe('FlowKeyValueField value-envelope slot (objectui#7588)', () => {
     expect(rows[0].mode).toBeUndefined();
     expect(rows[0].raw).toBe(JSON.stringify(envelope));
     expect(rowsToValue(rows, false)).toEqual({ param: envelope });
+  });
+});
+
+/** objectstack#42689 — a row the map cannot store is reported, never only left out. */
+describe('splitRows — every row left out has a reason, except one just added', () => {
+  const at = (id: string, key: string, raw: string): Row => ({ id, key, raw });
+
+  it('reports a value with no key and a repeated key, and stores the rest', () => {
+    const rows = [at('1', 'name', 'Acme'), at('2', '  ', 'lost'), at('3', ' name ', 'Other'), at('4', 'name', '')];
+    expect(splitRows(rows).kept.map(([k, r]) => [k, r.id])).toEqual([['name', '1']]);
+    expect([...splitRows(rows).unsaved]).toEqual([
+      ['2', 'missingKey'],
+      ['3', 'duplicateKey'],
+      ['4', 'duplicateKey'],
+    ]);
+    expect(rowsToValue(rows, false)).toEqual({ name: 'Acme' });
+    expect(rowsToValue(rows, true)).toEqual([{ variable: 'name', value: 'Acme' }]);
+  });
+
+  it('says nothing about a row with neither key nor value, nor about a key with no value yet', () => {
+    const { kept, unsaved } = splitRows([at('1', '', ''), at('2', '', '  '), at('3', 'name', '')]);
+    expect(unsaved.size).toBe(0);
+    expect(kept.map(([k]) => k)).toEqual(['name']);
   });
 });
