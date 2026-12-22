@@ -962,10 +962,14 @@ export function objectsWithoutTiedFields(served: { objects: AnyRec[]; tied: Map<
  * The field-path rules of this package resolve through it, so a path naming a
  * field a sibling package adds resolves as it does at runtime, and a field no
  * body declares or extends is still a miss. `{ tied: 'drop' }` is the graph a
- * type arm judges on ({@link objectsWithoutTiedFields}).
+ * type arm judges on ({@link objectsWithoutTiedFields}). `stored` is
+ * {@link objectsAsServed}'s: other packages' registered extensions, by priority.
  */
-export function indexServedObjectGraph(stack: unknown, options: { tied?: 'keep' | 'drop' } = {}): ObjectGraph {
-  const served = objectsAsServed(stack);
+export function indexServedObjectGraph(
+  stack: unknown,
+  options: { tied?: 'keep' | 'drop'; stored?: readonly StoredObjectExtension[] } = {},
+): ObjectGraph {
+  const served = objectsAsServed(stack, options.stored);
   return indexObjectGraph({ objects: options.tied === 'drop' ? objectsWithoutTiedFields(served) : served.objects });
 }
 

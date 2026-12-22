@@ -54,6 +54,7 @@ import { ASSIGNMENT_RULE_TYPE, AssignmentRuleEvaluator, OWNERSHIP_QUEUE_SOURCE_S
 import type { AssignmentQueueService } from './assignment-rules.js';
 import { redactBoundStatement } from '@objectstack/types';
 import { ORGANIZATION_OBJECT } from './tenancy/system-write-organization.js';
+import { inexactPayloadIdRefusal } from './exact-key-comparand.js';
 import { assertRecordCurrencyCodes, followParentCurrencyCodes, parentCodeFieldServingOf, recordCurrencyPairs } from './validation/record-currency-code.js';
 import { assertUnitCodes, organizationUnitRowsOf, readOrganizationUnits } from './validation/unit-code-membership.js';
 import { planHomeAmounts, projectHomeAmounts } from './home-amount-projection.js';
@@ -428,6 +429,13 @@ export class InsertFacet {
         this._registry.getObject(object) as { fields?: unknown } | undefined,
         isBatch ? (opCtx.data as unknown[]) : [opCtx.data],
       );
+      // [#42994] A row whose own `id` no number holds exactly, refused the same way.
+      const keySchema = this._registry.getObject(object);
+      for (let i = 0; i < undeclaredPerRow.length; i++) {
+        undeclaredPerRow[i] ??= inexactPayloadIdRefusal(
+          'insert', object, keySchema, isBatch ? (opCtx.data as unknown[])[i] : opCtx.data,
+        );
+      }
       const partialRowMode = isBatch && (options as any)?.__partialRowErrors === true;
       if (!partialRowMode) {
         const refusal = undeclaredPerRow.find((e) => e !== undefined);
