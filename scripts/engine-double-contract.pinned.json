@@ -557,6 +557,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol-stored-form-k4-flattened.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol-stored-form-k4-flattened.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol-stored-form-k4-flattened.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol-stored-view-selection.test.ts",
       "verb": "delete",
       "pinned": 1

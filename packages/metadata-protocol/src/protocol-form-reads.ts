@@ -657,7 +657,7 @@ export function flattenedFormItemRemedy(
     const again = (own ? '' : `Point anything that opened '${row.name}' at the new name. `)
         + 'Saving this row again as it is keeps the shape that cannot be read.';
     if (serving === 'this-server') return `Write the form before you delete anything: ${form}. ${again}`;
-    const view = `PUT /api/v1/meta/view/${target}${query} with \`viewKind: 'form'\` and the form body (its \`type\`, \`sections\` and \`sharing\`) under \`config\``;
+    const view = `PUT /api/v1/meta/view/${target}${query} with the same \`object\`, \`viewKind: 'form'\` and the form body (its \`type\`, \`sections\` and \`sharing\`) under \`config\``;
     const before = own
         ? `${view} replaces this row, so delete nothing`
             + (row.packageId !== undefined ? ` (where '${row.packageId}' refuses the save, name a package that accepts it, then ${remove})` : '')
