@@ -992,6 +992,28 @@ default, and the value is injected beside the user. A datasource created through
 Setup binds it through `external.credentialsRef` instead. See
 [Credentials](/docs/data-modeling/external-datasources#4-credentials).
 
+The same variable serves the project's **default** datasource. When a
+`datasourceMapping` default rule makes a declared datasource the primary
+database, keep the password out of its `url` and set its variable:
+
+```typescript
+import { defineStack } from '@objectstack/spec';
+
+export default defineStack({
+  datasources: {
+    crm_primary: { driver: 'mysql', config: { url: 'mysql://app@db.internal:3306/crm' } },
+  },
+  datasourceMapping: [{ default: true, datasource: 'crm_primary' }],
+});
+```
+
+```bash
+OS_DATASOURCE_CRM_PRIMARY_PASSWORD='…' os dev
+```
+
+`OS_DATABASE_URL` and `--database` still win over the declared default. The URL
+they name carries its own password, so the variable is not read for it.
+
 Then in your object definition:
 
 ```typescript

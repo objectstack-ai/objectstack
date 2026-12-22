@@ -660,7 +660,10 @@ export const SysApprovalRequest = ObjectSchema.create({
   // [Maintainer ruling 7722908200, 「D 服务端给出「不能转给谁」」]
   // `reassign_refused_user_id` is the user id the reassign door refuses as
   // the viewer's reassign target, or null when it refuses no one by that rule
-  // (`reassignRefusedUserIdOf`): the Reassign action's picker filters on it.
+  // (`reassignRefusedUserIdOf`). `reassign_refused_user_ids` is every person
+  // the door refuses for the viewer: that one, and the people already on the
+  // pending slate (`reassignRefusedUserIdsOf`). The Reassign action's picker
+  // filters on the list.
   //
   // [#42272] `can_send_back` is `can_act` on a step whose flow the send-back
   // door accepts (`assertReviseEdge`: a `revise` out-edge into an
@@ -669,7 +672,7 @@ export const SysApprovalRequest = ObjectSchema.create({
   attachedOnRead: {
     viewer: {
       can_act: 'boolean', can_send_back: 'boolean', can_override: 'boolean', can_override_approve: 'boolean', is_submitter: 'boolean',
-      reassign_refused_user_id: 'text', superseded: 'boolean',
+      reassign_refused_user_id: 'text', reassign_refused_user_ids: 'tags', superseded: 'boolean',
     },
   },
 
@@ -878,13 +881,13 @@ export const SysApprovalRequest = ObjectSchema.create({
         // config-borrow, not a submitter pre-fill (`defaultFromRow` stays off).
         //
         // [Maintainer ruling 7722908200, 「D 服务端给出「不能转给谁」」] The
-        // picker never offers the person the door refuses: the row serves
-        // that user id as `viewer.reassign_refused_user_id` (the submitter when
-        // the step sets `excludeSubmitter`, or when the viewer may reassign
-        // only through the administrator override; null otherwise), and the
-        // dialog opened on the row puts it in place of the `$record` value. A
-        // null leaves the entry out, so the submitter is offered where the
-        // door accepts them.
+        // picker never offers a person the door refuses: the row serves their
+        // user ids as `viewer.reassign_refused_user_ids` (the people already
+        // pending on the request, and the submitter when the step sets
+        // `excludeSubmitter` or when the viewer may reassign only through the
+        // administrator override), and the dialog opened on the row puts the
+        // list in place of the `$record` value. Someone the door accepts is
+        // not on it, and an empty list leaves the entry out.
         {
           field: 'submitter_id',
           name: 'to',
@@ -892,7 +895,7 @@ export const SysApprovalRequest = ObjectSchema.create({
           required: true,
           helpText: 'User to hand this step to',
           lookupFilters: [
-            { field: 'id', operator: 'ne', value: { $record: 'viewer.reassign_refused_user_id' } },
+            { field: 'id', operator: 'notIn', value: { $record: 'viewer.reassign_refused_user_ids' } },
           ],
         },
         { name: 'comment', label: 'Comment', type: 'textarea', required: false },

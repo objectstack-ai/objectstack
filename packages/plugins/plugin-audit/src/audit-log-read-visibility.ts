@@ -41,7 +41,9 @@
  *    (`action-invocation-audit.ts`), and service-settings' `config_change`,
  *    which names the stored settings row the write changed (`sys_setting`, or
  *    `sys_platform_setting` for a global value), the row the mirror's own
- *    `create` / `update` about that write names. Judged by the record gate;
+ *    `create` / `update` about that write names, and the `purge` row of one
+ *    recycle-bin entry, which names the deleted record
+ *    (`recycle-bin-removal-audit.ts`). Judged by the record gate;
  *    the session is in the audit writer's `AUDIT_EXCLUDED_OBJECTS`, so the gate
  *    names it ({@link LEDGER_NAMED_PARENTS}) to keep judging it.
  *    A record that no longer exists is read by no caller, so its rows are
@@ -53,8 +55,9 @@
  *    not a record action: the run-level `import` (plugin-auth's user import)
  *    and `platform_admin_standing_change` (plugin-security) rows, a
  *    `config_change` row stored before its writer recorded the settings row,
- *    an auth event that carried no session id, and an `action_invocation` row
- *    of an action invoked with no subject record.
+ *    an auth event that carried no session id, an `action_invocation` row
+ *    of an action invoked with no subject record, and the `purge` row of an
+ *    emptied recycle bin, which names the object and a count.
  *    There is no record to judge, so they are OUTSIDE this gate's class and
  *    are served under the ledger's own grant
  *    exactly as before — through a predicate on the ledger's own columns

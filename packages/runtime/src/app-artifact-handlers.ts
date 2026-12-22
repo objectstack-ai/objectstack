@@ -221,6 +221,7 @@ import { namespaceNameConflicts, type NamespacePackage } from '@objectstack/obje
 import { toBoundaryJobSchedule } from './job-schedule.js';
 import type { JobHandlerContext } from './job-handler-context.js';
 import { resolveMetrics } from './observability/observability-service-plugin.js';
+import { collectPullJobsWithoutOrganization, judgePullJobOrganization, PullJobOrganizationMissingError } from './pull-job-organization.js';
 
 /**
  * The engine owner key the handlers bound for the package `appId` are
@@ -1598,6 +1599,15 @@ async function resolveJobPullOrganization(
     return decision?.kind === 'derived' ? decision.organizationId : undefined;
 }
 
+/** Does this composition's `automation` service serve the pull a `pull` job runs through? */
+function servesPulls(ctx: PluginContext): boolean {
+    try {
+        return typeof ctx.getService<IAutomationService>('automation')?.pullConnectorSource === 'function';
+    } catch {
+        return false; // not installed
+    }
+}
+
 /**
  * The run outcome of a pull that RESOLVED, mapped once here rather than left to
  * each author: rows the import runner refused make the run `degraded` — it ran
@@ -1623,8 +1633,9 @@ export function pullRunOutcomeOf(result: ConnectorSourcePullResult): JobRunOutco
 }
 
 /**
- * The sentence an `isolated` deployment's binder logs (at `error`) for a job
- * that declares no organization — the job's counterpart of the scheduled
+ * The sentence an `isolated` deployment's binder logs (at `error`) for a `body`
+ * or `handler` job that declares no organization (a `pull` job has its own rule
+ * and sentence, `./pull-job-organization.ts`) — the job's counterpart of the scheduled
  * flow's `describeMissingScheduleOrganization`: the same rule, said about a
  * job's key rather than a start node's.
  */
@@ -1715,6 +1726,21 @@ export interface AppArtifactJobSchedulingOptions {
      * engine and the triggers of the same kernel the same policy.
      */
     scheduledWorkPolicy?: ScheduledWorkPolicySource;
+    /**
+     * [ADR-0153 D8] What an enabled pull job that declares no `organization`
+     * under a walled posture means at this door:
+     *
+     *   - `'report'` (the default) — the job is not armed and is said once at
+     *     `error`; the others schedule. The install-local rehydrate's answer.
+     *   - `'refuse'` — the call throws {@link PullJobOrganizationMissingError}
+     *     naming every such job, before any job of the app is armed or
+     *     cancelled. `AppPlugin`'s answer: the boot is refused.
+     *
+     * Not asked where no pull could be armed: scheduled work switched off, no
+     * job service, or (`'refuse'`) no `automation` service serving
+     * `pullConnectorSource`.
+     */
+    pullWithoutOrganization?: 'report' | 'refuse';
 }
 
 /** What one {@link scheduleAppArtifactJobs} call scheduled. */
@@ -1738,8 +1764,9 @@ export interface AppArtifactJobScheduling {
     notScheduled: string[];
     /**
      * [#20281 stage ③] Enabled jobs NOT scheduled because they declare no
-     * `organization` on a deployment whose posture requires one (`isolated`,
-     * with scheduled work switched on).
+     * `organization` on a deployment whose posture requires one, with scheduled
+     * work switched on: any run form under `isolated`, and [ADR-0153 D8] a
+     * `pull` job under `group` too.
      */
     missingOrganization: string[];
     /**
@@ -1778,9 +1805,14 @@ export interface AppArtifactJobScheduling {
  *     ({@link collectJobNameCollisions}, this same judgement), so on that
  *     door this fires only on the rehydrate of an entry an earlier build
  *     installed;
- *   - (#20281 stage ③) no `organization` on a deployment whose scheduled-work
- *     policy requires one (`isolated`, switch on) → NOT scheduled, at `error`
- *     ({@link describeMissingJobOrganization}), whatever its run form;
+ *   - (ADR-0153 D8) a `pull` job with no `organization` under a walled posture
+ *     (`isolated` or `group`) → NOT scheduled, at `error`
+ *     ({@link judgePullJobOrganization}); under
+ *     `pullWithoutOrganization: 'refuse'` the whole call throws instead, before
+ *     this loop;
+ *   - (#20281 stage ③) a `body` or `handler` job with no `organization` on a
+ *     deployment whose scheduled-work policy requires one (`isolated`, switch
+ *     on) → NOT scheduled, at `error` ({@link describeMissingJobOrganization});
  *   - a `pull` → the mapping pull, when {@link judgeJobPull} binds it and the
  *     `automation` service serves `pullConnectorSource`; each run calls that
  *     contract method through the service registry under the job's execution
@@ -1806,8 +1838,8 @@ export interface AppArtifactJobScheduling {
  * `context`. A pull of a job that declares none runs as the organization its
  * writes would be stamped with, where the engine derives one
  * ({@link resolveJobPullOrganization}); otherwise as none. Under `group`, the
- * jobs that declare none are named once at `warn`: they are armed, and a
- * tenant-scoped write they make is refused.
+ * `body` and `handler` jobs that declare none are named once at `warn`: they are
+ * armed, and a tenant-scoped write they make is refused.
  *
  * The schedule is lowered to the boundary tier (`toBoundaryJobSchedule`), and
  * the job's `retryPolicy` / `timeoutMs` are threaded to the adapter. For a body
@@ -1832,7 +1864,8 @@ export interface AppArtifactJobScheduling {
  * app scheduled. The package's uninstall cancels the rest, through the
  * uninstall cleanup this function registers ({@link ensureJobUninstallCleanup}).
  *
- * Never throws: a job that fails to schedule is logged at `error` with its own
+ * Throws only under `pullWithoutOrganization: 'refuse'`, and only for that
+ * refusal: a job that fails to schedule is logged at `error` with its own
  * counter (a silent outage otherwise — the app looks healthy and the work never
  * runs), and the rest still schedule.
  */
@@ -1929,6 +1962,14 @@ export async function scheduleAppArtifactJobs(
         out.cancelled = await retireAppJobs(svc, appId, new Set(), logger, tag);
         return { ...out, withheld: 'scheduled-work-policy-unreadable' };
     }
+    // [ADR-0153 D8] Ahead of every arm, so a refused boot has armed and cancelled
+    // nothing. Asked only where this composition could arm a pull at all: with no
+    // job service (above), or no `automation` service to pull through, no pull job
+    // is armed and each says why, and a job that is never armed writes nothing.
+    if (options.pullWithoutOrganization === 'refuse' && servesPulls(ctx)) {
+        const refusal = collectPullJobsWithoutOrganization(bundle, policy.posture);
+        if (refusal) throw new PullJobOrganizationMissingError(appId, refusal);
+    }
 
     const jobService: IJobService = svc;
     ensureJobUninstallCleanup(ctx, jobService);
@@ -1988,10 +2029,22 @@ export async function scheduleAppArtifactJobs(
 
         // [#20281 stage ③] The organization the job runs as, judged by the
         // scheduled flows' posture rule. ⛔ No limb picks one for a job that
-        // declares none: under `isolated` it is not scheduled, and elsewhere
-        // it runs with none — a wrong `organization_id` is worse than a
-        // refusal, because it is silently authoritative to every reader.
+        // declares none: under `isolated`, and for a pull under `group`
+        // too (ADR-0153 D8), it is not scheduled, and elsewhere it runs with
+        // none — a wrong `organization_id` is worse than a refusal, because it
+        // is silently authoritative to every reader.
         const organization = resolveJobOrganization(job);
+        const pullRefusal = judgePullJobOrganization(job, policy.posture);
+        if (pullRefusal) {
+            logger.error(`${tag} NOT SCHEDULED — ${pullRefusal.message}`, undefined, {
+                appId,
+                job: jobName,
+                posture: policy.posture,
+                reason: pullRefusal.reason,
+            });
+            out.missingOrganization.push(jobName);
+            continue;
+        }
         if (organization === undefined && policy.requiresActingOrganization) {
             logger.error(`${tag} NOT SCHEDULED — ${describeMissingJobOrganization(jobName)}`, undefined, {
                 appId,
@@ -2025,9 +2078,7 @@ export async function scheduleAppArtifactJobs(
             const declarer = declaringPackageOf(job);
             const callerPackageId = typeof declarer === 'string' ? declarer : undefined;
             const declarerRefusal = typeof declarer === 'object' ? declarer : undefined;
-            let automation: IAutomationService | undefined;
-            try { automation = ctx.getService<IAutomationService>('automation'); } catch { /* not installed */ }
-            if (typeof automation?.pullConnectorSource !== 'function') {
+            if (!servesPulls(ctx)) {
                 logger.warn(
                     `${tag} job '${jobName}' pulls mapping '${mapping}', but no \`automation\` service serving `
                     + '`pullConnectorSource` is registered — the job is NOT scheduled. Compose AutomationServicePlugin '
