@@ -24,6 +24,9 @@
  * difference when its value differs from the app's own value read the same
  * way; a cell equal to the app's is dropped, so a row only ever holds what the
  * customer changed, and content equal to the app's whole set leaves no row.
+ * What this module derives knows no stored row: a cell the row already holds
+ * and the request leaves alone is kept by
+ * `permission-set-adjustment-kept-cells.ts`, which the door asks next.
  *
  * A field the set does NOT name is read as authorization reads it: no row
  * restricts it, so it follows its object — readable where the set grants read
@@ -33,6 +36,15 @@
  * field made read-only is a difference (`editable: false` is stored), and one
  * sent readable and editable is none; on an object the set grants no read, an
  * unnamed field sent hidden is none, and one sent readable is a difference.
+ *
+ * An entry the app's set does not carry is also compared with what the edited
+ * set would give without it, so that the set reads as the edit after the save:
+ * an object entry stores `false` for a bit it closes that the set's `'*'`
+ * entry gives, and a field entry stores a cell that its object, as edited,
+ * gives otherwise. A field entry that is stored spells each cell whose default
+ * is not what the edit says. The row comes from the app's set and the edit
+ * alone, never from the set in force, so the same edit sent again gives the
+ * same row.
  *
  * Content a row cannot say is refused rather than guessed: an entry the
  * app's set carries and the edit leaves out (an extension never takes an
@@ -169,7 +181,7 @@ const refusal = (reason: PermissionSetAdjustmentRefusal['reason'], path: string,
   ({ ok: false as const, refusal: { reason, path, message } });
 
 /** An object entry read as the permission set reads it (defaults applied); an absent entry grants nothing. */
-function objectEntryValues(raw: unknown): Definition {
+export function objectEntryValues(raw: unknown): Definition {
   const parsed = ObjectPermissionSchema.safeParse(isRecord(raw) ? raw : {});
   return parsed.success ? parsed.data as Definition : (isRecord(raw) ? raw : {});
 }
@@ -190,7 +202,7 @@ function fieldEntryValues(raw: unknown): { readable: boolean; editable: boolean 
  * make a restriction stored that the evaluator would not need, never a grant
  * dropped.
  */
-function objectEntryIn(objects: Readonly<Definition>, object: string): Definition | undefined {
+export function objectEntryIn(objects: Readonly<Definition>, object: string): Definition | undefined {
   const own = objects[object];
   if (isRecord(own)) return objectEntryValues(own);
   const wild = objects['*'];
@@ -208,7 +220,7 @@ function objectEntryIn(objects: Readonly<Definition>, object: string): Definitio
  * `buildEffectiveFieldPermissions` give it no entry, and the field mask locks
  * and hides only the fields an entry names.
  */
-function fieldValuesIn(set: { fields: Readonly<Definition>; objects: Readonly<Definition> }, key: string): { readable: boolean; editable: boolean } {
+export function fieldValuesIn(set: { fields: Readonly<Definition>; objects: Readonly<Definition> }, key: string): { readable: boolean; editable: boolean } {
   const raw = set.fields[key];
   if (isRecord(raw)) return fieldEntryValues(raw);
   const entry = objectEntryIn(set.objects, key.slice(0, key.indexOf('.'))) as EffectiveObjectPermission | undefined;
@@ -305,6 +317,8 @@ export function derivePermissionSetAdjustment(input: {
     const inApp = Object.prototype.hasOwnProperty.call(appObjects, object);
     const appValues = objectEntryValues(appObjects[object]);
     const nowValues = objectEntryValues(inForceObjects[object]);
+    // What the edited set gives an object the app's set does not name, with no entry for it.
+    const wildcard = !inApp && object !== '*' && isRecord(editedObjects['*']) ? objectEntryValues(editedObjects['*']) : undefined;
     const changed: Definition = {};
     for (const cell of PERMISSION_EXTENSION_OBJECT_CELLS) {
       if (SCOPE_CELLS.has(cell)) {
@@ -319,7 +333,7 @@ export function derivePermissionSetAdjustment(input: {
         continue;
       }
       const wantBit = want[cell] === true;
-      if (wantBit !== (appValues[cell] === true)) changed[cell] = wantBit;
+      if (wantBit !== (appValues[cell] === true) || (!wantBit && wildcard?.[cell] === true)) changed[cell] = wantBit;
     }
     widened.push(...objectWidenings(object, nowValues, want));
     if (Object.keys(changed).length === 0) continue;
@@ -331,7 +345,8 @@ export function derivePermissionSetAdjustment(input: {
     if (!inApp && hasPlatformObjectPrefix(object)) {
       return refusal('platform_object', `objects.${object}`,
         `'${object}' is a platform object, and the app's set carries no entry for it: an adjustment may change a platform `
-        + 'object entry the app ships, never add one. Grant access to a platform object through a set you create. Nothing was saved.');
+        + 'object entry the app ships, never add one, whether it gives access or closes it. Leave the entry out, and set access '
+        + 'to a platform object in a set you create. Nothing was saved.');
     }
     (cells.objects ??= {})[object] = changed;
   }
@@ -376,10 +391,17 @@ export function derivePermissionSetAdjustment(input: {
     }
     const want = fieldEntryValues(judged.data);
     const appValues = fieldValuesIn({ fields: appFields, objects: appObjects }, key);
+    // What the edited set gives a field the app's set does not name, with no entry for it.
+    const without = appEntry === undefined ? fieldValuesIn({ fields: {}, objects: editedObjects }, key) : undefined;
     const nowValues = fieldValuesIn({ fields: inForceFields, objects: inForceObjects }, key);
     const changed: Definition = {};
     for (const cell of FIELD_CELLS as ('readable' | 'editable')[]) {
-      if (want[cell] !== appValues[cell]) changed[cell] = want[cell];
+      if (want[cell] !== appValues[cell] || (without !== undefined && want[cell] !== without[cell])) changed[cell] = want[cell];
+    }
+    // Stored, the entry reads a cell it does not spell by its default.
+    if (without !== undefined && Object.keys(changed).length > 0) {
+      const byDefault = fieldEntryValues({});
+      for (const cell of FIELD_CELLS as ('readable' | 'editable')[]) if (want[cell] !== byDefault[cell]) changed[cell] = want[cell];
     }
     const stored = Object.keys(changed).length > 0;
     // A first entry for a field the app's set does not declare, when it votes
